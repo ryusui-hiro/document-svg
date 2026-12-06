@@ -1139,18 +1139,8 @@ pub(crate) fn convert(
             options.max_input_bytes
         )));
     }
-    let bytes = if source_bytes.starts_with(&[0x1f, 0x8b]) {
-        let mut decoder = flate2::read::MultiGzDecoder::new(source_bytes.as_slice());
-        let mut decompressed = Vec::new();
-        Read::take(&mut decoder, options.max_input_bytes.saturating_add(1))
-            .read_to_end(&mut decompressed)?;
-        if decompressed.len() as u64 > options.max_input_bytes {
-            return Err(crate::error::Error::LimitExceeded(format!(
-                "decompressed SVGZ input exceeds maximum bytes ({})",
-                options.max_input_bytes
-            )));
-        }
-        decompressed
+    let bytes = if crate::svgz::is_compressed(&source_bytes) {
+        crate::svgz::decompress(&source_bytes, options.max_input_bytes)?
     } else {
         source_bytes
     };

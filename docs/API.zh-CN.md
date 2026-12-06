@@ -45,6 +45,9 @@ docsvg formats [QUERY] [--lang en|ja|zh] [--details]
 | `--precision N` | 5 | 坐标保留的小数位数。数字越小，文件越小。 |
 | `--outline-embedded-pdf-text` | 关闭 | 把 PDF 嵌入字体的文字绘制成图形：外观与原件一致，但文字不能再被选中。请确认字体许可证允许这样做。 |
 | `--embed-drawio-source` | 关闭 | 在每个 SVG 中保留 draw.io 源数据，之后可以还原成可编辑的图。文件大约会变成两倍大。 |
+| `--raster-tones N` | 8 | 描摹栅格图像（PNG、JPEG、BMP、GIF、WebP、TIFF）时使用的灰度层数，1（黑白）到 16。层数越多越接近原图的明暗，文件也越大。轮廓是亚像素精度的平滑曲线；不保留颜色。 |
+| `--raster-fidelity LEVEL` | standard | 描摹图像与原图的贴合程度：standard 或 high。high 保留所有斑点，并在更细的坐标网格上以两倍以上的精度拟合轮廓，与原图的差距缩小约 1–2 dB，文件约为 1.7 倍大。 |
+| `--svgz` | 关闭 | 把每一页以 gzip 压缩写成 page-NNNN.svgz：内容是同一份 SVG，描摹图像时大约只有三分之一大小。并非所有查看器都能打开 SVGZ；`docsvg transform page.svgz --output page.svg` 可还原为普通 SVG。 |
 | `--stencils PATH` | 无 | 用于绘制图形库形状的 draw.io 图形库文件或文件夹。不指定时，这类形状会显示为带标签的占位图形。 |
 | `--json` | 关闭 | 将完整转换报告以 JSON 写入标准输出。 |
 
@@ -61,6 +64,7 @@ docsvg formats [QUERY] [--lang en|ja|zh] [--details]
 
 | 选项 | 默认值 | 作用 |
 |---|---|---|
+| `-o, --output FILE` | 必填 | 输出位置。文件名以 .svgz 结尾时以 gzip 压缩写出；SVGZ 输入会先解压，因此不加其他选项时可以在 SVG 与 SVGZ 之间互相转换而不改动 SVG 内容。 |
 | `--minify` | 关闭 | 去掉注释和多余空白。 |
 | `--monochrome COLOR` | 关闭 | 把所有填充和描边改成同一种颜色，例如 "#1e293b"。 |
 | `--responsive` | 关闭 | 去掉固定宽高，让 SVG 随容器缩放。需要已有 viewBox，或正数绝对宽高。 |
@@ -133,6 +137,9 @@ main().catch(console.error)
 | `precision` | 5 | 坐标保留的小数位数。数字越小，文件越小。 |
 | `outlineEmbeddedPdfText` | 关闭 | 把 PDF 嵌入字体的文字绘制成图形：外观与原件一致，但文字不能再被选中。请确认字体许可证允许这样做。 |
 | `embedDrawioSource` | 关闭 | 在每个 SVG 中保留 draw.io 源数据，之后可以还原成可编辑的图。文件大约会变成两倍大。 |
+| `rasterTones` | 8 | 描摹栅格图像（PNG、JPEG、BMP、GIF、WebP、TIFF）时使用的灰度层数，1（黑白）到 16。层数越多越接近原图的明暗，文件也越大。轮廓是亚像素精度的平滑曲线；不保留颜色。 |
+| `rasterFidelity` | 'standard' | 描摹图像与原图的贴合程度：standard 或 high。high 保留所有斑点，并在更细的坐标网格上以两倍以上的精度拟合轮廓，与原图的差距缩小约 1–2 dB，文件约为 1.7 倍大。 |
+| `svgz` | 关闭 | 仅 convert()。把每一页以 gzip 压缩写成 page-NNNN.svgz：内容是同一份 SVG，描摹图像时大约只有三分之一大小。并非所有查看器都能打开 SVGZ。 |
 | `stencilPaths` | 无 | 用于绘制图形库形状的 draw.io 图形库文件或文件夹。不指定时，这类形状会显示为带标签的占位图形。 |
 | `maxSvgBytes` | 64 MiB | 仅 preview()：单页 SVG 的大小上限。 |
 | `maxTotalSvgBytes` | 256 MiB | 仅 preview()：所有页面 SVG 的总大小上限。 |
@@ -198,6 +205,9 @@ small = transform(first_page_svg, minify=True)
 | `precision` | 5 | 坐标保留的小数位数。数字越小，文件越小。 |
 | `outline_embedded_pdf_text` | 关闭 | 把 PDF 嵌入字体的文字绘制成图形：外观与原件一致，但文字不能再被选中。请确认字体许可证允许这样做。 |
 | `embed_drawio_source` | 关闭 | 在每个 SVG 中保留 draw.io 源数据，之后可以还原成可编辑的图。文件大约会变成两倍大。 |
+| `raster_tones` | 8 | 描摹栅格图像（PNG、JPEG、BMP、GIF、WebP、TIFF）时使用的灰度层数，1（黑白）到 16。层数越多越接近原图的明暗，文件也越大。轮廓是亚像素精度的平滑曲线；不保留颜色。 |
+| `raster_fidelity` | "standard" | 描摹图像与原图的贴合程度：standard 或 high。high 保留所有斑点，并在更细的坐标网格上以两倍以上的精度拟合轮廓，与原图的差距缩小约 1–2 dB，文件约为 1.7 倍大。 |
+| `svgz` | 关闭 | 仅 convert()。把每一页以 gzip 压缩写成 page-NNNN.svgz：内容是同一份 SVG，描摹图像时大约只有三分之一大小。并非所有查看器都能打开 SVGZ。 |
 | `stencil_paths` | 无 | 用于绘制图形库形状的 draw.io 图形库文件或文件夹。不指定时，这类形状会显示为带标签的占位图形。 |
 
 ### 异常
@@ -231,6 +241,7 @@ fn main() -> Result<(), document_svg::Error> {
 | `convert_bytes(name, &bytes, &ConvertOptions, ByteConvertLimits, on_page)` | `Result<ByteConversionReport>` | 不用临时文件，直接在内存中转换；每完成一页就把 SvgPage 交给 on_page。也可用于 wasm32。 |
 | `svg_to_document(input, output, &ReverseOptions)` | `Result<ReverseReport>` | 把 SVG 页面打包成其他类型的文件（即命令行的 reverse）。 |
 | `transform_svg(&bytes, &TransformOptions)` | `Result<Vec<u8>>` | 整理 SVG（即命令行的 transform）。 |
+| `svgz::compress(&svg) / svgz::decompress(&svgz, max_bytes)` | `Result<Vec<u8>>` | 把 SVG 压缩为 SVGZ，并逐字节还原；解压大小有上限。 |
 
 ### ConvertOptions 字段
 
@@ -245,6 +256,9 @@ fn main() -> Result<(), document_svg::Error> {
 | `precision` | 5 | 坐标保留的小数位数。数字越小，文件越小。 |
 | `outline_embedded_pdf_text` | 关闭 | 把 PDF 嵌入字体的文字绘制成图形：外观与原件一致，但文字不能再被选中。请确认字体许可证允许这样做。 |
 | `embed_drawio_source` | 关闭 | 在每个 SVG 中保留 draw.io 源数据，之后可以还原成可编辑的图。文件大约会变成两倍大。 |
+| `raster_tones` | 8 | 描摹栅格图像（PNG、JPEG、BMP、GIF、WebP、TIFF）时使用的灰度层数，1（黑白）到 16。层数越多越接近原图的明暗，文件也越大。轮廓是亚像素精度的平滑曲线；不保留颜色。 |
+| `raster_fidelity` | RasterFidelity::Standard | 描摹图像与原图的贴合程度：RasterFidelity::Standard 或 RasterFidelity::High。High 保留所有斑点，并在更细的坐标网格上以两倍以上的精度拟合轮廓，与原图的差距缩小约 1–2 dB，文件约为 1.7 倍大。 |
+| `svgz` | 关闭 | 仅 convert_path。把每一页以 gzip 压缩写成 page-NNNN.svgz；svgz::decompress 可还原为 SVG。 |
 | `stencil_paths` | 无 | 用于绘制图形库形状的 draw.io 图形库文件或文件夹。不指定时，这类形状会显示为带标签的占位图形。 |
 
 ### Error 变体

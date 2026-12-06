@@ -35,6 +35,15 @@ export interface ConvertOptions {
   jobs?: number
   outlineEmbeddedPdfText?: boolean
   embedDrawioSource?: boolean
+  /** Gray levels a traced raster image keeps, black included (1-16, default 8). */
+  rasterTones?: number
+  /**
+   * How closely a traced raster image follows its source: "standard"
+   * (default) or "high", which is closer in a file about two thirds larger.
+   */
+  rasterFidelity?: 'standard' | 'high'
+  /** Write each page gzip-compressed as page-NNNN.svgz (default false). */
+  svgz?: boolean
   stencilPaths?: Array<string>
 }
 
@@ -74,6 +83,13 @@ export interface PreviewOptions {
   jobs?: number
   outlineEmbeddedPdfText?: boolean
   embedDrawioSource?: boolean
+  /** Gray levels a traced raster image keeps, black included (1-16, default 8). */
+  rasterTones?: number
+  /**
+   * How closely a traced raster image follows its source: "standard"
+   * (default) or "high", which is closer in a file about two thirds larger.
+   */
+  rasterFidelity?: 'standard' | 'high'
   stencilPaths?: Array<string>
   /** Maximum UTF-8 byte length of one returned SVG. Default: 64 MiB. */
   maxSvgBytes?: number

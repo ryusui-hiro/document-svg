@@ -45,6 +45,9 @@ docsvg formats [QUERY] [--lang en|ja|zh] [--details]
 | `--precision N` | 5 | 座標に残す小数点以下の桁数。小さいほどファイルが小さくなります。 |
 | `--outline-embedded-pdf-text` | オフ | PDFの埋め込みフォントの文字を図形として描きます。見た目は元どおりになりますが、文字は選択できなくなります。フォントのライセンスで許されているか確かめてください。 |
 | `--embed-drawio-source` | オフ | draw.io の元データを各SVGに残し、あとで編集できる図に戻せるようにします。サイズはおよそ2倍になります。 |
+| `--raster-tones N` | 8 | ラスター画像（PNG・JPEG・BMP・GIF・WebP・TIFF）をトレースするときの濃さの段数。1（白黒）から16まで。増やすほど陰影に忠実になり、ファイルは大きくなります。輪郭はピクセル以下の精度のなめらかな曲線になります。色は残りません。 |
+| `--raster-fidelity LEVEL` | standard | トレースした画像を元画像にどこまで近づけるか。standard か high。high は斑点をすべて残し、輪郭を2倍以上細かい精度で、より細かい座標の刻みで書き出します。元画像との差は1〜2 dBほど縮まり、ファイルはおよそ1.7倍になります。 |
+| `--svgz` | オフ | 各ページをgzip圧縮した page-NNNN.svgz として書き出します。中身は同じSVGで、トレースした画像ではおよそ3分の1のサイズになります。SVGZを開けないソフトもあります。`docsvg transform page.svgz --output page.svg` で元のSVGに戻せます。 |
 | `--stencils PATH` | なし | draw.io の図形ライブラリのファイルやフォルダ。指定しないと、ライブラリの図形はラベル付きの仮の形になります。 |
 | `--json` | オフ | 変換レポート全体を JSON として標準出力へ書きます。 |
 
@@ -61,6 +64,7 @@ docsvg formats [QUERY] [--lang en|ja|zh] [--details]
 
 | オプション | 既定値 | 意味 |
 |---|---|---|
+| `-o, --output FILE` | 必須 | 書き出し先。名前が .svgz で終わるとgzip圧縮して書き出します。SVGZの入力は展開してから処理するので、ほかのオプションを付けなければ、SVGの中身を変えずにSVGとSVGZを相互に変換できます。 |
 | `--minify` | オフ | コメントと余分な空白を取り除きます。 |
 | `--monochrome COLOR` | オフ | 塗りと線をすべて1色にします（例："#1e293b"）。 |
 | `--responsive` | オフ | 固定の幅と高さを外して伸縮可能にします。既存の viewBox、または正の絶対寸法が必要です。 |
@@ -133,6 +137,9 @@ main().catch(console.error)
 | `precision` | 5 | 座標に残す小数点以下の桁数。小さいほどファイルが小さくなります。 |
 | `outlineEmbeddedPdfText` | オフ | PDFの埋め込みフォントの文字を図形として描きます。見た目は元どおりになりますが、文字は選択できなくなります。フォントのライセンスで許されているか確かめてください。 |
 | `embedDrawioSource` | オフ | draw.io の元データを各SVGに残し、あとで編集できる図に戻せるようにします。サイズはおよそ2倍になります。 |
+| `rasterTones` | 8 | ラスター画像（PNG・JPEG・BMP・GIF・WebP・TIFF）をトレースするときの濃さの段数。1（白黒）から16まで。増やすほど陰影に忠実になり、ファイルは大きくなります。輪郭はピクセル以下の精度のなめらかな曲線になります。色は残りません。 |
+| `rasterFidelity` | 'standard' | トレースした画像を元画像にどこまで近づけるか。standard か high。high は斑点をすべて残し、輪郭を2倍以上細かい精度で、より細かい座標の刻みで書き出します。元画像との差は1〜2 dBほど縮まり、ファイルはおよそ1.7倍になります。 |
+| `svgz` | オフ | convert() のみ。各ページをgzip圧縮した page-NNNN.svgz として書き出します。中身は同じSVGで、トレースした画像ではおよそ3分の1のサイズになります。SVGZを開けないソフトもあります。 |
 | `stencilPaths` | なし | draw.io の図形ライブラリのファイルやフォルダ。指定しないと、ライブラリの図形はラベル付きの仮の形になります。 |
 | `maxSvgBytes` | 64 MiB | preview() のみ：1ページ分のSVGの大きさの上限。 |
 | `maxTotalSvgBytes` | 256 MiB | preview() のみ：全ページのSVGの合計の上限。 |
@@ -198,6 +205,9 @@ small = transform(first_page_svg, minify=True)
 | `precision` | 5 | 座標に残す小数点以下の桁数。小さいほどファイルが小さくなります。 |
 | `outline_embedded_pdf_text` | オフ | PDFの埋め込みフォントの文字を図形として描きます。見た目は元どおりになりますが、文字は選択できなくなります。フォントのライセンスで許されているか確かめてください。 |
 | `embed_drawio_source` | オフ | draw.io の元データを各SVGに残し、あとで編集できる図に戻せるようにします。サイズはおよそ2倍になります。 |
+| `raster_tones` | 8 | ラスター画像（PNG・JPEG・BMP・GIF・WebP・TIFF）をトレースするときの濃さの段数。1（白黒）から16まで。増やすほど陰影に忠実になり、ファイルは大きくなります。輪郭はピクセル以下の精度のなめらかな曲線になります。色は残りません。 |
+| `raster_fidelity` | "standard" | トレースした画像を元画像にどこまで近づけるか。standard か high。high は斑点をすべて残し、輪郭を2倍以上細かい精度で、より細かい座標の刻みで書き出します。元画像との差は1〜2 dBほど縮まり、ファイルはおよそ1.7倍になります。 |
+| `svgz` | オフ | convert() のみ。各ページをgzip圧縮した page-NNNN.svgz として書き出します。中身は同じSVGで、トレースした画像ではおよそ3分の1のサイズになります。SVGZを開けないソフトもあります。 |
 | `stencil_paths` | なし | draw.io の図形ライブラリのファイルやフォルダ。指定しないと、ライブラリの図形はラベル付きの仮の形になります。 |
 
 ### 例外
@@ -231,6 +241,7 @@ fn main() -> Result<(), document_svg::Error> {
 | `convert_bytes(name, &bytes, &ConvertOptions, ByteConvertLimits, on_page)` | `Result<ByteConversionReport>` | 一時ファイルを使わずにメモリ上で変換します。できたページから順に SvgPage が on_page に渡されます。wasm32 でも動きます。 |
 | `svg_to_document(input, output, &ReverseOptions)` | `Result<ReverseReport>` | SVGのページを別の形式のファイルにまとめます（コマンドの reverse と同じ）。 |
 | `transform_svg(&bytes, &TransformOptions)` | `Result<Vec<u8>>` | SVGを整えます（コマンドの transform と同じ）。 |
+| `svgz::compress(&svg) / svgz::decompress(&svgz, max_bytes)` | `Result<Vec<u8>>` | SVGをSVGZに圧縮し、1バイトも変えずに元に戻します。展開サイズには上限を付けます。 |
 
 ### ConvertOptions の項目
 
@@ -245,6 +256,9 @@ fn main() -> Result<(), document_svg::Error> {
 | `precision` | 5 | 座標に残す小数点以下の桁数。小さいほどファイルが小さくなります。 |
 | `outline_embedded_pdf_text` | オフ | PDFの埋め込みフォントの文字を図形として描きます。見た目は元どおりになりますが、文字は選択できなくなります。フォントのライセンスで許されているか確かめてください。 |
 | `embed_drawio_source` | オフ | draw.io の元データを各SVGに残し、あとで編集できる図に戻せるようにします。サイズはおよそ2倍になります。 |
+| `raster_tones` | 8 | ラスター画像（PNG・JPEG・BMP・GIF・WebP・TIFF）をトレースするときの濃さの段数。1（白黒）から16まで。増やすほど陰影に忠実になり、ファイルは大きくなります。輪郭はピクセル以下の精度のなめらかな曲線になります。色は残りません。 |
+| `raster_fidelity` | RasterFidelity::Standard | トレースした画像を元画像にどこまで近づけるか。RasterFidelity::Standard か RasterFidelity::High。High は斑点をすべて残し、輪郭を2倍以上細かい精度で、より細かい座標の刻みで書き出します。元画像との差は1〜2 dBほど縮まり、ファイルはおよそ1.7倍になります。 |
+| `svgz` | オフ | convert_path のみ。各ページをgzip圧縮した page-NNNN.svgz として書き出します。svgz::decompress でSVGに戻せます。 |
 | `stencil_paths` | なし | draw.io の図形ライブラリのファイルやフォルダ。指定しないと、ライブラリの図形はラベル付きの仮の形になります。 |
 
 ### Error の種類

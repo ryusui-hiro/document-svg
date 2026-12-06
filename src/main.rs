@@ -60,6 +60,23 @@ struct Cli {
     #[arg(long)]
     embed_drawio_source: bool,
 
+    /// Gray levels a traced raster image keeps: 1 is black and white, more
+    /// follow shading more closely in a larger file.
+    #[arg(long, value_name = "N", default_value_t = 8,
+          value_parser = clap::value_parser!(u8).range(1..=16))]
+    raster_tones: u8,
+
+    /// How closely a traced raster image follows its source: high is closer,
+    /// in a file about two thirds larger.
+    #[arg(long, value_name = "LEVEL", default_value = "standard",
+          value_parser = clap::builder::PossibleValuesParser::new(document_svg::RasterFidelity::NAMES))]
+    raster_fidelity: String,
+
+    /// Write pages gzip-compressed as page-NNNN.svgz; `docsvg transform`
+    /// turns one back into plain SVG.
+    #[arg(long)]
+    svgz: bool,
+
     /// draw.io stencil XML file or directory to draw shape libraries with.
     /// Repeat for more than one.
     #[arg(long = "stencils", value_name = "PATH")]
@@ -99,13 +116,15 @@ struct ReverseCli {
 #[derive(Debug, Parser)]
 #[command(
     name = "docsvg transform",
-    about = "Transform and optimize SVG files (minify, monochrome, responsive, clean paths, strip empty groups)"
+    about = "Transform and optimize SVG files (minify, monochrome, responsive, clean paths, strip empty groups), and convert between SVG and gzip-compressed SVGZ",
+    after_help = "Examples:\n  docsvg transform diagram.svg --output small.svg --minify\n  docsvg transform page.svgz --output page.svg\n  docsvg transform page.svg --output page.svgz"
 )]
 struct TransformCli {
-    /// Source SVG file (maximum 512 MiB), or '-' for standard input.
+    /// Source SVG or SVGZ file (maximum 512 MiB, expanded), or '-' for standard input.
     input: PathBuf,
 
-    /// Destination transformed SVG file, or '-' for standard output.
+    /// Destination SVG file, or '-' for standard output. A name ending in
+    /// .svgz is written gzip-compressed.
     #[arg(short, long)]
     output: PathBuf,
 
@@ -257,6 +276,10 @@ fn convert(cli: Cli) -> anyhow::Result<()> {
         jobs: cli.jobs,
         outline_embedded_pdf_text: cli.outline_embedded_pdf_text,
         embed_drawio_source: cli.embed_drawio_source,
+        raster_tones: cli.raster_tones,
+        raster_fidelity: document_svg::RasterFidelity::from_name(&cli.raster_fidelity)
+            .expect("the argument parser accepts only known names"),
+        svgz: cli.svgz,
         stencil_paths: cli.stencil_paths,
     };
     let report = convert_path(&cli.input, &cli.output, &options).with_context(|| {
@@ -344,6 +367,17 @@ fn transform(cli: TransformCli) -> anyhow::Result<()> {
     if bytes.len() as u64 > MAX_TRANSFORM_INPUT_BYTES {
         anyhow::bail!("SVG transform input exceeds maximum bytes ({MAX_TRANSFORM_INPUT_BYTES})");
     }
+    let input_len = bytes.len();
+    let was_compressed = document_svg::svgz::is_compressed(&bytes);
+    if was_compressed {
+        bytes = document_svg::svgz::decompress(&bytes, MAX_TRANSFORM_INPUT_BYTES)
+            .context("failed to expand SVGZ input")?;
+    }
+    let compress_output = !is_stdout
+        && cli
+            .output
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("svgz"));
 
     let options = document_svg::TransformOptions {
         minify: cli.minify,
@@ -354,7 +388,22 @@ fn transform(cli: TransformCli) -> anyhow::Result<()> {
         clean_paths: cli.clean_paths,
         strip_empty_groups: cli.strip_empty_groups,
     };
-    let transformed = document_svg::transform_svg(&bytes, &options).with_context(|| {
+    // Going between SVG and SVGZ with no transform asked for is a change of
+    // container only: the SVG is checked, then passed through byte for byte.
+    let unchanged = !options.minify
+        && options.monochrome.is_none()
+        && !options.responsive
+        && options.precision.is_none()
+        && !options.remove_metadata
+        && !options.clean_paths
+        && !options.strip_empty_groups;
+    let repackaged = was_compressed || compress_output;
+    let transformed = if unchanged && repackaged {
+        document_svg::transform_svg(&bytes, &options).map(|_| bytes)
+    } else {
+        document_svg::transform_svg(&bytes, &options)
+    }
+    .with_context(|| {
         format!(
             "failed to transform {}",
             if is_stdin {
@@ -364,6 +413,11 @@ fn transform(cli: TransformCli) -> anyhow::Result<()> {
             }
         )
     })?;
+    let transformed = if compress_output {
+        document_svg::svgz::compress(&transformed)?
+    } else {
+        transformed
+    };
 
     if is_stdout {
         use std::io::Write;
@@ -395,7 +449,7 @@ fn transform(cli: TransformCli) -> anyhow::Result<()> {
         println!(
             "transformed {} ({} bytes) -> {} ({} bytes)",
             cli.input.display(),
-            bytes.len(),
+            input_len,
             cli.output.display(),
             transformed.len()
         );

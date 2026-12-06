@@ -69,6 +69,20 @@ class SampleGenerationTests(unittest.TestCase):
                     if fixture:
                         self.assertEqual(output.read_bytes(), (ROOT / 'tests/fixtures' / fixture).read_bytes())
 
+    def test_external_sources_are_pinned_and_converted(self):
+        manifest = json.loads((ROOT / 'samples/provenance.json').read_text())
+        self.assertEqual(set(manifest['external']), {f'source/{name}' for name in generator.EXTERNAL_SOURCES})
+        for name, entry in generator.EXTERNAL_SOURCES.items():
+            with self.subTest(name=name):
+                self.assertNotIn(name, generator.BUILDERS)
+                pinned = manifest['external'][f'source/{name}']
+                published = (ROOT / 'samples/source' / name).read_bytes()
+                self.assertEqual(hashlib.sha256(published).hexdigest(), pinned['sha256'])
+                self.assertEqual(pinned['origin'], entry['origin'])
+                for sample_key, arguments in entry['outputs'].items():
+                    suffix = 'svgz' if '--svgz' in arguments else 'svg'
+                    self.assertTrue((ROOT / 'samples/svg' / sample_key / f'page-0001.{suffix}').is_file())
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -1,7 +1,7 @@
 # サンプル
 
 実際の入力ファイルと、そこから `docsvg` が作ったSVGのページを並べています。インストールする前に、仕上がりを自分の目で確かめられます。
-ここにあるファイルはすべてこのリポジトリのスクリプトで作ったもので、自由に使えます。
+ここにあるファイルは、Codexで生成したイラストを除いてすべてこのリポジトリのスクリプトで作ったものです。どれもリポジトリのライセンスの範囲で自由に使えます。
 
 [English](README.md) · [ギャラリーで見る](https://ryusui-hiro.github.io/document-svg/ja/samples.html)
 
@@ -56,6 +56,7 @@ docsvg samples/source/sample.pptx --output out/slides
 | GeoJSON Text Sequence | [`source/sample.geojsons`](source/sample.geojsons) | [`svg/geojsons/`](svg/geojsons/) — 1ページ |
 | TopoJSON | [`source/sample.topojson`](source/sample.topojson) | [`svg/topojson/`](svg/topojson/) — 1ページ |
 | JSON Text Sequence | [`source/sample.jsons`](source/sample.jsons) | [`svg/jsons/`](svg/jsons/) — 1ページ |
+| ラスターの階調トレース（Codex生成画像） | [`source/codex-lighthouse.png`](source/codex-lighthouse.png) | [`svg/raster-tones/`](svg/raster-tones/) — 1ページ。SVGZ版は [`svg/raster-tones-svgz/`](svg/raster-tones-svgz/) |
 
 `svg/*/page-NNNN.svg` は対応するブラウザで開けます。画像は埋め込み済みなので、
 1枚だけ取り出せます。文字の見た目は表示環境のフォントによって変わる場合があります。
@@ -105,7 +106,8 @@ docsvg samples/source/sample.pptx --output out/slides
   `docsvg reverse <svg> --output <restored.md>` でMarkdown表テキストへ完全復元。
 - **QR Code** — ベクター QR マトリックス生成。クリーンな単一パス (`M ... h 12 v 12 ... Z`)。
   `docsvg reverse <svg> --output <QRCode.tsx>` (React TSX)、`--output <QRCode.vue>` (Vue 3 SFC)、`--output <qrcode.datauri>` (Base64 Data URI) へのコード生成。
-- **Raster Vectorize** — 手書き風署名・ビットマップ画像 (PNG/JPEG) のエッジ・輝度二値化とランレングス (RLE) ベクターパス化。
+- **Raster Vectorize** — 白黒の署名画像。画素値が2種類だけの画像はピクセル単位で正確にトレースします。
+- **ラスターの階調トレース（Codex生成画像）** — 下の「[Codexで生成したイラスト](#codexで生成したイラスト)」を参照。
 - **ESRI ASCII Grid** — NoDataを透明にしたelevation rasterを収録。continuous color ramp、min/max legend、origin/cell-size metadataを確認でき、sample生成scriptから再現できます。
 - **dBASE III/III+** — numeric/text/logical/date fieldを含むparcel属性table。Windows-1252 decodeとdeleted rowのskipを確認でき、inputとSVGはsample生成scriptから再現できます。
 - **TOML** — nested table、array、array-of-tables、boolean、number、timestampを含むdeployment config。設定値は不活性なdataとして表示し、実行しません。
@@ -139,10 +141,32 @@ docsvg samples/source/sample.drawio --output out/ --stencils samples/source/samp
 drawio公式のライブラリ（AWS・Azure・GCPなど）は同梱しませんが、同じ形式なので
 `--stencils` にdrawioの `stencils` ディレクトリを渡せばそのまま描けます。
 
+## Codexで生成したイラスト
+
+`source/codex-lighthouse.png` は **Codexで生成した画像**（Codex CLI 0.149.1 の組み込み画像生成）を `docsvg` でトレースしたものです。手描きではなく、既存の作品をなぞったものでもありません。生成に使ったプロンプトは英語の README に原文のまま載せています。
+
+Codexが返したのは 1024 × 1024 のPNGです。リポジトリの公開検査は2 MiBを超えるファイルを通さず、原寸のトレースは3.4 MBになるため、8ビットのグレースケールに変換して 512 × 512 に縮小（Lanczos）したものを置いています。スクリーントーン風のペン画で、階調トレースが想定している種類の画像です。グレーの段ごとに平らなグレーの層をベジェ曲線の輪郭で作り、濃い層を上に重ねます。
+
+```bash
+docsvg samples/source/codex-lighthouse.png --output out/lighthouse
+docsvg samples/source/codex-lighthouse.png --output out/lighthouse-svgz --svgz
+docsvg samples/source/codex-lighthouse.png --output out/lighthouse-high --raster-fidelity high
+```
+
+| 出力 | サイズ |
+|---|---|
+| 元のPNG（512 × 512） | 0.2 MB |
+| [`svg/raster-tones/page-0001.svg`](svg/raster-tones/page-0001.svg)（既定、8段） | 1.8 MB |
+| [`svg/raster-tones-svgz/page-0001.svgz`](svg/raster-tones-svgz/page-0001.svgz)（`--svgz`） | 0.6 MB |
+| `--raster-fidelity high`（リポジトリには入れていません） | 2.9 MB |
+
+変換の警告はありません。細かい斜線はなめらかになり、色は残りません。原寸の 1024 × 1024 では描き込みが細かく8段が上限に収まらないため、既定の変換は4段に落とし、そのことを `conversion.json` に警告として残します。SVGは絵の近似であり、描き方を復元したものではありません。
+
 ## 作り直す
 
 サンプルの入力ファイルは、外部から持ち込まずにこのリポジトリのスクリプトで生成しています。
 そのためライセンスはリポジトリ本体と同じで、誰でも自由に使えます。
+例外は[Codexで生成したイラスト](#codexで生成したイラスト)だけです。スクリプトでは作り直せないため `EXTERNAL_SOURCES` に載せ、`provenance.json` の `external` にハッシュを記録し、変換だけを行います。
 
 ```bash
 cargo build --release

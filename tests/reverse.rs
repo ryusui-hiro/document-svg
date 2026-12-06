@@ -1174,3 +1174,68 @@ fn packages_svg_directory_as_pdf_and_round_trips() {
     assert!(round_trip.join("page-0001.svg").exists());
     assert!(round_trip.join("page-0002.svg").exists());
 }
+
+#[test]
+fn svgz_pages_convert_and_reverse_like_plain_svg_pages() {
+    let temporary = TempDir::new().unwrap();
+    let source = temporary.path().join("shape.svg");
+    fs::write(
+        &source,
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect x="10" y="10" width="90" height="50" fill="#00aa55"/></svg>"##,
+    )
+    .unwrap();
+    let plain = temporary.path().join("plain");
+    let packed = temporary.path().join("packed");
+    document_svg::convert_path(&source, &plain, &document_svg::ConvertOptions::default()).unwrap();
+    let report = document_svg::convert_path(
+        &source,
+        &packed,
+        &document_svg::ConvertOptions {
+            svgz: true,
+            ..document_svg::ConvertOptions::default()
+        },
+    )
+    .unwrap();
+
+    assert_eq!(report.pages[0].svg, "page-0001.svgz");
+    assert!(!packed.join("page-0001.svg").exists());
+    let packed_bytes = fs::read(packed.join("page-0001.svgz")).unwrap();
+    assert!(document_svg::svgz::is_compressed(&packed_bytes));
+    assert_eq!(
+        document_svg::svgz::decompress(&packed_bytes, 1 << 20).unwrap(),
+        fs::read(plain.join("page-0001.svg")).unwrap()
+    );
+
+    // A directory of SVGZ pages, and a single SVGZ page, package like SVG.
+    let options = ReverseOptions::default();
+    let from_plain = temporary.path().join("plain.png");
+    let from_packed = temporary.path().join("packed.png");
+    let from_file = temporary.path().join("file.png");
+    svg_to_document(&plain, &from_plain, &options).unwrap();
+    svg_to_document(&packed, &from_packed, &options).unwrap();
+    svg_to_document(packed.join("page-0001.svgz"), &from_file, &options).unwrap();
+    let expected = fs::read(&from_plain).unwrap();
+    assert_eq!(fs::read(&from_packed).unwrap(), expected);
+    assert_eq!(fs::read(&from_file).unwrap(), expected);
+
+    // The page budget counts the expanded SVG, not the compressed file.
+    let blank = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\">{}</svg>",
+        " ".repeat(4096)
+    );
+    let padded = temporary.path().join("padded.svgz");
+    fs::write(
+        &padded,
+        document_svg::svgz::compress(blank.as_bytes()).unwrap(),
+    )
+    .unwrap();
+    assert!(fs::metadata(&padded).unwrap().len() < 1024);
+    let limited = ReverseOptions {
+        max_input_bytes: 1024,
+        ..ReverseOptions::default()
+    };
+    assert!(matches!(
+        svg_to_document(&padded, temporary.path().join("padded.png"), &limited),
+        Err(document_svg::Error::LimitExceeded(_))
+    ));
+}
