@@ -881,7 +881,12 @@ fn read_svg_page_with_budget(
             "SVG input is {total} bytes; maximum is {max_bytes} bytes"
         )));
     }
-    let bytes = read_limited_file(path, max_bytes.saturating_sub(previous), "SVG input")?;
+    let remaining = max_bytes.saturating_sub(previous);
+    let mut bytes = read_limited_file(path, remaining, "SVG input")?;
+    if crate::svgz::is_compressed(&bytes) {
+        // The budget is for what has to be held and parsed: the expanded SVG.
+        bytes = crate::svgz::decompress(&bytes, remaining)?;
+    }
     *input_bytes = previous.saturating_add(bytes.len() as u64);
     Ok(bytes)
 }
@@ -914,7 +919,7 @@ fn collect_svg_paths(input: &Path, max_pages: usize) -> Result<Vec<PathBuf>> {
     let mut paths = if metadata.is_file() {
         if !has_svg_extension(input) {
             return Err(Error::Unsupported(format!(
-                "input {}; expected an SVG file or directory",
+                "input {}; expected an SVG or SVGZ file or directory",
                 input.display()
             )));
         }
@@ -954,7 +959,9 @@ fn collect_svg_paths(input: &Path, max_pages: usize) -> Result<Vec<PathBuf>> {
 fn has_svg_extension(path: &Path) -> bool {
     path.extension()
         .and_then(|value| value.to_str())
-        .is_some_and(|value| value.eq_ignore_ascii_case("svg"))
+        .is_some_and(|value| {
+            value.eq_ignore_ascii_case("svg") || value.eq_ignore_ascii_case("svgz")
+        })
 }
 
 fn svg_dimensions(bytes: &[u8]) -> Result<(f64, f64)> {

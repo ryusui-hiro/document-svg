@@ -3246,6 +3246,24 @@ pub struct ConvertOptions {
     /// Off by default: it roughly doubles the output and puts the source
     /// document inside a file that is usually shared as an image.
     pub embed_drawio_source: bool,
+    /// Fills a traced raster image (PNG, JPEG, BMP, GIF, WebP, TIFF, Netpbm)
+    /// is reduced to, black ink included.
+    ///
+    /// `1` is a plain black-and-white trace. Larger values reproduce shading
+    /// more closely, as stacked flat-gray layers, at a larger output size;
+    /// values above 16 are treated as 16. Default 8.
+    pub raster_tones: u8,
+    /// How closely a traced raster image follows its source: see
+    /// [`crate::vectorize::RasterFidelity`]. Default standard.
+    pub raster_fidelity: crate::vectorize::RasterFidelity,
+    /// Write each page gzip-compressed, as `page-NNNN.svgz` instead of
+    /// `page-NNNN.svg`.
+    ///
+    /// The content is the same SVG, about a third of the size for path-heavy
+    /// pages; [`crate::svgz::decompress`] gives it back. Only
+    /// [`convert_path`] writes files, so [`convert_bytes`] ignores this. Off
+    /// by default, because not every viewer opens SVGZ.
+    pub svgz: bool,
 }
 
 impl Default for ConvertOptions {
@@ -3261,6 +3279,9 @@ impl Default for ConvertOptions {
             outline_embedded_pdf_text: false,
             stencil_paths: Vec::new(),
             embed_drawio_source: false,
+            raster_tones: 8,
+            raster_fidelity: crate::vectorize::RasterFidelity::Standard,
+            svgz: false,
         }
     }
 }
@@ -4364,6 +4385,7 @@ pub(crate) struct PageSink<'a> {
     svg_options: SvgOptions,
     reports: Vec<PageReport>,
     max_pages: usize,
+    svgz: bool,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -4378,6 +4400,7 @@ impl<'a> PageSink<'a> {
             },
             reports,
             max_pages: options.max_pages,
+            svgz: options.svgz,
         }
     }
 
@@ -4400,12 +4423,19 @@ impl PageConsumer for PageSink<'_> {
                 self.max_pages
             )));
         }
-        let file_name = format!("page-{:04}.svg", page.number);
+        let extension = if self.svgz { "svgz" } else { "svg" };
+        let file_name = format!("page-{:04}.{extension}", page.number);
         let final_path = self.output_directory.join(&file_name);
         let mut file = create_private_new_file(&final_path)?;
         {
             let mut writer = BufWriter::with_capacity(64 * 1024, &mut file);
-            write_page(&page, &mut writer, self.svg_options)?;
+            if self.svgz {
+                let mut encoder = crate::svgz::encoder(&mut writer);
+                write_page(&page, &mut encoder, self.svg_options)?;
+                encoder.finish()?;
+            } else {
+                write_page(&page, &mut writer, self.svg_options)?;
+            }
             writer.flush()?;
         }
         let estimated_ir_bytes = estimate_page_bytes(&page);

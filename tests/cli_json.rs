@@ -51,3 +51,42 @@ fn convert_and_reverse_write_parseable_json_reports() {
     assert_eq!(reverse_report["output_format"], "html");
     assert!(html.exists());
 }
+
+#[test]
+fn raster_fidelity_is_a_named_choice() {
+    let temporary = tempfile::tempdir().unwrap();
+    // A soft-edged gray disc as a binary PGM.
+    let size = 48usize;
+    let mut pgm = format!("P5\n{size} {size}\n255\n").into_bytes();
+    for index in 0..size * size {
+        let (x, y) = ((index % size) as f64 - 23.5, (index / size) as f64 - 23.5);
+        let distance = (x * x + y * y).sqrt();
+        pgm.push((255.0 * ((distance - 12.0) / 6.0).clamp(0.0, 1.0)) as u8);
+    }
+    let input = temporary.path().join("disc.pgm");
+    std::fs::write(&input, pgm).unwrap();
+
+    let run = |fidelity: &str, output: &str| {
+        Command::new(env!("CARGO_BIN_EXE_docsvg"))
+            .arg(&input)
+            .arg("--output")
+            .arg(temporary.path().join(output))
+            .arg("--raster-fidelity")
+            .arg(fidelity)
+            .output()
+            .unwrap()
+    };
+    assert!(run("standard", "standard").status.success());
+    assert!(run("high", "high").status.success());
+    let size_of = |output: &str| {
+        std::fs::metadata(temporary.path().join(output).join("page-0001.svg"))
+            .unwrap()
+            .len()
+    };
+    assert!(size_of("high") > size_of("standard"));
+
+    let rejected = run("highest", "rejected");
+    assert!(!rejected.status.success());
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("standard"));
+    assert!(!temporary.path().join("rejected").exists());
+}
