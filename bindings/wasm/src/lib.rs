@@ -133,6 +133,26 @@ fn option_bool(options: &JsValue, name: &str, default: bool) -> Result<bool, JsV
         .ok_or_else(|| JsValue::from_str(&format!("{name} must be a boolean")))
 }
 
+fn option_raster_fidelity(options: &JsValue) -> Result<document_svg::RasterFidelity, JsValue> {
+    use document_svg::RasterFidelity;
+    if options.is_undefined() || options.is_null() {
+        return Ok(RasterFidelity::Standard);
+    }
+    let value = js_sys::Reflect::get(options, &JsValue::from_str("rasterFidelity"))?;
+    if value.is_undefined() || value.is_null() {
+        return Ok(RasterFidelity::Standard);
+    }
+    value
+        .as_string()
+        .and_then(|name| RasterFidelity::from_name(&name))
+        .ok_or_else(|| {
+            JsValue::from_str(&format!(
+                "rasterFidelity must be one of {}",
+                RasterFidelity::NAMES.join(", ")
+            ))
+        })
+}
+
 fn browser_options(options: &JsValue) -> Result<(ConvertOptions, ByteConvertLimits), JsValue> {
     let convert = ConvertOptions {
         max_input_bytes: option_limit(
@@ -168,6 +188,8 @@ fn browser_options(options: &JsValue) -> Result<(ConvertOptions, ByteConvertLimi
         // wasm32 browser builds require shared-memory/COOP/COEP deployment headers.
         jobs: 1,
         outline_embedded_pdf_text: option_bool(options, "outlineEmbeddedPdfText", false)?,
+        raster_tones: option_limit(options, "rasterTones", 8, 16)?.max(1) as u8,
+        raster_fidelity: option_raster_fidelity(options)?,
         ..ConvertOptions::default()
     };
 

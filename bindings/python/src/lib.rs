@@ -1,6 +1,8 @@
 use std::path::PathBuf;
 
-use document_svg::{ConvertOptions, Error as DocumentSvgError, ReverseOptions, convert_path};
+use document_svg::{
+    ConvertOptions, Error as DocumentSvgError, RasterFidelity, ReverseOptions, convert_path,
+};
 use pyo3::exceptions::{PyOSError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 
@@ -15,6 +17,9 @@ struct PythonOptions {
     jobs: Option<usize>,
     outline_embedded_pdf_text: Option<bool>,
     embed_drawio_source: Option<bool>,
+    raster_tones: Option<usize>,
+    raster_fidelity: Option<RasterFidelity>,
+    svgz: Option<bool>,
     stencil_paths: Option<Vec<PathBuf>>,
 }
 
@@ -48,6 +53,15 @@ impl PythonOptions {
         if let Some(value) = self.embed_drawio_source {
             options.embed_drawio_source = value;
         }
+        if let Some(value) = self.raster_tones {
+            options.raster_tones = value.clamp(1, 16) as u8;
+        }
+        if let Some(value) = self.raster_fidelity {
+            options.raster_fidelity = value;
+        }
+        if let Some(value) = self.svgz {
+            options.svgz = value;
+        }
         if let Some(value) = self.stencil_paths {
             options.stencil_paths = value;
         }
@@ -70,6 +84,9 @@ impl PythonOptions {
     jobs=None,
     outline_embedded_pdf_text=None,
     embed_drawio_source=None,
+    raster_tones=None,
+    raster_fidelity=None,
+    svgz=None,
     stencil_paths=None
 ))]
 #[allow(clippy::too_many_arguments)]
@@ -86,6 +103,9 @@ fn convert_json(
     jobs: Option<usize>,
     outline_embedded_pdf_text: Option<bool>,
     embed_drawio_source: Option<bool>,
+    raster_tones: Option<usize>,
+    raster_fidelity: Option<String>,
+    svgz: Option<bool>,
     stencil_paths: Option<Vec<PathBuf>>,
 ) -> PyResult<String> {
     let options = PythonOptions {
@@ -98,6 +118,9 @@ fn convert_json(
         jobs,
         outline_embedded_pdf_text,
         embed_drawio_source,
+        raster_tones,
+        raster_fidelity: parse_raster_fidelity(raster_fidelity)?,
+        svgz,
         stencil_paths,
     }
     .apply();
@@ -169,6 +192,8 @@ fn source_format_name(source_format: document_svg::SourceFormat) -> String {
     jobs=None,
     outline_embedded_pdf_text=None,
     embed_drawio_source=None,
+    raster_tones=None,
+    raster_fidelity=None,
     stencil_paths=None
 ))]
 #[allow(clippy::too_many_arguments)]
@@ -186,6 +211,8 @@ fn preview_json(
     jobs: Option<usize>,
     outline_embedded_pdf_text: Option<bool>,
     embed_drawio_source: Option<bool>,
+    raster_tones: Option<usize>,
+    raster_fidelity: Option<String>,
     stencil_paths: Option<Vec<PathBuf>>,
 ) -> PyResult<String> {
     let options = PythonOptions {
@@ -198,6 +225,10 @@ fn preview_json(
         jobs,
         outline_embedded_pdf_text,
         embed_drawio_source,
+        raster_tones,
+        raster_fidelity: parse_raster_fidelity(raster_fidelity)?,
+        // The pages are read back as text below.
+        svgz: None,
         stencil_paths,
     }
     .apply();
@@ -299,6 +330,18 @@ fn transform_svg_py(
     };
     py.detach(|| document_svg::transform_svg(&svg_bytes, &options))
         .map_err(document_error_to_python)
+}
+
+fn parse_raster_fidelity(name: Option<String>) -> PyResult<Option<RasterFidelity>> {
+    name.map(|name| {
+        RasterFidelity::from_name(&name).ok_or_else(|| {
+            PyValueError::new_err(format!(
+                "raster_fidelity must be one of {}",
+                RasterFidelity::NAMES.join(", ")
+            ))
+        })
+    })
+    .transpose()
 }
 
 fn document_error_to_python(error: DocumentSvgError) -> PyErr {

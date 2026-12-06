@@ -43,7 +43,7 @@ pub(crate) fn convert(
     check_sidecar(path, "-wal", limit)?;
     check_sidecar(path, "-shm", limit.min(16 * 1024 * 1024))?;
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-    let connection = Connection::open_with_flags(path, flags).map_err(|error| {
+    let mut connection = Connection::open_with_flags(path, flags).map_err(|error| {
         Error::InvalidInput(format!("cannot open SQLite database read-only: {error}"))
     })?;
     connection
@@ -125,7 +125,6 @@ fn read_table(
     let column_count = statement.column_count().min(MAX_SQLITE_COLUMNS);
     let headers = statement
         .column_names()
-        .into_iter()
         .take(column_count)
         .map(str::to_owned)
         .collect::<Vec<_>>();

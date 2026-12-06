@@ -89,7 +89,12 @@ pub(crate) fn looks_like_archive(path: &Path) -> bool {
         archive
             .by_index(index)
             .ok()
-            .map(|entry| entry.name().eq_ignore_ascii_case("designmap.xml"))
+            .and_then(|entry| {
+                entry
+                    .name()
+                    .ok()
+                    .map(|name| name.eq_ignore_ascii_case("designmap.xml"))
+            })
             .unwrap_or(false)
     })
 }
@@ -120,7 +125,7 @@ pub(crate) fn convert(
     let mut xml_names = Vec::new();
     for index in 0..archive.len() {
         let entry = archive.by_index(index)?;
-        let name = entry.name().to_owned();
+        let name = entry.name()?.into_owned();
         validate_entry_name(&name)?;
         if name.eq_ignore_ascii_case("designmap.xml") {
             designmap_seen = true;

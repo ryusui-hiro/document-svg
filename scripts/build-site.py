@@ -62,7 +62,15 @@ SAMPLE_SOURCE_FILES = {
     "qr": "sample-qr.qr", "raster": "sample-signature.png", "esri-grid": "sample-elevation.asc",
     "dbf": "sample-parcels.dbf", "json-text-seq": "sample.jsons", "geojson-seq": "sample.geojsons",
     "topojson": "sample.topojson", "gpkg": "sample.gpkg", "gpkg-tiles": "sample.gpkg",
+    "raster-tones": "codex-lighthouse.png",
 }
+# Gallery card titles for sample keys whose format row has no matching extension token.
+SAMPLE_TITLES = {"raster-tones": "PNG (Codex image, 8 tones)"}
+# The home page's image-to-SVG section shows this sample's source PNG, copied
+# beside its SVG, next to the trace. The command is the one make_samples.py runs.
+SHOWCASE_SAMPLE = "raster-tones"
+SHOWCASE_PNG = "source.png"
+SHOWCASE_COMMAND = "docsvg codex-lighthouse.png --output out --raster-tones 8"
 
 ICON = ("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E"
         "%3Crect width='100' height='100' rx='20' fill='%233454d1'/%3E%3Ctext x='50' y='62' "
@@ -256,7 +264,9 @@ class Page:
                     if key in seen:
                         continue
                     seen.add(key)
-                    if len(keys) == 1:
+                    if key in SAMPLE_TITLES:
+                        title = SAMPLE_TITLES[key]
+                    elif len(keys) == 1:
                         title = item["ext"].split()[0]
                     else:
                         title = tokens[i] if i < len(tokens) else key
@@ -278,6 +288,36 @@ class Page:
                 f'<div class="gallery-body"><h3>{e(title)}</h3>'
                 f'<div class="ext-tag">{e(cat["name"][self.lang])}</div>'
                 f'<div class="gallery-links">{links}</div></div></div>')
+
+    def image_to_svg(self):
+        """Before/after of the Codex sample: the PNG next to the SVG docsvg traced from it."""
+        t = self.s["home"]["imageToSvg"]
+        folder = f"{self.prefix}assets/samples/{SHOWCASE_SAMPLE}/"
+        png, svg = folder + SHOWCASE_PNG, folder + "page-0001.svg"
+
+        def panel(src, label, meta, cls):
+            return (f'<figure class="trace-panel {cls}"><div class="trace-frame">'
+                    f'<img src="{src}" alt="{e(label)}" width="512" height="512" loading="lazy" decoding="async" /></div>'
+                    f"<figcaption><b>{e(label)}</b><span>{e(meta)}</span></figcaption></figure>")
+
+        def zoom(src, label, cls):
+            return (f'<figure class="trace-zoom {cls}"><div class="zoom-frame" aria-hidden="true">'
+                    f'<img src="{src}" alt="" width="512" height="512" loading="lazy" decoding="async" /></div>'
+                    f"<figcaption>{e(label)}</figcaption></figure>")
+
+        links = self.link_list([
+            {"href": f"assets/samples/{SHOWCASE_SAMPLE}/page-0001.svg", "label": t["svgLink"]},
+            {"href": REPO_RAW + SAMPLE_SOURCE_FILES[SHOWCASE_SAMPLE], "label": t["sourceLink"]},
+            {"href": "reference.html#cli", "label": t["optionsLink"]},
+        ])
+        return (f'<div class="trace-compare">{panel(png, t["beforeLabel"], t["beforeMeta"], "is-raster")}'
+                f'{panel(svg, t["afterLabel"], t["afterMeta"], "is-vector")}</div>'
+                f'<h3 class="trace-subhead">{e(t["zoomTitle"])}</h3>'
+                f'<div class="trace-zooms">{zoom(png, t["zoomBefore"], "is-raster")}'
+                f'{zoom(svg, t["zoomAfter"], "is-vector")}</div>'
+                f'<div class="usage-snippet trace-command"><h3>{e(t["commandCaption"])}<span class="lang-tag">sh</span></h3>'
+                f"<pre><code>{e(SHOWCASE_COMMAND)}</code></pre></div>"
+                f'<p class="trace-note">{e(t["note"])}</p>{links}')
 
     def tier_legend(self):
         chips = "".join(
@@ -322,6 +362,8 @@ class Page:
 <div class="hero-ctas">{self.link('start.html', hero['ctaPrimary'], 'btn primary')}{self.link('formats.html', hero['ctaSecondary'], 'btn')}{self.link('samples.html', hero['ctaTertiary'], 'btn')}</div>
 <div class="stats">{stat_html}</div>
 </header>"""]
+        out.append(section("image-to-svg", h["imageToSvg"]["title"], h["imageToSvg"]["description"],
+                           self.image_to_svg()))
         out.append(section("why", h["why"]["title"], h["why"]["description"],
                            '<div class="usecases">' + "".join(self.card(i) for i in h["why"]["items"]) + "</div>"))
         out.append(section("use-cases", h["useCases"]["title"], h["useCases"]["description"],
@@ -548,6 +590,8 @@ def outputs():
     files[SITE / "sitemap.xml"] = sitemap()
     for lang, name in MD_FILES.items():
         files[ROOT / name] = reference_markdown(content, lang)
+    source = ROOT / "samples/source" / SAMPLE_SOURCE_FILES[SHOWCASE_SAMPLE]
+    files[SITE / "assets/samples" / SHOWCASE_SAMPLE / SHOWCASE_PNG] = source.read_bytes()
     return files
 
 
@@ -557,14 +601,15 @@ def main():
     args = parser.parse_args()
     stale = []
     for path, text in outputs().items():
-        current = path.read_text(encoding="utf-8") if path.exists() else None
-        if current == text:
+        data = text if isinstance(text, bytes) else text.encode("utf-8")
+        current = path.read_bytes() if path.exists() else None
+        if current == data:
             continue
         if args.check:
             stale.append(path.relative_to(ROOT))
         else:
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text, encoding="utf-8")
+            path.write_bytes(data)
             print(f"wrote {path.relative_to(ROOT)}")
     if stale:
         print("Out of date (run python3 scripts/build-site.py):", *stale, sep="\n  ", file=sys.stderr)

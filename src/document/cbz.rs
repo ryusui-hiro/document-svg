@@ -50,11 +50,15 @@ pub(crate) fn convert(
     let mut total_image_name_bytes = 0usize;
     for index in 0..archive.len() {
         let entry = archive.by_index(index)?;
-        if entry.is_dir() || entry.is_symlink() || !is_comic_image_filename(entry.name()) {
+        if entry.is_dir() || entry.is_symlink() {
+            continue;
+        }
+        let name = entry.name()?;
+        if !is_comic_image_filename(&name) {
             continue;
         }
         total_image_name_bytes = total_image_name_bytes
-            .checked_add(entry.name().len())
+            .checked_add(name.len())
             .ok_or_else(|| Error::LimitExceeded("CBZ image name size overflowed".into()))?;
         if total_image_name_bytes > MAX_CBZ_IMAGE_NAME_BYTES {
             return Err(Error::LimitExceeded(format!(
@@ -63,7 +67,7 @@ pub(crate) fn convert(
         }
         image_entries.push(ImageEntry {
             index,
-            name: entry.name().to_owned(),
+            name: name.into_owned(),
             size: entry.size(),
         });
         if image_entries.len() > options.max_pages {

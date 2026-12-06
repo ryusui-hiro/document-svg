@@ -3547,3 +3547,56 @@ test('previews Siemens JT header metadata safely through Node.js API', async () 
   assert.equal(report.sourceFormat, 'jt')
   assert.equal(report.pageCount, 1)
 })
+
+async function softDiscPgm(size = 48) {
+  // A gray disc with a soft edge, so tracing it needs more than two tones.
+  const header = Buffer.from(`P5\n${size} ${size}\n255\n`, 'ascii')
+  const pixels = Buffer.alloc(size * size)
+  const centre = (size - 1) / 2
+  for (let index = 0; index < size * size; index += 1) {
+    const distance = Math.hypot((index % size) - centre, Math.floor(index / size) - centre)
+    pixels[index] = Math.floor(255 * Math.min(1, Math.max(0, (distance - 12) / 6)))
+  }
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'docsvg-tones-'))
+  const input = path.join(directory, 'disc.pgm')
+  await writeFile(input, Buffer.concat([header, pixels]))
+  return { directory, input }
+}
+
+function distinctFills(svg) {
+  return new Set(svg.match(/fill="#[0-9A-Fa-f]{6}"/g) ?? [])
+}
+
+test('rasterTones sets the gray levels of a trace through the Node.js API', async () => {
+  const { directory, input } = await softDiscPgm()
+  const blackAndWhite = await preview(input, { rasterTones: 1 })
+  for (const fill of distinctFills(blackAndWhite.pages[0].svg)) {
+    assert.ok(['fill="#000000"', 'fill="#FFFFFF"'].includes(fill), fill)
+  }
+  const report = await convert(input, path.join(directory, 'tones'), { rasterTones: 8 })
+  const svg = await readFile(path.join(directory, 'tones', report.pages[0].svg), 'utf8')
+  assert.ok(distinctFills(svg).size > 2)
+})
+
+test('rasterFidelity high traces more closely and rejects unknown names', async () => {
+  const { directory, input } = await softDiscPgm()
+  const standard = await preview(input, { rasterFidelity: 'standard' })
+  const high = await preview(input, { rasterFidelity: 'high' })
+  assert.ok(high.pages[0].svg.length > standard.pages[0].svg.length)
+  // Option errors are raised before the conversion task starts.
+  await assert.rejects(
+    async () => convert(input, path.join(directory, 'rejected'), { rasterFidelity: 'highest' }),
+    /standard/,
+  )
+})
+
+test('svgz writes gzip-compressed pages through the Node.js API', async () => {
+  const { gunzipSync } = require('node:zlib')
+  const { directory, input } = await softDiscPgm()
+  const output = path.join(directory, 'svgz')
+  const report = await convert(input, output, { svgz: true })
+  assert.match(report.pages[0].svg, /\.svgz$/)
+  const svg = gunzipSync(await readFile(path.join(output, report.pages[0].svg))).toString('utf8')
+  assert.match(svg, /^<\?xml/)
+  assert.match(svg, /<\/svg>\s*$/)
+})

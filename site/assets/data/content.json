@@ -55,6 +55,22 @@
           "ctaSecondary": "Check if your file works",
           "ctaTertiary": "See real results"
         },
+        "imageToSvg": {
+          "title": "Turn a picture into an SVG",
+          "description": "docsvg traces PNG, JPEG, BMP, GIF, WebP and TIFF images into SVG paths: it sorts the gray tones into a few levels and fits curves around each one. The result scales without blurring and can be edited as shapes.",
+          "beforeLabel": "Original image",
+          "beforeMeta": "PNG · 512 × 512 px · 0.2 MB",
+          "afterLabel": "SVG written by docsvg",
+          "afterMeta": "8 gray levels · vector paths · 1.8 MB",
+          "zoomTitle": "Zoomed in 5×",
+          "zoomBefore": "PNG: pixels",
+          "zoomAfter": "SVG: curves stay sharp",
+          "commandCaption": "The command that made it",
+          "note": "The illustration was generated with Codex (OpenAI image generation) for this sample; nothing in it is taken from an existing work. The SVG is an automatic trace, not a hand-drawn copy. Colour photos are traced in gray, and a busy image can make a large file.",
+          "svgLink": "Open the SVG",
+          "sourceLink": "Download the PNG",
+          "optionsLink": "Tracing options"
+        },
         "stats": {
           "formats": "formats it can open",
           "extensions": "file extensions recognized",
@@ -534,6 +550,21 @@
                     "Keep the draw.io source inside each SVG so it can be turned back into an editable diagram. Roughly doubles the size."
                   ],
                   [
+                    "--raster-tones N",
+                    "8",
+                    "Gray levels a traced raster image (PNG, JPEG, BMP, GIF, WebP, TIFF) is drawn with, from 1 (black and white) to 16. More levels follow shading more closely and make a larger file. Outlines are smooth sub-pixel curves; color is not kept."
+                  ],
+                  [
+                    "--raster-fidelity LEVEL",
+                    "standard",
+                    "How closely a traced raster image follows its source: standard, or high, which keeps every speck and fits outlines more than twice as tightly on a finer grid. High is about 1–2 dB closer to the source in a file about two thirds larger."
+                  ],
+                  [
+                    "--svgz",
+                    "off",
+                    "Write each page gzip-compressed as page-NNNN.svgz: the same SVG at about a third of the size for traced images. Not every viewer opens SVGZ; `docsvg transform page.svgz --output page.svg` gives the plain SVG back."
+                  ],
+                  [
                     "--stencils PATH",
                     "none",
                     "draw.io shape library files or folders to draw library shapes with. Without them, such shapes become labelled placeholders."
@@ -589,6 +620,11 @@
                   "What it does"
                 ],
                 "rows": [
+                  [
+                    "-o, --output FILE",
+                    "required",
+                    "Where to write. A name ending in .svgz is written gzip-compressed, and an SVGZ input is expanded first, so with no other option this converts between SVG and SVGZ without changing the SVG."
+                  ],
                   [
                     "--minify",
                     "off",
@@ -782,6 +818,21 @@
                     "embedDrawioSource",
                     "off",
                     "Keep the draw.io source inside each SVG so it can be turned back into an editable diagram. Roughly doubles the size."
+                  ],
+                  [
+                    "rasterTones",
+                    "8",
+                    "Gray levels a traced raster image (PNG, JPEG, BMP, GIF, WebP, TIFF) is drawn with, from 1 (black and white) to 16. More levels follow shading more closely and make a larger file. Outlines are smooth sub-pixel curves; color is not kept."
+                  ],
+                  [
+                    "rasterFidelity",
+                    "'standard'",
+                    "How closely a traced raster image follows its source: standard, or high, which keeps every speck and fits outlines more than twice as tightly on a finer grid. High is about 1–2 dB closer to the source in a file about two thirds larger."
+                  ],
+                  [
+                    "svgz",
+                    "off",
+                    "convert() only. Write each page gzip-compressed as page-NNNN.svgz: the same SVG at about a third of the size for traced images. Not every viewer opens SVGZ."
                   ],
                   [
                     "stencilPaths",
@@ -998,6 +1049,21 @@
                     "Keep the draw.io source inside each SVG so it can be turned back into an editable diagram. Roughly doubles the size."
                   ],
                   [
+                    "raster_tones",
+                    "8",
+                    "Gray levels a traced raster image (PNG, JPEG, BMP, GIF, WebP, TIFF) is drawn with, from 1 (black and white) to 16. More levels follow shading more closely and make a larger file. Outlines are smooth sub-pixel curves; color is not kept."
+                  ],
+                  [
+                    "raster_fidelity",
+                    "\"standard\"",
+                    "How closely a traced raster image follows its source: standard, or high, which keeps every speck and fits outlines more than twice as tightly on a finer grid. High is about 1–2 dB closer to the source in a file about two thirds larger."
+                  ],
+                  [
+                    "svgz",
+                    "off",
+                    "convert() only. Write each page gzip-compressed as page-NNNN.svgz: the same SVG at about a third of the size for traced images. Not every viewer opens SVGZ."
+                  ],
+                  [
                     "stencil_paths",
                     "none",
                     "draw.io shape library files or folders to draw library shapes with. Without them, such shapes become labelled placeholders."
@@ -1074,6 +1140,11 @@
                     "transform_svg(&bytes, &TransformOptions)",
                     "Result<Vec<u8>>",
                     "Tidy an SVG (the CLI's transform)."
+                  ],
+                  [
+                    "svgz::compress(&svg) / svgz::decompress(&svgz, max_bytes)",
+                    "Result<Vec<u8>>",
+                    "Compress an SVG to SVGZ and expand it again, byte for byte; the expansion is bounded."
                   ]
                 ],
                 "codeColumns": [
@@ -1133,6 +1204,21 @@
                     "embed_drawio_source",
                     "off",
                     "Keep the draw.io source inside each SVG so it can be turned back into an editable diagram. Roughly doubles the size."
+                  ],
+                  [
+                    "raster_tones",
+                    "8",
+                    "Gray levels a traced raster image (PNG, JPEG, BMP, GIF, WebP, TIFF) is drawn with, from 1 (black and white) to 16. More levels follow shading more closely and make a larger file. Outlines are smooth sub-pixel curves; color is not kept."
+                  ],
+                  [
+                    "raster_fidelity",
+                    "RasterFidelity::Standard",
+                    "How closely a traced raster image follows its source: RasterFidelity::Standard, or RasterFidelity::High, which keeps every speck and fits outlines more than twice as tightly on a finer grid. High is about 1–2 dB closer to the source in a file about two thirds larger."
+                  ],
+                  [
+                    "svgz",
+                    "off",
+                    "convert_path only. Write each page gzip-compressed as page-NNNN.svgz; svgz::decompress gives the SVG back."
                   ],
                   [
                     "stencil_paths",
@@ -1511,6 +1597,22 @@
           "ctaPrimary": "はじめる",
           "ctaSecondary": "自分のファイルが使えるか調べる",
           "ctaTertiary": "変換の見本を見る"
+        },
+        "imageToSvg": {
+          "title": "画像をSVGにする",
+          "description": "docsvg は PNG、JPEG、BMP、GIF、WebP、TIFF の画像を SVG のパスに描き直します。濃淡をいくつかの階調に分け、それぞれの輪郭を曲線でなぞります。拡大してもぼやけず、図形として編集できます。",
+          "beforeLabel": "元の画像",
+          "beforeMeta": "PNG・512 × 512 px・0.2 MB",
+          "afterLabel": "docsvg が書き出した SVG",
+          "afterMeta": "8階調・ベクターのパス・1.8 MB",
+          "zoomTitle": "5倍に拡大",
+          "zoomBefore": "PNG：画素が見える",
+          "zoomAfter": "SVG：線がぼやけない",
+          "commandCaption": "このSVGを作ったコマンド",
+          "note": "元の絵はこのサンプルのために Codex（OpenAI の画像生成）で作ったもので、既存の作品は使っていません。SVG は自動でなぞった結果で、人の手で描き直したものではありません。カラー写真はグレーの階調でなぞります。細かい絵ほどファイルは大きくなります。",
+          "svgLink": "SVGを開く",
+          "sourceLink": "PNGをダウンロード",
+          "optionsLink": "なぞり方のオプション"
         },
         "stats": {
           "formats": "開ける形式",
@@ -1991,6 +2093,21 @@
                     "draw.io の元データを各SVGに残し、あとで編集できる図に戻せるようにします。サイズはおよそ2倍になります。"
                   ],
                   [
+                    "--raster-tones N",
+                    "8",
+                    "ラスター画像（PNG・JPEG・BMP・GIF・WebP・TIFF）をトレースするときの濃さの段数。1（白黒）から16まで。増やすほど陰影に忠実になり、ファイルは大きくなります。輪郭はピクセル以下の精度のなめらかな曲線になります。色は残りません。"
+                  ],
+                  [
+                    "--raster-fidelity LEVEL",
+                    "standard",
+                    "トレースした画像を元画像にどこまで近づけるか。standard か high。high は斑点をすべて残し、輪郭を2倍以上細かい精度で、より細かい座標の刻みで書き出します。元画像との差は1〜2 dBほど縮まり、ファイルはおよそ1.7倍になります。"
+                  ],
+                  [
+                    "--svgz",
+                    "オフ",
+                    "各ページをgzip圧縮した page-NNNN.svgz として書き出します。中身は同じSVGで、トレースした画像ではおよそ3分の1のサイズになります。SVGZを開けないソフトもあります。`docsvg transform page.svgz --output page.svg` で元のSVGに戻せます。"
+                  ],
+                  [
                     "--stencils PATH",
                     "なし",
                     "draw.io の図形ライブラリのファイルやフォルダ。指定しないと、ライブラリの図形はラベル付きの仮の形になります。"
@@ -2046,6 +2163,11 @@
                   "意味"
                 ],
                 "rows": [
+                  [
+                    "-o, --output FILE",
+                    "必須",
+                    "書き出し先。名前が .svgz で終わるとgzip圧縮して書き出します。SVGZの入力は展開してから処理するので、ほかのオプションを付けなければ、SVGの中身を変えずにSVGとSVGZを相互に変換できます。"
+                  ],
                   [
                     "--minify",
                     "オフ",
@@ -2239,6 +2361,21 @@
                     "embedDrawioSource",
                     "オフ",
                     "draw.io の元データを各SVGに残し、あとで編集できる図に戻せるようにします。サイズはおよそ2倍になります。"
+                  ],
+                  [
+                    "rasterTones",
+                    "8",
+                    "ラスター画像（PNG・JPEG・BMP・GIF・WebP・TIFF）をトレースするときの濃さの段数。1（白黒）から16まで。増やすほど陰影に忠実になり、ファイルは大きくなります。輪郭はピクセル以下の精度のなめらかな曲線になります。色は残りません。"
+                  ],
+                  [
+                    "rasterFidelity",
+                    "'standard'",
+                    "トレースした画像を元画像にどこまで近づけるか。standard か high。high は斑点をすべて残し、輪郭を2倍以上細かい精度で、より細かい座標の刻みで書き出します。元画像との差は1〜2 dBほど縮まり、ファイルはおよそ1.7倍になります。"
+                  ],
+                  [
+                    "svgz",
+                    "オフ",
+                    "convert() のみ。各ページをgzip圧縮した page-NNNN.svgz として書き出します。中身は同じSVGで、トレースした画像ではおよそ3分の1のサイズになります。SVGZを開けないソフトもあります。"
                   ],
                   [
                     "stencilPaths",
@@ -2455,6 +2592,21 @@
                     "draw.io の元データを各SVGに残し、あとで編集できる図に戻せるようにします。サイズはおよそ2倍になります。"
                   ],
                   [
+                    "raster_tones",
+                    "8",
+                    "ラスター画像（PNG・JPEG・BMP・GIF・WebP・TIFF）をトレースするときの濃さの段数。1（白黒）から16まで。増やすほど陰影に忠実になり、ファイルは大きくなります。輪郭はピクセル以下の精度のなめらかな曲線になります。色は残りません。"
+                  ],
+                  [
+                    "raster_fidelity",
+                    "\"standard\"",
+                    "トレースした画像を元画像にどこまで近づけるか。standard か high。high は斑点をすべて残し、輪郭を2倍以上細かい精度で、より細かい座標の刻みで書き出します。元画像との差は1〜2 dBほど縮まり、ファイルはおよそ1.7倍になります。"
+                  ],
+                  [
+                    "svgz",
+                    "オフ",
+                    "convert() のみ。各ページをgzip圧縮した page-NNNN.svgz として書き出します。中身は同じSVGで、トレースした画像ではおよそ3分の1のサイズになります。SVGZを開けないソフトもあります。"
+                  ],
+                  [
                     "stencil_paths",
                     "なし",
                     "draw.io の図形ライブラリのファイルやフォルダ。指定しないと、ライブラリの図形はラベル付きの仮の形になります。"
@@ -2531,6 +2683,11 @@
                     "transform_svg(&bytes, &TransformOptions)",
                     "Result<Vec<u8>>",
                     "SVGを整えます（コマンドの transform と同じ）。"
+                  ],
+                  [
+                    "svgz::compress(&svg) / svgz::decompress(&svgz, max_bytes)",
+                    "Result<Vec<u8>>",
+                    "SVGをSVGZに圧縮し、1バイトも変えずに元に戻します。展開サイズには上限を付けます。"
                   ]
                 ],
                 "codeColumns": [
@@ -2590,6 +2747,21 @@
                     "embed_drawio_source",
                     "オフ",
                     "draw.io の元データを各SVGに残し、あとで編集できる図に戻せるようにします。サイズはおよそ2倍になります。"
+                  ],
+                  [
+                    "raster_tones",
+                    "8",
+                    "ラスター画像（PNG・JPEG・BMP・GIF・WebP・TIFF）をトレースするときの濃さの段数。1（白黒）から16まで。増やすほど陰影に忠実になり、ファイルは大きくなります。輪郭はピクセル以下の精度のなめらかな曲線になります。色は残りません。"
+                  ],
+                  [
+                    "raster_fidelity",
+                    "RasterFidelity::Standard",
+                    "トレースした画像を元画像にどこまで近づけるか。RasterFidelity::Standard か RasterFidelity::High。High は斑点をすべて残し、輪郭を2倍以上細かい精度で、より細かい座標の刻みで書き出します。元画像との差は1〜2 dBほど縮まり、ファイルはおよそ1.7倍になります。"
+                  ],
+                  [
+                    "svgz",
+                    "オフ",
+                    "convert_path のみ。各ページをgzip圧縮した page-NNNN.svgz として書き出します。svgz::decompress でSVGに戻せます。"
                   ],
                   [
                     "stencil_paths",
@@ -2968,6 +3140,22 @@
           "ctaPrimary": "快速开始",
           "ctaSecondary": "查查你的文件能不能用",
           "ctaTertiary": "看看转换效果"
+        },
+        "imageToSvg": {
+          "title": "把图片变成 SVG",
+          "description": "docsvg 可以把 PNG、JPEG、BMP、GIF、WebP 和 TIFF 图片描摹成 SVG 路径：先把灰度分成若干层级，再用曲线勾出每一层的轮廓。放大不会模糊，也可以当作图形编辑。",
+          "beforeLabel": "原始图片",
+          "beforeMeta": "PNG · 512 × 512 px · 0.2 MB",
+          "afterLabel": "docsvg 输出的 SVG",
+          "afterMeta": "8 级灰度 · 矢量路径 · 1.8 MB",
+          "zoomTitle": "放大 5 倍",
+          "zoomBefore": "PNG：可以看到像素",
+          "zoomAfter": "SVG：线条依然清晰",
+          "commandCaption": "生成这张 SVG 的命令",
+          "note": "这幅插图是为本示例用 Codex（OpenAI 图像生成）生成的，没有使用任何现有作品。SVG 是自动描摹的结果，并非手工重绘。彩色照片会按灰度描摹；画面越细致，文件越大。",
+          "svgLink": "打开 SVG",
+          "sourceLink": "下载 PNG",
+          "optionsLink": "描摹选项"
         },
         "stats": {
           "formats": "可打开的格式",
@@ -3448,6 +3636,21 @@
                     "在每个 SVG 中保留 draw.io 源数据，之后可以还原成可编辑的图。文件大约会变成两倍大。"
                   ],
                   [
+                    "--raster-tones N",
+                    "8",
+                    "描摹栅格图像（PNG、JPEG、BMP、GIF、WebP、TIFF）时使用的灰度层数，1（黑白）到 16。层数越多越接近原图的明暗，文件也越大。轮廓是亚像素精度的平滑曲线；不保留颜色。"
+                  ],
+                  [
+                    "--raster-fidelity LEVEL",
+                    "standard",
+                    "描摹图像与原图的贴合程度：standard 或 high。high 保留所有斑点，并在更细的坐标网格上以两倍以上的精度拟合轮廓，与原图的差距缩小约 1–2 dB，文件约为 1.7 倍大。"
+                  ],
+                  [
+                    "--svgz",
+                    "关闭",
+                    "把每一页以 gzip 压缩写成 page-NNNN.svgz：内容是同一份 SVG，描摹图像时大约只有三分之一大小。并非所有查看器都能打开 SVGZ；`docsvg transform page.svgz --output page.svg` 可还原为普通 SVG。"
+                  ],
+                  [
                     "--stencils PATH",
                     "无",
                     "用于绘制图形库形状的 draw.io 图形库文件或文件夹。不指定时，这类形状会显示为带标签的占位图形。"
@@ -3503,6 +3706,11 @@
                   "作用"
                 ],
                 "rows": [
+                  [
+                    "-o, --output FILE",
+                    "必填",
+                    "输出位置。文件名以 .svgz 结尾时以 gzip 压缩写出；SVGZ 输入会先解压，因此不加其他选项时可以在 SVG 与 SVGZ 之间互相转换而不改动 SVG 内容。"
+                  ],
                   [
                     "--minify",
                     "关闭",
@@ -3696,6 +3904,21 @@
                     "embedDrawioSource",
                     "关闭",
                     "在每个 SVG 中保留 draw.io 源数据，之后可以还原成可编辑的图。文件大约会变成两倍大。"
+                  ],
+                  [
+                    "rasterTones",
+                    "8",
+                    "描摹栅格图像（PNG、JPEG、BMP、GIF、WebP、TIFF）时使用的灰度层数，1（黑白）到 16。层数越多越接近原图的明暗，文件也越大。轮廓是亚像素精度的平滑曲线；不保留颜色。"
+                  ],
+                  [
+                    "rasterFidelity",
+                    "'standard'",
+                    "描摹图像与原图的贴合程度：standard 或 high。high 保留所有斑点，并在更细的坐标网格上以两倍以上的精度拟合轮廓，与原图的差距缩小约 1–2 dB，文件约为 1.7 倍大。"
+                  ],
+                  [
+                    "svgz",
+                    "关闭",
+                    "仅 convert()。把每一页以 gzip 压缩写成 page-NNNN.svgz：内容是同一份 SVG，描摹图像时大约只有三分之一大小。并非所有查看器都能打开 SVGZ。"
                   ],
                   [
                     "stencilPaths",
@@ -3912,6 +4135,21 @@
                     "在每个 SVG 中保留 draw.io 源数据，之后可以还原成可编辑的图。文件大约会变成两倍大。"
                   ],
                   [
+                    "raster_tones",
+                    "8",
+                    "描摹栅格图像（PNG、JPEG、BMP、GIF、WebP、TIFF）时使用的灰度层数，1（黑白）到 16。层数越多越接近原图的明暗，文件也越大。轮廓是亚像素精度的平滑曲线；不保留颜色。"
+                  ],
+                  [
+                    "raster_fidelity",
+                    "\"standard\"",
+                    "描摹图像与原图的贴合程度：standard 或 high。high 保留所有斑点，并在更细的坐标网格上以两倍以上的精度拟合轮廓，与原图的差距缩小约 1–2 dB，文件约为 1.7 倍大。"
+                  ],
+                  [
+                    "svgz",
+                    "关闭",
+                    "仅 convert()。把每一页以 gzip 压缩写成 page-NNNN.svgz：内容是同一份 SVG，描摹图像时大约只有三分之一大小。并非所有查看器都能打开 SVGZ。"
+                  ],
+                  [
                     "stencil_paths",
                     "无",
                     "用于绘制图形库形状的 draw.io 图形库文件或文件夹。不指定时，这类形状会显示为带标签的占位图形。"
@@ -3988,6 +4226,11 @@
                     "transform_svg(&bytes, &TransformOptions)",
                     "Result<Vec<u8>>",
                     "整理 SVG（即命令行的 transform）。"
+                  ],
+                  [
+                    "svgz::compress(&svg) / svgz::decompress(&svgz, max_bytes)",
+                    "Result<Vec<u8>>",
+                    "把 SVG 压缩为 SVGZ，并逐字节还原；解压大小有上限。"
                   ]
                 ],
                 "codeColumns": [
@@ -4047,6 +4290,21 @@
                     "embed_drawio_source",
                     "关闭",
                     "在每个 SVG 中保留 draw.io 源数据，之后可以还原成可编辑的图。文件大约会变成两倍大。"
+                  ],
+                  [
+                    "raster_tones",
+                    "8",
+                    "描摹栅格图像（PNG、JPEG、BMP、GIF、WebP、TIFF）时使用的灰度层数，1（黑白）到 16。层数越多越接近原图的明暗，文件也越大。轮廓是亚像素精度的平滑曲线；不保留颜色。"
+                  ],
+                  [
+                    "raster_fidelity",
+                    "RasterFidelity::Standard",
+                    "描摹图像与原图的贴合程度：RasterFidelity::Standard 或 RasterFidelity::High。High 保留所有斑点，并在更细的坐标网格上以两倍以上的精度拟合轮廓，与原图的差距缩小约 1–2 dB，文件约为 1.7 倍大。"
+                  ],
+                  [
+                    "svgz",
+                    "关闭",
+                    "仅 convert_path。把每一页以 gzip 压缩写成 page-NNNN.svgz；svgz::decompress 可还原为 SVG。"
                   ],
                   [
                     "stencil_paths",

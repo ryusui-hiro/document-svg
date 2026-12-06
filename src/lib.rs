@@ -36,6 +36,7 @@ mod pdf_base14;
 pub mod qr;
 mod reverse;
 pub mod svg;
+pub mod svgz;
 pub mod table;
 pub mod transform;
 pub mod vectorize;
@@ -56,3 +57,4 @@ pub use reverse::svg_to_document as svg_to_openxml;
 #[cfg(not(target_arch = "wasm32"))]
 pub use reverse::{ReverseFormat, ReverseOptions, ReverseReport, svg_to_document};
 pub use transform::{TransformOptions, transform_svg};
+pub use vectorize::RasterFidelity;
