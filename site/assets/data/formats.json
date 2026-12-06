@@ -2987,9 +2987,9 @@
           "reverse": "A",
           "sample": "raster",
           "note": {
-            "en": "Forward: bounded PNG/JPEG/BMP/GIF/WebP decoding, grayscale thresholding, and contour vector tracing with a 20-million-pixel, 100,000-pixel-side, and 500,000-span limit; animated GIF/WebP uses its first frame with a warning. CMYK JPEG uses an unprofiled color approximation; 16-bit lossless JPEG is reduced with a warning. Reverse: one SVG page becomes a deterministic PNG or WebP raster via `resvg` and `image-webp`.",
-            "ja": "変換: PNG/JPEG/BMP/GIF/WebPを上限内でdecodeし、グレースケール閾値処理と輪郭vectorize（最大2,000万画素、1辺10万px、500,000 span）。animated GIF/WebPは先頭frameのみ使用してwarning。CMYK JPEGはprofileなしで近似、16-bit lossless JPEGはwarning付きで縮小。逆変換: 1ページのSVGを`resvg`および`image-webp`で決定的なPNGまたはWebPにラスタライズ。",
-            "zh": "正向：有界解码 PNG/JPEG/BMP/GIF/WebP，再进行灰度阈值化和轮廓矢量描摹；限制为 2000 万像素、单边 100,000 像素和 500,000 个轮廓段。动画 GIF/WebP 使用首帧并发出警告。CMYK JPEG 不应用配置文件并采用近似转换；16 位无损 JPEG 缩减位深并发出警告。反向：通过 `resvg` 与 `image-webp` 将单页 SVG 确定性地光栅化为 PNG 或 WebP。"
+            "en": "Forward: bounded PNG/JPEG/BMP/GIF/WebP decoding, then grayscale tracing as stacked flat-gray layers: `--raster-tones N` bands (1–16, default 8; 1 is black and white) fitted to the image's histogram, each outlined by sub-pixel iso-contours fitted with Bézier curves. Faint specks a few pixels across are dropped as scan noise. Color is not kept. Images with exactly two pixel values are traced pixel-exactly. Limits: 20 million pixels, 100,000 pixels per side, 8 million contour vertices and 1,000,000 path commands, past which the level count is halved with a warning; `--raster-fidelity high` traces more closely in a file about two thirds larger, and `--svgz` writes the page at about a third of the size; animated GIF/WebP uses its first frame with a warning. CMYK JPEG uses an unprofiled color approximation; 16-bit lossless JPEG is reduced with a warning. Reverse: one SVG page becomes a deterministic PNG or WebP raster via `resvg` and `image-webp`.",
+            "ja": "変換: PNG/JPEG/BMP/GIF/WebPを上限内でdecodeし、グレースケールを平らなグレーの層の重ね合わせとしてトレース。濃さを濃度分布に合わせて`--raster-tones N`段（1〜16、既定8、1は白黒）に分け、各段の輪郭をピクセル以下の精度の等値線として追跡してベジェ曲線で近似する。数ピクセルの薄い斑点はスキャンのノイズとして捨てる。色は残らない。画素値が2種類だけの画像はピクセル単位で正確にトレース（最大2,000万画素、1辺10万px、輪郭頂点800万、path command 1,000,000。超えた場合は段数を半分にして警告）。`--raster-fidelity high`でより忠実に（ファイルはおよそ1.7倍）、`--svgz`でおよそ3分の1のサイズで書き出せる。animated GIF/WebPは先頭frameのみ使用してwarning。CMYK JPEGはprofileなしで近似、16-bit lossless JPEGはwarning付きで縮小。逆変換: 1ページのSVGを`resvg`および`image-webp`で決定的なPNGまたはWebPにラスタライズ。",
+            "zh": "正向：有界解码 PNG/JPEG/BMP/GIF/WebP，再把灰度描摹为层叠的平坦灰色层：按图像直方图把亮度分成 `--raster-tones N` 段（1–16，默认 8；1 为黑白），每段的轮廓以亚像素精度追踪等值线并用贝塞尔曲线拟合。几个像素大小的浅淡斑点作为扫描噪声舍弃。不保留颜色。只有两种像素值的图像按像素精确描摹。限制为 2000 万像素、单边 100,000 像素、800 万个轮廓顶点和 1,000,000 条路径命令，超出时层数减半并发出警告。`--raster-fidelity high` 描摹得更贴近原图（文件约 1.7 倍大），`--svgz` 可把页面写成约三分之一大小。动画 GIF/WebP 使用首帧并发出警告。CMYK JPEG 不应用配置文件并采用近似转换；16 位无损 JPEG 缩减位深并发出警告。反向：通过 `resvg` 与 `image-webp` 将单页 SVG 确定性地光栅化为 PNG 或 WebP。"
           }
         },
         {
@@ -3064,9 +3064,9 @@
           "reverse": "A",
           "sample": null,
           "note": {
-            "en": "Reads SVG and gzip-compressed SVGZ with compressed/decompressed byte limits. `docsvg transform`: minification, monochrome styling, responsive scaling.",
-            "ja": "SVGとgzip圧縮SVGZを圧縮/展開後byte上限付きで読込。`docsvg transform`: 最小化、モノクロスタイリング、レスポンシブスケーリング。",
-            "zh": "读取SVG和带压缩/解压字节上限的gzip SVGZ。`docsvg transform`：压缩最小化、单色化样式、响应式缩放。"
+            "en": "Reads SVG and gzip-compressed SVGZ with compressed/decompressed byte limits. `docsvg transform`: minification, monochrome styling, responsive scaling, and conversion between SVG and SVGZ without changing the SVG. `--svgz` writes pages as SVGZ; `reverse` reads SVGZ pages.",
+            "ja": "SVGとgzip圧縮SVGZを圧縮/展開後byte上限付きで読込。`docsvg transform`: 最小化、モノクロスタイリング、レスポンシブスケーリング、SVGの中身を変えないSVG/SVGZの相互変換。`--svgz`でページをSVGZで書き出し、`reverse`はSVGZのページも読込。",
+            "zh": "读取SVG和带压缩/解压字节上限的gzip SVGZ。`docsvg transform`：压缩最小化、单色化样式、响应式缩放，以及不改动内容的 SVG/SVGZ 互转。`--svgz` 把页面写成 SVGZ；`reverse` 也读取 SVGZ 页面。"
           }
         }
       ]
