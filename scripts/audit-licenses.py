@@ -124,11 +124,11 @@ def license_files(package):
                 raise ValueError(f'upstream {filename} requires manual review')
             notices.append((url, text))
     if not notices and package['name'] == 'rsqlite-vfs':
-        if package['version'] != '0.1.1' or package.get('license') != 'MIT':
+        if package['version'] != '0.2.0' or package.get('license') != 'MIT':
             raise ValueError('rsqlite-vfs: unreviewed version or license expression')
         vcs = json.loads((directory / '.cargo_vcs_info.json').read_text())
         commit = vcs['git']['sha1']
-        if commit != '1bb309784f25c401ddf95131dcde4c4cdad7aee7':
+        if commit != '3d8318430bacd7d6a1aafdf5b5e54fb0fee8d451':
             raise ValueError('rsqlite-vfs: unexpected upstream source revision')
         url = f'https://raw.githubusercontent.com/Spxg/sqlite-wasm-rs/{commit}/LICENSE'
         with urllib.request.urlopen(url, timeout=30) as response:

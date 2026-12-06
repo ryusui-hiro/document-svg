@@ -690,7 +690,7 @@ pub(crate) fn convert_ifczip(
     for index in 0..archive.len() {
         let entry = archive.by_index(index)?;
         names_bytes = names_bytes
-            .checked_add(entry.name().len())
+            .checked_add(entry.name_raw().len())
             .ok_or_else(|| Error::LimitExceeded("IfcZIP entry-name bytes overflowed".into()))?;
         if names_bytes > MAX_IFCZIP_NAME_BYTES {
             return Err(Error::LimitExceeded(format!(
@@ -705,7 +705,7 @@ pub(crate) fn convert_ifczip(
                 "IfcZIP declared expanded size exceeds {input_limit} bytes"
             )));
         }
-        let name = entry.name();
+        let name = entry.name()?;
         if !entry.is_dir()
             && !name.contains('/')
             && !name.contains('\\')

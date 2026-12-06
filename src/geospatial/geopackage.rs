@@ -92,7 +92,7 @@ pub(crate) fn convert(
     check_sidecar(path, "-wal", MAX_GPKG_WAL_BYTES)?;
     check_sidecar(path, "-shm", MAX_GPKG_SHM_BYTES)?;
 
-    let connection = Connection::open_with_flags(
+    let mut connection = Connection::open_with_flags(
         path,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )

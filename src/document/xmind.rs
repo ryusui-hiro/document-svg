@@ -36,7 +36,12 @@ pub(crate) fn looks_like_xmind_archive(path: &Path) -> bool {
         archive
             .by_index(index)
             .ok()
-            .map(|entry| matches!(entry.name(), "content.xml" | "content.json"))
+            .and_then(|entry| {
+                entry
+                    .name()
+                    .ok()
+                    .map(|name| matches!(name.as_ref(), "content.xml" | "content.json"))
+            })
             .unwrap_or(false)
     })
 }
@@ -250,7 +255,7 @@ fn visit_json_topic(
 
 fn find_entry(archive: &mut ZipArchive<Cursor<Vec<u8>>>, name: &str) -> Result<Option<usize>> {
     for index in 0..archive.len() {
-        if archive.by_index(index)?.name() == name {
+        if archive.by_index(index)?.name()? == name {
             return Ok(Some(index));
         }
     }

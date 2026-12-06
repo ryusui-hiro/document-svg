@@ -56,7 +56,10 @@ pub(crate) fn looks_like_archive(path: &Path) -> bool {
         let Ok(entry) = archive.by_index(index) else {
             return false;
         };
-        let name = entry.name().to_ascii_lowercase();
+        let Ok(name) = entry.name() else {
+            return false;
+        };
+        let name = name.to_ascii_lowercase();
         has_version |= name == "bcf.version";
         has_markup |= name.ends_with("markup.bcf");
         if has_version && has_markup {
@@ -122,7 +125,12 @@ pub(crate) fn convert(
         let mut entry = archive.by_index(index).map_err(|error| {
             Error::InvalidInput(format!("invalid BCFZIP entry {index}: {error}"))
         })?;
-        let name = entry.name().to_owned();
+        let name = entry
+            .name()
+            .map_err(|error| {
+                Error::InvalidInput(format!("invalid BCFZIP entry {index} name: {error}"))
+            })?
+            .into_owned();
         let lower = name.to_ascii_lowercase();
         if lower == "bcf.version" {
             has_version = true;

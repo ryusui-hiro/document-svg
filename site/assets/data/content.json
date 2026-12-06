@@ -55,6 +55,22 @@
           "ctaSecondary": "Check if your file works",
           "ctaTertiary": "See real results"
         },
+        "imageToSvg": {
+          "title": "Turn a picture into an SVG",
+          "description": "docsvg traces PNG, JPEG, BMP, GIF, WebP and TIFF images into SVG paths: it sorts the gray tones into a few levels and fits curves around each one. The result scales without blurring and can be edited as shapes.",
+          "beforeLabel": "Original image",
+          "beforeMeta": "PNG · 512 × 512 px · 0.2 MB",
+          "afterLabel": "SVG written by docsvg",
+          "afterMeta": "8 gray levels · vector paths · 1.8 MB",
+          "zoomTitle": "Zoomed in 5×",
+          "zoomBefore": "PNG: pixels",
+          "zoomAfter": "SVG: curves stay sharp",
+          "commandCaption": "The command that made it",
+          "note": "The illustration was generated with Codex (OpenAI image generation) for this sample; nothing in it is taken from an existing work. The SVG is an automatic trace, not a hand-drawn copy. Colour photos are traced in gray, and a busy image can make a large file.",
+          "svgLink": "Open the SVG",
+          "sourceLink": "Download the PNG",
+          "optionsLink": "Tracing options"
+        },
         "stats": {
           "formats": "formats it can open",
           "extensions": "file extensions recognized",
@@ -1582,6 +1598,22 @@
           "ctaSecondary": "自分のファイルが使えるか調べる",
           "ctaTertiary": "変換の見本を見る"
         },
+        "imageToSvg": {
+          "title": "画像をSVGにする",
+          "description": "docsvg は PNG、JPEG、BMP、GIF、WebP、TIFF の画像を SVG のパスに描き直します。濃淡をいくつかの階調に分け、それぞれの輪郭を曲線でなぞります。拡大してもぼやけず、図形として編集できます。",
+          "beforeLabel": "元の画像",
+          "beforeMeta": "PNG・512 × 512 px・0.2 MB",
+          "afterLabel": "docsvg が書き出した SVG",
+          "afterMeta": "8階調・ベクターのパス・1.8 MB",
+          "zoomTitle": "5倍に拡大",
+          "zoomBefore": "PNG：画素が見える",
+          "zoomAfter": "SVG：線がぼやけない",
+          "commandCaption": "このSVGを作ったコマンド",
+          "note": "元の絵はこのサンプルのために Codex（OpenAI の画像生成）で作ったもので、既存の作品は使っていません。SVG は自動でなぞった結果で、人の手で描き直したものではありません。カラー写真はグレーの階調でなぞります。細かい絵ほどファイルは大きくなります。",
+          "svgLink": "SVGを開く",
+          "sourceLink": "PNGをダウンロード",
+          "optionsLink": "なぞり方のオプション"
+        },
         "stats": {
           "formats": "開ける形式",
           "extensions": "認識する拡張子",
@@ -3108,6 +3140,22 @@
           "ctaPrimary": "快速开始",
           "ctaSecondary": "查查你的文件能不能用",
           "ctaTertiary": "看看转换效果"
+        },
+        "imageToSvg": {
+          "title": "把图片变成 SVG",
+          "description": "docsvg 可以把 PNG、JPEG、BMP、GIF、WebP 和 TIFF 图片描摹成 SVG 路径：先把灰度分成若干层级，再用曲线勾出每一层的轮廓。放大不会模糊，也可以当作图形编辑。",
+          "beforeLabel": "原始图片",
+          "beforeMeta": "PNG · 512 × 512 px · 0.2 MB",
+          "afterLabel": "docsvg 输出的 SVG",
+          "afterMeta": "8 级灰度 · 矢量路径 · 1.8 MB",
+          "zoomTitle": "放大 5 倍",
+          "zoomBefore": "PNG：可以看到像素",
+          "zoomAfter": "SVG：线条依然清晰",
+          "commandCaption": "生成这张 SVG 的命令",
+          "note": "这幅插图是为本示例用 Codex（OpenAI 图像生成）生成的，没有使用任何现有作品。SVG 是自动描摹的结果，并非手工重绘。彩色照片会按灰度描摹；画面越细致，文件越大。",
+          "svgLink": "打开 SVG",
+          "sourceLink": "下载 PNG",
+          "optionsLink": "描摹选项"
         },
         "stats": {
           "formats": "可打开的格式",

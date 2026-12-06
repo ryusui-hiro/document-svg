@@ -82,9 +82,9 @@ pub(crate) fn looks_like_archive(path: &Path) -> bool {
         archive
             .by_index(index)
             .ok()
-            .map(|entry| {
-                let name = entry.name().to_ascii_lowercase();
-                name == "manifest.xml" || name == "meta-inf/manifest.xml"
+            .and_then(|entry| {
+                let name = entry.name().ok()?.to_ascii_lowercase();
+                Some(name == "manifest.xml" || name == "meta-inf/manifest.xml")
             })
             .unwrap_or(false)
     })
@@ -115,7 +115,7 @@ pub(crate) fn convert(
     let mut manifest_name = None;
     for index in 0..archive.len() {
         let entry = archive.by_index(index)?;
-        let name = entry.name().to_owned();
+        let name = entry.name()?.into_owned();
         validate_entry_name(&name)?;
         let lower = name.to_ascii_lowercase();
         if lower == "manifest.xml" || lower == "meta-inf/manifest.xml" {
