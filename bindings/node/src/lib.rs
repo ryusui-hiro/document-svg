@@ -2,7 +2,7 @@ use std::fs;
 
 use document_svg::{
     ConversionReport as CoreConversionReport, ConvertOptions as CoreConvertOptions,
-    PageReport as CorePageReport, ReverseOptions as CoreReverseOptions,
+    PageReport as CorePageReport, RasterFidelity, ReverseOptions as CoreReverseOptions,
     ReverseReport as CoreReverseReport, SourceFormat,
 };
 use napi::bindgen_prelude::{AsyncTask, Result, Task};
@@ -37,6 +37,13 @@ pub struct ConvertOptions {
     pub jobs: Option<f64>,
     pub outline_embedded_pdf_text: Option<bool>,
     pub embed_drawio_source: Option<bool>,
+    /// Gray levels a traced raster image keeps, black included (1-16, default 8).
+    pub raster_tones: Option<f64>,
+    /// How closely a traced raster image follows its source: "standard"
+    /// (default) or "high", which is closer in a file about two thirds larger.
+    pub raster_fidelity: Option<String>,
+    /// Write each page gzip-compressed as page-NNNN.svgz (default false).
+    pub svgz: Option<bool>,
     pub stencil_paths: Option<Vec<String>>,
 }
 
@@ -72,6 +79,11 @@ pub struct PreviewOptions {
     pub jobs: Option<f64>,
     pub outline_embedded_pdf_text: Option<bool>,
     pub embed_drawio_source: Option<bool>,
+    /// Gray levels a traced raster image keeps, black included (1-16, default 8).
+    pub raster_tones: Option<f64>,
+    /// How closely a traced raster image follows its source: "standard"
+    /// (default) or "high", which is closer in a file about two thirds larger.
+    pub raster_fidelity: Option<String>,
     pub stencil_paths: Option<Vec<String>>,
     /// Maximum UTF-8 byte length of one returned SVG. Default: 64 MiB.
     pub max_svg_bytes: Option<f64>,
@@ -381,6 +393,15 @@ impl TryFrom<ConvertOptions> for CoreConvertOptions {
         if let Some(embed) = value.embed_drawio_source {
             options.embed_drawio_source = embed;
         }
+        if let Some(number) = value.raster_tones {
+            options.raster_tones = number_to_usize("rasterTones", number)?.clamp(1, 16) as u8;
+        }
+        if let Some(name) = value.raster_fidelity {
+            options.raster_fidelity = raster_fidelity(&name)?;
+        }
+        if let Some(svgz) = value.svgz {
+            options.svgz = svgz;
+        }
         if let Some(paths) = value.stencil_paths {
             options.stencil_paths = paths.into_iter().map(std::path::PathBuf::from).collect();
         }
@@ -435,6 +456,12 @@ impl TryFrom<PreviewOptions> for PreviewConfig {
         if let Some(embed) = value.embed_drawio_source {
             convert.embed_drawio_source = embed;
         }
+        if let Some(number) = value.raster_tones {
+            convert.raster_tones = number_to_usize("rasterTones", number)?.clamp(1, 16) as u8;
+        }
+        if let Some(name) = value.raster_fidelity {
+            convert.raster_fidelity = raster_fidelity(&name)?;
+        }
         if let Some(paths) = value.stencil_paths {
             convert.stencil_paths = paths.into_iter().map(std::path::PathBuf::from).collect();
         }
@@ -465,6 +492,18 @@ fn number_to_u64(name: &str, number: f64) -> Result<u64> {
         ));
     }
     Ok(number as u64)
+}
+
+fn raster_fidelity(name: &str) -> Result<RasterFidelity> {
+    RasterFidelity::from_name(name).ok_or_else(|| {
+        Error::new(
+            Status::InvalidArg,
+            format!(
+                "rasterFidelity must be one of {}",
+                RasterFidelity::NAMES.join(", ")
+            ),
+        )
+    })
 }
 
 fn number_to_usize(name: &str, number: f64) -> Result<usize> {
