@@ -2985,7 +2985,7 @@
           "ext": ".png .jpg .jpeg .bmp .gif .webp",
           "forward": "B",
           "reverse": "A",
-          "sample": "raster",
+          "sample": ["raster", "raster-tones"],
           "note": {
             "en": "Forward: bounded PNG/JPEG/BMP/GIF/WebP decoding, then grayscale tracing as stacked flat-gray layers: `--raster-tones N` bands (1–16, default 8; 1 is black and white) fitted to the image's histogram, each outlined by sub-pixel iso-contours fitted with Bézier curves. Faint specks a few pixels across are dropped as scan noise. Color is not kept. Images with exactly two pixel values are traced pixel-exactly. Limits: 20 million pixels, 100,000 pixels per side, 8 million contour vertices and 1,000,000 path commands, past which the level count is halved with a warning; `--raster-fidelity high` traces more closely in a file about two thirds larger, and `--svgz` writes the page at about a third of the size; animated GIF/WebP uses its first frame with a warning. CMYK JPEG uses an unprofiled color approximation; 16-bit lossless JPEG is reduced with a warning. Reverse: one SVG page becomes a deterministic PNG or WebP raster via `resvg` and `image-webp`.",
             "ja": "変換: PNG/JPEG/BMP/GIF/WebPを上限内でdecodeし、グレースケールを平らなグレーの層の重ね合わせとしてトレース。濃さを濃度分布に合わせて`--raster-tones N`段（1〜16、既定8、1は白黒）に分け、各段の輪郭をピクセル以下の精度の等値線として追跡してベジェ曲線で近似する。数ピクセルの薄い斑点はスキャンのノイズとして捨てる。色は残らない。画素値が2種類だけの画像はピクセル単位で正確にトレース（最大2,000万画素、1辺10万px、輪郭頂点800万、path command 1,000,000。超えた場合は段数を半分にして警告）。`--raster-fidelity high`でより忠実に（ファイルはおよそ1.7倍）、`--svgz`でおよそ3分の1のサイズで書き出せる。animated GIF/WebPは先頭frameのみ使用してwarning。CMYK JPEGはprofileなしで近似、16-bit lossless JPEGはwarning付きで縮小。逆変換: 1ページのSVGを`resvg`および`image-webp`で決定的なPNGまたはWebPにラスタライズ。",

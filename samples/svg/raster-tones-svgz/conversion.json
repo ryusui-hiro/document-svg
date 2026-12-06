@@ -1,0 +1,24 @@
+{
+  "converter": "document-svg",
+  "version": "2.0.2",
+  "source": "samples/source/codex-lighthouse.png",
+  "source_format": "raster",
+  "output_directory": "samples/svg/raster-tones-svgz",
+  "elapsed_ms": 0,
+  "input_bytes": 213661,
+  "page_count": 1,
+  "largest_page_ir_bytes": 1770307,
+  "pages": [
+    {
+      "number": 1,
+      "svg": "page-0001.svgz",
+      "width_points": 512.0,
+      "height_points": 512.0,
+      "node_count": 8,
+      "warning_count": 0,
+      "warnings": [],
+      "estimated_ir_bytes": 1770307
+    }
+  ],
+  "warnings": []
+}

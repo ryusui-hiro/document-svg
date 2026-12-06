@@ -44,5 +44,11 @@
     "source/sample.xmi": "167c7041f1e9690e602a2be2a41357ea6fe58d0378d420c0149591b6831aca2e",
     "source/sample.project.xml": "2c6e19f2c79bd03adedd3c8cc14f11c6b3bc18f8ccb4b1ae5550b9e541d6db5c",
     "source/sample-stencils.xml": "f4293b083a798d3ec6ec0784af42a5c31172bee588fe135437711cafba9c5d38"
+  },
+  "external": {
+    "source/codex-lighthouse.png": {
+      "sha256": "0af54f2bbc1d741f89084f477488cde83714dd272243cb17667eabb8c0576932",
+      "origin": "Generated with the Codex CLI image generation tool (codex-cli 0.149.1, built-in image_gen) from the prompt in samples/README.md as a 1024x1024 PNG, converted to 8-bit grayscale and downscaled to 512x512 (Lanczos) to stay under the 2 MiB publication limit, then traced by docsvg. Not hand-drawn and not traced from any existing artwork."
+    }
   }
 }

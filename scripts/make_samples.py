@@ -6,6 +6,10 @@ are reused from test fixtures), so the samples carry the repository's own
 license instead of a third party's. Run it after changing a renderer to
 refresh what `samples/svg/` shows.
 
+`EXTERNAL_SOURCES` are the exception: inputs this script cannot rebuild, such
+as an image made with an image generator. They are converted like the rest
+and pinned by hash in `samples/provenance.json`, with where they came from.
+
     python3 scripts/make_samples.py
 
 Python 3.10+, standard library only.
@@ -2293,6 +2297,25 @@ BUILDERS = {
 }
 
 
+# Inputs made outside this script. Each is converted into the folders listed
+# with the docsvg arguments given; `origin` is recorded in provenance.json.
+EXTERNAL_SOURCES = {
+    "codex-lighthouse.png": {
+        "origin": (
+            "Generated with the Codex CLI image generation tool (codex-cli 0.149.1, "
+            "built-in image_gen) from the prompt in samples/README.md as a 1024x1024 "
+            "PNG, converted to 8-bit grayscale and downscaled to 512x512 (Lanczos) to "
+            "stay under the 2 MiB publication limit, then traced by docsvg. Not "
+            "hand-drawn and not traced from any existing artwork."
+        ),
+        "outputs": {
+            "raster-tones": [],
+            "raster-tones-svgz": ["--svgz"],
+        },
+    },
+}
+
+
 def find_docsvg(explicit: str | None) -> str:
     if explicit:
         return explicit
@@ -2356,6 +2379,13 @@ def main() -> int:
         "license": "MIT OR Apache-2.0",
         "sha256": {f"source/{name}": hashlib.sha256((SOURCE / name).read_bytes()).hexdigest()
                    for name in BUILDERS},
+        "external": {
+            f"source/{name}": {
+                "sha256": hashlib.sha256((SOURCE / name).read_bytes()).hexdigest(),
+                "origin": entry["origin"],
+            }
+            for name, entry in EXTERNAL_SOURCES.items()
+        },
     }
     (SAMPLES / "provenance.json").write_text(json.dumps(provenance, indent=2) + "\n", encoding="utf-8")
 
@@ -2386,6 +2416,21 @@ def main() -> int:
         relativize_report(destination / "conversion.json")
         pages = sorted(destination.glob("page-*.svg"))
         print(f"converted {name} -> samples/svg/{sample_key}/ ({len(pages)} page(s))")
+
+    for name, entry in EXTERNAL_SOURCES.items():
+        for sample_key, extra in entry["outputs"].items():
+            destination = RENDERED / sample_key
+            result = subprocess.run(
+                [binary, str(SOURCE / name), "--output", str(destination), *extra],
+                capture_output=True,
+                text=True,
+            )
+            if result.returncode != 0:
+                failed = True
+                print(f"FAILED {name}: {result.stderr.strip()}", file=sys.stderr)
+                continue
+            relativize_report(destination / "conversion.json")
+            print(f"converted {name} -> samples/svg/{sample_key}/")
 
     return 1 if failed else 0
 

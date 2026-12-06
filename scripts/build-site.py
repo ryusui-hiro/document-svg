@@ -62,7 +62,10 @@ SAMPLE_SOURCE_FILES = {
     "qr": "sample-qr.qr", "raster": "sample-signature.png", "esri-grid": "sample-elevation.asc",
     "dbf": "sample-parcels.dbf", "json-text-seq": "sample.jsons", "geojson-seq": "sample.geojsons",
     "topojson": "sample.topojson", "gpkg": "sample.gpkg", "gpkg-tiles": "sample.gpkg",
+    "raster-tones": "codex-lighthouse.png",
 }
+# Gallery card titles for sample keys whose format row has no matching extension token.
+SAMPLE_TITLES = {"raster-tones": "PNG (Codex image, 8 tones)"}
 
 ICON = ("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E"
         "%3Crect width='100' height='100' rx='20' fill='%233454d1'/%3E%3Ctext x='50' y='62' "
@@ -256,7 +259,9 @@ class Page:
                     if key in seen:
                         continue
                     seen.add(key)
-                    if len(keys) == 1:
+                    if key in SAMPLE_TITLES:
+                        title = SAMPLE_TITLES[key]
+                    elif len(keys) == 1:
                         title = item["ext"].split()[0]
                     else:
                         title = tokens[i] if i < len(tokens) else key
