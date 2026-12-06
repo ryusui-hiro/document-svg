@@ -83,12 +83,17 @@ def convert(
     jobs: int | None = None,
     outline_embedded_pdf_text: bool | None = None,
     embed_drawio_source: bool | None = None,
+    raster_tones: int | None = None,
+    raster_fidelity: str | None = None,
+    svgz: bool | None = None,
     stencil_paths: list[str] | None = None,
 ) -> ConversionReport:
     """Convert documents and technical formats into SVG pages written to disk.
 
     The conversion runs outside the Python GIL. Files are written to
     ``output_directory`` and the conversion manifest is returned as a dict.
+    With ``svgz=True`` each page is written gzip-compressed as
+    ``page-NNNN.svgz``.
     """
 
     report = _convert_json(
@@ -103,6 +108,9 @@ def convert(
         jobs=jobs,
         outline_embedded_pdf_text=outline_embedded_pdf_text,
         embed_drawio_source=embed_drawio_source,
+        raster_tones=raster_tones,
+        raster_fidelity=raster_fidelity,
+        svgz=svgz,
         stencil_paths=stencil_paths,
     )
     return json.loads(report)
@@ -143,6 +151,8 @@ def preview(
     jobs: int | None = None,
     outline_embedded_pdf_text: bool | None = None,
     embed_drawio_source: bool | None = None,
+    raster_tones: int | None = None,
+    raster_fidelity: str | None = None,
     stencil_paths: list[str] | None = None,
 ) -> PreviewReport:
     """Convert a supported document and return complete SVG page markup in memory for UI preview.
@@ -163,6 +173,8 @@ def preview(
         jobs=jobs,
         outline_embedded_pdf_text=outline_embedded_pdf_text,
         embed_drawio_source=embed_drawio_source,
+        raster_tones=raster_tones,
+        raster_fidelity=raster_fidelity,
         stencil_paths=stencil_paths,
     )
     return json.loads(report)

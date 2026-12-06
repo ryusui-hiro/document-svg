@@ -45,6 +45,9 @@ docsvg formats [QUERY] [--lang en|ja|zh] [--details]
 | `--precision N` | 5 | Decimal places kept in coordinates. Smaller numbers give smaller files. |
 | `--outline-embedded-pdf-text` | off | Draw embedded PDF fonts as shapes: looks exactly like the original, but the text can no longer be selected. Check that the font's license allows this. |
 | `--embed-drawio-source` | off | Keep the draw.io source inside each SVG so it can be turned back into an editable diagram. Roughly doubles the size. |
+| `--raster-tones N` | 8 | Gray levels a traced raster image (PNG, JPEG, BMP, GIF, WebP, TIFF) is drawn with, from 1 (black and white) to 16. More levels follow shading more closely and make a larger file. Outlines are smooth sub-pixel curves; color is not kept. |
+| `--raster-fidelity LEVEL` | standard | How closely a traced raster image follows its source: standard, or high, which keeps every speck and fits outlines more than twice as tightly on a finer grid. High is about 1–2 dB closer to the source in a file about two thirds larger. |
+| `--svgz` | off | Write each page gzip-compressed as page-NNNN.svgz: the same SVG at about a third of the size for traced images. Not every viewer opens SVGZ; `docsvg transform page.svgz --output page.svg` gives the plain SVG back. |
 | `--stencils PATH` | none | draw.io shape library files or folders to draw library shapes with. Without them, such shapes become labelled placeholders. |
 | `--json` | off | Write the complete conversion report as JSON to standard output. |
 
@@ -61,6 +64,7 @@ docsvg formats [QUERY] [--lang en|ja|zh] [--details]
 
 | Option | Default | What it does |
 |---|---|---|
+| `-o, --output FILE` | required | Where to write. A name ending in .svgz is written gzip-compressed, and an SVGZ input is expanded first, so with no other option this converts between SVG and SVGZ without changing the SVG. |
 | `--minify` | off | Remove comments and extra spaces. |
 | `--monochrome COLOR` | off | Paint every fill and stroke in one colour, e.g. "#1e293b". |
 | `--responsive` | off | Drop fixed width and height so the SVG scales to its container. Requires an existing viewBox or positive absolute dimensions. |
@@ -133,6 +137,9 @@ main().catch(console.error)
 | `precision` | 5 | Decimal places kept in coordinates. Smaller numbers give smaller files. |
 | `outlineEmbeddedPdfText` | off | Draw embedded PDF fonts as shapes: looks exactly like the original, but the text can no longer be selected. Check that the font's license allows this. |
 | `embedDrawioSource` | off | Keep the draw.io source inside each SVG so it can be turned back into an editable diagram. Roughly doubles the size. |
+| `rasterTones` | 8 | Gray levels a traced raster image (PNG, JPEG, BMP, GIF, WebP, TIFF) is drawn with, from 1 (black and white) to 16. More levels follow shading more closely and make a larger file. Outlines are smooth sub-pixel curves; color is not kept. |
+| `rasterFidelity` | 'standard' | How closely a traced raster image follows its source: standard, or high, which keeps every speck and fits outlines more than twice as tightly on a finer grid. High is about 1–2 dB closer to the source in a file about two thirds larger. |
+| `svgz` | off | convert() only. Write each page gzip-compressed as page-NNNN.svgz: the same SVG at about a third of the size for traced images. Not every viewer opens SVGZ. |
 | `stencilPaths` | none | draw.io shape library files or folders to draw library shapes with. Without them, such shapes become labelled placeholders. |
 | `maxSvgBytes` | 64 MiB | preview() only: largest SVG for one page. |
 | `maxTotalSvgBytes` | 256 MiB | preview() only: largest total for all pages. |
@@ -198,6 +205,9 @@ small = transform(first_page_svg, minify=True)
 | `precision` | 5 | Decimal places kept in coordinates. Smaller numbers give smaller files. |
 | `outline_embedded_pdf_text` | off | Draw embedded PDF fonts as shapes: looks exactly like the original, but the text can no longer be selected. Check that the font's license allows this. |
 | `embed_drawio_source` | off | Keep the draw.io source inside each SVG so it can be turned back into an editable diagram. Roughly doubles the size. |
+| `raster_tones` | 8 | Gray levels a traced raster image (PNG, JPEG, BMP, GIF, WebP, TIFF) is drawn with, from 1 (black and white) to 16. More levels follow shading more closely and make a larger file. Outlines are smooth sub-pixel curves; color is not kept. |
+| `raster_fidelity` | "standard" | How closely a traced raster image follows its source: standard, or high, which keeps every speck and fits outlines more than twice as tightly on a finer grid. High is about 1–2 dB closer to the source in a file about two thirds larger. |
+| `svgz` | off | convert() only. Write each page gzip-compressed as page-NNNN.svgz: the same SVG at about a third of the size for traced images. Not every viewer opens SVGZ. |
 | `stencil_paths` | none | draw.io shape library files or folders to draw library shapes with. Without them, such shapes become labelled placeholders. |
 
 ### Exceptions
@@ -231,6 +241,7 @@ fn main() -> Result<(), document_svg::Error> {
 | `convert_bytes(name, &bytes, &ConvertOptions, ByteConvertLimits, on_page)` | `Result<ByteConversionReport>` | Convert from memory without temporary files; on_page receives each SvgPage as soon as it is ready. Also works on wasm32. |
 | `svg_to_document(input, output, &ReverseOptions)` | `Result<ReverseReport>` | Package SVG pages as another file type (the CLI's reverse). |
 | `transform_svg(&bytes, &TransformOptions)` | `Result<Vec<u8>>` | Tidy an SVG (the CLI's transform). |
+| `svgz::compress(&svg) / svgz::decompress(&svgz, max_bytes)` | `Result<Vec<u8>>` | Compress an SVG to SVGZ and expand it again, byte for byte; the expansion is bounded. |
 
 ### ConvertOptions fields
 
@@ -245,6 +256,9 @@ fn main() -> Result<(), document_svg::Error> {
 | `precision` | 5 | Decimal places kept in coordinates. Smaller numbers give smaller files. |
 | `outline_embedded_pdf_text` | off | Draw embedded PDF fonts as shapes: looks exactly like the original, but the text can no longer be selected. Check that the font's license allows this. |
 | `embed_drawio_source` | off | Keep the draw.io source inside each SVG so it can be turned back into an editable diagram. Roughly doubles the size. |
+| `raster_tones` | 8 | Gray levels a traced raster image (PNG, JPEG, BMP, GIF, WebP, TIFF) is drawn with, from 1 (black and white) to 16. More levels follow shading more closely and make a larger file. Outlines are smooth sub-pixel curves; color is not kept. |
+| `raster_fidelity` | RasterFidelity::Standard | How closely a traced raster image follows its source: RasterFidelity::Standard, or RasterFidelity::High, which keeps every speck and fits outlines more than twice as tightly on a finer grid. High is about 1–2 dB closer to the source in a file about two thirds larger. |
+| `svgz` | off | convert_path only. Write each page gzip-compressed as page-NNNN.svgz; svgz::decompress gives the SVG back. |
 | `stencil_paths` | none | draw.io shape library files or folders to draw library shapes with. Without them, such shapes become labelled placeholders. |
 
 ### Error variants

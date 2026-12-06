@@ -63,9 +63,12 @@ pub(crate) fn looks_like_hwpx_archive(path: &Path) -> bool {
         archive
             .by_index(index)
             .ok()
-            .map(|entry| {
-                entry.name().starts_with("Contents/section")
-                    && entry.name().to_ascii_lowercase().ends_with(".xml")
+            .and_then(|entry| {
+                let name = entry.name().ok()?;
+                Some(
+                    name.starts_with("Contents/section")
+                        && name.to_ascii_lowercase().ends_with(".xml"),
+                )
             })
             .unwrap_or(false)
     })
@@ -92,7 +95,7 @@ pub(crate) fn convert(
     let mut image_entries = Vec::new();
     for index in 0..archive.len() {
         let entry = archive.by_index(index)?;
-        let name = entry.name().to_owned();
+        let name = entry.name()?.into_owned();
         validate_entry_name(&name)?;
         if name.starts_with("Contents/section") && name.to_ascii_lowercase().ends_with(".xml") {
             section_names.push(name.clone());

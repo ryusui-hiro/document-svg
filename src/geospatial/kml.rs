@@ -82,7 +82,7 @@ pub(crate) fn convert_kmz(
     let mut doc_kml = None;
     for index in 0..archive.len() {
         let entry = archive.by_index(index)?;
-        let name = entry.name();
+        let name = entry.name()?.into_owned();
         if name.len() > 4096
             || name.starts_with('/')
             || name.contains('\\')

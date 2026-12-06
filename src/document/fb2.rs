@@ -98,7 +98,7 @@ pub(crate) fn convert(
         let mut selected = None;
         for index in 0..archive.len() {
             let entry = archive.by_index(index)?;
-            let name = entry.name();
+            let name = entry.name()?;
             if name.len() > 4096
                 || name.starts_with('/')
                 || name.contains('\\')

@@ -364,7 +364,7 @@ fn preflight(bytes: &[u8]) -> Result<()> {
     let mut total_uncompressed = 0u64;
     for index in 0..archive.len() {
         let entry = archive.by_index(index)?;
-        let name = entry.name();
+        let name = entry.name()?.into_owned();
         if name.len() > 4096
             || name.starts_with('/')
             || name.contains('\\')
