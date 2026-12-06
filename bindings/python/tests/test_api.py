@@ -3762,3 +3762,67 @@ def test_previews_siemens_jt_header_safely(tmp_path: Path) -> None:
     report = convert(source, tmp_path / "jt-out")
     assert report["source_format"] == "jt"
     assert report["page_count"] == 1
+
+
+def write_soft_disc_pgm(path: Path, size: int = 48) -> None:
+    """A gray disc with a soft edge, so tracing it needs more than two tones."""
+
+    import math
+
+    data = bytearray(f"P5\n{size} {size}\n255\n".encode("ascii"))
+    centre = (size - 1) / 2
+    for index in range(size * size):
+        distance = math.hypot(index % size - centre, index // size - centre)
+        data.append(int(255 * min(1.0, max(0.0, (distance - 12) / 6))))
+    path.write_bytes(data)
+
+
+def distinct_fills(svg: str) -> set[str]:
+    import re
+
+    return set(re.findall(r'fill="(#[0-9A-Fa-f]{6})"', svg))
+
+
+def test_raster_tones_sets_the_gray_levels_of_a_trace(tmp_path: Path) -> None:
+    source = tmp_path / "disc.pgm"
+    write_soft_disc_pgm(source)
+
+    def fills(tones: int) -> set[str]:
+        output = tmp_path / f"tones-{tones}"
+        report = convert(source, output, raster_tones=tones)
+        assert report["page_count"] == 1
+        return distinct_fills((output / report["pages"][0]["svg"]).read_text(encoding="utf-8"))
+
+    assert fills(1) <= {"#000000", "#FFFFFF"}
+    assert len(fills(8)) > 2
+
+    report = preview(source, raster_tones=1)
+    assert distinct_fills(report["pages"][0]["svg"]) <= {"#000000", "#FFFFFF"}
+
+
+def test_raster_fidelity_high_traces_more_closely(tmp_path: Path) -> None:
+    source = tmp_path / "disc.pgm"
+    write_soft_disc_pgm(source)
+
+    def size(fidelity: str) -> int:
+        output = tmp_path / fidelity
+        report = convert(source, output, raster_fidelity=fidelity)
+        return (output / report["pages"][0]["svg"]).stat().st_size
+
+    assert size("high") > size("standard")
+    with pytest.raises(ValueError, match="standard"):
+        convert(source, tmp_path / "rejected", raster_fidelity="highest")
+
+
+def test_svgz_writes_gzip_compressed_pages(tmp_path: Path) -> None:
+    source = tmp_path / "disc.pgm"
+    write_soft_disc_pgm(source)
+    output = tmp_path / "svgz"
+
+    report = convert(source, output, svgz=True)
+
+    page = output / report["pages"][0]["svg"]
+    assert page.suffix == ".svgz"
+    svg = gzip.decompress(page.read_bytes()).decode("utf-8")
+    assert svg.lstrip().startswith("<?xml")
+    assert "</svg>" in svg

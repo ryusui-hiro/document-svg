@@ -41,6 +41,7 @@ pub struct ConvertOptions {
     pub raster_tones: Option<f64>,
     /// How closely a traced raster image follows its source: "standard"
     /// (default) or "high", which is closer in a file about two thirds larger.
+    #[napi(ts_type = "'standard' | 'high'")]
     pub raster_fidelity: Option<String>,
     /// Write each page gzip-compressed as page-NNNN.svgz (default false).
     pub svgz: Option<bool>,
@@ -83,6 +84,7 @@ pub struct PreviewOptions {
     pub raster_tones: Option<f64>,
     /// How closely a traced raster image follows its source: "standard"
     /// (default) or "high", which is closer in a file about two thirds larger.
+    #[napi(ts_type = "'standard' | 'high'")]
     pub raster_fidelity: Option<String>,
     pub stencil_paths: Option<Vec<String>>,
     /// Maximum UTF-8 byte length of one returned SVG. Default: 64 MiB.

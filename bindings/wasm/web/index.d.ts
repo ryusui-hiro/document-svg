@@ -12,6 +12,10 @@ export interface BrowserConvertOptions {
   precision?: number
   /** PDF font outlines can improve appearance while removing searchable text. */
   outlineEmbeddedPdfText?: boolean
+  /** Gray levels a traced raster image keeps, black included, from 1 to 16. Defaults to 8. */
+  rasterTones?: number
+  /** How closely a traced raster image follows its source: 'standard' (default) or 'high', which is closer in a file about two thirds larger. */
+  rasterFidelity?: 'standard' | 'high'
   /** Maximum SVG bytes for one page. Defaults to 16 MiB. */
   maxPageSvgBytes?: number
   /** Maximum combined SVG bytes. Defaults to 128 MiB. */
