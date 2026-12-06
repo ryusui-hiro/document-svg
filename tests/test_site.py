@@ -64,9 +64,28 @@ def shape(value):
 
 
 def test_generated_pages_are_up_to_date():
+    def encoded(text):
+        return text if isinstance(text, bytes) else text.encode("utf-8")
+
     stale = [str(path.relative_to(ROOT)) for path, text in build.outputs().items()
-             if not path.exists() or path.read_text(encoding="utf-8") != text]
+             if not path.exists() or path.read_bytes() != encoded(text)]
     assert not stale, "run python3 scripts/build-site.py: " + ", ".join(stale)
+
+
+def test_home_shows_an_image_traced_into_svg():
+    folder = SITE / "assets/samples" / build.SHOWCASE_SAMPLE
+    source = ROOT / "samples/source" / build.SAMPLE_SOURCE_FILES[build.SHOWCASE_SAMPLE]
+    assert (folder / build.SHOWCASE_PNG).read_bytes() == source.read_bytes()
+    assert (folder / "page-0001.svg").is_file()
+    for lang in LANGS:
+        page = SITE / build.LANG_DIRS[lang] / "index.html"
+        html = page.read_text(encoding="utf-8")
+        assert 'id="image-to-svg"' in html, lang
+        refs = parse(page).refs
+        prefix = "../" if build.LANG_DIRS[lang] else ""
+        for name in (build.SHOWCASE_PNG, "page-0001.svg"):
+            assert f"{prefix}assets/samples/{build.SHOWCASE_SAMPLE}/{name}" in refs, (lang, name)
+        assert "Codex" in CONTENT["strings"][lang]["home"]["imageToSvg"]["note"], lang
 
 
 def test_every_language_has_the_same_strings():
