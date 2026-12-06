@@ -2121,7 +2121,9 @@ impl SourceFormat {
             }
             for i in 0..archive.len().min(10_000) {
                 if let Ok(entry) = archive.by_index(i) {
-                    let name = entry.name();
+                    let Ok(name) = entry.name() else {
+                        continue;
+                    };
                     if name == "word/document.xml" {
                         has_word = true;
                     } else if name == "ppt/presentation.xml" {

@@ -420,9 +420,9 @@
     },
     {
       "name": "calamine",
-      "version": "0.36.1",
+      "version": "0.39.0",
       "license": "MIT",
-      "source": "https://crates.io/crates/calamine/0.36.1",
+      "source": "https://crates.io/crates/calamine/0.39.0",
       "notice_files": [
         {
           "path": "LICENSE-MIT.md",
@@ -475,6 +475,18 @@
       ]
     },
     {
+      "name": "cfb",
+      "version": "0.16.0",
+      "license": "MIT",
+      "source": "https://crates.io/crates/cfb/0.16.0",
+      "notice_files": [
+        {
+          "path": "LICENSE",
+          "sha256": "ebaac853b53fec0ed475796f533ce676912a4df9ad9d8a621fa76d5060591e10"
+        }
+      ]
+    },
+    {
       "name": "cfg-if",
       "version": "1.0.4",
       "license": "MIT OR Apache-2.0",
@@ -487,6 +499,18 @@
         {
           "path": "LICENSE-MIT",
           "sha256": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397"
+        }
+      ]
+    },
+    {
+      "name": "cfg_aliases",
+      "version": "0.2.2",
+      "license": "MIT",
+      "source": "https://crates.io/crates/cfg_aliases/0.2.2",
+      "notice_files": [
+        {
+          "path": "LICENSE",
+          "sha256": "31b94860253d8ec7b4529f51901044d3b459d6292d996504a36b1bae3a36a812"
         }
       ]
     },
@@ -675,6 +699,26 @@
         {
           "path": "LICENSE-MIT",
           "sha256": "73b9dc2e79c7308998dd30296e073aefaefb944a68fb89aa412c23c0edcabcaa"
+        }
+      ]
+    },
+    {
+      "name": "constant_time_eq",
+      "version": "0.6.2",
+      "license": "CC0-1.0 OR MIT-0 OR Apache-2.0",
+      "source": "https://crates.io/crates/constant_time_eq/0.6.2",
+      "notice_files": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+        },
+        {
+          "path": "LICENSE-CC0",
+          "sha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499"
+        },
+        {
+          "path": "LICENSE-MIT0",
+          "sha256": "9a3aeb3f63659c4c6302d315e1d98784d1e8559858a47ff9562e091bb922d28d"
         }
       ]
     },
@@ -1476,9 +1520,9 @@
     },
     {
       "name": "form_urlencoded",
-      "version": "1.2.2",
+      "version": "1.2.3",
       "license": "MIT OR Apache-2.0",
-      "source": "https://crates.io/crates/form_urlencoded/1.2.2",
+      "source": "https://crates.io/crates/form_urlencoded/1.2.3",
       "notice_files": [
         {
           "path": "LICENSE-APACHE",
@@ -1707,22 +1751,6 @@
         {
           "path": "LICENSE",
           "sha256": "3a7c3f0b887abb7c638faf022d29257418458614c6724b120ceeffb279f9c7d2"
-        }
-      ]
-    },
-    {
-      "name": "hashbrown",
-      "version": "0.16.1",
-      "license": "MIT OR Apache-2.0",
-      "source": "https://crates.io/crates/hashbrown/0.16.1",
-      "notice_files": [
-        {
-          "path": "LICENSE-APACHE",
-          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
-        },
-        {
-          "path": "LICENSE-MIT",
-          "sha256": "ff8f68cb076caf8cefe7a6430d4ac086ce6af2ca8ce2c4e5a2004d4552ef52a2"
         }
       ]
     },
@@ -2272,9 +2300,9 @@
     },
     {
       "name": "libsqlite3-sys",
-      "version": "0.38.2",
+      "version": "0.40.0",
       "license": "MIT",
-      "source": "https://crates.io/crates/libsqlite3-sys/0.38.2",
+      "source": "https://crates.io/crates/libsqlite3-sys/0.40.0",
       "notice_files": [
         {
           "path": "LICENSE",
@@ -2511,6 +2539,18 @@
       ]
     },
     {
+      "name": "nix",
+      "version": "0.32.0",
+      "license": "MIT",
+      "source": "https://crates.io/crates/nix/0.32.0",
+      "notice_files": [
+        {
+          "path": "LICENSE",
+          "sha256": "66e3ee1fa7f909ad3c612d556f2a0cdabcd809ad6e66f3b0605015ac64841b70"
+        }
+      ]
+    },
+    {
       "name": "nohash-hasher",
       "version": "0.2.0",
       "license": "Apache-2.0 OR MIT",
@@ -2660,9 +2700,9 @@
     },
     {
       "name": "pin-project-lite",
-      "version": "0.2.17",
+      "version": "0.2.19",
       "license": "Apache-2.0 OR MIT",
-      "source": "https://crates.io/crates/pin-project-lite/0.2.17",
+      "source": "https://crates.io/crates/pin-project-lite/0.2.19",
       "notice_files": [
         {
           "path": "LICENSE-APACHE",
@@ -2915,6 +2955,18 @@
       ]
     },
     {
+      "name": "quick-xml",
+      "version": "0.42.0",
+      "license": "MIT",
+      "source": "https://crates.io/crates/quick-xml/0.42.0",
+      "notice_files": [
+        {
+          "path": "LICENSE-MIT.md",
+          "sha256": "f0cf9b1c62bbe3bd3a69f5f79c7158f513f612b4940a0a812d1db39d605318bc"
+        }
+      ]
+    },
+    {
       "name": "quote",
       "version": "1.0.47",
       "license": "MIT OR Apache-2.0",
@@ -3136,21 +3188,21 @@
     },
     {
       "name": "rsqlite-vfs",
-      "version": "0.1.1",
+      "version": "0.2.0",
       "license": "MIT",
-      "source": "https://crates.io/crates/rsqlite-vfs/0.1.1",
+      "source": "https://crates.io/crates/rsqlite-vfs/0.2.0",
       "notice_files": [
         {
-          "path": "https://raw.githubusercontent.com/Spxg/sqlite-wasm-rs/1bb309784f25c401ddf95131dcde4c4cdad7aee7/LICENSE",
+          "path": "https://raw.githubusercontent.com/Spxg/sqlite-wasm-rs/3d8318430bacd7d6a1aafdf5b5e54fb0fee8d451/LICENSE",
           "sha256": "e1c1975c3474cce31722836f101a40ffaf1cc784e4d2f38ce3e77b9712934e78"
         }
       ]
     },
     {
       "name": "rusqlite",
-      "version": "0.40.2",
+      "version": "0.43.0",
       "license": "MIT",
-      "source": "https://crates.io/crates/rusqlite/0.40.2",
+      "source": "https://crates.io/crates/rusqlite/0.43.0",
       "notice_files": [
         {
           "path": "LICENSE",
@@ -3512,9 +3564,9 @@
     },
     {
       "name": "sqlite-wasm-rs",
-      "version": "0.5.5",
+      "version": "0.6.3",
       "license": "MIT",
-      "source": "https://crates.io/crates/sqlite-wasm-rs/0.5.5",
+      "source": "https://crates.io/crates/sqlite-wasm-rs/0.6.3",
       "notice_files": [
         {
           "path": "LICENSE",
@@ -3948,9 +4000,9 @@
     },
     {
       "name": "typed-path",
-      "version": "0.12.3",
+      "version": "0.13.0",
       "license": "MIT OR Apache-2.0",
-      "source": "https://crates.io/crates/typed-path/0.12.3",
+      "source": "https://crates.io/crates/typed-path/0.13.0",
       "notice_files": [
         {
           "path": "LICENSE-APACHE",
@@ -4140,9 +4192,9 @@
     },
     {
       "name": "url",
-      "version": "2.5.8",
+      "version": "2.5.9",
       "license": "MIT OR Apache-2.0",
-      "source": "https://crates.io/crates/url/2.5.8",
+      "source": "https://crates.io/crates/url/2.5.9",
       "notice_files": [
         {
           "path": "LICENSE-APACHE",
@@ -4631,6 +4683,38 @@
       ]
     },
     {
+      "name": "zeroize",
+      "version": "1.9.2",
+      "license": "Apache-2.0 OR MIT",
+      "source": "https://crates.io/crates/zeroize/1.9.2",
+      "notice_files": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "8c7516d4b27b1e495be5e38b612298b63de48d05f49cdac94f70f3cd70f8864b"
+        }
+      ]
+    },
+    {
+      "name": "zeroize_derive",
+      "version": "1.5.0",
+      "license": "Apache-2.0 OR MIT",
+      "source": "https://crates.io/crates/zeroize_derive/1.5.0",
+      "notice_files": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "b8c6939380a400f53e11923d50fcc4dd2fa1ba8339fd9d04cda38a0251b6c9b0"
+        }
+      ]
+    },
+    {
       "name": "zerotrie",
       "version": "0.2.5",
       "license": "Unicode-3.0",
@@ -4668,9 +4752,9 @@
     },
     {
       "name": "zip",
-      "version": "8.6.0",
+      "version": "9.9.0",
       "license": "MIT",
-      "source": "https://crates.io/crates/zip/8.6.0",
+      "source": "https://crates.io/crates/zip/9.9.0",
       "notice_files": [
         {
           "path": "LICENSE",
@@ -5588,19 +5672,13 @@
   "python": [
     {
       "name": "iniconfig",
-      "version": "2.3.0",
+      "version": "2.3.1",
       "license": "MIT",
       "scope": "test"
     },
     {
-      "name": "maturin",
-      "version": "1.15.0",
-      "license": "MIT OR Apache-2.0",
-      "scope": "test"
-    },
-    {
       "name": "packaging",
-      "version": "26.3",
+      "version": "26.4",
       "license": "Apache-2.0 OR BSD-2-Clause",
       "scope": "test"
     },
@@ -5612,7 +5690,7 @@
     },
     {
       "name": "pluggy",
-      "version": "1.6.0",
+      "version": "1.7.0",
       "license": "MIT",
       "scope": "test"
     },
@@ -5624,13 +5702,13 @@
     },
     {
       "name": "pytest",
-      "version": "9.1.1",
+      "version": "9.2.0",
       "license": "MIT",
       "scope": "test"
     },
     {
       "name": "maturin",
-      "version": "1.15.0",
+      "version": "1.16.0",
       "license": "MIT OR Apache-2.0",
       "scope": "build backend"
     }
@@ -5686,7 +5764,7 @@
     }
   ],
   "lockfiles": {
-    "Cargo.lock": "81788e02b504bd5f6fea5c9dcec54efda93cabe430171a8a0fe386896a7b1a82",
-    "bindings/node/package-lock.json": "7ee868897f056536623114080adc261f3c71df7985ad3c420fbc95d2d63c097b"
+    "Cargo.lock": "fae1ead4861a6d0a8e722aa4163909a718acdfada666d92037c3b703bab1ac6c",
+    "bindings/node/package-lock.json": "f3b40f416b1afa99ec70b3276ec667c5681dbe592e1779c6c687cf5e77c38e94"
   }
 }

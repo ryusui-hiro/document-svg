@@ -153,9 +153,10 @@ pub(crate) fn convert(
     if spec_targets.is_empty() {
         for index in 0..archive.len() {
             let entry = archive.by_index(index)?;
-            let name = entry.name().to_ascii_lowercase();
-            if name.ends_with(".aas.json") || name.ends_with(".aas.xml") {
-                spec_targets.push(entry.name().to_owned());
+            let name = entry.name()?;
+            let lower = name.to_ascii_lowercase();
+            if lower.ends_with(".aas.json") || lower.ends_with(".aas.xml") {
+                spec_targets.push(name.into_owned());
             }
         }
     }
