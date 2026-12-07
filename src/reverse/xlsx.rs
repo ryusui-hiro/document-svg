@@ -160,6 +160,9 @@ struct WorksheetPage {
     /// The rows printed at the top of every page, read from the copies the
     /// page repeats.
     title_rows: Option<(u32, u32)>,
+    /// Whether the page shows the sheet's grid; docsvg leaves the grid
+    /// unstroked for a sheet that hides it.
+    grid_lines: bool,
 }
 
 /// How a worksheet page was laid out on paper, read back from where the
@@ -280,6 +283,7 @@ enum SheetKind {
         overlays: Vec<Overlay>,
         print: Option<PrintSetup>,
         title_rows: Option<(u32, u32)>,
+        grid_lines: Option<bool>,
     },
     /// A page rebuilt from its drawing.
     Page(Box<PageSheet>),
@@ -303,6 +307,7 @@ impl Sheet {
                 overlays: Vec::new(),
                 print: None,
                 title_rows: None,
+                grid_lines: None,
             },
         }
     }
@@ -326,6 +331,7 @@ impl Sheet {
             overlays,
             print,
             title_rows,
+            grid_lines,
         } = &mut self.kind
         else {
             return;
@@ -333,6 +339,7 @@ impl Sheet {
         if print.is_none() {
             *print = page.print;
         }
+        grid_lines.get_or_insert(page.grid_lines);
         if let Some((first, last)) = page.title_rows {
             *title_rows = Some(match *title_rows {
                 Some((start, end)) => (start.min(first), end.max(last)),
@@ -424,6 +431,7 @@ fn read_worksheet_page(bytes: &[u8], render: &usvg::Options<'_>) -> Result<Optio
         overlay: None,
         print: None,
         title_rows: None,
+        grid_lines: true,
     };
     let mut cell_ranges = Vec::<Range<usize>>::new();
     // The grid: vertical lines give the columns, horizontal ones the rows.
@@ -434,6 +442,9 @@ fn read_worksheet_page(bytes: &[u8], render: &usvg::Options<'_>) -> Result<Optio
             .is_some_and(|id| id.starts_with("sheet-grid"))
     }) {
         cell_ranges.push(grid.range());
+        page.grid_lines = grid
+            .attribute("stroke")
+            .is_some_and(|stroke| stroke != "none");
         let (segments, _) = path_segments(grid.attribute("d").unwrap_or(""));
         for pair in segments.windows(2) {
             if let [Segment::Move(from), Segment::Line(to)] = pair {
@@ -1259,7 +1270,7 @@ fn write_workbook<W: Write + Seek>(
                     },
                 };
                 package.part(&format!("xl/worksheets/sheet{number}.xml"), r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><dimension ref="A1"/><sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/><sheetData/><pageMargins left="0.25" right="0.25" top="0.25" bottom="0.25" header="0" footer="0"/><drawing r:id="rId1"/></worksheet>"#)?;
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><dimension ref="A1"/><sheetViews><sheetView showGridLines="0" workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/><sheetData/><pageMargins left="0.25" right="0.25" top="0.25" bottom="0.25" header="0" footer="0"/><drawing r:id="rId1"/></worksheet>"#)?;
                 write_drawing(package, number, &[picture], None, render)?;
             }
             SheetKind::Cells {
@@ -1269,6 +1280,7 @@ fn write_workbook<W: Write + Seek>(
                 merges,
                 overlays,
                 print,
+                grid_lines,
                 ..
             } => {
                 let page_setup = print.map_or_else(
@@ -1284,6 +1296,7 @@ fn write_workbook<W: Write + Seek>(
                     "",
                     &page_setup,
                     !overlays.is_empty(),
+                    grid_lines.unwrap_or(true),
                 );
                 package.part(&format!("xl/worksheets/sheet{number}.xml"), xml)?;
                 if !overlays.is_empty() {
@@ -1340,6 +1353,8 @@ fn write_workbook<W: Write + Seek>(
                     r#"<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>"#,
                     &page_setup,
                     !page.drawings.is_empty(),
+                    // A drawing's sheet shows the drawing, not Excel's grid.
+                    false,
                 );
                 package.part(&format!("xl/worksheets/sheet{number}.xml"), xml)?;
                 if !page.drawings.is_empty() {
@@ -1368,6 +1383,7 @@ fn sheet_xml(
     properties: &str,
     page_setup: &str,
     has_drawing: bool,
+    grid_lines: bool,
 ) -> String {
     let mut rows = BTreeMap::<u32, String>::new();
     let mut last_row = 1;
@@ -1448,9 +1464,14 @@ fn sheet_xml(
         ""
     };
     let dimension = format!("A1:{}{last_row}", column_name(last_column));
+    let view = if grid_lines {
+        ""
+    } else {
+        r#" showGridLines="0""#
+    };
     format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">{properties}<dimension ref="{dimension}"/><sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="{DEFAULT_ROW_HEIGHT}"/>{columns}<sheetData>{data}</sheetData>{merge_cells}{page_setup}{drawing}</worksheet>"#
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">{properties}<dimension ref="{dimension}"/><sheetViews><sheetView{view} workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="{DEFAULT_ROW_HEIGHT}"/>{columns}<sheetData>{data}</sheetData>{merge_cells}{page_setup}{drawing}</worksheet>"#
     )
 }
 

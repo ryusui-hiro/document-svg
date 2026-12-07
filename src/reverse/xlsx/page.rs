@@ -35,6 +35,11 @@ const BASELINE_BELOW_MIDDLE: f64 = 0.36;
 /// font size: tall enough for ascenders, short enough that lines set 1.15
 /// apart do not overlap.
 const HALF_BAND: f64 = 0.56;
+/// The tallest row Excel keeps, 409 points, in whole pixels with room to
+/// spare.
+const MAX_ROW_PIXELS: i64 = 544;
+/// The widest column Excel keeps, 255 characters of 7 pixels.
+const MAX_COLUMN_PIXELS: i64 = 1_785;
 const MAX_COLUMNS: usize = 2_000;
 const MAX_ROWS: usize = 5_000;
 const MAX_STYLED_CELLS: usize = 100_000;
@@ -400,8 +405,11 @@ pub(super) fn page_sheet(scene: &Scene) -> Result<PageSheet, &'static str> {
             Part::Drawing(_) | Part::TextBox(_) => {}
         }
     }
-    let xs = xs.into_iter().collect::<Vec<_>>();
-    let ys = ys.into_iter().collect::<Vec<_>>();
+    // Excel holds a row to 409 points and a column to 255 characters, and
+    // clamps anything larger, which shortened the page: a longer stretch of
+    // the page is split into rows or columns Excel keeps.
+    let xs = split_long(xs.into_iter().collect(), MAX_COLUMN_PIXELS);
+    let ys = split_long(ys.into_iter().collect(), MAX_ROW_PIXELS);
     if xs.len() - 1 > MAX_COLUMNS || ys.len() - 1 > MAX_ROWS {
         return Err("page with more edges than a sheet grid should hold");
     }
@@ -599,6 +607,21 @@ pub(super) fn page_sheet(scene: &Scene) -> Result<PageSheet, &'static str> {
 
 /// Borders sit on the cell before an edge, or on the first cell for the
 /// grid's own top and left. Sides are left, right, top, bottom.
+/// Grid edges with every gap wider than `limit` pixels split evenly.
+fn split_long(edges: Vec<i64>, limit: i64) -> Vec<i64> {
+    let mut split = Vec::with_capacity(edges.len());
+    for pair in edges.windows(2) {
+        let (start, end) = (pair[0], pair[1]);
+        split.push(start);
+        let parts = (end - start + limit - 1) / limit;
+        for part in 1..parts {
+            split.push(start + (end - start) * part / parts);
+        }
+    }
+    split.extend(edges.last());
+    split
+}
+
 fn horizontal_border(
     styles: &mut BTreeMap<(u32, u32), CellStyle>,
     at: u32,
@@ -818,5 +841,25 @@ fn text_box(text: &TextPart<'_>, placement: &Placement, counts: &mut Counts) -> 
             text_box: true,
             body,
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn splits_gaps_longer_than_excel_holds_into_even_parts() {
+        assert_eq!(
+            split_long(vec![0, 100, 1200], 544),
+            vec![0, 100, 466, 833, 1200]
+        );
+        assert_eq!(split_long(vec![0, 544], 544), vec![0, 544]);
+        assert_eq!(split_long(vec![7], 544), vec![7]);
+        assert!(
+            split_long(vec![0, 5000], MAX_COLUMN_PIXELS)
+                .windows(2)
+                .all(|pair| pair[1] - pair[0] <= MAX_COLUMN_PIXELS)
+        );
     }
 }

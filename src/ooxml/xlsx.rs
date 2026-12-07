@@ -1994,6 +1994,9 @@ struct PrintSetup {
     scale: f64,
     center_horizontal: bool,
     center_vertical: bool,
+    /// `showGridLines` of the sheet's view: Excel shows the grid unless the
+    /// sheet turns it off.
+    show_grid: bool,
 }
 
 impl Default for PrintSetup {
@@ -2012,6 +2015,7 @@ impl Default for PrintSetup {
             scale: 1.0,
             center_horizontal: false,
             center_vertical: false,
+            show_grid: true,
         }
     }
 }
@@ -3597,6 +3601,10 @@ fn parse_print_setup(xml: &[u8], max_events: usize) -> Result<PrintSetup> {
                     setup.fit_to_page = attribute(&start, b"fitToPage")
                         .is_some_and(|value| value == "1" || value == "true");
                 }
+                b"sheetView" => {
+                    setup.show_grid = !attribute(&start, b"showGridLines")
+                        .is_some_and(|value| value == "0" || value == "false");
+                }
                 b"printOptions" => {
                     setup.center_horizontal = attribute(&start, b"horizontalCentered")
                         .is_some_and(|value| value == "1" || value == "true");
@@ -4711,6 +4719,16 @@ impl Sheet {
             width: 0.5,
             miter_limit: 10.0,
             ..Stroke::default()
+        };
+        // A sheet that hides its grid keeps the grid's path unstroked: it
+        // still records the columns and rows, which `reverse` reads back.
+        let grid_stroke = if self.print_setup.show_grid {
+            grid_stroke
+        } else {
+            Stroke {
+                paint: Paint::None,
+                ..grid_stroke
+            }
         };
         page.nodes.insert(
             0,

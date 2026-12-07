@@ -16,9 +16,9 @@ use flate2::write::DeflateEncoder;
 use resvg::usvg;
 
 use super::scene::{
-    Anchor, Bounds, ImageFormat, ImageGeometry, ImageItem, Item, Paint, Picture, Point, Segment,
-    Shadow, Shape, ShapeKind, Stroke, TextBlock, TextLine, build_scene, escape_attribute,
-    escape_text,
+    Anchor, Bounds, ImageFormat, ImageGeometry, ImageItem, Item, Marker, MarkerKind, Paint,
+    Picture, Point, Segment, Shadow, Shape, ShapeKind, Stroke, TextBlock, TextLine, build_scene,
+    escape_attribute, escape_text,
 };
 use super::{EditableSummary, PIXELS_PER_POINT, SvgPage, drawio_picture_diagram};
 use crate::error::Result;
@@ -90,6 +90,10 @@ struct Edge {
     /// The arrow at that end is an open "V" rather than a filled triangle.
     open_start: bool,
     open_end: bool,
+    /// The SVG markers at the ends, and the line's width in pixels.
+    start_marker: Option<Marker>,
+    end_marker: Option<Marker>,
+    line_width: f64,
     group: Option<usize>,
 }
 
@@ -234,16 +238,20 @@ fn page_diagram(
                     attributes.push_str(&format!(r#" target="{target}""#));
                 }
                 let mut style = edge.style.clone();
-                style.push_str(match (edge.arrow_end, edge.open_end) {
-                    (true, true) => "endArrow=open;endFill=0;",
-                    (true, false) => "endArrow=block;endFill=1;",
-                    _ => "endArrow=none;",
-                });
-                style.push_str(match (edge.arrow_start, edge.open_start) {
-                    (true, true) => "startArrow=open;startFill=0;",
-                    (true, false) => "startArrow=block;startFill=1;",
-                    _ => "startArrow=none;",
-                });
+                style.push_str(&arrow_style(
+                    "end",
+                    edge.arrow_end,
+                    edge.open_end,
+                    edge.end_marker.as_ref(),
+                    edge.line_width,
+                ));
+                style.push_str(&arrow_style(
+                    "start",
+                    edge.arrow_start,
+                    edge.open_start,
+                    edge.start_marker.as_ref(),
+                    edge.line_width,
+                ));
                 if edge.curved {
                     style.push_str("curved=1;");
                 }
@@ -511,6 +519,37 @@ fn fill_style(fill: Option<&Paint>) -> String {
     }
 }
 
+/// draw.io's keys for the arrow at one end of a connector: the marker's
+/// shape and, for a marker read from the SVG, its size. draw.io draws an
+/// arrow `size` plus the line width long.
+fn arrow_style(
+    end: &str,
+    present: bool,
+    open: bool,
+    marker: Option<&Marker>,
+    line_width: f64,
+) -> String {
+    if !present {
+        return format!("{end}Arrow=none;");
+    }
+    let kind = if open {
+        MarkerKind::Open
+    } else {
+        marker.map_or(MarkerKind::Triangle, |marker| marker.kind)
+    };
+    let mut style = match kind {
+        MarkerKind::Triangle => format!("{end}Arrow=block;{end}Fill=1;"),
+        MarkerKind::Open => format!("{end}Arrow=open;{end}Fill=0;"),
+        MarkerKind::Oval => format!("{end}Arrow=oval;{end}Fill=1;"),
+        MarkerKind::Diamond => format!("{end}Arrow=diamond;{end}Fill=1;"),
+    };
+    if let Some(marker) = marker.filter(|marker| marker.recognised) {
+        let size = (marker.length * line_width - line_width).max(1.0);
+        style.push_str(&format!("{end}Size={};", (size * 100.0).round() / 100.0));
+    }
+    style
+}
+
 fn stroke_style(stroke: Option<&Stroke>) -> String {
     let Some(stroke) = stroke else {
         return "strokeColor=none;".into();
@@ -615,6 +654,17 @@ fn shape_cell(shape: &Shape, id: String) -> Cell {
             arrow_end: shape.stroke.as_ref().is_some_and(|stroke| stroke.arrow_end),
             open_start: false,
             open_end: false,
+            start_marker: shape
+                .stroke
+                .as_ref()
+                .filter(|stroke| stroke.arrow_start)
+                .map(|stroke| stroke.start_marker),
+            end_marker: shape
+                .stroke
+                .as_ref()
+                .filter(|stroke| stroke.arrow_end)
+                .map(|stroke| stroke.end_marker),
+            line_width: shape.stroke.as_ref().map_or(1.0, |stroke| px(stroke.width)),
         });
     }
     let base = match shape.kind {

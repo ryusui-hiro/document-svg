@@ -2,7 +2,8 @@
 
 use super::EMU_PER_POINT;
 use super::scene::{
-    Bounds, ImageGeometry, LineCap, LineJoin, Paint, Rgba, Segment, Shadow, Stroke, escape_text,
+    Bounds, ImageGeometry, LineCap, LineJoin, Marker, MarkerKind, Paint, Rgba, Segment, Shadow,
+    Stroke, escape_text,
 };
 
 /// Where a scene's page points land in the target, in EMU.
@@ -132,18 +133,43 @@ pub(crate) fn line(stroke: Option<&Stroke>, placement: &Placement) -> String {
         LineJoin::Miter => r#"<a:miter lim="800000"/>"#,
     };
     let head = if stroke.arrow_start {
-        r#"<a:headEnd type="triangle"/>"#
+        line_end("headEnd", &stroke.start_marker)
     } else {
-        ""
+        String::new()
     };
     let tail = if stroke.arrow_end {
-        r#"<a:tailEnd type="triangle"/>"#
+        line_end("tailEnd", &stroke.end_marker)
     } else {
-        ""
+        String::new()
     };
     format!(
         r#"<a:ln w="{width}" cap="{cap}">{}{dash}{join}{head}{tail}</a:ln>"#,
         fill(Some(&paint))
+    )
+}
+
+/// A DrawingML line end for a marker: its shape, and its size as the nearest
+/// of the three DrawingML has (2, 3 and 5 line widths).
+fn line_end(tag: &str, marker: &Marker) -> String {
+    let kind = match marker.kind {
+        MarkerKind::Triangle => "triangle",
+        MarkerKind::Open => "arrow",
+        MarkerKind::Oval => "oval",
+        MarkerKind::Diamond => "diamond",
+    };
+    let size = |value: f64| {
+        if value < 2.5 {
+            "sm"
+        } else if value < 4.0 {
+            "med"
+        } else {
+            "lg"
+        }
+    };
+    format!(
+        r#"<a:{tag} type="{kind}" w="{}" len="{}"/>"#,
+        size(marker.width),
+        size(marker.length)
     )
 }
 

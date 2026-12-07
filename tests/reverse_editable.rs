@@ -1847,3 +1847,135 @@ fn rebuilds_a_grid_of_cells_as_one_native_pptx_table() {
         "{x} {y}"
     );
 }
+
+/// Lines that end in markers of each shape a target can draw.
+fn marker_page() -> &'static str {
+    r##"<svg xmlns="http://www.w3.org/2000/svg" width="400pt" height="300pt" viewBox="0 0 400 300">
+<defs>
+<marker id="arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#37474F"/></marker>
+<marker id="open" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="3" markerHeight="3" orient="auto"><path d="M0 0 L10 5 L0 10" fill="none" stroke="#37474F"/></marker>
+<marker id="dot" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="3" markerHeight="3"><circle cx="5" cy="5" r="4" fill="#37474F"/></marker>
+<marker id="diamond" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="3" markerHeight="3"><path d="M0 5 L5 0 L10 5 L5 10 z" fill="#37474F"/></marker>
+</defs>
+<rect width="400" height="300" fill="#ffffff"/>
+<line x1="20" y1="40" x2="300" y2="40" stroke="#37474F" stroke-width="2" marker-end="url(#arrow)"/>
+<line x1="20" y1="100" x2="300" y2="100" stroke="#37474F" stroke-width="2" stroke-dasharray="4 2" marker-end="url(#open)"/>
+<line x1="20" y1="160" x2="300" y2="160" stroke="#37474F" stroke-width="2" marker-start="url(#dot)" marker-end="url(#diamond)"/>
+</svg>"##
+}
+
+#[test]
+fn draws_line_ends_as_the_marker_shape_and_size_in_each_target() {
+    let temporary = TempDir::new().unwrap();
+    let input = write(&temporary, "markers.svg", marker_page());
+
+    // PowerPoint: each end is the line end of the marker's shape, and the
+    // large arrow is a large one.
+    let output = temporary.path().join("markers.pptx");
+    let report = svg_to_document(&input, &output, &editable()).unwrap();
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("standard line end of their shape")),
+        "{:?}",
+        report.warnings
+    );
+    let slide = zip_part(&output, "ppt/slides/slide1.xml");
+    let document = roxmltree::Document::parse(&slide).unwrap();
+    let ends = |name: &str| {
+        elements(&document, name)
+            .iter()
+            .map(|node| {
+                (
+                    node.attribute("type").unwrap_or("").to_owned(),
+                    node.attribute("len").unwrap_or("").to_owned(),
+                )
+            })
+            .filter(|(kind, _)| kind != "none")
+            .collect::<Vec<_>>()
+    };
+    let tails = ends("tailEnd");
+    assert!(
+        tails.contains(&("triangle".into(), "lg".into())),
+        "{tails:?}"
+    );
+    assert!(tails.iter().any(|(kind, _)| kind == "arrow"), "{tails:?}");
+    assert!(tails.iter().any(|(kind, _)| kind == "diamond"), "{tails:?}");
+    // The dot is 2.4 line widths across: a small oval.
+    assert_eq!(ends("headEnd"), vec![("oval".into(), "sm".into())]);
+
+    // The presentation reads back with its arrowheads drawn and the dashed
+    // line still dashed.
+    let back = temporary.path().join("back");
+    convert_path(&output, &back, &ConvertOptions::default()).unwrap();
+    let page = fs::read_to_string(back.join("page-0001.svg")).unwrap();
+    assert!(page.contains("-end-"), "{page}");
+    assert!(page.contains("stroke-dasharray"), "{page}");
+
+    // draw.io: the same shapes as its own arrow names, sized to the marker
+    // in draw.io pixels: 8 line widths of 2.67 less the line draw.io adds.
+    let output = temporary.path().join("markers.drawio");
+    svg_to_document(&input, &output, &editable()).unwrap();
+    let text = fs::read_to_string(&output).unwrap();
+    assert!(
+        text.contains("endArrow=block;endFill=1;endSize=18.69"),
+        "{text}"
+    );
+    assert!(text.contains("endArrow=open;endFill=0"), "{text}");
+    assert!(text.contains("endArrow=diamond;endFill=1"), "{text}");
+    assert!(text.contains("startArrow=oval;startFill=1"), "{text}");
+}
+
+#[test]
+fn splits_a_tall_page_over_rows_excel_can_hold_and_hides_the_grid() {
+    let temporary = TempDir::new().unwrap();
+    // 1200 points tall: far more than Excel's 409-point row.
+    let input = write(
+        &temporary,
+        "tall.svg",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="300pt" height="1200pt" viewBox="0 0 300 1200">
+<rect width="300" height="1200" fill="#ffffff"/>
+<rect x="20" y="20" width="260" height="1160" fill="none" stroke="#000000" stroke-width="2"/>
+<line x1="20" y1="1100" x2="280" y2="1100" stroke="#cc0000" stroke-width="2"/>
+</svg>"##,
+    );
+    let output = temporary.path().join("tall.xlsx");
+    svg_to_document(&input, &output, &editable()).unwrap();
+
+    let sheet = zip_part(&output, "xl/worksheets/sheet1.xml");
+    assert!(sheet.contains("showGridLines=\"0\""), "{sheet}");
+    let document = roxmltree::Document::parse(&sheet).unwrap();
+    let heights = elements(&document, "row")
+        .iter()
+        .filter_map(|row| row.attribute("ht"))
+        .map(|height| height.parse::<f64>().unwrap())
+        .collect::<Vec<_>>();
+    assert!(heights.iter().all(|height| *height <= 409.0), "{heights:?}");
+    let total = heights.iter().sum::<f64>();
+    assert!((total - 1200.0).abs() < 2.0, "{total} {heights:?}");
+
+    // Read back, the page is as tall as it was and draws no grid.
+    let back = temporary.path().join("back");
+    convert_path(&output, &back, &ConvertOptions::default()).unwrap();
+    let page = fs::read_to_string(back.join("page-0001.svg")).unwrap();
+    let document = roxmltree::Document::parse(&page).unwrap();
+    let root = document.root_element();
+    let height = root.attribute("height").unwrap();
+    assert!(
+        height.trim_end_matches("pt").parse::<f64>().unwrap() >= 1199.0,
+        "{height}"
+    );
+    let grid = document
+        .descendants()
+        .find(|node| {
+            node.attribute("id")
+                .is_some_and(|id| id.starts_with("sheet-grid"))
+        })
+        .expect("the grid's path, kept for its edges");
+    assert!(
+        grid.attribute("stroke")
+            .is_none_or(|stroke| stroke == "none"),
+        "{page}"
+    );
+}

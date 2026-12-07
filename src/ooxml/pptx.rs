@@ -15,6 +15,7 @@ use crate::ir::{
     TextAnchor, TextRun, TilingPatternDefinition, compose,
 };
 use crate::ooxml::chart::{parse_chart, render_chart};
+use crate::ooxml::line_end::{LineEnd, end_shapes};
 use crate::ooxml::{
     Relationships, ZipPackage, attribute, color_from_hex, decode_xml_reference, local_name,
     parse_i64, qualified_attribute, sniff_image_mime, text_advance_factor,
@@ -2263,6 +2264,9 @@ struct Shape {
     pattern_fill: Option<DrawingPatternFill>,
     image_effects: Vec<ImageColorEffect>,
     duotone_color_index: usize,
+    /// The line's `a:headEnd` and `a:tailEnd`.
+    head_end: Option<LineEnd>,
+    tail_end: Option<LineEnd>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -3272,6 +3276,43 @@ fn apply_start(
             if let Some(shape) = shape.as_deref_mut() {
                 shape.stroke.width =
                     parse_i64(attribute(start, b"w"), 12_700) as f64 / EMU_PER_POINT;
+            }
+        }
+        "custDash" if stack.iter().any(|item| item == "ln") => {
+            if let Some(shape) = shape.as_deref_mut() {
+                shape.stroke.dash_array.clear();
+            }
+        }
+        // Dash and gap lengths in thousandths of a percent of the line width.
+        "ds" if stack.iter().any(|item| item == "custDash") => {
+            if let Some(shape) = shape.as_deref_mut() {
+                let width = shape.stroke.width.max(0.25);
+                for key in [&b"d"[..], b"sp"] {
+                    let value = parse_i64(attribute(start, key), 100_000).max(1) as f64;
+                    shape.stroke.dash_array.push(value / 100_000.0 * width);
+                }
+            }
+        }
+        "headEnd" | "tailEnd"
+            if stack.iter().any(|item| item == "ln")
+                && !stack.iter().any(|item| {
+                    matches!(
+                        item.as_str(),
+                        "rPr" | "defRPr" | "endParaRPr" | "style" | "tcPr"
+                    )
+                }) =>
+        {
+            if let Some(shape) = shape.as_deref_mut() {
+                let end = LineEnd::read(
+                    attribute(start, b"type"),
+                    attribute(start, b"w"),
+                    attribute(start, b"len"),
+                );
+                if name == "headEnd" {
+                    shape.head_end = end;
+                } else {
+                    shape.tail_end = end;
+                }
             }
         }
         "prstDash" => {
@@ -5012,6 +5053,12 @@ fn append_shape(
                 shape.name, shape.preset
             ));
         }
+        let ends = end_shapes(
+            &path_data,
+            &shape.stroke,
+            shape.head_end.as_ref(),
+            shape.tail_end.as_ref(),
+        );
         page.nodes.push(Node::Path {
             id: shape.id.clone(),
             d: path_data,
@@ -5022,6 +5069,18 @@ fn append_shape(
             clip_id: None,
             meta: meta.clone(),
         });
+        for (index, end) in ends.into_iter().enumerate() {
+            page.nodes.push(Node::Path {
+                id: format!("{}-end-{}", shape.id, index + 1),
+                d: end.d,
+                fill_rule: "nonzero".into(),
+                fill: end.fill,
+                stroke: end.stroke,
+                transform,
+                clip_id: None,
+                meta: meta.clone(),
+            });
+        }
     }
     let text_x = shape.text_x.unwrap_or(shape.x);
     let text_y = shape.text_y.unwrap_or(shape.y);

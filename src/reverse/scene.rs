@@ -292,6 +292,46 @@ pub(crate) struct Stroke {
     pub join: LineJoin,
     pub arrow_start: bool,
     pub arrow_end: bool,
+    /// What the marker at each end looks like, when there is one.
+    pub start_marker: Marker,
+    pub end_marker: Marker,
+}
+
+/// The shape of a line marker, as far as targets with a fixed set of line
+/// ends can draw it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum MarkerKind {
+    /// A filled triangle, or a marker of any shape read as one.
+    #[default]
+    Triangle,
+    /// An open "V" drawn with strokes.
+    Open,
+    /// A dot or other ellipse.
+    Oval,
+    /// A diamond centred on the end of the line.
+    Diamond,
+}
+
+/// A line marker: its shape, and its length along the line and width across
+/// it, in multiples of the line's width.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Marker {
+    pub kind: MarkerKind,
+    pub length: f64,
+    pub width: f64,
+    /// Whether the marker's shape was recognised rather than assumed.
+    pub recognised: bool,
+}
+
+impl Default for Marker {
+    fn default() -> Self {
+        Self {
+            kind: MarkerKind::Triangle,
+            length: 3.0,
+            width: 3.0,
+            recognised: false,
+        }
+    }
 }
 
 /// A drop shadow read from an SVG filter that only draws a shadow under the
@@ -898,8 +938,9 @@ struct Style {
     dash: Vec<f64>,
     cap: LineCap,
     join: LineJoin,
-    marker_start: bool,
-    marker_end: bool,
+    /// The `marker-start` and `marker-end` values, when not `none`.
+    marker_start: Option<String>,
+    marker_end: Option<String>,
     family: String,
     font_size: f64,
     bold: bool,
@@ -927,8 +968,8 @@ impl Style {
             dash: Vec::new(),
             cap: LineCap::Butt,
             join: LineJoin::Miter,
-            marker_start: false,
-            marker_end: false,
+            marker_start: None,
+            marker_end: None,
             family: "Times New Roman".into(),
             font_size: 16.0,
             bold: false,
@@ -1264,10 +1305,10 @@ impl<'a, 'input> Builder<'a, 'input> {
         }
         let marker = get("marker");
         if let Some(value) = get("marker-start").or_else(|| marker.clone()) {
-            style.marker_start = value != "none";
+            style.marker_start = (value != "none").then_some(value);
         }
         if let Some(value) = get("marker-end").or(marker) {
-            style.marker_end = value != "none";
+            style.marker_end = (value != "none").then_some(value);
         }
         if let Some(value) = get("font-family") {
             // A face name such as "Helvetica Bold" says the weight; an
@@ -1343,6 +1384,133 @@ impl<'a, 'input> Builder<'a, 'input> {
             .unwrap_or(1.0);
         style.opacity = parent.opacity * own_opacity;
         style
+    }
+
+    /// The shape and size of the marker `value` (`url(#id)`) names, for a
+    /// line `stroke_width` user units wide.
+    fn marker(&self, value: &str, stroke_width: f64) -> Marker {
+        let mut marker = Marker::default();
+        let Some(node) = url_reference(value).and_then(|id| self.ids.get(id.as_str()).copied())
+        else {
+            return marker;
+        };
+        if node.tag_name().name() != "marker" {
+            return marker;
+        }
+        let number = |name: &str, default: f64| {
+            node.attribute(name)
+                .and_then(|value| value.trim().parse::<f64>().ok())
+                .filter(|value| value.is_finite() && *value > 0.0)
+                .unwrap_or(default)
+        };
+        let (marker_width, marker_height) =
+            (number("markerWidth", 3.0), number("markerHeight", 3.0));
+        // The content's units: the viewBox scaled into the marker's box.
+        let view = node.attribute("viewBox").and_then(|value| {
+            let values = value
+                .split([' ', ','])
+                .filter(|part| !part.is_empty())
+                .map(|part| part.parse::<f64>().ok())
+                .collect::<Option<Vec<_>>>()?;
+            (values.len() == 4 && values[2] > 0.0 && values[3] > 0.0)
+                .then(|| (values[2], values[3]))
+        });
+        let (scale_x, scale_y) = view.map_or((1.0, 1.0), |(width, height)| {
+            (marker_width / width, marker_height / height)
+        });
+        // Marker units are stroke widths unless the marker says otherwise.
+        let unit = if node.attribute("markerUnits") == Some("userSpaceOnUse") {
+            1.0 / stroke_width.max(1e-6)
+        } else {
+            1.0
+        };
+        let Some(content) = node.descendants().find(|child| {
+            child.is_element()
+                && [
+                    "path", "polygon", "polyline", "circle", "ellipse", "rect", "line",
+                ]
+                .iter()
+                .any(|name| child.tag_name().name() == *name)
+        }) else {
+            return marker;
+        };
+        let mut points = Vec::new();
+        let mut curved = false;
+        match content.tag_name().name() {
+            "circle" | "ellipse" => {
+                let get = |name: &str| {
+                    content
+                        .attribute(name)
+                        .and_then(|value| value.trim().parse::<f64>().ok())
+                        .unwrap_or(0.0)
+                };
+                let (rx, ry) = if content.tag_name().name() == "circle" {
+                    (get("r"), get("r"))
+                } else {
+                    (get("rx"), get("ry"))
+                };
+                marker.kind = MarkerKind::Oval;
+                marker.length = 2.0 * rx * scale_x * unit;
+                marker.width = 2.0 * ry * scale_y * unit;
+                marker.recognised = rx > 0.0 && ry > 0.0;
+                return marker;
+            }
+            "polygon" | "polyline" => {
+                for (x, y) in
+                    svgtypes::PointsParser::from(content.attribute("points").unwrap_or(""))
+                {
+                    points.push((x, y));
+                }
+            }
+            "path" => {
+                for segment in
+                    svgtypes::SimplifyingPathParser::from(content.attribute("d").unwrap_or(""))
+                {
+                    match segment {
+                        Ok(svgtypes::SimplePathSegment::MoveTo { x, y })
+                        | Ok(svgtypes::SimplePathSegment::LineTo { x, y }) => points.push((x, y)),
+                        Ok(svgtypes::SimplePathSegment::ClosePath) => {}
+                        Ok(_) => curved = true,
+                        Err(_) => return marker,
+                    }
+                }
+            }
+            _ => return marker,
+        }
+        if let (Some(first), Some(last)) = (points.first().copied(), points.last().copied())
+            && points.len() > 1
+            && (first.0 - last.0).abs() < 1e-9
+            && (first.1 - last.1).abs() < 1e-9
+        {
+            points.pop();
+        }
+        if points.len() < 3 {
+            return marker;
+        }
+        let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+        for (x, y) in &points {
+            x0 = x0.min(*x);
+            y0 = y0.min(*y);
+            x1 = x1.max(*x);
+            y1 = y1.max(*y);
+        }
+        marker.length = (x1 - x0) * scale_x * unit;
+        marker.width = (y1 - y0) * scale_y * unit;
+        let unfilled = self
+            .property(content, "fill")
+            .or_else(|| content.attribute("fill").map(str::to_owned))
+            .is_some_and(|fill| fill.trim() == "none");
+        let reference = (number("refX", 0.0), number("refY", 0.0));
+        let centred = (reference.0 - (x0 + x1) / 2.0).abs() <= (x1 - x0) * 0.25;
+        marker.kind = if unfilled {
+            MarkerKind::Open
+        } else if points.len() == 4 && centred {
+            MarkerKind::Diamond
+        } else {
+            MarkerKind::Triangle
+        };
+        marker.recognised = !curved && marker.length > 0.0 && marker.width > 0.0;
+        marker
     }
 
     /// A length in user units; `percent_base` is what 100% means for it.
@@ -2009,8 +2177,27 @@ impl<'a, 'input> Builder<'a, 'input> {
         let stroke = stroke_paint
             .filter(|_| style.stroke_width > 0.0)
             .map(|paint| {
-                if style.marker_start || style.marker_end {
-                    self.note("line markers were drawn as standard arrowheads");
+                let start_marker = style
+                    .marker_start
+                    .as_deref()
+                    .map(|value| self.marker(value, style.stroke_width))
+                    .unwrap_or_default();
+                let end_marker = style
+                    .marker_end
+                    .as_deref()
+                    .map(|value| self.marker(value, style.stroke_width))
+                    .unwrap_or_default();
+                for (present, marker) in [
+                    (style.marker_start.is_some(), start_marker),
+                    (style.marker_end.is_some(), end_marker),
+                ] {
+                    if present {
+                        self.note(if marker.recognised {
+                            "line markers were drawn as the standard line end of their shape and nearest size"
+                        } else {
+                            "line markers of a shape no target has were drawn as triangles"
+                        });
+                    }
                 }
                 Stroke {
                     paint,
@@ -2018,8 +2205,10 @@ impl<'a, 'input> Builder<'a, 'input> {
                     dash: style.dash.iter().map(|value| value * scale).collect(),
                     cap: style.cap,
                     join: style.join,
-                    arrow_start: style.marker_start,
-                    arrow_end: style.marker_end,
+                    arrow_start: style.marker_start.is_some(),
+                    arrow_end: style.marker_end.is_some(),
+                    start_marker,
+                    end_marker,
                 }
             });
         if fill.is_none() && stroke.is_none() && pattern.is_none() {

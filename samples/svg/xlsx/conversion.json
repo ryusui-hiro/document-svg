@@ -7,7 +7,7 @@
   "elapsed_ms": 0,
   "input_bytes": 11094,
   "page_count": 4,
-  "largest_page_ir_bytes": 668406,
+  "largest_page_ir_bytes": 668373,
   "pages": [
     {
       "number": 1,
@@ -17,7 +17,7 @@
       "node_count": 1,
       "warning_count": 0,
       "warnings": [],
-      "estimated_ir_bytes": 154742
+      "estimated_ir_bytes": 154709
     },
     {
       "number": 2,
@@ -27,7 +27,7 @@
       "node_count": 1,
       "warning_count": 0,
       "warnings": [],
-      "estimated_ir_bytes": 485692
+      "estimated_ir_bytes": 485659
     },
     {
       "number": 3,
@@ -37,7 +37,7 @@
       "node_count": 1,
       "warning_count": 0,
       "warnings": [],
-      "estimated_ir_bytes": 668406
+      "estimated_ir_bytes": 668373
     },
     {
       "number": 4,
@@ -47,7 +47,7 @@
       "node_count": 1,
       "warning_count": 0,
       "warnings": [],
-      "estimated_ir_bytes": 511289
+      "estimated_ir_bytes": 511256
     }
   ],
   "warnings": []
