@@ -10521,6 +10521,40 @@ fn resolves_drawio_colour_keywords_and_draws_label_rules() {
 }
 
 #[test]
+fn hops_over_earlier_connectors_and_hides_what_a_collapsed_container_holds() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("jumps.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Jumps"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="down" style="endArrow=none;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="50" y="0" as="sourcePoint"/><mxPoint x="50" y="100" as="targetPoint"/></mxGeometry></mxCell>
+<mxCell id="arc" style="endArrow=none;html=1;jumpStyle=arc;jumpSize=12;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="0" y="30" as="sourcePoint"/><mxPoint x="100" y="30" as="targetPoint"/></mxGeometry></mxCell>
+<mxCell id="gap" style="endArrow=none;html=1;jumpStyle=gap;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="0" y="70" as="sourcePoint"/><mxPoint x="100" y="70" as="targetPoint"/></mxGeometry></mxCell>
+<mxCell id="box" value="Box" style="swimlane;html=1;" vertex="1" collapsed="1" parent="1"><mxGeometry x="150" y="0" width="120" height="100" as="geometry"/></mxCell>
+<mxCell id="inner" value="Inner" style="rounded=0;html=1;" vertex="1" parent="box"><mxGeometry x="20" y="40" width="80" height="40" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let d = |id: &str| {
+        let start = svg.find(&format!("id=\"drawio-{id}\"")).unwrap();
+        let tail = &svg[start..];
+        let from = tail.find(" d=\"").unwrap() + 4;
+        tail[from..from + tail[from..].find('"').unwrap()].to_owned()
+    };
+    // The later lines cross the earlier one at x = 50: one hops over it in a
+    // half circle 12 px across, the other leaves a 6 px break.
+    assert_eq!(d("arc"), "M 0 30 L 44 30 A 6 6 0 0 1 56 30 L 100 30");
+    assert_eq!(d("gap"), "M 0 70 L 47 70 M 53 70 L 100 70");
+    // The line drawn first has nothing to hop over.
+    assert_eq!(d("down"), "M 50 0 L 50 100");
+    assert!(svg.contains(">Box</tspan>"), "{svg}");
+    assert!(!svg.contains(">Inner</tspan>"), "{svg}");
+}
+
+#[test]
 fn meets_a_slanted_side_where_the_line_crosses_it() {
     let temporary = TempDir::new().unwrap();
     let input = temporary.path().join("slant.drawio");

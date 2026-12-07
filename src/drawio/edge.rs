@@ -631,6 +631,96 @@ pub(super) fn unit(from: (f64, f64), to: (f64, f64)) -> (f64, f64) {
     }
 }
 
+/// Where segment `a`–`b` crosses segment `c`–`d`, as a fraction of the way
+/// from `a` to `b`; touching at an end or running alongside is not a crossing.
+fn crossing(a: (f64, f64), b: (f64, f64), c: (f64, f64), d: (f64, f64)) -> Option<f64> {
+    let (rx, ry) = (b.0 - a.0, b.1 - a.1);
+    let (sx, sy) = (d.0 - c.0, d.1 - c.1);
+    let denominator = rx * sy - ry * sx;
+    if denominator.abs() < 1e-9 {
+        return None;
+    }
+    let (qx, qy) = (c.0 - a.0, c.1 - a.1);
+    let t = (qx * sy - qy * sx) / denominator;
+    let u = (qx * ry - qy * rx) / denominator;
+    (t > 1e-6 && t < 1.0 - 1e-6 && u > 1e-6 && u < 1.0 - 1e-6).then_some(t)
+}
+
+/// A straight-segment connector that hops over the connectors drawn before
+/// it, as draw.io's `jumpStyle` does: a half circle `size` across for `arc`
+/// (and `line`), a break for `gap`, a peak for `sharp`. Each hop bulges to
+/// the left of the direction of travel, the way draw.io's arcs turn.
+/// `budget` bounds the segment pairs tested on the page, so a diagram with
+/// thousands of hopping connectors stays quick; past it, lines just cross.
+pub(super) fn jumped_path(
+    points: &[(f64, f64)],
+    earlier: &[Vec<(f64, f64)>],
+    kind: &str,
+    size: f64,
+    budget: &mut usize,
+) -> String {
+    if points.len() < 2 {
+        return String::new();
+    }
+    let half = size / 2.0;
+    let mut path = format!("M {} {}", n(points[0].0), n(points[0].1));
+    for pair in points.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        let length = distance(a, b);
+        let mut hops = Vec::new();
+        if length > size && half > 0.0 {
+            'earlier: for other in earlier {
+                for segment in other.windows(2) {
+                    if *budget == 0 {
+                        break 'earlier;
+                    }
+                    *budget -= 1;
+                    if let Some(t) = crossing(a, b, segment[0], segment[1]) {
+                        let along = t * length;
+                        if along > half && along < length - half {
+                            hops.push(along);
+                        }
+                    }
+                }
+            }
+        }
+        hops.sort_by(f64::total_cmp);
+        let (dx, dy) = unit(a, b);
+        let mut last_end = f64::NEG_INFINITY;
+        for along in hops {
+            if along - half < last_end {
+                continue;
+            }
+            let start = (a.0 + dx * (along - half), a.1 + dy * (along - half));
+            let end = (a.0 + dx * (along + half), a.1 + dy * (along + half));
+            last_end = along + half;
+            path.push_str(&format!(" L {} {}", n(start.0), n(start.1)));
+            match kind {
+                "gap" => path.push_str(&format!(" M {} {}", n(end.0), n(end.1))),
+                "sharp" => {
+                    let peak = (a.0 + dx * along + dy * half, a.1 + dy * along - dx * half);
+                    path.push_str(&format!(
+                        " L {} {} L {} {}",
+                        n(peak.0),
+                        n(peak.1),
+                        n(end.0),
+                        n(end.1)
+                    ));
+                }
+                _ => path.push_str(&format!(
+                    " A {} {} 0 0 1 {} {}",
+                    n(half),
+                    n(half),
+                    n(end.0),
+                    n(end.1)
+                )),
+            }
+        }
+        path.push_str(&format!(" L {} {}", n(b.0), n(b.1)));
+    }
+    path
+}
+
 pub(super) fn edge_path(points: &[(f64, f64)], rounded: bool, curved: bool) -> String {
     if points.len() < 2 {
         return String::new();
@@ -984,9 +1074,12 @@ pub(super) fn entity_relationship_marker(
     Marker { parts, trim }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn draw_edge(
     cell: &Cell,
     route: &[(f64, f64)],
+    earlier: &[Vec<(f64, f64)>],
+    jump_budget: &mut usize,
     nodes: &mut Vec<Node>,
     warnings: &mut Vec<String>,
     bounds: &mut Option<Rect>,
@@ -1068,7 +1161,16 @@ pub(super) fn draw_edge(
     // draw.io draws an entity-relation connector as a smooth S between its
     // two straight ends.
     let curved = style.flag("curved") || style.get("edgestyle") == Some("entityRelationEdgeStyle");
-    let path = edge_path(&line, style.flag("rounded"), curved);
+    let jump = style.text("jumpstyle", "none");
+    let path = if matches!(jump.as_str(), "arc" | "gap" | "sharp" | "line")
+        && !curved
+        && !style.flag("rounded")
+    {
+        let size = style.number("jumpsize", 6.0).clamp(0.0, 1_000.0);
+        jumped_path(&line, earlier, &jump, size, jump_budget)
+    } else {
+        edge_path(&line, style.flag("rounded"), curved)
+    };
     if look.shadow && !path.is_empty() {
         nodes.push(shadow_node(
             &format!("drawio-{}-shadow", cell.id),

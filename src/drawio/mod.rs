@@ -323,6 +323,8 @@ struct Cell {
     vertex: bool,
     edge: bool,
     visible: bool,
+    /// A collapsed container shows itself but none of what it holds.
+    collapsed: bool,
     source: String,
     target: String,
     geometry: Geometry,
@@ -395,6 +397,7 @@ fn parse_model(xml: &[u8], max_events: usize) -> Result<Model> {
                         vertex: attribute(start, b"vertex").as_deref() == Some("1"),
                         edge: attribute(start, b"edge").as_deref() == Some("1"),
                         visible: attribute(start, b"visible").as_deref() != Some("0"),
+                        collapsed: attribute(start, b"collapsed").as_deref() == Some("1"),
                         source: attribute(start, b"source").unwrap_or_default(),
                         target: attribute(start, b"target").unwrap_or_default(),
                         geometry: Geometry::default(),
@@ -898,7 +901,7 @@ impl<'a> Scene<'a> {
             let Some(&parent) = self.index.get(current) else {
                 return true;
             };
-            if !self.cells[parent].visible {
+            if !self.cells[parent].visible || self.cells[parent].collapsed {
                 return false;
             }
             current = self.cells[parent].parent.as_str();
@@ -993,6 +996,10 @@ fn render(model: &Model, number: usize, name: &str, library: &mut stencil::Libra
     let mut bounds = None::<Rect>;
     let mut clips = Vec::<ClipPath>::new();
     let mut tables = None::<HashMap<&str, Vec<usize>>>;
+    // Connectors already drawn, for the ones that hop over them, and how many
+    // more segment pairs the page may test for those hops.
+    let mut earlier_routes = Vec::<Vec<(f64, f64)>>::new();
+    let mut jump_budget = 4_000_000usize;
     for position in 0..model.cells.len() {
         let cell = &model.cells[position];
         if !scene.is_drawn(position) {
@@ -1049,11 +1056,14 @@ fn render(model: &Model, number: usize, name: &str, library: &mut stencil::Libra
             draw_edge(
                 cell,
                 &route,
+                &earlier_routes,
+                &mut jump_budget,
                 &mut nodes,
                 &mut warnings,
                 &mut bounds,
                 &mut clips,
             );
+            earlier_routes.push(route);
         }
     }
     // A page with nothing on it has no content to size itself against, so it
