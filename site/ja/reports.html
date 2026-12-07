@@ -42,7 +42,7 @@
 <div class="table-scroll"><table class="formats ref-table"><thead><tr><th>呼び出し方</th><th>レポート</th></tr></thead><tbody><tr><td>コマンドライン</td><td>出力フォルダの <code>conversion.json</code>。<code>--json</code> を付けると標準出力に出ます</td></tr><tr><td>Python</td><td><code>convert()</code> と <code>preview()</code> が返す <code>dict</code></td></tr><tr><td>Node.js</td><td><code>convert()</code> と <code>preview()</code> が返す Promise の結果のオブジェクト</td></tr><tr><td>Rust</td><td><code>convert_path</code> が返す <code>ConversionReport</code>、<code>convert_bytes</code> が返す <code>ByteConversionReport</code></td></tr></tbody></table></div>
 <p>フィールドはどこでも同じです。Python では下の名前をそのまま使います。Node.js ではキャメルケース（<code>pageCount</code>、<code>widthPoints</code>）になります。</p>
 <h2 id="example">例</h2>
-<p>4 枚のシートを持つブックのレポートを、一部省略して示します。</p>
+<p>3 枚のシートを 5 ページに印刷するブックのレポートを、一部省略して示します。</p>
 <div class="code-block"><span class="lang-tag">json</span><pre><code>{
   &quot;converter&quot;: &quot;document-svg&quot;,
   &quot;version&quot;: &quot;2.1.0&quot;,
@@ -50,8 +50,8 @@
   &quot;source_format&quot;: &quot;xlsx&quot;,
   &quot;output_directory&quot;: &quot;samples/svg/xlsx&quot;,
   &quot;elapsed_ms&quot;: 41,
-  &quot;input_bytes&quot;: 10997,
-  &quot;page_count&quot;: 4,
+  &quot;input_bytes&quot;: 14426,
+  &quot;page_count&quot;: 5,
   &quot;largest_page_ir_bytes&quot;: 801924,
   &quot;pages&quot;: [
     {

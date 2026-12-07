@@ -15,7 +15,7 @@
 
 ## 示例 {#example}
 
-下面是一个含 4 个工作表的工作簿的报告，已删减：
+下面是一个含 3 个工作表、打印为 5 页的工作簿的报告，已删减：
 
 ```json
 {
@@ -25,8 +25,8 @@
   "source_format": "xlsx",
   "output_directory": "samples/svg/xlsx",
   "elapsed_ms": 41,
-  "input_bytes": 10997,
-  "page_count": 4,
+  "input_bytes": 14426,
+  "page_count": 5,
   "largest_page_ir_bytes": 801924,
   "pages": [
     {

@@ -52,7 +52,7 @@ impl HeaderFooter {
     fn for_page(&self, number: usize) -> (&str, &str) {
         if self.different_first && number == 1 {
             (&self.first_header, &self.first_footer)
-        } else if self.different_odd_even && number % 2 == 0 {
+        } else if self.different_odd_even && number.is_multiple_of(2) {
             (&self.even_header, &self.even_footer)
         } else {
             (&self.odd_header, &self.odd_footer)

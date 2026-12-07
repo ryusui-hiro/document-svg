@@ -15,7 +15,7 @@ The fields are the same everywhere. Python uses the names below as they are; Nod
 
 ## An example {#example}
 
-This is the report for a 4-sheet workbook, shortened:
+This is the report for a three-sheet workbook that prints on five pages, shortened:
 
 ```json
 {
@@ -25,8 +25,8 @@ This is the report for a 4-sheet workbook, shortened:
   "source_format": "xlsx",
   "output_directory": "samples/svg/xlsx",
   "elapsed_ms": 41,
-  "input_bytes": 10997,
-  "page_count": 4,
+  "input_bytes": 14426,
+  "page_count": 5,
   "largest_page_ir_bytes": 801924,
   "pages": [
     {

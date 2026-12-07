@@ -42,7 +42,7 @@
 <div class="table-scroll"><table class="formats ref-table"><thead><tr><th>Interface</th><th>Report</th></tr></thead><tbody><tr><td>Command line</td><td><code>conversion.json</code> in the output folder, or standard output with <code>--json</code></td></tr><tr><td>Python</td><td>The <code>dict</code> that <code>convert()</code> and <code>preview()</code> return</td></tr><tr><td>Node.js</td><td>The object that <code>convert()</code> and <code>preview()</code> resolve to</td></tr><tr><td>Rust</td><td><code>ConversionReport</code> from <code>convert_path</code>, <code>ByteConversionReport</code> from <code>convert_bytes</code></td></tr></tbody></table></div>
 <p>The fields are the same everywhere. Python uses the names below as they are; Node.js uses camelCase (<code>pageCount</code>, <code>widthPoints</code>).</p>
 <h2 id="example">An example</h2>
-<p>This is the report for a 4-sheet workbook, shortened:</p>
+<p>This is the report for a three-sheet workbook that prints on five pages, shortened:</p>
 <div class="code-block"><span class="lang-tag">json</span><pre><code>{
   &quot;converter&quot;: &quot;document-svg&quot;,
   &quot;version&quot;: &quot;2.1.0&quot;,
@@ -50,8 +50,8 @@
   &quot;source_format&quot;: &quot;xlsx&quot;,
   &quot;output_directory&quot;: &quot;samples/svg/xlsx&quot;,
   &quot;elapsed_ms&quot;: 41,
-  &quot;input_bytes&quot;: 10997,
-  &quot;page_count&quot;: 4,
+  &quot;input_bytes&quot;: 14426,
+  &quot;page_count&quot;: 5,
   &quot;largest_page_ir_bytes&quot;: 801924,
   &quot;pages&quot;: [
     {

@@ -15,7 +15,7 @@
 
 ## 例 {#example}
 
-4 枚のシートを持つブックのレポートを、一部省略して示します。
+3 枚のシートを 5 ページに印刷するブックのレポートを、一部省略して示します。
 
 ```json
 {
@@ -25,8 +25,8 @@
   "source_format": "xlsx",
   "output_directory": "samples/svg/xlsx",
   "elapsed_ms": 41,
-  "input_bytes": 10997,
-  "page_count": 4,
+  "input_bytes": 14426,
+  "page_count": 5,
   "largest_page_ir_bytes": 801924,
   "pages": [
     {
