@@ -5,7 +5,7 @@
 //! relationships and renders direct page geometry, direct styles, and text;
 //! it never opens external links or executes embedded macros.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::File;
 use std::path::Path;
 
@@ -16,7 +16,10 @@ use quick_xml::events::{BytesStart, Event};
 
 use crate::convert::{ConvertOptions, PageConsumer};
 use crate::error::{Error, Result};
-use crate::ir::{LineCap, LineJoin, Node, Page, Paint, SourceMeta, Stroke, TextAnchor, TextRun};
+use crate::ir::{
+    GradientStop, LineCap, LineJoin, LinearGradient, Node, Page, Paint, RadialGradient, SourceMeta,
+    Stroke, TextAnchor, TextRun,
+};
 use crate::ooxml::{
     Relationships, ZipPackage, attribute, decode_xml_reference, local_name, sniff_image_mime,
     text_advance_factor,
@@ -184,6 +187,8 @@ pub(crate) struct ParsedPage {
     height_in: f64,
     has_width: bool,
     has_height: bool,
+    /// The page's default shadow offset in inches, right and up.
+    shadow_offset: (f64, f64),
     shapes: Vec<VisioShape>,
 }
 
@@ -336,6 +341,16 @@ pub(crate) fn convert(
                 &pages_part,
             )?;
             parsed.has_height = true;
+        }
+        if let Some(x) = page_ref.page_sheet_cells.get("ShdwOffsetX")
+            && let Ok(x) = x.parse::<f64>()
+        {
+            parsed.shadow_offset.0 = x;
+        }
+        if let Some(y) = page_ref.page_sheet_cells.get("ShdwOffsetY")
+            && let Ok(y) = y.parse::<f64>()
+        {
+            parsed.shadow_offset.1 = y;
         }
         let mut page =
             render_page_with_masters(parsed, &library, index + 1, &page_ref.name, &page_ref.id);
@@ -727,7 +742,10 @@ fn capture_page_dimension_cell(cell: &BytesStart<'_>, page: Option<&mut PageRef>
     else {
         return;
     };
-    if name == "PageWidth" || name == "PageHeight" {
+    if matches!(
+        name.as_str(),
+        "PageWidth" | "PageHeight" | "ShdwOffsetX" | "ShdwOffsetY"
+    ) {
         page.page_sheet_cells.insert(name, value);
     }
 }
@@ -872,6 +890,10 @@ fn parse_shapes(
         height_in,
         has_width: page_cells.contains_key("PageWidth"),
         has_height: page_cells.contains_key("PageHeight"),
+        shadow_offset: (
+            cell_number(&page_cells, "ShdwOffsetX", DEFAULT_SHADOW_OFFSET.0),
+            cell_number(&page_cells, "ShdwOffsetY", DEFAULT_SHADOW_OFFSET.1),
+        ),
         shapes: parser.shapes,
     })
 }
@@ -902,6 +924,10 @@ struct ShapeParser {
     in_para: bool,
     in_foreign: bool,
     foreign_bytes: usize,
+    /// The row of the `FillGradient` section being read, as the prefix its
+    /// cells are stored under; `None` past the rows Visio uses.
+    gradient_row: Option<String>,
+    gradient_rows: usize,
     /// `Shape`, or `StyleSheet` when reading a document's style sheets.
     shape_element: &'static str,
 }
@@ -960,6 +986,7 @@ const COLOR_CELLS: &[&str] = &[
     "Color",
     "ShdwForegnd",
     "ShdwBkgnd",
+    "GradientStopColor",
 ];
 
 impl ShapeParser {
@@ -1175,6 +1202,9 @@ impl ShapeParser {
                         ..GeometrySection::default()
                     });
                 }
+                if section.as_deref() == Some("FillGradient") {
+                    self.gradient_rows = 0;
+                }
                 self.section = section;
             }
             "Row" if self.geometry.is_some() => {
@@ -1184,6 +1214,23 @@ impl ShapeParser {
                     deleted,
                     ..GeometryRow::default()
                 });
+            }
+            "Row" if self.section.as_deref() == Some("FillGradient") => {
+                // Visio uses the first ten stops and ignores the rest.
+                self.gradient_row = (self.gradient_rows < MAX_GRADIENT_STOPS).then(|| {
+                    let ix =
+                        attribute(start, b"IX").unwrap_or_else(|| self.gradient_rows.to_string());
+                    format!("{GRADIENT_PREFIX}{ix}.")
+                });
+                self.gradient_rows += 1;
+                if deleted
+                    && let (Some(prefix), Some(shape)) = (&self.gradient_row, self.open.last_mut())
+                {
+                    shape
+                        .cells
+                        .entry(format!("{prefix}Del"))
+                        .or_insert_with(|| "1".into());
+                }
             }
             "Text"
                 if stack
@@ -1237,6 +1284,14 @@ impl ShapeParser {
             match self.section.as_deref() {
                 Some("Character") => {
                     shape.character_cells.entry(name).or_insert(value);
+                }
+                Some("FillGradient") => {
+                    if let Some(prefix) = &self.gradient_row {
+                        shape
+                            .cells
+                            .entry(format!("{prefix}{name}"))
+                            .or_insert(value);
+                    }
                 }
                 None | Some("Paragraph") => {
                     shape.cells.entry(name).or_insert(value);
@@ -1312,6 +1367,7 @@ impl ShapeParser {
                 if let (Some(row), Some(section)) = (self.row.take(), self.geometry.as_mut()) {
                     section.rows.push(row);
                 }
+                self.gradient_row = None;
             }
             "Section" => {
                 if let (Some(section), Some(shape)) = (self.geometry.take(), self.open.last_mut()) {
@@ -1330,6 +1386,7 @@ impl ShapeParser {
                 self.in_char = false;
                 self.in_para = false;
                 self.in_foreign = false;
+                self.gradient_row = None;
                 if let Some(mut shape) = self.open.pop() {
                     shape.text = shape.text.trim().to_owned();
                     match self.open.last_mut() {
@@ -1521,11 +1578,21 @@ const LINE_STYLE_CELLS: &[&str] = &[
 ];
 const FILL_STYLE_CELLS: &[&str] = &[
     "FillForegnd",
+    "FillForegndTrans",
     "FillBkgnd",
+    "FillBkgndTrans",
     "FillPattern",
+    "FillGradientEnabled",
+    "FillGradientDir",
+    "FillGradientAngle",
+    "RotateGradientWithShape",
     "ShdwForegnd",
+    "ShdwForegndTrans",
     "ShdwBkgnd",
     "ShdwPattern",
+    "ShapeShdwType",
+    "ShapeShdwOffsetX",
+    "ShapeShdwOffsetY",
 ];
 const TEXT_STYLE_CELLS: &[&str] = &[
     "LeftMargin",
@@ -1567,6 +1634,14 @@ fn apply_styles(shape: &mut VisioShape, styles: &HashMap<String, VisioShape>) {
     }
     for style in chain(&shape.fill_style, |style| &style.fill_style) {
         copy_cells(&mut shape.cells, &style.cells, FILL_STYLE_CELLS);
+        for (name, value) in &style.cells {
+            if name.starts_with(GRADIENT_PREFIX) {
+                shape
+                    .cells
+                    .entry(name.clone())
+                    .or_insert_with(|| value.clone());
+            }
+        }
     }
     for style in chain(&shape.text_style, |style| &style.text_style) {
         copy_cells(&mut shape.cells, &style.cells, TEXT_STYLE_CELLS);
@@ -1730,6 +1805,7 @@ struct RenderContext<'a> {
     /// that contains an instance of itself would otherwise expand forever.
     master_chain: Vec<String>,
     depth: usize,
+    shadow_offset: (f64, f64),
 }
 
 /// Deepest nesting of groups and master instances that is drawn.
@@ -1770,6 +1846,7 @@ pub(crate) fn render_page_with_masters(
         inheritance_budget: MAX_VSDX_INHERITED_ITEMS,
         master_chain: Vec::new(),
         depth: 0,
+        shadow_offset: parsed.shadow_offset,
     };
     let page_transform = [72.0, 0.0, 0.0, -72.0, 0.0, parsed.height_in * 72.0];
     for shape in parsed.shapes {
@@ -1869,12 +1946,14 @@ fn render_shape(
         ..SourceMeta::default()
     };
     let stroke = line_stroke(&shape.cells);
+    let fill = fill_paint(&shape.cells, width, height, parent_angle + angle);
+    let shadow = shape_shadow(&shape.cells, context.shadow_offset);
     push_paths(
         context,
         &shape.id,
         &paths,
-        fill_paint(&shape.cells),
-        &stroke,
+        (fill, &stroke),
+        shadow.as_ref(),
         transform,
         &meta,
     );
@@ -2026,12 +2105,13 @@ fn render_connector(
     });
     report_geometry_notes(context, &shape.name, notes);
     let stroke = line_stroke(&shape.cells);
+    let shadow = shape_shadow(&shape.cells, context.shadow_offset);
     push_paths(
         context,
         &shape.id,
         &paths,
-        Paint::None,
-        &stroke,
+        (Paint::None, &stroke),
+        shadow.as_ref(),
         transform,
         &meta,
     );
@@ -2168,12 +2248,14 @@ fn report_geometry_notes(context: &mut RenderContext<'_>, name: &str, notes: Geo
 /// Writes the outlines of a shape. Sections that share their fill and line
 /// settings become one path; a section without fill (an open line inside a
 /// filled shape, say) gets a path of its own.
+/// Draws a shape's geometry sections, joining neighbours that are filled and
+/// stroked alike into one path. A shadow goes underneath all of them.
 fn push_paths(
     context: &mut RenderContext<'_>,
     shape_id: &str,
     paths: &[SectionPath],
-    fill: Paint,
-    stroke: &Stroke,
+    (fill, stroke): (Paint, &Stroke),
+    shadow: Option<&Shadow>,
     transform: [f64; 6],
     meta: &SourceMeta,
 ) {
@@ -2185,6 +2267,53 @@ fn push_paths(
                 d.push_str(&path.d);
             }
             _ => runs.push((path.no_fill, path.no_line, path.d.clone())),
+        }
+    }
+    if let Some(shadow) = shadow {
+        let shadow_paint = Paint::Solid {
+            color: shadow.color.clone(),
+            opacity: shadow.opacity,
+        };
+        let mut shifted = transform;
+        shifted[4] += shadow.dx;
+        shifted[5] += shadow.dy;
+        let mut written = 0usize;
+        for (no_fill, no_line, d) in &runs {
+            let fill = if *no_fill || matches!(fill, Paint::None) {
+                Paint::None
+            } else {
+                shadow_paint.clone()
+            };
+            let stroke = if *no_line || matches!(stroke.paint, Paint::None) {
+                Stroke::default()
+            } else {
+                Stroke {
+                    paint: shadow_paint.clone(),
+                    ..stroke.clone()
+                }
+            };
+            if matches!(fill, Paint::None) && matches!(stroke.paint, Paint::None) {
+                continue;
+            }
+            let id = if written == 0 {
+                format!("visio-shadow-{}", safe_id(shape_id))
+            } else {
+                format!("visio-shadow-{}-{written}", safe_id(shape_id))
+            };
+            written += 1;
+            context.page.nodes.push(Node::Path {
+                id,
+                d: d.clone(),
+                fill_rule: "nonzero".into(),
+                fill,
+                stroke,
+                transform: shifted,
+                clip_id: None,
+                meta: SourceMeta {
+                    kind: "visio-shadow".into(),
+                    ..meta.clone()
+                },
+            });
         }
     }
     let mut written = 0usize;
@@ -2652,7 +2781,11 @@ fn fallback_shape_path(name: &str, width: f64, height: f64) -> Option<String> {
     }
 }
 
-fn fill_paint(cells: &HashMap<String, String>) -> Paint {
+/// A shape's fill: its gradient when `FillGradientEnabled` is set, otherwise
+/// the foreground color. `width` and `height` are the shape's size in inches
+/// and `page_angle` its rotation on the page, for gradients that keep their
+/// direction when the shape turns.
+fn fill_paint(cells: &HashMap<String, String>, width: f64, height: f64, page_angle: f64) -> Paint {
     if cell_number(cells, "FillPattern", 1.0) == 0.0 {
         return Paint::None;
     }
@@ -2660,10 +2793,156 @@ fn fill_paint(cells: &HashMap<String, String>) -> Paint {
         .get("FillForegnd")
         .and_then(|value| parse_visio_color(value))
         .unwrap_or_else(|| "#f3f4f6".into());
-    Paint::Solid {
+    let solid = Paint::Solid {
         color,
         opacity: opacity(cells, "FillForegndTrans"),
+    };
+    if cell_number(cells, "FillGradientEnabled", 0.0) == 0.0 {
+        return solid;
     }
+    let stops = gradient_stops(cells);
+    if stops.len() < 2 || !(width.is_finite() && height.is_finite()) || width.max(height) <= 0.0 {
+        return solid;
+    }
+    let direction = cell_number(cells, "FillGradientDir", 0.0);
+    if direction == 0.0 {
+        // The angle runs clockwise from left-to-right on the page, as in
+        // Office: 90° goes from the top down. Local coordinates point up.
+        let mut angle = cell_number(cells, "FillGradientAngle", std::f64::consts::FRAC_PI_2);
+        if cell_number(cells, "RotateGradientWithShape", 1.0) == 0.0 {
+            angle += page_angle;
+        }
+        let (dx, dy) = (angle.cos(), -angle.sin());
+        let half = (width * dx.abs() + height * dy.abs()) / 2.0;
+        let (cx, cy) = (width / 2.0, height / 2.0);
+        return Paint::LinearGradient(Box::new(LinearGradient {
+            x1: cx - dx * half,
+            y1: cy - dy * half,
+            x2: cx + dx * half,
+            y2: cy + dy * half,
+            stops,
+        }));
+    }
+    // Radial gradients start at a corner, an edge's middle or the centre.
+    // Rectangular and path gradients have no SVG counterpart and are drawn
+    // as radial ones from the same point.
+    let (w, h) = (width, height);
+    let (cx, cy) = match direction as i32 {
+        1 | 8 => (w, 0.0),
+        2 | 9 => (0.0, 0.0),
+        4 => (w / 2.0, 0.0),
+        5 => (w / 2.0, h),
+        6 | 11 => (w, h),
+        7 | 12 => (0.0, h),
+        _ => (w / 2.0, h / 2.0),
+    };
+    let radius = [(0.0, 0.0), (w, 0.0), (0.0, h), (w, h)]
+        .iter()
+        .map(|(x, y)| (x - cx).hypot(y - cy))
+        .fold(0.0, f64::max);
+    Paint::RadialGradient(Box::new(RadialGradient {
+        fx: cx,
+        fy: cy,
+        fr: 0.0,
+        cx,
+        cy,
+        radius,
+        transform: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+        stops,
+    }))
+}
+
+/// Prefix of the cells of `FillGradient` rows, which are kept with the
+/// shape's other cells (`FillGradient.0.GradientStopColor`) so that masters
+/// and styles supply them row by row.
+const GRADIENT_PREFIX: &str = "FillGradient.";
+const MAX_GRADIENT_STOPS: usize = 10;
+
+fn gradient_stops(cells: &HashMap<String, String>) -> Vec<GradientStop> {
+    let mut rows: BTreeMap<(u64, &str), HashMap<&str, &str>> = BTreeMap::new();
+    for (name, value) in cells {
+        let Some(rest) = name.strip_prefix(GRADIENT_PREFIX) else {
+            continue;
+        };
+        let Some((ix, cell)) = rest.split_once('.') else {
+            continue;
+        };
+        let order = ix.parse::<u64>().unwrap_or(u64::MAX);
+        rows.entry((order, ix))
+            .or_default()
+            .insert(cell, value.as_str());
+    }
+    let mut stops: Vec<GradientStop> = rows
+        .values()
+        .filter(|row| row.get("Del") != Some(&"1"))
+        .take(MAX_GRADIENT_STOPS)
+        .filter_map(|row| {
+            let color = parse_visio_color(row.get("GradientStopColor")?)?;
+            let offset = fraction(row.get("GradientStopPosition").copied().unwrap_or("0"))?;
+            let transparency = fraction(row.get("GradientStopColorTrans").copied().unwrap_or("0"))?;
+            Some(GradientStop {
+                offset: offset.clamp(0.0, 1.0),
+                color,
+                opacity: (1.0 - transparency).clamp(0.0, 1.0),
+            })
+        })
+        .collect();
+    stops.sort_by(|a, b| a.offset.total_cmp(&b.offset));
+    stops
+}
+
+/// A number written as a fraction (0.4) or a percentage (40%).
+fn fraction(value: &str) -> Option<f64> {
+    let value = value.trim();
+    let number = match value.strip_suffix('%') {
+        Some(percent) => percent.trim().parse::<f64>().ok()? / 100.0,
+        None => value.parse::<f64>().ok()?,
+    };
+    number.is_finite().then_some(number)
+}
+
+/// Visio's page default shadow offset, in inches to the right and up.
+const DEFAULT_SHADOW_OFFSET: (f64, f64) = (0.125, -0.125);
+
+/// A shape's drop shadow: its geometry again, in one color, moved by an
+/// offset given in page points.
+struct Shadow {
+    color: String,
+    opacity: f64,
+    dx: f64,
+    dy: f64,
+}
+
+/// The shadow set by `ShdwPattern`. Shadow types 0 (the page's default)
+/// take the page's offset; simple and oblique shadows take the shape's own.
+/// Pattern and oblique shadows are drawn as simple solid ones.
+fn shape_shadow(cells: &HashMap<String, String>, page_offset: (f64, f64)) -> Option<Shadow> {
+    let pattern = cell_number(cells, "ShdwPattern", 0.0);
+    if pattern < 1.0 {
+        return None;
+    }
+    let color = cells
+        .get("ShdwForegnd")
+        .and_then(|value| parse_visio_color(value))
+        .unwrap_or_else(|| "#000000".into());
+    let (x, y) = if cell_number(cells, "ShapeShdwType", 0.0) == 0.0 {
+        page_offset
+    } else {
+        (
+            cell_number(cells, "ShapeShdwOffsetX", DEFAULT_SHADOW_OFFSET.0),
+            cell_number(cells, "ShapeShdwOffsetY", DEFAULT_SHADOW_OFFSET.1),
+        )
+    };
+    let (dx, dy) = (x * 72.0, -y * 72.0);
+    if !(dx.is_finite() && dy.is_finite()) || dx.abs().max(dy.abs()) > 72.0 * 1000.0 {
+        return None;
+    }
+    Some(Shadow {
+        color,
+        opacity: opacity(cells, "ShdwForegndTrans"),
+        dx,
+        dy,
+    })
 }
 
 /// `1 - transparency`, from a cell such as `FillForegndTrans` written as a
@@ -2939,6 +3218,7 @@ mod tests {
                 height_in: 4.0,
                 has_width: true,
                 has_height: true,
+                shadow_offset: super::DEFAULT_SHADOW_OFFSET,
                 shapes: vec![shape],
             },
             1,
@@ -3126,15 +3406,73 @@ mod tests {
         ]));
         assert_eq!(stroke.dash_array.len(), 2);
         assert_eq!(stroke.line_cap, crate::ir::LineCap::Square);
-        match super::fill_paint(&cells(&[
-            ("FillForegnd", "#336699"),
-            ("FillForegndTrans", "0.4"),
-        ])) {
+        match super::fill_paint(
+            &cells(&[("FillForegnd", "#336699"), ("FillForegndTrans", "0.4")]),
+            1.0,
+            1.0,
+            0.0,
+        ) {
             crate::ir::Paint::Solid { opacity, .. } => assert!((opacity - 0.6).abs() < 1e-9),
             other => panic!("{other:?}"),
         }
         match stroke.paint {
             crate::ir::Paint::Solid { opacity, .. } => assert!((opacity - 0.75).abs() < 1e-9),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn gradient_fills_and_shadows_come_from_the_fill_cells_and_rows() {
+        let xml = br##"<PageContents xmlns="urn:visio"><PageSheet><Cell N="PageWidth" V="4"/><Cell N="PageHeight" V="3"/><Cell N="ShdwOffsetX" V="0.1"/><Cell N="ShdwOffsetY" V="-0.2"/></PageSheet><Shapes><Shape ID="1" NameU="Box" Type="Shape"><Cell N="PinX" V="2"/><Cell N="PinY" V="1.5"/><Cell N="Width" V="2"/><Cell N="Height" V="1"/><Cell N="FillGradientEnabled" V="1"/><Cell N="FillGradientDir" V="0"/><Cell N="FillGradientAngle" V="0"/><Cell N="ShdwPattern" V="1"/><Cell N="ShdwForegnd" V="#222222"/><Cell N="ShdwForegndTrans" V="0.5"/><Section N="FillGradient"><Row IX="1"><Cell N="GradientStopColor" V="#0000FF"/><Cell N="GradientStopPosition" V="1"/></Row><Row IX="0"><Cell N="GradientStopColor" V="#FF0000"/><Cell N="GradientStopPosition" V="0"/><Cell N="GradientStopColorTrans" V="0.25"/></Row><Row IX="2" Del="1"><Cell N="GradientStopColor" V="#00FF00"/><Cell N="GradientStopPosition" V="0.5"/></Row></Section><Section N="Geometry" IX="0"><Row T="MoveTo" IX="1"><Cell N="X" V="0"/><Cell N="Y" V="0"/></Row><Row T="LineTo" IX="2"><Cell N="X" V="2"/><Cell N="Y" V="0"/></Row><Row T="LineTo" IX="3"><Cell N="X" V="2"/><Cell N="Y" V="1"/></Row><Row T="LineTo" IX="4"><Cell N="X" V="0"/><Cell N="Y" V="0"/></Row></Section></Shape><Shape ID="2" NameU="Spot" Type="Shape"><Cell N="PinX" V="1"/><Cell N="PinY" V="1"/><Cell N="Width" V="1"/><Cell N="Height" V="1"/><Cell N="FillGradientEnabled" V="1"/><Cell N="FillGradientDir" V="3"/><Section N="FillGradient"><Row IX="0"><Cell N="GradientStopColor" V="#FFFFFF"/><Cell N="GradientStopPosition" V="0"/></Row><Row IX="1"><Cell N="GradientStopColor" V="#000000"/><Cell N="GradientStopPosition" V="100%"/></Row></Section></Shape></Shapes></PageContents>"##;
+        let parsed = super::parse_page(xml, 10_000, "page1.xml").unwrap();
+        assert_eq!(parsed.shadow_offset, (0.1, -0.2));
+        let page = render_page(parsed, 1, "Main", "0");
+        let paths: Vec<_> = page
+            .nodes
+            .iter()
+            .filter_map(|node| match node {
+                crate::ir::Node::Path {
+                    id,
+                    fill,
+                    transform,
+                    ..
+                } => Some((id.as_str(), fill, transform)),
+                _ => None,
+            })
+            .collect();
+        let (shadow_id, shadow_fill, shadow_transform) = paths[0];
+        let (box_id, box_fill, box_transform) = paths[1];
+        assert_eq!(shadow_id, "visio-shadow-1");
+        assert_eq!(box_id, "visio-shape-1");
+        assert!((shadow_transform[4] - box_transform[4] - 7.2).abs() < 1e-9);
+        assert!((shadow_transform[5] - box_transform[5] - 14.4).abs() < 1e-9);
+        match shadow_fill {
+            crate::ir::Paint::Solid { color, opacity } => {
+                assert_eq!(color, "#222222");
+                assert!((opacity - 0.5).abs() < 1e-9);
+            }
+            other => panic!("{other:?}"),
+        }
+        match box_fill {
+            crate::ir::Paint::LinearGradient(gradient) => {
+                assert_eq!((gradient.x1, gradient.x2), (0.0, 2.0));
+                assert!((gradient.y1 - 0.5).abs() < 1e-9 && (gradient.y2 - 0.5).abs() < 1e-9);
+                let colors: Vec<_> = gradient
+                    .stops
+                    .iter()
+                    .map(|stop| stop.color.as_str())
+                    .collect();
+                assert_eq!(colors, ["#FF0000", "#0000FF"]);
+                assert!((gradient.stops[0].opacity - 0.75).abs() < 1e-9);
+            }
+            other => panic!("{other:?}"),
+        }
+        match paths[2].1 {
+            crate::ir::Paint::RadialGradient(gradient) => {
+                assert_eq!((gradient.cx, gradient.cy), (0.5, 0.5));
+                assert!((gradient.radius - 0.5f64.hypot(0.5)).abs() < 1e-9);
+                assert_eq!(gradient.stops[1].offset, 1.0);
+            }
             other => panic!("{other:?}"),
         }
     }

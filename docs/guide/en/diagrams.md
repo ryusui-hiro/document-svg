@@ -90,9 +90,10 @@ The layout is docsvg's own: a Mermaid flowchart or Graphviz graph shows the same
 - **Connectors.** A routed connector follows its route, with its arrowheads at either end. The open arrowhead and the common filled triangles are drawn as such; other arrowhead styles become a filled triangle, with a warning.
 
 - **Lines and text.** Dashed and dotted line patterns, line caps and the transparency of lines and fills are drawn. Text keeps its font, bold and italic, and sits at the top, middle or bottom of its text block as set.
+- **Gradients and shadows.** Linear and radial gradient fills are drawn with their color stops, turning with the shape or staying fixed on the page as set. Rectangular and path gradients are drawn as radial ones from the same point. Drop shadows are drawn under the shape in their color and transparency, at the page's or the shape's own offset; oblique and patterned shadows are drawn as plain offset ones.
 - **Pictures.** PNG, JPEG, GIF, BMP and WebP pictures are drawn where the shape places them. EMF and WMF pictures and embedded objects such as Excel sheets are not drawn, and the report names each shape that has one.
 
-Not drawn: theme effects such as shadows and gradients, fill patterns and background pages. Background pages are named in the report; the others are left out without a warning, so a pattern fill shows as a solid fill. Visio 2003–2010 XML drawings (`.vdx`) are read the same way, masters, style sheets and the document's color table included. Binary `.vsd` files get a preview of their header information only; save them as `.vsdx` for a full view. Macros are never run.
+Not drawn: theme effects such as glow, bevels and soft edges, fill patterns and background pages. Background pages are named in the report; the others are left out without a warning, so a pattern fill shows as a solid fill. Visio 2003–2010 XML drawings (`.vdx`) are read the same way, masters, style sheets and the document's color table included. Binary `.vsd` files get a preview of their header information only; save them as `.vsdx` for a full view. Macros are never run.
 
 ## Diagrams in documentation {#docs}
 
