@@ -23175,3 +23175,54 @@ fn visio_shapes_on_hidden_layers_are_not_drawn() {
         .to_ascii_uppercase();
     assert!(svg.contains("#CC0002") && !svg.contains("#CC0001"), "{svg}");
 }
+
+#[test]
+fn draws_visio_arrowhead_families_rings_squares_and_crow_feet() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("arrows.vdx");
+    let connector = |id: u32, kind: u32, y: f64| {
+        format!(
+            r#"<Shape ID="{id}" NameU="A{kind}" Type="Shape"><XForm1D><BeginX>0.5</BeginX><BeginY>{y}</BeginY><EndX>2.5</EndX><EndY>{y}</EndY></XForm1D><Line><LineWeight>0.01</LineWeight><LineColor>#123456</LineColor><EndArrow>{kind}</EndArrow><EndArrowSize>2</EndArrowSize></Line><Geom IX="0"><MoveTo IX="1"><X>0</X><Y>0</Y></MoveTo><LineTo IX="2"><X>2</X><Y>0</Y></LineTo></Geom></Shape>"#
+        )
+    };
+    let shapes: String = [(1, 1), (2, 14), (3, 20), (4, 21), (5, 22), (6, 27), (7, 29), (8, 42)]
+        .iter()
+        .map(|&(id, kind)| connector(id, kind, 0.5 * id as f64))
+        .collect();
+    fs::write(
+        &input,
+        format!(
+            r#"<?xml version="1.0" encoding="utf-8"?><VisioDocument xmlns="http://schemas.microsoft.com/visio/2003/core"><Pages><Page ID="0" NameU="Arrows"><PageSheet><PageProps><PageWidth>3</PageWidth><PageHeight>5</PageHeight></PageProps></PageSheet><Shapes>{shapes}</Shapes></Page></Pages></VisioDocument>"#
+        ),
+    )
+    .unwrap();
+    let output = temporary.path().join("arrows-out");
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    // Every one of these styles has a drawing of its own, so none falls back with a warning.
+    assert!(
+        report.pages[0].warnings.is_empty(),
+        "{:?}",
+        report.pages[0].warnings
+    );
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let element = |id: &str| {
+        let start = svg
+            .find(&format!("id=\"{id}\""))
+            .unwrap_or_else(|| panic!("{id} missing: {svg}"));
+        let open = svg[..start].rfind('<').unwrap();
+        let close = start + svg[start..].find('>').unwrap();
+        svg[open..=close].to_string()
+    };
+    // An open arrowhead is two strokes with no fill.
+    assert!(element("visio-arrow-1-end").contains("fill=\"none\""));
+    // Hollow triangles, rings and squares are filled white and outlined in the line colour.
+    for id in ["visio-arrow-2-end", "visio-arrow-3-end", "visio-arrow-4-end", "visio-arrow-5-end"] {
+        let arrow = element(id);
+        assert!(arrow.contains("#FFFFFF") && arrow.contains("#123456"), "{arrow}");
+    }
+    // A crow's foot (27) is three strokes; zero-or-many (29) adds a ring as a second part.
+    assert!(element("visio-arrow-6-end").contains("fill=\"none\""));
+    assert!(svg.contains("id=\"visio-arrow-7-end-1\""), "{svg}");
+    // A large filled circle (42) takes the line colour as its fill.
+    assert!(!element("visio-arrow-8-end").contains("#FFFFFF"));
+}
