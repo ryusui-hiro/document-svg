@@ -6475,7 +6475,13 @@ impl Interpreter<'_, '_> {
         let color_key = if stream.dict.get(b"SMask").is_ok() {
             None
         } else {
-            color_key_alpha(self.document, stream, &pixels, pixel_count, color_space.as_ref())
+            color_key_alpha(
+                self.document,
+                stream,
+                &pixels,
+                pixel_count,
+                color_space.as_ref(),
+            )
         };
         let (mut color_type, mut output) = match color_space.as_ref() {
             Some(Object::Name(value)) if value == b"DeviceGray" || value == b"G" => {
@@ -12909,8 +12915,7 @@ fn load_with_cross_reference_recovery(
     let warning = format!(
         "PDF cross-reference table could not be parsed ({error}); it was rebuilt by scanning the file for indirect objects"
     );
-    let document =
-        Document::load_mem_with_options(&rebuilt, options.clone()).map_err(|_| error)?;
+    let document = Document::load_mem_with_options(&rebuilt, options.clone()).map_err(|_| error)?;
     Ok((document, Some(warning), Some(rebuilt)))
 }
 
@@ -12985,7 +12990,13 @@ fn undo_identity_crypt_filters(
     );
     undo_filters.set(KEEP_CRYPT_FILTER, Object::Dictionary(Dictionary::new()));
     undo.set("CF", Object::Dictionary(undo_filters));
-    let pick = |broken: bool| if broken { UNDO_CRYPT_FILTER } else { KEEP_CRYPT_FILTER };
+    let pick = |broken: bool| {
+        if broken {
+            UNDO_CRYPT_FILTER
+        } else {
+            KEEP_CRYPT_FILTER
+        }
+    };
     undo.set("StmF", Object::Name(pick(streams).to_vec()));
     undo.set("StrF", Object::Name(pick(strings).to_vec()));
     let mut keyed = Document::with_version("1.7");
@@ -13091,8 +13102,10 @@ fn encryption_dictionary(bytes: &[u8], document: &Document) -> Option<Dictionary
         .filter(|(_, window)| *window == b"/Encrypt")
         .filter_map(|(position, _)| parse_reference(&bytes[position + b"/Encrypt".len()..]))
         .next_back()?;
-    let lopdf::xref::XrefEntry::Normal { offset, generation: stored } =
-        *document.reference_table.entries.get(&number)?
+    let lopdf::xref::XrefEntry::Normal {
+        offset,
+        generation: stored,
+    } = *document.reference_table.entries.get(&number)?
     else {
         return None;
     };
@@ -13129,12 +13142,18 @@ fn parse_reference(bytes: &[u8]) -> Option<(u32, u16)> {
             return None;
         }
         *cursor = start + length;
-        std::str::from_utf8(&bytes[start..start + length]).ok()?.parse().ok()
+        std::str::from_utf8(&bytes[start..start + length])
+            .ok()?
+            .parse()
+            .ok()
     };
     let number = u32::try_from(next_integer(&mut cursor)?).ok()?;
     let generation = u16::try_from(next_integer(&mut cursor)?).ok()?;
     let rest = &bytes[cursor..];
-    let skip = rest.iter().take(16).position(|byte| !byte.is_ascii_whitespace())?;
+    let skip = rest
+        .iter()
+        .take(16)
+        .position(|byte| !byte.is_ascii_whitespace())?;
     (skip > 0 && rest[skip] == b'R').then_some((number, generation))
 }
 
@@ -13205,9 +13224,8 @@ fn repair_stream_lengths(bytes: &[u8], document: &Document) -> Option<(Vec<u8>, 
     let xref_start = output.len();
     output.extend_from_slice(b"xref\n0 1\n0000000000 65535 f \n");
     for ((number, generation), offset) in &offsets {
-        output.extend_from_slice(
-            format!("{number} 1\n{offset:010} {generation:05} n \n").as_bytes(),
-        );
+        output
+            .extend_from_slice(format!("{number} 1\n{offset:010} {generation:05} n \n").as_bytes());
     }
     output.extend_from_slice(
         format!(

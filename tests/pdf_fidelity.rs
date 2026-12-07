@@ -543,7 +543,11 @@ fn evaluates_exponential_functions_on_the_input_itself() {
         "",
     );
     let converted = convert(&bytes);
-    assert!(converted.svg.contains("stop-color=\"#00FFFF\""), "{}", converted.svg);
+    assert!(
+        converted.svg.contains("stop-color=\"#00FFFF\""),
+        "{}",
+        converted.svg
+    );
     assert!(!converted.svg.contains("#FFFF00"), "{}", converted.svg);
 }
 
@@ -557,13 +561,13 @@ fn paints_a_zero_length_axial_shading_in_its_starting_colour() {
             "/Shading << /S << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [100 100 100 100] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> {extend} >> >>"
         )
     };
-    let extended = convert(&PdfBuilder::new().finish_page(
-        "/S sh",
-        &shading("/Extend [true true]"),
-        "",
-        "",
-    ));
-    assert!(extended.svg.contains("stop-color=\"#FF0000\""), "{}", extended.svg);
+    let extended =
+        convert(&PdfBuilder::new().finish_page("/S sh", &shading("/Extend [true true]"), "", ""));
+    assert!(
+        extended.svg.contains("stop-color=\"#FF0000\""),
+        "{}",
+        extended.svg
+    );
     assert!(!extended.svg.contains("#0000FF"), "{}", extended.svg);
 
     let plain = convert(&PdfBuilder::new().finish_page("/S sh", &shading(""), "", ""));
@@ -584,7 +588,11 @@ fn uses_the_first_known_entry_of_a_blend_mode_array() {
         "",
     );
     let converted = convert(&bytes);
-    assert!(converted.svg.contains("mix-blend-mode:multiply"), "{}", converted.svg);
+    assert!(
+        converted.svg.contains("mix-blend-mode:multiply"),
+        "{}",
+        converted.svg
+    );
 }
 
 /// A 2 x 2 RGB image: red, green on top; blue, white below.
@@ -622,7 +630,11 @@ fn cuts_images_with_an_explicit_stencil_mask() {
         )),
     );
     let image = first_png(&convert(&bytes).svg).to_rgba8();
-    let alpha = |x, y| image.get_pixel(x * image.width() / 2, y * image.height() / 2).0[3];
+    let alpha = |x, y| {
+        image
+            .get_pixel(x * image.width() / 2, y * image.height() / 2)
+            .0[3]
+    };
     assert_eq!(alpha(0, 0), 255);
     assert_eq!(alpha(1, 0), 0);
     assert_eq!(alpha(0, 1), 0);
@@ -635,7 +647,11 @@ fn cuts_images_with_an_explicit_stencil_mask() {
 fn keys_out_image_colours_named_by_a_mask_array() {
     let bytes = masked_image_page("[250 255 0 5 0 5]", None);
     let image = first_png(&convert(&bytes).svg).to_rgba8();
-    let pixel = |x, y| image.get_pixel(x * image.width() / 2, y * image.height() / 2).0;
+    let pixel = |x, y| {
+        image
+            .get_pixel(x * image.width() / 2, y * image.height() / 2)
+            .0
+    };
     assert_eq!(pixel(0, 0)[3], 0, "red is keyed out");
     assert_eq!(pixel(1, 0), [0, 255, 0, 255]);
     assert_eq!(pixel(0, 1), [0, 0, 255, 255]);

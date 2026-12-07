@@ -435,9 +435,18 @@ fn page_with_content_object(content_object: &[u8]) -> Vec<u8> {
 fn reads_content_streams_whose_length_is_wrong() {
     let data = "1 0 0 rg 10 10 50 50 re f 0 0 1 rg 100 100 50 50 re f";
     for (label, object) in [
-        ("short", format!("<< /Length 10 >>\nstream\n{data}\nendstream")),
-        ("long", format!("<< /Length 5000 >>\nstream\n{data}\nendstream")),
-        ("zero", format!("<< /Length 0 >>\nstream\n{data}\nendstream")),
+        (
+            "short",
+            format!("<< /Length 10 >>\nstream\n{data}\nendstream"),
+        ),
+        (
+            "long",
+            format!("<< /Length 5000 >>\nstream\n{data}\nendstream"),
+        ),
+        (
+            "zero",
+            format!("<< /Length 0 >>\nstream\n{data}\nendstream"),
+        ),
         (
             "missing reference",
             format!("<< /Length 99 0 R >>\nstream\n{data}\nendstream"),
@@ -452,8 +461,16 @@ fn reads_content_streams_whose_length_is_wrong() {
         ),
     ] {
         let converted = convert(&page_with_content_object(object.as_bytes()));
-        assert!(converted.svg.contains("#FF0000"), "{label}: {}", converted.svg);
-        assert!(converted.svg.contains("#0000FF"), "{label}: {}", converted.svg);
+        assert!(
+            converted.svg.contains("#FF0000"),
+            "{label}: {}",
+            converted.svg
+        );
+        assert!(
+            converted.svg.contains("#0000FF"),
+            "{label}: {}",
+            converted.svg
+        );
         assert!(
             converted.warned("whose /Length does not match its data"),
             "{label}: {:?}",
@@ -527,7 +544,9 @@ fn identity_encrypted_page(filters: &str) -> Vec<u8> {
     let mut pdf = Pdf::new();
     pdf.objects[0] = b"<< /Type /Catalog /Pages 2 0 R >>".to_vec();
     pdf.objects[1] = b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec();
-    pdf.objects[2] = b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /Annots [5 0 R] >>".to_vec();
+    pdf.objects[2] =
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /Annots [5 0 R] >>"
+            .to_vec();
     pdf.stream("", RED_SQUARE);
     pdf.add("<< /Type /Annot /Subtype /FreeText /Rect [10 120 190 160] /DA (0 0 0 rg /Helv 12 Tf) /Contents (Plain note) >>");
     let encrypt = pdf.add(format!(
@@ -552,12 +571,23 @@ fn identity_encrypted_page(filters: &str) -> Vec<u8> {
 fn reads_streams_and_strings_left_unencrypted_by_identity_crypt_filters() {
     for (label, filters) in [
         ("both Identity", "/StmF /Identity /StrF /Identity"),
-        ("attachments only", "/StmF /Identity /StrF /Identity /EFF /StdCF"),
+        (
+            "attachments only",
+            "/StmF /Identity /StrF /Identity /EFF /StdCF",
+        ),
         ("omitted", ""),
     ] {
         let converted = convert(&identity_encrypted_page(filters));
-        assert!(converted.svg.contains("#FF0000"), "{label}: {}", converted.svg);
-        assert!(converted.svg.contains("Plain note"), "{label}: {}", converted.svg);
+        assert!(
+            converted.svg.contains("#FF0000"),
+            "{label}: {}",
+            converted.svg
+        );
+        assert!(
+            converted.svg.contains("Plain note"),
+            "{label}: {}",
+            converted.svg
+        );
     }
 }
 
@@ -604,7 +634,10 @@ fn unpacks_object_streams_left_unencrypted_by_identity_crypt_filters() {
         &mut file,
         6,
         &stream_body(
-            &format!("/Type /ObjStm /N 3 /First {} /Filter /FlateDecode", index.len()),
+            &format!(
+                "/Type /ObjStm /N 3 /First {} /Filter /FlateDecode",
+                index.len()
+            ),
             &packed,
         ),
     );
