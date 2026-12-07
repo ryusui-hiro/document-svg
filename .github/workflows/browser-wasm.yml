@@ -49,6 +49,7 @@ jobs:
       - name: Load the package in Node and convert the smoke fixture
         run: npm run test:smoke --prefix bindings/wasm
       - name: Stage the GitHub Pages site
+        if: ${{ !cancelled() }}
         run: |
           sh scripts/stage-pages.sh _site
           test -s _site/index.html

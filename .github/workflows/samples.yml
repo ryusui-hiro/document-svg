@@ -1,6 +1,6 @@
 name: Samples
 
-# Re-render samples/ with the current renderer and fail when the committed
+# Re-render samples/svg with the current renderer and fail when the committed
 # output differs, so a renderer change cannot leave the gallery showing what an
 # older build drew. Regenerate with `python3 scripts/make_samples.py` after
 # `cargo build --release` and commit the result.
@@ -45,16 +45,20 @@ jobs:
         run: cargo +1.93.0 build --release --locked --bin docsvg
       - name: Re-render the samples
         run: python3 scripts/make_samples.py --docsvg target/release/docsvg
-      - name: Compare with the committed samples
+      # Only rendered output is compared. samples/source/sample.gpkg is written
+      # by the runner's SQLite, whose version is stored in the file header, so
+      # its bytes (and its hash in provenance.json) differ between platforms
+      # even though it renders the same.
+      - name: Compare with the committed rendered samples
         run: |
-          untracked=$(git ls-files --others --exclude-standard -- samples)
+          untracked=$(git ls-files --others --exclude-standard -- samples/svg samples/few-shot)
           if [ -n "$untracked" ]; then
             echo "::error::make_samples.py wrote files that are not committed:"
             echo "$untracked"
             exit 1
           fi
-          git diff --stat --exit-code -- samples || {
-            echo "::error::samples/ differs from what the current renderer draws; run scripts/make_samples.py and commit the result."
-            git diff -- samples | head -200
+          git diff --stat --exit-code -- samples/svg samples/few-shot || {
+            echo "::error::samples/svg or samples/few-shot differs from what the current renderer draws; run scripts/make_samples.py and commit the result."
+            git diff -- samples/svg samples/few-shot | head -200
             exit 1
           }
