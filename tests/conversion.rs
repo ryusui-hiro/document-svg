@@ -11481,6 +11481,37 @@ fn draws_drawio_double_extended_boxes() {
     assert!(!svg.contains("drawio-single-inner"), "{svg}");
 }
 
+/// A link in an html label is in the browser's link blue, unless its own style
+/// colours it, and the text after it goes back to the label's colour.
+#[test]
+fn colours_drawio_html_label_links_in_link_blue() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("link.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Link"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="link" value="&lt;a href=&quot;https://example.com&quot;&gt;Quote&lt;/a&gt; after &lt;a href=&quot;#&quot; style=&quot;color: #ff0000&quot;&gt;Red&lt;/a&gt;" style="html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="200" height="40" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(
+        svg.contains(r##"fill="#0000EE" fill-opacity="1">Quote"##),
+        "{svg}"
+    );
+    assert!(
+        svg.contains(r##"fill="#000000" fill-opacity="1"> after "##),
+        "{svg}"
+    );
+    assert!(
+        svg.contains(r##"fill="#FF0000" fill-opacity="1">Red"##),
+        "{svg}"
+    );
+}
+
 /// A browser writes colours back into an html label as `rgb(…)`, and a style
 /// may hold one too: both are read, and a fully transparent `rgba` is no paint.
 #[test]

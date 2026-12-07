@@ -664,7 +664,7 @@ pub(super) fn html_label(text: &str, base: &TextRun) -> (Vec<TextRun>, Vec<Optio
                             };
                         }
                     }
-                    "font" | "span" => {
+                    "font" | "span" | "a" => {
                         flush(&mut pending, &current, &mut runs);
                         if closing {
                             if let Some(previous) = fonts.pop() {
@@ -672,6 +672,11 @@ pub(super) fn html_label(text: &str, base: &TextRun) -> (Vec<TextRun>, Vec<Optio
                             }
                         } else {
                             fonts.push(current.clone());
+                            // A link is in the browser's link blue unless its
+                            // own style colours it. Its underline is not drawn.
+                            if name == "a" {
+                                current.fill = Paint::solid("#0000EE".to_owned());
+                            }
                             apply_inline_style(body, &mut current);
                         }
                     }
