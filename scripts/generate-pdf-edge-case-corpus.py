@@ -37,7 +37,9 @@ few or wrongly typed operands, and image samples (16-bit, 2- and 4-bit,
 `/Decode` arrays, short palettes, truncated data, `/Matte`, colour keys on
 Indexed images and other colour spaces), and more annotation properties
 without appearance streams (interior colours, line endings, zero-width
-borders, opacity, FreeText `/DA` and `/Q`).
+borders, opacity, FreeText `/DA` and `/Q`), and path and graphics-state
+edge cases (zero-width lines, caps on points, odd dash arrays, empty and
+even-odd clips, forms without resources, singular matrices).
 
 Every byte is generated here; no third-party or user document is used. The
 fonts are drawn with fontTools and the AES cases need the `cryptography`
@@ -1420,6 +1422,28 @@ na("nb-13-freetext-border-zero", b"/Subtype /FreeText /Rect [50 150 350 250] /Co
 na("nb-14-line-dashed", b"/Subtype /Line /Rect [40 100 360 300] /L [60 200 340 200] /C [0 0 1] /BS << /W 6 /S /D /D [20 10] >>")
 na("nb-15-polyline-butt-square-ends", b"/Subtype /PolyLine /Rect [40 40 360 360] /Vertices [60 60 200 340 340 60] /LE [/Square /Butt] /IC [1 0 1] /C [0 0 0] /BS << /W 3 >>")
 na("nb-16-duplicate-flags-key", b"/Subtype /Square /Rect [50 50 350 350] /C [1 0 0] /F 2")
+
+
+# ------------------------------------------------------------ path and graphics-state edge cases
+GX = b"0.9 g 0 0 400 400 re f 0 0 1 RG 0 0 1 rg "
+r5("gx-01-zero-width-line", GX + b"0 w 50 200 m 350 200 l S 50 210 m 350 260 l S", HELV)
+r5("gx-02-round-cap-dots", GX + b"20 w 1 J 100 200 m 100 200 l S 200 200 m h S 300 200 m 300 200 l S", HELV)
+r5("gx-03-square-cap-zero-length", GX + b"20 w 2 J 100 200 m 100 200 l S 300 200 m 300 200 l S", HELV)
+r5("gx-04-dash-all-zero", GX + b"6 w [0 0] 0 d 50 200 m 350 200 l S", HELV)
+r5("gx-05-dash-negative-phase", GX + b"6 w [30 10] -15 d 50 200 m 350 200 l S", HELV)
+r5("gx-06-dash-odd-count", GX + b"6 w [30] 0 d 50 200 m 350 200 l S [30 10 5] 0 d 50 250 m 350 250 l S", HELV)
+r5("gx-07-miter-limit-below-one", GX + b"12 w 0.5 M 50 100 m 200 300 l 350 100 l S", HELV)
+r5("gx-08-re-negative-size", GX + b"300 300 -200 -150 re f", HELV)
+r5("gx-09-clip-without-path", GX + b"q W n 1 0 0 rg 50 50 300 300 re f Q", HELV)
+r5("gx-10-clip-even-odd", GX + b"q 50 50 300 300 re 100 100 200 200 re W* n 1 0 0 rg 0 0 400 400 re f Q", HELV)
+r5("gx-11-clip-zero-area", GX + b"q 100 100 0 200 re W n 1 0 0 rg 0 0 400 400 re f Q 50 50 40 40 re f", HELV)
+r5("gx-12-fill-open-subpaths", GX + b"50 50 m 200 350 l 350 50 l 100 300 m 300 300 l 200 100 l f", HELV)
+r5("gx-13-stroke-after-close-and-move", GX + b"8 w 50 50 m 150 50 l 150 150 l h 250 250 m S", HELV)
+r5("gx-14-form-without-resources", GX + b"q 1 0 0 1 50 50 cm /Fm Do Q", HELV + b" /XObject << /Fm 9 0 R >>",
+   extra={9: stream(b"/Type /XObject /Subtype /Form /BBox [0 0 300 300]", b"BT /F1 30 Tf 10 100 Td (Inherited) Tj ET")})
+r5("gx-15-form-singular-matrix", GX + b"/Fm Do 50 50 40 40 re f", HELV + b" /XObject << /Fm 9 0 R >>",
+   extra={9: stream(b"/Type /XObject /Subtype /Form /BBox [0 0 300 300] /Matrix [0 0 0 0 0 0]", b"1 0 0 rg 0 0 300 300 re f")})
+r5("gx-16-cm-singular-then-restore", GX + b"q 0 0 0 0 0 0 cm 1 0 0 rg 0 0 400 400 re f Q 50 50 40 40 re f", HELV)
 
 
 print("wrote", len(list(OUT.glob("*.pdf"))))

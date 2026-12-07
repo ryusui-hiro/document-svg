@@ -1822,6 +1822,37 @@ impl PathBuilder {
     }
 }
 
+/// SVG path data written by [`PathBuilder`] without the subpaths whose
+/// points all coincide.
+fn without_degenerate_subpaths(d: &str) -> String {
+    let mut kept = Vec::new();
+    let mut subpath: Vec<&str> = Vec::new();
+    let flush = |subpath: &mut Vec<&str>, kept: &mut Vec<String>| {
+        let numbers = subpath
+            .iter()
+            .filter_map(|token| token.parse::<f64>().ok())
+            .collect::<Vec<_>>();
+        let mut points = numbers.chunks_exact(2);
+        let degenerate = points
+            .next()
+            .is_none_or(|first| points.all(|point| point == first));
+        if !degenerate {
+            kept.push(subpath.join(" "));
+        }
+        subpath.clear();
+    };
+    for token in d.split_whitespace() {
+        if token == "M" && !subpath.is_empty() {
+            flush(&mut subpath, &mut kept);
+        }
+        subpath.push(token);
+    }
+    if !subpath.is_empty() {
+        flush(&mut subpath, &mut kept);
+    }
+    kept.join(" ")
+}
+
 /// A Type 1 font program parsed once per decoder.
 ///
 /// `parse_type1` decrypts the eexec section and scans the whole program, so
@@ -4120,6 +4151,18 @@ impl Interpreter<'_, '_> {
         if self.marked_content_hidden {
             return;
         }
+        // A subpath that never leaves its first point is stroked only with
+        // round caps (ISO 32000-1, 8.5.3.2): square caps have no direction
+        // to face, so PDF draws nothing where SVG would draw a square.
+        let d = if stroke && self.state.line_cap == LineCap::Square {
+            let kept = without_degenerate_subpaths(&d);
+            if kept.is_empty() {
+                return;
+            }
+            kept
+        } else {
+            d
+        };
         let pattern_clip = self.selected_pattern_clip(fill, stroke);
         let clip_id = self.install_pattern_bbox_clip(pattern_clip);
         self.node_counter += 1;

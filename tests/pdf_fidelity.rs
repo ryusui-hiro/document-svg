@@ -1783,3 +1783,29 @@ fn draws_the_box_of_free_text_annotations_without_an_appearance() {
     assert!(boxes[0].contains("stroke=\"#FF0000\""), "{svg}");
     assert!(boxes[0].contains("stroke-width=\"1\""), "{svg}");
 }
+
+/// A subpath that never leaves its point is stroked only with round caps
+/// (ISO 32000-1, 8.5.3.2); with square caps PDF draws nothing, as poppler
+/// does, where SVG draws a square. docsvg passed such subpaths through.
+#[test]
+fn strokes_no_square_caps_on_subpaths_that_never_move() {
+    let svg = convert(&PdfBuilder::new().finish_page(
+        "20 w 2 J 10 10 m 10 10 l S 30 30 m 30 30 l 60 30 m 90 30 l S \
+         1 J 150 150 m 150 150 l S",
+        "",
+        "",
+        "",
+    ))
+    .svg;
+    let paths = svg
+        .split("<path ")
+        .skip(1)
+        .filter_map(|element| {
+            element
+                .split(" d=\"")
+                .nth(1)
+                .and_then(|rest| rest.split('"').next())
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(paths, ["M 60 30 L 90 30", "M 150 150 L 150 150"], "{svg}");
+}

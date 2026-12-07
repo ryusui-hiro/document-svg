@@ -23,7 +23,7 @@ partを展開する前にcentral directoryが100,000エントリを超えてい�
 |---|---|
 | classic xref / xref stream / object stream | `lopdf`経由で対応。xrefが壊れている・違う位置を指す場合はobjectを走査して再構築。`/Length`が誤る（短い・長い・0・存在しないobject参照）streamや`endstream`のないstreamは、viewerと同様に`endstream`（無ければ`endobj`）まで読み直して警告（暗号化PDFは対象外）。再構築時に`/Type /Catalog`のobjectが無ければ、trailerの`/Root`が指すobjectをcatalogとして使う |
 | page MediaBox / CropBox / Rotate / UserUnit | 対応。box配列の要素が間接参照の数値でも読む。CropBoxは角の順序を正規化してMediaBoxとの共通部分を表示し、共通部分が無ければMediaBoxを使う。`UserUnit`はpage辞書直下だけを読み、物理寸法と全page geometryへ同倍率を適用。0・負数・数値でない`UserUnit`は1として描き、警告 |
-| path、fill、stroke、dash、line cap/join | 対応 |
+| path、fill、stroke、dash、line cap/join | 対応。動かない（全点が同じ）subpathは、line capがsquareならstrokeしない（ISO 32000-1 8.5.3.2、poppler同様。roundなら点を描く） |
 | content operatorのoperand数・型 | 固定数のoperandを取るoperatorは、多すぎれば後ろのoperandを使い、足りないか型が違えばそのoperatorだけを飛ばして警告（poppler・pdf.jsと同じ。popplerは足りない場合にstreamの残りも描かないが、docsvgはpdf.jsと同様に続ける） |
 | CTM、q/Q、Form XObject、Form BBox | 対応 |
 | nested clip intersection | 親clipから順にSVG groupへ適用 |
