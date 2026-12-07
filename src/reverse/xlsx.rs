@@ -47,6 +47,7 @@ pub(super) fn write_editable<W: Write + Seek>(
     let mut sheets: Vec<Sheet> = Vec::new();
     let mut by_name = HashMap::<String, usize>::new();
     for (index, page) in pages.iter().enumerate() {
+        let before = summary.pictures();
         match read_worksheet_page(&page.bytes, render)? {
             Some(worksheet) => {
                 summary.pages_rebuilt += 1;
@@ -103,6 +104,7 @@ pub(super) fn write_editable<W: Write + Seek>(
                 }
             }
         }
+        summary.mark_page(index + 1, before);
     }
     write_workbook(package, pages, &sheets, render)
 }

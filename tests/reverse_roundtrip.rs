@@ -45,22 +45,61 @@ fn pages(directory: &Path) -> Vec<PathBuf> {
 }
 
 fn render(path: &Path) -> tiny_skia::Pixmap {
+    let tree = tree(path);
+    let size = tree.size();
+    render_in(&tree, size.width(), size.height(), (0.0, 0.0))
+}
+
+fn tree(path: &Path) -> usvg::Tree {
     let options = usvg::Options {
         fontdb: fonts(),
         ..usvg::Options::default()
     };
-    let tree = usvg::Tree::from_data(&fs::read(path).unwrap(), &options).unwrap();
-    let size = tree.size();
-    let scale = WIDTH as f32 / size.width();
-    let height = (size.height() * scale).ceil().max(1.0) as u32;
-    let mut pixmap = tiny_skia::Pixmap::new(WIDTH, height).unwrap();
+    usvg::Tree::from_data(&fs::read(path).unwrap(), &options).unwrap()
+}
+
+/// Renders `tree` into a frame `width` by `height` wide, moved by `shift`
+/// in the tree's own units, at `WIDTH` pixels across the frame.
+fn render_in(tree: &usvg::Tree, width: f32, height: f32, shift: (f32, f32)) -> tiny_skia::Pixmap {
+    let scale = WIDTH as f32 / width;
+    let rows = (height * scale).ceil().max(1.0) as u32;
+    let mut pixmap = tiny_skia::Pixmap::new(WIDTH, rows).unwrap();
     pixmap.fill(tiny_skia::Color::WHITE);
     resvg::render(
-        &tree,
-        tiny_skia::Transform::from_scale(scale, scale),
+        tree,
+        tiny_skia::Transform::from_scale(scale, scale).pre_translate(shift.0, shift.1),
         &mut pixmap.as_mut(),
     );
     pixmap
+}
+
+/// draw.io has no page of its own: docsvg's reader, like draw.io's export,
+/// crops a diagram to what is drawn on it, and records the crop as the
+/// translation of the `drawio-page` group. Rendered back by that much, a
+/// draw.io page lines up with the page it was rebuilt from.
+fn drawio_crop(page: &Path) -> (f32, f32) {
+    let svg = fs::read_to_string(page).unwrap();
+    let document = usvg::roxmltree::Document::parse(&svg).unwrap();
+    let values = document
+        .descendants()
+        .find(|node| node.attribute("id") == Some("drawio-page"))
+        .and_then(|node| node.attribute("transform"))
+        .expect("a draw.io page")
+        .trim_start_matches("matrix(")
+        .trim_end_matches(')')
+        .split_whitespace()
+        .map(|value| value.parse::<f32>().unwrap())
+        .collect::<Vec<_>>();
+    // The tree is sized in pixels; the translation is in the page's own
+    // units, which its viewBox names.
+    let view_box_width = document
+        .root_element()
+        .attribute("viewBox")
+        .and_then(|value| value.split_whitespace().nth(2))
+        .and_then(|value| value.parse::<f32>().ok())
+        .expect("a viewBox");
+    let units = tree(page).size().width() / view_box_width;
+    (values[4] * units, values[5] * units)
 }
 
 /// The share of pixels, in percent, that differ between two renders. The
@@ -111,6 +150,10 @@ fn words(pages: &[PathBuf]) -> BTreeMap<String, usize> {
     words
 }
 
+fn extension(sample: &str) -> &str {
+    Path::new(sample).extension().unwrap().to_str().unwrap()
+}
+
 /// Runs the round trip through the same format and returns the share of
 /// differing pixels per page.
 fn round_trip(sample: &str) -> Vec<f64> {
@@ -155,7 +198,17 @@ fn round_trip_to(sample: &str, target: &str) -> Vec<f64> {
     a_pages
         .iter()
         .zip(&b_pages)
-        .map(|(a, b)| differing_share(&render(a), &render(b)))
+        .map(|(a, b)| {
+            let a_render = render(a);
+            let b_render = if target == "drawio" && extension(sample) != "drawio" {
+                let a_size = tree(a).size();
+                let (x, y) = drawio_crop(b);
+                render_in(&tree(b), a_size.width(), a_size.height(), (-x, -y))
+            } else {
+                render(b)
+            };
+            differing_share(&a_render, &b_render)
+        })
         .collect()
 }
 
@@ -255,4 +308,36 @@ fn docx_into_xlsx_stays_close_to_the_original() {
     // Measured: 3.42 and 2.82: two pages of small text, each line moved by
     // up to half a pixel.
     assert_round_trip_to("sample.docx", "xlsx", 4.0, 4.5);
+}
+
+// Into draw.io from formats that are not draw.io. The reader crops the page
+// to the drawing, so B is lined up with A by the crop before the pixels are
+// compared; what is left is what the rebuild moved. Curved connectors are
+// fitted to the curve draw.io draws through their waypoints, which is what
+// keeps the Graphviz and PlantUML edges close.
+
+#[test]
+fn dot_into_drawio_stays_close_to_the_original() {
+    // Measured: 0.80. Before the curves were fitted, the edges came back as
+    // flattened S curves.
+    assert_round_trip_to("sample.dot", "drawio", 1.5, 1.5);
+}
+
+#[test]
+fn plantuml_into_drawio_stays_close_to_the_original() {
+    // Measured: 0.88.
+    assert_round_trip_to("sample.puml", "drawio", 1.5, 1.5);
+}
+
+#[test]
+fn pptx_into_drawio_stays_close_to_the_original() {
+    // Measured: 2.25 and 3.48: small text whose labels docsvg's draw.io
+    // reader insets by 2 pixels more than draw.io does.
+    assert_round_trip_to("sample.pptx", "drawio", 3.5, 4.5);
+}
+
+#[test]
+fn bpmn_into_drawio_stays_close_to_the_original() {
+    // Measured: 0.25.
+    assert_round_trip_to("sample.bpmn", "drawio", 0.75, 0.75);
 }

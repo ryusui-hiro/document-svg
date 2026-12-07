@@ -32,9 +32,11 @@ pub(super) fn write_editable<W: Write + Seek>(
 ) -> Result<()> {
     write_pptx_package(package, pages, |number, page, first| {
         let scene = build_scene(&page.bytes, page.width_points, page.height_points, render)?;
+        let before = summary.pictures();
         summary.add_scene_notes(&scene);
         if scene.whole_page.is_some() {
             summary.pages_kept_as_pictures += 1;
+            summary.mark_page(number, before);
             return picture_slide(number, page, first);
         }
         summary.pages_rebuilt += 1;
@@ -73,12 +75,14 @@ pub(super) fn write_editable<W: Write + Seek>(
         for item in items {
             slide.item(item)?;
         }
-        Ok(SlideParts {
+        let parts = SlideParts {
             shapes: slide.shapes,
             background,
             relationships: slide.relationships,
             media: slide.media,
-        })
+        };
+        summary.mark_page(number, before);
+        Ok(parts)
     })
 }
 

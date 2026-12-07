@@ -47,6 +47,8 @@ class EditableSummary(TypedDict):
     images: int
     groups: int
     element_pictures: int
+    background_pictures: int
+    pages_with_pictures: list[int]
     picture_reasons: dict[str, int]
     approximations: dict[str, int]
 

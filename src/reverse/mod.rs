@@ -281,6 +281,13 @@ pub struct EditableSummary {
     pub groups: usize,
     /// Single elements kept as pictures inside otherwise rebuilt pages.
     pub element_pictures: usize,
+    /// Pages whose lines, fills and other vector art stayed one picture
+    /// behind their editable text, as Word output keeps them.
+    pub background_pictures: usize,
+    /// The pages, numbered from 1, on which something stayed a picture: the
+    /// whole page, an element of it, or the vector art behind its text. Every
+    /// other rebuilt page is editable throughout.
+    pub pages_with_pictures: Vec<usize>,
     /// Why elements or pages stayed pictures, with how many each time.
     pub picture_reasons: BTreeMap<String, usize>,
     /// Approximations and skipped content, with how many each time.
@@ -288,6 +295,19 @@ pub struct EditableSummary {
 }
 
 impl EditableSummary {
+    /// Everything counted so far that stayed a picture.
+    pub(crate) fn pictures(&self) -> usize {
+        self.element_pictures + self.pages_kept_as_pictures + self.background_pictures
+    }
+
+    /// Records page `number` as holding pictures if anything became one
+    /// since `before`, which `pictures` gave when the page was started.
+    pub(crate) fn mark_page(&mut self, number: usize, before: usize) {
+        if self.pictures() > before && !self.pages_with_pictures.contains(&number) {
+            self.pages_with_pictures.push(number);
+        }
+    }
+
     pub(crate) fn add_scene_notes(&mut self, scene: &scene::Scene) {
         for (reason, count) in &scene.picture_reasons {
             *self
@@ -990,6 +1010,40 @@ fn editable_warnings(
         warnings.push(format!(
             "{} stayed pictures and are not editable: {reasons}",
             kept.join(" and ")
+        ));
+    }
+    if summary.background_pictures > 0 {
+        warnings.push(format!(
+            "the lines, fills and other vector art of {} page(s) stayed one picture behind the editable text of that page and are not editable",
+            summary.background_pictures
+        ));
+    }
+    // Pages restored from a diagram source the SVG carries are numbered
+    // among the others, so they count in the total.
+    let pages = summary.pages_rebuilt + summary.pages_kept_as_pictures + restored;
+    // Named only when some pages are clean: on every page, as Word's page
+    // drawings are, the lines above already say it.
+    if pages > 1
+        && !summary.pages_with_pictures.is_empty()
+        && summary.pages_with_pictures.len() < pages
+    {
+        let numbers = summary
+            .pages_with_pictures
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(", ");
+        warnings.push(format!(
+            "pictures that are not editable are on page(s) {numbers} of {pages}; every other page is editable throughout"
+        ));
+    }
+    if summary.pages_rebuilt > 0
+        && summary.element_pictures == 0
+        && summary.pages_kept_as_pictures == 0
+        && summary.background_pictures == 0
+    {
+        warnings.push(format!(
+            "nothing stayed a picture: everything drawn on the rebuilt pages is an editable {label} object"
         ));
     }
     for (note, count) in &summary.approximations {

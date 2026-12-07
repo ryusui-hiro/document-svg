@@ -57,6 +57,7 @@ pub(super) fn write_editable<W: Write + Seek>(
     for (index, page) in pages.iter().enumerate() {
         let last = index + 1 == pages.len();
         let scene = build_scene(&page.bytes, page.width_points, page.height_points, render)?;
+        let before = summary.pictures();
         summary.add_scene_notes(&scene);
         // Shapes stay in the page picture here, drawn with their own filter;
         // only an image placed on its own carries a rebuilt shadow.
@@ -75,6 +76,7 @@ pub(super) fn write_editable<W: Write + Seek>(
             summary.pages_rebuilt += 1;
             document.rebuilt_page(package, page, &scene, last, render, summary)?
         };
+        summary.mark_page(index + 1, before);
         document.media += media;
     }
     let body = document.body;
@@ -244,10 +246,7 @@ impl Document {
                 true,
                 None,
             ));
-            *summary
-                .approximations
-                .entry("lines, fills and other vector art were kept as one picture behind the text of each page".into())
-                .or_default() += 1;
+            summary.background_pictures += 1;
         }
         for item in images {
             let Item::Image(image) = item else { continue };

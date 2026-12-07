@@ -747,6 +747,7 @@ pub(crate) fn build_scene(
         scene.notes = builder.notes;
         return Ok(scene);
     }
+    unwrap_page_group(&mut items, width, height);
     Ok(Scene {
         width,
         height,
@@ -756,6 +757,38 @@ pub(crate) fn build_scene(
         whole_page: None,
     })
 }
+
+/// A group that holds everything drawn on the page, other than a backdrop
+/// under it, is how a converter places its content on the page (draw.io's
+/// page, a worksheet's print region), not a group of the drawing. Written as
+/// a group, one click in the application would select the whole page, so its
+/// members take its place.
+fn unwrap_page_group(items: &mut Vec<Item>, width: f64, height: f64) {
+    for _ in 0..MAX_PAGE_WRAPPERS {
+        let backdrop = matches!(
+            items.first(),
+            Some(Item::Shape(shape)) if shape.kind == ShapeKind::Rect
+                && shape.bounds.x0 <= 0.5
+                && shape.bounds.y0 <= 0.5
+                && shape.bounds.x1 >= width - 0.5
+                && shape.bounds.y1 >= height - 0.5
+        );
+        let start = usize::from(backdrop);
+        if items.len() != start + 1 {
+            return;
+        }
+        let Some(Item::Group(_)) = items.get(start) else {
+            return;
+        };
+        let Some(Item::Group(group)) = items.pop() else {
+            return;
+        };
+        items.extend(group.children);
+    }
+}
+
+/// How many nested page-wide groups are taken apart.
+const MAX_PAGE_WRAPPERS: usize = 8;
 
 /// The transform from root user space to page points, and the root viewport
 /// in user units for the pictures that keep an element as drawn.

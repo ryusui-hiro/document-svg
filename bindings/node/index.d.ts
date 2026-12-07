@@ -59,6 +59,10 @@ export interface EditableSummary {
   images: number
   groups: number
   elementPictures: number
+  /** Pages whose vector art stayed one picture behind their editable text (Word output). */
+  backgroundPictures: number
+  /** Pages, numbered from 1, on which something stayed a picture; every other page is editable throughout. */
+  pagesWithPictures: number[]
   pictureReasons: Record<string, number>
   approximations: Record<string, number>
 }

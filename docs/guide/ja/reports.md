@@ -78,6 +78,7 @@
 - `8 NODATA_VALUE cells were rendered transparent`
 - `SVG pages are embedded as vector images; original document semantics are not reconstructed`（`reverse` の警告）
 - `3 element(s) stayed pictures and are not editable: element with a filter (2), text along a path (1)`（`reverse --editable` の警告。そのレポートには、同じ数を持つ `editable` もあります）
+- `nothing stayed a picture: everything drawn on the rebuilt pages is an editable PPTX object`（`reverse --editable` で、すべての要素を組み立て直せたとき）
 
 警告は人が読むためのものです。文言はバージョンによって変わることがあるので、テキストで照合しないでください。どう処理するかは件数で決め、文そのものは結果を確認する人に見せてください。
 

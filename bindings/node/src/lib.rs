@@ -152,6 +152,10 @@ pub struct EditableSummary {
     pub images: f64,
     pub groups: f64,
     pub element_pictures: f64,
+    /// Pages whose vector art stayed one picture behind their editable text.
+    pub background_pictures: f64,
+    /// Pages, numbered from 1, on which something stayed a picture.
+    pub pages_with_pictures: Vec<f64>,
     pub picture_reasons: HashMap<String, f64>,
     pub approximations: HashMap<String, f64>,
 }
@@ -174,6 +178,12 @@ impl From<document_svg::EditableSummary> for EditableSummary {
             images: summary.images as f64,
             groups: summary.groups as f64,
             element_pictures: summary.element_pictures as f64,
+            background_pictures: summary.background_pictures as f64,
+            pages_with_pictures: summary
+                .pages_with_pictures
+                .iter()
+                .map(|page| *page as f64)
+                .collect(),
             picture_reasons: counts(summary.picture_reasons),
             approximations: counts(summary.approximations),
         }

@@ -198,12 +198,24 @@ fn rebuilds_docx_text_as_paragraphs_over_the_vector_art() {
     assert_eq!(summary.pages_rebuilt, 1);
     assert!(summary.paragraphs >= 1, "{summary:?}");
     assert_eq!(summary.images, 1, "{summary:?}");
+    // The page's art is a picture, and the report says so as a picture, not
+    // as an approximation.
+    assert_eq!(summary.background_pictures, 1, "{summary:?}");
     assert!(
-        summary
-            .approximations
-            .keys()
-            .any(|note| note.contains("kept as one picture behind the text")),
-        "{summary:?}"
+        report
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("stayed one picture behind the editable text")),
+        "{:?}",
+        report.warnings
+    );
+    assert!(
+        !report
+            .warnings
+            .iter()
+            .any(|warning| warning.starts_with("nothing stayed a picture")),
+        "{:?}",
+        report.warnings
     );
 
     let body = zip_part(&output, "word/document.xml");
@@ -1345,4 +1357,352 @@ fn places_docx_text_beside_other_text_in_text_boxes_over_the_drawing() {
         rebuilt[..picture].matches("<text").count() == 0,
         "{rebuilt}"
     );
+}
+
+/// Two boxes joined by an S-shaped Bézier, as Graphviz and PlantUML draw
+/// their edges, and a second edge made of two Bézier pieces.
+fn curve_page() -> &'static str {
+    r##"<svg xmlns="http://www.w3.org/2000/svg" width="400pt" height="260pt" viewBox="0 0 400 260">
+<rect width="400" height="260" fill="#ffffff"/>
+<rect x="60" y="20" width="80" height="40" fill="#f3f4f6" stroke="#2563eb"/>
+<rect x="250" y="180" width="80" height="40" fill="#f3f4f6" stroke="#2563eb"/>
+<path d="M 100 60 C 100 120 290 120 290 180" fill="none" stroke="#4b5563" stroke-width="1.5"/>
+<path d="M 60 40 C 20 40 20 90 60 110 C 100 130 120 200 250 200" fill="none" stroke="#4b5563" stroke-width="1.5"/>
+</svg>"##
+}
+
+fn cubic(piece: [(f64, f64); 4], t: f64) -> (f64, f64) {
+    let u = 1.0 - t;
+    let weights = [u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t];
+    let mut point = (0.0, 0.0);
+    for (weight, control) in weights.iter().zip(piece) {
+        point.0 += weight * control.0;
+        point.1 += weight * control.1;
+    }
+    point
+}
+
+/// What draw.io draws for a curved connector through `points`: quadratics
+/// between the midpoints of the waypoints, with each waypoint as the control
+/// point, and a straight last half leg.
+fn drawio_curve(points: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    let mut out = vec![points[0]];
+    let mut current = points[0];
+    for index in 1..points.len() - 1 {
+        let control = points[index];
+        let next = points[index + 1];
+        let end = ((control.0 + next.0) / 2.0, (control.1 + next.1) / 2.0);
+        for step in 1..=32 {
+            let t = f64::from(step) / 32.0;
+            let u = 1.0 - t;
+            out.push((
+                u * u * current.0 + 2.0 * u * t * control.0 + t * t * end.0,
+                u * u * current.1 + 2.0 * u * t * control.1 + t * t * end.1,
+            ));
+        }
+        current = end;
+    }
+    out.push(points[points.len() - 1]);
+    out
+}
+
+fn distance_to_polyline(point: (f64, f64), line: &[(f64, f64)]) -> f64 {
+    line.windows(2)
+        .map(|pair| {
+            let (a, b) = (pair[0], pair[1]);
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            let length = dx * dx + dy * dy;
+            let t = if length > 0.0 {
+                (((point.0 - a.0) * dx + (point.1 - a.1) * dy) / length).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            (point.0 - a.0 - t * dx).hypot(point.1 - a.1 - t * dy)
+        })
+        .fold(f64::INFINITY, f64::min)
+}
+
+#[test]
+fn fits_curved_drawio_connectors_to_the_curve_draw_io_draws() {
+    let temporary = TempDir::new().unwrap();
+    let input = write(&temporary, "curves.svg", curve_page());
+    let output = temporary.path().join("curves.drawio");
+
+    let report = svg_to_document(&input, &output, &editable()).unwrap();
+    assert_eq!(report.editable.as_ref().unwrap().connectors, 2);
+
+    let text = fs::read_to_string(&output).unwrap();
+    let document = roxmltree::Document::parse(&text).unwrap();
+    let edges = elements(&document, "mxCell")
+        .into_iter()
+        .filter(|cell| cell.attribute("edge") == Some("1"))
+        .collect::<Vec<_>>();
+    assert_eq!(edges.len(), 2);
+    let curves = [
+        vec![[
+            (100.0, 60.0),
+            (100.0, 120.0),
+            (290.0, 120.0),
+            (290.0, 180.0),
+        ]],
+        vec![
+            [(60.0, 40.0), (20.0, 40.0), (20.0, 90.0), (60.0, 110.0)],
+            [
+                (60.0, 110.0),
+                (100.0, 130.0),
+                (120.0, 200.0),
+                (250.0, 200.0),
+            ],
+        ],
+    ];
+    for (edge, pieces) in edges.iter().zip(curves) {
+        assert!(
+            edge.attribute("style").unwrap().contains("curved=1"),
+            "{edge:?}"
+        );
+        // Source point, waypoints, target point, in page points.
+        let point = |node: roxmltree::Node<'_, '_>| {
+            let value = |name| node.attribute(name).unwrap().parse::<f64>().unwrap() * 0.75;
+            (value("x"), value("y"))
+        };
+        let geometry = edge.first_element_child().unwrap();
+        let points_of = |role: &str| {
+            geometry
+                .descendants()
+                .filter(|node| node.has_tag_name("mxPoint"))
+                .find(|node| node.attribute("as") == Some(role))
+                .map(point)
+                .unwrap()
+        };
+        let mut route = vec![points_of("sourcePoint")];
+        route.extend(
+            geometry
+                .descendants()
+                .filter(|node| node.has_tag_name("Array"))
+                .flat_map(|array| array.children().filter(|node| node.is_element()))
+                .map(point),
+        );
+        route.push(points_of("targetPoint"));
+        assert!(route.len() >= 4, "{route:?}");
+        let drawn = drawio_curve(&route);
+        // Every point of the Bézier lies within a pixel of what draw.io
+        // draws through these waypoints. With the control points as the
+        // waypoints, as before, the S curve was off by 11 pixels.
+        let worst = pieces
+            .iter()
+            .flat_map(|piece| (0..=64).map(move |step| cubic(*piece, f64::from(step) / 64.0)))
+            .map(|point| distance_to_polyline(point, &drawn))
+            .fold(0.0, f64::max);
+        assert!(worst <= 0.75, "{worst} pt off along {route:?}");
+    }
+}
+
+/// A card and a legend of two swatches, each a group of the drawing, inside
+/// a group that only places the whole page.
+fn grouped_page() -> &'static str {
+    r##"<svg xmlns="http://www.w3.org/2000/svg" width="400pt" height="300pt" viewBox="0 0 400 300">
+<rect width="400" height="300" fill="#ffffff"/>
+<g id="page" transform="translate(10 10)">
+  <g id="card" transform="translate(20 20)">
+    <rect x="0" y="0" width="120" height="60" fill="#dbeafe" stroke="#2563eb"/>
+    <text x="8" y="20" font-size="12" font-family="Arial">Revenue</text>
+    <text x="8" y="45" font-size="18" font-weight="700" font-family="Arial">$41.8M</text>
+  </g>
+  <g id="legend">
+    <g id="north"><rect x="200" y="200" width="10" height="10" fill="#ff0000"/><text x="215" y="209" font-size="9" font-family="Arial">North</text></g>
+    <g id="south"><rect x="200" y="220" width="10" height="10" fill="#0000ff"/><text x="215" y="229" font-size="9" font-family="Arial">South</text></g>
+  </g>
+  <g id="lonely"><rect x="300" y="40" width="40" height="40" fill="#00aa00"/></g>
+</g>
+</svg>"##
+}
+
+#[test]
+fn keeps_groups_of_the_drawing_as_drawio_groups_and_pptx_groups() {
+    let temporary = TempDir::new().unwrap();
+    let input = write(&temporary, "groups.svg", grouped_page());
+
+    // draw.io: the card, the legend and its two swatches are groups; the
+    // page-wide wrapper and the group of one shape are not.
+    let output = temporary.path().join("groups.drawio");
+    let report = svg_to_document(&input, &output, &editable()).unwrap();
+    assert_eq!(report.editable.as_ref().unwrap().groups, 4, "{report:?}");
+    assert!(
+        !report
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("flattened")),
+        "{:?}",
+        report.warnings
+    );
+    let text = fs::read_to_string(&output).unwrap();
+    let document = roxmltree::Document::parse(&text).unwrap();
+    let cells = elements(&document, "mxCell");
+    let by_id = |id: &str| {
+        *cells
+            .iter()
+            .find(|cell| cell.attribute("id") == Some(id))
+            .unwrap_or_else(|| panic!("no cell {id} in {text}"))
+    };
+    let geometry = |cell: roxmltree::Node<'_, '_>| {
+        let node = cell.first_element_child().unwrap();
+        let value = |name| node.attribute(name).unwrap().parse::<f64>().unwrap();
+        (value("x"), value("y"))
+    };
+    let groups = cells
+        .iter()
+        .filter(|cell| cell.attribute("style") == Some("group"))
+        .collect::<Vec<_>>();
+    assert_eq!(groups.len(), 4, "{text}");
+    assert!(!text.contains("group-page\""), "{text}");
+    assert!(!text.contains("group-lonely"), "{text}");
+    let card = by_id("page-1-group-card");
+    let legend = by_id("page-1-group-legend");
+    let north = by_id("page-1-group-north");
+    assert_eq!(card.attribute("parent"), Some("1"));
+    assert_eq!(north.attribute("parent"), legend.attribute("id"));
+    // The card's members sit relative to it: its box at the group's origin.
+    assert_eq!(geometry(card), (40.0, 40.0));
+    let card_box = cells
+        .iter()
+        .find(|cell| {
+            cell.attribute("parent") == card.attribute("id")
+                && cell
+                    .attribute("style")
+                    .unwrap()
+                    .contains("fillColor=#DBEAFE")
+        })
+        .unwrap();
+    assert_eq!(geometry(*card_box), (0.0, 0.0));
+    let members = |group: roxmltree::Node<'_, '_>| {
+        cells
+            .iter()
+            .filter(|cell| cell.attribute("parent") == group.attribute("id"))
+            .count()
+    };
+    assert_eq!(members(card), 3);
+    assert_eq!(members(legend), 2);
+    assert_eq!(members(north), 2);
+
+    // Read back, every shape is where it was drawn: the reader adds each
+    // group's origin, as draw.io does. The page wrapper moved everything by
+    // 10 points, so the card's box is at 30, 30.
+    let back = convert_path(
+        &output,
+        temporary.path().join("back"),
+        &ConvertOptions::default(),
+    )
+    .unwrap();
+    let svg = fs::read_to_string(temporary.path().join("back").join(&back.pages[0].svg)).unwrap();
+    let page = roxmltree::Document::parse(&svg).unwrap();
+    let crop = page
+        .descendants()
+        .find(|node| node.attribute("id") == Some("drawio-page"))
+        .and_then(|node| node.attribute("transform"))
+        .unwrap()
+        .trim_start_matches("matrix(")
+        .trim_end_matches(')')
+        .split_whitespace()
+        .map(|value| value.parse::<f64>().unwrap())
+        .collect::<Vec<_>>();
+    let corner = |fill: &str| {
+        let path = page
+            .descendants()
+            .find(|node| node.attribute("fill") == Some(fill) && node.attribute("d").is_some())
+            .unwrap_or_else(|| panic!("no {fill} shape in {svg}"));
+        let numbers = path
+            .attribute("d")
+            .unwrap()
+            .split(|character: char| {
+                !(character.is_ascii_digit() || character == '.' || character == '-')
+            })
+            .filter(|part| !part.is_empty())
+            .map(|part| part.parse::<f64>().unwrap())
+            .collect::<Vec<_>>();
+        // The reader works in draw.io's pixels, scaled to points; the
+        // translation only crops the page to the drawing.
+        (numbers[0] * crop[0], numbers[1] * crop[3])
+    };
+    for (fill, expected) in [
+        ("#DBEAFE", (30.0, 30.0)),
+        ("#FF0000", (210.0, 210.0)),
+        ("#0000FF", (210.0, 230.0)),
+        ("#00AA00", (310.0, 50.0)),
+    ] {
+        let (x, y) = corner(fill);
+        assert!(
+            (x - expected.0).abs() < 0.05 && (y - expected.1).abs() < 0.05,
+            "{fill} at {x}, {y}, expected {expected:?}"
+        );
+    }
+
+    // PowerPoint keeps the same groups and drops the same wrapper.
+    let pptx = temporary.path().join("groups.pptx");
+    let report = svg_to_document(&input, &pptx, &editable()).unwrap();
+    assert_eq!(report.editable.as_ref().unwrap().groups, 4);
+    let slide = zip_part(&pptx, "ppt/slides/slide1.xml");
+    let document = roxmltree::Document::parse(&slide).unwrap();
+    let names = elements(&document, "grpSp")
+        .iter()
+        .filter_map(|group| {
+            group
+                .descendants()
+                .find(|node| node.has_tag_name("cNvPr"))
+                .and_then(|node| node.attribute("name"))
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(names, ["card", "legend", "north", "south"], "{slide}");
+}
+
+#[test]
+fn says_plainly_whether_anything_stayed_a_picture() {
+    let temporary = TempDir::new().unwrap();
+    let flow = write(&temporary, "flow.svg", flow_page());
+    let mixed = write(&temporary, "mixed.svg", &mixed_page());
+    for (input, name, picture) in [(&flow, "flow.pptx", false), (&mixed, "mixed.pptx", true)] {
+        let report = svg_to_document(input, temporary.path().join(name), &editable()).unwrap();
+        let nothing = report
+            .warnings
+            .iter()
+            .any(|warning| warning.starts_with("nothing stayed a picture"));
+        let named = report
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("stayed pictures and are not editable"));
+        assert_eq!(nothing, !picture, "{name}: {:?}", report.warnings);
+        assert_eq!(named, picture, "{name}: {:?}", report.warnings);
+    }
+}
+
+#[test]
+fn names_the_pages_on_which_something_stayed_a_picture() {
+    let temporary = TempDir::new().unwrap();
+    let pages = temporary.path().join("pages");
+    fs::create_dir(&pages).unwrap();
+    fs::write(pages.join("page-0001.svg"), flow_page()).unwrap();
+    fs::write(pages.join("page-0002.svg"), mixed_page()).unwrap();
+    for (name, expected) in [
+        ("deck.pptx", vec![2]),
+        ("flow.drawio", vec![2]),
+        // Word keeps each page's vector art as a picture behind its text, so
+        // both pages hold one.
+        ("pages.docx", vec![1, 2]),
+    ] {
+        let report = svg_to_document(&pages, temporary.path().join(name), &editable()).unwrap();
+        let summary = report.editable.as_ref().unwrap();
+        assert_eq!(summary.pages_with_pictures, expected, "{name}: {summary:?}");
+        let listed = expected
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(", ");
+        // The pages are named when some are free of pictures; when every
+        // page holds one, the lines about the pictures already say so.
+        let named = report.warnings.iter().any(|warning| {
+            warning.starts_with(&format!(
+                "pictures that are not editable are on page(s) {listed} of 2"
+            ))
+        });
+        assert_eq!(named, expected.len() < 2, "{name}: {:?}", report.warnings);
+    }
 }

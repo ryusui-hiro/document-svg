@@ -4,9 +4,9 @@
 //! own drawn with an inline stencil.
 //!
 //! This is a reading of the drawing, not the diagram it was drawn from: the
-//! original shape types, styles and connection points are not known, and
-//! groups are flattened, because a draw.io group places its members relative
-//! to itself.
+//! original shape types, styles and connection points are not known. Groups
+//! of the drawing become draw.io groups, with their members placed relative
+//! to the group as draw.io places them.
 
 use std::io::Write;
 
@@ -46,15 +46,18 @@ pub(super) fn write_editable(
             continue;
         }
         let scene = build_scene(&page.bytes, page.width_points, page.height_points, render)?;
+        let before = summary.pictures();
         summary.add_scene_notes(&scene);
         count += 1;
         if scene.whole_page.is_some() {
             summary.pages_kept_as_pictures += 1;
+            summary.mark_page(number, before);
             diagrams.push_str(&drawio_picture_diagram(page, number));
             continue;
         }
         summary.pages_rebuilt += 1;
         diagrams.push_str(&page_diagram(&scene, page, number, summary));
+        summary.mark_page(number, before);
     }
     Ok(format!(
         "<mxfile host=\"document-svg\" agent=\"document-svg {}\" type=\"device\" pages=\"{count}\">{diagrams}</mxfile>\n",
@@ -73,6 +76,8 @@ struct Vertex {
     attachable: bool,
     /// The corners of a small outline, to find an arrowhead's tip.
     corners: Vec<Point>,
+    /// The innermost group of the drawing this cell belongs to.
+    group: Option<usize>,
 }
 
 struct Edge {
@@ -85,6 +90,7 @@ struct Edge {
     /// The arrow at that end is an open "V" rather than a filled triangle.
     open_start: bool,
     open_end: bool,
+    group: Option<usize>,
 }
 
 enum Cell {
@@ -104,9 +110,10 @@ fn page_diagram(
 ) -> String {
     let mut cells = Vec::new();
     let mut next = 0usize;
-    let mut groups = 0usize;
+    let mut groups = Vec::new();
     let mut items = Vec::new();
-    flatten(&scene.items, &mut items, &mut groups);
+    let mut owners = Vec::new();
+    flatten(&scene.items, None, &mut items, &mut owners, &mut groups);
     // The page's own background, and a diagram background drawn over the
     // whole page under everything else, are the model's background: as
     // cells they would widen the content a reader crops the page to.
@@ -116,12 +123,7 @@ fn page_diagram(
     {
         background = format!(" background=\"#{}\"", color.hex());
         items.remove(0);
-    }
-    if groups > 0 {
-        *summary
-            .approximations
-            .entry("groups were flattened, because draw.io groups place their members relative to themselves".into())
-            .or_default() += groups;
+        owners.remove(0);
     }
     let mut shadow = None;
     for (index, item) in items.iter().enumerate() {
@@ -137,6 +139,7 @@ fn page_diagram(
         }
         next += 1;
         let id = format!("page-{number}-{next}");
+        let first = cells.len();
         match item {
             Item::Shape(shape) => match shadow.take() {
                 Some(shadow) => {
@@ -157,12 +160,21 @@ fn page_diagram(
             Item::Picture(picture) => cells.push(Cell::Vertex(picture_vertex(picture, id))),
             Item::Group(_) => {}
         }
+        for cell in &mut cells[first..] {
+            match cell {
+                Cell::Vertex(vertex) => vertex.group = owners[index],
+                Cell::Edge(edge) => edge.group = owners[index],
+            }
+        }
     }
     merge_arrowheads(&mut cells);
     merge_open_arrowheads(&mut cells);
     merge_stacked_text(&mut cells);
     attach_labels(&mut cells);
+    let layout = group_layout(&groups, &cells, number);
+    summary.groups += layout.kept;
     let mut body = String::new();
+    let mut opened = vec![false; groups.len()];
     let vertices = cells
         .iter()
         .filter_map(|cell| match cell {
@@ -173,15 +185,16 @@ fn page_diagram(
     for cell in &cells {
         match cell {
             Cell::Vertex(vertex) => {
+                let (parent, origin) = layout.open(vertex.group, &mut opened, &mut body);
                 let value = vertex.label.as_deref().unwrap_or("");
                 let style = format!("{}{}", vertex.style, vertex.label_style);
                 body.push_str(&format!(
-                    r#"<mxCell id="{id}" value="{value}" style="{style}" vertex="1" parent="1"><mxGeometry x="{x}" y="{y}" width="{w}" height="{h}" as="geometry"/></mxCell>"#,
+                    r#"<mxCell id="{id}" value="{value}" style="{style}" vertex="1" parent="{parent}"><mxGeometry x="{x}" y="{y}" width="{w}" height="{h}" as="geometry"/></mxCell>"#,
                     id = vertex.id,
                     value = escape_attribute(value),
                     style = escape_attribute(&style),
-                    x = px(vertex.bounds.x0),
-                    y = px(vertex.bounds.y0),
+                    x = px(vertex.bounds.x0 - origin.x),
+                    y = px(vertex.bounds.y0 - origin.y),
                     w = px(vertex.bounds.width()).max(1.0),
                     h = px(vertex.bounds.height()).max(1.0),
                 ));
@@ -201,6 +214,7 @@ fn page_diagram(
                 }
             }
             Cell::Edge(edge) => {
+                let (parent, origin) = layout.open(edge.group, &mut opened, &mut body);
                 let (start, end) = (edge.points[0], edge.points[edge.points.len() - 1]);
                 let mut source = attached_to(&vertices, start);
                 let mut target = attached_to(&vertices, end);
@@ -243,20 +257,20 @@ fn page_diagram(
                             .iter()
                             .map(|point| format!(
                                 r#"<mxPoint x="{}" y="{}"/>"#,
-                                px(point.x),
-                                px(point.y)
+                                px(point.x - origin.x),
+                                px(point.y - origin.y)
                             ))
                             .collect::<String>()
                     )
                 };
                 body.push_str(&format!(
-                    r#"<mxCell id="{id}" value="" style="{style}" edge="1" parent="1"{attributes}><mxGeometry relative="1" as="geometry"><mxPoint x="{sx}" y="{sy}" as="sourcePoint"/><mxPoint x="{tx}" y="{ty}" as="targetPoint"/>{array}</mxGeometry></mxCell>"#,
+                    r#"<mxCell id="{id}" value="" style="{style}" edge="1" parent="{parent}"{attributes}><mxGeometry relative="1" as="geometry"><mxPoint x="{sx}" y="{sy}" as="sourcePoint"/><mxPoint x="{tx}" y="{ty}" as="targetPoint"/>{array}</mxGeometry></mxCell>"#,
                     id = edge.id,
                     style = escape_attribute(&style),
-                    sx = px(start.x),
-                    sy = px(start.y),
-                    tx = px(end.x),
-                    ty = px(end.y),
+                    sx = px(start.x - origin.x),
+                    sy = px(start.y - origin.y),
+                    tx = px(end.x - origin.x),
+                    ty = px(end.y - origin.y),
                 ));
                 summary.connectors += 1;
             }
@@ -273,15 +287,197 @@ fn page_diagram(
     )
 }
 
-fn flatten<'a>(items: &'a [Item], out: &mut Vec<&'a Item>, groups: &mut usize) {
+/// A group of the drawing: the group it sits in, and its id, if it has one.
+struct GroupInfo {
+    parent: Option<usize>,
+    id: Option<String>,
+}
+
+/// The drawing's items in paint order, each with the innermost group it
+/// belongs to.
+fn flatten<'a>(
+    items: &'a [Item],
+    owner: Option<usize>,
+    out: &mut Vec<&'a Item>,
+    owners: &mut Vec<Option<usize>>,
+    groups: &mut Vec<GroupInfo>,
+) {
     for item in items {
         if let Item::Group(group) = item {
-            *groups += 1;
-            flatten(&group.children, out, groups);
+            groups.push(GroupInfo {
+                parent: owner,
+                id: group.id.clone(),
+            });
+            let index = groups.len() - 1;
+            flatten(&group.children, Some(index), out, owners, groups);
         } else {
             out.push(item);
+            owners.push(owner);
         }
     }
+}
+
+/// Which groups are written and where. A group whose members were merged
+/// away until fewer than two remain, such as a shape and the text that
+/// became its label, is not worth a draw.io group: its members join the
+/// group around it.
+struct GroupLayout {
+    /// For every group, the nearest written group at or around it.
+    written: Vec<Option<usize>>,
+    /// For every written group, its cell id, its parent and its bounds.
+    cells: Vec<Option<(String, Option<usize>, Bounds)>>,
+    kept: usize,
+}
+
+impl GroupLayout {
+    /// The parent id and origin for a member of `group`. The group's own
+    /// cell, and those of the groups around it, are written before their
+    /// first member so they sit at its place in the paint order.
+    fn open(
+        &self,
+        group: Option<usize>,
+        opened: &mut [bool],
+        body: &mut String,
+    ) -> (String, Point) {
+        let Some(group) = group.and_then(|group| self.written[group]) else {
+            return ("1".into(), Point { x: 0.0, y: 0.0 });
+        };
+        let mut chain = Vec::new();
+        let mut current = Some(group);
+        while let Some(index) = current {
+            chain.push(index);
+            current = self.cells[index].as_ref().and_then(|cell| cell.1);
+        }
+        for &index in chain.iter().rev() {
+            if opened[index] {
+                continue;
+            }
+            opened[index] = true;
+            let (id, parent, bounds) = self.cells[index].as_ref().expect("a written group");
+            let (parent_id, origin) = match parent {
+                Some(parent) => {
+                    let (parent_id, _, parent_bounds) =
+                        self.cells[*parent].as_ref().expect("a written group");
+                    (
+                        parent_id.clone(),
+                        Point {
+                            x: parent_bounds.x0,
+                            y: parent_bounds.y0,
+                        },
+                    )
+                }
+                None => ("1".into(), Point { x: 0.0, y: 0.0 }),
+            };
+            body.push_str(&format!(
+                r#"<mxCell id="{id}" value="" style="group" vertex="1" connectable="0" parent="{parent_id}"><mxGeometry x="{x}" y="{y}" width="{w}" height="{h}" as="geometry"/></mxCell>"#,
+                id = escape_attribute(id),
+                x = px(bounds.x0 - origin.x),
+                y = px(bounds.y0 - origin.y),
+                w = px(bounds.width()).max(1.0),
+                h = px(bounds.height()).max(1.0),
+            ));
+        }
+        let (id, _, bounds) = self.cells[group].as_ref().expect("a written group");
+        (
+            id.clone(),
+            Point {
+                x: bounds.x0,
+                y: bounds.y0,
+            },
+        )
+    }
+}
+
+fn group_layout(groups: &[GroupInfo], cells: &[Cell], number: usize) -> GroupLayout {
+    // How many members each group holds directly: cells, and groups that
+    // hold anything at all.
+    let mut members = vec![0usize; groups.len()];
+    let mut bounds: Vec<Option<Bounds>> = vec![None; groups.len()];
+    for cell in cells {
+        let (group, cell_bounds) = match cell {
+            Cell::Vertex(vertex) => (vertex.group, vertex.bounds),
+            Cell::Edge(edge) => (edge.group, points_bounds(&edge.points)),
+        };
+        if let Some(group) = group {
+            members[group] += 1;
+            let mut current = Some(group);
+            while let Some(index) = current {
+                bounds[index] = Some(match bounds[index] {
+                    Some(mut existing) => {
+                        existing.union(&cell_bounds);
+                        existing
+                    }
+                    None => cell_bounds,
+                });
+                current = groups[index].parent;
+            }
+        }
+    }
+    // A group counts as a member of its parent once it holds something;
+    // children come after their parents, so walk backwards.
+    let mut holds = vec![false; groups.len()];
+    for index in (0..groups.len()).rev() {
+        if (members[index] > 0 || holds[index])
+            && let Some(parent) = groups[index].parent
+        {
+            holds[parent] = true;
+        }
+    }
+    let mut direct = members.clone();
+    for (index, group) in groups.iter().enumerate() {
+        if let Some(parent) = group.parent
+            && (members[index] > 0 || holds[index])
+        {
+            direct[parent] += 1;
+        }
+    }
+    let mut written = vec![None; groups.len()];
+    let mut layout_cells = vec![None; groups.len()];
+    let mut kept = 0;
+    let mut used = std::collections::HashSet::new();
+    for (index, group) in groups.iter().enumerate() {
+        let parent = group.parent.and_then(|parent| written[parent]);
+        if direct[index] >= 2
+            && let Some(group_bounds) = bounds[index]
+        {
+            kept += 1;
+            let mut id = group
+                .id
+                .clone()
+                .filter(|id| !id.is_empty())
+                .map(|id| format!("page-{number}-group-{id}"))
+                .unwrap_or_else(|| format!("page-{number}-group-{kept}"));
+            if !used.insert(id.clone()) {
+                id = format!("page-{number}-group-{kept}");
+                used.insert(id.clone());
+            }
+            layout_cells[index] = Some((id, parent, group_bounds));
+            written[index] = Some(index);
+        } else {
+            written[index] = parent;
+        }
+    }
+    GroupLayout {
+        written,
+        cells: layout_cells,
+        kept,
+    }
+}
+
+fn points_bounds(points: &[Point]) -> Bounds {
+    let mut bounds = Bounds {
+        x0: points[0].x,
+        y0: points[0].y,
+        x1: points[0].x,
+        y1: points[0].y,
+    };
+    for point in points {
+        bounds.x0 = bounds.x0.min(point.x);
+        bounds.y0 = bounds.y0.min(point.y);
+        bounds.x1 = bounds.x1.max(point.x);
+        bounds.y1 = bounds.y1.max(point.y);
+    }
+    bounds
 }
 
 fn fill_style(fill: Option<&Paint>) -> String {
@@ -404,6 +600,7 @@ fn shape_cell(shape: &Shape, id: String) -> Cell {
     );
     if let Some(route) = edge_points(shape) {
         return Cell::Edge(Edge {
+            group: None,
             id,
             points: route.points,
             style: format!(
@@ -438,6 +635,7 @@ fn shape_cell(shape: &Shape, id: String) -> Cell {
         ),
     };
     Cell::Vertex(Vertex {
+        group: None,
         id,
         bounds: shape.bounds,
         style: format!("{base}{fill}{stroke}"),
@@ -463,7 +661,8 @@ fn shape_cell(shape: &Shape, id: String) -> Cell {
 }
 
 /// The points of an unfilled open outline that reads as a connector: straight
-/// segments, or one curve, which draw.io draws through its control points.
+/// segments, or a run of curves, which draw.io draws through waypoints fitted
+/// to them (see `curve_waypoints`).
 struct Route {
     points: Vec<Point>,
     curved: bool,
@@ -516,21 +715,157 @@ fn edge_points(shape: &Shape) -> Option<Route> {
                 }
                 points.push(corner);
             }
-            Segment::Cubic(first, second, end) if !curved && !rounded && points.len() == 1 => {
+            Segment::Cubic(..)
+                if !curved
+                    && !rounded
+                    && index == 1
+                    && segments[1..]
+                        .iter()
+                        .all(|segment| matches!(segment, Segment::Cubic(..))) =>
+            {
                 curved = true;
-                points.extend([*first, *second, *end]);
+                let start = *points.last()?;
+                let mut pieces = Vec::new();
+                let mut from = start;
+                for segment in &segments[1..] {
+                    if let Segment::Cubic(first, second, end) = segment {
+                        pieces.push([from, *first, *second, *end]);
+                        from = *end;
+                    }
+                }
+                points = curve_waypoints(&pieces);
+                break;
             }
             _ => return None,
         }
-    }
-    if curved && points.len() != 4 {
-        return None;
     }
     (points.len() >= 2).then_some(Route {
         points,
         curved,
         rounded,
     })
+}
+
+/// How far, in points, draw.io's drawing of a curved connector may stray from
+/// the curve it was fitted to: three quarters of a pixel.
+const CURVE_TOLERANCE: f64 = 0.75 / PIXELS_PER_POINT;
+/// The most waypoints a curve is given before it is left at the closest fit.
+const MAX_CURVE_WAYPOINTS: usize = 16;
+
+fn cubic_point(piece: &[Point; 4], t: f64) -> Point {
+    let u = 1.0 - t;
+    let (a, b, c, d) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);
+    Point {
+        x: a * piece[0].x + b * piece[1].x + c * piece[2].x + d * piece[3].x,
+        y: a * piece[0].y + b * piece[1].y + c * piece[2].y + d * piece[3].y,
+    }
+}
+
+/// A point of a run of cubic pieces, with `t` from 0 to 1 over the whole run.
+fn run_point(pieces: &[[Point; 4]], t: f64) -> Point {
+    let scaled = t.clamp(0.0, 1.0) * pieces.len() as f64;
+    let index = (scaled.floor() as usize).min(pieces.len() - 1);
+    cubic_point(&pieces[index], scaled - index as f64)
+}
+
+/// What draw.io draws for a curved connector through `points`: a quadratic
+/// from the start to the midpoint of the first two waypoints, quadratics
+/// between the midpoints of the following ones, and a straight end from the
+/// last midpoint, sampled as a polyline.
+fn drawio_curve(points: &[Point]) -> Vec<Point> {
+    const STEPS: usize = 16;
+    let mid = |a: Point, b: Point| Point {
+        x: f64::midpoint(a.x, b.x),
+        y: f64::midpoint(a.y, b.y),
+    };
+    let mut out = vec![points[0]];
+    let mut current = points[0];
+    for index in 1..points.len() - 1 {
+        let (control, end) = (points[index], mid(points[index], points[index + 1]));
+        for step in 1..=STEPS {
+            let t = step as f64 / STEPS as f64;
+            let u = 1.0 - t;
+            out.push(Point {
+                x: u * u * current.x + 2.0 * u * t * control.x + t * t * end.x,
+                y: u * u * current.y + 2.0 * u * t * control.y + t * t * end.y,
+            });
+        }
+        current = end;
+    }
+    out.push(points[points.len() - 1]);
+    out
+}
+
+fn segment_distance(point: Point, a: Point, b: Point) -> f64 {
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let length = dx * dx + dy * dy;
+    let t = if length > 0.0 {
+        (((point.x - a.x) * dx + (point.y - a.y) * dy) / length).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    (point.x - a.x - t * dx).hypot(point.y - a.y - t * dy)
+}
+
+/// The farthest a sample of the curve lies from draw.io's drawing of it.
+fn curve_error(pieces: &[[Point; 4]], points: &[Point]) -> f64 {
+    let drawn = drawio_curve(points);
+    let samples = 32 * pieces.len();
+    (0..=samples)
+        .map(|step| {
+            let point = run_point(pieces, step as f64 / samples as f64);
+            drawn
+                .windows(2)
+                .map(|pair| segment_distance(point, pair[0], pair[1]))
+                .fold(f64::INFINITY, f64::min)
+        })
+        .fold(0.0, f64::max)
+}
+
+/// Waypoints for a curved draw.io connector that follows a run of cubic
+/// pieces. draw.io does not draw a curved connector through its waypoints as
+/// Bézier control points: each waypoint is the control point of a quadratic
+/// between the midpoints of its neighbours, and the last half leg is
+/// straight. So the waypoints are solved for, as the fewest that keep that
+/// drawing within `CURVE_TOLERANCE` of the curve: the middle of each
+/// quadratic, `(w[i-1] + 6 w[i] + w[i+1]) / 8`, is placed on the curve.
+fn curve_waypoints(pieces: &[[Point; 4]]) -> Vec<Point> {
+    let start = pieces[0][0];
+    let end = pieces[pieces.len() - 1][3];
+    let mut best = Vec::new();
+    for count in 2..=MAX_CURVE_WAYPOINTS {
+        let targets = (1..=count)
+            .map(|index| run_point(pieces, (index as f64 - 0.5) / (count as f64 + 0.25)))
+            .collect::<Vec<_>>();
+        let mut waypoints = targets.clone();
+        for _ in 0..200 {
+            let previous = waypoints.clone();
+            for index in 0..count {
+                let target = targets[index];
+                let right = previous.get(index + 1).copied().unwrap_or(end);
+                waypoints[index] = if index == 0 {
+                    Point {
+                        x: (8.0 * target.x - 2.0 * start.x - right.x) / 5.0,
+                        y: (8.0 * target.y - 2.0 * start.y - right.y) / 5.0,
+                    }
+                } else {
+                    let left = previous[index - 1];
+                    Point {
+                        x: (8.0 * target.x - left.x - right.x) / 6.0,
+                        y: (8.0 * target.y - left.y - right.y) / 6.0,
+                    }
+                };
+            }
+        }
+        best = std::iter::once(start)
+            .chain(waypoints)
+            .chain(std::iter::once(end))
+            .collect();
+        if curve_error(pieces, &best) <= CURVE_TOLERANCE {
+            break;
+        }
+    }
+    best
 }
 
 /// A small filled triangle at the end of a connector is its arrowhead: draw
@@ -885,6 +1220,7 @@ fn text_vertex(text: &TextBlock, id: String) -> Vertex {
         .collect::<Vec<_>>()
         .join("<br>");
     Vertex {
+        group: None,
         id,
         bounds,
         style,
@@ -913,6 +1249,7 @@ fn image_vertex(image: &ImageItem, id: String) -> Vertex {
         style.push_str(&format!("opacity={};", (image.opacity * 100.0).round()));
     }
     Vertex {
+        group: None,
         id,
         bounds: Bounds {
             x0: image.center.x - image.width / 2.0,
@@ -1018,6 +1355,7 @@ fn drawn_image(image: &ImageItem) -> (std::borrow::Cow<'_, [u8]>, ImageFormat) {
 fn picture_vertex(picture: &Picture, id: String) -> Vertex {
     let encoded = base64::engine::general_purpose::STANDARD.encode(&picture.svg);
     Vertex {
+        group: None,
         id,
         bounds: picture.bounds,
         style: format!("shape=image;html=1;imageAspect=0;image=data:image/svg+xml,{encoded};"),
