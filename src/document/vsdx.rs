@@ -2685,13 +2685,13 @@ struct TextFrame {
 
 /// The centre of a shape's text block in its local coordinates.
 fn text_block_centre(cells: &HashMap<String, String>, width: f64, height: f64) -> (f64, f64) {
-    let block_width = cell_number(cells, "TxtWidth", width);
-    let block_height = cell_number(cells, "TxtHeight", height);
-    let pin_x = cell_number(cells, "TxtPinX", width / 2.0);
-    let pin_y = cell_number(cells, "TxtPinY", height / 2.0);
+    let block_width = text_cell(cells, "TxtWidth", width);
+    let block_height = text_cell(cells, "TxtHeight", height);
+    let pin_x = text_cell(cells, "TxtPinX", width / 2.0);
+    let pin_y = text_cell(cells, "TxtPinY", height / 2.0);
     (
-        pin_x - cell_number(cells, "TxtLocPinX", block_width / 2.0) + block_width / 2.0,
-        pin_y - cell_number(cells, "TxtLocPinY", block_height / 2.0) + block_height / 2.0,
+        pin_x - text_cell(cells, "TxtLocPinX", block_width / 2.0) + block_width / 2.0,
+        pin_y - text_cell(cells, "TxtLocPinY", block_height / 2.0) + block_height / 2.0,
     )
 }
 
@@ -2719,7 +2719,7 @@ fn push_text_block(
     frame: TextFrame,
     meta: &SourceMeta,
 ) {
-    let text_angle = cell_number(&shape.cells, "TxtAngle", 0.0);
+    let text_angle = text_cell(&shape.cells, "TxtAngle", 0.0);
     let (sin, cos) = text_angle.sin_cos();
     let (pin_x, pin_y) = frame.pin;
     let turn = |x: f64, y: f64| {
@@ -3026,11 +3026,11 @@ fn text_block_top(
     content: f64,
     scale: f64,
 ) -> (f64, f64) {
-    let block_height = cell_number(cells, "TxtHeight", height);
-    let block_bottom = cell_number(cells, "TxtPinY", height / 2.0)
-        - cell_number(cells, "TxtLocPinY", block_height / 2.0);
-    let top = block_bottom + block_height - cell_number(cells, "TopMargin", 0.0).max(0.0) / scale;
-    let bottom = block_bottom + cell_number(cells, "BottomMargin", 0.0).max(0.0) / scale;
+    let block_height = text_cell(cells, "TxtHeight", height);
+    let block_bottom = text_cell(cells, "TxtPinY", height / 2.0)
+        - text_cell(cells, "TxtLocPinY", block_height / 2.0);
+    let top = block_bottom + block_height - text_cell(cells, "TopMargin", 0.0).max(0.0) / scale;
+    let bottom = block_bottom + text_cell(cells, "BottomMargin", 0.0).max(0.0) / scale;
     match cell_number(cells, "VerticalAlign", 1.0) as i32 {
         0 => (top, 0.85),
         2 => (bottom + content, 0.95),
@@ -3282,14 +3282,14 @@ fn render_shape_text(
     height: f64,
     meta: &SourceMeta,
 ) {
-    let block_width = cell_number(&shape.cells, "TxtWidth", width).clamp(0.0, MAX_COORD_IN);
-    let block_left = cell_number(&shape.cells, "TxtPinX", width / 2.0)
-        - cell_number(&shape.cells, "TxtLocPinX", block_width / 2.0);
+    let block_width = text_cell(&shape.cells, "TxtWidth", width).clamp(0.0, MAX_COORD_IN);
+    let block_left = text_cell(&shape.cells, "TxtPinX", width / 2.0)
+        - text_cell(&shape.cells, "TxtLocPinX", block_width / 2.0);
     let left_margin = context
-        .paper(cell_number(&shape.cells, "LeftMargin", 0.1))
+        .paper(text_cell(&shape.cells, "LeftMargin", 0.1))
         .clamp(0.0, block_width);
     let right_margin = context
-        .paper(cell_number(&shape.cells, "RightMargin", 0.1))
+        .paper(text_cell(&shape.cells, "RightMargin", 0.1))
         .clamp(0.0, block_width);
     let available_width = (block_width - left_margin - right_margin).clamp(0.05, MAX_COORD_IN);
     let (lines, formats) = layout_text(context, shape, available_width, "shape");
@@ -3334,8 +3334,8 @@ fn render_shape_text(
         })
         .collect();
     let pin = (
-        cell_number(&shape.cells, "TxtPinX", width / 2.0),
-        cell_number(&shape.cells, "TxtPinY", height / 2.0),
+        text_cell(&shape.cells, "TxtPinX", width / 2.0),
+        text_cell(&shape.cells, "TxtPinY", height / 2.0),
     );
     push_text_block(
         context,
@@ -4027,6 +4027,18 @@ fn parse_visio_color(value: &str) -> Option<String> {
     ))
 }
 
+/// A cell that places or sizes a text block (`TxtPinX`, `TxtWidth`, a
+/// margin), within the coordinate bound geometry is held to: a text pin
+/// far outside every page would put the text where no number can say.
+fn text_cell(cells: &HashMap<String, String>, name: &str, fallback: f64) -> f64 {
+    let value = cell_number(cells, name, fallback);
+    if value.abs() <= MAX_COORD_IN {
+        value
+    } else {
+        fallback.clamp(-MAX_COORD_IN, MAX_COORD_IN)
+    }
+}
+
 fn cell_number(cells: &HashMap<String, String>, name: &str, fallback: f64) -> f64 {
     cells
         .get(name)
@@ -4477,6 +4489,25 @@ mod tests {
         assert_eq!(runs[1].fill, crate::ir::Paint::solid("#00AA00"));
         // Row 1 leaves its size to row 0.
         assert!((runs[1].font_size - 7.2).abs() < 1e-9);
+    }
+
+    #[test]
+    fn text_pins_far_outside_the_page_stay_within_the_coordinate_bound() {
+        let xml = br#"<PageContents xmlns="urn:visio"><Shapes><Shape ID="1" Type="Shape"><Cell N="PinX" V="1"/><Cell N="PinY" V="1"/><Cell N="Width" V="1"/><Cell N="Height" V="1"/><Cell N="TxtPinX" V="3.4e38"/><Cell N="TxtPinY" V="-1e300"/><Cell N="TopMargin" V="1e200"/><Text>Far</Text></Shape></Shapes></PageContents>"#;
+        let page = render_page(
+            parse_page(xml, 10_000, "page1.xml").unwrap(),
+            1,
+            "Main",
+            "0",
+        );
+        for node in &page.nodes {
+            if let crate::ir::Node::Text { transform, .. } = node {
+                assert!(
+                    transform.iter().all(|value| value.abs() <= 72.0 * 1e6),
+                    "{transform:?}"
+                );
+            }
+        }
     }
 
     #[test]
