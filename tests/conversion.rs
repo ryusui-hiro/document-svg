@@ -11424,6 +11424,39 @@ fn draws_drawio_radial_gradients_and_fixed_dashes() {
     assert!(tag("scaled").contains(r#"stroke-dasharray="9 9""#), "{svg}");
 }
 
+/// A label box is drawn for a border alone as well as for a background, and it
+/// hugs the text with a single pixel of room, as draw.io's label block does.
+#[test]
+fn draws_drawio_label_borders_without_a_background() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("labels.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Labels"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="border" value="Label Text" style="labelBorderColor=#ff0000;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="160" height="60" as="geometry"/></mxCell>
+<mxCell id="both" value="Label Text" style="labelBorderColor=#ff0000;labelBackgroundColor=#ffff00;html=1;" vertex="1" parent="1"><mxGeometry x="240" y="0" width="160" height="60" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let tag = |id: &str| {
+        let start = svg
+            .find(&format!("id=\"drawio-{id}-label-background\""))
+            .unwrap();
+        svg[start..start + svg[start..].find('>').unwrap()].to_owned()
+    };
+    let border = tag("border");
+    assert!(border.contains(r#"fill="none""#), "{border}");
+    assert!(border.contains(r##"stroke="#FF0000""##), "{border}");
+    assert!(border.contains("V 38.2"), "{border}");
+    let both = tag("both");
+    assert!(both.contains(r##"fill="#FFFF00""##), "{both}");
+    assert!(both.contains(r##"stroke="#FF0000""##), "{both}");
+}
+
 /// The older arrows library is a set of stencils, drawn as draw.io draws them:
 /// a chevron is notched at its tail, and a striped arrow's two stripes are
 /// painted after its body. The paths are draw.io's own at 200 × 60.

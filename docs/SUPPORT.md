@@ -296,7 +296,7 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 | HTMLラベル | `<br>`、`<div>`/`<p>`、`<b>`/`<i>`、`<font>`のcolor/face/size、`style`のcolor/font-size/font-weight/font-style、文字実体参照に対応。`<table>`はブラウザの自動レイアウトと同じく、列幅を最も広いセルに合わせ、`cellpadding`・`border-spacing`・`border-collapse`・`colspan`・`border`の罫線・`width="100%"`/`height:100%`の引き伸ばしで表として描きます（表の外に文字があるラベルや入れ子の表は従来どおり行の並びとして描画）。それ以外のタグは除去してテキストを残す |
 | `whiteSpace=wrap`と`align`/`verticalAlign`/`spacing*` | 文字体系を見た幅推定による単語単位の折り返しとして対応 |
 | `labelPosition` / `verticalLabelPosition` | ラベル枠を図形1つ分ずらす（アイコン下のキャプション）形で対応 |
-| `labelBackgroundColor` / `labelBorderColor` | 対応 |
+| `labelBackgroundColor` / `labelBorderColor` | 対応。枠線だけの指定でも描き、箱は文字に1pxの余白で沿う（drawioのラベルブロックと同じ） |
 | コネクタ（直線・`curved=1`・`orthogonalEdgeStyle`） | 対応。`elbowEdgeStyle`と`entityRelationEdgeStyle`は直交ルートとして扱います |
 | 固定接続点（`exitX`/`exitY`/`exitDx`、`entryX`/`entryY`/`entryDx`） | 対応。辺上の点は進入方向を決める側面として解釈 |
 | 経由点（`Array as="points"`）と`sourcePoint`/`targetPoint` | 対応 |

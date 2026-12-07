@@ -389,7 +389,10 @@ pub(super) fn draw_label(
         false,
         false,
     );
-    if let Some(color) = style.color("labelbackgroundcolor") {
+    let background = style.color("labelbackgroundcolor");
+    let border = style.color("labelbordercolor");
+    // draw.io draws the label box when it has a background, a border, or both.
+    if background.is_some() || border.is_some() {
         let wrapped = wrap_box.is_some_and(|(_, width)| {
             wrap_paragraphs(&runs, width, false)
                 .iter()
@@ -403,13 +406,13 @@ pub(super) fn draw_label(
                 Some((x, width)) => Rect {
                     x,
                     width,
-                    ..block.grow(2.0)
+                    ..block.grow(1.0)
                 },
-                None => block.grow(2.0),
+                None => block.grow(1.0),
             }),
             fill_rule: "nonzero".into(),
-            fill: Paint::solid(color),
-            stroke: match style.color("labelbordercolor") {
+            fill: background.map_or(Paint::None, Paint::solid),
+            stroke: match border {
                 Some(border) => Stroke {
                     paint: Paint::solid(border),
                     width: 1.0,
