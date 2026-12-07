@@ -849,11 +849,15 @@ fn write_node<W: Write>(
             )?;
             write_stroke_attributes(output, stroke, gradient_index, precision)?;
             write_common_attributes(output, None, meta, id)?;
-            writeln!(output, ">")?;
+            // The runs follow each other with nothing between them. Text
+            // between `<text>`, its `<tspan>`s and `</text>` is content: with
+            // the default `xml:space` a newline and indent collapse to one
+            // visible space, which doubled the space at every boundary between
+            // runs and moved middle- and end-anchored text by half a space.
+            write!(output, ">")?;
             let glyph_precision =
                 compact::local_precision(precision, scale * compact::matrix_scale(*transform));
             for run in runs {
-                write_indent(output, content_depth + 1)?;
                 write!(
                     output,
                     "<tspan xml:space=\"preserve\" font-family=\"{}\" font-size=\"{}\"",
@@ -904,7 +908,7 @@ fn write_node<W: Write>(
                     if y_value != "0" {
                         write!(output, " y=\"0\"")?;
                     }
-                    writeln!(output, ">{}</tspan>", escape_text(&run.text))?;
+                    write!(output, ">{}</tspan>", escape_text(&run.text))?;
                 } else if positioned {
                     write!(output, ">")?;
                     for (character, x) in run.text.chars().zip(&run.glyph_x_offsets) {
@@ -917,12 +921,11 @@ fn write_node<W: Write>(
                             escape_text(char_str)
                         )?;
                     }
-                    writeln!(output, "</tspan>")?;
+                    write!(output, "</tspan>")?;
                 } else {
-                    writeln!(output, ">{}</tspan>", escape_text(&run.text))?;
+                    write!(output, ">{}</tspan>", escape_text(&run.text))?;
                 }
             }
-            write_indent(output, content_depth)?;
             writeln!(output, "</text>")?;
         }
         Node::Image {
@@ -1564,6 +1567,49 @@ mod tests {
         assert_eq!(first, second);
         let svg = String::from_utf8(first).unwrap();
         assert!(svg.contains("A &lt; B &amp; C"));
+    }
+
+    #[test]
+    fn runs_of_one_text_carry_no_whitespace_between_them() {
+        let mut page = Page::new(1, 100.0, 50.0, "test");
+        let run = |text: &str| TextRun {
+            text: text.into(),
+            ..TextRun::default()
+        };
+        page.nodes.push(Node::Text {
+            id: "t1".into(),
+            x: 50.0,
+            y: 20.0,
+            runs: vec![run("a"), run(" b"), run(" c")],
+            anchor: TextAnchor::Middle,
+            transform: IDENTITY,
+            opacity: 1.0,
+            stroke: Stroke::default(),
+            clip_id: None,
+            meta: SourceMeta::default(),
+        });
+        let mut output = Vec::new();
+        write_page(&page, &mut output, SvgOptions::default()).unwrap();
+        let svg = String::from_utf8(output).unwrap();
+        let start = svg.find("<text ").unwrap();
+        let end = svg[start..].find("</text>").unwrap() + start;
+        let inner = &svg[svg[start..].find('>').unwrap() + start + 1..end];
+        assert!(inner.starts_with("<tspan "), "{inner:?}");
+        assert!(inner.ends_with("</tspan>"), "{inner:?}");
+        assert_eq!(inner.matches("</tspan><tspan ").count(), 2, "{inner:?}");
+        // The character data of the element, tags removed, is exactly the
+        // runs' text: one space at each boundary, none before or after.
+        let mut content = String::new();
+        let mut in_tag = false;
+        for character in inner.chars() {
+            match character {
+                '<' => in_tag = true,
+                '>' => in_tag = false,
+                _ if !in_tag => content.push(character),
+                _ => {}
+            }
+        }
+        assert_eq!(content, "a b c");
     }
 }
 
