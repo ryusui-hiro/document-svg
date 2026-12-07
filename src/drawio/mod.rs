@@ -64,10 +64,12 @@ const CONNECTOR_ARC: f64 = 10.0;
 /// `mxEdgeStyle.orthBuffer`: how far an orthogonal route leaves a shape before
 /// it is allowed to turn.
 const ORTH_BUFFER: f64 = 10.0;
-/// `mxConstants.SHADOW_OFFSET_X`, `SHADOW_OFFSET_Y` and `SHADOWCOLOR`. draw.io
-/// draws a shadow as a solid grey copy of the shape, not as a blur.
+/// `mxConstants.SHADOW_OFFSET_X`, `SHADOW_OFFSET_Y` and the shadow's colour.
+/// Current draw.io casts a quarter-strength black drop shadow, 2 across and 3
+/// down, with a slight blur; docsvg draws it as a sharp copy of that strength.
 const SHADOW_OFFSET: (f64, f64) = (2.0, 3.0);
-const SHADOW_COLOR: &str = "#808080";
+const SHADOW_COLOR: &str = "#000000";
+const SHADOW_OPACITY: f64 = 0.25;
 /// Default label padding, `mxConstants.DEFAULT_SPACING`-equivalent in drawio.
 const LABEL_SPACING: f64 = 2.0;
 /// Guard against a malformed model whose parent links form a cycle.
@@ -2170,12 +2172,18 @@ fn shadow_node(id: &str, d: String, look: &Appearance, transform: Matrix) -> Nod
         fill_rule: "nonzero".into(),
         fill: match look.fill {
             Paint::None => Paint::None,
-            _ => Paint::solid(SHADOW_COLOR),
+            _ => Paint::Solid {
+                color: SHADOW_COLOR.into(),
+                opacity: SHADOW_OPACITY,
+            },
         },
         stroke: match look.stroke.paint {
             Paint::None => Stroke::default(),
             _ => Stroke {
-                paint: Paint::solid(SHADOW_COLOR),
+                paint: Paint::Solid {
+                    color: SHADOW_COLOR.into(),
+                    opacity: SHADOW_OPACITY,
+                },
                 ..look.stroke.clone()
             },
         },
@@ -2413,7 +2421,7 @@ fn draw_stencil(
     }
     if style.flag("shadow") {
         // draw.io shadows a library shape the same way it shadows any other:
-        // one solid grey copy, offset down and to the right.
+        // one copy at a quarter strength, offset down and to the right.
         let shadow = shape.render(
             &format!("{identity}-shadow"),
             rect,
@@ -2430,7 +2438,7 @@ fn draw_stencil(
                 [1.0, 0.0, 0.0, 1.0, SHADOW_OFFSET.0, SHADOW_OFFSET.1],
                 transform,
             ),
-            opacity: 1.0,
+            opacity: SHADOW_OPACITY,
             clip_id: None,
             meta: SourceMeta {
                 kind: "drawio-shadow".into(),

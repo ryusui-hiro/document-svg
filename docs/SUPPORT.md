@@ -290,7 +290,7 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 | `sketch=1`／`comic=1` | 未対応。手描き風の揺らぎは付かず、通常の直線・曲線で描きます |
 | fill / stroke / dashed / dashPattern / opacity | 対応。`fillOpacity`、`strokeOpacity`、`strokeWidth`を含む |
 | `gradientColor` / `gradientDirection` | 2 stopのlinear gradientとして対応。drawioが知らない向き（`left`など）はdrawioと同じくgradientColorの単色で塗ります |
-| `shadow` | mxGraphと同じ、(2, 3)ずらしの灰色コピーとして対応 |
+| `shadow` | 現行のdraw.ioと同じく、(2, 3)ずらした25%の黒で描く。draw.ioがかける軽いぼかしは再現しない |
 | `direction` / `rotation` / `flipH` / `flipV` | 図形中心まわりの回転・反転として対応。`direction`のnorth/southはwidth/heightを入れ替え |
 | グループ入れ子の座標 | 親vertexのoriginを最大64段まで累積。`visible="0"`は自身と子孫を非表示 |
 | HTMLラベル | `<br>`、`<div>`/`<p>`、`<b>`/`<i>`、`<font>`のcolor/face/size、`style`のcolor/font-size/font-weight/font-style、文字実体参照に対応。`<table>`はブラウザの自動レイアウトと同じく、列幅を最も広いセルに合わせ、`cellpadding`・`border-spacing`・`border-collapse`・`colspan`・`border`の罫線・`width="100%"`/`height:100%`の引き伸ばしで表として描きます（表の外に文字があるラベルや入れ子の表は従来どおり行の並びとして描画）。それ以外のタグは除去してテキストを残す |

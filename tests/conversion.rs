@@ -11653,6 +11653,12 @@ fn applies_drawio_named_styles_in_order_and_shades_only_painted_lanes() {
     let start = svg.find("id=\"drawio-lane-shadow\"").unwrap();
     let shadow = &svg[start..start + svg[start..].find('>').unwrap()];
     assert!(shadow.contains("fill=\"none\""), "{shadow}");
+    // draw.io's shadow is black at a quarter strength, 2 across and 3 down.
+    assert!(
+        shadow.contains("transform=\"matrix(1 0 0 1 2 3)\"")
+            && shadow.contains("stroke=\"#000000\" stroke-opacity=\"0.25\""),
+        "{shadow}"
+    );
 }
 
 /// The basic library's stencils with no settings of their own are drawn from
