@@ -9802,6 +9802,7 @@ fn draws_the_container_shapes_a_real_diagram_uses() {
         &input,
         r##"<mxfile><diagram name="Containers"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
 <mxCell id="grp" style="group" vertex="1" connectable="0" parent="1"><mxGeometry x="20" y="20" width="200" height="100" as="geometry"/></mxCell>
+<mxCell id="framed" style="group;strokeColor=#DC2626;dashed=1;" vertex="1" connectable="0" parent="1"><mxGeometry x="400" y="20" width="100" height="60" as="geometry"/></mxCell>
 <mxCell id="inner" value="In group" style="rounded=1;html=1;" vertex="1" parent="grp"><mxGeometry x="10" y="10" width="100" height="40" as="geometry"/></mxCell>
 <mxCell id="cell" value="Cell" style="shape=partialRectangle;top=0;left=0;html=1;fillColor=#EEEEEE;" vertex="1" parent="1"><mxGeometry x="20" y="160" width="120" height="40" as="geometry"/></mxCell>
 <mxCell id="point" style="shape=waypoint;" vertex="1" parent="1"><mxGeometry x="300" y="160" width="20" height="20" as="geometry"/></mxCell>
@@ -9812,8 +9813,19 @@ fn draws_the_container_shapes_a_real_diagram_uses() {
 
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
-    // A group and a waypoint position things without drawing anything.
-    assert!(!svg.contains("id=\"drawio-grp\""), "{svg}");
+    // `group` is a named style with no fill and no stroke rather than a
+    // shape, so a group shows nothing until its style gives it a stroke.
+    let group = svg
+        .split("<path id=\"drawio-grp\"")
+        .nth(1)
+        .and_then(|rest| rest.split('>').next())
+        .unwrap();
+    assert!(group.contains("fill=\"none\" stroke=\"none\""), "{group}");
+    assert!(
+        svg.contains("M 400 20 H 500 V 80 H 400 Z") && svg.contains("#DC2626"),
+        "{svg}"
+    );
+    // A waypoint positions things without drawing anything.
     assert!(!svg.contains("id=\"drawio-point\""), "{svg}");
     // The child is placed relative to the group it sits in: 20 + 10, with the
     // rounded corner the style asks for starting the path 6 further along.

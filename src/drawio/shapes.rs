@@ -66,7 +66,10 @@ pub(super) fn canonical_shape(name: &str) -> Option<&'static str> {
         "singlearrow" | "arrow" => "singleArrow",
         "doublearrow" => "doubleArrow",
         "swimlane" => "swimlane",
-        "group" => "group",
+        // `group` is a named style (no fill, no stroke), not a shape: draw.io
+        // has no shape by that name and draws its default rectangle, so a
+        // group given a stroke colour shows its border.
+        "group" => "rectangle",
         "umllifeline" | "lifeline" => "umlLifeline",
         "umlframe" | "frame" => "umlFrame",
         "message" | "envelope" => "message",
