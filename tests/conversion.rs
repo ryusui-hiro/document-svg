@@ -22999,3 +22999,107 @@ fn draws_visio_background_pages_behind_the_pages_that_use_them() {
     );
     assert!(titles[2].contains("#333333") && !titles[2].contains("#444444"));
 }
+
+#[test]
+fn visio_shapes_on_hidden_layers_are_not_drawn() {
+    let temporary = TempDir::new().unwrap();
+    let rel = "http://schemas.microsoft.com/visio/2010/relationships/";
+    let ns = "http://schemas.microsoft.com/office/visio/2012/main";
+    let rect = |id: u32, color: &str, layers: Option<&str>| {
+        let member = layers.map_or_else(String::new, |layers| {
+            format!(
+                r#"<Section N="LayerMem"><Row><Cell N="LayerMember" V="{layers}"/></Row></Section>"#
+            )
+        });
+        format!(
+            r##"<Shape ID="{id}" Type="Shape"><Cell N="PinX" V="1"/><Cell N="PinY" V="1"/><Cell N="Width" V="1"/><Cell N="Height" V="1"/><Cell N="FillForegnd" V="{color}"/>{member}<Section N="Geometry" IX="0"><Row T="MoveTo" IX="1"><Cell N="X" V="0"/><Cell N="Y" V="0"/></Row><Row T="LineTo" IX="2"><Cell N="X" V="1"/><Cell N="Y" V="0"/></Row><Row T="LineTo" IX="3"><Cell N="X" V="0"/><Cell N="Y" V="0"/></Row></Section></Shape>"##
+        )
+    };
+    let page = |shapes: String| {
+        format!(r#"<PageContents xmlns="{ns}"><Shapes>{shapes}</Shapes></PageContents>"#)
+    };
+    let layers = |hidden: u32| {
+        format!(
+            r#"<Section N="Layer"><Row IX="0"><Cell N="Name" V="Base"/><Cell N="Visible" V="{}"/></Row><Row IX="1"><Cell N="Name" V="Notes"/><Cell N="Visible" V="{}"/></Row></Section>"#,
+            u32::from(hidden != 0),
+            u32::from(hidden != 1)
+        )
+    };
+    let main = [
+        rect(1, "#AA0001", Some("1")),
+        rect(2, "#AA0002", Some("0;1")),
+        rect(3, "#AA0003", None),
+        format!(r#"<Shape ID="4" Type="Group"><Cell N="PinX" V="2"/><Cell N="PinY" V="2"/><Cell N="Width" V="1"/><Cell N="Height" V="1"/><Section N="LayerMem"><Row><Cell N="LayerMember" V="1"/></Row></Section><Shapes>{}</Shapes></Shape>"#, rect(5, "#AA0005", None)),
+    ]
+    .concat();
+    // The background hides its own layer 0; its layer 1 stays visible even
+    // though the page in front hides a layer with that number.
+    let background = [rect(1, "#BB0001", Some("0")), rect(2, "#BB0002", Some("1"))].concat();
+    let entries = [
+        (
+            "_rels/.rels".to_owned(),
+            format!(
+                r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{rel}document" Target="visio/document.xml"/></Relationships>"#
+            ),
+        ),
+        (
+            "visio/document.xml".to_owned(),
+            format!(r#"<VisioDocument xmlns="{ns}"/>"#),
+        ),
+        (
+            "visio/_rels/document.xml.rels".to_owned(),
+            format!(
+                r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId2" Type="{rel}pages" Target="pages/pages.xml"/></Relationships>"#
+            ),
+        ),
+        (
+            "visio/pages/pages.xml".to_owned(),
+            format!(
+                r#"<Pages xmlns="{ns}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><Page ID="0" NameU="Main" BackPage="1"><PageSheet><Cell N="PageWidth" V="4"/><Cell N="PageHeight" V="4"/>{}</PageSheet><Rel r:id="rId1"/></Page><Page ID="1" NameU="Back" IsBackground="1"><PageSheet>{}</PageSheet><Rel r:id="rId2"/></Page></Pages>"#,
+                layers(1),
+                layers(0)
+            ),
+        ),
+        (
+            "visio/pages/_rels/pages.xml.rels".to_owned(),
+            format!(
+                r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{rel}page" Target="page1.xml"/><Relationship Id="rId2" Type="{rel}page" Target="page2.xml"/></Relationships>"#
+            ),
+        ),
+        ("visio/pages/page1.xml".to_owned(), page(main)),
+        ("visio/pages/page2.xml".to_owned(), page(background)),
+    ];
+    let borrowed = entries
+        .iter()
+        .map(|(name, content)| (name.as_str(), content.as_str()))
+        .collect::<Vec<_>>();
+    let input = temporary.path().join("layers.vsdx");
+    make_zip(&input, &borrowed);
+    let output = temporary.path().join("layers-out");
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    let svg = fs::read_to_string(output.join("page-0001.svg"))
+        .unwrap()
+        .to_ascii_uppercase();
+    for drawn in ["#AA0002", "#AA0003", "#BB0002"] {
+        assert!(svg.contains(drawn), "{drawn} missing");
+    }
+    for hidden in ["#AA0001", "#AA0005", "#BB0001"] {
+        assert!(!svg.contains(hidden), "{hidden} drawn");
+    }
+
+    // .vdx writes the same as elements.
+    let vdx = temporary.path().join("layers.vdx");
+    let shape = |id: u32, color: &str, member: &str| {
+        format!(
+            r#"<Shape ID="{id}" Type="Shape"><XForm><PinX>1</PinX><PinY>1</PinY><Width>1</Width><Height>1</Height></XForm><Fill><FillForegnd>{color}</FillForegnd></Fill><LayerMem><LayerMember>{member}</LayerMember></LayerMem><Geom IX="0"><MoveTo IX="1"><X>0</X><Y>0</Y></MoveTo><LineTo IX="2"><X>1</X><Y>0</Y></LineTo><LineTo IX="3"><X>0</X><Y>0</Y></LineTo></Geom></Shape>"#
+        )
+    };
+    fs::write(&vdx, format!(r#"<?xml version="1.0" encoding="utf-8"?>
+<VisioDocument xmlns="http://schemas.microsoft.com/visio/2003/core"><Pages><Page ID="0" NameU="Main"><PageSheet><PageProps><PageWidth>3</PageWidth><PageHeight>3</PageHeight></PageProps><Layer IX="0"><Name>Hidden</Name><Visible>0</Visible></Layer><Layer IX="1"><Name>Shown</Name><Visible>1</Visible></Layer></PageSheet><Shapes>{}{}</Shapes></Page></Pages></VisioDocument>"#, shape(1, "#CC0001", "0"), shape(2, "#CC0002", "1"))).unwrap();
+    let output = temporary.path().join("vdx-layers");
+    convert_path(&vdx, &output, &ConvertOptions::default()).unwrap();
+    let svg = fs::read_to_string(output.join("page-0001.svg"))
+        .unwrap()
+        .to_ascii_uppercase();
+    assert!(svg.contains("#CC0002") && !svg.contains("#CC0001"), "{svg}");
+}

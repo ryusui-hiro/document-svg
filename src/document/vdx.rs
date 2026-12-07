@@ -110,13 +110,12 @@ impl PageQueue {
                 let Some(xml) = background_xml.get(&background.id) else {
                     return Ok(Vec::new());
                 };
-                Ok(vsdx::parse_page_with_colors(
+                Ok(vsdx::background_shapes(vsdx::parse_page_with_colors(
                     xml,
                     options.max_xml_events,
                     "VDX Page",
                     context.colors,
-                )?
-                .shapes)
+                )?))
             })?;
         parsed.shapes.splice(0..0, behind);
         let mut output = vsdx::render_page_with_masters(

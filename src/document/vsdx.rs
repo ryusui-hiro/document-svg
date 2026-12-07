@@ -194,6 +194,8 @@ pub(crate) struct ParsedPage {
     has_height: bool,
     /// The page's default shadow offset in inches, right and up.
     shadow_offset: (f64, f64),
+    /// Indices of the page's layers that are hidden.
+    hidden_layers: HashSet<u32>,
     pub(crate) shapes: Vec<VisioShape>,
 }
 
@@ -334,7 +336,10 @@ pub(crate) fn convert(
                     &mut image_bytes,
                     options,
                 )?;
-                Ok(parsed.shapes)
+                parsed
+                    .hidden_layers
+                    .extend(hidden_layers(&background.page_sheet_cells));
+                Ok(background_shapes(parsed))
             },
         )?;
         parsed.shapes.splice(0..0, behind);
@@ -378,6 +383,9 @@ pub(crate) fn convert(
         {
             parsed.shadow_offset.1 = y;
         }
+        parsed
+            .hidden_layers
+            .extend(hidden_layers(&page_ref.page_sheet_cells));
         let mut page =
             render_page_with_masters(parsed, &library, index + 1, &page_ref.name, &page_ref.id);
         for note in background_notes {
@@ -403,6 +411,54 @@ pub(crate) fn convert(
 }
 
 const MAX_VSDX_MASTERS: usize = 10_000;
+/// Layers read from one page's Layer section.
+const MAX_VSDX_LAYERS: usize = 10_000;
+/// Prefix of the cells of a page's Layer rows: `Layer.2.Visible`.
+const LAYER_PREFIX: &str = "Layer.";
+
+/// The indices of the layers whose `Visible` cell is 0.
+fn hidden_layers(cells: &HashMap<String, String>) -> HashSet<u32> {
+    cells
+        .iter()
+        .filter_map(|(name, value)| {
+            let ix = name.strip_prefix(LAYER_PREFIX)?.strip_suffix(".Visible")?;
+            let hidden = value.trim() == "0" || value.trim().eq_ignore_ascii_case("false");
+            hidden.then(|| ix.parse::<u32>().ok()).flatten()
+        })
+        .collect()
+}
+
+/// The shapes of a background page that its own layers leave visible. Its
+/// layer numbers mean nothing on the page it is drawn behind, so the copies
+/// no longer name them.
+pub(crate) fn background_shapes(parsed: ParsedPage) -> Vec<VisioShape> {
+    fn keep(shapes: &mut Vec<VisioShape>, hidden: &HashSet<u32>) {
+        shapes.retain(|shape| !on_hidden_layers(&shape.cells, hidden));
+        for shape in shapes {
+            shape.cells.remove("LayerMember");
+            keep(&mut shape.children, hidden);
+        }
+    }
+    let mut shapes = parsed.shapes;
+    keep(&mut shapes, &parsed.hidden_layers);
+    shapes
+}
+
+/// Whether a shape belongs only to hidden layers. A shape on no layer, or
+/// on at least one visible layer, is drawn, as in Visio.
+fn on_hidden_layers(cells: &HashMap<String, String>, hidden: &HashSet<u32>) -> bool {
+    if hidden.is_empty() {
+        return false;
+    }
+    let Some(members) = cells.get("LayerMember") else {
+        return false;
+    };
+    let mut layers = members
+        .split([';', ','])
+        .filter_map(|layer| layer.trim().parse::<u32>().ok())
+        .peekable();
+    layers.peek().is_some() && layers.all(|layer| hidden.contains(&layer))
+}
 /// Cells, rows and shapes that background pages may add to the drawing's
 /// pages together: a background is copied behind every page that uses it.
 const MAX_VSDX_BACKGROUND_ITEMS: usize = 20_000_000;
@@ -770,6 +826,9 @@ fn parse_page_refs(xml: &[u8], max_events: usize) -> Result<Vec<PageRef>> {
     let mut pages = Vec::new();
     let mut current_page: Option<PageRef> = None;
     let mut in_page_sheet = false;
+    let mut in_layers = false;
+    let mut layer_rows = 0usize;
+    let mut layer_row: Option<String> = None;
     loop {
         events += 1;
         if events > max_events {
@@ -804,12 +863,44 @@ fn parse_page_refs(xml: &[u8], max_events: usize) -> Result<Vec<PageRef>> {
             {
                 in_page_sheet = true;
             }
+            Event::Start(start)
+                if local_name(start.name().as_ref()) == b"Section" && in_page_sheet =>
+            {
+                in_layers = attribute(&start, b"N").as_deref() == Some("Layer");
+                layer_rows = 0;
+            }
+            Event::Start(start) | Event::Empty(start)
+                if local_name(start.name().as_ref()) == b"Row" && in_layers =>
+            {
+                let ix = attribute(&start, b"IX").unwrap_or_else(|| layer_rows.to_string());
+                layer_rows += 1;
+                layer_row = (layer_rows <= MAX_VSDX_LAYERS).then(|| format!("{LAYER_PREFIX}{ix}."));
+            }
             Event::Start(start) | Event::Empty(start)
                 if local_name(start.name().as_ref()) == b"Cell"
                     && in_page_sheet
                     && current_page.is_some() =>
             {
-                capture_page_dimension_cell(&start, current_page.as_mut());
+                if let Some(prefix) = &layer_row {
+                    if let (Some(name), Some(value), Some(page)) = (
+                        attribute(&start, b"N"),
+                        attribute(&start, b"V"),
+                        current_page.as_mut(),
+                    ) && name == "Visible"
+                    {
+                        page.page_sheet_cells
+                            .insert(format!("{prefix}{name}"), value);
+                    }
+                } else if !in_layers {
+                    capture_page_dimension_cell(&start, current_page.as_mut());
+                }
+            }
+            Event::End(end) if local_name(end.name().as_ref()) == b"Row" => {
+                layer_row = None;
+            }
+            Event::End(end) if local_name(end.name().as_ref()) == b"Section" => {
+                in_layers = false;
+                layer_row = None;
             }
             Event::End(end) if local_name(end.name().as_ref()) == b"Page" => {
                 if let Some(page) = current_page.take() {
@@ -1011,6 +1102,7 @@ fn parse_shapes(
             cell_number(&page_cells, "ShdwOffsetX", DEFAULT_SHADOW_OFFSET.0),
             cell_number(&page_cells, "ShdwOffsetY", DEFAULT_SHADOW_OFFSET.1),
         ),
+        hidden_layers: hidden_layers(&page_cells),
         shapes: parser.shapes,
     })
 }
@@ -1050,6 +1142,10 @@ struct ShapeParser {
     char_row: String,
     para_row: String,
     text_rows: usize,
+    /// The page's Layer row being read, as the prefix of its cells.
+    layer_row: Option<String>,
+    in_page_layers: bool,
+    layer_rows: usize,
     /// `Shape`, or `StyleSheet` when reading a document's style sheets.
     shape_element: &'static str,
 }
@@ -1084,6 +1180,7 @@ const ELEMENT_CELL_GROUPS: &[&str] = &[
     "Protection",
     "Group",
     "Foreign",
+    "LayerMem",
 ];
 const ELEMENT_ROW_KINDS: &[&str] = &[
     "MoveTo",
@@ -1168,6 +1265,9 @@ impl ShapeParser {
         {
             return Some(CellTarget::Page);
         }
+        if self.open.is_empty() && parent == "Layer" && self.layer_row.is_some() {
+            return (name == "Visible").then_some(CellTarget::Page);
+        }
         None
     }
 
@@ -1233,9 +1333,14 @@ impl ShapeParser {
                     shape.cells.entry(name).or_insert(value);
                 }
             }
-            CellTarget::Page => {
-                page_cells.insert(name, value);
-            }
+            CellTarget::Page => match &self.layer_row {
+                Some(prefix) => {
+                    page_cells.insert(format!("{prefix}{name}"), value);
+                }
+                None => {
+                    page_cells.insert(name, value);
+                }
+            },
         }
     }
 
@@ -1292,6 +1397,29 @@ impl ShapeParser {
             "Para" if !self.open.is_empty() && parent == Some(self.shape_element) => {
                 self.in_para = true;
                 self.para_row = row_prefix(attribute(start, b"IX"), PARAGRAPH_PREFIX);
+                return Ok(());
+            }
+            "Layer" if self.open.is_empty() && parent == Some("PageSheet") => {
+                self.layer_rows += 1;
+                self.layer_row = (self.layer_rows <= MAX_VSDX_LAYERS).then(|| {
+                    let ix = attribute(start, b"IX")
+                        .unwrap_or_else(|| (self.layer_rows - 1).to_string());
+                    format!("{LAYER_PREFIX}{ix}.")
+                });
+                return Ok(());
+            }
+            "Section" if self.open.is_empty() && stack.iter().any(|name| name == "PageSheet") => {
+                self.in_page_layers = attribute(start, b"N").as_deref() == Some("Layer");
+                self.layer_rows = 0;
+                return Ok(());
+            }
+            "Row" if self.in_page_layers => {
+                self.layer_rows += 1;
+                self.layer_row = (self.layer_rows <= MAX_VSDX_LAYERS).then(|| {
+                    let ix = attribute(start, b"IX")
+                        .unwrap_or_else(|| (self.layer_rows - 1).to_string());
+                    format!("{LAYER_PREFIX}{ix}.")
+                });
                 return Ok(());
             }
             "cp" | "pp" if self.in_text() && parent == Some("Text") => {
@@ -1456,6 +1584,9 @@ impl ShapeParser {
                         .entry(format!("{}{name}", self.para_row))
                         .or_insert(value);
                 }
+                Some("LayerMem") => {
+                    shape.cells.entry(name).or_insert(value);
+                }
                 Some("FillGradient") => {
                     if let Some(prefix) = &self.gradient_row {
                         shape
@@ -1470,7 +1601,15 @@ impl ShapeParser {
                 Some(_) => {}
             }
         } else if stack.iter().any(|name| name == "PageSheet") {
-            page_cells.insert(name, value);
+            if self.in_page_layers {
+                if let Some(prefix) = &self.layer_row
+                    && name == "Visible"
+                {
+                    page_cells.insert(format!("{prefix}{name}"), value);
+                }
+            } else {
+                page_cells.insert(name, value);
+            }
         }
     }
 
@@ -1502,6 +1641,10 @@ impl ShapeParser {
             "Char" => {
                 self.in_char = false;
                 self.char_row.clear();
+                return;
+            }
+            "Layer" if self.open.is_empty() => {
+                self.layer_row = None;
                 return;
             }
             "Para" => {
@@ -1543,12 +1686,15 @@ impl ShapeParser {
                 self.gradient_row = None;
                 self.char_row.clear();
                 self.para_row.clear();
+                self.layer_row = None;
             }
             "Section" => {
                 if let (Some(section), Some(shape)) = (self.geometry.take(), self.open.last_mut()) {
                     shape.geometry.push(section);
                 }
                 self.section = None;
+                self.in_page_layers = false;
+                self.layer_row = None;
             }
             shape if shape == self.shape_element => {
                 self.section = None;
@@ -1989,6 +2135,7 @@ struct RenderContext<'a> {
     master_chain: Vec<String>,
     depth: usize,
     shadow_offset: (f64, f64),
+    hidden_layers: HashSet<u32>,
     /// Hatch patterns already defined on the page, by their colors.
     patterns: HashMap<String, String>,
 }
@@ -2034,6 +2181,7 @@ pub(crate) fn render_page_with_masters(
         master_chain: Vec::new(),
         depth: 0,
         shadow_offset: parsed.shadow_offset,
+        hidden_layers: parsed.hidden_layers,
         patterns: HashMap::new(),
     };
     let page_transform = [72.0, 0.0, 0.0, -72.0, 0.0, parsed.height_in * 72.0];
@@ -2071,7 +2219,9 @@ fn render_shape(
         &mut context.inheritance_budget,
     );
     apply_styles(&mut shape, &context.library.styles);
-    if cell_number(&shape.cells, "NoShow", 0.0) != 0.0 {
+    if cell_number(&shape.cells, "NoShow", 0.0) != 0.0
+        || on_hidden_layers(&shape.cells, &context.hidden_layers)
+    {
         return;
     }
     match resolution {
@@ -3604,6 +3754,7 @@ mod tests {
                 has_width: true,
                 has_height: true,
                 shadow_offset: super::DEFAULT_SHADOW_OFFSET,
+                hidden_layers: std::collections::HashSet::new(),
                 shapes: vec![shape],
             },
             1,
