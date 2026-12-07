@@ -52,7 +52,38 @@ impl Side {
 /// side that table does in the ordinary cases: the axis on which the two boxes
 /// are actually separated, and the axis with the larger centre distance when
 /// they overlap on both.
-pub(super) fn choose_sides(source: Rect, target: Rect) -> (Side, Side) {
+pub(super) fn choose_sides(
+    source: Rect,
+    target: Rect,
+    source_fixed: Option<Side>,
+    target_fixed: Option<Side>,
+) -> (Side, Side) {
+    // mxEdgeStyle.OrthConnector: shapes apart on both axes are joined by a
+    // single corner, leaving the source sideways and entering the target from
+    // above or below, unless a fixed port rules that out, in which case the
+    // other single corner is tried.
+    let apart_x = target.x > source.right() || source.x > target.right();
+    let apart_y = target.y > source.bottom() || source.y > target.bottom();
+    if apart_x && apart_y {
+        let (source_center, target_center) = (source.center(), target.center());
+        let across = if target_center.0 >= source_center.0 {
+            Side::East
+        } else {
+            Side::West
+        };
+        let down = if target_center.1 >= source_center.1 {
+            Side::South
+        } else {
+            Side::North
+        };
+        let allowed = |fixed: Option<Side>, side: Side| fixed.is_none_or(|fixed| fixed == side);
+        if allowed(source_fixed, across) && allowed(target_fixed, down.opposite()) {
+            return (across, down.opposite());
+        }
+        if allowed(source_fixed, down) && allowed(target_fixed, across.opposite()) {
+            return (down, across.opposite());
+        }
+    }
     let horizontal_gap = if target.x >= source.right() {
         target.x - source.right()
     } else if source.x >= target.right() {
@@ -219,24 +250,27 @@ pub(super) fn perimeter_polygon(shape: &str, cell: &Cell, rect: Rect) -> Option<
     let (cx, cy) = drawing.center();
     let points = match shape {
         "triangle" => vec![(x, y), (right, cy), (x, bottom)],
-        "hexagon" => vec![
-            (x + width * 0.25, y),
-            (x + width * 0.75, y),
-            (right, cy),
-            (x + width * 0.75, bottom),
-            (x + width * 0.25, bottom),
-            (x, cy),
-        ],
+        "hexagon" => {
+            let dx = inset_size(style, width, 0.25, 0.5);
+            vec![
+                (x + dx, y),
+                (right - dx, y),
+                (right, cy),
+                (right - dx, bottom),
+                (x + dx, bottom),
+                (x, cy),
+            ]
+        }
         "parallelogram" => {
-            let dx = width * style.number("size", 0.2).clamp(0.0, 1.0);
+            let dx = inset_size(style, width, 0.2, 1.0);
             vec![(x, bottom), (x + dx, y), (right, y), (right - dx, bottom)]
         }
         "trapezoid" => {
-            let dx = width * style.number("size", 0.2).clamp(0.0, 0.5);
+            let dx = inset_size(style, width, 0.2, 0.5);
             vec![(x, bottom), (x + dx, y), (right - dx, y), (right, bottom)]
         }
         "step" => {
-            let dx = width * style.number("size", 0.2).clamp(0.0, 1.0);
+            let dx = inset_size(style, width, 0.2, 1.0);
             vec![
                 (x, y),
                 (right - dx, y),
@@ -281,7 +315,9 @@ pub(super) fn ray_hits_polygon(
         }
         let (ox, oy) = (ax - origin.0, ay - origin.1);
         let along = (ox * ey - oy * ex) / denominator;
-        let across = (ox * direction.1 - oy * direction.0) / -denominator;
+        // origin + along·direction = a + across·(b - a), solved with cross
+        // products: along = (o × e) / (d × e), across = (o × d) / (d × e).
+        let across = (ox * direction.1 - oy * direction.0) / denominator;
         if along >= 0.0 && (0.0..=1.0).contains(&across) {
             nearest = Some(nearest.map_or(along, |best: f64| best.max(along)));
         }
@@ -341,6 +377,104 @@ pub(super) fn route_edge(scene: &Scene<'_>, position: usize) -> Vec<(f64, f64)> 
         .map(|position| &scene.cells[*position]);
     let source_shape = source_cell.map_or("rectangle", |cell| shape_of(cell));
     let target_shape = target_cell.map_or("rectangle", |cell| shape_of(cell));
+    // draw.io's entity-relation style leaves and enters by the sides facing
+    // each other, runs `segment` pixels straight out of each, and joins those
+    // two points directly, so its middle is usually a slanted line.
+    let entity_relation = style.get("edgestyle") == Some("entityRelationEdgeStyle");
+    if entity_relation
+        && waypoints.is_empty()
+        && let (Some(source), Some(target)) = (source_rect, target_rect)
+    {
+        let segment = style.number("segment", 30.0).clamp(0.0, 10_000.0);
+        let source_west = target.right() < source.x;
+        let target_west = source.right() < target.x;
+        let start = source_fixed.as_ref().map_or_else(
+            || if source_west { Side::West } else { Side::East }.anchor(source),
+            |end| end.point,
+        );
+        let end = target_fixed.as_ref().map_or_else(
+            || if target_west { Side::West } else { Side::East }.anchor(target),
+            |end| end.point,
+        );
+        let out = if source_west { -segment } else { segment };
+        let back = if target_west { -segment } else { segment };
+        return dedupe(vec![
+            start,
+            (start.0 + out, start.1),
+            (end.0 + back, end.1),
+            end,
+        ]);
+    }
+    // An orthogonal connector with waypoints is draw.io's SegmentConnector:
+    // each waypoint fixes where one segment runs, the segments alternating
+    // between horizontal and vertical.
+    let segmented = matches!(
+        style.get("edgestyle"),
+        Some("orthogonalEdgeStyle" | "segmentEdgeStyle")
+    ) || style.has_bare("orthogonalEdgeStyle")
+        || style.has_bare("segmentEdgeStyle");
+    let fixed_start = source_fixed
+        .as_ref()
+        .filter(|end| end.fixed)
+        .map(|end| end.point)
+        .or(if source_rect.is_none() {
+            floating_source
+        } else {
+            None
+        });
+    let fixed_end = target_fixed
+        .as_ref()
+        .filter(|end| end.fixed)
+        .map(|end| end.point)
+        .or(if target_rect.is_none() {
+            floating_target
+        } else {
+            None
+        });
+    if segmented
+        && !waypoints.is_empty()
+        && (source_rect.is_some() || fixed_start.is_some())
+        && (target_rect.is_some() || fixed_end.is_some())
+    {
+        let bends = segment_bends(source_rect, target_rect, fixed_start, fixed_end, &waypoints);
+        let toward_start = bends
+            .first()
+            .copied()
+            .or(fixed_end)
+            .or_else(|| target_rect.map(Rect::center));
+        let start = fixed_start.or_else(|| {
+            let rect = source_rect?;
+            let toward = toward_start?;
+            Some(orthogonal_perimeter_point(
+                source_cell?,
+                rect,
+                toward,
+                source_shape,
+            ))
+        });
+        let toward_end = bends.last().copied().or(start);
+        let end = fixed_end.or_else(|| {
+            let rect = target_rect?;
+            let toward = toward_end?;
+            Some(orthogonal_perimeter_point(
+                target_cell?,
+                rect,
+                toward,
+                target_shape,
+            ))
+        });
+        if let (Some(start), Some(end)) = (start, end) {
+            let mut points = vec![start];
+            points.extend(bends);
+            points.push(end);
+            return simplify(points);
+        }
+    }
+    // An elbow connector leaves and enters on the axis `elbow` names:
+    // sideways by default, through the top or bottom when it is `vertical`.
+    let elbow = (style.get("edgestyle") == Some("elbowEdgeStyle")
+        || style.has_bare("elbowEdgeStyle"))
+    .then(|| style.get("elbow") == Some("vertical"));
     if orthogonal
         && (source_rect.is_some() || source_fixed.is_some())
         && let Some(route) = orthogonal_route(
@@ -351,6 +485,7 @@ pub(super) fn route_edge(scene: &Scene<'_>, position: usize) -> Vec<(f64, f64)> 
             floating_source,
             floating_target,
             &waypoints,
+            elbow,
         )
     {
         return route;
@@ -389,6 +524,205 @@ pub(super) fn route_edge(scene: &Scene<'_>, position: usize) -> Vec<(f64, f64)> 
     simplify(points)
 }
 
+/// Where a connector leaves a shape toward `toward`: straight across, as
+/// draw.io's orthogonal perimeters do, when `toward` lies level with or
+/// above or below the shape's box; otherwise along the line to its centre.
+pub(super) fn orthogonal_perimeter_point(
+    cell: &Cell,
+    rect: Rect,
+    toward: (f64, f64),
+    shape: &str,
+) -> (f64, f64) {
+    let named = cell.style.text("perimeter", "");
+    let boxy = match named.as_str() {
+        "rectanglePerimeter" | "orthogonalPerimeter" | "calloutPerimeter" => true,
+        "" => {
+            !matches!(
+                shape,
+                "ellipse"
+                    | "doubleEllipse"
+                    | "actor"
+                    | "cloud"
+                    | "startState"
+                    | "endState"
+                    | "rhombus"
+            ) && perimeter_polygon(shape, cell, rect).is_none()
+        }
+        _ => false,
+    };
+    let level = toward.1 >= rect.y && toward.1 <= rect.bottom();
+    let plumb = toward.0 >= rect.x && toward.0 <= rect.right();
+    if boxy && level && !plumb {
+        let x = if toward.0 > rect.center().0 {
+            rect.right()
+        } else {
+            rect.x
+        };
+        return (x, toward.1);
+    }
+    if boxy && plumb && !level {
+        let y = if toward.1 > rect.center().1 {
+            rect.bottom()
+        } else {
+            rect.y
+        };
+        return (toward.0, y);
+    }
+    perimeter_point(cell, rect, toward, shape)
+}
+
+/// The bends of draw.io's `mxEdgeStyle.SegmentConnector` for `hints`, the
+/// connector's waypoints. `start` and `end` are the fixed or floating end
+/// points, when the connector has them instead of a free end on a shape.
+pub(super) fn segment_bends(
+    source: Option<Rect>,
+    target: Option<Rect>,
+    start: Option<(f64, f64)>,
+    end: Option<(f64, f64)>,
+    hints: &[(f64, f64)],
+) -> Vec<(f64, f64)> {
+    const TOLERANCE: f64 = 1.0;
+    let mut result: Vec<(f64, f64)> = Vec::new();
+    let push = |result: &mut Vec<(f64, f64)>, point: (f64, f64)| {
+        if result.last().is_none_or(|last: &(f64, f64)| {
+            (last.0 - point.0).abs() >= TOLERANCE || (last.1 - point.1).abs() >= TOLERANCE
+        }) {
+            result.push(point);
+        }
+    };
+    let Some(mut point) = start.or_else(|| source.map(Rect::center)) else {
+        return Vec::new();
+    };
+    let mut hints = hints.to_vec();
+    if let Some(first) = hints.first_mut()
+        && start.is_some()
+    {
+        if (first.0 - point.0).abs() < TOLERANCE {
+            first.0 = point.0;
+        }
+        if (first.1 - point.1).abs() < TOLERANCE {
+            first.1 = point.1;
+        }
+    }
+    if let (Some(last), Some(end)) = (hints.last_mut(), end) {
+        if (last.0 - end.0).abs() < TOLERANCE {
+            last.0 = end.0;
+        }
+        if (last.1 - end.1).abs() < TOLERANCE {
+            last.1 = end.1;
+        }
+    }
+    let Some(&first_hint) = hints.first() else {
+        return Vec::new();
+    };
+    // Which way the first segment runs: along a hint that lies in a
+    // terminal's horizontal or vertical channel, tried from the source and
+    // then from the target.
+    let mut horizontal = true;
+    let mut term = if start.is_some() { None } else { source };
+    let mut fixed = start;
+    let mut hint = first_hint;
+    for pass in 0..2 {
+        let fixed_vertical = fixed.is_some_and(|fixed| fixed.0 == hint.0);
+        let fixed_level = fixed.is_some_and(|fixed| fixed.1 == hint.1);
+        let in_level = term.is_some_and(|term| hint.1 >= term.y && hint.1 <= term.bottom());
+        let in_plumb = term.is_some_and(|term| hint.0 >= term.x && hint.0 <= term.right());
+        let level_channel = fixed_level || (fixed.is_none() && in_level);
+        let plumb_channel = fixed_vertical || (fixed.is_none() && in_plumb);
+        let ambiguous =
+            pass == 0 && ((level_channel && plumb_channel) || (fixed_vertical && fixed_level));
+        if !ambiguous {
+            if fixed.is_some() && !fixed_level && !fixed_vertical && (in_level || in_plumb) {
+                horizontal = !in_level;
+                break;
+            }
+            if plumb_channel || level_channel {
+                horizontal = level_channel;
+                if pass == 1 {
+                    horizontal = if hints.len().is_multiple_of(2) {
+                        level_channel
+                    } else {
+                        plumb_channel
+                    };
+                }
+                break;
+            }
+        }
+        term = if end.is_some() { None } else { target };
+        fixed = end;
+        hint = *hints.last().expect("hints");
+        if fixed_vertical && fixed_level {
+            hints.remove(0);
+            if hints.is_empty() {
+                return Vec::new();
+            }
+        }
+    }
+    let hint = hints[0];
+    let outside_level =
+        |rect: Option<Rect>, y: f64| rect.is_some_and(|r| y < r.y || y > r.bottom());
+    let outside_plumb = |rect: Option<Rect>, x: f64| rect.is_some_and(|r| x < r.x || x > r.right());
+    if horizontal
+        && (start.is_some_and(|start| start.1 != hint.1)
+            || (start.is_none() && outside_level(source, hint.1)))
+    {
+        push(&mut result, (point.0, hint.1));
+    } else if !horizontal
+        && (start.is_some_and(|start| start.0 != hint.0)
+            || (start.is_none() && outside_plumb(source, hint.0)))
+    {
+        push(&mut result, (hint.0, point.1));
+    }
+    if horizontal {
+        point.1 = hint.1;
+    } else {
+        point.0 = hint.0;
+    }
+    let mut last_hint = hint;
+    for &hint in &hints {
+        horizontal = !horizontal;
+        if horizontal {
+            point.1 = hint.1;
+        } else {
+            point.0 = hint.0;
+        }
+        push(&mut result, point);
+        last_hint = hint;
+    }
+    if let Some(finish) = end.or_else(|| target.map(Rect::center)) {
+        if horizontal
+            && (end.is_some_and(|end| end.1 != last_hint.1)
+                || (end.is_none() && outside_level(target, last_hint.1)))
+        {
+            push(&mut result, (finish.0, last_hint.1));
+        } else if !horizontal
+            && (end.is_some_and(|end| end.0 != last_hint.0)
+                || (end.is_none() && outside_plumb(target, last_hint.0)))
+        {
+            push(&mut result, (last_hint.0, finish.1));
+        }
+    }
+    let inside = |rect: Rect, point: (f64, f64)| {
+        point.0 >= rect.x
+            && point.0 <= rect.right()
+            && point.1 >= rect.y
+            && point.1 <= rect.bottom()
+    };
+    if let (None, Some(source)) = (start, source) {
+        // As mxGraph does, the first bend stays and the ones after it that
+        // fall inside the source go.
+        while result.len() > 1 && inside(source, result[1]) {
+            result.remove(1);
+        }
+    }
+    if let (None, Some(target)) = (end, target) {
+        while result.len() > 1 && inside(target, result[result.len() - 1]) {
+            result.pop();
+        }
+    }
+    result
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn orthogonal_route(
     source_rect: Option<Rect>,
@@ -398,6 +732,7 @@ pub(super) fn orthogonal_route(
     floating_source: Option<(f64, f64)>,
     floating_target: Option<(f64, f64)>,
     waypoints: &[(f64, f64)],
+    elbow: Option<bool>,
 ) -> Option<Vec<(f64, f64)>> {
     let source_box = source_rect.or_else(|| {
         floating_source.map(|(x, y)| Rect {
@@ -415,7 +750,29 @@ pub(super) fn orthogonal_route(
             height: 0.0,
         })
     })?;
-    let (default_source_side, default_target_side) = choose_sides(source_box, target_box);
+    let (default_source_side, default_target_side) = match elbow {
+        None => choose_sides(
+            source_box,
+            target_box,
+            source_fixed.and_then(|end| end.side),
+            target_fixed.and_then(|end| end.side),
+        ),
+        Some(vertical) => {
+            let (from, to) = (source_box.center(), target_box.center());
+            let side = if vertical {
+                if to.1 >= from.1 {
+                    Side::South
+                } else {
+                    Side::North
+                }
+            } else if to.0 >= from.0 {
+                Side::East
+            } else {
+                Side::West
+            };
+            (side, side.opposite())
+        }
+    };
     let source_side = source_fixed
         .and_then(|end| end.side)
         .unwrap_or(default_source_side);
@@ -441,7 +798,7 @@ pub(super) fn orthogonal_route(
     let mut through = vec![start, source_jetty];
     through.extend(waypoints.iter().copied());
     through.push(target_jetty);
-    let mut route = orthogonal_chain(&through, source_side.horizontal(), target_side.horizontal());
+    let mut route = orthogonal_chain(&through, source_side.horizontal(), target_side);
     route.push(end);
     Some(simplify(route))
 }
@@ -450,13 +807,19 @@ pub(super) fn orthogonal_route(
 ///
 /// The first segment keeps the direction the route left the shape by and the
 /// last one keeps the direction it has to arrive by, which is what makes an
-/// orthogonal edge meet a shape square on.
+/// orthogonal edge meet a shape square on. `end` is the side of the target
+/// the route enters by after its last point: a last leg that would reach that
+/// point heading away from the shape, and so double back on itself, goes
+/// round by the middle instead, as draw.io's routes do when a port faces
+/// away from the source.
 pub(super) fn orthogonal_chain(
     points: &[(f64, f64)],
     start_horizontal: bool,
-    end_horizontal: bool,
+    end: Side,
 ) -> Vec<(f64, f64)> {
     const EPSILON: f64 = 0.01;
+    let end_horizontal = end.horizontal();
+    let (arrive_x, arrive_y) = end.opposite().vector();
     let mut route: Vec<(f64, f64)> = points.first().copied().into_iter().collect();
     let mut horizontal = start_horizontal;
     for (index, &next) in points.iter().enumerate().skip(1) {
@@ -474,16 +837,26 @@ pub(super) fn orthogonal_chain(
             continue;
         }
         if last {
+            let backwards_x = (next.0 - current.0) * arrive_x < 0.0;
+            let backwards_y = (next.1 - current.1) * arrive_y < 0.0;
+            let middle_x = f64::midpoint(current.0, next.0);
+            let middle_y = f64::midpoint(current.1, next.1);
             match (horizontal, end_horizontal) {
+                (true, true) | (false, true) if backwards_x => {
+                    route.push((current.0, middle_y));
+                    route.push((next.0, middle_y));
+                }
+                (false, false) | (true, false) if backwards_y => {
+                    route.push((middle_x, current.1));
+                    route.push((middle_x, next.1));
+                }
                 (true, true) => {
-                    let middle = f64::midpoint(current.0, next.0);
-                    route.push((middle, current.1));
-                    route.push((middle, next.1));
+                    route.push((middle_x, current.1));
+                    route.push((middle_x, next.1));
                 }
                 (false, false) => {
-                    let middle = f64::midpoint(current.1, next.1);
-                    route.push((current.0, middle));
-                    route.push((next.0, middle));
+                    route.push((current.0, middle_y));
+                    route.push((next.0, middle_y));
                 }
                 (true, false) => route.push((next.0, current.1)),
                 (false, true) => route.push((current.0, next.1)),
@@ -556,6 +929,125 @@ pub(super) fn unit(from: (f64, f64), to: (f64, f64)) -> (f64, f64) {
     } else {
         ((to.0 - from.0) / length, (to.1 - from.1) / length)
     }
+}
+
+/// Where segment `a`–`b` crosses segment `c`–`d`, as a fraction of the way
+/// from `a` to `b`; touching at an end or running alongside is not a crossing.
+fn crossing(a: (f64, f64), b: (f64, f64), c: (f64, f64), d: (f64, f64)) -> Option<f64> {
+    let (rx, ry) = (b.0 - a.0, b.1 - a.1);
+    let (sx, sy) = (d.0 - c.0, d.1 - c.1);
+    let denominator = rx * sy - ry * sx;
+    if denominator.abs() < 1e-9 {
+        return None;
+    }
+    let (qx, qy) = (c.0 - a.0, c.1 - a.1);
+    let t = (qx * sy - qy * sx) / denominator;
+    let u = (qx * ry - qy * rx) / denominator;
+    (t > 1e-6 && t < 1.0 - 1e-6 && u > 1e-6 && u < 1.0 - 1e-6).then_some(t)
+}
+
+/// A straight-segment connector that hops over the connectors drawn before
+/// it, as draw.io's `jumpStyle` does: a half circle `size` across for `arc`
+/// (and `line`), a break for `gap`, a peak for `sharp`. Each hop bulges to
+/// the left of the direction of travel, the way draw.io's arcs turn.
+/// `budget` bounds the segment pairs tested on the page, so a diagram with
+/// thousands of hopping connectors stays quick; past it, lines just cross.
+pub(super) fn jumped_path(
+    points: &[(f64, f64)],
+    rounded: bool,
+    earlier: &[Vec<(f64, f64)>],
+    kind: &str,
+    size: f64,
+    budget: &mut usize,
+) -> String {
+    if points.len() < 2 {
+        return String::new();
+    }
+    let half = size / 2.0;
+    // The radius of each corner, as `edge_path` rounds it; the ends have none.
+    let radii: Vec<f64> = (0..points.len())
+        .map(|index| {
+            if !rounded || index == 0 || index == points.len() - 1 {
+                return 0.0;
+            }
+            let radius = CONNECTOR_ARC
+                .min(distance(points[index - 1], points[index]) / 2.0)
+                .min(distance(points[index], points[index + 1]) / 2.0);
+            if radius <= 0.01 { 0.0 } else { radius }
+        })
+        .collect();
+    let mut path = format!("M {} {}", n(points[0].0), n(points[0].1));
+    for (index, pair) in points.windows(2).enumerate() {
+        let (a, b) = (pair[0], pair[1]);
+        let length = distance(a, b);
+        let (from, to) = (radii[index], length - radii[index + 1]);
+        let mut hops = Vec::new();
+        if to - from > size && half > 0.0 {
+            'earlier: for other in earlier {
+                for segment in other.windows(2) {
+                    if *budget == 0 {
+                        break 'earlier;
+                    }
+                    *budget -= 1;
+                    if let Some(t) = crossing(a, b, segment[0], segment[1]) {
+                        let along = t * length;
+                        if along > from + half && along < to - half {
+                            hops.push(along);
+                        }
+                    }
+                }
+            }
+        }
+        hops.sort_by(f64::total_cmp);
+        let (dx, dy) = unit(a, b);
+        let mut last_end = f64::NEG_INFINITY;
+        for along in hops {
+            if along - half < last_end {
+                continue;
+            }
+            let start = (a.0 + dx * (along - half), a.1 + dy * (along - half));
+            let end = (a.0 + dx * (along + half), a.1 + dy * (along + half));
+            last_end = along + half;
+            path.push_str(&format!(" L {} {}", n(start.0), n(start.1)));
+            match kind {
+                "gap" => path.push_str(&format!(" M {} {}", n(end.0), n(end.1))),
+                "sharp" => {
+                    let peak = (a.0 + dx * along + dy * half, a.1 + dy * along - dx * half);
+                    path.push_str(&format!(
+                        " L {} {} L {} {}",
+                        n(peak.0),
+                        n(peak.1),
+                        n(end.0),
+                        n(end.1)
+                    ));
+                }
+                _ => path.push_str(&format!(
+                    " A {} {} 0 0 1 {} {}",
+                    n(half),
+                    n(half),
+                    n(end.0),
+                    n(end.1)
+                )),
+            }
+        }
+        let radius = radii[index + 1];
+        if radius > 0.0 {
+            let next = points[index + 2];
+            let outgoing = unit(b, next);
+            path.push_str(&format!(
+                " L {} {} Q {} {} {} {}",
+                n(b.0 - dx * radius),
+                n(b.1 - dy * radius),
+                n(b.0),
+                n(b.1),
+                n(b.0 + outgoing.0 * radius),
+                n(b.1 + outgoing.1 * radius)
+            ));
+        } else {
+            path.push_str(&format!(" L {} {}", n(b.0), n(b.1)));
+        }
+    }
+    path
 }
 
 pub(super) fn edge_path(points: &[(f64, f64)], rounded: bool, curved: bool) -> String {
@@ -679,6 +1171,20 @@ pub(super) fn marker(
     if length <= 0.0 || (direction.0 == 0.0 && direction.1 == 0.0) {
         return None;
     }
+    // The arrows draw.io draws with a mitred tip pull the tip back so the
+    // stroke's mitre lands on the end point: 1.118 strokes for the arrows,
+    // less for the diamonds.
+    let pull = width
+        * match kind {
+            "classic" | "classicThin" | "block" | "blockThin" | "async" | "open" | "openThin" => {
+                1.118
+            }
+            "diamond" => std::f64::consts::FRAC_1_SQRT_2,
+            "diamondThin" => 0.9862,
+            _ => 0.0,
+        };
+    let end = tip;
+    let tip = (tip.0 - direction.0 * pull, tip.1 - direction.1 * pull);
     let perpendicular = (-direction.1, direction.0);
     let along = |distance: f64| {
         (
@@ -697,6 +1203,9 @@ pub(super) fn marker(
     let segment = |from: (f64, f64), to: (f64, f64)| {
         format!("M {} {} L {} {}", n(from.0), n(from.1), n(to.0), n(to.1))
     };
+    // The marks drawn from `size + strokeWidth + 1`, as draw.io's own
+    // markers in Graph.js measure them.
+    let mark = size + width + 1.0;
     match kind {
         "classic" | "classicThin" => {
             let back = along(length);
@@ -709,19 +1218,28 @@ pub(super) fn marker(
                     offset(back, -half),
                 ]),
                 filled_default,
-                length * 0.75,
+                pull + length * 0.75,
             ))
         }
-        "block" | "blockThin" | "async" => {
+        "block" | "blockThin" => {
             let back = along(length);
             let half = length / if thin { 3.0 } else { 2.0 };
             Some(Marker::head(
                 polygon_path(&[tip, offset(back, half), offset(back, -half)]),
                 filled_default,
-                length,
+                pull + length,
             ))
         }
-        "open" | "openThin" | "openAsync" => {
+        // Half a block, on the left of the direction of travel.
+        "async" => {
+            let back = along(length);
+            Some(Marker::head(
+                polygon_path(&[tip, offset(back, -length / 2.0), back]),
+                filled_default,
+                pull + length,
+            ))
+        }
+        "open" | "openThin" => {
             let back = along(length);
             let half = length / if thin { 3.0 } else { 2.0 };
             Some(Marker::line(
@@ -734,26 +1252,39 @@ pub(super) fn marker(
                     n(offset(back, -half).0),
                     n(offset(back, -half).1)
                 ),
-                0.0,
+                pull * 2.0,
             ))
         }
-        "oval" | "circle" | "circlePlus" => {
-            let radius = length / 2.0;
-            let center = along(radius);
+        "openAsync" => Some(Marker::line(
+            segment(tip, offset(along(length), -length / 2.0)),
+            0.0,
+        )),
+        // An oval sits on the end point, `size` across.
+        "oval" => {
+            let radius = size / 2.0;
+            Some(Marker::head(
+                ellipse_path(Rect {
+                    x: end.0 - radius,
+                    y: end.1 - radius,
+                    width: size,
+                    height: size,
+                }),
+                filled_default,
+                radius,
+            ))
+        }
+        // A circle is `size + strokeWidth` in radius and stops a stroke short
+        // of the end point.
+        "circle" | "circlePlus" => {
+            let radius = length;
+            let center = along(radius + width);
             let circle = ellipse_path(Rect {
                 x: center.0 - radius,
                 y: center.1 - radius,
                 width: radius * 2.0,
                 height: radius * 2.0,
             });
-            let mut head = if kind == "oval" {
-                Marker::head(circle, filled_default, radius * 2.0)
-            } else {
-                Marker {
-                    parts: vec![(circle, MarkerPaint::Hollow)],
-                    trim: radius * 2.0,
-                }
-            };
+            let mut head = Marker::head(circle, filled_default, radius * 2.0 + width);
             if kind == "circlePlus" {
                 head.parts.push((
                     format!(
@@ -776,23 +1307,22 @@ pub(super) fn marker(
             Some(head)
         }
         "diamond" | "diamondThin" => {
-            let long = length * 1.118;
-            let half = long / if thin { 4.0 } else { 2.0 };
-            let middle = along(long / 2.0);
+            let half = length / if thin { 3.4 } else { 2.0 };
+            let middle = along(length / 2.0);
             Some(Marker::head(
                 polygon_path(&[
                     tip,
                     offset(middle, half),
-                    along(long),
+                    along(length),
                     offset(middle, -half),
                 ]),
                 filled_default,
-                long,
+                pull + length,
             ))
         }
         "box" => {
-            let back = along(length);
-            let half = length / 2.0;
+            let back = along(mark);
+            let half = mark / 2.0;
             Some(Marker::head(
                 polygon_path(&[
                     offset(tip, half),
@@ -801,50 +1331,52 @@ pub(super) fn marker(
                     offset(back, half),
                 ]),
                 filled_default,
-                length,
+                mark,
             ))
         }
-        "dash" => Some(Marker::line(
-            segment(
-                offset(tip, length / 2.0),
-                offset(along(length), -length / 2.0),
-            ),
-            0.0,
-        )),
-        "cross" => Some(Marker::line(
-            format!(
-                "{} {}",
-                segment(
-                    offset(tip, length / 2.0),
-                    offset(along(length), -length / 2.0)
-                ),
-                segment(
-                    offset(tip, -length / 2.0),
-                    offset(along(length), length / 2.0)
-                ),
-            ),
-            0.0,
-        )),
+        "dash" | "cross" => {
+            let center = along(mark);
+            let half = mark / 2.0;
+            let corner = |forward: f64, side: f64| {
+                offset(
+                    (
+                        center.0 + direction.0 * forward,
+                        center.1 + direction.1 * forward,
+                    ),
+                    side,
+                )
+            };
+            let mut d = segment(corner(half, half), corner(-half, -half));
+            if kind == "cross" {
+                d = format!("{d} {}", segment(corner(half, -half), corner(-half, half)));
+            }
+            Some(Marker::line(d, 0.0))
+        }
+        // An open half circle `size + strokeWidth + 1` in radius around the end
+        // point, drawn as draw.io draws it, with two quadratic curves.
         "halfCircle" => {
-            let radius = length / 2.0;
-            let back = along(length);
+            let back = along(mark);
             Some(Marker::line(
                 format!(
-                    "M {} {} A {} {} 0 0 1 {} {}",
-                    n(offset(back, radius).0),
-                    n(offset(back, radius).1),
-                    n(radius),
-                    n(radius),
-                    n(offset(back, -radius).0),
-                    n(offset(back, -radius).1)
+                    "M {} {} Q {} {} {} {} Q {} {} {} {}",
+                    n(offset(end, mark).0),
+                    n(offset(end, mark).1),
+                    n(offset(back, mark).0),
+                    n(offset(back, mark).1),
+                    n(back.0),
+                    n(back.1),
+                    n(offset(back, -mark).0),
+                    n(offset(back, -mark).1),
+                    n(offset(end, -mark).0),
+                    n(offset(end, -mark).1)
                 ),
-                0.0,
+                mark,
             ))
         }
         // Entity-relationship ends: a tick for one, a crow's foot for many and
         // a ring for zero, at the distances draw.io draws them.
         "ERone" | "ERmandOne" | "ERmany" | "ERoneToMany" | "ERzeroToOne" | "ERzeroToMany" => Some(
-            entity_relationship_marker(kind, tip, direction, size, width),
+            entity_relationship_marker(kind, end, direction, size, width),
         ),
         _ => None,
     }
@@ -911,9 +1443,12 @@ pub(super) fn entity_relationship_marker(
     Marker { parts, trim }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn draw_edge(
     cell: &Cell,
     route: &[(f64, f64)],
+    earlier: &[Vec<(f64, f64)>],
+    jump_budget: &mut usize,
     nodes: &mut Vec<Node>,
     warnings: &mut Vec<String>,
     bounds: &mut Option<Rect>,
@@ -992,7 +1527,23 @@ pub(super) fn draw_edge(
         source_id: cell.id.clone(),
         ..SourceMeta::default()
     };
-    let path = edge_path(&line, style.flag("rounded"), style.flag("curved"));
+    // draw.io draws an entity-relation connector as a smooth S between its
+    // two straight ends.
+    let curved = style.flag("curved") || style.get("edgestyle") == Some("entityRelationEdgeStyle");
+    let jump = style.text("jumpstyle", "none");
+    let path = if matches!(jump.as_str(), "arc" | "gap" | "sharp" | "line") && !curved {
+        let size = style.number("jumpsize", 6.0).clamp(0.0, 1_000.0);
+        jumped_path(
+            &line,
+            style.flag("rounded"),
+            earlier,
+            &jump,
+            size,
+            jump_budget,
+        )
+    } else {
+        edge_path(&line, style.flag("rounded"), curved)
+    };
     if look.shadow && !path.is_empty() {
         nodes.push(shadow_node(
             &format!("drawio-{}-shadow", cell.id),

@@ -178,6 +178,10 @@ pub(super) struct Paths {
     /// draws only some of its sides fills the whole outline and strokes those
     /// sides as decorations instead.
     pub(super) stroke_outline: bool,
+    /// Further parts painted after the outline, in order: stencils such as a
+    /// multi-document's sheets or a sun's rays. A filled part takes the shape's
+    /// fill and stroke; the others only its stroke.
+    pub(super) layers: Vec<(String, bool)>,
 }
 
 impl Paths {
@@ -186,6 +190,7 @@ impl Paths {
             outline,
             decorations: Vec::new(),
             stroke_outline: true,
+            layers: Vec::new(),
         }
     }
 
@@ -194,6 +199,7 @@ impl Paths {
             outline,
             decorations,
             stroke_outline: true,
+            layers: Vec::new(),
         }
     }
 
@@ -202,6 +208,7 @@ impl Paths {
             outline,
             decorations,
             stroke_outline: false,
+            layers: Vec::new(),
         }
     }
 }

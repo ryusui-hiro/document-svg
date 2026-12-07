@@ -15,17 +15,21 @@
 mod artwork;
 mod bpmn;
 mod edge;
+mod flowchart;
 mod geometry;
 mod label;
 mod shapes;
 mod stencil;
+mod table;
 
 use artwork::*;
 use bpmn::*;
 use edge::*;
+use flowchart::*;
 use geometry::*;
 use label::*;
 use shapes::*;
+use table::*;
 
 use std::collections::HashMap;
 use std::f64::consts::PI;
@@ -146,6 +150,25 @@ impl Diagram {
         let trimmed = self.body.trim_ascii();
         if trimmed.is_empty() {
             return Err(Error::InvalidInput("drawio diagram is empty".into()));
+        }
+        // Some tools wrap a readable model in CDATA, or store it as escaped
+        // text (`&lt;mxGraphModel …`) where draw.io would put compressed data.
+        if let Some(inner) = trimmed
+            .strip_prefix(b"<![CDATA[")
+            .and_then(|inner| inner.strip_suffix(b"]]>"))
+        {
+            return Ok(inner.trim_ascii().to_vec());
+        }
+        if trimmed.starts_with(b"&lt;") {
+            let text = std::str::from_utf8(trimmed).map_err(|error| {
+                Error::InvalidInput(format!("drawio diagram is not UTF-8: {error}"))
+            })?;
+            let unescaped = quick_xml::escape::unescape(text).map_err(|error| {
+                Error::InvalidInput(format!(
+                    "drawio diagram text is not valid XML text: {error}"
+                ))
+            })?;
+            return Ok(unescaped.trim().as_bytes().to_vec());
         }
         if trimmed.starts_with(b"<") {
             return Ok(trimmed.to_vec());
@@ -373,6 +396,8 @@ struct Cell {
     vertex: bool,
     edge: bool,
     visible: bool,
+    /// A collapsed container shows itself but none of what it holds.
+    collapsed: bool,
     source: String,
     target: String,
     geometry: Geometry,
@@ -445,10 +470,26 @@ fn parse_model(xml: &[u8], max_events: usize) -> Result<Model> {
                         vertex: attribute(start, b"vertex").as_deref() == Some("1"),
                         edge: attribute(start, b"edge").as_deref() == Some("1"),
                         visible: attribute(start, b"visible").as_deref() != Some("0"),
+                        collapsed: attribute(start, b"collapsed").as_deref() == Some("1"),
                         source: attribute(start, b"source").unwrap_or_default(),
                         target: attribute(start, b"target").unwrap_or_default(),
                         geometry: Geometry::default(),
                     };
+                    if cell.edge {
+                        // draw.io's `defaultEdge` style: edge labels are 11 px
+                        // on a white band that hides the line behind them, and
+                        // corners are rounded unless the style says `rounded=0`.
+                        for (key, value) in [
+                            ("labelbackgroundcolor", "#FFFFFF"),
+                            ("fontsize", "11"),
+                            ("rounded", "1"),
+                        ] {
+                            cell.style
+                                .values
+                                .entry(key.to_owned())
+                                .or_insert_with(|| value.to_owned());
+                        }
+                    }
                     if let Some((id, label)) = wrapper.take() {
                         // The wrapper owns the identity and the text; the inner
                         // mxCell only carries geometry and style.
@@ -521,7 +562,131 @@ fn parse_model(xml: &[u8], max_events: usize) -> Result<Model> {
             "input is XML but not a drawio document; no mxGraphModel element was found".into(),
         ));
     }
+    resolve_color_keywords(&mut model.cells);
+    resolve_visible_terminals(&mut model.cells);
     Ok(model)
+}
+
+/// Connects each edge to the end draw.io shows it at. A terminal inside a
+/// collapsed container is drawn at the outermost collapsed container, and a
+/// hidden terminal at the nearest shown cell that holds it; when that would
+/// be a layer, there is no shown end and the edge is not drawn, as draw.io
+/// leaves it out.
+fn resolve_visible_terminals(cells: &mut [Cell]) {
+    let index: HashMap<&str, usize> = cells
+        .iter()
+        .enumerate()
+        .map(|(position, cell)| (cell.id.as_str(), position))
+        .collect();
+    let is_layer = |position: usize| {
+        let parent = cells[position].parent.as_str();
+        parent.is_empty()
+            || index.get(parent).is_none_or(|&parent| {
+                cells[parent].parent.is_empty()
+                    || !index.contains_key(cells[parent].parent.as_str())
+            })
+    };
+    let shown_end = |id: &str| -> Option<Option<String>> {
+        let &start = index.get(id)?;
+        let mut result = start;
+        let mut current = Some(start);
+        for _ in 0..MAX_PARENT_DEPTH {
+            let Some(position) = current else { break };
+            if !cells[result].visible || cells[position].collapsed {
+                result = position;
+            }
+            current = index.get(cells[position].parent.as_str()).copied();
+        }
+        // A cell inside a hidden container is not shown either.
+        let mut shown = cells[result].visible && !is_layer(result);
+        let mut ancestor = index.get(cells[result].parent.as_str()).copied();
+        for _ in 0..MAX_PARENT_DEPTH {
+            let Some(position) = ancestor else { break };
+            shown &= cells[position].visible;
+            ancestor = index.get(cells[position].parent.as_str()).copied();
+        }
+        Some(shown.then(|| cells[result].id.clone()))
+    };
+    let mut changes = Vec::new();
+    for (position, cell) in cells.iter().enumerate() {
+        if !cell.edge {
+            continue;
+        }
+        let source = shown_end(&cell.source);
+        let target = shown_end(&cell.target);
+        if source.is_some() || target.is_some() {
+            changes.push((position, source, target));
+        }
+    }
+    for (position, source, target) in changes {
+        for (end, slot) in [(source, 0), (target, 1)] {
+            match end {
+                None => {}
+                Some(None) => cells[position].visible = false,
+                Some(Some(id)) if slot == 0 => cells[position].source = id,
+                Some(Some(id)) => cells[position].target = id,
+            }
+        }
+    }
+}
+
+/// draw.io's two colour keywords. `default` is the theme's own colour for
+/// that setting, which is what leaving the setting out gives; `inherit` is
+/// the colour of the cell the shape sits in, followed up through parents
+/// that inherit in turn.
+fn resolve_color_keywords(cells: &mut [Cell]) {
+    const KEYS: [&str; 4] = ["fillcolor", "strokecolor", "fontcolor", "gradientcolor"];
+    let index: HashMap<String, usize> = cells
+        .iter()
+        .enumerate()
+        .map(|(position, cell)| (cell.id.clone(), position))
+        .collect();
+    for position in 0..cells.len() {
+        // A label band or a lane body set to `default` takes the page
+        // background, which is white.
+        for key in ["labelbackgroundcolor", "swimlanefillcolor"] {
+            if let Some(value) = cells[position].style.values.get_mut(key)
+                && value.eq_ignore_ascii_case("default")
+            {
+                *value = "#FFFFFF".to_owned();
+            }
+        }
+        for key in KEYS {
+            let Some(value) = cells[position].style.values.get(key) else {
+                continue;
+            };
+            if value.eq_ignore_ascii_case("default") {
+                cells[position].style.values.remove(key);
+                continue;
+            }
+            if !value.eq_ignore_ascii_case("inherit") {
+                continue;
+            }
+            let mut parent = index.get(&cells[position].parent).copied();
+            let mut resolved = None;
+            for _ in 0..64 {
+                let Some(at) = parent else { break };
+                match cells[at].style.values.get(key) {
+                    Some(value) if value.eq_ignore_ascii_case("inherit") => {
+                        parent = index.get(&cells[at].parent).copied();
+                    }
+                    Some(value) if !value.eq_ignore_ascii_case("default") => {
+                        resolved = Some(value.clone());
+                        break;
+                    }
+                    _ => break,
+                }
+            }
+            match resolved {
+                Some(value) => {
+                    cells[position].style.values.insert(key.to_owned(), value);
+                }
+                None => {
+                    cells[position].style.values.remove(key);
+                }
+            }
+        }
+    }
 }
 
 fn number(start: &quick_xml::events::BytesStart<'_>, name: &[u8], default: f64) -> f64 {
@@ -645,6 +810,9 @@ impl Style {
 ///
 /// A style string may name one of these instead of spelling its settings out;
 /// the editor ships them in `styles/default.xml` and applies them the same way.
+/// Some name a shape too, and since a style's entries apply in order,
+/// `shape=mxgraph.er.entity;swimlane` is a swimlane while
+/// `swimlane;shape=ellipse` is an ellipse.
 /// Keys are already folded to lower case, the way [`Style::parse`] stores them.
 fn named_style(name: &str) -> Option<&'static [(&'static str, &'static str)]> {
     Some(match name {
@@ -665,22 +833,29 @@ fn named_style(name: &str) -> Option<&'static [(&'static str, &'static str)]> {
             ("imageheight", "42"),
             ("rounded", "1"),
         ],
-        "swimlane" => &[("fontsize", "12"), ("fontstyle", "1"), ("startsize", "23")],
+        "swimlane" => &[
+            ("shape", "swimlane"),
+            ("fontsize", "12"),
+            ("fontstyle", "1"),
+            ("startsize", "23"),
+        ],
         "group" => &[
             ("verticalalign", "top"),
             ("fillcolor", "none"),
             ("strokecolor", "none"),
             ("gradientcolor", "none"),
         ],
-        "ellipse" => &[("perimeter", "ellipsePerimeter")],
-        "rhombus" => &[("perimeter", "rhombusPerimeter")],
-        "triangle" => &[("perimeter", "trianglePerimeter")],
+        "ellipse" => &[("shape", "ellipse"), ("perimeter", "ellipsePerimeter")],
+        "rhombus" => &[("shape", "rhombus"), ("perimeter", "rhombusPerimeter")],
+        "triangle" => &[("shape", "triangle"), ("perimeter", "trianglePerimeter")],
         "line" => &[
+            ("shape", "line"),
             ("strokewidth", "4"),
             ("verticalalign", "top"),
             ("spacingtop", "8"),
         ],
         "image" => &[
+            ("shape", "image"),
             ("verticalalign", "top"),
             ("verticallabelposition", "bottom"),
         ],
@@ -876,7 +1051,7 @@ impl<'a> Scene<'a> {
             let Some(&parent) = self.index.get(current) else {
                 return true;
             };
-            if !self.cells[parent].visible {
+            if !self.cells[parent].visible || self.cells[parent].collapsed {
                 return false;
             }
             current = self.cells[parent].parent.as_str();
@@ -960,6 +1135,11 @@ fn render(model: &Model, number: usize, name: &str, library: &mut stencil::Libra
     let mut warnings = Vec::<String>::new();
     let mut bounds = None::<Rect>;
     let mut clips = Vec::<ClipPath>::new();
+    let mut tables = None::<HashMap<&str, Vec<usize>>>;
+    // Connectors already drawn, for the ones that hop over them, and how many
+    // more segment pairs the page may test for those hops.
+    let mut earlier_routes = Vec::<Vec<(f64, f64)>>::new();
+    let mut jump_budget = 4_000_000usize;
     for position in 0..model.cells.len() {
         let cell = &model.cells[position];
         if !scene.is_drawn(position) {
@@ -970,7 +1150,16 @@ fn render(model: &Model, number: usize, name: &str, library: &mut stencil::Libra
             if rect.width <= 0.0 || rect.height <= 0.0 {
                 continue;
             }
-            extend(&mut bounds, rect);
+            // A turned shape reaches as far as its turned corners do.
+            let rotation = cell.style.number("rotation", 0.0);
+            extend(
+                &mut bounds,
+                if rotation == 0.0 {
+                    rect
+                } else {
+                    turned_bounds(rect, shape_transform(rect, rotation, false, false))
+                },
+            );
             draw_vertex(
                 cell,
                 rect,
@@ -980,6 +1169,14 @@ fn render(model: &Model, number: usize, name: &str, library: &mut stencil::Libra
                 &mut clips,
                 library,
             );
+            if cell
+                .style
+                .get("shape")
+                .is_some_and(|shape| shape.eq_ignore_ascii_case("table"))
+            {
+                let tables = tables.get_or_insert_with(|| children_of(&model.cells));
+                draw_table_lines(cell, rect, tables, &scene, &mut nodes);
+            }
         } else if cell.edge {
             let route = route_edge(&scene, position);
             if route.len() < 2 {
@@ -999,11 +1196,14 @@ fn render(model: &Model, number: usize, name: &str, library: &mut stencil::Libra
             draw_edge(
                 cell,
                 &route,
+                &earlier_routes,
+                &mut jump_budget,
                 &mut nodes,
                 &mut warnings,
                 &mut bounds,
                 &mut clips,
             );
+            earlier_routes.push(route);
         }
     }
     // A page with nothing on it has no content to size itself against, so it
@@ -1102,6 +1302,33 @@ fn render(model: &Model, number: usize, name: &str, library: &mut stencil::Libra
     page
 }
 
+/// The upright box around a rectangle once `matrix` has moved and turned it.
+fn turned_bounds(rect: Rect, matrix: Matrix) -> Rect {
+    let corners = [
+        (rect.x, rect.y),
+        (rect.right(), rect.y),
+        (rect.right(), rect.bottom()),
+        (rect.x, rect.bottom()),
+    ]
+    .map(|(x, y)| crate::ir::transform_point(matrix, x, y));
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    for (x, y) in corners {
+        x0 = x0.min(x);
+        y0 = y0.min(y);
+        x1 = x1.max(x);
+        y1 = y1.max(y);
+    }
+    if !(x0.is_finite() && y0.is_finite() && x1.is_finite() && y1.is_finite()) {
+        return rect;
+    }
+    Rect {
+        x: x0,
+        y: y0,
+        width: x1 - x0,
+        height: y1 - y0,
+    }
+}
+
 fn extend(bounds: &mut Option<Rect>, rect: Rect) {
     let merged = match *bounds {
         None => rect,
@@ -1144,6 +1371,19 @@ fn appearance(style: &Style, rect: Rect, default_fill: &str, default_stroke: &st
                 color,
                 opacity: fill_opacity,
             },
+            // A direction draw.io does not know gives its SVG gradient no
+            // length, which paints the whole shape in the gradient colour.
+            Some(second)
+                if !matches!(
+                    style.get("gradientdirection").unwrap_or("south"),
+                    "south" | "north" | "east" | "west" | "radial"
+                ) =>
+            {
+                Paint::Solid {
+                    color: second,
+                    opacity: fill_opacity,
+                }
+            }
             Some(second) => Paint::LinearGradient(Box::new(gradient(
                 rect,
                 &color,
@@ -1246,6 +1486,76 @@ fn gradient(rect: Rect, from: &str, to: &str, direction: &str, opacity: f64) -> 
 // ---------------------------------------------------------------------------
 // Vertices
 // ---------------------------------------------------------------------------
+
+/// The vertices each cell holds, in drawing order.
+fn children_of(cells: &[Cell]) -> HashMap<&str, Vec<usize>> {
+    let mut children = HashMap::<&str, Vec<usize>>::new();
+    for (position, cell) in cells.iter().enumerate() {
+        if cell.vertex {
+            children
+                .entry(cell.parent.as_str())
+                .or_default()
+                .push(position);
+        }
+    }
+    children
+}
+
+/// A draw.io table draws the lines between its rows and between its
+/// columns itself, below the title band, unless `rowLines=0` or
+/// `columnLines=0` turns them off. The columns are those of the first row.
+fn draw_table_lines(
+    cell: &Cell,
+    rect: Rect,
+    children: &HashMap<&str, Vec<usize>>,
+    scene: &Scene<'_>,
+    nodes: &mut Vec<Node>,
+) {
+    let style = &cell.style;
+    let rows = children
+        .get(cell.id.as_str())
+        .map_or(&[][..], Vec::as_slice);
+    let Some(&first) = rows.first() else {
+        return;
+    };
+    let start = style.number("startsize", 23.0).clamp(0.0, rect.height);
+    let stroke = appearance(style, rect, "#FFFFFF", "#000000").stroke;
+    if matches!(stroke.paint, Paint::None) {
+        return;
+    }
+    let mut lines = Vec::new();
+    if style.get("rowlines") != Some("0") {
+        for &row in &rows[1..] {
+            let y = scene.rect(row).y;
+            lines.push(line_path((rect.x, y), (rect.right(), y)));
+        }
+    }
+    if style.get("columnlines") != Some("0") {
+        let columns = children
+            .get(scene.cells[first].id.as_str())
+            .map_or(&[][..], Vec::as_slice);
+        for &column in columns.iter().skip(1) {
+            let x = scene.rect(column).x;
+            lines.push(line_path((x, rect.y + start), (x, rect.bottom())));
+        }
+    }
+    for (index, d) in lines.into_iter().enumerate() {
+        nodes.push(Node::Path {
+            id: format!("drawio-{}-table-line-{index}", cell.id),
+            d,
+            fill_rule: "nonzero".into(),
+            fill: Paint::None,
+            stroke: stroke.clone(),
+            transform: shape_transform(rect, 0.0, false, false),
+            clip_id: None,
+            meta: SourceMeta {
+                kind: "drawio-table-line".into(),
+                source_id: cell.id.clone(),
+                ..SourceMeta::default()
+            },
+        });
+    }
+}
 
 fn draw_vertex(
     cell: &Cell,
@@ -1493,7 +1803,32 @@ fn draw_vertex(
         "line" => ("none", "#000000"),
         _ => ("#FFFFFF", "#000000"),
     };
-    let look = appearance(style, drawing, default_fill, default_stroke);
+    // An image shape paints `imageBackground` and `imageBorder` around its
+    // picture, as draw.io does; its fill and stroke colors are not used.
+    let image_style;
+    let style = if name == "image" {
+        let mut own = style.clone();
+        for (from, to) in [
+            ("imagebackground", "fillcolor"),
+            ("imageborder", "strokecolor"),
+        ] {
+            let value = own
+                .values
+                .get(from)
+                .cloned()
+                .unwrap_or_else(|| "none".into());
+            own.values.insert(to.into(), value);
+        }
+        image_style = own;
+        &image_style
+    } else {
+        style
+    };
+    let mut look = appearance(style, drawing, default_fill, default_stroke);
+    if name == "parallelMarker" {
+        // Its bars are solid in the stroke colour.
+        look.fill = look.stroke.paint.clone();
+    }
     let meta = SourceMeta {
         kind: "drawio-shape".into(),
         source_id: cell.id.clone(),
@@ -1503,24 +1838,83 @@ fn draw_vertex(
     // `glass=1` lays a white sheen over the top of the shape, fading out.
     let glass = style.flag("glass") && !paths.outline.is_empty();
     if look.shadow && !paths.outline.is_empty() {
-        nodes.push(shadow_node(
+        // draw.io's shadow falls from what is painted, so a swimlane whose
+        // lane has no fill of its own casts one from its title bar and its
+        // border, not from the whole box.
+        let lane_unfilled = name == "swimlane" && style.color("swimlanefillcolor").is_none();
+        let header = if lane_unfilled {
+            swimlane_header_path(drawing, style)
+        } else {
+            None
+        };
+        if let Some(header) = header {
+            nodes.push(shadow_node(
+                &format!("drawio-{}-shadow-header", cell.id),
+                header,
+                &look,
+                transform,
+            ));
+        }
+        let mut shadow = shadow_node(
             &format!("drawio-{}-shadow", cell.id),
             paths.outline.clone(),
             &look,
             transform,
-        ));
+        );
+        if let (true, Node::Path { fill, .. }) = (lane_unfilled, &mut shadow) {
+            *fill = Paint::None;
+        }
+        nodes.push(shadow);
     }
+    // A swimlane's fill is its title bar's: the lane below shows what is
+    // behind it unless `swimlaneFillColor` fills it.
+    let outline_fill = if name == "swimlane" {
+        if let Some(header) = swimlane_header_path(drawing, style) {
+            nodes.push(Node::Path {
+                id: format!("drawio-{}-header", cell.id),
+                d: header,
+                fill_rule: "nonzero".into(),
+                fill: look.fill.clone(),
+                stroke: Stroke::default(),
+                transform,
+                clip_id: None,
+                meta: SourceMeta {
+                    kind: "drawio-swimlane-header".into(),
+                    ..meta.clone()
+                },
+            });
+        }
+        Paint::None
+    } else {
+        look.fill.clone()
+    };
     if !paths.outline.is_empty() {
         nodes.push(Node::Path {
             id: format!("drawio-{}", cell.id),
             d: paths.outline,
             fill_rule: "nonzero".into(),
-            fill: look.fill.clone(),
+            fill: outline_fill.clone(),
             stroke: if paths.stroke_outline {
                 look.stroke.clone()
             } else {
                 Stroke::default()
             },
+            transform,
+            clip_id: None,
+            meta: meta.clone(),
+        });
+    }
+    for (index, (part, filled)) in paths.layers.iter().enumerate() {
+        nodes.push(Node::Path {
+            id: format!("drawio-{}-part-{index}", cell.id),
+            d: part.clone(),
+            fill_rule: "nonzero".into(),
+            fill: if *filled {
+                outline_fill.clone()
+            } else {
+                Paint::None
+            },
+            stroke: look.stroke.clone(),
             transform,
             clip_id: None,
             meta: meta.clone(),
@@ -1537,13 +1931,23 @@ fn draw_vertex(
     if name == "swimlane" {
         draw_swimlane_divider(cell, drawing, &look, transform, nodes);
     }
+    // A lifeline's line below its head is always dashed, as draw.io draws it.
+    let detail_stroke = if name == "umlLifeline" && look.stroke.dash_array.is_empty() {
+        let width = look.stroke.width.max(1.0);
+        Stroke {
+            dash_array: vec![3.0 * width, 3.0 * width],
+            ..look.stroke.clone()
+        }
+    } else {
+        look.stroke.clone()
+    };
     for (index, decoration) in paths.decorations.into_iter().enumerate() {
         nodes.push(Node::Path {
             id: format!("drawio-{}-detail-{index}", cell.id),
             d: decoration,
             fill_rule: "nonzero".into(),
             fill: Paint::None,
-            stroke: look.stroke.clone(),
+            stroke: detail_stroke.clone(),
             transform,
             clip_id: None,
             meta: SourceMeta {
@@ -1579,6 +1983,15 @@ fn draw_vertex(
                 ..rect
             }
         }
+    } else if name == "callout" {
+        // The label sits in the bubble, above the tail.
+        label_bounds(
+            Rect {
+                height: rect.height - style.number("size", 30.0).clamp(0.0, rect.height),
+                ..rect
+            },
+            style,
+        )
     } else {
         label_bounds(rect, style)
     };
@@ -1601,6 +2014,63 @@ fn label_bounds(rect: Rect, style: &Style) -> Rect {
         _ => {}
     }
     box_rect
+}
+
+/// The title bar of a swimlane: `startSize` across its top, or down its
+/// left side when `horizontal=0`, with the shape's rounded corners on the
+/// outer side.
+fn swimlane_header_path(rect: Rect, style: &Style) -> Option<String> {
+    let start = style.number("startsize", 23.0).max(0.0);
+    let vertical = style.get("horizontal") == Some("0");
+    let depth = start.min(if vertical { rect.width } else { rect.height });
+    if depth <= 0.0 || rect.width <= 0.0 || rect.height <= 0.0 {
+        return None;
+    }
+    let radius = if style.flag("rounded") {
+        corner_radius(rect, style)
+            .min(depth)
+            .min(rect.width.min(rect.height) / 2.0)
+    } else {
+        0.0
+    };
+    let (x, y, right, bottom) = (rect.x, rect.y, rect.right(), rect.bottom());
+    Some(if vertical {
+        let edge = x + depth;
+        format!(
+            "M {} {} H {} Q {} {} {} {} V {} Q {} {} {} {} H {} Z",
+            n(edge),
+            n(y),
+            n(x + radius),
+            n(x),
+            n(y),
+            n(x),
+            n(y + radius),
+            n(bottom - radius),
+            n(x),
+            n(bottom),
+            n(x + radius),
+            n(bottom),
+            n(edge)
+        )
+    } else {
+        let edge = y + depth;
+        format!(
+            "M {} {} V {} Q {} {} {} {} H {} Q {} {} {} {} V {} Z",
+            n(x),
+            n(edge),
+            n(y + radius),
+            n(x),
+            n(y),
+            n(x + radius),
+            n(y),
+            n(right - radius),
+            n(right),
+            n(y),
+            n(right),
+            n(y + radius),
+            n(edge)
+        )
+    })
 }
 
 fn draw_swimlane_divider(
@@ -1819,18 +2289,39 @@ fn image_href(source: &str) -> std::result::Result<String, String> {
         ));
     }
     // draw.io leaves the `;base64` marker off, so confirm the payload really is
-    // base64 before promising a renderer that it is.
-    let decoded = base64::engine::general_purpose::STANDARD
-        .decode(payload)
-        .map_err(|error| {
-            format!("drawio image payload is not base64 ({error}); the shape is drawn without it")
-        })?;
+    // base64 before promising a renderer that it is. An SVG may instead be
+    // written out as percent-encoded markup, `data:image/svg+xml,%3Csvg…`.
+    let markup = mime == "image/svg+xml"
+        && !header.ends_with(";base64")
+        && (payload.starts_with('<')
+            || payload
+                .get(..3)
+                .is_some_and(|start| start.eq_ignore_ascii_case("%3c")));
+    let decoded = if markup {
+        percent_decode(payload)
+            .map_err(|error| {
+                format!("drawio embedded SVG markup could not be decoded ({error}); the shape is drawn without it")
+            })?
+            .into_bytes()
+    } else {
+        base64::engine::general_purpose::STANDARD
+            .decode(payload)
+            .map_err(|error| {
+                format!(
+                    "drawio image payload is not base64 ({error}); the shape is drawn without it"
+                )
+            })?
+    };
     if mime == "image/svg+xml" {
         crate::reverse::validate_svg_document(&decoded, 1).map_err(|error| {
             format!(
                 "drawio embedded SVG image was refused ({error}); the shape is drawn without it"
             )
         })?;
+    }
+    if markup {
+        let encoded = base64::engine::general_purpose::STANDARD.encode(&decoded);
+        return Ok(format!("data:{mime};base64,{encoded}"));
     }
     Ok(format!("data:{mime};base64,{payload}"))
 }

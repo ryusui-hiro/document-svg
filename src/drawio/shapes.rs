@@ -11,6 +11,17 @@ use super::*;
 /// last segment where the library is one whose shapes are plain flowchart or
 /// basic geometry; everything else falls through to the caller's placeholder.
 pub(super) fn canonical_shape(name: &str) -> Option<&'static str> {
+    // draw.io draws these basic shapes in code under their library names only;
+    // the short names are not registered and fall back to a rectangle there.
+    match name {
+        "mxgraph.basic.half_circle" => return Some("basicHalfCircle"),
+        "mxgraph.basic.donut" => return Some("basicDonut"),
+        "mxgraph.basic.pointed_oval" => return Some("basicPointedOval"),
+        _ => {}
+    }
+    if let Some(stencil) = flowchart_shape(name) {
+        return Some(stencil);
+    }
     let tail = name.rsplit('.').next().unwrap_or(name);
     let library_shape = name.starts_with("mxgraph.flowchart.")
         || name.starts_with("mxgraph.basic.")
@@ -41,7 +52,8 @@ pub(super) fn canonical_shape(name: &str) -> Option<&'static str> {
         "internalstorage" | "internal_storage" => "internalStorage",
         "cube" | "isocube" => "cube",
         "tape" | "paper_tape" | "sequential_access_storage" => "tape",
-        "actor" | "umlactor" | "user" => "actor",
+        "actor" | "user" => "actor",
+        "umlactor" => "umlActor",
         "or" | "summing_junction_2" => "or",
         "xor" => "xor",
         "datastorage" | "storage" | "direct_access_storage" => "dataStorage",
@@ -57,7 +69,10 @@ pub(super) fn canonical_shape(name: &str) -> Option<&'static str> {
         "singlearrow" | "arrow" => "singleArrow",
         "doublearrow" => "doubleArrow",
         "swimlane" => "swimlane",
-        "group" => "group",
+        // `group` is a named style (no fill, no stroke), not a shape: draw.io
+        // has no shape by that name and draws its default rectangle, so a
+        // group given a stroke colour shows its border.
+        "group" => "rectangle",
         "umllifeline" | "lifeline" => "umlLifeline",
         "umlframe" | "frame" => "umlFrame",
         "message" | "envelope" => "message",
@@ -100,6 +115,16 @@ pub(super) fn canonical_shape(name: &str) -> Option<&'static str> {
         "crossbar" => "crossbar",
         "dimension" => "dimension",
         "partconcellipse" => "partConcEllipse",
+        "umlboundary" => "umlBoundary",
+        "umlentity" => "umlEntity",
+        "umlcontrol" => "umlControl",
+        "sortshape" => "sortShape",
+        "lineellipse" => "lineEllipse",
+        "parallelmarker" => "parallelMarker",
+        "tee" => "tee",
+        // Connector shapes put on a vertex: draw.io draws them along an edge's
+        // points, so on a vertex only the label shows.
+        "flexarrow" | "link" | "fillededge" | "arrow_connector" => "edgeShape",
         // The AWS 3D set's flat connectors, which lie on the ground rather than
         // standing on a box.
         "mxgraph.aws3d.dashedarrowlessedge" => "isometricDashedEdge",
@@ -253,16 +278,19 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
         }
         "rhombus" => Paths::new(polygon_path(&[(cx, y), (right, cy), (cx, bottom), (x, cy)])),
         "triangle" => Paths::new(polygon_path(&[(x, y), (right, cy), (x, bottom)])),
-        "hexagon" => Paths::new(polygon_path(&[
-            (x + width * 0.25, y),
-            (x + width * 0.75, y),
-            (right, cy),
-            (x + width * 0.75, bottom),
-            (x + width * 0.25, bottom),
-            (x, cy),
-        ])),
+        "hexagon" => {
+            let dx = inset_size(style, width, 0.25, 0.5);
+            Paths::new(polygon_path(&[
+                (x + dx, y),
+                (right - dx, y),
+                (right, cy),
+                (right - dx, bottom),
+                (x + dx, bottom),
+                (x, cy),
+            ]))
+        }
         "parallelogram" => {
-            let dx = width * style.number("size", 0.2).clamp(0.0, 1.0);
+            let dx = inset_size(style, width, 0.2, 1.0);
             Paths::new(polygon_path(&[
                 (x, bottom),
                 (x + dx, y),
@@ -271,7 +299,7 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
             ]))
         }
         "trapezoid" => {
-            let dx = width * style.number("size", 0.2).clamp(0.0, 0.5);
+            let dx = inset_size(style, width, 0.2, 0.5);
             Paths::new(polygon_path(&[
                 (x, bottom),
                 (x + dx, y),
@@ -280,7 +308,7 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
             ]))
         }
         "step" => {
-            let dx = width * style.number("size", 0.2).clamp(0.0, 1.0);
+            let dx = inset_size(style, width, 0.2, 1.0);
             Paths::new(polygon_path(&[
                 (x, y),
                 (right - dx, y),
@@ -529,6 +557,21 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
                 n(bottom - dy / 2.0)
             ))
         }
+        // UML's stick figure: a filled head over a body, arms and legs drawn
+        // as lines, as draw.io's umlActor is.
+        "umlActor" => Paths::with(
+            ellipse_path(Rect {
+                x: x + width / 4.0,
+                y,
+                width: width / 2.0,
+                height: height / 4.0,
+            }),
+            vec![
+                line_path((cx, y + height / 4.0), (cx, y + height * 2.0 / 3.0)),
+                line_path((x, y + height / 3.0), (right, y + height / 3.0)),
+                polyline_path(&[(x, bottom), (cx, y + height * 2.0 / 3.0), (right, bottom)]),
+            ],
+        ),
         "actor" => {
             let arm = width * 2.0 / 6.0;
             Paths::new(format!(
@@ -690,7 +733,9 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
         "extract" => Paths::new(polygon_path(&[(cx, y), (right, bottom), (x, bottom)])),
         "merge" => Paths::new(polygon_path(&[(x, y), (right, y), (cx, bottom)])),
         "cross" => {
-            let arm = width.min(height) * style.number("size", 0.2).clamp(0.0, 0.5);
+            // `size` is the thickness of each bar, as a fraction of the
+            // shorter side; `arm` is half of it.
+            let arm = width.min(height) * style.number("size", 0.2).clamp(0.0, 1.0) / 2.0;
             Paths::new(polygon_path(&[
                 (cx - arm, y),
                 (cx + arm, y),
@@ -1870,6 +1915,75 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
                 ])],
             )
         }
+        // Half an ellipse as tall as the box, hanging from its top edge.
+        "basicHalfCircle" => Paths::new(format!(
+            "M {} {} A {} {} 0 0 0 {} {} A {} {} 0 0 0 {} {} Z",
+            n(x),
+            n(y),
+            n(width / 2.0),
+            n(height),
+            n(cx),
+            n(bottom),
+            n(width / 2.0),
+            n(height),
+            n(right),
+            n(y)
+        )),
+        // A ring: the outline runs clockwise and the hole, inset by `dx`,
+        // against it, so the hole stays unfilled.
+        "basicDonut" => {
+            let dx = style
+                .number("dx", 0.5)
+                .clamp(0.0, (width / 2.0).min(height / 2.0));
+            let (rx, ry) = (width / 2.0, height / 2.0);
+            let (ix, iy) = (rx - dx, ry - dx);
+            Paths::new(format!(
+                "M {} {} A {} {} 0 0 1 {} {} A {} {} 0 0 1 {} {} Z \
+                 M {} {} A {} {} 0 0 0 {} {} A {} {} 0 0 0 {} {} Z",
+                n(x),
+                n(cy),
+                n(rx),
+                n(ry),
+                n(right),
+                n(cy),
+                n(rx),
+                n(ry),
+                n(x),
+                n(cy),
+                n(x + dx),
+                n(cy),
+                n(ix),
+                n(iy),
+                n(right - dx),
+                n(cy),
+                n(ix),
+                n(iy),
+                n(x + dx),
+                n(cy)
+            ))
+        }
+        // A lens pointed at top and bottom, whatever the box's proportions:
+        // two curves whose handles draw.io puts on the box's sides.
+        "basicPointedOval" => {
+            let (upper, lower) = (y + height * 0.2847, y + height * 0.7153);
+            Paths::new(format!(
+                "M {} {} C {} {} {} {} {} {} C {} {} {} {} {} {} Z",
+                n(cx),
+                n(y),
+                n(x),
+                n(upper),
+                n(x),
+                n(lower),
+                n(cx),
+                n(bottom),
+                n(right),
+                n(lower),
+                n(right),
+                n(upper),
+                n(cx),
+                n(y)
+            ))
+        }
         "basicArc" => {
             let start = style.number("startangle", 0.25).clamp(0.0, 1.0) * 2.0 * PI;
             let end = style.number("endangle", 0.75).clamp(0.0, 1.0) * 2.0 * PI;
@@ -2651,36 +2765,123 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
             };
             Paths::with(outline, vec![line_path((cx, y + head), (cx, bottom))])
         }
-        "umlFrame" => Paths::with(
-            rectangle_path(rect),
+        // The frame's name tab has its lower right corner cut off.
+        "umlFrame" => {
+            let tab = umlframe_tab(rect, style);
+            let cut = tab.width.min(10.0);
+            Paths::with(
+                rectangle_path(rect),
+                vec![polyline_path(&[
+                    (x + tab.width, y),
+                    (x + tab.width, y + tab.height / 2.0),
+                    (x + tab.width - cut, y + tab.height),
+                    (x, y + tab.height),
+                ])],
+            )
+        }
+        // UML's analysis stereotypes, as draw.io draws them: a boundary is a
+        // circle on a T laid on its side, an entity a circle on a line and a
+        // control a circle with an arrowhead on top.
+        "umlBoundary" => Paths::with(
+            ellipse_path(Rect {
+                x: x + width / 6.0,
+                width: width * 5.0 / 6.0,
+                ..rect
+            }),
+            vec![
+                line_path((x, y + height / 4.0), (x, y + height * 3.0 / 4.0)),
+                line_path((x, cy), (x + width / 6.0, cy)),
+            ],
+        ),
+        "umlEntity" => Paths::with(
+            ellipse_path(rect),
+            vec![line_path(
+                (x + width / 8.0, bottom),
+                (x + width * 7.0 / 8.0, bottom),
+            )],
+        ),
+        "umlControl" => Paths::with(
+            ellipse_path(Rect {
+                y: y + height / 8.0,
+                height: height * 7.0 / 8.0,
+                ..rect
+            }),
             vec![polyline_path(&[
-                (x + umlframe_tab(rect, style).width, y),
-                (
-                    x + umlframe_tab(rect, style).width,
-                    y + umlframe_tab(rect, style).height,
-                ),
-                (x, y + umlframe_tab(rect, style).height),
+                (x + width * 5.0 / 8.0, y),
+                (x + width * 3.0 / 8.0, y + height / 8.0 * 1.1),
+                (x + width * 5.0 / 8.0, y + height / 4.0),
             ])],
         ),
+        // A flowchart sort: a diamond cut across the middle.
+        "sortShape" => Paths::with(
+            polygon_path(&[(cx, y), (right, cy), (cx, bottom), (x, cy)]),
+            vec![line_path((x, cy), (right, cy))],
+        ),
+        // An ellipse with a line through it, across unless `line=vertical`.
+        "lineEllipse" => Paths::with(
+            ellipse_path(rect),
+            vec![if style.get("line") == Some("vertical") {
+                line_path((cx, y), (cx, bottom))
+            } else {
+                line_path((x, cy), (right, cy))
+            }],
+        ),
+        // Three bars, each a fifth of the width, painted in the stroke colour.
+        "parallelMarker" => {
+            let bar = width / 5.0;
+            Paths::new(
+                [0.0, 2.0, 4.0]
+                    .iter()
+                    .map(|step| {
+                        rectangle_path(Rect {
+                            x: x + bar * step,
+                            width: bar,
+                            ..rect
+                        })
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            )
+        }
+        // A T: a bar `dy` deep across the top over a stem `dx` wide.
+        "tee" => {
+            let dx = style.number("dx", 20.0).clamp(0.0, width);
+            let dy = style.number("dy", 20.0).clamp(0.0, height);
+            Paths::new(polygon_path(&[
+                (x, y),
+                (right, y),
+                (right, y + dy),
+                (cx + dx / 2.0, y + dy),
+                (cx + dx / 2.0, bottom),
+                (cx - dx / 2.0, bottom),
+                (cx - dx / 2.0, y + dy),
+                (x, y + dy),
+            ]))
+        }
+        "edgeShape" => Paths::new(String::new()),
         "message" => Paths::with(
             rectangle_path(rect),
             vec![polyline_path(&[(x, y), (cx, cy), (right, y)])],
         ),
+        // draw.io's callout: `size` is the tail's depth and `base` its width,
+        // both in pixels; the tail's left side starts at `position` and its
+        // tip is at `position2`, each a fraction of the width.
         "callout" => {
-            let base = height * style.number("size", 0.3).clamp(0.0, 1.0);
+            let depth = style.number("size", 30.0).clamp(0.0, height);
             let position = width * style.number("position", 0.5).clamp(0.0, 1.0);
-            let arrow = width * style.number("base", 0.2).clamp(0.0, 1.0);
+            let tip = width * style.number("position2", 0.5).clamp(0.0, 1.0);
+            let base = style.number("base", 20.0).clamp(0.0, width);
             Paths::new(polygon_path(&[
                 (x, y),
                 (right, y),
-                (right, bottom - base),
-                (x + (position + arrow / 2.0).min(width), bottom - base),
-                (x + position, bottom),
-                (x + (position - arrow / 2.0).max(0.0), bottom - base),
-                (x, bottom - base),
+                (right, bottom - depth),
+                (x + (position + base).min(width), bottom - depth),
+                (x + tip, bottom),
+                (x + position, bottom - depth),
+                (x, bottom - depth),
             ]))
         }
-        _ => return None,
+        other => return flowchart_paths(other, rect),
     })
 }
 
@@ -2896,5 +3097,18 @@ fn quadratic_control(item: &str) -> Option<(f64, f64)> {
     match values[..] {
         [at, down, ..] => Some((at, down)),
         _ => None,
+    }
+}
+
+/// How far a slanted or notched side reaches in: `size` as a fraction of
+/// the width, or in pixels (20 unless set) when `fixedSize=1`, as draw.io's
+/// hexagon, parallelogram, trapezoid and step take it. Either way it stops
+/// at `max_fraction` of the width.
+pub(super) fn inset_size(style: &Style, width: f64, fraction: f64, max_fraction: f64) -> f64 {
+    let limit = (width * max_fraction).max(0.0);
+    if style.flag("fixedsize") {
+        style.number("size", 20.0).clamp(0.0, limit)
+    } else {
+        (width * style.number("size", fraction)).clamp(0.0, limit)
     }
 }
