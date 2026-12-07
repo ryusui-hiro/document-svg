@@ -10448,6 +10448,29 @@ fn lines_up_paragraphs_with_their_own_text_align_inside_the_label() {
     );
 }
 
+/// draw.io's own parser stops at the first `<` inside an attribute value, so
+/// a sample with a bare `<br>` in a label opens in the editor as one shape.
+#[test]
+fn the_drawio_sample_opens_in_strict_xml_parsers() {
+    let text = fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("samples/source/sample.drawio"),
+    )
+    .unwrap();
+    let (mut in_tag, mut quote) = (false, None::<char>);
+    for (line, content) in text.lines().enumerate() {
+        for character in content.chars() {
+            match (in_tag, quote, character) {
+                (false, _, '<') => in_tag = true,
+                (true, None, '>') => in_tag = false,
+                (true, None, '"' | '\'') => quote = Some(character),
+                (true, Some(open), _) if character == open => quote = None,
+                (true, Some(_), '<') => panic!("bare '<' in an attribute on line {}", line + 1),
+                _ => {}
+            }
+        }
+    }
+}
+
 #[test]
 fn meets_a_slanted_side_where_the_line_crosses_it() {
     let temporary = TempDir::new().unwrap();
