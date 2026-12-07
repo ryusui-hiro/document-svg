@@ -11392,6 +11392,38 @@ fn draws_drawio_double_block_base_dash_and_many_optional_ends() {
     }
 }
 
+/// A radial gradient runs from the fill colour at the centre to the gradient
+/// colour at the edges, stretched with the box, and `fixDash=1` keeps a dash
+/// pattern at its own size on a thick line.
+#[test]
+fn draws_drawio_radial_gradients_and_fixed_dashes() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("paint.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Paint"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="glow" style="gradientColor=#0000ff;fillColor=#ffffff;gradientDirection=radial;html=1;" vertex="1" parent="1"><mxGeometry x="720" y="120" width="160" height="60" as="geometry"/></mxCell>
+<mxCell id="fixed" style="dashed=1;fixDash=1;strokeWidth=3;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="160" height="60" as="geometry"/></mxCell>
+<mxCell id="scaled" style="dashed=1;strokeWidth=3;html=1;" vertex="1" parent="1"><mxGeometry x="240" y="0" width="160" height="60" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(
+        svg.contains(r#"cx="0" cy="0" r="1" gradientTransform="matrix(80 0 0 30 800 150)""#),
+        "{svg}"
+    );
+    let tag = |id: &str| {
+        let start = svg.find(&format!("id=\"drawio-{id}\"")).unwrap();
+        svg[start..start + svg[start..].find('>').unwrap()].to_owned()
+    };
+    assert!(tag("fixed").contains(r#"stroke-dasharray="3 3""#), "{svg}");
+    assert!(tag("scaled").contains(r#"stroke-dasharray="9 9""#), "{svg}");
+}
+
 /// The older arrows library is a set of stencils, drawn as draw.io draws them:
 /// a chevron is notched at its tail, and a striped arrow's two stripes are
 /// painted after its body. The paths are draw.io's own at 200 × 60.

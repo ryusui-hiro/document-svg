@@ -1351,6 +1351,32 @@ fn appearance(style: &Style, rect: Rect, default_fill: &str, default_stroke: &st
                     opacity: fill_opacity,
                 }
             }
+            // A radial gradient runs from the fill colour at the centre to the
+            // gradient colour at the box's edges, stretched with the box.
+            Some(second) if style.get("gradientdirection") == Some("radial") => {
+                let (cx, cy) = rect.center();
+                Paint::RadialGradient(Box::new(crate::ir::RadialGradient {
+                    fx: 0.0,
+                    fy: 0.0,
+                    fr: 0.0,
+                    cx: 0.0,
+                    cy: 0.0,
+                    radius: 1.0,
+                    transform: [rect.width / 2.0, 0.0, 0.0, rect.height / 2.0, cx, cy],
+                    stops: vec![
+                        GradientStop {
+                            offset: 0.0,
+                            color,
+                            opacity: fill_opacity,
+                        },
+                        GradientStop {
+                            offset: 1.0,
+                            color: second,
+                            opacity: fill_opacity,
+                        },
+                    ],
+                }))
+            }
             Some(second) => Paint::LinearGradient(Box::new(gradient(
                 rect,
                 &color,
@@ -1392,12 +1418,17 @@ fn appearance(style: &Style, rect: Rect, default_fill: &str, default_stroke: &st
 }
 
 /// mxGraph's dashed stroke is `3 3` scaled by the stroke width, unless the
-/// style spells the pattern out in stroke-width multiples.
+/// style spells the pattern out in stroke-width multiples. `fixDash=1` keeps
+/// the pattern at its own size whatever the width.
 fn dash_array(style: &Style, width: f64) -> Vec<f64> {
     if !style.flag("dashed") {
         return Vec::new();
     }
-    let scale = width.max(1.0);
+    let scale = if style.flag("fixdash") {
+        1.0
+    } else {
+        width.max(1.0)
+    };
     match style.get("dashpattern") {
         Some(pattern) => {
             let values = pattern
