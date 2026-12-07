@@ -16573,6 +16573,71 @@ fn converts_visio_masters_groups_routed_connectors_arrowheads_and_curves() {
     assert!(svg.contains("visio-arrow-8-begin"));
 }
 
+fn visio_package(path: &Path, page: &str, master: Option<&str>) {
+    let rel = "http://schemas.microsoft.com/visio/2010/relationships/";
+    let mut entries = vec![
+        ("_rels/.rels".to_owned(), format!(r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{rel}document" Target="visio/document.xml"/></Relationships>"#)),
+        ("visio/document.xml".to_owned(), r#"<VisioDocument xmlns="http://schemas.microsoft.com/office/visio/2012/main"/>"#.to_owned()),
+        ("visio/_rels/document.xml.rels".to_owned(), format!(r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{rel}masters" Target="masters/masters.xml"/><Relationship Id="rId2" Type="{rel}pages" Target="pages/pages.xml"/></Relationships>"#)),
+        ("visio/pages/pages.xml".to_owned(), r#"<Pages xmlns="http://schemas.microsoft.com/office/visio/2012/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><Page ID="0" NameU="Main"><PageSheet><Cell N="PageWidth" V="4"/><Cell N="PageHeight" V="4"/></PageSheet><Rel r:id="rId1"/></Page></Pages>"#.to_owned()),
+        ("visio/pages/_rels/pages.xml.rels".to_owned(), format!(r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{rel}page" Target="page1.xml"/></Relationships>"#)),
+        ("visio/pages/page1.xml".to_owned(), format!(r#"<PageContents xmlns="http://schemas.microsoft.com/office/visio/2012/main"><Shapes>{page}</Shapes></PageContents>"#)),
+    ];
+    if let Some(master) = master {
+        entries.push(("visio/masters/masters.xml".to_owned(), r#"<Masters xmlns="http://schemas.microsoft.com/office/visio/2012/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><Master ID="1" NameU="Loop"><Rel r:id="rId1"/></Master></Masters>"#.to_owned()));
+        entries.push(("visio/masters/_rels/masters.xml.rels".to_owned(), format!(r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{rel}master" Target="master1.xml"/></Relationships>"#)));
+        entries.push(("visio/masters/master1.xml".to_owned(), format!(r#"<MasterContents xmlns="http://schemas.microsoft.com/office/visio/2012/main"><Shapes>{master}</Shapes></MasterContents>"#)));
+    }
+    let borrowed = entries
+        .iter()
+        .map(|(name, content)| (name.as_str(), content.as_str()))
+        .collect::<Vec<_>>();
+    make_zip(path, &borrowed);
+}
+
+#[test]
+fn visio_masters_that_contain_themselves_and_deep_groups_do_not_recurse_without_end() {
+    let temporary = TempDir::new().unwrap();
+    // A master whose group contains an instance of the same master.
+    let input = temporary.path().join("loop.vsdx");
+    visio_package(
+        &input,
+        r#"<Shape ID="1" NameU="Outer" Master="1"><Cell N="PinX" V="2"/><Cell N="PinY" V="2"/></Shape>"#,
+        Some(
+            r#"<Shape ID="5" NameU="Loop" Type="Group"><Cell N="PinX" V="1"/><Cell N="PinY" V="1"/><Cell N="Width" V="2"/><Cell N="Height" V="2"/><Shapes><Shape ID="6" NameU="Again" Master="1"><Cell N="PinX" V="1"/><Cell N="PinY" V="1"/><Cell N="Width" V="1"/><Cell N="Height" V="1"/></Shape></Shapes></Shape>"#,
+        ),
+    );
+    let report = convert_path(
+        &input,
+        temporary.path().join("loop-out"),
+        &ConvertOptions::default(),
+    )
+    .unwrap();
+    assert!(
+        report.pages[0]
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("instance of itself")),
+        "{:?}",
+        report.pages[0].warnings
+    );
+
+    // Groups nested as deep as the XML nesting limit allows, on a test thread's small stack.
+    let mut nested = r#"<Shape ID="9999" NameU="Leaf"><Cell N="PinX" V="0.5"/><Cell N="PinY" V="0.5"/><Cell N="Width" V="1"/><Cell N="Height" V="1"/></Shape>"#.to_owned();
+    for level in 0..124 {
+        nested = format!(
+            r#"<Shape ID="{}" NameU="G{level}" Type="Group"><Cell N="PinX" V="0.5"/><Cell N="PinY" V="0.5"/><Cell N="Width" V="1"/><Cell N="Height" V="1"/><Shapes>{nested}</Shapes></Shape>"#,
+            level + 100
+        );
+    }
+    let input = temporary.path().join("deep.vsdx");
+    visio_package(&input, &nested, None);
+    let output = temporary.path().join("deep-out");
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(svg.contains("visio-shape-9999"));
+}
+
 #[test]
 fn converts_legacy_visio_xml_pages_and_sniffs_extensionless_files() {
     let temporary = TempDir::new().unwrap();
