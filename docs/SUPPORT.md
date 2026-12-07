@@ -124,12 +124,15 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 | font / fill / borders / alignment | 対応 |
 | general numeric alignment / number format | percent、桁区切り、通貨、科学表記、日付・時刻・経過時間、1900/1904 date systemに対応 |
 | cell text clipping | 対応 |
-| wrap text / vertical alignment | `wrapText`のセルは単語境界（長い単語は文字単位）で列幅・結合範囲幅に折り返し、`vertical` top/center/bottom（既定bottom）で配置。`ht`を持たない行は折り返し行数や大きいフォントに合わせて高さを広げる（Excelがファイルを開くときと同じ。結合セルは対象外）。回転文字（`textRotation`）は未対応 |
+| wrap text / vertical alignment | `wrapText`のセルは単語境界（長い単語は文字単位）で列幅・結合範囲幅に折り返し、`vertical` top/center/bottom（既定bottom）で配置。`ht`を持たない行は折り返し行数や大きいフォントに合わせて高さを広げる（Excelがファイルを開くときと同じ。結合セルは対象外） |
+| text rotation / vertical text | `textRotation` 1–90は反時計回り、91–180は時計回り（値−90度）にセル中心の配置どおり回転し、セル範囲でclip。255は1文字ずつ縦に積む。`ht`を持たない行は回転後の高さ・縦積みの高さに合わせて広げる |
 | formula value | 保存済みcached valueを優先。欠落時はNumber/Text/Blank、文字列比較、current/cross-sheet参照、単一cell definedName、算術・範囲、SUM/AVERAGE/MIN/MAX/COUNT/COUNTA、COUNTIF(S)、SUMIF(S)、AVERAGEIF(S)、exact VLOOKUP、IF/ROUND/ABS等をbounded fallback評価 |
-| conditional formatting | DXF font/fill、cellIs、expression（AND/OR/range比較/COUNTIF/CONCAT等）、containsText、contains/notContainsBlanks、2/3色scale、data barに対応。expression結果はsheet単位cache。standard fallbackがあるx14 extLstは重複解析しない |
+| conditional formatting | DXF font/fill、cellIs、expression（AND/OR/range比較/COUNTIF/CONCAT等）、containsText、contains/notContainsBlanks、2/3色scale、data bar、iconSet（3/4/5Arrows・Gray、TrafficLights、Signs、Symbols、Flags、Stars、Triangles、Rating、Quarters、Boxes等をvectorで描画。`showValue="0"`、`reverse`、`gte`を反映）に対応。expression結果はsheet単位cache。standard fallbackがあるx14 extLstは重複解析しない |
+| sparkline | x14 `sparklineGroups`のline、column、stackedを対象セルに描画。series/negative/axis/markers/first/last/high/lowの色（rgbまたはtheme+tint）、`lineWeight`、`displayEmptyCellsAs`、`manualMin`/`manualMax`と個別・group共通の軸範囲を反映し、参照先は別シートでもよい。対象セルが空でもページ範囲に含める |
 | Drawing oneCell/twoCell/absolute image | hidden互換objectを除外し、anchor直下extだけを解決して対応。oneCell/absolute anchorの終端は列幅・行高から求めてページ範囲に含め、ページ区切りをまたぐobjectは区切りでclip |
 | Drawing basic shape / text box / horizontal-vertical line | markerが逆転/同一点ならshape-local xfrm off/extへfallback。0寸法auto-fit text boxはscript-aware自然寸法で復元 |
 | cached bar / line / pie / doughnut / area / XY scatter chart | 簡易native SVG previewとして対応。カテゴリと疎なpoint indexを保持し、負値はzero axisをまたいで表示。areaはfill、doughnutはhole、XY scatterは数値x/yとmarker/line styleを反映。chartにlegendがある場合は右側へ最大16項目を配置。`c:numCache`/`c:strCache`を持たないseries（openpyxl等が書く）は`c:f`の参照先セルから値・カテゴリ・系列名を読み、`plotVisOnly`（既定on）では同じsheetの非表示行・列を除外する。bubble、その他のchart type、combo chartは未対応placeholder。軸目盛り・ラベル、legendの指定位置、data labels、chart styling、3D効果は再現しない。仕様: [ECMA-376 Part 1](https://dev.ecma-international.org/publications-and-standards/standards/ecma-376/) |
+| chart sheet | 1 pageとしてchartを印刷範囲いっぱいに描画。chart上のshape・pictureはchart frameの座標で同じ比率に配置。extentが0のchart（openpyxl等）は印刷範囲いっぱいに描き、他のobjectは自身の寸法を保つ |
 | print area / manual page breaks | `_xlnm.Print_Area`とrow/column breakをregion分割し、1 sheetから複数SVG pageを生成 |
 | pageSetup / fit-to-page | Letter/Legal/A3/A4/A5等、portrait/landscape、margin、scale、中央配置に対応。`fitToPage`では`fitToWidth`/`fitToHeight`（既定1、0は必要なだけ）のページ数に収まるまで縮小し（拡大はしない）、0の方向は縮小後の倍率でページ分割を続ける |
 | print titles | `_xlnm.Print_Titles`の反復行・反復列をmanual break後の各SVG pageへ再配置 |

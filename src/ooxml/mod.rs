@@ -6,7 +6,9 @@ pub(crate) mod xls;
 pub(crate) mod xlsb;
 pub(crate) mod xlsx;
 mod xlsx_drawing;
+mod xlsx_icons;
 mod xlsx_page;
+mod xlsx_sparkline;
 mod xml;
 
 pub(crate) use package::{MAX_ZIP_PACKAGE_ENTRIES, Relationships, ZipPackage, resolve_part_target};

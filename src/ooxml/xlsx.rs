@@ -16,10 +16,12 @@ use crate::ooxml::xlsx_drawing::{
     CellImage, DrawingContent, DrawingContext, DrawingObject, LoadedPicture, PictureCache,
     parse_cell_images, parse_drawing, render_object,
 };
+use crate::ooxml::xlsx_icons::{icon_count, icon_nodes};
 use crate::ooxml::xlsx_page::{
     HeaderFooter, HeaderFooterFields, HeaderPicture, PageMargins, parse_header_footer,
     parse_header_pictures, render_header_footer,
 };
+use crate::ooxml::xlsx_sparkline::{SparklineGroup, parse_sparkline_groups, render_sparkline};
 use crate::ooxml::{
     Relationships, ZipPackage, attribute, color_from_hex, decode_xml_reference, local_name,
     parse_f64, parse_i64, text_advance_factor,
@@ -30,6 +32,49 @@ const DEFAULT_ROW_POINTS: f64 = 15.0;
 /// Line spacing of wrapped cell text, as a multiple of the font size. Excel's
 /// default row is 15 points for its 11-point font.
 const LINE_HEIGHT_FACTOR: f64 = 1.3;
+/// `textRotation="255"`: letters stacked top to bottom.
+const STACKED_TEXT: u16 = 255;
+/// Spacing of stacked letters, as a multiple of the font size.
+const STACKED_LINE_FACTOR: f64 = 1.1;
+
+/// The counter-clockwise angle in degrees of a `textRotation`, or `None`
+/// for horizontal or stacked text.
+fn text_angle(rotation: u16) -> Option<f64> {
+    match rotation {
+        1..=90 => Some(f64::from(rotation)),
+        91..=180 => Some(-f64::from(rotation - 90)),
+        _ => None,
+    }
+}
+
+/// The width and height of the box a line of rotated text needs.
+fn rotated_text_box(text_width: f64, line_height: f64, angle: f64) -> (f64, f64) {
+    let (sin, cos) = angle.to_radians().sin_cos();
+    (
+        text_width * cos.abs() + line_height * sin.abs(),
+        text_width * sin.abs() + line_height * cos.abs(),
+    )
+}
+
+/// Turn by `angle` degrees counter-clockwise about `(cx, cy)` on a page
+/// whose y axis points down.
+fn rotation_about(angle: f64, cx: f64, cy: f64) -> [f64; 6] {
+    let (sin, cos) = (-angle).to_radians().sin_cos();
+    [
+        cos,
+        sin,
+        -sin,
+        cos,
+        cx - cx * cos + cy * sin,
+        cy - cx * sin - cy * cos,
+    ]
+}
+
+fn text_width(text: &str, font_size: f64) -> f64 {
+    text.chars()
+        .map(|character| font_size * text_advance_factor(character))
+        .sum()
+}
 const MAX_RENDERED_CELLS: usize = 200_000;
 const MAX_CANVAS_POINTS: f64 = 200_000.0;
 /// Excel's sheet size, the furthest a drawing can reach.
@@ -147,6 +192,19 @@ fn convert_package<R: Read + Seek>(
             workbook.print_titles.get(name).copied().unwrap_or_default(),
             options.max_xml_events,
         )?;
+        if xml
+            .windows(b"sparklineGroup".len())
+            .any(|window| window == b"sparklineGroup")
+        {
+            sheet.sparklines = parse_sparkline_groups(&xml, &theme, options.max_xml_events)?;
+            // A sparkline in an otherwise empty cell still prints, as a
+            // merged range does.
+            for sparkline in sheet.sparklines.iter().flat_map(|group| &group.sparklines) {
+                let (row, column) = sparkline.target;
+                sheet.max_row = sheet.max_row.max(row);
+                sheet.max_column = sheet.max_column.max(column);
+            }
+        }
         let drawing_parts = relationships
             .ids_of_type("/drawing")
             .filter_map(|(id, _)| relationships.target(id, &sheet_part))
@@ -241,6 +299,16 @@ fn convert_package<R: Read + Seek>(
             options.max_xml_events,
         )?;
         fit_row_heights(&mut sheet, &styles);
+        fill_sparklines(
+            &mut sheet,
+            &workbook,
+            &workbook_relationships,
+            workbook_part,
+            &mut package,
+            &shared_strings,
+            &styles,
+            options.max_xml_events,
+        )?;
         fill_chart_series_from_cells(
             &mut drawing_objects,
             Some(&sheet),
@@ -359,14 +427,18 @@ fn fit_row_heights(sheet: &mut Sheet, styles: &Styles) {
         }
         let style = styles.cell_style(cell.style_id);
         let font = styles.font(style.font_id);
-        let lines = if style.wrap_text {
+        let line_height = font.size * LINE_HEIGHT_FACTOR;
+        let height = if let Some(angle) = text_angle(style.rotation) {
+            rotated_text_box(text_width(&cell.value, font.size), line_height, angle).1 + 4.0
+        } else if style.rotation == STACKED_TEXT {
+            font.size * STACKED_LINE_FACTOR * cell.value.chars().count() as f64 + 4.0
+        } else if style.wrap_text {
             let indent = f64::from(style.indent) * 3.0 * font.size * text_advance_factor(' ');
             let width = (sheet.column_width(*column) - 6.0 - indent).max(font.size);
-            wrap_cell_text(&cell.value, font.size, width).len()
+            line_height * wrap_cell_text(&cell.value, font.size, width).len() as f64
         } else {
-            1
+            line_height
         };
-        let height = font.size * LINE_HEIGHT_FACTOR * lines as f64;
         let entry = needed.entry(*row).or_insert(DEFAULT_ROW_POINTS);
         *entry = entry.max(height);
     }
@@ -389,16 +461,16 @@ struct ChartCell {
     text: String,
 }
 
-/// Fill chart series that name their cells (`c:f`) but carry no copy of the
-/// values (`c:numCache`, `c:strCache`).
-///
-/// Excel always writes the copy, but openpyxl and several other generators
-/// leave it out, and Excel rebuilds it from the cells when it opens the file.
-/// Without this such a chart is an empty frame. Rows and columns hidden on the
-/// chart's own sheet are left out when the chart plots visible cells only.
+/// The cells a set of references such as `'Q3 sales'!$B$2:$B$9` point at,
+/// by sheet name.
+type ReferenceCells = HashMap<String, HashMap<(usize, usize), ChartCell>>;
+
+/// Read the cells behind `references`: from the current sheet when they are
+/// on it, from the other sheets' XML otherwise. A reference without a sheet
+/// name is on the current sheet.
 #[allow(clippy::too_many_arguments)]
-fn fill_chart_series_from_cells(
-    objects: &mut [DrawingObject],
+fn load_reference_cells(
+    references: &[String],
     current: Option<&Sheet>,
     workbook: &WorkbookInfo,
     workbook_relationships: &Relationships,
@@ -407,38 +479,30 @@ fn fill_chart_series_from_cells(
     shared_strings: &[String],
     styles: &Styles,
     max_events: usize,
-) -> Result<()> {
+) -> Result<ReferenceCells> {
     let current_name = current.map(|sheet| sheet.name.as_str());
     let mut wanted = HashMap::<String, HashSet<(usize, usize)>>::new();
     let mut cell_count = 0usize;
-    for chart in chart_data_mut(objects) {
-        for series in &chart.series {
-            for reference in missing_series_references(series) {
-                let Some((sheet_name, range)) = parse_series_reference(reference, current_name)
-                else {
-                    continue;
-                };
-                let cells = (range.end_row - range.start_row + 1)
-                    .saturating_mul(range.end_column - range.start_column + 1);
-                cell_count = cell_count.saturating_add(cells);
-                if cell_count > MAX_CHART_REFERENCE_CELLS {
-                    return Err(Error::LimitExceeded(format!(
-                        "XLSX chart series read more than {MAX_CHART_REFERENCE_CELLS} cells"
-                    )));
-                }
-                let positions = wanted.entry(sheet_name).or_default();
-                for row in range.start_row..=range.end_row {
-                    for column in range.start_column..=range.end_column {
-                        positions.insert((row, column));
-                    }
-                }
+    for reference in references {
+        let Some((sheet_name, range)) = parse_series_reference(reference, current_name) else {
+            continue;
+        };
+        let cells = (range.end_row - range.start_row + 1)
+            .saturating_mul(range.end_column - range.start_column + 1);
+        cell_count = cell_count.saturating_add(cells);
+        if cell_count > MAX_CHART_REFERENCE_CELLS {
+            return Err(Error::LimitExceeded(format!(
+                "XLSX chart and sparkline references read more than {MAX_CHART_REFERENCE_CELLS} cells"
+            )));
+        }
+        let positions = wanted.entry(sheet_name).or_default();
+        for row in range.start_row..=range.end_row {
+            for column in range.start_column..=range.end_column {
+                positions.insert((row, column));
             }
         }
     }
-    if wanted.is_empty() {
-        return Ok(());
-    }
-    let mut cells = HashMap::<String, HashMap<(usize, usize), ChartCell>>::new();
+    let mut cells = ReferenceCells::new();
     for (sheet_name, positions) in wanted {
         let values = match current {
             Some(sheet) if sheet.name == sheet_name => positions
@@ -485,28 +549,89 @@ fn fill_chart_series_from_cells(
         };
         cells.insert(sheet_name, values);
     }
+    Ok(cells)
+}
+
+/// The cells of one reference in reading order. With `visible_only`, rows
+/// and columns hidden on the current sheet are left out; those of other
+/// sheets are not known here.
+fn read_reference(
+    cells: &ReferenceCells,
+    reference: &str,
+    current: Option<&Sheet>,
+    visible_only: bool,
+) -> Option<Vec<ChartCell>> {
+    let (sheet_name, range) =
+        parse_series_reference(reference, current.map(|sheet| sheet.name.as_str()))?;
+    let sheet_cells = cells.get(&sheet_name)?;
+    let hidden = current.filter(|sheet| visible_only && sheet.name == sheet_name);
+    let mut output = Vec::new();
+    for row in range.start_row..=range.end_row {
+        if hidden.is_some_and(|sheet| sheet.hidden_rows.contains(&row)) {
+            continue;
+        }
+        for column in range.start_column..=range.end_column {
+            if hidden.is_some_and(|sheet| sheet.hidden_columns.contains(&column)) {
+                continue;
+            }
+            output.push(sheet_cells.get(&(row, column)).cloned().unwrap_or_default());
+        }
+    }
+    Some(output)
+}
+
+/// Fill chart series that name their cells (`c:f`) but carry no copy of the
+/// values (`c:numCache`, `c:strCache`).
+///
+/// Excel always writes the copy, but openpyxl and several other generators
+/// leave it out, and Excel rebuilds it from the cells when it opens the file.
+/// Without this such a chart is an empty frame. Rows and columns hidden on the
+/// chart's own sheet are left out when the chart plots visible cells only.
+#[allow(clippy::too_many_arguments)]
+fn fill_chart_series_from_cells(
+    objects: &mut [DrawingObject],
+    current: Option<&Sheet>,
+    workbook: &WorkbookInfo,
+    workbook_relationships: &Relationships,
+    workbook_part: &str,
+    package: &mut ZipPackage<impl Read + Seek>,
+    shared_strings: &[String],
+    styles: &Styles,
+    max_events: usize,
+) -> Result<()> {
+    let references = chart_data_mut(objects)
+        .flat_map(|chart| {
+            chart
+                .series
+                .iter()
+                .flat_map(|series| {
+                    missing_series_references(series)
+                        .into_iter()
+                        .map(String::from)
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    if references.is_empty() {
+        return Ok(());
+    }
+    let cells = load_reference_cells(
+        &references,
+        current,
+        workbook,
+        workbook_relationships,
+        workbook_part,
+        package,
+        shared_strings,
+        styles,
+        max_events,
+    )?;
     for chart in chart_data_mut(objects) {
         let visible_only = chart.plot_visible_only;
         for series in &mut chart.series {
             let references = series.references.clone();
-            let read = |reference: &Option<String>| -> Option<Vec<ChartCell>> {
-                let (sheet_name, range) =
-                    parse_series_reference(reference.as_deref()?, current_name)?;
-                let sheet_cells = cells.get(&sheet_name)?;
-                let hidden = current.filter(|sheet| visible_only && sheet.name == sheet_name);
-                let mut output = Vec::new();
-                for row in range.start_row..=range.end_row {
-                    if hidden.is_some_and(|sheet| sheet.hidden_rows.contains(&row)) {
-                        continue;
-                    }
-                    for column in range.start_column..=range.end_column {
-                        if hidden.is_some_and(|sheet| sheet.hidden_columns.contains(&column)) {
-                            continue;
-                        }
-                        output.push(sheet_cells.get(&(row, column)).cloned().unwrap_or_default());
-                    }
-                }
-                Some(output)
+            let read = |reference: &Option<String>| {
+                read_reference(&cells, reference.as_deref()?, current, visible_only)
             };
             if series.name.is_empty()
                 && let Some(name) = read(&references.name)
@@ -536,6 +661,72 @@ fn fill_chart_series_from_cells(
             {
                 series.values = values.into_iter().map(|cell| cell.number).collect();
             }
+        }
+    }
+    Ok(())
+}
+
+/// Read the values of every sparkline of the sheet from its cells.
+#[allow(clippy::too_many_arguments)]
+fn fill_sparklines(
+    sheet: &mut Sheet,
+    workbook: &WorkbookInfo,
+    workbook_relationships: &Relationships,
+    workbook_part: &str,
+    package: &mut ZipPackage<impl Read + Seek>,
+    shared_strings: &[String],
+    styles: &Styles,
+    max_events: usize,
+) -> Result<()> {
+    let references = sheet
+        .sparklines
+        .iter()
+        .flat_map(|group| {
+            group
+                .sparklines
+                .iter()
+                .map(|sparkline| sparkline.reference.clone())
+        })
+        .collect::<Vec<_>>();
+    if references.is_empty() {
+        return Ok(());
+    }
+    let cells = load_reference_cells(
+        &references,
+        Some(sheet),
+        workbook,
+        workbook_relationships,
+        workbook_part,
+        package,
+        shared_strings,
+        styles,
+        max_events,
+    )?;
+    let values = sheet
+        .sparklines
+        .iter()
+        .map(|group| {
+            group
+                .sparklines
+                .iter()
+                .map(|sparkline| {
+                    read_reference(
+                        &cells,
+                        &sparkline.reference,
+                        Some(sheet),
+                        !group.display_hidden,
+                    )
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|cell| cell.number)
+                    .collect::<Vec<_>>()
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    for (group, group_values) in sheet.sparklines.iter_mut().zip(values) {
+        for (sparkline, values) in group.sparklines.iter_mut().zip(group_values) {
+            sparkline.values = values;
         }
     }
     Ok(())
@@ -1088,6 +1279,10 @@ struct CellStyle {
     horizontal: TextAnchor,
     wrap_text: bool,
     vertical: VerticalAlignment,
+    /// `<alignment textRotation>`: 1 to 90 turn the text counter-clockwise,
+    /// 91 to 180 turn it clockwise by the value less 90, and 255 stacks the
+    /// letters one above the other.
+    rotation: u16,
     /// `<alignment indent>`: each level is three spaces of the normal font.
     indent: u32,
 }
@@ -1111,6 +1306,7 @@ impl Default for CellStyle {
             horizontal: TextAnchor::Start,
             wrap_text: false,
             vertical: VerticalAlignment::Bottom,
+            rotation: 0,
             indent: 0,
         }
     }
@@ -1888,6 +2084,11 @@ fn style_event(
                 };
                 style.wrap_text = attribute(start, b"wrapText")
                     .is_some_and(|value| value == "1" || value == "true");
+                style.rotation = match parse_i64(attribute(start, b"textRotation"), 0) {
+                    value @ 0..=180 => value as u16,
+                    255 => STACKED_TEXT,
+                    _ => 0,
+                };
                 style.vertical = match attribute(start, b"vertical").as_deref() {
                     Some("top" | "justify") => VerticalAlignment::Top,
                     Some("center" | "distributed") => VerticalAlignment::Center,
@@ -1984,6 +2185,13 @@ enum ConditionalRuleKind {
         formula: String,
         differential_style_id: Option<usize>,
     },
+    /// `<iconSet>`: one icon per band between the thresholds.
+    IconSet {
+        set: String,
+        thresholds: Vec<ConditionalThreshold>,
+        show_value: bool,
+        reverse: bool,
+    },
     Unsupported(String),
 }
 
@@ -1991,6 +2199,9 @@ enum ConditionalRuleKind {
 struct ConditionalThreshold {
     kind: String,
     value: Option<f64>,
+    /// `gte`: a value equal to the threshold belongs to the band above it.
+    /// Excel's default.
+    greater_or_equal: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1998,6 +2209,9 @@ struct AppliedConditionalStyle {
     fill: Option<String>,
     font_color: Option<String>,
     data_bar: Option<(f64, f64, String)>,
+    /// An icon-set icon: the set and the band, 0 being the lowest.
+    icon: Option<(String, usize)>,
+    hide_value: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -2024,6 +2238,8 @@ struct Sheet {
     hidden_columns: HashSet<usize>,
     row_heights: HashMap<usize, f64>,
     hidden_rows: HashSet<usize>,
+    /// Excel 2010 sparklines, with their values once they are read.
+    sparklines: Vec<SparklineGroup>,
     merges: Vec<MergeRange>,
     max_row: usize,
     max_column: usize,
@@ -2120,6 +2336,7 @@ fn parse_sheet(
         hidden_columns: HashSet::new(),
         row_heights: HashMap::new(),
         hidden_rows: HashSet::new(),
+        sparklines: Vec::new(),
         merges: Vec::new(),
         max_row: 1,
         max_column: 1,
@@ -3514,6 +3731,9 @@ struct ConditionalRuleBuilder {
     colors: Vec<String>,
     minimum_length: f64,
     maximum_length: f64,
+    icon_set: String,
+    show_value: bool,
+    reverse: bool,
 }
 
 fn parse_conditional_rules(xml: &[u8], max_events: usize) -> Result<Vec<ConditionalRule>> {
@@ -3783,7 +4003,19 @@ fn conditional_rule_event(
                 builder.thresholds.push(ConditionalThreshold {
                     kind: attribute(start, b"type").unwrap_or_else(|| "num".into()),
                     value: attribute(start, b"val").and_then(|value| value.parse().ok()),
+                    greater_or_equal: attribute(start, b"gte")
+                        .is_none_or(|value| value != "0" && value != "false"),
                 });
+            }
+        }
+        "iconSet" => {
+            if let Some(builder) = builder.as_mut() {
+                builder.icon_set =
+                    attribute(start, b"iconSet").unwrap_or_else(|| "3TrafficLights1".into());
+                builder.show_value = attribute(start, b"showValue")
+                    .is_none_or(|value| value != "0" && value != "false");
+                builder.reverse = attribute(start, b"reverse")
+                    .is_some_and(|value| value == "1" || value == "true");
             }
         }
         "dataBar" => {
@@ -3840,6 +4072,13 @@ fn finish_conditional_rule(
             formula: builder.formulas[0].clone(),
             differential_style_id: builder.differential_style_id,
         },
+        "iconSet" if icon_count(&builder.icon_set).is_some() => ConditionalRuleKind::IconSet {
+            set: builder.icon_set,
+            thresholds: builder.thresholds,
+            show_value: builder.show_value,
+            reverse: builder.reverse,
+        },
+        "iconSet" => ConditionalRuleKind::Unsupported(format!("iconSet {}", builder.icon_set)),
         _ => ConditionalRuleKind::Unsupported(builder.rule_type),
     };
     ConditionalRule {
@@ -3909,7 +4148,9 @@ fn conditional_rule_bounds(
 ) -> Option<(f64, f64)> {
     if !matches!(
         rule.kind,
-        ConditionalRuleKind::ColorScale { .. } | ConditionalRuleKind::DataBar { .. }
+        ConditionalRuleKind::ColorScale { .. }
+            | ConditionalRuleKind::DataBar { .. }
+            | ConditionalRuleKind::IconSet { .. }
     ) {
         return None;
     }
@@ -4055,6 +4296,39 @@ fn applied_conditional_style(
                     );
                 }
                 matched
+            }
+            ConditionalRuleKind::IconSet {
+                set,
+                thresholds,
+                show_value,
+                reverse,
+            } => {
+                if let (Some(value), Some((minimum, maximum)), Some(count)) =
+                    (numeric_value, bounds[index], icon_count(set))
+                {
+                    // The first threshold is the bottom of the lowest band;
+                    // each one after it starts the next band.
+                    let band = thresholds
+                        .iter()
+                        .take(count)
+                        .skip(1)
+                        .take_while(|threshold| {
+                            let limit =
+                                conditional_threshold_value(Some(threshold), minimum, maximum, 0.0);
+                            if threshold.greater_or_equal {
+                                value >= limit
+                            } else {
+                                value > limit
+                            }
+                        })
+                        .count();
+                    let band = if *reverse { count - 1 - band } else { band };
+                    applied.icon = Some((set.clone(), band));
+                    applied.hide_value = !*show_value;
+                    true
+                } else {
+                    false
+                }
             }
             ConditionalRuleKind::Unsupported(_) => false,
         };
@@ -4768,7 +5042,20 @@ impl Sheet {
                     },
                 });
             }
-            if !cell.value.is_empty() {
+            let mut icon_width = 0.0;
+            if let Some((set, band)) = &conditional.icon {
+                let size = (cell_height - 3.0).clamp(4.0, 12.0);
+                icon_width = size + 2.0;
+                page.nodes.extend(icon_nodes(
+                    set,
+                    *band,
+                    x + 2.0,
+                    y + (cell_height - size) / 2.0,
+                    size,
+                    &format!("cell-icon-{row}-{column}"),
+                ));
+            }
+            if !cell.value.is_empty() && !conditional.hide_value {
                 let font = styles.font(style.font_id);
                 let numeric = cell.raw_value.parse::<f64>().is_ok();
                 let anchor = if style.horizontal == TextAnchor::Start && numeric {
@@ -4778,11 +5065,19 @@ impl Sheet {
                 };
                 let indent = f64::from(style.indent) * indent_step;
                 let text_x = match anchor {
-                    TextAnchor::Start => x + 3.0 + indent,
+                    TextAnchor::Start => x + 3.0 + indent + icon_width,
                     TextAnchor::Middle => x + cell_width / 2.0,
                     TextAnchor::End => x + cell_width - 3.0 - indent,
                 };
-                let lines = if style.wrap_text {
+                let angle = text_angle(style.rotation);
+                let stacked = style.rotation == STACKED_TEXT;
+                let lines = if stacked {
+                    cell.value
+                        .chars()
+                        .filter(|character| !character.is_control())
+                        .map(String::from)
+                        .collect()
+                } else if style.wrap_text && angle.is_none() {
                     wrap_cell_text(
                         &cell.value,
                         font.size,
@@ -4791,7 +5086,12 @@ impl Sheet {
                 } else {
                     vec![cell.value.clone()]
                 };
-                let line_height = font.size * LINE_HEIGHT_FACTOR;
+                let line_height = font.size
+                    * if stacked {
+                        STACKED_LINE_FACTOR
+                    } else {
+                        LINE_HEIGHT_FACTOR
+                    };
                 let block_height = line_height * lines.len() as f64;
                 let block_top = match style.vertical {
                     VerticalAlignment::Top => y,
@@ -4807,7 +5107,11 @@ impl Sheet {
                 // Excel lets text run into empty neighbours: rightwards when it
                 // is left-aligned, leftwards when right-aligned, both ways when
                 // centred. Numbers, wrapped text and merged cells stay inside.
-                let (clip_left, clip_right) = if numeric || style.wrap_text || merge.is_some() {
+                let (clip_left, clip_right) = if numeric
+                    || style.wrap_text
+                    || merge.is_some()
+                    || style.rotation != 0
+                {
                     (x, x + cell_width)
                 } else {
                     let text_width = indent
@@ -4872,15 +5176,53 @@ impl Sheet {
                     parent_id: None,
                     additional_paths: Vec::new(),
                 });
-                for (line_index, line) in lines.iter().enumerate() {
+                // Rotated text is one line turned about the centre of the box
+                // it needs, and that box sits in the cell where the alignment
+                // puts it. Stacked letters are centred on one column.
+                let placements = if let Some(angle) = angle {
+                    let (box_width, box_height) =
+                        rotated_text_box(text_width(&cell.value, font.size), line_height, angle);
+                    let cx = match anchor {
+                        TextAnchor::Start => x + 3.0 + indent + icon_width + box_width / 2.0,
+                        TextAnchor::Middle => x + cell_width / 2.0,
+                        TextAnchor::End => x + cell_width - 3.0 - indent - box_width / 2.0,
+                    };
+                    let cy = match style.vertical {
+                        VerticalAlignment::Top => y + 2.0 + box_height / 2.0,
+                        VerticalAlignment::Center => y + cell_height / 2.0,
+                        VerticalAlignment::Bottom => y + cell_height - 2.0 - box_height / 2.0,
+                    };
+                    vec![(
+                        cx,
+                        cy + font.size * 0.36,
+                        TextAnchor::Middle,
+                        rotation_about(angle, cx, cy),
+                    )]
+                } else if stacked {
+                    let column_x = match anchor {
+                        TextAnchor::Start => x + 3.0 + indent + font.size / 2.0,
+                        TextAnchor::Middle => x + cell_width / 2.0,
+                        TextAnchor::End => x + cell_width - 3.0 - indent - font.size / 2.0,
+                    };
+                    (0..lines.len())
+                        .map(|index| (column_x, baseline(index), TextAnchor::Middle, IDENTITY))
+                        .collect()
+                } else {
+                    (0..lines.len())
+                        .map(|index| (text_x, baseline(index), anchor, IDENTITY))
+                        .collect::<Vec<_>>()
+                };
+                for (line_index, (line, (line_x, line_y, line_anchor, line_transform))) in
+                    lines.iter().zip(placements).enumerate()
+                {
                     let text = Node::Text {
                         id: if line_index == 0 {
                             format!("cell-text-{row}-{column}")
                         } else {
                             format!("cell-text-{row}-{column}-{}", line_index + 1)
                         },
-                        x: text_x,
-                        y: baseline(line_index),
+                        x: line_x,
+                        y: line_y,
                         runs: vec![TextRun {
                             text: line.clone(),
                             font_family: font.family.clone(),
@@ -4894,8 +5236,8 @@ impl Sheet {
                             glyph_x_offsets: Vec::new(),
                             target_advance: None,
                         }],
-                        anchor,
-                        transform: IDENTITY,
+                        anchor: line_anchor,
+                        transform: line_transform,
                         opacity: 1.0,
                         stroke: Stroke::default(),
                         clip_id: Some(clip_id.clone()),
@@ -4928,6 +5270,33 @@ impl Sheet {
                         text
                     });
                 }
+            }
+        }
+        for (group_index, group) in self.sparklines.iter().enumerate() {
+            for (index, sparkline) in group.sparklines.iter().enumerate() {
+                let (row, column) = sparkline.target;
+                if row < region.start_row
+                    || row > region.end_row
+                    || column < region.start_column
+                    || column > region.end_column
+                    || column + 1 >= column_positions.len()
+                    || row + 1 >= row_positions.len()
+                {
+                    continue;
+                }
+                let x = column_positions[column] + title_width - origin_x;
+                let y = row_positions[row] + title_height - origin_y;
+                let cell_width = column_positions[column + 1] - column_positions[column];
+                let cell_height = row_positions[row + 1] - row_positions[row];
+                if cell_width <= 0.0 || cell_height <= 0.0 {
+                    continue;
+                }
+                page.nodes.extend(render_sparkline(
+                    group,
+                    index,
+                    [x, y, cell_width, cell_height],
+                    &format!("sparkline-{page_number}-{}-{}", group_index + 1, index + 1),
+                ));
             }
         }
         page.nodes.append(&mut text_nodes);
@@ -5263,40 +5632,56 @@ impl Sheet {
             .iter()
             .map(|object| object.rectangle(object.anchor.rectangle(&edges, &edges)))
             .collect::<Vec<_>>();
-        let left = rectangles
-            .iter()
-            .map(|r| r[0])
-            .fold(f64::INFINITY, f64::min);
-        let top = rectangles
-            .iter()
-            .map(|r| r[1])
-            .fold(f64::INFINITY, f64::min);
-        let right = rectangles
-            .iter()
-            .map(|r| r[0] + r[2])
-            .fold(f64::NEG_INFINITY, f64::max);
-        let bottom = rectangles
-            .iter()
-            .map(|r| r[1] + r[3])
-            .fold(f64::NEG_INFINITY, f64::max);
         let printable = [
             setup.margin_left,
             setup.margin_top,
             (setup.paper_width - setup.margin_left - setup.margin_right).max(1.0),
             (setup.paper_height - setup.margin_top - setup.margin_bottom).max(1.0),
         ];
-        if drawing_objects.is_empty() || right <= left || bottom <= top {
+        let is_chart = |object: &DrawingObject| matches!(object.content, DrawingContent::Chart(_));
+        let sized = |rectangle: &[f64; 4]| rectangle[2] > 0.0 && rectangle[3] > 0.0;
+        // Excel stretches the chart over the printable area and places the
+        // shapes drawn on it inside the chart's own frame. That frame is the
+        // coordinate space when the chart has one; a chart written with no
+        // extent (openpyxl does this) fills the page and leaves the other
+        // shapes at their own size.
+        let frame = chart_sheet_frame(
+            drawing_objects
+                .iter()
+                .zip(&rectangles)
+                .filter(|(object, rectangle)| is_chart(object) && sized(rectangle))
+                .map(|(_, rectangle)| *rectangle),
+        )
+        .or_else(|| {
+            if drawing_objects.iter().any(is_chart) {
+                None
+            } else {
+                chart_sheet_frame(rectangles.iter().copied().filter(sized))
+            }
+        });
+        if frame.is_none() && !drawing_objects.iter().any(is_chart) {
             page.warn(format!("chart sheet {} has no chart to draw", self.name));
         } else {
-            let scale_x = printable[2] / (right - left);
-            let scale_y = printable[3] / (bottom - top);
+            let (left, top, scale_x, scale_y) = match frame {
+                Some(frame) => (
+                    frame[0],
+                    frame[1],
+                    printable[2] / frame[2],
+                    printable[3] / frame[3],
+                ),
+                None => (0.0, 0.0, 1.0, 1.0),
+            };
             for (index, (object, rectangle)) in drawing_objects.iter().zip(rectangles).enumerate() {
-                let mapped = [
-                    printable[0] + (rectangle[0] - left) * scale_x,
-                    printable[1] + (rectangle[1] - top) * scale_y,
-                    rectangle[2] * scale_x,
-                    rectangle[3] * scale_y,
-                ];
+                let mapped = if is_chart(object) && !sized(&rectangle) {
+                    printable
+                } else {
+                    [
+                        printable[0] + (rectangle[0] - left) * scale_x,
+                        printable[1] + (rectangle[1] - top) * scale_y,
+                        rectangle[2] * scale_x,
+                        rectangle[3] * scale_y,
+                    ]
+                };
                 let id = format!("chart-sheet-{page_number}-{}", index + 1);
                 let nodes = render_object(&mut page, object, mapped, &id);
                 page.nodes.extend(nodes);
@@ -5311,7 +5696,21 @@ impl Sheet {
     }
 }
 
-/// The last 1-based row and column any drawing anchor reaches.
+/// The smallest rectangle holding every one given, if any has an area.
+fn chart_sheet_frame(rectangles: impl Iterator<Item = [f64; 4]>) -> Option<[f64; 4]> {
+    let mut bounds: Option<[f64; 4]> = None;
+    for r in rectangles {
+        let [x, y, w, h] = r;
+        bounds = Some(match bounds {
+            None => [x, y, x + w, y + h],
+            Some(b) => [b[0].min(x), b[1].min(y), b[2].max(x + w), b[3].max(y + h)],
+        });
+    }
+    bounds
+        .map(|b| [b[0], b[1], b[2] - b[0], b[3] - b[1]])
+        .filter(|b| b[2] > 0.0 && b[3] > 0.0)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn append_borders(
     page: &mut Page,
