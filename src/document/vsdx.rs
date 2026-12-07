@@ -18,7 +18,7 @@ use crate::convert::{ConvertOptions, PageConsumer};
 use crate::error::{Error, Result};
 use crate::ir::{
     GradientStop, LineCap, LineJoin, LinearGradient, Node, Page, Paint, RadialGradient, SourceMeta,
-    Stroke, TextAnchor, TextRun,
+    Stroke, TextAnchor, TextRun, TilingPatternDefinition,
 };
 use crate::ooxml::{
     Relationships, ZipPackage, attribute, decode_xml_reference, local_name, sniff_image_mime,
@@ -1919,6 +1919,8 @@ struct RenderContext<'a> {
     master_chain: Vec<String>,
     depth: usize,
     shadow_offset: (f64, f64),
+    /// Hatch patterns already defined on the page, by their colors.
+    patterns: HashMap<String, String>,
 }
 
 /// Deepest nesting of groups and master instances that is drawn.
@@ -1960,6 +1962,7 @@ pub(crate) fn render_page_with_masters(
         master_chain: Vec::new(),
         depth: 0,
         shadow_offset: parsed.shadow_offset,
+        patterns: HashMap::new(),
     };
     let page_transform = [72.0, 0.0, 0.0, -72.0, 0.0, parsed.height_in * 72.0];
     for shape in parsed.shapes {
@@ -2059,7 +2062,8 @@ fn render_shape(
         ..SourceMeta::default()
     };
     let stroke = line_stroke(&shape.cells);
-    let fill = fill_paint(&shape.cells, width, height, parent_angle + angle);
+    let fill = hatch_fill(context, &shape.cells)
+        .unwrap_or_else(|| fill_paint(&shape.cells, width, height, parent_angle + angle));
     let shadow = shape_shadow(&shape.cells, context.shadow_offset);
     push_paths(
         context,
@@ -2894,62 +2898,128 @@ fn fallback_shape_path(name: &str, width: f64, height: f64) -> Option<String> {
     }
 }
 
-/// A shape's fill: its gradient when `FillGradientEnabled` is set, otherwise
-/// the foreground color. `width` and `height` are the shape's size in inches
+/// A shape's fill: its gradient when `FillGradientEnabled` is set, the
+/// legacy gradient of `FillPattern` 25–40, otherwise the foreground color.
+/// Hatch patterns 2–24 need a pattern definition on the page and are made
+/// by [`hatch_fill`]. `width` and `height` are the shape's size in inches
 /// and `page_angle` its rotation on the page, for gradients that keep their
 /// direction when the shape turns.
 fn fill_paint(cells: &HashMap<String, String>, width: f64, height: f64, page_angle: f64) -> Paint {
-    if cell_number(cells, "FillPattern", 1.0) == 0.0 {
+    let pattern = cell_number(cells, "FillPattern", 1.0);
+    if pattern == 0.0 {
         return Paint::None;
     }
-    let color = cells
+    let foreground = cells
         .get("FillForegnd")
         .and_then(|value| parse_visio_color(value))
         .unwrap_or_else(|| "#f3f4f6".into());
+    let foreground_opacity = opacity(cells, "FillForegndTrans");
     let solid = Paint::Solid {
-        color,
-        opacity: opacity(cells, "FillForegndTrans"),
+        color: foreground.clone(),
+        opacity: foreground_opacity,
     };
-    if cell_number(cells, "FillGradientEnabled", 0.0) == 0.0 {
+    let sized = width.is_finite() && height.is_finite() && width.max(height) > 0.0;
+    if !sized {
         return solid;
     }
-    let stops = gradient_stops(cells);
-    if stops.len() < 2 || !(width.is_finite() && height.is_finite()) || width.max(height) <= 0.0 {
-        return solid;
-    }
-    let direction = cell_number(cells, "FillGradientDir", 0.0);
-    if direction == 0.0 {
-        // The angle runs clockwise from left-to-right on the page, as in
-        // Office: 90° goes from the top down. Local coordinates point up.
-        let mut angle = cell_number(cells, "FillGradientAngle", std::f64::consts::FRAC_PI_2);
-        if cell_number(cells, "RotateGradientWithShape", 1.0) == 0.0 {
-            angle += page_angle;
+    if cell_number(cells, "FillGradientEnabled", 0.0) != 0.0 {
+        let stops = gradient_stops(cells);
+        if stops.len() < 2 {
+            return solid;
         }
-        let (dx, dy) = (angle.cos(), -angle.sin());
-        let half = (width * dx.abs() + height * dy.abs()) / 2.0;
-        let (cx, cy) = (width / 2.0, height / 2.0);
-        return Paint::LinearGradient(Box::new(LinearGradient {
-            x1: cx - dx * half,
-            y1: cy - dy * half,
-            x2: cx + dx * half,
-            y2: cy + dy * half,
-            stops,
-        }));
+        let direction = cell_number(cells, "FillGradientDir", 0.0);
+        if direction == 0.0 {
+            // The angle runs clockwise from left-to-right on the page, as in
+            // Office: 90° goes from the top down. Local coordinates point up.
+            let mut angle = cell_number(cells, "FillGradientAngle", std::f64::consts::FRAC_PI_2);
+            if cell_number(cells, "RotateGradientWithShape", 1.0) == 0.0 {
+                angle += page_angle;
+            }
+            return linear_across(width, height, (angle.cos(), -angle.sin()), stops);
+        }
+        // Radial gradients start at a corner, an edge's middle or the centre.
+        // Rectangular and path gradients have no SVG counterpart and are drawn
+        // as radial ones from the same point.
+        let (w, h) = (width, height);
+        let centre = match direction as i32 {
+            1 | 8 => (w, 0.0),
+            2 | 9 => (0.0, 0.0),
+            4 => (w / 2.0, 0.0),
+            5 => (w / 2.0, h),
+            6 | 11 => (w, h),
+            7 | 12 => (0.0, h),
+            _ => (w / 2.0, h / 2.0),
+        };
+        return radial_from(width, height, centre, stops);
     }
-    // Radial gradients start at a corner, an edge's middle or the centre.
-    // Rectangular and path gradients have no SVG counterpart and are drawn
-    // as radial ones from the same point.
-    let (w, h) = (width, height);
-    let (cx, cy) = match direction as i32 {
-        1 | 8 => (w, 0.0),
-        2 | 9 => (0.0, 0.0),
-        4 => (w / 2.0, 0.0),
-        5 => (w / 2.0, h),
-        6 | 11 => (w, h),
-        7 | 12 => (0.0, h),
-        _ => (w / 2.0, h / 2.0),
+    if !(25.0..41.0).contains(&pattern) {
+        return solid;
+    }
+    // Visio 2003–2010 gradients run between the background and foreground
+    // colors, as LibreOffice reads them.
+    let background = cells
+        .get("FillBkgnd")
+        .and_then(|value| parse_visio_color(value))
+        .unwrap_or_else(|| "#ffffff".into());
+    let background_opacity = opacity(cells, "FillBkgndTrans");
+    let stop = |offset: f64, foreground_stop: bool| GradientStop {
+        offset,
+        color: if foreground_stop {
+            foreground.clone()
+        } else {
+            background.clone()
+        },
+        opacity: if foreground_stop {
+            foreground_opacity
+        } else {
+            background_opacity
+        },
     };
-    let radius = [(0.0, 0.0), (w, 0.0), (0.0, h), (w, h)]
+    let to_foreground = vec![stop(0.0, false), stop(1.0, true)];
+    let from_foreground = vec![stop(0.0, true), stop(1.0, false)];
+    let axial = vec![stop(0.0, true), stop(0.5, false), stop(1.0, true)];
+    let diagonal = std::f64::consts::FRAC_1_SQRT_2;
+    // Directions from the background toward the foreground, in the shape's
+    // coordinates (y up).
+    let (w, h) = (width, height);
+    match pattern as i32 {
+        25 => linear_across(w, h, (-1.0, 0.0), to_foreground),
+        26 => linear_across(w, h, (1.0, 0.0), axial),
+        27 => linear_across(w, h, (1.0, 0.0), to_foreground),
+        28 => linear_across(w, h, (0.0, 1.0), to_foreground),
+        29 => linear_across(w, h, (0.0, 1.0), axial),
+        30 => linear_across(w, h, (0.0, -1.0), to_foreground),
+        31 => linear_across(w, h, (-diagonal, diagonal), to_foreground),
+        32 => linear_across(w, h, (diagonal, diagonal), to_foreground),
+        33 => linear_across(w, h, (-diagonal, -diagonal), to_foreground),
+        34 => linear_across(w, h, (diagonal, -diagonal), to_foreground),
+        36 => radial_from(w, h, (0.0, h), from_foreground),
+        37 => radial_from(w, h, (w, h), from_foreground),
+        38 => radial_from(w, h, (0.0, 0.0), from_foreground),
+        39 => radial_from(w, h, (w, 0.0), from_foreground),
+        // 35 is rectangular from the centre, drawn as radial; 40 is radial.
+        _ => radial_from(w, h, (w / 2.0, h / 2.0), from_foreground),
+    }
+}
+
+/// A linear gradient across a `width` × `height` box along the unit vector
+/// `(dx, dy)`, with the first stop at the box's first corner in that
+/// direction and the last at the opposite one.
+fn linear_across(width: f64, height: f64, (dx, dy): (f64, f64), stops: Vec<GradientStop>) -> Paint {
+    let half = (width * dx.abs() + height * dy.abs()) / 2.0;
+    let (cx, cy) = (width / 2.0, height / 2.0);
+    Paint::LinearGradient(Box::new(LinearGradient {
+        x1: cx - dx * half,
+        y1: cy - dy * half,
+        x2: cx + dx * half,
+        y2: cy + dy * half,
+        stops,
+    }))
+}
+
+/// A radial gradient from `centre` that reaches the box's farthest corner.
+fn radial_from(width: f64, height: f64, (cx, cy): (f64, f64), stops: Vec<GradientStop>) -> Paint {
+    let radius = [(0.0, 0.0), (width, 0.0), (0.0, height), (width, height)]
         .iter()
         .map(|(x, y)| (x - cx).hypot(y - cy))
         .fold(0.0, f64::max);
@@ -2964,6 +3034,133 @@ fn fill_paint(cells: &HashMap<String, String>, width: f64, height: f64, page_ang
         stops,
     }))
 }
+
+/// How LibreOffice draws Visio's hatch patterns 2–24: lines in one, two or
+/// three directions, turned by an angle in degrees, this far apart in inches.
+const HATCHES: [(u8, f64, f64); 23] = [
+    (1, 45.0, 0.1),
+    (2, 0.0, 0.1),
+    (2, 45.0, 0.1),
+    (1, 315.0, 0.1),
+    (1, 0.0, 0.1),
+    (1, 90.0, 0.1),
+    (3, 0.0, 0.05),
+    (3, 0.0, 0.05),
+    (3, 0.0, 0.05),
+    (3, 0.0, 0.05),
+    (3, 0.0, 0.05),
+    (1, 0.0, 0.05),
+    (1, 90.0, 0.05),
+    (1, 315.0, 0.05),
+    (1, 45.0, 0.05),
+    (3, 0.0, 0.05),
+    (3, 0.0, 0.05),
+    (1, 0.0, 0.05),
+    (1, 90.0, 0.05),
+    (1, 315.0, 0.05),
+    (1, 45.0, 0.05),
+    (2, 0.0, 0.05),
+    (3, 0.0, 0.05),
+];
+
+/// The hatch of `FillPattern` 2–24 as a tiling pattern on the page: lines
+/// in the foreground color over the background color, unless the background
+/// is fully transparent. Shapes with the same hatch share one pattern.
+fn hatch_fill(context: &mut RenderContext<'_>, cells: &HashMap<String, String>) -> Option<Paint> {
+    let pattern = cell_number(cells, "FillPattern", 1.0);
+    if cell_number(cells, "FillGradientEnabled", 0.0) != 0.0 || !(2.0..25.0).contains(&pattern) {
+        return None;
+    }
+    let (directions, rotation, distance) = HATCHES[pattern as usize - 2];
+    let foreground = cells
+        .get("FillForegnd")
+        .and_then(|value| parse_visio_color(value))
+        .unwrap_or_else(|| "#000000".into());
+    let background = cells
+        .get("FillBkgnd")
+        .and_then(|value| parse_visio_color(value))
+        .unwrap_or_else(|| "#ffffff".into());
+    let foreground_opacity = opacity(cells, "FillForegndTrans");
+    let background_opacity = opacity(cells, "FillBkgndTrans");
+    let solid_background = background_opacity > 0.0;
+    let fill_opacity = if solid_background {
+        foreground_opacity.min(background_opacity)
+    } else {
+        foreground_opacity
+    };
+    let key = format!("{pattern}|{foreground}|{background}|{solid_background}");
+    if let Some(id) = context.patterns.get(&key) {
+        return Some(Paint::PatternRef {
+            id: id.clone(),
+            opacity: fill_opacity,
+        });
+    }
+    if context.patterns.len() >= MAX_VSDX_PATTERNS {
+        return None;
+    }
+    let id = format!(
+        "visio-pattern-{}-{}",
+        context.page.number,
+        context.patterns.len() + 1
+    );
+    let d = distance;
+    let mut nodes = Vec::new();
+    let path = |id: String, d: String, fill: Paint, stroke: Stroke| Node::Path {
+        id,
+        d,
+        fill_rule: "nonzero".into(),
+        fill,
+        stroke,
+        transform: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+        clip_id: None,
+        meta: SourceMeta::default(),
+    };
+    if solid_background {
+        nodes.push(path(
+            format!("{id}-background"),
+            format!("M 0 0 L {d} 0 L {d} {d} L 0 {d} Z"),
+            Paint::solid(background),
+            Stroke::default(),
+        ));
+    }
+    let half = d / 2.0;
+    let mut lines = format!("M 0 {half} L {d} {half}");
+    if directions >= 2 {
+        lines.push_str(&format!(" M {half} 0 L {half} {d}"));
+    }
+    if directions >= 3 {
+        lines.push_str(&format!(" M 0 0 L {d} {d}"));
+    }
+    nodes.push(path(
+        format!("{id}-lines"),
+        lines,
+        Paint::None,
+        Stroke {
+            paint: Paint::solid(foreground),
+            width: 0.75 / 72.0,
+            line_cap: LineCap::Square,
+            ..Stroke::default()
+        },
+    ));
+    let (sin, cos) = rotation.to_radians().sin_cos();
+    context.page.patterns.push(TilingPatternDefinition {
+        id: id.clone(),
+        x: 0.0,
+        y: 0.0,
+        width: d,
+        height: d,
+        transform: [cos, sin, -sin, cos, 0.0, 0.0],
+        nodes,
+    });
+    context.patterns.insert(key, id.clone());
+    Some(Paint::PatternRef {
+        id,
+        opacity: fill_opacity,
+    })
+}
+
+/// Distinct hatch patterns defined on one page.
+const MAX_VSDX_PATTERNS: usize = 4_096;
 
 /// Prefix of the cells of `FillGradient` rows, which are kept with the
 /// shape's other cells (`FillGradient.0.GradientStopColor`) so that masters
@@ -3532,6 +3729,61 @@ mod tests {
             crate::ir::Paint::Solid { opacity, .. } => assert!((opacity - 0.75).abs() < 1e-9),
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn legacy_fill_patterns_become_gradients_and_shared_hatches() {
+        let shape = |id: u32, pattern: u32| {
+            format!(
+                r##"<Shape ID="{id}" Type="Shape"><Cell N="PinX" V="1"/><Cell N="PinY" V="1"/><Cell N="Width" V="2"/><Cell N="Height" V="1"/><Cell N="FillPattern" V="{pattern}"/><Cell N="FillForegnd" V="#112233"/><Cell N="FillBkgnd" V="#FFEEDD"/><Section N="Geometry" IX="0"><Row T="MoveTo" IX="1"><Cell N="X" V="0"/><Cell N="Y" V="0"/></Row><Row T="LineTo" IX="2"><Cell N="X" V="2"/><Cell N="Y" V="0"/></Row><Row T="LineTo" IX="3"><Cell N="X" V="0"/><Cell N="Y" V="0"/></Row></Section></Shape>"##
+            )
+        };
+        let xml = format!(
+            r#"<PageContents xmlns="urn:visio"><Shapes>{}{}{}{}</Shapes></PageContents>"#,
+            shape(1, 27),
+            shape(2, 36),
+            shape(3, 4),
+            shape(4, 4)
+        );
+        let page = render_page(
+            super::parse_page(xml.as_bytes(), 10_000, "page1.xml").unwrap(),
+            1,
+            "Main",
+            "0",
+        );
+        let fills: Vec<_> = page
+            .nodes
+            .iter()
+            .filter_map(|node| match node {
+                crate::ir::Node::Path { fill, .. } => Some(fill),
+                _ => None,
+            })
+            .collect();
+        match fills[0] {
+            crate::ir::Paint::LinearGradient(gradient) => {
+                assert!(gradient.x1 < gradient.x2 && (gradient.y1 - gradient.y2).abs() < 1e-9);
+                assert_eq!(gradient.stops[0].color, "#FFEEDD");
+                assert_eq!(gradient.stops[1].color, "#112233");
+            }
+            other => panic!("{other:?}"),
+        }
+        match fills[1] {
+            crate::ir::Paint::RadialGradient(gradient) => {
+                assert_eq!((gradient.cx, gradient.cy), (0.0, 1.0));
+                assert_eq!(gradient.stops[0].color, "#112233");
+            }
+            other => panic!("{other:?}"),
+        }
+        let (
+            crate::ir::Paint::PatternRef { id: first, .. },
+            crate::ir::Paint::PatternRef { id: second, .. },
+        ) = (fills[2], fills[3])
+        else {
+            panic!("{:?} {:?}", fills[2], fills[3]);
+        };
+        assert_eq!(first, second);
+        assert_eq!(page.patterns.len(), 1);
+        assert_eq!(page.patterns[0].nodes.len(), 2);
     }
 
     #[test]
