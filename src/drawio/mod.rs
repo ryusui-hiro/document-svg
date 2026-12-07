@@ -1869,6 +1869,31 @@ fn draw_vertex(
             meta: meta.clone(),
         });
     }
+    if name == "patternFillRect" {
+        let width = style.number("fillstrokewidth", 1.0).max(0.0);
+        let color = style
+            .color("fillstrokecolor")
+            .unwrap_or_else(|| "#CCCCCC".into());
+        for (index, hatching) in pattern_fill_lines(drawing, style).into_iter().enumerate() {
+            nodes.push(Node::Path {
+                id: format!("drawio-{}-pattern-{index}", cell.id),
+                d: hatching,
+                fill_rule: "nonzero".into(),
+                fill: Paint::None,
+                stroke: Stroke {
+                    paint: Paint::Solid {
+                        color: color.clone(),
+                        opacity: 1.0,
+                    },
+                    width,
+                    ..look.stroke.clone()
+                },
+                transform,
+                clip_id: None,
+                meta: meta.clone(),
+            });
+        }
+    }
     for (index, (part, filled)) in paths.layers.iter().enumerate() {
         nodes.push(Node::Path {
             id: format!("drawio-{}-part-{index}", cell.id),

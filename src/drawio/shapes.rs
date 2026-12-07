@@ -130,6 +130,7 @@ pub(super) fn canonical_shape(name: &str) -> Option<&'static str> {
         "mxgraph.basic.4_point_star_2" => return Some("basicFourPointStar"),
         "mxgraph.basic.wave2" => return Some("basicWave"),
         "mxgraph.basic.cone2" => return Some("basicCone"),
+        "mxgraph.basic.patternfillrect" => return Some("patternFillRect"),
         "mxgraph.arrows2.quadarrow" => return Some("quadArrow"),
         "mxgraph.arrows2.calloutarrow" => return Some("calloutArrow"),
         "mxgraph.arrows2.calloutdoublearrow" => return Some("calloutDoubleArrow"),
@@ -2319,6 +2320,13 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
         }
         // A cone: its apex `dx` of the way along the top, its rim the lower
         // half of an ellipse starting `dy` of the way down.
+        // A rectangle whose border is painted over the hatching that fills it,
+        // so it is filled here and stroked as a detail; `pattern_fill_lines`
+        // draws the hatching between the two.
+        "patternFillRect" => {
+            let outline = polygon_path(&[(x, y), (right, y), (right, bottom), (x, bottom)]);
+            Paths::fill_only(outline.clone(), vec![outline])
+        }
         "basicCone" => {
             let apex = x + width * style.number("dx", 0.5);
             let rim = y + height * style.number("dy", 0.9).clamp(0.0, 1.0);
@@ -3928,5 +3936,78 @@ pub(super) fn inset_size(style: &Style, width: f64, fraction: f64, max_fraction:
         style.number("size", 20.0).clamp(0.0, limit)
     } else {
         (width * style.number("size", fraction)).clamp(0.0, limit)
+    }
+}
+
+/// The hatching `mxgraph.basic.patternFillRect` lays over its fill, one path a
+/// direction: `fillStyle` picks `hor`, `vert`, `grid`, `diag`, `diagRev` or
+/// `diagGrid`, and `step` the spacing, which draw.io stretches by 1.41 along
+/// a diagonal so that the lines stay `step` apart.
+pub(super) fn pattern_fill_lines(rect: Rect, style: &Style) -> Vec<String> {
+    let Rect {
+        x,
+        y,
+        width,
+        height,
+    } = rect;
+    let step = style.number("step", 5.0);
+    if step <= 0.0 || width <= 0.0 || height <= 0.0 {
+        return Vec::new();
+    }
+    let lines = |segments: Vec<((f64, f64), (f64, f64))>| {
+        segments
+            .into_iter()
+            .map(|(from, to)| format!("M {} {} L {} {}", n(from.0), n(from.1), n(to.0), n(to.1)))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let offsets = |span: f64, spacing: f64| {
+        let count = (span / spacing + 1e-9).floor() as usize;
+        (0..=count).map(move |k| k as f64 * spacing)
+    };
+    let vertical = || {
+        lines(
+            offsets(width, step)
+                .map(|dx| ((x + dx, y), (x + dx, y + height)))
+                .collect(),
+        )
+    };
+    let horizontal = || {
+        lines(
+            offsets(height, step)
+                .map(|dy| ((x, y + dy), (x + width, y + dy)))
+                .collect(),
+        )
+    };
+    // Lines across the box at 45°, each starting on the left or bottom edge
+    // and ending on the top or right one; `mirror` flips them left to right.
+    let diagonal = |mirror: bool| {
+        let flip = |px: f64| if mirror { 2.0 * x + width - px } else { px };
+        lines(
+            offsets(width + height, step * 1.41)
+                .map(|c| {
+                    let from = if c <= height {
+                        (x, y + c)
+                    } else {
+                        (x + c - height, y + height)
+                    };
+                    let to = if c <= width {
+                        (x + c, y)
+                    } else {
+                        (x + width, y + c - width)
+                    };
+                    ((flip(from.0), from.1), (flip(to.0), to.1))
+                })
+                .collect(),
+        )
+    };
+    match style.get("fillstyle").unwrap_or("none") {
+        "hor" => vec![horizontal()],
+        "vert" => vec![vertical()],
+        "grid" => vec![vertical(), horizontal()],
+        "diag" => vec![diagonal(false)],
+        "diagRev" => vec![diagonal(true)],
+        "diagGrid" => vec![diagonal(false), diagonal(true)],
+        _ => Vec::new(),
     }
 }

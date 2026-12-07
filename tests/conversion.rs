@@ -11230,6 +11230,47 @@ fn draws_a_polygon_a_style_spells_out_and_the_shapes_beside_it() {
 /// under their `mxgraph.basic.` names: the short names are not registered, so
 /// draw.io itself shows a rectangle for them and they stay placeholders here.
 #[test]
+fn hatches_drawio_pattern_filled_rectangles_under_their_border() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("pattern.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Pattern"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="diag" style="shape=mxgraph.basic.patternFillRect;fillStyle=diagRev;step=20;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="100" height="60" as="geometry"/></mxCell>
+<mxCell id="grid" style="shape=mxgraph.basic.patternFillRect;fillStyle=grid;step=20;fillStrokeWidth=0.2;fillStrokeColor=#dddddd;strokeColor=#6c8ebf;html=1;" vertex="1" parent="1"><mxGeometry x="200" y="0" width="100" height="60" as="geometry"/></mxCell>
+<mxCell id="bare" style="shape=mxgraph.basic.patternFillRect;html=1;" vertex="1" parent="1"><mxGeometry x="400" y="0" width="100" height="60" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    // Diagonals 20 × 1.41 apart, mirrored for `diagRev`, as draw.io draws them.
+    assert!(
+        svg.contains(
+            r##"id="drawio-diag-pattern-0" d="M 100 0 L 100 0 M 100 28.2 L 71.8 0 M 100 56.4 L 43.6 0 M 75.4 60 L 15.4 0 M 47.2 60 L 0 12.8 M 19 60 L 0 41" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#CCCCCC""##
+        ),
+        "{svg}"
+    );
+    assert!(
+        svg.contains(r#"id="drawio-grid-pattern-1" d="M 200 0 L 300 0 M 200 20 L 300 20 M 200 40 L 300 40 M 200 60 L 300 60""#),
+        "{svg}"
+    );
+    assert!(
+        svg.contains(r##"stroke="#DDDDDD" stroke-opacity="1" stroke-width="0.2""##),
+        "{svg}"
+    );
+    // The border goes over the hatching, which runs along its edges.
+    let hatching = svg.find(r#"id="drawio-grid-pattern-1""#).unwrap();
+    let border = svg.find(r#"id="drawio-grid-detail-0""#).unwrap();
+    assert!(hatching < border, "{svg}");
+    // Without a fill style there is nothing to hatch.
+    assert!(!svg.contains("drawio-bare-pattern"), "{svg}");
+}
+
+#[test]
 fn draws_unregistered_bare_drawio_shape_names_as_rectangles() {
     let temporary = TempDir::new().unwrap();
     let input = temporary.path().join("bare.drawio");
