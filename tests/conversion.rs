@@ -11263,6 +11263,36 @@ fn draws_the_drawio_basic_smiley_and_isometric_cube_as_draw_io_does() {
     }
 }
 
+/// The older arrows library is a set of stencils, drawn as draw.io draws them:
+/// a chevron is notched at its tail, and a striped arrow's two stripes are
+/// painted after its body. The paths are draw.io's own at 200 × 60.
+#[test]
+fn draws_the_drawio_arrows_library_stencils() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("arrows.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Arrows"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="chev" style="shape=mxgraph.arrows.chevron_arrow;html=1;" vertex="1" parent="1"><mxGeometry x="3200" y="200" width="200" height="60" as="geometry"/></mxCell>
+<mxCell id="stripe" style="shape=mxgraph.arrows.striped_arrow;html=1;" vertex="1" parent="1"><mxGeometry x="7400" y="200" width="200" height="60" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    for part in [
+        r#"id="drawio-chev" d="M 3262.5 230 L 3200 200 L 3337.5 200 L 3400 230 L 3337.5 260 L 3200 260 Z""#,
+        r#"id="drawio-stripe" d="M 7449.23 217.143 L 7521.026 217.143 L 7521.026 200 L 7600 230 L 7521.026 260 L 7521.026 242.857 L 7449.23 242.857 Z""#,
+        r#"id="drawio-stripe-part-0" d="M 7416.41 217.143 H 7441.026 V 242.857 H 7416.41 Z""#,
+        r#"id="drawio-stripe-part-1" d="M 7400 217.143 H 7408.206 V 242.857 H 7400 Z""#,
+    ] {
+        assert!(svg.contains(part), "{part}\n{svg}");
+    }
+}
+
 #[test]
 fn hatches_drawio_pattern_filled_rectangles_under_their_border() {
     let temporary = TempDir::new().unwrap();
