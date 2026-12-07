@@ -109,6 +109,10 @@ cargo run --bin docsvg -- reverse /tmp/out/page-0001.svg --output /tmp/page.png<
 python3 scripts/make_samples.py
 python3 scripts/build-site.py
 python3 -m http.server 4173 --directory site</code></pre></div>
+<p>如果修改了 SVG 写出部分，请与 <code>main</code> 的构建比较输出：对每个样例和两个生成的大文件给出大小、gzip 后大小、耗时和渲染像素差异。本应外观不变的修改，不应出现差异像素。</p>
+<div class="code-block"><span class="lang-tag">bash</span><pre><code>cargo build --release --example svg_pixel_diff
+python3 scripts/benchmark-svg-output.py --before ../main/target/release/docsvg --after target/release/docsvg \
+    --pixel-diff target/release/examples/svg_pixel_diff --markdown</code></pre></div>
 <div class="callout">执行 <code>cargo package</code> 之后，在下一次 <code>cargo test</code> 之前请删除 <code>target/package</code> 并运行 <code>cargo clean -p document-svg</code>，否则测试会针对过时的构建运行。</div>
 <h2 id="bindings">绑定</h2>
 <p>绑定中不包含任何解析逻辑。修改选项或报告通常需要改四处：Rust 中的 <code>ConvertOptions</code>；<code>bindings/python/src/lib.rs</code> 和 <code>bindings/node/src/lib.rs</code> 中的选项映射；<code>bindings/node/index.d.ts</code> 中的 Node.js 类型定义和 <code>bindings/python/python/document_svg/__init__.py</code> 中的 Python 封装；以及<a href="reference.html">开发者参考</a>，它由 <code>scripts/build-site.py</code> 根据 <code>content.json</code> 生成。</p>

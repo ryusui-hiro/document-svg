@@ -1566,3 +1566,102 @@ mod tests {
         assert!(svg.contains("A &lt; B &amp; C"));
     }
 }
+
+#[cfg(test)]
+mod writer_benchmark {
+    use super::*;
+    use crate::ir::{IDENTITY, Node, Page, SourceMeta, TextRun};
+
+    /// A page as heavy as a dense PDF or worksheet: text runs with a position
+    /// per glyph, stroked and filled paths in converter spelling, and groups.
+    fn heavy_page() -> Page {
+        let mut page = Page::new(1, 612.0, 792.0, "pdf");
+        for index in 0..4000 {
+            let y = 20.0 + (index % 60) as f64 * 12.4;
+            let text = format!(
+                "Line {index}: quarterly figure {} units, variance",
+                index * 13
+            );
+            let offsets = (0..text.chars().count())
+                .map(|glyph| glyph as f64 * 5.2817 + 0.0001 * index as f64)
+                .collect();
+            page.nodes.push(Node::Text {
+                id: format!("pdf-text-1-{index}"),
+                x: 0.0,
+                y: 0.0,
+                runs: vec![TextRun {
+                    text,
+                    font_size: 9.5,
+                    glyph_x_offsets: offsets,
+                    ..TextRun::default()
+                }],
+                anchor: TextAnchor::Start,
+                transform: [1.0, 0.0, 0.0, 1.0, 40.0, y],
+                opacity: 1.0,
+                stroke: Stroke::default(),
+                clip_id: None,
+                meta: SourceMeta {
+                    kind: "text".into(),
+                    source_id: "page:1:font:F1".into(),
+                    semantic_role: "text".into(),
+                    ..SourceMeta::default()
+                },
+            });
+        }
+        let mut group = Vec::new();
+        for index in 0..8000 {
+            let x = (index % 40) as f64 * 15.25;
+            let y = (index / 40) as f64 * 3.5;
+            group.push(Node::Path {
+                id: format!("cell-border-{index}"),
+                d: format!(
+                    "M {x} {y} L {} {y} L {} {} L {x} {} Z",
+                    x + 15.25,
+                    x + 15.25,
+                    y + 3.5,
+                    y + 3.5
+                ),
+                fill_rule: "nonzero".into(),
+                fill: Paint::solid("#F4F4F4"),
+                stroke: Stroke {
+                    paint: Paint::solid("#D5DDE5"),
+                    width: 0.5,
+                    miter_limit: 10.0,
+                    ..Stroke::default()
+                },
+                transform: IDENTITY,
+                clip_id: None,
+                meta: SourceMeta {
+                    kind: "cell-border".into(),
+                    source_id: format!("A{index}"),
+                    ..SourceMeta::default()
+                },
+            });
+        }
+        page.nodes.push(Node::Group {
+            id: "grid".into(),
+            nodes: group,
+            transform: [1.0, 0.0, 0.0, 1.0, 0.0, -30.0],
+            opacity: 1.0,
+            clip_id: None,
+            meta: SourceMeta::default(),
+        });
+        page
+    }
+
+    #[test]
+    #[ignore = "benchmark: cargo test --release --lib writer_benchmark -- --ignored --nocapture"]
+    fn time_the_writer_on_a_heavy_page() {
+        let page = heavy_page();
+        let mut best = f64::INFINITY;
+        let mut bytes = 0;
+        for _ in 0..7 {
+            let mut output = Vec::with_capacity(8 << 20);
+            let started = std::time::Instant::now();
+            write_page(&page, &mut output, SvgOptions::default()).unwrap();
+            best = best.min(started.elapsed().as_secs_f64());
+            bytes = output.len();
+        }
+        println!("writer: {:.2} ms for {bytes} bytes", best * 1000.0);
+    }
+}

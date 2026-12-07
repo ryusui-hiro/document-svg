@@ -32,7 +32,7 @@ docsvg formats "visio" --lang ja
 |---|---|
 | `--jobs 4` | PDF 页数很多。同时转换这么多页；其他格式逐页转换。 |
 | `--max-pages 20` | 只需要前几页，例如用于缩略图。 |
-| `--precision 2` | 希望文件更小。坐标保留 2 位小数，而不是 5 位。 |
+| `--precision 2` | 希望文件更小。页面上的位置保留 2 位小数，而不是 5 位。在放大绘制的组内会多保留位数，在缩小绘制的组内会少保留，因此绘制位置同样精确。 |
 | `--no-metadata` | 不希望在每个 SVG 中保存源文件名和转换器版本。 |
 | `--svgz` | 需要 gzip 压缩的 `page-NNNN.svgz` 文件，大小约为三分之一。 |
 | `--json` | 由脚本读取结果。完整报告既输出到标准输出，也写入 `conversion.json`。 |
@@ -106,6 +106,8 @@ cat input.svg | docsvg transform - --output - --minify > out.svg
 ```
 
 除输出名称外不带任何选项时，`transform` 只在 SVG 和 SVGZ 之间转换，SVG 本身逐字节保持不变。
+
+`docsvg` 写出的页面本身已经很紧凑，所以 `--minify` 主要去掉的是缩进。路径数据用绘制相同图形的最短命令写出：相对或绝对坐标取较短者，水平和垂直线写成 `H` 和 `V`，不重复相同的命令字母。`stroke-width="1"`、`fill-opacity="1"` 这类默认值属性以及不起作用的 transform 不会写出。一段文字的字形位置合并为一个 `x` 列表。渲染结果相同，文字仍可选中，id、`data-*` 属性、图层和嵌入的 draw.io 源都会保留。`transform` 不会对其他程序生成的 SVG 采用这种写法：其路径数据只会因 `--precision` 和 `--clean-paths` 而改变。
 
 ## 在其他工具中使用 {#integrations}
 

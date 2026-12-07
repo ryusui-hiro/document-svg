@@ -145,6 +145,14 @@ python3 scripts/build-site.py
 python3 -m http.server 4173 --directory site
 ```
 
+If you changed the SVG writer, compare its output with a build of `main`: sizes, gzip sizes, time and rendered pixels for every sample and two large generated files. Pages that are meant to look the same should show no differing pixels.
+
+```bash
+cargo build --release --example svg_pixel_diff
+python3 scripts/benchmark-svg-output.py --before ../main/target/release/docsvg --after target/release/docsvg \
+    --pixel-diff target/release/examples/svg_pixel_diff --markdown
+```
+
 > After `cargo package`, delete `target/package` and run `cargo clean -p document-svg` before the next `cargo test`, or the tests run against a stale build.
 
 ## Bindings {#bindings}

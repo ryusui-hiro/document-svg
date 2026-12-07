@@ -109,6 +109,10 @@ cargo run --bin docsvg -- reverse /tmp/out/page-0001.svg --output /tmp/page.png<
 python3 scripts/make_samples.py
 python3 scripts/build-site.py
 python3 -m http.server 4173 --directory site</code></pre></div>
+<p>SVG の書き出し処理を変えたときは、<code>main</code> のビルドと出力を比べてください。すべてのサンプルと生成した大きなファイル 2 つについて、サイズ、gzip 後のサイズ、時間、描画したピクセルの差が出ます。見た目を変えないはずの変更なら、差のあるピクセルは 0 のはずです。</p>
+<div class="code-block"><span class="lang-tag">bash</span><pre><code>cargo build --release --example svg_pixel_diff
+python3 scripts/benchmark-svg-output.py --before ../main/target/release/docsvg --after target/release/docsvg \
+    --pixel-diff target/release/examples/svg_pixel_diff --markdown</code></pre></div>
 <div class="callout"><code>cargo package</code> を実行したあとは、次の <code>cargo test</code> の前に <code>target/package</code> を削除して <code>cargo clean -p document-svg</code> を実行してください。そうしないと、古いビルドに対してテストが動きます。</div>
 <h2 id="bindings">バインディング</h2>
 <p>バインディングには解析の処理が入っていません。オプションやレポートを変えるときは、たいてい 4 か所を直します。Rust の <code>ConvertOptions</code>、<code>bindings/python/src/lib.rs</code> と <code>bindings/node/src/lib.rs</code> のオプションの対応付け、<code>bindings/node/index.d.ts</code> の Node.js の型定義と <code>bindings/python/python/document_svg/__init__.py</code> の Python のラッパー、そして<a href="reference.html">開発者向けリファレンス</a>です。リファレンスは <code>scripts/build-site.py</code> が <code>content.json</code> から生成します。</p>

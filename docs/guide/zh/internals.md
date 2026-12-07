@@ -145,6 +145,14 @@ python3 scripts/build-site.py
 python3 -m http.server 4173 --directory site
 ```
 
+如果修改了 SVG 写出部分，请与 `main` 的构建比较输出：对每个样例和两个生成的大文件给出大小、gzip 后大小、耗时和渲染像素差异。本应外观不变的修改，不应出现差异像素。
+
+```bash
+cargo build --release --example svg_pixel_diff
+python3 scripts/benchmark-svg-output.py --before ../main/target/release/docsvg --after target/release/docsvg \
+    --pixel-diff target/release/examples/svg_pixel_diff --markdown
+```
+
 > 执行 `cargo package` 之后，在下一次 `cargo test` 之前请删除 `target/package` 并运行 `cargo clean -p document-svg`，否则测试会针对过时的构建运行。
 
 ## 绑定 {#bindings}

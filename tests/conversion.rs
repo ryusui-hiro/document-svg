@@ -10272,7 +10272,7 @@ fn attaches_connectors_to_the_outline_the_perimeter_names() {
         .unwrap();
     // The triangle points right, so the line starts at its tip, not at the
     // right edge of its bounding box at the centre height.
-    assert!(common::absolute(&edge).contains("M 100 50 L"), "{edge}");
+    assert!(common::absolute(edge).contains("M 100 50 L"), "{edge}");
 }
 
 #[test]

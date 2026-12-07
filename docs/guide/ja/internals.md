@@ -145,6 +145,14 @@ python3 scripts/build-site.py
 python3 -m http.server 4173 --directory site
 ```
 
+SVG の書き出し処理を変えたときは、`main` のビルドと出力を比べてください。すべてのサンプルと生成した大きなファイル 2 つについて、サイズ、gzip 後のサイズ、時間、描画したピクセルの差が出ます。見た目を変えないはずの変更なら、差のあるピクセルは 0 のはずです。
+
+```bash
+cargo build --release --example svg_pixel_diff
+python3 scripts/benchmark-svg-output.py --before ../main/target/release/docsvg --after target/release/docsvg \
+    --pixel-diff target/release/examples/svg_pixel_diff --markdown
+```
+
 > `cargo package` を実行したあとは、次の `cargo test` の前に `target/package` を削除して `cargo clean -p document-svg` を実行してください。そうしないと、古いビルドに対してテストが動きます。
 
 ## バインディング {#bindings}

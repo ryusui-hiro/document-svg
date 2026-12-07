@@ -32,7 +32,7 @@ docsvg formats "visio" --lang ja
 |---|---|
 | `--jobs 4` | A PDF has many pages. Converts that many pages at once; other formats are converted page by page. |
 | `--max-pages 20` | You only need the first pages, for example for a thumbnail. |
-| `--precision 2` | You want smaller files. Coordinates keep 2 decimal places instead of 5. |
+| `--precision 2` | You want smaller files. Positions on the page keep 2 decimal places instead of 5. Inside a group that is drawn enlarged or reduced, numbers keep more or fewer places to match, so what is drawn is just as exact. |
 | `--no-metadata` | You do not want the source file name and converter version stored in each SVG. |
 | `--svgz` | You want gzip-compressed `page-NNNN.svgz` files, about a third of the size. |
 | `--json` | A script reads the result. The full report is printed to standard output as well as written to `conversion.json`. |
@@ -106,6 +106,8 @@ cat input.svg | docsvg transform - --output - --minify > out.svg
 ```
 
 With no option other than the output name, `transform` only switches between SVG and SVGZ and leaves the SVG itself byte for byte the same.
+
+Pages that `docsvg` writes are already compact, so `--minify` mostly removes indentation. Path data is written with the shortest commands that draw the same thing: relative or absolute, whichever is shorter, `H` and `V` for straight lines, and no repeated command letters. Default attributes such as `stroke-width="1"` or `fill-opacity="1"` and transforms that change nothing are left out. The glyph positions of a text run share one `x` list. The pages render the same, text stays selectable, and ids, `data-*` attributes, layers and an embedded draw.io source are kept. `transform` does not apply this to SVG made by other programs: their path data changes only as `--precision` and `--clean-paths` change it.
 
 ## Use it from other tools {#integrations}
 

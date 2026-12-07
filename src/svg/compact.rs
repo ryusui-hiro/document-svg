@@ -2,8 +2,8 @@
 //!
 //! Everything here changes how a value is written, never what it means:
 //! numbers are rounded to the precision the caller asked for and no further,
-//! colours keep their RGB value, and path data keeps every segment, in order,
-//! with the same command kind. Bigger rewrites that change the document's
+//! and path data keeps every segment, in order, with the same command kind
+//! (a line parallel to an axis becomes `H` or `V`, which is still a line). Bigger rewrites that change the document's
 //! structure (shared definitions, classes) do not belong here.
 
 use crate::ir::Matrix;
@@ -56,7 +56,7 @@ fn push_large(out: &mut String, value: f64, precision: usize) {
 
 fn push_steps(out: &mut String, steps: i64, mut precision: usize, compact: bool) {
     let mut magnitude = steps.unsigned_abs();
-    while precision > 0 && magnitude % 10 == 0 {
+    while precision > 0 && magnitude.is_multiple_of(10) {
         magnitude /= 10;
         precision -= 1;
     }
@@ -180,71 +180,6 @@ pub(crate) fn transform(matrix: Matrix, precision: usize) -> Option<String> {
     }
     out.push(')');
     Some(out)
-}
-
-/// Shortest spelling of a `#RRGGBB` or `#RGB` colour: lower case, three
-/// digits when that loses nothing, or a colour keyword when one is shorter.
-/// Anything else (`none`, `url(...)`, `rgb(...)`, keywords) is returned as is.
-pub(crate) fn color(value: &str) -> std::borrow::Cow<'_, str> {
-    use std::borrow::Cow;
-    let bytes = value.as_bytes();
-    let hex = match bytes {
-        [b'#', rest @ ..] if rest.iter().all(u8::is_ascii_hexdigit) => rest,
-        _ => return Cow::Borrowed(value),
-    };
-    let rgb = match hex.len() {
-        6 => u32::from_str_radix(&value[1..], 16).ok(),
-        3 => u32::from_str_radix(&value[1..], 16).ok().map(|short| {
-            let (r, g, b) = ((short >> 8) & 0xf, (short >> 4) & 0xf, short & 0xf);
-            (r * 0x11) << 16 | (g * 0x11) << 8 | (b * 0x11)
-        }),
-        _ => None,
-    };
-    let Some(rgb) = rgb else {
-        return Cow::Borrowed(value);
-    };
-    // Only keywords that are shorter than the hex form, and that every
-    // reader in this crate (svg::color::parse_color) also understands.
-    let keyword = match rgb {
-        0xff0000 => Some("red"),
-        0x000080 => Some("navy"),
-        0x808080 => Some("gray"),
-        0x008080 => Some("teal"),
-        0x800000 => Some("maroon"),
-        0x008000 => Some("green"),
-        0x808000 => Some("olive"),
-        0x800080 => Some("purple"),
-        0xc0c0c0 => Some("silver"),
-        0xffd700 => Some("gold"),
-        0xffc0cb => Some("pink"),
-        0xa52a2a => Some("brown"),
-        0xffa500 => Some("orange"),
-        _ => None,
-    };
-    if let Some(keyword) = keyword {
-        return Cow::Borrowed(keyword);
-    }
-    let digits = b"0123456789abcdef";
-    let nibble = |shift: u32| digits[((rgb >> shift) & 0xf) as usize] as char;
-    let shortenable = (rgb >> 20) & 0xf == (rgb >> 16) & 0xf
-        && (rgb >> 12) & 0xf == (rgb >> 8) & 0xf
-        && (rgb >> 4) & 0xf == rgb & 0xf;
-    let mut out = String::with_capacity(7);
-    out.push('#');
-    if shortenable {
-        out.push(nibble(16));
-        out.push(nibble(8));
-        out.push(nibble(0));
-    } else {
-        for shift in [20, 16, 12, 8, 4, 0] {
-            out.push(nibble(shift));
-        }
-    }
-    if out == value {
-        Cow::Borrowed(value)
-    } else {
-        Cow::Owned(out)
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -734,21 +669,6 @@ mod tests {
         assert_eq!(number(f64::NAN, 3, true), "0");
         assert_eq!(number(1e300, 2, true).len(), 301);
         assert_eq!(number(792.0, 5, false), "792");
-    }
-
-    #[test]
-    fn colours_take_their_shortest_spelling() {
-        assert_eq!(color("#FFFFFF"), "#fff");
-        assert_eq!(color("#304FFF"), "#304fff");
-        assert_eq!(color("#FF0000"), "red");
-        assert_eq!(color("#808080"), "gray");
-        assert_eq!(color("#abc"), "#abc");
-        assert_eq!(color("#ABC"), "#abc");
-        assert_eq!(color("#00ff00"), "#0f0");
-        assert_eq!(color("none"), "none");
-        assert_eq!(color("url(#g)"), "url(#g)");
-        assert_eq!(color("#12345"), "#12345");
-        assert!(matches!(color("#123456"), std::borrow::Cow::Borrowed(_)));
     }
 
     #[test]
