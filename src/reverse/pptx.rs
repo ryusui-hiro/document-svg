@@ -18,8 +18,9 @@ use super::{
 use crate::error::Result;
 
 /// Where the first baseline sits below the top of a text box, as a fraction
-/// of the font size, with PowerPoint's single line spacing and no insets.
-const BASELINE_OFFSET: f64 = 0.88;
+/// of the font size, with single line spacing and no insets: LibreOffice's
+/// layout, which docsvg's PPTX reader follows.
+const BASELINE_OFFSET: f64 = 1.0;
 /// The height of one single-spaced line, as a fraction of the font size.
 const LINE_HEIGHT: f64 = 1.2;
 
@@ -232,11 +233,18 @@ impl Slide<'_, '_> {
         let last_size = text.lines.last().map_or(size, TextLine::max_size);
         let height = pitch * (text.lines.len() - 1) as f64 + last_size * LINE_HEIGHT;
         let left = match first.anchor {
-            Anchor::Start => -size * 0.1,
+            Anchor::Start => 0.0,
             Anchor::Middle => -width / 2.0,
-            Anchor::End => -width + size * 0.1,
+            Anchor::End => -width,
         };
-        let top = -first.max_size() * BASELINE_OFFSET;
+        // An exact line spacing moves the first baseline with it: the
+        // difference from a single line comes off the top of the line.
+        let first_size = first.max_size();
+        let top = if text.lines.len() > 1 {
+            -(pitch - first_size * (LINE_HEIGHT - BASELINE_OFFSET))
+        } else {
+            -first_size * BASELINE_OFFSET
+        };
         let (sin, cos) = text.rotation.to_radians().sin_cos();
         let local_center = (left + width / 2.0, top + height / 2.0);
         let center = super::scene::Point {

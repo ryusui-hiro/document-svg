@@ -2004,6 +2004,8 @@ fn parse_master_text_styles(
     let mut buffer = Vec::new();
     let mut section = String::new();
     let mut current = None::<(usize, PptxTextStyle)>;
+    // Which of `lnSpc`, `spcBef` or `spcAft` the next `spcPct`/`spcPts` is in.
+    let mut spacing_parent = String::new();
     let mut events = 0usize;
     loop {
         events += 1;
@@ -2017,15 +2019,25 @@ fn parse_master_text_styles(
                 let name = String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
                 match name.as_str() {
                     "titleStyle" | "bodyStyle" | "otherStyle" => section.clone_from(&name),
-                    _ => apply_master_text_style_event(&start, &name, theme, &mut current),
+                    "lnSpc" | "spcBef" | "spcAft" => spacing_parent.clone_from(&name),
+                    _ => apply_master_text_style_event(
+                        &start,
+                        &name,
+                        theme,
+                        &spacing_parent,
+                        &mut current,
+                    ),
                 }
             }
             Event::Empty(start) => {
                 let name = String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
-                apply_master_text_style_event(&start, &name, theme, &mut current);
+                apply_master_text_style_event(&start, &name, theme, &spacing_parent, &mut current);
             }
             Event::End(end) => {
                 let name = String::from_utf8_lossy(local_name(end.name().as_ref())).into_owned();
+                if matches!(name.as_str(), "lnSpc" | "spcBef" | "spcAft") {
+                    spacing_parent.clear();
+                }
                 if text_level(&name).is_some()
                     && let Some((level, style)) = current.take()
                 {
@@ -2054,6 +2066,7 @@ fn apply_master_text_style_event(
     start: &quick_xml::events::BytesStart<'_>,
     name: &str,
     theme: &Theme,
+    spacing_parent: &str,
     current: &mut Option<(usize, PptxTextStyle)>,
 ) {
     if let Some(level) = text_level(name) {
@@ -2106,8 +2119,29 @@ fn apply_master_text_style_event(
         }
         "buChar" => style.bullet = attribute(start, b"char").unwrap_or_default(),
         "buNone" => style.bullet.clear(),
+        "spcPct" | "spcPts" => {
+            if let Some(spacing) = parse_spacing(start, name) {
+                match spacing_parent {
+                    "lnSpc" => style.line_spacing = Some(spacing),
+                    "spcBef" => style.space_before = Some(spacing),
+                    "spcAft" => style.space_after = Some(spacing),
+                    _ => {}
+                }
+            }
+        }
         _ => {}
     }
+}
+
+/// `<a:spcPct val>` in thousandths of a percent, or `<a:spcPts val>` in
+/// hundredths of a point.
+fn parse_spacing(start: &quick_xml::events::BytesStart<'_>, name: &str) -> Option<PptxSpacing> {
+    let value = attribute(start, b"val")?.parse::<f64>().ok()?;
+    Some(if name == "spcPct" {
+        PptxSpacing::Percent((value / 100_000.0).clamp(0.0, 100.0))
+    } else {
+        PptxSpacing::Points((value / 100.0).clamp(0.0, 1_584.0))
+    })
 }
 
 fn text_level(name: &str) -> Option<usize> {
@@ -2297,6 +2331,37 @@ struct Paragraph {
     /// `indent`: the first line's offset from `marL`. Negative for the hanging
     /// indent that puts a bullet to the left of its text.
     indent: Option<f64>,
+    /// `<a:lnSpc>`: the height of each line.
+    line_spacing: Option<PptxSpacing>,
+    /// `<a:spcBef>` and `<a:spcAft>`: the room before and after the paragraph.
+    space_before: Option<PptxSpacing>,
+    space_after: Option<PptxSpacing>,
+    /// `<a:endParaRPr sz>`: the size an empty paragraph's line is set in.
+    end_font_size: Option<f64>,
+}
+
+/// A DrawingML spacing value: a share of single line spacing (`spcPct`) or
+/// a fixed number of points (`spcPts`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum PptxSpacing {
+    Percent(f64),
+    Points(f64),
+}
+
+/// Where a single-spaced line's baseline sits below its top, and how tall
+/// the line is, as fractions of the font size. These are the metrics
+/// LibreOffice lays PowerPoint text out with.
+const PPTX_LINE_ASCENT: f64 = 1.0;
+const PPTX_LINE_HEIGHT: f64 = 1.2;
+
+impl PptxSpacing {
+    /// The height of a line set in `size` points.
+    fn line_height(self, size: f64) -> f64 {
+        match self {
+            Self::Percent(share) => size * PPTX_LINE_HEIGHT * share,
+            Self::Points(points) => points,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -2309,6 +2374,9 @@ struct PptxTextStyle {
     alignment: Option<TextAnchor>,
     margin_left: f64,
     bullet: String,
+    line_spacing: Option<PptxSpacing>,
+    space_before: Option<PptxSpacing>,
+    space_after: Option<PptxSpacing>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -3605,6 +3673,29 @@ fn apply_start(
                 paragraph.bullet = Some(String::new());
             }
         }
+        "spcPct" | "spcPts" if stack.iter().any(|item| item == "pPr") => {
+            if let Some(paragraph) = current_paragraph
+                && let Some(spacing) = parse_spacing(start, name)
+            {
+                match stack
+                    .iter()
+                    .rev()
+                    .find(|item| matches!(item.as_str(), "lnSpc" | "spcBef" | "spcAft"))
+                {
+                    Some(parent) if parent == "lnSpc" => paragraph.line_spacing = Some(spacing),
+                    Some(parent) if parent == "spcBef" => paragraph.space_before = Some(spacing),
+                    Some(parent) if parent == "spcAft" => paragraph.space_after = Some(spacing),
+                    _ => {}
+                }
+            }
+        }
+        "endParaRPr" => {
+            if let Some(paragraph) = current_paragraph
+                && let Some(size) = attribute(start, b"sz").and_then(|v| v.parse::<f64>().ok())
+            {
+                paragraph.end_font_size = Some(size / 100.0);
+            }
+        }
         "hlinkClick" => {
             if let Some(run) = current_run {
                 run.fill = Paint::solid(theme.color("hlink"));
@@ -4868,16 +4959,6 @@ fn append_shape(
             meta: meta.clone(),
         });
     }
-    let first_level = shape
-        .paragraphs
-        .first()
-        .map_or(0, |paragraph| paragraph.level);
-    let first_style = text_styles.style(&shape.placeholder_key, first_level);
-    let estimated_first_font = if first_style.font_size > 0.0 {
-        first_style.font_size
-    } else {
-        12.0
-    };
     let text_x = shape.text_x.unwrap_or(shape.x);
     let text_y = shape.text_y.unwrap_or(shape.y);
     let text_width = shape.text_width.unwrap_or(shape.width).max(1.0);
@@ -4894,32 +4975,43 @@ fn append_shape(
     let right_inset = shape.text_margin_right.unwrap_or(5.0);
     let top_inset = shape.text_margin_top.unwrap_or(6.0);
     let bottom_inset = shape.text_margin_bottom.unwrap_or(3.6);
-    let mut y = match shape.vertical_anchor.as_str() {
-        "ctr" => {
-            text_y + top_inset + (text_height - top_inset - bottom_inset) / 2.0
-                - estimated_first_font * 0.45
-        }
-        "b" => text_y + text_height - bottom_inset - estimated_first_font * 1.2,
-        _ => text_y + top_inset,
-    };
-    let mut first_text_line = true;
-    let mut text_node_index = 0usize;
-    let mut text_meta = meta.clone();
-    text_meta.outer_shadow.clone_from(&shape.text_outer_shadow);
-    text_meta.glow.clone_from(&shape.text_glow);
+    // First lay every line out from the top of the text, then move the
+    // block to where the body's vertical anchor puts it.
+    struct LaidOutParagraph {
+        index: usize,
+        anchor: TextAnchor,
+        margin_left: f64,
+        indent: f64,
+        bullet: String,
+        style: PptxTextStyle,
+        lines: Vec<(Vec<TextRun>, f64, f64)>,
+    }
+    let mut laid_out = Vec::<LaidOutParagraph>::new();
+    let mut block_height = 0.0f64;
     for (paragraph_index, mut paragraph) in shape.paragraphs.drain(..).enumerate() {
+        let style = text_styles.style(&shape.placeholder_key, paragraph.level);
+        let line_spacing = paragraph.line_spacing.or(style.line_spacing);
+        let style_size = if style.font_size > 0.0 {
+            style.font_size
+        } else {
+            12.0
+        };
+        let spacing = |value: Option<PptxSpacing>, size: f64| {
+            value.map_or(0.0, |spacing| spacing.line_height(size))
+        };
         if paragraph.runs.is_empty() {
-            y += 14.0;
+            let size = paragraph.end_font_size.unwrap_or(style_size).max(1.0);
+            if paragraph_index > 0 {
+                block_height += spacing(paragraph.space_before.or(style.space_before), size);
+            }
+            block_height +=
+                line_spacing.map_or(size * PPTX_LINE_HEIGHT, |spacing| spacing.line_height(size));
+            block_height += spacing(paragraph.space_after.or(style.space_after), size);
             continue;
         }
-        let style = text_styles.style(&shape.placeholder_key, paragraph.level);
         for run in &mut paragraph.runs {
             if run.font_size <= 0.0 {
-                run.font_size = if style.font_size > 0.0 {
-                    style.font_size
-                } else {
-                    12.0
-                };
+                run.font_size = style_size;
             }
             if run.font_family.is_empty() {
                 run.font_family = if style.font_family.is_empty() {
@@ -4955,19 +5047,65 @@ fn append_shape(
                 .sum::<f64>();
             available_width = available_width.max(natural_width);
         }
-        let lines = wrap_pptx_runs(&paragraph.runs, available_width);
-        for (line_index, runs) in lines.into_iter().enumerate() {
+        let mut lines = Vec::new();
+        for (line_index, runs) in wrap_pptx_runs(&paragraph.runs, available_width)
+            .into_iter()
+            .enumerate()
+        {
             let max_font = runs
                 .iter()
                 .map(|run| run.font_size)
                 .fold(0.0, f64::max)
-                .max(12.0);
-            y += if first_text_line {
-                first_text_line = false;
-                max_font * 0.8
-            } else {
-                max_font
-            };
+                .max(1.0);
+            if line_index == 0 && paragraph_index > 0 {
+                block_height += spacing(paragraph.space_before.or(style.space_before), max_font);
+            }
+            let line_height = line_spacing.map_or(max_font * PPTX_LINE_HEIGHT, |spacing| {
+                spacing.line_height(max_font)
+            });
+            // The room a line spacing adds or takes away comes off the top
+            // of the line; the descent below the baseline stays.
+            let ascent = line_height - max_font * (PPTX_LINE_HEIGHT - PPTX_LINE_ASCENT);
+            lines.push((runs, block_height + ascent, max_font));
+            block_height += line_height;
+        }
+        let last_size = lines.last().map_or(style_size, |line| line.2);
+        block_height += spacing(paragraph.space_after.or(style.space_after), last_size);
+        laid_out.push(LaidOutParagraph {
+            index: paragraph_index,
+            anchor,
+            margin_left,
+            indent: paragraph.indent.unwrap_or(0.0),
+            bullet: paragraph
+                .bullet
+                .clone()
+                .unwrap_or_else(|| style.bullet.clone()),
+            style,
+            lines,
+        });
+    }
+    let room = text_height - top_inset - bottom_inset;
+    let top = match shape.vertical_anchor.as_str() {
+        "ctr" => text_y + top_inset + (room - block_height) / 2.0,
+        "b" => text_y + text_height - bottom_inset - block_height,
+        _ => text_y + top_inset,
+    };
+    let mut text_node_index = 0usize;
+    let mut text_meta = meta.clone();
+    text_meta.outer_shadow.clone_from(&shape.text_outer_shadow);
+    text_meta.glow.clone_from(&shape.text_glow);
+    for paragraph in laid_out {
+        let LaidOutParagraph {
+            index: paragraph_index,
+            anchor,
+            margin_left,
+            indent,
+            bullet,
+            style,
+            lines,
+        } = paragraph;
+        for (line_index, (runs, baseline, max_font)) in lines.into_iter().enumerate() {
+            let y = top + baseline;
             let (x, anchor) = match anchor {
                 TextAnchor::Start => (text_x + left_inset + margin_left, TextAnchor::Start),
                 TextAnchor::Middle => (text_x + text_width / 2.0, TextAnchor::Middle),
@@ -4976,7 +5114,6 @@ fn append_shape(
                     TextAnchor::End,
                 ),
             };
-            let bullet = paragraph.bullet.as_deref().unwrap_or(&style.bullet);
             if line_index == 0 && !bullet.is_empty() && anchor == TextAnchor::Start {
                 text_node_index += 1;
                 page.nodes.push(Node::Text {
@@ -4986,12 +5123,10 @@ fn append_shape(
                         paragraph_index + 1,
                         text_node_index
                     ),
-                    x: text_x
-                        + left_inset
-                        + (margin_left + paragraph.indent.unwrap_or(0.0)).max(0.0),
+                    x: text_x + left_inset + (margin_left + indent).max(0.0),
                     y,
                     runs: vec![TextRun {
-                        text: bullet.to_owned(),
+                        text: bullet.clone(),
                         font_family: style.font_family.clone(),
                         font_size: max_font,
                         bold: style.bold,

@@ -6105,6 +6105,105 @@ fn preserves_docx_words_and_script_font_fallbacks_when_wrapping() {
     assert!(!svg.contains(">Alpha Beta G"));
 }
 
+/// The `x`, `y` and opening tag of the `<text>` whose span reads `content`.
+fn text_origin(svg: &str, content: &str) -> (f64, f64, String) {
+    let needle = format!(">{content}</tspan>");
+    let end = svg
+        .find(&needle)
+        .unwrap_or_else(|| panic!("{content} missing: {svg}"));
+    let start = svg[..end].rfind("<text ").unwrap();
+    let tag = &svg[start..svg[start..].find('>').unwrap() + start];
+    let number = |name: &str| {
+        let key = format!(" {name}=\"");
+        let at = tag.find(&key).unwrap() + key.len();
+        tag[at..at + tag[at..].find('"').unwrap()]
+            .parse::<f64>()
+            .unwrap()
+    };
+    (number("x"), number("y"), tag.to_owned())
+}
+
+#[test]
+fn lays_out_docx_exact_line_spacing_and_tab_stops() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("spacing.docx");
+    let output = temporary.path().join("out");
+    make_zip(
+        &input,
+        &[(
+            "word/document.xml",
+            r#"<w:document xmlns:w="w"><w:body><w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="480" w:lineRule="exact"/></w:pPr><w:r><w:rPr><w:sz w:val="20"/></w:rPr><w:t>Exact</w:t></w:r></w:p><w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="2880"/><w:tab w:val="right" w:pos="7200"/></w:tabs><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="exact"/></w:pPr><w:r><w:rPr><w:sz w:val="20"/></w:rPr><w:tab/></w:r><w:r><w:rPr><w:sz w:val="20"/></w:rPr><w:t>Label</w:t></w:r><w:r><w:rPr><w:sz w:val="20"/></w:rPr><w:tab/></w:r><w:r><w:rPr><w:sz w:val="20"/></w:rPr><w:t>99</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>"#,
+        )],
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    // An exact 24 pt line set in 10 pt: the baseline sits the descent above
+    // the line's foot, at any font size, with no 11 pt floor.
+    let (x, y, _) = text_origin(&svg, "Exact");
+    assert!((x - 72.0).abs() < 0.01, "{svg}");
+    assert!((y - (72.0 + 24.0 - 10.0 * 0.212)).abs() < 0.05, "{y}");
+    // A leading tab moves the text to the first stop; the next tab to the
+    // right-aligned stop, which ends the text there. The stop definitions
+    // themselves add no tab characters.
+    let (x, label_y, _) = text_origin(&svg, "Label");
+    assert!((x - (72.0 + 144.0)).abs() < 0.01, "{x}");
+    let (x, value_y, tag) = text_origin(&svg, "99");
+    assert!((x - (72.0 + 360.0)).abs() < 0.01, "{x}");
+    assert!(tag.contains("text-anchor=\"end\""), "{tag}");
+    assert!((label_y - value_y).abs() < 0.01);
+    assert!(
+        (label_y - (96.0 + 12.0 - 10.0 * 0.212)).abs() < 0.05,
+        "{label_y}"
+    );
+}
+
+#[test]
+fn lays_out_pptx_text_with_line_spacing_and_vertical_anchors() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("spacing.pptx");
+    let output = temporary.path().join("out");
+    let body = |anchor: &str| {
+        format!(
+            r#"<a:bodyPr wrap="square" anchor="{anchor}" lIns="0" tIns="0" rIns="0" bIns="0"/>"#
+        )
+    };
+    let slide = format!(
+        r#"<p:sld xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree><p:sp><p:nvSpPr><p:cNvPr id="1" name="Top"/></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="2540000" cy="1270000"/></a:xfrm><a:prstGeom prst="rect"/></p:spPr><p:txBody>{top}<a:p><a:r><a:rPr sz="2000"/><a:t>First</a:t></a:r></a:p><a:p><a:pPr><a:lnSpc><a:spcPct val="150000"/></a:lnSpc><a:spcBef><a:spcPts val="1200"/></a:spcBef></a:pPr><a:r><a:rPr sz="1000"/><a:t>Second</a:t></a:r></a:p></p:txBody></p:sp><p:sp><p:nvSpPr><p:cNvPr id="2" name="Middle"/></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="1270000"/><a:ext cx="2540000" cy="1270000"/></a:xfrm><a:prstGeom prst="rect"/></p:spPr><p:txBody>{middle}<a:p><a:r><a:rPr sz="1000"/><a:t>Centred</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>"#,
+        top = body("t"),
+        middle = body("ctr"),
+    );
+    make_zip(
+        &input,
+        &[
+            (
+                "ppt/presentation.xml",
+                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+            ),
+            (
+                "ppt/_rels/presentation.xml.rels",
+                r#"<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/></Relationships>"#,
+            ),
+            ("ppt/slides/slide1.xml", slide.as_str()),
+        ],
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    // A single-spaced line is 1.2 em tall with its baseline 1 em down.
+    let (_, first, _) = text_origin(&svg, "First");
+    assert!((first - 20.0).abs() < 0.05, "{first}");
+    // 24 pt for the first line, 12 pt before the second, and a 150 % line of
+    // 10 pt text whose extra room goes above the text: 36 + 18 - 2.
+    let (_, second, _) = text_origin(&svg, "Second");
+    assert!((second - 52.0).abs() < 0.05, "{second}");
+    // A 12 pt line centred in a 100 pt box that starts at 100 pt.
+    let (_, centred, _) = text_origin(&svg, "Centred");
+    assert!((centred - (100.0 + 44.0 + 10.0)).abs() < 0.05, "{centred}");
+}
+
 #[test]
 fn resolves_docx_based_on_style_chains() {
     let temporary = TempDir::new().unwrap();

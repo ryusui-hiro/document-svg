@@ -9,179 +9,179 @@
   <text id="docx-footer-1-2" x="538.6" y="805.2" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="footer" data-semantic-role="repeating-story">
     <tspan xml:space="preserve" font-family="Arial" font-size="8" font-weight="400" font-style="normal" baseline-shift="0" fill="#5B6B7B" fill-opacity="1">Page 1 of 2</tspan>
   </text>
-  <text id="docx-text-3" x="56.7" y="72.7" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
+  <text id="docx-text-3" x="56.7" y="71.18" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
     <tspan xml:space="preserve" font-family="Arial" font-size="16" font-weight="700" font-style="normal" baseline-shift="0" fill="#13807A" fill-opacity="1">NORTHWIND ANALYTICS</tspan>
   </text>
-  <text id="docx-text-4" x="56.7" y="85.3" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
+  <text id="docx-text-4" x="56.7" y="84.18" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
     <tspan xml:space="preserve" font-family="Arial" font-size="8" font-weight="400" font-style="normal" baseline-shift="0" fill="#5B6B7B" fill-opacity="1">Forecasting and data engineering  |  410 Meridian Way, Suite 1200, Portland, OR 97204  |  northwind-analytics.example</tspan>
   </text>
-  <text id="docx-text-5" x="56.7" y="128.4" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
+  <text id="docx-text-5" x="56.7" y="126.78" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
     <tspan xml:space="preserve" font-family="Arial" font-size="24" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">Statement of Work</tspan>
   </text>
-  <text id="docx-text-6" x="56.7" y="146.8" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
+  <text id="docx-text-6" x="56.7" y="150.185" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
     <tspan xml:space="preserve" font-family="Arial" font-size="13" font-weight="400" font-style="normal" baseline-shift="0" fill="#5B6B7B" fill-opacity="1">Demand forecasting rollout for Harbor &amp; Pine Logistics</tspan>
   </text>
-  <path id="docx-table-cell-7" d="M 56.7 160.1 H 186.7 V 180.1 H 56.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R1C1" data-semantic-role="cell"/>
-  <text id="docx-table-text-8" x="59.7" y="173.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
+  <path id="docx-table-cell-7" d="M 56.7 166.865 H 186.7 V 180.015 H 56.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R1C1" data-semantic-role="cell"/>
+  <text id="docx-table-text-8" x="62.1" y="176.165" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
     <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">SOW reference</tspan>
   </text>
-  <path id="docx-table-cell-9" d="M 186.7 160.1 H 538.6 V 180.1 H 186.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R1C2" data-semantic-role="cell"/>
-  <text id="docx-table-text-10" x="189.7" y="173.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
+  <path id="docx-table-cell-9" d="M 186.7 166.865 H 538.6 V 180.015 H 186.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R1C2" data-semantic-role="cell"/>
+  <text id="docx-table-text-10" x="192.1" y="176.165" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
     <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">NWA-SOW-2026-118 under Master Services Agreement MSA-2024-031</tspan>
   </text>
-  <path id="docx-table-cell-11" d="M 56.7 180.1 H 186.7 V 200.1 H 56.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R2C1" data-semantic-role="cell"/>
-  <text id="docx-table-text-12" x="59.7" y="193.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
+  <path id="docx-table-cell-11" d="M 56.7 180.015 H 186.7 V 193.165 H 56.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R2C1" data-semantic-role="cell"/>
+  <text id="docx-table-text-12" x="62.1" y="189.315" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
     <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">Client</tspan>
   </text>
-  <path id="docx-table-cell-13" d="M 186.7 180.1 H 538.6 V 200.1 H 186.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R2C2" data-semantic-role="cell"/>
-  <text id="docx-table-text-14" x="189.7" y="193.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
+  <path id="docx-table-cell-13" d="M 186.7 180.015 H 538.6 V 193.165 H 186.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R2C2" data-semantic-role="cell"/>
+  <text id="docx-table-text-14" x="192.1" y="189.315" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
     <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Harbor &amp; Pine Logistics, Inc.</tspan>
   </text>
-  <path id="docx-table-cell-15" d="M 56.7 200.1 H 186.7 V 220.1 H 56.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R3C1" data-semantic-role="cell"/>
-  <text id="docx-table-text-16" x="59.7" y="213.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
+  <path id="docx-table-cell-15" d="M 56.7 193.165 H 186.7 V 206.315 H 56.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R3C1" data-semantic-role="cell"/>
+  <text id="docx-table-text-16" x="62.1" y="202.465" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
     <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">Supplier</tspan>
   </text>
-  <path id="docx-table-cell-17" d="M 186.7 200.1 H 538.6 V 220.1 H 186.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R3C2" data-semantic-role="cell"/>
-  <text id="docx-table-text-18" x="189.7" y="213.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
+  <path id="docx-table-cell-17" d="M 186.7 193.165 H 538.6 V 206.315 H 186.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R3C2" data-semantic-role="cell"/>
+  <text id="docx-table-text-18" x="192.1" y="202.465" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
     <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Northwind Analytics Ltd.</tspan>
   </text>
-  <path id="docx-table-cell-19" d="M 56.7 220.1 H 186.7 V 240.1 H 56.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R4C1" data-semantic-role="cell"/>
-  <text id="docx-table-text-20" x="59.7" y="233.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
+  <path id="docx-table-cell-19" d="M 56.7 206.315 H 186.7 V 219.465 H 56.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R4C1" data-semantic-role="cell"/>
+  <text id="docx-table-text-20" x="62.1" y="215.615" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
     <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">Term</tspan>
   </text>
-  <path id="docx-table-cell-21" d="M 186.7 220.1 H 538.6 V 240.1 H 186.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R4C2" data-semantic-role="cell"/>
-  <text id="docx-table-text-22" x="189.7" y="233.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
+  <path id="docx-table-cell-21" d="M 186.7 206.315 H 538.6 V 219.465 H 186.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R4C2" data-semantic-role="cell"/>
+  <text id="docx-table-text-22" x="192.1" y="215.615" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
     <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">2 November 2026 to 26 February 2027 (17 weeks)</tspan>
   </text>
-  <path id="docx-table-cell-23" d="M 56.7 240.1 H 186.7 V 260.1 H 56.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R5C1" data-semantic-role="cell"/>
-  <text id="docx-table-text-24" x="59.7" y="253.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
+  <path id="docx-table-cell-23" d="M 56.7 219.465 H 186.7 V 232.615 H 56.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R5C1" data-semantic-role="cell"/>
+  <text id="docx-table-text-24" x="62.1" y="228.765" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
     <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">Engagement lead</tspan>
   </text>
-  <path id="docx-table-cell-25" d="M 186.7 240.1 H 538.6 V 260.1 H 186.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R5C2" data-semantic-role="cell"/>
-  <text id="docx-table-text-26" x="189.7" y="253.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
+  <path id="docx-table-cell-25" d="M 186.7 219.465 H 538.6 V 232.615 H 186.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R5C2" data-semantic-role="cell"/>
+  <text id="docx-table-text-26" x="192.1" y="228.765" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
     <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Maya Okafor, VP Revenue Operations</tspan>
   </text>
-  <text id="docx-text-27" x="56.7" y="296.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
+  <text id="docx-text-27" x="56.7" y="259.38" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
     <tspan xml:space="preserve" font-family="Arial" font-size="13" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">1. Background</tspan>
   </text>
-  <text id="docx-text-28" x="56.7" y="313.4" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
+  <text id="docx-text-28" x="56.7" y="278.11" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
     <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Harbor &amp; Pine Logistics plans inventory for six distribution centres from spreadsheet forecasts that are</tspan>
   </text>
-  <text id="docx-text-29" x="56.7" y="325.5" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
+  <text id="docx-text-29" x="56.7" y="290.76" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
     <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">refreshed monthly. Stock-outs on fast-moving lanes and excess safety stock on slow ones cost an</tspan>
   </text>
-  <text id="docx-text-30" x="56.7" y="337.6" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
+  <text id="docx-text-30" x="56.7" y="303.41" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
     <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">estimated $2.4M in 2025. This statement of work sets out how Northwind Analytics will replace the</tspan>
   </text>
-  <text id="docx-text-31" x="56.7" y="349.7" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
+  <text id="docx-text-31" x="56.7" y="316.06" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
     <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">monthly process with weekly, SKU-level forecasts that planners can act on.</tspan>
   </text>
-  <text id="docx-text-32" x="56.7" y="384.8" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
+  <text id="docx-text-32" x="56.7" y="352.425" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
     <tspan xml:space="preserve" font-family="Arial" font-size="13" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">2. Scope of services</tspan>
   </text>
-  <text id="docx-text-33" x="70.9" y="402.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
+  <text id="docx-text-33" x="70.9" y="371.155" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
     <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">• Connect the warehouse management system and carrier feeds to a governed data pipeline.</tspan>
   </text>
-  <text id="docx-text-34" x="70.9" y="417.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
+  <text id="docx-text-34" x="70.9" y="386.805" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
     <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">• Build weekly demand forecasts for 1,850 SKUs across the six distribution centres.</tspan>
   </text>
-  <text id="docx-text-35" x="70.9" y="432.3" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
+  <text id="docx-text-35" x="70.9" y="402.455" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
     <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">• Configure Forecast Studio dashboards for planners, with exception alerts by lane.</tspan>
   </text>
-  <text id="docx-text-36" x="70.9" y="447.4" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
+  <text id="docx-text-36" x="70.9" y="418.105" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
     <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">• Run two planner training sessions and hand over operating runbooks.</tspan>
   </text>
-  <text id="docx-text-37" x="70.9" y="462.5" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
+  <text id="docx-text-37" x="70.9" y="433.755" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
     <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">• Provide hypercare support for four weeks after go-live.</tspan>
   </text>
-  <text id="docx-text-38" x="56.7" y="477.6" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
+  <text id="docx-text-38" x="56.7" y="449.405" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
     <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Out of scope: </tspan>
     <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">changes to the warehouse management system itself, procurement automation, and forecasts</tspan>
   </text>
-  <text id="docx-text-39" x="56.7" y="489.7" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
+  <text id="docx-text-39" x="56.7" y="462.055" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
     <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">for the retail channel, which will be quoted separately if required.</tspan>
   </text>
-  <text id="docx-text-40" x="56.7" y="524.8" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
+  <text id="docx-text-40" x="56.7" y="498.42" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
     <tspan xml:space="preserve" font-family="Arial" font-size="13" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">3. Milestones</tspan>
   </text>
-  <path id="docx-table-cell-41" d="M 56.7 531.1 H 101.7 V 551.1 H 56.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#0B2545" fill-opacity="1" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R1C1" data-semantic-role="cell"/>
-  <text id="docx-table-text-42" x="59.7" y="544.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
+  <path id="docx-table-cell-41" d="M 56.7 508.1 H 101.7 V 521.25 H 56.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#0B2545" fill-opacity="1" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R1C1" data-semantic-role="cell"/>
+  <text id="docx-table-text-42" x="62.1" y="517.4" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
     <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">ID</tspan>
   </text>
-  <path id="docx-table-cell-43" d="M 101.7 531.1 H 256.7 V 551.1 H 101.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#0B2545" fill-opacity="1" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R1C2" data-semantic-role="cell"/>
-  <text id="docx-table-text-44" x="104.7" y="544.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
+  <path id="docx-table-cell-43" d="M 101.7 508.1 H 256.7 V 521.25 H 101.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#0B2545" fill-opacity="1" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R1C2" data-semantic-role="cell"/>
+  <text id="docx-table-text-44" x="107.1" y="517.4" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
     <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">Milestone</tspan>
   </text>
-  <path id="docx-table-cell-45" d="M 256.7 531.1 H 326.7 V 551.1 H 256.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#0B2545" fill-opacity="1" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R1C3" data-semantic-role="cell"/>
-  <text id="docx-table-text-46" x="259.7" y="544.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
+  <path id="docx-table-cell-45" d="M 256.7 508.1 H 326.7 V 521.25 H 256.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#0B2545" fill-opacity="1" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R1C3" data-semantic-role="cell"/>
+  <text id="docx-table-text-46" x="262.1" y="517.4" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
     <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">Due</tspan>
   </text>
-  <path id="docx-table-cell-47" d="M 326.7 531.1 H 538.6 V 551.1 H 326.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#0B2545" fill-opacity="1" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R1C4" data-semantic-role="cell"/>
-  <text id="docx-table-text-48" x="329.7" y="544.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
+  <path id="docx-table-cell-47" d="M 326.7 508.1 H 538.6 V 521.25 H 326.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#0B2545" fill-opacity="1" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R1C4" data-semantic-role="cell"/>
+  <text id="docx-table-text-48" x="332.1" y="517.4" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
     <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">Acceptance criterion</tspan>
   </text>
-  <path id="docx-table-cell-49" d="M 56.7 551.1 H 101.7 V 571.1 H 56.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R2C1" data-semantic-role="cell"/>
-  <text id="docx-table-text-50" x="59.7" y="564.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
+  <path id="docx-table-cell-49" d="M 56.7 521.25 H 101.7 V 534.4 H 56.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R2C1" data-semantic-role="cell"/>
+  <text id="docx-table-text-50" x="62.1" y="530.55" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
     <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">M1</tspan>
   </text>
-  <path id="docx-table-cell-51" d="M 101.7 551.1 H 256.7 V 571.1 H 101.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R2C2" data-semantic-role="cell"/>
-  <text id="docx-table-text-52" x="104.7" y="564.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
+  <path id="docx-table-cell-51" d="M 101.7 521.25 H 256.7 V 534.4 H 101.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R2C2" data-semantic-role="cell"/>
+  <text id="docx-table-text-52" x="107.1" y="530.55" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
     <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Data pipeline live</tspan>
   </text>
-  <path id="docx-table-cell-53" d="M 256.7 551.1 H 326.7 V 571.1 H 256.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R2C3" data-semantic-role="cell"/>
-  <text id="docx-table-text-54" x="259.7" y="564.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
+  <path id="docx-table-cell-53" d="M 256.7 521.25 H 326.7 V 534.4 H 256.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R2C3" data-semantic-role="cell"/>
+  <text id="docx-table-text-54" x="262.1" y="530.55" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
     <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Week 4</tspan>
   </text>
-  <path id="docx-table-cell-55" d="M 326.7 551.1 H 538.6 V 571.1 H 326.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R2C4" data-semantic-role="cell"/>
-  <text id="docx-table-text-56" x="329.7" y="564.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
+  <path id="docx-table-cell-55" d="M 326.7 521.25 H 538.6 V 534.4 H 326.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R2C4" data-semantic-role="cell"/>
+  <text id="docx-table-text-56" x="332.1" y="530.55" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
     <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Daily feeds reconciled to source</tspan>
   </text>
-  <path id="docx-table-cell-57" d="M 56.7 571.1 H 101.7 V 591.1 H 56.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R3C1" data-semantic-role="cell"/>
-  <text id="docx-table-text-58" x="59.7" y="584.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
+  <path id="docx-table-cell-57" d="M 56.7 534.4 H 101.7 V 547.55 H 56.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R3C1" data-semantic-role="cell"/>
+  <text id="docx-table-text-58" x="62.1" y="543.7" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
     <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">M2</tspan>
   </text>
-  <path id="docx-table-cell-59" d="M 101.7 571.1 H 256.7 V 591.1 H 101.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R3C2" data-semantic-role="cell"/>
-  <text id="docx-table-text-60" x="104.7" y="584.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
+  <path id="docx-table-cell-59" d="M 101.7 534.4 H 256.7 V 547.55 H 101.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R3C2" data-semantic-role="cell"/>
+  <text id="docx-table-text-60" x="107.1" y="543.7" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
     <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Forecast model signed off</tspan>
   </text>
-  <path id="docx-table-cell-61" d="M 256.7 571.1 H 326.7 V 591.1 H 256.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R3C3" data-semantic-role="cell"/>
-  <text id="docx-table-text-62" x="259.7" y="584.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
+  <path id="docx-table-cell-61" d="M 256.7 534.4 H 326.7 V 547.55 H 256.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R3C3" data-semantic-role="cell"/>
+  <text id="docx-table-text-62" x="262.1" y="543.7" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
     <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Week 9</tspan>
   </text>
-  <path id="docx-table-cell-63" d="M 326.7 571.1 H 538.6 V 591.1 H 326.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R3C4" data-semantic-role="cell"/>
-  <text id="docx-table-text-64" x="329.7" y="584.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
+  <path id="docx-table-cell-63" d="M 326.7 534.4 H 538.6 V 547.55 H 326.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R3C4" data-semantic-role="cell"/>
+  <text id="docx-table-text-64" x="332.1" y="543.7" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
     <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">MAPE at or below 18% on holdout</tspan>
   </text>
-  <path id="docx-table-cell-65" d="M 56.7 591.1 H 101.7 V 611.1 H 56.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R4C1" data-semantic-role="cell"/>
-  <text id="docx-table-text-66" x="59.7" y="604.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
+  <path id="docx-table-cell-65" d="M 56.7 547.55 H 101.7 V 560.7 H 56.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R4C1" data-semantic-role="cell"/>
+  <text id="docx-table-text-66" x="62.1" y="556.85" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
     <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">M3</tspan>
   </text>
-  <path id="docx-table-cell-67" d="M 101.7 591.1 H 256.7 V 611.1 H 101.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R4C2" data-semantic-role="cell"/>
-  <text id="docx-table-text-68" x="104.7" y="604.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
+  <path id="docx-table-cell-67" d="M 101.7 547.55 H 256.7 V 560.7 H 101.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R4C2" data-semantic-role="cell"/>
+  <text id="docx-table-text-68" x="107.1" y="556.85" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
     <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Dashboards in production</tspan>
   </text>
-  <path id="docx-table-cell-69" d="M 256.7 591.1 H 326.7 V 611.1 H 256.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R4C3" data-semantic-role="cell"/>
-  <text id="docx-table-text-70" x="259.7" y="604.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
+  <path id="docx-table-cell-69" d="M 256.7 547.55 H 326.7 V 560.7 H 256.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R4C3" data-semantic-role="cell"/>
+  <text id="docx-table-text-70" x="262.1" y="556.85" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
     <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Week 13</tspan>
   </text>
-  <path id="docx-table-cell-71" d="M 326.7 591.1 H 538.6 V 611.1 H 326.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R4C4" data-semantic-role="cell"/>
-  <text id="docx-table-text-72" x="329.7" y="604.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
+  <path id="docx-table-cell-71" d="M 326.7 547.55 H 538.6 V 560.7 H 326.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R4C4" data-semantic-role="cell"/>
+  <text id="docx-table-text-72" x="332.1" y="556.85" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
     <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Planner acceptance sign-off</tspan>
   </text>
-  <path id="docx-table-cell-73" d="M 56.7 611.1 H 101.7 V 631.1 H 56.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R5C1" data-semantic-role="cell"/>
-  <text id="docx-table-text-74" x="59.7" y="624.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
+  <path id="docx-table-cell-73" d="M 56.7 560.7 H 101.7 V 573.85 H 56.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R5C1" data-semantic-role="cell"/>
+  <text id="docx-table-text-74" x="62.1" y="570" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
     <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">M4</tspan>
   </text>
-  <path id="docx-table-cell-75" d="M 101.7 611.1 H 256.7 V 631.1 H 101.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R5C2" data-semantic-role="cell"/>
-  <text id="docx-table-text-76" x="104.7" y="624.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
+  <path id="docx-table-cell-75" d="M 101.7 560.7 H 256.7 V 573.85 H 101.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R5C2" data-semantic-role="cell"/>
+  <text id="docx-table-text-76" x="107.1" y="570" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
     <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Hypercare closed</tspan>
   </text>
-  <path id="docx-table-cell-77" d="M 256.7 611.1 H 326.7 V 631.1 H 256.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R5C3" data-semantic-role="cell"/>
-  <text id="docx-table-text-78" x="259.7" y="624.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
+  <path id="docx-table-cell-77" d="M 256.7 560.7 H 326.7 V 573.85 H 256.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R5C3" data-semantic-role="cell"/>
+  <text id="docx-table-text-78" x="262.1" y="570" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
     <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Week 17</tspan>
   </text>
-  <path id="docx-table-cell-79" d="M 326.7 611.1 H 538.6 V 631.1 H 326.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R5C4" data-semantic-role="cell"/>
-  <text id="docx-table-text-80" x="329.7" y="624.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
+  <path id="docx-table-cell-79" d="M 326.7 560.7 H 538.6 V 573.85 H 326.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R5C4" data-semantic-role="cell"/>
+  <text id="docx-table-text-80" x="332.1" y="570" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
     <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">No open severity-1 issues</tspan>
   </text>
 </svg>

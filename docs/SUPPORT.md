@@ -100,6 +100,7 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 | solid / linear-radial gradient / line / dash / rotation | 対応 |
 | nested group transform | off/ext/chOff/chExt、rotation、flipをaffine合成してshape/image/textへ適用 |
 | paragraphs / runs / bold / italic / alignment / bullet / wrap | 空白区切りwordを保持し、cell/shape幅を超える長語は文字単位に分割 |
+| line spacing / spacing before-after / vertical anchor | LibreOfficeと同じ行の寸法で配置。1行の高さは1.2 em、最初のbaselineは行の上端から1 em。`lnSpc`の`spcPct`/`spcPts`、`spcBef`/`spcAft`をparagraphとmasterのlevel styleから読み、増減分は行の上側に入れる。`ctr`/`b`のanchorはtext block全体の高さで位置を決める。sample deckのtextはLibreOfficeの配置と0.1 pt以内で一致 |
 | embedded raster / SVG image / EMF・WMF / crop / color effect | `blip`とOffice SVG extensionの`svgBlip` relationshipを解決してdata URI化。EMF・WMFは12MiB上限内でSVGへ変換し、失敗時だけ警告付きplaceholderへfallback。`srcRect`の正・負cropを画像座標＋回転/group対応clipへ変換。duotone、grayscale、brightness/contrast、exact color-change transparencyをordered SVG filter化し、通常raster画像byteは再encodeしない |
 | custom geometry | guide式、move/line/quad/cubic/arc/closeをeditable SVG pathへ変換。未解釈式だけbounding box＋警告 |
 | solid/gradient alpha | fill、stroke、text、gradient stopで対応 |
@@ -169,11 +170,12 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 | mixed Japanese/Latin wrapping | 空白区切りwordを保持し、幅を超える長語だけ文字分割。ascii/hAnsiを先頭、eastAsiaをfallbackにしたfont stackを使用 |
 | superscript / subscript | font縮小とbaseline shiftとして対応 |
 | explicit and automatic page breaks | `pageBreakBefore`、段落途中の`w:br type="page"`、flow overflowに対応。break後のPAGE fieldも新page番号で評価 |
-| table grid / cell fill / cell text | 対応 |
+| paragraph line spacing / tab stops | `w:spacing`の`lineRule`（`auto`/`exact`/`atLeast`）と`w:tabs`（left/center/right/decimal、既定は36 pt間隔）に対応。1行の高さはArial・Times系で1.15 em（Calibriは1.22 em）、`auto`の倍率分は文字の下、`exact`/`atLeast`の増分は上に入れる（LibreOfficeの配置で確認）。tab stopの定義自体はtextに`\t`を加えない |
+| table grid / cell fill / cell text | 対応。Wordの既定セル余白（左右108 twip、上下0）とcell段落の行間・段落前後の間隔から行の高さを決め、表の後に余分な間隔を入れない。sample文書の1ページ目はLibreOfficeの配置と1 pt以内で一致 |
 | inline image | 対応 |
 | header / footer | section別default/first/even storyを選択・継承し、paragraph、image、tableを各pageへ繰返し対応 |
 | PAGE field | 生成ページ番号をmaterialize |
-| floating image（page/margin/paragraph offset） | 対応 |
+| floating image（page/margin/paragraph offset） | 対応。anchor画像は本文幅に縮めず`wp:extent`の大きさのまま |
 | numbering.xml list | multi-level decimal、letter、Roman、bullet、lvlText、indentに対応 |
 | DrawingML / VML text box | anchorはpage/margin/paragraph offset、inlineはflow heightと改ページへ反映。fill/stroke、clipped text、box内imageに対応 |
 | arbitrary floating shape / wrap polygon | 未対応 |
@@ -590,7 +592,7 @@ DXF、G-code、Gerber、HP-GL、Excellon、STL、OBJ、PLY、3MF、STEP、IGES�
 | PPTX | 対応 | SVG 1件をスライド1枚のベクター画像として格納し、`mc:AlternateContent`へPNG fallbackを併設。`--editable`では図形・テキストボックス・画像・グループに組み立て直す。Figma/Inkscape/`feDropShadow`のドロップシャドウは図形の`outerShdw`、Figmaの画像塗り（`objectBoundingBox`の`<pattern>`に画像1枚）は四角形・角丸・楕円に切り抜いた`p:pic`（`srcRect`、枠線付き）。それ以外のフィルター、マスク、ブレンドモード、繰り返しパターン、四角形でないクリップ、`textPath`は要素ごとの画像として残し、理由をレポートに記載 |
 | DOCX | 対応 | SVG 1件をページ1枚のベクター画像として格納し、`svgBlip`の基底PNG fallbackを併設。`--editable`ではまっすぐなテキストを段落に、埋め込み画像と画像塗りをトリミング・形・枠線・影付きのアンカー画像にし、線や塗りなどのベクター部分はページごとの背面画像1枚のまま |
 | XLSX | 対応 | SVG 1件をシート1枚のベクター画像として格納し、`svgBlip`の基底PNG fallbackを併設。`--editable`では docsvg が `.xlsx` から描いたワークシートのページをセルに戻し、用紙サイズ・向き・余白・拡大縮小・水平中央揃え・印刷タイトル行をページ上の配置から読み戻す（中央揃えのシートの左右余白は元の値ではない）。ヘッダー/フッター、印刷範囲、数式は戻らない |
-| drawio | 対応 | 図面のsourceを持つSVGは`<diagram>`をそのまま復元し、編集可能な図形に戻す。持たないSVGはpage 1枚＝`shape=image`のSVG data URI 1件として格納。`--editable`では図形・ラベル・接続線に組み立て直し、ドロップシャドウは`shadow=1`と色・不透明度・ずれ・ぼかし、トリミングや角丸・楕円の画像は切り抜いたPNGの画像セルにする |
+| drawio | 対応 | 図面のsourceを持つSVGは`<diagram>`をそのまま復元し、編集可能な図形に戻す。持たないSVGはpage 1枚＝`shape=image`のSVG data URI 1件として格納。`--editable`では図形・ラベル・接続線に組み立て直し、ドロップシャドウは`shadow=1`と色・不透明度・ずれ・ぼかし、トリミングや角丸・楕円の画像は切り抜いたPNGの画像セルにする。draw.ioが図形の直前に描く平らな影のコピーは`shadow=1`、`Q`で角を丸めた経路は角をwaypointにした`rounded=1`、開いた「V」の矢じりは`endArrow=open`、複数の`<text>`に分かれたラベルの行は1つのラベル、ページ全面の背景は`background`属性にし、セルとしては書かない。同じ図形の輪郭から輪郭へ引いた線は接続線にしない |
 | DXF | 対応 | SVGのベクター形状（`<path>`, `<line>`, `<circle>`, `<rect>`）とテキスト、レイヤー構造（`<g id="layer-...">`）から、AutoCAD Release 12（AC1009）形式のCAD図面エンティティを生成 |
 | G-code (.gcode / .nc) | 対応 | SVGのベクター線分・矩形・円・パスから、CNC加工用の標準G-code（G21, G90, G00 移動, M03 スピンドルON, G01 切削送り, M05/M02 終了）を生成 |
 | Gerber RS-274X (.gbr) | 対応 | SVGの円・パッド・線分トレース・塗りつぶし矩形/ポリゴンから、基板製造用の標準Extended Gerber RS-274X（D10 トレース, D11.. パッドフラッシュ, G36/G37 ポリゴン）を生成 |

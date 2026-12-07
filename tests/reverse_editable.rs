@@ -528,6 +528,120 @@ fn rebuilds_drawio_shapes_labels_and_attached_connectors() {
     }
 }
 
+/// What draw.io's own SVG export draws for a page: a background over the
+/// whole page, a box with a hard shadow, a two-line label, a lane with a
+/// header rule, a rounded route and an open arrowhead.
+fn drawio_export_page() -> &'static str {
+    r##"<svg xmlns="http://www.w3.org/2000/svg" width="300pt" height="200pt" viewBox="0 0 300 200">
+<rect width="300" height="200" fill="#ffffff"/>
+<path d="M 0 0 H 300 V 200 H 0 Z" fill="#ffffff"/>
+<path d="M 20 20 H 120 V 60 H 20 Z" fill="#808080" stroke="#808080" transform="translate(2 3)"/>
+<path d="M 20 20 H 120 V 60 H 20 Z" fill="#ffffff" stroke="#000000"/>
+<text x="70" y="37" text-anchor="middle" font-size="12">Supported</text>
+<text x="70" y="51.4" text-anchor="middle" font-size="12">format?</text>
+<path d="M 160 20 H 280 V 100 H 160 Z" fill="#e1d5e7" stroke="#9673a6"/>
+<path d="M 160 40 L 280 40" fill="none" stroke="#9673a6"/>
+<path d="M 70 60 L 70 120 Q 70 130 80 130 L 200 130 Q 210 130 210 140 L 210 175" fill="none" stroke="#000000"/>
+<path d="M 206.5 168 L 210 175 L 213.5 168" fill="none" stroke="#000000"/>
+<path d="M 180 175 H 240 V 195 H 180 Z" fill="#dae8fc" stroke="#6c8ebf"/>
+</svg>"##
+}
+
+#[test]
+fn rebuilds_what_drawio_exports_without_extra_cells() {
+    let temporary = TempDir::new().unwrap();
+    let input = write(&temporary, "export.svg", drawio_export_page());
+    let output = temporary.path().join("export.drawio");
+
+    let report = svg_to_document(&input, &output, &editable()).unwrap();
+
+    let summary = report.editable.as_ref().unwrap();
+    assert!(
+        summary
+            .approximations
+            .keys()
+            .any(|note| note.contains("became that shape's shadow")),
+        "{summary:?}"
+    );
+    let text = fs::read_to_string(&output).unwrap();
+    let document = roxmltree::Document::parse(&text).unwrap();
+    let cells = elements(&document, "mxCell");
+    let geometry = |cell: &roxmltree::Node<'_, '_>| {
+        let node = cell
+            .children()
+            .find(|node| node.has_tag_name("mxGeometry"))
+            .unwrap();
+        ["x", "y", "width", "height"].map(|name| {
+            node.attribute(name)
+                .map_or(0.0, |value| value.parse::<f64>().unwrap())
+        })
+    };
+    let vertices = cells
+        .iter()
+        .filter(|cell| cell.attribute("vertex") == Some("1"))
+        .collect::<Vec<_>>();
+    // Neither background is a cell: no vertex covers the page.
+    assert!(
+        vertices
+            .iter()
+            .all(|cell| geometry(cell)[2] < 300.0 / 0.75 - 1.0),
+        "{text}"
+    );
+    // The flat grey copy is the box's shadow, and both lines are its label.
+    let boxed = vertices
+        .iter()
+        .find(|cell| cell.attribute("value") == Some("Supported<br>format?"))
+        .unwrap_or_else(|| panic!("no two-line label in {text}"));
+    let style = boxed.attribute("style").unwrap();
+    assert!(
+        style.contains("shadow=1;shadowColor=#808080") && style.contains("shadowOffsetX=2.67"),
+        "{style}"
+    );
+    assert!(!text.contains("fillColor=#808080"), "{text}");
+    let edges = cells
+        .iter()
+        .filter(|cell| cell.attribute("edge") == Some("1"))
+        .collect::<Vec<_>>();
+    // The lane's header rule ends on the lane's own outline: it stays a
+    // free line rather than a connector from the lane to itself.
+    let rule = edges
+        .iter()
+        .find(|edge| edge.attribute("style").unwrap().contains("#9673A6"))
+        .unwrap();
+    assert_eq!(rule.attribute("source"), None);
+    assert_eq!(rule.attribute("target"), None);
+    // The route keeps its corners as waypoints with rounded turns, and its
+    // open "V" is its arrowhead.
+    let route = edges
+        .iter()
+        .find(|edge| edge.attribute("style").unwrap().contains("endArrow=open"))
+        .unwrap_or_else(|| panic!("no open arrow in {text}"));
+    let route_style = route.attribute("style").unwrap();
+    assert!(route_style.contains("rounded=1;"), "{route_style}");
+    assert!(route_style.contains("endFill=0;"), "{route_style}");
+    let waypoints = route
+        .descendants()
+        .filter(|node| node.has_tag_name("mxPoint") && node.attribute("as").is_none())
+        .map(|node| {
+            (
+                node.attribute("x").unwrap().parse::<f64>().unwrap(),
+                node.attribute("y").unwrap().parse::<f64>().unwrap(),
+            )
+        })
+        .collect::<Vec<_>>();
+    let px = |value: f64| (value / 0.75 * 100.0).round() / 100.0;
+    assert_eq!(
+        waypoints,
+        vec![(px(70.0), px(130.0)), (px(210.0), px(130.0))],
+        "{text}"
+    );
+    assert_eq!(
+        route.attribute("target"),
+        Some(vertices.last().unwrap().attribute("id").unwrap())
+    );
+    assert_eq!(edges.len(), 2, "{text}");
+}
+
 #[test]
 fn draws_freeform_outlines_as_inline_stencils_drawio_can_read() {
     let temporary = TempDir::new().unwrap();

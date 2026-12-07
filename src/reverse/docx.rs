@@ -413,7 +413,18 @@ impl Block {
             let tabbed = row.len() > 1;
             for line in row {
                 if tabbed {
-                    runs.push_str("<w:r><w:tab/></w:r>");
+                    // The tab takes the face and size of the text it leads
+                    // to: Word sets a line's height and descent from every
+                    // run on it, tabs included, and the document default
+                    // would make the line deeper than the drawing's.
+                    let lead = line.runs.first().map_or_else(String::new, |run| {
+                        let face = super::scene::escape_attribute(&run.family);
+                        let half_points = half_points(run.size);
+                        format!(
+                            r#"<w:rPr><w:rFonts w:ascii="{face}" w:hAnsi="{face}" w:eastAsia="{face}" w:cs="{face}"/><w:sz w:val="{half_points}"/><w:szCs w:val="{half_points}"/></w:rPr>"#
+                        )
+                    });
+                    runs.push_str(&format!("<w:r>{lead}<w:tab/></w:r>"));
                 }
                 for run in &line.runs {
                     runs.push_str(&word_run(run));
@@ -457,6 +468,11 @@ fn into_blocks(rows: Vec<Vec<FlowLine>>) -> Vec<Block> {
     blocks
 }
 
+/// A font size in Word's half points, inside the range Word accepts.
+fn half_points(size: f64) -> i64 {
+    (size * 2.0).round().clamp(2.0, 3276.0) as i64
+}
+
 fn word_run(run: &TextRun) -> String {
     let face = super::scene::escape_attribute(&run.family);
     let mut properties = format!(
@@ -472,7 +488,7 @@ fn word_run(run: &TextRun) -> String {
         properties.push_str("<w:strike/>");
     }
     properties.push_str(&format!(r#"<w:color w:val="{}"/>"#, run.color.hex()));
-    let half_points = (run.size * 2.0).round().clamp(2.0, 3276.0) as i64;
+    let half_points = half_points(run.size);
     properties.push_str(&format!(
         r#"<w:sz w:val="{half_points}"/><w:szCs w:val="{half_points}"/>"#
     ));

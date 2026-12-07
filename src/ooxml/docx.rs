@@ -340,6 +340,77 @@ impl Default for PageSetup {
     }
 }
 
+/// `<w:spacing w:line w:lineRule>`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum LineSpacing {
+    /// `auto`: a multiple of the font's single line height.
+    Multiple(f64),
+    /// `exact`: every line is this many points tall.
+    Exact(f64),
+    /// `atLeast`: single spacing, but never less than this many points.
+    AtLeast(f64),
+}
+
+/// A font's single line height, and how far below a line's top its
+/// baseline sits, as fractions of the font size: the metrics Word and
+/// LibreOffice lay lines out with. Arial, Helvetica, Times and their
+/// metric-compatible stand-ins share one set; Calibri's is taller.
+fn single_line(family: &str) -> (f64, f64) {
+    let family = family.to_ascii_lowercase();
+    if family.contains("calibri") || family.contains("carlito") {
+        (1.22, 0.952)
+    } else {
+        (1.15, 0.905)
+    }
+}
+
+/// How tall a line set in `size` points of `family` is under `spacing`, and
+/// how far below the line's top its baseline sits. A multiple adds its room
+/// below the text; an exact or minimum height adds it above.
+fn line_metrics(spacing: LineSpacing, size: f64, family: &str) -> (f64, f64) {
+    let (single, ascent) = single_line(family);
+    let natural = size * single;
+    match spacing {
+        LineSpacing::Multiple(multiple) => (natural * multiple, size * ascent),
+        LineSpacing::AtLeast(minimum) => {
+            let height = natural.max(minimum);
+            (height, size * ascent + (height - natural))
+        }
+        LineSpacing::Exact(height) => (height, height - size * EXACT_LINE_DESCENT),
+    }
+}
+
+/// The size and face a line's height comes from: its largest run.
+fn line_font(runs: &[TextRun]) -> (f64, &str) {
+    runs.iter().fold((0.0f64, ""), |(size, family), run| {
+        if run.font_size > size {
+            (run.font_size, run.font_family.as_str())
+        } else {
+            (size, family)
+        }
+    })
+}
+
+/// Word's default left and right cell margin, 108 twips. Cells have no top
+/// or bottom margin unless the table sets one.
+const CELL_MARGIN: f64 = 5.4;
+/// The border the reader draws between rows, which a row's height includes.
+const CELL_BORDER: f64 = 0.5;
+
+/// A tab stop: its position from the left margin, in points, and which
+/// side of the text it holds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct TabStop {
+    position: f64,
+    anchor: TextAnchor,
+}
+
+/// Word's default tab stops, every half inch, after the last set one.
+const DEFAULT_TAB_INTERVAL: f64 = 36.0;
+/// Where the baseline sits above the bottom of an exactly spaced line, in
+/// ems: Word ends the line box at the font's descent.
+const EXACT_LINE_DESCENT: f64 = 0.212;
+
 #[derive(Clone, Debug, Default)]
 struct ParagraphStyle {
     font_family: Option<String>,
@@ -350,7 +421,9 @@ struct ParagraphStyle {
     alignment: Option<TextAnchor>,
     space_before: Option<f64>,
     space_after: Option<f64>,
-    line_spacing: Option<f64>,
+    line_spacing: Option<LineSpacing>,
+    /// `<w:tabs>`: where each tab character moves the text to.
+    tab_stops: Option<Vec<TabStop>>,
     left_indent: Option<f64>,
     right_indent: Option<f64>,
     first_line_indent: Option<f64>,
@@ -374,6 +447,7 @@ impl ParagraphStyle {
         inherit!(space_before);
         inherit!(space_after);
         inherit!(line_spacing);
+        inherit!(tab_stops);
         inherit!(left_indent);
         inherit!(right_indent);
         inherit!(first_line_indent);
@@ -397,7 +471,7 @@ impl Default for Styles {
                 font_size: Some(11.0),
                 color: Some("#000000".into()),
                 space_after: Some(8.0),
-                line_spacing: Some(1.2),
+                line_spacing: Some(LineSpacing::Multiple(1.0)),
                 ..ParagraphStyle::default()
             },
             by_id: HashMap::new(),
@@ -744,9 +818,36 @@ fn apply_style_property(
             style.space_after = attribute(start, b"after")
                 .and_then(|value| value.parse::<f64>().ok())
                 .map(|value| value / TWIPS_PER_POINT);
+            let rule = attribute(start, b"lineRule");
             style.line_spacing = attribute(start, b"line")
                 .and_then(|value| value.parse::<f64>().ok())
-                .map(|value| (value / 240.0).max(0.8));
+                .filter(|value| value.is_finite())
+                .map(|value| match rule.as_deref() {
+                    Some("exact") => LineSpacing::Exact((value / TWIPS_PER_POINT).max(1.0)),
+                    Some("atLeast") => LineSpacing::AtLeast((value / TWIPS_PER_POINT).max(0.0)),
+                    _ => LineSpacing::Multiple((value / 240.0).max(0.8)),
+                });
+        }
+        "tab" if stack.iter().any(|item| item == "tabs") => {
+            let position = attribute(start, b"pos")
+                .and_then(|value| value.parse::<f64>().ok())
+                .filter(|value| value.is_finite())
+                .map(|value| value / TWIPS_PER_POINT);
+            let stops = style.tab_stops.get_or_insert_with(Vec::new);
+            let (Some(position), Some(kind)) = (position, attribute(start, b"val")) else {
+                return;
+            };
+            stops.retain(|stop| (stop.position - position).abs() > 0.01);
+            let anchor = match kind.as_str() {
+                "clear" => return,
+                "right" | "end" | "decimal" => TextAnchor::End,
+                "center" => TextAnchor::Middle,
+                _ => TextAnchor::Start,
+            };
+            if stops.len() < 64 {
+                stops.push(TabStop { position, anchor });
+                stops.sort_by(|a, b| a.position.total_cmp(&b.position));
+            }
         }
         "ind" => {
             style.left_indent = attribute(start, b"left")
@@ -1213,7 +1314,7 @@ fn parse_document(
                     {
                         apply_text_box_shape_property(&start, &name, &stack, text_box.as_mut());
                     }
-                    "tab" => {
+                    "tab" if !stack.iter().any(|item| item == "tabs") => {
                         run.get_or_insert_with(|| default_text_run(styles))
                             .text
                             .push('\t');
@@ -1693,6 +1794,9 @@ fn apply_document_property(
         }
         "spacing" => apply_style_property(start, name, stack, paragraph_style),
         "ind" => apply_style_property(start, name, stack, paragraph_style),
+        "tab" if stack.iter().any(|item| item == "tabs") => {
+            apply_style_property(start, name, stack, paragraph_style);
+        }
         "gridCol" => {
             if let Some(table) = table.as_mut() {
                 table
@@ -2237,7 +2341,7 @@ impl Layout<'_> {
             vec![available / column_count as f64; column_count]
         };
         for (row_index, row) in table.rows.iter().enumerate() {
-            let row_height = table_row_height(row, &widths).max(16.0);
+            let row_height = table_row_height(row, &widths);
             let mut x = self.setup.margin_left;
             let mut column_index = 0usize;
             for cell in &row.cells {
@@ -2281,20 +2385,28 @@ impl Layout<'_> {
                         ..SourceMeta::default()
                     },
                 });
-                let mut cell_y = *y + 2.0;
+                let mut cell_y = *y + CELL_BORDER / 2.0;
                 for paragraph in &cell.paragraphs {
                     let materialized = materialize_page_fields(&paragraph.runs, self.page.number);
-                    for runs in wrap_runs(&materialized, (width - 4.0).max(6.0)) {
-                        let font_size = runs.iter().map(|run| run.font_size).fold(9.0, f64::max);
-                        cell_y += font_size;
-                        if cell_y > *y + row_height - 1.0 {
-                            break;
+                    let spacing = paragraph
+                        .style
+                        .line_spacing
+                        .unwrap_or(LineSpacing::Multiple(1.0));
+                    cell_y += paragraph.style.space_before.unwrap_or(0.0);
+                    for runs in wrap_runs(&materialized, (width - 2.0 * CELL_MARGIN).max(6.0)) {
+                        if runs.is_empty() {
+                            continue;
                         }
+                        let (font_size, family) = line_font(&runs);
+                        let (line_height, ascent) =
+                            line_metrics(spacing, font_size.max(1.0), family);
+                        let baseline = cell_y + ascent;
+                        cell_y += line_height;
                         self.node_counter += 1;
                         self.page.nodes.push(Node::Text {
                             id: format!("docx-story-table-text-{}", self.node_counter),
-                            x: x + 2.0,
-                            y: cell_y,
+                            x: x + CELL_MARGIN,
+                            y: baseline,
                             runs,
                             anchor: TextAnchor::Start,
                             transform: IDENTITY,
@@ -2312,8 +2424,8 @@ impl Layout<'_> {
                                 ..SourceMeta::default()
                             },
                         });
-                        cell_y += 1.0;
                     }
+                    cell_y += paragraph.style.space_after.unwrap_or(0.0);
                 }
                 x += width;
                 column_index += span;
@@ -2344,7 +2456,13 @@ impl Layout<'_> {
             if !image.floating && self.y + image.height > self.bottom() {
                 self.flush_page(true)?;
             }
-            let displayed_width = image.width.min(available);
+            // An anchored picture keeps its own extent; only one in the
+            // text flow is narrowed to the column.
+            let displayed_width = if image.floating {
+                image.width
+            } else {
+                image.width.min(available)
+            };
             let displayed_height = image.height * (displayed_width / image.width.max(1.0));
             let (image_x, image_y) = if image.floating {
                 floating_image_position(image, &self.setup, self.y)
@@ -2378,7 +2496,7 @@ impl Layout<'_> {
             }
         }
         let numbered_runs = self.numbered_runs(paragraph);
-        let line_spacing = style.line_spacing.unwrap_or(1.2);
+        let line_spacing = style.line_spacing.unwrap_or(LineSpacing::Multiple(1.0));
         let page_segments = split_runs_on_page_breaks(&numbered_runs);
         let mut paragraph_line_index = 0usize;
         for (segment_index, segment) in page_segments.iter().enumerate() {
@@ -2387,12 +2505,14 @@ impl Layout<'_> {
                 if runs.is_empty() {
                     continue;
                 }
-                let font_size = runs.iter().map(|run| run.font_size).fold(11.0, f64::max);
-                let line_height = font_size * line_spacing;
+                let (font_size, family) = line_font(&runs);
+                // How tall the line is, and how far below its top the
+                // baseline sits.
+                let (line_height, ascent) = line_metrics(line_spacing, font_size.max(1.0), family);
                 if self.y + line_height > self.bottom() {
                     self.flush_page(true)?;
                 }
-                self.y += font_size;
+                let baseline = self.y + ascent;
                 let anchor = style.alignment.unwrap_or(TextAnchor::Start);
                 let first_indent = if paragraph_line_index == 0 {
                     style.first_line_indent.unwrap_or(0.0)
@@ -2404,24 +2524,36 @@ impl Layout<'_> {
                     TextAnchor::Middle => left + available / 2.0,
                     TextAnchor::End => left + available,
                 };
-                self.node_counter += 1;
-                self.page.nodes.push(Node::Text {
-                    id: format!("docx-text-{}", self.node_counter),
-                    x,
-                    y: self.y,
-                    runs,
-                    anchor,
-                    transform: IDENTITY,
-                    opacity: 1.0,
-                    stroke: Stroke::default(),
-                    clip_id: None,
-                    meta: SourceMeta {
-                        kind: "text".into(),
-                        semantic_role: "paragraph".into(),
-                        ..SourceMeta::default()
-                    },
-                });
-                self.y += line_height - font_size;
+                let pieces = if anchor == TextAnchor::Start {
+                    tabbed_pieces(
+                        runs,
+                        x,
+                        self.setup.margin_left,
+                        style.tab_stops.as_deref().unwrap_or(&[]),
+                    )
+                } else {
+                    vec![(x, anchor, runs)]
+                };
+                for (x, anchor, runs) in pieces {
+                    self.node_counter += 1;
+                    self.page.nodes.push(Node::Text {
+                        id: format!("docx-text-{}", self.node_counter),
+                        x,
+                        y: baseline,
+                        runs,
+                        anchor,
+                        transform: IDENTITY,
+                        opacity: 1.0,
+                        stroke: Stroke::default(),
+                        clip_id: None,
+                        meta: SourceMeta {
+                            kind: "text".into(),
+                            semantic_role: "paragraph".into(),
+                            ..SourceMeta::default()
+                        },
+                    });
+                }
+                self.y += line_height;
                 paragraph_line_index += 1;
             }
             if segment_index + 1 < page_segments.len() {
@@ -2609,7 +2741,7 @@ impl Layout<'_> {
             vec![available / column_count as f64; column_count]
         };
         for (row_index, row) in table.rows.iter().enumerate() {
-            let row_height = table_row_height(row, &widths).max(20.0);
+            let row_height = table_row_height(row, &widths);
             if self.y + row_height > self.bottom() {
                 self.flush_page(true)?;
             }
@@ -2651,19 +2783,29 @@ impl Layout<'_> {
                         ..SourceMeta::default()
                     },
                 });
-                let mut cell_y = self.y + 3.0;
+                let mut cell_y = self.y + CELL_BORDER / 2.0;
                 for paragraph in &cell.paragraphs {
                     let numbered_runs = self.numbered_runs(paragraph);
                     let materialized = self.materialize_fields(&numbered_runs);
-                    let lines = wrap_runs(&materialized, (width - 6.0).max(6.0));
+                    let spacing = paragraph
+                        .style
+                        .line_spacing
+                        .unwrap_or(LineSpacing::Multiple(1.0));
+                    cell_y += paragraph.style.space_before.unwrap_or(0.0);
+                    let lines = wrap_runs(&materialized, (width - 2.0 * CELL_MARGIN).max(6.0));
                     for runs in lines {
-                        let font = runs.iter().map(|run| run.font_size).fold(10.0, f64::max);
-                        cell_y += font;
+                        if runs.is_empty() {
+                            continue;
+                        }
+                        let (font, family) = line_font(&runs);
+                        let (line_height, ascent) = line_metrics(spacing, font.max(1.0), family);
+                        let baseline = cell_y + ascent;
+                        cell_y += line_height;
                         self.node_counter += 1;
                         self.page.nodes.push(Node::Text {
                             id: format!("docx-table-text-{}", self.node_counter),
-                            x: x + 3.0,
-                            y: cell_y,
+                            x: x + CELL_MARGIN,
+                            y: baseline,
                             runs,
                             anchor: TextAnchor::Start,
                             transform: IDENTITY,
@@ -2676,15 +2818,16 @@ impl Layout<'_> {
                                 ..SourceMeta::default()
                             },
                         });
-                        cell_y += font * 0.2;
                     }
+                    cell_y += paragraph.style.space_after.unwrap_or(0.0);
                 }
                 x += width;
                 column_index += span;
             }
             self.y += row_height;
         }
-        self.y += 8.0;
+        // The paragraph after a table starts at its bottom border; its own
+        // spacing before is the only gap.
         Ok(())
     }
 
@@ -2995,6 +3138,79 @@ fn split_runs_on_page_breaks(runs: &[TextRun]) -> Vec<Vec<TextRun>> {
     segments
 }
 
+/// A line split at its tab characters, each piece placed where its tab
+/// stop puts it: the next set stop past the text so far, or the next default
+/// stop every half inch from the margin. A line without tabs is one piece.
+fn tabbed_pieces(
+    runs: Vec<TextRun>,
+    x: f64,
+    margin: f64,
+    stops: &[TabStop],
+) -> Vec<(f64, TextAnchor, Vec<TextRun>)> {
+    if !runs.iter().any(|run| run.text.contains('\t')) {
+        return vec![(x, TextAnchor::Start, runs)];
+    }
+    let mut segments = vec![Vec::<TextRun>::new()];
+    for run in runs {
+        for (index, part) in run.text.split('\t').enumerate() {
+            if index > 0 {
+                segments.push(Vec::new());
+            }
+            if !part.is_empty() {
+                let mut piece = run.clone();
+                piece.text = part.to_owned();
+                segments.last_mut().expect("a segment").push(piece);
+            }
+        }
+    }
+    let width = |runs: &[TextRun]| {
+        runs.iter()
+            .flat_map(|run| {
+                run.text
+                    .chars()
+                    .map(move |character| run.font_size * text_advance_factor(character))
+            })
+            .sum::<f64>()
+    };
+    let mut pieces = Vec::new();
+    let mut pen = x;
+    for (index, segment) in segments.into_iter().enumerate() {
+        let segment_width = width(&segment);
+        let (anchor, at) = if index == 0 {
+            (TextAnchor::Start, pen)
+        } else {
+            match stops
+                .iter()
+                .find(|stop| margin + stop.position > pen + 0.01)
+            {
+                Some(stop) => (stop.anchor, margin + stop.position),
+                None => {
+                    let offset = (pen - margin).max(0.0);
+                    let at = margin
+                        + ((offset / DEFAULT_TAB_INTERVAL).floor() + 1.0) * DEFAULT_TAB_INTERVAL;
+                    (TextAnchor::Start, at)
+                }
+            }
+        };
+        let start = match anchor {
+            TextAnchor::Start => at,
+            TextAnchor::Middle => at - segment_width / 2.0,
+            TextAnchor::End => at - segment_width,
+        };
+        // Text that would run back over the text before it starts after it.
+        let (anchor, at, start) = if start < pen - 0.01 {
+            (TextAnchor::Start, pen, pen)
+        } else {
+            (anchor, at, start)
+        };
+        pen = start + segment_width;
+        if !segment.is_empty() {
+            pieces.push((at, anchor, segment));
+        }
+    }
+    pieces
+}
+
 fn wrap_runs(runs: &[TextRun], width: f64) -> Vec<Vec<TextRun>> {
     if runs.is_empty() {
         return vec![Vec::new()];
@@ -3016,8 +3232,25 @@ fn wrap_runs(runs: &[TextRun], width: f64) -> Vec<Vec<TextRun>> {
     let mut pending_space_width = 0.0;
     let mut word = Vec::<DocxStyledCharacter>::new();
     let mut word_width = 0.0;
+    // Tabs that open a paragraph or follow a line break move the text to a
+    // tab stop, so they are kept rather than trimmed like leading spaces.
+    let mut line_opening = true;
     for run in runs {
         for character in run.text.chars() {
+            if character == '\t' && line_opening && word.is_empty() && pending_space.is_empty() {
+                let mut run = run.clone();
+                run.text = String::new();
+                append_docx_character(
+                    &mut lines,
+                    DocxStyledCharacter {
+                        character,
+                        run,
+                        width: 0.0,
+                    },
+                );
+                continue;
+            }
+            line_opening = false;
             if character == '\n' {
                 place_docx_word(
                     &mut lines,
@@ -3032,6 +3265,7 @@ fn wrap_runs(runs: &[TextRun], width: f64) -> Vec<Vec<TextRun>> {
                 pending_space_width = 0.0;
                 lines.push(Vec::new());
                 line_width = 0.0;
+                line_opening = true;
                 continue;
             }
             let styled = DocxStyledCharacter {
@@ -3158,19 +3392,30 @@ fn table_row_height(row: &TableRow, widths: &[f64]) -> f64 {
                 widths[column_index..column_index + span].iter().sum()
             };
             column_index = column_index.saturating_add(span);
-            let width = width.max(6.0) - 6.0;
+            let width = (width - 2.0 * CELL_MARGIN).max(6.0);
             cell.paragraphs
                 .iter()
                 .map(|paragraph| {
-                    wrap_runs(&paragraph.runs, width)
+                    let spacing = paragraph
+                        .style
+                        .line_spacing
+                        .unwrap_or(LineSpacing::Multiple(1.0));
+                    let lines = wrap_runs(&paragraph.runs, width)
                         .into_iter()
-                        .map(|runs| runs.iter().map(|run| run.font_size).fold(10.0, f64::max) * 1.2)
-                        .sum::<f64>()
+                        .filter(|runs| !runs.is_empty())
+                        .map(|runs| {
+                            let (font, family) = line_font(&runs);
+                            line_metrics(spacing, font.max(1.0), family).0
+                        })
+                        .sum::<f64>();
+                    paragraph.style.space_before.unwrap_or(0.0)
+                        + lines
+                        + paragraph.style.space_after.unwrap_or(0.0)
                 })
                 .sum::<f64>()
-                + 6.0
+                + CELL_BORDER
         })
-        .fold(20.0, f64::max)
+        .fold(CELL_BORDER + 1.0, f64::max)
 }
 
 fn mime_type(path: &str) -> &'static str {

@@ -644,8 +644,8 @@ def build_pptx(path: Path) -> None:
     # Slide 2: KPI cards, a revenue chart drawn with shapes, takeaways.
     def kpi(index: int, label: str, value: str, delta: str) -> str:
         x = 36 + index * 165
-        # One shape per line: docsvg does not apply paragraph spacing
-        # (spcBef/spcAft), so the gaps are set by position instead.
+        # One shape per line, so the gaps are set by position and do not
+        # depend on how a reader applies paragraph spacing.
         return (
             shape(f"KPI {label}", x, 78, 153, 84, mist)
             + shape(f"KPI {label} accent", x, 78, 153, 4, teal)

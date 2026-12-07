@@ -8,26 +8,26 @@
   <path id="pptx-slide-1-3" d="M 556 0 H 720 V 405 H 556 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#123A63" fill-opacity="1" stroke="none" data-content-kind="vector" data-source-id="Band 1"/>
   <path id="pptx-slide-1-4" d="M 620 0 H 720 V 405 H 620 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#1A4C7C" fill-opacity="1" stroke="none" data-content-kind="vector" data-source-id="Band 2"/>
   <path id="pptx-slide-1-5" d="M 676 0 H 720 V 405 H 676 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#13807A" fill-opacity="1" stroke="none" data-content-kind="vector" data-source-id="Band 3"/>
-  <text id="pptx-slide-1-6-text-1-1" x="56" y="74.4" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-source-id="Company">
+  <text id="pptx-slide-1-6-text-1-1" x="56" y="77" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-source-id="Company">
     <tspan xml:space="preserve" font-family="Arial" font-size="13" font-weight="700" font-style="normal" baseline-shift="0" fill="#7FD1C7" fill-opacity="1">NORTHWIND ANALYTICS</tspan>
   </text>
-  <text id="pptx-slide-1-7-text-1-1" x="56" y="145.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-source-id="Title">
+  <text id="pptx-slide-1-7-text-1-1" x="56" y="152" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-source-id="Title">
     <tspan xml:space="preserve" font-family="Arial" font-size="34" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">Q3 FY2026 Quarterly</tspan>
   </text>
-  <text id="pptx-slide-1-7-text-2-2" x="56" y="179.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-source-id="Title">
+  <text id="pptx-slide-1-7-text-2-2" x="56" y="192.8" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-source-id="Title">
     <tspan xml:space="preserve" font-family="Arial" font-size="34" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">Business Review</tspan>
   </text>
-  <text id="pptx-slide-1-8-text-1-1" x="56" y="234.8" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-source-id="Subtitle">
+  <text id="pptx-slide-1-8-text-1-1" x="56" y="238" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-source-id="Subtitle">
     <tspan xml:space="preserve" font-family="Arial" font-size="16" font-weight="400" font-style="normal" baseline-shift="0" fill="#C9D6E3" fill-opacity="1">Revenue, retention and the plan for Q4</tspan>
   </text>
   <path id="pptx-slide-1-9" d="M 56 270 H 120 V 273 H 56 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#13807A" fill-opacity="1" stroke="none" data-content-kind="vector" data-source-id="Rule"/>
-  <text id="pptx-slide-1-10-text-1-1" x="56" y="299.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-source-id="Presenter">
+  <text id="pptx-slide-1-10-text-1-1" x="56" y="302" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-source-id="Presenter">
     <tspan xml:space="preserve" font-family="Arial" font-size="14" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">Maya Okafor</tspan>
   </text>
-  <text id="pptx-slide-1-10-text-2-2" x="56" y="311.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-source-id="Presenter">
+  <text id="pptx-slide-1-10-text-2-2" x="56" y="316.8" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-source-id="Presenter">
     <tspan xml:space="preserve" font-family="Arial" font-size="12" font-weight="400" font-style="normal" baseline-shift="0" fill="#C9D6E3" fill-opacity="1">VP, Revenue Operations</tspan>
   </text>
-  <text id="pptx-slide-1-11-text-1-1" x="56" y="371.6" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-source-id="Footer">
+  <text id="pptx-slide-1-11-text-1-1" x="56" y="372" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-source-id="Footer">
     <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#8FA6BE" fill-opacity="1">Board session  |  14 October 2026  |  Confidential</tspan>
   </text>
 </svg>

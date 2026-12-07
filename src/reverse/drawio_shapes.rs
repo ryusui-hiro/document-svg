@@ -82,6 +82,9 @@ struct Edge {
     curved: bool,
     arrow_start: bool,
     arrow_end: bool,
+    /// The arrow at that end is an open "V" rather than a filled triangle.
+    open_start: bool,
+    open_end: bool,
 }
 
 enum Cell {
@@ -104,8 +107,11 @@ fn page_diagram(
     let mut groups = 0usize;
     let mut items = Vec::new();
     flatten(&scene.items, &mut items, &mut groups);
+    // The page's own background, and a diagram background drawn over the
+    // whole page under everything else, are the model's background: as
+    // cells they would widen the content a reader crops the page to.
     let mut background = String::new();
-    if let Some(Item::Shape(shape)) = items.first()
+    while let Some(Item::Shape(shape)) = items.first()
         && let Some(color) = super::pptx::page_background(shape, scene.width, scene.height)
     {
         background = format!(" background=\"#{}\"", color.hex());
@@ -117,11 +123,29 @@ fn page_diagram(
             .entry("groups were flattened, because draw.io groups place their members relative to themselves".into())
             .or_default() += groups;
     }
-    for item in items {
+    let mut shadow = None;
+    for (index, item) in items.iter().enumerate() {
+        if let (Item::Shape(copy), Some(Item::Shape(shape))) = (item, items.get(index + 1))
+            && let Some(found) = silhouette_shadow(copy, shape)
+        {
+            shadow = Some(found);
+            *summary
+                .approximations
+                .entry("flat copies drawn just under a shape became that shape's shadow".into())
+                .or_default() += 1;
+            continue;
+        }
         next += 1;
         let id = format!("page-{number}-{next}");
         match item {
-            Item::Shape(shape) => cells.push(shape_cell(shape, id)),
+            Item::Shape(shape) => match shadow.take() {
+                Some(shadow) => {
+                    let mut shape = (*shape).clone();
+                    shape.shadow = Some(shadow);
+                    cells.push(shape_cell(&shape, id));
+                }
+                None => cells.push(shape_cell(shape, id)),
+            },
             Item::Text(text) => cells.push(Cell::Vertex(text_vertex(text, id))),
             Item::Image(image) => {
                 cells.push(Cell::Vertex(image_vertex(image, id)));
@@ -135,6 +159,8 @@ fn page_diagram(
         }
     }
     merge_arrowheads(&mut cells);
+    merge_open_arrowheads(&mut cells);
+    merge_stacked_text(&mut cells);
     attach_labels(&mut cells);
     let mut body = String::new();
     let vertices = cells
@@ -176,8 +202,16 @@ fn page_diagram(
             }
             Cell::Edge(edge) => {
                 let (start, end) = (edge.points[0], edge.points[edge.points.len() - 1]);
-                let source = attached_to(&vertices, start);
-                let target = attached_to(&vertices, end);
+                let mut source = attached_to(&vertices, start);
+                let mut target = attached_to(&vertices, end);
+                // A line from one side of a shape to another, such as a
+                // lane's header rule, is part of that shape's drawing. As a
+                // connector from the shape to itself it would be routed as a
+                // loop.
+                if source.is_some() && source == target {
+                    source = None;
+                    target = None;
+                }
                 let mut attributes = String::new();
                 if let Some(source) = &source {
                     attributes.push_str(&format!(r#" source="{source}""#));
@@ -186,15 +220,15 @@ fn page_diagram(
                     attributes.push_str(&format!(r#" target="{target}""#));
                 }
                 let mut style = edge.style.clone();
-                style.push_str(if edge.arrow_end {
-                    "endArrow=block;endFill=1;"
-                } else {
-                    "endArrow=none;"
+                style.push_str(match (edge.arrow_end, edge.open_end) {
+                    (true, true) => "endArrow=open;endFill=0;",
+                    (true, false) => "endArrow=block;endFill=1;",
+                    _ => "endArrow=none;",
                 });
-                style.push_str(if edge.arrow_start {
-                    "startArrow=block;startFill=1;"
-                } else {
-                    "startArrow=none;"
+                style.push_str(match (edge.arrow_start, edge.open_start) {
+                    (true, true) => "startArrow=open;startFill=0;",
+                    (true, false) => "startArrow=block;startFill=1;",
+                    _ => "startArrow=none;",
                 });
                 if edge.curved {
                     style.push_str("curved=1;");
@@ -320,6 +354,47 @@ fn shadow_style(shadow: Option<&Shadow>) -> String {
     )
 }
 
+/// draw.io, and other tools, draw a hard shadow as a flat copy of the shape
+/// a few pixels down and right, just before it. That copy is the shape's
+/// shadow; as a cell of its own it would also widen the page the diagram is
+/// cropped to.
+fn silhouette_shadow(copy: &Shape, shape: &Shape) -> Option<Shadow> {
+    const MOST: f64 = 6.0;
+    let Some(Paint::Solid(color)) = &copy.fill else {
+        return None;
+    };
+    let flat = copy
+        .stroke
+        .as_ref()
+        .is_none_or(|stroke| match &stroke.paint {
+            Paint::Solid(edge) => edge.hex() == color.hex() && (edge.a - color.a).abs() < 0.01,
+            _ => false,
+        });
+    let same_kind = match (copy.kind, shape.kind) {
+        (ShapeKind::RoundRect(a), ShapeKind::RoundRect(b)) => (a - b).abs() < 0.1,
+        (a, b) => a == b && !matches!(a, ShapeKind::Line),
+    };
+    let dx = copy.bounds.x0 - shape.bounds.x0;
+    let dy = copy.bounds.y0 - shape.bounds.y0;
+    let offset = dx.hypot(dy);
+    (flat
+        && same_kind
+        && copy.shadow.is_none()
+        && shape.shadow.is_none()
+        && shape.fill.is_some()
+        && copy.segments.len() == shape.segments.len()
+        && (copy.bounds.width() - shape.bounds.width()).abs() < 0.1
+        && (copy.bounds.height() - shape.bounds.height()).abs() < 0.1
+        && offset > 0.1
+        && offset <= MOST)
+        .then_some(Shadow {
+            dx,
+            dy,
+            blur: 0.0,
+            color: *color,
+        })
+}
+
 fn shape_cell(shape: &Shape, id: String) -> Cell {
     let fill = fill_style(shape.fill.as_ref());
     let stroke = format!(
@@ -327,17 +402,22 @@ fn shape_cell(shape: &Shape, id: String) -> Cell {
         stroke_style(shape.stroke.as_ref()),
         shadow_style(shape.shadow.as_ref())
     );
-    if let Some((points, curved)) = edge_points(shape) {
+    if let Some(route) = edge_points(shape) {
         return Cell::Edge(Edge {
             id,
-            points,
-            style: format!("html=1;rounded=0;edgeStyle=none;{stroke}"),
-            curved,
+            points: route.points,
+            style: format!(
+                "html=1;rounded={};edgeStyle=none;{stroke}",
+                u8::from(route.rounded)
+            ),
+            curved: route.curved,
             arrow_start: shape
                 .stroke
                 .as_ref()
                 .is_some_and(|stroke| stroke.arrow_start),
             arrow_end: shape.stroke.as_ref().is_some_and(|stroke| stroke.arrow_end),
+            open_start: false,
+            open_end: false,
         });
     }
     let base = match shape.kind {
@@ -384,17 +464,59 @@ fn shape_cell(shape: &Shape, id: String) -> Cell {
 
 /// The points of an unfilled open outline that reads as a connector: straight
 /// segments, or one curve, which draw.io draws through its control points.
-fn edge_points(shape: &Shape) -> Option<(Vec<Point>, bool)> {
+struct Route {
+    points: Vec<Point>,
+    curved: bool,
+    rounded: bool,
+}
+
+/// The longest chord a curve between two straight runs may span and still
+/// be taken as a rounded corner of the route.
+const CORNER_CHORD: f64 = 30.0;
+
+fn edge_points(shape: &Shape) -> Option<Route> {
     if shape.fill.is_some() || shape.stroke.is_none() {
         return None;
     }
     let mut points = Vec::new();
     let mut curved = false;
-    for (index, segment) in shape.segments.iter().enumerate() {
+    let mut rounded = false;
+    let segments = &shape.segments;
+    for (index, segment) in segments.iter().enumerate() {
         match segment {
             Segment::Move(point) if index == 0 => points.push(*point),
             Segment::Line(point) => points.push(*point),
-            Segment::Cubic(first, second, end) if !curved && points.len() == 1 => {
+            Segment::Cubic(first, second, end)
+                if !curved
+                    && index > 1
+                    && matches!(segments.get(index + 1), Some(Segment::Line(_)))
+                    && matches!(segments[index - 1], Segment::Line(_)) =>
+            {
+                // A quadratic corner between two straight runs, which is how
+                // draw.io and others round a route's corners: its control
+                // point is the corner the route turns at.
+                let from = *points.last()?;
+                let corner = Point {
+                    x: from.x + (first.x - from.x) * 1.5,
+                    y: from.y + (first.y - from.y) * 1.5,
+                };
+                let back = Point {
+                    x: end.x + (second.x - end.x) * 1.5,
+                    y: end.y + (second.y - end.y) * 1.5,
+                };
+                let chord = (end.x - from.x).hypot(end.y - from.y);
+                if (corner.x - back.x).hypot(corner.y - back.y) > 0.5 || chord > CORNER_CHORD {
+                    return None;
+                }
+                rounded = true;
+                // The straight run's end is where the curve starts, on the
+                // way to the corner: the corner alone is the waypoint.
+                if points.len() >= 2 {
+                    points.pop();
+                }
+                points.push(corner);
+            }
+            Segment::Cubic(first, second, end) if !curved && !rounded && points.len() == 1 => {
                 curved = true;
                 points.extend([*first, *second, *end]);
             }
@@ -404,7 +526,11 @@ fn edge_points(shape: &Shape) -> Option<(Vec<Point>, bool)> {
     if curved && points.len() != 4 {
         return None;
     }
-    (points.len() >= 2).then_some((points, curved))
+    (points.len() >= 2).then_some(Route {
+        points,
+        curved,
+        rounded,
+    })
 }
 
 /// A small filled triangle at the end of a connector is its arrowhead: draw
@@ -468,6 +594,109 @@ fn merge_arrowheads(cells: &mut Vec<Cell>) {
     remove.sort_unstable();
     for index in remove.into_iter().rev() {
         cells.remove(index);
+    }
+}
+
+/// A short two-stroke "V" whose point touches the end of a connector, in the
+/// connector's colour, is that connector's open arrowhead.
+fn merge_open_arrowheads(cells: &mut Vec<Cell>) {
+    const REACH: f64 = 12.0;
+    let colour = |style: &str| {
+        style
+            .split(';')
+            .find(|part| part.starts_with("strokeColor="))
+            .map(str::to_owned)
+    };
+    let heads = cells
+        .iter()
+        .enumerate()
+        .filter_map(|(index, cell)| match cell {
+            Cell::Edge(edge)
+                if edge.points.len() == 3
+                    && !edge.arrow_start
+                    && !edge.arrow_end
+                    && !edge.curved
+                    && edge.points.windows(2).all(|pair| {
+                        let length = (pair[1].x - pair[0].x).hypot(pair[1].y - pair[0].y);
+                        length > 0.5 && length < REACH
+                    }) =>
+            {
+                Some((index, edge.points[1], colour(&edge.style)))
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let mut remove = Vec::new();
+    for (index, tip, head_colour) in heads {
+        let close = |point: Point| (point.x - tip.x).hypot(point.y - tip.y) <= 1.5;
+        for (other, cell) in cells.iter_mut().enumerate() {
+            let Cell::Edge(edge) = cell else { continue };
+            if other == index || remove.contains(&other) || colour(&edge.style) != head_colour {
+                continue;
+            }
+            let last = edge.points.len() - 1;
+            if !edge.arrow_end && close(edge.points[last]) {
+                edge.arrow_end = true;
+                edge.open_end = true;
+                edge.points[last] = tip;
+                remove.push(index);
+                break;
+            }
+            if !edge.arrow_start && close(edge.points[0]) {
+                edge.arrow_start = true;
+                edge.open_start = true;
+                edge.points[0] = tip;
+                remove.push(index);
+                break;
+            }
+        }
+    }
+    remove.sort_unstable();
+    for index in remove.into_iter().rev() {
+        cells.remove(index);
+    }
+}
+
+/// Lines of one label that the drawing set as separate `<text>` elements,
+/// one under the other on the same centre and in the same style, become one
+/// text cell, so a shape takes the whole label rather than its first line.
+fn merge_stacked_text(cells: &mut Vec<Cell>) {
+    let centred = |vertex: &Vertex| {
+        vertex.style.starts_with("text;")
+            && vertex.style.contains("align=center")
+            && !vertex.style.contains("rotation=")
+    };
+    let mut index = 1;
+    while index < cells.len() {
+        let joins = match (&cells[index - 1], &cells[index]) {
+            (Cell::Vertex(above), Cell::Vertex(below)) => {
+                let middle = |bounds: &Bounds| (bounds.x0 + bounds.x1) / 2.0;
+                centred(above)
+                    && centred(below)
+                    && above.style == below.style
+                    && (middle(&above.bounds) - middle(&below.bounds)).abs() <= 1.0
+                    && (below.bounds.y0 - above.bounds.y1).abs() <= below.bounds.height() * 0.25
+            }
+            _ => false,
+        };
+        if !joins {
+            index += 1;
+            continue;
+        }
+        let Cell::Vertex(below) = cells.remove(index) else {
+            unreachable!("checked above")
+        };
+        if let Cell::Vertex(above) = &mut cells[index - 1] {
+            let label = above.label.get_or_insert_with(String::new);
+            label.push_str("<br>");
+            label.push_str(below.label.as_deref().unwrap_or(""));
+            above.bounds = Bounds {
+                x0: above.bounds.x0.min(below.bounds.x0),
+                y0: above.bounds.y0,
+                x1: above.bounds.x1.max(below.bounds.x1),
+                y1: below.bounds.y1,
+            };
+        }
     }
 }
 
