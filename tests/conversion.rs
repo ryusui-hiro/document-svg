@@ -11435,6 +11435,8 @@ fn sizes_drawio_basic_corners_and_borders_from_dx() {
 <mxCell id="tag" style="shape=mxgraph.basic.plaque;dx=10;html=1;" vertex="1" parent="1"><mxGeometry x="300" y="0" width="200" height="100" as="geometry"/></mxCell>
 <mxCell id="border" style="shape=mxgraph.basic.frame;dx=10;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="200" width="200" height="100" as="geometry"/></mxCell>
 <mxCell id="plus" style="shape=mxgraph.basic.cross2;dx=30;html=1;" vertex="1" parent="1"><mxGeometry x="300" y="200" width="200" height="100" as="geometry"/></mxCell>
+<mxCell id="sea" style="shape=mxgraph.basic.wave2;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="400" width="200" height="100" as="geometry"/></mxCell>
+<mxCell id="peak" style="shape=mxgraph.basic.cone2;dy=0.6;html=1;" vertex="1" parent="1"><mxGeometry x="300" y="400" width="200" height="100" as="geometry"/></mxCell>
 </root></mxGraphModel></diagram></mxfile>"##,
     );
 
@@ -11444,6 +11446,15 @@ fn sizes_drawio_basic_corners_and_borders_from_dx() {
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     assert!(
         svg.contains("d=\"M 20 0 L 180 0 L 200 20 L 200 80 L 180 100 L 20 100 L 0 80 L 0 20 Z\""),
+        "{svg}"
+    );
+    // A wave swings `dy` of half its height; a cone's rim starts `dy` down.
+    assert!(
+        svg.contains("d=\"M 0 425 Q 33.333 380 66.667 425 Q 100 470 133.333 425"),
+        "{svg}"
+    );
+    assert!(
+        svg.contains("d=\"M 400 400 L 500 460 A 100 40 0 0 1 400 500 A 100 40 0 0 1 300 460 Z\""),
         "{svg}"
     );
     // A plaque's corners curve inward.

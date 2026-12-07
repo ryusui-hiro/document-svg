@@ -27,6 +27,12 @@ pub(super) fn canonical_shape(name: &str) -> Option<&'static str> {
         "mxgraph.basic.frame" => return Some("basicFrame"),
         "mxgraph.basic.layered_rect" => return Some("basicLayeredRect"),
         "mxgraph.basic.acute_triangle" => return Some("basicAcuteTriangle"),
+        "mxgraph.basic.rounded_frame" => return Some("basicRoundedFrame"),
+        "mxgraph.basic.frame_corner" => return Some("basicFrameCorner"),
+        "mxgraph.basic.diag_stripe" => return Some("basicDiagStripe"),
+        "mxgraph.basic.4_point_star_2" => return Some("basicFourPointStar"),
+        "mxgraph.basic.wave2" => return Some("basicWave"),
+        "mxgraph.basic.cone2" => return Some("basicCone"),
         _ => {}
     }
     if let Some(stencil) = flowchart_shape(name) {
@@ -2058,6 +2064,149 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
             let mut paths = Paths::new(sheet(d));
             paths.layers = vec![(sheet(d / 2.0), true), (sheet(0.0), true)];
             paths
+        }
+        // A rounded border: the outer corners are twice `dx` (at most half
+        // the shorter side), and the hole is inset by half that, rounded to
+        // match, running against the outline so it stays empty.
+        "basicRoundedFrame" => {
+            let r = (style.number("dx", 0.5) * 2.0)
+                .min(width / 2.0)
+                .min(height / 2.0)
+                .max(0.0);
+            let inset = r / 2.0;
+            let inner = Rect {
+                x: x + inset,
+                y: y + inset,
+                width: width - r,
+                height: height - r,
+            };
+            let ir = r - inset;
+            Paths::new(format!(
+                "{} M {} {} A {ir} {ir} 0 0 0 {} {} L {} {} A {ir} {ir} 0 0 0 {} {} L {} {} \
+                 A {ir} {ir} 0 0 0 {} {} L {} {} A {ir} {ir} 0 0 0 {} {} Z",
+                rounded_rect_path(rect, r),
+                n(inner.x + ir),
+                n(inner.y),
+                n(inner.x),
+                n(inner.y + ir),
+                n(inner.x),
+                n(inner.bottom() - ir),
+                n(inner.x + ir),
+                n(inner.bottom()),
+                n(inner.right() - ir),
+                n(inner.bottom()),
+                n(inner.right()),
+                n(inner.bottom() - ir),
+                n(inner.right()),
+                n(inner.y + ir),
+                n(inner.right() - ir),
+                n(inner.y),
+                ir = n(ir),
+            ))
+        }
+        // The top and left sides of a frame `dx` wide, mitred at the far ends.
+        "basicFrameCorner" => {
+            let d = style
+                .number("dx", 0.5)
+                .min(width / 2.0)
+                .min(height / 2.0)
+                .max(0.0);
+            Paths::new(polygon_path(&[
+                (x, y),
+                (right, y),
+                (right - d, y + d),
+                (x + d, y + d),
+                (x + d, bottom - d),
+                (x, bottom),
+            ]))
+        }
+        // A band along the diagonal, `dx` wide along the bottom edge.
+        "basicDiagStripe" => {
+            let d = style.number("dx", 0.5).clamp(0.0, width);
+            let rise = if width > 0.0 { d * height / width } else { 0.0 };
+            Paths::new(polygon_path(&[
+                (x, bottom),
+                (right, y),
+                (right, y + rise),
+                (x + d, bottom),
+            ]))
+        }
+        // A four-point star whose waist is `dx` of the way in from the tips.
+        "basicFourPointStar" => {
+            let pinch = 1.0 - style.number("dx", 0.8);
+            let (a, b) = (pinch * width / 2.0, pinch * height / 2.0);
+            Paths::new(polygon_path(&[
+                (x, cy),
+                (cx - a, cy - b),
+                (cx, y),
+                (cx + a, cy - b),
+                (right, cy),
+                (cx + a, cy + b),
+                (cx, bottom),
+                (cx - a, cy + b),
+            ]))
+        }
+        // A band with three wavy beats along its top and bottom edges, each
+        // edge swinging `dy` of half the height.
+        "basicWave" => {
+            let a = style.number("dy", 0.5).clamp(0.0, 1.0) * height / 2.0;
+            let swing = a * 1.8;
+            let (top, low) = (y + a, bottom - a);
+            let step = width / 6.0;
+            Paths::new(format!(
+                "M {} {} Q {} {} {} {} Q {} {} {} {} Q {} {} {} {} L {} {} \
+                 Q {} {} {} {} Q {} {} {} {} Q {} {} {} {} Z",
+                n(x),
+                n(top),
+                n(x + step),
+                n(top - swing),
+                n(x + 2.0 * step),
+                n(top),
+                n(x + 3.0 * step),
+                n(top + swing),
+                n(x + 4.0 * step),
+                n(top),
+                n(x + 5.0 * step),
+                n(top - swing),
+                n(right),
+                n(top),
+                n(right),
+                n(low),
+                n(x + 5.0 * step),
+                n(low - swing),
+                n(x + 4.0 * step),
+                n(low),
+                n(x + 3.0 * step),
+                n(low + swing),
+                n(x + 2.0 * step),
+                n(low),
+                n(x + step),
+                n(low - swing),
+                n(x),
+                n(low)
+            ))
+        }
+        // A cone: its apex `dx` of the way along the top, its rim the lower
+        // half of an ellipse starting `dy` of the way down.
+        "basicCone" => {
+            let apex = x + width * style.number("dx", 0.5);
+            let rim = y + height * style.number("dy", 0.9).clamp(0.0, 1.0);
+            let (rx, ry) = (width / 2.0, bottom - rim);
+            Paths::new(format!(
+                "M {} {} L {} {} A {} {} 0 0 1 {} {} A {} {} 0 0 1 {} {} Z",
+                n(apex),
+                n(y),
+                n(right),
+                n(rim),
+                n(rx),
+                n(ry),
+                n(cx),
+                n(bottom),
+                n(rx),
+                n(ry),
+                n(x),
+                n(rim)
+            ))
         }
         // A triangle whose apex sits `dx` of the way along the top.
         "basicAcuteTriangle" => {
