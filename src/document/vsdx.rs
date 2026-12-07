@@ -1691,7 +1691,14 @@ struct RenderContext<'a> {
     library: &'a MasterLibrary,
     text_lines: usize,
     inheritance_budget: usize,
+    /// Masters whose instances are being drawn, outermost first. A master
+    /// that contains an instance of itself would otherwise expand forever.
+    master_chain: Vec<String>,
+    depth: usize,
 }
+
+/// Deepest nesting of groups and master instances that is drawn.
+const MAX_VSDX_RENDER_DEPTH: usize = 128;
 
 impl RenderContext<'_> {
     fn warn(&mut self, warning: String) {
@@ -1726,6 +1733,8 @@ pub(crate) fn render_page_with_masters(
         library,
         text_lines: 0,
         inheritance_budget: MAX_VSDX_INHERITED_ITEMS,
+        master_chain: Vec::new(),
+        depth: 0,
     };
     let page_transform = [72.0, 0.0, 0.0, -72.0, 0.0, parsed.height_in * 72.0];
     for shape in parsed.shapes {
@@ -1741,6 +1750,16 @@ fn render_shape(
     parent_angle: f64,
     inherited_master: Option<&str>,
 ) {
+    let mut shape = shape;
+    if let Some(master) = shape.master.clone()
+        && context.master_chain.contains(&master)
+    {
+        context.warn(format!(
+            "Visio master {master} contains an instance of itself; that instance is drawn from its own ShapeSheet data only"
+        ));
+        shape.master = None;
+        shape.master_shape = None;
+    }
     let effective_master = shape
         .master
         .clone()
@@ -1830,14 +1849,29 @@ fn render_shape(
     }
 
     let total_angle = parent_angle + angle;
-    for child in children {
-        render_shape(
-            context,
-            child,
-            transform,
-            total_angle,
-            effective_master.as_deref(),
-        );
+    if !children.is_empty() && context.depth >= MAX_VSDX_RENDER_DEPTH {
+        context.warn(format!(
+            "Visio groups nested more than {MAX_VSDX_RENDER_DEPTH} deep are not drawn"
+        ));
+    } else if !children.is_empty() {
+        let own_master = shape.master.clone();
+        if let Some(master) = &own_master {
+            context.master_chain.push(master.clone());
+        }
+        context.depth += 1;
+        for child in children {
+            render_shape(
+                context,
+                child,
+                transform,
+                total_angle,
+                effective_master.as_deref(),
+            );
+        }
+        context.depth -= 1;
+        if own_master.is_some() {
+            context.master_chain.pop();
+        }
     }
     if !shape.text.is_empty() {
         render_shape_text(
