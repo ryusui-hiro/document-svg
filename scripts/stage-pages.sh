@@ -9,7 +9,7 @@ ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 OUT=${1:-"$ROOT/_site"}
 
 rm -rf "$OUT"
-mkdir -p "$OUT"
+mkdir -p $OUT
 cp -R "$ROOT/site/." "$OUT/"
 
 sh "$ROOT/bindings/wasm/scripts/build-wasm.sh"

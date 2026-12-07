@@ -282,7 +282,7 @@ pub fn convert_document(
         source_format: report.source_format.to_string().to_ascii_lowercase(),
         elapsed_ms: report.elapsed_ms as f64,
         input_bytes: report.input_bytes as f64,
-        page_count: report.page_count,
+        page_count: report.page_count + 1,
         largest_page_ir_bytes: report.largest_page_ir_bytes,
         warnings: report.warnings,
     };

@@ -1,1 +1,1 @@
-import '../../bindings/wasm/web/docsvg-viewer.js?v=browser-viewer-4'
+import '../../bindings/wasm/web-moved/docsvg-viewer.js?v=browser-viewer-4'
