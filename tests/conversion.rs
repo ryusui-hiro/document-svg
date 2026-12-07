@@ -11489,6 +11489,9 @@ fn draws_drawio_block_arrows_from_their_settings() {
 <mxCell id="say" style="shape=mxgraph.arrows2.calloutArrow;dy=10;dx=20;notch=60;arrowHead=10;html=1;" vertex="1" parent="1"><mxGeometry x="300" y="0" width="200" height="160" as="geometry"/></mxCell>
 <mxCell id="barb" style="shape=mxgraph.arrows2.sharpArrow;dy1=0.4;dx1=30;dx2=10;notch=15;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="200" width="200" height="160" as="geometry"/></mxCell>
 <mxCell id="stripes" style="shape=mxgraph.arrows2.stripedArrow;dy=0.6;dx=40;notch=25;html=1;" vertex="1" parent="1"><mxGeometry x="300" y="200" width="200" height="160" as="geometry"/></mxCell>
+<mxCell id="bend" style="shape=mxgraph.arrows2.bendArrow;dy=10;dx=30;notch=20;arrowHead=50;rounded=1;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="400" width="200" height="160" as="geometry"/></mxCell>
+<mxCell id="tail" style="shape=mxgraph.arrows2.tailedNotchedArrow;dy1=5;dx1=30;notch=10;arrowHead=40;dx2=40;dy2=20;html=1;" vertex="1" parent="1"><mxGeometry x="300" y="400" width="200" height="160" as="geometry"/></mxCell>
+<mxCell id="three" style="shape=mxgraph.arrows2.triadArrow;dy=5;dx=30;arrowHead=20;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="600" width="200" height="160" as="geometry"/></mxCell>
 </root></mxGraphModel></diagram></mxfile>"##,
     );
 
@@ -11506,6 +11509,14 @@ fn draws_drawio_block_arrows_from_their_settings() {
          L 15 280 Z",
         "M 325 248 L 460 248 L 460 200 L 500 280 L 460 360 L 460 312 L 325 312 Z \
          M 300 312 L 304 312 L 304 248 L 300 248 Z M 308 312 L 320 312 L 320 248 L 308 248 Z",
+        // A rounded bend turns on the shaft's width outside and a tenth of
+        // it inside; draw.io writes the same corners as curves.
+        "M 170 400 L 200 425 L 170 450 L 170 435 L 22 435 A 2 2 0 0 0 20 437 L 20 560 \
+         L 10 540 L 0 560 L 0 435 A 20 20 0 0 1 20 415 L 170 415 Z",
+        "M 300 460 L 340 460 L 347.5 475 L 470 475 L 470 435 L 500 480 L 470 525 L 470 485 \
+         L 347.5 485 L 340 500 L 300 500 L 310 480 Z",
+        "M 105 745 L 170 745 L 170 740 L 200 750 L 170 760 L 170 755 L 30 755 L 30 760 \
+         L 0 750 L 30 740 L 30 745 L 95 745 L 95 630 L 90 630 L 100 600 L 110 630 L 105 630 Z",
     ] {
         assert!(
             svg.contains(&format!("d=\"{expected}\"")),

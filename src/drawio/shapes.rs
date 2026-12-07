@@ -39,6 +39,11 @@ pub(super) fn canonical_shape(name: &str) -> Option<&'static str> {
         "mxgraph.arrows2.calloutquadarrow" => return Some("calloutQuadArrow"),
         "mxgraph.arrows2.sharparrow" => return Some("sharpArrow"),
         "mxgraph.arrows2.stripedarrow" => return Some("stripedArrow"),
+        "mxgraph.arrows2.sharparrow2" => return Some("sharpArrow2"),
+        "mxgraph.arrows2.bendarrow" => return Some("bendArrow"),
+        "mxgraph.arrows2.tailedarrow" => return Some("tailedArrow"),
+        "mxgraph.arrows2.tailednotchedarrow" => return Some("tailedNotchedArrow"),
+        "mxgraph.arrows2.triadarrow" => return Some("triadArrow"),
         _ => {}
     }
     if let Some(stencil) = flowchart_shape(name) {
@@ -2302,6 +2307,154 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
         // An arrow with a barbed head: `dy1` sets the shaft's inset from the
         // top and bottom as a fraction of half the height, `dx1` the shaft's
         // distance from the tip, `dx2` the barbs' and `notch` the tail's cut.
+        // A sharp arrow whose barbs are cut back to a point `dx3` from the tip
+        // and `dy3` of half the height in from the edge.
+        "sharpArrow2" => {
+            let top = y + style.number("dy1", 0.5).clamp(0.0, 1.0) * height / 2.0;
+            let low = bottom - (top - y);
+            let shaft_end = right - style.number("dx1", 0.5).clamp(0.0, width);
+            let barb = right - style.number("dx2", 0.5).clamp(0.0, width);
+            let back = right - style.number("dx3", 0.5).clamp(0.0, width);
+            let inset = style.number("dy3", 0.0).clamp(0.0, 1.0) * height / 2.0;
+            let tail = x + style.number("notch", 0.0).clamp(0.0, width);
+            Paths::new(polygon_path(&[
+                (x, top),
+                (shaft_end, top),
+                (back, y + inset),
+                (barb, y),
+                (right, cy),
+                (barb, bottom),
+                (back, bottom - inset),
+                (shaft_end, low),
+                (x, low),
+                (tail, cy),
+            ]))
+        }
+        // An arrow bent at a right angle: up from the bottom left, then right
+        // to a head `dx` long and `arrowHead` tall. The shaft is twice `dy`
+        // thick and its foot is notched `notch` deep.
+        "bendArrow" => {
+            let t = style.number("dy", 15.0).clamp(0.0, width.min(height) / 2.0);
+            let l = style.number("dx", 38.0).clamp(0.0, width);
+            let head = style.number("arrowhead", 55.0).clamp(0.0, height);
+            let notch = style.number("notch", 0.0).clamp(0.0, height);
+            let mid = y + head / 2.0;
+            let (upper, lower) = (mid - t, mid + t);
+            let foot = x + 2.0 * t;
+            let mut d = format!(
+                "M {} {} L {} {} L {} {} L {} {}",
+                n(right - l),
+                n(y),
+                n(right),
+                n(mid),
+                n(right - l),
+                n(y + head),
+                n(right - l),
+                n(lower)
+            );
+            if style.flag("rounded") {
+                // The bend's outer corner turns on a radius as wide as the
+                // shaft, its inner corner on a tenth of that.
+                let (outer, inner) = (2.0 * t, 0.2 * t);
+                d.push_str(&format!(
+                    " L {} {} A {inner} {inner} 0 0 0 {} {} L {} {} L {} {} L {} {} L {} {} \
+                     A {outer} {outer} 0 0 1 {} {} L {} {} Z",
+                    n(foot + inner),
+                    n(lower),
+                    n(foot),
+                    n(lower + inner),
+                    n(foot),
+                    n(bottom),
+                    n(x + t),
+                    n(bottom - notch),
+                    n(x),
+                    n(bottom),
+                    n(x),
+                    n(lower),
+                    n(foot),
+                    n(upper),
+                    n(right - l),
+                    n(upper),
+                    inner = n(inner),
+                    outer = n(outer),
+                ));
+            } else {
+                d.push_str(&format!(
+                    " L {} {} L {} {} L {} {} L {} {} L {} {} L {} {} Z",
+                    n(foot),
+                    n(lower),
+                    n(foot),
+                    n(bottom),
+                    n(x + t),
+                    n(bottom - notch),
+                    n(x),
+                    n(bottom),
+                    n(x),
+                    n(upper),
+                    n(right - l),
+                    n(upper)
+                ));
+            }
+            Paths::new(d)
+        }
+        // An arrow with a flared tail: the shaft is twice `dy1` thick, the
+        // head `dx1` long reaching `arrowHead` past the shaft, and the tail
+        // `dx2` long and twice `dy2` tall, its end cut back `notch`. In the
+        // notched variant the tail's inner edges follow the notch's slope.
+        "tailedArrow" | "tailedNotchedArrow" => {
+            let t = style.number("dy1", 10.0).clamp(0.0, height / 2.0);
+            let l = style.number("dx1", 20.0).clamp(0.0, width);
+            let a = style.number("arrowhead", 20.0).max(0.0);
+            let tail = style.number("dx2", 25.0).clamp(0.0, width);
+            let tail_half = style.number("dy2", 30.0).clamp(0.0, height / 2.0);
+            let notch = style.number("notch", 0.0).clamp(0.0, width);
+            let flare = if name == "tailedNotchedArrow" && tail_half > 0.0 {
+                (tail_half - t) * notch / tail_half
+            } else {
+                tail_half - t
+            };
+            Paths::new(polygon_path(&[
+                (x, cy - tail_half),
+                (x + tail, cy - tail_half),
+                (x + tail + flare, cy - t),
+                (right - l, cy - t),
+                (right - l, cy - t - a),
+                (right, cy),
+                (right - l, cy + t + a),
+                (right - l, cy + t),
+                (x + tail + flare, cy + t),
+                (x + tail, cy + tail_half),
+                (x, cy + tail_half),
+                (x + notch, cy),
+            ]))
+        }
+        // A bar along the bottom with heads at both ends and a third shaft
+        // rising from its middle; heads are `dx` long and `arrowHead` wide.
+        "triadArrow" => {
+            let t = style.number("dy", 10.0).clamp(0.0, width.min(height) / 2.0);
+            let l = style.number("dx", 20.0).clamp(0.0, width.min(height));
+            let a = style.number("arrowhead", 40.0).clamp(0.0, height);
+            let bar = bottom - a / 2.0;
+            Paths::new(polygon_path(&[
+                (cx + t, bar - t),
+                (right - l, bar - t),
+                (right - l, bottom - a),
+                (right, bar),
+                (right - l, bottom),
+                (right - l, bar + t),
+                (x + l, bar + t),
+                (x + l, bottom),
+                (x, bar),
+                (x + l, bottom - a),
+                (x + l, bar - t),
+                (cx - t, bar - t),
+                (cx - t, y + l),
+                (cx - a / 2.0, y + l),
+                (cx, y),
+                (cx + a / 2.0, y + l),
+                (cx + t, y + l),
+            ]))
+        }
         "sharpArrow" => {
             let top = y + style.number("dy1", 0.5).clamp(0.0, 1.0) * height / 2.0;
             let low = bottom - (top - y);
