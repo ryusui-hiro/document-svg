@@ -5,6 +5,7 @@
 //! into the shared bounded Visio page renderer; no macros or external links
 //! are evaluated.
 
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
@@ -21,6 +22,7 @@ use crate::ooxml::{attribute, local_name};
 const MAX_VDX_PAGE_BYTES: usize = 32 * 1024 * 1024;
 const MAX_VDX_PAGES: usize = 10_000;
 const MAX_VDX_DEPTH: usize = 256;
+const MAX_VDX_MASTERS: usize = 10_000;
 
 #[derive(Debug)]
 struct VdxPage {
@@ -58,6 +60,11 @@ pub(crate) fn convert(
     let mut page_depth = 0usize;
     let mut warnings = Vec::new();
     let mut saw_background = false;
+    // Masters and the color table come before the pages in a VDX document.
+    let mut library = vsdx::MasterLibrary::default();
+    let mut colors = HashMap::<u32, String>::new();
+    let mut master: Option<String> = None;
+    let mut master_count = 0usize;
 
     loop {
         events += 1;
@@ -87,7 +94,22 @@ pub(crate) fn convert(
                         "VDX document exceeds XML nesting limit {MAX_VDX_DEPTH}"
                     )));
                 }
-                if writer.is_none() && name.as_slice() == b"Page" {
+                if writer.is_none() && name.as_slice() == b"ColorEntry" {
+                    read_color_entry(&start, &mut colors);
+                }
+                if writer.is_none() && name.as_slice() == b"Master" {
+                    master_count += 1;
+                    if master_count > MAX_VDX_MASTERS {
+                        return Err(Error::LimitExceeded(format!(
+                            "VDX document exceeds {MAX_VDX_MASTERS} masters"
+                        )));
+                    }
+                    master = Some(attribute(&start, b"ID").unwrap_or_default());
+                    let mut master_writer = start_part(&root_namespaces, "MasterContents")?;
+                    master_writer.write_event(Event::Start(start.into_owned()))?;
+                    writer = Some(master_writer);
+                    page_depth = 1;
+                } else if writer.is_none() && name.as_slice() == b"Page" {
                     page_entry_count += 1;
                     if page_entry_count > MAX_VDX_PAGES {
                         return Err(Error::LimitExceeded(format!(
@@ -97,7 +119,7 @@ pub(crate) fn convert(
                     let parsed_page = page_from_start(&start);
                     saw_background |=
                         parsed_page.is_background || parsed_page.references_background;
-                    writer = Some(start_page(&root_namespaces)?);
+                    writer = Some(start_part(&root_namespaces, "PageContents")?);
                     writer
                         .as_mut()
                         .expect("writer was initialized")
@@ -120,6 +142,9 @@ pub(crate) fn convert(
                     root_seen = true;
                     root_namespaces = namespace_attributes(&start);
                 }
+                if writer.is_none() && name.as_slice() == b"ColorEntry" {
+                    read_color_entry(&start, &mut colors);
+                }
                 if let Some(page_writer) = writer.as_mut() {
                     page_writer.write_event(Event::Empty(start.into_owned()))?;
                     if page_writer.get_ref().len() > MAX_VDX_PAGE_BYTES {
@@ -136,13 +161,17 @@ pub(crate) fn convert(
                     }
                     let page_meta = page_from_start(&start);
                     saw_background |= page_meta.is_background || page_meta.references_background;
-                    let mut page_writer = start_page(&root_namespaces)?;
+                    let mut page_writer = start_part(&root_namespaces, "PageContents")?;
                     page_writer.write_event(Event::Empty(start.into_owned()))?;
-                    let page_xml = finish_page(page_writer)?;
+                    let page_xml = finish_part(page_writer, "PageContents")?;
                     render_vdx_page(
                         &page_xml,
                         page_meta,
-                        options,
+                        PageContext {
+                            options,
+                            library: &library,
+                            colors: &colors,
+                        },
                         sink,
                         &mut rendered_page_count,
                         &mut warnings,
@@ -152,7 +181,8 @@ pub(crate) fn convert(
             Event::End(end) => {
                 depth = depth.saturating_sub(1);
                 if let Some(page_writer) = writer.as_mut() {
-                    let is_page_end = local_name(end.name().as_ref()) == b"Page" && page_depth == 1;
+                    let root: &[u8] = if master.is_some() { b"Master" } else { b"Page" };
+                    let is_page_end = local_name(end.name().as_ref()) == root && page_depth == 1;
                     page_writer.write_event(Event::End(end.to_owned()))?;
                     page_depth = page_depth.saturating_sub(1);
                     if page_writer.get_ref().len() > MAX_VDX_PAGE_BYTES {
@@ -160,14 +190,29 @@ pub(crate) fn convert(
                             "VDX page exceeds {MAX_VDX_PAGE_BYTES} bytes"
                         )));
                     }
-                    if is_page_end {
+                    if is_page_end && let Some(master_id) = master.take() {
+                        let master_writer = writer.take().expect("master writer exists");
+                        let master_xml = finish_part(master_writer, "MasterContents")?;
+                        let parsed = vsdx::parse_page_with_colors(
+                            &master_xml,
+                            options.max_xml_events,
+                            "VDX Master",
+                            &colors,
+                        )?;
+                        vsdx::add_master(&mut library, master_id, parsed);
+                        page_depth = 0;
+                    } else if is_page_end {
                         let page_writer = writer.take().expect("page writer exists");
-                        let page_xml = finish_page(page_writer)?;
+                        let page_xml = finish_part(page_writer, "PageContents")?;
                         let page_meta = page.take().expect("page metadata exists");
                         render_vdx_page(
                             &page_xml,
                             page_meta,
-                            options,
+                            PageContext {
+                                options,
+                                library: &library,
+                                colors: &colors,
+                            },
                             sink,
                             &mut rendered_page_count,
                             &mut warnings,
@@ -198,7 +243,7 @@ pub(crate) fn convert(
     if !root_seen {
         return Err(Error::InvalidInput("VDX document is empty".into()));
     }
-    if writer.is_some() || page.is_some() {
+    if writer.is_some() || page.is_some() || master.is_some() {
         return Err(Error::InvalidInput(
             "VDX document ended inside a Page entry".into(),
         ));
@@ -215,14 +260,21 @@ pub(crate) fn convert(
     Ok(warnings)
 }
 
+struct PageContext<'a> {
+    options: &'a ConvertOptions,
+    library: &'a vsdx::MasterLibrary,
+    colors: &'a HashMap<u32, String>,
+}
+
 fn render_vdx_page(
     page_xml: &[u8],
     page_meta: VdxPage,
-    options: &ConvertOptions,
+    context: PageContext<'_>,
     sink: &mut dyn PageConsumer,
     rendered_page_count: &mut usize,
     warnings: &mut Vec<String>,
 ) -> Result<()> {
+    let options = context.options;
     if page_meta.is_background {
         return Ok(());
     }
@@ -233,9 +285,15 @@ fn render_vdx_page(
         )));
     }
     *rendered_page_count += 1;
-    let parsed = vsdx::parse_page(page_xml, options.max_xml_events, "VDX Page")?;
-    let mut output =
-        vsdx::render_page(parsed, *rendered_page_count, &page_meta.name, &page_meta.id);
+    let parsed =
+        vsdx::parse_page_with_colors(page_xml, options.max_xml_events, "VDX Page", context.colors)?;
+    let mut output = vsdx::render_page_with_masters(
+        parsed,
+        context.library,
+        *rendered_page_count,
+        &page_meta.name,
+        &page_meta.id,
+    );
     if page_meta.name.is_empty() {
         output.warn(format!(
             "VDX page {} has no name; a generic title is used",
@@ -253,9 +311,9 @@ fn render_vdx_page(
     sink.consume(output)
 }
 
-fn start_page(namespaces: &[(String, String)]) -> Result<Writer<Vec<u8>>> {
+fn start_part(namespaces: &[(String, String)], root: &str) -> Result<Writer<Vec<u8>>> {
     let mut writer = Writer::new(Vec::new());
-    let mut wrapper = BytesStart::new("PageContents");
+    let mut wrapper = BytesStart::new(root);
     for (name, value) in namespaces {
         wrapper.push_attribute((name.as_str(), value.as_str()));
     }
@@ -263,9 +321,25 @@ fn start_page(namespaces: &[(String, String)]) -> Result<Writer<Vec<u8>>> {
     Ok(writer)
 }
 
-fn finish_page(mut writer: Writer<Vec<u8>>) -> Result<Vec<u8>> {
-    writer.write_event(Event::End(BytesEnd::new("PageContents")))?;
+fn finish_part(mut writer: Writer<Vec<u8>>, root: &str) -> Result<Vec<u8>> {
+    writer.write_event(Event::End(BytesEnd::new(root)))?;
     Ok(writer.into_inner())
+}
+
+/// Reads one `<ColorEntry IX="24" RGB="#3366CC"/>` of the document's color table.
+fn read_color_entry(start: &BytesStart<'_>, colors: &mut HashMap<u32, String>) {
+    if colors.len() >= 65_536 {
+        return;
+    }
+    if let (Some(index), Some(rgb)) = (
+        attribute(start, b"IX").and_then(|value| value.parse::<u32>().ok()),
+        attribute(start, b"RGB"),
+    ) {
+        let hex = rgb.trim().trim_start_matches('#');
+        if hex.len() == 6 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            colors.insert(index, format!("#{}", hex.to_ascii_uppercase()));
+        }
+    }
 }
 
 fn namespace_attributes(start: &BytesStart<'_>) -> Vec<(String, String)> {

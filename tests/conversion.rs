@@ -16604,6 +16604,56 @@ fn converts_legacy_visio_xml_pages_and_sniffs_extensionless_files() {
 }
 
 #[test]
+fn converts_visio_2003_xml_element_cells_masters_and_indexed_colors() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("legacy.vdx");
+    fs::write(&input, r##"<?xml version="1.0" encoding="utf-8"?>
+<VisioDocument xmlns="http://schemas.microsoft.com/visio/2003/core" xml:space="preserve">
+<Colors><ColorEntry IX="24" RGB="#3366CC"/><ColorEntry IX="25" RGB="#FDE68A"/></Colors>
+<Masters>
+<Master ID="2" NameU="Process"><PageSheet><PageProps><PageWidth>2</PageWidth></PageProps></PageSheet><Shapes>
+<Shape ID="5" NameU="Process" Type="Shape">
+<XForm><PinX F="Width*0.5">1</PinX><PinY>0.5</PinY><Width>2</Width><Height>1</Height><LocPinX F="Width*0.5">1</LocPinX><LocPinY>0.5</LocPinY></XForm>
+<Line><LineWeight>0.02</LineWeight><LineColor>0</LineColor></Line>
+<Fill><FillForegnd>24</FillForegnd><FillPattern>1</FillPattern></Fill>
+<Char IX="0"><Color>1</Color><Size>0.1667</Size></Char>
+<Geom IX="0"><NoFill>0</NoFill><MoveTo IX="1"><X F="Width*0">0</X><Y>0</Y></MoveTo><LineTo IX="2"><X F="Width*1">2</X><Y>0</Y></LineTo><LineTo IX="3"><X>2</X><Y>1</Y></LineTo><LineTo IX="4"><X>0</X><Y>1</Y></LineTo><LineTo IX="5"><X>0</X><Y>0</Y></LineTo></Geom>
+<Text>Process</Text>
+</Shape></Shapes></Master>
+</Masters>
+<Pages>
+<Page ID="0" NameU="Legacy">
+<PageSheet><PageProps><PageWidth Unit="IN">6</PageWidth><PageHeight Unit="IN">3</PageHeight></PageProps></PageSheet>
+<Shapes>
+<Shape ID="1" NameU="Process" Master="2"><XForm><PinX>1.5</PinX><PinY>1.5</PinY><Width>2</Width><Height>1</Height></XForm><Text>Order received</Text></Shape>
+<Shape ID="2" NameU="Decision" Type="Shape"><XForm><PinX>4.5</PinX><PinY>1.5</PinY><Width>1.6</Width><Height>1.2</Height></XForm><Fill><FillForegnd>25</FillForegnd></Fill><Line><LineColor>#92400E</LineColor></Line>
+<Geom IX="0"><MoveTo IX="1"><X>0.8</X><Y>0</Y></MoveTo><LineTo IX="2"><X>1.6</X><Y>0.6</Y></LineTo><LineTo IX="3"><X>0.8</X><Y>1.2</Y></LineTo><LineTo IX="4"><X>0</X><Y>0.6</Y></LineTo><LineTo IX="5"><X>0.8</X><Y>0</Y></LineTo></Geom><Text>In stock?</Text></Shape>
+<Shape ID="3" NameU="Dynamic connector" Type="Shape"><XForm1D><BeginX>2.5</BeginX><BeginY>1.5</BeginY><EndX>3.7</EndX><EndY>1.5</EndY></XForm1D><Line><LineColor>2</LineColor><EndArrow>4</EndArrow></Line></Shape>
+</Shapes></Page>
+</Pages>
+</VisioDocument>
+"##).unwrap();
+    let output = temporary.path().join("legacy-out");
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    assert_eq!(report.source_format, SourceFormat::Visio);
+    assert!(
+        report.pages[0].warnings.is_empty(),
+        "{:?}",
+        report.pages[0].warnings
+    );
+    assert_eq!(report.pages[0].width_points, 432.0);
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    // The instance takes its geometry, fill (color table entry 24) and white text from its master.
+    assert!(svg.contains("#3366CC"), "{svg}");
+    assert!(svg.contains(">Order received<"));
+    assert!(svg.contains("#FFFFFF"));
+    // Element-style geometry, a color by table index, and a connector in standard red with an arrowhead.
+    assert!(svg.contains("#FDE68A") && svg.contains(">In stock?<"));
+    assert!(svg.contains("#FF0000"));
+    assert!(svg.contains("visio-arrow-3-end"));
+}
+
+#[test]
 fn converts_eml_html_alternative_without_fetching_remote_resources_or_attachments() {
     let temporary = TempDir::new().unwrap();
     let input = temporary.path().join("message.eml");

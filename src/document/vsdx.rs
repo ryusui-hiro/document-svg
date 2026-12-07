@@ -546,13 +546,27 @@ fn push_page_ref(pages: &mut Vec<PageRef>, page: PageRef) -> Result<()> {
 }
 
 pub(crate) fn parse_page(xml: &[u8], max_events: usize, part: &str) -> Result<ParsedPage> {
+    parse_page_with_colors(xml, max_events, part, &HashMap::new())
+}
+
+/// Parses a page or master. `colors` is the document's color table, used for
+/// colors written as an index, as Visio 2003 XML writes them.
+pub(crate) fn parse_page_with_colors(
+    xml: &[u8],
+    max_events: usize,
+    part: &str,
+    colors: &HashMap<u32, String>,
+) -> Result<ParsedPage> {
     let mut reader = Reader::from_reader(xml);
     reader.config_mut().trim_text(false);
     let mut buffer = Vec::new();
     let mut stack = Vec::<String>::new();
     let mut events = 0usize;
     let mut page_cells = HashMap::<String, String>::new();
-    let mut parser = ShapeParser::default();
+    let mut parser = ShapeParser {
+        colors: colors.clone(),
+        ..ShapeParser::default()
+    };
     let mut has_foreign_data = false;
 
     loop {
@@ -583,27 +597,27 @@ pub(crate) fn parse_page(xml: &[u8], max_events: usize, part: &str) -> Result<Pa
                     has_foreign_data = true;
                 }
                 parser.start(&name, &start, &stack, &mut page_cells, part)?;
-                parser.end(&name);
+                parser.end(&name, &mut page_cells);
             }
-            Event::Text(text) if parser.in_text() => {
+            Event::Text(text) if parser.wants_text() => {
                 let decoded = text.decode().map_err(|error| {
                     Error::InvalidInput(format!("invalid Visio text in {part}: {error}"))
                 })?;
                 parser.push_text(&decoded, part)?;
             }
-            Event::CData(text) if parser.in_text() => {
+            Event::CData(text) if parser.wants_text() => {
                 let decoded = text.decode().map_err(|error| {
                     Error::InvalidInput(format!("invalid Visio CDATA in {part}: {error}"))
                 })?;
                 parser.push_text(&decoded, part)?;
             }
-            Event::GeneralRef(reference) if parser.in_text() => {
+            Event::GeneralRef(reference) if parser.wants_text() => {
                 let decoded = decode_xml_reference(&reference, "Visio shape text")?;
                 parser.push_text(&decoded, part)?;
             }
             Event::End(end) => {
                 let name = String::from_utf8_lossy(local_name(end.name().as_ref())).into_owned();
-                parser.end(&name);
+                parser.end(&name, &mut page_cells);
                 stack.pop();
             }
             Event::DocType(_) => {
@@ -635,6 +649,12 @@ pub(crate) fn parse_page(xml: &[u8], max_events: usize, part: &str) -> Result<Pa
 
 /// Builds the shape tree of one page or master. Shapes nest inside groups;
 /// cells, geometry and text always belong to the innermost open shape.
+///
+/// Two spellings of the ShapeSheet are read. VSDX (and Visio 2013 XML) writes
+/// `<Cell N="PinX" V="4.25"/>` inside `<Section>` and `<Row>` elements. Visio
+/// 2003–2010 XML (`.vdx`) writes each cell as an element of its own inside a
+/// group, `<XForm><PinX>4.25</PinX></XForm>`, geometry as
+/// `<Geom><MoveTo><X>0</X></MoveTo></Geom>`, and character formats as `<Char>`.
 #[derive(Default)]
 struct ShapeParser {
     open: Vec<VisioShape>,
@@ -645,11 +665,169 @@ struct ShapeParser {
     row: Option<GeometryRow>,
     in_text: bool,
     text_bytes: usize,
+    colors: HashMap<u32, String>,
+    pending: Option<PendingCell>,
+    element_geometry: bool,
+    row_element: Option<String>,
+    in_char: bool,
 }
+
+/// A cell written as an element, waiting for its text.
+struct PendingCell {
+    element: String,
+    formula: Option<String>,
+    value: String,
+    target: CellTarget,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CellTarget {
+    Shape,
+    Character,
+    Section,
+    Row,
+    Page,
+}
+
+/// ShapeSheet groups whose child elements are plain shape cells in `.vdx`.
+const ELEMENT_CELL_GROUPS: &[&str] = &[
+    "XForm",
+    "XForm1D",
+    "Line",
+    "Fill",
+    "TextXForm",
+    "TextBlock",
+    "Misc",
+    "Protection",
+    "Group",
+];
+const ELEMENT_ROW_KINDS: &[&str] = &[
+    "MoveTo",
+    "LineTo",
+    "ArcTo",
+    "EllipticalArcTo",
+    "Ellipse",
+    "InfiniteLine",
+    "NURBSTo",
+    "PolylineTo",
+    "SplineStart",
+    "SplineKnot",
+    "RelMoveTo",
+    "RelLineTo",
+    "RelCubBezTo",
+    "RelQuadBezTo",
+    "RelEllipticalArcTo",
+];
+const COLOR_CELLS: &[&str] = &[
+    "LineColor",
+    "FillForegnd",
+    "FillBkgnd",
+    "Color",
+    "ShdwForegnd",
+    "ShdwBkgnd",
+];
 
 impl ShapeParser {
     fn in_text(&self) -> bool {
         self.in_text && !self.open.is_empty()
+    }
+
+    fn wants_text(&self) -> bool {
+        self.in_text() || self.pending.is_some()
+    }
+
+    fn element_cell_target(&self, name: &str, stack: &[String]) -> Option<CellTarget> {
+        let parent = stack.last().map(String::as_str)?;
+        let grandparent = stack
+            .len()
+            .checked_sub(2)
+            .map(|index| stack[index].as_str());
+        if self.row_element.as_deref() == Some(parent) {
+            return matches!(name, "X" | "Y" | "A" | "B" | "C" | "D" | "E")
+                .then_some(CellTarget::Row);
+        }
+        if self.element_geometry && self.row.is_none() && parent == "Geom" {
+            return matches!(name, "NoFill" | "NoLine" | "NoShow" | "NoSnap")
+                .then_some(CellTarget::Section);
+        }
+        if self.in_char && parent == "Char" {
+            return Some(CellTarget::Character);
+        }
+        if !self.open.is_empty()
+            && grandparent == Some("Shape")
+            && ELEMENT_CELL_GROUPS.contains(&parent)
+        {
+            return Some(CellTarget::Shape);
+        }
+        if self.open.is_empty()
+            && parent == "PageProps"
+            && stack.iter().any(|name| name == "PageSheet")
+        {
+            return Some(CellTarget::Page);
+        }
+        None
+    }
+
+    fn commit(&mut self, pending: PendingCell, page_cells: &mut HashMap<String, String>) {
+        let PendingCell {
+            element: name,
+            formula,
+            value,
+            target,
+        } = pending;
+        let mut value = value.trim().to_owned();
+        if value.is_empty() {
+            match (target, formula) {
+                (CellTarget::Row, Some(formula)) => value = formula,
+                _ => return,
+            }
+        }
+        if value.eq_ignore_ascii_case("true") {
+            value = "1".into();
+        } else if value.eq_ignore_ascii_case("false") {
+            value = "0".into();
+        }
+        if COLOR_CELLS.contains(&name.as_str())
+            && let Ok(index) = value.parse::<u32>()
+            && let Some(color) = self.colors.get(&index)
+        {
+            value = color.clone();
+        }
+        match target {
+            CellTarget::Row => {
+                if let Some(row) = self.row.as_mut() {
+                    match value.parse::<f64>() {
+                        Ok(number) => {
+                            row.values.insert(name, number);
+                        }
+                        Err(_) => {
+                            row.values.insert(name.clone(), f64::NAN);
+                            row.formulas.insert(name, value);
+                        }
+                    }
+                }
+            }
+            CellTarget::Section => {
+                if let Some(section) = self.geometry.as_mut() {
+                    section
+                        .cells
+                        .insert(name, value.parse::<f64>().unwrap_or(f64::NAN));
+                }
+            }
+            CellTarget::Character => {
+                if let Some(shape) = self.open.last_mut() {
+                    shape.character_cells.entry(name).or_insert(value);
+                }
+            }
+            CellTarget::Shape => {
+                if let Some(shape) = self.open.last_mut() {
+                    shape.cells.entry(name).or_insert(value);
+                }
+            }
+            CellTarget::Page => {
+                page_cells.insert(name, value);
+            }
+        }
     }
 
     fn start(
@@ -661,6 +839,48 @@ impl ShapeParser {
         part: &str,
     ) -> Result<()> {
         let deleted = attribute(start, b"Del").is_some_and(|value| value == "1");
+        if self.pending.is_none()
+            && let Some(target) = self.element_cell_target(name, stack)
+        {
+            self.pending = Some(PendingCell {
+                element: name.to_owned(),
+                formula: attribute(start, b"F"),
+                value: String::new(),
+                target,
+            });
+            return Ok(());
+        }
+        let parent = stack.last().map(String::as_str);
+        match name {
+            "Geom" if !self.open.is_empty() && parent == Some("Shape") => {
+                self.geometry = Some(GeometrySection {
+                    ix: attribute(start, b"IX"),
+                    deleted,
+                    ..GeometrySection::default()
+                });
+                self.element_geometry = true;
+                return Ok(());
+            }
+            kind if self.element_geometry
+                && self.row.is_none()
+                && parent == Some("Geom")
+                && ELEMENT_ROW_KINDS.contains(&kind) =>
+            {
+                self.row = Some(GeometryRow {
+                    ix: attribute(start, b"IX"),
+                    kind: kind.to_owned(),
+                    deleted,
+                    ..GeometryRow::default()
+                });
+                self.row_element = Some(kind.to_owned());
+                return Ok(());
+            }
+            "Char" if !self.open.is_empty() && parent == Some("Shape") => {
+                self.in_char = true;
+                return Ok(());
+            }
+            _ => {}
+        }
         match name {
             "Shape" => {
                 if self.shape_count >= MAX_VSDX_SHAPES_PER_PAGE {
@@ -751,7 +971,37 @@ impl ShapeParser {
         }
     }
 
-    fn end(&mut self, name: &str) {
+    fn end(&mut self, name: &str, page_cells: &mut HashMap<String, String>) {
+        if self
+            .pending
+            .as_ref()
+            .is_some_and(|pending| pending.element == name)
+        {
+            let pending = self.pending.take().expect("checked above");
+            self.commit(pending, page_cells);
+            return;
+        }
+        if self.row_element.as_deref() == Some(name) {
+            self.row_element = None;
+            if let (Some(row), Some(section)) = (self.row.take(), self.geometry.as_mut()) {
+                section.rows.push(row);
+            }
+            return;
+        }
+        match name {
+            "Geom" if self.element_geometry => {
+                self.element_geometry = false;
+                if let (Some(section), Some(shape)) = (self.geometry.take(), self.open.last_mut()) {
+                    shape.geometry.push(section);
+                }
+                return;
+            }
+            "Char" => {
+                self.in_char = false;
+                return;
+            }
+            _ => {}
+        }
         match name {
             "Text" => self.in_text = false,
             "Row" => {
@@ -770,6 +1020,10 @@ impl ShapeParser {
                 self.geometry = None;
                 self.row = None;
                 self.in_text = false;
+                self.pending = None;
+                self.element_geometry = false;
+                self.row_element = None;
+                self.in_char = false;
                 if let Some(mut shape) = self.open.pop() {
                     shape.text = shape.text.trim().to_owned();
                     match self.open.last_mut() {
@@ -789,7 +1043,9 @@ impl ShapeParser {
                 "Visio page {part} text exceeds {MAX_VSDX_TEXT_BYTES} bytes"
             )));
         }
-        if let Some(shape) = self.open.last_mut() {
+        if let Some(pending) = self.pending.as_mut() {
+            pending.value.push_str(text);
+        } else if let Some(shape) = self.open.last_mut() {
             shape.text.push_str(text);
         }
         Ok(())
@@ -811,6 +1067,15 @@ fn shape_from_start(start: &BytesStart<'_>) -> Result<VisioShape> {
         master_shape: attribute(start, b"MasterShape").filter(|value| !value.is_empty()),
         ..VisioShape::default()
     })
+}
+
+/// Adds a parsed master to the library, for readers that find masters
+/// inline rather than in package parts.
+pub(crate) fn add_master(library: &mut MasterLibrary, id: String, parsed: ParsedPage) {
+    if parsed.has_foreign_data {
+        library.with_foreign_data.insert(id.clone());
+    }
+    library.masters.insert(id, parsed.shapes);
 }
 
 /// Lists the master IDs that shapes refer to, nested shapes included.
@@ -1036,6 +1301,7 @@ fn page_dimension(
     Ok(parsed)
 }
 
+#[cfg(test)]
 pub(crate) fn render_page(parsed: ParsedPage, number: usize, name: &str, page_id: &str) -> Page {
     render_page_with_masters(parsed, &MasterLibrary::default(), number, name, page_id)
 }
@@ -1865,8 +2131,18 @@ fn line_stroke(cells: &HashMap<String, String>) -> Stroke {
     }
 }
 
+/// Visio's built-in colors 0–23, which a color cell may name by index.
+const STANDARD_COLORS: [&str; 24] = [
+    "#000000", "#FFFFFF", "#FF0000", "#00FF00", "#0000FF", "#FFFF00", "#FF00FF", "#00FFFF",
+    "#800000", "#008000", "#000080", "#808000", "#800080", "#008080", "#C0C0C0", "#E6E6E6",
+    "#CDCDCD", "#B3B3B3", "#9A9A9A", "#808080", "#666666", "#4D4D4D", "#333333", "#1A1A1A",
+];
+
 fn parse_visio_color(value: &str) -> Option<String> {
     let value = value.trim();
+    if let Ok(index) = value.parse::<usize>() {
+        return STANDARD_COLORS.get(index).map(|color| (*color).to_owned());
+    }
     if value.starts_with('#') {
         let color = value.trim_start_matches('#');
         if color.len() == 6 && color.bytes().all(|byte| byte.is_ascii_hexdigit()) {
