@@ -36,6 +36,7 @@ runs:
       run: |
         python3 "$GITHUB_ACTION_PATH/install-docsvg.py" \
           --version "$DOCSVG_VERSION" \
-          --dest "$DOCSVG_DESTINATION"
+          --dest "$DOCSVG_DESTINATION" \
+          --github-path
     - shell: bash
       run: docsvg --version
