@@ -334,8 +334,10 @@ pub(super) fn draw_label(
         .map(|line| line_advance(line, base.font_size))
         .sum::<f64>();
     let vertical = style.text("verticalalign", "middle");
+    // draw.io's Graph.js adds 5 px above a top-aligned label
+    // (`mxText.baseSpacingTop`).
     let block_top = match vertical.as_str() {
-        "top" => box_rect.y + top,
+        "top" => box_rect.y + top + 5.0,
         "bottom" => box_rect.bottom() - bottom - total,
         _ => box_rect.center().1 - total / 2.0,
     };
@@ -413,6 +415,19 @@ pub(super) fn draw_label(
         });
         id
     });
+    // A plain-text label is set by mxSvgCanvas2D rather than the browser: its
+    // first baseline is a font size less one pixel below the top of the block,
+    // and a centred one sits 2 px low, half the difference between draw.io's
+    // extra top and bottom spacing.
+    let plain_shift = if html {
+        0.0
+    } else {
+        match vertical.as_str() {
+            "top" => 0.1 * base.font_size - 1.0,
+            "bottom" => 0.0,
+            _ => 1.0 + 0.1 * base.font_size,
+        }
+    };
     let mut offset = 0.0;
     for (index, (line, own_align)) in lines.into_iter().zip(line_aligns).enumerate() {
         if is_rule(&line) {
@@ -440,7 +455,8 @@ pub(super) fn draw_label(
             continue;
         }
         let size = line_height(&line, base.font_size);
-        let baseline = block_top + offset + size * (LINE_HEIGHT - 1.0) / 2.0 + size * 0.8;
+        let baseline =
+            block_top + offset + size * (LINE_HEIGHT - 1.0) / 2.0 + size * 0.8 + plain_shift;
         offset += size * LINE_HEIGHT;
         // A paragraph with its own `text-align` lines up inside the block,
         // which is as wide as its widest line and placed by the style's align.

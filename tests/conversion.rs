@@ -23067,6 +23067,13 @@ fn insets_and_wraps_drawio_labels_by_draw_io_spacing() {
     // `spacing` replaces the default inset of 2; the side spacings add to it.
     assert_eq!(text_x("plain"), "2");
     assert_eq!(text_x("two"), "2");
+    // A top-aligned plain-text label has its baseline where draw.io's SVG
+    // export puts it: 2 px spacing, 5 px of draw.io's own, then a font size
+    // less one pixel.
+    assert!(
+        svg.contains(r#"id="drawio-plain-label-0" x="2" y="18""#),
+        "{svg}"
+    );
     assert_eq!(text_x("wide"), "15");
     // 150 px less draw.io's wrap insets leaves room for "Fixed width wraps"
     // at 18 px, so the label takes four lines, as in draw.io.
