@@ -12,6 +12,7 @@ use crate::ir::{
 };
 use crate::ooxml::chart::{ChartData, ChartSeries};
 use crate::ooxml::pptx::theme_colors;
+use crate::ooxml::xlsx_comments::{CommentPaper, comment_pages, parse_comments};
 use crate::ooxml::xlsx_drawing::{
     CellImage, DrawingContent, DrawingContext, DrawingObject, LoadedPicture, PictureCache,
     parse_cell_images, parse_drawing, render_object,
@@ -354,6 +355,50 @@ fn convert_package<R: Read + Seek>(
             )?;
             warnings.extend(page.warnings.iter().cloned());
             sink.consume(page)?;
+        }
+        if sheet.print_setup.comments_at_end {
+            let mut comments = Vec::new();
+            for part in relationships
+                .ids_of_type("/comments")
+                .filter_map(|(id, _)| relationships.target(id, &sheet_part))
+                .collect::<Vec<_>>()
+            {
+                let xml = package.read(&part)?;
+                comments.extend(parse_comments(
+                    &xml,
+                    parse_cell_reference,
+                    options.max_xml_events,
+                )?);
+            }
+            comments.sort_by_key(|comment| (comment.row, comment.column));
+            let font = styles.font(0);
+            let setup = &sheet.print_setup;
+            let pages = comment_pages(
+                name,
+                &comments,
+                &CommentPaper {
+                    width: setup.paper_width,
+                    height: setup.paper_height,
+                    left: setup.margin_left,
+                    right: setup.margin_right,
+                    top: setup.margin_top,
+                    bottom: setup.margin_bottom,
+                    font_family: font.family.clone(),
+                    font_size: font.size,
+                },
+                output_page_number + 1,
+                wrap_cell_text,
+            );
+            for page in pages {
+                output_page_number += 1;
+                if output_page_number > options.max_pages {
+                    return Err(Error::LimitExceeded(format!(
+                        "XLSX pagination exceeds {} pages",
+                        options.max_pages
+                    )));
+                }
+                sink.consume(page)?;
+            }
         }
     }
     Ok(deduplicate(warnings))
@@ -2289,6 +2334,9 @@ struct PrintSetup {
     scale: f64,
     center_horizontal: bool,
     center_vertical: bool,
+    /// `cellComments="atEnd"`: the sheet's comments are listed on pages of
+    /// their own after it.
+    comments_at_end: bool,
 }
 
 impl Default for PrintSetup {
@@ -2310,6 +2358,7 @@ impl Default for PrintSetup {
             scale: 1.0,
             center_horizontal: false,
             center_vertical: false,
+            comments_at_end: false,
         }
     }
 }
@@ -3892,6 +3941,8 @@ fn parse_print_setup(xml: &[u8], max_events: usize) -> Result<PrintSetup> {
                         .map(|value| parse_i64(Some(value), 1).max(0) as usize);
                     setup.scale =
                         (parse_f64(attribute(&start, b"scale"), 100.0) / 100.0).clamp(0.1, 4.0);
+                    setup.comments_at_end =
+                        attribute(&start, b"cellComments").as_deref() == Some("atEnd");
                     if attribute(&start, b"useFirstPageNumber")
                         .is_some_and(|value| value == "1" || value == "true")
                     {

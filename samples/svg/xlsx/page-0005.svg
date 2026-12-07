@@ -164,22 +164,50 @@
         <text id="drawing-chart-5-2-title" x="204.75" y="216" text-anchor="middle" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="chart-title">
           <tspan xml:space="preserve" font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="12" font-weight="400" font-style="normal" baseline-shift="0" fill="#000000" fill-opacity="1">Q3 revenue by region (USD)</tspan>
         </text>
-        <path id="drawing-chart-5-2-axes" d="M 36 224 V 472 H 397.5" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#666666" stroke-opacity="1" stroke-width="0.75" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="chart-axis"/>
-        <path id="drawing-chart-5-2-bar-0-0" d="M 36 231.75 H 397.5 V 273.6 H 36 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#4472C4" fill-opacity="1" stroke="none" data-content-kind="chart-bar"/>
-        <path id="drawing-chart-5-2-bar-0-1" d="M 36 293.75 H 361.8294 V 335.6 H 36 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#4472C4" fill-opacity="1" stroke="none" data-content-kind="chart-bar"/>
-        <path id="drawing-chart-5-2-bar-0-2" d="M 36 355.75 H 263.879 V 397.6 H 36 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#4472C4" fill-opacity="1" stroke="none" data-content-kind="chart-bar"/>
-        <path id="drawing-chart-5-2-bar-0-3" d="M 36 417.75 H 137.4767 V 459.6 H 36 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#4472C4" fill-opacity="1" stroke="none" data-content-kind="chart-bar"/>
-        <text id="drawing-chart-5-2-category-0" x="32" y="258" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="chart-category-label">
+        <path id="drawing-chart-5-2-gridlines" d="M 67.2 228 V 484 M 109.2375 228 V 484 M 151.275 228 V 484 M 193.3125 228 V 484 M 235.35 228 V 484 M 277.3875 228 V 484 M 319.425 228 V 484 M 361.4625 228 V 484 M 403.5 228 V 484" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D9D9D9" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="chart-gridline"/>
+        <path id="drawing-chart-5-2-bar-0-0" d="M 67.2 236 H 384.0578 V 279.2 H 67.2 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#4472C4" fill-opacity="1" stroke="none" data-content-kind="chart-bar"/>
+        <path id="drawing-chart-5-2-bar-0-1" d="M 67.2 300 H 352.7922 V 343.2 H 67.2 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#4472C4" fill-opacity="1" stroke="none" data-content-kind="chart-bar"/>
+        <path id="drawing-chart-5-2-bar-0-2" d="M 67.2 364 H 266.9378 V 407.2 H 67.2 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#4472C4" fill-opacity="1" stroke="none" data-content-kind="chart-bar"/>
+        <path id="drawing-chart-5-2-bar-0-3" d="M 67.2 428 H 156.1451 V 471.2 H 67.2 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#4472C4" fill-opacity="1" stroke="none" data-content-kind="chart-bar"/>
+        <text id="drawing-chart-5-2-category-0" x="63.2" y="263" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="chart-category-label">
           <tspan xml:space="preserve" font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="8" font-weight="400" font-style="normal" baseline-shift="0" fill="#000000" fill-opacity="1">North America</tspan>
         </text>
-        <text id="drawing-chart-5-2-category-1" x="32" y="320" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="chart-category-label">
+        <text id="drawing-chart-5-2-category-1" x="63.2" y="327" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="chart-category-label">
           <tspan xml:space="preserve" font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="8" font-weight="400" font-style="normal" baseline-shift="0" fill="#000000" fill-opacity="1">EMEA</tspan>
         </text>
-        <text id="drawing-chart-5-2-category-2" x="32" y="382" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="chart-category-label">
+        <text id="drawing-chart-5-2-category-2" x="63.2" y="391" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="chart-category-label">
           <tspan xml:space="preserve" font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="8" font-weight="400" font-style="normal" baseline-shift="0" fill="#000000" fill-opacity="1">APAC</tspan>
         </text>
-        <text id="drawing-chart-5-2-category-3" x="32" y="444" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="chart-category-label">
+        <text id="drawing-chart-5-2-category-3" x="63.2" y="455" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="chart-category-label">
           <tspan xml:space="preserve" font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="8" font-weight="400" font-style="normal" baseline-shift="0" fill="#000000" fill-opacity="1">Latin America</tspan>
+        </text>
+        <path id="drawing-chart-5-2-axes" d="M 67.2 484 H 403.5 M 67.2 228 V 484" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#666666" stroke-opacity="1" stroke-width="0.75" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="chart-axis"/>
+        <text id="drawing-chart-5-2-value-tick-0" x="67.2" y="494" text-anchor="middle" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="chart-value-label">
+          <tspan xml:space="preserve" font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="7" font-weight="400" font-style="normal" baseline-shift="0" fill="#000000" fill-opacity="1">0</tspan>
+        </text>
+        <text id="drawing-chart-5-2-value-tick-1" x="109.2375" y="494" text-anchor="middle" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="chart-value-label">
+          <tspan xml:space="preserve" font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="7" font-weight="400" font-style="normal" baseline-shift="0" fill="#000000" fill-opacity="1">2000000</tspan>
+        </text>
+        <text id="drawing-chart-5-2-value-tick-2" x="151.275" y="494" text-anchor="middle" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="chart-value-label">
+          <tspan xml:space="preserve" font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="7" font-weight="400" font-style="normal" baseline-shift="0" fill="#000000" fill-opacity="1">4000000</tspan>
+        </text>
+        <text id="drawing-chart-5-2-value-tick-3" x="193.3125" y="494" text-anchor="middle" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="chart-value-label">
+          <tspan xml:space="preserve" font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="7" font-weight="400" font-style="normal" baseline-shift="0" fill="#000000" fill-opacity="1">6000000</tspan>
+        </text>
+        <text id="drawing-chart-5-2-value-tick-4" x="235.35" y="494" text-anchor="middle" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="chart-value-label">
+          <tspan xml:space="preserve" font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="7" font-weight="400" font-style="normal" baseline-shift="0" fill="#000000" fill-opacity="1">8000000</tspan>
+        </text>
+        <text id="drawing-chart-5-2-value-tick-5" x="277.3875" y="494" text-anchor="middle" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="chart-value-label">
+          <tspan xml:space="preserve" font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="7" font-weight="400" font-style="normal" baseline-shift="0" fill="#000000" fill-opacity="1">10000000</tspan>
+        </text>
+        <text id="drawing-chart-5-2-value-tick-6" x="319.425" y="494" text-anchor="middle" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="chart-value-label">
+          <tspan xml:space="preserve" font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="7" font-weight="400" font-style="normal" baseline-shift="0" fill="#000000" fill-opacity="1">12000000</tspan>
+        </text>
+        <text id="drawing-chart-5-2-value-tick-7" x="361.4625" y="494" text-anchor="middle" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="chart-value-label">
+          <tspan xml:space="preserve" font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="7" font-weight="400" font-style="normal" baseline-shift="0" fill="#000000" fill-opacity="1">14000000</tspan>
+        </text>
+        <text id="drawing-chart-5-2-value-tick-8" x="403.5" y="494" text-anchor="middle" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="chart-value-label">
+          <tspan xml:space="preserve" font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="7" font-weight="400" font-style="normal" baseline-shift="0" fill="#000000" fill-opacity="1">16000000</tspan>
         </text>
       </g>
     </g>

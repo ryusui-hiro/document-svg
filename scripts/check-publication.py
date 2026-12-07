@@ -74,6 +74,10 @@ xlsx_workbook_manifest = ROOT / 'tests/fixtures/xlsx_workbook.provenance.json'
 xlsx_workbook_hashes = (json.loads(xlsx_workbook_manifest.read_text()).get('sha256', {})
                         if xlsx_workbook_manifest.is_file() else {})
 xlsx_workbook_paths = {'tests/fixtures/xlsx_workbook_fidelity.xlsx'}
+xlsx_business_manifest = ROOT / 'tests/fixtures/xlsx_business.provenance.json'
+xlsx_business_hashes = (json.loads(xlsx_business_manifest.read_text()).get('sha256', {})
+                        if xlsx_business_manifest.is_file() else {})
+xlsx_business_paths = {'tests/fixtures/xlsx_business.xlsx'}
 for relative in sorted(set(filter(None, paths))):
     path = ROOT / relative
     parts = pathlib.PurePosixPath(relative).parts
@@ -108,7 +112,9 @@ for relative in sorted(set(filter(None, paths))):
                                   and hashlib.sha256(path.read_bytes()).hexdigest() == iwork_fixture_hashes.get(relative))
         approved_xlsx_workbook_fixture = (relative in xlsx_workbook_paths and path.stat().st_size <= 2 * 1024 * 1024
                                           and hashlib.sha256(path.read_bytes()).hexdigest() == xlsx_workbook_hashes.get(relative))
-        if not approved_sample and not approved_strict_fixture and not approved_pdf_fixture and not approved_legacy_doc_fixture and not approved_legacy_ppt_fixture and not approved_dicom_pdf_fixture and not approved_browser_smoke_fixture and not approved_e57_fixture and not approved_iwork_fixture and not approved_xlsx_workbook_fixture:
+        approved_xlsx_business_fixture = (relative in xlsx_business_paths and path.stat().st_size <= 2 * 1024 * 1024
+                                          and hashlib.sha256(path.read_bytes()).hexdigest() == xlsx_business_hashes.get(relative))
+        if not approved_sample and not approved_strict_fixture and not approved_pdf_fixture and not approved_legacy_doc_fixture and not approved_legacy_ppt_fixture and not approved_dicom_pdf_fixture and not approved_browser_smoke_fixture and not approved_e57_fixture and not approved_iwork_fixture and not approved_xlsx_workbook_fixture and not approved_xlsx_business_fixture:
             errors.append((relative, "credential or unverified binary artifact"))
     if path.stat().st_size > 2 * 1024 * 1024:
         errors.append((relative, "file larger than 2 MiB"))

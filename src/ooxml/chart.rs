@@ -5,6 +5,8 @@ use crate::error::{Error, Result};
 use crate::ir::{IDENTITY, Node, Paint, SourceMeta, Stroke, TextAnchor, TextRun};
 use crate::ooxml::{attribute, decode_xml_reference, local_name};
 
+mod axes;
+
 const MAX_CHART_CACHE_SLOTS: usize = 1_000_000;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -29,6 +31,70 @@ pub(crate) struct ChartSeries {
     /// The cell ranges the series was drawn from (`c:f`), kept so a reader
     /// can fill a series whose file carries no cached values.
     pub references: SeriesReferences,
+    /// Which of the chart's groups (`c:barChart`, `c:lineChart`, ...) the
+    /// series belongs to, as an index into [`ChartData::groups`].
+    pub group: usize,
+    /// The series' own colour from its `c:spPr`, as `#RRGGBB`.
+    pub color: Option<String>,
+    /// `<c:smooth val="1"/>`: the line is drawn as a smooth curve.
+    pub smooth: bool,
+    /// The marker symbol of a line series, when the file names one other
+    /// than `none`.
+    pub markers: bool,
+    pub labels: DataLabels,
+}
+
+/// Which parts of each point a data label shows (`c:dLbls`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct DataLabels {
+    pub value: bool,
+    pub percent: bool,
+    pub category: bool,
+    pub series_name: bool,
+    /// The element was present, so these settings replace the group's.
+    pub set: bool,
+}
+
+impl DataLabels {
+    pub fn any(&self) -> bool {
+        self.value || self.percent || self.category || self.series_name
+    }
+}
+
+/// One plot type inside a chart's plot area. A combination chart has more
+/// than one, each with its own axes.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ChartGroup {
+    pub kind: ChartKind,
+    pub horizontal_bars: bool,
+    pub grouping: BarGrouping,
+    pub scatter_style: ScatterStyle,
+    /// `c:axId` in order: the category (or X) axis, then the value axis.
+    pub axis_ids: Vec<String>,
+    pub labels: DataLabels,
+}
+
+/// A `c:catAx`, `c:dateAx` or `c:valAx`.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ChartAxis {
+    pub id: String,
+    /// `c:axPos`: `l`, `r`, `t` or `b`.
+    pub position: String,
+    pub deleted: bool,
+    /// `<c:crosses val="max"/>`: the axis sits at the far side of the plot.
+    pub crosses_max: bool,
+    pub gridlines: bool,
+    pub title: String,
+    pub format: Option<String>,
+    pub minimum: Option<f64>,
+    pub maximum: Option<f64>,
+    /// `<c:orientation val="maxMin"/>`.
+    pub reversed: bool,
+    /// `<c:crossBetween val="midCat"/>`: points sit on the category edges
+    /// rather than in the middle of each category.
+    pub on_edges: Option<bool>,
+    /// `<c:tickLblPos val="none"/>` hides the tick labels.
+    pub tick_labels: bool,
 }
 
 /// Formulas such as `'Q3 sales'!$B$2:$B$9`, one per part of a series.
@@ -55,6 +121,29 @@ pub(crate) struct ChartData {
     /// `<c:plotVisOnly>`: hidden rows and columns are left out of the series.
     /// Excel's default is on.
     pub plot_visible_only: bool,
+    /// The plot types, in the order the plot area lists them. Empty for a
+    /// chart built in code, which then has the one group its fields describe.
+    pub groups: Vec<ChartGroup>,
+    pub axes: Vec<ChartAxis>,
+    /// Settings a combination chart passes to the renderer of each group.
+    pub(crate) hints: RenderHints,
+}
+
+/// How one group of a chart is drawn inside the shared plot area.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct RenderHints {
+    /// The value range the group's axis shows, already rounded to its ticks.
+    pub value_domain: Option<(f64, f64)>,
+    /// The X range of a scatter chart's axis.
+    pub x_domain: Option<(f64, f64)>,
+    /// Another group of the same chart names the categories.
+    pub hide_category_labels: bool,
+    /// Line points sit in the middle of each category, as Excel puts them
+    /// when the axis crosses between categories.
+    pub centred_points: bool,
+    /// The first category is drawn at the top of a horizontal bar chart,
+    /// which Excel does only when the axis is reversed.
+    pub categories_top_down: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -89,7 +178,7 @@ pub(crate) fn parse_chart(xml: &[u8], max_events: usize) -> Result<ChartData> {
         ..ChartData::default()
     };
     let mut formula = None::<Capture>;
-    let mut chart_groups = 0usize;
+    let mut axis = None::<ChartAxis>;
     let mut series = None::<ChartSeries>;
     let mut capture = None::<(Capture, Option<usize>)>;
     let mut point_index = None::<usize>;
@@ -110,11 +199,26 @@ pub(crate) fn parse_chart(xml: &[u8], max_events: usize) -> Result<ChartData> {
                 match name.as_str() {
                     other if chart_kind(other).is_some() => register_chart_group(
                         &mut chart,
-                        &mut chart_groups,
                         chart_kind(other).unwrap_or(ChartKind::Unsupported),
                     ),
                     other if other.ends_with("Chart") => {
-                        register_chart_group(&mut chart, &mut chart_groups, ChartKind::Unsupported)
+                        register_chart_group(&mut chart, ChartKind::Unsupported)
+                    }
+                    "catAx" | "dateAx" | "serAx" | "valAx" => {
+                        axis = Some(ChartAxis {
+                            tick_labels: true,
+                            ..ChartAxis::default()
+                        });
+                    }
+                    "majorGridlines" if stack.last().is_some_and(|parent| is_axis(parent)) => {
+                        if let Some(axis) = axis.as_mut() {
+                            axis.gridlines = true;
+                        }
+                    }
+                    "srgbClr" | "schemeClr" => {
+                        if let Some(series) = series.as_mut() {
+                            apply_series_color(series, &stack, &start);
+                        }
                     }
                     "numCache" | "strCache" | "multiLvlStrCache" => next_cache_index = 0,
                     "pt" => {
@@ -147,7 +251,12 @@ pub(crate) fn parse_chart(xml: &[u8], max_events: usize) -> Result<ChartData> {
                             )?;
                         }
                     }
-                    "ser" => series = Some(ChartSeries::default()),
+                    "ser" => {
+                        series = Some(ChartSeries {
+                            group: chart.groups.len().saturating_sub(1),
+                            ..ChartSeries::default()
+                        });
+                    }
                     "legend" => chart.legend_visible = true,
                     "delete" if stack.iter().any(|item| item == "legend") => {
                         if attribute(&start, b"val").as_deref().is_some_and(xml_true) {
@@ -170,28 +279,112 @@ pub(crate) fn parse_chart(xml: &[u8], max_events: usize) -> Result<ChartData> {
             Event::Empty(start) if local_name(start.name().as_ref()).ends_with(b"Chart") => {
                 let name = String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
                 let kind = chart_kind(&name).unwrap_or(ChartKind::Unsupported);
-                register_chart_group(&mut chart, &mut chart_groups, kind);
+                register_chart_group(&mut chart, kind);
             }
             // `<c:barDir val="bar"/>` is self-closing, so it never arrives as a
             // start event.
             Event::Empty(start) if local_name(start.name().as_ref()) == b"barDir" => {
-                chart.horizontal_bars = attribute(&start, b"val").as_deref() == Some("bar");
+                let horizontal = attribute(&start, b"val").as_deref() == Some("bar");
+                if chart.groups.len() <= 1 {
+                    chart.horizontal_bars = horizontal;
+                }
+                if let Some(group) = chart.groups.last_mut() {
+                    group.horizontal_bars = horizontal;
+                }
             }
             Event::Empty(start) if local_name(start.name().as_ref()) == b"grouping" => {
-                chart.grouping = match attribute(&start, b"val").as_deref() {
+                let grouping = match attribute(&start, b"val").as_deref() {
                     Some("stacked") => BarGrouping::Stacked,
                     Some("percentStacked") => BarGrouping::PercentStacked,
                     _ => BarGrouping::Clustered,
                 };
+                if chart.groups.len() <= 1 {
+                    chart.grouping = grouping;
+                }
+                if let Some(group) = chart.groups.last_mut() {
+                    group.grouping = grouping;
+                }
             }
             Event::Empty(start) if local_name(start.name().as_ref()) == b"scatterStyle" => {
-                chart.scatter_style = match attribute(&start, b"val").as_deref() {
+                let style = match attribute(&start, b"val").as_deref() {
                     Some("marker") => ScatterStyle::Marker,
                     Some("line") => ScatterStyle::Line,
                     Some("smooth") => ScatterStyle::Smooth,
                     Some("smoothMarker") => ScatterStyle::SmoothMarker,
                     _ => ScatterStyle::LineMarker,
                 };
+                if chart.groups.len() <= 1 {
+                    chart.scatter_style = style;
+                }
+                if let Some(group) = chart.groups.last_mut() {
+                    group.scatter_style = style;
+                }
+            }
+            Event::Empty(start)
+                if axis.is_some()
+                    && stack
+                        .last()
+                        .is_some_and(|parent| is_axis(parent) || parent == "scaling") =>
+            {
+                if let Some(axis) = axis.as_mut() {
+                    read_axis_setting(axis, &start);
+                }
+            }
+            Event::Empty(start)
+                if local_name(start.name().as_ref()) == b"axId"
+                    && stack.last().is_some_and(|parent| parent.ends_with("Chart")) =>
+            {
+                if let (Some(group), Some(id)) =
+                    (chart.groups.last_mut(), attribute(&start, b"val"))
+                {
+                    group.axis_ids.push(id);
+                }
+            }
+            Event::Empty(start)
+                if stack.last().is_some_and(|parent| parent == "dLbls")
+                    && local_name(start.name().as_ref()).starts_with(b"show") =>
+            {
+                let shown = attribute(&start, b"val").as_deref().is_none_or(xml_true);
+                let mut outside_any_group = DataLabels::default();
+                let labels = match series.as_mut() {
+                    Some(series) => &mut series.labels,
+                    None => match chart.groups.last_mut() {
+                        Some(group) => &mut group.labels,
+                        None => &mut outside_any_group,
+                    },
+                };
+                labels.set = true;
+                match local_name(start.name().as_ref()) {
+                    b"showVal" => labels.value = shown,
+                    b"showPercent" => labels.percent = shown,
+                    b"showCatName" => labels.category = shown,
+                    b"showSerName" => labels.series_name = shown,
+                    _ => {}
+                }
+            }
+            Event::Empty(start)
+                if series.is_some()
+                    && matches!(local_name(start.name().as_ref()), b"srgbClr" | b"schemeClr") =>
+            {
+                if let Some(series) = series.as_mut() {
+                    apply_series_color(series, &stack, &start);
+                }
+            }
+            Event::Empty(start)
+                if local_name(start.name().as_ref()) == b"smooth"
+                    && stack.last().is_some_and(|parent| parent == "ser") =>
+            {
+                if let Some(series) = series.as_mut() {
+                    series.smooth = attribute(&start, b"val").as_deref().is_none_or(xml_true);
+                }
+            }
+            Event::Empty(start)
+                if local_name(start.name().as_ref()) == b"symbol"
+                    && stack.last().is_some_and(|parent| parent == "marker") =>
+            {
+                if let Some(series) = series.as_mut() {
+                    series.markers = attribute(&start, b"val").as_deref() != Some("none");
+                }
             }
             Event::Empty(start) if local_name(start.name().as_ref()) == b"holeSize" => {
                 chart.doughnut_hole_percent = attribute(&start, b"val")
@@ -258,7 +451,7 @@ pub(crate) fn parse_chart(xml: &[u8], max_events: usize) -> Result<ChartData> {
                             Capture::Category => series.references.categories = reference,
                             Capture::XValue => series.references.x_values = reference,
                             Capture::Value => series.references.values = reference,
-                            Capture::Title => {}
+                            Capture::Title | Capture::AxisTitle => {}
                         }
                     }
                 } else if matches!(name, b"v" | b"t") {
@@ -266,6 +459,7 @@ pub(crate) fn parse_chart(xml: &[u8], max_events: usize) -> Result<ChartData> {
                         apply_capture(
                             &mut chart,
                             series.as_mut(),
+                            axis.as_mut(),
                             target,
                             index,
                             &text,
@@ -278,6 +472,10 @@ pub(crate) fn parse_chart(xml: &[u8], max_events: usize) -> Result<ChartData> {
                     && let Some(series) = series.take()
                 {
                     chart.series.push(series);
+                } else if matches!(name, b"catAx" | b"dateAx" | b"serAx" | b"valAx")
+                    && let Some(axis) = axis.take()
+                {
+                    chart.axes.push(axis);
                 }
                 stack.pop();
             }
@@ -306,18 +504,95 @@ fn xml_true(value: &str) -> bool {
     matches!(value, "1" | "true")
 }
 
-fn register_chart_group(chart: &mut ChartData, group_count: &mut usize, kind: ChartKind) {
-    *group_count = group_count.saturating_add(1);
-    chart.kind = if *group_count == 1 {
+fn register_chart_group(chart: &mut ChartData, kind: ChartKind) {
+    chart.groups.push(ChartGroup {
+        kind,
+        ..ChartGroup::default()
+    });
+    let first = chart.groups[0].kind;
+    let combinable =
+        |kind: ChartKind| matches!(kind, ChartKind::Bar | ChartKind::Line | ChartKind::Area);
+    chart.kind = if chart.groups.len() == 1 {
         kind
+    } else if chart.groups.iter().all(|group| combinable(group.kind))
+        || chart
+            .groups
+            .iter()
+            .all(|group| group.kind == ChartKind::Scatter)
+    {
+        // A combination chart: bars, lines and areas share the category
+        // axis, each on its own value axis.
+        first
     } else {
         ChartKind::Unsupported
+    };
+}
+
+fn is_axis(name: &str) -> bool {
+    matches!(name, "catAx" | "dateAx" | "serAx" | "valAx")
+}
+
+fn read_axis_setting(axis: &mut ChartAxis, start: &quick_xml::events::BytesStart<'_>) {
+    let value = attribute(start, b"val");
+    let number = || {
+        value
+            .as_deref()
+            .and_then(|value| value.parse::<f64>().ok())
+            .filter(|value| value.is_finite())
+    };
+    match local_name(start.name().as_ref()) {
+        b"axId" => axis.id = value.unwrap_or_default(),
+        b"axPos" => axis.position = value.unwrap_or_default(),
+        b"delete" => axis.deleted = value.as_deref().is_none_or(xml_true),
+        b"crosses" => axis.crosses_max = value.as_deref() == Some("max"),
+        b"majorGridlines" => axis.gridlines = true,
+        b"orientation" => axis.reversed = value.as_deref() == Some("maxMin"),
+        b"min" => axis.minimum = number(),
+        b"max" => axis.maximum = number(),
+        b"numFmt" => {
+            axis.format = attribute(start, b"formatCode").filter(|code| !code.is_empty());
+        }
+        b"crossBetween" => axis.on_edges = Some(value.as_deref() == Some("midCat")),
+        b"tickLblPos" => axis.tick_labels = value.as_deref() != Some("none"),
+        _ => {}
+    }
+}
+
+/// A colour in a series' own shape properties: the fill for bars and
+/// areas, the line for a line series with no fill.
+fn apply_series_color(
+    series: &mut ChartSeries,
+    stack: &[String],
+    start: &quick_xml::events::BytesStart<'_>,
+) {
+    let Some(position) = stack.iter().rposition(|item| item == "ser") else {
+        return;
+    };
+    let path = &stack[position + 1..];
+    if path.first().map(String::as_str) != Some("spPr")
+        || path.last().map(String::as_str) != Some("solidFill")
+        || series.color.is_some()
+    {
+        return;
+    }
+    let Some(value) = attribute(start, b"val") else {
+        return;
+    };
+    series.color = match local_name(start.name().as_ref()) {
+        b"srgbClr" if value.len() == 6 => Some(format!("#{}", value.to_ascii_uppercase())),
+        b"schemeClr" => value
+            .strip_prefix("accent")
+            .and_then(|index| index.parse::<usize>().ok())
+            .filter(|index| (1..=6).contains(index))
+            .map(|index| CHART_COLORS[index - 1].to_string()),
+        _ => None,
     };
 }
 
 #[derive(Clone, Copy)]
 enum Capture {
     Title,
+    AxisTitle,
     SeriesName,
     Category,
     XValue,
@@ -326,7 +601,11 @@ enum Capture {
 
 fn capture_target(stack: &[String], in_series: bool) -> Option<Capture> {
     if !in_series && stack.iter().any(|item| item == "title") {
-        return Some(Capture::Title);
+        return Some(if stack.iter().any(|item| is_axis(item)) {
+            Capture::AxisTitle
+        } else {
+            Capture::Title
+        });
     }
     if !in_series {
         return None;
@@ -350,12 +629,23 @@ fn capture_target(stack: &[String], in_series: bool) -> Option<Capture> {
 fn apply_capture(
     chart: &mut ChartData,
     series: Option<&mut ChartSeries>,
+    axis: Option<&mut ChartAxis>,
     target: Capture,
     index: Option<usize>,
     text: &str,
     cache_slots: &mut usize,
 ) -> Result<()> {
     match target {
+        Capture::AxisTitle => {
+            if let Some(axis) = axis
+                && !text.is_empty()
+            {
+                if !axis.title.is_empty() {
+                    axis.title.push(' ');
+                }
+                axis.title.push_str(text);
+            }
+        }
         Capture::Title => {
             if !text.is_empty() {
                 if !chart.title.is_empty() {
@@ -438,7 +728,7 @@ fn ensure_capture_length(
         Capture::Category => ensure_slots(&mut series.categories, count, cache_slots),
         Capture::XValue => ensure_slots(&mut series.x_values, count, cache_slots),
         Capture::Value => ensure_slots(&mut series.values, count, cache_slots),
-        Capture::Title | Capture::SeriesName => Ok(()),
+        Capture::Title | Capture::AxisTitle | Capture::SeriesName => Ok(()),
     }
 }
 
@@ -533,74 +823,19 @@ pub(crate) fn render_chart(
         ));
         return nodes;
     }
-    let axes_path = if matches!(chart.kind, ChartKind::Bar | ChartKind::Area) {
-        category_axes_path(chart, plot_x, plot_y, plot_width, plot_height)
-    } else {
-        format!(
-            "M {} {} V {} H {}",
-            number(plot_x),
-            number(plot_y),
-            number(plot_y + plot_height),
-            number(plot_x + plot_width)
-        )
-    };
-    nodes.push(path_node(
-        format!("{id_prefix}-axes"),
-        axes_path,
-        Paint::None,
-        Stroke {
-            paint: Paint::solid("#666666"),
-            width: 0.75,
-            miter_limit: 10.0,
-            ..Stroke::default()
-        },
-        "chart-axis",
-    ));
-    match chart.kind {
-        ChartKind::Scatter => render_scatter(
-            chart,
-            plot_x,
-            plot_y,
-            plot_width,
-            plot_height,
-            id_prefix,
-            &mut nodes,
-        ),
-        ChartKind::Area => render_area(
-            chart,
-            plot_x,
-            plot_y,
-            plot_width,
-            plot_height,
-            id_prefix,
-            &mut nodes,
-        ),
-        ChartKind::Line => render_lines(
-            chart,
-            plot_x,
-            plot_y,
-            plot_width,
-            plot_height,
-            id_prefix,
-            &mut nodes,
-        ),
-        _ => render_bars(
-            chart,
-            plot_x,
-            plot_y,
-            plot_width,
-            plot_height,
-            id_prefix,
-            &mut nodes,
-        ),
-    }
+    let plot = axes::render_cartesian(
+        chart,
+        [x, plot_y, width - legend_width, height - title_height],
+        id_prefix,
+        &mut nodes,
+    );
     if chart.legend_visible {
         render_series_legend(
             chart,
-            plot_x + plot_width + 8.0,
-            plot_y + 8.0,
+            x + width - legend_width + 4.0,
+            plot[1] + 8.0,
             id_prefix,
-            legend_item_limit(plot_height),
+            legend_item_limit(plot[3]),
             legend_label_limit(legend_width),
             &mut nodes,
         );
@@ -656,58 +891,6 @@ fn category_value_domain(chart: &ChartData, categories: usize) -> (f64, f64) {
     }
 }
 
-fn category_axes_path(chart: &ChartData, x: f64, y: f64, width: f64, height: f64) -> String {
-    let categories = chart
-        .series
-        .iter()
-        .map(|series| series.values.len())
-        .max()
-        .unwrap_or(0);
-    let (minimum, maximum) = category_value_domain(chart, categories);
-    let range = (maximum - minimum).max(1e-9);
-    if chart.horizontal_bars {
-        let zero_x = x + (0.0 - minimum) / range * width;
-        if minimum >= 0.0 {
-            return format!(
-                "M {} {} V {} H {}",
-                number(x),
-                number(y),
-                number(y + height),
-                number(x + width)
-            );
-        }
-        format!(
-            "M {} {} H {} M {} {} V {}",
-            number(x),
-            number(y + height),
-            number(x + width),
-            number(zero_x),
-            number(y),
-            number(y + height)
-        )
-    } else {
-        let zero_y = y + height - (0.0 - minimum) / range * height;
-        if minimum >= 0.0 {
-            return format!(
-                "M {} {} V {} H {}",
-                number(x),
-                number(y),
-                number(y + height),
-                number(x + width)
-            );
-        }
-        format!(
-            "M {} {} V {} M {} {} H {}",
-            number(x),
-            number(y),
-            number(y + height),
-            number(x),
-            number(zero_y),
-            number(x + width)
-        )
-    }
-}
-
 fn render_series_legend(
     chart: &ChartData,
     x: f64,
@@ -722,11 +905,12 @@ fn render_series_legend(
         .iter()
         .enumerate()
         .map(|(index, series)| {
-            if series.name.trim().is_empty() {
-                (index, format!("Series {}", index + 1))
+            let name = if series.name.trim().is_empty() {
+                format!("Series {}", index + 1)
             } else {
-                (index, series.name.clone())
-            }
+                series.name.clone()
+            };
+            (series_color(series, index), name)
         })
         .collect::<Vec<_>>();
     render_legend_items(&labels, x, y, id_prefix, max_items, max_label_chars, nodes);
@@ -748,13 +932,20 @@ fn render_pie_legend(
         .categories
         .iter()
         .enumerate()
-        .filter_map(|(index, label)| label.as_ref().map(|label| (index, label.clone())))
+        .filter_map(|(index, label)| {
+            label.as_ref().map(|label| {
+                (
+                    CHART_COLORS[index % CHART_COLORS.len()].to_string(),
+                    label.clone(),
+                )
+            })
+        })
         .collect::<Vec<_>>();
     render_legend_items(&labels, x, y, id_prefix, max_items, max_label_chars, nodes);
 }
 
 fn render_legend_items(
-    labels: &[(usize, String)],
+    labels: &[(String, String)],
     x: f64,
     y: f64,
     id_prefix: &str,
@@ -762,12 +953,12 @@ fn render_legend_items(
     max_label_chars: usize,
     nodes: &mut Vec<Node>,
 ) {
-    for (row_index, (color_index, label)) in labels.iter().take(max_items).enumerate() {
+    for (row_index, (color, label)) in labels.iter().take(max_items).enumerate() {
         let row_y = y + row_index as f64 * 11.0;
         nodes.push(path_node(
             format!("{id_prefix}-legend-swatch-{row_index}"),
             rectangle(x, row_y, 7.0, 7.0),
-            Paint::solid(CHART_COLORS[color_index % CHART_COLORS.len()]),
+            Paint::solid(color.as_str()),
             Stroke::default(),
             "chart-legend-swatch",
         ));
@@ -835,7 +1026,10 @@ fn render_bars(
         chart.grouping,
         BarGrouping::Stacked | BarGrouping::PercentStacked
     );
-    let (negative_min, positive_max) = category_value_domain(chart, categories);
+    let (negative_min, positive_max) = chart
+        .hints
+        .value_domain
+        .unwrap_or_else(|| category_value_domain(chart, categories));
     let positive_total = |index: usize| {
         chart
             .series
@@ -890,30 +1084,71 @@ fn render_bars(
                 0.0
             };
             let end = base + plotted_value;
-            let low = base.min(end);
-            let high = base.max(end);
-            let length = plotted_value.abs() * plot_length / range;
+            // A bar is cut where the axis ends: an axis that does not start
+            // at zero shows only the part of each bar above its minimum.
+            let low = base.min(end).clamp(negative_min, positive_max);
+            let high = base.max(end).clamp(negative_min, positive_max);
             let low_offset = (low - negative_min) * plot_length / range;
             let high_offset = (high - negative_min) * plot_length / range;
-            let offset = if stacked {
-                value_index as f64 * category_span + category_span * 0.125
+            let length = high_offset - low_offset;
+            let slot = axes::category_slot(chart, value_index, categories);
+            let series_slot = if chart.horizontal_bars && !chart.hints.categories_top_down {
+                chart.series.len() - 1 - series_index
             } else {
-                value_index as f64 * category_span
-                    + category_span * 0.125
-                    + series_index as f64 * bar_span
+                series_index
             };
-            let bounds = if chart.horizontal_bars {
-                rectangle(x + low_offset, y + offset, length, bar_span * 0.9)
+            let offset = if stacked {
+                slot as f64 * category_span + category_span * 0.125
             } else {
-                rectangle(x + offset, y + height - high_offset, bar_span * 0.9, length)
+                slot as f64 * category_span + category_span * 0.125 + series_slot as f64 * bar_span
+            };
+            let [bar_x, bar_y, bar_width, bar_height] = if chart.horizontal_bars {
+                [x + low_offset, y + offset, length, bar_span * 0.9]
+            } else {
+                [x + offset, y + height - high_offset, bar_span * 0.9, length]
             };
             nodes.push(path_node(
                 format!("{id_prefix}-bar-{series_index}-{value_index}"),
-                bounds,
-                Paint::solid(CHART_COLORS[series_index % CHART_COLORS.len()]),
+                rectangle(bar_x, bar_y, bar_width, bar_height),
+                Paint::solid(series_color(series, series_index)),
                 Stroke::default(),
                 "chart-bar",
             ));
+            if let Some(text) = axes::label_text(&series.labels, series, value_index, *value, None)
+            {
+                // Excel puts a clustered bar's label just past its end and a
+                // stacked bar's in its middle.
+                let (label_x, label_y, anchor) = match (chart.horizontal_bars, stacked) {
+                    (true, false) if plotted_value < 0.0 => {
+                        (bar_x - 3.0, bar_y + bar_height / 2.0 + 2.5, TextAnchor::End)
+                    }
+                    (true, false) => (
+                        bar_x + bar_width + 3.0,
+                        bar_y + bar_height / 2.0 + 2.5,
+                        TextAnchor::Start,
+                    ),
+                    (false, false) if plotted_value < 0.0 => (
+                        bar_x + bar_width / 2.0,
+                        bar_y + bar_height + 8.0,
+                        TextAnchor::Middle,
+                    ),
+                    (false, false) => (bar_x + bar_width / 2.0, bar_y - 2.5, TextAnchor::Middle),
+                    _ => (
+                        bar_x + bar_width / 2.0,
+                        bar_y + bar_height / 2.0 + 2.5,
+                        TextAnchor::Middle,
+                    ),
+                };
+                nodes.push(text_node(
+                    format!("{id_prefix}-label-{series_index}-{value_index}"),
+                    label_x,
+                    label_y,
+                    text,
+                    7.0,
+                    anchor,
+                    "chart-data-label",
+                ));
+            }
             if stacked {
                 let base = if plotted_value >= 0.0 {
                     &mut positive_base
@@ -944,6 +1179,9 @@ fn render_category_labels(
     id_prefix: &str,
     nodes: &mut Vec<Node>,
 ) {
+    if chart.hints.hide_category_labels {
+        return;
+    }
     let Some(names) = chart
         .series
         .iter()
@@ -961,10 +1199,11 @@ fn render_category_labels(
     let span = if chart.horizontal_bars { height } else { width };
     // Bars occupy a slot and are labelled at its centre; a line's points sit on
     // the plot edges, so its labels belong under the points themselves.
-    let plots_points = matches!(
-        chart.kind,
-        ChartKind::Line | ChartKind::Area | ChartKind::Scatter
-    );
+    let plots_points = !chart.hints.centred_points
+        && matches!(
+            chart.kind,
+            ChartKind::Line | ChartKind::Area | ChartKind::Scatter
+        );
     let category_span = span / categories as f64;
     let last = categories.saturating_sub(1).max(1) as f64;
     for (index, name) in names.iter().take(categories).enumerate() {
@@ -972,10 +1211,11 @@ fn render_category_labels(
         if name.trim().is_empty() {
             continue;
         }
+        let slot = axes::category_slot(chart, index, categories);
         let middle = if plots_points {
-            index as f64 / last * span
+            slot as f64 / last * span
         } else {
-            index as f64 * category_span + category_span / 2.0
+            slot as f64 * category_span + category_span / 2.0
         };
         let (label_x, label_y, anchor) = if chart.horizontal_bars {
             (x - 4.0, y + middle + 3.0, TextAnchor::End)
@@ -1013,37 +1253,49 @@ fn render_lines(
     if categories > 0 {
         render_category_labels(chart, x, y, width, height, categories, id_prefix, nodes);
     }
-    let (minimum, maximum) = chart
-        .series
-        .iter()
-        .flat_map(|series| series.values.iter().flatten())
-        .copied()
-        .fold((0.0_f64, 0.0_f64), |(minimum, maximum), value| {
-            (minimum.min(value), maximum.max(value))
-        });
+    let (minimum, maximum) = chart.hints.value_domain.unwrap_or_else(|| {
+        chart
+            .series
+            .iter()
+            .flat_map(|series| series.values.iter().flatten())
+            .copied()
+            .fold((0.0_f64, 0.0_f64), |(minimum, maximum), value| {
+                (minimum.min(value), maximum.max(value))
+            })
+    });
     let range = (maximum - minimum).max(1e-9);
+    let point_x = |index: usize| {
+        if chart.hints.centred_points {
+            x + (index as f64 + 0.5) / categories.max(1) as f64 * width
+        } else {
+            x + index as f64 / categories.saturating_sub(1).max(1) as f64 * width
+        }
+    };
     for (series_index, series) in chart.series.iter().enumerate() {
         if series.values.is_empty() {
             continue;
         }
-        let denominator = series.values.len().saturating_sub(1).max(1) as f64;
-        let mut path = String::new();
-        let mut move_to = true;
+        let color = series_color(series, series_index);
+        let mut runs = Vec::<Vec<(f64, f64)>>::new();
+        let mut run = Vec::new();
         for (index, value) in series.values.iter().enumerate() {
-            let Some(value) = value else {
-                move_to = true;
-                continue;
-            };
-            let point_x = x + index as f64 / denominator * width;
-            let point_y = y + height - (value - minimum) / range * height;
-            path.push_str(&format!(
-                "{} {} {} ",
-                if move_to { "M" } else { "L" },
-                number(point_x),
-                number(point_y)
-            ));
-            move_to = false;
+            match value {
+                Some(value) => run.push((
+                    point_x(index),
+                    y + height - (value - minimum) / range * height,
+                )),
+                None if !run.is_empty() => runs.push(std::mem::take(&mut run)),
+                None => {}
+            }
         }
+        if !run.is_empty() {
+            runs.push(run);
+        }
+        let path = runs
+            .iter()
+            .map(|run| polyline(run, series.smooth))
+            .collect::<Vec<_>>()
+            .join(" ");
         if path.is_empty() {
             continue;
         }
@@ -1052,14 +1304,102 @@ fn render_lines(
             path,
             Paint::None,
             Stroke {
-                paint: Paint::solid(CHART_COLORS[series_index % CHART_COLORS.len()]),
+                paint: Paint::solid(color.as_str()),
                 width: 1.5,
                 miter_limit: 10.0,
                 ..Stroke::default()
             },
             "chart-line",
         ));
+        for (index, value) in series.values.iter().enumerate() {
+            let Some(value) = value else { continue };
+            let (cx, cy) = (
+                point_x(index),
+                y + height - (value - minimum) / range * height,
+            );
+            if series.markers {
+                nodes.push(path_node(
+                    format!("{id_prefix}-line-point-{series_index}-{index}"),
+                    circle(cx, cy, 2.0),
+                    Paint::solid(color.as_str()),
+                    Stroke::default(),
+                    "chart-line-point",
+                ));
+            }
+            if let Some(text) = axes::label_text(&series.labels, series, index, *value, None) {
+                nodes.push(text_node(
+                    format!("{id_prefix}-label-{series_index}-{index}"),
+                    cx + 3.0,
+                    cy - 3.0,
+                    text,
+                    7.0,
+                    TextAnchor::Start,
+                    "chart-data-label",
+                ));
+            }
+        }
     }
+}
+
+/// A path through the points: straight segments, or a smooth curve through
+/// every point as Excel draws a smoothed line.
+fn polyline(points: &[(f64, f64)], smooth: bool) -> String {
+    let Some(first) = points.first() else {
+        return String::new();
+    };
+    let mut path = format!("M {} {}", number(first.0), number(first.1));
+    if !smooth || points.len() < 3 {
+        for point in &points[1..] {
+            path.push_str(&format!(" L {} {}", number(point.0), number(point.1)));
+        }
+        return path;
+    }
+    // Catmull-Rom through the points, as cubic Bezier segments.
+    for index in 0..points.len() - 1 {
+        let before = points[index.saturating_sub(1)];
+        let start = points[index];
+        let end = points[index + 1];
+        let after = points[(index + 2).min(points.len() - 1)];
+        let control_1 = (
+            start.0 + (end.0 - before.0) / 6.0,
+            start.1 + (end.1 - before.1) / 6.0,
+        );
+        let control_2 = (
+            end.0 - (after.0 - start.0) / 6.0,
+            end.1 - (after.1 - start.1) / 6.0,
+        );
+        path.push_str(&format!(
+            " C {} {} {} {} {} {}",
+            number(control_1.0),
+            number(control_1.1),
+            number(control_2.0),
+            number(control_2.1),
+            number(end.0),
+            number(end.1)
+        ));
+    }
+    path
+}
+
+fn circle(cx: f64, cy: f64, radius: f64) -> String {
+    format!(
+        "M {} {} A {r} {r} 0 1 0 {} {} A {r} {r} 0 1 0 {} {} Z",
+        number(cx - radius),
+        number(cy),
+        number(cx + radius),
+        number(cy),
+        number(cx - radius),
+        number(cy),
+        r = number(radius)
+    )
+}
+
+/// A series' colour: its own, or the theme's accent colour for its place.
+fn series_color(series: &ChartSeries, index: usize) -> String {
+    series
+        .color
+        .clone()
+        .unwrap_or_else(|| CHART_COLORS[index % CHART_COLORS.len()].to_string())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1099,6 +1439,12 @@ fn render_scatter(
     if !bounds.0.is_finite() {
         return;
     }
+    if let Some((low, high)) = chart.hints.x_domain {
+        (bounds.0, bounds.1) = (low, high);
+    }
+    if let Some((low, high)) = chart.hints.value_domain {
+        (bounds.2, bounds.3) = (low, high);
+    }
     let map_x = |value: f64| {
         if (bounds.1 - bounds.0).abs() < f64::EPSILON {
             x + width / 2.0
@@ -1124,31 +1470,27 @@ fn render_scatter(
         chart.scatter_style,
         ScatterStyle::Marker | ScatterStyle::LineMarker | ScatterStyle::SmoothMarker
     );
+    let smooth_style = matches!(
+        chart.scatter_style,
+        ScatterStyle::Smooth | ScatterStyle::SmoothMarker
+    );
     for (series_index, series_points) in points.iter().enumerate() {
         if series_points.is_empty() {
             continue;
         }
-        let color = CHART_COLORS[series_index % CHART_COLORS.len()];
+        let series = &chart.series[series_index];
+        let color = series_color(series, series_index);
         if show_line && series_points.len() > 1 {
-            let path = series_points
+            let mapped = series_points
                 .iter()
-                .enumerate()
-                .map(|(index, (x_value, y_value))| {
-                    format!(
-                        "{} {} {}",
-                        if index == 0 { "M" } else { "L" },
-                        number(map_x(*x_value)),
-                        number(map_y(*y_value))
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join(" ");
+                .map(|(x_value, y_value)| (map_x(*x_value), map_y(*y_value)))
+                .collect::<Vec<_>>();
             nodes.push(path_node(
                 format!("{id_prefix}-scatter-line-{series_index}"),
-                path,
+                polyline(&mapped, smooth_style || series.smooth),
                 Paint::None,
                 Stroke {
-                    paint: Paint::solid(color),
+                    paint: Paint::solid(color.as_str()),
                     width: 1.25,
                     miter_limit: 10.0,
                     ..Stroke::default()
@@ -1156,30 +1498,29 @@ fn render_scatter(
                 "chart-scatter-line",
             ));
         }
-        if show_markers {
-            for (point_index, (x_value, y_value)) in series_points.iter().enumerate() {
-                let cx = map_x(*x_value);
-                let cy = map_y(*y_value);
-                let radius = 2.0;
-                let path = format!(
-                    "M {} {} A {} {} 0 1 0 {} {} A {} {} 0 1 0 {} {} Z",
-                    number(cx - radius),
-                    number(cy),
-                    number(radius),
-                    number(radius),
-                    number(cx + radius),
-                    number(cy),
-                    number(radius),
-                    number(radius),
-                    number(cx - radius),
-                    number(cy)
-                );
+        for (point_index, (x_value, y_value)) in series_points.iter().enumerate() {
+            let cx = map_x(*x_value);
+            let cy = map_y(*y_value);
+            if show_markers {
                 nodes.push(path_node(
                     format!("{id_prefix}-scatter-point-{series_index}-{point_index}"),
-                    path,
-                    Paint::solid(color),
+                    circle(cx, cy, 2.0),
+                    Paint::solid(color.as_str()),
                     Stroke::default(),
                     "chart-scatter-point",
+                ));
+            }
+            if let Some(text) =
+                axes::label_text(&series.labels, series, point_index, *y_value, None)
+            {
+                nodes.push(text_node(
+                    format!("{id_prefix}-label-{series_index}-{point_index}"),
+                    cx + 3.0,
+                    cy - 3.0,
+                    text,
+                    7.0,
+                    TextAnchor::Start,
+                    "chart-data-label",
                 ));
             }
         }
@@ -1227,9 +1568,13 @@ fn render_area(
             .map(f64::abs)
             .sum::<f64>()
     };
-    let (minimum, maximum) = category_value_domain(chart, count);
+    let (minimum, maximum) = chart
+        .hints
+        .value_domain
+        .unwrap_or_else(|| category_value_domain(chart, count));
     let range = (maximum - minimum).max(1e-9);
-    let map_y = |value: f64| y + height - (value - minimum) / range * height;
+    let map_y =
+        |value: f64| y + height - (value.clamp(minimum, maximum) - minimum) / range * height;
     let category_count = count.saturating_sub(1).max(1) as f64;
     for (series_index, series) in chart.series.iter().enumerate() {
         let mut path = String::new();
@@ -1364,11 +1709,11 @@ fn render_area(
             format!("{id_prefix}-area-{series_index}"),
             path,
             Paint::Solid {
-                color: CHART_COLORS[series_index % CHART_COLORS.len()].into(),
+                color: series_color(series, series_index),
                 opacity: 0.28,
             },
             Stroke {
-                paint: Paint::solid(CHART_COLORS[series_index % CHART_COLORS.len()]),
+                paint: Paint::solid(series_color(series, series_index)),
                 width: 1.25,
                 miter_limit: 10.0,
                 ..Stroke::default()
@@ -1406,6 +1751,7 @@ fn render_pie(
     let center_y = y + height / 2.0;
     let radius = width.min(height) * 0.45;
     let mut start_angle = -std::f64::consts::FRAC_PI_2;
+    let mut label_nodes = Vec::new();
     for (index, value) in series.values.iter().enumerate() {
         let Some(value) = value else { continue };
         let sweep = value.max(0.0) / total * std::f64::consts::TAU;
@@ -1427,6 +1773,31 @@ fn render_pie(
             number(end_x),
             number(end_y)
         );
+        let labels = if series.labels.set {
+            series.labels
+        } else {
+            chart
+                .groups
+                .first()
+                .map(|group| group.labels)
+                .unwrap_or_default()
+        };
+        if let Some(text) =
+            axes::label_text(&labels, series, index, *value, Some(value.max(0.0) / total))
+        {
+            // Inside the slice, two thirds of the way out, where Excel's
+            // best fit puts the label of a slice large enough to hold it.
+            let middle = start_angle + sweep / 2.0;
+            label_nodes.push(text_node(
+                format!("{id_prefix}-slice-label-{index}"),
+                center_x + radius * 0.66 * middle.cos(),
+                center_y + radius * 0.66 * middle.sin() + 2.5,
+                text,
+                7.0,
+                TextAnchor::Middle,
+                "chart-data-label",
+            ));
+        }
         nodes.push(path_node(
             format!("{id_prefix}-slice-{index}"),
             path,
@@ -1464,6 +1835,7 @@ fn render_pie(
             "chart-doughnut-hole",
         ));
     }
+    nodes.append(&mut label_nodes);
 }
 
 fn path_node(id: String, d: String, fill: Paint, stroke: Stroke, kind: &str) -> Node {
@@ -1554,8 +1926,23 @@ mod tests {
                 _ => None,
             })
             .collect::<Vec<_>>();
-        assert!(point_paths[0].contains("M 34 "));
-        assert!(point_paths[1].contains("M 186 "));
+        // The X axis runs 0 to 12 in steps of 2: x = 2 sits a sixth of the
+        // way along the plot and x = 10 five sixths.
+        let axes = nodes
+            .iter()
+            .find_map(|node| match node {
+                Node::Path { d, meta, .. } if meta.kind == "chart-axis" => Some(d.clone()),
+                _ => None,
+            })
+            .unwrap();
+        let numbers =
+            |d: &str| -> Vec<f64> { d.split(' ').filter_map(|part| part.parse().ok()).collect() };
+        let axis = numbers(&axes);
+        let (left, right) = (axis[0], axis[3]);
+        let centre = |d: &str| numbers(d)[0] + 2.0;
+        let share = |value: f64| (value - left) / (right - left);
+        assert!((share(centre(point_paths[0])) - 2.0 / 12.0).abs() < 1e-3);
+        assert!((share(centre(point_paths[1])) - 10.0 / 12.0).abs() < 1e-3);
     }
 
     #[test]
@@ -1592,12 +1979,20 @@ mod tests {
         assert_eq!(doughnut.doughnut_hole_percent, Some(60));
         assert!(nodes.iter().any(|node| matches!(node, Node::Path { meta, fill: Paint::Solid { color, .. }, .. } if meta.kind == "chart-doughnut-hole" && color == "#FFFFFF")));
 
+        // Bars and a line combine; a pie does not combine with anything.
         let combo = parse_chart(
             br#"<c:chartSpace xmlns:c="c"><c:chart><c:plotArea><c:barChart/><c:lineChart/></c:plotArea></c:chart></c:chartSpace>"#,
             100,
         )
         .unwrap();
-        assert_eq!(combo.kind, ChartKind::Unsupported);
+        assert_eq!(combo.kind, ChartKind::Bar);
+        assert_eq!(combo.groups.len(), 2);
+        let pie_combo = parse_chart(
+            br#"<c:chartSpace xmlns:c="c"><c:chart><c:plotArea><c:barChart/><c:pieChart/></c:plotArea></c:chart></c:chartSpace>"#,
+            100,
+        )
+        .unwrap();
+        assert_eq!(pie_combo.kind, ChartKind::Unsupported);
 
         let hidden_legend = parse_chart(
             br#"<c:chartSpace xmlns:c="c"><c:chart><c:plotArea><c:barChart/></c:plotArea><c:legend><c:delete val="true"/></c:legend></c:chart></c:chartSpace>"#,
@@ -1627,11 +2022,36 @@ mod tests {
             })
             .collect::<Vec<_>>();
         assert_eq!(bar_paths.len(), 2);
-        assert!(bar_paths[0].contains("M 45.5 64"));
-        assert!(bar_paths[0].contains("V 92"));
-        assert!(bar_paths[1].contains("M 121.5 8"));
-        assert!(bar_paths[1].contains("V 64"));
-        assert!(bar_nodes.iter().any(|node| matches!(node, Node::Path { d, meta, .. } if meta.kind == "chart-axis" && d.contains("M 36 64 H 188"))));
+        let numbers =
+            |d: &str| -> Vec<f64> { d.split(' ').filter_map(|part| part.parse().ok()).collect() };
+        let axis_of = |nodes: &[Node]| {
+            nodes
+                .iter()
+                .find_map(|node| match node {
+                    Node::Path { d, meta, .. } if meta.kind == "chart-axis" => Some(numbers(d)),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        // `M left top V bottom M left zero H right`: the loss hangs from the
+        // zero line and the gain stands on it.
+        let axis = axis_of(&bar_nodes);
+        let zero = axis[4];
+        let loss = numbers(bar_paths[0]);
+        let gain = numbers(bar_paths[1]);
+        assert!(
+            (loss[1] - zero).abs() < 1e-3 && loss[3] > zero,
+            "{loss:?} / {zero}"
+        );
+        assert!(
+            (gain[3] - zero).abs() < 1e-3 && gain[1] < zero,
+            "{gain:?} / {zero}"
+        );
+        // Ten is twice as far from zero as minus five.
+        assert!(((zero - gain[1]) - 2.0 * (loss[3] - zero)).abs() < 1e-3);
+        // The axis has tick labels either side of zero.
+        assert!(bar_nodes.iter().any(|node| matches!(node, Node::Text { runs, meta, .. } if meta.kind == "chart-value-label" && runs[0].text == "0")));
+        assert!(bar_nodes.iter().any(|node| matches!(node, Node::Text { runs, meta, .. } if meta.kind == "chart-value-label" && runs[0].text.starts_with('-'))));
 
         let horizontal = parse_chart(
             br#"<c:chartSpace xmlns:c="c"><c:chart><c:plotArea><c:barChart><c:barDir val="bar"/><c:ser><c:cat><c:strRef><c:strCache><c:pt idx="0"><c:v>Loss</c:v></c:pt><c:pt idx="1"><c:v>Gain</c:v></c:pt></c:strCache></c:strRef></c:cat><c:val><c:numRef><c:numCache><c:pt idx="0"><c:v>-5</c:v></c:pt><c:pt idx="1"><c:v>10</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser></c:barChart></c:plotArea></c:chart></c:chartSpace>"#,
@@ -1640,8 +2060,20 @@ mod tests {
         .unwrap();
         let horizontal_nodes =
             render_chart(&horizontal, 0.0, 0.0, 200.0, 120.0, "negative-horizontal");
-        assert!(horizontal_nodes.iter().any(|node| matches!(node, Node::Path { d, meta, .. } if meta.kind == "chart-axis" && d.contains("M 86.6667 8 V 92"))));
-        assert!(horizontal_nodes.iter().any(|node| matches!(node, Node::Path { d, meta, .. } if meta.kind == "chart-bar" && d.contains("M 36 13.25 H 86.6667"))));
+        // `M left bottom H right M zero top V bottom`.
+        let zero = axis_of(&horizontal_nodes)[3];
+        let bars = horizontal_nodes
+            .iter()
+            .filter_map(|node| match node {
+                Node::Path { d, meta, .. } if meta.kind == "chart-bar" => Some(numbers(d)),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        // The loss ends at zero, and Excel lists the first category at the
+        // bottom of a horizontal bar chart.
+        assert!((bars[0][2] - zero).abs() < 1e-3, "{bars:?} / {zero}");
+        assert!((bars[1][0] - zero).abs() < 1e-3);
+        assert!(bars[0][1] > bars[1][1]);
 
         let line = parse_chart(
             br#"<c:chartSpace xmlns:c="c"><c:chart><c:plotArea><c:lineChart><c:ser><c:val><c:numRef><c:numCache><c:pt idx="0"><c:v>-10</c:v></c:pt><c:pt idx="1"><c:v>10</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser></c:lineChart></c:plotArea></c:chart></c:chartSpace>"#,
@@ -1649,7 +2081,23 @@ mod tests {
         )
         .unwrap();
         let line_nodes = render_chart(&line, 0.0, 0.0, 200.0, 120.0, "negative-line");
-        assert!(line_nodes.iter().any(|node| matches!(node, Node::Path { d, meta, .. } if meta.kind == "chart-line" && d.contains("M 36 92 L 188 8"))));
+        let axis = axis_of(&line_nodes);
+        let (left, right) = (axis[0], axis[5]);
+        let points = line_nodes
+            .iter()
+            .find_map(|node| match node {
+                Node::Path { d, meta, .. } if meta.kind == "chart-line" => Some(numbers(d)),
+                _ => None,
+            })
+            .unwrap();
+        // Each point sits in the middle of its category, a quarter of the way
+        // in from either edge, the first below zero and the second above.
+        assert!(
+            (points[0] - (left + (right - left) / 4.0)).abs() < 1e-3,
+            "{points:?}"
+        );
+        assert!((points[2] - (left + 3.0 * (right - left) / 4.0)).abs() < 1e-3);
+        assert!(points[1] > axis[4] && points[3] < axis[4]);
 
         let area = parse_chart(
             br#"<c:chartSpace xmlns:c="c"><c:chart><c:plotArea><c:areaChart><c:ser><c:val><c:numRef><c:numCache><c:pt idx="0"><c:v>-5</c:v></c:pt><c:pt idx="1"><c:v>10</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser></c:areaChart></c:plotArea></c:chart></c:chartSpace>"#,
@@ -1657,6 +2105,17 @@ mod tests {
         )
         .unwrap();
         let area_nodes = render_chart(&area, 0.0, 0.0, 200.0, 120.0, "negative-area");
-        assert!(area_nodes.iter().any(|node| matches!(node, Node::Path { d, meta, .. } if meta.kind == "chart-area" && d.contains("M 36 64 L 188 8") && d.contains("L 36 92 Z"))));
+        let axis = axis_of(&area_nodes);
+        let outline = area_nodes
+            .iter()
+            .find_map(|node| match node {
+                Node::Path { d, meta, .. } if meta.kind == "chart-area" => Some(d.clone()),
+                _ => None,
+            })
+            .unwrap();
+        // An area runs edge to edge and closes along the zero line.
+        let corners = numbers(&outline);
+        assert!((corners[0] - axis[0]).abs() < 1e-3 && (corners[2] - axis[5]).abs() < 1e-3);
+        assert!(outline.ends_with("Z "), "{outline}");
     }
 }

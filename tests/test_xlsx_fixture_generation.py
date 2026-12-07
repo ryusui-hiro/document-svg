@@ -11,6 +11,11 @@ spec = importlib.util.spec_from_file_location(
 )
 generator = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(generator)
+business_spec = importlib.util.spec_from_file_location(
+    'xlsx_business_fixture_generator', ROOT / 'scripts/generate-xlsx-business-fixture.py'
+)
+business = importlib.util.module_from_spec(business_spec)
+business_spec.loader.exec_module(business)
 
 
 class XlsxFixtureGenerationTests(unittest.TestCase):
@@ -34,6 +39,28 @@ class XlsxFixtureGenerationTests(unittest.TestCase):
         self.assertTrue(package['xl/media/image3.gif'].startswith(b'GIF89a'))
         self.assertEqual(package['xl/media/image4.emf'][40:44], b' EMF')
         self.assertTrue(package['xl/media/image5.wmf'].startswith(b'\xd7\xcd\xc6\x9a'))
+
+
+class XlsxBusinessFixtureGenerationTests(unittest.TestCase):
+    def test_business_fixture_is_reproduced_byte_for_byte(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / 'book.xlsx'
+            business.write(output)
+            fixture = (ROOT / 'tests/fixtures/xlsx_business.xlsx').read_bytes()
+            self.assertEqual(output.read_bytes(), fixture)
+        manifest = json.loads((ROOT / 'tests/fixtures/xlsx_business.provenance.json').read_text())
+        self.assertEqual(
+            manifest['sha256']['tests/fixtures/xlsx_business.xlsx'],
+            hashlib.sha256(fixture).hexdigest(),
+        )
+
+    def test_business_fixture_hides_two_regions_and_prints_comments_at_the_end(self):
+        package = business.build()
+        sheet = package['xl/worksheets/sheet1.xml'].decode()
+        self.assertEqual(sheet.count('outlineLevel="1" hidden="1"'), 12)
+        self.assertIn('cellComments="atEnd"', sheet)
+        self.assertIn('<brk id="12"', sheet)
+        self.assertIn('<c:crosses val="max"/>', package['xl/charts/chart2.xml'].decode())
 
 
 if __name__ == '__main__':
