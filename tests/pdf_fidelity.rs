@@ -736,3 +736,327 @@ fn outlines_cid_text_drawn_with_a_name_keyed_cff() {
         converted.warnings
     );
 }
+
+/// Free-form mesh vertices: a flag byte, 16-bit x and y over [0, 200], then
+/// one byte per value.
+fn mesh_vertices(vertices: &[(u8, f64, f64, &[u8])]) -> Vec<u8> {
+    let mut data = Vec::new();
+    for (flag, x, y, values) in vertices {
+        data.push(*flag);
+        data.extend_from_slice(&((x / 200.0 * 65535.0) as u16).to_be_bytes());
+        data.extend_from_slice(&((y / 200.0 * 65535.0) as u16).to_be_bytes());
+        data.extend_from_slice(values);
+    }
+    data
+}
+
+/// The `fill="#RRGGBB"` colours of every mesh triangle in `svg`.
+fn mesh_fills(svg: &str) -> Vec<(u8, u8, u8)> {
+    svg.split("<path ")
+        .filter(|element| element.contains("data-content-kind=\"mesh-triangle\""))
+        .filter_map(|element| {
+            let hex = element.split("fill=\"#").nth(1)?.get(..6)?;
+            let channel = |at: usize| u8::from_str_radix(&hex[at..at + 2], 16).ok();
+            Some((channel(0)?, channel(2)?, channel(4)?))
+        })
+        .collect()
+}
+
+/// A mesh shading with a /Function stores one parametric value per vertex
+/// and the function turns it into a colour. The vertices used to be read
+/// as three colour components each, which ran past the data and drew
+/// nothing.
+#[test]
+fn colours_mesh_vertices_through_the_shading_function() {
+    let mut pdf = PdfBuilder::new();
+    let shading = pdf.stream(
+        "/ShadingType 4 /ColorSpace /DeviceRGB /BitsPerCoordinate 16 /BitsPerComponent 8 /BitsPerFlag 8 /Decode [0 200 0 200 0 1] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >>",
+        &mesh_vertices(&[
+            (0, 20.0, 20.0, &[0]),
+            (0, 180.0, 20.0, &[0]),
+            (0, 100.0, 180.0, &[255]),
+        ]),
+    );
+    let converted =
+        convert(&pdf.finish_page("/S sh", &format!("/Shading << /S {shading} 0 R >>"), "", ""));
+    assert!(
+        !converted
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("no triangles")),
+        "{:?}",
+        converted.warnings
+    );
+    let fills = mesh_fills(&converted.svg);
+    assert!(!fills.is_empty(), "{}", converted.svg);
+    assert!(fills.iter().all(|&(_, green, _)| green == 0), "{fills:?}");
+    assert!(
+        fills.iter().any(|&(red, _, blue)| red > 200 && blue < 50),
+        "{fills:?}"
+    );
+    assert!(
+        fills.iter().any(|&(red, _, blue)| blue > 200 && red < 50),
+        "{fills:?}"
+    );
+}
+
+/// `sh` clips a shading to its /BBox; the mesh used to spill past it.
+#[test]
+fn clips_a_mesh_shading_to_its_bbox() {
+    let mut pdf = PdfBuilder::new();
+    let shading = pdf.stream(
+        "/ShadingType 4 /ColorSpace /DeviceRGB /BitsPerCoordinate 16 /BitsPerComponent 8 /BitsPerFlag 8 /Decode [0 200 0 200 0 1 0 1 0 1] /BBox [50 50 150 150] /Background [0 0 0]",
+        &mesh_vertices(&[
+            (0, 20.0, 20.0, &[255, 0, 0]),
+            (0, 180.0, 20.0, &[0, 255, 0]),
+            (0, 100.0, 180.0, &[0, 0, 255]),
+        ]),
+    );
+    let converted =
+        convert(&pdf.finish_page("/S sh", &format!("/Shading << /S {shading} 0 R >>"), "", ""));
+    let clip_id = converted
+        .svg
+        .split("<clipPath id=\"")
+        .skip(1)
+        .find(|clip| clip.contains("d=\"M 50 50 H 150 V 150 H 50 Z\""))
+        .and_then(|clip| clip.split('"').next())
+        .expect("a clip for the shading's BBox");
+    let triangles = mesh_fills(&converted.svg).len();
+    assert!(triangles > 0, "{}", converted.svg);
+    let clipped = converted
+        .svg
+        .split(&format!("<g clip-path=\"url(#{clip_id})\">"))
+        .skip(1)
+        .filter_map(|rest| rest.split("</g>").next())
+        .map(|group| mesh_fills(group).len())
+        .sum::<usize>();
+    assert_eq!(clipped, triangles, "{}", converted.svg);
+    // /Background is for painting the shading as a pattern, not for `sh`.
+    assert!(
+        !mesh_fills(&converted.svg).contains(&(0, 0, 0)),
+        "{}",
+        converted.svg
+    );
+}
+
+/// The `x`, `y` and `patternTransform` translation of the first pattern.
+fn first_pattern_tile(svg: &str) -> (String, String, (f64, f64)) {
+    let pattern = svg.split("<pattern ").nth(1).expect("a pattern");
+    let attribute = |name: &str| {
+        pattern
+            .split(&format!(" {name}=\""))
+            .nth(1)
+            .and_then(|rest| rest.split('"').next())
+            .unwrap()
+            .to_owned()
+    };
+    let transform = attribute("patternTransform");
+    let values = transform
+        .trim_start_matches("matrix(")
+        .trim_end_matches(')')
+        .split_whitespace()
+        .map(|value| value.parse::<f64>().unwrap())
+        .collect::<Vec<_>>();
+    (attribute("x"), attribute("y"), (values[4], values[5]))
+}
+
+/// SVG draws a pattern's content relative to its tile's x/y corner, as
+/// browsers do, while librsvg draws it at its own coordinates. A tile
+/// that starts away from the origin was shifted and cut off in browsers,
+/// so every tile now starts at the origin and the corner moves into the
+/// pattern transform, which both read the same way.
+#[test]
+fn starts_pattern_tiles_at_the_origin() {
+    let mut pdf = PdfBuilder::new();
+    let shading = pdf.stream(
+        "/ShadingType 4 /ColorSpace /DeviceRGB /BitsPerCoordinate 16 /BitsPerComponent 8 /BitsPerFlag 8 /Decode [0 200 0 200 0 1 0 1 0 1]",
+        &mesh_vertices(&[
+            (0, 40.0, 60.0, &[255, 0, 0]),
+            (0, 180.0, 60.0, &[0, 255, 0]),
+            (0, 100.0, 180.0, &[0, 0, 255]),
+        ]),
+    );
+    let mesh = convert(&pdf.finish_page(
+        "/Pattern cs /P scn 0 0 200 200 re f",
+        &format!("/Pattern << /P << /PatternType 2 /Shading {shading} 0 R >> >>"),
+        "",
+        "",
+    ));
+    let (x, y, (e, f)) = first_pattern_tile(&mesh.svg);
+    assert_eq!((x.as_str(), y.as_str()), ("0", "0"), "{}", mesh.svg);
+    assert!(
+        (e - 40.0).abs() < 0.5 && (f - 60.0).abs() < 0.5,
+        "{}",
+        mesh.svg
+    );
+
+    let mut pdf = PdfBuilder::new();
+    let tile = pdf.stream(
+        "/PatternType 1 /PaintType 1 /TilingType 1 /BBox [30 50 70 90] /XStep 40 /YStep 40 /Resources << >>",
+        b"1 0 0 rg 30 50 20 20 re f",
+    );
+    let tiling = convert(&pdf.finish_page(
+        "/Pattern cs /T scn 0 0 200 200 re f",
+        &format!("/Pattern << /T {tile} 0 R >>"),
+        "",
+        "",
+    ));
+    let (x, y, (e, f)) = first_pattern_tile(&tiling.svg);
+    assert_eq!((x.as_str(), y.as_str()), ("0", "0"), "{}", tiling.svg);
+    assert!(
+        (e - 30.0).abs() < 0.5 && (f - 50.0).abs() < 0.5,
+        "{}",
+        tiling.svg
+    );
+}
+
+/// The `width`, `height` and `viewBox` of a page.
+fn page_size(svg: &str) -> (String, String) {
+    let root = svg.split("<svg ").nth(1).unwrap();
+    let attribute = |name: &str| {
+        root.split(&format!(" {name}=\""))
+            .nth(1)
+            .and_then(|rest| rest.split('"').next())
+            .unwrap()
+            .to_owned()
+    };
+    (attribute("width"), attribute("height"))
+}
+
+/// Viewers show the CropBox clipped to the MediaBox, whichever way round
+/// its corners are given. A reversed CropBox shifted the page content off
+/// the page, and one larger than the MediaBox grew the page.
+#[test]
+fn shows_the_crop_box_within_the_media_box() {
+    let page = |crop_box: &str| {
+        convert(&PdfBuilder::new().finish_page(
+            "1 0 0 rg 60 60 20 20 re f",
+            "",
+            &format!("/CropBox [{crop_box}]"),
+            "",
+        ))
+        .svg
+    };
+    let reversed = page("150 160 50 40");
+    assert_eq!(
+        page_size(&reversed),
+        ("100pt".into(), "120pt".into()),
+        "{reversed}"
+    );
+    // The square at (60, 60)-(80, 80) lands 10 pt from the left edge and
+    // 80 pt from the top of a page that starts at (50, 40).
+    assert!(
+        reversed.contains("transform=\"matrix(1 0 0 -1 -50 160)\""),
+        "{reversed}"
+    );
+
+    let larger = page("-50 -50 150 300");
+    assert_eq!(
+        page_size(&larger),
+        ("150pt".into(), "200pt".into()),
+        "{larger}"
+    );
+
+    let outside = page("300 300 400 400");
+    assert_eq!(
+        page_size(&outside),
+        ("200pt".into(), "200pt".into()),
+        "{outside}"
+    );
+}
+
+/// The soft-mask group paired with the mask definition `mask_id`.
+fn mask_definition<'a>(svg: &'a str, mask_id: &str) -> &'a str {
+    svg.split(&format!("<mask id=\"{mask_id}\""))
+        .nth(1)
+        .and_then(|rest| rest.split("</mask>").next())
+        .expect("the mask definition")
+}
+
+/// A luminosity soft mask takes its backdrop colour /BC wherever the group
+/// paints nothing, outside the group's BBox too, and /TR applies to that
+/// backdrop as well. The backdrop used to be cut to the BBox, and without
+/// /BC a /TR saw transparency rather than the black default backdrop.
+#[test]
+fn paints_the_soft_mask_backdrop_across_the_whole_page() {
+    let page = |soft_mask: &str| {
+        let mut pdf = PdfBuilder::new();
+        let group = pdf.stream(
+            "/Type /XObject /Subtype /Form /BBox [50 50 150 150] /Group << /S /Transparency /CS /DeviceGray >>",
+            b"0 g 60 60 20 20 re f",
+        );
+        convert(&pdf.finish_page(
+            "/M gs 1 0 0 rg 0 0 200 200 re f",
+            &format!(
+                "/ExtGState << /M << /SMask << /S /Luminosity /G {group} 0 R {soft_mask} >> >> >>"
+            ),
+            "",
+            "",
+        ))
+        .svg
+    };
+    let backdrop_colour = |svg: &str| {
+        let mask = mask_definition(svg, "pdf-mask-1-1");
+        let backdrop = mask
+            .split("<path id=\"pdf-mask-1-1-backdrop\"")
+            .nth(1)
+            .expect("a backdrop")
+            .split("/>")
+            .next()
+            .unwrap();
+        assert!(backdrop.contains("d=\"M 0 0 H 200 V 200 H 0 Z\""), "{mask}");
+        // The backdrop sits outside the BBox clip.
+        let clip_at = mask.find("clip-path=").expect("a BBox clip");
+        assert!(
+            mask.find("pdf-mask-1-1-backdrop").unwrap() < clip_at,
+            "{mask}"
+        );
+        backdrop
+            .split("fill=\"")
+            .nth(1)
+            .and_then(|rest| rest.split('"').next())
+            .unwrap()
+            .to_owned()
+    };
+    assert_eq!(backdrop_colour(&page("/BC [1]")), "#FFFFFF");
+    assert_eq!(
+        backdrop_colour(&page(
+            "/TR << /FunctionType 2 /Domain [0 1] /C0 [1] /C1 [0] /N 1 >>"
+        )),
+        "#000000"
+    );
+    assert!(!page("").contains("pdf-mask-1-1-backdrop"));
+}
+
+/// A symbolic font with no /Encoding picks glyphs by the code itself, so
+/// a code StandardEncoding leaves undefined still names a glyph: 0xF0 in
+/// Wingdings is an arrow. It used to become a replacement character.
+#[test]
+fn passes_codes_of_unembedded_symbolic_fonts_through() {
+    let mut pdf = PdfBuilder::new();
+    let descriptor = pdf.add(
+        "<< /Type /FontDescriptor /FontName /Wingdings-Regular /Flags 4 /FontBBox [0 -200 1000 900] /ItalicAngle 0 /Ascent 900 /Descent -200 /CapHeight 700 /StemV 80 >>",
+    );
+    let font = pdf.add(format!(
+        "<< /Type /Font /Subtype /TrueType /BaseFont /Wingdings-Regular /FontDescriptor {descriptor} 0 R >>"
+    ));
+    let converted = convert(&pdf.finish_page(
+        "BT /F1 24 Tf 20 100 Td <F041> Tj ET",
+        &format!("/Font << /F1 {font} 0 R >>"),
+        "",
+        "",
+    ));
+    assert!(
+        converted.svg.contains("aria-label=\"\u{f0}A\""),
+        "{}",
+        converted.svg
+    );
+    assert!(
+        !converted
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("replacement")),
+        "{:?}",
+        converted.warnings
+    );
+}

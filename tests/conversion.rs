@@ -2704,8 +2704,15 @@ fn positions_a_tiling_pattern_at_its_own_nonzero_bbox_origin() {
 
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    // The tile starts at the BBox corner. It is written as a tile at the
+    // origin, moved there by its patternTransform, with the content moved
+    // back by the same amount: browsers place pattern content relative to
+    // the tile's x/y (SVG 1.1 13.3) and librsvg does not, and a tile at the
+    // origin reads the same in both.
     assert!(
-        svg.contains("<pattern id=\"pdf-pattern-") && svg.contains("x=\"20\" y=\"30\""),
+        svg.contains("<pattern id=\"pdf-pattern-")
+            && svg.contains("x=\"0\" y=\"0\" width=\"10\" height=\"10\" patternTransform=\"matrix(1 0 0 1 20 30)\"")
+            && svg.contains("transform=\"matrix(1 0 0 1 -20 -30)\""),
         "{svg}"
     );
 }

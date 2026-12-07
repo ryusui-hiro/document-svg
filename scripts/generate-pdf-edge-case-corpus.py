@@ -11,8 +11,12 @@ streams), encryption that opens with an empty user password (RC4, AES-128,
 AES-256 and the Identity crypt filter), embedded fonts without a cmap or
 `/ToUnicode`, optional content (`/OFF`, `/BaseState`, OCMD policies and
 `/VE`), shadings and patterns (Domain, Extend, zero-length axes, stitching,
-tiling steps, text fills) and transparency (blend modes, soft masks,
-knockout groups and image masks).
+tiling steps, text fills), transparency (blend modes, soft masks,
+knockout groups and image masks), tagged text, `/Rotate` with a CropBox
+(reversed, inherited, larger than the MediaBox), transparency groups and
+soft masks inside forms (`/BC`, `/TR`), mesh shadings of types 4 to 7
+(with a `/Function`, as patterns, in CMYK) and non-embedded TrueType fonts
+(Wingdings, Symbol, Arial with a style suffix).
 
 Every byte is generated here; no third-party or user document is used. The
 fonts are drawn with fontTools and the AES cases need the `cryptography`
@@ -497,10 +501,154 @@ tr_doc("t18-image-color-key-mask", BG + b"q 300 0 0 300 50 50 cm /Im Do Q", b"/X
 tr_doc("t19-stencil-mask-image", BG + b"q 300 0 0 300 50 50 cm /Im Do Q", b"/XObject << /Im 9 0 R >>", extra={9: stream(b"/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Mask 10 0 R", b"\xff\x00\x00\x00\xff\x00\x00\x00\xff\xff\xff\x00"), 10: stream(b"/Type /XObject /Subtype /Image /Width 2 /Height 2 /ImageMask true /BitsPerComponent 1", b"\x40\x80")})
 tr_doc("t20-smask-in-form-ext", BG + b"/Fm Do", b"/XObject << /Fm 9 0 R >>", extra={9: stream(b"/Type /XObject /Subtype /Form /BBox [0 0 400 400] /Resources << /ExtGState << /G0 << /SMask << /S /Luminosity /G 10 0 R /BC [0] >> >> >> >>", b"/G0 gs 0 0 1 rg 20 20 360 360 re f"), 10: stream(b"/Type /XObject /Subtype /Form /BBox [0 0 400 400] /Group << /S /Transparency /CS /DeviceGray >>", b"1 g 100 100 200 200 re f")})
 
-print("wrote", len(list(OUT.glob("*.pdf"))))
+# ================================================================ round 3: rotation, optional content,
+# transparency groups in forms, mesh shadings 4-7 and non-embedded TrueType
+
+def doc(name, content, resources=b"", page_extra=b"", catalog_extra=b"", extra=None, media=b"[0 0 400 400]", pages_extra=b""):
+    o = page_objs(content=content, resources=resources, page_extra=page_extra, catalog_extra=catalog_extra)
+    o[3] = o[3].replace(b"/MediaBox [0 0 400 400]", b"/MediaBox " + media)
+    o[2] = o[2].replace(b"/Count 1", b"/Count 1 " + pages_extra)
+    if extra:
+        o.update(extra)
+    case(name, build(o)[0])
+
+
+HELV = b"/Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>"
+ARROW = b"0 0 1 rg 50 50 100 40 re f 1 0 0 rg 50 50 40 200 re f BT /F1 30 Tf 1 0 0 1 120 300 Tm 0 g (Up) Tj ET"
+
+# ------------------------------------------------------------ tagged text
+doc("g-tag-01-span-actualtext", b"/Span << /ActualText (Hello) /MCID 0 >> BDC BT /F1 36 Tf 40 300 Td (H e l l o) Tj ET EMC /P << /MCID 1 >> BDC BT /F1 24 Tf 40 200 Td (Tagged paragraph) Tj ET EMC", HELV, page_extra=b"/StructParents 0", catalog_extra=b"/MarkInfo << /Marked true >>")
+doc("g-tag-02-artifact", b"/Artifact << /Type /Pagination /Subtype /Header >> BDC BT /F1 14 Tf 40 370 Td (Page header artifact) Tj ET EMC /P << /MCID 0 >> BDC BT /F1 24 Tf 40 200 Td (Body text) Tj ET EMC /Artifact BMC 0.5 g 40 100 320 2 re f EMC", HELV, catalog_extra=b"/MarkInfo << /Marked true >>")
+doc("g-tag-03-nested-marked", b"/Sect BMC /P << /MCID 0 >> BDC BT /F1 20 Tf 40 300 Td (Outer) Tj /Span << /MCID 1 /Lang (fr-FR) >> BDC ( imbrique) Tj EMC ( fin) Tj ET EMC EMC", HELV)
+doc("g-tag-04-actualtext-replaces-glyphs", b"/Span << /ActualText <FEFF0066006900660074> >> BDC BT /F1 30 Tf 40 250 Td <01> Tj ET EMC BT /F1 30 Tf 40 150 Td (fifth) Tj ET", b"/Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /Differences [1 /fi] >> >> >>")
+doc("g-tag-05-bdc-property-name", b"/P /MC0 BDC BT /F1 24 Tf 40 250 Td (Property list) Tj ET EMC", HELV + b" /Properties << /MC0 << /MCID 0 >> >>")
+doc("g-tag-06-text-in-tagged-form", b"/P << /MCID 0 >> BDC q 1 0 0 1 40 200 cm /Fm Do Q EMC", HELV + b" /XObject << /Fm 9 0 R >>", extra={9: stream(b"/Type /XObject /Subtype /Form /BBox [0 0 300 100] /Resources << " + HELV + b" >>", b"/Span << /MCID 1 >> BDC BT /F1 24 Tf 0 20 Td (Form text) Tj ET EMC")})
+
+# ------------------------------------------------------------ rotated pages
+for rot in [90, 180, 270, -90, 450]:
+    doc(f"g-rot-{rot}-cropbox", ARROW, HELV, page_extra=b"/Rotate %d /CropBox [30 40 330 380]" % rot)
+doc("g-rot-90-mediabox-offset", ARROW.replace(b"50 50", b"150 150"), HELV, page_extra=b"/Rotate 90 /CropBox [120 120 420 460]", media=b"[100 100 500 500]")
+doc("g-rot-270-inherited", ARROW, HELV, page_extra=b"/CropBox [0 0 300 400]", pages_extra=b"/Rotate 270")
+doc("g-rot-90-cropbox-inherited", ARROW, HELV, page_extra=b"/Rotate 90", pages_extra=b"/CropBox [20 20 380 300]")
+doc("g-rot-90-cropbox-larger-than-media", ARROW, HELV, page_extra=b"/Rotate 90 /CropBox [-50 -50 450 450]")
+doc("g-rot-90-cropbox-reversed", ARROW, HELV, page_extra=b"/Rotate 90 /CropBox [330 380 30 40]")
+doc("g-rot-90-annotation", ARROW, HELV, page_extra=b"/Rotate 90 /CropBox [0 0 400 300] /Annots [9 0 R 10 0 R]", extra={
+    9: b"<< /Type /Annot /Subtype /Square /Rect [200 50 300 150] /C [0 0.6 0] /BS << /W 4 >> /F 4 >>",
+    10: b"<< /Type /Annot /Subtype /FreeText /Rect [200 200 380 240] /DA (0 0 1 rg /Helv 16 Tf) /Contents (Rotated note) /F 4 >>"})
+doc("g-rot-180-userunit", ARROW, HELV, page_extra=b"/Rotate 180 /CropBox [0 0 300 300] /UserUnit 1.5")
+
+# ------------------------------------------------------------ optional content
+def oc_doc(name, ocprops, content, props=b"", extra=None, resources=b""):
+    o = {5: b"<< /Type /OCG /Name (A) >>", 6: b"<< /Type /OCG /Name (B) >>", 7: b"<< /Type /OCG /Name (C) >>"}
+    if extra:
+        o.update(extra)
+    doc(name, b"0 0 1 rg 300 300 60 60 re f " + content, b"/Properties << /a 5 0 R /b 6 0 R /c 7 0 R " + props + b" >> " + resources, catalog_extra=b"/OCProperties " + ocprops, extra=o)
+
+ALL = b"/OCGs [5 0 R 6 0 R 7 0 R]"
+oc_doc("g-oc-01-off-xobject", b"<< " + ALL + b" /D << /OFF [5 0 R] >> >>", b"q 100 0 0 100 40 40 cm /Im Do Q /Fm Do", resources=b"/XObject << /Im 9 0 R /Fm 10 0 R >>", extra={
+    9: stream(b"/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8 /OC 5 0 R", b"\xff\x00\x00"),
+    10: stream(b"/Type /XObject /Subtype /Form /BBox [0 0 400 400] /OC 6 0 R", b"0 1 0 rg 200 40 100 100 re f")})
+oc_doc("g-oc-02-basestate-off", b"<< " + ALL + b" /D << /BaseState /OFF /ON [6 0 R] >> >>", b"/OC /a BDC 1 0 0 rg 40 40 100 100 re f EMC /OC /b BDC 0 1 0 rg 200 40 100 100 re f EMC")
+oc_doc("g-oc-03-viewstate-off", b"<< " + ALL + b" /D << /AS [<< /Event /View /OCGs [5 0 R] /Category [/View] >>] >> >>", b"/OC /a BDC 1 0 0 rg 40 40 100 100 re f EMC", extra={5: b"<< /Type /OCG /Name (A) /Usage << /View << /ViewState /OFF >> >> >>"})
+oc_doc("g-oc-04-printstate-off-view", b"<< " + ALL + b" /D << /AS [<< /Event /Print /OCGs [5 0 R] /Category [/Print] >>] >> >>", b"/OC /a BDC 1 0 0 rg 40 40 100 100 re f EMC", extra={5: b"<< /Type /OCG /Name (A) /Usage << /Print << /PrintState /OFF >> >> >>"})
+oc_doc("g-oc-05-nested-hidden-parent", b"<< " + ALL + b" /D << /OFF [5 0 R] >> >>", b"/OC /a BDC 1 0 0 rg 40 40 100 100 re f /OC /b BDC 0 1 0 rg 60 60 40 40 re f EMC EMC 0 0 0 rg 200 40 50 50 re f")
+oc_doc("g-oc-06-allooff-ocmd", b"<< " + ALL + b" /D << /OFF [5 0 R 6 0 R] >> >>", b"/OC /m BDC 1 0 0 rg 40 40 100 100 re f EMC", props=b"/m << /Type /OCMD /OCGs [5 0 R 6 0 R] /P /AllOff >>")
+oc_doc("g-oc-07-intent-design", b"<< " + ALL + b" /D << /OFF [] >> >>", b"/OC /a BDC 1 0 0 rg 40 40 100 100 re f EMC", extra={5: b"<< /Type /OCG /Name (A) /Intent /Design >>"})
+oc_doc("g-oc-08-annotation-oc", b"<< " + ALL + b" /D << /OFF [5 0 R] >> >>", b"", extra={})
+oc_doc("g-oc-09-shading-and-text", b"<< " + ALL + b" /D << /OFF [5 0 R] >> >>", b"/OC /a BDC /Sh sh BT /F1 40 Tf 40 200 Td (Hidden) Tj ET EMC BT /F1 30 Tf 40 100 Td (Shown) Tj ET", resources=b"/Shading << /Sh << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 400 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >> >> " + HELV)
+oc_doc("g-oc-10-off-in-pattern-content", b"<< " + ALL + b" /D << /OFF [5 0 R] >> >>", b"/Pattern cs /P0 scn 40 40 200 200 re f", resources=b"/Pattern << /P0 9 0 R >>", extra={9: stream(b"/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 40 40] /XStep 40 /YStep 40 /Resources << /Properties << /a 5 0 R >> >>", b"0 1 0 rg 0 0 20 20 re f /OC /a BDC 1 0 0 rg 20 20 20 20 re f EMC")})
+oc_doc("g-oc-11-configs-ignored", b"<< " + ALL + b" /D << /OFF [5 0 R] >> /Configs [<< /OFF [6 0 R] >>] >>", b"/OC /a BDC 1 0 0 rg 40 40 100 100 re f EMC /OC /b BDC 0 1 0 rg 200 40 100 100 re f EMC")
+
+# ------------------------------------------------------------ transparency groups in forms
+BG = b"0.95 0.85 0.3 rg 0 0 400 400 re f "
+TWO = b"1 0 0 rg 40 40 160 160 re f 0 0 1 rg 120 120 160 160 re f"
+def grp_doc(name, content, form_dict, form_content, extra_res=b"", extra=None):
+    e = {9: stream(b"/Type /XObject /Subtype /Form /BBox [0 0 400 400] " + form_dict, form_content)}
+    if extra:
+        e.update(extra)
+    doc(name, BG + content, b"/XObject << /Fm 9 0 R >> /ExtGState << /H << /ca 0.5 /CA 0.5 >> /M << /BM /Multiply >> " + extra_res + b" >>", extra=e)
+
+grp_doc("g-grp-01-group-alpha", b"/H gs /Fm Do", b"/Group << /S /Transparency /I true >>", TWO)
+grp_doc("g-grp-02-no-group-alpha", b"/H gs /Fm Do", b"", TWO)
+grp_doc("g-grp-03-knockout", b"/Fm Do", b"/Group << /S /Transparency /K true >> /Resources << /ExtGState << /H << /ca 0.5 >> >> >>", b"/H gs " + TWO)
+grp_doc("g-grp-04-nonisolated-multiply-inside", b"/Fm Do", b"/Group << /S /Transparency >> /Resources << /ExtGState << /M << /BM /Multiply >> >> >>", b"/M gs " + TWO)
+grp_doc("g-grp-05-isolated-multiply-inside", b"/Fm Do", b"/Group << /S /Transparency /I true >> /Resources << /ExtGState << /M << /BM /Multiply >> >> >>", b"/M gs " + TWO)
+grp_doc("g-grp-06-softmask-on-do", b"/SM gs /Fm Do", b"/Group << /S /Transparency >>", TWO, extra_res=b"/SM << /SMask << /S /Luminosity /G 10 0 R >> >>", extra={10: stream(b"/Type /XObject /Subtype /Form /BBox [0 0 400 400] /Group << /S /Transparency /CS /DeviceGray >> /Resources << /Shading << /S << /ShadingType 2 /ColorSpace /DeviceGray /Coords [0 0 400 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [1] /N 1 >> >> >> >>", b"/S sh")})
+grp_doc("g-grp-07-softmask-inside-form", b"/Fm Do", b"/Group << /S /Transparency >> /Resources << /ExtGState << /SM << /SMask << /S /Alpha /G 10 0 R >> >> >> >>", b"/SM gs " + TWO, extra={10: stream(b"/Type /XObject /Subtype /Form /BBox [0 0 400 400] /Group << /S /Transparency >> /Resources << /ExtGState << /Q << /ca 0.3 >> >> >>", b"0 g 0 0 200 400 re f /Q gs 200 0 200 400 re f")})
+grp_doc("g-grp-08-softmask-bc", b"/SM gs /Fm Do", b"/Group << /S /Transparency >>", TWO, extra_res=b"/SM << /SMask << /S /Luminosity /G 10 0 R /BC [1] >> >>", extra={10: stream(b"/Type /XObject /Subtype /Form /BBox [100 100 300 300] /Group << /S /Transparency /CS /DeviceGray >>", b"0 g 150 150 100 100 re f")})
+grp_doc("g-grp-09-nested-groups-alpha", b"/H gs /Fm Do", b"/Group << /S /Transparency /I true >> /Resources << /XObject << /In 10 0 R >> /ExtGState << /H << /ca 0.5 >> >> >>", b"/H gs /In Do 0 1 0 rg 250 40 100 100 re f", extra={10: stream(b"/Type /XObject /Subtype /Form /BBox [0 0 400 400] /Group << /S /Transparency /I true >>", TWO)})
+grp_doc("g-grp-10-group-matrix-bbox", b"/H gs /Fm Do", b"/Group << /S /Transparency /I true >> /Matrix [0.7071 0.7071 -0.7071 0.7071 200 0] /BBox [0 0 200 200]", TWO)
+grp_doc("g-grp-11-softmask-tr", b"/SM gs /Fm Do", b"/Group << /S /Transparency >>", TWO, extra_res=b"/SM << /SMask << /S /Luminosity /G 10 0 R /TR << /FunctionType 2 /Domain [0 1] /C0 [1] /C1 [0] /N 1 >> >> >>", extra={10: stream(b"/Type /XObject /Subtype /Form /BBox [0 0 400 400] /Group << /S /Transparency /CS /DeviceGray >>", b"1 g 0 0 200 400 re f")})
+grp_doc("g-grp-12-ca-on-group-and-children", b"/H gs /Fm Do", b"/Group << /S /Transparency /I true >> /Resources << /ExtGState << /H << /ca 0.5 >> >> >>", b"/H gs " + TWO)
+grp_doc("g-grp-13-stroke-alpha-group", b"/H gs /Fm Do", b"/Group << /S /Transparency >>", b"20 w 1 0 0 RG 40 40 m 360 360 l S 0 0 1 RG 40 360 m 360 40 l S")
+
+# ------------------------------------------------------------ mesh shadings 4-7
+def u16(v): return struct.pack(">H", v)
+def mesh_doc(name, shading_dict, data, content=b"/S sh", pattern=False):
+    sdict = stream(shading_dict, data)
+    if pattern:
+        doc(name, b"/Pattern cs /P0 scn 20 20 360 360 re f", b"/Pattern << /P0 << /PatternType 2 /Shading 9 0 R /Matrix [0.8 0 0 0.8 40 40] >> >>", extra={9: sdict})
+    else:
+        doc(name, content, b"/Shading << /S 9 0 R >>", extra={9: sdict})
+
+def tri_vertices(vs, comps=3, bc=8):
+    out = b""
+    for f, x, y, *c in vs:
+        out += bytes([f]) + u16(int(x / 400 * 65535)) + u16(int(y / 400 * 65535)) + bytes(int(v * 255) for v in c)
+    return out
+DEC = b"/Decode [0 400 0 400 0 1 0 1 0 1]"
+T4 = b"/ShadingType 4 /ColorSpace /DeviceRGB /BitsPerCoordinate 16 /BitsPerComponent 8 /BitsPerFlag 8 " + DEC
+mesh_doc("g-mesh-04-free-triangles", T4, tri_vertices([(0, 40, 40, 1, 0, 0), (0, 360, 40, 0, 1, 0), (0, 200, 360, 0, 0, 1), (1, 360, 360, 1, 1, 0)]))
+mesh_doc("g-mesh-04-function", b"/ShadingType 4 /ColorSpace /DeviceRGB /BitsPerCoordinate 16 /BitsPerComponent 8 /BitsPerFlag 8 /Decode [0 400 0 400 0 1] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >>",
+         b"".join(bytes([0]) + u16(int(x / 400 * 65535)) + u16(int(y / 400 * 65535)) + bytes([t]) for x, y, t in [(40, 40, 0), (360, 40, 128), (200, 360, 255)]))
+mesh_doc("g-mesh-04-flag2", T4, tri_vertices([(0, 40, 40, 1, 0, 0), (0, 360, 40, 0, 1, 0), (0, 200, 200, 0, 0, 1), (2, 40, 360, 1, 1, 0)]))
+mesh_doc("g-mesh-04-pattern-fill", T4, tri_vertices([(0, 0, 0, 1, 0, 0), (0, 400, 0, 0, 1, 0), (0, 200, 400, 0, 0, 1)]), pattern=True)
+def lattice(rows, cols):
+    out = b""
+    for r in range(rows):
+        for c in range(cols):
+            x = 40 + c * 320 / (cols - 1); y = 40 + r * 320 / (rows - 1)
+            out += u16(int(x / 400 * 65535)) + u16(int(y / 400 * 65535)) + bytes([int(255 * c / (cols - 1)), int(255 * r / (rows - 1)), 128])
+    return out
+mesh_doc("g-mesh-05-lattice", b"/ShadingType 5 /ColorSpace /DeviceRGB /BitsPerCoordinate 16 /BitsPerComponent 8 /VerticesPerRow 4 " + DEC, lattice(3, 4))
+def patch(points, colours, flag=0):
+    return bytes([flag]) + b"".join(u16(int(x / 400 * 65535)) + u16(int(y / 400 * 65535)) for x, y in points) + b"".join(bytes(int(v * 255) for v in c) for c in colours)
+COONS = [(40, 40), (40, 150), (40, 250), (40, 360), (150, 380), (250, 330), (360, 360), (330, 250), (380, 150), (360, 40), (250, 70), (150, 20)]
+C4 = [(1, 0, 0), (0, 1, 0), (0, 0, 1), (1, 1, 0)]
+T6 = b"/ShadingType 6 /ColorSpace /DeviceRGB /BitsPerCoordinate 16 /BitsPerComponent 8 /BitsPerFlag 8 " + DEC
+mesh_doc("g-mesh-06-coons", T6, patch(COONS, C4))
+mesh_doc("g-mesh-06-coons-flag1", T6, patch([(p[0] * 0.5, p[1]) for p in COONS], C4) + bytes([1]) + b"".join(u16(int(x / 400 * 65535)) + u16(int(y / 400 * 65535)) for x, y in [(250, 360), (300, 360), (360, 360), (360, 250), (360, 150), (360, 40), (300, 40), (250, 40)]) + bytes([0, 255, 255, 255, 0, 255]))
+mesh_doc("g-mesh-06-pattern-fill", T6, patch(COONS, C4), pattern=True)
+T7POINTS = COONS + [(120, 120), (120, 280), (280, 280), (280, 120)]
+T7 = b"/ShadingType 7 /ColorSpace /DeviceRGB /BitsPerCoordinate 16 /BitsPerComponent 8 /BitsPerFlag 8 " + DEC
+mesh_doc("g-mesh-07-tensor", T7, patch(T7POINTS, C4))
+mesh_doc("g-mesh-07-cmyk", b"/ShadingType 7 /ColorSpace /DeviceCMYK /BitsPerCoordinate 16 /BitsPerComponent 8 /BitsPerFlag 8 /Decode [0 400 0 400 0 1 0 1 0 1 0 1]", patch(T7POINTS, [(1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 0.5)]))
+mesh_doc("g-mesh-06-flate-32bit", b"/ShadingType 6 /ColorSpace /DeviceRGB /BitsPerCoordinate 32 /BitsPerComponent 16 /BitsPerFlag 8 /Filter /FlateDecode " + DEC,
+         zlib.compress(bytes([0]) + b"".join(struct.pack(">I", int(x / 400 * 0xFFFFFFFF)) + struct.pack(">I", int(y / 400 * 0xFFFFFFFF)) for x, y in COONS) + b"".join(struct.pack(">HHH", *(int(v * 65535) for v in c)) for c in C4)))
+mesh_doc("g-mesh-04-bbox-background", T4 + b" /BBox [100 100 300 300] /Background [0 0 0]", tri_vertices([(0, 40, 40, 1, 0, 0), (0, 360, 40, 0, 1, 0), (0, 200, 360, 0, 0, 1)]), content=b"/S sh")
+
+# ------------------------------------------------------------ non-embedded TrueType
+def tt_doc(name, base, text, flags=4, encoding=b"", size=36):
+    doc(name, b"BT /F1 %d Tf 30 250 Td " % size + text + b" Tj ET BT /F2 20 Tf 30 100 Td (reference) Tj ET",
+        b"/Font << /F1 9 0 R /F2 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>",
+        extra={9: b"<< /Type /Font /Subtype /TrueType /BaseFont /" + base + b" /FirstChar 32 /LastChar 126 /FontDescriptor 10 0 R " + encoding + b" >>",
+               10: b"<< /Type /FontDescriptor /FontName /" + base + b" /Flags %d /FontBBox [0 -200 1000 900] /ItalicAngle 0 /Ascent 900 /Descent -200 /CapHeight 700 /StemV 80 >>" % flags})
+tt_doc("g-tt-01-wingdings", b"Wingdings", b"(ABCJKL)")
+tt_doc("g-tt-02-wingdings-f0-range", b"Wingdings-Regular", b"<F041F042F043>")
+tt_doc("g-tt-03-symbol-truetype", b"Symbol", b"(abgdp)")
+tt_doc("g-tt-04-webdings", b"Webdings", b"(abc)")
+tt_doc("g-tt-05-arial-bold-comma", b"Arial,Bold", b"(Bold text)", flags=32, encoding=b"/Encoding /WinAnsiEncoding")
+tt_doc("g-tt-06-arial-symbolic-flag", b"ArialMT", b"(Symbolic Arial)", flags=4)
+tt_doc("g-tt-07-courier-new-differences", b"CourierNewPSMT", b"<01020304>", flags=32, encoding=b"/Encoding << /BaseEncoding /MacRomanEncoding /Differences [1 /A /eacute /Euro /bullet] >>")
+tt_doc("g-tt-08-zapfdingbats-truetype", b"ZapfDingbats", b"(3456)")
+tt_doc("g-tt-09-times-italic", b"TimesNewRomanPS-ItalicMT", b"(Italic serif)", flags=32 | 64, encoding=b"/Encoding /WinAnsiEncoding")
+tt_doc("g-tt-10-wingdings-with-tounicode-absent-encoding", b"Wingdings", b"(lnu)", flags=4)
+
 
 # many objects whose /Length is wrong and that have no endstream: the repair must stay bounded
 o = page_objs()
 for n in range(10, 3010):
     o[n] = b"<< /Length 1 >>\nstream\n" + b"q Q " * 50
 case("d20-many-unterminated-streams", build(o)[0])
+
+print("wrote", len(list(OUT.glob("*.pdf"))))

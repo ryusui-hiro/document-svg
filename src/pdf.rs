@@ -289,9 +289,10 @@ fn render_page(
     outline_embedded_pdf_text: bool,
     decrypted_in_place: bool,
 ) -> Result<(Page, PageWork)> {
-    let box_values = inherited_page_array(document, page_id, b"CropBox")
-        .or_else(|| inherited_page_array(document, page_id, b"MediaBox"))
-        .unwrap_or([0.0, 0.0, 612.0, 792.0]);
+    let box_values = visible_page_box(
+        inherited_page_array(document, page_id, b"MediaBox"),
+        inherited_page_array(document, page_id, b"CropBox"),
+    );
     let rotation = inherited_page_number(document, page_id, b"Rotate")
         .unwrap_or(0.0)
         .round() as i32;
@@ -3469,15 +3470,14 @@ impl Interpreter<'_, '_> {
         }
         let width = (domain[1] - domain[0]).abs().max(1e-6);
         let height = (domain[3] - domain[2]).abs().max(1e-6);
-        self.page.patterns.push(TilingPatternDefinition {
-            id: id.clone(),
-            x: domain[0],
-            y: domain[2],
-            width: width + pattern_tile_margin(width),
-            height: height + pattern_tile_margin(height),
-            transform: pattern_matrix,
+        self.page.patterns.push(origin_tile_pattern(
+            id.clone(),
+            [domain[0], domain[2]],
+            width + pattern_tile_margin(width),
+            height + pattern_tile_margin(height),
+            pattern_matrix,
             nodes,
-        });
+        ));
         Some((Paint::PatternRef { id, opacity }, pattern_clip))
     }
 
@@ -3533,7 +3533,7 @@ impl Interpreter<'_, '_> {
             pattern_name,
             self.page,
         );
-        let (triangles, subdivisions, color_space) = match parsed {
+        let mesh = match parsed {
             Ok(Some(parsed)) => parsed,
             Ok(None) => return None,
             Err(error) => {
@@ -3548,7 +3548,7 @@ impl Interpreter<'_, '_> {
         let mut max_x = f64::NEG_INFINITY;
         let mut min_y = f64::INFINITY;
         let mut max_y = f64::NEG_INFINITY;
-        for triangle in &triangles {
+        for triangle in &mesh.triangles {
             for vertex in &triangle.0 {
                 min_x = min_x.min(vertex.x);
                 max_x = max_x.max(vertex.x);
@@ -3561,9 +3561,7 @@ impl Interpreter<'_, '_> {
         }
         let nodes = build_mesh_triangle_nodes(
             self.document,
-            &triangles,
-            subdivisions,
-            color_space.as_ref(),
+            &mesh,
             IDENTITY,
             self.state.fill_alpha,
             &self.state.blend_mode,
@@ -3589,15 +3587,14 @@ impl Interpreter<'_, '_> {
         if !self.page.patterns.iter().any(|pattern| pattern.id == id) {
             let width = (max_x - min_x).max(1e-6);
             let height = (max_y - min_y).max(1e-6);
-            self.page.patterns.push(TilingPatternDefinition {
-                id: id.clone(),
-                x: min_x,
-                y: min_y,
-                width: width + pattern_tile_margin(width),
-                height: height + pattern_tile_margin(height),
-                transform: pattern_matrix,
+            self.page.patterns.push(origin_tile_pattern(
+                id.clone(),
+                [min_x, min_y],
+                width + pattern_tile_margin(width),
+                height + pattern_tile_margin(height),
+                pattern_matrix,
                 nodes,
-            });
+            ));
         }
         Some((Paint::PatternRef { id, opacity }, pattern_clip))
     }
@@ -3838,27 +3835,19 @@ impl Interpreter<'_, '_> {
         for warning in pattern_page.warnings {
             self.page.warn(format!("tiling pattern: {warning}"));
         }
-        self.page.patterns.push(TilingPatternDefinition {
-            id: id.clone(),
-            // The pattern's own content stream draws in absolute BBox-space
-            // coordinates (PDF32000 8.7.3.1), which need not start at the
-            // origin at all -- a producer is free to declare e.g. `/BBox
-            // [35.4 396.6 287.4 588]`, matching wherever on the page the
-            // pattern's own designer happened to lay it out. The SVG
-            // `<pattern>` element's own x/y set where THAT content lands
-            // within the tile it repeats, so leaving it hardcoded at (0, 0)
-            // shifted every BBox with a nonzero origin clean out of its own
-            // tile: content clipped correctly to the BBox rectangle, drawn
-            // at its own real coordinates, but that rectangle no longer
-            // overlapped the pattern's assumed [0, width] x [0, height]
-            // viewport at all.
-            x: bbox[0],
-            y: bbox[1],
-            width: x_step.abs(),
-            height: y_step.abs(),
-            transform: pattern_matrix,
+        // The pattern's own content stream draws in absolute BBox-space
+        // coordinates (PDF32000 8.7.3.1), which need not start at the origin:
+        // a producer is free to declare e.g. `/BBox [35.4 396.6 287.4 588]`.
+        // The tile has to start at that BBox corner, or the content falls
+        // outside its own tile.
+        self.page.patterns.push(origin_tile_pattern(
+            id.clone(),
+            [bbox[0], bbox[1]],
+            x_step.abs(),
+            y_step.abs(),
+            pattern_matrix,
             nodes,
-        });
+        ));
         Some((
             Paint::PatternRef {
                 id,
@@ -7382,7 +7371,7 @@ impl Interpreter<'_, '_> {
         shading_type: i64,
         name: &[u8],
     ) -> Result<()> {
-        let Some((triangles, subdivisions, color_space)) = parse_mesh_shading_triangles(
+        let Some(mesh) = parse_mesh_shading_triangles(
             self.document,
             shading,
             dictionary,
@@ -7396,17 +7385,37 @@ impl Interpreter<'_, '_> {
             return Ok(());
         };
         let transform = compose(self.page_matrix, self.state.ctm);
+        // `sh` ignores /Background but clips to /BBox, in the user space
+        // current when it is invoked (PDF 32000-1:2008 8.7.4.3).
+        let mut clip_id = self.state.clip_id.clone();
+        if let Some(bbox) = dictionary
+            .get(b"BBox")
+            .and_then(Object::as_array)
+            .ok()
+            .map(|values| numbers(values, 4))
+            .filter(|values| values.len() == 4)
+        {
+            self.clip_counter += 1;
+            let id = format!("pdf-clip-{}-{}", self.page.number, self.clip_counter);
+            self.page.clips.push(crate::ir::ClipPath {
+                id: id.clone(),
+                d: rectangle_path(bbox[0], bbox[1], bbox[2] - bbox[0], bbox[3] - bbox[1]),
+                transform,
+                fill_rule: "nonzero".into(),
+                parent_id: clip_id,
+                additional_paths: Vec::new(),
+            });
+            clip_id = Some(id);
+        }
         let nodes = build_mesh_triangle_nodes(
             self.document,
-            &triangles,
-            subdivisions,
-            color_space.as_ref(),
+            &mesh,
             transform,
             self.state.fill_alpha,
             &self.state.blend_mode,
             self.state.mask_id.as_deref().unwrap_or_default(),
             self.state.alpha_is_shape,
-            self.state.clip_id.clone(),
+            clip_id,
             self.page.number,
             "pdf-mesh",
             &String::from_utf8_lossy(name),
@@ -7673,33 +7682,6 @@ impl Interpreter<'_, '_> {
         let mask_id = format!("pdf-mask-{}-{}", self.page.number, self.mask_counter);
         let mask_transform = compose(self.page_matrix, compose(self.state.ctm, form_matrix));
         let mut mask_nodes = mask_page.nodes;
-        if mask_type == "luminance"
-            && let Ok(backdrop) = dictionary.get(b"BC").and_then(Object::as_array)
-        {
-            let components = numbers(backdrop, usize::MAX);
-            let color = components_to_color(self.document, group_color_space.as_ref(), &components);
-            let bbox = form_bbox
-                .as_ref()
-                .map_or([0.0, 0.0, self.page.width, self.page.height], |bbox| {
-                    [bbox[0], bbox[1], bbox[2], bbox[3]]
-                });
-            mask_nodes.insert(
-                0,
-                Node::Path {
-                    id: format!("{mask_id}-backdrop"),
-                    d: rectangle_path(bbox[0], bbox[1], bbox[2] - bbox[0], bbox[3] - bbox[1]),
-                    fill_rule: "nonzero".into(),
-                    fill: Paint::solid(color),
-                    stroke: Stroke::default(),
-                    transform: mask_transform,
-                    clip_id: None,
-                    meta: SourceMeta {
-                        kind: "mask-backdrop".into(),
-                        ..SourceMeta::default()
-                    },
-                },
-            );
-        }
         if let Some(bbox) = form_bbox {
             self.clip_counter += 1;
             let clip_id = format!("pdf-clip-{}-{}", self.page.number, self.clip_counter);
@@ -7732,6 +7714,44 @@ impl Interpreter<'_, '_> {
         if dictionary.get(b"TR").is_ok() && transfer_values.is_none() {
             self.page
                 .warn("PDF soft-mask transfer function /TR is unsupported");
+        }
+        // A luminosity group is composited over its backdrop colour /BC,
+        // black by default, and the mask takes the backdrop's value wherever
+        // the group paints nothing -- outside its /BBox too (PDF
+        // 32000-1:2008 11.6.5.2). An SVG mask is transparent there instead,
+        // which is only the same thing for a black backdrop with no /TR, so
+        // otherwise the backdrop is painted under the whole page.
+        let backdrop = dictionary
+            .get(b"BC")
+            .and_then(Object::as_array)
+            .ok()
+            .map(|backdrop| numbers(backdrop, usize::MAX));
+        let has_transfer = transfer_values
+            .as_ref()
+            .is_some_and(|values| !values.is_empty());
+        if mask_type == "luminance" && (backdrop.is_some() || has_transfer) {
+            let color = backdrop.map_or_else(
+                || "#000000".to_string(),
+                |components| {
+                    components_to_color(self.document, group_color_space.as_ref(), &components)
+                },
+            );
+            mask_nodes.insert(
+                0,
+                Node::Path {
+                    id: format!("{mask_id}-backdrop"),
+                    d: rectangle_path(0.0, 0.0, self.page.width, self.page.height),
+                    fill_rule: "nonzero".into(),
+                    fill: Paint::solid(color),
+                    stroke: Stroke::default(),
+                    transform: IDENTITY,
+                    clip_id: None,
+                    meta: SourceMeta {
+                        kind: "mask-backdrop".into(),
+                        ..SourceMeta::default()
+                    },
+                },
+            );
         }
         self.page.masks.push(crate::ir::MaskDefinition {
             id: mask_id.clone(),
@@ -8102,6 +8122,22 @@ fn build_font_decoder(
                 .and_then(|value| char::from_u32(u32::from(value)))
             {
                 unicode_map.insert(vec![*code], character.to_string());
+            }
+        }
+        // A symbolic font with no /Encoding of its own picks glyphs by the
+        // code itself (PDF 32000-1:2008 9.6.6.4), so StandardEncoding has no
+        // say in it: Wingdings 0xF0 is an arrow, not a code StandardEncoding
+        // leaves undefined. Without a font program the text is shown in the
+        // named font, which maps those codes the same way, so the code goes
+        // through as it is rather than as a replacement character.
+        let symbolic = descriptor
+            .and_then(|descriptor| descriptor.get(b"Flags").and_then(Object::as_i64).ok())
+            .is_some_and(|flags| flags & 4 != 0);
+        if !embedded && symbolic && dictionary.get(b"Encoding").is_err() {
+            for code in 0x20u8..=u8::MAX {
+                unicode_map
+                    .entry(vec![code])
+                    .or_insert_with(|| char::from(code).to_string());
             }
         }
     }
@@ -9419,7 +9455,7 @@ fn parse_mesh_shading_triangles(
     mesh_output_so_far: usize,
     name: &[u8],
     page: &mut Page,
-) -> Result<Option<(Vec<MeshTriangle>, usize, Option<Object>)>> {
+) -> Result<Option<MeshShading>> {
     let Object::Stream(stream) = shading else {
         page.warn(format!(
             "PDF mesh shading {} has no stream data",
@@ -9449,7 +9485,20 @@ fn parse_mesh_shading_triangles(
         return Ok(None);
     }
     let color_space = dictionary.get(b"ColorSpace").ok().cloned();
-    let component_count = pdf_color_component_count(document, color_space.as_ref());
+    // With a /Function each vertex carries one parametric value t instead
+    // of colour components, and the function maps t to the colour
+    // (PDF 32000-1:2008 8.7.4.5.5); reading colour-space components there
+    // ran past the data and drew nothing.
+    let function = dictionary
+        .get(b"Function")
+        .ok()
+        .filter(|function| !matches!(function, Object::Null))
+        .cloned();
+    let component_count = if function.is_some() {
+        1
+    } else {
+        pdf_color_component_count(document, color_space.as_ref())
+    };
     let decode = dictionary
         .get(b"Decode")
         .and_then(Object::as_array)
@@ -9520,7 +9569,22 @@ fn parse_mesh_shading_triangles(
         ));
         return Ok(None);
     }
-    Ok(Some((triangles, subdivisions, color_space)))
+    Ok(Some(MeshShading {
+        triangles,
+        subdivisions,
+        color_space,
+        function,
+    }))
+}
+
+/// A mesh shading tessellated by [`parse_mesh_shading_triangles`].
+struct MeshShading {
+    triangles: Vec<MeshTriangle>,
+    subdivisions: usize,
+    color_space: Option<Object>,
+    /// Maps each vertex's single parametric value to a colour, when the
+    /// shading has a /Function.
+    function: Option<Object>,
 }
 
 /// Builds flat-color mesh-triangle nodes, positioned by `transform`, from
@@ -9534,9 +9598,7 @@ fn parse_mesh_shading_triangles(
 #[allow(clippy::too_many_arguments)]
 fn build_mesh_triangle_nodes(
     document: &Document,
-    triangles: &[MeshTriangle],
-    subdivisions: usize,
-    color_space: Option<&Object>,
+    mesh: &MeshShading,
     transform: Matrix,
     fill_alpha: f64,
     blend_mode: &str,
@@ -9553,8 +9615,9 @@ fn build_mesh_triangle_nodes(
         .min(3_000);
     let mut nodes = Vec::new();
     let mut output_count = 0usize;
-    'triangles: for (triangle_index, triangle) in triangles.iter().enumerate() {
-        for micro in subdivide_mesh_triangle(triangle, subdivisions) {
+    let color_space = mesh.color_space.as_ref();
+    'triangles: for (triangle_index, triangle) in mesh.triangles.iter().enumerate() {
+        for micro in subdivide_mesh_triangle(triangle, mesh.subdivisions) {
             if output_count >= max_output_triangles
                 || mesh_output_count.get() >= MAX_PAGE_MESH_TRIANGLES
             {
@@ -9562,7 +9625,12 @@ fn build_mesh_triangle_nodes(
             }
             output_count += 1;
             mesh_output_count.set(mesh_output_count.get().saturating_add(1));
-            let color = components_to_color(document, color_space, &micro.average_components());
+            let mut components = micro.average_components();
+            if let Some(function) = &mesh.function {
+                let t = components.first().copied().unwrap_or(0.0);
+                components = evaluate_pdf_function(document, function, t, 0).unwrap_or_default();
+            }
+            let color = components_to_color(document, color_space, &components);
             nodes.push(Node::Path {
                 id: format!("{id_prefix}-{page_number}-{triangle_index}-{output_count}"),
                 d: micro.path_data(),
@@ -11090,6 +11158,35 @@ fn hidden_optional_content_groups(document: &Document) -> HashSet<ObjectId> {
     }
 }
 
+/// The part of the page a viewer shows: the CropBox clipped to the MediaBox
+/// (PDF 32000-1:2008 14.11.2), both normalised so their corners may be given
+/// in any order. A CropBox that misses the MediaBox altogether is ignored,
+/// as PDF viewers do, rather than producing an empty page.
+fn visible_page_box(media_box: Option<[f64; 4]>, crop_box: Option<[f64; 4]>) -> [f64; 4] {
+    fn normalised([x0, y0, x1, y1]: [f64; 4]) -> [f64; 4] {
+        [x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)]
+    }
+    let media_box = media_box.map(normalised);
+    let crop_box = crop_box.map(normalised);
+    match (media_box, crop_box) {
+        (Some(media), Some(crop)) => {
+            let clipped = [
+                crop[0].max(media[0]),
+                crop[1].max(media[1]),
+                crop[2].min(media[2]),
+                crop[3].min(media[3]),
+            ];
+            if clipped[2] > clipped[0] && clipped[3] > clipped[1] {
+                clipped
+            } else {
+                media
+            }
+        }
+        (Some(only), None) | (None, Some(only)) => only,
+        (None, None) => [0.0, 0.0, 612.0, 792.0],
+    }
+}
+
 fn inherited_page_array(
     document: &Document,
     mut page_id: ObjectId,
@@ -11173,6 +11270,50 @@ fn page_matrix(bounds: [f64; 4], rotation: i32) -> Matrix {
         180 => [-1.0, 0.0, 0.0, 1.0, right, -bottom],
         270 => [0.0, -1.0, -1.0, 0.0, top, right],
         _ => [1.0, 0.0, 0.0, -1.0, -left, top],
+    }
+}
+
+/// Builds a pattern whose tile starts at `corner` in pattern space, written
+/// as a tile at the origin with the offset moved into its transform.
+///
+/// SVG puts a pattern's content origin at the tile's own `x`/`y` (SVG 1.1
+/// 13.3), and browsers do so, but librsvg draws the content at its own
+/// coordinates instead. A tile at the origin reads the same either way: the
+/// content is shifted back by the corner and the transform shifts it forward
+/// again, so a mesh, function or tiling pattern whose bounds do not start
+/// at zero is neither displaced nor cut off by its own tile.
+fn origin_tile_pattern(
+    id: String,
+    corner: [f64; 2],
+    width: f64,
+    height: f64,
+    transform: Matrix,
+    nodes: Vec<Node>,
+) -> TilingPatternDefinition {
+    let [x, y] = corner;
+    let nodes = if (x == 0.0 && y == 0.0) || nodes.is_empty() {
+        nodes
+    } else {
+        vec![Node::Group {
+            id: format!("{id}-content"),
+            nodes,
+            transform: [1.0, 0.0, 0.0, 1.0, -x, -y],
+            opacity: 1.0,
+            clip_id: None,
+            meta: SourceMeta {
+                kind: "pattern-content".into(),
+                ..SourceMeta::default()
+            },
+        }]
+    };
+    TilingPatternDefinition {
+        id,
+        x: 0.0,
+        y: 0.0,
+        width,
+        height,
+        transform: compose(transform, [1.0, 0.0, 0.0, 1.0, x, y]),
+        nodes,
     }
 }
 
@@ -12735,7 +12876,42 @@ fn pdf_font_stack(family: &str) -> String {
     {
         return format!("'{family}', Arial, Verdana, sans-serif");
     }
+    // A PostScript name such as `Wingdings-Regular` or `Garamond,Bold`
+    // becomes a family no installed font has, so a browser fell back to its
+    // default font -- for a symbol font, letters instead of symbols. The
+    // family without its style words follows as a fallback; weight and
+    // style are set separately.
+    let mut base = family.trim();
+    while let Some((rest, last)) = base.rsplit_once(' ') {
+        if !is_font_style_word(last) {
+            break;
+        }
+        base = rest.trim_end();
+    }
+    if base != family.trim() && !base.is_empty() {
+        return format!("'{family}', '{base}'");
+    }
     family.to_owned()
+}
+
+fn is_font_style_word(word: &str) -> bool {
+    [
+        "regular",
+        "roman",
+        "normal",
+        "book",
+        "bold",
+        "italic",
+        "oblique",
+        "bolditalic",
+        "boldoblique",
+        "semibold",
+        "demibold",
+        "light",
+        "medium",
+        "black",
+    ]
+    .contains(&word.to_ascii_lowercase().as_str())
 }
 
 fn is_browser_font_family(family: &str) -> bool {
@@ -13827,6 +14003,15 @@ mod tests {
             "'MS Mincho', 'Hiragino Mincho ProN', 'Yu Mincho', serif"
         );
         assert_eq!(pdf_font_stack("Custom Font"), "Custom Font");
+        assert_eq!(
+            pdf_font_stack("Wingdings Regular"),
+            "'Wingdings Regular', 'Wingdings'"
+        );
+        assert_eq!(
+            pdf_font_stack("Garamond Bold Italic"),
+            "'Garamond Bold Italic', 'Garamond'"
+        );
+        assert_eq!(pdf_font_stack("Bold"), "Bold");
     }
 
     #[test]

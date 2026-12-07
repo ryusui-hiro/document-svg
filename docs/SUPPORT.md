@@ -22,7 +22,7 @@ partを展開する前にcentral directoryが100,000エントリを超えてい�
 | 項目 | 状態 |
 |---|---|
 | classic xref / xref stream / object stream | `lopdf`経由で対応。xrefが壊れている・違う位置を指す場合はobjectを走査して再構築。`/Length`が誤る（短い・長い・0・存在しないobject参照）streamや`endstream`のないstreamは、viewerと同様に`endstream`（無ければ`endobj`）まで読み直して警告（暗号化PDFは対象外） |
-| page MediaBox / CropBox / Rotate / UserUnit | 対応。`UserUnit`はpage辞書直下だけを読み、物理寸法と全page geometryへ同倍率を適用 |
+| page MediaBox / CropBox / Rotate / UserUnit | 対応。CropBoxは角の順序を正規化してMediaBoxとの共通部分を表示し、共通部分が無ければMediaBoxを使う。`UserUnit`はpage辞書直下だけを読み、物理寸法と全page geometryへ同倍率を適用 |
 | path、fill、stroke、dash、line cap/join | 対応 |
 | CTM、q/Q、Form XObject、Form BBox | 対応 |
 | nested clip intersection | 親clipから順にSVG groupへ適用 |
@@ -45,18 +45,18 @@ partを展開する前にcentral directoryが100,000エントリを超えてい�
 | opaque Normal knockout group | source-overとの同値性を証明して対応 |
 | optional content（OCG/OCMD） | `/D`の`/BaseState`・`/ON`・`/OFF`で非表示のgroupを`BDC /OC`、XObject・annotationの`/OC`で省略。OCMDは`/VE`（`/And`・`/Or`・`/Not`の入れ子、深さ32まで）を`/OCGs`と`/P`より優先 |
 | partial-alpha path knockout | 後続shape unionをluminance mask化。非path effectは検出・警告 |
-| Alpha/Luminosity soft mask Form、BBox、BC | SVG mask sceneとして対応 |
+| Alpha/Luminosity soft mask Form、BBox、BC | SVG mask sceneとして対応。Luminosityの`/BC`（既定は黒）はgroupが描かない所、BBoxの外にもpage全体へ敷き、`/TR`もその背景に適用 |
 | soft-mask transfer function `/TR` | Functionを33点sampleし、luminance/alpha別SVG component-transfer filterとして対応 |
 | Function Type 0/2/3/4 | sampled multilinear、exponential、stitching、calculator stack machineに対応。exponentialはDomainでclipした入力そのものに`x^N`を適用（Domainで0–1へ正規化しない） |
 | Function shading Type 1 | 2入力fieldを適応vector cellへ分割 |
 | axial/radial shading | containedはSVG gradient、noncontainedは逆変換scalar fieldの適応vector cell。始点と終点が同じaxial shadingは、Extendがあれば開始色で塗り、無ければ描かない（poppler/pdf.jsと同じ） |
-| free-form/lattice Gouraud mesh Type 4/5 | shared component Decode rangeを復元し、shadingごと最大3,000・page全体50,000の適応micro-triangle tessellation |
+| free-form/lattice Gouraud mesh Type 4/5 | shared component Decode rangeを復元し、shadingごと最大3,000・page全体50,000の適応micro-triangle tessellation。`/Function`付きmesh（Type 4–7）は頂点ごとの媒介変数tを補間して関数で色にする。`sh`は`/BBox`でclipし、`/Background`は使わない |
 | Coons/tensor patch mesh Type 6/7 | patch reuse、bicubic評価、shadingごと最大3,000・page全体50,000の適応micro-triangle tessellation |
 | Shading PatternType 2 | Matrix、BBox、Background、Extend、page alphaを保つgradient paint。fill/stroke/textに対応 |
-| Tiling PatternType 1 | colored/uncolored、BBox、XStep/YStep、Matrix、pattern-local resource、CTM variantをSVG patternとして対応 |
+| Tiling PatternType 1 | colored/uncolored、BBox、XStep/YStep、Matrix、pattern-local resource、CTM variantをSVG patternとして対応。SVG pattern tileは常に原点から置き、BBoxの角は`patternTransform`へ移す（tileの`x`/`y`に対する中身の位置はブラウザとlibrsvgで異なるため） |
 | compatibility / inline-image syntax | BX/EX内の未知operatorを仕様どおり無視。BI/IDはliteral/hex/commentを除外したsyntax scanで検出 |
 | ExtGStateとgraphics-state stack | `ca`/`CA`/`AIS`/`BM`（配列なら最初の既知mode）/`SMask`に加え、`LW`/`LC`/`LJ`/`ML`/`D`を累積更新。`q/Q`でfont、size、spacing、scale、leading、rise、text rendering modeも保存・復元 |
-| symbol font fallback | Wingdings由来の標準Unicode丸・菱形・check・arrowをmonochrome sans glyphへ限定正規化し、元文字列はaria labelへ保持 |
+| symbol font fallback | Wingdings由来の標準Unicode丸・菱形・check・arrowをmonochrome sans glyphへ限定正規化し、元文字列はaria labelへ保持。埋め込まれず`/Encoding`も無いsymbolic TrueTypeは、StandardEncodingで未定義のcode（Wingdings 0xF0–0xFFなど）もそのまま名前のfontへ渡す。`Wingdings-Regular`や`Garamond,Bold`のようにstyle語が付いた名前には、style語を除いたfamilyをfallbackとして続ける |
 | 埋め込み画像の参照 | SVG 2の`href`のみ。`xlink:href`は出力しないため、librsvg 2.46未満やSVG 1.1専用ビューアでは画像が表示されない |
 | annotation appearance / form fallback | `/AP /N` appearance streamのある非Link/Popup annotationはForm XObjectとして描画。Hidden/Invisible/NoView flagは省略。APが無いFreeText annotationは`Contents`と`DA`、APが無いtext Widgetは継承した`FT=Tx`/`V`/`DA`からbounded linesで補完し、password fieldの値はbulletでmaskする。APの無いchoice Widgetはsingle/multiselect `/V` と `/Opt` export/display pairをbounded textとして表示。checkbox/radio Widgetは`/AS` state（checkboxはfield `/V`にもfallback）からsimple box/circleとcheck/dotを描画し、radioで`/AS`が無ければoff表示。pushbutton WidgetはAPが無い場合に合成しない。font resource、rich-text `/RC`/`/RV`、callout、背景/枠appearanceは近似または省略。Link actionは出力せず、border幅と色を明示した場合に限りborderを描く。上限: 10,000 annotations/page、250,000 page nodes、2 MiB/form `V`/FreeText `Contents`/choice values、64 KiB `DA`、10,000 choice options/field、2 MiB choice option text。仕様: [ISO 32000-1:2008 §12.5.6.6 FreeText, §12.7.3.3 Variable Text, §12.7.4 Button/Choice Fields](https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/PDF32000_2008.pdf) |
 | 暗号化PDF | ユーザーパスワードが必要なものは明示拒否。ユーザーパスワードが空の暗号化（権限フラグのみ）は他のビューア同様に復号して変換する。V4/V5で`/StmF`・`/StrF`が`Identity`（または省略）のstream・string（Acrobatの「添付ファイルのみ暗号化」）は暗号化されていないものとして読む。復号に失敗したページは「drew nothing」警告で報告 |

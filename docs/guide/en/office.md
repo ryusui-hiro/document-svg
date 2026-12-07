@@ -40,7 +40,8 @@ Each page is drawn from its own content: paths, text, images, clipping, transpar
 - **Vertical text.** Japanese, Chinese and Korean text set vertically (fonts with a vertical CMap such as `Identity-V`) runs top to bottom, as in the PDF.
 - **Comments without their own appearance.** Rectangles, ellipses, lines, ink, polygons, highlights, underlines, strike-outs, squiggles and sticky notes saved without an appearance stream are drawn the way PDF viewers draw them. Any other annotation type without one is left out and named in a page warning.
 - **Blend modes** such as Multiply or Screen blend with what is drawn beneath them, not with the white page, as in PDF viewers.
-- **Masks and layers.** An image cut by a stencil mask or a colour key is transparent where the mask says. Layers (optional content) hidden by default stay hidden, including ones whose visibility is an expression of other layers.
+- **Masks and layers.** An image cut by a stencil mask or a colour key is transparent where the mask says. Layers (optional content) hidden by default stay hidden, including ones whose visibility is an expression of other layers. A soft mask with a backdrop colour or a transfer function applies them across the whole page, as in PDF viewers.
+- **Cropped and rotated pages.** A page shows the part of it a PDF viewer shows: its crop box, kept within its media box, turned by its `/Rotate`.
 
 ```bash
 docsvg contract.pdf --output out/contract -j 4
