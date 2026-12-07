@@ -17,8 +17,8 @@ use quick_xml::events::{BytesStart, Event};
 use crate::convert::{ConvertOptions, PageConsumer};
 use crate::error::{Error, Result};
 use crate::ir::{
-    GradientStop, LineCap, LineJoin, LinearGradient, Node, Page, Paint, RadialGradient, SourceMeta,
-    Stroke, TextAnchor, TextRun, TilingPatternDefinition,
+    GlowEffect, GradientStop, LineCap, LineJoin, LinearGradient, Node, OuterShadow, Page, Paint,
+    RadialGradient, SourceMeta, Stroke, TextAnchor, TextRun, TilingPatternDefinition,
 };
 use crate::ooxml::{
     Relationships, ZipPackage, attribute, decode_xml_reference, local_name, sniff_image_mime,
@@ -1921,6 +1921,10 @@ const FILL_STYLE_CELLS: &[&str] = &[
     "ShapeShdwType",
     "ShapeShdwOffsetX",
     "ShapeShdwOffsetY",
+    "ShapeShdwBlur",
+    "GlowColor",
+    "GlowColorTrans",
+    "GlowSize",
 ];
 const TEXT_STYLE_CELLS: &[&str] = &[
     "LeftMargin",
@@ -2287,18 +2291,41 @@ fn render_shape(
     let fill = hatch_fill(context, &shape.cells)
         .unwrap_or_else(|| fill_paint(&shape.cells, width, height, parent_angle + angle));
     let shadow = shape_shadow(&shape.cells, context.shadow_offset);
+    // A blurred shadow and a glow are SVG filters on a group of the shape's
+    // drawing; a sharp shadow is a copy of the outline underneath.
+    let blurred = shadow
+        .as_ref()
+        .filter(|shadow| shadow.blur > 0.0)
+        .map(Shadow::outer);
+    let glow = shape_glow(&shape.cells);
+    let first_node = context.page.nodes.len();
     push_paths(
         context,
         &shape.id,
         &paths,
         (fill, &stroke),
-        shadow.as_ref(),
+        shadow.as_ref().filter(|_| blurred.is_none()),
         transform,
         &meta,
     );
     push_arrowheads(context, &shape, &paths, &stroke, transform, &meta);
     if let Some(picture) = picture {
         push_picture(context, &shape, picture, transform, width, height);
+    }
+    if (blurred.is_some() || glow.is_some()) && context.page.nodes.len() > first_node {
+        let nodes = context.page.nodes.split_off(first_node);
+        context.page.nodes.push(Node::Group {
+            id: format!("visio-effects-{}", safe_id(&shape.id)),
+            nodes,
+            transform: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+            opacity: 1.0,
+            clip_id: None,
+            meta: SourceMeta {
+                outer_shadow: blurred,
+                glow,
+                ..meta.clone()
+            },
+        });
     }
 
     let total_angle = parent_angle + angle;
@@ -3441,6 +3468,37 @@ struct Shadow {
     opacity: f64,
     dx: f64,
     dy: f64,
+    /// `ShapeShdwBlur` in points; a blurred shadow is drawn with a filter.
+    blur: f64,
+}
+
+impl Shadow {
+    fn outer(&self) -> OuterShadow {
+        OuterShadow {
+            color: self.color.clone(),
+            opacity: self.opacity,
+            blur_radius: self.blur,
+            distance: self.dx.hypot(self.dy),
+            direction_degrees: self.dy.atan2(self.dx).to_degrees(),
+        }
+    }
+}
+
+/// The glow of `GlowSize`, in points, around the shape's outline.
+fn shape_glow(cells: &HashMap<String, String>) -> Option<GlowEffect> {
+    let radius = cell_number(cells, "GlowSize", 0.0) * 72.0;
+    if !(radius.is_finite() && radius > 0.0) {
+        return None;
+    }
+    let color = cells
+        .get("GlowColor")
+        .and_then(|value| parse_visio_color(value))
+        .unwrap_or_else(|| "#ffffff".into());
+    Some(GlowEffect {
+        color,
+        opacity: opacity(cells, "GlowColorTrans"),
+        radius: radius.min(512.0),
+    })
 }
 
 /// The shadow set by `ShdwPattern`. Shadow types 0 (the page's default)
@@ -3467,11 +3525,17 @@ fn shape_shadow(cells: &HashMap<String, String>, page_offset: (f64, f64)) -> Opt
     if !(dx.is_finite() && dy.is_finite()) || dx.abs().max(dy.abs()) > 72.0 * 1000.0 {
         return None;
     }
+    let blur = cell_number(cells, "ShapeShdwBlur", 0.0) * 72.0;
     Some(Shadow {
         color,
         opacity: opacity(cells, "ShdwForegndTrans"),
         dx,
         dy,
+        blur: if blur.is_finite() {
+            blur.clamp(0.0, 512.0)
+        } else {
+            0.0
+        },
     })
 }
 
@@ -4020,6 +4084,29 @@ mod tests {
         assert_eq!(runs[1].fill, crate::ir::Paint::solid("#00AA00"));
         // Row 1 leaves its size to row 0.
         assert!((runs[1].font_size - 7.2).abs() < 1e-9);
+    }
+
+    #[test]
+    fn blurred_shadows_and_glow_become_filters_on_a_group() {
+        let xml = br##"<PageContents xmlns="urn:visio"><Shapes><Shape ID="1" Type="Shape"><Cell N="PinX" V="1"/><Cell N="PinY" V="1"/><Cell N="Width" V="1"/><Cell N="Height" V="1"/><Cell N="ShdwPattern" V="1"/><Cell N="ShapeShdwType" V="1"/><Cell N="ShapeShdwOffsetX" V="0.1"/><Cell N="ShapeShdwOffsetY" V="-0.1"/><Cell N="ShapeShdwBlur" V="0.05"/><Cell N="GlowSize" V="0.1"/><Cell N="GlowColor" V="#FF8800"/><Section N="Geometry" IX="0"><Row T="MoveTo" IX="1"><Cell N="X" V="0"/><Cell N="Y" V="0"/></Row><Row T="LineTo" IX="2"><Cell N="X" V="1"/><Cell N="Y" V="0"/></Row><Row T="LineTo" IX="3"><Cell N="X" V="0"/><Cell N="Y" V="0"/></Row></Section></Shape></Shapes></PageContents>"##;
+        let page = render_page(
+            super::parse_page(xml, 10_000, "page1.xml").unwrap(),
+            1,
+            "Main",
+            "0",
+        );
+        assert_eq!(page.nodes.len(), 1, "{:?}", page.nodes);
+        let crate::ir::Node::Group { nodes, meta, .. } = &page.nodes[0] else {
+            panic!("{:?}", page.nodes[0]);
+        };
+        assert_eq!(nodes.len(), 1, "no sharp shadow copy");
+        let shadow = meta.outer_shadow.as_ref().unwrap();
+        assert!((shadow.blur_radius - 3.6).abs() < 1e-9);
+        assert!((shadow.distance - 7.2f64.hypot(7.2)).abs() < 1e-9);
+        assert!((shadow.direction_degrees - 45.0).abs() < 1e-9);
+        let glow = meta.glow.as_ref().unwrap();
+        assert_eq!(glow.color, "#FF8800");
+        assert!((glow.radius - 7.2).abs() < 1e-9);
     }
 
     #[test]
