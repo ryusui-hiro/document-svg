@@ -11535,6 +11535,9 @@ fn draws_drawio_block_arrows_from_their_settings() {
 <mxCell id="three" style="shape=mxgraph.arrows2.triadArrow;dy=5;dx=30;arrowHead=20;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="600" width="200" height="160" as="geometry"/></mxCell>
 <mxCell id="elbow" style="shape=mxgraph.arrows2.bendDoubleArrow;dy=10;dx=20;arrowHead=40;rounded=0;html=1;" vertex="1" parent="1"><mxGeometry x="300" y="600" width="200" height="160" as="geometry"/></mxCell>
 <mxCell id="split" style="shape=mxgraph.arrows2.calloutDouble90Arrow;dy1=5;dx1=30;dx2=50;dy2=40;arrowHead=20;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="800" width="200" height="160" as="geometry"/></mxCell>
+<mxCell id="notched" style="shape=mxgraph.arrows2.arrow;dy=0.2;dx=30;notch=20;html=1;" vertex="1" parent="1"><mxGeometry x="300" y="800" width="200" height="100" as="geometry"/></mxCell>
+<mxCell id="plain" style="shape=singleArrow;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="1000" width="200" height="100" as="geometry"/></mxCell>
+<mxCell id="both" style="shape=doubleArrow;html=1;" vertex="1" parent="1"><mxGeometry x="300" y="1000" width="200" height="100" as="geometry"/></mxCell>
 </root></mxGraphModel></diagram></mxfile>"##,
     );
 
@@ -11564,6 +11567,12 @@ fn draws_drawio_block_arrows_from_their_settings() {
          L 300 740 L 310 740 L 310 610 L 480 610 Z",
         "M 0 800 L 50 800 L 50 815 L 170 815 L 170 795 L 200 820 L 170 845 L 170 825 L 50 825 \
          L 50 840 L 30 840 L 30 930 L 50 930 L 25 960 L 0 930 L 20 930 L 20 840 L 0 840 Z",
+        // The arrows library's arrow cuts its tail in by `notch`; draw.io's own
+        // arrows default to a head a fifth of the width on a shaft 0.3 thick.
+        "M 300 810 L 470 810 L 470 800 L 500 850 L 470 900 L 470 890 L 300 890 L 320 850 Z",
+        "M 0 1035 L 160 1035 L 160 1000 L 200 1050 L 160 1100 L 160 1065 L 0 1065 Z",
+        "M 300 1050 L 340 1000 L 340 1035 L 460 1035 L 460 1000 L 500 1050 L 460 1100 \
+         L 460 1065 L 340 1065 L 340 1100 Z",
     ] {
         assert!(
             svg.contains(&format!("d=\"{expected}\"")),

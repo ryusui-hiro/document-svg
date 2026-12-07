@@ -228,7 +228,7 @@ pub(super) fn canonical_shape(name: &str) -> Option<&'static str> {
         // A BPMN activity is a box whose corner style and size the style names
         // itself rather than through `rounded`.
         "mxgraph.bpmn.task" | "mxgraph.bpmn.activity" | "mxgraph.bpmn2.task" => "bpmnTask",
-        "mxgraph.arrows2.arrow" => "singleArrow",
+        "mxgraph.arrows2.arrow" => "arrows2Arrow",
         "startstate" => "startState",
         "component" => "component",
         // Plain style names draw.io registers without a library prefix.
@@ -877,9 +877,11 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
                 (cx - arm, cy - arm),
             ]))
         }
+        // draw.io's own arrows: the head takes `arrowSize` of the width and the
+        // shaft `arrowWidth` of the height, 0.2 and 0.3 unless the style says.
         "singleArrow" => {
-            let head = width * style.number("arrowsize", 0.25).clamp(0.0, 1.0);
-            let shaft = height * style.number("arrowwidth", 0.5).clamp(0.0, 1.0) / 2.0;
+            let head = width * style.number("arrowsize", 0.2).clamp(0.0, 1.0);
+            let shaft = height * style.number("arrowwidth", 0.3).clamp(0.0, 1.0) / 2.0;
             Paths::new(polygon_path(&[
                 (x, cy - shaft),
                 (right - head, cy - shaft),
@@ -890,9 +892,10 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
                 (x, cy + shaft),
             ]))
         }
+        // Both heads take the full `arrowSize`, so past one half they cross.
         "doubleArrow" => {
-            let head = width * style.number("arrowsize", 0.25).clamp(0.0, 0.5);
-            let shaft = height * style.number("arrowwidth", 0.5).clamp(0.0, 1.0) / 2.0;
+            let head = width * style.number("arrowsize", 0.2).clamp(0.0, 1.0);
+            let shaft = height * style.number("arrowwidth", 0.3).clamp(0.0, 1.0) / 2.0;
             Paths::new(polygon_path(&[
                 (x, cy),
                 (x + head, y),
@@ -1274,6 +1277,24 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
             }
         }
         // An arrow with a head at each end, its shaft `dy` of the height thick.
+        // The arrows library's arrow: `dy` is the gap above and below the shaft
+        // as a fraction of the height, `dx` the head length and `notch` how far
+        // the tail is cut in, both in units.
+        "arrows2Arrow" => {
+            let thick = height * 0.5 * style.number("dy", 0.5).clamp(0.0, 1.0);
+            let head = style.number("dx", 0.5).clamp(0.0, width);
+            let notch = style.number("notch", 0.0).clamp(0.0, width);
+            Paths::new(polygon_path(&[
+                (x, y + thick),
+                (right - head, y + thick),
+                (right - head, y),
+                (right, cy),
+                (right - head, bottom),
+                (right - head, bottom - thick),
+                (x, bottom - thick),
+                (x + notch, cy),
+            ]))
+        }
         "twoWayArrow" => {
             let thick = height * 0.5 * style.number("dy", 0.5).clamp(0.0, 1.0);
             let head = style.number("dx", 0.5).clamp(0.0, width);
