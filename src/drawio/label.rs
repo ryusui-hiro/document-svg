@@ -86,7 +86,16 @@ pub(super) fn line_height(line: &[TextRun], fallback: f64) -> f64 {
 
 /// Split runs into lines, breaking on explicit newlines and, when `wrap` is
 /// set, on the last word boundary that still fits `width`.
-pub(super) fn wrap_runs(runs: &[TextRun], width: f64, wrap: bool) -> Vec<Vec<TextRun>> {
+///
+/// The paragraph each line belongs to comes with it: paragraphs are counted
+/// by the explicit newlines before the line.
+pub(super) fn wrap_paragraphs(
+    runs: &[TextRun],
+    width: f64,
+    wrap: bool,
+) -> Vec<(Vec<TextRun>, usize)> {
+    // The index of the first line of each paragraph.
+    let mut starts: Vec<usize> = vec![0];
     let mut lines: Vec<Vec<TextRun>> = vec![Vec::new()];
     let mut used = 0.0;
     let mut word: Vec<(char, TextRun)> = Vec::new();
@@ -133,6 +142,7 @@ pub(super) fn wrap_runs(runs: &[TextRun], width: f64, wrap: bool) -> Vec<Vec<Tex
                 space.clear();
                 space_width = 0.0;
                 lines.push(Vec::new());
+                starts.push(lines.len() - 1);
                 used = 0.0;
                 continue;
             }
@@ -177,6 +187,10 @@ pub(super) fn wrap_runs(runs: &[TextRun], width: f64, wrap: bool) -> Vec<Vec<Tex
         &mut space_width,
     );
     lines
+        .into_iter()
+        .enumerate()
+        .map(|(index, line)| (line, starts.partition_point(|&start| start <= index) - 1))
+        .collect()
 }
 
 /// Whether a line may break between two characters with no space between
@@ -218,6 +232,7 @@ pub(super) fn append(line: &mut Vec<TextRun>, characters: &[(char, TextRun)]) {
                 && last.bold == style.bold
                 && last.italic == style.italic
                 && last.fill == style.fill
+                && last.baseline_shift == style.baseline_shift
         });
         if same {
             line.last_mut().expect("run").text.push(*character);
@@ -246,13 +261,16 @@ pub(super) fn draw_label(
     let style = &cell.style;
     let base = base_run(style);
     let html = cell.label_is_html || style.flag("html");
-    let runs = if html {
-        html_runs(&cell.label, &base)
+    let (runs, aligns) = if html {
+        html_label(&cell.label, &base)
     } else {
-        vec![TextRun {
-            text: cell.label.replace("\r\n", "\n").replace('\r', "\n"),
-            ..base.clone()
-        }]
+        (
+            vec![TextRun {
+                text: cell.label.replace("\r\n", "\n").replace('\r', "\n"),
+                ..base.clone()
+            }],
+            Vec::new(),
+        )
     };
     if runs.iter().all(|run| run.text.trim().is_empty()) {
         return;
@@ -269,11 +287,11 @@ pub(super) fn draw_label(
         || matches!(overflow.as_str(), "fill" | "width"))
         && !is_edge;
     let available = (box_rect.width - left - right).max(1.0);
-    let lines = wrap_runs(&runs, available, wrap);
-    let lines = lines
+    let (lines, line_aligns): (Vec<_>, Vec<_>) = wrap_paragraphs(&runs, available, wrap)
         .into_iter()
-        .filter(|line| !line.is_empty())
-        .collect::<Vec<_>>();
+        .filter(|(line, _)| !line.is_empty())
+        .map(|(line, paragraph)| (line, aligns.get(paragraph).cloned().flatten()))
+        .unzip();
     if lines.is_empty() {
         return;
     }
@@ -352,13 +370,21 @@ pub(super) fn draw_label(
         id
     });
     let mut offset = 0.0;
-    for (index, line) in lines.into_iter().enumerate() {
+    for (index, (line, own_align)) in lines.into_iter().zip(line_aligns).enumerate() {
         let size = line_height(&line, base.font_size);
         let baseline = block_top + offset + size * (LINE_HEIGHT - 1.0) / 2.0 + size * 0.8;
         offset += size * LINE_HEIGHT;
+        // A paragraph with its own `text-align` lines up inside the block,
+        // which is as wide as its widest line and placed by the style's align.
+        let (anchor, x) = match own_align.as_deref() {
+            Some("left" | "justify" | "start") => (TextAnchor::Start, block.x),
+            Some("right" | "end") => (TextAnchor::End, block.right()),
+            Some("center") => (TextAnchor::Middle, block.center().0),
+            _ => (anchor, anchor_x),
+        };
         nodes.push(Node::Text {
             id: format!("drawio-{}-label-{index}", cell.id),
-            x: anchor_x,
+            x,
             y: baseline,
             runs: line,
             anchor,
@@ -385,7 +411,15 @@ pub(super) fn draw_label(
 /// Anything outside `<br>`, `<div>`, `<p>`, `<b>`, `<i>` and `<font>` keeps its
 /// text and loses its markup, which is what a preview needs: the words are all
 /// there and no tag ever reaches the SVG as literal text.
-pub(super) fn html_runs(text: &str, base: &TextRun) -> Vec<TextRun> {
+///
+/// Next to the runs comes the `text-align` of each paragraph (the text
+/// between two line breaks), when a `div` or `p` around it sets one.
+pub(super) fn html_label(text: &str, base: &TextRun) -> (Vec<TextRun>, Vec<Option<String>>) {
+    let mut aligns: Vec<Option<String>> = vec![None];
+    let mut align_stack: Vec<Option<String>> = Vec::new();
+    // Whether the current paragraph has had no text yet, so the first text
+    // to arrive decides its alignment.
+    let mut fresh = true;
     let mut runs = Vec::new();
     let mut current = base.clone();
     let mut pending = String::new();
@@ -423,14 +457,33 @@ pub(super) fn html_runs(text: &str, base: &TextRun) -> Vec<TextRun> {
                     .unwrap_or_default()
                     .to_ascii_lowercase();
                 match name.as_str() {
-                    "br" => pending.push('\n'),
+                    "br" => {
+                        pending.push('\n');
+                        aligns.push(None);
+                        fresh = true;
+                    }
                     "div" | "p" | "li" | "tr" => {
                         if !closing && (!pending.is_empty() || !runs.is_empty()) {
                             pending.push('\n');
+                            aligns.push(None);
+                            fresh = true;
+                        }
+                        if matches!(name.as_str(), "div" | "p") {
+                            if closing {
+                                align_stack.pop();
+                            } else if align_stack.len() < 64 {
+                                let inherited = align_stack.last().cloned().flatten();
+                                align_stack.push(text_align(body).or(inherited));
+                            }
                         }
                         // An item starts with its list's marker, as a browser
                         // draws it.
                         if name == "li" && !closing {
+                            if fresh {
+                                *aligns.last_mut().expect("paragraph") =
+                                    align_stack.last().cloned().flatten();
+                                fresh = false;
+                            }
                             match lists.last_mut() {
                                 Some(Some(number)) => {
                                     pending.push_str(&format!("{number}. "));
@@ -505,6 +558,10 @@ pub(super) fn html_runs(text: &str, base: &TextRun) -> Vec<TextRun> {
                 }
             }
             '&' => {
+                if fresh {
+                    *aligns.last_mut().expect("paragraph") = align_stack.last().cloned().flatten();
+                    fresh = false;
+                }
                 let mut entity = String::new();
                 let mut terminated = false;
                 while let Some(&next) = characters.peek() {
@@ -529,14 +586,50 @@ pub(super) fn html_runs(text: &str, base: &TextRun) -> Vec<TextRun> {
                     pending.push_str(&entity);
                 }
             }
-            _ => pending.push(character),
+            '\n' => {
+                pending.push(character);
+                aligns.push(None);
+                fresh = true;
+            }
+            _ => {
+                if fresh && !character.is_whitespace() {
+                    *aligns.last_mut().expect("paragraph") = align_stack.last().cloned().flatten();
+                    fresh = false;
+                }
+                pending.push(character);
+            }
         }
     }
     flush(&mut pending, &current, &mut runs);
     if runs.is_empty() {
         runs.push(base.clone());
     }
-    runs
+    (runs, aligns)
+}
+
+/// The `text-align` a tag's `style` (or old `align` attribute) sets.
+fn text_align(tag: &str) -> Option<String> {
+    let attributes = html_attributes(tag);
+    let from_style = attributes
+        .iter()
+        .filter(|(name, _)| name == "style")
+        .flat_map(|(_, value)| value.split(';'))
+        .filter_map(|declaration| declaration.split_once(':'))
+        .find(|(property, _)| property.trim().eq_ignore_ascii_case("text-align"))
+        .map(|(_, value)| value.trim().to_ascii_lowercase());
+    from_style
+        .or_else(|| {
+            attributes
+                .iter()
+                .find(|(name, _)| name == "align")
+                .map(|(_, value)| value.trim().to_ascii_lowercase())
+        })
+        .filter(|value| {
+            matches!(
+                value.as_str(),
+                "left" | "right" | "center" | "justify" | "start" | "end"
+            )
+        })
 }
 
 /// Pull colour, face and size out of a `font` or `span` tag's attributes.

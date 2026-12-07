@@ -10414,6 +10414,41 @@ fn wraps_japanese_labels_and_fits_turned_ones_on_the_page() {
 }
 
 #[test]
+fn lines_up_paragraphs_with_their_own_text_align_inside_the_label() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("align.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Align"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="box" value="&lt;div style=&quot;text-align: left;&quot;&gt;Title&lt;/div&gt;&lt;div style=&quot;text-align: left;&quot;&gt;- a longer point&lt;/div&gt;&lt;div&gt;middle&lt;/div&gt;" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="160" height="80" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let text = |index: usize| {
+        let start = svg
+            .find(&format!("id=\"drawio-box-label-{index}\""))
+            .unwrap();
+        svg[start..start + svg[start..].find('>').unwrap()].to_owned()
+    };
+    // The block is centred in the box and as wide as its widest line; the
+    // left-aligned paragraphs start at its left edge, and the one without a
+    // `text-align` of its own keeps the shape's centred alignment.
+    assert!(text(0).contains("text-anchor=\"start\""), "{}", text(0));
+    assert_eq!(
+        text(0).split("x=\"").nth(1).unwrap().split('"').next(),
+        text(1).split("x=\"").nth(1).unwrap().split('"').next()
+    );
+    assert!(
+        text(2).contains("x=\"80\"") && text(2).contains("text-anchor=\"middle\""),
+        "{}",
+        text(2)
+    );
+}
+
+#[test]
 fn meets_a_slanted_side_where_the_line_crosses_it() {
     let temporary = TempDir::new().unwrap();
     let input = temporary.path().join("slant.drawio");
