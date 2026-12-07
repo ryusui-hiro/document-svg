@@ -297,7 +297,9 @@ pub(super) fn draw_label(
     if runs.iter().all(|run| run.text.trim().is_empty()) {
         return;
     }
-    let spacing = style.number("spacing", 0.0) + LABEL_SPACING;
+    // `spacing` replaces draw.io's default inset of 2 rather than adding to
+    // it; the side spacings add to it.
+    let spacing = style.number("spacing", LABEL_SPACING);
     let left = spacing + style.number("spacingleft", 0.0);
     let right = spacing + style.number("spacingright", 0.0);
     let top = spacing + style.number("spacingtop", 0.0);
@@ -308,7 +310,17 @@ pub(super) fn draw_label(
     let wrap = (style.get("whitespace") == Some("wrap")
         || matches!(overflow.as_str(), "fill" | "width"))
         && !is_edge;
-    let available = (box_rect.width - left - right).max(1.0);
+    // An HTML label wraps inside a box that reaches a pixel further out on
+    // each side than the inset its text is placed at, as draw.io lays it out.
+    let wrap_box = if wrap && html {
+        Some((
+            box_rect.x + left - 1.0,
+            (box_rect.width - left - right + 2.0).max(1.0),
+        ))
+    } else {
+        None
+    };
+    let available = wrap_box.map_or((box_rect.width - left - right).max(1.0), |(_, width)| width);
     let (lines, line_aligns): (Vec<_>, Vec<_>) = wrap_paragraphs(&runs, available, wrap)
         .into_iter()
         .filter(|(line, _)| !line.is_empty())
@@ -360,7 +372,16 @@ pub(super) fn draw_label(
     if let Some(color) = style.color("labelbackgroundcolor") {
         nodes.push(Node::Path {
             id: format!("drawio-{}-label-background", cell.id),
-            d: rectangle_path(block.grow(2.0)),
+            // A wrapping label's background spans its whole wrap box; any
+            // other hugs the text.
+            d: rectangle_path(match wrap_box {
+                Some((x, width)) => Rect {
+                    x,
+                    width,
+                    ..block.grow(2.0)
+                },
+                None => block.grow(2.0),
+            }),
             fill_rule: "nonzero".into(),
             fill: Paint::solid(color),
             stroke: match style.color("labelbordercolor") {

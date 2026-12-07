@@ -1317,6 +1317,19 @@ fn appearance(style: &Style, rect: Rect, default_fill: &str, default_stroke: &st
                 color,
                 opacity: fill_opacity,
             },
+            // A direction draw.io does not know gives its SVG gradient no
+            // length, which paints the whole shape in the gradient colour.
+            Some(second)
+                if !matches!(
+                    style.get("gradientdirection").unwrap_or("south"),
+                    "south" | "north" | "east" | "west" | "radial"
+                ) =>
+            {
+                Paint::Solid {
+                    color: second,
+                    opacity: fill_opacity,
+                }
+            }
             Some(second) => Paint::LinearGradient(Box::new(gradient(
                 rect,
                 &color,

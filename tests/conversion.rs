@@ -23039,3 +23039,41 @@ fn reads_drawio_bodies_kept_in_cdata_or_as_escaped_text() {
         assert!(svg.contains(">Body</tspan>"), "{name}: {svg}");
     }
 }
+
+#[test]
+fn insets_and_wraps_drawio_labels_by_draw_io_spacing() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("spacing.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Spacing"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="plain" value="Ab" style="align=left;verticalAlign=top;html=0;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="100" height="40" as="geometry"/></mxCell>
+<mxCell id="two" value="Ab" style="align=left;verticalAlign=top;html=0;spacing=2;" vertex="1" parent="1"><mxGeometry x="0" y="100" width="100" height="40" as="geometry"/></mxCell>
+<mxCell id="wide" value="Ab" style="align=left;verticalAlign=top;html=0;spacing=10;spacingLeft=5;" vertex="1" parent="1"><mxGeometry x="0" y="200" width="100" height="40" as="geometry"/></mxCell>
+<mxCell id="wrap" value="Fixed width wraps this long draw.io text on multiple visual lines" style="text;html=1;whiteSpace=wrap;fontSize=18;spacing=2;" vertex="1" parent="1"><mxGeometry x="0" y="300" width="150" height="72" as="geometry"/></mxCell>
+<mxCell id="odd" style="fillColor=#dcfce7;gradientColor=#7c3aed;gradientDirection=left;" vertex="1" parent="1"><mxGeometry x="200" y="0" width="40" height="40" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let text_x = |id: &str| {
+        let start = svg.find(&format!("id=\"drawio-{id}-label-0\"")).unwrap();
+        let tail = &svg[start..];
+        let x = tail.find(" x=\"").unwrap() + 4;
+        tail[x..x + tail[x..].find('"').unwrap()].to_owned()
+    };
+    // `spacing` replaces the default inset of 2; the side spacings add to it.
+    assert_eq!(text_x("plain"), "2");
+    assert_eq!(text_x("two"), "2");
+    assert_eq!(text_x("wide"), "15");
+    // 150 px less draw.io's wrap insets leaves room for "Fixed width wraps"
+    // at 18 px, so the label takes four lines, as in draw.io.
+    assert!(svg.contains(">Fixed width wraps</tspan>"), "{svg}");
+    assert!(svg.contains("drawio-wrap-label-3"), "{svg}");
+    assert!(!svg.contains("drawio-wrap-label-4"), "{svg}");
+    // A gradient direction draw.io does not know paints the gradient colour.
+    assert!(!svg.contains("linearGradient id=\"drawio-odd"), "{svg}");
+    assert!(svg.contains("#7C3AED") || svg.contains("#7c3aed"), "{svg}");
+}
