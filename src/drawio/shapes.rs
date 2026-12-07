@@ -44,6 +44,8 @@ pub(super) fn canonical_shape(name: &str) -> Option<&'static str> {
         "mxgraph.arrows2.tailedarrow" => return Some("tailedArrow"),
         "mxgraph.arrows2.tailednotchedarrow" => return Some("tailedNotchedArrow"),
         "mxgraph.arrows2.triadarrow" => return Some("triadArrow"),
+        "mxgraph.arrows2.benddoublearrow" => return Some("bendDoubleArrow"),
+        "mxgraph.arrows2.calloutdouble90arrow" => return Some("calloutDouble90Arrow"),
         _ => {}
     }
     if let Some(stencil) = flowchart_shape(name) {
@@ -2396,6 +2398,103 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
                 ));
             }
             Paths::new(d)
+        }
+        // An elbow with a head at each end, both `dx` long and `arrowHead`
+        // wide, its shaft twice `dy` thick and centred on the heads.
+        "bendDoubleArrow" => {
+            let t = style.number("dy", 15.0).clamp(0.0, width.min(height) / 2.0);
+            let l = style.number("dx", 38.0).clamp(0.0, width.min(height));
+            let head = style
+                .number("arrowhead", 55.0)
+                .clamp(0.0, width.min(height));
+            let mid = head / 2.0;
+            let (inner_x, inner_y) = (x + mid + t, y + mid + t);
+            let (outer_x, outer_y) = (x + mid - t, y + mid - t);
+            let start = format!(
+                "M {} {} L {} {} L {} {} L {} {}",
+                n(right - l),
+                n(y),
+                n(right),
+                n(y + mid),
+                n(right - l),
+                n(y + head),
+                n(right - l),
+                n(inner_y)
+            );
+            let foot = format!(
+                "L {} {} L {} {} L {} {} L {} {} L {} {}",
+                n(inner_x),
+                n(bottom - l),
+                n(x + head),
+                n(bottom - l),
+                n(x + mid),
+                n(bottom),
+                n(x),
+                n(bottom - l),
+                n(outer_x),
+                n(bottom - l)
+            );
+            let d = if style.flag("rounded") {
+                let (outer, inner) = (2.0 * t, 0.2 * t);
+                format!(
+                    "{start} L {} {} A {inner} {inner} 0 0 0 {} {} {foot} L {} {} \
+                     A {outer} {outer} 0 0 1 {} {} L {} {} Z",
+                    n(inner_x + inner),
+                    n(inner_y),
+                    n(inner_x),
+                    n(inner_y + inner),
+                    n(outer_x),
+                    n(outer_y + outer),
+                    n(outer_x + outer),
+                    n(outer_y),
+                    n(right - l),
+                    n(outer_y),
+                    inner = n(inner),
+                    outer = n(outer),
+                )
+            } else {
+                format!(
+                    "{start} L {} {} {foot} L {} {} L {} {} Z",
+                    n(inner_x),
+                    n(inner_y),
+                    n(outer_x),
+                    n(outer_y),
+                    n(right - l),
+                    n(outer_y)
+                )
+            };
+            Paths::new(d)
+        }
+        // A box `dx2` by `dy2` in the top-left corner with arrows leaving its
+        // right side and its bottom: shafts twice `dy1` thick, heads `dx1`
+        // long reaching `arrowHead` past the shaft.
+        "calloutDouble90Arrow" => {
+            let t = style.number("dy1", 10.0).max(0.0);
+            let l = style.number("dx1", 20.0).clamp(0.0, width.min(height));
+            let box_w = style.number("dx2", 70.0).clamp(0.0, width);
+            let box_h = style.number("dy2", 70.0).clamp(0.0, height);
+            let a = style.number("arrowhead", 10.0).max(0.0);
+            let (my, mx) = (y + box_h / 2.0, x + box_w / 2.0);
+            Paths::new(polygon_path(&[
+                (x, y),
+                (x + box_w, y),
+                (x + box_w, my - t),
+                (right - l, my - t),
+                (right - l, my - t - a),
+                (right, my),
+                (right - l, my + t + a),
+                (right - l, my + t),
+                (x + box_w, my + t),
+                (x + box_w, y + box_h),
+                (mx + t, y + box_h),
+                (mx + t, bottom - l),
+                (mx + t + a, bottom - l),
+                (mx, bottom),
+                (mx - t - a, bottom - l),
+                (mx - t, bottom - l),
+                (mx - t, y + box_h),
+                (x, y + box_h),
+            ]))
         }
         // An arrow with a flared tail: the shaft is twice `dy1` thick, the
         // head `dx1` long reaching `arrowHead` past the shaft, and the tail

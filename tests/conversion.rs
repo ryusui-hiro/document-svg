@@ -11492,6 +11492,8 @@ fn draws_drawio_block_arrows_from_their_settings() {
 <mxCell id="bend" style="shape=mxgraph.arrows2.bendArrow;dy=10;dx=30;notch=20;arrowHead=50;rounded=1;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="400" width="200" height="160" as="geometry"/></mxCell>
 <mxCell id="tail" style="shape=mxgraph.arrows2.tailedNotchedArrow;dy1=5;dx1=30;notch=10;arrowHead=40;dx2=40;dy2=20;html=1;" vertex="1" parent="1"><mxGeometry x="300" y="400" width="200" height="160" as="geometry"/></mxCell>
 <mxCell id="three" style="shape=mxgraph.arrows2.triadArrow;dy=5;dx=30;arrowHead=20;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="600" width="200" height="160" as="geometry"/></mxCell>
+<mxCell id="elbow" style="shape=mxgraph.arrows2.bendDoubleArrow;dy=10;dx=20;arrowHead=40;rounded=0;html=1;" vertex="1" parent="1"><mxGeometry x="300" y="600" width="200" height="160" as="geometry"/></mxCell>
+<mxCell id="split" style="shape=mxgraph.arrows2.calloutDouble90Arrow;dy1=5;dx1=30;dx2=50;dy2=40;arrowHead=20;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="800" width="200" height="160" as="geometry"/></mxCell>
 </root></mxGraphModel></diagram></mxfile>"##,
     );
 
@@ -11517,6 +11519,10 @@ fn draws_drawio_block_arrows_from_their_settings() {
          L 347.5 485 L 340 500 L 300 500 L 310 480 Z",
         "M 105 745 L 170 745 L 170 740 L 200 750 L 170 760 L 170 755 L 30 755 L 30 760 \
          L 0 750 L 30 740 L 30 745 L 95 745 L 95 630 L 90 630 L 100 600 L 110 630 L 105 630 Z",
+        "M 480 600 L 500 620 L 480 640 L 480 630 L 330 630 L 330 740 L 340 740 L 320 760 \
+         L 300 740 L 310 740 L 310 610 L 480 610 Z",
+        "M 0 800 L 50 800 L 50 815 L 170 815 L 170 795 L 200 820 L 170 845 L 170 825 L 50 825 \
+         L 50 840 L 30 840 L 30 930 L 50 930 L 25 960 L 0 930 L 20 930 L 20 840 L 0 840 Z",
     ] {
         assert!(
             svg.contains(&format!("d=\"{expected}\"")),
