@@ -1848,31 +1848,33 @@ fn draw_vertex(
     } else {
         look.fill.clone()
     };
-    // Sheets stacked behind the outline, such as a multi-document's, are
-    // filled and stroked like it and painted first.
-    for (index, sheet) in paths.underlays.iter().enumerate() {
-        nodes.push(Node::Path {
-            id: format!("drawio-{}-sheet-{index}", cell.id),
-            d: sheet.clone(),
-            fill_rule: "nonzero".into(),
-            fill: outline_fill.clone(),
-            stroke: look.stroke.clone(),
-            transform,
-            clip_id: None,
-            meta: meta.clone(),
-        });
-    }
     if !paths.outline.is_empty() {
         nodes.push(Node::Path {
             id: format!("drawio-{}", cell.id),
             d: paths.outline,
             fill_rule: "nonzero".into(),
-            fill: outline_fill,
+            fill: outline_fill.clone(),
             stroke: if paths.stroke_outline {
                 look.stroke.clone()
             } else {
                 Stroke::default()
             },
+            transform,
+            clip_id: None,
+            meta: meta.clone(),
+        });
+    }
+    for (index, (part, filled)) in paths.layers.iter().enumerate() {
+        nodes.push(Node::Path {
+            id: format!("drawio-{}-part-{index}", cell.id),
+            d: part.clone(),
+            fill_rule: "nonzero".into(),
+            fill: if *filled {
+                outline_fill.clone()
+            } else {
+                Paint::None
+            },
+            stroke: look.stroke.clone(),
             transform,
             clip_id: None,
             meta: meta.clone(),

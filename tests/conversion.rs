@@ -11326,12 +11326,17 @@ fn draws_drawio_flowchart_library_shapes_as_draw_io_stencils() {
         svg.contains("d=\"M 214.286 214.286 L 285.714 285.714\""),
         "{svg}"
     );
-    // The sheets behind are painted first, and filled like the front one.
-    let back = svg.find("id=\"drawio-docs-sheet-0\"").unwrap();
-    let middle = svg.find("id=\"drawio-docs-sheet-1\"").unwrap();
-    let front = svg.find("id=\"drawio-docs\"").unwrap();
+    // The sheet at the back is painted first, and the ones in front of it are
+    // filled like it.
+    let back = svg.find("id=\"drawio-docs\"").unwrap();
+    let middle = svg.find("id=\"drawio-docs-part-0\"").unwrap();
+    let front = svg.find("id=\"drawio-docs-part-1\"").unwrap();
     assert!(back < middle && middle < front, "{svg}");
-    let sheet = &svg[back..back + svg[back..].find('>').unwrap()];
+    assert!(
+        svg[back..].starts_with("id=\"drawio-docs\" d=\"M 411.364 208.295"),
+        "{svg}"
+    );
+    let sheet = &svg[front..front + svg[front..].find('>').unwrap()];
     assert!(sheet.contains("fill=\"#FFFFFF\""), "{sheet}");
 }
 
@@ -11373,6 +11378,46 @@ fn applies_drawio_named_styles_in_order_and_shades_only_painted_lanes() {
     let start = svg.find("id=\"drawio-lane-shadow\"").unwrap();
     let shadow = &svg[start..start + svg[start..].find('>').unwrap()];
     assert!(shadow.contains("fill=\"none\""), "{shadow}");
+}
+
+/// The basic library's stencils with no settings of their own are drawn from
+/// draw.io's own geometry: a heart comes to its point at the bottom centre and
+/// a sun's eight rays are filled like its disc. A smiley draws its features with
+/// line widths of their own, so it stays a placeholder.
+#[test]
+fn draws_drawio_basic_stencils_as_draw_io_draws_them() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("basic.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Basic"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="love" style="shape=mxgraph.basic.heart;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="100" height="100" as="geometry"/></mxCell>
+<mxCell id="sun" style="shape=mxgraph.basic.sun;html=1;fillColor=#FFE599;" vertex="1" parent="1"><mxGeometry x="200" y="0" width="100" height="100" as="geometry"/></mxCell>
+<mxCell id="face" style="shape=mxgraph.basic.smiley;html=1;" vertex="1" parent="1"><mxGeometry x="400" y="0" width="100" height="100" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    assert!(
+        report.warnings[0].contains("mxgraph.basic.smiley"),
+        "{:?}",
+        report.warnings
+    );
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(
+        svg.contains("id=\"drawio-love\" d=\"M 49.995 100 C"),
+        "{svg}"
+    );
+    assert!(
+        svg.contains("id=\"drawio-sun-part-0\" d=\"M 244.737 15.263 L 250 0 L 255.263 15.263 Z\""),
+        "{svg}"
+    );
+    let ray = svg.find("id=\"drawio-sun-part-7\"").unwrap();
+    let ray = &svg[ray..ray + svg[ray..].find('>').unwrap()];
+    assert!(ray.contains("fill=\"#FFE599\""), "{ray}");
 }
 
 /// A diagram can be saved with nothing on it. draw.io stands its own "click
