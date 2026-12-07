@@ -22,6 +22,7 @@ use crate::ir::{
 };
 use crate::ooxml::{
     Relationships, ZipPackage, attribute, decode_xml_reference, local_name, sniff_image_mime,
+    text_advance_factor,
 };
 
 mod geometry;
@@ -1219,6 +1220,13 @@ impl ShapeParser {
         let Ok(index) = value.parse::<u32>() else {
             return value;
         };
+        if name == "TextBkgnd" {
+            // A color index plus one; 0 means no background.
+            return index
+                .checked_sub(1)
+                .and_then(|index| self.colors.colors.get(&index).cloned())
+                .unwrap_or(value);
+        }
         let table = if COLOR_CELLS.contains(&name) {
             &self.colors.colors
         } else if name == "Font" {
@@ -1934,6 +1942,7 @@ const TEXT_STYLE_CELLS: &[&str] = &[
     "VerticalAlign",
     "HorzAlign",
     "TextBkgnd",
+    "TextBkgndTrans",
 ];
 const MAX_STYLE_DEPTH: usize = 32;
 
@@ -2486,26 +2495,178 @@ fn render_connector(
     if shape.text.is_empty() {
         return;
     }
-    let available_width = ((end_x - begin_x).hypot(end_y - begin_y) * 0.8).max(1.0);
+    // A connector's label sits at its text pin, in the connector's own
+    // coordinates, when the file gives one; otherwise halfway between its ends.
+    let local = (shape.cells.contains_key("PinX") && shape.cells.contains_key("PinY"))
+        .then(|| local_transform_from_cells(&shape.cells, width, height))
+        .flatten();
+    let has_text_pin = shape.cells.contains_key("TxtPinX") && shape.cells.contains_key("TxtPinY");
+    let (text_transform, base_angle, centre) = match local {
+        Some(local) if has_text_pin => (
+            compose(parent, local),
+            parent_angle + cell_number(&shape.cells, "Angle", 0.0),
+            text_block_centre(&shape.cells, width, height),
+        ),
+        _ => (
+            parent,
+            parent_angle,
+            ((begin_x + end_x) / 2.0, (begin_y + end_y) / 2.0),
+        ),
+    };
+    let available_width = cell_number(
+        &shape.cells,
+        "TxtWidth",
+        ((end_x - begin_x).hypot(end_y - begin_y) * 0.8).max(1.0),
+    )
+    .clamp(0.05, MAX_COORD_IN);
     let (lines, formats) = layout_text(context, &shape, available_width, "connector");
-    let center_y = (begin_y + end_y) / 2.0;
-    let baselines = text::baselines(&lines, center_y + text::block_height(&lines) / 2.0, 0.95);
-    for (line_index, (line, baseline)) in lines.iter().zip(baselines).enumerate() {
+    let baselines = text::baselines(&lines, centre.1 + text::block_height(&lines) / 2.0, 0.95);
+    let placed = lines
+        .into_iter()
+        .zip(baselines)
+        .map(|(line, baseline)| (line, TextAnchor::Middle, centre.0, baseline))
+        .collect();
+    push_text_block(
+        context,
+        &shape,
+        placed,
+        &formats,
+        TextFrame {
+            transform: text_transform,
+            angle: base_angle,
+            pin: centre,
+        },
+        &meta,
+    );
+}
+
+/// Where a shape's text block is drawn: the shape's local-to-page transform,
+/// the shape's rotation on the page and the text pin the block turns about
+/// by `TxtAngle`.
+struct TextFrame {
+    transform: [f64; 6],
+    angle: f64,
+    pin: (f64, f64),
+}
+
+/// The centre of a shape's text block in its local coordinates.
+fn text_block_centre(cells: &HashMap<String, String>, width: f64, height: f64) -> (f64, f64) {
+    let block_width = cell_number(cells, "TxtWidth", width);
+    let block_height = cell_number(cells, "TxtHeight", height);
+    let pin_x = cell_number(cells, "TxtPinX", width / 2.0);
+    let pin_y = cell_number(cells, "TxtPinY", height / 2.0);
+    (
+        pin_x - cell_number(cells, "TxtLocPinX", block_width / 2.0) + block_width / 2.0,
+        pin_y - cell_number(cells, "TxtLocPinY", block_height / 2.0) + block_height / 2.0,
+    )
+}
+
+/// The text background color of `TextBkgnd`: 0 is none, other numbers are
+/// a color index plus one, as Visio writes them.
+fn text_background(cells: &HashMap<String, String>) -> Option<Paint> {
+    let value = cells.get("TextBkgnd")?.trim();
+    let color = match value.parse::<f64>() {
+        Ok(number) if number < 1.0 || !number.is_finite() => return None,
+        Ok(number) => parse_visio_color(&((number as usize).saturating_sub(1)).to_string())?,
+        Err(_) => parse_visio_color(value)?,
+    };
+    let opacity = opacity(cells, "TextBkgndTrans");
+    (opacity > 0.0).then_some(Paint::Solid { color, opacity })
+}
+
+/// Draws placed lines of text: each line with its anchor and position in
+/// the text block, turned about the frame's pin by `TxtAngle`, over the
+/// text background when the shape sets one.
+fn push_text_block(
+    context: &mut RenderContext<'_>,
+    shape: &VisioShape,
+    lines: Vec<(text::Line, TextAnchor, f64, f64)>,
+    formats: &HashMap<u32, RunFormat>,
+    frame: TextFrame,
+    meta: &SourceMeta,
+) {
+    let text_angle = cell_number(&shape.cells, "TxtAngle", 0.0);
+    let (sin, cos) = text_angle.sin_cos();
+    let (pin_x, pin_y) = frame.pin;
+    let turn = |x: f64, y: f64| {
+        let (dx, dy) = (x - pin_x, y - pin_y);
+        (pin_x + dx * cos - dy * sin, pin_y + dx * sin + dy * cos)
+    };
+    if let Some(background) = text_background(&shape.cells) {
+        let mut extent: Option<(f64, f64, f64, f64)> = None;
+        for (line, anchor, x, baseline) in &lines {
+            if line.runs.is_empty() {
+                continue;
+            }
+            let width: f64 = line
+                .runs
+                .iter()
+                .map(|(text, row)| {
+                    let size = formats.get(row).map_or(12.0 / 72.0, |format| format.size);
+                    text.chars()
+                        .map(|character| text_advance_factor(character) * size)
+                        .sum::<f64>()
+                })
+                .sum();
+            let left = match anchor {
+                TextAnchor::Start => *x,
+                TextAnchor::Middle => x - width / 2.0,
+                TextAnchor::End => x - width,
+            };
+            let (bottom, top) = (baseline - 0.25 * line.size, baseline + 0.85 * line.size);
+            extent = Some(match extent {
+                None => (left, bottom, left + width, top),
+                Some((x0, y0, x1, y1)) => (
+                    x0.min(left),
+                    y0.min(bottom),
+                    x1.max(left + width),
+                    y1.max(top),
+                ),
+            });
+        }
+        if let Some((x0, y0, x1, y1)) = extent {
+            const PADDING: f64 = 0.03;
+            let corners = [
+                turn(x0 - PADDING, y0 - PADDING),
+                turn(x1 + PADDING, y0 - PADDING),
+                turn(x1 + PADDING, y1 + PADDING),
+                turn(x0 - PADDING, y1 + PADDING),
+            ];
+            let d = format!(
+                "M {} {} L {} {} L {} {} L {} {} Z",
+                corners[0].0,
+                corners[0].1,
+                corners[1].0,
+                corners[1].1,
+                corners[2].0,
+                corners[2].1,
+                corners[3].0,
+                corners[3].1
+            );
+            context.page.nodes.push(Node::Path {
+                id: format!("visio-text-background-{}", safe_id(&shape.id)),
+                d,
+                fill_rule: "nonzero".into(),
+                fill: background,
+                stroke: Stroke::default(),
+                transform: frame.transform,
+                clip_id: None,
+                meta: meta.clone(),
+            });
+        }
+    }
+    for (line_index, (line, anchor, x, y)) in lines.iter().enumerate() {
         if line.runs.is_empty() {
             continue;
         }
+        let (x, y) = turn(*x, *y);
         context.page.nodes.push(Node::Text {
             id: format!("visio-text-{}-{line_index}", safe_id(&shape.id)),
             x: 0.0,
             y: 0.0,
-            runs: text_runs(line, &formats),
-            anchor: TextAnchor::Middle,
-            transform: shape_text_transform(
-                parent,
-                parent_angle,
-                (begin_x + end_x) / 2.0,
-                baseline,
-            ),
+            runs: text_runs(line, formats),
+            anchor: *anchor,
+            transform: shape_text_transform(frame.transform, frame.angle + text_angle, x, y),
             opacity: 1.0,
             stroke: Stroke::default(),
             clip_id: None,
@@ -2932,41 +3093,47 @@ fn render_shape_text(
     let (lines, formats) = layout_text(context, shape, available_width, "shape");
     let (top, ascent) = text_block_top(&shape.cells, height, text::block_height(&lines));
     let baselines = text::baselines(&lines, top, ascent);
-    for (line_index, (line, local_y)) in lines.iter().zip(baselines).enumerate() {
-        if line.runs.is_empty() {
-            continue;
-        }
-        let align = if line.paragraph == 0 {
-            shape.cells.get("HorzAlign")
-        } else {
-            shape
-                .cells
-                .get(&format!("{PARAGRAPH_PREFIX}{}.HorzAlign", line.paragraph))
-                .or_else(|| shape.cells.get("HorzAlign"))
-        };
-        let anchor = match align.and_then(|value| value.parse::<f64>().ok()) {
-            Some(value) if value as i32 == 0 => TextAnchor::Start,
-            Some(value) if value as i32 == 2 => TextAnchor::End,
-            _ => TextAnchor::Middle,
-        };
-        let local_x = match anchor {
-            TextAnchor::Start => left_margin,
-            TextAnchor::Middle => cell_number(&shape.cells, "TxtPinX", width / 2.0),
-            TextAnchor::End => width - right_margin,
-        };
-        context.page.nodes.push(Node::Text {
-            id: format!("visio-text-{}-{line_index}", safe_id(&shape.id)),
-            x: 0.0,
-            y: 0.0,
-            runs: text_runs(line, &formats),
-            anchor,
-            transform: shape_text_transform(transform, angle, local_x, local_y),
-            opacity: 1.0,
-            stroke: Stroke::default(),
-            clip_id: None,
-            meta: meta.clone(),
-        });
-    }
+    let placed = lines
+        .into_iter()
+        .zip(baselines)
+        .map(|(line, local_y)| {
+            let align = if line.paragraph == 0 {
+                shape.cells.get("HorzAlign")
+            } else {
+                shape
+                    .cells
+                    .get(&format!("{PARAGRAPH_PREFIX}{}.HorzAlign", line.paragraph))
+                    .or_else(|| shape.cells.get("HorzAlign"))
+            };
+            let anchor = match align.and_then(|value| value.parse::<f64>().ok()) {
+                Some(value) if value as i32 == 0 => TextAnchor::Start,
+                Some(value) if value as i32 == 2 => TextAnchor::End,
+                _ => TextAnchor::Middle,
+            };
+            let local_x = match anchor {
+                TextAnchor::Start => left_margin,
+                TextAnchor::Middle => cell_number(&shape.cells, "TxtPinX", width / 2.0),
+                TextAnchor::End => width - right_margin,
+            };
+            (line, anchor, local_x, local_y)
+        })
+        .collect();
+    let pin = (
+        cell_number(&shape.cells, "TxtPinX", width / 2.0),
+        cell_number(&shape.cells, "TxtPinY", height / 2.0),
+    );
+    push_text_block(
+        context,
+        shape,
+        placed,
+        &formats,
+        TextFrame {
+            transform,
+            angle,
+            pin,
+        },
+        meta,
+    );
 }
 
 fn local_transform_from_cells(
@@ -4084,6 +4251,60 @@ mod tests {
         assert_eq!(runs[1].fill, crate::ir::Paint::solid("#00AA00"));
         // Row 1 leaves its size to row 0.
         assert!((runs[1].font_size - 7.2).abs() < 1e-9);
+    }
+
+    #[test]
+    fn text_turns_by_its_angle_sits_on_its_background_and_connector_labels_at_their_pin() {
+        let geometry = r#"<Section N="Geometry" IX="0"><Row T="MoveTo" IX="1"><Cell N="X" V="0"/><Cell N="Y" V="0"/></Row><Row T="LineTo" IX="2"><Cell N="X" V="1"/><Cell N="Y" V="0"/></Row></Section>"#;
+        let xml = format!(
+            r##"<PageContents xmlns="urn:visio"><PageSheet><Cell N="PageWidth" V="5"/><Cell N="PageHeight" V="4"/></PageSheet><Shapes><Shape ID="1" Type="Shape"><Cell N="PinX" V="1"/><Cell N="PinY" V="3"/><Cell N="Width" V="1"/><Cell N="Height" V="1"/><Cell N="TxtAngle" V="1.5707963267949"/><Cell N="TextBkgnd" V="2"/>{geometry}<Text>Up</Text></Shape><Shape ID="2" Type="Shape"><Cell N="BeginX" V="1"/><Cell N="BeginY" V="1"/><Cell N="EndX" V="4"/><Cell N="EndY" V="1"/><Cell N="PinX" V="2.5"/><Cell N="PinY" V="1"/><Cell N="Width" V="3"/><Cell N="Height" V="0"/><Cell N="TxtPinX" V="0.9"/><Cell N="TxtPinY" V="0"/><Text>Label</Text></Shape></Shapes></PageContents>"##
+        );
+        let page = render_page(
+            super::parse_page(xml.as_bytes(), 10_000, "page1.xml").unwrap(),
+            1,
+            "Main",
+            "0",
+        );
+        let text = |content: &str| {
+            page.nodes
+                .iter()
+                .find_map(|node| match node {
+                    crate::ir::Node::Text {
+                        runs, transform, ..
+                    } if runs.iter().any(|run| run.text.contains(content)) => Some(*transform),
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("no text {content}: {:?}", page.nodes))
+        };
+        // Turned a quarter turn about the text pin, which is the shape's centre.
+        let up = text("Up");
+        assert!((up[1] + 1.0).abs() < 1e-6 && up[0].abs() < 1e-6, "{up:?}");
+        assert!((up[4] - 72.0).abs() < 12.0, "{up:?}");
+        let background = page
+            .nodes
+            .iter()
+            .position(|node| matches!(node, crate::ir::Node::Path { id, .. } if id.starts_with("visio-text-background-")))
+            .expect("text background");
+        let crate::ir::Node::Path { fill, .. } = &page.nodes[background] else {
+            unreachable!()
+        };
+        assert_eq!(
+            fill,
+            &crate::ir::Paint::Solid {
+                color: "#FFFFFF".into(),
+                opacity: 1.0
+            }
+        );
+        let up_index = page
+            .nodes
+            .iter()
+            .position(|node| matches!(node, crate::ir::Node::Text { id, .. } if id.starts_with("visio-text-1")))
+            .unwrap();
+        assert!(background < up_index, "background under the text");
+        // 0.9 in along the connector from its left end at x = 1 in.
+        let label = text("Label");
+        assert!((label[4] - 1.9 * 72.0).abs() < 1e-6, "{label:?}");
+        assert!((label[0] - 1.0).abs() < 1e-9);
     }
 
     #[test]
