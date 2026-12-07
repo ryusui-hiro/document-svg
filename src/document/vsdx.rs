@@ -26,6 +26,7 @@ use crate::ooxml::{
 };
 
 mod geometry;
+mod ole;
 mod text;
 
 use geometry::{GeometryNotes, GeometryRow, GeometrySection, SectionPath, section_paths};
@@ -93,8 +94,20 @@ struct ForeignImage {
 const MAX_VSDX_IMAGE_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_VSDX_TOTAL_IMAGE_BYTES: u64 = 128 * 1024 * 1024;
 
-/// Turns picture bytes into a data URI for the formats browsers draw.
+/// Turns picture bytes into a data URI for the formats browsers draw. An
+/// embedded OLE object is drawn as the preview picture it keeps.
 fn image_href(bytes: &[u8]) -> std::result::Result<String, String> {
+    if bytes.starts_with(&ole::SIGNATURE) {
+        return match ole::preview(bytes)? {
+            ole::Preview::Metafile(metafile) => {
+                metafile_href(&metafile, "an embedded object's preview picture")
+            }
+            ole::Preview::Bitmap(bitmap) => Ok(format!(
+                "data:image/bmp;base64,{}",
+                BASE64_STANDARD.encode(bitmap)
+            )),
+        };
+    }
     let mime = if bytes.starts_with(b"BM") {
         Some("image/bmp")
     } else {

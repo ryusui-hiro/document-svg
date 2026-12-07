@@ -16731,6 +16731,30 @@ fn converts_visio_2003_xml_element_cells_masters_and_indexed_colors() {
     assert!(svg.contains("#92400E") && svg.contains("#7C2D12"));
 }
 
+/// An embedded OLE object, as Visio stores one, whose presentation stream
+/// holds the EMF of a red rectangle.
+fn embedded_object_with_emf_preview() -> Vec<u8> {
+    use std::io::Write as _;
+    let emf = red_rectangle_emf();
+    let mut presentation = Vec::new();
+    for word in [0xFFFF_FFFFu32, 14, 4, 1, 0xFFFF_FFFF, 2, 0, 200, 100] {
+        presentation.extend_from_slice(&word.to_le_bytes());
+    }
+    presentation.extend_from_slice(&(emf.len() as u32).to_le_bytes());
+    presentation.extend_from_slice(&emf);
+    let mut file = cfb::CompoundFile::create(std::io::Cursor::new(Vec::new())).unwrap();
+    file.create_stream("\u{1}Ole")
+        .unwrap()
+        .write_all(&[1, 0, 0, 2])
+        .unwrap();
+    file.create_stream("\u{2}OlePres000")
+        .unwrap()
+        .write_all(&presentation)
+        .unwrap();
+    file.flush().unwrap();
+    file.into_inner().into_inner()
+}
+
 /// An EMF of a red rectangle: header, solid brush, rectangle, end of file.
 fn red_rectangle_emf() -> Vec<u8> {
     let words = |values: &[i32]| {
@@ -16771,11 +16795,12 @@ fn draws_visio_pictures_from_package_parts_and_inline_data() {
             ("visio/_rels/document.xml.rels", format!(r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId2" Type="{rel}pages" Target="pages/pages.xml"/></Relationships>"#).into_bytes()),
             ("visio/pages/pages.xml", br#"<Pages xmlns="http://schemas.microsoft.com/office/visio/2012/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><Page ID="0" NameU="Photo"><PageSheet><Cell N="PageWidth" V="4"/><Cell N="PageHeight" V="3"/></PageSheet><Rel r:id="rId1"/></Page></Pages>"#.to_vec()),
             ("visio/pages/_rels/pages.xml.rels", format!(r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{rel}page" Target="page1.xml"/></Relationships>"#).into_bytes()),
-            ("visio/pages/page1.xml", br#"<PageContents xmlns="http://schemas.microsoft.com/office/visio/2012/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><Shapes><Shape ID="1" NameU="Logo" Type="Foreign"><Cell N="PinX" V="1"/><Cell N="PinY" V="1.5"/><Cell N="Width" V="1"/><Cell N="Height" V="1"/><Cell N="ImgWidth" V="1"/><Cell N="ImgHeight" V="1"/><ForeignData ForeignType="Bitmap" CompressionType="PNG"><Rel r:id="rId7"/></ForeignData></Shape><Shape ID="2" NameU="Chart" Type="Foreign"><Cell N="PinX" V="3"/><Cell N="PinY" V="1.5"/><Cell N="Width" V="1"/><Cell N="Height" V="1"/><ForeignData ForeignType="EnhMetaFile"><Rel r:id="rId8"/></ForeignData></Shape><Shape ID="3" NameU="Drawing" Type="Foreign"><Cell N="PinX" V="2"/><Cell N="PinY" V="0.5"/><Cell N="Width" V="2"/><Cell N="Height" V="1"/><ForeignData ForeignType="EnhMetaFile"><Rel r:id="rId9"/></ForeignData></Shape></Shapes></PageContents>"#.to_vec()),
-            ("visio/pages/_rels/page1.xml.rels", br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId7" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image1.png"/><Relationship Id="rId8" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image2.emf"/><Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image3.emf"/></Relationships>"#.to_vec()),
+            ("visio/pages/page1.xml", br#"<PageContents xmlns="http://schemas.microsoft.com/office/visio/2012/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><Shapes><Shape ID="1" NameU="Logo" Type="Foreign"><Cell N="PinX" V="1"/><Cell N="PinY" V="1.5"/><Cell N="Width" V="1"/><Cell N="Height" V="1"/><Cell N="ImgWidth" V="1"/><Cell N="ImgHeight" V="1"/><ForeignData ForeignType="Bitmap" CompressionType="PNG"><Rel r:id="rId7"/></ForeignData></Shape><Shape ID="2" NameU="Chart" Type="Foreign"><Cell N="PinX" V="3"/><Cell N="PinY" V="1.5"/><Cell N="Width" V="1"/><Cell N="Height" V="1"/><ForeignData ForeignType="EnhMetaFile"><Rel r:id="rId8"/></ForeignData></Shape><Shape ID="3" NameU="Drawing" Type="Foreign"><Cell N="PinX" V="2"/><Cell N="PinY" V="0.5"/><Cell N="Width" V="2"/><Cell N="Height" V="1"/><ForeignData ForeignType="EnhMetaFile"><Rel r:id="rId9"/></ForeignData></Shape><Shape ID="4" NameU="Sheet" Type="Foreign"><Cell N="PinX" V="3.5"/><Cell N="PinY" V="2.5"/><Cell N="Width" V="1"/><Cell N="Height" V="0.5"/><ForeignData ForeignType="Object" ObjectType="256"><Rel r:id="rId10"/></ForeignData></Shape></Shapes></PageContents>"#.to_vec()),
+            ("visio/pages/_rels/page1.xml.rels", br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId7" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image1.png"/><Relationship Id="rId8" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image2.emf"/><Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image3.emf"/><Relationship Id="rId10" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject" Target="../embeddings/oleObject1.bin"/></Relationships>"#.to_vec()),
             ("visio/media/image1.png", png.clone()),
             ("visio/media/image2.emf", vec![1, 0, 0, 0, 108, 0, 0, 0]),
             ("visio/media/image3.emf", red_rectangle_emf()),
+            ("visio/embeddings/oleObject1.bin", embedded_object_with_emf_preview()),
         ],
     );
     let output = temporary.path().join("pictures-out");
@@ -16793,22 +16818,28 @@ fn draws_visio_pictures_from_package_parts_and_inline_data() {
     assert!(
         !warnings
             .iter()
-            .any(|warning| warning.contains("'Logo'") || warning.contains("'Drawing'")),
+            .any(|warning| ["'Logo'", "'Drawing'", "'Sheet'"]
+                .iter()
+                .any(|name| warning.contains(name))),
         "{warnings:?}"
     );
-    // The EMF picture is drawn as SVG: a red rectangle.
+    // The EMF picture and the embedded object's EMF preview are drawn as
+    // SVG: red rectangles.
     let embedded = svg
         .split("data:image/svg+xml;base64,")
-        .nth(1)
-        .and_then(|rest| rest.split('"').next())
-        .expect("an EMF picture drawn as SVG");
-    let embedded = base64::engine::general_purpose::STANDARD
-        .decode(embedded)
-        .unwrap();
+        .skip(1)
+        .map(|rest| {
+            let data = rest.split('"').next().unwrap();
+            let data = base64::engine::general_purpose::STANDARD
+                .decode(data)
+                .unwrap();
+            String::from_utf8_lossy(&data).into_owned()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(embedded.len(), 2, "{svg}");
     assert!(
-        String::from_utf8_lossy(&embedded).contains("#FF0000"),
-        "{}",
-        String::from_utf8_lossy(&embedded)
+        embedded.iter().all(|svg| svg.contains("#FF0000")),
+        "{embedded:?}"
     );
 
     let legacy = temporary.path().join("pictures.vdx");
