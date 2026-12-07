@@ -1721,3 +1721,65 @@ fn divides_the_matte_out_of_preblended_soft_masked_images() {
     // A fully transparent pixel keeps what was stored.
     assert_eq!(pixels[1][3], 0, "{svg}");
 }
+
+/// Line endings are laid out as poppler lays them out: six times the
+/// border width (at most half the segment), arrows spreading 30° to each
+/// side of their point, and circles and squares ending at the end point
+/// on the inside of the line, which is cut back under them. docsvg drew
+/// them at three times the width, centred on the end point, and PolyLine
+/// annotations got no endings at all.
+#[test]
+fn draws_line_endings_as_poppler_sizes_and_places_them() {
+    let converted = convert(&annotation_page(
+        &[
+            "/Subtype /Line /Rect [10 80 190 120] /L [20 100 180 100] /LE [/ClosedArrow /Circle] /IC [0 1 0] /C [1 0 0] /BS << /W 4 >>",
+            "/Subtype /PolyLine /Rect [10 10 190 70] /Vertices [20 20 100 60 180 20] /LE [/OpenArrow /Square] /C [0 0 1] /BS << /W 2 >>",
+        ],
+        "",
+    ));
+    let svg = &converted.svg;
+    for expected in [
+        // The line, cut back by the 24-point arrow and circle.
+        "d=\"M 44 100 L 156 100\"",
+        // The arrow: 24 long, 24 tan 30° to each side.
+        "d=\"M 44 86.14359 L 20 100 L 44 113.85641",
+        // The circle: 24 across, from 156 to the end point at 180.
+        "d=\"M 180 100 C 180 106.62742 174.62743 112 168 112",
+        // The PolyLine, cut back by its 12-point square but not by the
+        // open arrow, and the arrow's point at the first vertex.
+        "d=\"M 20 20 L 100 60 L 169.26688 25.36656\"",
+        "L 20 20 L 27.63474 31.56334\"",
+        "d=\"M 182.68327 25.36656 L 171.95016 30.73313 L 166.58359 20 L 177.31673 14.63344",
+    ] {
+        assert!(svg.contains(expected), "{expected}: {svg}");
+    }
+}
+
+/// A FreeText annotation without an appearance stream has a border in the
+/// colour of its `/DA` text, one point wide unless `/BS` or `/Border` says
+/// otherwise, and `/C` fills the box, as in poppler. docsvg drew the text
+/// alone.
+#[test]
+fn draws_the_box_of_free_text_annotations_without_an_appearance() {
+    let converted = convert(&annotation_page(
+        &[
+            "/Subtype /FreeText /Rect [20 140 180 190] /Contents (Box) /DA (1 0 0 rg /Helv 12 Tf) /C [1 1 0]",
+            "/Subtype /FreeText /Rect [20 20 180 70] /Contents (No border) /DA (0 0 1 rg /Helv 12 Tf) /BS << /W 0 >>",
+        ],
+        "",
+    ));
+    let svg = &converted.svg;
+    let boxes = svg
+        .split("<path ")
+        .skip(1)
+        .filter(|element| element.contains("data-content-kind"))
+        .collect::<Vec<_>>();
+    assert_eq!(boxes.len(), 1, "{svg}");
+    assert!(
+        boxes[0].contains("d=\"M 20.5 140.5 L 179.5 140.5 L 179.5 189.5 L 20.5 189.5"),
+        "{svg}"
+    );
+    assert!(boxes[0].contains("fill=\"#FFFF00\""), "{svg}");
+    assert!(boxes[0].contains("stroke=\"#FF0000\""), "{svg}");
+    assert!(boxes[0].contains("stroke-width=\"1\""), "{svg}");
+}

@@ -35,7 +35,9 @@ rendering modes, spacing, rise, negative sizes and pattern fills), patterns
 in forms, annotations, text and strokes, and operators given too many, too
 few or wrongly typed operands, and image samples (16-bit, 2- and 4-bit,
 `/Decode` arrays, short palettes, truncated data, `/Matte`, colour keys on
-Indexed images and other colour spaces).
+Indexed images and other colour spaces), and more annotation properties
+without appearance streams (interior colours, line endings, zero-width
+borders, opacity, FreeText `/DA` and `/Q`).
 
 Every byte is generated here; no third-party or user document is used. The
 fonts are drawn with fontTools and the AES cases need the `cryptography`
@@ -1399,6 +1401,25 @@ im("im-16-color-key-indexed", b"/Width 4 /Height 1 /ColorSpace [/Indexed /Device
 im("im-17-separation-image", b"/Width 4 /Height 1 /ColorSpace [/Separation /Spot /DeviceRGB << /FunctionType 2 /Domain [0 1] /C0 [1 1 1] /C1 [0.8 0 0.4] /N 1 >>] /BitsPerComponent 8", b"\x00\x55\xaa\xff")
 im("im-18-iccbased-bad-profile", b"/Width 4 /Height 4 /ColorSpace [/ICCBased 10 0 R] /BitsPerComponent 8", grid(4, 4, RGB4),
    extra={10: stream(b"/N 3 /Alternate /DeviceRGB", b"not an icc profile")})
+
+
+# ------------------------------------------------------------ more annotation properties without appearance streams
+na("nb-01-polygon-interior", b"/Subtype /Polygon /Rect [40 40 360 360] /Vertices [60 60 200 340 340 60] /C [0 0 1] /IC [1 1 0] /BS << /W 4 >>")
+na("nb-02-line-closed-arrow-interior", b"/Subtype /Line /Rect [40 100 360 300] /L [60 200 340 200] /LE [/ClosedArrow /Circle] /IC [0 1 0] /C [1 0 0] /BS << /W 4 >>")
+na("nb-03-square-zero-border", b"/Subtype /Square /Rect [50 50 350 350] /C [1 0 0] /IC [0 0 1] /BS << /W 0 >>")
+na("nb-04-square-border-array-zero", b"/Subtype /Square /Rect [50 50 350 350] /C [1 0 0] /IC [0 0 1] /Border [0 0 0]")
+na("nb-05-ink-opacity", b"/Subtype /Ink /Rect [40 40 360 360] /InkList [[50 50 350 350] [50 350 350 50]] /C [0 0 1] /CA 0.4 /BS << /W 20 >>")
+na("nb-06-highlight-opacity", b"/Subtype /Highlight /Rect [50 180 350 220] /QuadPoints [50 220 350 220 50 180 350 180] /C [1 1 0] /CA 0.5")
+na("nb-07-strikeout", b"/Subtype /StrikeOut /Rect [50 180 350 220] /QuadPoints [50 220 350 220 50 180 350 180] /C [1 0 0]")
+na("nb-08-square-cmyk-colour", b"/Subtype /Square /Rect [50 50 350 350] /C [0 1 1 0] /IC [0.2 0 0 0] /BS << /W 6 >>")
+na("nb-09-circle-gray-colour", b"/Subtype /Circle /Rect [50 50 350 350] /C [0.5] /IC [0.9] /BS << /W 6 >>")
+na("nb-10-text-icon-note", b"/Subtype /Text /Rect [100 300 124 324] /Name /Note /C [1 1 0]")
+na("nb-11-text-icon-key", b"/Subtype /Text /Rect [100 300 124 324] /Name /Key /C [1 0.5 0]")
+na("nb-12-freetext-da-colour-align", b"/Subtype /FreeText /Rect [50 150 350 250] /Contents (Centred red) /DA (1 0 0 rg /Helv 20 Tf) /Q 1")
+na("nb-13-freetext-border-zero", b"/Subtype /FreeText /Rect [50 150 350 250] /Contents (No border) /DA (0 0 1 rg /Helv 20 Tf) /BS << /W 0 >>")
+na("nb-14-line-dashed", b"/Subtype /Line /Rect [40 100 360 300] /L [60 200 340 200] /C [0 0 1] /BS << /W 6 /S /D /D [20 10] >>")
+na("nb-15-polyline-butt-square-ends", b"/Subtype /PolyLine /Rect [40 40 360 360] /Vertices [60 60 200 340 340 60] /LE [/Square /Butt] /IC [1 0 1] /C [0 0 0] /BS << /W 3 >>")
+na("nb-16-duplicate-flags-key", b"/Subtype /Square /Rect [50 50 350 350] /C [1 0 0] /F 2")
 
 
 print("wrote", len(list(OUT.glob("*.pdf"))))

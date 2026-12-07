@@ -5292,6 +5292,11 @@ impl Interpreter<'_, '_> {
             ));
         }
         let quadding = integer(annot_dict.get(b"Q").ok()).unwrap_or(0);
+        if let Some((box_appearance, box_rect)) =
+            synthesized_annotation_appearance(self.document, b"FreeText", annot_dict)
+        {
+            self.draw_annotation_appearance(&box_appearance, &box_rect)?;
+        }
         self.draw_variable_text_fallback(
             &rect,
             decode_pdf_annotation_text(contents),
@@ -6113,9 +6118,12 @@ impl Interpreter<'_, '_> {
                 } else {
                     stream
                 };
-                if image_sample_bytes(width, height, bits as usize, components)
-                    .is_some_and(|needed| pixels.len() < needed)
-                {
+                if image_sample_bytes(width, height, bits as usize, components).is_some_and(
+                    |needed| {
+                        pixels.len() < needed
+                            && needed - pixels.len() <= MAX_PDF_IMAGE_PADDING_BYTES
+                    },
+                ) {
                     self.page.warn(format!(
                         "PDF image {} has less data than its size needs; the missing samples were padded as poppler pads them",
                         String::from_utf8_lossy(name)
@@ -12314,6 +12322,35 @@ fn annotation_color_operator(
     Some(format!("{} {operator}\n", values.join(" ")))
 }
 
+/// The stroking form of the last colour a default appearance string
+/// (`/DA`) sets with `g`, `rg` or `k`.
+fn default_appearance_stroke_color(appearance: &[u8]) -> Option<String> {
+    let text = String::from_utf8_lossy(appearance);
+    let mut numbers = Vec::new();
+    let mut color = None;
+    for token in text.split_whitespace() {
+        if let Ok(value) = token.parse::<f64>() {
+            numbers.push(value);
+            continue;
+        }
+        let (count, operator) = match token {
+            "g" => (1, "G"),
+            "rg" => (3, "RG"),
+            "k" => (4, "K"),
+            _ => (0, ""),
+        };
+        if count > 0 && numbers.len() >= count {
+            let values = numbers[numbers.len() - count..]
+                .iter()
+                .map(|value| fmt(value.clamp(0.0, 1.0)))
+                .collect::<Vec<_>>();
+            color = Some(format!("{} {operator}\n", values.join(" ")));
+        }
+        numbers.clear();
+    }
+    color
+}
+
 /// Flattened numbers of one annotation array entry (`/QuadPoints`,
 /// `/Vertices`, `/L`), bounded by [`MAX_SYNTHESIZED_ANNOTATION_COORDINATES`].
 fn annotation_numbers(document: &Document, annotation: &Dictionary, key: &[u8]) -> Vec<f64> {
@@ -12377,8 +12414,27 @@ fn annotation_ellipse_path(x: f64, y: f64, width: f64, height: f64) -> String {
     )
 }
 
-/// One arrowhead-style line ending (PDF32000 Table 179) drawn at `tip`,
-/// pointing away from `from`.
+/// The size of a line ending, as poppler draws it: six times the border
+/// width, but no more than half the segment it ends.
+fn annotation_line_ending_size(width: f64, segment_length: f64) -> f64 {
+    (width * 6.0).min(segment_length / 2.0).max(0.0)
+}
+
+/// How far the line is cut back under a closed line ending, so that it
+/// does not show inside an unfilled shape (poppler's
+/// `lineEndingXShorten`).
+fn annotation_line_ending_shortening(style: &[u8], size: f64) -> f64 {
+    if matches!(style, b"ClosedArrow" | b"Circle" | b"Square" | b"Diamond") {
+        size
+    } else {
+        0.0
+    }
+}
+
+/// One line ending (PDF32000 Table 179) drawn at `tip`, pointing away from
+/// `from`, laid out as poppler lays it out: arrows have their point at
+/// `tip` and spread by 30° to each side, and squares, circles and
+/// diamonds end at `tip` on the inside of the line.
 fn annotation_line_ending(
     style: &[u8],
     tip: (f64, f64),
@@ -12392,7 +12448,11 @@ fn annotation_line_ending(
         return String::new();
     }
     let (ux, uy) = (dx / length, dy / length);
-    let size = (width * 3.0).max(6.0);
+    let size = annotation_line_ending_size(width, length);
+    if size <= 0.0 {
+        return String::new();
+    }
+    let spread = size * (std::f64::consts::PI / 6.0).tan();
     let back = |distance: f64, side: f64| {
         (
             tip.0 - ux * distance - uy * side,
@@ -12400,16 +12460,16 @@ fn annotation_line_ending(
         )
     };
     let point = |(x, y): (f64, f64)| format!("{} {}", fmt(x), fmt(y));
+    let paint = if has_interior { "b" } else { "s" };
     match style {
         b"OpenArrow" | b"ClosedArrow" | b"ROpenArrow" | b"RClosedArrow" => {
             let reversed = style.starts_with(b"R");
             let closed = style.ends_with(b"ClosedArrow");
             let (base, apex) = if reversed { (0.0, size) } else { (size, 0.0) };
-            let left = back(base, size * 0.5);
-            let right = back(base, -size * 0.5);
+            let left = back(base, spread);
+            let right = back(base, -spread);
             let apex = back(apex, 0.0);
             if closed {
-                let paint = if has_interior { "b" } else { "s" };
                 format!(
                     "{} m {} l {} l h {paint}\n",
                     point(left),
@@ -12420,41 +12480,106 @@ fn annotation_line_ending(
                 format!("{} m {} l {} l S\n", point(left), point(apex), point(right))
             }
         }
-        b"Square" | b"Circle" | b"Diamond" => {
-            let half = size * 0.5;
-            let paint = if has_interior { "b" } else { "s" };
-            match style {
-                b"Square" => format!(
-                    "{} {} {} {} re {paint}\n",
-                    fmt(tip.0 - half),
-                    fmt(tip.1 - half),
-                    fmt(size),
-                    fmt(size)
-                ),
-                b"Circle" => format!(
-                    "{}{paint}\n",
-                    annotation_ellipse_path(tip.0 - half, tip.1 - half, size, size)
-                ),
-                _ => format!(
-                    "{} {} m {} {} l {} {} l {} {} l h {paint}\n",
-                    fmt(tip.0 + half),
-                    fmt(tip.1),
-                    fmt(tip.0),
-                    fmt(tip.1 + half),
-                    fmt(tip.0 - half),
-                    fmt(tip.1),
-                    fmt(tip.0),
-                    fmt(tip.1 - half)
-                ),
-            }
+        b"Square" => format!(
+            "{} m {} l {} l {} l h {paint}\n",
+            point(back(0.0, size / 2.0)),
+            point(back(size, size / 2.0)),
+            point(back(size, -size / 2.0)),
+            point(back(0.0, -size / 2.0))
+        ),
+        b"Circle" => {
+            let (cx, cy) = back(size / 2.0, 0.0);
+            let half = size / 2.0;
+            format!(
+                "{}{paint}\n",
+                annotation_ellipse_path(cx - half, cy - half, size, size)
+            )
         }
-        b"Butt" => {
-            let left = back(0.0, size * 0.5);
-            let right = back(0.0, -size * 0.5);
-            format!("{} m {} l S\n", point(left), point(right))
-        }
+        b"Diamond" => format!(
+            "{} m {} l {} l {} l h {paint}\n",
+            point(back(0.0, 0.0)),
+            point(back(size / 2.0, size / 2.0)),
+            point(back(size, 0.0)),
+            point(back(size / 2.0, -size / 2.0))
+        ),
+        b"Butt" => format!(
+            "{} m {} l S\n",
+            point(back(0.0, size / 2.0)),
+            point(back(0.0, -size / 2.0))
+        ),
+        b"Slash" => format!(
+            "{} m {} l S\n",
+            point(back(
+                -size / 2.0 * (std::f64::consts::PI / 6.0).tan(),
+                size / 2.0
+            )),
+            point(back(
+                size / 2.0 * (std::f64::consts::PI / 6.0).tan(),
+                -size / 2.0
+            ))
+        ),
         _ => String::new(),
     }
+}
+
+/// The `/LE` line ending names of a Line or PolyLine annotation.
+fn annotation_line_ending_styles(document: &Document, annotation: &Dictionary) -> Vec<Vec<u8>> {
+    annotation
+        .get_deref(b"LE", document)
+        .ok()
+        .and_then(|object| object.as_array().ok())
+        .map(|array| {
+            array
+                .iter()
+                .take(2)
+                .filter_map(|value| value.as_name().ok().map(<[u8]>::to_vec))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Draws the line endings of an open path given by `points` (x, y pairs),
+/// cutting the path back under closed endings first.
+fn annotation_open_path_with_endings(
+    points: &[f64],
+    styles: &[Vec<u8>],
+    width: f64,
+    has_interior: bool,
+) -> String {
+    let mut points = points.to_vec();
+    let count = points.len() / 2;
+    let mut endings = String::new();
+    if count >= 2 {
+        let ends = [(0, 1), (count - 1, count - 2)];
+        let mut tips = Vec::new();
+        for (index, ((tip, from), style)) in ends.iter().zip(styles).enumerate() {
+            let tip_point = (points[tip * 2], points[tip * 2 + 1]);
+            let from_point = (points[from * 2], points[from * 2 + 1]);
+            let (dx, dy) = (tip_point.0 - from_point.0, tip_point.1 - from_point.1);
+            let length = dx.hypot(dy);
+            if length <= f64::EPSILON {
+                continue;
+            }
+            let size = annotation_line_ending_size(width, length);
+            tips.push((index, tip_point, from_point, style));
+            let cut = annotation_line_ending_shortening(style, size);
+            points[tip * 2] -= dx / length * cut;
+            points[tip * 2 + 1] -= dy / length * cut;
+        }
+        for (_, tip, from, style) in tips {
+            endings.push_str(&annotation_line_ending(
+                style,
+                tip,
+                from,
+                width,
+                has_interior,
+            ));
+        }
+    }
+    let mut content = annotation_point_path(&points, false);
+    content.push_str("S\n[] 0 d\n");
+    content.push_str(&endings);
+    content
 }
 
 /// An appearance stream for an annotation that has no `/AP` of its own.
@@ -12552,6 +12677,40 @@ fn synthesized_annotation_appearance(
             .collect::<Vec<_>>()
     };
     match subtype {
+        // Only the box: the text is drawn separately. As in poppler, the
+        // border takes the colour of the `/DA` text and `/C` fills the box.
+        b"FreeText" => {
+            let border_color = annotation
+                .get_deref(b"DA", document)
+                .ok()
+                .and_then(|object| string_bytes(Some(object)))
+                .and_then(default_appearance_stroke_color)
+                .unwrap_or_else(|| "0 G\n".to_owned());
+            let stroked = border_width > 0.0;
+            let paint = match (fill_color.is_some(), stroked) {
+                (true, true) => "b",
+                (true, false) => "f",
+                (false, true) => "S",
+                (false, false) => return None,
+            };
+            let inset = if stroked { border_width / 2.0 } else { 0.0 };
+            let (width, height) = (x1 - x0 - 2.0 * inset, y1 - y0 - 2.0 * inset);
+            if width <= 0.0 || height <= 0.0 {
+                return None;
+            }
+            content.push_str(&border_color);
+            content.push_str(&format!("{} w\n{dash}", fmt(border_width)));
+            if let Some(color) = &fill_color {
+                content.push_str(color);
+            }
+            content.push_str(&format!(
+                "{} {} {} {} re {paint}\n",
+                fmt(x0 + inset),
+                fmt(y0 + inset),
+                fmt(width),
+                fmt(height)
+            ));
+        }
         b"Square" | b"Circle" => {
             let paint = closed_paint(has_stroke)?;
             let inset = if has_stroke { border_width / 2.0 } else { 0.0 };
@@ -12640,38 +12799,12 @@ fn synthesized_annotation_appearance(
                     line[point + 1] += ny * leader;
                 }
             }
-            content.push_str(&annotation_point_path(&line, false));
-            content.push_str("S\n[] 0 d\n");
-            let endings = annotation
-                .get_deref(b"LE", document)
-                .ok()
-                .and_then(|object| object.as_array().ok())
-                .map(|array| {
-                    array
-                        .iter()
-                        .filter_map(|value| value.as_name().ok().map(<[u8]>::to_vec))
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default();
-            let (start, end) = ((line[0], line[1]), (line[2], line[3]));
-            if let Some(style) = endings.first() {
-                content.push_str(&annotation_line_ending(
-                    style,
-                    start,
-                    end,
-                    border_width,
-                    interior.is_some(),
-                ));
-            }
-            if let Some(style) = endings.get(1) {
-                content.push_str(&annotation_line_ending(
-                    style,
-                    end,
-                    start,
-                    border_width,
-                    interior.is_some(),
-                ));
-            }
+            content.push_str(&annotation_open_path_with_endings(
+                &line,
+                &annotation_line_ending_styles(document, annotation),
+                border_width,
+                interior.is_some(),
+            ));
         }
         b"Polygon" | b"PolyLine" => {
             let vertices = annotation_numbers(document, annotation, b"Vertices");
@@ -12686,14 +12819,23 @@ fn synthesized_annotation_appearance(
                 return None;
             };
             stroke_setup(&mut content);
-            if subtype == b"Polygon"
-                && let Some(color) = &interior
-            {
+            if let Some(color) = &interior {
                 content.push_str(color);
             }
-            content.push_str(&annotation_point_path(&vertices, subtype == b"Polygon"));
-            content.push_str(paint);
-            content.push('\n');
+            if subtype == b"PolyLine" {
+                // A PolyLine's interior colour fills its closed line
+                // endings, as on a Line.
+                content.push_str(&annotation_open_path_with_endings(
+                    &vertices,
+                    &annotation_line_ending_styles(document, annotation),
+                    border_width,
+                    interior.is_some(),
+                ));
+            } else {
+                content.push_str(&annotation_point_path(&vertices, true));
+                content.push_str(paint);
+                content.push('\n');
+            }
         }
         b"Ink" => {
             if !has_stroke {
@@ -13234,6 +13376,11 @@ fn cmyk_samples_to_rgb(samples: &[u8]) -> Vec<u8> {
     rgb
 }
 
+/// Most bytes of padding added to image data that stops short, so a tiny
+/// file cannot make docsvg build a large image out of nothing; past it the
+/// image is skipped, as before padding was added.
+const MAX_PDF_IMAGE_PADDING_BYTES: usize = 16 * 1024 * 1024;
+
 /// The bytes of packed samples an image of this size needs, each row
 /// starting on a byte.
 fn image_sample_bytes(
@@ -13267,6 +13414,9 @@ fn normalize_image_samples(
     // Data cut short is padded with 0xFF bytes, as poppler pads a short
     // image stream, so the rows that are there are still drawn.
     let needed = row_bytes.checked_mul(height)?;
+    if needed.saturating_sub(samples.len()) > MAX_PDF_IMAGE_PADDING_BYTES {
+        return None;
+    }
     let padded;
     let samples = if samples.len() < needed {
         padded = [samples, &vec![0xFF; needed - samples.len()]].concat();
