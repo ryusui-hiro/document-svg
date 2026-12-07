@@ -3800,6 +3800,13 @@ fn wrap_runs(runs: &[TextRun], width: f64) -> Vec<Vec<TextRun>> {
     let mut word = Vec::<DocxStyledCharacter>::new();
     let mut word_width = 0.0;
     for run in runs {
+        // Every character carries its run's style. Cloned with its text, a
+        // run of n characters cost n copies of n bytes: a 100,000-character
+        // word took gigabytes.
+        let style = TextRun {
+            text: String::new(),
+            ..run.clone()
+        };
         for character in run.text.chars() {
             if character == '\n' {
                 place_docx_word(
@@ -3819,7 +3826,7 @@ fn wrap_runs(runs: &[TextRun], width: f64) -> Vec<Vec<TextRun>> {
             }
             let styled = DocxStyledCharacter {
                 character,
-                run: run.clone(),
+                run: style.clone(),
                 width: run.font_size * text_advance_factor(character),
             };
             if character.is_whitespace() {

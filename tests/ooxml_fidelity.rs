@@ -230,6 +230,31 @@ fn xlsx_text_runs_into_empty_neighbours_but_stops_at_a_value() {
 }
 
 #[test]
+fn xlsx_text_overflow_stops_at_merged_ranges_even_when_they_overlap() {
+    let svg = xlsx(
+        PLAIN_STYLES,
+        r#"<worksheet><cols><col min="1" max="6" width="8" customWidth="1"/></cols><sheetData>
+        <row r="1"><c r="A1" t="inlineStr"><is><t>A long label beside an empty merge</t></is></c></row>
+        <row r="2"><c r="A2" t="inlineStr"><is><t>A long label beside overlapping merges</t></is></c></row>
+        <row r="3"><c r="A3" t="inlineStr"><is><t>A long label beside a value</t></is></c><c r="C3" t="inlineStr"><is><t>C</t></is></c></row>
+        <row r="4"><c r="A4" t="inlineStr"><is><t>A long label beside a value</t></is></c><c r="B4" t="inlineStr"><is><t>B</t></is></c></row>
+        </sheetData><mergeCells count="3"><mergeCell ref="C1:D1"/><mergeCell ref="B2:D2"/><mergeCell ref="C2:E2"/></mergeCells></worksheet>"#,
+    );
+    let (_, beside_merge) = clip_span(&svg, "cell-clip-1-1");
+    let (_, beside_value_c) = clip_span(&svg, "cell-clip-3-1");
+    assert!(
+        close(beside_merge, beside_value_c),
+        "{beside_merge} {beside_value_c}"
+    );
+    let (_, beside_overlap) = clip_span(&svg, "cell-clip-2-1");
+    let (_, beside_value_b) = clip_span(&svg, "cell-clip-4-1");
+    assert!(
+        close(beside_overlap, beside_value_b),
+        "{beside_overlap} {beside_value_b}"
+    );
+}
+
+#[test]
 fn xlsx_right_aligned_text_overflows_to_the_left() {
     let svg = xlsx(
         r#"<styleSheet><fonts count="1"><font><sz val="10"/></font></fonts><fills count="1"><fill/></fills><borders count="1"><border/></borders><cellXfs count="2"><xf/><xf applyAlignment="1"><alignment horizontal="right"/></xf></cellXfs></styleSheet>"#,

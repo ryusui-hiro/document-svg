@@ -851,6 +851,14 @@ fn render_entity(
             rotation_deg,
             ..
         } => {
+            if depth >= MAX_BLOCK_RECURSION && doc.find_block(block_name).is_some() {
+                let warning = format!(
+                    "DXF blocks are nested more than {MAX_BLOCK_RECURSION} levels deep; deeper block contents are omitted"
+                );
+                if !warnings.contains(&warning) {
+                    warnings.push(warning);
+                }
+            }
             if depth < MAX_BLOCK_RECURSION
                 && !visited_blocks.contains(block_name)
                 && let Some(block) = doc.find_block(block_name)

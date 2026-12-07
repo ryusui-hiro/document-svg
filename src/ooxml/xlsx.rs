@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::{Read, Seek};
 use std::path::Path;
 
@@ -252,6 +252,9 @@ fn convert_package<R: Read + Seek>(
                     options.max_pages
                 ))
             })?;
+        // Built once per sheet: rebuilding it for every printed page made a
+        // sheet of many merged ranges cost pages x merges.
+        let index = SheetIndex::new(&sheet)?;
         for (region_index, region) in regions.iter().enumerate() {
             output_page_number += 1;
             if output_page_number > options.max_pages {
@@ -265,6 +268,7 @@ fn convert_package<R: Read + Seek>(
                 &styles,
                 &drawing_objects,
                 &grid,
+                &index,
                 &conditional_expression_results,
                 *region,
                 region_index + 1,
@@ -4080,6 +4084,7 @@ impl Sheet {
         styles: &Styles,
         drawing_objects: &[DrawingObject],
         grid: &SheetGrid,
+        index: &SheetIndex,
         conditional_expression_results: &[Option<bool>],
         region: MergeRange,
         region_index: usize,
@@ -4198,24 +4203,30 @@ impl Sheet {
                 ));
             }
         }
-        let conditional_bounds = self
-            .conditional_rules
-            .iter()
-            .map(|rule| conditional_rule_bounds(rule, &self.cells))
-            .collect::<Vec<_>>();
-        let hidden_by_merge = merged_hidden_cells(&self.merges, &self.cells)?;
-        let mut merge_starts = HashMap::new();
-        for range in &self.merges {
-            merge_starts
-                .entry((range.start_row, range.start_column))
-                .or_insert(*range);
-        }
+        let conditional_bounds = &index.conditional_bounds;
+        let hidden_by_merge = &index.hidden_by_merge;
+        let merge_starts = &index.merge_starts;
         // Cell text is drawn after every cell's fill and borders, so text that
         // runs into an empty neighbour is not painted over by that neighbour.
         let mut text_nodes = Vec::new();
         let normal_font = styles.font(0);
         let indent_step = 3.0 * normal_font.size * text_advance_factor(' ');
-        for ((row, column), cell) in &self.cells {
+        // Only the rows this page prints, in key order as before: walking
+        // every cell of the sheet for every page cost pages x cells.
+        let mut printed_rows = vec![(region.start_row, region.end_row)];
+        printed_rows.extend(repeated_rows);
+        printed_rows.sort_unstable();
+        let mut row_ranges: Vec<(usize, usize)> = Vec::with_capacity(printed_rows.len());
+        for (start, end) in printed_rows {
+            match row_ranges.last_mut() {
+                Some(last) if start <= last.1.saturating_add(1) => last.1 = last.1.max(end),
+                _ => row_ranges.push((start, end)),
+            }
+        }
+        let printed_cells = row_ranges
+            .into_iter()
+            .flat_map(|(start, end)| self.cells.range((start, 0)..=(end, usize::MAX)));
+        for ((row, column), cell) in printed_cells {
             let row_in_body = *row >= region.start_row && *row <= region.end_row;
             let column_in_body = *column >= region.start_column && *column <= region.end_column;
             let row_in_title =
@@ -4256,7 +4267,7 @@ impl Sheet {
                 cell,
                 &self.cells,
                 &self.conditional_rules,
-                &conditional_bounds,
+                conditional_bounds,
                 styles,
                 conditional_expression_results,
             );
@@ -4387,12 +4398,7 @@ impl Sheet {
                     };
                     let free = |neighbour: usize| {
                         !hidden_by_merge.contains(&(*row, neighbour))
-                            && !self.merges.iter().any(|range| {
-                                range.start_row <= *row
-                                    && *row <= range.end_row
-                                    && range.start_column <= neighbour
-                                    && neighbour <= range.end_column
-                            })
+                            && !index.merged(*row, neighbour)
                             && self
                                 .cells
                                 .get(&(*row, neighbour))
@@ -4909,6 +4915,76 @@ fn rect_node(
             kind: kind.into(),
             ..SourceMeta::default()
         },
+    }
+}
+
+/// What a sheet's merged ranges and conditional rules cover, computed once
+/// per sheet and shared by every printed page.
+struct SheetIndex {
+    hidden_by_merge: HashSet<(usize, usize)>,
+    merge_starts: HashMap<(usize, usize), MergeRange>,
+    /// For each populated row, the merged column spans in it, sorted and
+    /// joined where they overlap.
+    merged_columns: HashMap<usize, Vec<(usize, usize)>>,
+    conditional_bounds: Vec<Option<(f64, f64)>>,
+}
+
+impl SheetIndex {
+    fn new(sheet: &Sheet) -> Result<Self> {
+        // merged_hidden_cells counts min(area, populated cells) per range
+        // against MAX_MERGE_CHECKS; the populated rows a range spans are
+        // never more, so the row spans below cost no more than that.
+        let hidden_by_merge = merged_hidden_cells(&sheet.merges, &sheet.cells)?;
+        let mut merge_starts = HashMap::new();
+        for range in &sheet.merges {
+            merge_starts
+                .entry((range.start_row, range.start_column))
+                .or_insert(*range);
+        }
+        let rows = sheet
+            .cells
+            .keys()
+            .map(|(row, _)| *row)
+            .collect::<BTreeSet<_>>();
+        let mut merged_columns: HashMap<usize, Vec<(usize, usize)>> = HashMap::new();
+        for range in &sheet.merges {
+            for row in rows.range(range.start_row..=range.end_row) {
+                merged_columns
+                    .entry(*row)
+                    .or_default()
+                    .push((range.start_column, range.end_column));
+            }
+        }
+        for spans in merged_columns.values_mut() {
+            spans.sort_unstable();
+            let mut joined: Vec<(usize, usize)> = Vec::with_capacity(spans.len());
+            for &(start, end) in spans.iter() {
+                match joined.last_mut() {
+                    Some(last) if start <= last.1 => last.1 = last.1.max(end),
+                    _ => joined.push((start, end)),
+                }
+            }
+            *spans = joined;
+        }
+        let conditional_bounds = sheet
+            .conditional_rules
+            .iter()
+            .map(|rule| conditional_rule_bounds(rule, &sheet.cells))
+            .collect();
+        Ok(Self {
+            hidden_by_merge,
+            merge_starts,
+            merged_columns,
+            conditional_bounds,
+        })
+    }
+
+    /// Whether any merged range covers this cell, its first cell included.
+    fn merged(&self, row: usize, column: usize) -> bool {
+        self.merged_columns.get(&row).is_some_and(|spans| {
+            let after = spans.partition_point(|(start, _)| *start <= column);
+            after > 0 && spans[after - 1].1 >= column
+        })
     }
 }
 

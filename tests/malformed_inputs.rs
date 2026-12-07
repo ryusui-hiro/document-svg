@@ -537,3 +537,142 @@ fn oversized_svg_picture_is_drawn_through_its_transform() {
         }
     }
 }
+
+// --- time and memory ---------------------------------------------------------
+//
+// `scripts/stress-inputs.py` measures these at full size. Here each is cut
+// to a size that a debug build finishes in seconds after the fix, and that
+// cost gigabytes or minutes before it.
+
+fn docx_body(body: &str) -> Vec<u8> {
+    let document = format!(
+        r#"<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>{body}</w:body></w:document>"#
+    );
+    zip(&[
+        (
+            "[Content_Types].xml",
+            br#"<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>"#,
+        ),
+        (
+            "_rels/.rels",
+            br#"<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>"#,
+        ),
+        ("word/document.xml", document.as_bytes()),
+    ])
+}
+
+fn pptx_slide(tree: &str) -> Vec<u8> {
+    let slide = format!(
+        r#"<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree>{tree}</p:spTree></p:cSld></p:sld>"#
+    );
+    zip(&[
+        (
+            "[Content_Types].xml",
+            br#"<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/></Types>"#,
+        ),
+        (
+            "_rels/.rels",
+            br#"<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="ppt/presentation.xml"/></Relationships>"#,
+        ),
+        (
+            "ppt/presentation.xml",
+            br#"<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="12192000" cy="6858000"/></p:presentation>"#,
+        ),
+        (
+            "ppt/_rels/presentation.xml.rels",
+            br#"<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/></Relationships>"#,
+        ),
+        ("ppt/slides/slide1.xml", slide.as_bytes()),
+    ])
+}
+
+#[test]
+fn docx_word_of_many_characters_is_linear() {
+    // Every character carried a copy of its whole run: a 100,000-character
+    // word copied 10^10 bytes and peaked at 2 GiB, and 10^6 characters
+    // exhausted memory.
+    let word = "x".repeat(200_000);
+    let report = expect_page(
+        "word.docx",
+        &docx_body(&format!("<w:p><w:r><w:t>{word}</w:t></w:r></w:p>")),
+    );
+    assert!(report.page_count > 1);
+}
+
+#[test]
+fn pptx_paragraph_wrapped_to_a_line_per_character_is_cut() {
+    // A 9525-EMU box is narrower than a character, so every character wrapped
+    // onto its own line and became its own text node.
+    let tree = format!(
+        r#"<p:sp><p:nvSpPr><p:cNvPr id="2" name="t"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="9525" cy="9525"/></a:xfrm></p:spPr><p:txBody><a:bodyPr/><a:p><a:r><a:t>{}</a:t></a:r></a:p></p:txBody></p:sp>"#,
+        "x".repeat(200_000)
+    );
+    let report = expect_page("narrow.pptx", &pptx_slide(&tree));
+    assert!(
+        all_warnings(&report)
+            .iter()
+            .any(|warning| warning.contains("wraps to more than 5000 lines")),
+        "{:?}",
+        all_warnings(&report)
+    );
+    assert!(
+        report.pages[0].node_count < 6_000,
+        "{}",
+        report.pages[0].node_count
+    );
+}
+
+#[test]
+fn excalidraw_with_too_many_elements_is_cut() {
+    let elements = vec![r#"{"type":"line","x":1,"y":1,"points":[[0,0],[1,1]]}"#; 200_001];
+    let json = format!(
+        r#"{{"type":"excalidraw","elements":[{}]}}"#,
+        elements.join(",")
+    );
+    let report = expect_page("many.excalidraw", json.as_bytes());
+    assert!(
+        all_warnings(&report)
+            .iter()
+            .any(|warning| warning.contains("only the first 200000 are drawn")),
+        "{:?}",
+        all_warnings(&report)
+    );
+
+    let points = vec!["[0,0]"; 5_000_001].join(",");
+    let json = format!(
+        r#"{{"type":"excalidraw","elements":[{{"type":"freedraw","points":[{points}]}}]}}"#
+    );
+    expect_error(
+        "points.excalidraw",
+        json.as_bytes(),
+        "more than 5000000 points",
+    );
+}
+
+#[test]
+fn dxf_blocks_nested_past_the_recursion_limit_say_so() {
+    let mut blocks = String::new();
+    for level in 0..20 {
+        blocks.push_str(&format!(
+            "0\nBLOCK\n8\n0\n2\nB{level}\n70\n0\n10\n0\n20\n0\n"
+        ));
+        if level < 19 {
+            blocks.push_str(&format!(
+                "0\nINSERT\n8\n0\n2\nB{}\n10\n1\n20\n0\n",
+                level + 1
+            ));
+        }
+        blocks.push_str("0\nLINE\n8\n0\n10\n0\n20\n0\n11\n1\n21\n1\n0\nENDBLK\n");
+    }
+    let dxf = format!(
+        "0\nSECTION\n2\nBLOCKS\n{blocks}0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nINSERT\n8\n0\n2\nB0\n10\n0\n20\n0\n0\nENDSEC\n0\nEOF\n"
+    );
+    let report = expect_page("deep-blocks.dxf", dxf.as_bytes());
+    assert!(
+        all_warnings(&report)
+            .iter()
+            .any(|warning| warning.contains("nested more than 16 levels")),
+        "{:?}",
+        all_warnings(&report)
+    );
+}

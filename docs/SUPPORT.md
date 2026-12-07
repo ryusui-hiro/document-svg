@@ -38,6 +38,14 @@ the hostile inputs they were measured against.
 | Embedded SVG pictures (converted EMF and WMF, draw.io images) | 32,767 user units a side, which rsvg will not draw past | the picture's box is shrunk and its transform scales it back, so the page looks the same; a clipped picture is left as it is |
 | EMF headers (standalone, and pictures in PPTX and XLSX) | bounds no wider than 2^31 device units | error, or a placeholder with a warning inside an Office file |
 | DOCX page size and margins | 14,400 points (200 inches) a side; each margin at most half the page | page with a warning; the values are clamped |
+| PPTX paragraphs (text boxes and table cells) | 5,000 wrapped lines per paragraph | page with a warning; later lines are omitted |
+| Excalidraw | 200,000 elements and 5,000,000 points over all elements | page with a warning; later elements are omitted (an error if the first element alone has too many points) |
+| DXF block nesting | 16 levels of INSERT inside blocks | page with a warning; deeper block contents are omitted |
+
+`scripts/stress-inputs.py` generates very large and very deep DOCX, PPTX,
+XLSX, DXF, GraphML, Excalidraw and SVG files in size steps and records the
+time and peak memory of each conversion, so a reader whose cost grows faster
+than its input shows up as a step that grows faster than the last.
 
 ## PDF
 

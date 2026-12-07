@@ -14,6 +14,12 @@ use crate::ir::{
     IDENTITY, LineCap, LineJoin, Node, Page, Paint, SourceMeta, Stroke, TextAnchor, TextRun,
 };
 
+/// Elements drawn from one file. Each is a node in a single page, so the
+/// page grows with them; past this the drawing is cut with a warning.
+const MAX_EXCALIDRAW_ELEMENTS: usize = 200_000;
+/// Points over every line, arrow and freehand stroke, for the same reason.
+const MAX_EXCALIDRAW_POINTS: usize = 5_000_000;
+
 fn default_stroke() -> String {
     "#1e1e1e".into()
 }
@@ -80,11 +86,36 @@ pub(crate) fn convert(
     let doc: ExcalidrawDoc = serde_json::from_str(&text)
         .map_err(|e| Error::InvalidInput(format!("failed to parse excalidraw JSON: {e}")))?;
 
-    let active_elements: Vec<&ExcalidrawElement> = doc
+    let mut active_elements: Vec<&ExcalidrawElement> = doc
         .elements
         .iter()
         .filter(|e| !e.is_deleted && e.element_type != "selection")
         .collect();
+
+    let mut limits = Vec::new();
+    if active_elements.len() > MAX_EXCALIDRAW_ELEMENTS {
+        limits.push(format!(
+            "excalidraw has {} elements; only the first {MAX_EXCALIDRAW_ELEMENTS} are drawn",
+            active_elements.len()
+        ));
+        active_elements.truncate(MAX_EXCALIDRAW_ELEMENTS);
+    }
+    let mut points = 0usize;
+    if let Some(over) = active_elements.iter().position(|element| {
+        points = points.saturating_add(element.points.as_ref().map_or(0, Vec::len));
+        points > MAX_EXCALIDRAW_POINTS
+    }) {
+        if over == 0 {
+            return Err(Error::LimitExceeded(format!(
+                "excalidraw element has more than {MAX_EXCALIDRAW_POINTS} points"
+            )));
+        }
+        limits.push(format!(
+            "excalidraw elements carry more than {MAX_EXCALIDRAW_POINTS} points; elements from number {} on are omitted",
+            over + 1
+        ));
+        active_elements.truncate(over);
+    }
 
     if active_elements.is_empty() {
         return Err(Error::InvalidInput(
@@ -124,6 +155,9 @@ pub(crate) fn convert(
     let height = ((max_y - min_y) + margin * 2.0).max(150.0);
 
     let mut page = Page::new(1, width, height, "excalidraw");
+    for warning in limits {
+        page.warn(warning);
+    }
 
     for (idx, el) in active_elements.iter().enumerate() {
         let node_id = if el.id.is_empty() {
