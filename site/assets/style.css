@@ -24,8 +24,9 @@
   font-synthesis: none;
 }
 
+/* Dark follows the system unless the theme switch chose one: <html data-theme="light|dark">. */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #0f1115;
     --bg-alt: #15181f;
     --bg-card: #171a21;
@@ -46,6 +47,28 @@
     --caution: #ff7f7f;
   }
 }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0f1115;
+  --bg-alt: #15181f;
+  --bg-card: #171a21;
+  --fg: #e7e9ee;
+  --fg-muted: #9aa1b1;
+  --border: #262b36;
+  --accent: #7f9bff;
+  --accent-fg: #0f1115;
+  --tier-a: #4fd08a;
+  --tier-b: #e0b23a;
+  --tier-c: #ea7a7a;
+  --code-bg: #05070a;
+  --code-fg: #e6e8ee;
+  --note: #6ea8ff;
+  --tip: #4fd08a;
+  --important: #b79cff;
+  --warning: #e8b53e;
+  --caution: #ff7f7f;
+}
+:root[data-theme="light"] { color-scheme: light; }
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -440,11 +463,6 @@ table.formats .cat-heading td {
 .trace-zoom.is-raster .zoom-frame img { image-rendering: pixelated; }
 .trace-zoom figcaption { padding: 0.45rem 0.75rem; }
 .trace-command { margin-top: 1.5rem; }
-.trace-note {
-  color: var(--fg-muted);
-  font-size: 0.9rem;
-  max-width: 72ch;
-}
 
 /* --- module usage --- */
 .usage-tabs {
@@ -468,7 +486,7 @@ table.formats .cat-heading td {
   color: var(--bg);
   border-color: var(--fg);
 }
-.usage-panel { display: grid; gap: 1rem; }
+.usage-panel { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); }
 .usage-panel[hidden] { display: none; }
 .usage-snippet {
   border: 1px solid var(--border);
@@ -661,14 +679,8 @@ footer {
 .contract-list li::before { content: counter(rule) ". "; font-weight: 700; color: var(--fg); }
 
 /* --- formats page --- */
-.how-box {
-  background: var(--bg-alt);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 1.1rem 1.3rem 1.2rem;
-  margin-bottom: 1.5rem;
-}
-.how-box h2 { font-size: 1.05rem; margin: 0 0 0.4rem; }
+/* "How to read the table" is a note callout; .how-box only lays out what is inside it. */
+.callout:has(> .how-box) { margin: 0 0 1.5rem; padding: 0.9rem 1.2rem 1.1rem; }
 .how-box h3 { font-size: 0.9rem; margin: 1rem 0 0.6rem; }
 .how-box ul { margin: 0; padding-left: 1.2rem; }
 .how-box li { margin: 0.25rem 0; font-size: 0.92rem; }
@@ -707,7 +719,7 @@ footer {
 .format-group .table-scroll { margin-top: 0.4rem; }
 
 @media (max-width: 860px) {
-  .page-grid { grid-template-columns: minmax(0, 1fr); gap: 0.5rem; padding-top: 1.25rem; }
+  .page-grid { grid-template-columns: minmax(0, 1fr); gap: 1.1rem; padding-top: 1.25rem; }
   .sidenav {
     position: static;
     max-height: none;
@@ -1075,6 +1087,7 @@ body[data-page="docs"] #site-footer,
 }
 .callout .callout-title:lang(en) { text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.78rem; }
 .callout .callout-title svg { flex: none; }
+.callout .callout-title.is-named { text-transform: none; letter-spacing: 0; font-size: 0.98rem; }
 .callout .code-block { margin: 0.6rem 0; }
 
 /* --- tabbed examples: <!-- tabs --> in the Markdown --- */
@@ -1180,3 +1193,114 @@ table.formats.matrix tfoot th, table.formats.matrix tfoot td {
 /* On a phone a diagram keeps a readable size and scrolls sideways. */
 .guide p:has(> img[src*="assets/diagrams/"]) { overflow-x: auto; }
 @media (max-width: 720px) { .guide img[src*="assets/diagrams/"] { width: 680px; max-width: none; } }
+
+/* --- one look for code on every page: never wrapped, scrolled sideways --- */
+.code-block pre, .usage-snippet .code-block pre, .step-card .code-block pre, .info-card .code-block pre {
+  white-space: pre;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+.usage-snippet .code-block, .step-card .code-block, .info-card .code-block { margin: 0.5rem 0 0; }
+.step-card .code-block pre, .info-card .code-block pre { font-size: 0.82rem; }
+/* Code in a table wraps only where the builder put <wbr>: after ::, /, _ and . */
+table.formats code { overflow-wrap: normal; word-break: normal; }
+.guide table.formats :not(pre) > code { overflow-wrap: normal; }
+
+/* --- tables on a phone: each row becomes a card, each cell labelled with its column --- */
+@media (max-width: 640px) {
+  .table-scroll:has(> table.stack) { overflow-x: visible; }
+  table.formats.stack { min-width: 0; }
+  table.formats.stack thead {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+  }
+  table.formats.stack, table.formats.stack tbody, table.formats.stack tr, table.formats.stack td { display: block; width: 100%; }
+  table.formats.stack tr { padding: 0.7rem 0.9rem; border-bottom: 1px solid var(--border); }
+  table.formats.stack tbody tr:last-child { border-bottom: none; }
+  table.formats.stack td { position: relative; padding: 0.18rem 0 0.18rem calc(34% + 0.6rem); border: none; min-height: 1.6rem; }
+  table.formats.stack td::before {
+    content: attr(data-label);
+    position: absolute; left: 0; top: 0.18rem; width: 34%;
+    color: var(--fg-muted); font-size: 0.72rem; letter-spacing: 0.04em; text-transform: uppercase; padding-top: 0.2rem;
+    line-height: 1.35;
+  }
+  table.formats.stack td:first-child { padding: 0 0 0.35rem; font-weight: 600; min-height: 0; }
+  table.formats.stack td:first-child::before { content: none; }
+  /* A URL or a long name breaks only when nothing else fits the card. */
+  table.formats.stack td, table.formats.stack td code { overflow-wrap: break-word; }
+  .guide table.formats.stack tbody tr:hover td { background: none; }
+}
+
+/* --- top bar tools: search and the theme switch --- */
+.top-tools { display: flex; align-items: center; gap: 0.4rem; }
+.top-tools button {
+  display: inline-flex; align-items: center; gap: 0.4rem;
+  font: inherit; font-size: 0.85rem; color: var(--fg-muted);
+  background: var(--bg-alt); border: 1px solid var(--border); border-radius: 999px;
+  padding: 0.32rem 0.7rem; cursor: pointer;
+}
+.top-tools button[hidden] { display: none; }
+.top-tools button:hover, .top-tools button:focus-visible { color: var(--fg); border-color: var(--fg-muted); }
+.top-tools kbd {
+  font: inherit; font-size: 0.72rem; line-height: 1; padding: 0.15rem 0.35rem;
+  border: 1px solid var(--border); border-radius: 4px; background: var(--bg);
+}
+.theme-toggle { padding: 0.32rem 0.45rem !important; }
+.theme-toggle .sun { display: none; }
+.theme-toggle[aria-pressed="true"] .sun { display: inline; }
+.theme-toggle[aria-pressed="true"] .moon { display: none; }
+@media (max-width: 720px) {
+  .top-tools { order: 1; margin-left: auto; }
+  .topnav { order: 2; width: 100%; margin-left: 0; }
+  .langswitch { order: 3; }
+  .top-tools .search-label, .top-tools kbd { display: none; }
+  .top-tools button { padding: 0.4rem 0.55rem; }
+}
+
+/* --- search dialog --- */
+.search-dialog {
+  width: min(680px, calc(100vw - 1.5rem)); max-height: min(78vh, 720px);
+  margin: 9vh auto auto; padding: 0;
+  color: var(--fg); background: var(--bg-card);
+  border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.28);
+}
+.search-dialog[open] { display: flex; flex-direction: column; }
+.search-dialog::backdrop { background: rgba(10, 12, 16, 0.45); }
+.search-dialog form { display: flex; align-items: center; gap: 0.6rem; padding: 0.75rem 1rem; border-bottom: 1px solid var(--border); }
+.search-dialog form svg { color: var(--fg-muted); flex: none; }
+.search-dialog input {
+  flex: 1; min-width: 0; font: inherit; font-size: 1.05rem; color: var(--fg);
+  background: transparent; border: none; outline: none; padding: 0.3rem 0;
+}
+.search-dialog form button {
+  font: inherit; font-size: 0.78rem; color: var(--fg-muted); background: var(--bg-alt);
+  border: 1px solid var(--border); border-radius: 6px; padding: 0.2rem 0.5rem; cursor: pointer;
+}
+.search-status { margin: 0; padding: 0.55rem 1rem 0.2rem; font-size: 0.8rem; color: var(--fg-muted); }
+.search-results { list-style: none; margin: 0; padding: 0.3rem 0.5rem 0.7rem; overflow-y: auto; }
+.search-results a {
+  display: block; padding: 0.55rem 0.7rem; border-radius: 8px; text-decoration: none; color: var(--fg);
+}
+.search-results a:hover, .search-results a:focus-visible { background: var(--bg-alt); outline: 2px solid var(--accent); outline-offset: -2px; }
+.search-results .sr-where { display: block; font-weight: 600; font-size: 0.93rem; }
+.search-results .sr-where small { font-weight: 400; color: var(--fg-muted); }
+.search-results .sr-text { display: block; margin-top: 0.15rem; font-size: 0.84rem; color: var(--fg-muted); line-height: 1.5; }
+.search-results mark { background: color-mix(in srgb, var(--accent) 22%, transparent); color: inherit; border-radius: 3px; padding: 0 0.1em; }
+
+/* --- home: "On this page" as one row of links under the numbers --- */
+.page-jump { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.5rem; margin-top: 1.4rem; margin-bottom: 0.5rem; }
+.page-jump-label { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-muted); margin-right: 0.3rem; }
+.page-jump a {
+  font-size: 0.85rem; text-decoration: none; color: var(--fg);
+  border: 1px solid var(--border); border-radius: 999px; padding: 0.25rem 0.75rem; background: var(--bg-alt);
+}
+.page-jump a:hover, .page-jump a:focus-visible { border-color: var(--accent); color: var(--accent); }
+
+/* A code block scrolls inside its card instead of widening the page. */
+.usage, .usage-panel, .usage-snippet, .step-card, .info-card, .info-grid > *, .step-grid > * { min-width: 0; }
+.code-block { max-width: 100%; }
+@media (max-width: 720px) {
+  .page-jump { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-bottom: 1.25rem; padding-bottom: 0.2rem; }
+  .page-jump::-webkit-scrollbar { display: none; }
+  .page-jump a, .page-jump-label { flex: none; white-space: nowrap; }
+}

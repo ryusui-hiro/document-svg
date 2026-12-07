@@ -23,6 +23,7 @@
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="google-site-verification" content="sye-NAawOjxnr-8EcugowaQyv_USJT87rgJIHBKPo3w" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='20' fill='%233454d1'/%3E%3Ctext x='50' y='62' font-size='46' text-anchor='middle' fill='white' font-family='sans-serif'%3ES%3C/text%3E%3C/svg%3E" />
+<script>try{var t=localStorage.getItem("docsvg-theme");if(t==="dark"||t==="light")document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="stylesheet" href="../assets/style.css" />
 <link rel="alternate" type="text/plain" href="../llms.txt" title="llms.txt" />
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "document-svg", "item": "https://ryusui-hiro.github.io/document-svg/zh/"}, {"@type": "ListItem", "position": 2, "name": "文档", "item": "https://ryusui-hiro.github.io/document-svg/zh/quickstart.html"}]}</script>
@@ -34,6 +35,7 @@
 <div class="topbar-inner">
 <a class="brand plain" href="index.html">document-svg</a>
 <nav class="topnav" aria-label="首页"><a href="use-cases.html">能做什么</a><a href="examples.html">实践示例</a><a href="samples.html">示例</a><a href="docs.html" aria-current="page">文档</a><a href="formats.html">支持格式</a><a href="https://github.com/ryusui-hiro/document-svg" rel="noopener">GitHub</a></nav>
+<div class="top-tools"><button type="button" class="search-open" hidden aria-haspopup="dialog" data-index="../assets/search/zh.json" data-placeholder="搜索本站" data-empty="没有与“{q}”匹配的页面。" data-count="{n} 条结果" data-close="关闭" data-shortcut="按 / 键搜索" aria-label="搜索" aria-keyshortcuts="/" title="按 / 键搜索"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.75"/><path d="m10.5 10.5 3.75 3.75"/></svg><span class="search-label">搜索</span><kbd>/</kbd></button><button type="button" class="theme-toggle" hidden aria-pressed="false" aria-label="深色模式" title="深色模式"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path class="moon" d="M13.25 9.6A5.5 5.5 0 0 1 6.4 2.75a5.5 5.5 0 1 0 6.85 6.85z"/><g class="sun"><circle cx="8" cy="8" r="3"/><path d="M8 1.25v1.5M8 13.25v1.5M1.25 8h1.5M13.25 8h1.5M3.2 3.2l1.06 1.06M11.74 11.74l1.06 1.06M3.2 12.8l1.06-1.06M11.74 4.26l1.06-1.06"/></g></svg></button></div>
 <div class="langswitch" role="group" aria-label="Language"><a href="../quickstart.html" hreflang="en" lang="en" data-lang="en">EN</a><a href="../ja/quickstart.html" hreflang="ja" lang="ja" data-lang="ja">日本語</a><a href="../zh/quickstart.html" hreflang="zh-Hans" lang="zh-Hans" data-lang="zh" aria-current="true">中文</a></div>
 </div>
 </header>
@@ -84,7 +86,7 @@ report = <span class="hl-f">convert</span>(<span class="hl-s">&quot;slides.pptx&
   <span class="hl-p">&quot;warnings&quot;</span>: []
 }</code></pre></div>
 <p>最重要的字段：</p>
-<div class="table-scroll"><table class="formats ref-table"><thead><tr><th>字段</th><th>含义</th></tr></thead><tbody><tr><td><code>page_count</code></td><td>写出了多少页。</td></tr><tr><td><code>pages[].width_points</code>、<code>height_points</code></td><td>页面尺寸，单位为点（1/72 英寸）。720 × 405 是 16:9 的幻灯片。</td></tr><tr><td><code>pages[].warnings</code></td><td>该页上无法精确绘制的内容，例如被简化的效果或缺失的字体。</td></tr><tr><td><code>warnings</code></td><td>针对整个文档的同类信息。</td></tr></tbody></table></div>
+<div class="table-scroll"><table class="formats ref-table stack"><thead><tr><th>字段</th><th>含义</th></tr></thead><tbody><tr><td data-label="字段"><code>page_<wbr>count</code></td><td data-label="含义">写出了多少页。</td></tr><tr><td data-label="字段"><code>pages[].<wbr>width_<wbr>points</code>、<code>height_<wbr>points</code></td><td data-label="含义">页面尺寸，单位为点（1/72 英寸）。720 × 405 是 16:9 的幻灯片。</td></tr><tr><td data-label="字段"><code>pages[].<wbr>warnings</code></td><td data-label="含义">该页上无法精确绘制的内容，例如被简化的效果或缺失的字体。</td></tr><tr><td data-label="字段"><code>warnings</code></td><td data-label="含义">针对整个文档的同类信息。</td></tr></tbody></table></div>
 <p><code>warnings</code> 列表为空，表示 document-svg 不知道有任何需要近似处理的内容。这并不保证与原件逐像素一致：参见<a href="concepts.html#warnings">概念</a>。</p>
 <h2 id="preview">不写文件直接转换</h2>
 <p>在应用中，你通常需要的是 SVG 文本，而不是文件。<code>preview()</code> 在内存中返回所有页面，不在磁盘上留下任何内容：</p>

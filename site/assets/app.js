@@ -273,3 +273,183 @@
     });
   }
 })();
+
+// --- theme switch: follows the system until chosen, then remembered ---------
+(function () {
+  var button = document.querySelector(".theme-toggle");
+  if (!button) return;
+  var root = document.documentElement;
+  var system = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+  var isDark = function () {
+    return root.dataset.theme ? root.dataset.theme === "dark" : !!(system && system.matches);
+  };
+  var show = function () { button.setAttribute("aria-pressed", isDark() ? "true" : "false"); };
+  button.hidden = false;
+  show();
+  button.addEventListener("click", function () {
+    var next = isDark() ? "light" : "dark";
+    root.dataset.theme = next;
+    try { localStorage.setItem("docsvg-theme", next); } catch (err) { /* private mode: this page only */ }
+    show();
+  });
+  if (system && system.addEventListener) system.addEventListener("change", show);
+})();
+
+// --- site search: an index built with the site, loaded on first use ---------
+(function () {
+  var opener = document.querySelector(".search-open");
+  if (!opener || !window.fetch || typeof HTMLDialogElement !== "function") return;
+  var t = opener.dataset;
+  var entries = null, loading = null, dialog, input, status, list;
+  var norm = function (text) { return (text || "").normalize("NFKC").toLowerCase(); };
+  var escape = function (text) {
+    return text.replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; });
+  };
+
+  function load() {
+    if (!loading) {
+      loading = fetch(t.index).then(function (r) { return r.json(); }).then(function (data) {
+        entries = data.entries.map(function (x) {
+          return { page: x[0], section: x[1], href: x[2], text: x[3],
+                   head: norm(x[0] + " " + x[1]), body: norm(x[3]) };
+        });
+      });
+    }
+    return loading;
+  }
+
+  var whole = function (text, word) {
+    // A Latin word counts as whole when no letter or digit touches it; CJK has no spaces to check.
+    if (!/^[a-z0-9_-]+$/.test(word)) return false;
+    return new RegExp("(^|[^a-z0-9])" + word.replace(/[-]/g, "\\-") + "($|[^a-z0-9])").test(text);
+  };
+
+  // Every word must appear; the page and section titles count most, a whole word in them more.
+  // One format's row ranks below a guide section unless the query looks like an extension.
+  function rank(query) {
+    var words = norm(query).split(/\s+/).filter(Boolean);
+    if (!words.length) return [];
+    var extension = words.some(function (w) { return w.charAt(0) === "."; });
+    var found = [];
+    entries.forEach(function (x, order) {
+      var score = 0;
+      for (var i = 0; i < words.length; i++) {
+        var w = words[i], inHead = x.head.indexOf(w) >= 0, inBody = x.body.indexOf(w) >= 0;
+        if (!inHead && !inBody) return;
+        score += (inHead ? 10 : 0) + (inHead && whole(x.head, w) ? 5 : 0) + (inBody ? 1 : 0) +
+          (norm(x.section) === w ? 20 : 0);
+      }
+      if (!extension && x.href.indexOf("?q=") >= 0) score -= 3;
+      found.push({ x: x, score: score, order: order });
+    });
+    found.sort(function (a, b) { return b.score - a.score || a.order - b.order; });
+    return found.map(function (f) { return f.x; });
+  }
+
+  function mark(text, words) {
+    var lower = norm(text), out = "", pos = 0;
+    // NFKC can change lengths; only highlight when the folded text still lines up.
+    if (lower.length !== text.length) return escape(text);
+    var spans = [];
+    words.forEach(function (w) {
+      for (var at = lower.indexOf(w); at >= 0; at = lower.indexOf(w, at + w.length)) spans.push([at, at + w.length]);
+    });
+    spans.sort(function (a, b) { return a[0] - b[0]; });
+    spans.forEach(function (s) {
+      if (s[0] < pos) return;
+      out += escape(text.slice(pos, s[0])) + "<mark>" + escape(text.slice(s[0], s[1])) + "</mark>";
+      pos = s[1];
+    });
+    return out + escape(text.slice(pos));
+  }
+
+  function snippet(text, words) {
+    var lower = norm(text), at = -1;
+    words.some(function (w) { at = lower.indexOf(w); return at >= 0; });
+    var start = Math.max(0, at < 0 ? 0 : at - 50);
+    var cut = text.slice(start, start + 170);
+    return (start > 0 ? "…" : "") + mark(cut, words) + (start + 170 < text.length ? "…" : "");
+  }
+
+  function render() {
+    var query = input.value.trim();
+    var words = norm(query).split(/\s+/).filter(Boolean);
+    if (!entries) { status.textContent = ""; list.innerHTML = ""; return; }
+    if (!words.length) { status.textContent = t.shortcut; list.innerHTML = ""; return; }
+    var results = rank(query);
+    status.textContent = results.length ? t.count.replace("{n}", results.length) : t.empty.replace("{q}", query);
+    list.innerHTML = results.slice(0, 40).map(function (x) {
+      var where = x.section ? mark(x.section, words) + " <small>— " + escape(x.page) + "</small>" : mark(x.page, words);
+      return '<li><a href="' + escape(x.href) + '"><span class="sr-where">' + where + '</span><span class="sr-text">' +
+        snippet(x.text, words) + "</span></a></li>";
+    }).join("");
+  }
+
+  function build() {
+    dialog = document.createElement("dialog");
+    dialog.className = "search-dialog";
+    dialog.setAttribute("aria-label", opener.textContent.replace("/", "").trim());
+    dialog.innerHTML = '<form method="dialog" role="search">' + opener.querySelector("svg").outerHTML +
+      '<input type="search" autocomplete="off" spellcheck="false" />' +
+      '<button type="button" class="search-close"></button></form>' +
+      '<p class="search-status" aria-live="polite"></p><ol class="search-results"></ol>';
+    input = dialog.querySelector("input");
+    input.placeholder = t.placeholder;
+    input.setAttribute("aria-label", t.placeholder);
+    var close = dialog.querySelector(".search-close");
+    close.textContent = t.close;
+    close.addEventListener("click", function () { dialog.close(); });
+    status = dialog.querySelector(".search-status");
+    list = dialog.querySelector(".search-results");
+    input.addEventListener("input", render);
+    // A search box clears itself on the first Escape; here Escape always closes the dialog.
+    input.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape") { ev.preventDefault(); dialog.close(); }
+    });
+    dialog.querySelector("form").addEventListener("submit", function (ev) {
+      // Enter opens the first result.
+      var first = list.querySelector("a");
+      ev.preventDefault();
+      if (first) first.click();
+    });
+    dialog.addEventListener("keydown", function (ev) {
+      if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp") return;
+      var links = Array.prototype.slice.call(list.querySelectorAll("a"));
+      if (!links.length) return;
+      var at = links.indexOf(document.activeElement);
+      ev.preventDefault();
+      if (ev.key === "ArrowDown") (links[at + 1] || links[0]).focus();
+      else if (at <= 0) input.focus();
+      else links[at - 1].focus();
+    });
+    list.addEventListener("click", function (ev) {
+      var link = ev.target.closest("a");
+      if (!link) return;
+      // A result on this page only moves the page; close the dialog so it can be seen.
+      var url = new URL(link.href, location.href);
+      if (url.pathname === location.pathname) dialog.close();
+    });
+    dialog.addEventListener("click", function (ev) { if (ev.target === dialog) dialog.close(); });
+    document.body.appendChild(dialog);
+  }
+
+  function open() {
+    if (!dialog) build();
+    if (!dialog.open) dialog.showModal();
+    input.focus();
+    input.select();
+    status.textContent = entries ? t.shortcut : "…";
+    load().then(render, function () { status.textContent = t.empty.replace("{q}", input.value); });
+  }
+
+  opener.hidden = false;
+  opener.addEventListener("click", open);
+  document.addEventListener("keydown", function (ev) {
+    var typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) || document.activeElement.isContentEditable;
+    if ((ev.key === "/" && !typing && !ev.metaKey && !ev.ctrlKey && !ev.altKey) ||
+        (ev.key.toLowerCase() === "k" && (ev.metaKey || ev.ctrlKey))) {
+      ev.preventDefault();
+      open();
+    }
+  });
+})();

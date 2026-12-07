@@ -389,3 +389,68 @@ def test_formats_page_has_a_summary_matrix_and_field_filters():
                                                        str(sum(1 for i in items if i["reverse"]))], (lang, cells)
         chips = re.findall(r'<button type="button" data-category="([^"]*)" aria-pressed="(true|false)">', html)
         assert chips == [("", "true")] + [(c["id"], "false") for c in categories], lang
+
+
+def test_search_index_covers_every_page_and_links_resolve():
+    from urllib.parse import unquote
+    formats_total = sum(len(c["items"]) for c in FORMATS["categories"])
+    for lang in LANGS:
+        folder = SITE / build.LANG_DIRS[lang]
+        index = json.loads((SITE / f"assets/search/{lang}.json").read_text(encoding="utf-8"))
+        assert index["lang"] == lang
+        entries = index["entries"]
+        assert all(len(x) == 4 and all(isinstance(v, str) for v in x) for x in entries)
+        pages = {x[2].split("#")[0].split("?")[0] for x in entries}
+        expected = {f for _, f in build.PAGES} | set(build.GUIDE_FILES.values())
+        assert pages == expected, (lang, expected ^ pages)
+        for _, _, link, _ in entries:
+            page, _, anchor = link.partition("#")
+            if "?" in page:
+                page, _, query = page.partition("?")
+                assert page == "formats.html" and query.startswith("q=") and unquote(query[2:]), link
+            if anchor:
+                assert f'id="{anchor}"' in (folder / page).read_text(encoding="utf-8"), (lang, link)
+        assert sum(1 for x in entries if "?q=" in x[2]) == formats_total
+        # Navigation is not indexed: the sidebar's group labels never become text of a guide section.
+        internals = [x for x in entries if x[2] == "internals.html#map"]
+        assert internals and "src/convert.rs" in internals[0][3], lang
+        assert not any(build.GUIDE_GROUP_LABELS[lang]["develop"] in x[3] for x in entries if x[2] == "internals.html#before")
+
+
+def test_every_page_has_search_a_theme_switch_and_no_theme_flash():
+    for path in HTML_FILES:
+        html = path.read_text(encoding="utf-8")
+        head = html.split("</head>", 1)[0]
+        assert build.THEME_SCRIPT in head and head.index(build.THEME_SCRIPT) < head.index("assets/style.css"), path
+        assert 'class="theme-toggle" hidden aria-pressed="false"' in html, path
+        lang = html.split('data-lang="', 1)[1].split('"', 1)[0]
+        assert f'class="search-open" hidden aria-haspopup="dialog" data-index="' in html, path
+        target = html.split('data-index="', 1)[1].split('"', 1)[0]
+        assert (path.parent / target).resolve() == (SITE / f"assets/search/{lang}.json").resolve(), path
+
+
+def test_code_callouts_and_tables_look_the_same_on_every_page():
+    import re
+    for path in HTML_FILES:
+        html = path.read_text(encoding="utf-8")
+        main = html.split('<main id="main"', 1)[1].split("</main>", 1)[0]
+        # Every code block, guide or not, is the highlighted block with the language and a copy button.
+        assert main.count("<pre") == main.count('<div class="code-block">'), path
+        # Notes outside the guides are the same callouts: no box of their own.
+        assert "trace-note" not in main, path
+        assert main.count('<div class="how-box">') == len(re.findall(
+            r'<div class="callout callout-note" role="note"><p class="callout-title is-named">.*?</p><div class="how-box">',
+            main)), path
+        # On a phone a stacked table labels each cell with its column.
+        for table in re.findall(r'<table class="[^"]*\bstack\b[^"]*">(.*?)</table>', main, re.S):
+            cells = re.findall(r"<td(?: [^>]*)?>", table)
+            assert cells and all("data-label=" in c for c in cells), path
+
+
+def test_home_lists_its_sections():
+    import re
+    for lang in LANGS:
+        html = (SITE / build.LANG_DIRS[lang] / "index.html").read_text(encoding="utf-8")
+        jump = html.split('<nav class="wrap page-jump"', 1)[1].split("</nav>", 1)[0]
+        targets = re.findall(r'<a href="#([^"]+)">', jump)
+        assert len(targets) == 8 and all(f'<section id="{t}"' in html for t in targets), (lang, targets)

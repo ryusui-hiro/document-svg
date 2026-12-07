@@ -23,6 +23,7 @@
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="google-site-verification" content="sye-NAawOjxnr-8EcugowaQyv_USJT87rgJIHBKPo3w" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='20' fill='%233454d1'/%3E%3Ctext x='50' y='62' font-size='46' text-anchor='middle' fill='white' font-family='sans-serif'%3ES%3C/text%3E%3C/svg%3E" />
+<script>try{var t=localStorage.getItem("docsvg-theme");if(t==="dark"||t==="light")document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="stylesheet" href="../assets/style.css" />
 <link rel="alternate" type="text/plain" href="../llms.txt" title="llms.txt" />
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "document-svg", "item": "https://ryusui-hiro.github.io/document-svg/zh/"}, {"@type": "ListItem", "position": 2, "name": "文档", "item": "https://ryusui-hiro.github.io/document-svg/zh/guide-images.html"}]}</script>
@@ -34,6 +35,7 @@
 <div class="topbar-inner">
 <a class="brand plain" href="index.html">document-svg</a>
 <nav class="topnav" aria-label="首页"><a href="use-cases.html">能做什么</a><a href="examples.html">实践示例</a><a href="samples.html">示例</a><a href="docs.html" aria-current="page">文档</a><a href="formats.html">支持格式</a><a href="https://github.com/ryusui-hiro/document-svg" rel="noopener">GitHub</a></nav>
+<div class="top-tools"><button type="button" class="search-open" hidden aria-haspopup="dialog" data-index="../assets/search/zh.json" data-placeholder="搜索本站" data-empty="没有与“{q}”匹配的页面。" data-count="{n} 条结果" data-close="关闭" data-shortcut="按 / 键搜索" aria-label="搜索" aria-keyshortcuts="/" title="按 / 键搜索"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.75"/><path d="m10.5 10.5 3.75 3.75"/></svg><span class="search-label">搜索</span><kbd>/</kbd></button><button type="button" class="theme-toggle" hidden aria-pressed="false" aria-label="深色模式" title="深色模式"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path class="moon" d="M13.25 9.6A5.5 5.5 0 0 1 6.4 2.75a5.5 5.5 0 1 0 6.85 6.85z"/><g class="sun"><circle cx="8" cy="8" r="3"/><path d="M8 1.25v1.5M8 13.25v1.5M1.25 8h1.5M13.25 8h1.5M3.2 3.2l1.06 1.06M11.74 11.74l1.06 1.06M3.2 12.8l1.06-1.06M11.74 4.26l1.06-1.06"/></g></svg></button></div>
 <div class="langswitch" role="group" aria-label="Language"><a href="../guide-images.html" hreflang="en" lang="en" data-lang="en">EN</a><a href="../ja/guide-images.html" hreflang="ja" lang="ja" data-lang="ja">日本語</a><a href="../zh/guide-images.html" hreflang="zh-Hans" lang="zh-Hans" data-lang="zh" aria-current="true">中文</a></div>
 </div>
 </header>
@@ -48,7 +50,7 @@
 <p>黑白图像（只有两种颜色）会逐像素描摹为精确的矩形。其他所有图像都经过下面介绍的色调描摹器处理。</p>
 <h2 id="tones">选择灰度级数</h2>
 <p><code>--raster-tones N</code>（1 到 16，默认 8）设置图像保留多少个灰度级，包括黑色。</p>
-<div class="table-scroll"><table class="formats ref-table"><thead><tr><th>级数</th><th>适用于</th><th>典型大小</th></tr></thead><tbody><tr><td><code>1</code></td><td>标志、签名、印章、扫描文字、线稿：在比中灰更暗的区域周围画一条黑色轮廓</td><td>最小</td></tr><tr><td><code>2</code>–<code>4</code></td><td>漫画、带少量平涂色调的图表、海报</td><td>小</td></tr><tr><td><code>8</code></td><td>插图、带阴影的绘图、文档照片</td><td>中</td></tr><tr><td><code>12</code>–<code>16</code></td><td>会出现色带的平滑阴影</td><td>最大</td></tr></tbody></table></div>
+<div class="table-scroll"><table class="formats ref-table stack"><thead><tr><th>级数</th><th>适用于</th><th>典型大小</th></tr></thead><tbody><tr><td data-label="级数"><code>1</code></td><td data-label="适用于">标志、签名、印章、扫描文字、线稿：在比中灰更暗的区域周围画一条黑色轮廓</td><td data-label="典型大小">最小</td></tr><tr><td data-label="级数"><code>2</code>–<code>4</code></td><td data-label="适用于">漫画、带少量平涂色调的图表、海报</td><td data-label="典型大小">小</td></tr><tr><td data-label="级数"><code>8</code></td><td data-label="适用于">插图、带阴影的绘图、文档照片</td><td data-label="典型大小">中</td></tr><tr><td data-label="级数"><code>12</code>–<code>16</code></td><td data-label="适用于">会出现色带的平滑阴影</td><td data-label="典型大小">最大</td></tr></tbody></table></div>
 <p>每一级是一个叠放的图层，因此文件大小大致随级数增长。</p>
 <h2 id="fidelity">选择贴近原图的程度</h2>
 <p><code>--raster-fidelity high</code> 保留每个细小斑点，并在更细的网格上以两倍以上的紧密度拟合轮廓。它与原图的接近程度约高 1–2 dB，文件约大三分之二。默认值 <code>standard</code> 会去掉小到看不见的斑点，更适合 Web。</p>
@@ -62,7 +64,7 @@
 <span class="hl-f">docsvg</span> transform out/logo/page-0001.svg <span class="hl-o">--output</span> logo-brand.svg <span class="hl-o">--monochrome</span> <span class="hl-s">&quot;#3454d1&quot;</span> <span class="hl-o">--responsive</span></code></pre></div>
 <h2 id="tiles">已在内存中的图像（Rust）</h2>
 <p>Rust 函数 <code>vectorize::vectorize_tones_with_options</code> 无需文件即可描摹灰度像素，并提供另外四项控制：</p>
-<div class="table-scroll"><table class="formats ref-table"><thead><tr><th>选项</th><th>作用</th></tr></thead><tbody><tr><td><code>thresholds: Some(vec![96.0, 160.0])</code></td><td>由你指定一级结束、下一级开始的灰度值，而不是根据图像拟合。所有必须一致的图像（或分块）请使用相同的值。</td></tr><tr><td><code>tile: Some(TraceTile::new(x, y, w, h))</code></td><td>描摹大图像中的一个分块。描摹器会读取分块周围的一圈边距，因此相邻分块能无缝衔接。</td></tr><tr><td><code>uniform_units: true</code></td><td>用同一网格、同一形式写出所有路径，使读取路径的程序永远不必处理两种坐标单位。</td></tr><tr><td><code>measure_accuracy: true</code></td><td>返回轮廓贴合图像的程度：绘制到错误灰度级的像素比例，以及每一级的重叠度（IoU）。</td></tr></tbody></table></div>
+<div class="table-scroll"><table class="formats ref-table stack"><thead><tr><th>选项</th><th>作用</th></tr></thead><tbody><tr><td data-label="选项"><code>thresholds: Some(vec![96.<wbr>0, 160.<wbr>0])</code></td><td data-label="作用">由你指定一级结束、下一级开始的灰度值，而不是根据图像拟合。所有必须一致的图像（或分块）请使用相同的值。</td></tr><tr><td data-label="选项"><code>tile: Some(TraceTile::<wbr>new(x, y, w, h))</code></td><td data-label="作用">描摹大图像中的一个分块。描摹器会读取分块周围的一圈边距，因此相邻分块能无缝衔接。</td></tr><tr><td data-label="选项"><code>uniform_<wbr>units: true</code></td><td data-label="作用">用同一网格、同一形式写出所有路径，使读取路径的程序永远不必处理两种坐标单位。</td></tr><tr><td data-label="选项"><code>measure_<wbr>accuracy: true</code></td><td data-label="作用">返回轮廓贴合图像的程度：绘制到错误灰度级的像素比例，以及每一级的重叠度（IoU）。</td></tr></tbody></table></div>
 <p>完整示例参见 <a href="guide-rust.html#vectorize">Rust</a>。</p>
 <h2 id="expect">预期结果</h2>
 <ul class="bullets"><li>轮廓是平滑曲线，而不是像素台阶，因此放大后边缘依然整洁。在 standard 精度下，非常细的噪点和半色调网点可能被合并或去掉。</li><li>彩色照片输出为灰度。对于必须完全一致的彩色图片，请保留原图；SVG 可以用 <code>&lt;image&gt;</code> 嵌入它。</li><li>转换报告把图层和路径计为节点。超出矢量预算的描摹会退回到更少的级数，并在警告中说明。</li></ul>

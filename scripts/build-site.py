@@ -14,11 +14,14 @@ assets/app.js only adds behaviour (search, tabs, the sidebar) on top.
 
 import argparse
 from html import escape
+from html.parser import HTMLParser
+import html as html_lib
 import json
 from pathlib import Path
 import re
 import sys
 import textwrap
+from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / "site"
@@ -206,6 +209,7 @@ class Page:
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="google-site-verification" content="{GOOGLE_SITE_VERIFICATION}" />
 <link rel="icon" href="{ICON}" />
+{THEME_SCRIPT}
 <link rel="stylesheet" href="{self.prefix}assets/style.css" />
 <link rel="alternate" type="text/plain" href="{self.prefix}llms.txt" title="llms.txt" />{structured}
 </head>"""
@@ -223,10 +227,20 @@ class Page:
             current = ' aria-current="true"' if lang == self.lang else ""
             langs.append(f'<a href="{self.lang_href(lang)}" hreflang="{HREFLANG[lang]}" '
                          f'lang="{HREFLANG[lang]}" data-lang="{lang}"{current}>{LANG_LABEL[lang]}</a>')
+        t = SEARCH_LABELS[self.lang]
+        data = " ".join(f'data-{k}="{e(v)}"' for k, v in t.items() if k != "open")
+        tools = (f'<div class="top-tools">'
+                 f'<button type="button" class="search-open" hidden aria-haspopup="dialog" '
+                 f'data-index="{self.prefix}assets/search/{self.lang}.json" {data} aria-label="{e(t["open"])}" '
+                 f'aria-keyshortcuts="/" title="{e(t["shortcut"])}">'
+                 f'{SEARCH_ICON}<span class="search-label">{e(t["open"])}</span><kbd>/</kbd></button>'
+                 f'<button type="button" class="theme-toggle" hidden aria-pressed="false" '
+                 f'aria-label="{e(THEME_LABEL[self.lang])}" title="{e(THEME_LABEL[self.lang])}">{THEME_ICON}</button></div>')
         return f"""<header id="site-header" class="topbar">
 <div class="topbar-inner">
 <a class="brand plain" href="index.html">document-svg</a>
 <nav class="topnav" aria-label="{e(nav['home'])}">{''.join(links)}</nav>
+{tools}
 <div class="langswitch" role="group" aria-label="Language">{''.join(langs)}</div>
 </div>
 </header>"""
@@ -335,9 +349,9 @@ class Page:
                 f'<h3 class="trace-subhead">{e(t["zoomTitle"])}</h3>'
                 f'<div class="trace-zooms">{zoom(png, t["zoomBefore"], "is-raster")}'
                 f'{zoom(svg, t["zoomAfter"], "is-vector")}</div>'
-                f'<div class="usage-snippet trace-command"><h3>{e(t["commandCaption"])}<span class="lang-tag">sh</span></h3>'
-                f"<pre><code>{e(SHOWCASE_COMMAND)}</code></pre></div>"
-                f'<p class="trace-note">{e(t["note"])}</p>{links}')
+                f'<div class="usage-snippet trace-command"><h3>{e(t["commandCaption"])}</h3>'
+                f"{code_block_html(SHOWCASE_COMMAND, 'bash')}</div>"
+                + callout_html("note", "<p>" + e(t["note"]) + "</p>", self.lang) + links)
 
     def tier_legend(self):
         chips = "".join(
@@ -392,7 +406,7 @@ class Page:
         steps = h["steps"]
         step_cards = "".join(
             f'<div class="step-card"><h3>{e(st["title"])}</h3><p>{e(st["text"])}</p>'
-            f'<pre><code>{e(st["code"])}</code></pre></div>' for st in steps["items"])
+            f'{code_block_html(st["code"], st["lang"])}</div>' for st in steps["items"])
         out.append(section("steps", steps["title"], steps["description"],
                            f'<div class="step-grid">{step_cards}</div>'
                            + self.link_list([{"href": "installation.html", "label": steps["more"]}])))
@@ -415,6 +429,12 @@ class Page:
                            '<div class="gallery">' + "".join(self.gallery_card(*by_key[k]) for k in HOME_SAMPLES if k in by_key)
                            + "</div>" + self.link_list([{"href": "samples.html", "label": h["samples"]["more"]}])))
         out.append(section("packages", h["packages"]["title"], h["packages"]["description"], self.package_links()))
+        jumps = [("steps", steps["title"]), ("examples", h["examples"]["title"]), ("image-to-svg", h["imageToSvg"]["title"]),
+                 ("few-shot", h["fewShot"]["title"]), ("why", h["why"]["title"]), ("samples", h["samples"]["title"]),
+                 ("packages", h["packages"]["title"]), ("docs", h["docs"]["title"])]
+        toc = self.s["site"]["toc"]
+        out.insert(1, f'<nav class="wrap page-jump" aria-label="{e(toc)}"><span class="page-jump-label">{e(toc)}</span>'
+                      + "".join(f'<a href="#{i}">{e(label)}</a>' for i, label in jumps) + "</nav>")
         docs = "".join(f'<a class="next-card plain" href="{e(n["href"])}"><h3>{e(n["title"])} →</h3>'
                        f'<p>{e(n["description"])}</p></a>' for n in h["docs"]["items"])
         out.append(section("docs", h["docs"]["title"], h["docs"]["description"], f'<div class="next-grid">{docs}</div>'))
@@ -459,8 +479,8 @@ class Page:
                 f'<section id="{e(item["id"])}" class="doc-section example">'
                 f'<h2><span class="h-ico" aria-hidden="true">{e(item["icon"])}</span>{e(item["title"])}</h2>'
                 f'<dl class="detail-grid"><dt>{e(lab["scene"])}</dt><dd>{e(item["scene"])}</dd></dl>'
-                f'<div class="usage-snippet"><h3>{e(lab["run"])}<span class="lang-tag">{e(item["lang"])}</span></h3>'
-                f'<pre><code>{e(item["code"])}</code></pre></div>'
+                f'<div class="usage-snippet"><h3>{e(lab["run"])}</h3>'
+                f'{code_block_html(item["code"], item["lang"])}</div>'
                 f'<dl class="detail-grid"><dt>{e(lab["result"])}</dt><dd>{e(item["result"])}</dd></dl>'
                 f'{images}{self.link_list(links)}</section>')
         return self.with_sidebar([(i["id"], i["title"]) for i in x["items"]], body)
@@ -492,13 +512,15 @@ class Page:
                 search = " ".join(extra).lower()
                 exts = " ".join(f"<code>{e(t)}</code>" for t in ext_tokens(item["ext"]))
                 reverse = ' data-reverse="1"' if item["reverse"] else ""
-                rows.append(f'<tr data-search="{e(search)}"{reverse}><td class="ext">{exts}</td>'
-                            f"<td>{self.tier_pill(item['forward'])}</td><td>{self.tier_pill(item['reverse'])}</td>"
-                            f'<td class="notes-cell">{e(item["note"][self.lang])}</td></tr>')
+                label = {c: e(f[c]) for c in ("colExt", "colForward", "colReverse", "colNotes")}
+                rows.append(f'<tr data-search="{e(search)}"{reverse}><td class="ext" data-label="{label["colExt"]}">{exts}</td>'
+                            f'<td data-label="{label["colForward"]}">{self.tier_pill(item["forward"])}</td>'
+                            f'<td data-label="{label["colReverse"]}">{self.tier_pill(item["reverse"])}</td>'
+                            f'<td class="notes-cell" data-label="{label["colNotes"]}">{e(item["note"][self.lang])}</td></tr>')
             head = "".join(f"<th>{e(f[c])}</th>" for c in ("colExt", "colForward", "colReverse", "colNotes"))
             groups.append(f'<section id="{e(cat["id"])}" class="doc-section format-group">'
                           f'<h2>{e(cat["name"][self.lang])}<span class="count-chip">{len(cat["items"])}</span></h2>'
-                          f'<div class="table-scroll"><table class="formats"><thead><tr>{head}</tr></thead>'
+                          f'<div class="table-scroll"><table class="formats stack"><thead><tr>{head}</tr></thead>'
                           f'<tbody>{"".join(rows)}</tbody></table></div></section>')
         how = "".join(f"<li>{e(t)}</li>" for t in f["how"])
         count = f["count"].replace("{n}", number(total, self.lang))
@@ -508,8 +530,8 @@ class Page:
             + [(c["id"], c["name"][self.lang]) for c in self.formats["categories"]])
         body = [
             self.page_head(f["title"], f["description"]),
-            f'<div class="how-box"><h2>{e(f["howTitle"])}</h2><ul>{how}</ul>'
-            f'<h3>{e(f["legendTitle"])}</h3>{self.tier_legend()}</div>',
+            callout_html("note", f'<div class="how-box"><ul>{how}</ul>'
+                         f'<h3>{e(f["legendTitle"])}</h3>{self.tier_legend()}</div>', self.lang, f["howTitle"]),
             self.format_matrix(),
             f'<div class="search-bar" id="format-tools" hidden>'
             f'<label for="format-search">{e(f["searchLabel"])}</label>'
@@ -562,8 +584,8 @@ class Page:
             tabs.append(f'<button type="button" role="tab" id="tab-{key}" aria-controls="panel-{key}" '
                         f'aria-selected="{selected}">{e(self.s["usageTabs"][key])}</button>')
             snippets = "".join(
-                f'<div class="usage-snippet"><h3>{e(sn["caption"][self.lang])}<span class="lang-tag">{e(sn["lang"])}</span></h3>'
-                f'<pre><code>{e(sn["code"])}</code></pre></div>' for sn in self.content["usageSnippets"][key])
+                f'<div class="usage-snippet"><h3>{e(sn["caption"][self.lang])}</h3>'
+                f'{code_block_html(sn["code"], sn["lang"])}</div>' for sn in self.content["usageSnippets"][key])
             hidden = "" if i == 0 else " hidden"
             panels.append(f'<div class="usage-panel" role="tabpanel" id="panel-{key}" aria-labelledby="tab-{key}"{hidden}>{snippets}</div>')
         return f'<div class="usage"><div class="usage-tabs" role="tablist">{"".join(tabs)}</div>{"".join(panels)}</div>'
@@ -577,11 +599,11 @@ class Page:
             if sec.get("cards"):
                 cards = "".join(
                     f'<div class="info-card"><h3>{e(c["title"])}</h3><p>{e(c["text"])}</p>'
-                    + (f'<pre><code>{e(c["code"])}</code></pre>' if c.get("code") else "") + "</div>"
+                    + (code_block_html(c["code"], c["lang"]) if c.get("code") else "") + "</div>"
                     for c in sec["cards"])
                 parts.append(f'<div class="info-grid">{cards}</div>')
             if sec.get("code"):
-                parts.append(f"<pre><code>{e(sec['code'])}</code></pre>")
+                parts.append(code_block_html(sec["code"], sec["lang"]))
             for tbl in sec.get("tables", []):
                 parts.append(self.data_table(tbl))
             if sec.get("bullets"):
@@ -599,11 +621,12 @@ class Page:
         code = set(tbl.get("codeColumns", []))
         head = "".join(f"<th>{e(c)}</th>" for c in tbl["columns"])
         rows = "".join(
-            "<tr>" + "".join(f"<td><code>{e(v)}</code></td>" if i in code else f"<td>{e(v)}</td>"
+            "<tr>" + "".join(f'<td data-label="{e(tbl["columns"][i])}">{soft_breaks("<code>" + e(v) + "</code>")}</td>' if i in code
+                             else f'<td data-label="{e(tbl["columns"][i])}">{e(v)}</td>'
                              for i, v in enumerate(row)) + "</tr>"
             for row in tbl["rows"])
         caption = f"<h3>{e(tbl['caption'])}</h3>" if tbl.get("caption") else ""
-        return (f'{caption}<div class="table-scroll"><table class="formats ref-table">'
+        return (f'{caption}<div class="table-scroll"><table class="formats ref-table stack">'
                 f"<thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table></div>")
 
     def render(self):
@@ -672,6 +695,26 @@ GUIDE_GROUP_LABELS = {
 }
 GUIDE_PAGER_LABEL = {"en": ("Previous", "Next"), "ja": ("前へ", "次へ"), "zh": ("上一页", "下一页")}
 GUIDE_EDIT_LABEL = {"en": "Edit this page on GitHub", "ja": "このページを GitHub で直す", "zh": "在 GitHub 上编辑此页"}
+# The search dialog and the theme switch in the top bar; assets/app.js reads these from data-* attributes.
+SEARCH_LABELS = {
+    "en": {"open": "Search", "placeholder": "Search the site", "empty": "No page matches “{q}”.",
+           "count": "{n} results", "close": "Close", "shortcut": "Press / to search"},
+    "ja": {"open": "検索", "placeholder": "サイト内を検索", "empty": "「{q}」に一致するページはありません。",
+           "count": "{n} 件", "close": "閉じる", "shortcut": "/ キーで検索"},
+    "zh": {"open": "搜索", "placeholder": "搜索本站", "empty": "没有与“{q}”匹配的页面。",
+           "count": "{n} 条结果", "close": "关闭", "shortcut": "按 / 键搜索"},
+}
+THEME_LABEL = {"en": "Dark mode", "ja": "ダークモード", "zh": "深色模式"}
+SEARCH_ICON = ('<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" '
+               'stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.75"/><path d="m10.5 10.5 3.75 3.75"/></svg>')
+THEME_ICON = ('<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" '
+              'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">'
+              '<path class="moon" d="M13.25 9.6A5.5 5.5 0 0 1 6.4 2.75a5.5 5.5 0 1 0 6.85 6.85z"/>'
+              '<g class="sun"><circle cx="8" cy="8" r="3"/><path d="M8 1.25v1.5M8 13.25v1.5M1.25 8h1.5M13.25 8h1.5'
+              'M3.2 3.2l1.06 1.06M11.74 11.74l1.06 1.06M3.2 12.8l1.06-1.06M11.74 4.26l1.06-1.06"/></g></svg>')
+# Runs before the first paint so a saved choice of theme never flashes the other one.
+THEME_SCRIPT = ('<script>try{var t=localStorage.getItem("docsvg-theme");'
+                'if(t==="dark"||t==="light")document.documentElement.dataset.theme=t}catch(e){}</script>')
 GUIDE_TOC_LABEL = {"en": "On this page", "ja": "このページの内容", "zh": "本页内容"}
 # Labels of the GitHub alert syntax (> [!NOTE] …), in each language.
 CALLOUT_LABELS = {
@@ -799,7 +842,7 @@ HIGHLIGHT_RULES = {
 }
 HIGHLIGHT_ALIASES = {
     "sh": "bash", "shell": "bash", "zsh": "bash", "console": "bash", "ps1": "powershell", "py": "python",
-    "javascript": "js", "typescript": "js", "ts": "js", "mjs": "js", "jsonc": "json", "yml": "yaml",
+    "javascript": "js", "typescript": "js", "ts": "js", "tsx": "js", "jsx": "js", "mjs": "js", "jsonc": "json", "yml": "yaml",
     "xml": "html", "svg": "html", "rs": "rust",
 }
 HIGHLIGHTERS = {
@@ -824,6 +867,33 @@ def highlight(code, lang):
     return "".join(out)
 
 
+def callout_html(kind, inner, lang, title=None):
+    """A callout as every page shows it: a tinted box with an icon and its kind (or a title) on top."""
+    label = title or CALLOUT_LABELS.get(lang, CALLOUT_LABELS["en"])[kind]
+    icon = (f'<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" '
+            f'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">{CALLOUT_ICONS[kind]}</svg>')
+    named = " is-named" if title else ""
+    return (f'<div class="callout callout-{kind}" role="note"><p class="callout-title{named}">{icon}'
+            f'<span>{e(label)}</span></p>{inner}</div>')
+
+
+def soft_breaks(cell):
+    """Let code in a table cell wrap after ::, /, _ and ., or before <, rather than inside a word."""
+    def soften(code):
+        code = re.sub(r"(::|/|_|\.)(?=[\w<&])", r"\1<wbr>", code)
+        return re.sub(r"(?<=\w)(?=&lt;)", "<wbr>", code)
+    return re.sub(r"<code>(.*?)</code>", lambda m: "<code>" + soften(m.group(1)) + "</code>", cell)
+
+
+def code_block_html(code, lang="", path=""):
+    """A code block as every page shows it: highlighted, its language (and source file) top left, a copy button."""
+    where = (f'<a class="code-path" href="{e(REPO)}/blob/main/{e(path)}" rel="noopener">{e(path)}</a>'
+             if path else "")
+    tag = f'<span class="lang-tag">{e(lang)}{where}</span>' if lang else ""
+    cls = f' class="language-{e(lang)}"' if lang else ""
+    return f'<div class="code-block">{tag}<pre><code{cls}>{highlight(code, lang)}</code></pre></div>'
+
+
 class Markdown:
     """A small Markdown renderer for the guides; see the note above GUIDE_DIR."""
 
@@ -845,12 +915,7 @@ class Markdown:
     def code_block(self, info, body):
         """A fenced block; "```rust src/x.rs" names the repository file an excerpt comes from."""
         lang, _, path = info.partition(" ")
-        path = path.strip()
-        where = (f'<a class="code-path" href="{e(REPO)}/blob/main/{e(path)}" rel="noopener">{e(path)}</a>'
-                 if path else "")
-        tag = f'<span class="lang-tag">{e(lang)}{where}</span>' if lang else ""
-        cls = f' class="language-{e(lang)}"' if lang else ""
-        return f'<div class="code-block">{tag}<pre><code{cls}>{highlight(chr(10).join(body), lang)}</code></pre></div>'
+        return code_block_html(chr(10).join(body), lang, path.strip())
 
     def callout(self, quote):
         """A block quote; GitHub's > [!NOTE] / [!TIP] / [!IMPORTANT] / [!WARNING] / [!CAUTION] marks its kind."""
@@ -862,11 +927,7 @@ class Markdown:
         inner = self.child(quote)
         if not kind:
             return f'<div class="callout">{inner}</div>'
-        label = CALLOUT_LABELS.get(self.lang, CALLOUT_LABELS["en"])[kind]
-        icon = (f'<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" '
-                f'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">{CALLOUT_ICONS[kind]}</svg>')
-        return (f'<div class="callout callout-{kind}" role="note"><p class="callout-title">{icon}'
-                f'<span>{e(label)}</span></p>{inner}</div>')
+        return callout_html(kind, inner, self.lang)
 
     LINK_ITEM = re.compile(r"(\[[^\]]+\]\([^)\s]+\)):\s+(.+)")
 
@@ -1016,8 +1077,10 @@ class Markdown:
                     i += 1
                 head, body = rows[0], [r for r in rows[1:] if not all(re.fullmatch(r":?-+:?", c) for c in r)]
                 thead = "".join(f"<th>{self.inline(c)}</th>" for c in head)
-                tbody = "".join("<tr>" + "".join(f"<td>{self.inline(c)}</td>" for c in r) + "</tr>" for r in body)
-                html.append(f'<div class="table-scroll"><table class="formats ref-table"><thead><tr>{thead}</tr>'
+                labels = [e(re.sub(r"<[^>]+>", "", html_lib.unescape(self.inline(c)))) for c in head]
+                tbody = "".join("<tr>" + "".join(f'<td data-label="{labels[k]}">{soft_breaks(self.inline(c))}</td>'
+                                                 for k, c in enumerate(r)) + "</tr>" for r in body)
+                html.append(f'<div class="table-scroll"><table class="formats ref-table stack"><thead><tr>{thead}</tr>'
                             f"</thead><tbody>{tbody}</tbody></table></div>")
                 continue
             if stripped.startswith(">"):
@@ -1216,6 +1279,101 @@ def reference_markdown(content, lang):
     return "\n".join(lines).rstrip() + "\n"
 
 
+# --- site search ----------------------------------------------------------
+#
+# The search box needs no server: the build writes assets/search/<lang>.json,
+# one entry per section of every page in that language, made from the finished
+# HTML so the index says exactly what the pages say. assets/app.js fetches it
+# the first time the search dialog opens.
+
+SEARCH_SKIP_TAGS = {"header", "nav", "footer", "script", "style", "button", "svg", "aside", "template"}
+SEARCH_SKIP_CLASSES = {"sidenav", "page-toc", "guide-pager", "guide-edit", "skip-link", "lang-tag", "tab-list"}
+SEARCH_INLINE_TAGS = {"a", "b", "strong", "em", "i", "code", "span", "kbd", "mark", "small", "sub", "sup", "wbr"}
+VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
+SEARCH_TEXT_LIMIT = 1200
+
+
+class SearchText(HTMLParser):
+    """The title and the (heading, id, text) sections of one generated page, without navigation."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.stack = []  # (tag, skipped) for every open element
+        self.in_main = False
+        self.title = ""
+        self.sections = [["", "", []]]  # heading, id, text pieces
+        self.heading = None  # (tag, id, pieces) while inside an h1/h2/h3
+
+    def skipped(self):
+        return bool(self.stack) and self.stack[-1][1]
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "main":
+            self.in_main = True
+        if tag not in SEARCH_INLINE_TAGS:
+            self.handle_data(" ")  # a block boundary separates words
+        if tag in VOID_TAGS:
+            return
+        classes = set((attrs.get("class") or "").split())
+        skip = self.skipped() or tag in SEARCH_SKIP_TAGS or bool(classes & SEARCH_SKIP_CLASSES)
+        self.stack.append((tag, skip))
+        if not skip and self.in_main and tag in ("h1", "h2", "h3"):
+            self.heading = (tag, attrs.get("id", ""), [])
+
+    def handle_endtag(self, tag):
+        if tag in VOID_TAGS:
+            return
+        if tag not in SEARCH_INLINE_TAGS:
+            self.handle_data(" ")
+        while self.stack:
+            open_tag, _ = self.stack.pop()
+            if open_tag == tag:
+                break
+        if tag == "main":
+            self.in_main = False
+        if self.heading and tag == self.heading[0]:
+            level, ident, pieces = self.heading
+            text = " ".join("".join(pieces).split())
+            if level == "h1":
+                self.title = self.title or text
+            elif ident:
+                self.sections.append([text, ident, []])
+            else:
+                self.sections[-1][2].append(" " + text + " ")
+            self.heading = None
+
+    def handle_data(self, data):
+        if not self.in_main or self.skipped():
+            return
+        (self.heading[2] if self.heading else self.sections[-1][2]).append(data)
+
+
+def search_index(pages, lang, content, formats):
+    """The search entries of one language: [page title, section, link, text], in sidebar order."""
+    entries = []
+    for filename, html in pages:
+        parser = SearchText()
+        parser.feed(html)
+        title = parser.title or filename
+        for heading, ident, pieces in parser.sections:
+            if filename == "formats.html" and ident in {c["id"] for c in formats["categories"]}:
+                continue  # each format gets its own entry below
+            text = " ".join("".join(pieces).split())
+            if not text and not heading:
+                continue
+            link = filename + (f"#{ident}" if ident else "")
+            entries.append([title, heading, link, text[:SEARCH_TEXT_LIMIT]])
+        if filename == "formats.html":
+            for cat in formats["categories"]:
+                for item in cat["items"]:
+                    first = (ext_tokens(item["ext"]) or [item["ext"]])[0]
+                    note = " ".join(item["note"][lang].split())
+                    entries.append([title, f'{item["ext"]} · {cat["name"][lang]}', "formats.html?q=" + quote(first),
+                                    note[:400]])
+    return json.dumps({"lang": lang, "entries": entries}, ensure_ascii=False, separators=(",", ":")) + "\n"
+
+
 def outputs():
     content = json.loads((SITE / "assets/data/content.json").read_text(encoding="utf-8"))
     formats = json.loads((SITE / "assets/data/formats.json").read_text(encoding="utf-8"))
@@ -1225,6 +1383,10 @@ def outputs():
             files[SITE / folder / filename] = Page(content, formats, lang, key, filename).render()
         for name, filename in GUIDE_FILES.items():
             files[SITE / folder / filename] = GuidePage(content, formats, lang, name, filename).render()
+    for lang, folder in LANG_DIRS.items():
+        pages = [(path.name, html) for path, html in files.items()
+                 if path.suffix == ".html" and path.parent == SITE / folder.rstrip("/")]
+        files[SITE / "assets/search" / f"{lang}.json"] = search_index(pages, lang, content, formats)
     # robots.txt is only honoured at the host root, which a project site does not own;
     # submit sitemap.xml in Google Search Console instead.
     files[SITE / "sitemap.xml"] = sitemap()
