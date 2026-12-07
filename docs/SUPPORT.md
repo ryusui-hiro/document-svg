@@ -24,6 +24,7 @@ partを展開する前にcentral directoryが100,000エントリを超えてい�
 | classic xref / xref stream / object stream | `lopdf`経由で対応。xrefが壊れている・違う位置を指す場合はobjectを走査して再構築。`/Length`が誤る（短い・長い・0・存在しないobject参照）streamや`endstream`のないstreamは、viewerと同様に`endstream`（無ければ`endobj`）まで読み直して警告（暗号化PDFは対象外）。再構築時に`/Type /Catalog`のobjectが無ければ、trailerの`/Root`が指すobjectをcatalogとして使う |
 | page MediaBox / CropBox / Rotate / UserUnit | 対応。box配列の要素が間接参照の数値でも読む。CropBoxは角の順序を正規化してMediaBoxとの共通部分を表示し、共通部分が無ければMediaBoxを使う。`UserUnit`はpage辞書直下だけを読み、物理寸法と全page geometryへ同倍率を適用。0・負数・数値でない`UserUnit`は1として描き、警告 |
 | path、fill、stroke、dash、line cap/join | 対応 |
+| content operatorのoperand数・型 | 固定数のoperandを取るoperatorは、多すぎれば後ろのoperandを使い、足りないか型が違えばそのoperatorだけを飛ばして警告（poppler・pdf.jsと同じ。popplerは足りない場合にstreamの残りも描かないが、docsvgはpdf.jsと同様に続ける） |
 | CTM、q/Q、Form XObject、Form BBox | 対応 |
 | nested clip intersection | 親clipから順にSVG groupへ適用 |
 | DeviceGray/RGB/CMYK、CalGray/CalRGB/Lab | 対応 |
@@ -35,11 +36,11 @@ partを展開する前にcentral directoryが100,000エントリを超えてい�
 | filtered inline/external image（LZW、Flate、CCITT Group3/4等） | bounded native recoveryに対応。external CCITT DecodeParmsと許可されたdamaged Group3 rowも処理 |
 | simple font / Type0 / ToUnicode | 対応。ToUnicodeが無いsimple fontは`/Differences`のglyph名をAGLと`uniXXXX`/`uXXXX`規則でUnicode化（lopdfの表にない名前が1つあっても他を失わない）。Type0の`/Encoding`が埋め込みCMap streamなら、codespace range（1–4 byteの混在）、`cidrange`・`cidchar`、`/UseCMap`のstreamを読んでcodeをCIDへ変換する（上限100,000 entry、`/UseCMap`の深さ4）。名前付きの定義済みCMap（`UniJIS-UCS2-H`など）は読まない。CIDFontType0がOpenType包装のname-keyed CFFを埋め込む場合も、CIDをglyph indexとして読む |
 | `/Widths`、CID `/W`、`/DW`文字送り | 対応。1 code→1 Unicode scalarを証明できるrunはglyphごとのx originをpositioned `tspan`へ保持し、代替fontの累積advance誤差を回避 |
-| text fill / stroke / fill+stroke | 対応。glyph outlineへのtiling pattern塗りは、patternをglyph空間へ移してpage空間の大きさと位相のまま敷く。`Tf`の負のsizeは文字空間を180°回して描く（glyphは逆さ、送りは逆向き、poppler同様） |
+| text fill / stroke / fill+stroke | 対応。glyph outlineとSVG textへのpattern塗りは、patternを文字の座標系へ移してpage空間の大きさと位相のまま敷く。`Tf`の負のsizeは文字空間を180°回して描く（glyphは逆さ、送りは逆向き、poppler同様） |
 | text clip（rendering mode 4–7） | outline取得可能fontではglyph union clipとして対応 |
 | embedded TrueType/OpenType/raw CFF Type2/Type1 outline | semantic SVG pathとして対応。PDF Encoding、font builtin Encoding、AGL、Form-local font scopeを解決。cmapもglyph名も無いTrueTypeはcodeをglyph indexとして、name-keyed CFFを埋め込んだCIDFontType0はCIDをglyph indexとして読む。Arial等はeditable textを維持 |
 | explicit embedded-font fidelity mode | `outline_embedded_pdf_text=true`で埋め込みfontをglyph path化。代替font差を回避する代わりに文字編集性を失うため既定off。fontのoutline・埋め込み権利確認warningを必ず出力 |
-| Type3 font | CharProcs、FontMatrix、glyph-local resourcesをSVG groupへ展開。`/Widths`は`/FirstChar`–`/LastChar`の範囲だけを読み、範囲外のcodeは送り幅0（poppler同様）。`d1`のglyphは文字の色で塗る形で、glyph内の色operator（`g`・`rg`・`k`・`cs`・`scn`など）は無視する。rendering mode 0に対応、その他modeはCharProc paint近似＋警告 |
+| Type3 font | CharProcs、FontMatrix、glyph-local resourcesをSVG groupへ展開。`/Widths`は`/FirstChar`–`/LastChar`の範囲だけを読み、範囲外のcodeは送り幅0（poppler同様）。`d1`のglyphは文字の色で塗る形で、glyph内の色operator（`g`・`rg`・`k`・`cs`・`scn`など）は無視する。文字の色がpatternなら、glyph空間へ移してpage上と同じ大きさ・位相で敷く。rendering mode 0に対応、その他modeはCharProc paint近似＋警告 |
 | separable/non-separable blend mode | SVG `mix-blend-mode`として対応。clipの付いたnode（BBoxでclipされるForm XObjectなど）は、blend modeを持つclipなしのgroupで包む（ブラウザではclipされたgroupが独立したgroupになり、下の内容と合成されないため） |
 | isolated / non-isolated transparency group | SVG isolation有無を保って対応 |
 | opaque Normal knockout group | source-overとの同値性を証明して対応 |

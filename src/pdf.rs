@@ -2620,6 +2620,54 @@ fn rebase_pattern_paint(
     }
 }
 
+/// The kind of operand a content operator expects.
+#[derive(Clone, Copy, Debug)]
+enum OperandKind {
+    Number,
+    Name,
+    String,
+    Array,
+    /// A property list: a dictionary or the name of one.
+    Properties,
+}
+
+impl OperandKind {
+    fn accepts(self, operand: &Object) -> bool {
+        match self {
+            Self::Number => matches!(operand, Object::Integer(_) | Object::Real(_)),
+            Self::Name => matches!(operand, Object::Name(_)),
+            Self::String => matches!(operand, Object::String(..)),
+            Self::Array => matches!(operand, Object::Array(_)),
+            Self::Properties => matches!(operand, Object::Name(_) | Object::Dictionary(_)),
+        }
+    }
+}
+
+/// The operands of content operators that take a fixed number of them
+/// (ISO 32000-1, Annex A). Colour operators that take a variable number
+/// (`sc`, `scn` and their stroking forms) and operators without operands
+/// are not listed.
+fn operand_signature(operator: &str) -> Option<&'static [OperandKind]> {
+    use OperandKind::{Array, Name, Number, Properties, String};
+    Some(match operator {
+        "w" | "M" | "i" | "g" | "G" | "Tc" | "Tw" | "Tz" | "TL" | "Ts" | "J" | "j" | "Tr" => {
+            &[Number]
+        }
+        "m" | "l" | "Td" | "TD" | "d0" => &[Number; 2],
+        "rg" | "RG" => &[Number; 3],
+        "v" | "y" | "re" | "k" | "K" => &[Number; 4],
+        "c" | "cm" | "Tm" | "d1" => &[Number; 6],
+        "gs" | "cs" | "CS" | "Do" | "sh" | "ri" | "BMC" | "MP" => &[Name],
+        "Tj" | "'" => &[String],
+        "\"" => &[Number, Number, String],
+        "TJ" => &[Array],
+        "d" => &[Array, Number],
+        "Tf" => &[Name, Number],
+        "BDC" | "DP" => &[Name, Properties],
+        _ => return None,
+    })
+}
+
 fn map_embedded_cmap(
     cmap: &skrifa::raw::tables::cmap::Cmap<'_>,
     codepoint: u32,
@@ -2852,8 +2900,51 @@ impl Interpreter<'_, '_> {
         true
     }
 
+    /// The operands an operator with a fixed signature is run with, as
+    /// poppler and pdf.js read them: extra leading operands are dropped,
+    /// and an operator with too few operands or one of the wrong type is
+    /// skipped. Operators without a fixed signature get every operand.
+    fn checked_operands<'operation>(
+        &mut self,
+        operation: &'operation Operation,
+    ) -> Option<&'operation [Object]> {
+        let operands = operation.operands.as_slice();
+        let Some(signature) = operand_signature(&operation.operator) else {
+            return Some(operands);
+        };
+        let Some(start) = operands.len().checked_sub(signature.len()) else {
+            self.page.warn(format!(
+                "PDF operator {} has too few operands and was ignored",
+                operation.operator
+            ));
+            return None;
+        };
+        let used = &operands[start..];
+        if !used
+            .iter()
+            .zip(signature)
+            .all(|(operand, kind)| kind.accepts(operand))
+        {
+            self.page.warn(format!(
+                "PDF operator {} has an operand of the wrong type and was ignored",
+                operation.operator
+            ));
+            return None;
+        }
+        if start > 0 {
+            self.page.warn(format!(
+                "PDF operator {} has extra operands; the last {} were used",
+                operation.operator,
+                signature.len()
+            ));
+        }
+        Some(used)
+    }
+
     fn operator(&mut self, operation: &Operation, depth: usize) -> Result<()> {
-        let operands = &operation.operands;
+        let Some(operands) = self.checked_operands(operation) else {
+            return Ok(());
+        };
         if self.uncoloured_glyph
             && matches!(
                 operation.operator.as_str(),
@@ -4431,6 +4522,29 @@ impl Interpreter<'_, '_> {
         let target_advance = glyph_width * self.text.font_size
             + (character_count * self.text.character_spacing + spaces * self.text.word_spacing)
                 / horizontal_scale;
+        // As for outlines: the text node sits in text space, so pattern
+        // paints are rebased onto it to keep their page-space tiling.
+        let text_space = compose(self.state.ctm, compose(self.text.text_matrix, compensation));
+        let text_fill = if has_fill {
+            rebase_pattern_paint(
+                &mut self.page.patterns,
+                &self.state.fill,
+                self.state.ctm,
+                text_space,
+            )
+        } else {
+            Paint::None
+        };
+        let text_stroke = if has_stroke {
+            rebase_pattern_paint(
+                &mut self.page.patterns,
+                &self.state.stroke,
+                self.state.ctm,
+                text_space,
+            )
+        } else {
+            Paint::None
+        };
         self.page.nodes.push(Node::Text {
             id: format!("pdf-text-{}-{}", self.page.number, self.node_counter),
             x: 0.0,
@@ -4441,11 +4555,7 @@ impl Interpreter<'_, '_> {
                 font_size: self.text.font_size,
                 bold: decoder.is_some_and(|decoder| decoder.bold),
                 italic: decoder.is_some_and(|decoder| decoder.italic),
-                fill: if has_fill {
-                    self.state.fill.clone()
-                } else {
-                    Paint::None
-                },
+                fill: text_fill,
                 baseline_shift: 0.0,
                 glyph_x_offsets: decoder
                     .and_then(|decoder| {
@@ -4468,11 +4578,7 @@ impl Interpreter<'_, '_> {
             transform,
             opacity: 1.0,
             stroke: Stroke {
-                paint: if has_stroke {
-                    self.state.stroke.clone()
-                } else {
-                    Paint::None
-                },
+                paint: text_stroke,
                 width: self.state.line_width / text_space_scale,
                 line_cap: self.state.line_cap,
                 line_join: self.state.line_join,
@@ -4579,6 +4685,27 @@ impl Interpreter<'_, '_> {
             initial_state.clip_id = None;
             initial_state.blend_mode = "normal".into();
             initial_state.mask_id = None;
+            // The glyph is drawn in glyph space; a pattern chosen for the
+            // text keeps the size and phase it has on the page.
+            let glyph_space = compose(
+                self.state.ctm,
+                compose(
+                    self.text.text_matrix,
+                    compose(glyph_matrix, compose(placement, font.font_matrix)),
+                ),
+            );
+            initial_state.fill = rebase_pattern_paint(
+                &mut self.page.patterns,
+                &self.state.fill,
+                self.state.ctm,
+                glyph_space,
+            );
+            initial_state.stroke = rebase_pattern_paint(
+                &mut self.page.patterns,
+                &self.state.stroke,
+                self.state.ctm,
+                glyph_space,
+            );
             let mut glyph_interpreter = Interpreter {
                 document: self.document,
                 page: &mut glyph_page,

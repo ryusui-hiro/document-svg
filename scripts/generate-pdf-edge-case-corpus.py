@@ -31,7 +31,9 @@ streams, embedded CMaps with mixed code lengths and `/UseCMap`), more Type3
 cases, blend modes on groups, strokes, text and images, soft masks, more
 annotations without appearance streams, unusual page sizes and boxes, and
 text state with an embedded TrueType font (missing or short `/Widths`,
-rendering modes, spacing, rise, negative sizes and pattern fills).
+rendering modes, spacing, rise, negative sizes and pattern fills), patterns
+in forms, annotations, text and strokes, and operators given too many, too
+few or wrongly typed operands.
 
 Every byte is generated here; no third-party or user document is used. The
 fonts are drawn with fontTools and the AES cases need the `cryptography`
@@ -1277,6 +1279,65 @@ fx_doc("fx-21-cid-w-missing-dw-default-1000", b"BT /F1 40 Tf 40 250 Td <00020003
 fx_doc("fx-22-symbolic-differences", b"BT /F1 48 Tf 40 250 Td <0102030405> Tj ET", TT + b"/FirstChar 1 /LastChar 5 /Widths [600 600 600 600 600] /Encoding << /Differences [1 /A /B /C /D /E] >> /FontDescriptor 6 0 R >>", flags=4)
 fx_doc("fx-23-font-without-descriptor-flags", b"BT /F1 48 Tf 40 250 Td (ABCDE) Tj ET", flags=0)
 fx_doc("fx-24-text-pattern-fill", b"/Pattern cs /P scn BT /F1 60 Tf 40 250 Td (ABCDE) Tj ET", resources=b"/Pattern << /P 9 0 R >>", extra={9: stream(b"/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 20 20] /XStep 20 /YStep 20 /Resources << >>", b"1 0 0 rg 0 0 10 10 re f 0 0 1 rg 10 10 10 10 re f")})
+
+
+# ------------------------------------------------------------ patterns in forms, annotations, text and strokes
+CHECKER = b"/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 20 20] /XStep 20 /YStep 20 /Resources << >>"
+CHECKER_CELL = b"1 0 0 rg 0 0 10 10 re f 0 0 1 rg 10 10 10 10 re f"
+AXIAL = b"<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 400 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> /Extend [true true] >>"
+
+
+def pt(name, content, patterns, extra=None, resources=b"", page_extra=b""):
+    objs = {30: stream(CHECKER, CHECKER_CELL)}
+    if extra:
+        objs.update(extra)
+    r5(name, content, HELV + b" /Pattern << " + patterns + b" >> " + resources, page_extra=page_extra, extra=objs)
+
+
+FORM_PAT = b"/Resources << /Pattern << /P 30 0 R >> >>"
+pt("pt-01-pattern-in-form-with-matrix", b"q 1 0 0 1 50 50 cm /Fm Do Q", b"/P 30 0 R", resources=b"/XObject << /Fm 9 0 R >>",
+   extra={9: stream(b"/Type /XObject /Subtype /Form /BBox [0 0 300 300] /Matrix [2 0 0 2 0 0] " + FORM_PAT, b"/Pattern cs /P scn 0 0 140 140 re f")})
+pt("pt-02-pattern-in-form-after-cm", b"/Fm Do", b"/P 30 0 R", resources=b"/XObject << /Fm 9 0 R >>",
+   extra={9: stream(b"/Type /XObject /Subtype /Form /BBox [0 0 400 400] " + FORM_PAT, b"/Pattern cs /P scn 0.7 0.7 -0.7 0.7 200 100 cm 0 0 150 150 re f")})
+pt("pt-03-pattern-set-before-cm", b"/Pattern cs /P scn 2 0 0 2 0 0 cm 20 20 150 150 re f", b"/P 30 0 R")
+pt("pt-04-pattern-matrix-rotated", b"/Pattern cs /P scn 50 50 300 300 re f", b"/P 31 0 R",
+   extra={31: stream(CHECKER + b" /Matrix [0.7 0.7 -0.7 0.7 200 0]", CHECKER_CELL)})
+pt("pt-05-uncoloured-tiling", b"/Pattern cs /P scn 50 50 140 300 re f /Cs12 cs 0 0.6 0 /U scn 210 50 140 300 re f", b"/P 30 0 R /U 31 0 R",
+   extra={31: stream(b"/PatternType 1 /PaintType 2 /TilingType 1 /BBox [0 0 20 20] /XStep 20 /YStep 20 /Resources << >>", b"0 0 10 10 re f 10 10 10 10 re f")},
+   resources=b"/ColorSpace << /Cs12 [/Pattern /DeviceRGB] >>")
+pt("pt-06-tiling-overlapping-step", b"/Pattern cs /P scn 50 50 300 300 re f", b"/P 31 0 R",
+   extra={31: stream(b"/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 30 30] /XStep 20 /YStep 20 /Resources << >>", b"1 0 0 rg 0 0 30 30 re f 0 0 1 rg 5 5 10 10 re f")})
+pt("pt-07-tiling-negative-step", b"/Pattern cs /P scn 50 50 300 300 re f", b"/P 31 0 R",
+   extra={31: stream(b"/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 20 20] /XStep -20 /YStep -20 /Resources << >>", CHECKER_CELL)})
+pt("pt-08-shading-pattern-text-fill", b"/Pattern cs /S scn BT /F1 72 Tf 30 200 Td (Shade) Tj ET", b"/S << /PatternType 2 /Shading " + AXIAL + b" >>")
+pt("pt-09-shading-pattern-stroke", b"/Pattern CS /S SCN 20 w 60 60 280 280 re S", b"/S << /PatternType 2 /Shading " + AXIAL + b" >>")
+pt("pt-10-tiling-text-fill-helvetica", b"/Pattern cs /P scn BT /F1 90 Tf 30 180 Td (Tile) Tj ET", b"/P 30 0 R")
+pt("pt-11-tiling-stroke-text", b"/Pattern CS /P SCN 3 w BT 1 Tr /F1 90 Tf 30 180 Td (Tile) Tj ET", b"/P 30 0 R")
+pt("pt-12-pattern-in-annotation-appearance", b"0.95 g 0 0 400 400 re f", b"/P 30 0 R", page_extra=b"/Annots [9 0 R]",
+   extra={9: b"<< /Type /Annot /Subtype /Square /F 4 /Rect [100 100 300 300] /AP << /N 10 0 R >> >>",
+          10: stream(b"/Type /XObject /Subtype /Form /BBox [0 0 200 200] " + FORM_PAT, b"/Pattern cs /P scn 0 0 200 200 re f")})
+pt("pt-13-nested-pattern-cell", b"/Pattern cs /Outer scn 50 50 300 300 re f", b"/Outer 31 0 R",
+   extra={31: stream(b"/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 80 80] /XStep 80 /YStep 80 /Resources << /Pattern << /P 30 0 R >> >>", b"/Pattern cs /P scn 0 0 60 60 re f")})
+pt("pt-14-shading-pattern-with-background", b"/Pattern cs /S scn 50 50 300 300 re f", b"/S << /PatternType 2 /Shading << /ShadingType 2 /ColorSpace /DeviceRGB /Background [0 1 0] /Coords [150 0 250 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> /Extend [false false] >> >>")
+pt("pt-15-shading-pattern-matrix-in-form", b"q 1 0 0 1 40 40 cm /Fm Do Q", b"", resources=b"/XObject << /Fm 9 0 R >>",
+   extra={9: stream(b"/Type /XObject /Subtype /Form /BBox [0 0 300 300] /Matrix [1 0 0 1 20 20] /Resources << /Pattern << /S << /PatternType 2 /Matrix [1 0 0 1 50 0] /Shading << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 200 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >> >> >> >>", b"/Pattern cs /S scn 0 0 300 300 re f")})
+pt("pt-16-pattern-on-rotated-page", b"/Pattern cs /P scn 50 50 300 150 re f", b"/P 30 0 R", page_extra=b"/Rotate 90")
+
+
+# ------------------------------------------------------------ operators with too many or too few operands
+OPS = b"0.9 g 0 0 400 400 re f "
+r5("op-01-cm-seven-operands", OPS + b"0 0 1 rg 9 1 0 0 1 100 100 cm 0 0 100 100 re f", HELV)
+r5("op-02-rg-four-operands", OPS + b"1 0 0 1 rg 50 50 300 300 re f", HELV)
+r5("op-03-rg-two-operands", OPS + b"0 0 1 rg 1 0 rg 50 50 300 300 re f", HELV)
+r5("op-04-re-three-operands", OPS + b"0 0 1 rg 50 50 300 re 100 100 50 50 re f", HELV)
+r5("op-05-td-three-operands", OPS + b"BT /F1 30 Tf 0 50 300 Td (Three) Tj ET", HELV)
+r5("op-06-w-two-operands", OPS + b"0 0 1 RG 30 2 w 50 200 m 350 200 l S", HELV)
+r5("op-07-m-four-operands", OPS + b"0 0 1 RG 6 w 300 300 50 50 m 350 350 l S", HELV)
+r5("op-08-rg-string-operand", OPS + b"0 0 1 rg 1 (x) 0 rg 50 50 300 300 re f", HELV)
+r5("op-09-rg-leading-string", OPS + b"0 0 1 rg (x) 1 0 0 rg 50 50 300 300 re f", HELV)
+r5("op-10-tj-number-operand", OPS + b"BT /F1 30 Tf 50 200 Td 5 Tj (After) Tj ET", HELV)
+r5("op-11-tf-three-operands", OPS + b"BT /F1 /F1 40 Tf 50 200 Td (Font) Tj ET", HELV)
+r5("op-12-k-five-operands", OPS + b"0 1 0 0 1 k 50 50 300 300 re f", HELV)
 
 
 print("wrote", len(list(OUT.glob("*.pdf"))))

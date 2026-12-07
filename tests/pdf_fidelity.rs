@@ -1552,7 +1552,14 @@ fn tiles_pattern_fills_of_outlined_text_in_page_space() {
         .split("<path id=\"pdf-text-outline-")
         .nth(1)
         .expect("an outline");
-    let pattern_id = outline
+    let scale = pattern_fill_scale(&svg, outline);
+    assert!((scale - 1.0 / 40.0).abs() < 1e-6, "{svg}");
+}
+
+/// The horizontal scale of the pattern that the first `fill="url(#…)"`
+/// in `element` refers to.
+fn pattern_fill_scale(svg: &str, element: &str) -> f64 {
+    let pattern_id = element
         .split("fill=\"url(#")
         .nth(1)
         .and_then(|rest| rest.split(')').next())
@@ -1561,11 +1568,76 @@ fn tiles_pattern_fills_of_outlined_text_in_page_space() {
         .split(&format!("<pattern id=\"{pattern_id}\""))
         .nth(1)
         .expect("the pattern definition");
-    let scale = pattern
+    pattern
         .split(" patternTransform=\"matrix(")
         .nth(1)
         .and_then(|rest| rest.split_whitespace().next())
         .and_then(|value| value.parse::<f64>().ok())
-        .expect("a pattern transform");
-    assert!((scale - 1.0 / 40.0).abs() < 1e-6, "{svg}");
+        .expect("a pattern transform")
+}
+
+/// The same holds for a Type3 glyph that takes the text's colour: the
+/// glyph is drawn in glyph space (here 0.04 of a point per unit), so the
+/// tiles grew 25-fold until the pattern was rebased onto it.
+#[test]
+fn tiles_pattern_fills_of_type3_text_in_page_space() {
+    let mut pdf = PdfBuilder::new();
+    let glyph = pdf.stream("", b"1000 0 0 0 800 800 d1 0 0 800 800 re f");
+    let font = pdf.add(format!(
+        "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 1000 1000] /FontMatrix [0.001 0 0 0.001 0 0] /CharProcs << /a {glyph} 0 R >> /Encoding << /Differences [97 /a] >> /FirstChar 97 /LastChar 97 /Widths [1000] >>"
+    ));
+    let tile = pdf.stream(
+        "/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 20 20] /XStep 20 /YStep 20 /Resources << >>",
+        b"1 0 0 rg 0 0 10 10 re f 0 0 1 rg 10 10 10 10 re f",
+    );
+    let svg = convert(&pdf.finish_page(
+        "/Pattern cs /P scn BT /T3 40 Tf 20 80 Td (a) Tj ET",
+        &format!("/Font << /T3 {font} 0 R >> /Pattern << /P {tile} 0 R >>"),
+        "",
+        "",
+    ))
+    .svg;
+    let glyph = svg
+        .split("<path ")
+        .find(|element| element.contains("fill=\"url(#"))
+        .expect("a glyph with a pattern fill");
+    let scale = pattern_fill_scale(&svg, glyph);
+    assert!((scale - 25.0).abs() < 1e-4, "{svg}");
+}
+
+/// Text drawn with a font that is not embedded is an SVG text element
+/// placed by the text matrix, so a pattern fill is rebased onto it too.
+/// Its tiles were shifted by the text position, which swapped the two
+/// colours of a checker pattern under text at an odd multiple of half a
+/// tile.
+#[test]
+fn tiles_pattern_fills_of_unembedded_text_in_page_space() {
+    let mut pdf = PdfBuilder::new();
+    let tile = pdf.stream(
+        "/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 20 20] /XStep 20 /YStep 20 /Resources << >>",
+        b"1 0 0 rg 0 0 10 10 re f 0 0 1 rg 10 10 10 10 re f",
+    );
+    let svg = convert(&pdf.finish_page(
+        "/Pattern cs /P scn BT /F1 40 Tf 30 100 Td (Tile) Tj ET",
+        &format!(
+            "/Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> /Pattern << /P {tile} 0 R >>"
+        ),
+        "",
+        "",
+    ))
+    .svg;
+    let text = svg.split("<text ").nth(1).expect("a text element");
+    let pattern_id = text
+        .split("fill=\"url(#")
+        .nth(1)
+        .and_then(|rest| rest.split(')').next())
+        .expect("a pattern fill");
+    let pattern = svg
+        .split(&format!("<pattern id=\"{pattern_id}\""))
+        .nth(1)
+        .expect("the pattern definition");
+    assert!(
+        pattern.contains(" patternTransform=\"matrix(1 0 0 -1 -30 100)\""),
+        "{svg}"
+    );
 }

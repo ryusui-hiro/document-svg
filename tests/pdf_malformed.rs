@@ -847,3 +847,62 @@ fn reads_page_boxes_whose_entries_are_references() {
         converted.svg
     );
 }
+
+/// An operator given more operands than it takes uses the last ones, and
+/// one given too few, or one of the wrong type, is skipped, as poppler and
+/// pdf.js read content. docsvg read the first operands and filled missing
+/// ones with defaults, so `1 0 0 1 rg` painted red where viewers paint
+/// blue, and `1 0 rg` painted red where they keep the colour before it.
+#[test]
+fn reads_operators_with_the_wrong_number_of_operands_as_viewers_do() {
+    let converted = convert(&Pdf::new().page(
+        b"1 0 0 1 rg 9 1 0 0 1 20 30 cm 0 0 10 10 re f \
+          0 1 0 rg 1 0 rg 1 (x) 0 rg 20 20 re 40 0 10 10 re f",
+        "",
+        "",
+    ));
+    let svg = &converted.svg;
+    let fills = svg
+        .split("<path ")
+        .skip(1)
+        .map(|element| {
+            let attribute = |name: &str| {
+                element
+                    .split(&format!(" {name}=\""))
+                    .nth(1)
+                    .and_then(|rest| rest.split('"').next())
+                    .unwrap_or_default()
+                    .to_owned()
+            };
+            (attribute("d"), attribute("fill"), attribute("transform"))
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        fills,
+        [
+            (
+                "M 0 0 L 10 0 L 10 10 L 0 10 Z".to_owned(),
+                "#0000FF".to_owned(),
+                "matrix(1 0 0 -1 20 170)".to_owned()
+            ),
+            (
+                "M 40 0 L 50 0 L 50 10 L 40 10 Z".to_owned(),
+                "#00FF00".to_owned(),
+                "matrix(1 0 0 -1 20 170)".to_owned()
+            ),
+        ],
+        "{svg}"
+    );
+    for warning in [
+        "PDF operator cm has extra operands; the last 6 were used",
+        "PDF operator rg has too few operands and was ignored",
+        "PDF operator rg has an operand of the wrong type and was ignored",
+        "PDF operator re has too few operands and was ignored",
+    ] {
+        assert!(
+            converted.warnings.iter().any(|seen| seen == warning),
+            "{warning}: {:?}",
+            converted.warnings
+        );
+    }
+}
