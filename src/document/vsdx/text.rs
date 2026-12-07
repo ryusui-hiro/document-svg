@@ -223,32 +223,39 @@ pub(super) fn wrap(
             // text, so a run that ends in a space ends there.
             let space = (' ', characters[start.saturating_sub(1)].1);
             start = end;
-            let word_width: f64 = word.iter().copied().map(advance).sum();
-            let space_width = if line.is_empty() { 0.0 } else { advance(space) };
-            let max_width = room(lines.len() == first_line);
-            if !line.is_empty() && width + space_width + word_width > max_width {
-                finish(&mut line, &mut lines);
-                width = 0.0;
-            }
-            let max_width = room(lines.len() == first_line);
-            if word_width <= max_width {
-                if !line.is_empty() {
-                    line.push(space);
-                    width += advance(space);
-                }
-                line.extend_from_slice(word);
-                width += word_width;
-                continue;
-            }
-            for &character in word {
-                let character_width = advance(character);
+            // Japanese and Chinese have no spaces: a line may also break
+            // between their characters, as the line-breaking rules allow.
+            for (index, chunk) in chunks(word).into_iter().enumerate() {
+                let gap = (index == 0 && !line.is_empty()).then_some(space);
+                let chunk_width: f64 = chunk.iter().copied().map(advance).sum();
+                let gap_width = gap.map_or(0.0, advance);
                 let max_width = room(lines.len() == first_line);
-                if !line.is_empty() && width + character_width > max_width {
+                if !line.is_empty() && width + gap_width + chunk_width > max_width {
                     finish(&mut line, &mut lines);
                     width = 0.0;
                 }
-                line.push(character);
-                width += character_width;
+                if let Some(gap) = gap
+                    && !line.is_empty()
+                {
+                    line.push(gap);
+                    width += advance(gap);
+                }
+                let max_width = room(lines.len() == first_line);
+                if chunk_width <= max_width {
+                    line.extend_from_slice(chunk);
+                    width += chunk_width;
+                    continue;
+                }
+                for &character in chunk {
+                    let character_width = advance(character);
+                    let max_width = room(lines.len() == first_line);
+                    if !line.is_empty() && width + character_width > max_width {
+                        finish(&mut line, &mut lines);
+                        width = 0.0;
+                    }
+                    line.push(character);
+                    width += character_width;
+                }
             }
         }
         if !line.is_empty() {
@@ -278,6 +285,46 @@ fn space(lines: &mut [Line], layout: ParagraphFormat) {
         };
     }
 }
+
+/// Splits a word at the places a line may break inside it: before and
+/// after CJK characters, except before closing punctuation, small kana and
+/// the long vowel mark, and after opening brackets, which keep to their
+/// neighbours (kinsoku). A word with no CJK characters stays whole.
+fn chunks(word: &[(char, u32)]) -> Vec<&[(char, u32)]> {
+    let mut chunks = Vec::new();
+    let mut from = 0;
+    for index in 1..word.len() {
+        let (before, after) = (word[index - 1].0, word[index].0);
+        if (breaks_around(before) || breaks_around(after))
+            && !NO_LINE_START.contains(after)
+            && !NO_LINE_END.contains(before)
+        {
+            chunks.push(&word[from..index]);
+            from = index;
+        }
+    }
+    chunks.push(&word[from..]);
+    chunks
+}
+
+/// Characters a line may break before or after: kana, CJK ideographs,
+/// CJK punctuation and full-width forms.
+fn breaks_around(character: char) -> bool {
+    matches!(character as u32,
+        0x2E80..=0x303F
+        | 0x3040..=0x30FF
+        | 0x31F0..=0x31FF
+        | 0x3400..=0x4DBF
+        | 0x4E00..=0x9FFF
+        | 0xF900..=0xFAFF
+        | 0xFE30..=0xFE4F
+        | 0xFF00..=0xFFEF
+        | 0x20000..=0x3FFFF)
+}
+
+/// Characters that do not start a line, and that do not end one.
+const NO_LINE_START: &str = "、。，．・：；？！ー）」』】〕〉》｝〙〗ゝゞヽヾ々ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶ〜～…‥)]},.!?:;%";
+const NO_LINE_END: &str = "（「『【〔〈《｛〘〖([{";
 
 fn line_from(characters: &[(char, u32)], paragraph: u32, size: &dyn Fn(u32) -> f64) -> Line {
     let mut runs: Vec<(String, u32)> = Vec::new();
@@ -439,5 +486,37 @@ mod tests {
         let lines = wrap(&split, 2.0, &|_| 0.1, &single);
         assert_eq!(lines[0].bullet, None);
         assert_eq!(lines[0].runs, [("\u{2022} item".to_owned(), 0)]);
+    }
+
+    #[test]
+    fn japanese_breaks_between_characters_but_keeps_numbers_and_closing_marks() {
+        let joined = |lines: &[super::Line]| {
+            lines
+                .iter()
+                .map(|line| {
+                    line.runs
+                        .iter()
+                        .map(|(text, _)| text.as_str())
+                        .collect::<String>()
+                })
+                .collect::<Vec<_>>()
+        };
+        // Each character is 0.1 wide at size 0.1 or so; five fit on a line.
+        let split = paragraphs("これは2026年版です。", &[]);
+        let lines = joined(&wrap(&split, 0.52, &|_| 0.1, &single));
+        assert!(
+            lines.iter().all(|line| !line.starts_with('。')),
+            "{lines:?}"
+        );
+        assert!(lines.iter().any(|line| line.contains("2026")), "{lines:?}");
+        assert_eq!(lines.concat(), "これは2026年版です。");
+        let split = paragraphs("「かっこ」とちょっと", &[]);
+        let lines = joined(&wrap(&split, 0.32, &|_| 0.1, &single));
+        assert!(
+            lines.iter().all(|line| !line.ends_with('「')
+                && !line.starts_with('」')
+                && !line.starts_with('ょ')),
+            "{lines:?}"
+        );
     }
 }

@@ -2007,6 +2007,7 @@ const TEXT_STYLE_CELLS: &[&str] = &[
     "TopMargin",
     "BottomMargin",
     "VerticalAlign",
+    "TextDirection",
     "HorzAlign",
     "IndFirst",
     "IndLeft",
@@ -2641,7 +2642,7 @@ fn render_connector(
         .zip(baselines)
         .map(|(line, baseline)| {
             let x = centre.0 + (line.left - line.right) / 2.0;
-            (
+            PlacedLine::new(
                 split_bullet(line, TextAnchor::Middle).0,
                 TextAnchor::Middle,
                 x,
@@ -2724,10 +2725,33 @@ fn text_background(cells: &HashMap<String, String>) -> Option<Paint> {
 /// Draws placed lines of text: each line with its anchor and position in
 /// the text block, turned about the frame's pin by `TxtAngle`, over the
 /// text background when the shape sets one.
+/// A line of text placed in its text block: its anchor and baseline point,
+/// and whether it is turned a quarter turn clockwise to read downward, as
+/// Latin text in a vertical text block is.
+struct PlacedLine {
+    line: text::Line,
+    anchor: TextAnchor,
+    x: f64,
+    y: f64,
+    sideways: bool,
+}
+
+impl PlacedLine {
+    fn new(line: text::Line, anchor: TextAnchor, x: f64, y: f64) -> Self {
+        Self {
+            line,
+            anchor,
+            x,
+            y,
+            sideways: false,
+        }
+    }
+}
+
 fn push_text_block(
     context: &mut RenderContext<'_>,
     shape: &VisioShape,
-    lines: Vec<(text::Line, TextAnchor, f64, f64)>,
+    lines: Vec<PlacedLine>,
     formats: &HashMap<u32, RunFormat>,
     frame: TextFrame,
     meta: &SourceMeta,
@@ -2741,7 +2765,8 @@ fn push_text_block(
     };
     if let Some(background) = text_background(&shape.cells) {
         let mut extent: Option<(f64, f64, f64, f64)> = None;
-        for (line, anchor, x, baseline) in &lines {
+        for placed in &lines {
+            let (line, anchor, x, baseline) = (&placed.line, &placed.anchor, &placed.x, &placed.y);
             if line.runs.is_empty() {
                 continue;
             }
@@ -2761,15 +2786,25 @@ fn push_text_block(
                 TextAnchor::Middle => x - width / 2.0,
                 TextAnchor::End => x - width,
             };
-            let (bottom, top) = (baseline - 0.25 * line.size, baseline + 0.85 * line.size);
+            // A sideways line reads down from its point, its tops to the right.
+            let (x0, y0, x1, y1) = if placed.sideways {
+                (
+                    x - 0.25 * line.size,
+                    baseline - width,
+                    x + 0.85 * line.size,
+                    *baseline,
+                )
+            } else {
+                (
+                    left,
+                    baseline - 0.25 * line.size,
+                    left + width,
+                    baseline + 0.85 * line.size,
+                )
+            };
             extent = Some(match extent {
-                None => (left, bottom, left + width, top),
-                Some((x0, y0, x1, y1)) => (
-                    x0.min(left),
-                    y0.min(bottom),
-                    x1.max(left + width),
-                    y1.max(top),
-                ),
+                None => (x0, y0, x1, y1),
+                Some((a, b, c, d)) => (a.min(x0), b.min(y0), c.max(x1), d.max(y1)),
             });
         }
         if let Some((x0, y0, x1, y1)) = extent {
@@ -2803,18 +2838,28 @@ fn push_text_block(
             });
         }
     }
-    for (line_index, (line, anchor, x, y)) in lines.iter().enumerate() {
-        if line.runs.is_empty() {
+    for (line_index, placed) in lines.iter().enumerate() {
+        if placed.line.runs.is_empty() {
             continue;
         }
-        let (x, y) = turn(*x, *y);
+        let (x, y) = turn(placed.x, placed.y);
+        let sideways = if placed.sideways {
+            -std::f64::consts::FRAC_PI_2
+        } else {
+            0.0
+        };
         context.page.nodes.push(Node::Text {
             id: format!("visio-text-{}-{line_index}", safe_id(&shape.id)),
             x: 0.0,
             y: 0.0,
-            runs: text_runs(line, formats),
-            anchor: *anchor,
-            transform: shape_text_transform(frame.transform, frame.angle + text_angle, x, y),
+            runs: text_runs(&placed.line, formats),
+            anchor: placed.anchor,
+            transform: shape_text_transform(
+                frame.transform,
+                frame.angle + text_angle + sideways,
+                x,
+                y,
+            ),
             opacity: 1.0,
             stroke: Stroke::default(),
             clip_id: None,
@@ -3286,6 +3331,217 @@ fn push_arrowheads(
     }
 }
 
+/// The form a character takes in vertical text, where fonts have one:
+/// punctuation and brackets move to the top right of their square or turn
+/// with the column.
+fn vertical_form(character: char) -> char {
+    match character {
+        '\u{3001}' => '\u{FE11}',
+        '\u{3002}' => '\u{FE12}',
+        '\u{FF0C}' => '\u{FE10}',
+        '\u{FF1A}' => '\u{FE13}',
+        '\u{FF1B}' => '\u{FE14}',
+        '\u{FF01}' => '\u{FE15}',
+        '\u{FF1F}' => '\u{FE16}',
+        '\u{3016}' => '\u{FE17}',
+        '\u{3017}' => '\u{FE18}',
+        '\u{FF08}' => '\u{FE35}',
+        '\u{FF09}' => '\u{FE36}',
+        '\u{FF5B}' => '\u{FE37}',
+        '\u{FF5D}' => '\u{FE38}',
+        '\u{3014}' => '\u{FE39}',
+        '\u{3015}' => '\u{FE3A}',
+        '\u{3010}' => '\u{FE3B}',
+        '\u{3011}' => '\u{FE3C}',
+        '\u{300A}' => '\u{FE3D}',
+        '\u{300B}' => '\u{FE3E}',
+        '\u{3008}' => '\u{FE3F}',
+        '\u{3009}' => '\u{FE40}',
+        '\u{300C}' => '\u{FE41}',
+        '\u{300D}' => '\u{FE42}',
+        '\u{300E}' => '\u{FE43}',
+        '\u{300F}' => '\u{FE44}',
+        other => other,
+    }
+}
+
+/// Small kana, which sit toward the top right of their square in vertical
+/// text.
+fn small_kana(character: char) -> bool {
+    "ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶㇰㇱㇲㇳㇴㇵㇶㇷㇸㇹㇺㇻㇼㇽㇾㇿ"
+        .contains(character)
+}
+
+/// Characters that stand upright in vertical text: CJK ideographs, kana,
+/// Hangul, full-width forms and CJK punctuation. Other characters are
+/// turned to read downward with their neighbours, and so are the long
+/// vowel mark, wave dash and ellipses, which run along the column.
+fn upright_in_vertical_text(character: char) -> bool {
+    if matches!(
+        character,
+        '\u{30FC}'
+            | '\u{301C}'
+            | '\u{FF5E}'
+            | '\u{2026}'
+            | '\u{2025}'
+            | '\u{2014}'
+            | '\u{2015}'
+            | '\u{FF0D}'
+    ) {
+        return false;
+    }
+    matches!(character as u32,
+        0x1100..=0x11FF
+        | 0x2E80..=0x303F
+        | 0x3040..=0x30FF
+        | 0x3100..=0x31FF
+        | 0x3200..=0x4DBF
+        | 0x4E00..=0x9FFF
+        | 0xA960..=0xA97F
+        | 0xAC00..=0xD7FF
+        | 0xF900..=0xFAFF
+        | 0xFE30..=0xFE4F
+        | 0xFF00..=0xFFEF
+        | 0x20000..=0x3FFFF)
+}
+
+/// Text of `TextDirection` 1, as East Asian drawings set it: columns read
+/// top to bottom and follow each other from right to left. CJK characters
+/// stand upright, one after another; runs of other characters are turned a
+/// quarter turn to read downward. `VerticalAlign` places the columns across
+/// the block (top is the right edge) and each paragraph's `HorzAlign`
+/// places its text along the column (left is the top).
+fn render_vertical_text(
+    context: &mut RenderContext<'_>,
+    shape: &VisioShape,
+    transform: [f64; 6],
+    angle: f64,
+    width: f64,
+    height: f64,
+    meta: &SourceMeta,
+) {
+    let cells = &shape.cells;
+    let block_width = text_cell(cells, "TxtWidth", width).clamp(0.0, MAX_COORD_IN);
+    let block_height = text_cell(cells, "TxtHeight", height).clamp(0.0, MAX_COORD_IN);
+    let block_left = text_cell(cells, "TxtPinX", width / 2.0)
+        - text_cell(cells, "TxtLocPinX", block_width / 2.0);
+    let block_bottom = text_cell(cells, "TxtPinY", height / 2.0)
+        - text_cell(cells, "TxtLocPinY", block_height / 2.0);
+    let margin = |name: &str, fallback: f64| {
+        context
+            .paper(text_cell(cells, name, fallback))
+            .clamp(0.0, block_width.max(block_height))
+    };
+    let (left, right) = (margin("LeftMargin", 0.1), margin("RightMargin", 0.1));
+    let (top, bottom) = (margin("TopMargin", 0.1), margin("BottomMargin", 0.1));
+    let column_top = block_bottom + block_height - top;
+    let column_bottom = block_bottom + bottom;
+    let column_length = (column_top - column_bottom).clamp(0.05, MAX_COORD_IN);
+    let (columns, formats) = layout_text(context, shape, column_length, "shape");
+    let across = text::block_height(&columns);
+    let (right_edge, left_edge) = (block_left + block_width - right, block_left + left);
+    let mut cursor = match cell_number(cells, "VerticalAlign", 1.0) as i32 {
+        0 => right_edge,
+        2 => left_edge + across,
+        _ => (left_edge + right_edge) / 2.0 + across / 2.0,
+    };
+    let size_of = |row: &u32| context.paper(formats.get(row).map_or(12.0 / 72.0, |f| f.size));
+    let mut placed = Vec::new();
+    for column in columns {
+        cursor -= column.before;
+        let centre = cursor - column.advance / 2.0;
+        cursor -= column.advance + column.after;
+        let length: f64 = column
+            .runs
+            .iter()
+            .map(|(text, row)| {
+                let size = size_of(row);
+                text.chars()
+                    .map(|character| text_advance_factor(character) * size)
+                    .sum::<f64>()
+            })
+            .sum();
+        let align = paragraph_cell(cells, column.paragraph, "HorzAlign")
+            .and_then(|value| value.parse::<f64>().ok())
+            .map_or(1, |value| value as i32);
+        let mut y = match align {
+            0 => column_top - column.left,
+            2 => column_bottom + column.right + length,
+            _ => (column_top - column.left + column_bottom + column.right) / 2.0 + length / 2.0,
+        };
+        let line = |text: String, row: u32, size: f64| text::Line {
+            runs: vec![(text, row)],
+            paragraph: column.paragraph,
+            size,
+            left: 0.0,
+            right: 0.0,
+            before: 0.0,
+            advance: 0.0,
+            after: 0.0,
+            bullet: None,
+        };
+        for (text, row) in &column.runs {
+            let size = size_of(row);
+            let mut sideways = String::new();
+            let mut sideways_start = y;
+            let flush = |sideways: &mut String, start: f64, placed: &mut Vec<PlacedLine>| {
+                if !sideways.trim().is_empty() {
+                    placed.push(PlacedLine {
+                        line: line(std::mem::take(sideways), *row, size),
+                        anchor: TextAnchor::Start,
+                        x: centre - 0.3 * size,
+                        y: start,
+                        sideways: true,
+                    });
+                }
+                sideways.clear();
+            };
+            for character in text.chars() {
+                let advance = text_advance_factor(character) * size;
+                if upright_in_vertical_text(character) {
+                    flush(&mut sideways, sideways_start, &mut placed);
+                    let nudge = if small_kana(character) {
+                        0.1 * size
+                    } else {
+                        0.0
+                    };
+                    placed.push(PlacedLine::new(
+                        line(vertical_form(character).to_string(), *row, size),
+                        TextAnchor::Middle,
+                        centre + nudge,
+                        y - advance / 2.0 - 0.35 * size + nudge,
+                    ));
+                    y -= advance;
+                    sideways_start = y;
+                } else {
+                    if sideways.is_empty() {
+                        sideways_start = y;
+                    }
+                    sideways.push(character);
+                    y -= advance;
+                }
+            }
+            flush(&mut sideways, sideways_start, &mut placed);
+        }
+    }
+    let pin = (
+        text_cell(cells, "TxtPinX", width / 2.0),
+        text_cell(cells, "TxtPinY", height / 2.0),
+    );
+    push_text_block(
+        context,
+        shape,
+        placed,
+        &formats,
+        TextFrame {
+            transform,
+            angle,
+            pin,
+        },
+        meta,
+    );
+}
+
 fn render_shape_text(
     context: &mut RenderContext<'_>,
     shape: &VisioShape,
@@ -3295,6 +3551,10 @@ fn render_shape_text(
     height: f64,
     meta: &SourceMeta,
 ) {
+    if cell_number(&shape.cells, "TextDirection", 0.0) == 1.0 {
+        render_vertical_text(context, shape, transform, angle, width, height, meta);
+        return;
+    }
     let block_width = text_cell(&shape.cells, "TxtWidth", width).clamp(0.0, MAX_COORD_IN);
     let block_left = text_cell(&shape.cells, "TxtPinX", width / 2.0)
         - text_cell(&shape.cells, "TxtLocPinX", block_width / 2.0);
@@ -3341,9 +3601,11 @@ fn render_shape_text(
             let (line, bullet) = split_bullet(line, anchor);
             let bullet = bullet.map(|bullet| {
                 let x = block_left + left_margin + bullet.left;
-                (bullet, TextAnchor::Start, x, local_y)
+                PlacedLine::new(bullet, TextAnchor::Start, x, local_y)
             });
-            bullet.into_iter().chain([(line, anchor, local_x, local_y)])
+            bullet
+                .into_iter()
+                .chain([PlacedLine::new(line, anchor, local_x, local_y)])
         })
         .collect();
     let pin = (
@@ -4521,6 +4783,42 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn vertical_text_stacks_cjk_upright_and_turns_latin_runs() {
+        let xml = "<PageContents xmlns=\"urn:visio\"><PageSheet><Cell N=\"PageWidth\" V=\"4\"/><Cell N=\"PageHeight\" V=\"4\"/></PageSheet><Shapes><Shape ID=\"1\" Type=\"Shape\"><Cell N=\"PinX\" V=\"2\"/><Cell N=\"PinY\" V=\"2\"/><Cell N=\"Width\" V=\"1\"/><Cell N=\"Height\" V=\"3\"/><Cell N=\"TextDirection\" V=\"1\"/><Cell N=\"VerticalAlign\" V=\"0\"/><Section N=\"Paragraph\"><Row IX=\"0\"><Cell N=\"HorzAlign\" V=\"0\"/></Row></Section><Text>縦書きAB。</Text></Shape></Shapes></PageContents>";
+        let page = render_page(
+            parse_page(xml.as_bytes(), 10_000, "page1.xml").unwrap(),
+            1,
+            "Main",
+            "0",
+        );
+        let texts: Vec<(String, [f64; 6])> = page
+            .nodes
+            .iter()
+            .filter_map(|node| match node {
+                crate::ir::Node::Text {
+                    runs, transform, ..
+                } => Some((runs[0].text.clone(), *transform)),
+                _ => None,
+            })
+            .collect();
+        let text: Vec<&str> = texts.iter().map(|(text, _)| text.as_str()).collect();
+        assert_eq!(text, ["縦", "書", "き", "AB", "\u{FE12}"], "{texts:?}");
+        // Upright characters go down the column, at the block's right side.
+        let (_, first) = &texts[0];
+        let (_, second) = &texts[1];
+        assert_eq!((first[0], first[1]), (1.0, 0.0));
+        assert!(second[5] > first[5]);
+        assert!((first[4] - second[4]).abs() < 1e-9);
+        assert!(first[4] > 2.0 * 72.0, "right of the centre: {first:?}");
+        // The Latin run reads downward, a quarter turn clockwise.
+        let (_, latin) = &texts[3];
+        assert!(
+            latin[0].abs() < 1e-9 && (latin[1] - 1.0).abs() < 1e-9,
+            "{latin:?}"
+        );
     }
 
     #[test]
