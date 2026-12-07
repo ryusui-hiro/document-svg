@@ -61,14 +61,15 @@ for slide in deck["pages"]:
 
 A workbook becomes the pages you would get by printing it. Each sheet is split into pages, and rows marked as print titles repeat at the top of every page. Cell values are shown with their number formats (currency, percentages, dates), along with fills, borders, fonts and merged cells.
 
-Every sheet is converted, in workbook order, each with its own paper size, orientation, margins and scaling.
+Every sheet is converted, in workbook order, each with its own paper size, orientation, margins and scaling. A sheet set to fit a number of pages is shrunk until it does, never enlarged; "automatic" in one direction (fit to one page wide, any number tall) keeps going onto more pages in that direction.
 
 - **Formulas** are not recalculated. The value Excel saved with the file is shown, including formulas that read other sheets.
 - **Hidden sheets** (hidden and "very hidden") are converted too, because their content is still in the file. Excel would not print them, so each such page carries a warning that names the sheet.
 - **Chart sheets** become one page with the chart filling the printable area, as Excel prints them.
-- **Pictures** in PNG, JPEG, GIF, SVG, EMF and WMF are drawn where their anchor puts them, with cropping, rotation and flips applied. An SVG picture is preferred to the PNG copy Excel stores beside it. EMF and WMF are converted to SVG; one that cannot be converted becomes a labelled placeholder with a warning.
+- **Pictures** in PNG, JPEG, GIF, SVG, EMF and WMF are drawn where their anchor puts them, with cropping, rotation and flips applied. One that crosses a page break is cut there and continues on the next page. An SVG picture is preferred to the PNG copy Excel stores beside it. EMF and WMF are converted to SVG; one that cannot be converted becomes a labelled placeholder with a warning.
 - **Shapes, text boxes, groups and connectors** are drawn with their fills, outlines, theme colours, text and arrowheads.
-- **Charts** are drawn from the data cached in the file. Newer chart types (waterfall, treemap, sunburst and the like) are shown as the fallback picture Excel saves for older readers, with a warning. SmartArt is not drawn and is named in a warning.
+- **Wrapped text** breaks at word boundaries to the width of its cell or merged range and sits where its vertical alignment puts it (the bottom, unless the cell says otherwise). A row that stores no height grows to fit its wrapped lines or a large font, as Excel does when it opens such a file. Rotated text is drawn horizontally.
+- **Charts** are drawn from the data cached in the file. A chart written without that copy, as openpyxl and some other tools write them, is read from the cells it refers to, leaving out rows and columns hidden on its sheet. Newer chart types (waterfall, treemap, sunburst and the like) are shown as the fallback picture Excel saves for older readers, with a warning. SmartArt is not drawn and is named in a warning.
 - **Headers and footers** print text, page numbers (`&P`, `&N`), the sheet and file names, and header pictures, when the sheet has a page setup. The print date and time (`&D`, `&T`) and the file path (`&Z`) depend on when and where the file is printed, so they are left empty with a warning.
 - **Pictures in cells** (Excel 365's "Place in Cell") are drawn inside their cells. A picture from `IMAGE()` lives on the web; docsvg does not fetch it, so the cell stays empty and a warning gives the address.
 - **Sheet backgrounds** are tiled behind the cells. Excel shows a background on screen but does not print it, so this is the one place where the result differs from a printout on purpose.

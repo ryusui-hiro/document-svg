@@ -26,6 +26,18 @@ pub(crate) struct ChartSeries {
     pub categories: Vec<Option<String>>,
     pub x_values: Vec<Option<f64>>,
     pub values: Vec<Option<f64>>,
+    /// The cell ranges the series was drawn from (`c:f`), kept so a reader
+    /// can fill a series whose file carries no cached values.
+    pub references: SeriesReferences,
+}
+
+/// Formulas such as `'Q3 sales'!$B$2:$B$9`, one per part of a series.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct SeriesReferences {
+    pub name: Option<String>,
+    pub categories: Option<String>,
+    pub x_values: Option<String>,
+    pub values: Option<String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -40,6 +52,9 @@ pub(crate) struct ChartData {
     pub scatter_style: ScatterStyle,
     pub legend_visible: bool,
     pub doughnut_hole_percent: Option<u8>,
+    /// `<c:plotVisOnly>`: hidden rows and columns are left out of the series.
+    /// Excel's default is on.
+    pub plot_visible_only: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -69,7 +84,11 @@ pub(crate) fn parse_chart(xml: &[u8], max_events: usize) -> Result<ChartData> {
     reader.config_mut().trim_text(true);
     let mut buffer = Vec::new();
     let mut stack = Vec::<String>::new();
-    let mut chart = ChartData::default();
+    let mut chart = ChartData {
+        plot_visible_only: true,
+        ..ChartData::default()
+    };
+    let mut formula = None::<Capture>;
     let mut chart_groups = 0usize;
     let mut series = None::<ChartSeries>;
     let mut capture = None::<(Capture, Option<usize>)>;
@@ -138,6 +157,10 @@ pub(crate) fn parse_chart(xml: &[u8], max_events: usize) -> Result<ChartData> {
                     "v" | "t" => {
                         capture = capture_target(&stack, series.is_some())
                             .map(|target| (target, point_index));
+                        text.clear();
+                    }
+                    "f" if series.is_some() => {
+                        formula = capture_target(&stack, true);
                         text.clear();
                     }
                     _ => {}
@@ -210,18 +233,35 @@ pub(crate) fn parse_chart(xml: &[u8], max_events: usize) -> Result<ChartData> {
                     ensure_capture_length(series.as_mut(), target, count, &mut cache_slots)?;
                 }
             }
-            Event::Text(value) if capture.is_some() => {
+            Event::Empty(start) if local_name(start.name().as_ref()) == b"plotVisOnly" => {
+                chart.plot_visible_only = attribute(&start, b"val").as_deref().is_none_or(xml_true);
+            }
+            Event::Text(value) if capture.is_some() || formula.is_some() => {
                 text.push_str(&value.decode().map_err(|error| {
                     Error::InvalidInput(format!("invalid chart text: {error}"))
                 })?);
             }
-            Event::GeneralRef(reference) if capture.is_some() => {
+            Event::GeneralRef(reference) if capture.is_some() || formula.is_some() => {
                 text.push_str(&decode_xml_reference(&reference, "chart text")?);
             }
             Event::End(end) => {
                 let qualified_name = end.name();
                 let name = local_name(qualified_name.as_ref());
-                if matches!(name, b"v" | b"t") {
+                if name == b"f" {
+                    if let Some(target) = formula.take()
+                        && let Some(series) = series.as_mut()
+                    {
+                        let reference =
+                            Some(text.trim().to_string()).filter(|value| !value.is_empty());
+                        match target {
+                            Capture::SeriesName => series.references.name = reference,
+                            Capture::Category => series.references.categories = reference,
+                            Capture::XValue => series.references.x_values = reference,
+                            Capture::Value => series.references.values = reference,
+                            Capture::Title => {}
+                        }
+                    }
+                } else if matches!(name, b"v" | b"t") {
                     if let Some((target, index)) = capture.take() {
                         apply_capture(
                             &mut chart,
