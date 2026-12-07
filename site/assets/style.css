@@ -1133,3 +1133,50 @@ body[data-page="docs"] #site-footer,
 .code-block .copy-code.is-done { border-color: #4fd08a; color: #4fd08a; opacity: 1; }
 .guide-pager b { display: block; margin-top: 0.15rem; }
 @media (max-width: 560px) { .guide-pager { grid-template-columns: 1fr; } .guide-pager .pager-next { text-align: left; } }
+
+/* --- formats page: summary matrix and field filter --- */
+.format-matrix { padding: 0 0 1.5rem; }
+.format-matrix h2 { font-size: 1.15rem; margin: 0 0 0.35rem; }
+.format-matrix > p { color: var(--fg-muted); margin: 0 0 0.8rem; max-width: 70ch; font-size: 0.92rem; }
+table.formats.matrix { min-width: 520px; }
+table.formats.matrix th[scope="row"] { font-weight: 600; }
+table.formats.matrix th[scope="row"] a { text-decoration: none; }
+table.formats.matrix th[scope="row"] a:hover { text-decoration: underline; }
+table.formats.matrix td { font-variant-numeric: tabular-nums; }
+table.formats.matrix tfoot th, table.formats.matrix tfoot td {
+  background: var(--bg-alt);
+  font-weight: 700;
+  border-bottom: none;
+  border-top: 1px solid var(--border);
+}
+.tier-counts { white-space: nowrap; }
+.tier-counts .tier-pill { min-width: 2.2rem; }
+.category-filter { display: flex; flex-wrap: wrap; gap: 0.35rem; flex-basis: 100%; }
+.category-filter button {
+  font: inherit;
+  font-size: 0.84rem;
+  padding: 0.3rem 0.75rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+.category-filter button:hover { color: var(--fg); border-color: var(--accent); }
+.category-filter button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 600; }
+.category-filter button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* --- excerpts: the source file next to the language, and diagrams --- */
+.code-block .code-path {
+  margin-left: 0.6rem;
+  text-transform: none;
+  letter-spacing: 0;
+  color: #c3cad8;
+  text-decoration: none;
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+}
+.code-block .code-path:hover, .code-block .code-path:focus-visible { color: #fff; text-decoration: underline; }
+.guide img[src*="assets/diagrams/"] { display: block; width: 100%; padding: 0.75rem; box-sizing: border-box; }
+/* On a phone a diagram keeps a readable size and scrolls sideways. */
+.guide p:has(> img[src*="assets/diagrams/"]) { overflow-x: auto; }
+@media (max-width: 720px) { .guide img[src*="assets/diagrams/"] { width: 680px; max-width: none; } }

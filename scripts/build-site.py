@@ -502,20 +502,49 @@ class Page:
                           f'<tbody>{"".join(rows)}</tbody></table></div></section>')
         how = "".join(f"<li>{e(t)}</li>" for t in f["how"])
         count = f["count"].replace("{n}", number(total, self.lang))
+        chips = "".join(
+            f'<button type="button" data-category="{e(cid)}" aria-pressed="{"true" if not cid else "false"}">{e(label)}</button>'
+            for cid, label in [("", f["allCategories"])]
+            + [(c["id"], c["name"][self.lang]) for c in self.formats["categories"]])
         body = [
             self.page_head(f["title"], f["description"]),
             f'<div class="how-box"><h2>{e(f["howTitle"])}</h2><ul>{how}</ul>'
             f'<h3>{e(f["legendTitle"])}</h3>{self.tier_legend()}</div>',
+            self.format_matrix(),
             f'<div class="search-bar" id="format-tools" hidden>'
             f'<label for="format-search">{e(f["searchLabel"])}</label>'
             f'<input type="search" id="format-search" placeholder="{e(f["searchPlaceholder"])}" autocomplete="off" />'
+            f'<div class="category-filter" role="group" aria-label="{e(f["categoryLabel"])}">{chips}</div>'
             f'<label class="check" for="reverse-only"><input type="checkbox" id="reverse-only" />{e(f["reverseOnly"])}</label>'
             f'<span class="result-count" aria-live="polite" data-template="{e(f["count"])}">{e(count)}</span></div>',
             f'<p class="empty-note" id="format-empty" hidden>{e(f["none"])}</p>',
             '<div id="format-groups">' + "".join(groups) + "</div>",
             self.link_list([{"href": REPO + "/issues", "label": f["request"]}]),
         ]
-        return self.with_sidebar([(c["id"], c["name"][self.lang]) for c in self.formats["categories"]], body)
+        return self.with_sidebar([("matrix", f["matrixTitle"])]
+                                 + [(c["id"], c["name"][self.lang]) for c in self.formats["categories"]], body)
+
+    def format_matrix(self):
+        """Per field: how many formats, how many at each tier, and how many go back from SVG."""
+        f = self.s["formats"]
+
+        def counts(items):
+            tiers = [sum(1 for i in items if (i["forward"] or " ")[0] == t) for t in "ABC"]
+            pills = " ".join(f'<span class="tier-pill {t}" title="{t}">{n}</span>' if n else
+                             '<span class="tier-pill none">—</span>' for t, n in zip("ABC", tiers))
+            return (f"<td>{number(sum(1 for i in items if i['forward']), self.lang)}</td>"
+                    f'<td class="tier-counts">{pills}</td>'
+                    f"<td>{number(sum(1 for i in items if i['reverse']), self.lang)}</td>")
+
+        rows = "".join(
+            f'<tr><th scope="row"><a href="#{e(c["id"])}" data-category="{e(c["id"])}">{e(c["name"][self.lang])}</a></th>'
+            f'{counts(c["items"])}</tr>' for c in self.formats["categories"])
+        everything = [i for c in self.formats["categories"] for i in c["items"]]
+        head = "".join(f'<th scope="col">{e(f[k])}</th>' for k in ("colCategory", "colCount", "colTiers", "colReverseCount"))
+        return (f'<section id="matrix" class="format-matrix"><h2>{e(f["matrixTitle"])}</h2>'
+                f'<p>{e(f["matrixDescription"])}</p><div class="table-scroll"><table class="formats matrix">'
+                f"<thead><tr>{head}</tr></thead><tbody>{rows}</tbody>"
+                f'<tfoot><tr><th scope="row">{e(f["total"])}</th>{counts(everything)}</tr></tfoot></table></div></section>')
 
     def samples_page(self):
         s = self.s["samples"]
@@ -607,6 +636,7 @@ class Page:
 # guide. Only the Markdown the guides use is understood: headings (with an
 # optional {#id}), paragraphs, lists (an item may hold a code block after a
 # blank line), fenced code (highlighted, see highlight()), tables, images,
+# fenced code may name its source file after the language (```rust src/x.rs),
 # block quotes as callouts (GitHub's "> [!NOTE]", "[!TIP]", "[!IMPORTANT]",
 # "[!WARNING]" and "[!CAUTION]" give them a kind), a ":::cards" block for the
 # overview page, and tabs: "<!-- tabs -->", then one "### Label" per tab, then
@@ -628,7 +658,8 @@ GUIDE_GROUPS = [
                 ("ai", "guide-ai.html"), ("ci", "guide-ci.html")]),
     ("formats", [("office", "guide-office.html"), ("diagrams", "guide-diagrams.html"), ("cad", "guide-cad.html")]),
     ("concepts", [("concepts", "concepts.html"), ("reports", "reports.html"), ("faq", "faq.html")]),
-    ("develop", [("internals", "internals.html")]),
+    ("develop", [("internals", "internals.html"), ("architecture", "architecture.html"),
+                 ("contributing-format", "contributing-format.html")]),
 ]
 GUIDE_FILES = {name: filename for _, pages in GUIDE_GROUPS for name, filename in pages}
 # Pages generated from content.json that the guide sidebar also lists.
@@ -811,8 +842,13 @@ class Markdown:
         """Render nested Markdown (a callout or a tab) with the same links and heading ids."""
         return Markdown("\n".join(lines), self.resolve, self.lang, self.ids).render()
 
-    def code_block(self, lang, body):
-        tag = f'<span class="lang-tag">{e(lang)}</span>' if lang else ""
+    def code_block(self, info, body):
+        """A fenced block; "```rust src/x.rs" names the repository file an excerpt comes from."""
+        lang, _, path = info.partition(" ")
+        path = path.strip()
+        where = (f'<a class="code-path" href="{e(REPO)}/blob/main/{e(path)}" rel="noopener">{e(path)}</a>'
+                 if path else "")
+        tag = f'<span class="lang-tag">{e(lang)}{where}</span>' if lang else ""
         cls = f' class="language-{e(lang)}"' if lang else ""
         return f'<div class="code-block">{tag}<pre><code{cls}>{highlight(chr(10).join(body), lang)}</code></pre></div>'
 
@@ -1050,6 +1086,8 @@ class GuidePage(Page):
         page, _, anchor = href.partition("#")
         if page.endswith(".md") and Path(page).stem in GUIDE_FILES:
             return GUIDE_FILES[Path(page).stem] + ("#" + anchor if anchor else "")
+        if page.startswith("../../../site/"):  # a file the site serves itself, such as a diagram
+            return self.prefix + page[len("../../../site/"):] + ("#" + anchor if anchor else "")
         if page.startswith("../../../"):  # a repository file
             return REPO + "/blob/main/" + page[len("../../../"):] + ("#" + anchor if anchor else "")
         return href

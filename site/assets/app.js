@@ -151,12 +151,32 @@
     var count = tools.querySelector(".result-count");
     var empty = document.getElementById("format-empty");
     var groups = document.querySelectorAll(".format-group");
+    var chips = tools.querySelectorAll(".category-filter button");
     var locale = lang === "zh" ? "zh-CN" : lang;
+    var category = params.get("category") || "";
+
+    // The filters are kept in the address, so a filtered list can be shared.
+    var remember = function () {
+      var query = new URLSearchParams(location.search);
+      var set = function (key, value) { if (value) query.set(key, value); else query.delete(key); };
+      set("q", input.value.trim());
+      set("category", category);
+      set("reverse", reverse.checked ? "1" : "");
+      var rest = query.toString();
+      history.replaceState(null, "", location.pathname + (rest ? "?" + rest : "") + location.hash);
+    };
 
     var filter = function () {
       var words = input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
       var total = 0;
+      chips.forEach(function (chip) {
+        chip.setAttribute("aria-pressed", String(chip.getAttribute("data-category") === category));
+      });
       groups.forEach(function (group) {
+        if (category && group.id !== category) {
+          group.hidden = true;
+          return;
+        }
         var shown = 0;
         group.querySelectorAll("tbody tr").forEach(function (row) {
           var text = (row.textContent + " " + row.getAttribute("data-search")).toLowerCase();
@@ -172,10 +192,31 @@
       count.textContent = count.getAttribute("data-template").replace("{n}", total.toLocaleString(locale));
       empty.hidden = total > 0;
     };
+    var update = function () { filter(); remember(); };
+    var choose = function (value) {
+      category = value;
+      update();
+    };
 
+    if (!document.getElementById(category)) category = "";
     reverse.checked = params.get("reverse") === "1";
-    input.addEventListener("input", filter);
-    reverse.addEventListener("change", filter);
+    input.value = params.get("q") || "";
+    input.addEventListener("input", update);
+    reverse.addEventListener("change", update);
+    chips.forEach(function (chip) {
+      chip.addEventListener("click", function () { choose(chip.getAttribute("data-category")); });
+    });
+    // A row of the summary table shows only that field, then jumps to it.
+    document.querySelectorAll(".format-matrix a[data-category]").forEach(function (link) {
+      link.addEventListener("click", function () { choose(link.getAttribute("data-category")); });
+    });
+    // The sidebar can point at a field the filter hides: show every field again.
+    document.querySelectorAll(".sidenav a[data-target]").forEach(function (link) {
+      link.addEventListener("click", function () {
+        var target = document.getElementById(link.getAttribute("data-target"));
+        if (target && target.hidden && target.classList.contains("format-group")) choose("");
+      });
+    });
     tools.hidden = false;
     filter();
   }

@@ -27,6 +27,8 @@ PageConsumer
 page-0001.svg … + conversion.json
 ```
 
+[Architecture](architecture.md) draws the same path as a diagram, with the way back through `transform` and `reverse`.
+
 Three properties hold everywhere and are worth keeping:
 
 - **Streaming.** A reader hands over each page as soon as it is drawn. The writer serializes it and drops it, so memory follows the largest page, not the whole document.
@@ -93,7 +95,7 @@ pub enum Node {
 
 ## Adding a format {#new-format}
 
-Most new formats are small. A Java `.properties` reader, `src/document/properties.rs`, is a good one to copy.
+Most new formats are small. A Java `.properties` reader, `src/document/properties.rs`, is a good one to copy. [Contributing a format](contributing-format.md) walks through it line by line.
 
 1. **Write the reader.** Add `src/<family>/<name>.rs` with an entry point like this:
 
@@ -187,7 +189,9 @@ Releases are built by `.github/workflows/build-release.yml` for eight targets an
 
 ## Related pages {#related}
 
+- [Architecture](architecture.md): The pipeline and the way back, as diagrams.
+- [Contributing a format](contributing-format.md): One real reader, step by step, with the limits it enforces.
 - [How document-svg works](concepts.md): The ideas behind the pipeline.
 - [Reference](https://ryusui-hiro.github.io/document-svg/reference.html): The public API the bindings expose.
-- [Architecture](../../../docs/ARCHITECTURE.md): The design of the repository in more depth.
+- [Architecture notes](../../../docs/ARCHITECTURE.md): The design of the repository in more depth.
 - [Publishing](../../../docs/PUBLISHING.md): How a release reaches every registry.

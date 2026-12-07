@@ -27,6 +27,8 @@ PageConsumer
 page-0001.svg … + conversion.json
 ```
 
+[架构](architecture.md)用图画出了同样的路径，还包括经由 `transform` 和 `reverse` 的回程。
+
 有三个特性在各处都成立，值得保持：
 
 - **流式处理。** 读取器每绘制好一页就立即交出。写出器把它序列化后随即释放，因此内存占用取决于最大的页面，而不是整个文档。
@@ -93,7 +95,7 @@ pub enum Node {
 
 ## 添加格式 {#new-format}
 
-大多数新格式都很小。Java `.properties` 读取器 `src/document/properties.rs` 是一个适合照着写的例子。
+大多数新格式都很小。Java `.properties` 读取器 `src/document/properties.rs` 是一个适合照着写的例子。[添加一种格式](contributing-format.md)逐行讲解了它。
 
 1. **编写读取器。** 添加 `src/<family>/<name>.rs`，入口函数类似这样：
 
@@ -187,7 +189,9 @@ cd bindings/python && python3 -m venv .venv && VIRTUAL_ENV=$PWD/.venv .venv/bin/
 
 ## 相关页面 {#related}
 
+- [架构](architecture.md): 用图展示处理流程和回程。
+- [添加一种格式](contributing-format.md): 一步步讲解一个真实的读取器，以及它执行的上限。
 - [document-svg 的工作原理](concepts.md): 处理流程背后的思路。
 - [参考](https://ryusui-hiro.github.io/document-svg/reference.html): 绑定所公开的公共 API。
-- [架构](../../../docs/ARCHITECTURE.md): 更深入地介绍仓库的设计。
+- [架构说明](../../../docs/ARCHITECTURE.md): 更深入地介绍仓库的设计。
 - [发布](../../../docs/PUBLISHING.md): 一个版本如何发布到每个注册表。

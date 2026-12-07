@@ -383,7 +383,16 @@
         "colForward": "To SVG",
         "colReverse": "From SVG",
         "colNotes": "What you get",
-        "reverseOnly": "Only formats you can write back to"
+        "reverseOnly": "Only formats you can write back to",
+        "categoryLabel": "Field",
+        "allCategories": "All",
+        "matrixTitle": "Support at a glance",
+        "matrixDescription": "How many formats each field has, how closely they are drawn, and how many can be written back. Pick a row to see only that field.",
+        "colCategory": "Field",
+        "colCount": "Formats",
+        "colTiers": "To SVG (A / B / C)",
+        "colReverseCount": "From SVG",
+        "total": "All fields"
       },
       "samples": {
         "meta": {
@@ -2170,7 +2179,16 @@
         "colForward": "SVGへ",
         "colReverse": "SVGから",
         "colNotes": "どう表示されるか",
-        "reverseOnly": "SVGから戻せる形式だけ表示"
+        "reverseOnly": "SVGから戻せる形式だけ表示",
+        "categoryLabel": "分野",
+        "allCategories": "すべて",
+        "matrixTitle": "対応状況の早見表",
+        "matrixDescription": "分野ごとの形式の数、元との一致度、SVG から書き戻せる形式の数です。行を選ぶと、その分野だけを表示します。",
+        "colCategory": "分野",
+        "colCount": "形式",
+        "colTiers": "SVGへ（A / B / C）",
+        "colReverseCount": "SVGから",
+        "total": "すべての分野"
       },
       "samples": {
         "meta": {
@@ -3957,7 +3975,16 @@
         "colForward": "转成 SVG",
         "colReverse": "从 SVG 转回",
         "colNotes": "显示效果",
-        "reverseOnly": "只显示可从 SVG 转回的格式"
+        "reverseOnly": "只显示可从 SVG 转回的格式",
+        "categoryLabel": "领域",
+        "allCategories": "全部",
+        "matrixTitle": "支持情况一览",
+        "matrixDescription": "每个领域有多少格式、还原程度如何，以及有多少格式可以从 SVG 写回。选择一行即可只显示该领域。",
+        "colCategory": "领域",
+        "colCount": "格式",
+        "colTiers": "转为 SVG（A / B / C）",
+        "colReverseCount": "从 SVG 写回",
+        "total": "全部领域"
       },
       "samples": {
         "meta": {

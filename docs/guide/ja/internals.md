@@ -27,6 +27,8 @@ PageConsumer
 page-0001.svg … + conversion.json
 ```
 
+[アーキテクチャ](architecture.md)では、同じ道筋と、`transform` と `reverse` で戻る道を図で示します。
+
 どこでも成り立つ性質が 3 つあります。変更するときもこれを守ってください。
 
 - **ストリーミング。** 読み込み処理は、ページを描画し終えるたびにすぐ渡します。書き出し処理はそれを直列化して破棄するので、メモリ使用量は文書全体ではなく最も大きいページで決まります。
@@ -93,7 +95,7 @@ pub enum Node {
 
 ## フォーマットを追加する {#new-format}
 
-新しいフォーマットの多くは小さなものです。Java の `.properties` の読み込み処理 `src/document/properties.rs` は、手本にするのにちょうどよい例です。
+新しいフォーマットの多くは小さなものです。Java の `.properties` の読み込み処理 `src/document/properties.rs` は、手本にするのにちょうどよい例です。[フォーマットを追加する](contributing-format.md)で、1 行ずつたどっています。
 
 1. **読み込み処理を書く。** `src/<family>/<name>.rs` を追加し、次のような入り口を用意します。
 
@@ -187,7 +189,9 @@ cd bindings/python && python3 -m venv .venv && VIRTUAL_ENV=$PWD/.venv .venv/bin/
 
 ## 関連ページ {#related}
 
+- [アーキテクチャ](architecture.md): 処理の流れと戻る道を、図で示します。
+- [フォーマットを追加する](contributing-format.md): 実際の読み込み処理を 1 つ、守っている上限とともに順を追って説明します。
 - [document-svg の仕組み](concepts.md): 処理の流れの背景にある考え方。
 - [リファレンス](https://ryusui-hiro.github.io/document-svg/reference.html): バインディングが公開する API。
-- [アーキテクチャ](../../../docs/ARCHITECTURE.md): リポジトリの設計をさらに詳しく説明します。
+- [アーキテクチャのメモ](../../../docs/ARCHITECTURE.md): リポジトリの設計をさらに詳しく説明します。
 - [公開の手順](../../../docs/PUBLISHING.md): リリースが各レジストリに届くまで。

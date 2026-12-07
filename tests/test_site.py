@@ -175,7 +175,8 @@ def test_pages_workflow_stages_the_viewer():
 # Guides that follow the full order: summary, before you begin, a quick example,
 # the details, pitfalls and related pages. Pages added later can opt in here.
 STRUCTURED_GUIDES = ["installation", "quickstart", "cli", "python", "node", "rust", "web", "images", "ai", "ci",
-                     "office", "diagrams", "cad", "concepts", "reports", "internals"]
+                     "office", "diagrams", "cad", "concepts", "reports", "internals", "architecture",
+                     "contributing-format"]
 # Guides that end with related pages without the rest of the order.
 RELATED_ONLY_GUIDES = ["capabilities", "faq"]
 
@@ -305,3 +306,86 @@ def test_pager_follows_the_sidebar_order():
             nxt = re.search(r'class="pager-next plain" href="([^"]+)"', pager)
             assert (prev.group(1) if prev else None) == (order[i - 1] if i else None), (lang, filename)
             assert (nxt.group(1) if nxt else None) == (order[i + 1] if i + 1 < len(order) else None), (lang, filename)
+
+
+def code_excerpts(text):
+    """(info path, lines) of every fenced block whose info string names a repository file."""
+    import re
+    blocks, lines, i = [], text.splitlines(), 0
+    while i < len(lines):
+        m = re.fullmatch(r"\s*```\w+ (\S+)\s*", lines[i])
+        i += 1
+        if not m:
+            continue
+        body = []
+        while i < len(lines) and not lines[i].strip().startswith("```"):
+            body.append(lines[i])
+            i += 1
+        blocks.append((m.group(1), body))
+    return blocks
+
+
+def test_code_excerpts_still_match_the_files_they_name():
+    # A block like ```rust src/x.rs must be lines of that file, in order and next to each other, so the
+    # walkthrough cannot drift from the code. A line of just "// …" or "# …" marks a cut between pieces.
+    checked = {}
+    for lang in LANGS:
+        checked[lang] = 0
+        for source in sorted((build.GUIDE_DIR / build.GUIDE_LANG_DIRS[lang]).glob("*.md")):
+            for path, body in code_excerpts(source.read_text(encoding="utf-8")):
+                target = ROOT / path
+                assert target.is_file(), (source.name, path)
+                file_lines = [line.strip() for line in target.read_text(encoding="utf-8").splitlines()]
+                pieces, piece = [], []
+                for line in body:
+                    if line.strip() in ("// …", "# …"):
+                        pieces.append(piece)
+                        piece = []
+                    else:
+                        piece.append(line.strip())
+                pieces.append(piece)
+                for piece in filter(None, pieces):
+                    found = any(file_lines[k:k + len(piece)] == piece for k in range(len(file_lines)))
+                    assert found, (lang, source.name, path, piece[0])
+                checked[lang] += 1
+    assert checked["en"] >= 12 and len(set(checked.values())) == 1, checked
+
+
+def test_excerpts_show_and_link_their_source_file():
+    html, _ = render("```rust src/convert.rs\nfn main() {}\n```")
+    assert '<span class="lang-tag">rust<a class="code-path" href="https://github.com/ryusui-hiro/document-svg/blob/main/src/convert.rs"' in html
+    assert '<code class="language-rust">' in html
+
+
+def test_architecture_diagrams_are_drawn_from_their_sources():
+    import subprocess
+    import sys
+    result = subprocess.run([sys.executable, str(ROOT / "scripts/make-diagrams.py"), "--check"],
+                            capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    manifest = json.loads((SITE / "assets/diagrams/manifest.json").read_text(encoding="utf-8"))
+    assert manifest["docsvg"].startswith("docsvg ")
+    for lang in LANGS:
+        html = guide_html(lang, "architecture")
+        for name in ("pipeline", "after"):
+            src = f'{build.LANG_DIRS[lang] and "../"}assets/diagrams/{name}.{lang}.svg'
+            assert f'<img src="{src}"' in html, (lang, name)
+            svg = (SITE / f"assets/diagrams/{name}.{lang}.svg").read_text(encoding="utf-8")
+            assert 'data-source-format="drawio"' in svg
+
+
+def test_formats_page_has_a_summary_matrix_and_field_filters():
+    import re
+    categories = FORMATS["categories"]
+    items = [item for c in categories for item in c["items"]]
+    for lang in LANGS:
+        html = (SITE / build.LANG_DIRS[lang] / "formats.html").read_text(encoding="utf-8")
+        matrix = html.split('<section id="matrix"', 1)[1].split("</section>", 1)[0]
+        rows = re.findall(r'<tr><th scope="row"><a href="#([^"]+)" data-category="\1">', matrix)
+        assert rows == [c["id"] for c in categories], lang
+        total = matrix.split("<tfoot>", 1)[1]
+        cells = re.findall(r"<td>([^<]+)</td>", total)
+        assert [c.replace(",", "") for c in cells] == [str(sum(1 for i in items if i["forward"])),
+                                                       str(sum(1 for i in items if i["reverse"]))], (lang, cells)
+        chips = re.findall(r'<button type="button" data-category="([^"]*)" aria-pressed="(true|false)">', html)
+        assert chips == [("", "true")] + [(c["id"], "false") for c in categories], lang
