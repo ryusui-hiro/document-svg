@@ -242,6 +242,7 @@ fn main() -> Result<(), document_svg::Error> {
 | `svg_to_document(input, output, &ReverseOptions)` | `Result<ReverseReport>` | 把 SVG 页面打包成其他类型的文件（即命令行的 reverse）。 |
 | `transform_svg(&bytes, &TransformOptions)` | `Result<Vec<u8>>` | 整理 SVG（即命令行的 transform）。 |
 | `svgz::compress(&svg) / svgz::decompress(&svgz, max_bytes)` | `Result<Vec<u8>>` | 把 SVG 压缩为 SVGZ，并逐字节还原；解压大小有上限。 |
+| `vectorize::vectorize_tones_with_options(width, height, &gray, &ToneTraceOptions)` | `Result<ToneTrace>` | 把已有的灰度像素描摹成平滑轮廓。可通过选项自行指定分层边界、只描摹大图中的一块（瓦片）并与相邻瓦片无缝衔接、让所有 path 使用同一坐标网格，并返回轮廓与原图的吻合程度（ToneTrace::accuracy）。 |
 
 ### ConvertOptions 字段
 

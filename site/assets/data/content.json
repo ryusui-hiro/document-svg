@@ -1145,6 +1145,11 @@
                     "svgz::compress(&svg) / svgz::decompress(&svgz, max_bytes)",
                     "Result<Vec<u8>>",
                     "Compress an SVG to SVGZ and expand it again, byte for byte; the expansion is bounded."
+                  ],
+                  [
+                    "vectorize::vectorize_tones_with_options(width, height, &gray, &ToneTraceOptions)",
+                    "Result<ToneTrace>",
+                    "Trace grayscale pixels you already have into smooth outlines. Options choose the band boundaries yourself, trace one tile of a larger image so neighbouring tiles meet without a seam, write every path on one grid, and report how closely the outlines follow the image (ToneTrace::accuracy)."
                   ]
                 ],
                 "codeColumns": [
@@ -2688,6 +2693,11 @@
                     "svgz::compress(&svg) / svgz::decompress(&svgz, max_bytes)",
                     "Result<Vec<u8>>",
                     "SVGをSVGZに圧縮し、1バイトも変えずに元に戻します。展開サイズには上限を付けます。"
+                  ],
+                  [
+                    "vectorize::vectorize_tones_with_options(width, height, &gray, &ToneTraceOptions)",
+                    "Result<ToneTrace>",
+                    "手元のグレースケール画素を、なめらかな輪郭に変換します。オプションで、段の境を自分で決める、大きな画像の一部 (タイル) だけを変換して隣のタイルと継ぎ目なくつなぐ、すべての path を同じ座標の刻みで書く、輪郭が画像にどれだけ合っているかを返す (ToneTrace::accuracy)、ができます。"
                   ]
                 ],
                 "codeColumns": [
@@ -4231,6 +4241,11 @@
                     "svgz::compress(&svg) / svgz::decompress(&svgz, max_bytes)",
                     "Result<Vec<u8>>",
                     "把 SVG 压缩为 SVGZ，并逐字节还原；解压大小有上限。"
+                  ],
+                  [
+                    "vectorize::vectorize_tones_with_options(width, height, &gray, &ToneTraceOptions)",
+                    "Result<ToneTrace>",
+                    "把已有的灰度像素描摹成平滑轮廓。可通过选项自行指定分层边界、只描摹大图中的一块（瓦片）并与相邻瓦片无缝衔接、让所有 path 使用同一坐标网格，并返回轮廓与原图的吻合程度（ToneTrace::accuracy）。"
                   ]
                 ],
                 "codeColumns": [
