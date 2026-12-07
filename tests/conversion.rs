@@ -11265,10 +11265,11 @@ fn draws_the_drawio_basic_smiley_and_isometric_cube_as_draw_io_does() {
 
 /// draw.io's older `cylinder` caps itself a fifth of its height deep with
 /// curves rather than arcs, a data store stacks three lids, a `plus` is a box
-/// with a cross in it and a waypoint is a dot in its stroke colour. Each path
-/// here is the one draw.io exports.
+/// with a cross in it and a waypoint is a dot in its stroke colour; notes,
+/// end states, delays and off-page connectors keep draw.io's proportions.
+/// Each path here is the one draw.io exports.
 #[test]
-fn draws_drawio_cylinders_data_stores_plus_boxes_and_waypoints() {
+fn draws_drawio_core_shapes_with_draw_io_proportions() {
     let temporary = TempDir::new().unwrap();
     let input = temporary.path().join("core.drawio");
     let output = temporary.path().join("out");
@@ -11280,6 +11281,12 @@ fn draws_drawio_cylinders_data_stores_plus_boxes_and_waypoints() {
 <mxCell id="sized" style="shape=cylinder3;size=15;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="160" width="120" height="80" as="geometry"/></mxCell>
 <mxCell id="add" style="shape=plus;strokeWidth=2;html=1;" vertex="1" parent="1"><mxGeometry x="600" y="0" width="40" height="40" as="geometry"/></mxCell>
 <mxCell id="via" style="shape=waypoint;size=10;strokeColor=#ff0000;fillColor=#00ff00;" vertex="1" parent="1"><mxGeometry x="200" y="0" width="40" height="40" as="geometry"/></mxCell>
+<mxCell id="end" style="shape=endState;fillColor=#000000;strokeColor=#ff0000;html=1;" vertex="1" parent="1"><mxGeometry x="400" y="300" width="30" height="30" as="geometry"/></mxCell>
+<mxCell id="ring" style="shape=doubleEllipse;strokeWidth=3;html=1;" vertex="1" parent="1"><mxGeometry x="800" y="300" width="120" height="80" as="geometry"/></mxCell>
+<mxCell id="wait" style="shape=delay;html=1;" vertex="1" parent="1"><mxGeometry x="1000" y="300" width="120" height="80" as="geometry"/></mxCell>
+<mxCell id="memo" style="shape=note;html=1;" vertex="1" parent="1"><mxGeometry x="1200" y="300" width="120" height="80" as="geometry"/></mxCell>
+<mxCell id="page" style="shape=offPageConnector;html=1;" vertex="1" parent="1"><mxGeometry x="1400" y="300" width="120" height="80" as="geometry"/></mxCell>
+<mxCell id="edge" value="only text" style="shape=connector;html=1;" vertex="1" parent="1"><mxGeometry x="1600" y="300" width="120" height="80" as="geometry"/></mxCell>
 </root></mxGraphModel></diagram></mxfile>"##,
     );
 
@@ -11295,9 +11302,20 @@ fn draws_drawio_cylinders_data_stores_plus_boxes_and_waypoints() {
         r#"id="drawio-sized" d="M 0 175 A 60 15 0 0 1 120 175"#,
         r#"id="drawio-add-detail-0" d="M 620 9 L 620 31 M 609 20 L 631 20""#,
         r##"id="drawio-via-dot" d="M 215 20 A 5 5 0 1 0 225 20 A 5 5 0 1 0 215 20 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#FF0000""##,
+        // An end state fills a disc four units inside its unfilled ring.
+        r##"id="drawio-end" d="M 404 315 A 11 11 0 1 0 426 315 A 11 11 0 1 0 404 315 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#000000""##,
+        r##"id="drawio-end-detail-0" d="M 400 315 A 15 15 0 1 0 430 315 A 15 15 0 1 0 400 315 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none""##,
+        // A double ellipse's ring is three units plus the stroke wide.
+        r#"id="drawio-ring-detail-0" d="M 806 340 A 54 34 0 1 0 914 340"#,
+        r#"id="drawio-wait" d="M 1000 300 L 1080 300 Q 1120 300 1120 340 Q 1120 380 1080 380 L 1000 380 Z""#,
+        r#"id="drawio-memo" d="M 1200 300 L 1290 300 L 1320 330 L 1320 380 L 1200 380 Z""#,
+        r#"id="drawio-page" d="M 1400 300 L 1520 300 L 1520 350 L 1460 380 L 1400 350 Z""#,
+        ">only text<",
     ] {
         assert!(svg.contains(part), "{part}\n{svg}");
     }
+    // draw.io's `connector` is a connector shape: on a vertex only its label shows.
+    assert!(!svg.contains(r#"id="drawio-edge" d="#), "{svg}");
 }
 
 /// The older arrows library is a set of stencils, drawn as draw.io draws them:

@@ -158,6 +158,9 @@ pub(super) fn canonical_shape(name: &str) -> Option<&'static str> {
         || name.starts_with("mxgraph.floorplan.");
     let candidate = if library_shape { tail } else { name };
     Some(match candidate {
+        // draw.io's `arrow` and `connector` are connector shapes that draw
+        // nothing on a vertex; the flowchart library's connector is a circle.
+        "arrow" | "connector" if !library_shape => "edgeShape",
         "" | "rect" | "rectangle" | "box" | "rounded_rectangle" | "rounded_rectangle_2" => {
             "rectangle"
         }
@@ -408,7 +411,10 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
         "text" => Paths::new(rectangle_path(rect)),
         "ellipse" => Paths::new(ellipse_path(rect)),
         "doubleEllipse" => {
-            let inset = (width / 5.0).min(height / 5.0).min(4.0);
+            // The ring is three units plus the stroke wide, as in draw.io.
+            let inset = (width / 5.0)
+                .min(height / 5.0)
+                .min(3.0 + style.number("strokewidth", 1.0).max(0.0));
             Paths::with(ellipse_path(rect), vec![ellipse_path(rect.grow(-inset))])
         }
         "rhombus" => Paths::new(polygon_path(&[(cx, y), (right, cy), (cx, bottom), (x, cy)])),
@@ -663,7 +669,7 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
             )
         }
         "note" => {
-            let size = style.number("size", 15.0).min(width).min(height).max(0.0);
+            let size = style.number("size", 30.0).min(width).min(height).max(0.0);
             Paths::with(
                 polygon_path(&[
                     (x, y),
@@ -860,19 +866,28 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
                 n(y)
             ))
         }
-        "delay" => Paths::new(format!(
-            "M {} {} L {} {} A {} {} 0 0 1 {} {} L {} {} Z",
-            n(x),
-            n(y),
-            n(cx),
-            n(y),
-            n(width / 2.0),
-            n(height / 2.0),
-            n(cx),
-            n(bottom),
-            n(x),
-            n(bottom)
-        )),
+        // draw.io rounds the right end with two quadratic curves that start
+        // half the height in from the edge.
+        "delay" => {
+            let start = right - width.min(height / 2.0);
+            Paths::new(format!(
+                "M {} {} L {} {} Q {} {} {} {} Q {} {} {} {} L {} {} Z",
+                n(x),
+                n(y),
+                n(start),
+                n(y),
+                n(right),
+                n(y),
+                n(right),
+                n(cy),
+                n(right),
+                n(bottom),
+                n(start),
+                n(bottom),
+                n(x),
+                n(bottom)
+            ))
+        }
         "display" => {
             let dx = width * style.number("size", 0.25).clamp(0.0, 0.5);
             Paths::new(format!(
@@ -901,7 +916,7 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
             ]))
         }
         "offPageConnector" => {
-            let size = height * style.number("size", 0.25).clamp(0.0, 1.0);
+            let size = height * style.number("size", 0.375).clamp(0.0, 1.0);
             Paths::new(polygon_path(&[
                 (x, y),
                 (right, y),
@@ -3531,9 +3546,10 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
             )
         }
         "startState" => Paths::new(ellipse_path(rect)),
+        // A filled disc four units inside an unfilled ring, as draw.io draws it.
         "endState" => {
-            let inset = width.min(height) * 0.2;
-            Paths::with(ellipse_path(rect), vec![ellipse_path(rect.grow(-inset))])
+            let inset = 4.0f64.min(width / 2.0).min(height / 2.0);
+            Paths::with(ellipse_path(rect.grow(-inset)), vec![ellipse_path(rect)])
         }
         "wall" => {
             let thickness = style.number("wallthickness", 10.0).clamp(0.0, height);
