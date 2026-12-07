@@ -22865,3 +22865,137 @@ fn converts_3dxml_manifest_and_product_structure_without_decoding_reps() {
         SourceFormat::ThreeDXml
     );
 }
+
+#[test]
+fn draws_visio_background_pages_behind_the_pages_that_use_them() {
+    let temporary = TempDir::new().unwrap();
+    let rel = "http://schemas.microsoft.com/visio/2010/relationships/";
+    let ns = "http://schemas.microsoft.com/office/visio/2012/main";
+    let rect = |id: u32, x: f64, color: &str| {
+        format!(
+            r##"<Shape ID="{id}" NameU="Box" Type="Shape"><Cell N="PinX" V="{x}"/><Cell N="PinY" V="1"/><Cell N="Width" V="1"/><Cell N="Height" V="1"/><Cell N="FillForegnd" V="{color}"/><Section N="Geometry" IX="0"><Row T="MoveTo" IX="1"><Cell N="X" V="0"/><Cell N="Y" V="0"/></Row><Row T="LineTo" IX="2"><Cell N="X" V="1"/><Cell N="Y" V="0"/></Row><Row T="LineTo" IX="3"><Cell N="X" V="1"/><Cell N="Y" V="1"/></Row><Row T="LineTo" IX="4"><Cell N="X" V="0"/><Cell N="Y" V="0"/></Row></Section></Shape>"##
+        )
+    };
+    let page = |shapes: String| {
+        format!(r#"<PageContents xmlns="{ns}"><Shapes>{shapes}</Shapes></PageContents>"#)
+    };
+    // Page "Main" uses background "Frame", whose own background is "Paper";
+    // page "Other" names a background the file does not have.
+    let entries = vec![
+        (
+            "_rels/.rels".to_owned(),
+            format!(
+                r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{rel}document" Target="visio/document.xml"/></Relationships>"#
+            ),
+        ),
+        (
+            "visio/document.xml".to_owned(),
+            format!(r#"<VisioDocument xmlns="{ns}"/>"#),
+        ),
+        (
+            "visio/_rels/document.xml.rels".to_owned(),
+            format!(
+                r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId2" Type="{rel}pages" Target="pages/pages.xml"/></Relationships>"#
+            ),
+        ),
+        (
+            "visio/pages/pages.xml".to_owned(),
+            format!(
+                r#"<Pages xmlns="{ns}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><Page ID="0" NameU="Main" BackPage="4"><PageSheet><Cell N="PageWidth" V="4"/><Cell N="PageHeight" V="2"/></PageSheet><Rel r:id="rId1"/></Page><Page ID="1" NameU="Other" BackPage="9"><Rel r:id="rId2"/></Page><Page ID="4" NameU="Frame" IsBackground="1" BackPage="5"><Rel r:id="rId3"/></Page><Page ID="5" NameU="Paper" IsBackground="1"><Rel r:id="rId4"/></Page></Pages>"#
+            ),
+        ),
+        (
+            "visio/pages/_rels/pages.xml.rels".to_owned(),
+            format!(
+                r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{rel}page" Target="page1.xml"/><Relationship Id="rId2" Type="{rel}page" Target="page2.xml"/><Relationship Id="rId3" Type="{rel}page" Target="page3.xml"/><Relationship Id="rId4" Type="{rel}page" Target="page4.xml"/></Relationships>"#
+            ),
+        ),
+        (
+            "visio/pages/page1.xml".to_owned(),
+            page(rect(1, 3.0, "#FF0000")),
+        ),
+        (
+            "visio/pages/page2.xml".to_owned(),
+            page(rect(1, 1.0, "#00FF00")),
+        ),
+        (
+            "visio/pages/page3.xml".to_owned(),
+            page(rect(1, 2.0, "#0000FF")),
+        ),
+        (
+            "visio/pages/page4.xml".to_owned(),
+            page(rect(1, 1.0, "#FFFF00")),
+        ),
+    ];
+    let borrowed = entries
+        .iter()
+        .map(|(name, content)| (name.as_str(), content.as_str()))
+        .collect::<Vec<_>>();
+    let input = temporary.path().join("backgrounds.vsdx");
+    make_zip(&input, &borrowed);
+    let output = temporary.path().join("backgrounds-out");
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    assert_eq!(report.pages.len(), 2);
+    assert!(
+        report.pages[0].warnings.is_empty(),
+        "{:?}",
+        report.pages[0].warnings
+    );
+    let main = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let paper = main
+        .find("visio-shape-bg1-1")
+        .expect("the background's background is drawn");
+    let frame = main
+        .find("visio-shape-bg0-1")
+        .expect("the background is drawn");
+    let own = main
+        .find("\"visio-shape-1\"")
+        .expect("the page's own shape is drawn");
+    assert!(paper < frame && frame < own, "{main}");
+    assert!(
+        report.pages[1]
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("(ID 9)")),
+        "{:?}",
+        report.pages[1].warnings
+    );
+
+    // In .vdx, background pages come after the pages that use them.
+    let vdx = temporary.path().join("backgrounds.vdx");
+    let shape = |color: &str| {
+        format!(
+            r##"<Shape ID="1" NameU="Box" Type="Shape"><XForm><PinX>1</PinX><PinY>1</PinY><Width>1</Width><Height>1</Height></XForm><Fill><FillForegnd>{color}</FillForegnd></Fill><Geom IX="0"><MoveTo IX="1"><X>0</X><Y>0</Y></MoveTo><LineTo IX="2"><X>1</X><Y>0</Y></LineTo><LineTo IX="3"><X>1</X><Y>1</Y></LineTo><LineTo IX="4"><X>0</X><Y>0</Y></LineTo></Geom></Shape>"##
+        )
+    };
+    fs::write(
+        &vdx,
+        format!(
+            r#"<?xml version="1.0" encoding="utf-8"?>
+<VisioDocument xmlns="http://schemas.microsoft.com/visio/2003/core"><Pages>
+<Page ID="0" NameU="First"><Shapes>{}</Shapes></Page>
+<Page ID="1" NameU="Second" BackPage="2"><Shapes>{}</Shapes></Page>
+<Page ID="3" NameU="Third"><Shapes>{}</Shapes></Page>
+<Page ID="2" NameU="Back" Background="1" IsBackground="1"><Shapes>{}</Shapes></Page>
+</Pages></VisioDocument>"#,
+            shape("#111111"),
+            shape("#222222"),
+            shape("#333333"),
+            shape("#444444")
+        ),
+    )
+    .unwrap();
+    let output = temporary.path().join("vdx-out");
+    let report = convert_path(&vdx, &output, &ConvertOptions::default()).unwrap();
+    let titles: Vec<_> = (1..=3)
+        .map(|number| fs::read_to_string(output.join(format!("page-000{number}.svg"))).unwrap())
+        .collect();
+    assert_eq!(report.pages.len(), 3);
+    assert!(titles[0].contains("#111111") && !titles[0].contains("#444444"));
+    let second = &titles[1];
+    assert!(
+        second.find("#444444").unwrap() < second.find("#222222").unwrap(),
+        "{second}"
+    );
+    assert!(titles[2].contains("#333333") && !titles[2].contains("#444444"));
+}

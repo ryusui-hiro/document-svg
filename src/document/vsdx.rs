@@ -43,18 +43,19 @@ const MIN_PAGE_IN: f64 = 0.1;
 const MAX_PAGE_IN: f64 = 10_000.0;
 const MAX_COORD_IN: f64 = 100_000.0;
 
-#[derive(Clone, Debug)]
-struct PageRef {
-    id: String,
-    name: String,
-    relationship_id: String,
-    page_sheet_cells: HashMap<String, String>,
-    is_background: bool,
-    references_background: bool,
+#[derive(Clone, Debug, Default)]
+pub(crate) struct PageRef {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) relationship_id: String,
+    pub(crate) page_sheet_cells: HashMap<String, String>,
+    pub(crate) is_background: bool,
+    /// The `ID` of the background page drawn behind this one.
+    pub(crate) back_page: Option<String>,
 }
 
 #[derive(Clone, Debug, Default)]
-struct VisioShape {
+pub(crate) struct VisioShape {
     id: String,
     name: String,
     shape_type: String,
@@ -189,7 +190,7 @@ pub(crate) struct ParsedPage {
     has_height: bool,
     /// The page's default shadow offset in inches, right and up.
     shadow_offset: (f64, f64),
-    shapes: Vec<VisioShape>,
+    pub(crate) shapes: Vec<VisioShape>,
 }
 
 pub(crate) fn convert(
@@ -246,11 +247,8 @@ pub(crate) fn convert(
         .ok_or_else(|| Error::InvalidInput("Visio document has no pages part".into()))?;
     let pages_xml = read_xml_part(&mut package, &pages_part, &mut total_xml_bytes, options)?;
     let all_page_refs = parse_page_refs(&pages_xml, options.max_xml_events)?;
-    let has_unrendered_background = all_page_refs
-        .iter()
-        .any(|page| page.is_background || page.references_background);
     let page_refs = all_page_refs
-        .into_iter()
+        .iter()
         .filter(|page| !page.is_background)
         .collect::<Vec<_>>();
     if page_refs.is_empty() {
@@ -291,10 +289,7 @@ pub(crate) fn convert(
         options,
     )?;
     let mut warnings = Vec::new();
-    if has_unrendered_background {
-        warnings
-            .push("Visio background pages are not rendered or applied to foreground pages".into());
-    }
+    let mut backgrounds = Backgrounds::default();
     for (index, page_ref) in page_refs.iter().enumerate() {
         let Some(page_part) = pages_rels.target(&page_ref.relationship_id, &pages_part) else {
             return Err(Error::InvalidInput(format!(
@@ -312,6 +307,33 @@ pub(crate) fn convert(
             &mut image_bytes,
             options,
         )?;
+        let mut background_notes = Vec::new();
+        let behind = backgrounds.behind(
+            page_ref,
+            &all_page_refs,
+            &mut background_notes,
+            |background| -> Result<Vec<VisioShape>> {
+                let Some(part) = pages_rels.target(&background.relationship_id, &pages_part) else {
+                    return Err(Error::InvalidInput(format!(
+                        "Visio background page '{}' has no safe internal page relationship",
+                        background.name
+                    )));
+                };
+                let xml = read_xml_part(&mut package, &part, &mut total_xml_bytes, options)?;
+                validate_xml_root(&xml, "PageContents", options.max_xml_events, &part)?;
+                let mut parsed =
+                    parse_page_with_colors(&xml, options.max_xml_events, &part, &colors)?;
+                attach_package_images(
+                    &mut parsed.shapes,
+                    &mut package,
+                    &part,
+                    &mut image_bytes,
+                    options,
+                )?;
+                Ok(parsed.shapes)
+            },
+        )?;
+        parsed.shapes.splice(0..0, behind);
         if let Some(masters) = masters.as_mut() {
             let mut needed = BTreeSet::new();
             referenced_masters(&parsed.shapes, &mut needed);
@@ -354,6 +376,9 @@ pub(crate) fn convert(
         }
         let mut page =
             render_page_with_masters(parsed, &library, index + 1, &page_ref.name, &page_ref.id);
+        for note in background_notes {
+            page.warn(note);
+        }
         if page_ref.name.is_empty() {
             page.warn(format!(
                 "Visio page {} has no name; a generic title is used",
@@ -374,6 +399,94 @@ pub(crate) fn convert(
 }
 
 const MAX_VSDX_MASTERS: usize = 10_000;
+/// Cells, rows and shapes that background pages may add to the drawing's
+/// pages together: a background is copied behind every page that uses it.
+const MAX_VSDX_BACKGROUND_ITEMS: usize = 20_000_000;
+/// Backgrounds of backgrounds that are followed behind one page.
+pub(crate) const MAX_VSDX_BACKGROUND_DEPTH: usize = 16;
+
+/// Background pages, read the first time a page names one, and copied
+/// behind each page that uses them, the farthest background first.
+#[derive(Default)]
+pub(crate) struct Backgrounds {
+    read: HashMap<String, Vec<VisioShape>>,
+    budget_used: usize,
+    over_budget: bool,
+}
+
+impl Backgrounds {
+    /// The shapes to draw behind `page`, with IDs made distinct from the
+    /// page's own. `read_page` reads a background page's shapes.
+    pub(crate) fn behind(
+        &mut self,
+        page: &PageRef,
+        pages: &[PageRef],
+        notes: &mut Vec<String>,
+        mut read_page: impl FnMut(&PageRef) -> Result<Vec<VisioShape>>,
+    ) -> Result<Vec<VisioShape>> {
+        let mut chain: Vec<&PageRef> = Vec::new();
+        let mut next = page.back_page.as_deref();
+        while let Some(id) = next {
+            let Some(background) = pages.iter().find(|candidate| candidate.id == id) else {
+                notes.push(format!(
+                    "Visio page '{}' has a background page (ID {id}) that the file does not include",
+                    page.name
+                ));
+                break;
+            };
+            if background.id == page.id || chain.iter().any(|seen| seen.id == background.id) {
+                notes.push(format!(
+                    "Visio background pages behind '{}' refer back to each other; each is drawn once",
+                    page.name
+                ));
+                break;
+            }
+            if chain.len() >= MAX_VSDX_BACKGROUND_DEPTH {
+                notes.push(format!(
+                    "Visio page '{}' has backgrounds more than {MAX_VSDX_BACKGROUND_DEPTH} deep; the farther ones are not drawn",
+                    page.name
+                ));
+                break;
+            }
+            chain.push(background);
+            next = background.back_page.as_deref();
+        }
+        let mut shapes = Vec::new();
+        for (depth, background) in chain.iter().enumerate().rev() {
+            if !self.read.contains_key(&background.id) {
+                let read = read_page(background)?;
+                self.read.insert(background.id.clone(), read);
+            }
+            let source = &self.read[&background.id];
+            let weight: usize = source.iter().map(shape_weight).sum();
+            if self.over_budget
+                || self.budget_used.saturating_add(weight) > MAX_VSDX_BACKGROUND_ITEMS
+            {
+                if !self.over_budget {
+                    notes.push(format!(
+                        "Visio background pages would add more than {MAX_VSDX_BACKGROUND_ITEMS} cells and rows to the drawing; the backgrounds of this page and later ones are not drawn"
+                    ));
+                }
+                self.over_budget = true;
+                return Ok(Vec::new());
+            }
+            self.budget_used += weight;
+            let prefix = format!("bg{depth}-");
+            shapes.extend(source.iter().cloned().map(|mut shape| {
+                prefix_ids(&mut shape, &prefix);
+                shape
+            }));
+        }
+        Ok(shapes)
+    }
+}
+
+fn prefix_ids(shape: &mut VisioShape, prefix: &str) {
+    shape.id.insert_str(0, prefix);
+    for child in &mut shape.children {
+        prefix_ids(child, prefix);
+    }
+}
 
 /// The masters part of a package and the masters it lists, read on demand:
 /// only masters that a page actually uses are parsed.
@@ -732,7 +845,7 @@ fn page_ref_from_start(start: &BytesStart<'_>) -> PageRef {
         page_sheet_cells: HashMap::new(),
         is_background: attribute(start, b"IsBackground")
             .is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true")),
-        references_background: !background_reference.is_empty() && background_reference != "0",
+        back_page: (!background_reference.is_empty()).then_some(background_reference),
     }
 }
 
@@ -3120,7 +3233,7 @@ mod tests {
         let backgrounds = br#"<Pages xmlns="urn:visio" xmlns:r="urn:relationships"><Page ID="1" NameU="Background" IsBackground="1"><Rel r:id="rId1"/></Page><Page ID="2" NameU="Foreground" BackPage="1"><Rel r:id="rId2"/></Page></Pages>"#;
         let pages = parse_page_refs(backgrounds, 1_000).unwrap();
         assert!(pages[0].is_background);
-        assert!(pages[1].references_background);
+        assert_eq!(pages[1].back_page.as_deref(), Some("1"));
     }
 
     #[test]

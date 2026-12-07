@@ -5,6 +5,7 @@
 //! into the shared bounded Visio page renderer; no macros or external links
 //! are evaluated.
 
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
@@ -23,12 +24,127 @@ const MAX_VDX_PAGES: usize = 10_000;
 const MAX_VDX_DEPTH: usize = 256;
 const MAX_VDX_MASTERS: usize = 10_000;
 
-#[derive(Debug)]
-struct VdxPage {
-    id: String,
-    name: String,
-    is_background: bool,
-    references_background: bool,
+/// Pages waiting to be drawn. VDX lists background pages after the pages
+/// that use them, so a page whose background has not been read yet waits,
+/// and so do the pages after it, to keep their order.
+#[derive(Default)]
+struct PageQueue {
+    seen: Vec<vsdx::PageRef>,
+    background_xml: HashMap<String, Vec<u8>>,
+    deferred: Vec<(vsdx::PageRef, Vec<u8>)>,
+    backgrounds: vsdx::Backgrounds,
+    rendered: usize,
+}
+
+impl PageQueue {
+    fn page(
+        &mut self,
+        meta: vsdx::PageRef,
+        xml: Vec<u8>,
+        context: PageContext<'_>,
+        sink: &mut dyn PageConsumer,
+        warnings: &mut Vec<String>,
+    ) -> Result<()> {
+        self.seen.push(meta.clone());
+        if meta.is_background {
+            self.background_xml.insert(meta.id, xml);
+            return Ok(());
+        }
+        if !self.deferred.is_empty() || !self.backgrounds_seen(&meta) {
+            self.deferred.push((meta, xml));
+            return Ok(());
+        }
+        self.render(&meta, &xml, context, sink, warnings)
+    }
+
+    fn finish(
+        &mut self,
+        context: PageContext<'_>,
+        sink: &mut dyn PageConsumer,
+        warnings: &mut Vec<String>,
+    ) -> Result<()> {
+        for (meta, xml) in std::mem::take(&mut self.deferred) {
+            self.render(&meta, &xml, context, sink, warnings)?;
+        }
+        Ok(())
+    }
+
+    /// Whether every background behind `page` has been read already.
+    fn backgrounds_seen(&self, page: &vsdx::PageRef) -> bool {
+        let mut next = page.back_page.as_deref();
+        for _ in 0..=vsdx::MAX_VSDX_BACKGROUND_DEPTH {
+            let Some(id) = next else {
+                return true;
+            };
+            match self.seen.iter().find(|seen| seen.id == id) {
+                Some(seen) => next = seen.back_page.as_deref(),
+                None => return false,
+            }
+        }
+        true
+    }
+
+    fn render(
+        &mut self,
+        meta: &vsdx::PageRef,
+        xml: &[u8],
+        context: PageContext<'_>,
+        sink: &mut dyn PageConsumer,
+        warnings: &mut Vec<String>,
+    ) -> Result<()> {
+        let options = context.options;
+        if self.rendered >= options.max_pages.min(MAX_VDX_PAGES) {
+            return Err(Error::LimitExceeded(format!(
+                "VDX document exceeds {} output pages",
+                options.max_pages.min(MAX_VDX_PAGES)
+            )));
+        }
+        self.rendered += 1;
+        let mut parsed =
+            vsdx::parse_page_with_colors(xml, options.max_xml_events, "VDX Page", context.colors)?;
+        let mut notes = Vec::new();
+        let background_xml = &self.background_xml;
+        let behind = self
+            .backgrounds
+            .behind(meta, &self.seen, &mut notes, |background| {
+                let Some(xml) = background_xml.get(&background.id) else {
+                    return Ok(Vec::new());
+                };
+                Ok(vsdx::parse_page_with_colors(
+                    xml,
+                    options.max_xml_events,
+                    "VDX Page",
+                    context.colors,
+                )?
+                .shapes)
+            })?;
+        parsed.shapes.splice(0..0, behind);
+        let mut output = vsdx::render_page_with_masters(
+            parsed,
+            context.library,
+            self.rendered,
+            &meta.name,
+            &meta.id,
+        );
+        for note in notes {
+            output.warn(note);
+        }
+        if meta.name.is_empty() {
+            output.warn(format!(
+                "VDX page {} has no name; a generic title is used",
+                self.rendered
+            ));
+        }
+        if output.nodes.is_empty() {
+            output.warn("Visio page contains no supported visible shapes");
+        }
+        for warning in &output.warnings {
+            if !warnings.contains(warning) {
+                warnings.push(warning.clone());
+            }
+        }
+        sink.consume(output)
+    }
 }
 
 pub(crate) fn convert(
@@ -53,12 +169,11 @@ pub(crate) fn convert(
     let mut depth = 0usize;
     let mut events = 0usize;
     let mut page_entry_count = 0usize;
-    let mut rendered_page_count = 0usize;
+    let mut queue = PageQueue::default();
     let mut writer: Option<Writer<Vec<u8>>> = None;
-    let mut page: Option<VdxPage> = None;
+    let mut page: Option<vsdx::PageRef> = None;
     let mut page_depth = 0usize;
     let mut warnings = Vec::new();
-    let mut saw_background = false;
     // Masters and the color table come before the pages in a VDX document.
     let mut library = vsdx::MasterLibrary::default();
     let mut colors = vsdx::DocumentTables::default();
@@ -123,8 +238,6 @@ pub(crate) fn convert(
                         )));
                     }
                     let parsed_page = page_from_start(&start);
-                    saw_background |=
-                        parsed_page.is_background || parsed_page.references_background;
                     writer = Some(start_part(&root_namespaces, "PageContents")?);
                     writer
                         .as_mut()
@@ -166,20 +279,18 @@ pub(crate) fn convert(
                         )));
                     }
                     let page_meta = page_from_start(&start);
-                    saw_background |= page_meta.is_background || page_meta.references_background;
                     let mut page_writer = start_part(&root_namespaces, "PageContents")?;
                     page_writer.write_event(Event::Empty(start.into_owned()))?;
                     let page_xml = finish_part(page_writer, "PageContents")?;
-                    render_vdx_page(
-                        &page_xml,
+                    queue.page(
                         page_meta,
+                        page_xml,
                         PageContext {
                             options,
                             library: &library,
                             colors: &colors,
                         },
                         sink,
-                        &mut rendered_page_count,
                         &mut warnings,
                     )?;
                 }
@@ -229,16 +340,15 @@ pub(crate) fn convert(
                         let page_writer = writer.take().expect("page writer exists");
                         let page_xml = finish_part(page_writer, "PageContents")?;
                         let page_meta = page.take().expect("page metadata exists");
-                        render_vdx_page(
-                            &page_xml,
+                        queue.page(
                             page_meta,
+                            page_xml,
                             PageContext {
                                 options,
                                 library: &library,
                                 colors: &colors,
                             },
                             sink,
-                            &mut rendered_page_count,
                             &mut warnings,
                         )?;
                         page_depth = 0;
@@ -272,67 +382,28 @@ pub(crate) fn convert(
             "VDX document ended inside a Page entry".into(),
         ));
     }
-    if rendered_page_count == 0 {
+    queue.finish(
+        PageContext {
+            options,
+            library: &library,
+            colors: &colors,
+        },
+        sink,
+        &mut warnings,
+    )?;
+    if queue.rendered == 0 {
         return Err(Error::InvalidInput(
             "VDX document contains no foreground drawing pages".into(),
         ));
     }
-    if saw_background {
-        warnings
-            .push("Visio background pages are not rendered or applied to foreground pages".into());
-    }
     Ok(warnings)
 }
 
+#[derive(Clone, Copy)]
 struct PageContext<'a> {
     options: &'a ConvertOptions,
     library: &'a vsdx::MasterLibrary,
     colors: &'a vsdx::DocumentTables,
-}
-
-fn render_vdx_page(
-    page_xml: &[u8],
-    page_meta: VdxPage,
-    context: PageContext<'_>,
-    sink: &mut dyn PageConsumer,
-    rendered_page_count: &mut usize,
-    warnings: &mut Vec<String>,
-) -> Result<()> {
-    let options = context.options;
-    if page_meta.is_background {
-        return Ok(());
-    }
-    if *rendered_page_count >= options.max_pages.min(MAX_VDX_PAGES) {
-        return Err(Error::LimitExceeded(format!(
-            "VDX document exceeds {} output pages",
-            options.max_pages.min(MAX_VDX_PAGES)
-        )));
-    }
-    *rendered_page_count += 1;
-    let parsed =
-        vsdx::parse_page_with_colors(page_xml, options.max_xml_events, "VDX Page", context.colors)?;
-    let mut output = vsdx::render_page_with_masters(
-        parsed,
-        context.library,
-        *rendered_page_count,
-        &page_meta.name,
-        &page_meta.id,
-    );
-    if page_meta.name.is_empty() {
-        output.warn(format!(
-            "VDX page {} has no name; a generic title is used",
-            rendered_page_count
-        ));
-    }
-    if output.nodes.is_empty() {
-        output.warn("Visio page contains no supported visible shapes");
-    }
-    for warning in &output.warnings {
-        if !warnings.contains(warning) {
-            warnings.push(warning.clone());
-        }
-    }
-    sink.consume(output)
 }
 
 fn start_part(namespaces: &[(String, String)], root: &str) -> Result<Writer<Vec<u8>>> {
@@ -367,9 +438,9 @@ fn namespace_attributes(start: &BytesStart<'_>) -> Vec<(String, String)> {
         .collect()
 }
 
-fn page_from_start(start: &BytesStart<'_>) -> VdxPage {
+fn page_from_start(start: &BytesStart<'_>) -> vsdx::PageRef {
     let back_page = attribute(start, b"BackPage").unwrap_or_default();
-    VdxPage {
+    vsdx::PageRef {
         id: attribute(start, b"ID").unwrap_or_default(),
         name: attribute(start, b"NameU")
             .filter(|value| !value.is_empty())
@@ -377,6 +448,7 @@ fn page_from_start(start: &BytesStart<'_>) -> VdxPage {
             .unwrap_or_default(),
         is_background: attribute(start, b"IsBackground")
             .is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true")),
-        references_background: !back_page.is_empty() && back_page != "0",
+        back_page: (!back_page.is_empty()).then_some(back_page),
+        ..vsdx::PageRef::default()
     }
 }
