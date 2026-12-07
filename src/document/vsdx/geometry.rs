@@ -61,10 +61,14 @@ pub(super) struct GeometryNotes {
     pub(super) invalid_rows: bool,
 }
 
+/// The outlines of a shape's Geometry sections. `rounding` is the
+/// shape's `Rounding` radius: corners between two straight segments become
+/// circular arcs of that radius, or smaller where a segment is too short.
 pub(super) fn section_paths(
     sections: &[GeometrySection],
     width: f64,
     height: f64,
+    rounding: f64,
     notes: &mut GeometryNotes,
 ) -> Vec<SectionPath> {
     let mut sampled = 0usize;
@@ -72,7 +76,14 @@ pub(super) fn section_paths(
         .iter()
         .filter(|section| !section.deleted && !section.flag("NoShow"))
         .filter_map(|section| {
-            let mut builder = PathBuilder::default();
+            let mut builder = PathBuilder {
+                rounding: if valid(rounding) && rounding > 0.0 {
+                    rounding
+                } else {
+                    0.0
+                },
+                ..PathBuilder::default()
+            };
             let mut spline: Option<Spline> = None;
             for row in section.rows.iter().filter(|row| !row.deleted) {
                 if row.kind != "SplineKnot"
@@ -527,11 +538,27 @@ struct PathBuilder {
     start: Option<(Point, Point)>,
     end: Option<(Point, Point)>,
     has_segment: bool,
+    /// Corner radius; 0 draws sharp corners.
+    rounding: f64,
+    /// With rounding, a straight segment whose end is not written yet,
+    /// because its corner depends on the next segment: (from, to).
+    pending_line: Option<(Point, Point)>,
+    /// Where the current subpath's `M` command sits in `d`, and the end of
+    /// its first segment when that segment is straight, so that closing the
+    /// subpath can round the corner at its start too.
+    subpath_move: Option<(usize, usize)>,
+    first_line_end: Option<Point>,
+    first_segment_drawn: bool,
 }
 
 impl PathBuilder {
     fn move_to(&mut self, point: Point) {
+        self.flush_line();
+        let offset = self.d.len();
         self.push("M", &[point]);
+        self.subpath_move = Some((offset, self.d.len()));
+        self.first_line_end = None;
+        self.first_segment_drawn = false;
         self.current = Some(point);
         self.subpath_start = Some(point);
     }
@@ -544,7 +571,10 @@ impl PathBuilder {
         if same(current, point) {
             return;
         }
-        if self.subpath_start.is_some_and(|start| same(start, point)) && self.has_segment {
+        let closes = self.subpath_start.is_some_and(|start| same(start, point)) && self.has_segment;
+        if self.rounding > 0.0 {
+            self.rounded_line_to(current, point, closes);
+        } else if closes {
             self.push("L", &[point]);
             self.d.push_str("Z ");
         } else {
@@ -553,11 +583,68 @@ impl PathBuilder {
         self.segment(current, current, point, point);
     }
 
+    /// Draws the straight segment to `point` with its corners rounded: the
+    /// corner at its start, against the segment before it, is drawn now;
+    /// its end waits for the segment after it.
+    fn rounded_line_to(&mut self, current: Point, point: Point, closes: bool) {
+        if let Some((from, corner)) = self.pending_line.take() {
+            match round_corner(from, corner, point, self.rounding) {
+                Some((enter, first, second, leave)) => {
+                    self.push("L", &[enter]);
+                    self.push("C", &[first, second, leave]);
+                }
+                None => self.push("L", &[corner]),
+            }
+        }
+        if !self.first_segment_drawn {
+            self.first_line_end = Some(point);
+            self.first_segment_drawn = true;
+        }
+        if !closes {
+            self.pending_line = Some((current, point));
+            return;
+        }
+        // Back at the start: round the corner there against the first
+        // segment, which then starts where the arc ends.
+        let rounded = self
+            .first_line_end
+            .filter(|first| !same(*first, point))
+            .and_then(|first| round_corner(current, point, first, self.rounding));
+        match (rounded, self.subpath_move) {
+            (Some((enter, first, second, leave)), Some((start, end))) => {
+                self.push("L", &[enter]);
+                self.push("C", &[first, second, leave]);
+                let mut command = String::new();
+                std::mem::swap(&mut command, &mut self.d);
+                let moved = format!(
+                    "{}M {} {} {}",
+                    &command[..start],
+                    clean_number(leave.0),
+                    clean_number(leave.1),
+                    &command[end..]
+                );
+                self.d = moved;
+            }
+            _ => self.push("L", &[point]),
+        }
+        self.d.push_str("Z ");
+        self.subpath_move = None;
+    }
+
+    /// Writes the end of a straight segment held back for its corner.
+    fn flush_line(&mut self) {
+        if let Some((_, corner)) = self.pending_line.take() {
+            self.push("L", &[corner]);
+        }
+    }
+
     fn cubic_to(&mut self, first: Point, second: Point, point: Point) {
         let Some(current) = self.current else {
             self.move_to(point);
             return;
         };
+        self.flush_line();
+        self.first_segment_drawn = true;
         self.push("C", &[first, second, point]);
         self.segment(current, first, second, point);
     }
@@ -589,6 +676,7 @@ impl PathBuilder {
         let rotation = (major.1 - center.1).atan2(major.0 - center.0);
         let at = |t: f64| ellipse_point(center, rx, ry, rotation, t);
         self.move_to(at(0.0));
+        self.first_segment_drawn = true;
         for (first, second, point) in ellipse_segments(center, rx, ry, rotation, 0.0, TAU) {
             self.cubic_to(first, second, point);
         }
@@ -624,7 +712,8 @@ impl PathBuilder {
     }
 
     #[allow(clippy::type_complexity)]
-    fn finish(self) -> Option<(String, Option<(Point, Point)>, Option<(Point, Point)>)> {
+    fn finish(mut self) -> Option<(String, Option<(Point, Point)>, Option<(Point, Point)>)> {
+        self.flush_line();
         let d = self.d.trim().to_owned();
         (!d.is_empty()).then_some((d, self.start, self.end))
     }
@@ -738,6 +827,53 @@ fn lerp(from: Point, to: Point, t: f64) -> Point {
     (from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t)
 }
 
+/// The corner at `corner` between the straight segments from `from` and to
+/// `to`, rounded with a circular arc of `radius`: the point where the arc
+/// leaves the first segment, the two control points of the cubic Bézier
+/// that draws it, and the point where it joins the second segment. The arc
+/// takes at most half of either segment. `None` when the segments do not
+/// turn or turn straight back.
+fn round_corner(
+    from: Point,
+    corner: Point,
+    to: Point,
+    radius: f64,
+) -> Option<(Point, Point, Point, Point)> {
+    let incoming = direction(from, corner)?;
+    let outgoing = direction(corner, to)?;
+    let turn = (incoming.0 * outgoing.0 + incoming.1 * outgoing.1)
+        .clamp(-1.0, 1.0)
+        .acos();
+    if !(1e-3..=std::f64::consts::PI - 1e-3).contains(&turn) {
+        return None;
+    }
+    let half = (turn / 2.0).tan();
+    let room = (from.0 - corner.0)
+        .hypot(from.1 - corner.1)
+        .min((to.0 - corner.0).hypot(to.1 - corner.1))
+        / 2.0;
+    let tangent = (radius * half).min(room);
+    if tangent <= 1e-9 {
+        return None;
+    }
+    let radius = tangent / half;
+    let handle = 4.0 / 3.0 * (turn / 4.0).tan() * radius;
+    let enter = (
+        corner.0 - incoming.0 * tangent,
+        corner.1 - incoming.1 * tangent,
+    );
+    let leave = (
+        corner.0 + outgoing.0 * tangent,
+        corner.1 + outgoing.1 * tangent,
+    );
+    Some((
+        enter,
+        (enter.0 + incoming.0 * handle, enter.1 + incoming.1 * handle),
+        (leave.0 - outgoing.0 * handle, leave.1 - outgoing.1 * handle),
+        leave,
+    ))
+}
+
 fn direction(from: Point, to: Point) -> Option<Point> {
     let (dx, dy) = (to.0 - from.0, to.1 - from.1);
     let length = dx.hypot(dy);
@@ -759,13 +895,78 @@ mod tests {
         }
     }
 
+    #[test]
+    fn rounding_turns_corners_into_arcs_of_its_radius() {
+        // Path data with its numbers written the shortest way.
+        let tidy = |d: &str| {
+            d.split(' ')
+                .map(|token| {
+                    token.parse::<f64>().map_or_else(
+                        |_| token.to_owned(),
+                        |value| ((value * 1e6).round() / 1e6).to_string(),
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let rectangle = || GeometrySection {
+            rows: vec![
+                row("MoveTo", &[("X", 0.0), ("Y", 0.0)]),
+                row("LineTo", &[("X", 2.0), ("Y", 0.0)]),
+                row("LineTo", &[("X", 2.0), ("Y", 1.0)]),
+                row("LineTo", &[("X", 0.0), ("Y", 1.0)]),
+                row("LineTo", &[("X", 0.0), ("Y", 0.0)]),
+            ],
+            ..GeometrySection::default()
+        };
+        let mut notes = GeometryNotes::default();
+        let paths = section_paths(&[rectangle()], 2.0, 1.0, 0.25, &mut notes);
+        let d = &tidy(&paths[0].d);
+        // All four corners, the one at the start included, and the outline
+        // starts where the arc at its first corner ends.
+        assert_eq!(d.matches('C').count(), 4, "{d}");
+        assert!(d.starts_with("M 0.25 0 L 1.75 0 C"), "{d}");
+        assert!(d.contains("2 0.25"), "{d}");
+        assert!(d.ends_with("0.25 0 Z"), "{d}");
+        // A radius larger than half the short side is cut to fit.
+        let paths = section_paths(&[rectangle()], 2.0, 1.0, 5.0, &mut notes);
+        assert!(
+            tidy(&paths[0].d).starts_with("M 0.5 0 L 1.5 0 C"),
+            "{}",
+            paths[0].d
+        );
+        // An open route keeps its ends and its arrow directions.
+        let route = GeometrySection {
+            rows: vec![
+                row("MoveTo", &[("X", 0.0), ("Y", 0.0)]),
+                row("LineTo", &[("X", 1.0), ("Y", 0.0)]),
+                row("LineTo", &[("X", 1.0), ("Y", 1.0)]),
+                row("LineTo", &[("X", 3.0), ("Y", 1.0)]),
+            ],
+            ..GeometrySection::default()
+        };
+        let paths = section_paths(&[route], 3.0, 1.0, 0.1, &mut notes);
+        let path = &paths[0];
+        let d = tidy(&path.d);
+        assert!(d.starts_with("M 0 0 L 0.9 0 C"), "{d}");
+        assert!(d.ends_with("L 3 1"), "{d}");
+        assert_eq!(path.d.matches('C').count(), 2);
+        assert_eq!(path.end, Some(((3.0, 1.0), (1.0, 0.0))));
+        // Straight runs and sharp turn-backs are left as they are.
+        assert!(round_corner((0.0, 0.0), (1.0, 0.0), (2.0, 0.0), 0.1).is_none());
+        assert!(round_corner((0.0, 0.0), (1.0, 0.0), (0.0, 0.0), 0.1).is_none());
+    }
+
     fn paths(rows: Vec<GeometryRow>, width: f64, height: f64) -> (Vec<SectionPath>, GeometryNotes) {
         let mut notes = GeometryNotes::default();
         let section = GeometrySection {
             rows,
             ..GeometrySection::default()
         };
-        (section_paths(&[section], width, height, &mut notes), notes)
+        (
+            section_paths(&[section], width, height, 0.0, &mut notes),
+            notes,
+        )
     }
 
     fn endpoint(d: &str) -> Point {
@@ -958,7 +1159,7 @@ mod tests {
             ],
             ..GeometrySection::default()
         };
-        let paths = section_paths(&[hidden, odd], 1.0, 1.0, &mut notes);
+        let paths = section_paths(&[hidden, odd], 1.0, 1.0, 0.0, &mut notes);
         assert_eq!(paths.len(), 1);
         assert!(paths[0].no_fill);
         assert!(notes.unsupported.contains("InfiniteLine"));

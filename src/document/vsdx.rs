@@ -2348,7 +2348,13 @@ fn render_shape(
     let is_group = !children.is_empty() || shape.shape_type.eq_ignore_ascii_case("Group");
 
     let mut notes = GeometryNotes::default();
-    let mut paths = section_paths(&shape.geometry, width, height, &mut notes);
+    let mut paths = section_paths(
+        &shape.geometry,
+        width,
+        height,
+        cell_number(&shape.cells, "Rounding", 0.0),
+        &mut notes,
+    );
     let picture = shape.foreign.take();
     let has_picture = picture
         .as_ref()
@@ -2540,7 +2546,13 @@ fn render_connector(
         .then(|| local_transform_from_cells(&shape.cells, width, height))
         .flatten()
         .and_then(|local| {
-            let paths = section_paths(&shape.geometry, width, height, &mut notes);
+            let paths = section_paths(
+                &shape.geometry,
+                width,
+                height,
+                cell_number(&shape.cells, "Rounding", 0.0),
+                &mut notes,
+            );
             (!paths.is_empty()).then(|| (compose(parent, local), paths))
         });
     let (transform, paths) = routed.unwrap_or_else(|| {
@@ -4027,7 +4039,7 @@ mod tests {
             ..Default::default()
         };
         let mut notes = super::GeometryNotes::default();
-        let paths = super::section_paths(&[section], 2.0, 4.0, &mut notes);
+        let paths = super::section_paths(&[section], 2.0, 4.0, 0.0, &mut notes);
         assert_eq!(paths[0].d, "M 0.000000 0.000000 L 2.000000 4.000000");
         assert!(notes.invalid_rows);
         assert!(
