@@ -11358,6 +11358,40 @@ fn rounds_drawio_point_shapes_and_keeps_their_proportions() {
     }
 }
 
+/// A double block is two blocks nose to tail, a base dash a bar across the
+/// end of the line and many-optional a crow's foot with a filled ring behind
+/// it. The paths are the ones draw.io exports.
+#[test]
+fn draws_drawio_double_block_base_dash_and_many_optional_ends() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("ends.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Ends"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="two" style="endArrow=doubleBlock;endFill=0;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="480" y="430" as="sourcePoint"/><mxPoint x="640" y="430" as="targetPoint"/></mxGeometry></mxCell>
+<mxCell id="bar" style="endArrow=baseDash;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="0" y="350" as="sourcePoint"/><mxPoint x="160" y="350" as="targetPoint"/></mxGeometry></mxCell>
+<mxCell id="many" style="endArrow=manyOptional;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="240" y="350" as="sourcePoint"/><mxPoint x="400" y="350" as="targetPoint"/></mxGeometry></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    for part in [
+        r#"id="drawio-two" d="M 480 430 L 624.882 430""#,
+        r#"id="drawio-two-end-0" d="M 638.882 430 L 631.882 433.5 L 631.882 426.5 Z M 631.882 430 L 624.882 433.5 L 624.882 426.5 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none""#,
+        r#"id="drawio-bar" d="M 0 350 L 160 350""#,
+        r#"id="drawio-bar-end-0" d="M 160 354 L 160 346""#,
+        r#"id="drawio-many" d="M 240 350 L 384.5 350""#,
+        r#"id="drawio-many-end-0" d="M 385 350 A 3 3 0 1 0 391 350 A 3 3 0 1 0 385 350 Z""#,
+        r#"id="drawio-many-end-1" d="M 400 350 L 392 350 M 400 346 L 392 350 L 400 354""#,
+    ] {
+        assert!(svg.contains(part), "{part}\n{svg}");
+    }
+}
+
 /// The older arrows library is a set of stencils, drawn as draw.io draws them:
 /// a chevron is notched at its tail, and a striped arrow's two stripes are
 /// painted after its body. The paths are draw.io's own at 200 × 60.

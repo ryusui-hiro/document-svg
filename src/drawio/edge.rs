@@ -1176,9 +1176,8 @@ pub(super) fn marker(
     // less for the diamonds.
     let pull = width
         * match kind {
-            "classic" | "classicThin" | "block" | "blockThin" | "async" | "open" | "openThin" => {
-                1.118
-            }
+            "classic" | "classicThin" | "block" | "blockThin" | "doubleBlock" | "async"
+            | "open" | "openThin" => 1.118,
             "diamond" => std::f64::consts::FRAC_1_SQRT_2,
             "diamondThin" => 0.9862,
             _ => 0.0,
@@ -1229,6 +1228,66 @@ pub(super) fn marker(
                 filled_default,
                 pull + length,
             ))
+        }
+        // Two blocks, nose to tail; the line stops at the second.
+        "doubleBlock" => {
+            let half = length / 2.0;
+            let (middle, back) = (along(length), along(2.0 * length));
+            Some(Marker::head(
+                format!(
+                    "{} {}",
+                    polygon_path(&[tip, offset(middle, half), offset(middle, -half)]),
+                    polygon_path(&[middle, offset(back, half), offset(back, -half)])
+                ),
+                filled_default,
+                pull + 2.0 * length,
+            ))
+        }
+        // A bar across the very end of the line, which runs on to it.
+        "baseDash" => Some(Marker::line(
+            segment(offset(end, mark / 2.0), offset(end, -mark / 2.0)),
+            0.0,
+        )),
+        // A crow's foot with a line down its middle and a filled ring behind
+        // it, a length and a half back, where the line stops.
+        "manyOptional" => {
+            let back = |distance: f64| {
+                (
+                    end.0 - direction.0 * distance,
+                    end.1 - direction.1 * distance,
+                )
+            };
+            let radius = size / 2.0;
+            let center = back(1.5 * mark);
+            let apex = back(mark);
+            let (left, right) = (offset(end, -mark / 2.0), offset(end, mark / 2.0));
+            Some(Marker {
+                parts: vec![
+                    (
+                        ellipse_path(Rect {
+                            x: center.0 - radius,
+                            y: center.1 - radius,
+                            width: 2.0 * radius,
+                            height: 2.0 * radius,
+                        }),
+                        MarkerPaint::Solid,
+                    ),
+                    (
+                        format!(
+                            "{} M {} {} L {} {} L {} {}",
+                            segment(end, apex),
+                            n(left.0),
+                            n(left.1),
+                            n(apex.0),
+                            n(apex.1),
+                            n(right.0),
+                            n(right.1)
+                        ),
+                        MarkerPaint::Line,
+                    ),
+                ],
+                trim: 1.5 * mark + radius + width / 2.0,
+            })
         }
         // Half a block, on the left of the direction of travel.
         "async" => {
@@ -1473,6 +1532,9 @@ pub(super) fn draw_edge(
                 | "classicThin"
                 | "block"
                 | "blockThin"
+                | "doubleBlock"
+                | "baseDash"
+                | "manyOptional"
                 | "async"
                 | "open"
                 | "openThin"
