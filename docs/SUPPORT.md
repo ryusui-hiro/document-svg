@@ -14,6 +14,26 @@ NativeのZIPベース形式（OOXML、OpenDocument、EPUB、XPSなどのパッ�
 partを展開する前にcentral directoryが100,000エントリを超えていれば拒否します。
 個別partの展開上限と各形式の累積入力上限も引き続き適用します。
 
+## Fixed bounds for malformed input
+
+These limits are not options: they stop inputs whose cost grows with nesting
+or multiplication rather than with file size. Each ends in a clean error or,
+where noted, a page with a warning. `scripts/malformed-inputs.py` generates
+the hostile inputs they were measured against.
+
+| Input | Bound | Outcome past it |
+|---|---|---|
+| XML parts of a ZIP package (DOCX, XLSX, PPTX, ODF, EPUB, XPS, VSDX, 3D XML, iWork, WACZ) | 256 levels of element nesting per `.xml`, `.rels` or `.vml` part | error naming the part |
+| HTML, XHTML and EPUB chapters | 512 levels of element nesting | error |
+| Standalone LaTeX math (`.tex` without a document preamble) | 256 KiB | error |
+| DXF block references | 1,000,000 entities drawn from blocks, over every INSERT and nesting level | page with a warning; later block contents are omitted |
+| XLSX cell and range references | row 1,048,576 and column XFD (16,384), as in Excel | the reference is ignored |
+| XLSX merged ranges | 50,000,000 cell checks to find the cells merges cover | error |
+| XLSX page count | `--max-pages`, counted before the first page is rendered | error |
+| DICOM RLE Lossless | one fragment per frame; segment count and offsets checked against the fragment | error |
+| DICOM Pixel Data and its fragments | no longer than the file | error |
+| DICOM File Meta elements | value representation must be a standard one | error |
+
 ## PDF
 
 | FDF form data (`.fdf`; content sniffing) | Adobe Forms Data Format field dictionaries are parsed with the PDF object grammar after signature normalization. Fully-qualified field names, types, safe values, password masking, choice-option counts and action/attachment counts render as bounded rows. JavaScript, submit/launch actions, file specifications, embedded files and external URLs are omitted or redacted; no form submission or PDF page rendering runs. Limits: 64 MiB input, 500,000 objects, depth 64, 100,000 fields, 2 MiB/value and 32 MiB total values. Source: [Adobe FDF reference](https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/pdfreference1.2.pdf)

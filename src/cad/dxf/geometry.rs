@@ -216,12 +216,11 @@ pub fn arc_to_svg_path(
     if r <= 0.0 {
         return String::new();
     }
-    let mut sweep_angle = end_deg - start_deg;
-    while sweep_angle <= 0.0 {
-        sweep_angle += 360.0;
-    }
-    while sweep_angle > 360.0 {
-        sweep_angle -= 360.0;
+    // Into (0, 360] by `rem_euclid`: repeated additions of 360 stop
+    // changing the value long before a hostile 1e308 degrees is reached.
+    let mut sweep_angle = (end_deg - start_deg).rem_euclid(360.0);
+    if sweep_angle <= 0.0 {
+        sweep_angle = 360.0;
     }
 
     let start_rad = deg_to_rad(start_deg);

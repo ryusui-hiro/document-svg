@@ -503,10 +503,11 @@ fn normalize_markdown_reference_label(label: &str) -> String {
 fn replace_markdown_reference_images(line: &str, definitions: &HashMap<String, String>) -> String {
     let mut output = String::with_capacity(line.len());
     let mut cursor = 0usize;
+    let mut code_spans = CodeSpanScan::default();
     while let Some(relative_start) = line.get(cursor..).and_then(|rest| rest.find("![")) {
         let start = cursor + relative_start;
         output.push_str(&line[cursor..start]);
-        if is_escaped_markdown_marker(line, start) || is_inside_markdown_code_span(line, start) {
+        if is_escaped_markdown_marker(line, start) || code_spans.inside(line, start) {
             output.push_str("![");
             cursor = start + 2;
             continue;
@@ -585,9 +586,10 @@ fn parse_markdown_image(line: &str) -> Option<(String, String)> {
 fn markdown_image_tokens(text: &str) -> Vec<MarkdownImageToken> {
     let mut tokens = Vec::new();
     let mut cursor = 0usize;
+    let mut code_spans = CodeSpanScan::default();
     while let Some(relative_start) = text.get(cursor..).and_then(|rest| rest.find("![")) {
         let start = cursor + relative_start;
-        if is_escaped_markdown_marker(text, start) || is_inside_markdown_code_span(text, start) {
+        if is_escaped_markdown_marker(text, start) || code_spans.inside(text, start) {
             cursor = start + 2;
             continue;
         }
@@ -643,27 +645,39 @@ fn is_escaped_markdown_marker(text: &str, index: usize) -> bool {
     slashes % 2 == 1
 }
 
-fn is_inside_markdown_code_span(text: &str, index: usize) -> bool {
-    let bytes = text.as_bytes();
-    let mut open_length = None;
-    let mut cursor = 0usize;
-    while cursor < index {
-        if bytes[cursor] != b'`' {
-            cursor += 1;
-            continue;
+/// Whether a position lies inside a backtick code span, for positions taken
+/// in increasing order. The scan resumes where the last call stopped; starting
+/// again from the line start each time made a line of `` `![ `` markers
+/// quadratic.
+#[derive(Default)]
+struct CodeSpanScan {
+    cursor: usize,
+    open_length: Option<usize>,
+}
+
+impl CodeSpanScan {
+    /// `index` must not lie inside a run of backticks, nor before an earlier one.
+    fn inside(&mut self, text: &str, index: usize) -> bool {
+        let bytes = text.as_bytes();
+        let index = index.min(bytes.len());
+        while self.cursor < index {
+            if bytes[self.cursor] != b'`' {
+                self.cursor += 1;
+                continue;
+            }
+            let start = self.cursor;
+            while self.cursor < index && bytes[self.cursor] == b'`' {
+                self.cursor += 1;
+            }
+            let length = self.cursor - start;
+            if self.open_length == Some(length) {
+                self.open_length = None;
+            } else if self.open_length.is_none() {
+                self.open_length = Some(length);
+            }
         }
-        let start = cursor;
-        while cursor < index && bytes[cursor] == b'`' {
-            cursor += 1;
-        }
-        let length = cursor - start;
-        if open_length == Some(length) {
-            open_length = None;
-        } else if open_length.is_none() {
-            open_length = Some(length);
-        }
+        self.open_length.is_some()
     }
-    open_length.is_some()
 }
 
 fn markdown_images_are_text_only(line: &str) -> bool {
@@ -806,6 +820,29 @@ fn parse_pipe_row(line: &str) -> Vec<String> {
 pub fn clean_markdown_inline(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let chars: Vec<char> = text.chars().collect();
+    // Offset from `from` to the next `target`, from a table built once: a
+    // fresh scan at every `[` made a line of unclosed brackets quadratic.
+    let next_table = |target: char| {
+        let mut next = vec![usize::MAX; chars.len() + 1];
+        for index in (0..chars.len()).rev() {
+            next[index] = if chars[index] == target {
+                index
+            } else {
+                next[index + 1]
+            };
+        }
+        next
+    };
+    let next_bracket = next_table(']');
+    let next_paren = next_table(')');
+    let next_angle = next_table('>');
+    let find = |table: &[usize], from: usize| {
+        table
+            .get(from)
+            .copied()
+            .filter(|index| *index != usize::MAX)
+            .map(|index| index - from)
+    };
     let mut i = 0;
 
     while i < chars.len() {
@@ -820,12 +857,12 @@ pub fn clean_markdown_inline(text: &str) -> String {
         if chars[i] == '!'
             && i + 1 < chars.len()
             && chars[i + 1] == '['
-            && let Some(close_bracket) = chars[i + 1..].iter().position(|&c| c == ']')
+            && let Some(close_bracket) = find(&next_bracket, i + 1)
         {
             let bracket_end = i + 1 + close_bracket;
             if bracket_end + 1 < chars.len()
                 && chars[bracket_end + 1] == '('
-                && let Some(close_paren) = chars[bracket_end + 1..].iter().position(|&c| c == ')')
+                && let Some(close_paren) = find(&next_paren, bracket_end + 1)
             {
                 let paren_end = bracket_end + 1 + close_paren;
                 let label: String = chars[i + 2..bracket_end].iter().collect();
@@ -839,7 +876,7 @@ pub fn clean_markdown_inline(text: &str) -> String {
         if chars[i] == '['
             && i + 1 < chars.len()
             && chars[i + 1] == '^'
-            && let Some(close_bracket) = chars[i..].iter().position(|&c| c == ']')
+            && let Some(close_bracket) = find(&next_bracket, i)
         {
             let bracket_end = i + close_bracket;
             let note_label: String = chars[i + 2..bracket_end].iter().collect();
@@ -850,12 +887,12 @@ pub fn clean_markdown_inline(text: &str) -> String {
 
         // Link [label](url) -> label
         if chars[i] == '['
-            && let Some(close_bracket) = chars[i..].iter().position(|&c| c == ']')
+            && let Some(close_bracket) = find(&next_bracket, i)
         {
             let bracket_end = i + close_bracket;
             if bracket_end + 1 < chars.len()
                 && chars[bracket_end + 1] == '('
-                && let Some(close_paren) = chars[bracket_end + 1..].iter().position(|&c| c == ')')
+                && let Some(close_paren) = find(&next_paren, bracket_end + 1)
             {
                 let paren_end = bracket_end + 1 + close_paren;
                 let label: String = chars[i + 1..bracket_end].iter().collect();
@@ -867,7 +904,7 @@ pub fn clean_markdown_inline(text: &str) -> String {
 
         // HTML tags or autolinks <...>
         if chars[i] == '<'
-            && let Some(close_gt) = chars[i..].iter().position(|&c| c == '>')
+            && let Some(close_gt) = find(&next_angle, i)
         {
             let tag_content: String = chars[i + 1..i + close_gt].iter().collect();
             let tag_lower = tag_content.to_ascii_lowercase();
@@ -901,8 +938,9 @@ pub fn clean_markdown_inline(text: &str) -> String {
 
         // Common HTML entities: &amp;, &lt;, &gt;, &quot;, &#39;, &nbsp;, &copy;, &mdash;, &ndash;
         if chars[i] == '&'
-            && let Some(semi) = chars[i..].iter().position(|&c| c == ';')
-            && semi <= 8
+            && let Some(semi) = chars[i..chars.len().min(i + 9)]
+                .iter()
+                .position(|&c| c == ';')
         {
             let entity: String = chars[i + 1..i + semi].iter().collect();
             let decoded = match entity.as_str() {

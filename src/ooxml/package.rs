@@ -15,6 +15,12 @@ use crate::ooxml::{attribute, local_name};
 /// entries cannot exhaust memory even when each individual entry is small.
 pub(crate) const MAX_ZIP_PACKAGE_ENTRIES: usize = 100_000;
 
+/// Deepest element nesting accepted in an XML part of a package. Readers keep
+/// a stack of open elements and look through it on every event, so a part
+/// nested 300,000 levels deep (a few megabytes) would take hours to read.
+/// Real documents stay well under a hundred levels.
+pub(crate) const MAX_PACKAGE_XML_DEPTH: usize = 256;
+
 pub(crate) struct ZipPackage<R: Read + Seek> {
     archive: ZipArchive<R>,
     max_entry_bytes: u64,
@@ -88,6 +94,7 @@ impl<R: Read + Seek> ZipPackage<R> {
                 "ZIP entry {name} expanded beyond {limit} bytes"
             )));
         }
+        check_xml_depth(name, &bytes)?;
         Ok(bytes)
     }
 
@@ -115,6 +122,7 @@ impl<R: Read + Seek> ZipPackage<R> {
                         "ZIP entry {name} expanded beyond {limit} bytes"
                     )));
                 }
+                check_xml_depth(name, &bytes)?;
                 Ok(Some(bytes))
             }
             Err(zip::result::ZipError::FileNotFound) => Ok(None),
@@ -148,6 +156,37 @@ impl<R: Read + Seek> ZipPackage<R> {
         let byte_count = xml.len();
         let relationships = Relationships::parse(&xml, "", max_events)?;
         Ok((relationships, byte_count))
+    }
+}
+
+/// Refuse an XML part nested deeper than [`MAX_PACKAGE_XML_DEPTH`].
+///
+/// Only parts named as XML are scanned. A part that is not well formed is left
+/// to the reader, which reports the error in its own terms.
+fn check_xml_depth(name: &str, bytes: &[u8]) -> Result<()> {
+    let lower = name.to_ascii_lowercase();
+    if !(lower.ends_with(".xml") || lower.ends_with(".rels") || lower.ends_with(".vml")) {
+        return Ok(());
+    }
+    let mut reader = Reader::from_reader(bytes);
+    reader.config_mut().check_end_names = false;
+    let mut buffer = Vec::new();
+    let mut depth = 0usize;
+    loop {
+        match reader.read_event_into(&mut buffer) {
+            Ok(Event::Start(_)) => {
+                depth += 1;
+                if depth > MAX_PACKAGE_XML_DEPTH {
+                    return Err(Error::LimitExceeded(format!(
+                        "ZIP entry {name} nests XML elements deeper than {MAX_PACKAGE_XML_DEPTH} levels"
+                    )));
+                }
+            }
+            Ok(Event::End(_)) => depth = depth.saturating_sub(1),
+            Ok(Event::Eof) | Err(_) => return Ok(()),
+            Ok(_) => {}
+        }
+        buffer.clear();
     }
 }
 

@@ -22,6 +22,10 @@ use self::reader::parse_dxf;
 use self::types::{DxfDocument, Entity, HatchBoundary, Layer};
 
 const MAX_BLOCK_RECURSION: usize = 16;
+/// Entities drawn from block definitions, counted over every INSERT. Nested
+/// blocks multiply: ten inserts per level over eight levels is 10^8 entities
+/// from a file of a few kilobytes, so expansion stops at this budget.
+const MAX_BLOCK_EXPANSIONS: usize = 1_000_000;
 const TARGET_PAGE_LONG_EDGE: f64 = 1200.0;
 const MIN_PAGE_DIMENSION: f64 = 400.0;
 
@@ -44,10 +48,18 @@ pub fn render_dxf_to_page(doc: &DxfDocument, warnings: &mut Vec<String>) -> Resu
     // 1. Compute overall bounding box of visible entities
     let mut bbox = BBox::new();
     let mut visited_blocks = HashSet::new();
+    let mut bbox_budget = MAX_BLOCK_EXPANSIONS;
 
     for entity in &doc.entities {
         if is_layer_visible(doc, entity.layer()) {
-            accumulate_entity_bbox(entity, doc, &mut bbox, &mut visited_blocks, 0);
+            accumulate_entity_bbox(
+                entity,
+                doc,
+                &mut bbox,
+                &mut visited_blocks,
+                0,
+                &mut bbox_budget,
+            );
         }
     }
 
@@ -101,6 +113,7 @@ pub fn render_dxf_to_page(doc: &DxfDocument, warnings: &mut Vec<String>) -> Resu
     let mut layer_names: Vec<String> = layer_entities.keys().cloned().collect();
     layer_names.sort();
 
+    let mut render_budget = MAX_BLOCK_EXPANSIONS;
     for layer_name in layer_names {
         let entities = &layer_entities[&layer_name];
         let layer_info = doc.find_layer(&layer_name).cloned().unwrap_or_default();
@@ -116,6 +129,7 @@ pub fn render_dxf_to_page(doc: &DxfDocument, warnings: &mut Vec<String>) -> Resu
                 &mut layer_nodes,
                 &mut HashSet::new(),
                 0,
+                &mut render_budget,
                 warnings,
             );
         }
@@ -135,6 +149,11 @@ pub fn render_dxf_to_page(doc: &DxfDocument, warnings: &mut Vec<String>) -> Resu
             };
             page.nodes.push(group);
         }
+    }
+    if bbox_budget == 0 || render_budget == 0 {
+        warnings.push(format!(
+            "DXF block references expand to more than {MAX_BLOCK_EXPANSIONS} entities; later block contents are omitted"
+        ));
     }
 
     Ok(page)
@@ -166,6 +185,7 @@ fn accumulate_entity_bbox(
     bbox: &mut BBox,
     visited_blocks: &mut HashSet<String>,
     depth: usize,
+    budget: &mut usize,
 ) {
     match entity {
         Entity::Line { start, end, .. } => {
@@ -199,18 +219,17 @@ fn accumulate_entity_bbox(
             );
 
             // Check quadrant extremes (0, 90, 180, 270 deg)
+            // `rem_euclid` rather than adding 360 in a loop: at 1e308
+            // degrees an addition no longer changes the value.
             let mut sweep = end_deg - start_deg;
-            while sweep <= 0.0 {
-                sweep += 360.0;
+            if sweep <= 0.0 {
+                sweep = sweep.rem_euclid(360.0);
+                if sweep <= 0.0 {
+                    sweep = 360.0;
+                }
             }
             for quad in [0.0, 90.0, 180.0, 270.0] {
-                let mut d = quad - start_deg;
-                while d < 0.0 {
-                    d += 360.0;
-                }
-                while d >= 360.0 {
-                    d -= 360.0;
-                }
+                let d = (quad - start_deg).rem_euclid(360.0);
                 if d <= sweep {
                     let q_rad = deg_to_rad(quad);
                     bbox.update(
@@ -260,7 +279,17 @@ fn accumulate_entity_bbox(
                 visited_blocks.insert(block_name.clone());
                 let mut block_bbox = BBox::new();
                 for b_ent in &block.entities {
-                    accumulate_entity_bbox(b_ent, doc, &mut block_bbox, visited_blocks, depth + 1);
+                    if !spend(budget) {
+                        break;
+                    }
+                    accumulate_entity_bbox(
+                        b_ent,
+                        doc,
+                        &mut block_bbox,
+                        visited_blocks,
+                        depth + 1,
+                        budget,
+                    );
                 }
                 visited_blocks.remove(block_name);
 
@@ -307,7 +336,10 @@ fn accumulate_entity_bbox(
             {
                 visited_blocks.insert(name.clone());
                 for b_ent in &block.entities {
-                    accumulate_entity_bbox(b_ent, doc, bbox, visited_blocks, depth + 1);
+                    if !spend(budget) {
+                        break;
+                    }
+                    accumulate_entity_bbox(b_ent, doc, bbox, visited_blocks, depth + 1, budget);
                 }
                 visited_blocks.remove(name);
             }
@@ -318,6 +350,15 @@ fn accumulate_entity_bbox(
             }
         }
     }
+}
+
+/// Take one entity from the block expansion budget; false once it is spent.
+fn spend(budget: &mut usize) -> bool {
+    if *budget == 0 {
+        return false;
+    }
+    *budget -= 1;
+    true
 }
 
 fn resolve_color(ent_color: &Option<String>, layer: &Layer) -> String {
@@ -421,6 +462,7 @@ fn render_entity(
     nodes: &mut Vec<Node>,
     visited_blocks: &mut HashSet<String>,
     depth: usize,
+    budget: &mut usize,
     warnings: &mut Vec<String>,
 ) {
     let color_hex = resolve_color(
@@ -827,6 +869,9 @@ fn render_entity(
                 };
 
                 for b_entity in &block.entities {
+                    if !spend(budget) {
+                        break;
+                    }
                     render_entity(
                         b_entity,
                         doc,
@@ -836,6 +881,7 @@ fn render_entity(
                         nodes,
                         visited_blocks,
                         depth + 1,
+                        budget,
                         warnings,
                     );
                 }
@@ -858,6 +904,9 @@ fn render_entity(
                 visited_blocks.insert(name.clone());
                 let block_map_pt = |bx: f64, by: f64| -> (f64, f64) { map_pt(bx, by) };
                 for b_entity in &block.entities {
+                    if !spend(budget) {
+                        break;
+                    }
                     render_entity(
                         b_entity,
                         doc,
@@ -867,6 +916,7 @@ fn render_entity(
                         nodes,
                         visited_blocks,
                         depth + 1,
+                        budget,
                         warnings,
                     );
                 }
@@ -1002,6 +1052,7 @@ fn render_entity(
                                 nodes,
                                 visited_blocks,
                                 depth + 1,
+                                budget,
                                 warnings,
                             );
                         }

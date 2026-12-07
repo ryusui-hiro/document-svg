@@ -20,6 +20,12 @@ const DEFAULT_ROW_POINTS: f64 = 15.0;
 const MAX_RENDERED_CELLS: usize = 200_000;
 const MAX_CANVAS_POINTS: f64 = 200_000.0;
 const MAX_POPULATED_CELLS: usize = 1_000_000;
+const MAX_SHEET_ROW: usize = 1_048_576;
+const MAX_SHEET_COLUMN: usize = 16_384;
+/// Cell positions examined to find which cells merged ranges cover. A range is
+/// walked cell by cell only while it is smaller than the populated cells;
+/// otherwise each populated cell is tested against it.
+const MAX_MERGE_CHECKS: usize = 50_000_000;
 const AUTO_TILE_POINTS: f64 = 16_384.0;
 const AUTO_TILE_CELLS: usize = 2_000;
 
@@ -161,7 +167,18 @@ fn convert_package<R: Read + Seek>(
             })
             .collect::<Vec<_>>();
         let grid = sheet.build_grid(&drawing_objects);
-        let regions = sheet.render_regions(&drawing_objects);
+        // Count pages before rendering any: a sheet that spans the whole
+        // grid tiles into millions of regions, and rendering the first
+        // `max_pages` of them only to fail on the next one took seconds.
+        let remaining_pages = options.max_pages.saturating_sub(output_page_number);
+        let regions = sheet
+            .render_regions(&drawing_objects, remaining_pages)
+            .ok_or_else(|| {
+                Error::LimitExceeded(format!(
+                    "XLSX pagination exceeds {} pages",
+                    options.max_pages
+                ))
+            })?;
         for (region_index, region) in regions.iter().enumerate() {
             output_page_number += 1;
             if output_page_number > options.max_pages {
@@ -4065,7 +4082,13 @@ impl Sheet {
         (width, height)
     }
 
-    fn render_regions(&self, drawing_objects: &[DrawingObject]) -> Vec<MergeRange> {
+    /// The page regions of the sheet, or `None` once there are more than
+    /// `max_regions`.
+    fn render_regions(
+        &self,
+        drawing_objects: &[DrawingObject],
+        max_regions: usize,
+    ) -> Option<Vec<MergeRange>> {
         let drawing_max_column = drawing_objects
             .iter()
             .map(|object| {
@@ -4132,6 +4155,9 @@ impl Sheet {
                         ),
                     };
                     for (start_row, end_row) in row_segments {
+                        if regions.len() >= max_regions {
+                            return None;
+                        }
                         regions.push(MergeRange {
                             start_row,
                             start_column,
@@ -4145,7 +4171,7 @@ impl Sheet {
         if regions.is_empty() {
             regions.push(full);
         }
-        regions
+        Some(regions)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -4278,7 +4304,13 @@ impl Sheet {
             .iter()
             .map(|rule| conditional_rule_bounds(rule, &self.cells))
             .collect::<Vec<_>>();
-        let hidden_by_merge = merged_hidden_cells(&self.merges);
+        let hidden_by_merge = merged_hidden_cells(&self.merges, &self.cells)?;
+        let mut merge_starts = HashMap::new();
+        for range in &self.merges {
+            merge_starts
+                .entry((range.start_row, range.start_column))
+                .or_insert(*range);
+        }
         for ((row, column), cell) in &self.cells {
             let row_in_body = *row >= region.start_row && *row <= region.end_row;
             let column_in_body = *column >= region.start_column && *column <= region.end_column;
@@ -4303,10 +4335,7 @@ impl Sheet {
             if hidden_by_merge.contains(&(*row, *column)) {
                 continue;
             }
-            let merge = self
-                .merges
-                .iter()
-                .find(|range| range.start_row == *row && range.start_column == *column);
+            let merge = merge_starts.get(&(*row, *column));
             let end_row = merge.map_or(*row, |range| range.end_row);
             let end_column = merge.map_or(*column, |range| range.end_column);
             let x = column_positions[*column];
@@ -4916,18 +4945,47 @@ fn rect_node(
     }
 }
 
-fn merged_hidden_cells(ranges: &[MergeRange]) -> HashSet<(usize, usize)> {
+fn merged_hidden_cells(
+    ranges: &[MergeRange],
+    cells: &BTreeMap<(usize, usize), Cell>,
+) -> Result<HashSet<(usize, usize)>> {
+    // Only populated cells are ever drawn, so only they need marking. Walking
+    // every position of A1:XFD1048576 would take 17 billion steps.
     let mut hidden = HashSet::new();
+    let mut checks = 0usize;
     for range in ranges {
-        for row in range.start_row..=range.end_row {
-            for column in range.start_column..=range.end_column {
-                if row != range.start_row || column != range.start_column {
-                    hidden.insert((row, column));
+        let rows = range.end_row - range.start_row + 1;
+        let columns = range.end_column - range.start_column + 1;
+        let area = rows.saturating_mul(columns);
+        checks = checks.saturating_add(area.min(cells.len()));
+        if checks > MAX_MERGE_CHECKS {
+            return Err(Error::LimitExceeded(format!(
+                "XLSX merged ranges need more than {MAX_MERGE_CHECKS} cell checks"
+            )));
+        }
+        let covers = |row: usize, column: usize| {
+            (row != range.start_row || column != range.start_column)
+                && (range.start_row..=range.end_row).contains(&row)
+                && (range.start_column..=range.end_column).contains(&column)
+        };
+        if area <= cells.len() {
+            for row in range.start_row..=range.end_row {
+                for column in range.start_column..=range.end_column {
+                    if covers(row, column) {
+                        hidden.insert((row, column));
+                    }
                 }
             }
+        } else {
+            hidden.extend(
+                cells
+                    .keys()
+                    .filter(|(row, column)| covers(*row, *column))
+                    .copied(),
+            );
         }
     }
-    hidden
+    Ok(hidden)
 }
 
 fn parse_cell_reference(value: &str) -> Option<(usize, usize)> {
@@ -4945,7 +5003,10 @@ fn parse_cell_reference(value: &str) -> Option<(usize, usize)> {
             .checked_mul(26)?
             .checked_add((upper - b'A' + 1) as usize)?;
     }
-    (row > 0 && column > 0).then_some((row, column))
+    // Excel's own grid ends at row 1,048,576 and column XFD (16,384); a
+    // reference past it would size the page grid by a number from the file.
+    ((1..=MAX_SHEET_ROW).contains(&row) && (1..=MAX_SHEET_COLUMN).contains(&column))
+        .then_some((row, column))
 }
 
 fn parse_merge_range(value: &str) -> Option<MergeRange> {

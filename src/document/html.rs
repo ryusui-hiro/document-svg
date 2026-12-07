@@ -39,6 +39,10 @@ const MAX_HTML_TOTAL_IMAGE_BYTES: usize = 32 * 1024 * 1024;
 const MAX_HTML_TOTAL_DATA_URI_BYTES: usize = 48 * 1024 * 1024;
 const MAX_HTML_IMAGE_PIXELS: u64 = 40_000_000;
 const MAX_HTML_TOTAL_IMAGE_PIXELS: u64 = 100_000_000;
+/// Deepest open-element nesting read. Every start tag looks through the open
+/// elements, so 200,000 nested `<div>`s took half a minute; browsers stop
+/// nesting the tree at 512 levels too.
+const MAX_HTML_ELEMENT_DEPTH: usize = 512;
 
 struct HtmlWarningSink<'a> {
     inner: &'a mut dyn PageConsumer,
@@ -1035,6 +1039,11 @@ fn parse_html_blocks_with_inline_images_impl(
                     }
 
                     if !is_html_void_tag(&name) {
+                        if current_tag.len() >= MAX_HTML_ELEMENT_DEPTH {
+                            return Err(Error::LimitExceeded(format!(
+                                "HTML nests elements deeper than {MAX_HTML_ELEMENT_DEPTH} levels"
+                            )));
+                        }
                         current_tag.push(name);
                     }
                 }

@@ -1,0 +1,1034 @@
+#!/usr/bin/env python3
+"""Generate hostile inputs for docsvg and run the CLI against them.
+
+Every input is synthesised here: no real document is read except, with
+``--seeds``, files already in this repository, which are mutated in memory
+(truncated and byte-flipped) and never written back into the tree.
+
+    python3 scripts/malformed-inputs.py generate OUT_DIR [--seeds DIR ...]
+    python3 scripts/malformed-inputs.py run OUT_DIR --bin target/release/docsvg \
+        [--timeout 20] [--max-rss-mib 2048] [--jobs 8] [--report report.tsv]
+
+``run`` classifies every input as ok, warning, error, panic, hang or oom.
+A run that writes neither SVG nor a clean error is reported too. macOS does
+not enforce ``ulimit -v``, so the memory cap polls the child's resident set
+and kills it past the cap.
+"""
+
+from __future__ import annotations
+
+import argparse
+import io
+import json
+import os
+import random
+import shutil
+import signal
+import struct
+import subprocess
+import sys
+import threading
+import time
+import zipfile
+import zlib
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+# ---------------------------------------------------------------------------
+# helpers
+
+
+def write(out: Path, name: str, data: bytes | str) -> None:
+    path = out / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if isinstance(data, str):
+        data = data.encode("utf-8")
+    path.write_bytes(data)
+
+
+def zip_bytes(entries: list[tuple[str, bytes | str]], compression=zipfile.ZIP_DEFLATED) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression) as archive:
+        for name, data in entries:
+            if isinstance(data, str):
+                data = data.encode("utf-8")
+            info = zipfile.ZipInfo(name)
+            info.compress_type = compression
+            # Duplicate names are intended in some inputs.
+            import warnings
+
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                archive.writestr(info, data)
+    return buffer.getvalue()
+
+
+CONTENT_TYPES = (
+    '<?xml version="1.0" encoding="UTF-8"?>'
+    '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+    '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+    '<Default Extension="xml" ContentType="application/xml"/>'
+    '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+    "</Types>"
+)
+ROOT_RELS = (
+    '<?xml version="1.0" encoding="UTF-8"?>'
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+    '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="{target}"/>'
+    "</Relationships>"
+)
+W_NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+
+
+def docx(document_xml: str | bytes, extra: list[tuple[str, bytes | str]] | None = None,
+         target: str = "word/document.xml") -> bytes:
+    entries: list[tuple[str, bytes | str]] = [
+        ("[Content_Types].xml", CONTENT_TYPES),
+        ("_rels/.rels", ROOT_RELS.format(target=target)),
+        ("word/document.xml", document_xml),
+    ]
+    entries += extra or []
+    return zip_bytes(entries)
+
+
+def simple_docx_body(body: str) -> str:
+    return f'<?xml version="1.0"?><w:document {W_NS}><w:body>{body}</w:body></w:document>'
+
+
+BILLION_LAUGHS_DTD = (
+    '<!DOCTYPE lolz [<!ENTITY lol "lol">'
+    + "".join(
+        f'<!ENTITY lol{i} "{("&lol" + (str(i - 1) if i > 1 else "") + ";") * 10}">'
+        for i in range(1, 10)
+    )
+    + "]>"
+)
+XXE_DTD = '<!DOCTYPE r [<!ENTITY xxe SYSTEM "file:///etc/passwd"><!ENTITY % p SYSTEM "http://127.0.0.1:9/x.dtd">%p;]>'
+
+
+def png_chunk(kind: bytes, data: bytes) -> bytes:
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+
+
+def png(width: int, height: int, idat: bytes | None = None, color_type: int = 2) -> bytes:
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, color_type, 0, 0, 0)
+    if idat is None:
+        idat = zlib.compress(b"\x00" * 64)
+    return b"\x89PNG\r\n\x1a\n" + png_chunk(b"IHDR", ihdr) + png_chunk(b"IDAT", idat) + png_chunk(b"IEND", b"")
+
+
+def jpeg_sof(width: int, height: int) -> bytes:
+    sof = struct.pack(">BHHB", 8, height, width, 3) + b"\x01\x11\x00\x02\x11\x00\x03\x11\x00"
+    dqt = b"\x00" + bytes([1] * 64)
+    return (
+        b"\xff\xd8"
+        + b"\xff\xdb" + struct.pack(">H", len(dqt) + 2) + dqt
+        + b"\xff\xc0" + struct.pack(">H", len(sof) + 2) + sof
+        + b"\xff\xd9"
+    )
+
+
+def tiff(width: int, height: int) -> bytes:
+    entries = [
+        (256, 4, 1, width),  # ImageWidth LONG
+        (257, 4, 1, height),
+        (258, 3, 1, 8),
+        (259, 3, 1, 1),
+        (262, 3, 1, 1),
+        (273, 4, 1, 8),  # StripOffsets
+        (277, 3, 1, 1),
+        (278, 4, 1, height),
+        (279, 4, 1, 16),
+    ]
+    ifd = struct.pack("<H", len(entries))
+    for tag, kind, count, value in entries:
+        if kind == 3:
+            ifd += struct.pack("<HHIHH", tag, kind, count, value, 0)
+        else:
+            ifd += struct.pack("<HHII", tag, kind, count, value)
+    ifd += struct.pack("<I", 0)
+    header = b"II*\x00" + struct.pack("<I", 8 + 16)
+    return header + b"\x00" * 16 + ifd
+
+
+def bmp(width: int, height: int) -> bytes:
+    info = struct.pack("<IiiHHIIiiII", 40, width, height, 1, 24, 0, 0, 2835, 2835, 0, 0)
+    pixels = b"\x00" * 64
+    size = 14 + len(info) + len(pixels)
+    return b"BM" + struct.pack("<IHHI", size, 0, 0, 14 + len(info)) + info + pixels
+
+
+def gif(width: int, height: int) -> bytes:
+    return (
+        b"GIF89a" + struct.pack("<HHBBB", width, height, 0, 0, 0)
+        + b"\x2c" + struct.pack("<HHHHB", 0, 0, width, height, 0)
+        + b"\x02\x02\x44\x01\x00\x3b"
+    )
+
+
+def jp2_codestream(width: int, height: int) -> bytes:
+    siz = struct.pack(">HIIIIIIIIH", 0, width, height, 0, 0, width, height, 0, 0, 1) + b"\x07\x01\x01"
+    cod = b"\x00\x00\x00\x01\x00\x05\x04\x04\x00\x00"
+    qcd = b"\x00" + b"\x40" * 4
+    return (
+        b"\xff\x4f"
+        + b"\xff\x51" + struct.pack(">H", len(siz) + 2) + siz
+        + b"\xff\x52" + struct.pack(">H", len(cod) + 2) + cod
+        + b"\xff\x5c" + struct.pack(">H", len(qcd) + 2) + qcd
+        + b"\xff\x90" + struct.pack(">HHIBB", 10, 0, 14, 0, 1)
+        + b"\xff\x93" + b"\x00" * 4
+        + b"\xff\xd9"
+    )
+
+
+def dicom(elements: bytes, explicit: bool = True) -> bytes:
+    ts = b"1.2.840.10008.1.2.1\x00" if explicit else b"1.2.840.10008.1.2\x00"
+    def el(group, elem, vr, value):
+        if vr in (b"OB", b"OW", b"SQ", b"UN", b"UT"):
+            return struct.pack("<HH", group, elem) + vr + b"\x00\x00" + struct.pack("<I", len(value)) + value
+        return struct.pack("<HH", group, elem) + vr + struct.pack("<H", len(value)) + value
+    meta_body = (
+        el(0x0002, 0x0001, b"OB", b"\x00\x01")
+        + el(0x0002, 0x0002, b"UI", b"1.2.840.10008.5.1.4.1.1.7\x00")
+        + el(0x0002, 0x0003, b"UI", b"1.2.3.4\x00")
+        + el(0x0002, 0x0010, b"UI", ts)
+    )
+    meta = el(0x0002, 0x0000, b"UL", struct.pack("<I", len(meta_body))) + meta_body
+    return b"\x00" * 128 + b"DICM" + meta + elements
+
+
+def dcm_el(group, elem, vr, value: bytes, length: int | None = None) -> bytes:
+    n = len(value) if length is None else length
+    if vr in (b"OB", b"OW", b"SQ", b"UN", b"UT"):
+        return struct.pack("<HH", group, elem) + vr + b"\x00\x00" + struct.pack("<I", n) + value
+    return struct.pack("<HH", group, elem) + vr + struct.pack("<H", n & 0xFFFF) + value
+
+
+def cfb_with_fat_cycle(stream_name: str = "WordDocument") -> bytes:
+    """A Compound File whose directory sector chain points back to itself."""
+    sector = 512
+    header = bytearray(512)
+    header[0:8] = bytes.fromhex("D0CF11E0A1B11AE1")
+    struct.pack_into("<HHHHH", header, 24, 0x3E, 3, 0xFFFE, 9, 6)
+    struct.pack_into("<I", header, 44, 1)  # number of FAT sectors
+    struct.pack_into("<I", header, 48, 1)  # first directory sector
+    struct.pack_into("<I", header, 56, 4096)  # mini stream cutoff
+    struct.pack_into("<I", header, 60, 0xFFFFFFFE)
+    struct.pack_into("<I", header, 68, 0xFFFFFFFE)
+    struct.pack_into("<I", header, 76, 0)  # DIFAT[0] = sector 0 is FAT
+    for i in range(1, 109):
+        struct.pack_into("<I", header, 76 + 4 * i, 0xFFFFFFFF)
+    fat = bytearray(b"\xff" * sector)
+    struct.pack_into("<I", fat, 0, 0xFFFFFFFD)  # FAT sector
+    struct.pack_into("<I", fat, 4, 1)  # directory chain: 1 -> 1 -> 1 ...
+    struct.pack_into("<I", fat, 8, 2)  # stream chain: 2 -> 2
+    directory = bytearray(sector)
+    def entry(index, name, kind, start, size, child=0xFFFFFFFF):
+        raw = name.encode("utf-16-le") + b"\x00\x00"
+        base = index * 128
+        directory[base:base + len(raw)] = raw
+        struct.pack_into("<H", directory, base + 64, len(raw))
+        directory[base + 66] = kind
+        directory[base + 67] = 1
+        struct.pack_into("<III", directory, base + 68, 0xFFFFFFFF, 0xFFFFFFFF, child)
+        struct.pack_into("<I", directory, base + 116, start)
+        struct.pack_into("<Q", directory, base + 120, size)
+    entry(0, "Root Entry", 5, 0xFFFFFFFE, 0, child=1)
+    entry(1, stream_name, 2, 2, 100_000)
+    stream = bytearray(sector)
+    return bytes(header) + bytes(fat) + bytes(directory) + bytes(stream)
+
+
+# ---------------------------------------------------------------------------
+# targeted inputs
+
+
+def targeted(out: Path) -> None:
+    # --- zip packages -----------------------------------------------------
+    bomb = b"\x00" * (200 * 1024 * 1024)
+    bomb_zip = zip_bytes([("word/document.xml", bomb)])
+    for ext in ("docx", "xlsx", "pptx", "odt", "ods", "odp", "epub", "kmz", "3mf", "cbz", "ifczip",
+                "xmind", "vsdx", "xps", "idml", "hwpx", "aasx", "bcfzip", "wacz", "pages", "numbers",
+                "key", "sxw", "xlsb", "dwfx", "oxps", "fodt", "sldx"):
+        write(out, f"zip/bomb-200mib.{ext}", bomb_zip)
+    del bomb, bomb_zip
+    # Many entries with a large declared size each (cumulative budget).
+    many = [("[Content_Types].xml", CONTENT_TYPES), ("_rels/.rels", ROOT_RELS.format(target="word/document.xml")),
+            ("word/document.xml", simple_docx_body("<w:p><w:r><w:t>x</w:t></w:r></w:p>"))]
+    chunk = b"\x00" * (100 * 1024 * 1024)
+    many += [(f"word/media/image{i}.png", chunk) for i in range(4)]
+    write(out, "zip/many-100mib-entries.docx", zip_bytes(many))
+    del chunk, many
+    # Nested zip: a zip in a zip in a zip, each one a docx.
+    inner = docx(simple_docx_body("<w:p/>"))
+    for depth in range(6):
+        inner = docx(simple_docx_body("<w:p/>"), [("word/embeddings/oleObject1.docx", inner)])
+    write(out, "zip/nested.docx", inner)
+    nested_kmz = zip_bytes([("doc.kml", "<kml/>")])
+    for _ in range(8):
+        nested_kmz = zip_bytes([("doc.kmz", nested_kmz), ("doc.kml", '<kml xmlns="http://www.opengis.net/kml/2.2"><Document/></kml>')])
+    write(out, "zip/nested.kmz", nested_kmz)
+    # Path traversal.
+    traversal = [
+        ("[Content_Types].xml", CONTENT_TYPES),
+        ("_rels/.rels", ROOT_RELS.format(target="../../../../etc/passwd")),
+        ("../../../../tmp/docsvg-evil.xml", "<x/>"),
+        ("/etc/docsvg-evil.xml", "<x/>"),
+        ("C:\\Windows\\evil.xml", "<x/>"),
+        ("word/document.xml", simple_docx_body("<w:p/>")),
+    ]
+    write(out, "zip/traversal.docx", zip_bytes(traversal))
+    rel_traversal = [
+        ("[Content_Types].xml", CONTENT_TYPES),
+        ("_rels/.rels", ROOT_RELS.format(target="word/document.xml")),
+        ("word/document.xml", simple_docx_body(
+            '<w:p><w:r><w:drawing><a:blip xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+            'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="rId9"/></w:drawing></w:r></w:p>')),
+        ("word/_rels/document.xml.rels",
+         '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+         '<Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../../../../../etc/passwd"/>'
+         '<Relationship Id="rId8" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="file:///etc/passwd" TargetMode="External"/>'
+         "</Relationships>"),
+    ]
+    write(out, "zip/rel-traversal.docx", zip_bytes(rel_traversal))
+    write(out, "zip/traversal.epub", zip_bytes([
+        ("mimetype", "application/epub+zip"),
+        ("META-INF/container.xml", '<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles>'
+         '<rootfile full-path="../../../etc/passwd" media-type="application/oebps-package+xml"/></rootfiles></container>'),
+    ]))
+    write(out, "zip/traversal.kmz", zip_bytes([("../../doc.kml", '<kml xmlns="http://www.opengis.net/kml/2.2"/>')]))
+    # Duplicate entries.
+    write(out, "zip/duplicate.docx", zip_bytes([
+        ("[Content_Types].xml", CONTENT_TYPES),
+        ("_rels/.rels", ROOT_RELS.format(target="word/document.xml")),
+        ("word/document.xml", simple_docx_body("<w:p><w:r><w:t>first</w:t></w:r></w:p>")),
+        ("word/document.xml", simple_docx_body("<w:p><w:r><w:t>second</w:t></w:r></w:p>")),
+    ]))
+    write(out, "zip/duplicate.xlsx", zip_bytes([
+        ("[Content_Types].xml", CONTENT_TYPES),
+        ("xl/workbook.xml", "<workbook/>"), ("xl/workbook.xml", "<workbook/>"),
+    ]))
+    # Empty and directory-only zips; zip with a stored entry whose header lies.
+    write(out, "zip/empty-archive.docx", zip_bytes([]))
+    for ext in ("docx", "xlsx", "pptx", "odt", "epub", "kmz", "3mf", "vsdx", "xps"):
+        write(out, f"zip/only-dirs.{ext}", zip_bytes([("word/", b""), ("xl/", b"")]))
+    lying = bytearray(zip_bytes([("word/document.xml", b"A" * 4096)], zipfile.ZIP_STORED))
+    # Patch the central directory's uncompressed size to 0xFFFFFFFE.
+    cd = lying.rfind(b"PK\x01\x02")
+    struct.pack_into("<I", lying, cd + 24, 0xFFFFFFFE)
+    write(out, "zip/lying-size.docx", bytes(lying))
+    # Self-referencing OOXML relationships and huge numbers in parts.
+    write(out, "zip/self-rel.pptx", zip_bytes([
+        ("[Content_Types].xml", CONTENT_TYPES),
+        ("_rels/.rels", ROOT_RELS.format(target="ppt/presentation.xml")),
+        ("ppt/presentation.xml", '<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" '
+         'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+         '<p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="-9223372036854775808" cy="99999999999999999999"/></p:presentation>'),
+        ("ppt/_rels/presentation.xml.rels", '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+         '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/></Relationships>'),
+        ("ppt/slides/slide1.xml", '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" '
+         'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree>'
+         '<p:sp><p:spPr><a:xfrm rot="2147483647" flipH="1"><a:off x="9223372036854775807" y="-9223372036854775808"/>'
+         '<a:ext cx="NaN" cy="-1"/></a:xfrm></p:spPr></p:sp>'
+         '<p:grpSp><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1" cy="1"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr></p:grpSp>'
+         "</p:spTree></p:cSld></p:sld>"),
+        ("ppt/slides/_rels/slide1.xml.rels", '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+         '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="slide1.xml"/></Relationships>'),
+    ]))
+    deep_group = "".join('<p:grpSp><p:grpSpPr/>' for _ in range(20000)) + "".join("</p:grpSp>" for _ in range(20000))
+    write(out, "zip/deep-groups.pptx", zip_bytes([
+        ("[Content_Types].xml", CONTENT_TYPES),
+        ("_rels/.rels", ROOT_RELS.format(target="ppt/presentation.xml")),
+        ("ppt/presentation.xml", '<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" '
+         'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst></p:presentation>'),
+        ("ppt/_rels/presentation.xml.rels", '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+         '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/></Relationships>'),
+        ("ppt/slides/slide1.xml", '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:cSld><p:spTree>'
+         + deep_group + "</p:spTree></p:cSld></p:sld>"),
+    ]))
+    deep_tbl = "".join("<w:tbl><w:tr><w:tc>" for _ in range(20000)) + "".join("</w:tc></w:tr></w:tbl>" for _ in range(20000))
+    write(out, "zip/deep-tables.docx", docx(simple_docx_body(deep_tbl)))
+    write(out, "zip/xlsx-huge-ref.xlsx", zip_bytes([
+        ("[Content_Types].xml", CONTENT_TYPES),
+        ("_rels/.rels", ROOT_RELS.format(target="xl/workbook.xml")),
+        ("xl/workbook.xml", '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+         'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="a" sheetId="1" r:id="rId1"/></sheets></workbook>'),
+        ("xl/_rels/workbook.xml.rels", '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+         '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>'),
+        ("xl/worksheets/sheet1.xml", '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+         '<dimension ref="A1:XFD1048576"/><cols><col min="1" max="16384" width="1e308"/></cols><sheetData>'
+         '<row r="1048576" ht="-1"><c r="XFD1048576"><v>1</v></c><c r="ZZZZZZ99999999999"><v>2</v></c></row>'
+         '<row r="0"><c r="A0"><v>NaN</v></c></row></sheetData>'
+         '<mergeCells><mergeCell ref="A1:XFD1048576"/></mergeCells></worksheet>'),
+    ]))
+
+    # --- XML entity tricks -------------------------------------------------
+    xml_targets = {
+        "drawio": '<mxfile><diagram><mxGraphModel><root><mxCell id="0"/><mxCell id="1" value="&lol9;" vertex="1"><mxGeometry width="10" height="10" as="geometry"/></mxCell></root></mxGraphModel></diagram></mxfile>',
+        "bpmn": '<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"><process id="p"><task id="t" name="&lol9;"/></process></definitions>',
+        "svg": '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><text>&lol9;</text></svg>',
+        "xml": "<r>&lol9;</r>",
+        "graphml": '<graphml xmlns="http://graphml.graphdrawing.org/xmlns"><graph><node id="&lol9;"/></graph></graphml>',
+        "kml": '<kml xmlns="http://www.opengis.net/kml/2.2"><Placemark><name>&lol9;</name></Placemark></kml>',
+        "gpx": '<gpx><wpt lat="0" lon="0"><name>&lol9;</name></wpt></gpx>',
+        "x3d": "<X3D><Scene>&lol9;</Scene></X3D>",
+        "dae": '<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema">&lol9;</COLLADA>',
+        "vdx": '<VisioDocument xmlns="http://schemas.microsoft.com/visio/2003/core">&lol9;</VisioDocument>',
+        "xhtml": '<html xmlns="http://www.w3.org/1999/xhtml"><body>&lol9;</body></html>',
+        "html": "<html><body>&lol9;</body></html>",
+        "fodt": '<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0">&lol9;</office:document>',
+        "dmn": '<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/">&lol9;</definitions>',
+        "xmi": '<xmi:XMI xmlns:xmi="http://www.omg.org/spec/XMI/20131001">&lol9;</xmi:XMI>',
+        "ifcxml": "<ifcXML>&lol9;</ifcXML>",
+        "landxml": '<LandXML xmlns="http://www.landxml.org/schema/LandXML-1.2">&lol9;</LandXML>',
+        "gml": '<gml:FeatureCollection xmlns:gml="http://www.opengis.net/gml">&lol9;</gml:FeatureCollection>',
+        "xodr": "<OpenDRIVE>&lol9;</OpenDRIVE>",
+        "mathml": '<math xmlns="http://www.w3.org/1998/Math/MathML"><mi>&lol9;</mi></math>',
+        "rss": '<rss version="2.0"><channel><title>&lol9;</title></channel></rss>',
+        "plist": '<plist version="1.0"><string>&lol9;</string></plist>',
+    }
+    for ext, body in xml_targets.items():
+        write(out, f"xml/billion-laughs.{ext}", '<?xml version="1.0"?>' + BILLION_LAUGHS_DTD + body)
+        write(out, f"xml/xxe.{ext}", '<?xml version="1.0"?>' + XXE_DTD + body.replace("&lol9;", "&xxe;"))
+        root = body.split(">", 1)[0] + ">"
+        tag = root[1:].split()[0].rstrip(">")
+        deep = root + "<g>" * 200_000 + "</g>" * 200_000 + f"</{tag}>"
+        write(out, f"xml/deep.{ext}", '<?xml version="1.0"?>' + deep)
+        write(out, f"xml/bad-utf8.{ext}", b'<?xml version="1.0" encoding="UTF-8"?>' + body.replace("&lol9;", "x").encode() .replace(b"x", b"\xff\xfe\xc3\x28\xed\xa0\x80", 1))
+        write(out, f"xml/utf16-odd.{ext}", b"\xff\xfe" + ('<?xml version="1.0" encoding="UTF-16"?>' + body.replace("&lol9;", "x")).encode("utf-16-le")[:-1])
+        write(out, f"xml/unclosed.{ext}", body.replace("&lol9;", "x")[: len(body) // 2])
+    write(out, "xml/billion-laughs-docx.docx", docx(
+        '<?xml version="1.0"?>' + BILLION_LAUGHS_DTD + simple_docx_body("<w:p><w:r><w:t>&lol9;</w:t></w:r></w:p>")))
+    write(out, "xml/xxe-docx.docx", docx(
+        '<?xml version="1.0"?>' + XXE_DTD + simple_docx_body("<w:p><w:r><w:t>&xxe;</w:t></w:r></w:p>")))
+    write(out, "xml/deep-docx.docx", docx(simple_docx_body("<w:p>" + "<w:r>" * 300_000 + "</w:r>" * 300_000 + "</w:p>")))
+
+    # --- JSON ----------------------------------------------------------------
+    for ext in ("json", "geojson", "gltf", "ipynb", "topojson", "har", "jsonld", "excalidraw", "chart", "cityjson",
+                "iiif", "jsonl", "jsons", "geojsons", "yaml", "toml", "csl.json", "openapi"):
+        write(out, f"json/deep-array.{ext}", "[" * 500_000 + "]" * 500_000)
+        write(out, f"json/deep-object.{ext}", '{"a":' * 200_000 + "1" + "}" * 200_000)
+        write(out, f"json/unterminated.{ext}", '{"a": [1, 2, {"b": "' + "x" * 100)
+        write(out, f"json/huge-numbers.{ext}", '{"type":"FeatureCollection","features":[{"type":"Feature","geometry":{"type":"Point","coordinates":[1e400,-1e400]}}],'
+              '"width":1e308,"height":-1e308,"x":NaN,"y":Infinity,"n":123456789012345678901234567890}')
+        write(out, f"json/bad-utf8.{ext}", b'{"a":"\xff\xfe\xc3\x28"}')
+    write(out, "json/gltf-huge-accessor.gltf", json.dumps({
+        "asset": {"version": "2.0"},
+        "buffers": [{"byteLength": 4294967295, "uri": "data:application/octet-stream;base64,AAAA"}],
+        "bufferViews": [{"buffer": 0, "byteLength": 4294967295, "byteOffset": 18446744073709551615}],
+        "accessors": [{"bufferView": 0, "componentType": 5126, "count": 4294967295, "type": "VEC3"}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 0}]}],
+        "nodes": [{"mesh": 0, "children": [0]}, {"children": [1, 0]}],
+        "scenes": [{"nodes": [0, 1]}],
+    }))
+    write(out, "json/gltf-node-cycle.gltf", json.dumps({
+        "asset": {"version": "2.0"},
+        "nodes": [{"children": [1]}, {"children": [0]}],
+        "scenes": [{"nodes": [0]}],
+    }))
+    write(out, "json/excalidraw-nan.excalidraw", json.dumps({
+        "type": "excalidraw", "elements": [
+            {"id": "a", "type": "rectangle", "x": 1e308, "y": -1e308, "width": 1e308, "height": 1e308, "angle": 1e308},
+            {"id": "b", "type": "line", "x": 0, "y": 0, "points": [[0, 0]] * 2 + [[1e308, 1e308]]},
+            {"id": "c", "type": "arrow", "x": 0, "y": 0, "points": [], "startBinding": {"elementId": "c"}},
+            {"id": "d", "type": "text", "x": 0, "y": 0, "text": "x", "fontSize": 1e308, "containerId": "d"},
+            {"id": "e", "type": "frame", "x": 0, "y": 0, "width": 10, "height": 10, "frameId": "e"},
+        ]}).replace("1e+308", "1e999"))
+    write(out, "json/chart-huge.chart.json", json.dumps({
+        "type": "bar", "width": 1e12, "height": 1e12, "data": {"labels": ["a"] * 10, "datasets": [{"data": [1e308, -1e308, 0]}]}}))
+
+    # --- diagrams --------------------------------------------------------
+    write(out, "diagram/drawio-parent-cycle.drawio",
+          '<mxfile><diagram id="d"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>'
+          '<mxCell id="a" parent="b" vertex="1" style="group"><mxGeometry x="1" y="1" width="10" height="10" as="geometry"/></mxCell>'
+          '<mxCell id="b" parent="a" vertex="1" style="group"><mxGeometry x="1" y="1" width="10" height="10" as="geometry"/></mxCell>'
+          '<mxCell id="c" parent="c" vertex="1" value="self"><mxGeometry x="1" y="1" width="10" height="10" as="geometry"/></mxCell>'
+          '<mxCell id="e" parent="1" edge="1" source="e" target="e"><mxGeometry relative="1" as="geometry"/></mxCell>'
+          '<mxCell id="f" parent="1" edge="1" source="g" target="f"><mxGeometry relative="1" as="geometry"/></mxCell>'
+          '<mxCell id="g" parent="1" edge="1" source="f" target="g"><mxGeometry relative="1" as="geometry"/></mxCell>'
+          "</root></mxGraphModel></diagram></mxfile>")
+    write(out, "diagram/drawio-nan.drawio",
+          '<mxfile><diagram id="d"><mxGraphModel dx="NaN" pageWidth="1e309" pageHeight="-5"><root><mxCell id="0"/><mxCell id="1" parent="0"/>'
+          '<mxCell id="a" parent="1" vertex="1" value="nan" style="rotation=1e308;fontSize=1e308;strokeWidth=NaN;arcSize=-1e308;rounded=1">'
+          '<mxGeometry x="NaN" y="inf" width="1e309" height="-1e308" as="geometry"/></mxCell>'
+          '<mxCell id="b" parent="1" vertex="1" style="shape=mxgraph.basic.star;perimeter=1e308"><mxGeometry x="-1e308" y="1e308" width="1e308" height="1e308" as="geometry"/></mxCell>'
+          '<mxCell id="e" parent="1" edge="1" source="a" target="b" style="edgeStyle=orthogonalEdgeStyle;curved=1">'
+          '<mxGeometry relative="1" as="geometry"><Array as="points">' + '<mxPoint x="1e308" y="-1e308"/>' * 1000 + "</Array></mxGeometry></mxCell>"
+          "</root></mxGraphModel></diagram></mxfile>")
+    write(out, "diagram/drawio-huge-compressed.drawio",
+          '<mxfile><diagram id="d">' + __import__("base64").b64encode(zlib.compress(b"<" * (300 * 1024 * 1024))[2:-4]).decode() + "</diagram></mxfile>")
+    write(out, "diagram/drawio-bad-compressed.drawio", '<mxfile><diagram id="d">!!!notbase64%%%</diagram></mxfile>')
+    write(out, "diagram/drawio-stencil-bomb.drawio",
+          '<mxfile><diagram id="d"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>'
+          '<mxCell id="a" parent="1" vertex="1" style="shape=stencil(' + __import__("base64").b64encode(zlib.compress(b"<shape>" + b"<path>" * 1_000_000)[2:-4]).decode() + ')">'
+          '<mxGeometry width="10" height="10" as="geometry"/></mxCell></root></mxGraphModel></diagram></mxfile>')
+    many_pages = "".join(f'<diagram id="d{i}"><mxGraphModel><root><mxCell id="0"/></root></mxGraphModel></diagram>' for i in range(20000))
+    write(out, "diagram/drawio-20000-pages.drawio", f"<mxfile>{many_pages}</mxfile>")
+    write(out, "diagram/bpmn-di-cycle.bpmn",
+          '<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" '
+          'xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI">'
+          '<process id="p"><subProcess id="s"><subProcess id="s2"/></subProcess><task id="t"/>'
+          '<sequenceFlow id="f" sourceRef="f" targetRef="f"/><sequenceFlow id="g" sourceRef="t" targetRef="t"/>'
+          '<laneSet id="ls"><lane id="l"><childLaneSet id="ls"/><flowNodeRef>l</flowNodeRef></lane></laneSet></process>'
+          '<collaboration id="c"><participant id="pp" processRef="p"/><messageFlow id="m" sourceRef="m" targetRef="pp"/></collaboration>'
+          '<bpmndi:BPMNDiagram id="d"><bpmndi:BPMNPlane id="pl" bpmnElement="pl">'
+          '<bpmndi:BPMNShape id="sh" bpmnElement="sh"><dc:Bounds x="NaN" y="1e309" width="-1" height="1e308"/></bpmndi:BPMNShape>'
+          '<bpmndi:BPMNShape id="sh2" bpmnElement="s"><dc:Bounds x="0" y="0" width="1e308" height="1e308"/></bpmndi:BPMNShape>'
+          '<bpmndi:BPMNEdge id="e" bpmnElement="f">' + '<di:waypoint x="1e308" y="-1e308"/>' * 5000 + "</bpmndi:BPMNEdge>"
+          '<bpmndi:BPMNEdge id="e2" bpmnElement="e2"/>'
+          "</bpmndi:BPMNPlane></bpmndi:BPMNDiagram>"
+          '<bpmndi:BPMNDiagram id="d2"><bpmndi:BPMNPlane id="pl2" bpmnElement="s"/></bpmndi:BPMNDiagram></definitions>')
+    write(out, "diagram/dot-deep.dot", "digraph G {" + "subgraph cluster_x {" * 50_000 + "a;" + "}" * 50_000 + "}")
+    write(out, "diagram/dot-many-edges.dot", "digraph G {" + "".join(f"n{i} -> n{(i * 7919) % 3000};" for i in range(30_000)) + "}")
+    write(out, "diagram/dot-dense.dot", "digraph G {" + "".join(f"n{i} -> n{j};" for i in range(150) for j in range(150)) + "}")
+    write(out, "diagram/dot-nan.dot", 'digraph G { graph [size="1e308,NaN" ranksep=1e308 nodesep=-1e308 dpi=1e308]; a [width=1e308 height=NaN pos="1e308,1e308!" fontsize=1e308]; a -> a [penwidth=1e308 weight=-1e308 minlen=2147483647]; }')
+    write(out, "diagram/dot-unterminated.dot", 'digraph G { a -> b [label="' + "x" * 1000)
+    write(out, "diagram/mermaid-deep.mmd", "flowchart TD\n" + "".join(f"subgraph s{i}\n" for i in range(50_000)) + "a-->b\n" + "end\n" * 50_000)
+    write(out, "diagram/mermaid-many.mmd", "flowchart TD\n" + "".join(f"n{i}-->n{(i * 7919) % 3000}\n" for i in range(30_000)))
+    write(out, "diagram/mermaid-dense.mmd", "flowchart LR\n" + "".join(f"n{i}-->n{j}\n" for i in range(150) for j in range(150)))
+    write(out, "diagram/mermaid-self.mmd", "flowchart TD\na-->a\na-->a\nclass a a\nclick a callback\nstyle a fill:#f00,stroke-width:1e308px\n")
+    write(out, "diagram/mermaid-gantt.mmd", "gantt\ndateFormat YYYY-MM-DD\nsection s\nt1 :a1, 0001-01-01, 999999999d\nt2 :after a2, 1d\nt3 :a2, after a1, -5d\n")
+    write(out, "diagram/mermaid-pie.mmd", "pie\n\"a\" : 1e308\n\"b\" : -1e308\n\"c\" : NaN\n\"d\" : 0\n")
+    write(out, "diagram/mermaid-seq.mmd", "sequenceDiagram\n" + "loop x\n" * 20_000 + "a->>b: hi\n" + "end\n" * 20_000)
+    write(out, "diagram/mermaid-unicode.mmd", b"flowchart TD\n\xff\xfe-->\xc3\x28\n")
+    write(out, "diagram/plantuml-deep.puml", "@startuml\n" + "package p {\n" * 50_000 + "class A\n" + "}\n" * 50_000 + "@enduml\n")
+    write(out, "diagram/plantuml-unterminated.puml", "@startuml\nclass A {\n" + "x\n" * 100)
+    write(out, "diagram/plantuml-include.puml", "@startuml\n!include /etc/passwd\n!includeurl http://127.0.0.1:9/x\n!define A(x) A(x)A(x)\nA(1)\n@enduml\n")
+    write(out, "diagram/plantuml-many.puml", "@startuml\n" + "".join(f"n{i} --> n{(i * 7919) % 3000}\n" for i in range(30_000)) + "@enduml\n")
+    write(out, "diagram/plantuml-seq-deep.puml", "@startuml\n" + "group g\n" * 30_000 + "a -> b\n" + "end\n" * 30_000 + "@enduml\n")
+    write(out, "diagram/d2-deep.d2", "a: {\n" * 50_000 + "b\n" + "}\n" * 50_000)
+    write(out, "diagram/d2-self.d2", "a -> a\na.b -> a\na: {near: a}\n")
+    write(out, "diagram/graphml-cycle.graphml", '<graphml xmlns="http://graphml.graphdrawing.org/xmlns"><graph edgedefault="directed">'
+          + '<node id="a"><graph id="a:"><node id="a"/></graph></node>' + "".join(f'<edge source="a" target="a"/>' for _ in range(5)) + "</graph></graphml>")
+    write(out, "diagram/vsdx-garbage.vsdx", zip_bytes([("[Content_Types].xml", CONTENT_TYPES), ("visio/document.xml", "<VisioDocument/>"),
+                                                       ("visio/pages/pages.xml", '<Pages><Page ID="0" NameU="a"><PageSheet><Cell N="PageWidth" V="NaN"/><Cell N="PageHeight" V="1e309"/></PageSheet><Rel r:id="rId1" xmlns:r="x"/></Page></Pages>'),
+                                                       ("visio/pages/page1.xml", '<PageContents><Shapes>' + '<Shape ID="1" Master="1"><Shapes>' * 5000 + "</Shapes></Shape>" * 5000 + "</Shapes></PageContents>")]))
+    write(out, "diagram/vsd-fat-cycle.vsd", cfb_with_fat_cycle("VisioDocument"))
+
+    # --- CAD -------------------------------------------------------------
+    def dxf(pairs: list[tuple[int, str]]) -> str:
+        return "".join(f"{code}\n{value}\n" for code, value in pairs)
+    block = lambda name, inner: [(0, "BLOCK"), (8, "0"), (2, name), (70, "0"), (10, "0"), (20, "0"), (30, "0"), (3, name)] + inner + [(0, "ENDBLK")]
+    insert = lambda name, extra=(): [(0, "INSERT"), (8, "0"), (2, name), (10, "1"), (20, "1"), (30, "0")] + list(extra)
+    line = [(0, "LINE"), (8, "0"), (10, "0"), (20, "0"), (11, "1"), (21, "1")]
+    write(out, "cad/dxf-self-insert.dxf", dxf([(0, "SECTION"), (2, "BLOCKS")] + block("A", line + insert("A")) + [(0, "ENDSEC"),
+          (0, "SECTION"), (2, "ENTITIES")] + insert("A") + [(0, "ENDSEC"), (0, "EOF")]))
+    write(out, "cad/dxf-mutual-insert.dxf", dxf([(0, "SECTION"), (2, "BLOCKS")] + block("A", line + insert("B")) + block("B", line + insert("A"))
+          + [(0, "ENDSEC"), (0, "SECTION"), (2, "ENTITIES")] + insert("A") + [(0, "ENDSEC"), (0, "EOF")]))
+    # Fan-out: each block inserts the next ten times; 10^8 leaves.
+    fan = []
+    for level in range(8):
+        inner = line + sum((insert(f"L{level + 1}") for _ in range(10)), []) if level < 7 else line
+        fan += block(f"L{level}", inner)
+    write(out, "cad/dxf-fanout.dxf", dxf([(0, "SECTION"), (2, "BLOCKS")] + fan + [(0, "ENDSEC"), (0, "SECTION"), (2, "ENTITIES")] + insert("L0") + [(0, "ENDSEC"), (0, "EOF")]))
+    write(out, "cad/dxf-array-insert.dxf", dxf([(0, "SECTION"), (2, "BLOCKS")] + block("A", line) + [(0, "ENDSEC"), (0, "SECTION"), (2, "ENTITIES")]
+          + insert("A", [(70, "32767"), (71, "32767"), (44, "1"), (45, "1")]) + [(0, "ENDSEC"), (0, "EOF")]))
+    write(out, "cad/dxf-nan.dxf", dxf([(0, "SECTION"), (2, "HEADER"), (9, "$EXTMIN"), (10, "-1e308"), (20, "NaN"), (9, "$EXTMAX"), (10, "1e309"), (20, "inf"), (0, "ENDSEC"),
+          (0, "SECTION"), (2, "ENTITIES"),
+          (0, "LINE"), (8, "0"), (10, "NaN"), (20, "inf"), (11, "1e308"), (21, "-1e308"),
+          (0, "CIRCLE"), (8, "0"), (10, "0"), (20, "0"), (40, "1e308"),
+          (0, "CIRCLE"), (8, "0"), (10, "0"), (20, "0"), (40, "-5"),
+          (0, "ARC"), (8, "0"), (10, "0"), (20, "0"), (40, "1"), (50, "0"), (51, "1e308"),
+          (0, "ELLIPSE"), (8, "0"), (10, "0"), (20, "0"), (11, "1e-320"), (21, "0"), (40, "1e308"), (41, "0"), (42, "1e308"),
+          (0, "TEXT"), (8, "0"), (10, "0"), (20, "0"), (40, "1e308"), (1, "x"), (50, "NaN"),
+          (0, "LWPOLYLINE"), (8, "0"), (90, "2147483647"), (10, "0"), (20, "0"), (42, "1e308"), (10, "1"), (20, "1"),
+          (0, "SPLINE"), (8, "0"), (71, "2147483647"), (72, "3"), (73, "2"), (40, "0"), (40, "0"), (40, "0"), (10, "0"), (20, "0"), (10, "1"), (20, "1"),
+          (0, "SPLINE"), (8, "0"), (71, "3"), (72, "0"), (73, "1000000"),
+          (0, "HATCH"), (8, "0"), (91, "2147483647"), (92, "2"), (93, "2147483647"),
+          (0, "MTEXT"), (8, "0"), (10, "0"), (20, "0"), (40, "0"), (41, "-1e308"), (1, "\\P" * 10000 + "{\\H1e308x;" * 5000),
+          (0, "DIMENSION"), (8, "0"), (2, "*D0"), (70, "0"),
+          (0, "ENDSEC"), (0, "EOF")]))
+    write(out, "cad/dxf-truncated-group.dxf", "0\nSECTION\n2\nENTITIES\n0\nLINE\n10\n")
+    write(out, "cad/dxf-bad-code.dxf", "999999999999999999999\nx\n-5\ny\n0\nEOF\n")
+    write(out, "cad/dxf-binary-trunc.dxf", b"AutoCAD Binary DXF\r\n\x1a\x00" + b"\x00\x00SECTION\x00\x02\x00ENTITIES\x00\x00\x00LINE\x00\x0a\x00")
+    write(out, "cad/dwg-trunc.dwg", b"AC1032" + b"\x00" * 10)
+    write(out, "cad/dwg-r2000-huge.dwg", b"AC1015" + b"\x00" * 15 + struct.pack("<I", 0xFFFFFFFF) * 40)
+    write(out, "cad/dwg-r2018-huge.dwg", b"AC1032" + b"\x00" * 122 + b"\xff" * 512)
+
+    step_head = "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\nFILE_NAME('','',(''),(''),'','','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN'));\nENDSEC;\nDATA;\n"
+    write(out, "cad/step-cycle.step", step_head
+          + "#1=CARTESIAN_POINT('',(0.,0.,0.));\n#2=DIRECTION('',(0.,0.,1.));\n"
+          "#3=AXIS2_PLACEMENT_3D('',#3,#3,#3);\n"
+          "#10=SHAPE_REPRESENTATION('',(#11),#12);\n#11=MAPPED_ITEM('',#13,#3);\n#13=REPRESENTATION_MAP(#3,#10);\n"
+          "#12=(GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNIT_ASSIGNED_CONTEXT((#12)) REPRESENTATION_CONTEXT('',''));\n"
+          "#20=LINE('',#20,#21);\n#21=VECTOR('',#21,1.);\n"
+          "#30=EDGE_CURVE('',#31,#31,#30,.T.);\n#31=VERTEX_POINT('',#31);\n"
+          "#40=ADVANCED_FACE('',(#41),#40,.T.);\n#41=FACE_OUTER_BOUND('',#42,.T.);\n#42=EDGE_LOOP('',(#43));\n#43=ORIENTED_EDGE('',*,*,#43,.T.);\n"
+          "#50=NEXT_ASSEMBLY_USAGE_OCCURRENCE('','','',#51,#51,$);\n#51=PRODUCT_DEFINITION('','',#51,#51);\n"
+          "#60=B_SPLINE_CURVE_WITH_KNOTS('',2147483647,(#1,#1),.UNSPECIFIED.,.F.,.F.,(99999999,99999999),(0.,1.),.UNSPECIFIED.);\n"
+          "#61=CIRCLE('',#3,1.E308);\n#62=CARTESIAN_POINT('',(1.E400,-1.E400,NaN));\n"
+          "#63=TRIMMED_CURVE('',#61,(PARAMETER_VALUE(0.)),(PARAMETER_VALUE(1.E308)),.T.,.PARAMETER.);\n"
+          "#70=CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(#71,#72);\n#71=(REPRESENTATION_RELATIONSHIP('','',#10,#10) REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#73) SHAPE_REPRESENTATION_RELATIONSHIP());\n"
+          "#73=ITEM_DEFINED_TRANSFORMATION('','',#3,#3);\n#72=PRODUCT_DEFINITION_SHAPE('','',#50);\n"
+          "ENDSEC;\nEND-ISO-10303-21;\n")
+    write(out, "cad/step-deep-list.step", step_head + "#1=CARTESIAN_POINT(''," + "(" * 100_000 + "0." + ")" * 100_000 + ");\nENDSEC;\nEND-ISO-10303-21;\n")
+    write(out, "cad/step-unterminated.step", step_head + "#1=CARTESIAN_POINT('" + "x" * 1000)
+    write(out, "cad/step-huge-id.step", step_head + "#99999999999999999999999=CARTESIAN_POINT('',(0.,0.,0.));\n#-1=X(#99999999999999999999999);\nENDSEC;\nEND-ISO-10303-21;\n")
+    ifc_head = "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\nFILE_NAME('','',(''),(''),'','','');\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n"
+    write(out, "cad/ifc-placement-cycle.ifc", ifc_head
+          + "#1=IFCCARTESIANPOINT((0.,0.,0.));\n#2=IFCAXIS2PLACEMENT3D(#1,$,$);\n"
+          "#3=IFCLOCALPLACEMENT(#4,#2);\n#4=IFCLOCALPLACEMENT(#3,#2);\n#5=IFCLOCALPLACEMENT(#5,#2);\n"
+          "#10=IFCWALL('0',$,'w',$,$,#3,#11,$,$);\n#12=IFCWALL('1',$,'w2',$,$,#5,#11,$,$);\n"
+          "#11=IFCPRODUCTDEFINITIONSHAPE($,$,(#13));\n#13=IFCSHAPEREPRESENTATION(#14,'Body','MappedRepresentation',(#15));\n"
+          "#14=IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-05,#2,$);\n"
+          "#15=IFCMAPPEDITEM(#16,#17);\n#16=IFCREPRESENTATIONMAP(#2,#13);\n#17=IFCCARTESIANTRANSFORMATIONOPERATOR3D($,$,#1,1.E308,$);\n"
+          "#20=IFCRELAGGREGATES('2',$,$,$,#21,(#21));\n#21=IFCBUILDING('3',$,'b',$,$,#3,$,$,$,$,$,$);\n"
+          "#22=IFCRELCONTAINEDINSPATIALSTRUCTURE('4',$,$,$,(#10,#12),#21);\n"
+          "#30=IFCEXTRUDEDAREASOLID(#31,#2,#32,1.E308);\n#31=IFCRECTANGLEPROFILEDEF(.AREA.,$,$,1.E308,NaN);\n#32=IFCDIRECTION((0.,0.,0.));\n"
+          "#33=IFCBOOLEANRESULT(.DIFFERENCE.,#33,#33);\n"
+          "ENDSEC;\nEND-ISO-10303-21;\n")
+    write(out, "cad/ifc-unterminated.ifc", ifc_head + "#1=IFCWALL('" + "x" * 100)
+    iges_line = lambda text, section, n: f"{text:<72}{section}{n:>7}\n"
+    iges = iges_line("cycle", "S", 1)
+    iges += iges_line("1H,,1H;,,,,,32,38,6,308,15,,1.,2,2HMM,1,0.01,13H000101.000000,1.E-08,1.E308,,,11,0;", "G", 1)
+    # Directory: entity 124 (transformation) pointing to itself (field 7).
+    iges += iges_line(f"{124:>8}{1:>8}{0:>8}{0:>8}{0:>8}{0:>8}{1:>8}{0:>8}{'00000000':>8}", "D", 1)
+    iges += iges_line(f"{124:>8}{0:>8}{0:>8}{1:>8}{0:>8}{'':>8}{'':>8}{'':>8}{0:>8}", "D", 2)
+    iges += iges_line(f"{110:>8}{2:>8}{0:>8}{0:>8}{0:>8}{0:>8}{1:>8}{0:>8}{'00000000':>8}", "D", 3)
+    iges += iges_line(f"{110:>8}{0:>8}{0:>8}{1:>8}{0:>8}{'':>8}{'':>8}{'':>8}{0:>8}", "D", 4)
+    iges += iges_line(f"{308:>8}{3:>8}{0:>8}{0:>8}{0:>8}{0:>8}{0:>8}{0:>8}{'00000000':>8}", "D", 5)
+    iges += iges_line(f"{308:>8}{0:>8}{0:>8}{1:>8}{0:>8}{'':>8}{'':>8}{'':>8}{0:>8}", "D", 6)
+    iges += iges_line(f"{408:>8}{4:>8}{0:>8}{0:>8}{0:>8}{0:>8}{0:>8}{0:>8}{'00000000':>8}", "D", 7)
+    iges += iges_line(f"{408:>8}{0:>8}{0:>8}{1:>8}{0:>8}{'':>8}{'':>8}{'':>8}{0:>8}", "D", 8)
+    iges += iges_line("124,1.,0.,0.,0.,0.,1.,0.,0.,0.,0.,1.,0.;", "P", 1)
+    iges += iges_line("110,NaN,1.E400,0.,1.E308,-1.E308,0.;", "P", 2)
+    iges += iges_line("308,0,1HA,1,7;", "P", 3)
+    iges += iges_line("408,5,0.,0.,0.,1.E308;", "P", 4)
+    iges += iges_line("S      1G      1D      8P      4", "T", 1)
+    write(out, "cad/iges-cycle.igs", iges)
+    write(out, "cad/iges-trunc.igs", iges[:300])
+    write(out, "cad/obj-bad.obj", "v NaN inf 1e309\nv 1 2 3\nf 1 2 99999999999\nf -99999999 1 2\nf 0 0 0\nf 1/2/3/4/5\nvt 1e308\nusemtl ../../etc/passwd\nmtllib /etc/passwd\nl 1 2147483648\n")
+    write(out, "cad/stl-huge-count.stl", b"\x00" * 80 + struct.pack("<I", 0xFFFFFFFF) + b"\x00" * 50)
+    write(out, "cad/stl-nan.stl", b"\x00" * 80 + struct.pack("<I", 2) + (struct.pack("<12f", *[float("nan")] * 12) + b"\x00\x00") + (struct.pack("<12f", *[3.4e38] * 12) + b"\x00\x00"))
+    write(out, "cad/stl-ascii-bad.stl", "solid x\nfacet normal NaN 0 0\nouter loop\nvertex 1e309 0 0\nvertex inf 1 1\nendloop\nendfacet\nfacet\n")
+    write(out, "cad/ply-huge-count.ply", "ply\nformat binary_little_endian 1.0\nelement vertex 4294967295\nproperty float x\nproperty float y\nproperty float z\nelement face 4294967295\nproperty list uchar int vertex_indices\nend_header\n" + "\x00" * 64)
+    write(out, "cad/ply-list-huge.ply", b"ply\nformat binary_little_endian 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nelement face 1\nproperty list uint int vertex_indices\nend_header\n"
+          + b"\x00" * 36 + struct.pack("<I", 0xFFFFFFFF) + b"\x00" * 16)
+    write(out, "cad/ply-ascii-bad.ply", "ply\nformat ascii 1.0\nelement vertex 2\nproperty float x\nproperty float y\nelement face 1\nproperty list uchar int vertex_indices\nend_header\nNaN inf\n1e309 -1e309\n255 0 1\n")
+    write(out, "cad/off-huge.off", "OFF\n2147483647 2147483647 0\n0 0 0\n")
+    write(out, "cad/off-bad-index.off", "OFF\n3 1 0\n0 0 0\n1 0 0\n0 1 0\n3 0 1 99999\n")
+    write(out, "cad/gcode-arc.gcode", "G21\nG90\nG0 X0 Y0\nG2 X0 Y0 I1e300 J0\nG2 X1 Y0 R1e-300\nG3 X0 Y0 I0.0000000001 J0 P2147483647\nG1 XNaN Yinf\nG1 X1e309\nG2 X10 Y10 I1e-320 J1e-320\nG17 G2 X0 Y0 Z1e308 I1 J0 P99999999\n")
+    write(out, "cad/gcode-loop.gcode", "O100 while [1 EQ 1]\nG1 X1\nO100 endwhile\nM98 P100 L2147483647\nM99\n" + "#1=[#1+1]\n" * 100)
+    write(out, "cad/gerber-sr.gbr", "%FSLAX36Y36*%\n%MOMM*%\n%ADD10C,0.1*%\n%SRX99999Y99999I0.001J0.001*%\nD10*\nX0Y0D03*\n%SR*%\nM02*\n")
+    write(out, "cad/gerber-macro.gbr", "%FSLAX36Y36*%\n%MOMM*%\n%AMBAD*1,1,$1/0,0,0*21,1,1e308,1e308,0,0,NaN*4,1,99999999,0,0,0*5,1,2147483647,0,0,1,0*$2=$2+$2*%\n%ADD10BAD,1*%\nD10*\nX0Y0D03*\nX999999999999999Y999999999999999D01*\nG75*G03X0Y0I0J0D01*\nM02*\n")
+    write(out, "cad/gerber-deep-block.gbr", "%FSLAX36Y36*%\n%MOMM*%\n" + "%ABD10*%\n" * 50_000 + "%AB*%\n" * 50_000 + "M02*\n")
+    write(out, "cad/excellon-repeat.drl", "M48\nMETRIC\nT1C1e308\n%\nT1\nX0Y0\nR2147483647X0.001Y0.001\nG85X0Y0\nX1Y1\nM30\n")
+    write(out, "cad/hpgl-bad.plt", "IN;SP1;PU0,0;PD99999999999,99999999999;CI1e308;AA0,0,1e308,0.0001;SC0,0,0,0;IP0,0,0,0;PD1,1;EA1e308,1e308;RA-1e308,NaN;LB" + "x" * 100000)
+    write(out, "cad/hpgl-arc-tiny.plt", "IN;SP1;PU0,0;PD;CI1000000,0.0000001;AA0,0,360000000,0.0001;")
+    write(out, "cad/las-huge.las", b"LASF" + b"\x00" * 20 + bytes([1, 2]) + b"\x00" * 68 + struct.pack("<HIIBH", 227, 227, 0, 0, 20) + struct.pack("<I", 0xFFFFFFFF) + b"\x00" * 200)
+    write(out, "cad/pcd-huge.pcd", "VERSION .7\nFIELDS x y z\nSIZE 4 4 4\nTYPE F F F\nCOUNT 1 1 1\nWIDTH 4294967295\nHEIGHT 4294967295\nPOINTS 18446744073709551615\nDATA binary\n")
+    write(out, "cad/xyz-nan.xyz", "NaN inf -inf\n1e309 1e309 1\n" * 10)
+    write(out, "cad/vtk-huge.vtk", "# vtk DataFile Version 3.0\nx\nASCII\nDATASET POLYDATA\nPOINTS 2147483647 float\n0 0 0\nPOLYGONS 2147483647 2147483647\n3 0 1 2\n")
+    write(out, "cad/3mf-bad.3mf", zip_bytes([("3D/3dmodel.model", '<model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources>'
+          '<object id="1"><components><component objectid="1"/></components></object>'
+          '<object id="2"><mesh><vertices><vertex x="NaN" y="1e309" z="0"/></vertices><triangles><triangle v1="0" v2="99999" v3="4294967296"/></triangles></mesh></object>'
+          '</resources><build><item objectid="1" transform="1e308 0 0 0 1e308 0 0 0 1e308 0 0 0"/><item objectid="2"/></build></model>')]))
+    write(out, "cad/x3d-cycle.x3d", '<X3D><Scene><Transform DEF="a" scale="1e308 1e308 1e308"><Transform USE="a"/><Inline url="file:///etc/passwd"/>'
+          '<Shape><IndexedFaceSet coordIndex="0 1 99999999 -1"><Coordinate point="NaN 0 0 1e309 0 0"/></IndexedFaceSet></Shape></Transform></Scene></X3D>')
+    write(out, "cad/vrml-deep.wrl", "#VRML V2.0 utf8\n" + "Transform { children [ " * 50_000 + "]}" * 50_000)
+    write(out, "cad/dae-cycle.dae", '<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema"><library_nodes><node id="a"><instance_node url="#a"/></node></library_nodes>'
+          '<library_visual_scenes><visual_scene id="s"><node><instance_node url="#a"/></node></visual_scene></library_visual_scenes><scene><instance_visual_scene url="#s"/></scene></COLLADA>')
+    write(out, "cad/scad-deep.scad", "union() {" * 50_000 + "cube(1);" + "}" * 50_000)
+    write(out, "cad/scad-recursion.scad", "module a() { a(); }\na();\nfunction f(x) = f(x);\necho(f(1));\nfor (i=[0:1e-300:1e308]) cube(i);\n")
+    write(out, "cad/kicad-deep.kicad_pcb", "(kicad_pcb " + "(a " * 100_000 + ")" * 100_001)
+    write(out, "cad/sat-bad.sat", "700 0 1 0\n@7 unknown 1e308 NaN\nbody $-1 $1 $1 $-1 #\n" * 10)
+
+    # Cycles with nothing else wrong, so the reader reaches the cycle itself.
+    write(out, "cad/ifc-placement-cycle-only.ifc", ifc_head
+          + "#1=IFCCARTESIANPOINT((0.,0.,0.));\n#2=IFCAXIS2PLACEMENT3D(#1,$,$);\n"
+          "#3=IFCLOCALPLACEMENT(#4,#2);\n#4=IFCLOCALPLACEMENT(#3,#2);\n#5=IFCLOCALPLACEMENT(#5,#2);\n"
+          "#14=IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-05,#2,$);\n"
+          "#40=IFCPOLYLINE((#1,#41));\n#41=IFCCARTESIANPOINT((1.,1.,0.));\n"
+          "#13=IFCSHAPEREPRESENTATION(#14,'Body','Curve',(#40,#15));\n"
+          "#15=IFCMAPPEDITEM(#16,#17);\n#16=IFCREPRESENTATIONMAP(#2,#13);\n#17=IFCCARTESIANTRANSFORMATIONOPERATOR3D($,$,#1,2.,$);\n"
+          "#11=IFCPRODUCTDEFINITIONSHAPE($,$,(#13));\n"
+          "#10=IFCWALL('0',$,'w',$,$,#3,#11,$,$);\n#12=IFCWALL('1',$,'w2',$,$,#5,#11,$,$);\n"
+          "ENDSEC;\nEND-ISO-10303-21;\n")
+    write(out, "diagram/bpmn-di-cycle-only.bpmn",
+          '<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" '
+          'xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI">'
+          '<process id="p"><subProcess id="s"><subProcess id="s2"/></subProcess><task id="t"/>'
+          '<sequenceFlow id="f" sourceRef="f" targetRef="f"/><sequenceFlow id="g" sourceRef="t" targetRef="t"/>'
+          '<laneSet id="ls"><lane id="l"><childLaneSet id="ls2"><lane id="l2"><flowNodeRef>l</flowNodeRef></lane></childLaneSet><flowNodeRef>l</flowNodeRef></lane></laneSet></process>'
+          '<bpmndi:BPMNDiagram id="d"><bpmndi:BPMNPlane id="pl" bpmnElement="pl">'
+          '<bpmndi:BPMNShape id="sh" bpmnElement="sh"><dc:Bounds x="NaN" y="1e309" width="-1" height="1e308"/></bpmndi:BPMNShape>'
+          '<bpmndi:BPMNShape id="sh2" bpmnElement="s"><dc:Bounds x="0" y="0" width="1e308" height="1e308"/></bpmndi:BPMNShape>'
+          '<bpmndi:BPMNShape id="sh3" bpmnElement="t"><dc:Bounds x="10" y="10" width="100" height="80"/></bpmndi:BPMNShape>'
+          '<bpmndi:BPMNEdge id="e" bpmnElement="g">' + '<di:waypoint x="1e308" y="-1e308"/>' * 5000 + "</bpmndi:BPMNEdge>"
+          "</bpmndi:BPMNPlane></bpmndi:BPMNDiagram>"
+          '<bpmndi:BPMNDiagram id="d2"><bpmndi:BPMNPlane id="pl2" bpmnElement="s"/></bpmndi:BPMNDiagram></definitions>')
+    write(out, "cad/x3d-use-cycle.x3d", '<X3D><Scene><Transform DEF="a"><Group DEF="b"><Transform USE="a"/><Group USE="b"/></Group>'
+          '<Shape><IndexedFaceSet coordIndex="0 1 2 -1"><Coordinate point="0 0 0 1 0 0 0 1 0"/></IndexedFaceSet></Shape></Transform>'
+          '<Transform USE="a"/></Scene></X3D>')
+    write(out, "cad/dae-node-cycle.dae", '<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema">'
+          '<library_geometries><geometry id="g"><mesh><source id="p"><float_array id="pa" count="9">0 0 0 1 0 0 0 1 0</float_array>'
+          '<technique_common><accessor source="#pa" count="3" stride="3"><param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common></source>'
+          '<vertices id="v"><input semantic="POSITION" source="#p"/></vertices><triangles count="1"><input semantic="VERTEX" source="#v" offset="0"/><p>0 1 2</p></triangles></mesh></geometry></library_geometries>'
+          '<library_nodes><node id="a"><instance_geometry url="#g"/><instance_node url="#b"/></node><node id="b"><instance_node url="#a"/></node></library_nodes>'
+          '<library_visual_scenes><visual_scene id="s"><node><instance_node url="#a"/></node></visual_scene></library_visual_scenes><scene><instance_visual_scene url="#s"/></scene></COLLADA>')
+    write(out, "cad/3mf-component-cycle.3mf", zip_bytes([("3D/3dmodel.model", '<model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" unit="millimeter"><resources>'
+          '<object id="1"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object>'
+          '<object id="2"><components><component objectid="3"/><component objectid="1"/></components></object>'
+          '<object id="3"><components><component objectid="2"/></components></object>'
+          '</resources><build><item objectid="2"/></build></model>')]))
+    write(out, "geo/gpx-nan-only.gpx", '<gpx xmlns="http://www.topografix.com/GPX/1/1" version="1.1" creator="x"><trk><trkseg>'
+          + '<trkpt lat="NaN" lon="1e309"/><trkpt lat="91" lon="-1e308"/><trkpt lat="1" lon="1"/>' * 1000 + "</trkseg></trk></gpx>")
+    sop = dcm_el(0x0008, 0x0016, b"UI", b"1.2.840.10008.5.1.4.1.1.7\x00") + dcm_el(0x0008, 0x0018, b"UI", b"1.2.3.4\x00")
+    pix8 = dcm_el(0x0028, 0x0002, b"US", struct.pack("<H", 1)) + dcm_el(0x0028, 0x0004, b"CS", b"MONOCHROME2 ") + dcm_el(0x0028, 0x0100, b"US", struct.pack("<H", 8)) + dcm_el(0x0028, 0x0101, b"US", struct.pack("<H", 8)) + dcm_el(0x0028, 0x0102, b"US", struct.pack("<H", 7)) + dcm_el(0x0028, 0x0103, b"US", struct.pack("<H", 0))
+    write(out, "image/dicom-sop-huge-dims.dcm", dicom(sop + dcm_el(0x0028, 0x0010, b"US", struct.pack("<H", 65535)) + dcm_el(0x0028, 0x0011, b"US", struct.pack("<H", 65535)) + pix8 + dcm_el(0x7FE0, 0x0010, b"OW", b"\x00" * 16)))
+    write(out, "image/dicom-sop-short-pixels.dcm", dicom(sop + dcm_el(0x0028, 0x0010, b"US", struct.pack("<H", 64)) + dcm_el(0x0028, 0x0011, b"US", struct.pack("<H", 64)) + pix8 + dcm_el(0x7FE0, 0x0010, b"OW", b"\x00" * 16)))
+    write(out, "image/dicom-sop-frames.dcm", dicom(sop + dcm_el(0x0028, 0x0008, b"IS", b"999999") + dcm_el(0x0028, 0x0010, b"US", struct.pack("<H", 2)) + dcm_el(0x0028, 0x0011, b"US", struct.pack("<H", 2)) + pix8 + dcm_el(0x7FE0, 0x0010, b"OW", b"\x00" * 4)))
+    write(out, "image/dicom-sop-long-pixels.dcm", dicom(sop + dcm_el(0x0028, 0x0010, b"US", struct.pack("<H", 2)) + dcm_el(0x0028, 0x0011, b"US", struct.pack("<H", 2)) + pix8 + dcm_el(0x7FE0, 0x0010, b"OW", b"\x00" * 4, length=0xFFFFFFF0)))
+    odt_ct = [("mimetype", "application/vnd.oasis.opendocument.text"),
+              ("META-INF/manifest.xml", '<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"><manifest:file-entry manifest:full-path="/" manifest:media-type="application/vnd.oasis.opendocument.text"/></manifest:manifest>')]
+    odt_ns = 'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0"'
+    write(out, "zip/odt-billion-laughs.odt", zip_bytes(odt_ct + [("content.xml", '<?xml version="1.0"?>' + BILLION_LAUGHS_DTD + f'<office:document-content {odt_ns}><office:body><office:text><text:p>&lol9;</text:p></office:text></office:body></office:document-content>')]))
+    write(out, "zip/odt-deep.odt", zip_bytes(odt_ct + [("content.xml", f'<office:document-content {odt_ns}><office:body><office:text>' + "<text:span>" * 100_000 + "x" + "</text:span>" * 100_000 + "</office:text></office:body></office:document-content>")]))
+    write(out, "zip/ods-repeat.ods", zip_bytes([("mimetype", "application/vnd.oasis.opendocument.spreadsheet")] + odt_ct[1:] + [("content.xml", f'<office:document-content {odt_ns}><office:body><office:spreadsheet><table:table table:name="a">'
+          '<table:table-column table:number-columns-repeated="1073741824"/><table:table-row table:number-rows-repeated="1073741824"><table:table-cell table:number-columns-repeated="1073741824" table:number-rows-spanned="2147483647"><text:p>x</text:p></table:table-cell></table:table-row>'
+          "</table:table></office:spreadsheet></office:body></office:document-content>")]))
+    write(out, "zip/epub-deep.epub", zip_bytes([
+        ("mimetype", "application/epub+zip"),
+        ("META-INF/container.xml", '<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="o.opf" media-type="application/oebps-package+xml"/></rootfiles></container>'),
+        ("o.opf", '<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><manifest><item id="c" href="c.xhtml" media-type="application/xhtml+xml"/><item id="c2" href="o.opf" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c"/><itemref idref="c"/><itemref idref="c2"/></spine></package>'),
+        ("c.xhtml", '<html xmlns="http://www.w3.org/1999/xhtml"><body>' + "<div>" * 100_000 + "x" + "</div>" * 100_000 + "</body></html>"),
+    ]))
+
+    # --- images ------------------------------------------------------------
+    for w, h in ((100_000, 100_000), (0x7FFFFFFF, 0x7FFFFFFF), (1, 0x7FFFFFFF), (0, 0)):
+        write(out, f"image/png-{w}x{h}.png", png(w, h))
+        write(out, f"image/tiff-{w}x{h}.tiff", tiff(w, h))
+        write(out, f"image/bmp-{w}x{h}.bmp", bmp(min(w, 0x7FFFFFFF), min(h, 0x7FFFFFFF)))
+        write(out, f"image/jp2-{w}x{h}.j2k", jp2_codestream(w, h))
+        write(out, f"image/pnm-{w}x{h}.ppm", f"P6\n{w} {h}\n255\n".encode() + b"\x00" * 64)
+        write(out, f"image/pgm-{w}x{h}.pgm", f"P2\n{w} {h}\n65535\n0 0 0\n".encode())
+        write(out, f"image/pam-{w}x{h}.pam", f"P7\nWIDTH {w}\nHEIGHT {h}\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n".encode() + b"\x00" * 64)
+    write(out, "image/jpeg-65535.jpg", jpeg_sof(65535, 65535))
+    write(out, "image/jpeg-0.jpg", jpeg_sof(0, 0))
+    write(out, "image/gif-65535.gif", gif(65535, 65535))
+    write(out, "image/webp-16383.webp", b"RIFF" + struct.pack("<I", 30) + b"WEBPVP8X" + struct.pack("<I", 10) + b"\x00\x00\x00\x00" + b"\xff\xff\x3f\xff\xff\x3f")
+    write(out, "image/png-trunc-idat.png", png(64, 64)[:45])
+    write(out, "image/png-bad-crc.png", png(4, 4).replace(b"IEND", b"IEND", 1)[:-4] + b"\x00\x00\x00\x00")
+    write(out, "image/png-zlib-bomb.png", png(10_000, 10_000, zlib.compress(b"\x00" * (300 * 1024 * 1024), 9), color_type=0))
+    write(out, "image/png-apng-many.png", b"\x89PNG\r\n\x1a\n" + png_chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 0, 0, 0, 0))
+          + png_chunk(b"acTL", struct.pack(">II", 0x7FFFFFFF, 0)) + png_chunk(b"IDAT", zlib.compress(b"\x00\x00")) + png_chunk(b"IEND", b""))
+    write(out, "image/jp2-zero-tiles.jp2", b"\x00\x00\x00\x0cjP  \r\n\x87\n" + b"\x00\x00\x00\x14ftypjp2 \x00\x00\x00\x00jp2 "
+          + b"\x00\x00\x00\x2djp2h" + b"\x00\x00\x00\x16ihdr" + struct.pack(">IIHBBBB", 0xFFFFFFFF, 0xFFFFFFFF, 16384, 7, 7, 0, 0)
+          + b"\x00\x00\x00\x0fcolr\x01\x00\x00\x00\x00\x00\x10" + b"\xff\xff\xff\xffjp2c" + jp2_codestream(1, 1)[:20])
+    emf_header = lambda bounds, nbytes, nrecords: struct.pack("<II4i4i", 1, 108, *bounds, *bounds) + b" EMF" + struct.pack("<IIIHHIII", 0x10000, nbytes, nrecords, 1, 0, 0, 0, 0) + struct.pack("<ii", 1, 1) + struct.pack("<ii", 1, 1) + b"\x00" * 20
+    write(out, "image/emf-huge-bounds.emf", emf_header((-2**31, -2**31, 2**31 - 1, 2**31 - 1), 0xFFFFFFFF, 0xFFFFFFFF) + struct.pack("<II", 14, 20) + b"\x00" * 12)
+    write(out, "image/emf-zero-size-record.emf", emf_header((0, 0, 100, 100), 200, 3) + struct.pack("<II", 27, 0) * 4)
+    write(out, "image/emf-huge-record.emf", emf_header((0, 0, 100, 100), 200, 3) + struct.pack("<II", 86, 0xFFFFFFF0) + struct.pack("<4iI", 0, 0, 1, 1, 0x7FFFFFFF))
+    write(out, "image/emf-polyline-count.emf", emf_header((0, 0, 100, 100), 200, 3) + struct.pack("<II4iI", 4, 32, 0, 0, 1, 1, 0x7FFFFFFF) + struct.pack("<II", 14, 20) + b"\x00" * 12)
+    write(out, "image/emf-stretchdib.emf", emf_header((0, 0, 100, 100), 400, 3) + struct.pack("<II", 81, 120) + struct.pack("<4i", 0, 0, 1, 1) + struct.pack("<iiiiiiIIIIIii", 0, 0, 0, 0, 100000, 100000, 80, 40, 120, 0, 0, 100000, 100000) + struct.pack("<IiiHHIIiiII", 40, 100000, 100000, 1, 32, 0, 0, 0, 0, 0, 0) + struct.pack("<II", 14, 20) + b"\x00" * 12)
+    wmf_header = b"\xd7\xcd\xc6\x9a\x00\x00" + struct.pack("<hhhhH", -32768, -32768, 32767, 32767, 1440) + b"\x00\x00\x00\x00" + struct.pack("<H", 0)
+    wmf_std = struct.pack("<HHHIHIH", 1, 9, 0x300, 0xFFFFFFFF, 0xFFFF, 0xFFFFFFFF, 0)
+    write(out, "image/wmf-zero-record.wmf", wmf_header[:20] + struct.pack("<H", 0) + wmf_std + struct.pack("<IH", 0, 0x0325) * 4)
+    write(out, "image/wmf-huge-record.wmf", wmf_header[:20] + struct.pack("<H", 0) + wmf_std + struct.pack("<IHH", 0x7FFFFFFF, 0x0325, 0x7FFF))
+    write(out, "image/wmf-poly.wmf", wmf_header[:20] + struct.pack("<H", 0) + wmf_std + struct.pack("<IHH", 4, 0x0325, 0x7FFF) + struct.pack("<IH", 3, 0))
+    write(out, "image/wmf-stretchdib.wmf", wmf_header[:20] + struct.pack("<H", 0) + wmf_std + struct.pack("<IH", 40, 0x0F43) + struct.pack("<IHhhhhhhhh", 0xCC0020, 0, 32767, 32767, 0, 0, 32767, 32767, 0, 0) + struct.pack("<IiiHHIIiiII", 40, 100000, 100000, 1, 24, 0, 0, 0, 0, 0, 0) + struct.pack("<IH", 3, 0))
+    # DICOM
+    big = dcm_el(0x0028, 0x0010, b"US", struct.pack("<H", 65535)) + dcm_el(0x0028, 0x0011, b"US", struct.pack("<H", 65535))
+    pix = dcm_el(0x0028, 0x0002, b"US", struct.pack("<H", 1)) + dcm_el(0x0028, 0x0100, b"US", struct.pack("<H", 16)) + dcm_el(0x0028, 0x0101, b"US", struct.pack("<H", 16)) + dcm_el(0x0028, 0x0004, b"CS", b"MONOCHROME2 ")
+    write(out, "image/dicom-huge-dims.dcm", dicom(big + pix + dcm_el(0x0028, 0x0008, b"IS", b"99999999") + dcm_el(0x7FE0, 0x0010, b"OW", b"\x00" * 16)))
+    write(out, "image/dicom-bad-length.dcm", dicom(dcm_el(0x0010, 0x0010, b"PN", b"AB", length=0xFFFF) + dcm_el(0x7FE0, 0x0010, b"OW", b"", length=0xFFFFFFF0)))
+    write(out, "image/dicom-ob-huge.dcm", dicom(dcm_el(0x0009, 0x0010, b"OB", b"\x00" * 8, length=0x7FFFFFFF)))
+    write(out, "image/dicom-undefined-seq.dcm", dicom(struct.pack("<HH", 0x0008, 0x1115) + b"SQ\x00\x00" + struct.pack("<I", 0xFFFFFFFF)
+          + (struct.pack("<HHI", 0xFFFE, 0xE000, 0xFFFFFFFF) + struct.pack("<HH", 0x0008, 0x1115) + b"SQ\x00\x00" + struct.pack("<I", 0xFFFFFFFF)) * 5000))
+    write(out, "image/dicom-odd-length.dcm", dicom(dcm_el(0x0028, 0x0010, b"US", b"\x01", length=1) + big + pix + dcm_el(0x7FE0, 0x0010, b"OW", b"\x00" * 7)))
+    write(out, "image/dicom-frames.dcm", dicom(dcm_el(0x0028, 0x0010, b"US", struct.pack("<H", 1)) + dcm_el(0x0028, 0x0011, b"US", struct.pack("<H", 1)) + pix + dcm_el(0x0028, 0x0008, b"IS", b"-1") + dcm_el(0x7FE0, 0x0010, b"OW", b"\x00" * 16)))
+    write(out, "image/dicom-encapsulated-bad.dcm", dicom(dcm_el(0x0028, 0x0010, b"US", struct.pack("<H", 16)) + dcm_el(0x0028, 0x0011, b"US", struct.pack("<H", 16)) + pix
+          + struct.pack("<HH", 0x7FE0, 0x0010) + b"OB\x00\x00" + struct.pack("<I", 0xFFFFFFFF) + struct.pack("<HHI", 0xFFFE, 0xE000, 0xFFFFFFF0) + b"\x00" * 8))
+    write(out, "image/dicom-trunc.dcm", dicom(big + pix)[:150])
+
+    # --- geospatial ---------------------------------------------------------
+    shp_header = lambda shape_type, length_words: struct.pack(">7i", 9994, 0, 0, 0, 0, 0, length_words) + struct.pack("<2i4d4d", 1000, shape_type, -1e308, -1e308, 1e308, 1e308, 0, 0, 0, 0)
+    polygon = struct.pack("<i4dii", 5, 0, 0, 1, 1, 0x7FFFFFFF, 0x7FFFFFFF) + struct.pack("<i", 0)
+    write(out, "geo/shp-huge-parts.shp", shp_header(5, 50 + 4 + len(polygon) // 2) + struct.pack(">ii", 1, len(polygon) // 2) + polygon)
+    write(out, "geo/shp-neg-length.shp", shp_header(5, 0x7FFFFFFF) + struct.pack(">ii", 1, -5) + polygon)
+    write(out, "geo/shp-nan.shp", shp_header(1, 50 + 14) + struct.pack(">ii", 1, 10) + struct.pack("<idd", 1, float("nan"), float("inf")))
+    write(out, "geo/dbf-huge.dbf", struct.pack("<BBBBIHH", 3, 99, 1, 1, 0xFFFFFFFF, 0xFFFF, 0xFFFF) + b"\x00" * 20 + b"NAME\x00\x00\x00\x00\x00\x00\x00C\x00\x00\x00\x00\xff\x00" + b"\x00" * 14 + b"\r")
+    write(out, "geo/wkt-deep.wkt", "GEOMETRYCOLLECTION(" * 50_000 + "POINT(0 0)" + ")" * 50_000)
+    write(out, "geo/wkt-nan.wkt", "POLYGON((NaN 0, 1e309 1, -inf 2, NaN 0))")
+    write(out, "geo/kml-deep.kml", '<kml xmlns="http://www.opengis.net/kml/2.2">' + "<Folder>" * 100_000 + "</Folder>" * 100_000 + "</kml>")
+    write(out, "geo/gpx-nan.gpx", '<gpx version="1.1" creator="x"><trk><trkseg>' + '<trkpt lat="NaN" lon="1e309"/><trkpt lat="91" lon="-1e308"/>' * 1000 + "</trkseg></trk></gpx>")
+    write(out, "geo/topojson-arcs.topojson", json.dumps({"type": "Topology", "transform": {"scale": [1e308, 1e308], "translate": [1e308, 0]},
+                                                         "objects": {"a": {"type": "Polygon", "arcs": [[0, -1, 2147483647, -2147483648]]}}, "arcs": [[[0, 0], [1e308, 1e308]]]}))
+    write(out, "geo/geojson-huge-ring.geojson", json.dumps({"type": "Polygon", "coordinates": [[[0, 0]] * 2_000_000]}))
+    write(out, "geo/asc-huge.asc", "ncols 4294967295\nnrows 4294967295\nxllcorner 0\nyllcorner 0\ncellsize 1e-320\nNODATA_value -9999\n1 2 3\n")
+    write(out, "geo/asc-neg.asc", "ncols -5\nnrows -5\nxllcorner NaN\nyllcorner inf\ncellsize -1\n1 2 3\n")
+
+    # --- legacy binary ------------------------------------------------------
+    write(out, "legacy/doc-fat-cycle.doc", cfb_with_fat_cycle("WordDocument"))
+    write(out, "legacy/ppt-fat-cycle.ppt", cfb_with_fat_cycle("PowerPoint Document"))
+    write(out, "legacy/xls-fat-cycle.xls", cfb_with_fat_cycle("Workbook"))
+    write(out, "legacy/msg-fat-cycle.msg", cfb_with_fat_cycle("__substg1.0_0037001F"))
+    write(out, "legacy/cfb-header-only.doc", cfb_with_fat_cycle()[:512])
+    write(out, "legacy/cfb-sector-shift.doc", bytes.fromhex("D0CF11E0A1B11AE1") + b"\x00" * 16 + struct.pack("<HHHH", 0x3E, 3, 0xFFFE, 30) + b"\x00" * 480)
+
+    # --- text formats: malformed encodings -------------------------------
+    for ext in ("md", "csv", "tsv", "txt", "tex", "rst", "adoc", "org", "ics", "vcf", "srt", "vtt", "eml", "mbox", "bib", "ris", "po", "rtf", "properties", "ini", "toml", "yaml"):
+        write(out, f"text/bad-utf8.{ext}", b"\xef\xbb\xbfhello \xff\xfe\xc3\x28 \xed\xa0\x80 \xf4\x90\x80\x80 world\n" * 20)
+        write(out, f"text/utf16-odd.{ext}", b"\xff\xfe" + "hello world\n".encode("utf-16-le") + b"\x00")
+        write(out, f"text/utf16be.{ext}", b"\xfe\xff" + "hello\n\ud800".encode("utf-16-be", "surrogatepass"))
+        write(out, f"text/nul-bytes.{ext}", b"\x00" * 4096)
+        write(out, f"text/one-long-line.{ext}", b"a" * (6 * 1024 * 1024))
+    write(out, "text/rtf-deep.rtf", "{\\rtf1 " + "{" * 200_000 + "x" + "}" * 200_000 + "}")
+    write(out, "text/rtf-bin.rtf", "{\\rtf1 {\\pict\\pngblip\\picw999999999\\pich999999999 \\bin2147483647 ")
+    write(out, "text/md-deep.md", "> " * 100_000 + "x\n" + "- " * 100_000 + "y\n" + "[" * 100_000 + "\n")
+    write(out, "text/html-deep.html", "<div>" * 200_000 + "x" + "</div>" * 200_000)
+    write(out, "text/html-table.html", "<table>" + "<tr>" + '<td colspan="2147483647" rowspan="2147483647">x</td>' * 10 + "</tr>" * 1000 + "</table>")
+    write(out, "text/csv-quotes.csv", '"' + "a" * 1000 + "\n" * 1000)
+    write(out, "text/csv-many-cols.csv", ",".join(["x"] * 1_000_000) + "\n")
+    write(out, "text/tex-recursion.tex", "\\def\\a{\\a\\a}\\a\n\\newcommand{\\b}{\\b}\\b\n\\input{/etc/passwd}\n")
+    write(out, "text/latex-deep.tex", "$" + "\\frac{" * 50_000 + "1" + "}{2}" * 50_000 + "$")
+    write(out, "text/mathml-deep.mml", '<math xmlns="http://www.w3.org/1998/Math/MathML">' + "<mrow>" * 100_000 + "</mrow>" * 100_000 + "</math>")
+    write(out, "text/yaml-alias-bomb.yaml", "a: &a [lol,lol,lol,lol,lol,lol,lol,lol,lol]\n" + "".join(f"{chr(98 + i)}: &{chr(98 + i)} [*{chr(97 + i)},*{chr(97 + i)},*{chr(97 + i)},*{chr(97 + i)},*{chr(97 + i)},*{chr(97 + i)},*{chr(97 + i)},*{chr(97 + i)},*{chr(97 + i)}]\n" for i in range(9)))
+    write(out, "text/yaml-deep.yaml", "- " * 100_000 + "x\n")
+    write(out, "text/yaml-flow-deep.yaml", "[" * 100_000 + "]" * 100_000)
+    write(out, "text/toml-deep.toml", "a = " + "[" * 100_000 + "]" * 100_000)
+    write(out, "text/ics-recur.ics", "BEGIN:VCALENDAR\nBEGIN:VEVENT\nDTSTART:00010101T000000Z\nRRULE:FREQ=SECONDLY;COUNT=2147483647\nEND:VEVENT\nEND:VCALENDAR\n")
+    write(out, "text/eml-nested.eml", "MIME-Version: 1.0\nContent-Type: multipart/mixed; boundary=a\n\n" + "--a\nContent-Type: multipart/mixed; boundary=a\n\n" * 50_000 + "--a--\n")
+    write(out, "text/eml-b64-bad.eml", "MIME-Version: 1.0\nContent-Type: image/png\nContent-Transfer-Encoding: base64\n\n" + "!!!!" * 100 + "\n")
+    write(out, "text/mhtml-cid-cycle.mhtml", "MIME-Version: 1.0\nContent-Type: multipart/related; boundary=a\n\n--a\nContent-Type: text/html\nContent-Location: a.html\n\n<iframe src=\"a.html\"></iframe><img src=\"cid:x\">\n--a\nContent-Type: text/html\nContent-ID: <x>\n\n<img src=\"a.html\">\n--a--\n")
+
+
+# ---------------------------------------------------------------------------
+# generic sweeps
+
+
+EXTENSIONS = """
+3dm 3dxml 3mf aasx abiword accdb adoc aln alto amf arff asc asciidoc asyncapi atom b2mml bcfzip bdf bed bedgraph bib biopax bmp bpmn
+cbz cda cdf cellml cgns chart cif cir cml cmmn crg csv d2 dae dat db dbf dbk dc dcm dicom dif dio dita dmn doc docbook docm docx dot drawio
+drl dwfx dwg dxf e57 ead embl emf eml emlx eps epub exo fa fasta fastq fb2 fdf fds fit fits fodg fodp fods fodt gb gbr gbxml gcode genbank
+geojson geojsonl gexf gff gif gltf glb gml gpkg gpx graphml graphql gv h5 har hdf5 hpgl htm html hwpx ics idml ifc ifcxml ifczip iges igs
+iiif inp ipynb j2k jats jdf jp2 jpeg jpg json jsonl jsonld jsonseq jt key kml kmz landxml las laz lcov maf marc marcxml markdown mathml
+mbox md mermaid mets mhtml mmd mobi mol mol2 mrc msg msh nc newick nex nii nt numbers nwk obj odg odp ods odt off opml org oxps p21 pages
+pam pbm pcd pdb pgm pie plantuml plist plt ply png pnm po potx ppm ppt pptx ps pts ptx puml qr rdf reqif ris rss rst rtf sam sat sbml scad
+sch sdf shp sldx slk sqlite srt step stl sto stp svg svgz sxc sxd sxi sxw tex tif tiff toml topojson tsv ttl txt unv vcard vcf vdx vrml
+vsd vsdx vss vtk vtp vtt vtu wacz warc webp wig wkt wmf wrl x3d xbrl xdp xfdf xgmml xhtml xls xlsb xlsm xlsx xmi xmind xml xodr xosc xps
+xyz yaml yml excalidraw kicad_pcb kicad_sch asc ifc
+""".split()
+
+
+def generic(out: Path, rng: random.Random) -> None:
+    png_bytes = png(4, 4)
+    zip_garbage = zip_bytes([("x.txt", "hello")])
+    for ext in sorted(set(EXTENSIONS)):
+        write(out, f"generic/{ext}/empty.{ext}", b"")
+        write(out, f"generic/{ext}/one-byte.{ext}", b"\x00")
+        write(out, f"generic/{ext}/random.{ext}", bytes(rng.getrandbits(8) for _ in range(4096)))
+        write(out, f"generic/{ext}/png-bytes.{ext}", png_bytes)
+        write(out, f"generic/{ext}/zip-bytes.{ext}", zip_garbage)
+        write(out, f"generic/{ext}/pdf-header.{ext}", b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n1 0 obj<<>>endobj\n")
+        write(out, f"generic/{ext}/cfb-header.{ext}", cfb_with_fat_cycle()[:1024])
+        write(out, f"generic/{ext}/xml-root.{ext}", "<?xml version='1.0'?><root/>")
+        write(out, f"generic/{ext}/json-root.{ext}", "{}")
+        write(out, f"generic/{ext}/text.{ext}", "hello world\n")
+
+
+def mutate_zip(data: bytes, rng: random.Random) -> list[bytes]:
+    """Byte-flip, truncate and grow the XML parts inside a ZIP package."""
+    try:
+        source = zipfile.ZipFile(io.BytesIO(data))
+        entries = [(info.filename, source.read(info.filename)) for info in source.infolist()]
+    except Exception:
+        return []
+    mutants = []
+    for _ in range(6):
+        changed = []
+        for name, blob in entries:
+            if blob and rng.random() < 0.5 and (name.endswith(".xml") or name.endswith(".rels") or rng.random() < 0.2):
+                blob = bytearray(blob)
+                mode = rng.randrange(4)
+                if mode == 0:
+                    blob = blob[: rng.randrange(len(blob))]
+                elif mode == 1:
+                    for _ in range(max(1, len(blob) // 200)):
+                        blob[rng.randrange(len(blob))] = rng.getrandbits(8)
+                elif mode == 2:
+                    # Replace numbers with hostile ones.
+                    text = bytes(blob)
+                    for token in (b'"0"', b'"1"', b'"2"', b'"100"'):
+                        text = text.replace(token, rng.choice([b'"-1"', b'"99999999999999999999"', b'"NaN"', b'"1e309"', b'"-2147483648"', b'"4294967295"']))
+                    blob = bytearray(text)
+                else:
+                    blob = blob.replace(b"/>", b"/>" * rng.randrange(1, 3), rng.randrange(1, 50))
+                blob = bytes(blob)
+            changed.append((name, blob))
+        mutants.append(zip_bytes(changed))
+    return mutants
+
+
+def mutate_text(data: bytes, rng: random.Random) -> list[bytes]:
+    out = []
+    numbers = [b"-1", b"99999999999999999999", b"NaN", b"1e309", b"-2147483648", b"4294967295", b"0", b"1e-320", b"inf"]
+    for _ in range(4):
+        blob = bytearray(data)
+        for _ in range(max(1, len(blob) // 300)):
+            blob[rng.randrange(len(blob))] = rng.getrandbits(8)
+        out.append(bytes(blob))
+    # Numeric substitution.
+    import re
+    for _ in range(3):
+        text = re.sub(rb"(?<![#\w])\d+(\.\d+)?", lambda m: rng.choice(numbers) if rng.random() < 0.15 else m.group(0), data)
+        out.append(text)
+    # Line duplication/shuffling.
+    lines = data.split(b"\n")
+    if len(lines) > 3:
+        for _ in range(2):
+            copy = lines[:]
+            i, j = rng.randrange(len(copy)), rng.randrange(len(copy))
+            copy[i], copy[j] = copy[j], copy[i]
+            copy.insert(rng.randrange(len(copy)), copy[rng.randrange(len(copy))])
+            out.append(b"\n".join(copy))
+    return out
+
+
+def seeds(out: Path, dirs: list[Path], rng: random.Random) -> None:
+    for directory in dirs:
+        for path in sorted(directory.rglob("*")):
+            if not path.is_file() or path.stat().st_size > 4 * 1024 * 1024:
+                continue
+            data = path.read_bytes()
+            if not data:
+                continue
+            suffix = "".join(path.suffixes[-2:]) if path.name.endswith((".chart.json", ".csl.json")) else path.suffix
+            stem = f"{path.parent.name}-{path.stem}"[:60]
+            base = f"seed/{stem}"
+            for fraction in (0.1, 0.5, 0.9, 0.99):
+                write(out, f"{base}/trunc-{int(fraction * 100)}{suffix}", data[: max(1, int(len(data) * fraction))])
+            is_zip = data[:2] == b"PK"
+            mutants = mutate_zip(data, rng) if is_zip else []
+            mutants += mutate_text(data, rng)
+            for index, mutant in enumerate(mutants):
+                write(out, f"{base}/mut-{index}{suffix}", mutant)
+
+
+# ---------------------------------------------------------------------------
+# runner
+
+
+def classify(code: int | None, stderr: str, outdir: Path, timed_out: bool, oom: bool) -> str:
+    if timed_out:
+        return "hang"
+    if oom:
+        return "oom"
+    if "panicked at" in stderr or code == 101:
+        return "panic"
+    if code is not None and code < 0:
+        return f"signal{-code}"
+    if code == 0:
+        svgs = list(outdir.glob("*.svg")) + list(outdir.glob("*.svgz"))
+        if not svgs:
+            return "ok-no-svg"
+        manifest = outdir / "manifest.json"
+        try:
+            text = manifest.read_text()
+            if '"warnings": []' not in text and "warning" in text:
+                return "warning"
+        except OSError:
+            pass
+        return "ok"
+    return "error"
+
+
+def rss_kib(pid: int) -> int:
+    try:
+        result = subprocess.run(["ps", "-o", "rss=", "-p", str(pid)], capture_output=True, text=True, timeout=5)
+        return int(result.stdout.strip() or 0)
+    except Exception:
+        return 0
+
+
+def run_one(binary: Path, path: Path, work: Path, timeout: float, max_rss_mib: int) -> tuple[str, str, float, int, str]:
+    outdir = work / (str(abs(hash(str(path)))))
+    shutil.rmtree(outdir, ignore_errors=True)
+    outdir.mkdir(parents=True)
+    start = time.monotonic()
+    proc = subprocess.Popen([str(binary), str(path), "--output", str(outdir)], stdout=subprocess.DEVNULL,
+                            stderr=subprocess.PIPE, start_new_session=True)
+    stderr_chunks: list[bytes] = []
+    reader = threading.Thread(target=lambda: stderr_chunks.append(proc.stderr.read()), daemon=True)
+    reader.start()
+    timed_out = oom = False
+    peak = 0
+    while True:
+        try:
+            code = proc.wait(timeout=0.1)
+            break
+        except subprocess.TimeoutExpired:
+            pass
+        peak = max(peak, rss_kib(proc.pid))
+        if peak > max_rss_mib * 1024:
+            oom = True
+        if time.monotonic() - start > timeout:
+            timed_out = True
+        if oom or timed_out:
+            os.killpg(proc.pid, signal.SIGKILL)
+            code = proc.wait()
+            break
+    reader.join(timeout=5)
+    elapsed = time.monotonic() - start
+    stderr = b"".join(stderr_chunks).decode("utf-8", "replace")
+    outcome = classify(code, stderr, outdir, timed_out, oom)
+    shutil.rmtree(outdir, ignore_errors=True)
+    message = " ".join(stderr.strip().splitlines()[-3:])[:300] if stderr else ""
+    return str(path), outcome, elapsed, peak // 1024, message
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="command", required=True)
+    gen = sub.add_parser("generate")
+    gen.add_argument("out", type=Path)
+    gen.add_argument("--seeds", type=Path, nargs="*", default=[])
+    gen.add_argument("--seed", type=int, default=1)
+    gen.add_argument("--only", choices=["targeted", "generic", "seeds"], nargs="*")
+    run = sub.add_parser("run")
+    run.add_argument("dir", type=Path)
+    run.add_argument("--bin", type=Path, required=True)
+    run.add_argument("--timeout", type=float, default=20)
+    run.add_argument("--max-rss-mib", type=int, default=2048)
+    run.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
+    run.add_argument("--report", type=Path)
+    run.add_argument("--filter", default="")
+    args = parser.parse_args()
+
+    if args.command == "generate":
+        rng = random.Random(args.seed)
+        only = set(args.only or ["targeted", "generic", "seeds"])
+        args.out.mkdir(parents=True, exist_ok=True)
+        if "targeted" in only:
+            targeted(args.out)
+        if "generic" in only:
+            generic(args.out, rng)
+        if "seeds" in only and args.seeds:
+            seeds(args.out, args.seeds, rng)
+        print(sum(1 for p in args.out.rglob("*") if p.is_file()), "inputs in", args.out)
+        return 0
+
+    inputs = sorted(p for p in args.dir.rglob("*") if p.is_file() and args.filter in str(p))
+    work = Path(os.environ.get("TMPDIR", "/tmp")) / f"docsvg-malformed-{os.getpid()}"
+    work.mkdir(parents=True, exist_ok=True)
+    counts: dict[str, int] = {}
+    report = open(args.report, "w") if args.report else None
+    bad = []
+    with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+        for path, outcome, elapsed, peak, message in pool.map(
+                lambda p: run_one(args.bin.resolve(), p, work, args.timeout, args.max_rss_mib), inputs):
+            counts[outcome] = counts.get(outcome, 0) + 1
+            line = f"{path}\t{outcome}\t{elapsed:.2f}\t{peak}\t{message}"
+            if report:
+                report.write(line + "\n")
+                report.flush()
+            if outcome in ("panic", "hang", "oom", "ok-no-svg") or outcome.startswith("signal") or elapsed > 5 or peak > 1024:
+                bad.append(line)
+                print(line, flush=True)
+    shutil.rmtree(work, ignore_errors=True)
+    print(json.dumps(counts, sort_keys=True))
+    return 1 if any(o in counts for o in ("panic", "hang", "oom")) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

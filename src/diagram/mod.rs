@@ -506,7 +506,13 @@ fn tokenize(source: &str) -> Vec<String> {
                 s.push(ch);
                 chars.next();
             }
-            if !s.is_empty() {
+            if s.is_empty() {
+                // A lone `-` or `/` (as in `-1` or `a/b`) starts no other
+                // token; take it as one so the scan always moves forward.
+                if let Some(ch) = chars.next() {
+                    tokens.push(ch.to_string());
+                }
+            } else {
                 tokens.push(s);
             }
         }
