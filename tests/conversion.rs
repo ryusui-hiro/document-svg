@@ -16503,6 +16503,77 @@ fn converts_visio_open_xml_pages_and_sniffs_extensionless_packages() {
 }
 
 #[test]
+fn converts_visio_masters_groups_routed_connectors_arrowheads_and_curves() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("masters.vsdx");
+    let package_entries = [
+        (
+            "_rels/.rels",
+            r##"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.microsoft.com/visio/2010/relationships/document" Target="visio/document.xml"/></Relationships>"##,
+        ),
+        (
+            "visio/document.xml",
+            r##"<VisioDocument xmlns="http://schemas.microsoft.com/office/visio/2012/main"/>"##,
+        ),
+        (
+            "visio/_rels/document.xml.rels",
+            r##"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.microsoft.com/visio/2010/relationships/masters" Target="masters/masters.xml"/><Relationship Id="rId2" Type="http://schemas.microsoft.com/visio/2010/relationships/pages" Target="pages/pages.xml"/></Relationships>"##,
+        ),
+        (
+            "visio/masters/masters.xml",
+            r##"<Masters xmlns="http://schemas.microsoft.com/office/visio/2012/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><Master ID="1" NameU="Rounded process"><Rel r:id="rId1"/></Master><Master ID="2" NameU="Dynamic connector"><Rel r:id="rId2"/></Master></Masters>"##,
+        ),
+        (
+            "visio/masters/_rels/masters.xml.rels",
+            r##"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.microsoft.com/visio/2010/relationships/master" Target="master1.xml"/><Relationship Id="rId2" Type="http://schemas.microsoft.com/visio/2010/relationships/master" Target="master2.xml"/></Relationships>"##,
+        ),
+        (
+            "visio/masters/master1.xml",
+            r##"<MasterContents xmlns="http://schemas.microsoft.com/office/visio/2012/main"><Shapes><Shape ID="5" NameU="Rounded process" Type="Shape"><Cell N="PinX" V="1"/><Cell N="PinY" V="0.5"/><Cell N="Width" V="2"/><Cell N="Height" V="1"/><Cell N="FillForegnd" V="#3366CC"/><Cell N="LineColor" V="#1E3A8A"/><Cell N="LineWeight" V="0.02"/><Section N="Character"><Row IX="0"><Cell N="Color" V="#FFFFFF"/><Cell N="Size" V="0.1667"/></Row></Section><Section N="Geometry" IX="0"><Row T="MoveTo" IX="1"><Cell N="X" V="0.2"/><Cell N="Y" V="0"/></Row><Row T="LineTo" IX="2"><Cell N="X" V="1.8"/><Cell N="Y" V="0"/></Row><Row T="ArcTo" IX="3"><Cell N="X" V="2"/><Cell N="Y" V="0.2"/><Cell N="A" V="0.0586"/></Row><Row T="LineTo" IX="4"><Cell N="X" V="2"/><Cell N="Y" V="0.8"/></Row><Row T="ArcTo" IX="5"><Cell N="X" V="1.8"/><Cell N="Y" V="1"/><Cell N="A" V="0.0586"/></Row><Row T="LineTo" IX="6"><Cell N="X" V="0.2"/><Cell N="Y" V="1"/></Row><Row T="ArcTo" IX="7"><Cell N="X" V="0"/><Cell N="Y" V="0.8"/><Cell N="A" V="0.0586"/></Row><Row T="LineTo" IX="8"><Cell N="X" V="0"/><Cell N="Y" V="0.2"/></Row><Row T="ArcTo" IX="9"><Cell N="X" V="0.2"/><Cell N="Y" V="0"/><Cell N="A" V="0.0586"/></Row></Section><Text>Step</Text></Shape></Shapes></MasterContents>"##,
+        ),
+        (
+            "visio/masters/master2.xml",
+            r##"<MasterContents xmlns="http://schemas.microsoft.com/office/visio/2012/main"><Shapes><Shape ID="5" NameU="Dynamic connector" Type="Shape"><Cell N="LineColor" V="#AA0000"/><Cell N="LineWeight" V="0.01389"/><Cell N="EndArrow" V="4"/><Cell N="EndArrowSize" V="2"/></Shape></Shapes></MasterContents>"##,
+        ),
+        (
+            "visio/pages/pages.xml",
+            r##"<Pages xmlns="http://schemas.microsoft.com/office/visio/2012/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><Page ID="0" NameU="Flow"><PageSheet><Cell N="PageWidth" V="8"/><Cell N="PageHeight" V="4"/></PageSheet><Rel r:id="rId1"/></Page></Pages>"##,
+        ),
+        (
+            "visio/pages/_rels/pages.xml.rels",
+            r##"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.microsoft.com/visio/2010/relationships/page" Target="page1.xml"/></Relationships>"##,
+        ),
+        (
+            "visio/pages/page1.xml",
+            r##"<PageContents xmlns="http://schemas.microsoft.com/office/visio/2012/main"><Shapes><Shape ID="1" NameU="Rounded process" Master="1"><Cell N="PinX" V="1.5"/><Cell N="PinY" V="2.5"/><Text>Review</Text></Shape><Shape ID="2" NameU="Group" Type="Group"><Cell N="PinX" V="5.5"/><Cell N="PinY" V="2.5"/><Cell N="Width" V="3"/><Cell N="Height" V="1.2"/><Shapes><Shape ID="3" NameU="Check" Type="Shape"><Cell N="PinX" V="0.75"/><Cell N="PinY" V="0.6"/><Cell N="Width" V="1.5"/><Cell N="Height" V="1.2"/><Cell N="FillForegnd" V="#FDE68A"/><Section N="Geometry" IX="0"><Row T="RelMoveTo" IX="1"><Cell N="X" V="0.5"/><Cell N="Y" V="0"/></Row><Row T="RelLineTo" IX="2"><Cell N="X" V="1"/><Cell N="Y" V="0.5"/></Row><Row T="RelLineTo" IX="3"><Cell N="X" V="0.5"/><Cell N="Y" V="1"/></Row><Row T="RelLineTo" IX="4"><Cell N="X" V="0"/><Cell N="Y" V="0.5"/></Row><Row T="RelLineTo" IX="5"><Cell N="X" V="0.5"/><Cell N="Y" V="0"/></Row></Section><Text>OK?</Text></Shape><Shape ID="4" NameU="Done" Type="Shape"><Cell N="PinX" V="2.4"/><Cell N="PinY" V="0.6"/><Cell N="Width" V="1.2"/><Cell N="Height" V="0.8"/><Cell N="FillForegnd" V="#BBF7D0"/><Section N="Geometry" IX="0"><Row T="Ellipse" IX="1"><Cell N="X" V="0.6"/><Cell N="Y" V="0.4"/><Cell N="A" V="1.2"/><Cell N="B" V="0.4"/><Cell N="C" V="0.6"/><Cell N="D" V="0.8"/></Row></Section><Text>Done</Text></Shape></Shapes></Shape><Shape ID="6" NameU="Dynamic connector" Master="2"><Cell N="BeginX" V="2.5"/><Cell N="BeginY" V="2.5"/><Cell N="EndX" V="4"/><Cell N="EndY" V="2.5"/><Cell N="PinX" V="3.25"/><Cell N="PinY" V="2"/><Cell N="Width" V="1.5"/><Cell N="Height" V="1"/><Cell N="LocPinX" V="0.75"/><Cell N="LocPinY" V="0.5"/><Section N="Geometry" IX="0"><Cell N="NoFill" V="1"/><Row T="MoveTo" IX="1"><Cell N="X" V="0"/><Cell N="Y" V="1"/></Row><Row T="LineTo" IX="2"><Cell N="X" V="0.5"/><Cell N="Y" V="1"/></Row><Row T="LineTo" IX="3"><Cell N="X" V="0.5"/><Cell N="Y" V="0"/></Row><Row T="LineTo" IX="4"><Cell N="X" V="1"/><Cell N="Y" V="0"/></Row><Row T="LineTo" IX="5"><Cell N="X" V="1"/><Cell N="Y" V="1"/></Row><Row T="LineTo" IX="6"><Cell N="X" V="1.5"/><Cell N="Y" V="1"/></Row></Section></Shape><Shape ID="8" NameU="Wave" Type="Shape"><Cell N="PinX" V="2"/><Cell N="PinY" V="0.9"/><Cell N="Width" V="3"/><Cell N="Height" V="1"/><Cell N="LineColor" V="#7C3AED"/><Cell N="LineWeight" V="0.02"/><Cell N="BeginArrow" V="1"/><Section N="Geometry" IX="0"><Cell N="NoFill" V="1"/><Row T="MoveTo" IX="1"><Cell N="X" V="0"/><Cell N="Y" V="0"/></Row><Row T="NURBSTo" IX="2"><Cell N="X" V="3"/><Cell N="Y" V="0"/><Cell N="A" V="1"/><Cell N="B" V="1"/><Cell N="C" V="0"/><Cell N="D" V="1"/><Cell N="E" V="NURBS(1, 3, 0, 0, 0.333, 1, 0, 1, 0.667, -0.2, 0, 1)"/></Row></Section></Shape><Shape ID="7" NameU="Server" Master="99"><Cell N="PinX" V="6.5"/><Cell N="PinY" V="0.8"/><Cell N="Width" V="1"/><Cell N="Height" V="0.6"/></Shape></Shapes></PageContents>"##,
+        ),
+    ];
+    make_zip(&input, &package_entries);
+
+    let output = temporary.path().join("masters-out");
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    assert_eq!(report.source_format, SourceFormat::Visio);
+    let warnings = &report.pages[0].warnings;
+    // Only the shape whose master is missing from the file is reported.
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].contains("'Server'"), "{warnings:?}");
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    // The instance takes its fill, outline and arcs from the master, and keeps its own text.
+    assert!(svg.contains("#3366CC"), "{svg}");
+    assert!(svg.contains("#1E3A8A"));
+    assert!(svg.contains(">Review<"));
+    assert!(!svg.contains(">Step<"));
+    // Both members of the group are drawn.
+    assert!(svg.contains("visio-shape-3") && svg.contains("visio-shape-4"));
+    assert!(svg.contains(">OK?<") && svg.contains(">Done<"));
+    // The connector keeps its route and colour from the master, with an arrowhead at its end.
+    assert!(svg.contains("visio-arrow-6-end"));
+    assert!(svg.contains("#AA0000"));
+    // The NURBS line has an open arrowhead at its start.
+    assert!(svg.contains("visio-arrow-8-begin"));
+}
+
+#[test]
 fn converts_legacy_visio_xml_pages_and_sniffs_extensionless_files() {
     let temporary = TempDir::new().unwrap();
     let input = temporary.path().join("flow.vdx");

@@ -15,7 +15,7 @@ Diagrams are text or XML underneath, so they convert well: shapes keep their geo
 | Mermaid | `.mmd` | Flowcharts and sequence diagrams | `.mmd` |
 | PlantUML | `.puml` | Sequence and class diagrams | No |
 | D2, Excalidraw | `.d2`, `.excalidraw` | Shapes and connections | No |
-| Visio | `.vsdx`, `.vsd`, `.vdx` | Shapes, text and straight connectors | No |
+| Visio | `.vsdx`, `.vsd`, `.vdx` | Shapes from masters, groups, curves, routed connectors with arrowheads, text | No |
 | Graph files | `.graphml`, `.gexf`, `.gml` | Nodes and edges | No |
 
 ## draw.io {#drawio}
@@ -81,7 +81,14 @@ The layout is docsvg's own: a Mermaid flowchart or Graphviz graph shows the same
 
 ## Visio {#visio}
 
-`.vsdx` drawings are read page by page: shape geometry and styles from the ShapeSheet, common named shapes, text and straight connectors. Master shapes, groups, arrowheads and curved routing are approximated or left out, with warnings. Macros are never run.
+`.vsdx` drawings are read page by page from the ShapeSheet:
+
+- **Masters.** A shape placed from a stencil takes the cells, geometry and text it does not set itself from its master, as Visio does. A shape whose master is missing from the file is drawn from its own cells only, and the report names it.
+- **Groups.** Members are drawn inside their group, moved and rotated with it.
+- **Curves.** Arcs, elliptical arcs and ellipses keep their exact shape. NURBS curves, splines and polylines are drawn through densely sampled points.
+- **Connectors.** A routed connector follows its route, with its arrowheads at either end. The open arrowhead and the common filled triangles are drawn as such; other arrowhead styles become a filled triangle, with a warning.
+
+Not drawn: theme effects such as shadows and gradients, fill patterns, styles inherited from a style sheet rather than a master, embedded pictures and background pages. Pictures and background pages are named in the report; the others are left out without a warning, so a pattern fill shows as a solid fill. `.vsd` and `.vdx` files do not have masters applied yet. Macros are never run.
 
 ## Diagrams in documentation {#docs}
 

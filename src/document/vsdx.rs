@@ -5,7 +5,7 @@
 //! relationships and renders direct page geometry, direct styles, and text;
 //! it never opens external links or executes embedded macros.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::File;
 use std::path::Path;
 
@@ -15,7 +15,13 @@ use quick_xml::events::{BytesStart, Event};
 use crate::convert::{ConvertOptions, PageConsumer};
 use crate::error::{Error, Result};
 use crate::ir::{LineCap, LineJoin, Node, Page, Paint, SourceMeta, Stroke, TextAnchor, TextRun};
-use crate::ooxml::{ZipPackage, attribute, decode_xml_reference, local_name, text_advance_factor};
+use crate::ooxml::{
+    Relationships, ZipPackage, attribute, decode_xml_reference, local_name, text_advance_factor,
+};
+
+mod geometry;
+
+use geometry::{GeometryNotes, GeometryRow, GeometrySection, SectionPath, section_paths};
 
 const MAX_VSDX_PART_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_VSDX_TOTAL_XML_BYTES: u64 = 512 * 1024 * 1024;
@@ -42,23 +48,25 @@ struct PageRef {
 }
 
 #[derive(Clone, Debug, Default)]
-struct GeometryRow {
-    kind: String,
-    values: HashMap<String, f64>,
-    deleted: bool,
-}
-
-#[derive(Clone, Debug, Default)]
 struct VisioShape {
     id: String,
     name: String,
     shape_type: String,
     master: Option<String>,
+    master_shape: Option<String>,
     cells: HashMap<String, String>,
     character_cells: HashMap<String, String>,
-    geometry: Vec<GeometryRow>,
+    geometry: Vec<GeometrySection>,
     text: String,
-    has_nested_shapes: bool,
+    has_text: bool,
+    children: Vec<VisioShape>,
+}
+
+/// Shapes of the masters (stencil shapes) a drawing uses, by master ID.
+#[derive(Debug, Default)]
+pub(crate) struct MasterLibrary {
+    masters: HashMap<String, Vec<VisioShape>>,
+    with_foreign_data: HashSet<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -151,6 +159,14 @@ pub(crate) fn convert(
         MAX_VSDX_PART_BYTES,
     )?;
     add_xml_bytes(&mut total_xml_bytes, relationship_bytes, options)?;
+    let mut masters = MasterSource::locate(
+        &mut package,
+        &document_rels,
+        &document_part,
+        &mut total_xml_bytes,
+        options,
+    )?;
+    let mut library = MasterLibrary::default();
     let mut warnings = Vec::new();
     if has_unrendered_background {
         warnings
@@ -166,6 +182,17 @@ pub(crate) fn convert(
         let xml = read_xml_part(&mut package, &page_part, &mut total_xml_bytes, options)?;
         validate_xml_root(&xml, "PageContents", options.max_xml_events, &page_part)?;
         let mut parsed = parse_page(&xml, options.max_xml_events, &page_part)?;
+        if let Some(masters) = masters.as_mut() {
+            let mut needed = BTreeSet::new();
+            referenced_masters(&parsed.shapes, &mut needed);
+            masters.load(
+                &mut package,
+                &mut library,
+                needed,
+                &mut total_xml_bytes,
+                options,
+            )?;
+        }
         if page_ref.page_sheet_cells.contains_key("PageWidth") {
             parsed.width_in = page_dimension(
                 &page_ref.page_sheet_cells,
@@ -184,7 +211,8 @@ pub(crate) fn convert(
             )?;
             parsed.has_height = true;
         }
-        let mut page = render_page(parsed, index + 1, &page_ref.name, &page_ref.id);
+        let mut page =
+            render_page_with_masters(parsed, &library, index + 1, &page_ref.name, &page_ref.id);
         if page_ref.name.is_empty() {
             page.warn(format!(
                 "Visio page {} has no name; a generic title is used",
@@ -202,6 +230,133 @@ pub(crate) fn convert(
         sink.consume(page)?;
     }
     Ok(warnings)
+}
+
+const MAX_VSDX_MASTERS: usize = 10_000;
+
+/// The masters part of a package and the masters it lists, read on demand:
+/// only masters that a page actually uses are parsed.
+struct MasterSource {
+    part: String,
+    relationships: Relationships,
+    entries: HashMap<String, String>,
+    attempted: HashSet<String>,
+}
+
+impl MasterSource {
+    fn locate(
+        package: &mut ZipPackage<File>,
+        document_rels: &Relationships,
+        document_part: &str,
+        total_xml_bytes: &mut u64,
+        options: &ConvertOptions,
+    ) -> Result<Option<Self>> {
+        let Some(part) = document_rels
+            .ids_of_type("masters")
+            .find_map(|(id, _)| document_rels.target(id, document_part))
+            .or_else(|| {
+                package
+                    .contains("visio/masters/masters.xml")
+                    .then(|| "visio/masters/masters.xml".into())
+            })
+        else {
+            return Ok(None);
+        };
+        if !package.contains(&part) {
+            return Ok(None);
+        }
+        let xml = read_xml_part(package, &part, total_xml_bytes, options)?;
+        validate_xml_root(&xml, "Masters", options.max_xml_events, &part)?;
+        let entries = parse_master_entries(&xml, options.max_xml_events)?;
+        let (relationships, relationship_bytes) =
+            package.relationships_with_size(&part, options.max_xml_events, MAX_VSDX_PART_BYTES)?;
+        add_xml_bytes(total_xml_bytes, relationship_bytes, options)?;
+        Ok(Some(Self {
+            part,
+            relationships,
+            entries,
+            attempted: HashSet::new(),
+        }))
+    }
+
+    fn load(
+        &mut self,
+        package: &mut ZipPackage<File>,
+        library: &mut MasterLibrary,
+        needed: BTreeSet<String>,
+        total_xml_bytes: &mut u64,
+        options: &ConvertOptions,
+    ) -> Result<()> {
+        for id in needed {
+            if !self.attempted.insert(id.clone()) {
+                continue;
+            }
+            let Some(target) = self
+                .entries
+                .get(&id)
+                .and_then(|relationship| self.relationships.target(relationship, &self.part))
+            else {
+                continue;
+            };
+            if !package.contains(&target) {
+                continue;
+            }
+            let xml = read_xml_part(package, &target, total_xml_bytes, options)?;
+            validate_xml_root(&xml, "MasterContents", options.max_xml_events, &target)?;
+            let parsed = parse_page(&xml, options.max_xml_events, &target)?;
+            if parsed.has_foreign_data {
+                library.with_foreign_data.insert(id.clone());
+            }
+            library.masters.insert(id, parsed.shapes);
+        }
+        Ok(())
+    }
+}
+
+/// Reads `masters.xml`: each Master's ID and the relationship to its contents.
+fn parse_master_entries(xml: &[u8], max_events: usize) -> Result<HashMap<String, String>> {
+    let mut reader = Reader::from_reader(xml);
+    reader.config_mut().trim_text(true);
+    let mut buffer = Vec::new();
+    let mut events = 0usize;
+    let mut entries = HashMap::new();
+    let mut current: Option<String> = None;
+    loop {
+        events += 1;
+        if events > max_events {
+            return Err(Error::LimitExceeded(format!(
+                "Visio masters part exceeds {max_events} XML events"
+            )));
+        }
+        match reader.read_event_into(&mut buffer)? {
+            Event::Start(start) if local_name(start.name().as_ref()) == b"Master" => {
+                current = attribute(&start, b"ID");
+            }
+            Event::Start(start) | Event::Empty(start)
+                if local_name(start.name().as_ref()) == b"Rel" =>
+            {
+                if let (Some(id), Some(relationship)) = (current.clone(), attribute(&start, b"id"))
+                {
+                    if entries.len() >= MAX_VSDX_MASTERS {
+                        return Err(Error::LimitExceeded(format!(
+                            "Visio masters part lists more than {MAX_VSDX_MASTERS} masters"
+                        )));
+                    }
+                    entries.insert(id, relationship);
+                }
+            }
+            Event::End(end) if local_name(end.name().as_ref()) == b"Master" => current = None,
+            Event::DocType(_) => {
+                return Err(Error::InvalidInput(
+                    "Visio masters part contains a document type declaration".into(),
+                ));
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+        buffer.clear();
+    }
+    Ok(entries)
 }
 
 fn read_xml_part(
@@ -397,12 +552,7 @@ pub(crate) fn parse_page(xml: &[u8], max_events: usize, part: &str) -> Result<Pa
     let mut stack = Vec::<String>::new();
     let mut events = 0usize;
     let mut page_cells = HashMap::<String, String>::new();
-    let mut active_section: Option<String> = None;
-    let mut active_row: Option<GeometryRow> = None;
-    let mut active_shape: Option<VisioShape> = None;
-    let mut shapes = Vec::new();
-    let mut text_depth: Option<usize> = None;
-    let mut text_bytes = 0usize;
+    let mut parser = ShapeParser::default();
     let mut has_foreign_data = false;
 
     loop {
@@ -419,63 +569,7 @@ pub(crate) fn parse_page(xml: &[u8], max_events: usize, part: &str) -> Result<Pa
                 if name == "ForeignData" || name == "Foreign" {
                     has_foreign_data = true;
                 }
-                let enclosing_shapes = stack
-                    .iter()
-                    .filter(|parent| parent.as_str() == "Shape")
-                    .count();
-                if enclosing_shapes > 1 {
-                    stack.push(name);
-                    if stack.len() > MAX_VSDX_DEPTH {
-                        return Err(Error::LimitExceeded(format!(
-                            "Visio page {part} exceeds XML nesting limit {MAX_VSDX_DEPTH}"
-                        )));
-                    }
-                    buffer.clear();
-                    continue;
-                }
-                if name == "Shape" {
-                    if enclosing_shapes == 1 {
-                        if let Some(shape) = active_shape.as_mut() {
-                            shape.has_nested_shapes = true;
-                        }
-                        stack.push(name);
-                        buffer.clear();
-                        continue;
-                    } else {
-                        if shapes.len() >= MAX_VSDX_SHAPES_PER_PAGE {
-                            return Err(Error::LimitExceeded(format!(
-                                "Visio page {part} exceeds {MAX_VSDX_SHAPES_PER_PAGE} top-level shapes"
-                            )));
-                        }
-                        active_shape = Some(shape_from_start(&start)?);
-                    }
-                } else if name == "Section" {
-                    active_section = attribute(&start, b"N");
-                } else if name == "Row"
-                    && enclosing_shapes == 1
-                    && active_section.as_deref() == Some("Geometry")
-                {
-                    active_row = Some(GeometryRow {
-                        kind: attribute(&start, b"T").unwrap_or_default(),
-                        deleted: attribute(&start, b"Del").is_some_and(|value| value == "1"),
-                        ..GeometryRow::default()
-                    });
-                } else if name == "Text"
-                    && active_shape.is_some()
-                    && stack.iter().filter(|item| *item == "Shape").count() == 1
-                {
-                    text_depth = Some(stack.len() + 1);
-                }
-                if name == "Cell" {
-                    capture_cell(
-                        &start,
-                        &mut active_shape,
-                        active_section.as_deref(),
-                        active_row.as_mut(),
-                        &mut page_cells,
-                        &stack,
-                    );
-                }
+                parser.start(&name, &start, &stack, &mut page_cells, part)?;
                 stack.push(name);
                 if stack.len() > MAX_VSDX_DEPTH {
                     return Err(Error::LimitExceeded(format!(
@@ -484,100 +578,32 @@ pub(crate) fn parse_page(xml: &[u8], max_events: usize, part: &str) -> Result<Pa
                 }
             }
             Event::Empty(start) => {
-                let name = local_name(start.name().as_ref()).to_vec();
-                if name.as_slice() == b"ForeignData" || name.as_slice() == b"Foreign" {
+                let name = String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
+                if name == "ForeignData" || name == "Foreign" {
                     has_foreign_data = true;
                 }
-                if name.as_slice() == b"Shape" {
-                    if stack.iter().any(|parent| parent == "Shape") {
-                        if let Some(shape) = active_shape.as_mut() {
-                            shape.has_nested_shapes = true;
-                        }
-                    } else {
-                        if shapes.len() >= MAX_VSDX_SHAPES_PER_PAGE {
-                            return Err(Error::LimitExceeded(format!(
-                                "Visio page {part} exceeds {MAX_VSDX_SHAPES_PER_PAGE} top-level shapes"
-                            )));
-                        }
-                        shapes.push(shape_from_start(&start)?);
-                    }
-                } else if name.as_slice() == b"Cell" {
-                    capture_cell(
-                        &start,
-                        &mut active_shape,
-                        active_section.as_deref(),
-                        active_row.as_mut(),
-                        &mut page_cells,
-                        &stack,
-                    );
-                }
+                parser.start(&name, &start, &stack, &mut page_cells, part)?;
+                parser.end(&name);
             }
-            Event::Text(text) if text_depth.is_some() => {
+            Event::Text(text) if parser.in_text() => {
                 let decoded = text.decode().map_err(|error| {
                     Error::InvalidInput(format!("invalid Visio text in {part}: {error}"))
                 })?;
-                text_bytes = text_bytes.saturating_add(decoded.len());
-                if text_bytes > MAX_VSDX_TEXT_BYTES {
-                    return Err(Error::LimitExceeded(format!(
-                        "Visio page {part} text exceeds {MAX_VSDX_TEXT_BYTES} bytes"
-                    )));
-                }
-                if let Some(shape) = active_shape.as_mut() {
-                    shape.text.push_str(&decoded);
-                }
+                parser.push_text(&decoded, part)?;
             }
-            Event::CData(text) if text_depth.is_some() => {
+            Event::CData(text) if parser.in_text() => {
                 let decoded = text.decode().map_err(|error| {
                     Error::InvalidInput(format!("invalid Visio CDATA in {part}: {error}"))
                 })?;
-                text_bytes = text_bytes.saturating_add(decoded.len());
-                if text_bytes > MAX_VSDX_TEXT_BYTES {
-                    return Err(Error::LimitExceeded(format!(
-                        "Visio page {part} text exceeds {MAX_VSDX_TEXT_BYTES} bytes"
-                    )));
-                }
-                if let Some(shape) = active_shape.as_mut() {
-                    shape.text.push_str(&decoded);
-                }
+                parser.push_text(&decoded, part)?;
             }
-            Event::GeneralRef(reference) if text_depth.is_some() => {
+            Event::GeneralRef(reference) if parser.in_text() => {
                 let decoded = decode_xml_reference(&reference, "Visio shape text")?;
-                text_bytes = text_bytes.saturating_add(decoded.len());
-                if text_bytes > MAX_VSDX_TEXT_BYTES {
-                    return Err(Error::LimitExceeded(format!(
-                        "Visio page {part} text exceeds {MAX_VSDX_TEXT_BYTES} bytes"
-                    )));
-                }
-                if let Some(shape) = active_shape.as_mut() {
-                    shape.text.push_str(&decoded);
-                }
+                parser.push_text(&decoded, part)?;
             }
             Event::End(end) => {
-                let name = local_name(end.name().as_ref()).to_vec();
-                let nested_shape = stack.iter().filter(|item| item.as_str() == "Shape").count() > 1;
-                if nested_shape {
-                    stack.pop();
-                    buffer.clear();
-                    continue;
-                }
-                if name.as_slice() == b"Text" {
-                    text_depth = None;
-                } else if name.as_slice() == b"Row" {
-                    if let Some(row) = active_row.take()
-                        && !row.deleted
-                        && let Some(shape) = active_shape.as_mut()
-                    {
-                        shape.geometry.push(row);
-                    }
-                } else if name.as_slice() == b"Section" {
-                    active_section = None;
-                } else if name.as_slice() == b"Shape"
-                    && !stack.iter().rev().skip(1).any(|item| item == "Shape")
-                    && let Some(mut shape) = active_shape.take()
-                {
-                    shape.text = shape.text.trim().to_owned();
-                    shapes.push(shape);
-                }
+                let name = String::from_utf8_lossy(local_name(end.name().as_ref())).into_owned();
+                parser.end(&name);
                 stack.pop();
             }
             Event::DocType(_) => {
@@ -590,7 +616,7 @@ pub(crate) fn parse_page(xml: &[u8], max_events: usize, part: &str) -> Result<Pa
         }
         buffer.clear();
     }
-    if active_shape.is_some() || active_row.is_some() {
+    if !parser.open.is_empty() || parser.row.is_some() {
         return Err(Error::InvalidInput(format!(
             "Visio page part {part} ended inside a shape or geometry row"
         )));
@@ -602,9 +628,172 @@ pub(crate) fn parse_page(xml: &[u8], max_events: usize, part: &str) -> Result<Pa
         height_in,
         has_width: page_cells.contains_key("PageWidth"),
         has_height: page_cells.contains_key("PageHeight"),
-        shapes,
+        shapes: parser.shapes,
         has_foreign_data,
     })
+}
+
+/// Builds the shape tree of one page or master. Shapes nest inside groups;
+/// cells, geometry and text always belong to the innermost open shape.
+#[derive(Default)]
+struct ShapeParser {
+    open: Vec<VisioShape>,
+    shapes: Vec<VisioShape>,
+    shape_count: usize,
+    section: Option<String>,
+    geometry: Option<GeometrySection>,
+    row: Option<GeometryRow>,
+    in_text: bool,
+    text_bytes: usize,
+}
+
+impl ShapeParser {
+    fn in_text(&self) -> bool {
+        self.in_text && !self.open.is_empty()
+    }
+
+    fn start(
+        &mut self,
+        name: &str,
+        start: &BytesStart<'_>,
+        stack: &[String],
+        page_cells: &mut HashMap<String, String>,
+        part: &str,
+    ) -> Result<()> {
+        let deleted = attribute(start, b"Del").is_some_and(|value| value == "1");
+        match name {
+            "Shape" => {
+                if self.shape_count >= MAX_VSDX_SHAPES_PER_PAGE {
+                    return Err(Error::LimitExceeded(format!(
+                        "Visio page {part} exceeds {MAX_VSDX_SHAPES_PER_PAGE} shapes"
+                    )));
+                }
+                self.shape_count += 1;
+                self.open.push(shape_from_start(start)?);
+                self.section = None;
+                self.geometry = None;
+                self.row = None;
+            }
+            "Section" if !self.open.is_empty() => {
+                let section = attribute(start, b"N");
+                if section.as_deref() == Some("Geometry") {
+                    self.geometry = Some(GeometrySection {
+                        ix: attribute(start, b"IX"),
+                        deleted,
+                        ..GeometrySection::default()
+                    });
+                }
+                self.section = section;
+            }
+            "Row" if self.geometry.is_some() => {
+                self.row = Some(GeometryRow {
+                    ix: attribute(start, b"IX"),
+                    kind: attribute(start, b"T").unwrap_or_default(),
+                    deleted,
+                    ..GeometryRow::default()
+                });
+            }
+            "Text" if stack.last().is_some_and(|parent| parent == "Shape") => {
+                if let Some(shape) = self.open.last_mut() {
+                    shape.has_text = true;
+                    self.in_text = true;
+                }
+            }
+            "Cell" => self.cell(start, stack, page_cells),
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn cell(
+        &mut self,
+        cell: &BytesStart<'_>,
+        stack: &[String],
+        page_cells: &mut HashMap<String, String>,
+    ) {
+        let Some(name) = attribute(cell, b"N") else {
+            return;
+        };
+        if let Some(row) = self.row.as_mut() {
+            let Some(raw) = attribute(cell, b"V").or_else(|| attribute(cell, b"F")) else {
+                return;
+            };
+            match raw.parse::<f64>() {
+                Ok(value) => {
+                    row.values.insert(name, value);
+                }
+                Err(_) => {
+                    row.values.insert(name.clone(), f64::NAN);
+                    row.formulas.insert(name, raw);
+                }
+            }
+            return;
+        }
+        let Some(value) = attribute(cell, b"V") else {
+            return;
+        };
+        if let Some(section) = self.geometry.as_mut() {
+            section
+                .cells
+                .insert(name, value.parse::<f64>().unwrap_or(f64::NAN));
+        } else if let Some(shape) = self.open.last_mut() {
+            match self.section.as_deref() {
+                Some("Character") => {
+                    shape.character_cells.entry(name).or_insert(value);
+                }
+                None => {
+                    shape.cells.entry(name).or_insert(value);
+                }
+                Some(_) => {}
+            }
+        } else if stack.iter().any(|name| name == "PageSheet") {
+            page_cells.insert(name, value);
+        }
+    }
+
+    fn end(&mut self, name: &str) {
+        match name {
+            "Text" => self.in_text = false,
+            "Row" => {
+                if let (Some(row), Some(section)) = (self.row.take(), self.geometry.as_mut()) {
+                    section.rows.push(row);
+                }
+            }
+            "Section" => {
+                if let (Some(section), Some(shape)) = (self.geometry.take(), self.open.last_mut()) {
+                    shape.geometry.push(section);
+                }
+                self.section = None;
+            }
+            "Shape" => {
+                self.section = None;
+                self.geometry = None;
+                self.row = None;
+                self.in_text = false;
+                if let Some(mut shape) = self.open.pop() {
+                    shape.text = shape.text.trim().to_owned();
+                    match self.open.last_mut() {
+                        Some(parent) => parent.children.push(shape),
+                        None => self.shapes.push(shape),
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn push_text(&mut self, text: &str, part: &str) -> Result<()> {
+        self.text_bytes = self.text_bytes.saturating_add(text.len());
+        if self.text_bytes > MAX_VSDX_TEXT_BYTES {
+            return Err(Error::LimitExceeded(format!(
+                "Visio page {part} text exceeds {MAX_VSDX_TEXT_BYTES} bytes"
+            )));
+        }
+        if let Some(shape) = self.open.last_mut() {
+            shape.text.push_str(text);
+        }
+        Ok(())
+    }
 }
 
 fn shape_from_start(start: &BytesStart<'_>) -> Result<VisioShape> {
@@ -618,40 +807,211 @@ fn shape_from_start(start: &BytesStart<'_>) -> Result<VisioShape> {
             .or_else(|| attribute(start, b"Name"))
             .unwrap_or_default(),
         shape_type: attribute(start, b"Type").unwrap_or_default(),
-        master: attribute(start, b"Master"),
+        master: attribute(start, b"Master").filter(|value| !value.is_empty()),
+        master_shape: attribute(start, b"MasterShape").filter(|value| !value.is_empty()),
         ..VisioShape::default()
     })
 }
 
-fn capture_cell(
-    cell: &BytesStart<'_>,
-    active_shape: &mut Option<VisioShape>,
-    active_section: Option<&str>,
-    active_row: Option<&mut GeometryRow>,
-    page_cells: &mut HashMap<String, String>,
-    stack: &[String],
-) {
-    if stack.iter().filter(|name| name.as_str() == "Shape").count() > 1 {
-        return;
-    }
-    let Some(name) = attribute(cell, b"N") else {
-        return;
-    };
-    let Some(value) = attribute(cell, b"V") else {
-        return;
-    };
-    if let Some(row) = active_row {
-        row.values
-            .insert(name, value.parse::<f64>().unwrap_or(f64::NAN));
-    } else if let Some(shape) = active_shape.as_mut() {
-        if active_section == Some("Character") {
-            shape.character_cells.entry(name).or_insert(value);
-        } else if active_section.is_none() {
-            shape.cells.entry(name).or_insert(value);
+/// Lists the master IDs that shapes refer to, nested shapes included.
+fn referenced_masters(shapes: &[VisioShape], found: &mut BTreeSet<String>) {
+    for shape in shapes {
+        if let Some(master) = &shape.master {
+            found.insert(master.clone());
         }
-    } else if stack.iter().any(|name| name == "PageSheet") {
-        page_cells.insert(name, value);
+        referenced_masters(&shape.children, found);
     }
+}
+
+fn find_shape<'a>(shapes: &'a [VisioShape], id: &str) -> Option<&'a VisioShape> {
+    shapes.iter().find_map(|shape| {
+        if shape.id == id {
+            Some(shape)
+        } else {
+            find_shape(&shape.children, id)
+        }
+    })
+}
+
+/// Applies a shape's master: cells, geometry rows and text the instance does
+/// not set itself come from the master shape. Returns `true` as the second
+/// value when the shape names a master the file does not provide.
+/// Largest number of cells, geometry rows and shapes one page may copy from
+/// its masters. A small master placed a hundred thousand times stays well
+/// inside it; a huge master placed as often does not.
+const MAX_VSDX_INHERITED_ITEMS: usize = 20_000_000;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Resolution {
+    /// The shape has no master, or its master was applied.
+    Applied,
+    /// The shape names a master or master shape the file does not include.
+    Missing,
+    /// Applying the master would pass the page's inheritance budget.
+    OverBudget,
+}
+
+fn shape_weight(shape: &VisioShape) -> usize {
+    1 + shape.cells.len()
+        + shape.character_cells.len()
+        + shape.text.len() / 64
+        + shape
+            .geometry
+            .iter()
+            .map(|section| 1 + section.cells.len() + section.rows.len())
+            .sum::<usize>()
+        + shape.children.iter().map(shape_weight).sum::<usize>()
+}
+
+fn take_budget(budget: &mut usize, weight: usize) -> bool {
+    match budget.checked_sub(weight) {
+        Some(rest) => {
+            *budget = rest;
+            true
+        }
+        None => false,
+    }
+}
+
+fn resolve_master(
+    mut shape: VisioShape,
+    library: &MasterLibrary,
+    inherited: Option<&str>,
+    budget: &mut usize,
+) -> (VisioShape, Resolution) {
+    let Some(master_id) = shape
+        .master
+        .clone()
+        .or_else(|| inherited.map(str::to_owned))
+    else {
+        return (shape, Resolution::Applied);
+    };
+    let Some(master_shapes) = library.masters.get(&master_id) else {
+        let refers = shape.master.is_some() || shape.master_shape.is_some();
+        let resolution = if refers {
+            Resolution::Missing
+        } else {
+            Resolution::Applied
+        };
+        return (shape, resolution);
+    };
+    let base = match shape.master_shape.as_deref() {
+        Some(id) => find_shape(master_shapes, id),
+        None if shape.master.is_some() => match master_shapes.as_slice() {
+            [single] => Some(single),
+            many => {
+                // A master made of several shapes is placed as a group.
+                if shape.children.is_empty() {
+                    if !take_budget(budget, many.iter().map(shape_weight).sum()) {
+                        return (shape, Resolution::OverBudget);
+                    }
+                    shape.children = many.to_vec();
+                }
+                return (shape, Resolution::Applied);
+            }
+        },
+        None => return (shape, Resolution::Applied),
+    };
+    match base {
+        Some(base) if take_budget(budget, shape_weight(base)) => {
+            (inherit(shape, base), Resolution::Applied)
+        }
+        Some(_) => (shape, Resolution::OverBudget),
+        None => (shape, Resolution::Missing),
+    }
+}
+
+fn inherit(mut shape: VisioShape, base: &VisioShape) -> VisioShape {
+    for (name, value) in &base.cells {
+        shape
+            .cells
+            .entry(name.clone())
+            .or_insert_with(|| value.clone());
+    }
+    for (name, value) in &base.character_cells {
+        shape
+            .character_cells
+            .entry(name.clone())
+            .or_insert_with(|| value.clone());
+    }
+    shape.geometry = merge_geometry(&base.geometry, std::mem::take(&mut shape.geometry));
+    if !shape.has_text {
+        shape.text = base.text.clone();
+        shape.has_text = base.has_text;
+    }
+    if shape.children.is_empty() {
+        shape.children = base.children.clone();
+    }
+    if shape.name.is_empty() {
+        shape.name = base.name.clone();
+    }
+    if shape.shape_type.is_empty() {
+        shape.shape_type = base.shape_type.clone();
+    }
+    shape
+}
+
+/// Overlays an instance's Geometry sections on its master's, section by
+/// section and row by row (matched by IX), honouring deleted rows and sections.
+fn merge_geometry(base: &[GeometrySection], own: Vec<GeometrySection>) -> Vec<GeometrySection> {
+    let mut merged = base.to_vec();
+    for section in own {
+        let position = section.ix.as_ref().and_then(|ix| {
+            merged
+                .iter()
+                .position(|candidate| candidate.ix.as_ref() == Some(ix))
+        });
+        let Some(position) = position else {
+            merged.push(section);
+            continue;
+        };
+        let target = &mut merged[position];
+        if section.deleted {
+            target.deleted = true;
+            continue;
+        }
+        target.cells.extend(section.cells);
+        for row in section.rows {
+            let row_position = row.ix.as_ref().and_then(|ix| {
+                target
+                    .rows
+                    .iter()
+                    .position(|candidate| candidate.ix.as_ref() == Some(ix))
+            });
+            match row_position {
+                Some(index) => {
+                    let existing = &mut target.rows[index];
+                    if row.deleted {
+                        existing.deleted = true;
+                        continue;
+                    }
+                    if !row.kind.is_empty() {
+                        existing.kind = row.kind;
+                    }
+                    for name in row.values.keys() {
+                        existing.formulas.remove(name);
+                    }
+                    existing.values.extend(row.values);
+                    existing.formulas.extend(row.formulas);
+                }
+                None => target.rows.push(row),
+            }
+        }
+        let indices = target
+            .rows
+            .iter()
+            .map(|row| row.ix.as_deref().and_then(|ix| ix.parse::<u32>().ok()))
+            .collect::<Option<Vec<_>>>();
+        if let Some(indices) = indices {
+            let mut ordered = indices
+                .into_iter()
+                .zip(target.rows.drain(..))
+                .collect::<Vec<_>>();
+            ordered.sort_by_key(|(index, _)| *index);
+            target.rows = ordered.into_iter().map(|(_, row)| row).collect();
+        }
+    }
+    merged
 }
 
 fn page_dimension(
@@ -677,6 +1037,30 @@ fn page_dimension(
 }
 
 pub(crate) fn render_page(parsed: ParsedPage, number: usize, name: &str, page_id: &str) -> Page {
+    render_page_with_masters(parsed, &MasterLibrary::default(), number, name, page_id)
+}
+
+struct RenderContext<'a> {
+    page: Page,
+    library: &'a MasterLibrary,
+    text_lines: usize,
+    foreign_warned: bool,
+    inheritance_budget: usize,
+}
+
+impl RenderContext<'_> {
+    fn warn(&mut self, warning: String) {
+        self.page.warn(warning);
+    }
+}
+
+pub(crate) fn render_page_with_masters(
+    parsed: ParsedPage,
+    library: &MasterLibrary,
+    number: usize,
+    name: &str,
+    page_id: &str,
+) -> Page {
     let mut page = Page::new(
         number,
         parsed.width_in * 72.0,
@@ -693,175 +1077,317 @@ pub(crate) fn render_page(parsed: ParsedPage, number: usize, name: &str, page_id
         page.warn("Visio page dimensions are missing; an 8.5 × 11 inch fallback is used for missing values");
     }
     if parsed.has_foreign_data {
-        page.warn("Visio foreign objects and embedded picture data are not rendered");
+        page.warn(FOREIGN_DATA_WARNING);
     }
-
-    let mut total_text_lines = 0usize;
+    let mut context = RenderContext {
+        page,
+        library,
+        text_lines: 0,
+        foreign_warned: parsed.has_foreign_data,
+        inheritance_budget: MAX_VSDX_INHERITED_ITEMS,
+    };
+    let page_transform = [72.0, 0.0, 0.0, -72.0, 0.0, parsed.height_in * 72.0];
     for shape in parsed.shapes {
-        if cell_number(&shape.cells, "NoShow", 0.0) != 0.0 {
-            continue;
+        render_shape(&mut context, shape, page_transform, 0.0, None);
+    }
+    context.page
+}
+
+const FOREIGN_DATA_WARNING: &str =
+    "Visio foreign objects and embedded picture data are not rendered";
+
+fn render_shape(
+    context: &mut RenderContext<'_>,
+    shape: VisioShape,
+    parent: [f64; 6],
+    parent_angle: f64,
+    inherited_master: Option<&str>,
+) {
+    let effective_master = shape
+        .master
+        .clone()
+        .or_else(|| inherited_master.map(str::to_owned));
+    if !context.foreign_warned
+        && shape
+            .master
+            .as_ref()
+            .is_some_and(|master| context.library.with_foreign_data.contains(master))
+    {
+        context.foreign_warned = true;
+        context.warn(FOREIGN_DATA_WARNING.into());
+    }
+    let (mut shape, resolution) = resolve_master(
+        shape,
+        context.library,
+        inherited_master,
+        &mut context.inheritance_budget,
+    );
+    if cell_number(&shape.cells, "NoShow", 0.0) != 0.0 {
+        return;
+    }
+    match resolution {
+        Resolution::Applied => {}
+        Resolution::Missing => context.warn(format!(
+            "Visio shape '{}' uses a master that the file does not include; only its own ShapeSheet data is drawn",
+            shape.name
+        )),
+        Resolution::OverBudget => context.warn(format!(
+            "Visio page copies more than {MAX_VSDX_INHERITED_ITEMS} cells and rows from its masters; the shapes past that are drawn from their own ShapeSheet data"
+        )),
+    }
+    if line_endpoints(&shape.cells).is_some() {
+        render_connector(context, shape, parent, parent_angle);
+        return;
+    }
+    let width = cell_number(&shape.cells, "Width", 0.0);
+    let height = cell_number(&shape.cells, "Height", 0.0);
+    let angle = cell_number(&shape.cells, "Angle", 0.0);
+    let Some(local) = local_transform_from_cells(&shape.cells, width, height) else {
+        context.warn(format!(
+            "Visio shape '{}' has invalid or out-of-range position cells and was skipped",
+            shape.name
+        ));
+        return;
+    };
+    let transform = compose(parent, local);
+    let children = std::mem::take(&mut shape.children);
+    let is_group = !children.is_empty() || shape.shape_type.eq_ignore_ascii_case("Group");
+
+    let mut notes = GeometryNotes::default();
+    let mut paths = section_paths(&shape.geometry, width, height, &mut notes);
+    if paths.is_empty() && !is_group {
+        match fallback_shape_path(&shape.name, width, height) {
+            Some(d) => paths.push(SectionPath {
+                d,
+                no_fill: false,
+                no_line: false,
+                start: None,
+                end: None,
+            }),
+            None => {
+                context.warn(format!(
+                    "Visio shape '{}' has no supported geometry and was skipped",
+                    shape.name
+                ));
+                return;
+            }
         }
-        if let Some(path_data) = one_dimensional_path(&shape.cells) {
-            let transform = [72.0, 0.0, 0.0, -72.0, 0.0, parsed.height_in * 72.0];
-            let meta = SourceMeta {
-                kind: "visio-connector".into(),
-                source_id: shape.id.clone(),
-                semantic_role: "office:visio-connector".into(),
-                ..SourceMeta::default()
-            };
-            page.nodes.push(Node::Path {
-                id: format!("visio-shape-{}", safe_id(&shape.id)),
-                d: path_data,
-                fill_rule: "nonzero".into(),
-                fill: Paint::None,
-                stroke: line_stroke(&shape.cells),
-                transform,
-                clip_id: None,
-                meta: meta.clone(),
-            });
-            if cell_number(&shape.cells, "BeginArrow", 0.0) != 0.0
-                || cell_number(&shape.cells, "EndArrow", 0.0) != 0.0
-            {
-                page.warn(format!(
-                    "Visio connector '{}' has arrowheads that are not rendered",
-                    shape.name
-                ));
-            }
-            if !shape.geometry.is_empty() {
-                page.warn(format!(
-                    "Visio connector '{}' contains route geometry; only the begin/end endpoint line is rendered",
-                    shape.name
-                ));
-            }
-            if shape.master.is_some() {
-                page.warn(format!(
-                    "Visio connector '{}' may inherit line styles from a master; only direct ShapeSheet data is rendered",
-                    shape.name
-                ));
-            }
-            if !shape.text.is_empty() {
-                let (begin_x, begin_y, end_x, end_y) = line_endpoints(&shape.cells).unwrap();
-                let font_size = cell_number(&shape.character_cells, "Size", 12.0 / 72.0);
-                let font_size = if (4.0 / 72.0..=2.0).contains(&font_size) {
-                    font_size
-                } else {
-                    12.0 / 72.0
-                };
-                let color = shape
-                    .character_cells
-                    .get("Color")
-                    .and_then(|value| parse_visio_color(value))
-                    .unwrap_or_else(|| "#1f2937".into());
-                let available_width = ((end_x - begin_x).hypot(end_y - begin_y) * 0.8).max(1.0);
-                let mut lines = wrap_visio_text(&shape.text, available_width, font_size);
-                let remaining_lines = MAX_VSDX_TEXT_LINES.saturating_sub(total_text_lines);
-                if lines.len() > remaining_lines {
-                    page.warn(format!(
-                        "Visio connector '{}' text lines were truncated at the page limit of {MAX_VSDX_TEXT_LINES}",
-                        shape.name
-                    ));
-                    lines.truncate(remaining_lines);
-                }
-                let rendered_line_count = lines.len();
-                let line_height = font_size * 1.2;
-                let center_y = (begin_y + end_y) / 2.0;
-                let start_offset = (lines.len().saturating_sub(1) as f64) * line_height / 2.0;
-                for (line_index, line) in lines.into_iter().enumerate() {
-                    let baseline = center_y + start_offset
-                        - line_index as f64 * line_height
-                        - font_size * 0.35;
-                    page.nodes.push(Node::Text {
-                        id: format!("visio-text-{}-{line_index}", safe_id(&shape.id)),
-                        x: 0.0,
-                        y: 0.0,
-                        runs: vec![TextRun {
-                            text: line,
-                            font_family: "Arial, 'Hiragino Sans', 'Yu Gothic', sans-serif".into(),
-                            font_size,
-                            fill: Paint::solid(color.clone()),
-                            ..TextRun::default()
-                        }],
-                        anchor: TextAnchor::Middle,
-                        transform: page_text_transform(
-                            parsed.height_in,
-                            (begin_x + end_x) / 2.0,
-                            baseline,
-                        ),
-                        opacity: 1.0,
-                        stroke: Stroke::default(),
-                        clip_id: None,
-                        meta: meta.clone(),
-                    });
-                }
-                total_text_lines = total_text_lines.saturating_add(rendered_line_count);
-            }
-            continue;
-        }
-        let width = cell_number(&shape.cells, "Width", 0.0);
-        let height = cell_number(&shape.cells, "Height", 0.0);
-        let pin_x = cell_number(&shape.cells, "PinX", 0.0);
-        let pin_y = cell_number(&shape.cells, "PinY", 0.0);
-        let loc_pin_x = cell_number(&shape.cells, "LocPinX", width / 2.0);
-        let loc_pin_y = cell_number(&shape.cells, "LocPinY", height / 2.0);
-        let angle = cell_number(&shape.cells, "Angle", 0.0);
-        let Some(transform) = shape_transform(
-            parsed.height_in,
-            (pin_x, pin_y),
-            (loc_pin_x, loc_pin_y),
-            angle,
-            (
-                cell_number(&shape.cells, "FlipX", 0.0) != 0.0,
-                cell_number(&shape.cells, "FlipY", 0.0) != 0.0,
+    }
+    report_geometry_notes(context, &shape.name, notes);
+    let meta = SourceMeta {
+        kind: "visio-shape".into(),
+        source_id: shape.id.clone(),
+        semantic_role: "office:visio-shape".into(),
+        ..SourceMeta::default()
+    };
+    let stroke = line_stroke(&shape.cells);
+    push_paths(
+        context,
+        &shape.id,
+        &paths,
+        fill_paint(&shape.cells),
+        &stroke,
+        transform,
+        &meta,
+    );
+    push_arrowheads(context, &shape, &paths, &stroke, transform, &meta);
+
+    let total_angle = parent_angle + angle;
+    for child in children {
+        render_shape(
+            context,
+            child,
+            transform,
+            total_angle,
+            effective_master.as_deref(),
+        );
+    }
+    if !shape.text.is_empty() {
+        render_shape_text(
+            context,
+            &shape,
+            transform,
+            total_angle,
+            width,
+            height,
+            &meta,
+        );
+    }
+}
+
+fn render_connector(
+    context: &mut RenderContext<'_>,
+    shape: VisioShape,
+    parent: [f64; 6],
+    parent_angle: f64,
+) {
+    let (begin_x, begin_y, end_x, end_y) =
+        line_endpoints(&shape.cells).expect("connectors have endpoints");
+    let meta = SourceMeta {
+        kind: "visio-connector".into(),
+        source_id: shape.id.clone(),
+        semantic_role: "office:visio-connector".into(),
+        ..SourceMeta::default()
+    };
+    let width = cell_number(&shape.cells, "Width", 0.0);
+    let height = cell_number(&shape.cells, "Height", 0.0);
+    // A routed connector draws its own geometry in its local coordinates; one
+    // without geometry, or without a position, is the line between its ends.
+    let mut notes = GeometryNotes::default();
+    let routed = (shape.cells.contains_key("PinX") && shape.cells.contains_key("PinY"))
+        .then(|| local_transform_from_cells(&shape.cells, width, height))
+        .flatten()
+        .and_then(|local| {
+            let paths = section_paths(&shape.geometry, width, height, &mut notes);
+            (!paths.is_empty()).then(|| (compose(parent, local), paths))
+        });
+    let (transform, paths) = routed.unwrap_or_else(|| {
+        let direction = {
+            let (dx, dy) = (end_x - begin_x, end_y - begin_y);
+            let length = dx.hypot(dy);
+            (length > 1e-12).then(|| (dx / length, dy / length))
+        };
+        (
+            parent,
+            vec![SectionPath {
+                d: one_dimensional_path(&shape.cells).expect("connectors have endpoints"),
+                no_fill: true,
+                no_line: false,
+                start: direction.map(|direction| ((begin_x, begin_y), direction)),
+                end: direction.map(|direction| ((end_x, end_y), direction)),
+            }],
+        )
+    });
+    report_geometry_notes(context, &shape.name, notes);
+    let stroke = line_stroke(&shape.cells);
+    push_paths(
+        context,
+        &shape.id,
+        &paths,
+        Paint::None,
+        &stroke,
+        transform,
+        &meta,
+    );
+    push_arrowheads(context, &shape, &paths, &stroke, transform, &meta);
+
+    if shape.text.is_empty() {
+        return;
+    }
+    let font_size = cell_number(&shape.character_cells, "Size", 12.0 / 72.0);
+    let font_size = if (4.0 / 72.0..=2.0).contains(&font_size) {
+        font_size
+    } else {
+        12.0 / 72.0
+    };
+    let color = shape
+        .character_cells
+        .get("Color")
+        .and_then(|value| parse_visio_color(value))
+        .unwrap_or_else(|| "#1f2937".into());
+    let available_width = ((end_x - begin_x).hypot(end_y - begin_y) * 0.8).max(1.0);
+    let mut lines = wrap_visio_text(&shape.text, available_width, font_size);
+    let remaining_lines = MAX_VSDX_TEXT_LINES.saturating_sub(context.text_lines);
+    if lines.len() > remaining_lines {
+        context.warn(format!(
+            "Visio connector '{}' text lines were truncated at the page limit of {MAX_VSDX_TEXT_LINES}",
+            shape.name
+        ));
+        lines.truncate(remaining_lines);
+    }
+    context.text_lines = context.text_lines.saturating_add(lines.len());
+    let line_height = font_size * 1.2;
+    let center_y = (begin_y + end_y) / 2.0;
+    let start_offset = (lines.len().saturating_sub(1) as f64) * line_height / 2.0;
+    for (line_index, line) in lines.into_iter().enumerate() {
+        let baseline = center_y + start_offset - line_index as f64 * line_height - font_size * 0.35;
+        context.page.nodes.push(Node::Text {
+            id: format!("visio-text-{}-{line_index}", safe_id(&shape.id)),
+            x: 0.0,
+            y: 0.0,
+            runs: vec![TextRun {
+                text: line,
+                font_family: VISIO_FONT_FAMILY.into(),
+                font_size,
+                fill: Paint::solid(color.clone()),
+                ..TextRun::default()
+            }],
+            anchor: TextAnchor::Middle,
+            transform: shape_text_transform(
+                parent,
+                parent_angle,
+                (begin_x + end_x) / 2.0,
+                baseline,
             ),
-        ) else {
-            page.warn(format!(
-                "Visio shape '{}' has invalid or out-of-range position cells and was skipped",
-                shape.name
-            ));
-            continue;
-        };
-        if shape.has_nested_shapes || shape.shape_type.eq_ignore_ascii_case("Group") {
-            page.warn(format!(
-                "Visio group '{}' contains nested shapes that are not rendered",
-                shape.name
-            ));
-            continue;
-        }
-        if shape.master.is_some() {
-            page.warn(format!(
-                "Visio shape '{}' may inherit geometry or styles from a master; only direct ShapeSheet data is rendered",
-                shape.name
-            ));
-        }
+            opacity: 1.0,
+            stroke: Stroke::default(),
+            clip_id: None,
+            meta: meta.clone(),
+        });
+    }
+}
 
-        let mut geometry_warning = false;
-        let geometry = geometry_path(&shape.geometry, width, height, &mut geometry_warning)
-            .or_else(|| fallback_shape_path(&shape.name, width, height));
-        let Some(path_data) = geometry else {
-            page.warn(format!(
-                "Visio shape '{}' has no supported geometry and was skipped",
-                shape.name
-            ));
-            continue;
-        };
-        if geometry_warning {
-            page.warn(format!(
-                "Visio shape '{}' uses geometry rows outside the supported MoveTo/LineTo subset; unsupported rows were omitted",
-                shape.name
-            ));
-        }
+const VISIO_FONT_FAMILY: &str = "Arial, 'Hiragino Sans', 'Yu Gothic', sans-serif";
 
-        let fill = fill_paint(&shape.cells);
-        let stroke = line_stroke(&shape.cells);
-        let meta = SourceMeta {
-            kind: "visio-shape".into(),
-            source_id: shape.id.clone(),
-            semantic_role: "office:visio-shape".into(),
-            ..SourceMeta::default()
+fn report_geometry_notes(context: &mut RenderContext<'_>, name: &str, notes: GeometryNotes) {
+    if !notes.unsupported.is_empty() {
+        let rows = notes.unsupported.into_iter().collect::<Vec<_>>().join(", ");
+        context.warn(format!(
+            "Visio shape '{name}' uses geometry rows that are not drawn: {rows}"
+        ));
+    }
+    for note in notes.approximated {
+        context.warn(format!("Visio shape '{name}': {note}"));
+    }
+    if notes.invalid_rows {
+        context.warn(format!(
+            "Visio shape '{name}' has geometry rows with missing or out-of-range values; those rows were omitted"
+        ));
+    }
+}
+
+/// Writes the outlines of a shape. Sections that share their fill and line
+/// settings become one path; a section without fill (an open line inside a
+/// filled shape, say) gets a path of its own.
+fn push_paths(
+    context: &mut RenderContext<'_>,
+    shape_id: &str,
+    paths: &[SectionPath],
+    fill: Paint,
+    stroke: &Stroke,
+    transform: [f64; 6],
+    meta: &SourceMeta,
+) {
+    let mut runs: Vec<(bool, bool, String)> = Vec::new();
+    for path in paths {
+        match runs.last_mut() {
+            Some((no_fill, no_line, d)) if *no_fill == path.no_fill && *no_line == path.no_line => {
+                d.push(' ');
+                d.push_str(&path.d);
+            }
+            _ => runs.push((path.no_fill, path.no_line, path.d.clone())),
+        }
+    }
+    let mut written = 0usize;
+    for (no_fill, no_line, d) in runs {
+        let fill = if no_fill { Paint::None } else { fill.clone() };
+        let stroke = if no_line {
+            Stroke::default()
+        } else {
+            stroke.clone()
         };
-        page.nodes.push(Node::Path {
-            id: format!("visio-shape-{}", safe_id(&shape.id)),
-            d: path_data,
+        if matches!(fill, Paint::None) && matches!(stroke.paint, Paint::None) {
+            continue;
+        }
+        let id = if written == 0 {
+            format!("visio-shape-{}", safe_id(shape_id))
+        } else {
+            format!("visio-shape-{}-{written}", safe_id(shape_id))
+        };
+        written += 1;
+        context.page.nodes.push(Node::Path {
+            id,
+            d,
             fill_rule: "nonzero".into(),
             fill,
             stroke,
@@ -869,86 +1395,230 @@ pub(crate) fn render_page(parsed: ParsedPage, number: usize, name: &str, page_id
             clip_id: None,
             meta: meta.clone(),
         });
-
-        if !shape.text.is_empty() {
-            let font_size = cell_number(&shape.character_cells, "Size", 12.0 / 72.0);
-            let font_size = if font_size.is_finite() && (4.0 / 72.0..=2.0).contains(&font_size) {
-                font_size
-            } else {
-                page.warn(format!(
-                    "Visio shape '{}' has unsupported character sizing; 12-point text is used",
-                    shape.name
-                ));
-                12.0 / 72.0
-            };
-            let color = shape
-                .character_cells
-                .get("Color")
-                .and_then(|value| parse_visio_color(value))
-                .unwrap_or_else(|| "#1f2937".into());
-            let anchor = match cell_number(&shape.cells, "HorzAlign", 1.0) as i32 {
-                0 => TextAnchor::Start,
-                2 => TextAnchor::End,
-                _ => TextAnchor::Middle,
-            };
-            let left_margin =
-                cell_number(&shape.cells, "LeftMargin", 0.1).clamp(0.0, width.max(0.0));
-            let right_margin =
-                cell_number(&shape.cells, "RightMargin", 0.1).clamp(0.0, width.max(0.0));
-            let local_x = match anchor {
-                TextAnchor::Start => left_margin,
-                TextAnchor::Middle => cell_number(&shape.cells, "TxtPinX", width / 2.0),
-                TextAnchor::End => width - right_margin,
-            };
-            let available_width = cell_number(
-                &shape.cells,
-                "TxtWidth",
-                (width - left_margin - right_margin).max(0.05),
-            )
-            .clamp(0.05, MAX_COORD_IN);
-            let mut lines = wrap_visio_text(&shape.text, available_width, font_size);
-            let remaining_lines = MAX_VSDX_TEXT_LINES.saturating_sub(total_text_lines);
-            if lines.len() > remaining_lines {
-                page.warn(format!(
-                    "Visio shape '{}' text lines were truncated at the page limit of {MAX_VSDX_TEXT_LINES}",
-                    shape.name
-                ));
-                lines.truncate(remaining_lines);
-            }
-            let rendered_line_count = lines.len();
-            let line_height = font_size * 1.2;
-            let center_y = cell_number(&shape.cells, "TxtPinY", height / 2.0);
-            let start_offset = (lines.len().saturating_sub(1) as f64) * line_height / 2.0;
-            for (line_index, line) in lines.into_iter().enumerate() {
-                let local_y =
-                    center_y + start_offset - line_index as f64 * line_height - font_size * 0.35;
-                page.nodes.push(Node::Text {
-                    id: format!("visio-text-{}-{line_index}", safe_id(&shape.id)),
-                    x: 0.0,
-                    y: 0.0,
-                    runs: vec![TextRun {
-                        text: line,
-                        font_family: "Arial, 'Hiragino Sans', 'Yu Gothic', sans-serif".into(),
-                        font_size,
-                        fill: Paint::solid(color.clone()),
-                        ..TextRun::default()
-                    }],
-                    anchor,
-                    transform: shape_text_transform(transform, angle, local_x, local_y),
-                    opacity: 1.0,
-                    stroke: Stroke::default(),
-                    clip_id: None,
-                    meta: meta.clone(),
-                });
-            }
-            total_text_lines = total_text_lines.saturating_add(rendered_line_count);
-        }
     }
-    page
 }
 
-fn shape_transform(
-    page_height: f64,
+/// Arrowhead lengths in points for Visio's seven sizes, from very small to colossal.
+const ARROW_LENGTHS: [f64; 7] = [4.0, 5.5, 7.0, 9.0, 12.0, 16.0, 22.0];
+
+fn push_arrowheads(
+    context: &mut RenderContext<'_>,
+    shape: &VisioShape,
+    paths: &[SectionPath],
+    stroke: &Stroke,
+    transform: [f64; 6],
+    meta: &SourceMeta,
+) {
+    if matches!(stroke.paint, Paint::None) {
+        return;
+    }
+    let Paint::Solid { color, .. } = &stroke.paint else {
+        return;
+    };
+    let line_width = stroke.width * 72.0;
+    let ends = [
+        (
+            "BeginArrow",
+            "BeginArrowSize",
+            paths.first().and_then(|path| path.start),
+            true,
+        ),
+        (
+            "EndArrow",
+            "EndArrowSize",
+            paths.last().and_then(|path| path.end),
+            false,
+        ),
+    ];
+    let mut approximated = false;
+    for (kind_cell, size_cell, tangent, backwards) in ends {
+        let kind = cell_number(&shape.cells, kind_cell, 0.0);
+        if kind < 1.0 || !kind.is_finite() {
+            continue;
+        }
+        let Some((point, direction)) = tangent else {
+            continue;
+        };
+        let direction = if backwards {
+            (-direction.0, -direction.1)
+        } else {
+            direction
+        };
+        let tip = apply(transform, point);
+        let ahead = apply(transform, (point.0 + direction.0, point.1 + direction.1));
+        let (dx, dy) = (ahead.0 - tip.0, ahead.1 - tip.1);
+        let length = dx.hypot(dy);
+        if length <= 1e-12 {
+            continue;
+        }
+        let (ux, uy) = (dx / length, dy / length);
+        let size = cell_number(&shape.cells, size_cell, 2.0).clamp(0.0, 6.0) as usize;
+        let arrow_length = ARROW_LENGTHS[size] + line_width * 1.5;
+        let half_width = arrow_length * 0.4;
+        let back = (tip.0 - ux * arrow_length, tip.1 - uy * arrow_length);
+        let left = (back.0 - uy * half_width, back.1 + ux * half_width);
+        let right = (back.0 + uy * half_width, back.1 - ux * half_width);
+        let kind = kind as i64;
+        if !matches!(kind, 1..=5 | 13) {
+            approximated = true;
+        }
+        let open = kind == 1;
+        let d = if open {
+            format!(
+                "M {} {} L {} {} L {} {}",
+                clean_number(left.0),
+                clean_number(left.1),
+                clean_number(tip.0),
+                clean_number(tip.1),
+                clean_number(right.0),
+                clean_number(right.1)
+            )
+        } else {
+            format!(
+                "M {} {} L {} {} L {} {} Z",
+                clean_number(tip.0),
+                clean_number(tip.1),
+                clean_number(left.0),
+                clean_number(left.1),
+                clean_number(right.0),
+                clean_number(right.1)
+            )
+        };
+        let end = if backwards { "begin" } else { "end" };
+        context.page.nodes.push(Node::Path {
+            id: format!("visio-arrow-{}-{end}", safe_id(&shape.id)),
+            d,
+            fill_rule: "nonzero".into(),
+            fill: if open {
+                Paint::None
+            } else {
+                Paint::solid(color.clone())
+            },
+            stroke: Stroke {
+                paint: Paint::solid(color.clone()),
+                width: line_width.max(0.5),
+                line_cap: LineCap::Butt,
+                line_join: LineJoin::Miter,
+                miter_limit: 10.0,
+                ..Stroke::default()
+            },
+            transform: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+            clip_id: None,
+            meta: meta.clone(),
+        });
+    }
+    if approximated {
+        context.warn(format!(
+            "Visio shape '{}' uses an arrowhead style that is drawn as a filled triangle",
+            shape.name
+        ));
+    }
+}
+
+fn render_shape_text(
+    context: &mut RenderContext<'_>,
+    shape: &VisioShape,
+    transform: [f64; 6],
+    angle: f64,
+    width: f64,
+    height: f64,
+    meta: &SourceMeta,
+) {
+    let font_size = cell_number(&shape.character_cells, "Size", 12.0 / 72.0);
+    let font_size = if font_size.is_finite() && (4.0 / 72.0..=2.0).contains(&font_size) {
+        font_size
+    } else {
+        context.warn(format!(
+            "Visio shape '{}' has unsupported character sizing; 12-point text is used",
+            shape.name
+        ));
+        12.0 / 72.0
+    };
+    let color = shape
+        .character_cells
+        .get("Color")
+        .and_then(|value| parse_visio_color(value))
+        .unwrap_or_else(|| "#1f2937".into());
+    let anchor = match cell_number(&shape.cells, "HorzAlign", 1.0) as i32 {
+        0 => TextAnchor::Start,
+        2 => TextAnchor::End,
+        _ => TextAnchor::Middle,
+    };
+    let left_margin = cell_number(&shape.cells, "LeftMargin", 0.1).clamp(0.0, width.max(0.0));
+    let right_margin = cell_number(&shape.cells, "RightMargin", 0.1).clamp(0.0, width.max(0.0));
+    let local_x = match anchor {
+        TextAnchor::Start => left_margin,
+        TextAnchor::Middle => cell_number(&shape.cells, "TxtPinX", width / 2.0),
+        TextAnchor::End => width - right_margin,
+    };
+    let available_width = cell_number(
+        &shape.cells,
+        "TxtWidth",
+        (width - left_margin - right_margin).max(0.05),
+    )
+    .clamp(0.05, MAX_COORD_IN);
+    let mut lines = wrap_visio_text(&shape.text, available_width, font_size);
+    let remaining_lines = MAX_VSDX_TEXT_LINES.saturating_sub(context.text_lines);
+    if lines.len() > remaining_lines {
+        context.warn(format!(
+            "Visio shape '{}' text lines were truncated at the page limit of {MAX_VSDX_TEXT_LINES}",
+            shape.name
+        ));
+        lines.truncate(remaining_lines);
+    }
+    context.text_lines = context.text_lines.saturating_add(lines.len());
+    let line_height = font_size * 1.2;
+    let center_y = cell_number(&shape.cells, "TxtPinY", height / 2.0);
+    let start_offset = (lines.len().saturating_sub(1) as f64) * line_height / 2.0;
+    for (line_index, line) in lines.into_iter().enumerate() {
+        let local_y = center_y + start_offset - line_index as f64 * line_height - font_size * 0.35;
+        context.page.nodes.push(Node::Text {
+            id: format!("visio-text-{}-{line_index}", safe_id(&shape.id)),
+            x: 0.0,
+            y: 0.0,
+            runs: vec![TextRun {
+                text: line,
+                font_family: VISIO_FONT_FAMILY.into(),
+                font_size,
+                fill: Paint::solid(color.clone()),
+                ..TextRun::default()
+            }],
+            anchor,
+            transform: shape_text_transform(transform, angle, local_x, local_y),
+            opacity: 1.0,
+            stroke: Stroke::default(),
+            clip_id: None,
+            meta: meta.clone(),
+        });
+    }
+}
+
+fn local_transform_from_cells(
+    cells: &HashMap<String, String>,
+    width: f64,
+    height: f64,
+) -> Option<[f64; 6]> {
+    local_transform(
+        (
+            cell_number(cells, "PinX", 0.0),
+            cell_number(cells, "PinY", 0.0),
+        ),
+        (
+            cell_number(cells, "LocPinX", width / 2.0),
+            cell_number(cells, "LocPinY", height / 2.0),
+        ),
+        cell_number(cells, "Angle", 0.0),
+        (
+            cell_number(cells, "FlipX", 0.0) != 0.0,
+            cell_number(cells, "FlipY", 0.0) != 0.0,
+        ),
+    )
+}
+
+/// Maps a shape's local coordinates into its parent's: the local pin moves to
+/// the pin, after the flips and the counterclockwise rotation. Both systems
+/// have Y pointing up.
+fn local_transform(
     pin: (f64, f64),
     loc_pin: (f64, f64),
     angle: f64,
@@ -957,7 +1627,7 @@ fn shape_transform(
     let (pin_x, pin_y) = pin;
     let (loc_x, loc_y) = loc_pin;
     let (flip_x, flip_y) = flips;
-    if [page_height, pin_x, pin_y, loc_x, loc_y, angle]
+    if [pin_x, pin_y, loc_x, loc_y, angle]
         .iter()
         .any(|value| !value.is_finite() || value.abs() > MAX_COORD_IN)
     {
@@ -967,13 +1637,49 @@ fn shape_transform(
     let mirror_x = if flip_x { -1.0 } else { 1.0 };
     let mirror_y = if flip_y { -1.0 } else { 1.0 };
     Some([
-        72.0 * cos * mirror_x,
-        -72.0 * sin * mirror_x,
-        -72.0 * sin * mirror_y,
-        -72.0 * cos * mirror_y,
-        72.0 * (pin_x - cos * mirror_x * loc_x + sin * mirror_y * loc_y),
-        72.0 * (page_height - pin_y + sin * mirror_x * loc_x + cos * mirror_y * loc_y),
+        cos * mirror_x,
+        sin * mirror_x,
+        -sin * mirror_y,
+        cos * mirror_y,
+        pin_x - cos * mirror_x * loc_x + sin * mirror_y * loc_y,
+        pin_y - sin * mirror_x * loc_x - cos * mirror_y * loc_y,
     ])
+}
+
+#[cfg(test)]
+fn shape_transform(
+    page_height: f64,
+    pin: (f64, f64),
+    loc_pin: (f64, f64),
+    angle: f64,
+    flips: (bool, bool),
+) -> Option<[f64; 6]> {
+    if !page_height.is_finite() || page_height.abs() > MAX_COORD_IN {
+        return None;
+    }
+    Some(compose(
+        [72.0, 0.0, 0.0, -72.0, 0.0, 72.0 * page_height],
+        local_transform(pin, loc_pin, angle, flips)?,
+    ))
+}
+
+/// `outer ∘ inner`, in SVG matrix order `[a b c d e f]`.
+fn compose(outer: [f64; 6], inner: [f64; 6]) -> [f64; 6] {
+    let [a, b, c, d, e, f] = outer;
+    let [ia, ib, ic, id, ie, if_] = inner;
+    [
+        a * ia + c * ib,
+        b * ia + d * ib,
+        a * ic + c * id,
+        b * ic + d * id,
+        a * ie + c * if_ + e,
+        b * ie + d * if_ + f,
+    ]
+}
+
+fn apply(matrix: [f64; 6], (x, y): (f64, f64)) -> (f64, f64) {
+    let [a, b, c, d, e, f] = matrix;
+    (a * x + c * y + e, b * x + d * y + f)
 }
 
 fn one_dimensional_path(cells: &HashMap<String, String>) -> Option<String> {
@@ -985,10 +1691,6 @@ fn one_dimensional_path(cells: &HashMap<String, String>) -> Option<String> {
         clean_number(end_x),
         clean_number(end_y)
     ))
-}
-
-fn page_text_transform(page_height: f64, x: f64, y: f64) -> [f64; 6] {
-    [72.0, 0.0, 0.0, 72.0, x * 72.0, (page_height - y) * 72.0]
 }
 
 fn shape_text_transform(path_transform: [f64; 6], angle: f64, x: f64, y: f64) -> [f64; 6] {
@@ -1076,55 +1778,6 @@ fn line_endpoints(cells: &HashMap<String, String>) -> Option<(f64, f64, f64, f64
         parse("EndX")?,
         parse("EndY")?,
     ))
-}
-
-fn geometry_path(
-    rows: &[GeometryRow],
-    width: f64,
-    height: f64,
-    warning: &mut bool,
-) -> Option<String> {
-    let mut path = String::new();
-    let mut has_point = false;
-    for row in rows {
-        let x = *row.values.get("X").unwrap_or(&f64::NAN);
-        let y = *row.values.get("Y").unwrap_or(&f64::NAN);
-        if !x.is_finite() || !y.is_finite() || x.abs() > MAX_COORD_IN || y.abs() > MAX_COORD_IN {
-            *warning = true;
-            continue;
-        }
-        let point = match row.kind.as_str() {
-            "MoveTo" | "LineTo" => (x, y),
-            "RelMoveTo" => (x * width, y * height),
-            "RelLineTo" => (x * width, y * height),
-            _ => {
-                *warning = true;
-                continue;
-            }
-        };
-        match row.kind.as_str() {
-            "MoveTo" | "RelMoveTo" => {
-                path.push_str(&format!(
-                    "M {} {} ",
-                    clean_number(point.0),
-                    clean_number(point.1)
-                ));
-                has_point = true;
-            }
-            "LineTo" | "RelLineTo" if has_point => {
-                path.push_str(&format!(
-                    "L {} {} ",
-                    clean_number(point.0),
-                    clean_number(point.1)
-                ));
-            }
-            "LineTo" | "RelLineTo" => {
-                *warning = true;
-            }
-            _ => {}
-        }
-    }
-    (!path.is_empty()).then(|| path.trim().to_owned())
 }
 
 fn fallback_shape_path(name: &str, width: f64, height: f64) -> Option<String> {
@@ -1270,8 +1923,8 @@ fn safe_id(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        fallback_shape_path, geometry_path, one_dimensional_path, parse_page, parse_page_refs,
-        render_page, shape_transform, wrap_visio_text,
+        fallback_shape_path, one_dimensional_path, parse_page, parse_page_refs, render_page,
+        shape_transform, wrap_visio_text,
     };
 
     #[test]
@@ -1281,7 +1934,8 @@ mod tests {
         assert_eq!((parsed.width_in, parsed.height_in), (5.0, 4.0));
         assert_eq!(parsed.shapes.len(), 1);
         assert_eq!(parsed.shapes[0].text, "R&D");
-        assert_eq!(parsed.shapes[0].geometry.len(), 3);
+        assert_eq!(parsed.shapes[0].geometry.len(), 1);
+        assert_eq!(parsed.shapes[0].geometry[0].rows.len(), 3);
         let page = render_page(parsed, 1, "Main", "0");
         assert_eq!(page.nodes.len(), 2);
         assert_eq!(page.width, 360.0);
@@ -1331,28 +1985,29 @@ mod tests {
 
     #[test]
     fn renders_bounded_geometry_rows_and_fallback_shapes() {
-        let rows = vec![
-            super::GeometryRow {
-                kind: "RelMoveTo".into(),
-                values: [("X".into(), 0.0), ("Y".into(), 0.0)].into(),
-                ..Default::default()
-            },
-            super::GeometryRow {
-                kind: "RelLineTo".into(),
-                values: [("X".into(), 1.0), ("Y".into(), 1.0)].into(),
-                ..Default::default()
-            },
-            super::GeometryRow {
-                kind: "ArcTo".into(),
-                ..Default::default()
-            },
-        ];
-        let mut warning = false;
-        assert_eq!(
-            geometry_path(&rows, 2.0, 4.0, &mut warning).as_deref(),
-            Some("M 0.000000 0.000000 L 2.000000 4.000000")
-        );
-        assert!(warning);
+        let section = super::GeometrySection {
+            rows: vec![
+                super::GeometryRow {
+                    kind: "RelMoveTo".into(),
+                    values: [("X".into(), 0.0), ("Y".into(), 0.0)].into(),
+                    ..Default::default()
+                },
+                super::GeometryRow {
+                    kind: "RelLineTo".into(),
+                    values: [("X".into(), 1.0), ("Y".into(), 1.0)].into(),
+                    ..Default::default()
+                },
+                super::GeometryRow {
+                    kind: "ArcTo".into(),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        let mut notes = super::GeometryNotes::default();
+        let paths = super::section_paths(&[section], 2.0, 4.0, &mut notes);
+        assert_eq!(paths[0].d, "M 0.000000 0.000000 L 2.000000 4.000000");
+        assert!(notes.invalid_rows);
         assert!(
             fallback_shape_path("Decision", 4.0, 2.0)
                 .unwrap()
@@ -1430,6 +2085,107 @@ mod tests {
         let cjk = wrap_visio_text("文書をページ幅に合わせて折り返す", 1.0, 0.1667);
         assert!(cjk.len() > 2, "{cjk:?}");
         assert_eq!(cjk.concat(), "文書をページ幅に合わせて折り返す");
+    }
+
+    #[test]
+    fn instance_rows_override_and_delete_master_rows_by_index() {
+        let row = |ix: &str, kind: &str, x: f64| super::GeometryRow {
+            ix: Some(ix.into()),
+            kind: kind.into(),
+            values: [("X".into(), x), ("Y".into(), 0.0)].into(),
+            ..Default::default()
+        };
+        let base = vec![super::GeometrySection {
+            ix: Some("0".into()),
+            rows: vec![
+                row("1", "MoveTo", 0.0),
+                row("2", "LineTo", 1.0),
+                row("3", "LineTo", 2.0),
+            ],
+            ..Default::default()
+        }];
+        let own = vec![super::GeometrySection {
+            ix: Some("0".into()),
+            rows: vec![
+                super::GeometryRow {
+                    ix: Some("2".into()),
+                    values: [("X".into(), 5.0)].into(),
+                    ..Default::default()
+                },
+                super::GeometryRow {
+                    ix: Some("3".into()),
+                    deleted: true,
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        }];
+        let merged = super::merge_geometry(&base, own);
+        let rows = &merged[0].rows;
+        assert_eq!(rows[1].kind, "LineTo");
+        assert_eq!(rows[1].values["X"], 5.0);
+        assert!(rows[2].deleted);
+    }
+
+    #[test]
+    fn group_members_are_placed_in_their_group_coordinates() {
+        // A group rotated a quarter turn about its pin at (4, 4); a member at
+        // the group's local (1, 0.5) ends up above the pin.
+        let group = super::local_transform(
+            (4.0, 4.0),
+            (1.0, 0.5),
+            std::f64::consts::FRAC_PI_2,
+            (false, false),
+        )
+        .unwrap();
+        let member = super::local_transform((2.0, 0.5), (0.0, 0.0), 0.0, (false, false)).unwrap();
+        let (x, y) = super::apply(super::compose(group, member), (0.0, 0.0));
+        assert!((x - 4.0).abs() < 1e-9 && (y - 5.0).abs() < 1e-9, "{x} {y}");
+    }
+
+    #[test]
+    fn a_master_of_several_shapes_is_placed_as_a_group() {
+        let mut library = super::MasterLibrary::default();
+        library.masters.insert(
+            "4".into(),
+            vec![
+                super::VisioShape {
+                    id: "1".into(),
+                    ..Default::default()
+                },
+                super::VisioShape {
+                    id: "2".into(),
+                    ..Default::default()
+                },
+            ],
+        );
+        let instance = super::VisioShape {
+            id: "9".into(),
+            master: Some("4".into()),
+            ..Default::default()
+        };
+        let mut budget = 100;
+        let (resolved, resolution) = super::resolve_master(instance, &library, None, &mut budget);
+        assert_eq!(resolution, super::Resolution::Applied);
+        assert_eq!(resolved.children.len(), 2);
+        let missing = super::VisioShape {
+            id: "10".into(),
+            master: Some("5".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            super::resolve_master(missing.clone(), &library, None, &mut budget).1,
+            super::Resolution::Missing
+        );
+        let mut spent = 1;
+        let over = super::VisioShape {
+            master: Some("4".into()),
+            ..missing
+        };
+        assert_eq!(
+            super::resolve_master(over, &library, None, &mut spent).1,
+            super::Resolution::OverBudget
+        );
     }
 
     #[test]
