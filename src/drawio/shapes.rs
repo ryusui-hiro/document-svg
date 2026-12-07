@@ -17,6 +17,16 @@ pub(super) fn canonical_shape(name: &str) -> Option<&'static str> {
         "mxgraph.basic.half_circle" => return Some("basicHalfCircle"),
         "mxgraph.basic.donut" => return Some("basicDonut"),
         "mxgraph.basic.pointed_oval" => return Some("basicPointedOval"),
+        "mxgraph.basic.octagon2" => return Some("basicOctagon"),
+        "mxgraph.basic.diag_snip_rect" => return Some("basicDiagSnipRect"),
+        "mxgraph.basic.diag_round_rect" => return Some("basicDiagRoundRect"),
+        "mxgraph.basic.three_corner_round_rect" => return Some("basicThreeCornerRoundRect"),
+        "mxgraph.basic.corner_round_rect" => return Some("basicCornerRoundRect"),
+        "mxgraph.basic.plaque" => return Some("basicPlaque"),
+        "mxgraph.basic.cross2" => return Some("basicCross"),
+        "mxgraph.basic.frame" => return Some("basicFrame"),
+        "mxgraph.basic.layered_rect" => return Some("basicLayeredRect"),
+        "mxgraph.basic.acute_triangle" => return Some("basicAcuteTriangle"),
         _ => {}
     }
     if let Some(stencil) = flowchart_shape(name) {
@@ -1914,6 +1924,145 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
                     (right, bottom),
                 ])],
             )
+        }
+        // The basic library's cut and rounded boxes. Their corner is twice the
+        // style's `dx`, measured against draw.io, and at most half the shorter
+        // side; draw.io's default `dx` is half a unit.
+        "basicOctagon"
+        | "basicDiagSnipRect"
+        | "basicDiagRoundRect"
+        | "basicThreeCornerRoundRect"
+        | "basicCornerRoundRect"
+        | "basicPlaque" => {
+            let c = (style.number("dx", 0.5) * 2.0)
+                .min(width / 2.0)
+                .min(height / 2.0)
+                .max(0.0);
+            // A quarter turn of radius `c` to `to`, bulging out (`1`) or in (`0`).
+            let arc = |sweep: u8, to: (f64, f64)| {
+                format!("A {} {} 0 0 {sweep} {} {}", n(c), n(c), n(to.0), n(to.1))
+            };
+            let line = |to: (f64, f64)| format!("L {} {}", n(to.0), n(to.1));
+            let start = |at: (f64, f64)| format!("M {} {}", n(at.0), n(at.1));
+            let segments: Vec<String> = match name {
+                "basicOctagon" => vec![
+                    start((x + c, y)),
+                    line((right - c, y)),
+                    line((right, y + c)),
+                    line((right, bottom - c)),
+                    line((right - c, bottom)),
+                    line((x + c, bottom)),
+                    line((x, bottom - c)),
+                    line((x, y + c)),
+                ],
+                "basicDiagSnipRect" => vec![
+                    start((x + c, y)),
+                    line((right, y)),
+                    line((right, bottom - c)),
+                    line((right - c, bottom)),
+                    line((x, bottom)),
+                    line((x, y + c)),
+                ],
+                "basicDiagRoundRect" => vec![
+                    start((x + c, y)),
+                    line((right, y)),
+                    line((right, bottom - c)),
+                    arc(1, (right - c, bottom)),
+                    line((x, bottom)),
+                    line((x, y + c)),
+                    arc(1, (x + c, y)),
+                ],
+                "basicThreeCornerRoundRect" => vec![
+                    start((x + c, y)),
+                    line((right - c, y)),
+                    arc(1, (right, y + c)),
+                    line((right, bottom - c)),
+                    arc(1, (right - c, bottom)),
+                    line((x, bottom)),
+                    line((x, y + c)),
+                    arc(1, (x + c, y)),
+                ],
+                "basicCornerRoundRect" => vec![
+                    start((x + c, y)),
+                    line((right, y)),
+                    line((right, bottom)),
+                    line((x, bottom)),
+                    line((x, y + c)),
+                    arc(1, (x + c, y)),
+                ],
+                _ => vec![
+                    start((right - c, y)),
+                    arc(0, (right, y + c)),
+                    line((right, bottom - c)),
+                    arc(0, (right - c, bottom)),
+                    line((x + c, bottom)),
+                    arc(0, (x, bottom - c)),
+                    line((x, y + c)),
+                    arc(0, (x + c, y)),
+                ],
+            };
+            Paths::new(format!("{} Z", segments.join(" ")))
+        }
+        // A plus whose arms are twice `dx` thick.
+        "basicCross" => {
+            let t = style
+                .number("dx", 0.5)
+                .min(width / 2.0)
+                .min(height / 2.0)
+                .max(0.0);
+            Paths::new(polygon_path(&[
+                (cx + t, y),
+                (cx + t, cy - t),
+                (right, cy - t),
+                (right, cy + t),
+                (cx + t, cy + t),
+                (cx + t, bottom),
+                (cx - t, bottom),
+                (cx - t, cy + t),
+                (x, cy + t),
+                (x, cy - t),
+                (cx - t, cy - t),
+                (cx - t, y),
+            ]))
+        }
+        // A border `dx` wide: the inner edge runs against the outer one, so
+        // the middle stays empty.
+        "basicFrame" => {
+            let d = style
+                .number("dx", 0.5)
+                .min(width / 2.0)
+                .min(height / 2.0)
+                .max(0.0);
+            Paths::new(format!(
+                "{} {}",
+                polygon_path(&[(right, y), (right, bottom), (x, bottom), (x, y)]),
+                polygon_path(&[
+                    (x + d, y + d),
+                    (x + d, bottom - d),
+                    (right - d, bottom - d),
+                    (right - d, y + d),
+                ])
+            ))
+        }
+        // Three sheets, each `dx / 2` above and left of the one behind it.
+        "basicLayeredRect" => {
+            let d = style.number("dx", 0.5).min(width).min(height).max(0.0);
+            let sheet = |offset: f64| {
+                rectangle_path(Rect {
+                    x: x + offset,
+                    y: y + offset,
+                    width: width - d,
+                    height: height - d,
+                })
+            };
+            let mut paths = Paths::new(sheet(d));
+            paths.layers = vec![(sheet(d / 2.0), true), (sheet(0.0), true)];
+            paths
+        }
+        // A triangle whose apex sits `dx` of the way along the top.
+        "basicAcuteTriangle" => {
+            let apex = x + width * style.number("dx", 0.5);
+            Paths::new(polygon_path(&[(x, bottom), (apex, y), (right, bottom)]))
         }
         // Half an ellipse as tall as the box, hanging from its top edge.
         "basicHalfCircle" => Paths::new(format!(

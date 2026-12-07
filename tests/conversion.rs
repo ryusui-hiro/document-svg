@@ -11420,6 +11420,49 @@ fn draws_drawio_basic_stencils_as_draw_io_draws_them() {
     assert!(ray.contains("fill=\"#FFE599\""), "{ray}");
 }
 
+/// The basic library's cut and rounded boxes size their corners from `dx`:
+/// twice it, measured against draw.io, while a frame's border and a cross's
+/// half-arm are `dx` itself. Each path here is the one draw.io exports.
+#[test]
+fn sizes_drawio_basic_corners_and_borders_from_dx() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("basic.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Basic"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="oct" style="shape=mxgraph.basic.octagon2;dx=10;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="200" height="100" as="geometry"/></mxCell>
+<mxCell id="tag" style="shape=mxgraph.basic.plaque;dx=10;html=1;" vertex="1" parent="1"><mxGeometry x="300" y="0" width="200" height="100" as="geometry"/></mxCell>
+<mxCell id="border" style="shape=mxgraph.basic.frame;dx=10;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="200" width="200" height="100" as="geometry"/></mxCell>
+<mxCell id="plus" style="shape=mxgraph.basic.cross2;dx=30;html=1;" vertex="1" parent="1"><mxGeometry x="300" y="200" width="200" height="100" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(
+        svg.contains("d=\"M 20 0 L 180 0 L 200 20 L 200 80 L 180 100 L 20 100 L 0 80 L 0 20 Z\""),
+        "{svg}"
+    );
+    // A plaque's corners curve inward.
+    assert!(
+        svg.contains("d=\"M 480 0 A 20 20 0 0 0 500 20 L 500 80"),
+        "{svg}"
+    );
+    assert!(
+        svg.contains(
+            "M 200 200 L 200 300 L 0 300 L 0 200 Z M 10 210 L 10 290 L 190 290 L 190 210 Z"
+        ),
+        "{svg}"
+    );
+    assert!(
+        svg.contains("d=\"M 430 200 L 430 220 L 500 220 L 500 280 L 430 280 L 430 300"),
+        "{svg}"
+    );
+}
+
 /// A diagram can be saved with nothing on it. draw.io stands its own "click
 /// here to edit" placeholder on such a page, but that placeholder is not in the
 /// model, so the page is written blank at the size the model declares and the
