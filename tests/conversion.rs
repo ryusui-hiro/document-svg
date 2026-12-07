@@ -11318,6 +11318,46 @@ fn draws_drawio_core_shapes_with_draw_io_proportions() {
     assert!(!svg.contains(r#"id="drawio-edge" d="#), "{svg}");
 }
 
+/// `rounded=1` on a shape draw.io builds from points cuts each corner back by
+/// half of `arcSize` and bridges it with a curve through the corner; a callout
+/// keeps its tail's tip sharp. A cube shows its front face at the bottom
+/// right, a display's end is two curves half its height deep and a loop
+/// limit's corners are cut `size` across and four fifths of that down. Each
+/// path is the one draw.io exports.
+#[test]
+fn rounds_drawio_point_shapes_and_keeps_their_proportions() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("rounded.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Rounded"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="decide" style="shape=rhombus;rounded=1;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="160" height="60" as="geometry"/></mxCell>
+<mxCell id="prep" style="shape=hexagon;rounded=1;html=1;" vertex="1" parent="1"><mxGeometry x="240" y="0" width="160" height="60" as="geometry"/></mxCell>
+<mxCell id="say" style="shape=callout;rounded=1;html=1;" vertex="1" parent="1"><mxGeometry x="1200" y="120" width="160" height="60" as="geometry"/></mxCell>
+<mxCell id="box" style="shape=cube;html=1;" vertex="1" parent="1"><mxGeometry x="480" y="360" width="160" height="60" as="geometry"/></mxCell>
+<mxCell id="screen" style="shape=display;html=1;" vertex="1" parent="1"><mxGeometry x="500" y="600" width="100" height="200" as="geometry"/></mxCell>
+<mxCell id="loop" style="shape=loopLimit;size=30;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="400" width="160" height="60" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    for part in [
+        r#"id="drawio-decide" d="M 40 15 L 70.637 3.511 Q 80 0 89.363 3.511 L 150.637 26.489 Q 160 30 150.637 33.511 L 89.363 56.489 Q 80 60 70.637 56.489 L 9.363 33.511 Q 0 30 9.363 26.489 Z""#,
+        r#"id="drawio-prep" d="M 260 15 L 272 6 Q 280 0 290 0 L 350 0 Q 360 0 368 6 L 392 24 Q 400 30 392 36 L 368 54 Q 360 60 350 60 L 290 60 Q 280 60 272 54 L 248 36 Q 240 30 248 24 Z""#,
+        r#"L 1310 150 Q 1300 150 1294.453 158.321 L 1280 180 L 1280 160 Q 1280 150 1270 150"#,
+        r#"id="drawio-box" d="M 480 360 L 620 360 L 640 380 L 640 420 L 500 420 L 480 400 Z""#,
+        r#"id="drawio-box-detail-0" d="M 500 420 L 500 380 L 480 360""#,
+        r#"id="drawio-screen" d="M 500 700 L 500 600 L 500 600 Q 600 600 600 700 Q 600 800 500 800 L 500 800 Z""#,
+        r#"id="drawio-loop" d="M 30 400 L 130 400 L 160 424 L 160 460 L 0 460 L 0 424 Z""#,
+    ] {
+        assert!(svg.contains(part), "{part}\n{svg}");
+    }
+}
+
 /// The older arrows library is a set of stencils, drawn as draw.io draws them:
 /// a chevron is notched at its tail, and a striped arrow's two stripes are
 /// painted after its body. The paths are draw.io's own at 200 × 60.

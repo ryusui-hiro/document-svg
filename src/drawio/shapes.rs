@@ -417,47 +417,52 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
                 .min(3.0 + style.number("strokewidth", 1.0).max(0.0));
             Paths::with(ellipse_path(rect), vec![ellipse_path(rect.grow(-inset))])
         }
-        "rhombus" => Paths::new(polygon_path(&[(cx, y), (right, cy), (cx, bottom), (x, cy)])),
-        "triangle" => Paths::new(polygon_path(&[(x, y), (right, cy), (x, bottom)])),
+        "rhombus" => Paths::new(corner_path(
+            style,
+            &[(cx, y), (right, cy), (cx, bottom), (x, cy)],
+        )),
+        "triangle" => Paths::new(corner_path(style, &[(x, y), (right, cy), (x, bottom)])),
         "hexagon" => {
             let dx = inset_size(style, width, 0.25, 0.5);
-            Paths::new(polygon_path(&[
-                (x + dx, y),
-                (right - dx, y),
-                (right, cy),
-                (right - dx, bottom),
-                (x + dx, bottom),
-                (x, cy),
-            ]))
+            Paths::new(corner_path(
+                style,
+                &[
+                    (x + dx, y),
+                    (right - dx, y),
+                    (right, cy),
+                    (right - dx, bottom),
+                    (x + dx, bottom),
+                    (x, cy),
+                ],
+            ))
         }
         "parallelogram" => {
             let dx = inset_size(style, width, 0.2, 1.0);
-            Paths::new(polygon_path(&[
-                (x, bottom),
-                (x + dx, y),
-                (right, y),
-                (right - dx, bottom),
-            ]))
+            Paths::new(corner_path(
+                style,
+                &[(x, bottom), (x + dx, y), (right, y), (right - dx, bottom)],
+            ))
         }
         "trapezoid" => {
             let dx = inset_size(style, width, 0.2, 0.5);
-            Paths::new(polygon_path(&[
-                (x, bottom),
-                (x + dx, y),
-                (right - dx, y),
-                (right, bottom),
-            ]))
+            Paths::new(corner_path(
+                style,
+                &[(x, bottom), (x + dx, y), (right - dx, y), (right, bottom)],
+            ))
         }
         "step" => {
             let dx = inset_size(style, width, 0.2, 1.0);
-            Paths::new(polygon_path(&[
-                (x, y),
-                (right - dx, y),
-                (right, cy),
-                (right - dx, bottom),
-                (x, bottom),
-                (x + dx, cy),
-            ]))
+            Paths::new(corner_path(
+                style,
+                &[
+                    (x, y),
+                    (right - dx, y),
+                    (right, cy),
+                    (right - dx, bottom),
+                    (x, bottom),
+                    (x + dx, cy),
+                ],
+            ))
         }
         "process" => {
             let dx = if style.flag("fixedsize") {
@@ -695,13 +700,16 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
                 .min(width / 2.0)
                 .min(height / 2.0)
                 .max(0.0);
-            Paths::new(polygon_path(&[
-                (x + size, y),
-                (right, y),
-                (right, bottom),
-                (x, bottom),
-                (x, y + size),
-            ]))
+            Paths::new(corner_path(
+                style,
+                &[
+                    (x + size, y),
+                    (right, y),
+                    (right, bottom),
+                    (x, bottom),
+                    (x, y + size),
+                ],
+            ))
         }
         "internalStorage" => {
             let dx = style.number("dx", 20.0).min(width);
@@ -715,31 +723,29 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
             )
         }
         "cube" => {
-            let size = style
-                .number("size", 20.0)
-                .min(width / 2.0)
-                .min(height / 2.0)
-                .max(0.0);
+            // draw.io's cube shows its front face at the bottom right, with
+            // the top and left faces behind it.
+            let size = style.number("size", 20.0).min(width).min(height).max(0.0);
             Paths::with(
                 polygon_path(&[
-                    (x, y + size),
-                    (x + size, y),
-                    (right, y),
-                    (right, bottom - size),
-                    (right - size, bottom),
-                    (x, bottom),
+                    (x, y),
+                    (right - size, y),
+                    (right, y + size),
+                    (right, bottom),
+                    (x + size, bottom),
+                    (x, bottom - size),
                 ]),
                 vec![
                     format!(
                         "M {} {} L {} {} L {} {}",
+                        n(x + size),
+                        n(bottom),
+                        n(x + size),
+                        n(y + size),
                         n(x),
-                        n(y + size),
-                        n(right - size),
-                        n(y + size),
-                        n(right),
                         n(y)
                     ),
-                    line_path((right - size, y + size), (right - size, bottom)),
+                    line_path((x + size, y + size), (right, y + size)),
                 ],
             )
         }
@@ -888,19 +894,26 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
                 n(bottom)
             ))
         }
+        // draw.io rounds the right end with two quadratic curves half the
+        // height deep, and the point never reaches into them.
         "display" => {
-            let dx = width * style.number("size", 0.25).clamp(0.0, 0.5);
+            let curve = width.min(height / 2.0);
+            let dx = (width * style.number("size", 0.25).max(0.0)).min(width - curve);
             Paths::new(format!(
-                "M {} {} L {} {} L {} {} Q {} {} {} {} L {} {} Z",
+                "M {} {} L {} {} L {} {} Q {} {} {} {} Q {} {} {} {} L {} {} Z",
                 n(x),
                 n(cy),
                 n(x + dx),
                 n(y),
-                n(right - dx),
+                n(right - curve),
+                n(y),
+                n(right),
                 n(y),
                 n(right),
                 n(cy),
-                n(right - dx),
+                n(right),
+                n(bottom),
+                n(right - curve),
                 n(bottom),
                 n(x + dx),
                 n(bottom)
@@ -908,33 +921,42 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
         }
         "manualInput" => {
             let size = style.number("size", 30.0).min(height).max(0.0);
-            Paths::new(polygon_path(&[
-                (x, y + size),
-                (right, y),
-                (right, bottom),
-                (x, bottom),
-            ]))
+            Paths::new(corner_path(
+                style,
+                &[(x, y + size), (right, y), (right, bottom), (x, bottom)],
+            ))
         }
         "offPageConnector" => {
             let size = height * style.number("size", 0.375).clamp(0.0, 1.0);
-            Paths::new(polygon_path(&[
-                (x, y),
-                (right, y),
-                (right, bottom - size),
-                (cx, bottom),
-                (x, bottom - size),
-            ]))
+            Paths::new(corner_path(
+                style,
+                &[
+                    (x, y),
+                    (right, y),
+                    (right, bottom - size),
+                    (cx, bottom),
+                    (x, bottom - size),
+                ],
+            ))
         }
         "loopLimit" => {
-            let size = (width.min(height) * 0.2).min(20.0);
-            Paths::new(polygon_path(&[
-                (x + size, y),
-                (right - size, y),
-                (right, y + size),
-                (right, bottom),
-                (x, bottom),
-                (x, y + size),
-            ]))
+            // Cut `size` in from each side and four fifths of that down.
+            let size = style
+                .number("size", 20.0)
+                .min(width / 2.0)
+                .min(height)
+                .max(0.0);
+            Paths::new(corner_path(
+                style,
+                &[
+                    (x + size, y),
+                    (right - size, y),
+                    (right, y + size * 0.8),
+                    (right, bottom),
+                    (x, bottom),
+                    (x, y + size * 0.8),
+                ],
+            ))
         }
         "collate" => Paths::new(format!(
             "M {} {} L {} {} L {} {} Z M {} {} L {} {} L {} {} Z",
@@ -977,32 +999,38 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
         "singleArrow" => {
             let head = width * style.number("arrowsize", 0.2).clamp(0.0, 1.0);
             let shaft = height * style.number("arrowwidth", 0.3).clamp(0.0, 1.0) / 2.0;
-            Paths::new(polygon_path(&[
-                (x, cy - shaft),
-                (right - head, cy - shaft),
-                (right - head, y),
-                (right, cy),
-                (right - head, bottom),
-                (right - head, cy + shaft),
-                (x, cy + shaft),
-            ]))
+            Paths::new(corner_path(
+                style,
+                &[
+                    (x, cy - shaft),
+                    (right - head, cy - shaft),
+                    (right - head, y),
+                    (right, cy),
+                    (right - head, bottom),
+                    (right - head, cy + shaft),
+                    (x, cy + shaft),
+                ],
+            ))
         }
         // Both heads take the full `arrowSize`, so past one half they cross.
         "doubleArrow" => {
             let head = width * style.number("arrowsize", 0.2).clamp(0.0, 1.0);
             let shaft = height * style.number("arrowwidth", 0.3).clamp(0.0, 1.0) / 2.0;
-            Paths::new(polygon_path(&[
-                (x, cy),
-                (x + head, y),
-                (x + head, cy - shaft),
-                (right - head, cy - shaft),
-                (right - head, y),
-                (right, cy),
-                (right - head, bottom),
-                (right - head, cy + shaft),
-                (x + head, cy + shaft),
-                (x + head, bottom),
-            ]))
+            Paths::new(corner_path(
+                style,
+                &[
+                    (x, cy),
+                    (x + head, y),
+                    (x + head, cy - shaft),
+                    (right - head, cy - shaft),
+                    (right - head, y),
+                    (right, cy),
+                    (right - head, bottom),
+                    (right - head, cy + shaft),
+                    (x + head, cy + shaft),
+                    (x + head, bottom),
+                ],
+            ))
         }
         "line" => Paths::with(String::new(), vec![line_path((x, cy), (right, cy))]),
         "wallU" => {
@@ -3453,14 +3481,17 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
         "corner" => {
             let dx = style.number("dx", 20.0).clamp(0.0, width);
             let dy = style.number("dy", 20.0).clamp(0.0, height);
-            Paths::new(polygon_path(&[
-                (x, y),
-                (right, y),
-                (right, y + dy),
-                (x + dx, y + dy),
-                (x + dx, bottom),
-                (x, bottom),
-            ]))
+            Paths::new(corner_path(
+                style,
+                &[
+                    (x, y),
+                    (right, y),
+                    (right, y + dy),
+                    (x + dx, y + dy),
+                    (x + dx, bottom),
+                    (x, bottom),
+                ],
+            ))
         }
         // Four quadratic curves that bow towards the centre.
         "switch" => Paths::new(format!(
@@ -3768,16 +3799,19 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
         "tee" => {
             let dx = style.number("dx", 20.0).clamp(0.0, width);
             let dy = style.number("dy", 20.0).clamp(0.0, height);
-            Paths::new(polygon_path(&[
-                (x, y),
-                (right, y),
-                (right, y + dy),
-                (cx + dx / 2.0, y + dy),
-                (cx + dx / 2.0, bottom),
-                (cx - dx / 2.0, bottom),
-                (cx - dx / 2.0, y + dy),
-                (x, y + dy),
-            ]))
+            Paths::new(corner_path(
+                style,
+                &[
+                    (x, y),
+                    (right, y),
+                    (right, y + dy),
+                    (cx + dx / 2.0, y + dy),
+                    (cx + dx / 2.0, bottom),
+                    (cx - dx / 2.0, bottom),
+                    (cx - dx / 2.0, y + dy),
+                    (x, y + dy),
+                ],
+            ))
         }
         "edgeShape" => Paths::new(String::new()),
         "message" => Paths::with(
@@ -3792,15 +3826,20 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
             let position = width * style.number("position", 0.5).clamp(0.0, 1.0);
             let tip = width * style.number("position2", 0.5).clamp(0.0, 1.0);
             let base = style.number("base", 20.0).clamp(0.0, width);
-            Paths::new(polygon_path(&[
-                (x, y),
-                (right, y),
-                (right, bottom - depth),
-                (x + (position + base).min(width), bottom - depth),
-                (x + tip, bottom),
-                (x + position, bottom - depth),
-                (x, bottom - depth),
-            ]))
+            // draw.io keeps the tail's tip sharp when it rounds the rest.
+            Paths::new(corner_path_except(
+                style,
+                &[
+                    (x, y),
+                    (right, y),
+                    (right, bottom - depth),
+                    (x + (position + base).min(width), bottom - depth),
+                    (x + tip, bottom),
+                    (x + position, bottom - depth),
+                    (x, bottom - depth),
+                ],
+                &[4],
+            ))
         }
         other => return flowchart_paths(other, rect),
     })
