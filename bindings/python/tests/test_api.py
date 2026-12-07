@@ -1,5 +1,6 @@
 from pathlib import Path
 import gzip
+import re
 import zipfile
 
 import pytest
@@ -2429,7 +2430,9 @@ def test_converts_netpbm_ppm_raster(tmp_path: Path) -> None:
     assert report["source_format"] == "raster"
     assert report["page_count"] == 1
     page = (tmp_path / "out" / report["pages"][0]["svg"]).read_text(encoding="utf-8")
-    assert "vectorized_path" in page
+    # A 2x2 image may have no pixel dark enough for the darkest band, whose
+    # path is then left out; some traced layer is always there.
+    assert re.search(r'id="vectorized_(path|tone_\d+)"', page)
 
 
 def test_converts_sylk_spreadsheet(tmp_path: Path) -> None:

@@ -242,6 +242,7 @@ fn main() -> Result<(), document_svg::Error> {
 | `svg_to_document(input, output, &ReverseOptions)` | `Result<ReverseReport>` | Package SVG pages as another file type (the CLI's reverse). |
 | `transform_svg(&bytes, &TransformOptions)` | `Result<Vec<u8>>` | Tidy an SVG (the CLI's transform). |
 | `svgz::compress(&svg) / svgz::decompress(&svgz, max_bytes)` | `Result<Vec<u8>>` | Compress an SVG to SVGZ and expand it again, byte for byte; the expansion is bounded. |
+| `vectorize::vectorize_tones_with_options(width, height, &gray, &ToneTraceOptions)` | `Result<ToneTrace>` | Trace grayscale pixels you already have into smooth outlines. Options choose the band boundaries yourself, trace one tile of a larger image so neighbouring tiles meet without a seam, write every path on one grid, and report how closely the outlines follow the image (ToneTrace::accuracy). |
 
 ### ConvertOptions fields
 

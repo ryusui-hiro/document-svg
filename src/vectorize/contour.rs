@@ -187,6 +187,195 @@ pub(crate) fn iso_contours(
     Ok(loops)
 }
 
+/// The part of a closed polygon inside an axis-aligned rectangle
+/// `[left, top, right, bottom]` (Sutherland-Hodgman). A side may be infinite
+/// to leave the polygon unclipped there. The rectangle is convex, so clipping
+/// each loop on its own keeps what the even-odd rule fills inside it; where a
+/// loop runs along a side the result has zero-width spurs, which fill nothing.
+/// Edges are split so no two consecutive vertices are more than a pixel apart.
+pub(crate) fn clip_to_rect(points: &[Point], bounds: [f64; 4]) -> Vec<Point> {
+    let [left, top, right, bottom] = bounds;
+    let mut polygon = points.to_vec();
+    let sides: [(usize, f64, bool); 4] = [
+        (0, left, true),
+        (0, right, false),
+        (1, top, true),
+        (1, bottom, false),
+    ];
+    for (axis, limit, keep_above) in sides {
+        if !limit.is_finite() || polygon.is_empty() {
+            continue;
+        }
+        let inside = |point: &Point| {
+            if keep_above {
+                point[axis] >= limit
+            } else {
+                point[axis] <= limit
+            }
+        };
+        let mut clipped = Vec::with_capacity(polygon.len() + 4);
+        for (index, &current) in polygon.iter().enumerate() {
+            let previous = polygon[(index + polygon.len() - 1) % polygon.len()];
+            let (now_in, was_in) = (inside(&current), inside(&previous));
+            if now_in != was_in {
+                let t = (limit - previous[axis]) / (current[axis] - previous[axis]);
+                let mut crossing = add(previous, scale(sub(current, previous), t));
+                crossing[axis] = limit;
+                clipped.push(crossing);
+            }
+            if now_in {
+                clipped.push(current);
+            }
+        }
+        polygon = clipped;
+    }
+    polygon.dedup();
+    while polygon.len() > 1 && polygon.first() == polygon.last() {
+        polygon.pop();
+    }
+    if polygon.len() < 3 || polygon_area(&polygon).abs() < 1e-12 {
+        return Vec::new();
+    }
+    // A side can cut a long straight edge into the loop. Contour vertices are
+    // about a pixel apart, and the curve fitter measures its error only at
+    // vertices, so give the new edges vertices as dense; otherwise a fitted
+    // curve may bow away from the side between two distant ones.
+    let mut dense = Vec::with_capacity(polygon.len());
+    for (index, &point) in polygon.iter().enumerate() {
+        let next = polygon[(index + 1) % polygon.len()];
+        let pieces = length(sub(next, point)).ceil().max(1.0) as usize;
+        for piece in 0..pieces {
+            dense.push(add(
+                point,
+                scale(sub(next, point), piece as f64 / pieces as f64),
+            ));
+        }
+    }
+    dense
+}
+
+/// How much of each pixel of a `width` x `height` grid the closed loops
+/// cover, from 0 to 1, row by row: the exact area an anti-aliasing renderer
+/// would fill.
+///
+/// Each edge adds its signed area to an accumulation buffer, which a running
+/// sum then turns into coverage (as font rasterizers do). That counts winding
+/// rather than parity, which is the same here because nested contour loops
+/// alternate in orientation. Points outside the grid are clamped onto its
+/// edges, which leaves the coverage inside unchanged.
+pub(crate) fn area_coverage(loops: &[Vec<Point>], width: usize, height: usize) -> Vec<f32> {
+    let mut accumulation = vec![0f32; width * height + 2];
+    let (right, bottom) = (width as f64, height as f64);
+    for points in loops {
+        for (index, &a) in points.iter().enumerate() {
+            let b = points[(index + 1) % points.len()];
+            let clamp = |point: Point| [point[0].clamp(0.0, right), point[1]];
+            accumulate_edge(&mut accumulation, width, bottom, clamp(a), clamp(b));
+        }
+    }
+    let mut sum = 0f32;
+    accumulation[..width * height]
+        .iter()
+        .map(|&delta| {
+            sum += delta;
+            sum.abs().min(1.0)
+        })
+        .collect()
+}
+
+fn accumulate_edge(accumulation: &mut [f32], width: usize, bottom: f64, a: Point, b: Point) {
+    if (a[1] - b[1]).abs() <= f64::EPSILON {
+        return;
+    }
+    let (direction, top, low) = if a[1] < b[1] {
+        (1.0, a, b)
+    } else {
+        (-1.0, b, a)
+    };
+    let slope = (low[0] - top[0]) / (low[1] - top[1]);
+    let mut x = top[0];
+    if top[1] < 0.0 {
+        x -= top[1] * slope;
+    }
+    let first = top[1].max(0.0) as usize;
+    let last = low[1].ceil().min(bottom).max(0.0) as usize;
+    for row in first..last {
+        let start = row * width;
+        let height = ((row + 1) as f64).min(low[1]) - (row as f64).max(top[1]);
+        let next = x + slope * height;
+        let signed = (height * direction) as f32;
+        let (x0, x1) = if x < next { (x, next) } else { (next, x) };
+        let x0_floor = x0.floor();
+        let x0_cell = x0_floor as usize;
+        let x1_ceil = x1.ceil();
+        let x1_cell = x1_ceil as usize;
+        if x1_cell <= x0_cell + 1 {
+            let middle = (0.5 * (x + next) - x0_floor) as f32;
+            accumulation[start + x0_cell] += signed - signed * middle;
+            accumulation[start + x0_cell + 1] += signed * middle;
+        } else {
+            let inverse = (1.0 / (x1 - x0)) as f32;
+            let x0_fraction = (x0 - x0_floor) as f32;
+            let first_area = 0.5 * inverse * (1.0 - x0_fraction) * (1.0 - x0_fraction);
+            let x1_fraction = (x1 - x1_ceil + 1.0) as f32;
+            let last_area = 0.5 * inverse * x1_fraction * x1_fraction;
+            accumulation[start + x0_cell] += signed * first_area;
+            if x1_cell == x0_cell + 2 {
+                accumulation[start + x0_cell + 1] += signed * (1.0 - first_area - last_area);
+            } else {
+                let second_area = inverse * (1.5 - x0_fraction);
+                accumulation[start + x0_cell + 1] += signed * (second_area - first_area);
+                for cell in x0_cell + 2..x1_cell - 1 {
+                    accumulation[start + cell] += signed * inverse;
+                }
+                let before_last = second_area + (x1_cell - x0_cell - 3) as f32 * inverse;
+                accumulation[start + x1_cell - 1] += signed * (1.0 - before_last - last_area);
+            }
+            accumulation[start + x1_cell] += signed * last_area;
+        }
+        x = next;
+    }
+}
+
+/// Which pixel centres of a `width` x `height` grid the closed loops cover
+/// under the even-odd rule, row by row.
+#[cfg(test)]
+pub(crate) fn even_odd_coverage(loops: &[Vec<Point>], width: usize, height: usize) -> Vec<bool> {
+    let mut crossings: Vec<Vec<f64>> = vec![Vec::new(); height];
+    for points in loops {
+        for (index, &a) in points.iter().enumerate() {
+            let b = points[(index + 1) % points.len()];
+            if a[1] == b[1] {
+                continue;
+            }
+            let (low, high) = if a[1] < b[1] { (a, b) } else { (b, a) };
+            // Rows whose centre y + 0.5 lies in [low, high).
+            let first = (low[1] - 0.5).ceil().max(0.0);
+            let last = (high[1] - 0.5).ceil().min(height as f64);
+            let mut row = first;
+            while row < last {
+                let y = row + 0.5;
+                let x = low[0] + (y - low[1]) / (high[1] - low[1]) * (high[0] - low[0]);
+                crossings[row as usize].push(x);
+                row += 1.0;
+            }
+        }
+    }
+    let mut covered = vec![false; width * height];
+    for (row, xs) in crossings.iter_mut().enumerate() {
+        xs.sort_by(f64::total_cmp);
+        for pair in xs.chunks_exact(2) {
+            // Centres x + 0.5 in [pair[0], pair[1]).
+            let from = ((pair[0] - 0.5).ceil().max(0.0) as usize).min(width);
+            let to = ((pair[1] - 0.5).ceil().max(0.0) as usize).min(width);
+            if from < to {
+                covered[row * width + from..row * width + to].fill(true);
+            }
+        }
+    }
+    covered
+}
+
 /// Signed shoelace area of a closed polygon.
 pub(crate) fn polygon_area(points: &[Point]) -> f64 {
     let mut twice = 0.0;
@@ -595,6 +784,9 @@ fn reparameterize(points: &[Point], parameters: &mut [f64], control: &[Point; 4]
 /// unless the writer is told otherwise.
 const STRAIGHT_TOLERANCE: f64 = 0.12;
 
+/// Straight pieces a recorded curve is flattened into.
+const CURVE_SAMPLES: usize = 8;
+
 /// Path units per pixel unless the writer is told otherwise: coordinates are
 /// written as integers in this unit and the path is drawn with a matching
 /// `scale(1 / units)`.
@@ -614,6 +806,10 @@ pub(crate) struct PathWriter {
     start_exact: Point,
     last_command: u8,
     commands: usize,
+    /// When recording, the closed loops written so far, in pixels: every
+    /// vertex as rounded to the grid and every curve flattened, so the
+    /// outline can be compared with the image without parsing the path.
+    outline: Option<Vec<Vec<Point>>>,
 }
 
 impl Default for PathWriter {
@@ -636,6 +832,32 @@ impl PathWriter {
             start_exact: [0.0, 0.0],
             last_command: 0,
             commands: 0,
+            outline: None,
+        }
+    }
+
+    /// Also keeps the geometry written, for [`Self::take_outline`].
+    pub(crate) fn recording(mut self) -> Self {
+        self.outline = Some(Vec::new());
+        self
+    }
+
+    /// The loops written so far when recording; empty otherwise.
+    pub(crate) fn take_outline(&mut self) -> Vec<Vec<Point>> {
+        self.outline
+            .as_mut()
+            .map(std::mem::take)
+            .unwrap_or_default()
+    }
+
+    fn pixel(&self, point: (i64, i64)) -> Point {
+        [point.0 as f64 / self.units, point.1 as f64 / self.units]
+    }
+
+    fn record(&mut self, point: (i64, i64)) {
+        let point = self.pixel(point);
+        if let Some(ring) = self.outline.as_mut().and_then(|loops| loops.last_mut()) {
+            ring.push(point);
         }
     }
 
@@ -657,9 +879,16 @@ impl PathWriter {
     fn fork(&self) -> PathWriter {
         debug_assert!(self.last_command == 0 || self.last_command == b'z');
         PathWriter {
+            units: self.units,
+            straight: self.straight,
             data: String::new(),
+            current: self.current,
+            current_exact: self.current_exact,
+            start: self.start,
+            start_exact: self.start_exact,
+            last_command: self.last_command,
             commands: 0,
-            ..*self
+            outline: self.outline.as_ref().map(|_| Vec::new()),
         }
     }
 
@@ -672,6 +901,9 @@ impl PathWriter {
         self.start = fork.start;
         self.start_exact = fork.start_exact;
         self.last_command = fork.last_command;
+        if let (Some(loops), Some(forked)) = (self.outline.as_mut(), fork.outline) {
+            loops.extend(forked);
+        }
     }
 
     pub(crate) fn finish(self) -> String {
@@ -714,6 +946,10 @@ impl PathWriter {
         self.current_exact = point;
         self.start = target;
         self.start_exact = point;
+        let start = self.pixel(target);
+        if let Some(loops) = self.outline.as_mut() {
+            loops.push(vec![start]);
+        }
     }
 
     pub(crate) fn line_to(&mut self, point: Point) {
@@ -733,6 +969,7 @@ impl PathWriter {
             self.command(b'l');
             self.delta(target);
         }
+        self.record(target);
         self.current = target;
         self.current_exact = point;
     }
@@ -760,6 +997,15 @@ impl PathWriter {
         for control in [first, second, target] {
             self.number(control.0 - origin.0);
             self.number(control.1 - origin.1);
+        }
+        if self.outline.is_some() {
+            let control = [origin, first, second, target].map(|point| self.pixel(point));
+            for step in 1..=CURVE_SAMPLES {
+                let sample = bezier(&control, step as f64 / CURVE_SAMPLES as f64);
+                if let Some(ring) = self.outline.as_mut().and_then(|loops| loops.last_mut()) {
+                    ring.push(sample);
+                }
+            }
         }
         self.current = target;
         self.current_exact = point;

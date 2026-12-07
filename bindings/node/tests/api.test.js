@@ -2218,7 +2218,9 @@ test('converts a Netpbm PPM raster through the Node.js API', async () => {
   assert.equal(report.pageCount, 1)
   const previewReport = await preview(source)
   assert.equal(previewReport.sourceFormat, 'raster')
-  assert.match(previewReport.pages[0].svg, /vectorized_path/)
+  // A 2x2 image may have no pixel dark enough for the darkest band, whose
+  // path is then left out; some traced layer is always there.
+  assert.match(previewReport.pages[0].svg, /id="vectorized_(path|tone_\d+)"/)
 })
 
 test('converts a SYLK spreadsheet through the Node.js API', async () => {

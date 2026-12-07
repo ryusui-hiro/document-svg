@@ -242,6 +242,7 @@ fn main() -> Result<(), document_svg::Error> {
 | `svg_to_document(input, output, &ReverseOptions)` | `Result<ReverseReport>` | SVGのページを別の形式のファイルにまとめます（コマンドの reverse と同じ）。 |
 | `transform_svg(&bytes, &TransformOptions)` | `Result<Vec<u8>>` | SVGを整えます（コマンドの transform と同じ）。 |
 | `svgz::compress(&svg) / svgz::decompress(&svgz, max_bytes)` | `Result<Vec<u8>>` | SVGをSVGZに圧縮し、1バイトも変えずに元に戻します。展開サイズには上限を付けます。 |
+| `vectorize::vectorize_tones_with_options(width, height, &gray, &ToneTraceOptions)` | `Result<ToneTrace>` | 手元のグレースケール画素を、なめらかな輪郭に変換します。オプションで、段の境を自分で決める、大きな画像の一部 (タイル) だけを変換して隣のタイルと継ぎ目なくつなぐ、すべての path を同じ座標の刻みで書く、輪郭が画像にどれだけ合っているかを返す (ToneTrace::accuracy)、ができます。 |
 
 ### ConvertOptions の項目
 
