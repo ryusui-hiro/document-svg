@@ -42,7 +42,7 @@
 <h2 id="before">Before you begin</h2>
 <ul class="bullets"><li>A conversion to look at, from any of the <a href="guide-cli.html">guides</a>. The example uses the sample workbook in a checkout of the repository.</li></ul>
 <h2 id="example">An example</h2>
-<p>Convert the 4-sheet sample workbook:</p>
+<p>Convert the sample workbook, three sheets that print on five pages:</p>
 <div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">docsvg</span> samples/source/sample.xlsx <span class="hl-o">--output</span> out/workbook</code></pre></div>
 <p><code>out/workbook/conversion.json</code> then holds a report like this one, which <code>scripts/make_samples.py</code> wrote into <code>samples/svg/xlsx/</code> (shortened):</p>
 <div class="code-block"><span class="lang-tag">json</span><pre><code class="language-json">{
@@ -52,19 +52,19 @@
   <span class="hl-p">&quot;source_format&quot;</span>: <span class="hl-s">&quot;xlsx&quot;</span>,
   <span class="hl-p">&quot;output_directory&quot;</span>: <span class="hl-s">&quot;samples/svg/xlsx&quot;</span>,
   <span class="hl-p">&quot;elapsed_ms&quot;</span>: <span class="hl-n">41</span>,
-  <span class="hl-p">&quot;input_bytes&quot;</span>: <span class="hl-n">9672</span>,
-  <span class="hl-p">&quot;page_count&quot;</span>: <span class="hl-n">4</span>,
-  <span class="hl-p">&quot;largest_page_ir_bytes&quot;</span>: <span class="hl-n">350261</span>,
+  <span class="hl-p">&quot;input_bytes&quot;</span>: <span class="hl-n">14426</span>,
+  <span class="hl-p">&quot;page_count&quot;</span>: <span class="hl-n">5</span>,
+  <span class="hl-p">&quot;largest_page_ir_bytes&quot;</span>: <span class="hl-n">801924</span>,
   <span class="hl-p">&quot;pages&quot;</span>: [
     {
       <span class="hl-p">&quot;number&quot;</span>: <span class="hl-n">1</span>,
       <span class="hl-p">&quot;svg&quot;</span>: <span class="hl-s">&quot;page-0001.svg&quot;</span>,
-      <span class="hl-p">&quot;width_points&quot;</span>: <span class="hl-n">595.28</span>,
-      <span class="hl-p">&quot;height_points&quot;</span>: <span class="hl-n">841.89</span>,
+      <span class="hl-p">&quot;width_points&quot;</span>: <span class="hl-n">841.89</span>,
+      <span class="hl-p">&quot;height_points&quot;</span>: <span class="hl-n">595.28</span>,
       <span class="hl-p">&quot;node_count&quot;</span>: <span class="hl-n">1</span>,
       <span class="hl-p">&quot;warning_count&quot;</span>: <span class="hl-n">0</span>,
       <span class="hl-p">&quot;warnings&quot;</span>: [],
-      <span class="hl-p">&quot;estimated_ir_bytes&quot;</span>: <span class="hl-n">250758</span>
+      <span class="hl-p">&quot;estimated_ir_bytes&quot;</span>: <span class="hl-n">154739</span>
     }
   ],
   <span class="hl-p">&quot;warnings&quot;</span>: []

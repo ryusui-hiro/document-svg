@@ -42,7 +42,7 @@
 <h2 id="before">开始之前</h2>
 <ul class="bullets"><li>一次可供查看的转换，来自任意一篇<a href="guide-cli.html">指南</a>。示例使用仓库检出目录中的示例工作簿。</li></ul>
 <h2 id="example">示例</h2>
-<p>这条命令转换含 4 个工作表的示例工作簿：</p>
+<p>这条命令转换示例工作簿，它含 3 个工作表、打印为 5 页：</p>
 <div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">docsvg</span> samples/source/sample.xlsx <span class="hl-o">--output</span> out/workbook</code></pre></div>
 <p><code>out/workbook/conversion.json</code> 中的报告与下面这份类似。下面这份是 <code>scripts/make_samples.py</code> 写入 <code>samples/svg/xlsx/</code> 的报告，已删减：</p>
 <div class="code-block"><span class="lang-tag">json</span><pre><code class="language-json">{
@@ -52,19 +52,19 @@
   <span class="hl-p">&quot;source_format&quot;</span>: <span class="hl-s">&quot;xlsx&quot;</span>,
   <span class="hl-p">&quot;output_directory&quot;</span>: <span class="hl-s">&quot;samples/svg/xlsx&quot;</span>,
   <span class="hl-p">&quot;elapsed_ms&quot;</span>: <span class="hl-n">41</span>,
-  <span class="hl-p">&quot;input_bytes&quot;</span>: <span class="hl-n">9672</span>,
-  <span class="hl-p">&quot;page_count&quot;</span>: <span class="hl-n">4</span>,
-  <span class="hl-p">&quot;largest_page_ir_bytes&quot;</span>: <span class="hl-n">350261</span>,
+  <span class="hl-p">&quot;input_bytes&quot;</span>: <span class="hl-n">14426</span>,
+  <span class="hl-p">&quot;page_count&quot;</span>: <span class="hl-n">5</span>,
+  <span class="hl-p">&quot;largest_page_ir_bytes&quot;</span>: <span class="hl-n">801924</span>,
   <span class="hl-p">&quot;pages&quot;</span>: [
     {
       <span class="hl-p">&quot;number&quot;</span>: <span class="hl-n">1</span>,
       <span class="hl-p">&quot;svg&quot;</span>: <span class="hl-s">&quot;page-0001.svg&quot;</span>,
-      <span class="hl-p">&quot;width_points&quot;</span>: <span class="hl-n">595.28</span>,
-      <span class="hl-p">&quot;height_points&quot;</span>: <span class="hl-n">841.89</span>,
+      <span class="hl-p">&quot;width_points&quot;</span>: <span class="hl-n">841.89</span>,
+      <span class="hl-p">&quot;height_points&quot;</span>: <span class="hl-n">595.28</span>,
       <span class="hl-p">&quot;node_count&quot;</span>: <span class="hl-n">1</span>,
       <span class="hl-p">&quot;warning_count&quot;</span>: <span class="hl-n">0</span>,
       <span class="hl-p">&quot;warnings&quot;</span>: [],
-      <span class="hl-p">&quot;estimated_ir_bytes&quot;</span>: <span class="hl-n">250758</span>
+      <span class="hl-p">&quot;estimated_ir_bytes&quot;</span>: <span class="hl-n">154739</span>
     }
   ],
   <span class="hl-p">&quot;warnings&quot;</span>: []

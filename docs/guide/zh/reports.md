@@ -10,7 +10,7 @@
 
 ## 示例 {#example}
 
-这条命令转换含 4 个工作表的示例工作簿：
+这条命令转换示例工作簿，它含 3 个工作表、打印为 5 页：
 
 ```bash
 docsvg samples/source/sample.xlsx --output out/workbook
@@ -26,19 +26,19 @@ docsvg samples/source/sample.xlsx --output out/workbook
   "source_format": "xlsx",
   "output_directory": "samples/svg/xlsx",
   "elapsed_ms": 41,
-  "input_bytes": 9672,
-  "page_count": 4,
-  "largest_page_ir_bytes": 350261,
+  "input_bytes": 14426,
+  "page_count": 5,
+  "largest_page_ir_bytes": 801924,
   "pages": [
     {
       "number": 1,
       "svg": "page-0001.svg",
-      "width_points": 595.28,
-      "height_points": 841.89,
+      "width_points": 841.89,
+      "height_points": 595.28,
       "node_count": 1,
       "warning_count": 0,
       "warnings": [],
-      "estimated_ir_bytes": 250758
+      "estimated_ir_bytes": 154739
     }
   ],
   "warnings": []
