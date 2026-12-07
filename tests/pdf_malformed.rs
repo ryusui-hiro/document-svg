@@ -413,3 +413,222 @@ fn recovers_an_incremental_update_whose_prev_points_at_itself() {
     assert!(converted.svg.contains("#FF0000"), "{}", converted.svg);
     assert!(!converted.svg.contains("#0000FF"), "{}", converted.svg);
 }
+
+/// One 200 x 200 page whose content stream is object 4, written exactly as
+/// `content_object` (dictionary, `stream`, data and whatever follows).
+fn page_with_content_object(content_object: &[u8]) -> Vec<u8> {
+    let mut pdf = Pdf::new();
+    pdf.objects[0] = b"<< /Type /Catalog /Pages 2 0 R >>".to_vec();
+    pdf.objects[1] = b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec();
+    pdf.objects[2] =
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R >>".to_vec();
+    pdf.add(content_object);
+    pdf.serialize(0)
+}
+
+/// A content stream whose /Length is too short, too long, zero or a
+/// reference to a missing object, or that has no `endstream`, used to come
+/// out as a blank page with no warning: the parser either dropped the
+/// object or read it as a bare dictionary. Viewers read such streams up to
+/// `endstream`, and so does docsvg now.
+#[test]
+fn reads_content_streams_whose_length_is_wrong() {
+    let data = "1 0 0 rg 10 10 50 50 re f 0 0 1 rg 100 100 50 50 re f";
+    for (label, object) in [
+        ("short", format!("<< /Length 10 >>\nstream\n{data}\nendstream")),
+        ("long", format!("<< /Length 5000 >>\nstream\n{data}\nendstream")),
+        ("zero", format!("<< /Length 0 >>\nstream\n{data}\nendstream")),
+        (
+            "missing reference",
+            format!("<< /Length 99 0 R >>\nstream\n{data}\nendstream"),
+        ),
+        (
+            "missing endstream",
+            format!("<< /Length {} >>\nstream\n{data}", data.len()),
+        ),
+        (
+            "crlf and wrong length",
+            format!("<< /Length 3 >>\r\nstream\r\n{data}\r\nendstream"),
+        ),
+    ] {
+        let converted = convert(&page_with_content_object(object.as_bytes()));
+        assert!(converted.svg.contains("#FF0000"), "{label}: {}", converted.svg);
+        assert!(converted.svg.contains("#0000FF"), "{label}: {}", converted.svg);
+        assert!(
+            converted.warned("whose /Length does not match its data"),
+            "{label}: {:?}",
+            converted.warnings
+        );
+        assert!(
+            !converted.warned("not yet implemented"),
+            "{label}: the repaired stream read past its end: {:?}",
+            converted.warnings
+        );
+    }
+}
+
+/// A file cut off inside its last stream keeps what precedes the cut, and
+/// the scan for the stream's end stops at the cross-reference section the
+/// recovery appends rather than reading it as content.
+#[test]
+fn draws_what_survives_of_a_stream_cut_off_by_truncation() {
+    let mut bytes = page_with_content_object(
+        b"<< /Length 200 >>\nstream\n1 0 0 rg 10 10 50 50 re f 0 0 1 rg 100 100 50 50 re f\nendstream",
+    );
+    let cut = bytes
+        .windows(b"100 100".len())
+        .position(|window| window == b"100 100")
+        .unwrap();
+    bytes.truncate(cut);
+    let converted = convert(&bytes);
+    assert!(converted.svg.contains("#FF0000"), "{}", converted.svg);
+    assert!(
+        !converted.warned("not yet implemented"),
+        "{:?}",
+        converted.warnings
+    );
+}
+
+/// Thousands of streams with a wrong /Length and no `endstream` must not
+/// make the repair scan the file once per stream.
+#[test]
+fn repairs_many_unterminated_streams_in_bounded_time() {
+    let mut pdf = Pdf::new();
+    pdf.objects[0] = b"<< /Type /Catalog /Pages 2 0 R >>".to_vec();
+    pdf.objects[1] = b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec();
+    pdf.objects[2] =
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R >>".to_vec();
+    pdf.stream("", RED_SQUARE);
+    for _ in 0..3000 {
+        pdf.add(format!("<< /Length 1 >>\nstream\n{}", "q Q ".repeat(50)));
+    }
+    let started = std::time::Instant::now();
+    let converted = convert(&pdf.serialize(0));
+    assert!(converted.svg.contains("#FF0000"), "{}", converted.svg);
+    // Debug builds take about a second; the quadratic scan took minutes.
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(30),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+/// /O, /U and /ID of a revision 4, 128-bit standard security handler with
+/// an empty user password and /P -3904, computed once outside the test
+/// (Algorithms 2, 3 and 5 of ISO 32000-1 7.6.3).
+const IDENTITY_OWNER: &str = "36451bd39d753b7c1d10922c28e6665aa4f3353fb0348b536893e3b1db5c579b";
+const IDENTITY_USER: &str = "d5944b2a841110424f0db965ad81320e00000000000000000000000000000000";
+const IDENTITY_FILE_ID: &str = "440487e18bb879d68775cdd5608ee543";
+
+/// A page with a FreeText note, encrypted with `filters` naming the crypt
+/// filters. Nothing in the file is actually encrypted, because the filters
+/// used for streams and strings are Identity.
+fn identity_encrypted_page(filters: &str) -> Vec<u8> {
+    let mut pdf = Pdf::new();
+    pdf.objects[0] = b"<< /Type /Catalog /Pages 2 0 R >>".to_vec();
+    pdf.objects[1] = b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec();
+    pdf.objects[2] = b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /Annots [5 0 R] >>".to_vec();
+    pdf.stream("", RED_SQUARE);
+    pdf.add("<< /Type /Annot /Subtype /FreeText /Rect [10 120 190 160] /DA (0 0 0 rg /Helv 12 Tf) /Contents (Plain note) >>");
+    let encrypt = pdf.add(format!(
+        "<< /Filter /Standard /V 4 /R 4 /Length 128 /CF << /StdCF << /CFM /AESV2 /AuthEvent /DocOpen /Length 16 >> >> {filters} /O <{IDENTITY_OWNER}> /U <{IDENTITY_USER}> /P -3904 >>"
+    ));
+    let bytes = pdf.serialize(0);
+    let trailer = format!(
+        "/Root 1 0 R /Encrypt {encrypt} 0 R /ID [<{IDENTITY_FILE_ID}> <{IDENTITY_FILE_ID}>] >>"
+    );
+    String::from_utf8(bytes)
+        .unwrap()
+        .replace("/Root 1 0 R >>", &trailer)
+        .into_bytes()
+}
+
+/// Acrobat's "encrypt only attachments" names the Identity crypt filter for
+/// streams and strings, which means they are stored in the clear. lopdf
+/// does not find `Identity` in /CF and falls back to RC4, so the page drew
+/// nothing and the note came out as noise. A version 4 handler that omits
+/// /StmF and /StrF means the same.
+#[test]
+fn reads_streams_and_strings_left_unencrypted_by_identity_crypt_filters() {
+    for (label, filters) in [
+        ("both Identity", "/StmF /Identity /StrF /Identity"),
+        ("attachments only", "/StmF /Identity /StrF /Identity /EFF /StdCF"),
+        ("omitted", ""),
+    ] {
+        let converted = convert(&identity_encrypted_page(filters));
+        assert!(converted.svg.contains("#FF0000"), "{label}: {}", converted.svg);
+        assert!(converted.svg.contains("Plain note"), "{label}: {}", converted.svg);
+    }
+}
+
+/// The same Identity encryption with the catalog, page tree and page kept
+/// in an object stream. lopdf scrambled the object stream, failed to
+/// unpack it and emptied it, so the file had no pages; it is read again
+/// from the file and unpacked.
+#[test]
+fn unpacks_object_streams_left_unencrypted_by_identity_crypt_filters() {
+    let mut index = String::new();
+    let mut objects = String::new();
+    for (number, object) in [
+        (1, "<< /Type /Catalog /Pages 2 0 R >>"),
+        (2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
+        (
+            3,
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R >>",
+        ),
+    ] {
+        index.push_str(&format!("{number} {} ", objects.len()));
+        objects.push_str(object);
+        objects.push(' ');
+    }
+    let packed = deflate(format!("{index}{objects}").as_bytes());
+
+    let mut file = b"%PDF-1.7\n".to_vec();
+    let mut offsets = Vec::new();
+    let mut object = |file: &mut Vec<u8>, number: usize, body: &[u8]| {
+        offsets.push(file.len());
+        file.extend_from_slice(format!("{number} 0 obj\n").as_bytes());
+        file.extend_from_slice(body);
+        file.extend_from_slice(b"\nendobj\n");
+    };
+    object(&mut file, 4, &stream_body("", RED_SQUARE));
+    object(
+        &mut file,
+        5,
+        format!(
+            "<< /Filter /Standard /V 4 /R 4 /Length 128 /CF << /StdCF << /CFM /AESV2 /AuthEvent /DocOpen /Length 16 >> >> /StmF /Identity /StrF /Identity /O <{IDENTITY_OWNER}> /U <{IDENTITY_USER}> /P -3904 >>"
+        )
+        .as_bytes(),
+    );
+    object(
+        &mut file,
+        6,
+        &stream_body(
+            &format!("/Type /ObjStm /N 3 /First {} /Filter /FlateDecode", index.len()),
+            &packed,
+        ),
+    );
+    let xref = file.len();
+    // Type 2 rows place objects 1-3 in object stream 6; type 1 rows give
+    // the offsets of objects 4-7.
+    let mut rows = vec![[0u8, 0, 0, 0, 0, 0xff, 0xff]];
+    for index in 0..3u8 {
+        rows.push([2, 0, 0, 0, 6, 0, index]);
+    }
+    for offset in offsets.iter().copied().chain([xref]) {
+        let offset = u32::try_from(offset).unwrap().to_be_bytes();
+        rows.push([1, offset[0], offset[1], offset[2], offset[3], 0, 0]);
+    }
+    let rows = rows.concat();
+    file.extend_from_slice(b"7 0 obj\n");
+    file.extend_from_slice(&stream_body(
+        &format!(
+            "/Type /XRef /Size 8 /W [1 4 2] /Root 1 0 R /Encrypt 5 0 R /ID [<{IDENTITY_FILE_ID}> <{IDENTITY_FILE_ID}>]"
+        ),
+        &rows,
+    ));
+    file.extend_from_slice(format!("\nendobj\nstartxref\n{xref}\n%%EOF\n").as_bytes());
+
+    let converted = convert(&file);
+    assert!(converted.svg.contains("#FF0000"), "{}", converted.svg);
+}

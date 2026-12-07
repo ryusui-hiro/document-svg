@@ -21,44 +21,45 @@ partを展開する前にcentral directoryが100,000エントリを超えてい�
 
 | 項目 | 状態 |
 |---|---|
-| classic xref / xref stream / object stream | `lopdf`経由で対応 |
+| classic xref / xref stream / object stream | `lopdf`経由で対応。xrefが壊れている・違う位置を指す場合はobjectを走査して再構築。`/Length`が誤る（短い・長い・0・存在しないobject参照）streamや`endstream`のないstreamは、viewerと同様に`endstream`（無ければ`endobj`）まで読み直して警告（暗号化PDFは対象外） |
 | page MediaBox / CropBox / Rotate / UserUnit | 対応。`UserUnit`はpage辞書直下だけを読み、物理寸法と全page geometryへ同倍率を適用 |
 | path、fill、stroke、dash、line cap/join | 対応 |
 | CTM、q/Q、Form XObject、Form BBox | 対応 |
 | nested clip intersection | 親clipから順にSVG groupへ適用 |
 | DeviceGray/RGB/CMYK、CalGray/CalRGB/Lab | 対応 |
 | Indexed、ICCBased、Separation、DeviceNとtint transform | path、shading、画像で対応 |
-| 1/2/4/8/16-bit packed image、Decode、ImageMask stencil | row paddingを含め8-bit PNGへ正規化。stencilは現在fill色のRGBAとして対応 |
+| 1/2/4/8/16-bit packed image、Decode、ImageMask stencil | row paddingを含め8-bit PNGへ正規化。stencilは現在fill色のRGBAとして対応。画像の`/Mask`はexplicit stencil mask stream（1で切り抜き、寸法が違えばSMaskと同じく共通格子へresample）とcolor-key array（全成分が範囲内のpixelを透明化）をalphaとして適用。`/SMask`があれば`/Mask`は無視 |
 | JPEG、JPX、Flate画像 | 対応。JPEG圧縮SMaskはbounded grayscale alphaへdecode。JPXは非subsampled・符号なし・均一精度の1/3 channel grayscale/RGB/CalGray/CalRGB画像（1–16 bit）をdimension/precision検査後にPNG化。`/SMaskInData 1`の単一embedded alphaはPNG透明度へ保持し、`2`ではparent image dictionaryの`/Matte`を使うDeviceGray/DeviceRGB/CalGray/CalRGBのpreblended sampleをunblendします。未指定/`0`ではembedded alphaを無視。別streamの`/SMask`はDeviceGrayの単純な画像maskに限り、`Matte`なし・nested maskなし・size上限内ならdecodeし、異なるmask寸法は共通pixel格子へnearest-neighbor resample。`/Mask` explicit mask、未対応のMatte/color space、`SMaskInData`と外部`/SMask`の併用はwarning付きで元のJPEG 2000 dataを埋め込み、SVGではPDF-level maskが失われる場合があります。raw codestream fallbackは`image/j2c`、boxed JP2は`image/jp2`を指定。`/BitsPerComponent` dictionary値ではなくcodestream精度を使う。JPX decode上限: base/mask各20M pixels、128 MiB decoded sample planes、64 MiB normalized/PNG、mask込みの出力格子も制限。仕様: [ISO 32000-1:2008 §7.4.9, §8.9.5.2, §11.6.5.3](https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/PDF32000_2008.pdf), [IANA image/j2c](https://www.iana.org/assignments/media-types/image/j2c) |
 | `/Interpolate false` | `image-rendering="pixelated"`として対応 |
 | unfiltered inline image | 対応 |
 | filtered inline/external image（LZW、Flate、CCITT Group3/4等） | bounded native recoveryに対応。external CCITT DecodeParmsと許可されたdamaged Group3 rowも処理 |
-| simple font / Type0 / ToUnicode | 対応 |
+| simple font / Type0 / ToUnicode | 対応。ToUnicodeが無いsimple fontは`/Differences`のglyph名をAGLと`uniXXXX`/`uXXXX`規則でUnicode化（lopdfの表にない名前が1つあっても他を失わない） |
 | `/Widths`、CID `/W`、`/DW`文字送り | 対応。1 code→1 Unicode scalarを証明できるrunはglyphごとのx originをpositioned `tspan`へ保持し、代替fontの累積advance誤差を回避 |
 | text fill / stroke / fill+stroke | 対応 |
 | text clip（rendering mode 4–7） | outline取得可能fontではglyph union clipとして対応 |
-| embedded TrueType/OpenType/raw CFF Type2/Type1 outline | semantic SVG pathとして対応。PDF Encoding、font builtin Encoding、AGL、Form-local font scopeを解決。Arial等はeditable textを維持 |
+| embedded TrueType/OpenType/raw CFF Type2/Type1 outline | semantic SVG pathとして対応。PDF Encoding、font builtin Encoding、AGL、Form-local font scopeを解決。cmapもglyph名も無いTrueTypeはcodeをglyph indexとして、name-keyed CFFを埋め込んだCIDFontType0はCIDをglyph indexとして読む。Arial等はeditable textを維持 |
 | explicit embedded-font fidelity mode | `outline_embedded_pdf_text=true`で埋め込みfontをglyph path化。代替font差を回避する代わりに文字編集性を失うため既定off。fontのoutline・埋め込み権利確認warningを必ず出力 |
 | Type3 font | CharProcs、FontMatrix、glyph-local resourcesをSVG groupへ展開。rendering mode 0に対応、その他modeはCharProc paint近似＋警告 |
 | separable/non-separable blend mode | SVG `mix-blend-mode`として対応 |
 | isolated / non-isolated transparency group | SVG isolation有無を保って対応 |
 | opaque Normal knockout group | source-overとの同値性を証明して対応 |
+| optional content（OCG/OCMD） | `/D`の`/BaseState`・`/ON`・`/OFF`で非表示のgroupを`BDC /OC`、XObject・annotationの`/OC`で省略。OCMDは`/VE`（`/And`・`/Or`・`/Not`の入れ子、深さ32まで）を`/OCGs`と`/P`より優先 |
 | partial-alpha path knockout | 後続shape unionをluminance mask化。非path effectは検出・警告 |
 | Alpha/Luminosity soft mask Form、BBox、BC | SVG mask sceneとして対応 |
 | soft-mask transfer function `/TR` | Functionを33点sampleし、luminance/alpha別SVG component-transfer filterとして対応 |
-| Function Type 0/2/3/4 | sampled multilinear、exponential、stitching、calculator stack machineに対応 |
+| Function Type 0/2/3/4 | sampled multilinear、exponential、stitching、calculator stack machineに対応。exponentialはDomainでclipした入力そのものに`x^N`を適用（Domainで0–1へ正規化しない） |
 | Function shading Type 1 | 2入力fieldを適応vector cellへ分割 |
-| axial/radial shading | containedはSVG gradient、noncontainedは逆変換scalar fieldの適応vector cell |
+| axial/radial shading | containedはSVG gradient、noncontainedは逆変換scalar fieldの適応vector cell。始点と終点が同じaxial shadingは、Extendがあれば開始色で塗り、無ければ描かない（poppler/pdf.jsと同じ） |
 | free-form/lattice Gouraud mesh Type 4/5 | shared component Decode rangeを復元し、shadingごと最大3,000・page全体50,000の適応micro-triangle tessellation |
 | Coons/tensor patch mesh Type 6/7 | patch reuse、bicubic評価、shadingごと最大3,000・page全体50,000の適応micro-triangle tessellation |
 | Shading PatternType 2 | Matrix、BBox、Background、Extend、page alphaを保つgradient paint。fill/stroke/textに対応 |
 | Tiling PatternType 1 | colored/uncolored、BBox、XStep/YStep、Matrix、pattern-local resource、CTM variantをSVG patternとして対応 |
 | compatibility / inline-image syntax | BX/EX内の未知operatorを仕様どおり無視。BI/IDはliteral/hex/commentを除外したsyntax scanで検出 |
-| ExtGStateとgraphics-state stack | `ca`/`CA`/`AIS`/`BM`/`SMask`に加え、`LW`/`LC`/`LJ`/`ML`/`D`を累積更新。`q/Q`でfont、size、spacing、scale、leading、rise、text rendering modeも保存・復元 |
+| ExtGStateとgraphics-state stack | `ca`/`CA`/`AIS`/`BM`（配列なら最初の既知mode）/`SMask`に加え、`LW`/`LC`/`LJ`/`ML`/`D`を累積更新。`q/Q`でfont、size、spacing、scale、leading、rise、text rendering modeも保存・復元 |
 | symbol font fallback | Wingdings由来の標準Unicode丸・菱形・check・arrowをmonochrome sans glyphへ限定正規化し、元文字列はaria labelへ保持 |
 | 埋め込み画像の参照 | SVG 2の`href`のみ。`xlink:href`は出力しないため、librsvg 2.46未満やSVG 1.1専用ビューアでは画像が表示されない |
 | annotation appearance / form fallback | `/AP /N` appearance streamのある非Link/Popup annotationはForm XObjectとして描画。Hidden/Invisible/NoView flagは省略。APが無いFreeText annotationは`Contents`と`DA`、APが無いtext Widgetは継承した`FT=Tx`/`V`/`DA`からbounded linesで補完し、password fieldの値はbulletでmaskする。APの無いchoice Widgetはsingle/multiselect `/V` と `/Opt` export/display pairをbounded textとして表示。checkbox/radio Widgetは`/AS` state（checkboxはfield `/V`にもfallback）からsimple box/circleとcheck/dotを描画し、radioで`/AS`が無ければoff表示。pushbutton WidgetはAPが無い場合に合成しない。font resource、rich-text `/RC`/`/RV`、callout、背景/枠appearanceは近似または省略。Link actionは出力せず、border幅と色を明示した場合に限りborderを描く。上限: 10,000 annotations/page、250,000 page nodes、2 MiB/form `V`/FreeText `Contents`/choice values、64 KiB `DA`、10,000 choice options/field、2 MiB choice option text。仕様: [ISO 32000-1:2008 §12.5.6.6 FreeText, §12.7.3.3 Variable Text, §12.7.4 Button/Choice Fields](https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/PDF32000_2008.pdf) |
-| 暗号化PDF | ユーザーパスワードが必要なものは明示拒否。ユーザーパスワードが空の暗号化（権限フラグのみ）は他のビューア同様に復号して変換する。復号に失敗したページは「drew nothing」警告で報告 |
+| 暗号化PDF | ユーザーパスワードが必要なものは明示拒否。ユーザーパスワードが空の暗号化（権限フラグのみ）は他のビューア同様に復号して変換する。V4/V5で`/StmF`・`/StrF`が`Identity`（または省略）のstream・string（Acrobatの「添付ファイルのみ暗号化」）は暗号化されていないものとして読む。復号に失敗したページは「drew nothing」警告で報告 |
 
 ## Legacy Word Binary (`.doc`, Word `.dot` templates)
 

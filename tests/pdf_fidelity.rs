@@ -529,3 +529,194 @@ fn keeps_the_page_background_out_of_blend_modes() {
     let plain = convert(&PdfBuilder::new().finish_page("1 0 0 rg 10 10 50 50 re f", "", "", ""));
     assert!(!plain.svg.contains("isolation:isolate"), "{}", plain.svg);
 }
+
+/// A Type 2 (exponential) function evaluates `C0 + x^N (C1 - C0)` on its
+/// input as it is; the Domain only clips. With Domain [2 4] the result runs
+/// past C1 and clips to it, so this shading is cyan throughout. docsvg used
+/// to rescale the input to [0 1] first and drew a yellow-to-cyan ramp.
+#[test]
+fn evaluates_exponential_functions_on_the_input_itself() {
+    let bytes = PdfBuilder::new().finish_page(
+        "/S sh",
+        "/Shading << /S << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 200 0] /Domain [2 4] /Function << /FunctionType 2 /Domain [2 4] /C0 [1 1 0] /C1 [0 1 1] /N 1 >> /Extend [true true] >> >>",
+        "",
+        "",
+    );
+    let converted = convert(&bytes);
+    assert!(converted.svg.contains("stop-color=\"#00FFFF\""), "{}", converted.svg);
+    assert!(!converted.svg.contains("#FFFF00"), "{}", converted.svg);
+}
+
+/// An axial shading whose two points coincide has no axis. SVG paints such
+/// a gradient in its last colour; poppler and pdf.js paint the starting
+/// colour when the shading is extended, and nothing when it is not.
+#[test]
+fn paints_a_zero_length_axial_shading_in_its_starting_colour() {
+    let shading = |extend: &str| {
+        format!(
+            "/Shading << /S << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [100 100 100 100] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> {extend} >> >>"
+        )
+    };
+    let extended = convert(&PdfBuilder::new().finish_page(
+        "/S sh",
+        &shading("/Extend [true true]"),
+        "",
+        "",
+    ));
+    assert!(extended.svg.contains("stop-color=\"#FF0000\""), "{}", extended.svg);
+    assert!(!extended.svg.contains("#0000FF"), "{}", extended.svg);
+
+    let plain = convert(&PdfBuilder::new().finish_page("/S sh", &shading(""), "", ""));
+    assert!(!plain.svg.contains("<linearGradient"), "{}", plain.svg);
+}
+
+/// /BM may be an array of blend modes in order of preference; the first
+/// one the renderer knows applies. Only the first entry used to be read,
+/// so an unknown first entry fell back to Normal.
+#[test]
+fn uses_the_first_known_entry_of_a_blend_mode_array() {
+    let mut pdf = PdfBuilder::new();
+    let state = pdf.add("<< /BM [/FooBar /Multiply /Screen] >>");
+    let bytes = pdf.finish_page(
+        "q /G gs 1 0 0 rg 10 10 50 50 re f Q",
+        &format!("/ExtGState << /G {state} 0 R >>"),
+        "",
+        "",
+    );
+    let converted = convert(&bytes);
+    assert!(converted.svg.contains("mix-blend-mode:multiply"), "{}", converted.svg);
+}
+
+/// A 2 x 2 RGB image: red, green on top; blue, white below.
+const FOUR_PIXELS: &[u8] = b"\xff\x00\x00\x00\xff\x00\x00\x00\xff\xff\xff\xff";
+
+fn masked_image_page(mask: &str, extra: Option<(&str, &[u8])>) -> Vec<u8> {
+    let mut pdf = PdfBuilder::new();
+    let mask = match extra {
+        Some((dictionary, data)) => format!("{} 0 R", pdf.stream(dictionary, data)),
+        None => mask.to_owned(),
+    };
+    let image = pdf.stream(
+        &format!(
+            "/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Mask {mask}"
+        ),
+        FOUR_PIXELS,
+    );
+    pdf.finish_page(
+        "q 100 0 0 100 50 50 cm /Im Do Q",
+        &format!("/XObject << /Im {image} 0 R >>"),
+        "",
+        "",
+    )
+}
+
+/// An explicit /Mask stream is a stencil mask: its 1 samples cut the image
+/// away. It used to be ignored, so the whole image was drawn.
+#[test]
+fn cuts_images_with_an_explicit_stencil_mask() {
+    let bytes = masked_image_page(
+        "",
+        Some((
+            "/Type /XObject /Subtype /Image /Width 2 /Height 2 /ImageMask true /BitsPerComponent 1",
+            b"\x40\x80",
+        )),
+    );
+    let image = first_png(&convert(&bytes).svg).to_rgba8();
+    let alpha = |x, y| image.get_pixel(x * image.width() / 2, y * image.height() / 2).0[3];
+    assert_eq!(alpha(0, 0), 255);
+    assert_eq!(alpha(1, 0), 0);
+    assert_eq!(alpha(0, 1), 0);
+    assert_eq!(alpha(1, 1), 255);
+}
+
+/// A /Mask array keys colours out: a pixel whose every component lies in
+/// the given ranges is transparent. It used to be ignored.
+#[test]
+fn keys_out_image_colours_named_by_a_mask_array() {
+    let bytes = masked_image_page("[250 255 0 5 0 5]", None);
+    let image = first_png(&convert(&bytes).svg).to_rgba8();
+    let pixel = |x, y| image.get_pixel(x * image.width() / 2, y * image.height() / 2).0;
+    assert_eq!(pixel(0, 0)[3], 0, "red is keyed out");
+    assert_eq!(pixel(1, 0), [0, 255, 0, 255]);
+    assert_eq!(pixel(0, 1), [0, 0, 255, 255]);
+    assert_eq!(pixel(1, 1), [255, 255, 255, 255]);
+}
+
+/// An optional content membership dictionary's /VE expression decides its
+/// visibility ahead of /OCGs and /P. It used to be ignored, so content
+/// whose expression is false was drawn.
+#[test]
+fn follows_visibility_expressions_of_optional_content() {
+    let mut pdf = PdfBuilder::new();
+    let off = pdf.add("<< /Type /OCG /Name (Off) >>");
+    let on = pdf.add("<< /Type /OCG /Name (On) >>");
+    let bytes = pdf.finish_page(
+        "/OC /Both BDC 1 0 0 rg 10 10 50 50 re f EMC /OC /NotOff BDC 0 1 0 rg 100 10 50 50 re f EMC /OC /Nested BDC 0 0 1 rg 10 100 50 50 re f EMC",
+        &format!(
+            "/Properties << /Both << /Type /OCMD /VE [/And {off} 0 R {on} 0 R] >> /NotOff << /Type /OCMD /VE [/Not {off} 0 R] >> /Nested << /Type /OCMD /OCGs [{on} 0 R] /VE [/Or [/Not {on} 0 R] {off} 0 R] >> >>"
+        ),
+        "",
+        &format!("/OCProperties << /OCGs [{off} 0 R {on} 0 R] /D << /OFF [{off} 0 R] >> >>"),
+    );
+    let converted = convert(&bytes);
+    assert!(!converted.svg.contains("#FF0000"), "{}", converted.svg);
+    assert!(converted.svg.contains("#00FF00"), "{}", converted.svg);
+    assert!(!converted.svg.contains("#0000FF"), "{}", converted.svg);
+}
+
+/// lopdf replaces a whole /Differences encoding with StandardEncoding when
+/// one of its names is outside its tables, so every code in this string
+/// used to decode to a replacement character. Names are read through the
+/// Adobe Glyph List and its uniXXXX convention instead.
+#[test]
+fn decodes_differences_names_outside_lopdfs_tables() {
+    let bytes = PdfBuilder::new().finish_page(
+        "BT /F1 24 Tf 10 100 Td <0102030405> Tj ET",
+        "/Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /Type /Encoding /BaseEncoding /WinAnsiEncoding /Differences [1 /bullet /Euro /uni2192 /fi /H] >> >> >>",
+        "",
+        "",
+    );
+    let converted = convert(&bytes);
+    assert!(converted.svg.contains("•€→ﬁH"), "{}", converted.svg);
+}
+
+/// A name-keyed CFF program (".notdef" and a 400-unit square), written
+/// with fontTools' FontBuilder and T2CharStringPen.
+const NAME_KEYED_SQUARE_CFF: &str = "01000401000101010a5371756172654346460001010112f81c02ef8bf888f88805ca0f8be212cd110002010107107371756172655371756172654346460000000187000201010410f8ec0ef8ecef16f888f824fc88070e";
+
+/// A CIDFontType0 may embed a name-keyed CFF, which has no CID charset;
+/// its CIDs are glyph indices. docsvg looked them up in the missing CID
+/// charset and gave up on outlining the text.
+#[test]
+fn outlines_cid_text_drawn_with_a_name_keyed_cff() {
+    let program = (0..NAME_KEYED_SQUARE_CFF.len())
+        .step_by(2)
+        .map(|index| u8::from_str_radix(&NAME_KEYED_SQUARE_CFF[index..index + 2], 16).unwrap())
+        .collect::<Vec<_>>();
+    let mut pdf = PdfBuilder::new();
+    let file = pdf.stream("/Subtype /CIDFontType0C", &program);
+    let descriptor = pdf.add(format!(
+        "<< /Type /FontDescriptor /FontName /SquareCFF /Flags 4 /FontBBox [0 0 600 600] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 600 /StemV 80 /FontFile3 {file} 0 R >>"
+    ));
+    let descendant = pdf.add(format!(
+        "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /SquareCFF /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor {descriptor} 0 R /DW 600 >>"
+    ));
+    let font = pdf.add(format!(
+        "<< /Type /Font /Subtype /Type0 /BaseFont /SquareCFF /Encoding /Identity-H /DescendantFonts [{descendant} 0 R] >>"
+    ));
+    let bytes = pdf.finish_page(
+        "BT /F1 50 Tf 20 80 Td <00010001> Tj ET",
+        &format!("/Font << /F1 {font} 0 R >>"),
+        "",
+        "",
+    );
+    let converted = convert(&bytes);
+    assert!(
+        !converted
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("fallback text")),
+        "{:?}",
+        converted.warnings
+    );
+}
