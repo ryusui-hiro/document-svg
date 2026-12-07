@@ -10472,6 +10472,55 @@ fn the_drawio_sample_opens_in_strict_xml_parsers() {
 }
 
 #[test]
+fn resolves_drawio_colour_keywords_and_draws_label_rules() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("keywords.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Keywords"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="plain" value="" style="rounded=0;html=1;fillColor=default;strokeColor=default;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="100" height="40" as="geometry"/></mxCell>
+<mxCell id="lane" value="Lane" style="swimlane;html=1;strokeColor=#FF0000;swimlaneFillColor=default;" vertex="1" parent="1"><mxGeometry x="120" y="0" width="160" height="90" as="geometry"/></mxCell>
+<mxCell id="child" value="" style="rounded=0;html=1;strokeColor=inherit;" vertex="1" parent="lane"><mxGeometry x="20" y="35" width="120" height="40" as="geometry"/></mxCell>
+<mxCell id="class" value="&lt;p&gt;&lt;b&gt;Class&lt;/b&gt;&lt;/p&gt;&lt;hr size=&quot;1&quot;/&gt;&lt;p&gt;+ field&lt;/p&gt;" style="verticalAlign=top;align=left;overflow=fill;html=1;" vertex="1" parent="1"><mxGeometry x="300" y="0" width="160" height="90" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let element = |id: &str| {
+        let start = svg
+            .find(&format!("id=\"{id}\""))
+            .unwrap_or_else(|| panic!("{id} missing: {svg}"));
+        let open = svg[..start].rfind('<').unwrap();
+        svg[open..open + svg[open..].find('>').unwrap()].to_owned()
+    };
+    // `default` is the theme's colour: a white box with a black border.
+    let plain = element("drawio-plain");
+    assert!(
+        plain.contains("fill=\"#FFFFFF\"") && plain.contains("stroke=\"#000000\""),
+        "{plain}"
+    );
+    // `inherit` takes the colour of the cell the shape sits in, and a lane
+    // body set to `default` is white.
+    assert!(
+        element("drawio-child").contains("stroke=\"#FF0000\""),
+        "{svg}"
+    );
+    assert!(
+        element("drawio-lane-lane").contains("fill=\"#FFFFFF\""),
+        "{svg}"
+    );
+    // An `<hr>` is a grey rule across the label, between its paragraphs.
+    let rule = element("drawio-class-label-rule-1");
+    assert!(
+        rule.contains("d=\"M 300 ") && rule.contains("stroke=\"#808080\""),
+        "{rule}"
+    );
+    assert!(svg.contains(">+ field</tspan>"), "{svg}");
+}
+
+#[test]
 fn meets_a_slanted_side_where_the_line_crosses_it() {
     let temporary = TempDir::new().unwrap();
     let input = temporary.path().join("slant.drawio");

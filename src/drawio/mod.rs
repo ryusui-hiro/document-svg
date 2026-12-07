@@ -483,7 +483,67 @@ fn parse_model(xml: &[u8], max_events: usize) -> Result<Model> {
             "input is XML but not a drawio document; no mxGraphModel element was found".into(),
         ));
     }
+    resolve_color_keywords(&mut model.cells);
     Ok(model)
+}
+
+/// draw.io's two colour keywords. `default` is the theme's own colour for
+/// that setting, which is what leaving the setting out gives; `inherit` is
+/// the colour of the cell the shape sits in, followed up through parents
+/// that inherit in turn.
+fn resolve_color_keywords(cells: &mut [Cell]) {
+    const KEYS: [&str; 4] = ["fillcolor", "strokecolor", "fontcolor", "gradientcolor"];
+    let index: HashMap<String, usize> = cells
+        .iter()
+        .enumerate()
+        .map(|(position, cell)| (cell.id.clone(), position))
+        .collect();
+    for position in 0..cells.len() {
+        // A label band or a lane body set to `default` takes the page
+        // background, which is white.
+        for key in ["labelbackgroundcolor", "swimlanefillcolor"] {
+            if let Some(value) = cells[position].style.values.get_mut(key)
+                && value.eq_ignore_ascii_case("default")
+            {
+                *value = "#FFFFFF".to_owned();
+            }
+        }
+        for key in KEYS {
+            let Some(value) = cells[position].style.values.get(key) else {
+                continue;
+            };
+            if value.eq_ignore_ascii_case("default") {
+                cells[position].style.values.remove(key);
+                continue;
+            }
+            if !value.eq_ignore_ascii_case("inherit") {
+                continue;
+            }
+            let mut parent = index.get(&cells[position].parent).copied();
+            let mut resolved = None;
+            for _ in 0..64 {
+                let Some(at) = parent else { break };
+                match cells[at].style.values.get(key) {
+                    Some(value) if value.eq_ignore_ascii_case("inherit") => {
+                        parent = index.get(&cells[at].parent).copied();
+                    }
+                    Some(value) if !value.eq_ignore_ascii_case("default") => {
+                        resolved = Some(value.clone());
+                        break;
+                    }
+                    _ => break,
+                }
+            }
+            match resolved {
+                Some(value) => {
+                    cells[position].style.values.insert(key.to_owned(), value);
+                }
+                None => {
+                    cells[position].style.values.remove(key);
+                }
+            }
+        }
+    }
 }
 
 fn number(start: &quick_xml::events::BytesStart<'_>, name: &[u8], default: f64) -> f64 {

@@ -78,6 +78,28 @@ pub(super) fn line_width(line: &[TextRun]) -> f64 {
     line.iter().map(run_width).sum()
 }
 
+/// Stands in the text for an `<hr>`: a line of its own that is drawn as a
+/// rule across the label rather than as text. A private-use character, so
+/// no label means it.
+pub(super) const RULE: char = '\u{E000}';
+
+/// The height an `<hr>` takes: its 1 px line between two 8 px margins, as
+/// draw.io's labels show it.
+const RULE_HEIGHT: f64 = 17.0;
+
+fn is_rule(line: &[TextRun]) -> bool {
+    line.len() == 1 && line[0].text.chars().eq([RULE])
+}
+
+/// The height a line of a label takes.
+fn line_advance(line: &[TextRun], fallback: f64) -> f64 {
+    if is_rule(line) {
+        RULE_HEIGHT
+    } else {
+        line_height(line, fallback) * LINE_HEIGHT
+    }
+}
+
 pub(super) fn line_height(line: &[TextRun], fallback: f64) -> f64 {
     line.iter()
         .map(|run| run.font_size)
@@ -297,7 +319,7 @@ pub(super) fn draw_label(
     }
     let total = lines
         .iter()
-        .map(|line| line_height(line, base.font_size) * LINE_HEIGHT)
+        .map(|line| line_advance(line, base.font_size))
         .sum::<f64>();
     let vertical = style.text("verticalalign", "middle");
     let block_top = match vertical.as_str() {
@@ -313,6 +335,7 @@ pub(super) fn draw_label(
     };
     let widest = lines
         .iter()
+        .filter(|line| !is_rule(line))
         .map(|line| line_width(line))
         .fold(0.0, f64::max);
     let block = Rect {
@@ -371,6 +394,30 @@ pub(super) fn draw_label(
     });
     let mut offset = 0.0;
     for (index, (line, own_align)) in lines.into_iter().zip(line_aligns).enumerate() {
+        if is_rule(&line) {
+            let y = block_top + offset + RULE_HEIGHT / 2.0;
+            offset += RULE_HEIGHT;
+            nodes.push(Node::Path {
+                id: format!("drawio-{}-label-rule-{index}", cell.id),
+                d: line_path((box_rect.x, y), (box_rect.right(), y)),
+                fill_rule: "nonzero".into(),
+                fill: Paint::None,
+                // A browser's `<hr>` is grey whatever the text colour.
+                stroke: Stroke {
+                    paint: Paint::solid("#808080"),
+                    width: 1.0,
+                    ..Stroke::default()
+                },
+                transform,
+                clip_id: clip.clone(),
+                meta: SourceMeta {
+                    kind: "drawio-label-rule".into(),
+                    source_id: cell.id.clone(),
+                    ..SourceMeta::default()
+                },
+            });
+            continue;
+        }
         let size = line_height(&line, base.font_size);
         let baseline = block_top + offset + size * (LINE_HEIGHT - 1.0) / 2.0 + size * 0.8;
         offset += size * LINE_HEIGHT;
@@ -458,6 +505,17 @@ pub(super) fn html_label(text: &str, base: &TextRun) -> (Vec<TextRun>, Vec<Optio
                     .to_ascii_lowercase();
                 match name.as_str() {
                     "br" => {
+                        pending.push('\n');
+                        aligns.push(None);
+                        fresh = true;
+                    }
+                    // A rule is a paragraph of its own, drawn as a line.
+                    "hr" if !closing => {
+                        if !pending.is_empty() || !runs.is_empty() {
+                            pending.push('\n');
+                            aligns.push(None);
+                        }
+                        pending.push(RULE);
                         pending.push('\n');
                         aligns.push(None);
                         fresh = true;
