@@ -288,7 +288,7 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 | `perimeter=` | `ellipse`／`rhombus`／`triangle`／`hexagon`／`step`／`parallelogram`／`trapezoid`／`center`／`lifeline`／`backbone`に対応。指定がない場合は描画中のshapeの輪郭に合わせます |
 | `overflow=hidden` | ラベルを図形の枠でクリップします（ページ寸法も広げません）。`fill`／`width`は図形の幅で折り返します |
 | `sketch=1`／`comic=1` | 未対応。手描き風の揺らぎは付かず、通常の直線・曲線で描きます |
-| fill / stroke / dashed / dashPattern / opacity | 対応。`fillOpacity`、`strokeOpacity`、`strokeWidth`を含む。`fixDash=1`のときは破線の間隔を線幅で拡大しない |
+| fill / stroke / dashed / dashPattern / opacity | 対応。`fillOpacity`、`strokeOpacity`、`strokeWidth`を含む。`fixDash=1`のときは破線の間隔を線幅で拡大しない。線幅は0.1未満にならず、`strokeWidth=0`はdrawioと同じく細線になる |
 | `gradientColor` / `gradientDirection` | 2 stopのlinear gradientとして対応。`radial`は中心が塗り色、縁がgradientColorの放射状グラデーションで、図形の縦横に合わせて伸びる。drawioが知らない向き（`left`など）はdrawioと同じくgradientColorの単色で塗ります |
 | `shadow` | 現行のdraw.ioと同じく、(2, 3)ずらした25%の黒で描く。draw.ioがかける軽いぼかしは再現しない |
 | `direction` / `rotation` / `flipH` / `flipV` | 図形中心まわりの回転・反転として対応。`direction`のnorth/southはwidth/heightを入れ替え |

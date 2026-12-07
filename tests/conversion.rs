@@ -11424,6 +11424,34 @@ fn draws_drawio_radial_gradients_and_fixed_dashes() {
     assert!(tag("scaled").contains(r#"stroke-dasharray="9 9""#), "{svg}");
 }
 
+/// draw.io never paints a stroke thinner than 0.1: `strokeWidth=0` leaves a
+/// hairline outline on a shape and on an edge rather than none.
+#[test]
+fn draws_zero_width_drawio_strokes_as_hairlines() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("hairline.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Hairline"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="zero" style="strokeWidth=0;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="80" height="40" as="geometry"/></mxCell>
+<mxCell id="thin" style="strokeWidth=0.3;html=1;" vertex="1" parent="1"><mxGeometry x="100" y="0" width="80" height="40" as="geometry"/></mxCell>
+<mxCell id="line" style="strokeWidth=0;endArrow=none;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="0" y="100" as="sourcePoint"/><mxPoint x="200" y="100" as="targetPoint"/></mxGeometry></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let tag = |id: &str| {
+        let start = svg.find(&format!("id=\"drawio-{id}\"")).unwrap();
+        svg[start..start + svg[start..].find('>').unwrap()].to_owned()
+    };
+    assert!(tag("zero").contains(r#"stroke-width="0.1""#), "{svg}");
+    assert!(tag("thin").contains(r#"stroke-width="0.3""#), "{svg}");
+    assert!(tag("line").contains(r#"stroke-width="0.1""#), "{svg}");
+}
+
 /// A label box is drawn for a border alone as well as for a background, and it
 /// hugs the text with a single pixel of room, as draw.io's label block does.
 #[test]

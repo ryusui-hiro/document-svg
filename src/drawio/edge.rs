@@ -1515,7 +1515,7 @@ pub(super) fn draw_edge(
 ) {
     let style = &cell.style;
     let look = appearance(style, route_bounds(route), "none", "#000000");
-    let stroke_width = style.number("strokewidth", 1.0).max(0.0);
+    let stroke_width = super::stroke_width(style);
     let color = style
         .color("strokecolor")
         .unwrap_or_else(|| "#000000".to_owned());

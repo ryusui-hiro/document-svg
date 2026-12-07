@@ -1390,13 +1390,11 @@ fn appearance(style: &Style, rect: Rect, default_fill: &str, default_stroke: &st
         Some(value) => parse_color(value),
         None => parse_color(default_stroke),
     };
-    let width = style.number("strokewidth", 1.0).max(0.0);
+    // draw.io never draws a stroke thinner than 0.1, so `strokeWidth=0` is a
+    // hairline rather than no outline.
+    let width = stroke_width(style);
     let stroke = match stroke_color {
         None => Stroke::default(),
-        Some(color) if width <= 0.0 => {
-            let _ = color;
-            Stroke::default()
-        }
         Some(color) => Stroke {
             paint: Paint::Solid {
                 color,
@@ -1415,6 +1413,11 @@ fn appearance(style: &Style, rect: Rect, default_fill: &str, default_stroke: &st
         stroke,
         shadow: style.flag("shadow"),
     }
+}
+
+/// A cell's stroke width as draw.io paints it: never thinner than 0.1.
+fn stroke_width(style: &Style) -> f64 {
+    style.number("strokewidth", 1.0).max(0.1)
 }
 
 /// mxGraph's dashed stroke is `3 3` scaled by the stroke width, unless the
@@ -2426,7 +2429,7 @@ fn draw_stencil(
     };
     let style = &cell.style;
     let opacity = (style.number("opacity", 100.0) / 100.0).clamp(0.0, 1.0);
-    let stroke_width = style.number("strokewidth", 1.0).max(0.0);
+    let stroke_width = stroke_width(style);
     let inherited = stencil::Inherited {
         fill: match style.get("fillcolor") {
             Some(value) => parse_color(value),
@@ -2596,7 +2599,7 @@ fn draw_isometric_box(cell: &Cell, rect: Rect, transform: Matrix, nodes: &mut Ve
         .color("strokecolor2")
         .or_else(|| style.color("strokecolor"))
         .unwrap_or_else(|| "#292929".to_owned());
-    let width = style.number("strokewidth", 1.0).max(0.0);
+    let width = stroke_width(style);
     let opacity = (style.number("opacity", 100.0) / 100.0).clamp(0.0, 1.0);
     // `shadingCols` gives the two face alphas, the left face first.
     let shading = style.text("shadingcols", "0.1,0.3");
@@ -2704,7 +2707,7 @@ fn draw_shaded_shape(cell: &Cell, rect: Rect, transform: Matrix, nodes: &mut Vec
         Some(value) => parse_color(value),
         None => parse_color("#000000"),
     };
-    let width = style.number("strokewidth", 1.0).max(0.0);
+    let width = stroke_width(style);
     let opacity = (style.number("opacity", 100.0) / 100.0).clamp(0.0, 1.0);
     let mut shade = Shading {
         identity: format!("drawio-{}", cell.id),
