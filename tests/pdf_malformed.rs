@@ -824,3 +824,26 @@ fn pdf_without_catalog_type(pdf: &mut Pdf) -> Vec<u8> {
             .into_bytes();
     pdf.serialize(0)
 }
+
+/// Entries of a page box may be indirect references to numbers, which
+/// PDF viewers follow. The box came out short and the page fell back to a
+/// default size.
+#[test]
+fn reads_page_boxes_whose_entries_are_references() {
+    let mut pdf = Pdf::new();
+    let content = pdf.stream("", RED_SQUARE);
+    let width = pdf.add("300");
+    let height = pdf.add("250");
+    pdf.objects[0] = b"<< /Type /Catalog /Pages 2 0 R >>".to_vec();
+    pdf.objects[1] = b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec();
+    pdf.objects[2] = format!(
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} 0 R {height} 0 R] /Contents {content} 0 R >>"
+    )
+    .into_bytes();
+    let converted = convert(&pdf.serialize(0));
+    assert!(
+        converted.svg.contains("width=\"300pt\" height=\"250pt\""),
+        "{}",
+        converted.svg
+    );
+}

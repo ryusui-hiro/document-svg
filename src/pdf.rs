@@ -345,6 +345,7 @@ fn render_page(
         current_depth: 0,
         budget: Rc::new(PageBudget::default()),
         unsaved_states: 0,
+        uncoloured_glyph: false,
     };
     interpreter.interpret_content(&content_bytes, 0)?;
     if !interpreter.stack.is_empty() {
@@ -421,6 +422,54 @@ fn uses_blend_mode(nodes: &[Node]) -> bool {
     })
 }
 
+/// The SVG writer puts a node's clip around its blend wrapper, and a
+/// clipped group is a group of its own in browsers: the blend then mixes
+/// with that group's empty backdrop instead of the content beneath, so a
+/// clipped Multiply form (every form is clipped to its BBox) or clipped
+/// path drew as Normal. A blended node with a clip is moved into a group
+/// that carries the blend mode and no clip, so the clipped result blends.
+fn lift_blend_modes_out_of_clips(nodes: &mut [Node]) {
+    for node in nodes.iter_mut() {
+        if let Node::Group { nodes, .. } = node {
+            lift_blend_modes_out_of_clips(nodes);
+        }
+        let (clip_id, meta) = match node {
+            Node::Path { clip_id, meta, .. }
+            | Node::Text { clip_id, meta, .. }
+            | Node::Image { clip_id, meta, .. }
+            | Node::Group { clip_id, meta, .. } => (clip_id, meta),
+        };
+        if clip_id.is_none() || meta.blend_mode.is_empty() || meta.blend_mode == "normal" {
+            continue;
+        }
+        let blend_mode = std::mem::replace(&mut meta.blend_mode, "normal".into());
+        let id = match &*node {
+            Node::Path { id, .. }
+            | Node::Text { id, .. }
+            | Node::Image { id, .. }
+            | Node::Group { id, .. } => format!("{id}-blend"),
+        };
+        let inner = std::mem::replace(
+            node,
+            Node::Group {
+                id,
+                nodes: Vec::new(),
+                transform: IDENTITY,
+                opacity: 1.0,
+                clip_id: None,
+                meta: SourceMeta {
+                    kind: "blend-group".into(),
+                    blend_mode,
+                    ..SourceMeta::default()
+                },
+            },
+        );
+        if let Node::Group { nodes, .. } = node {
+            nodes.push(inner);
+        }
+    }
+}
+
 /// PDF page content blends against a transparent backdrop and is then
 /// composited onto the paper, as poppler and Quartz both render it. In the
 /// SVG the white page-background rectangle would otherwise be the backdrop:
@@ -431,6 +480,7 @@ fn isolate_blended_page_content(page: &mut Page) {
     if !uses_blend_mode(&page.nodes) {
         return;
     }
+    lift_blend_modes_out_of_clips(&mut page.nodes);
     let nodes = std::mem::take(&mut page.nodes);
     page.nodes.push(Node::Group {
         id: format!("pdf-page-group-{}", page.number),
@@ -1819,6 +1869,11 @@ struct FontDecoder {
     /// means the map is `/Identity` (the default, and by far the most
     /// common case): CID and GID are the same value.
     cid_to_gid_map: Option<Arc<[u8]>>,
+    /// The embedded CMap of a Type0 font whose /Encoding is a stream rather
+    /// than Identity-H/V: it splits the shown bytes into codes and maps
+    /// each to its CID. Text is translated to two-byte CIDs before it is
+    /// drawn, so the rest of the decoder reads it as Identity.
+    cid_cmap: Option<Arc<CidCMap>>,
 }
 
 /// PDF32000 9.7.4.3: a vertical CIDFont's `/W2` and `/DW2`, in thousandths
@@ -2121,6 +2176,11 @@ impl FontDecoder {
                 face.data_for_tag(Tag::new(b"CFF "))
                     .and_then(|table| stet_fonts::cff_parser::parse_cff(table.as_bytes()).ok())
                     .and_then(|fonts| fonts.into_iter().next())
+                    // A name-keyed CFF has no CIDs of its own: under
+                    // Identity-H its CIDs are glyph indices, as poppler
+                    // reads them, the same as a bare name-keyed CFF below.
+                    // Its empty reverse map turned every glyph into .notdef.
+                    .filter(|font| font.is_cid)
                     .map(|font| font.cid_to_gid)
             })
             .flatten();
@@ -2684,6 +2744,10 @@ struct Interpreter<'a, 'page> {
     budget: Rc<PageBudget>,
     /// `q` operators past `MAX_GRAPHICS_STACK` that saved nothing.
     unsaved_states: usize,
+    /// Set by `d1` in a Type3 glyph: the glyph is a shape painted in the
+    /// colour of the text, and its own colour operators are ignored
+    /// (ISO 32000-1 9.6.5), as poppler ignores them.
+    uncoloured_glyph: bool,
 }
 
 impl Interpreter<'_, '_> {
@@ -2755,7 +2819,18 @@ impl Interpreter<'_, '_> {
 
     fn operator(&mut self, operation: &Operation, depth: usize) -> Result<()> {
         let operands = &operation.operands;
+        if self.uncoloured_glyph
+            && matches!(
+                operation.operator.as_str(),
+                "g" | "G" | "rg" | "RG" | "k" | "K" | "cs" | "CS" | "sc" | "SC" | "scn" | "SCN"
+            )
+        {
+            return Ok(());
+        }
         match operation.operator.as_str() {
+            "d1" if self.nesting > 0 && self.page.source_format == "pdf-type3-glyph" => {
+                self.uncoloured_glyph = true;
+            }
             "BX" => self.compatibility_depth = self.compatibility_depth.saturating_add(1),
             "EX" => self.compatibility_depth = self.compatibility_depth.saturating_sub(1),
             "q" => {
@@ -3790,6 +3865,7 @@ impl Interpreter<'_, '_> {
             current_depth: 0,
             budget: Rc::clone(&self.budget),
             unsaved_states: 0,
+            uncoloured_glyph: false,
         };
         let interpretation = pattern_interpreter.interpret_content(&content, 0);
         self.node_counter = pattern_interpreter.node_counter;
@@ -4061,6 +4137,12 @@ impl Interpreter<'_, '_> {
             return;
         }
         self.budget.text_bytes.set(shown + bytes.len());
+        let translated = self
+            .fonts
+            .get(&self.text.font_name)
+            .and_then(|decoder| decoder.cid_cmap.as_ref())
+            .map(|cmap| cmap.translate(bytes));
+        let bytes = translated.as_deref().unwrap_or(bytes);
         let Some((vertical, code_length, widths, default_width)) =
             self.fonts.get(&self.text.font_name).and_then(|decoder| {
                 decoder.vertical.clone().map(|vertical| {
@@ -4500,6 +4582,7 @@ impl Interpreter<'_, '_> {
                 current_depth: 0,
                 budget: Rc::clone(&self.budget),
                 unsaved_states: 0,
+                uncoloured_glyph: false,
             };
             let interpretation = glyph_interpreter.interpret_content(&content, 0);
             self.node_counter = glyph_interpreter.node_counter;
@@ -7758,6 +7841,7 @@ impl Interpreter<'_, '_> {
             current_depth: 0,
             budget: Rc::clone(&self.budget),
             unsaved_states: 0,
+            uncoloured_glyph: false,
         };
         if let Some(group_id) = group_id {
             mask_interpreter.visited_forms.insert(group_id);
@@ -7842,6 +7926,9 @@ impl Interpreter<'_, '_> {
                 },
             );
         }
+        if mask_type == "luminance" {
+            gray_luminosity_mask_colours(&mut mask_nodes);
+        }
         self.page.masks.push(crate::ir::MaskDefinition {
             id: mask_id.clone(),
             mask_type: mask_type.into(),
@@ -7853,6 +7940,64 @@ impl Interpreter<'_, '_> {
         }
         self.state.mask_id = Some(mask_id);
         Ok(())
+    }
+}
+
+/// A luminosity soft mask takes the luminosity of its group's colours with
+/// the weights of the PDF blend modes, 0.30 R + 0.59 G + 0.11 B (ISO
+/// 32000-1 11.5.3), as poppler computes it. An SVG luminance mask weighs
+/// them 0.2125, 0.7154 and 0.0721, so a red or green mask came out up to a
+/// third off. Solid and gradient colours in the mask become the PDF gray,
+/// which both read the same way; images are left as they are.
+fn gray_luminosity_mask_colours(nodes: &mut [Node]) {
+    fn gray(color: &mut String) {
+        let hex = color.trim_start_matches('#');
+        if hex.len() != 6 {
+            return;
+        }
+        let channel = |index: usize| {
+            u8::from_str_radix(&hex[index..index + 2], 16)
+                .ok()
+                .map(f64::from)
+        };
+        if let (Some(red), Some(green), Some(blue)) = (channel(0), channel(2), channel(4)) {
+            let value = (0.30 * red + 0.59 * green + 0.11 * blue)
+                .round()
+                .clamp(0.0, 255.0) as u8;
+            *color = format!("#{value:02X}{value:02X}{value:02X}");
+        }
+    }
+    fn paint(paint: &mut Paint) {
+        match paint {
+            Paint::Solid { color, .. } => gray(color),
+            Paint::LinearGradient(gradient) => {
+                gradient
+                    .stops
+                    .iter_mut()
+                    .for_each(|stop| gray(&mut stop.color));
+            }
+            Paint::RadialGradient(gradient) => {
+                gradient
+                    .stops
+                    .iter_mut()
+                    .for_each(|stop| gray(&mut stop.color));
+            }
+            Paint::None | Paint::PatternRef { .. } => {}
+        }
+    }
+    for node in nodes {
+        match node {
+            Node::Path { fill, stroke, .. } => {
+                paint(fill);
+                paint(&mut stroke.paint);
+            }
+            Node::Text { runs, stroke, .. } => {
+                runs.iter_mut().for_each(|run| paint(&mut run.fill));
+                paint(&mut stroke.paint);
+            }
+            Node::Group { nodes, .. } => gray_luminosity_mask_colours(nodes),
+            Node::Image { .. } => {}
+        }
     }
 }
 
@@ -8302,6 +8447,28 @@ fn build_font_decoder(
                 .map(Arc::<[u8]>::from)
         })
         .flatten();
+    // An embedded CMap stream (ISO 32000-1 9.7.5.3): read its codespaces
+    // and CID mappings so codes of mixed lengths reach the right glyphs.
+    // docsvg used to read every two bytes as a CID, as for Identity-H.
+    let cid_cmap = (subtype == b"Type0")
+        .then(|| match dictionary.get_deref(b"Encoding", document).ok()? {
+            Object::Stream(stream) => parse_cid_cmap_stream(document, stream, content_limit, 0),
+            _ => None,
+        })
+        .flatten()
+        .map(Arc::new);
+    if let Some(cmap) = &cid_cmap {
+        // ToUnicode is keyed by the original codes; the text is drawn from
+        // CIDs, so key it by the CID each code maps to.
+        unicode_map = unicode_map
+            .into_iter()
+            .filter_map(|(code, text)| {
+                let cids = cmap.translate(&code);
+                (cids.len() == 2).then_some((cids, text))
+            })
+            .collect();
+        code_lengths = vec![2];
+    }
     let vertical = (subtype == b"Type0")
         .then(|| {
             let vertical_cmap = match dictionary.get_deref(b"Encoding", document).ok()? {
@@ -8347,8 +8514,9 @@ fn build_font_decoder(
         type3,
         vertical,
         type1: Type1Cache::default(),
-        identity_cid,
+        identity_cid: identity_cid || cid_cmap.is_some(),
         cid_to_gid_map,
+        cid_cmap,
     }
 }
 
@@ -8734,6 +8902,190 @@ fn bytes_to_u32(bytes: &[u8]) -> u32 {
 
 fn u32_to_bytes(value: u32, length: usize) -> Vec<u8> {
     value.to_be_bytes()[4usize.saturating_sub(length)..].to_vec()
+}
+
+/// Bounds on one embedded CMap and its /UseCMap chain.
+const MAX_CID_CMAP_ENTRIES: usize = 100_000;
+const MAX_CID_CMAP_DEPTH: usize = 4;
+
+/// A CID-keyed CMap: how shown bytes split into codes, and each code's CID.
+#[derive(Debug, Default)]
+struct CidCMap {
+    /// Codespace ranges as (low, high) byte strings of the same length.
+    codespaces: Vec<(Vec<u8>, Vec<u8>)>,
+    /// `cidrange` and `cidchar` entries: code length, first and last code,
+    /// first CID. Later entries win, so a CMap overrides its /UseCMap.
+    mappings: Vec<(usize, u32, u32, u32)>,
+}
+
+impl CidCMap {
+    /// Length of the code that starts `bytes`: the codespace it falls in,
+    /// else the shortest codespace length (ISO 32000-1 9.7.6.3).
+    fn code_length(&self, bytes: &[u8]) -> usize {
+        let matched = self.codespaces.iter().find(|(low, high)| {
+            low.len() <= bytes.len()
+                && low
+                    .iter()
+                    .zip(high)
+                    .zip(bytes)
+                    .all(|((low, high), byte)| (low..=high).contains(&byte))
+        });
+        matched
+            .map(|(low, _)| low.len())
+            .or_else(|| self.codespaces.iter().map(|(low, _)| low.len()).min())
+            .unwrap_or(2)
+            .clamp(1, 4)
+            .min(bytes.len())
+    }
+
+    fn cid(&self, code: &[u8]) -> u32 {
+        let value = bytes_to_u32(code);
+        self.mappings
+            .iter()
+            .rev()
+            .find(|(length, first, last, _)| {
+                *length == code.len() && (*first..=*last).contains(&value)
+            })
+            .map_or(0, |(_, first, _, cid)| cid.saturating_add(value - first))
+    }
+
+    /// The shown bytes as two-byte CIDs, as Identity-H would have them.
+    fn translate(&self, bytes: &[u8]) -> Vec<u8> {
+        let mut output = Vec::with_capacity(bytes.len() * 2);
+        let mut position = 0;
+        while position < bytes.len() {
+            let length = self.code_length(&bytes[position..]).max(1);
+            let cid = self.cid(&bytes[position..position + length]);
+            output.extend_from_slice(&(cid.min(0xFFFF) as u16).to_be_bytes());
+            position += length;
+        }
+        output
+    }
+}
+
+/// Reads an embedded CMap stream and the stream its /UseCMap names.
+fn parse_cid_cmap_stream(
+    document: &Document,
+    stream: &Stream,
+    content_limit: usize,
+    depth: usize,
+) -> Option<CidCMap> {
+    if depth > MAX_CID_CMAP_DEPTH {
+        return None;
+    }
+    let mut cmap = stream
+        .dict
+        .get_deref(b"UseCMap", document)
+        .ok()
+        .and_then(|object| object.as_stream().ok())
+        .and_then(|base| parse_cid_cmap_stream(document, base, content_limit, depth + 1))
+        .unwrap_or_default();
+    let data = stream.decompressed_content_with_limit(content_limit).ok()?;
+    parse_cid_cmap(&data, &mut cmap);
+    (!cmap.codespaces.is_empty() || !cmap.mappings.is_empty()).then_some(cmap)
+}
+
+/// Adds the codespaces and CID mappings of one CMap program to `cmap`.
+fn parse_cid_cmap(data: &[u8], cmap: &mut CidCMap) {
+    enum Token {
+        Hex(Vec<u8>),
+        Number(u32),
+        Word(String),
+    }
+    let text = String::from_utf8_lossy(data);
+    let mut tokens = Vec::new();
+    let mut characters = text.char_indices().peekable();
+    while let Some((start, character)) = characters.next() {
+        if character == '%' {
+            for (_, next) in characters.by_ref() {
+                if next == '\n' || next == '\r' {
+                    break;
+                }
+            }
+        } else if character == '<' {
+            let mut hex = String::new();
+            for (_, next) in characters.by_ref() {
+                if next == '>' {
+                    break;
+                }
+                if !next.is_whitespace() {
+                    hex.push(next);
+                }
+            }
+            tokens.push(hex_bytes(&hex).map_or(Token::Word(String::new()), Token::Hex));
+        } else if character == '(' {
+            for (_, next) in characters.by_ref() {
+                if next == ')' {
+                    break;
+                }
+            }
+            tokens.push(Token::Word(String::new()));
+        } else if !character.is_whitespace() && !"[]{}/".contains(character) {
+            let mut end = start + character.len_utf8();
+            while let Some((index, next)) = characters.peek().copied() {
+                if next.is_whitespace() || "<([]{}/%".contains(next) {
+                    break;
+                }
+                end = index + next.len_utf8();
+                characters.next();
+            }
+            let word = &text[start..end];
+            tokens.push(
+                word.parse::<u32>()
+                    .map_or_else(|_| Token::Word(word.to_owned()), Token::Number),
+            );
+        }
+        if tokens.len() > MAX_CID_CMAP_ENTRIES * 4 {
+            break;
+        }
+    }
+    let mut index = 0;
+    while index < tokens.len() {
+        let Token::Word(word) = &tokens[index] else {
+            index += 1;
+            continue;
+        };
+        let section = match word.as_str() {
+            "begincodespacerange" => 2,
+            "begincidrange" => 3,
+            "begincidchar" => 4,
+            _ => {
+                index += 1;
+                continue;
+            }
+        };
+        index += 1;
+        while index < tokens.len() {
+            if cmap.mappings.len() + cmap.codespaces.len() >= MAX_CID_CMAP_ENTRIES {
+                return;
+            }
+            match (section, &tokens[index..]) {
+                (2, [Token::Hex(low), Token::Hex(high), ..]) => {
+                    if low.len() == high.len() && (1..=4).contains(&low.len()) {
+                        cmap.codespaces.push((low.clone(), high.clone()));
+                    }
+                    index += 2;
+                }
+                (3, [Token::Hex(low), Token::Hex(high), Token::Number(cid), ..]) => {
+                    if low.len() == high.len() && (1..=4).contains(&low.len()) {
+                        let (first, last) = (bytes_to_u32(low), bytes_to_u32(high));
+                        if first <= last {
+                            cmap.mappings.push((low.len(), first, last, *cid));
+                        }
+                    }
+                    index += 3;
+                }
+                (4, [Token::Hex(code), Token::Number(cid), ..]) => {
+                    if (1..=4).contains(&code.len()) {
+                        let value = bytes_to_u32(code);
+                        cmap.mappings.push((code.len(), value, value, *cid));
+                    }
+                    index += 2;
+                }
+                _ => break,
+            }
+        }
+    }
 }
 
 fn evaluate_pdf_function(
@@ -11295,9 +11647,19 @@ fn inherited_page_array(
     for _ in 0..64 {
         let page = document.get_dictionary(page_id).ok()?;
         if let Ok(array) = page.get_deref(key, document).and_then(Object::as_array) {
+            // Entries may be indirect references to numbers, which poppler
+            // and pdf.js follow; skipping them left a short array and the
+            // page fell back to a default size.
             let values = array
                 .iter()
-                .filter_map(|object| number(Some(object)))
+                .filter_map(|object| {
+                    number(Some(object)).or_else(|| {
+                        document
+                            .dereference(object)
+                            .ok()
+                            .and_then(|(_, value)| number(Some(value)))
+                    })
+                })
                 .collect::<Vec<_>>();
             if values.len() >= 4 {
                 return Some([values[0], values[1], values[2], values[3]]);
@@ -11967,7 +12329,16 @@ fn synthesized_annotation_appearance(
         .filter(|value| value.is_finite())
         .unwrap_or(1.0)
         .clamp(0.0, 1.0);
-    let stroke_color = annotation_color_operator(document, annotation, b"C", true);
+    // Without /C at all (an empty array means no colour), poppler and pdf.js
+    // draw the border of a shape annotation in black; docsvg drew nothing.
+    let stroke_color = annotation_color_operator(document, annotation, b"C", true).or_else(|| {
+        (annotation.get(b"C").is_err()
+            && matches!(
+                subtype,
+                b"Square" | b"Circle" | b"Line" | b"Polygon" | b"PolyLine" | b"Ink"
+            ))
+        .then(|| "0 G\n".to_owned())
+    });
     let fill_color = annotation_color_operator(document, annotation, b"C", false);
     let interior = annotation_color_operator(document, annotation, b"IC", false);
     let mut blend_mode = "Normal";
@@ -12013,16 +12384,25 @@ fn synthesized_annotation_appearance(
             if let Some(color) = &interior {
                 content.push_str(color);
             }
-            if subtype == b"Square" {
-                content.push_str(&format!(
-                    "{} {} {} {} re {paint}\n",
-                    fmt(x),
-                    fmt(y),
-                    fmt(width),
-                    fmt(height)
-                ));
+            let shape = |x: f64, y: f64, width: f64, height: f64| {
+                if subtype == b"Square" {
+                    format!("{} {} {} {} re ", fmt(x), fmt(y), fmt(width), fmt(height))
+                } else {
+                    annotation_ellipse_path(x, y, width, height)
+                }
+            };
+            // A filled and stroked shape fills only inside the border, so with
+            // /CA below 1 the border does not darken where it overlaps the
+            // interior; poppler composites the two as one shape.
+            let (inner_x, inner_y) = (x + border_width / 2.0, y + border_width / 2.0);
+            let (inner_width, inner_height) = (width - border_width, height - border_width);
+            if paint == "b" && opacity < 1.0 && inner_width > 0.0 && inner_height > 0.0 {
+                content.push_str(&shape(inner_x, inner_y, inner_width, inner_height));
+                content.push_str("f\n");
+                content.push_str(&shape(x, y, width, height));
+                content.push_str("s\n");
             } else {
-                content.push_str(&annotation_ellipse_path(x, y, width, height));
+                content.push_str(&shape(x, y, width, height));
                 content.push_str(paint);
                 content.push('\n');
             }
@@ -12036,7 +12416,43 @@ fn synthesized_annotation_appearance(
             if let Some(color) = &interior {
                 content.push_str(color);
             }
-            content.push_str(&annotation_point_path(&line[..4], false));
+            // /LL moves the line sideways by that length, with leader lines
+            // from the end points (/LLO leaves a gap at the points, /LLE
+            // carries them past the line), as poppler draws it: to the left
+            // of the line's direction for a positive /LL.
+            let leader = number(annotation.get(b"LL").ok())
+                .filter(|value| value.is_finite() && value.abs() <= 1.0e5)
+                .unwrap_or(0.0);
+            let mut line = line[..4].to_vec();
+            let (dx, dy) = (line[2] - line[0], line[3] - line[1]);
+            let length = dx.hypot(dy);
+            if leader != 0.0 && length > 0.0 {
+                let (nx, ny) = (-dy / length, dx / length);
+                let sign = leader.signum();
+                let extension = number(annotation.get(b"LLE").ok())
+                    .filter(|value| value.is_finite())
+                    .unwrap_or(0.0)
+                    .clamp(0.0, 1.0e5);
+                let offset = number(annotation.get(b"LLO").ok())
+                    .filter(|value| value.is_finite())
+                    .unwrap_or(0.0)
+                    .clamp(0.0, 1.0e5);
+                for point in [0, 2] {
+                    let (px, py) = (line[point], line[point + 1]);
+                    let from = sign * offset;
+                    let to = leader + sign * extension;
+                    content.push_str(&annotation_point_path(
+                        &[px + nx * from, py + ny * from, px + nx * to, py + ny * to],
+                        false,
+                    ));
+                    content.push_str("S\n");
+                }
+                for point in [0, 2] {
+                    line[point] += nx * leader;
+                    line[point + 1] += ny * leader;
+                }
+            }
+            content.push_str(&annotation_point_path(&line, false));
             content.push_str("S\n[] 0 d\n");
             let endings = annotation
                 .get_deref(b"LE", document)
@@ -14055,6 +14471,7 @@ mod tests {
             type1: Type1Cache::default(),
             identity_cid: false,
             cid_to_gid_map: None,
+            cid_cmap: None,
         }
     }
 
@@ -14238,6 +14655,24 @@ mod tests {
     }
 
     #[test]
+    fn translates_codes_through_an_embedded_cid_cmap() {
+        let mut cmap = CidCMap::default();
+        parse_cid_cmap(
+            b"% comment <99> 7 endcidchar\n2 begincodespacerange <00> <7F> <8140> <9FFC> endcodespacerange\n\
+              1 begincidrange <20> <7E> 1 endcidrange\n\
+              2 begincidchar <41> 500 <8140> 633 endcidchar",
+            &mut cmap,
+        );
+        // <41> is in the range and then overridden by cidchar; <8140> is a
+        // two-byte code; <FF> lies outside every codespace and takes the
+        // shortest length, one byte, with CID 0.
+        assert_eq!(
+            cmap.translate(b"\x20\x41\x81\x40\xff"),
+            [0, 1, 0x01, 0xF4, 0x02, 0x79, 0, 0]
+        );
+    }
+
+    #[test]
     fn user_unit_is_page_local_and_replaces_invalid_values() {
         let mut document = Document::with_version("1.7");
         let parent_id = document.add_object(dictionary! { "UserUnit" => 2 });
@@ -14372,6 +14807,7 @@ mod tests {
             type1: Type1Cache::default(),
             identity_cid: false,
             cid_to_gid_map: None,
+            cid_cmap: None,
         };
         let path = decoder
             .outline_cff(&minimal_test_cff(), b"A", 0.0, 0.0)
@@ -14408,6 +14844,7 @@ mod tests {
             type1: Type1Cache::default(),
             identity_cid: false,
             cid_to_gid_map: None,
+            cid_cmap: None,
         };
         let path = decoder
             .outline_cff(&minimal_test_cff(), b"A", 0.0, 0.0)
@@ -14445,6 +14882,7 @@ mod tests {
             type1: Type1Cache::default(),
             identity_cid: true,
             cid_to_gid_map: None,
+            cid_cmap: None,
         };
         let path = decoder
             .outline_cff(&minimal_test_cid_cff(), &[0x00, 0x01], 0.0, 0.0)
@@ -14485,6 +14923,7 @@ mod tests {
             type1: Type1Cache::default(),
             identity_cid: false,
             cid_to_gid_map: None,
+            cid_cmap: None,
         };
         let path = decoder
             .outline_cff(&minimal_test_seac_cff(), b"E", 0.0, 0.0)

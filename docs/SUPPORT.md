@@ -22,7 +22,7 @@ partを展開する前にcentral directoryが100,000エントリを超えてい�
 | 項目 | 状態 |
 |---|---|
 | classic xref / xref stream / object stream | `lopdf`経由で対応。xrefが壊れている・違う位置を指す場合はobjectを走査して再構築。`/Length`が誤る（短い・長い・0・存在しないobject参照）streamや`endstream`のないstreamは、viewerと同様に`endstream`（無ければ`endobj`）まで読み直して警告（暗号化PDFは対象外）。再構築時に`/Type /Catalog`のobjectが無ければ、trailerの`/Root`が指すobjectをcatalogとして使う |
-| page MediaBox / CropBox / Rotate / UserUnit | 対応。CropBoxは角の順序を正規化してMediaBoxとの共通部分を表示し、共通部分が無ければMediaBoxを使う。`UserUnit`はpage辞書直下だけを読み、物理寸法と全page geometryへ同倍率を適用。0・負数・数値でない`UserUnit`は1として描き、警告 |
+| page MediaBox / CropBox / Rotate / UserUnit | 対応。box配列の要素が間接参照の数値でも読む。CropBoxは角の順序を正規化してMediaBoxとの共通部分を表示し、共通部分が無ければMediaBoxを使う。`UserUnit`はpage辞書直下だけを読み、物理寸法と全page geometryへ同倍率を適用。0・負数・数値でない`UserUnit`は1として描き、警告 |
 | path、fill、stroke、dash、line cap/join | 対応 |
 | CTM、q/Q、Form XObject、Form BBox | 対応 |
 | nested clip intersection | 親clipから順にSVG groupへ適用 |
@@ -33,19 +33,19 @@ partを展開する前にcentral directoryが100,000エントリを超えてい�
 | `/Interpolate false` | `image-rendering="pixelated"`として対応 |
 | unfiltered inline image | 対応 |
 | filtered inline/external image（LZW、Flate、CCITT Group3/4等） | bounded native recoveryに対応。external CCITT DecodeParmsと許可されたdamaged Group3 rowも処理 |
-| simple font / Type0 / ToUnicode | 対応。ToUnicodeが無いsimple fontは`/Differences`のglyph名をAGLと`uniXXXX`/`uXXXX`規則でUnicode化（lopdfの表にない名前が1つあっても他を失わない） |
+| simple font / Type0 / ToUnicode | 対応。ToUnicodeが無いsimple fontは`/Differences`のglyph名をAGLと`uniXXXX`/`uXXXX`規則でUnicode化（lopdfの表にない名前が1つあっても他を失わない）。Type0の`/Encoding`が埋め込みCMap streamなら、codespace range（1–4 byteの混在）、`cidrange`・`cidchar`、`/UseCMap`のstreamを読んでcodeをCIDへ変換する（上限100,000 entry、`/UseCMap`の深さ4）。名前付きの定義済みCMap（`UniJIS-UCS2-H`など）は読まない。CIDFontType0がOpenType包装のname-keyed CFFを埋め込む場合も、CIDをglyph indexとして読む |
 | `/Widths`、CID `/W`、`/DW`文字送り | 対応。1 code→1 Unicode scalarを証明できるrunはglyphごとのx originをpositioned `tspan`へ保持し、代替fontの累積advance誤差を回避 |
 | text fill / stroke / fill+stroke | 対応 |
 | text clip（rendering mode 4–7） | outline取得可能fontではglyph union clipとして対応 |
 | embedded TrueType/OpenType/raw CFF Type2/Type1 outline | semantic SVG pathとして対応。PDF Encoding、font builtin Encoding、AGL、Form-local font scopeを解決。cmapもglyph名も無いTrueTypeはcodeをglyph indexとして、name-keyed CFFを埋め込んだCIDFontType0はCIDをglyph indexとして読む。Arial等はeditable textを維持 |
 | explicit embedded-font fidelity mode | `outline_embedded_pdf_text=true`で埋め込みfontをglyph path化。代替font差を回避する代わりに文字編集性を失うため既定off。fontのoutline・埋め込み権利確認warningを必ず出力 |
-| Type3 font | CharProcs、FontMatrix、glyph-local resourcesをSVG groupへ展開。`/Widths`は`/FirstChar`–`/LastChar`の範囲だけを読み、範囲外のcodeは送り幅0（poppler同様）。rendering mode 0に対応、その他modeはCharProc paint近似＋警告 |
-| separable/non-separable blend mode | SVG `mix-blend-mode`として対応 |
+| Type3 font | CharProcs、FontMatrix、glyph-local resourcesをSVG groupへ展開。`/Widths`は`/FirstChar`–`/LastChar`の範囲だけを読み、範囲外のcodeは送り幅0（poppler同様）。`d1`のglyphは文字の色で塗る形で、glyph内の色operator（`g`・`rg`・`k`・`cs`・`scn`など）は無視する。rendering mode 0に対応、その他modeはCharProc paint近似＋警告 |
+| separable/non-separable blend mode | SVG `mix-blend-mode`として対応。clipの付いたnode（BBoxでclipされるForm XObjectなど）は、blend modeを持つclipなしのgroupで包む（ブラウザではclipされたgroupが独立したgroupになり、下の内容と合成されないため） |
 | isolated / non-isolated transparency group | SVG isolation有無を保って対応 |
 | opaque Normal knockout group | source-overとの同値性を証明して対応 |
 | optional content（OCG/OCMD） | `/D`の`/BaseState`・`/ON`・`/OFF`で非表示のgroupを`BDC /OC`、XObject・annotationの`/OC`で省略。OCMDは`/VE`（`/And`・`/Or`・`/Not`の入れ子、深さ32まで）を`/OCGs`と`/P`より優先 |
 | partial-alpha path knockout | 後続shape unionをluminance mask化。非path effectは検出・警告 |
-| Alpha/Luminosity soft mask Form、BBox、BC | SVG mask sceneとして対応。Luminosityの`/BC`（既定は黒）はgroupが描かない所、BBoxの外にもpage全体へ敷き、`/TR`もその背景に適用 |
+| Alpha/Luminosity soft mask Form、BBox、BC | SVG mask sceneとして対応。Luminosityはmask内の単色とgradientの色をPDFの重み（0.30 R + 0.59 G + 0.11 B）で灰色にしてからSVGのluminance maskにする（SVGの重みは0.2125・0.7154・0.0721）。mask内の画像の色はそのまま。Luminosityの`/BC`（既定は黒）はgroupが描かない所、BBoxの外にもpage全体へ敷き、`/TR`もその背景に適用 |
 | soft-mask transfer function `/TR` | Functionを33点sampleし、luminance/alpha別SVG component-transfer filterとして対応 |
 | Function Type 0/2/3/4 | sampled multilinear、exponential、stitching、calculator stack machineに対応。exponentialはDomainでclipした入力そのものに`x^N`を適用（Domainで0–1へ正規化しない） |
 | Function shading Type 1 | 2入力fieldを適応vector cellへ分割 |
@@ -58,7 +58,7 @@ partを展開する前にcentral directoryが100,000エントリを超えてい�
 | ExtGStateとgraphics-state stack | `ca`/`CA`/`AIS`/`BM`（配列なら最初の既知mode）/`SMask`に加え、`LW`/`LC`/`LJ`/`ML`/`D`を累積更新。`q/Q`でfont、size、spacing、scale、leading、rise、text rendering modeも保存・復元 |
 | symbol font fallback | Wingdings由来の標準Unicode丸・菱形・check・arrowをmonochrome sans glyphへ限定正規化し、元文字列はaria labelへ保持。埋め込まれず`/Encoding`も無いsymbolic TrueTypeは、StandardEncodingで未定義のcode（Wingdings 0xF0–0xFFなど）もそのまま名前のfontへ渡す。`Wingdings-Regular`や`Garamond,Bold`のようにstyle語が付いた名前には、style語を除いたfamilyをfallbackとして続ける |
 | 埋め込み画像の参照 | SVG 2の`href`のみ。`xlink:href`は出力しないため、librsvg 2.46未満やSVG 1.1専用ビューアでは画像が表示されない |
-| annotation appearance / form fallback | `/AP /N` appearance streamのある非Link/Popup annotationはForm XObjectとして描画。Hidden/NoView flagは省略し、Invisible flagはappearance streamがあれば描く（poppler同様）。NoRotate flagは回転したpageでも正立させ、Rectの左上角を軸にする。appearance state辞書は`/AS`の状態を描き、`/AS`が無ければ状態が1つならそれを、複数なら`Off`を描く。BBoxの幅か高さが0のappearanceは描かない。decodeできないForm XObject・appearance・soft mask groupは警告して省略し、文書全体は失敗させない。APが無いFreeText annotationは`Contents`と`DA`、APが無いtext Widgetは継承した`FT=Tx`/`V`/`DA`からbounded linesで補完し、password fieldの値はbulletでmaskする。APの無いchoice Widgetはsingle/multiselect `/V` と `/Opt` export/display pairをbounded textとして表示。checkbox/radio Widgetは`/AS` state（checkboxはfield `/V`にもfallback）からsimple box/circleとcheck/dotを描画し、radioで`/AS`が無ければoff表示。pushbutton WidgetはAPが無い場合に合成しない。font resource、rich-text `/RC`/`/RV`、callout、背景/枠appearanceは近似または省略。Link actionは出力せず、border幅と色を明示した場合に限りborderを描く。上限: 10,000 annotations/page、250,000 page nodes、2 MiB/form `V`/FreeText `Contents`/choice values、64 KiB `DA`、10,000 choice options/field、2 MiB choice option text。仕様: [ISO 32000-1:2008 §12.5.6.6 FreeText, §12.7.3.3 Variable Text, §12.7.4 Button/Choice Fields](https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/PDF32000_2008.pdf) |
+| annotation appearance / form fallback | `/AP /N` appearance streamのある非Link/Popup annotationはForm XObjectとして描画。Hidden/NoView flagは省略し、Invisible flagはappearance streamがあれば描く（poppler同様）。NoRotate flagは回転したpageでも正立させ、Rectの左上角を軸にする。appearance state辞書は`/AS`の状態を描き、`/AS`が無ければ状態が1つならそれを、複数なら`Off`を描く。BBoxの幅か高さが0のappearanceは描かない。decodeできないForm XObject・appearance・soft mask groupは警告して省略し、文書全体は失敗させない。APの無いSquare・Circle・Line・Polygon・PolyLine・Inkは、`/C`が無ければ黒の枠で描く（空の`/C []`は枠なし）。`/CA`が1未満で塗りと枠の両方を持つSquare・Circleは、枠の内側だけを塗る。Lineの`/LL`・`/LLE`・`/LLO`はleader lineとして描く。APが無いFreeText annotationは`Contents`と`DA`、APが無いtext Widgetは継承した`FT=Tx`/`V`/`DA`からbounded linesで補完し、password fieldの値はbulletでmaskする。APの無いchoice Widgetはsingle/multiselect `/V` と `/Opt` export/display pairをbounded textとして表示。checkbox/radio Widgetは`/AS` state（checkboxはfield `/V`にもfallback）からsimple box/circleとcheck/dotを描画し、radioで`/AS`が無ければoff表示。pushbutton WidgetはAPが無い場合に合成しない。font resource、rich-text `/RC`/`/RV`、callout、背景/枠appearanceは近似または省略。Link actionは出力せず、border幅と色を明示した場合に限りborderを描く。上限: 10,000 annotations/page、250,000 page nodes、2 MiB/form `V`/FreeText `Contents`/choice values、64 KiB `DA`、10,000 choice options/field、2 MiB choice option text。仕様: [ISO 32000-1:2008 §12.5.6.6 FreeText, §12.7.3.3 Variable Text, §12.7.4 Button/Choice Fields](https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/PDF32000_2008.pdf) |
 | 暗号化PDF | ユーザーパスワードが必要なものは明示拒否。ユーザーパスワードが空の暗号化（権限フラグのみ）は他のビューア同様に復号して変換する。V4/V5で`/StmF`・`/StrF`が`Identity`（または省略）のstream・string（Acrobatの「添付ファイルのみ暗号化」）は暗号化されていないものとして読む。streamの`/Filter`先頭の`/Crypt`は`/DecodeParms`の`/Name`（省略時`Identity`）に従い、`Identity`なら平文として読む。暗号化されていないPDFの`/Crypt`は無視する。復号に失敗したページは「drew nothing」警告で報告 |
 
 ## Legacy Word Binary (`.doc`, Word `.dot` templates)

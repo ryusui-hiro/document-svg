@@ -1237,3 +1237,237 @@ fn ignores_type3_widths_outside_first_and_last_char() {
         assert!((advance - expected).abs() < 1e-6, "{advances:?}");
     }
 }
+
+/// Opening `<g>` elements that enclose each line of `svg` containing
+/// `needle`, outermost first.
+fn enclosing_groups(svg: &str, needle: &str) -> Vec<Vec<String>> {
+    let mut open = Vec::new();
+    let mut found = Vec::new();
+    for line in svg.lines().map(str::trim) {
+        if line.contains(needle) {
+            found.push(open.clone());
+        }
+        if line.starts_with("</g>") {
+            open.pop();
+        } else if line.starts_with("<g") && !line.ends_with("/>") {
+            open.push(line.to_owned());
+        }
+    }
+    found
+}
+
+/// A blend mode applies to what is beneath: a clipped group blends only
+/// with its own empty backdrop in browsers. A Form XObject (clipped to its
+/// BBox) drawn under /BM Multiply used to come out as Normal.
+#[test]
+fn blends_clipped_content_with_what_is_beneath() {
+    let mut pdf = PdfBuilder::new();
+    let form = pdf.stream(
+        "/Type /XObject /Subtype /Form /BBox [0 0 200 200] /Group << /S /Transparency /I true >>",
+        b"1 1 0 rg 50 50 100 100 re f",
+    );
+    let bytes = pdf.finish_page(
+        "0 0 1 rg 0 0 200 200 re f /M gs /Fm Do 0 W n /M gs 1 0 0 rg 0 0 100 100 re f",
+        &format!("/XObject << /Fm {form} 0 R >> /ExtGState << /M << /BM /Multiply >> >>"),
+        "",
+        "",
+    );
+    let svg = convert(&bytes).svg;
+    let blended = enclosing_groups(&svg, "mix-blend-mode:multiply");
+    assert_eq!(blended.len(), 2, "{svg}");
+    for groups in blended {
+        assert!(
+            groups.iter().all(|group| !group.contains("clip-path")),
+            "{groups:?}\n{svg}"
+        );
+    }
+}
+
+/// Shape annotations without /C have a black border in PDF viewers; an
+/// empty /C means no border. docsvg drew no border without /C.
+#[test]
+fn draws_shape_annotations_without_a_colour_in_black() {
+    let svg = |colour: &str| {
+        convert(&annotation_page(
+            &[&format!(
+                "/Subtype /Circle /Rect [20 20 180 180] /BS << /W 4 >> {colour}"
+            )],
+            "",
+        ))
+        .svg
+    };
+    assert!(svg("").contains("stroke=\"#000000\""), "{}", svg(""));
+    assert!(
+        !svg("/C []").contains("stroke=\"#000000\""),
+        "{}",
+        svg("/C []")
+    );
+}
+
+/// With /CA below 1, a filled and bordered square is one shape in PDF
+/// viewers: the interior is filled inside the border, so the border does
+/// not darken where it would overlap it.
+#[test]
+fn fills_translucent_shape_annotations_inside_their_border() {
+    let svg = convert(&annotation_page(
+        &["/Subtype /Square /Rect [10 10 110 110] /C [0 0 0] /IC [0 1 0] /CA 0.5 /BS << /W 10 >>"],
+        "",
+    ))
+    .svg;
+    // The border runs from 15 to 105; the interior starts at its inner edge.
+    assert!(
+        svg.contains("d=\"M 20 20 L 100 20 L 100 100 L 20 100 Z\""),
+        "{svg}"
+    );
+}
+
+/// A line annotation's /LL moves the line sideways, with leader lines from
+/// its end points that /LLE carries past it. Both were ignored.
+#[test]
+fn draws_leader_lines_of_line_annotations() {
+    let svg = convert(&annotation_page(
+        &["/Subtype /Line /Rect [10 10 190 190] /L [20 50 180 50] /LL 30 /LLE 5 /C [0 0 1] /BS << /W 2 >>"],
+        "",
+    ))
+    .svg;
+    assert!(svg.contains("M 20 80 L 180 80"), "{svg}");
+    assert!(svg.contains("M 20 50 L 20 85"), "{svg}");
+    assert!(svg.contains("M 180 50 L 180 85"), "{svg}");
+}
+
+/// A Type3 glyph described with d1 is a shape in the colour of the text:
+/// its own colour operators are ignored. They used to recolour it.
+#[test]
+fn ignores_colour_operators_in_uncoloured_type3_glyphs() {
+    let mut pdf = PdfBuilder::new();
+    let glyph = pdf.stream("", b"1000 0 0 0 800 800 d1 1 0 0 rg 0 0 800 800 re f");
+    let coloured = pdf.stream("", b"1000 0 d0 0 1 0 rg 0 0 800 800 re f");
+    let font = pdf.add(format!(
+        "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 1000 1000] /FontMatrix [0.001 0 0 0.001 0 0] /CharProcs << /a {glyph} 0 R /b {coloured} 0 R >> /Encoding << /Differences [97 /a /b] >> /FirstChar 97 /LastChar 98 /Widths [1000 1000] >>"
+    ));
+    let bytes = pdf.finish_page(
+        "0 0 1 rg BT /T3 40 Tf 20 80 Td (ab) Tj ET",
+        &format!("/Font << /T3 {font} 0 R >>"),
+        "",
+        "",
+    );
+    let svg = convert(&bytes).svg;
+    assert!(svg.contains("#0000FF"), "{svg}");
+    assert!(!svg.contains("#FF0000"), "{svg}");
+    // d0 glyphs keep their own colour.
+    assert!(svg.contains("#00FF00"), "{svg}");
+}
+
+/// The same name-keyed square CFF in an OpenType wrapper (fontTools).
+const NAME_KEYED_SQUARE_OTF: &str = "4f54544f0009008000030010434646207823bb9400000214000000574f532f3240f6419c0000010000000060636d6170000c0046000001c80000002c68656164616e42700000009c0000003668686561057a01f6000000d400000024686d747802bc00000000026c000000066d61787000025000000000f8000000066e616d658f2a8cec0000016000000066706f737400030000000001f400000020000100000001000082e7a3305f0f3cf5000303e8000000000000000000000000000000000064000001f40190000000030002000000000000000100000320ff38000002580064006401f40001000000000000000000000000000000010000500000020000000302580190000500040000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003f3f3f3f000000000000000000000000000000000000000000000000000000000000002000000000000400360001000000000001000900000001000000000002000700090003000104090001001200100003000104090002000e00225371756172654f5446526567756c6172005300710075006100720065004f005400460052006500670075006c00610072000000000002000000030000001400030001000000140004001800000002000200000000ffff0000ffff00010000000300000000000000000000000000000000000000000000000000000000000001000401000101010a5371756172654f54460001010112f81c02ef8bf888f82405ca0f8be212cd110002010107107371756172655371756172654f54460000000187000201010410f8ec0ef8ecef16f824f824fc24070e000258000000640000";
+
+fn hex_program(hex: &str) -> Vec<u8> {
+    (0..hex.len())
+        .step_by(2)
+        .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).unwrap())
+        .collect()
+}
+
+/// A page showing `text` in a CIDFontType0 with `program` embedded as
+/// `/FontFile3 /Subtype file_subtype` and `encoding` as its /Encoding: a
+/// name, or the program of an embedded CMap stream.
+fn cid_cff_page(program: &[u8], file_subtype: &str, encoding: &str, text: &str) -> Vec<u8> {
+    let mut pdf = PdfBuilder::new();
+    let file = pdf.stream(&format!("/Subtype /{file_subtype}"), program);
+    let descriptor = pdf.add(format!(
+        "<< /Type /FontDescriptor /FontName /SquareCFF /Flags 4 /FontBBox [0 0 600 600] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 600 /StemV 80 /FontFile3 {file} 0 R >>"
+    ));
+    let descendant = pdf.add(format!(
+        "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /SquareCFF /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor {descriptor} 0 R /DW 600 >>"
+    ));
+    let encoding = if !encoding.contains("begincmap") {
+        encoding.to_owned()
+    } else {
+        let cmap = pdf.stream(
+            "/Type /CMap /CMapName /Test /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >>",
+            encoding.as_bytes(),
+        );
+        format!("{cmap} 0 R")
+    };
+    let font = pdf.add(format!(
+        "<< /Type /Font /Subtype /Type0 /BaseFont /SquareCFF /Encoding {encoding} /DescendantFonts [{descendant} 0 R] >>"
+    ));
+    pdf.finish_page(
+        &format!("BT /F1 50 Tf 20 80 Td {text} Tj ET"),
+        &format!("/Font << /F1 {font} 0 R >>"),
+        "",
+        "",
+    )
+}
+
+/// Glyph squares in the outlined text of `svg`: closed subpaths of the
+/// text outline, whose square spans 0.4 em.
+fn outlined_squares(svg: &str) -> usize {
+    svg.split("id=\"pdf-text-outline-")
+        .skip(1)
+        .filter_map(|element| element.split("d=\"").nth(1)?.split('"').next())
+        .map(|d| d.matches('Z').count())
+        .sum()
+}
+
+/// A name-keyed CFF in an OpenType wrapper reads CIDs as glyph indices,
+/// like a bare one. Its empty CID map made every glyph .notdef.
+#[test]
+fn outlines_cid_text_drawn_with_a_name_keyed_opentype_cff() {
+    let svg = convert(&cid_cff_page(
+        &hex_program(NAME_KEYED_SQUARE_OTF),
+        "OpenType",
+        "/Identity-H",
+        "<00010001>",
+    ))
+    .svg;
+    assert_eq!(outlined_squares(&svg), 2, "{svg}");
+}
+
+/// An embedded CMap splits text into codes of the lengths its codespaces
+/// give and maps them to CIDs; one-byte <41> and two-byte <8141> both name
+/// the square here. Every two bytes used to be read as a CID.
+#[test]
+fn reads_text_through_an_embedded_cmap_with_mixed_code_lengths() {
+    let cmap = "/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n\
+        2 begincodespacerange <00> <7F> <8000> <FFFF> endcodespacerange\n\
+        1 begincidchar <41> 1 endcidchar\n\
+        1 begincidrange <8141> <8142> 1 endcidrange\n\
+        endcmap CMapName currentdict /CMap defineresource pop end end";
+    let svg = convert(&cid_cff_page(
+        &hex_program(NAME_KEYED_SQUARE_OTF),
+        "OpenType",
+        cmap,
+        "<41814141>",
+    ))
+    .svg;
+    assert_eq!(outlined_squares(&svg), 3, "{svg}");
+}
+
+/// A luminosity soft mask weighs its colours 0.30, 0.59 and 0.11, as PDF
+/// viewers do; an SVG luminance mask weighs them 0.2125, 0.7154 and
+/// 0.0721. Red in the mask group used to let through 21% instead of 30%.
+#[test]
+fn weighs_luminosity_mask_colours_as_pdf_does() {
+    let mut pdf = PdfBuilder::new();
+    let group = pdf.stream(
+        "/Type /XObject /Subtype /Form /BBox [0 0 200 200] /Group << /S /Transparency /CS /DeviceRGB >>",
+        b"1 0 0 rg 0 0 100 200 re f 0 1 0 rg 100 0 100 200 re f",
+    );
+    let bytes = pdf.finish_page(
+        "/M gs 0 0 1 rg 0 0 200 200 re f",
+        &format!("/ExtGState << /M << /SMask << /S /Luminosity /G {group} 0 R >> >> >>"),
+        "",
+        "",
+    );
+    let svg = convert(&bytes).svg;
+    let mask = svg
+        .split("<mask")
+        .nth(1)
+        .and_then(|rest| rest.split("</mask>").next())
+        .unwrap_or_else(|| panic!("{svg}"));
+    // 0.30 * 255 = 77 (#4D) and 0.59 * 255 = 150 (#96).
+    assert!(mask.contains("fill=\"#4D4D4D\""), "{mask}");
+    assert!(mask.contains("fill=\"#969696\""), "{mask}");
+    assert!(!mask.contains("#FF0000"), "{mask}");
+}

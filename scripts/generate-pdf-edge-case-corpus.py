@@ -24,7 +24,12 @@ optional content in forms and annotations, `/Rotate` with `/UserUnit`
 (including invalid values), damaged cross-reference data (wrong offsets, a
 catalog without `/Type`, broken object streams) and encryption with every
 empty-password handler, including streams that choose their own `/Crypt`
-filter.
+filter. The round-5 cases add incremental updates (replaced, freed and
+added objects, broken `/Prev`, cross-reference streams on classic tables),
+CID fonts without `/ToUnicode` (`/W` and `/W2` forms, `/CIDToGIDMap`
+streams, embedded CMaps with mixed code lengths and `/UseCMap`), more Type3
+cases, blend modes on groups, strokes, text and images, soft masks, more
+annotations without appearance streams and unusual page sizes and boxes.
 
 Every byte is generated here; no third-party or user document is used. The
 fonts are drawn with fontTools and the AES cases need the `cryptography`
@@ -997,5 +1002,230 @@ encrypted_doc("en-09-aes-128-shading-pattern-tiling", enc_page(b"/Pattern cs /P0
     9: stream(b"/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 40 40] /XStep 40 /YStep 40 /Resources << >>", b"1 0 0 rg 0 0 20 20 re f 0 0 1 rg 20 20 20 20 re f")}), revision=4, aes=True)
 encrypted_doc("en-10-aes-256-softmask-form", enc_page(b"0.9 0.6 0.1 rg 0 0 400 400 re f /G gs 0 0 1 rg 40 40 320 320 re f", b"/ExtGState << /G << /SMask << /S /Luminosity /G 9 0 R >> >> >>", extra={
     9: stream(b"/Type /XObject /Subtype /Form /BBox [0 0 400 400] /Group << /S /Transparency /CS /DeviceGray >>", b"1 g 100 100 200 200 re f")}), revision=6)
+
+# ================================================================ round 5: incremental updates, CID fonts without
+# /ToUnicode, more Type3 cases, blend modes, soft masks, annotations without appearance streams, page sizes
+
+def r5(name, content, resources=b"", page_extra=b"", catalog_extra=b"", extra=None, media=b"[0 0 400 400]", pages_extra=b""):
+    doc(name, content, resources, page_extra, catalog_extra, extra, media, pages_extra)
+
+
+# ------------------------------------------------------------ incremental updates
+def update(data, objs, prev, size, trailer=b"", free=(), xref=True, prev_value=None):
+    """Append an incremental update holding `objs` (and free entries) to `data`."""
+    out = bytearray(data)
+    if not out.endswith(b"\n"):
+        out += b"\n"
+    offs = {}
+    for n in sorted(objs):
+        offs[n] = len(out)
+        out += b"%d 0 obj\n" % n + objs[n] + b"\nendobj\n"
+    x = len(out)
+    if xref:
+        out += b"xref\n0 1\n0000000000 65535 f \n"
+        for n in sorted(set(offs) | set(free)):
+            if n in free:
+                out += b"%d 1\n0000000000 00001 f \n" % n
+            else:
+                out += b"%d 1\n%010d 00000 n \n" % (n, offs[n])
+    out += b"trailer\n<< /Size %d /Root 1 0 R /Prev %d %s >>\nstartxref\n%d\n%%%%EOF\n" % (size, prev if prev_value is None else prev_value, trailer, x)
+    return bytes(out), x
+
+
+IU_BASE, _, IU_X = build(page_objs(resources=HELV))
+ORANGE = stream(b"", b"1 0.5 0 rg 40 40 320 320 re f")
+GREEN = stream(b"", b"0 0.6 0 rg 100 100 200 200 re f")
+iu1, iu1x = update(IU_BASE, {4: ORANGE}, IU_X, 5)
+case("iu-01-update-replaces-content", iu1)
+case("iu-02-two-updates", update(iu1, {4: GREEN}, iu1x, 5)[0])
+iu3, _ = update(IU_BASE, {3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Resources << " + HELV + b" >> /Contents 4 0 R /Rotate 90 >>"}, IU_X, 5)
+case("iu-03-update-rotates-page", iu3)
+case("iu-04-update-adds-annotation", update(IU_BASE, {3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Resources << " + HELV + b" >> /Contents 4 0 R /Annots [5 0 R] >>",
+                                                     5: b"<< /Type /Annot /Subtype /Square /Rect [150 150 350 350] /C [0 0.6 0] /BS << /W 6 >> /F 4 >>"}, IU_X, 6)[0])
+# the update frees object 4 (the content): the page draws nothing from it
+case("iu-05-update-frees-content", update(IU_BASE, {3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Resources << " + HELV + b" >> /Contents [4 0 R 5 0 R] >>", 5: GREEN}, IU_X, 6, free=(4,))[0])
+# /Prev of the update points into the middle of the file
+case("iu-06-prev-points-into-object", update(IU_BASE, {4: ORANGE}, IU_X, 5, prev_value=IU_X - 40)[0])
+# the newest xref is broken (its offset entry points at garbage), the older table is fine
+bad_upd, bad_x = update(IU_BASE, {4: ORANGE}, IU_X, 5)
+case("iu-07-newest-xref-entry-wrong", bad_upd[:bad_x] + bad_upd[bad_x:].replace(b"%010d 00000 n" % bad_upd.rindex(b"4 0 obj"), b"%010d 00000 n" % 3, 1))
+# an update whose trailer has no /Root (it inherits it through /Prev)
+iu8, _ = update(IU_BASE, {4: ORANGE}, IU_X, 5)
+case("iu-08-update-trailer-without-root", iu8.replace(b"/Root 1 0 R /Prev", b"/Prev", 1))
+# the update is a cross-reference stream following a classic table
+def xrefstm_update(data, objs, prev, size):
+    out = bytearray(data)
+    offs = {}
+    for n in sorted(objs):
+        offs[n] = len(out)
+        out += b"%d 0 obj\n" % n + objs[n] + b"\nendobj\n"
+    x = len(out)
+    xn = size
+    offs[xn] = x
+    rows = b"".join(b"\x01" + struct.pack(">I", offs[n]) + b"\x00\x00" for n in sorted(offs))
+    index = b" ".join(b"%d 1" % n for n in sorted(offs))
+    out += b"%d 0 obj\n<< /Type /XRef /Size %d /Index [%s] /W [1 4 2] /Root 1 0 R /Prev %d /Length %d >>\nstream\n" % (xn, xn + 1, index, prev, len(rows)) + rows + b"\nendstream\nendobj\n"
+    out += b"startxref\n%d\n%%%%EOF\n" % x
+    return bytes(out)
+case("iu-09-xref-stream-update-on-classic", xrefstm_update(IU_BASE, {4: ORANGE}, IU_X, 5))
+# a later update redefines the catalog's /Pages to a new tree with two pages
+case("iu-10-update-new-page-tree", update(IU_BASE, {1: b"<< /Type /Catalog /Pages 5 0 R >>", 5: b"<< /Type /Pages /Kids [6 0 R 3 0 R] /Count 2 >>",
+                                                   6: b"<< /Type /Page /Parent 5 0 R /MediaBox [0 0 300 200] /Contents 7 0 R >>", 7: GREEN,
+                                                   3: b"<< /Type /Page /Parent 5 0 R /MediaBox [0 0 400 400] /Resources << " + HELV + b" >> /Contents 4 0 R >>"}, IU_X, 8)[0])
+# an update appended after a file that lacks %%EOF
+case("iu-11-update-after-missing-eof", update(IU_BASE.replace(b"%%EOF\n", b""), {4: ORANGE}, IU_X, 5)[0])
+# update whose startxref is off by a few bytes
+iu12, iu12x = update(IU_BASE, {4: ORANGE}, IU_X, 5)
+case("iu-12-update-startxref-off", iu12[:iu12.rindex(b"startxref")] + b"startxref\n%d\n%%%%EOF\n" % (iu12x + 4))
+
+
+# ------------------------------------------------------------ CID fonts without /ToUnicode
+_cid_ttf, _ = glyph_box_font()
+_cid_otf, _cid_cff = glyph_box_font(cff=True)
+
+
+def cid_doc(name, cid_font, text, file_key=b"FontFile2", file_data=None, file_extra=b"", encoding=b"/Identity-H", extra=None, size=48):
+    data = zlib.compress(file_data if file_data is not None else _cid_ttf)
+    objs = {
+        5: b"<< /Type /Font /Subtype /Type0 /BaseFont /Box /Encoding " + encoding + b" /DescendantFonts [8 0 R] >>",
+        6: b"<< /Type /FontDescriptor /FontName /Box /Flags 4 /FontBBox [0 -120 1000 880] /ItalicAngle 0 /Ascent 880 /Descent -120 /CapHeight 700 /StemV 80 /" + file_key + b" 7 0 R >>",
+        7: b"<< /Filter /FlateDecode " + file_extra + b" /Length %d >>\nstream\n" % len(data) + data + b"\nendstream",
+        8: cid_font,
+    }
+    if extra:
+        objs.update(extra)
+    r5(name, b"BT /F1 %d Tf 40 250 Td " % size + text + b" Tj ET BT /F2 14 Tf 20 20 Td (CID reference line) Tj ET",
+       b"/Font << /F1 5 0 R /F2 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>", extra=objs)
+
+
+CID2 = b"<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Box /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 6 0 R "
+cid_doc("cid-01-w-array-ranges", CID2 + b"/DW 600 /W [2 [300 900] 4 6 450] /CIDToGIDMap /Identity >>", b"<00020003000400050006>")
+cid_doc("cid-02-dw-missing", CID2 + b"/CIDToGIDMap /Identity >>", b"<00020003000400050006>")
+gidmap = zlib.compress(b"\x00\x00" * 10 + b"\x00\x06\x00\x05\x00\x04\x00\x03\x00\x02")
+cid_doc("cid-03-cidtogidmap-stream", CID2 + b"/DW 600 /CIDToGIDMap 9 0 R >>", b"<000A000B000C000D000E>", extra={9: b"<< /Filter /FlateDecode /Length %d >>\nstream\n" % len(gidmap) + gidmap + b"\nendstream"})
+cid_doc("cid-04-cidtogidmap-missing", CID2 + b"/DW 600 >>", b"<00020003000400050006>")
+cid_doc("cid-05-identity-v-w2", CID2 + b"/DW 600 /W2 [2 [-1000 300 880] 3 6 -800 300 880] /CIDToGIDMap /Identity >>", b"<00020003000400050006>", encoding=b"/Identity-V", size=40)
+cid_doc("cid-06-identity-v-default-metrics", CID2 + b"/DW 600 /CIDToGIDMap /Identity >>", b"<00020003000400050006>", encoding=b"/Identity-V", size=40)
+cmap = (b"/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /Mixed def /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> def\n"
+        b"2 begincodespacerange <00> <7F> <8000> <FFFF> endcodespacerange\n"
+        b"2 begincidrange <41> <45> 2 <8141> <8145> 2 endcidrange\nendcmap CMapName currentdict /CMap defineresource pop end end")
+cid_doc("cid-07-embedded-cmap-mixed-widths", CID2 + b"/DW 600 /CIDToGIDMap /Identity >>", b"<41428143444145>", encoding=b"9 0 R", extra={9: stream(b"/Type /CMap /CMapName /Mixed /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >>", cmap)})
+cmap_bf = cmap.replace(b"/CMapName /Mixed def", b"/CMapName /Uses def").replace(b"2 begincodespacerange <00> <7F> <8000> <FFFF> endcodespacerange\n", b"").replace(b"2 begincidrange <41> <45> 2 <8141> <8145> 2 endcidrange", b"/Mixed usecmap 1 begincidrange <46> <46> 6 endcidrange")
+cid_doc("cid-08-cmap-usecmap", CID2 + b"/DW 600 /CIDToGIDMap /Identity >>", b"<414281434446>", encoding=b"9 0 R",
+        extra={9: stream(b"/Type /CMap /CMapName /Uses /UseCMap 10 0 R /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >>", cmap_bf),
+               10: stream(b"/Type /CMap /CMapName /Mixed /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >>", cmap)})
+CID0 = b"<< /Type /Font /Subtype /CIDFontType0 /BaseFont /BoxCFF /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 6 0 R "
+cid_doc("cid-09-cff-w-array", CID0 + b"/DW 600 /W [2 [900 300 900 300 900]] >>", b"<00020003000400050006>", file_key=b"FontFile3", file_data=_cid_cff, file_extra=b"/Subtype /CIDFontType0C")
+cid_doc("cid-10-opentype-in-cidfont0", CID0 + b"/DW 600 >>", b"<00020003000400050006>", file_key=b"FontFile3", file_data=_cid_otf, file_extra=b"/Subtype /OpenType")
+# not embedded: a predefined Japanese CMap
+r5("cid-11-unembedded-predefined-cmap", b"BT /F1 36 Tf 40 250 Td <30423044304630483046> Tj ET BT /F1 36 Tf 40 150 Td <65E5672C8A9E> Tj ET",
+   b"/Font << /F1 5 0 R >>", extra={
+       5: b"<< /Type /Font /Subtype /Type0 /BaseFont /KozMinPr6N-Regular /Encoding /UniJIS-UCS2-H /DescendantFonts [8 0 R] >>",
+       8: b"<< /Type /Font /Subtype /CIDFontType0 /BaseFont /KozMinPr6N-Regular /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 6 >> /FontDescriptor 6 0 R /DW 1000 >>",
+       6: b"<< /Type /FontDescriptor /FontName /KozMinPr6N-Regular /Flags 4 /FontBBox [0 -120 1000 880] /ItalicAngle 0 /Ascent 880 /Descent -120 /CapHeight 700 /StemV 80 >>"})
+cid_doc("cid-12-w-array-overlapping", CID2 + b"/DW 600 /W [2 6 300 4 [1200]] /CIDToGIDMap /Identity >>", b"<00020003000400050006>")
+
+
+# ------------------------------------------------------------ more Type3 cases
+t3_doc("t3x-01-glyph-text-with-page-font", b"0 0 1 rg 40 300 Td (AA) Tj", {b"t": b"1000 0 d0 BT /F1 600 Tf 100 100 Td (x) Tj ET"})
+t3_doc("t3x-02-d1-then-colour-ignored", b"0 0.6 0 rg 40 300 Td (AAA) Tj", {b"q": b"1000 0 0 0 800 800 d1 1 0 0 rg 0 0 800 800 re f"})
+t3_doc("t3x-03-fontmatrix-translation", b"1 0 0 rg 40 300 Td (ABAB) Tj", SQ, {"matrix": b"[0.001 0 0 0.001 0.2 0.1]"})
+t3_doc("t3x-04-glyph-clips", b"0 0 1 rg 40 300 Td (AA) Tj", {b"c": b"1000 0 0 0 800 800 d1 0 0 400 400 re W n 0 0 800 800 re f"})
+t3_doc("t3x-05-text-clip-mode-7", b"7 Tr 40 300 Td (ABAB) Tj 0 Tr 1 0 0 rg 0 0 400 400 re f", SQ)
+t3_doc("t3x-06-negative-width", b"1 0 0 rg 300 300 Td (ABAB) Tj", SQ, {"widths": [-1000, -1000]})
+t3_doc("t3x-07-glyph-uses-own-type3", b"40 300 Td (AB) Tj", {b"o": b"1000 0 d0 0 0 1 rg BT /T3 0.5 Tf (B) Tj ET", b"tri": TRI_D1}, {"resources": b"/Resources << /Font << /T3 9 0 R >> >>"})
+t3_doc("t3x-08-fill-and-stroke-render-mode", b"2 Tr 30 w 0 0 1 RG 1 0 0 rg 40 300 Td (AB) Tj", SQ)
+t3_doc("t3x-09-text-in-pattern-colour", b"/Pattern cs /P scn 40 300 Td (ABAB) Tj", SQ, page_resources=b"/Pattern << /P 30 0 R >>",
+       extra={30: stream(b"/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 20 20] /XStep 20 /YStep 20 /Resources << >>", b"1 0 0 rg 0 0 10 10 re f 0 0 1 rg 10 10 10 10 re f")})
+t3_doc("t3x-10-zero-font-size", b"1 0 0 rg 0 Tf 40 300 Td (AB) Tj /T3 36 Tf (AB) Tj", SQ)
+t3_doc("t3x-11-word-spacing-on-code-32", b"0 0 1 rg 40 Tw 40 300 Td (A A A) Tj", {b"sq": SQUARE_D1, b"space": b"500 0 d0"}, {"encoding": b"<< /Differences [32 /space 65 /sq] >>", "first": 32, "widths": [500] + [0] * 32 + [1000]})
+
+
+# ------------------------------------------------------------ blend modes
+BMBG = b"1 0 0 rg 20 20 180 360 re f 0 0.7 0.2 rg 200 20 180 360 re f 0.2 0.2 0.8 rg 20 260 360 120 re f "
+for mode in [b"Lighten", b"ColorBurn", b"SoftLight", b"Exclusion", b"Saturation", b"Color"]:
+    r5(f"bm-{mode.decode().lower()}", BMBG + b"/G0 gs 0.9 0.8 0.1 rg 80 80 240 240 re f", b"/ExtGState << /G0 << /BM /" + mode + b" >> >>")
+r5("bm-07-multiply-with-alpha", BMBG + b"/G0 gs 0.2 0.6 0.9 rg 80 80 240 240 re f", b"/ExtGState << /G0 << /BM /Multiply /ca 0.5 >> >>")
+r5("bm-08-screen-on-stroke", BMBG + b"/G0 gs 0.2 0.6 0.9 RG 30 w 80 80 240 240 re S", b"/ExtGState << /G0 << /BM /Screen >> >>")
+r5("bm-09-difference-on-text", BMBG + b"/G0 gs 1 1 1 rg BT /F1 90 Tf 40 160 Td (DIFF) Tj ET", HELV + b" /ExtGState << /G0 << /BM /Difference >> >>")
+r5("bm-10-multiply-on-image", BMBG + b"/G0 gs q 240 0 0 240 80 80 cm /Im Do Q", b"/ExtGState << /G0 << /BM /Multiply >> >> /XObject << /Im 9 0 R >>",
+   extra={9: stream(b"/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8", b"\xff\xff\x00\x00\xff\xff\xff\x00\xff\x80\x80\x80")})
+r5("bm-11-blend-reset-by-normal", BMBG + b"/G0 gs 0.9 0.8 0.1 rg 40 40 150 150 re f /G1 gs 0.9 0.8 0.1 rg 210 210 150 150 re f", b"/ExtGState << /G0 << /BM /Multiply >> /G1 << /BM /Normal >> >>")
+r5("bm-12-blend-restored-by-Q", BMBG + b"q /G0 gs 0.9 0.8 0.1 rg 40 40 150 150 re f Q 0.9 0.8 0.1 rg 210 210 150 150 re f", b"/ExtGState << /G0 << /BM /Multiply >> >>")
+r5("bm-13-nonisolated-group-multiply", BMBG + b"/Fm Do", b"/XObject << /Fm 9 0 R >>", extra={9: stream(b"/Type /XObject /Subtype /Form /BBox [0 0 400 400] /Group << /S /Transparency >> /Resources << /ExtGState << /M << /BM /Multiply >> >> >>", b"/M gs 0.9 0.8 0.1 rg 80 80 240 240 re f")})
+r5("bm-14-group-itself-blended", BMBG + b"/G0 gs /Fm Do", b"/ExtGState << /G0 << /BM /Multiply >> >> /XObject << /Fm 9 0 R >>", extra={9: stream(b"/Type /XObject /Subtype /Form /BBox [0 0 400 400] /Group << /S /Transparency /I true >>", b"0.9 0.8 0.1 rg 80 80 240 240 re f 1 1 1 rg 160 160 80 80 re f")})
+
+
+# ------------------------------------------------------------ soft masks
+SMBG = b"0.9 0.6 0.1 rg 0 0 400 400 re f "
+def gray_group(body, bbox=b"[0 0 400 400]", extra=b""):
+    return stream(b"/Type /XObject /Subtype /Form /BBox " + bbox + b" /Group << /S /Transparency /CS /DeviceGray >> " + extra, body)
+r5("sm-01-luminosity-rgb-group", SMBG + b"/G0 gs 0 0 1 rg 0 0 400 400 re f", b"/ExtGState << /G0 << /SMask << /S /Luminosity /G 9 0 R >> >> >>",
+   extra={9: stream(b"/Type /XObject /Subtype /Form /BBox [0 0 400 400] /Group << /S /Transparency /CS /DeviceRGB >>", b"1 0 0 rg 50 50 150 300 re f 0 1 0 rg 200 50 150 300 re f")})
+r5("sm-02-mask-fixed-at-gs-ctm", SMBG + b"q 0.5 0 0 0.5 0 0 cm /G0 gs Q 0 0 1 rg 0 0 400 400 re f", b"/ExtGState << /G0 << /SMask << /S /Luminosity /G 9 0 R >> >> >>", extra={9: gray_group(b"1 g 100 100 200 200 re f")})
+r5("sm-03-mask-survives-ctm-change", SMBG + b"/G0 gs 0.5 0 0 0.5 0 0 cm 0 0 1 rg 0 0 800 800 re f", b"/ExtGState << /G0 << /SMask << /S /Luminosity /G 9 0 R >> >> >>", extra={9: gray_group(b"1 g 100 100 200 200 re f")})
+r5("sm-04-mask-ends-at-Q", SMBG + b"q /G0 gs 0 0 1 rg 0 0 200 400 re f Q 0 0.6 0 rg 200 0 200 400 re f", b"/ExtGState << /G0 << /SMask << /S /Luminosity /G 9 0 R >> >> >>", extra={9: gray_group(b"1 g 50 50 300 300 re f")})
+r5("sm-05-mask-on-image", SMBG + b"/G0 gs q 300 0 0 300 50 50 cm /Im Do Q", b"/ExtGState << /G0 << /SMask << /S /Alpha /G 9 0 R >> >> >> /XObject << /Im 10 0 R >>",
+   extra={9: gray_group(b"0 g 0 0 200 400 re f"), 10: stream(b"/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8", b"\xff\x00\x00\x00\xff\x00\x00\x00\xff\xff\xff\x00")})
+r5("sm-06-mask-on-text", SMBG + b"/G0 gs 0 0 1 rg BT /F1 120 Tf 20 150 Td (MASK) Tj ET", HELV + b" /ExtGState << /G0 << /SMask << /S /Luminosity /G 9 0 R >> >> >>", extra={9: gray_group(b"1 g 0 0 200 400 re f")})
+r5("sm-07-image-smask-decode-inverted", SMBG + b"q 300 0 0 300 50 50 cm /Im Do Q", b"/XObject << /Im 9 0 R >>",
+   extra={9: stream(b"/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /SMask 10 0 R", b"\xff\x00\x00\x00\xff\x00\x00\x00\xff\xff\xff\x00"),
+          10: stream(b"/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8 /Decode [1 0]", b"\xff\x80\x40\x00")})
+r5("sm-08-image-smask-other-size", SMBG + b"q 300 0 0 300 50 50 cm /Im Do Q", b"/XObject << /Im 9 0 R >>",
+   extra={9: stream(b"/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /SMask 10 0 R", b"\xff\x00\x00\x00\xff\x00\x00\x00\xff\xff\xff\x00"),
+          10: stream(b"/Type /XObject /Subtype /Image /Width 4 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8", b"\xff\xc0\x80\x00")})
+r5("sm-09-alpha-mask-with-ca", SMBG + b"/G0 gs 0 0 1 rg 0 0 400 400 re f", b"/ExtGState << /G0 << /SMask << /S /Alpha /G 9 0 R >> >> >>",
+   extra={9: stream(b"/Type /XObject /Subtype /Form /BBox [0 0 400 400] /Group << /S /Transparency >> /Resources << /ExtGState << /H << /ca 0.5 >> >> >>", b"0 g 50 50 150 300 re f /H gs 200 50 150 300 re f")})
+r5("sm-10-nested-masks-form", SMBG + b"/G0 gs /Fm Do", b"/ExtGState << /G0 << /SMask << /S /Luminosity /G 9 0 R >> >> >> /XObject << /Fm 10 0 R >>",
+   extra={9: gray_group(b"1 g 0 0 400 200 re f"),
+          10: stream(b"/Type /XObject /Subtype /Form /BBox [0 0 400 400] /Resources << /ExtGState << /G1 << /SMask << /S /Luminosity /G 11 0 R >> >> >> >>", b"/G1 gs 0 0 1 rg 0 0 400 400 re f"),
+          11: gray_group(b"1 g 0 0 200 400 re f")})
+r5("sm-11-luminosity-bc-white-tr-identity", SMBG + b"/G0 gs 0 0 1 rg 0 0 400 400 re f", b"/ExtGState << /G0 << /SMask << /S /Luminosity /G 9 0 R /BC [1] /TR /Identity >> >> >>", extra={9: gray_group(b"0 g 100 100 200 200 re f")})
+r5("sm-12-mask-group-with-matrix", SMBG + b"/G0 gs 0 0 1 rg 0 0 400 400 re f", b"/ExtGState << /G0 << /SMask << /S /Luminosity /G 9 0 R >> >> >>", extra={9: gray_group(b"1 g 0 0 100 100 re f", extra=b"/Matrix [2 0 0 2 50 50]")})
+
+
+# ------------------------------------------------------------ annotations without appearance streams
+def na(name, annot, page_extra=b"", media=b"[0 0 400 400]"):
+    r5(name, b"0.95 g 0 0 400 400 re f", HELV, page_extra=b"/Annots [9 0 R] " + page_extra, extra={9: b"<< /Type /Annot /F 4 " + annot + b" >>"}, media=media)
+na("na-01-square-dashed", b"/Subtype /Square /Rect [50 50 350 350] /C [1 0 0] /BS << /W 6 /S /D /D [12 6] >>")
+na("na-02-circle-border-array", b"/Subtype /Circle /Rect [50 50 350 250] /C [0 0 1] /Border [0 0 8]")
+na("na-03-square-opacity", b"/Subtype /Square /Rect [50 50 350 350] /C [0 0 0] /IC [0 0.6 0] /CA 0.4 /BS << /W 10 >>")
+na("na-04-line-leader", b"/Subtype /Line /Rect [40 100 360 300] /L [60 150 340 150] /LL 60 /LLE 10 /C [0 0 1] /BS << /W 3 >>")
+na("na-05-polyline-arrows", b"/Subtype /PolyLine /Rect [40 40 360 360] /Vertices [60 60 200 340 340 60] /LE [/OpenArrow /ClosedArrow] /C [0.6 0 0.6] /BS << /W 4 >>")
+na("na-06-underline-squiggly", b"/Subtype /Squiggly /Rect [50 180 350 220] /QuadPoints [50 220 350 220 50 180 350 180] /C [1 0 0]")
+na("na-07-underline", b"/Subtype /Underline /Rect [50 180 350 220] /QuadPoints [50 220 350 220 50 180 350 180] /C [0 0 1]")
+na("na-08-ink-multiple-strokes", b"/Subtype /Ink /Rect [40 40 360 360] /InkList [[50 50 200 350 350 50] [50 300 350 300]] /C [0 0.5 0] /BS << /W 5 >>")
+na("na-09-stamp-without-ap", b"/Subtype /Stamp /Rect [80 150 320 250] /Name /Approved /C [1 0 0]")
+na("na-10-text-comment-icon", b"/Subtype /Text /Rect [100 300 124 324] /Name /Comment /C [0 0.6 1] /Contents (note)")
+na("na-11-caret", b"/Subtype /Caret /Rect [180 180 220 220] /C [0 0 1]")
+na("na-12-highlight-without-quadpoints", b"/Subtype /Highlight /Rect [50 180 350 220] /C [1 1 0]")
+na("na-13-square-rd", b"/Subtype /Square /Rect [50 50 350 350] /RD [40 40 40 40] /C [1 0 0] /BS << /W 6 >>")
+na("na-14-circle-no-colour", b"/Subtype /Circle /Rect [50 50 350 350] /BS << /W 6 >>")
+na("na-15-square-on-rotated-page", b"/Subtype /Square /Rect [50 50 250 150] /C [1 0 0] /IC [1 1 0] /BS << /W 6 >>", page_extra=b"/Rotate 90")
+na("na-16-polygon-cloudy", b"/Subtype /Polygon /Rect [40 40 360 360] /Vertices [60 60 340 60 200 340] /BE << /S /C /I 1 >> /C [0 0 1] /BS << /W 3 >>")
+
+
+# ------------------------------------------------------------ page sizes and boxes
+PG = b"0 0 1 rg 0 0 100 100 re f 1 0 0 rg 100 100 100 100 re f BT /F1 40 Tf 20 250 Td 0 g (Page) Tj ET"
+r5("pg-01-huge-14400", PG + b" 0 0.6 0 rg 7000 7000 400 400 re f", HELV, media=b"[0 0 14400 14400]")
+r5("pg-02-tiny-3pt", b"1 0 0 rg 0 0 1.5 3 re f", media=b"[0 0 3 3]")
+r5("pg-03-negative-origin", PG.replace(b"0 0 100 100", b"-500 -500 100 100").replace(b"100 100 100 100", b"-400 -400 100 100").replace(b"20 250 Td", b"-480 -250 Td"), HELV, media=b"[-500 -500 -100 -100]")
+r5("pg-04-mediabox-inherited", PG, HELV, media=b"[0 0 400 400]", pages_extra=b"/MediaBox [0 0 300 200]")
+o = page_objs(content=PG, resources=HELV)
+o[3] = o[3].replace(b"/MediaBox [0 0 400 400] ", b"")
+o[2] = o[2].replace(b"/Count 1", b"/Count 1 /MediaBox [0 0 300 200]")
+case("pg-05-mediabox-only-on-pages", build(o)[0])
+o = page_objs(content=PG, resources=HELV)
+o[3] = o[3].replace(b"/MediaBox [0 0 400 400] ", b"")
+case("pg-06-mediabox-missing", build(o)[0])
+r5("pg-07-mediabox-reversed", PG, HELV, media=b"[400 300 0 0]")
+r5("pg-08-rotate-270-offset-origin", PG.replace(b"0 0 100 100", b"100 100 100 100").replace(b"100 100 100 100 re f BT", b"200 200 100 100 re f BT").replace(b"20 250 Td", b"120 350 Td"), HELV, media=b"[100 100 500 400]", page_extra=b"/Rotate 270")
+r5("pg-09-narrow-tall", b"0 0 1 rg 0 0 10 2500 re f 1 0 0 rg 10 2500 10 2500 re f", media=b"[0 0 20 5000]")
+r5("pg-10-mediabox-indirect-entries", PG, HELV, media=b"[0 0 9 0 R 10 0 R]", extra={9: b"300", 10: b"250"})
+r5("pg-11-mediabox-real-numbers", PG, HELV, media=b"[0.5 0.25 300.75 200.5]")
+r5("pg-12-huge-beyond-limit", PG, HELV, media=b"[0 0 20000 20000]")
+r5("pg-13-cropbox-inherited", PG, HELV, pages_extra=b"/CropBox [0 0 200 200]")
+r5("pg-14-rotate-90-artbox-ignored", PG, HELV, page_extra=b"/Rotate 90 /ArtBox [0 0 100 100] /TrimBox [0 0 150 150] /BleedBox [0 0 50 50]")
+
 
 print("wrote", len(list(OUT.glob("*.pdf"))))
