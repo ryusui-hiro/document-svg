@@ -29,6 +29,8 @@ Everything runs on your machine or your own server. Nothing is uploaded and no a
 | Raster images | 8 | `.png`, `.jpg`, `.tif`, `.jp2`, `.dcm` (DICOM), Netpbm |
 | Windows metafile | 1 | `.emf` |
 
+Three guides go into the groups people use most: [PDF and Office documents](office.md), [Diagrams](diagrams.md) and [CAD, PCB and 3D](cad.md).
+
 Run `docsvg formats` to list them all, or `docsvg formats pdf --details` for the notes on one format. The [format list](https://ryusui-hiro.github.io/document-svg/formats.html) has the same information with search.
 
 Each format has a tier that says how close the result is to the original:

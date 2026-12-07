@@ -1,0 +1,92 @@
+# Diagrams
+
+Diagrams are text or XML underneath, so they convert well: shapes keep their geometry, labels stay text, and several formats can go back to an editable diagram. This guide covers draw.io, BPMN and the text-based diagram languages.
+
+![The sample draw.io flowchart converted to SVG](https://ryusui-hiro.github.io/document-svg/assets/samples/drawio/page-0001.svg)
+
+## Supported diagram formats {#formats}
+
+| Format | Extensions | What is drawn | Back from SVG |
+|---|---|---|---|
+| draw.io / diagrams.net | `.drawio`, `.dio`, `.xml` | Every page of the file, shapes, connectors, labels, shape libraries | `.drawio`, editable when the source is embedded |
+| BPMN 2.0 | `.bpmn` | Events, activities, gateways, lanes and sequence flows at their diagram coordinates | No |
+| CMMN, DMN | `.cmmn`, `.dmn` | Case plans; decision tables as tables | No |
+| Graphviz | `.dot`, `.gv` | Graphs laid out hierarchically | `.dot` |
+| Mermaid | `.mmd` | Flowcharts and sequence diagrams | `.mmd` |
+| PlantUML | `.puml` | Sequence and class diagrams | No |
+| D2, Excalidraw | `.d2`, `.excalidraw` | Shapes and connections | No |
+| Visio | `.vsdx`, `.vsd`, `.vdx` | Shapes, text and straight connectors | No |
+| Graph files | `.graphml`, `.gexf`, `.gml` | Nodes and edges | No |
+
+## draw.io {#drawio}
+
+A `.drawio` file with several pages becomes one SVG per page (`page-0001.svg`, `page-0002.svg`, …). Each page's name is kept in the SVG's `<title>`.
+
+```bash
+docsvg architecture.drawio --output out/architecture
+```
+
+### Shape libraries {#stencils}
+
+Shapes from a library (AWS, Azure, network icons, your company's own) are defined outside the diagram. Pass the library's stencil XML and those shapes are drawn; without it each one becomes a labelled placeholder rectangle, and the report names the library it came from:
+
+```text
+drawio shape 'mxgraph.docsvg.gauge' comes from a shape library; pass that library's stencil file to draw it, or a placeholder rectangle with its label is used instead
+```
+
+```bash
+docsvg samples/source/sample.drawio --output out/flow --stencils samples/source/sample-stencils.xml
+```
+
+`--stencils` takes a file or a folder and can be repeated. The repository does not ship vendor icon libraries; use the ones you are licensed to use.
+
+### Round trip back to draw.io {#roundtrip}
+
+With `--embed-drawio-source`, each SVG carries a copy of its page's diagram. The SVG still shows like any image, and draw.io (or `docsvg reverse`) can open it as editable shapes again:
+
+```bash
+docsvg samples/source/sample.drawio --output out/flow --embed-drawio-source
+docsvg reverse out/flow --output flow-again.drawio
+```
+
+`reverse` reports what it did, for example `3 page(s) were restored from the diagram source the SVG carries; they are editable shapes again`. An SVG without the embedded source becomes a picture inside the diagram instead, and the report says that too.
+
+This is useful when diagrams live in a Git repository or a wiki as SVG: everyone sees the image, and whoever needs to change it opens the same file in draw.io.
+
+## BPMN {#bpmn}
+
+BPMN files are drawn from their diagram interchange (BPMN DI) section: every shape and waypoint is placed where the modelling tool put it. A file without DI coordinates is rejected, because there is no layout to draw.
+
+```bash
+docsvg samples/source/sample.bpmn --output out/process
+```
+
+Message flows, data objects, event-definition icons and annotations are left out with a warning. The process is never executed.
+
+Converted BPMN diagrams also make good examples for a generative AI model. See the [few-shot example](ai.md#few-shot).
+
+## Graphviz, Mermaid and PlantUML {#text-diagrams}
+
+These are laid out by docsvg itself, because the files describe structure rather than positions:
+
+```bash
+docsvg samples/source/sample.dot --output out/graph
+docsvg samples/source/sample.mmd --output out/flowchart
+docsvg samples/source/sample.puml --output out/sequence
+```
+
+The layout is docsvg's own: a Mermaid flowchart or Graphviz graph shows the same nodes and edges as the official tools, but not necessarily in the same places. Mermaid covers flowcharts and sequence diagrams. Other Mermaid diagram types, such as `pie`, are not drawn as that kind of diagram, and the current version does not warn about it, so check those results by eye.
+
+`reverse` can write `.dot` and `.mmd` from SVG. An SVG that docsvg wrote from a `.dot` or `.mmd` file is restored from its metadata exactly. Other SVGs are read heuristically, by looking for boxes, labels and lines.
+
+## Visio {#visio}
+
+`.vsdx` drawings are read page by page: shape geometry and styles from the ShapeSheet, common named shapes, text and straight connectors. Master shapes, groups, arrowheads and curved routing are approximated or left out, with warnings. Macros are never run.
+
+## Diagrams in documentation {#docs}
+
+Some ways diagrams and docsvg fit together:
+
+- **Keep the source, publish the SVG.** Convert `.drawio` or `.bpmn` files in CI and commit or deploy the SVGs; the [CI guide](ci.md#sync) has a workflow that keeps them in step.
+- **Make them small.** `docsvg transform page-0001.svg --output diagram.svg --minify --precision 1 --remove-metadata` takes the BPMN sample from 12 KB to 9 KB. Converting with `--no-metadata` first saves a little more.
+- **Make them themeable.** `--monochrome currentColor` and `--responsive` give an icon-like SVG that follows the page's text colour and width.

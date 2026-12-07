@@ -9,8 +9,10 @@ New here? [Features at a glance](capabilities.md) shows in one page what goes in
 - [Installation](installation.md): Install the command, the Python package, the npm package or the Rust crate, check it, and build from source.
 - [Quickstart](quickstart.md): Convert your first file, read the report, and show the pages in a web page.
 - [How-to guides](cli.md): Practical guides for one job each: batch conversion, web apps, notebooks, CI, images, AI prompts.
+- [Guides by file type](office.md): What PDF and Office files, diagrams, and CAD, PCB and 3D files each become, and which options matter for them.
 - [Concepts](concepts.md): What happens during a conversion, what the warnings mean, and what document-svg does not promise.
 - [Reading conversion reports](reports.md): Every field of `conversion.json`, what warnings mean, and how to act on them in code.
+- [Frequently asked questions](faq.md): Short answers about privacy, licensing, fonts, scans, safety, limits and threads.
 - [Inside document-svg](internals.md): For contributors: the pipeline, the page model, the repository map, and how to add a format.
 - [Reference](https://ryusui-hiro.github.io/document-svg/reference.html): Every function, option, default and error, for the command, Node.js, Python and Rust.
 - [Supported formats](https://ryusui-hiro.github.io/document-svg/formats.html): More than 260 input formats, with how faithfully each one is drawn.
@@ -27,6 +29,9 @@ New here? [Features at a glance](capabilities.md) shows in one page what goes in
 | Preview the documents changed by a pull request | [CI and GitHub Actions](ci.md) |
 | Turn a picture, a scan or an AI-generated image into smooth outlines | [Images to SVG](images.md) |
 | Give an AI model documents and diagrams as text it can read and imitate | [SVG for AI prompts](ai.md) |
+| Know what a PDF, Word, Excel or PowerPoint file will look like | [PDF and Office documents](office.md) |
+| Publish draw.io, BPMN or Mermaid diagrams and keep them editable | [Diagrams](diagrams.md) |
+| Show DXF drawings, STEP parts, IFC buildings or circuit boards without CAD software | [CAD, PCB and 3D](cad.md) |
 | Decide in code which pages a person should check | [Reading conversion reports](reports.md) |
 | Fix a reader or add a new format | [Inside document-svg](internals.md) |
 
@@ -50,6 +55,7 @@ All packages contain the same converter, written in Rust. They differ only in wh
 
 ## Getting help {#help}
 
+- A quick question: the [FAQ](faq.md) may already answer it.
 - Something does not look right: open an [issue](https://github.com/ryusui-hiro/document-svg/issues) with the file (or a smaller file that shows the same problem) and the `conversion.json` report.
 - A security problem: follow [SECURITY.md](https://github.com/ryusui-hiro/document-svg/blob/main/SECURITY.md) instead of opening a public issue.
 - Every release and what changed in it: [CHANGELOG.md](https://github.com/ryusui-hiro/document-svg/blob/main/CHANGELOG.md).

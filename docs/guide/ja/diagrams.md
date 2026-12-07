@@ -1,0 +1,92 @@
+# ダイアグラム
+
+図の中身はテキストか XML なので、変換に向いています。図形は形を保ち、ラベルはテキストのまま残り、いくつかのフォーマットは編集できる図に戻せます。このガイドでは、draw.io、BPMN、テキストで書く図の言語を扱います。
+
+![サンプルの draw.io フローチャートを SVG に変換したもの](https://ryusui-hiro.github.io/document-svg/assets/samples/drawio/page-0001.svg)
+
+## 対応する図のフォーマット {#formats}
+
+| フォーマット | 拡張子 | 描画するもの | SVG から戻す |
+|---|---|---|---|
+| draw.io / diagrams.net | `.drawio`, `.dio`, `.xml` | ファイルのすべてのページ、図形、コネクタ、ラベル、図形ライブラリ | `.drawio`。ソースを埋め込んであれば編集できます |
+| BPMN 2.0 | `.bpmn` | イベント、アクティビティ、ゲートウェイ、レーン、シーケンスフローを図の座標どおりに | なし |
+| CMMN, DMN | `.cmmn`, `.dmn` | ケースプラン。デシジョンテーブルは表として | なし |
+| Graphviz | `.dot`, `.gv` | 階層的にレイアウトしたグラフ | `.dot` |
+| Mermaid | `.mmd` | フローチャートとシーケンス図 | `.mmd` |
+| PlantUML | `.puml` | シーケンス図とクラス図 | なし |
+| D2, Excalidraw | `.d2`, `.excalidraw` | 図形と接続 | なし |
+| Visio | `.vsdx`, `.vsd`, `.vdx` | 図形、テキスト、直線のコネクタ | なし |
+| グラフのファイル | `.graphml`, `.gexf`, `.gml` | ノードとエッジ | なし |
+
+## draw.io {#drawio}
+
+複数のページがある `.drawio` ファイルは、ページごとに 1 つの SVG になります（`page-0001.svg`、`page-0002.svg`、…）。各ページの名前は SVG の `<title>` に残ります。
+
+```bash
+docsvg architecture.drawio --output out/architecture
+```
+
+### 図形ライブラリ {#stencils}
+
+ライブラリの図形（AWS、Azure、ネットワークのアイコン、自社のものなど）は、図の外で定義されています。ライブラリのステンシル XML を渡すと、その図形が描画されます。渡さないと、図形はそれぞれラベル付きの四角形になり、どのライブラリの図形かがレポートに書かれます。
+
+```text
+drawio shape 'mxgraph.docsvg.gauge' comes from a shape library; pass that library's stencil file to draw it, or a placeholder rectangle with its label is used instead
+```
+
+```bash
+docsvg samples/source/sample.drawio --output out/flow --stencils samples/source/sample-stencils.xml
+```
+
+`--stencils` にはファイルかフォルダを指定でき、何度でも付けられます。リポジトリにはベンダーのアイコンライブラリは入っていません。使用許諾を得ているものを使ってください。
+
+### draw.io に戻す {#roundtrip}
+
+`--embed-drawio-source` を付けると、各 SVG にそのページの図のコピーが入ります。SVG はふつうの画像として表示でき、draw.io（または `docsvg reverse`）で開くと、また編集できる図形になります。
+
+```bash
+docsvg samples/source/sample.drawio --output out/flow --embed-drawio-source
+docsvg reverse out/flow --output flow-again.drawio
+```
+
+`reverse` は何をしたかを報告します。たとえば `3 page(s) were restored from the diagram source the SVG carries; they are editable shapes again` のようにです。ソースが埋め込まれていない SVG は、図の中の画像になります。その場合もレポートにそう書かれます。
+
+図を SVG として Git リポジトリや Wiki に置いている場合に便利です。だれでも画像として見られ、直したい人は同じファイルを draw.io で開けます。
+
+## BPMN {#bpmn}
+
+BPMN ファイルは、ダイアグラム交換（BPMN DI）の部分から描画します。図形と経由点は、すべてモデリングツールが置いた位置に配置します。DI の座標がないファイルは、描画するレイアウトがないので拒否します。
+
+```bash
+docsvg samples/source/sample.bpmn --output out/process
+```
+
+メッセージフロー、データオブジェクト、イベント定義のアイコン、注釈は省き、警告を出します。プロセスを実行することはありません。
+
+変換した BPMN の図は、生成 AI モデルに渡す例としても使えます。[few-shot の例](ai.md#few-shot)を見てください。
+
+## Graphviz、Mermaid、PlantUML {#text-diagrams}
+
+これらのファイルは位置ではなく構造を記述しているので、docsvg 自身がレイアウトします。
+
+```bash
+docsvg samples/source/sample.dot --output out/graph
+docsvg samples/source/sample.mmd --output out/flowchart
+docsvg samples/source/sample.puml --output out/sequence
+```
+
+レイアウトは docsvg 独自のものです。Mermaid のフローチャートや Graphviz のグラフは、公式のツールと同じノードとエッジを表示しますが、同じ位置になるとは限りません。Mermaid はフローチャートとシーケンス図に対応しています。`pie` などほかの種類の Mermaid の図は、その種類の図としては描画されません。今のバージョンではそのことを警告しないので、結果を目で確認してください。
+
+`reverse` は SVG から `.dot` と `.mmd` を書き出せます。docsvg が `.dot` や `.mmd` ファイルから書き出した SVG は、メタデータから正確に復元します。それ以外の SVG は、四角形、ラベル、線を探して推測で読み取ります。
+
+## Visio {#visio}
+
+`.vsdx` の図面はページごとに読み込みます。ShapeSheet の図形の形とスタイル、よく使われる名前付きの図形、テキスト、直線のコネクタです。マスター図形、グループ、矢印の先端、曲線のルーティングは、近似するか省き、警告を出します。マクロは実行しません。
+
+## ドキュメントの中の図 {#docs}
+
+図と docsvg を組み合わせる方法をいくつか挙げます。
+
+- **ソースを残し、SVG を公開する。** `.drawio` や `.bpmn` のファイルを CI で変換し、SVG をコミットするかデプロイします。両者を合わせておくワークフローは [CI と GitHub Actions](ci.md#sync) にあります。
+- **小さくする。** `docsvg transform page-0001.svg --output diagram.svg --minify --precision 1 --remove-metadata` で、BPMN のサンプルは 12 KB から 9 KB になります。先に `--no-metadata` を付けて変換すると、もう少し小さくなります。
+- **テーマに合わせて色を変えられるようにする。** `--monochrome currentColor` と `--responsive` を付けると、アイコンのように、ページの文字色と幅に合わせて変わる SVG になります。
