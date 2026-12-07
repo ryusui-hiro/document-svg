@@ -11474,6 +11474,46 @@ fn sizes_drawio_basic_corners_and_borders_from_dx() {
     );
 }
 
+/// The arrows library's block arrows take their shaft, heads and callout box
+/// from `dy`, `dx`, `arrowHead` and `notch`. Each path here is the one draw.io
+/// itself exports for the same cell.
+#[test]
+fn draws_drawio_block_arrows_from_their_settings() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("arrows.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Arrows"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="four" style="shape=mxgraph.arrows2.quadArrow;dy=10;dx=20;notch=24;arrowHead=10;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="200" height="160" as="geometry"/></mxCell>
+<mxCell id="say" style="shape=mxgraph.arrows2.calloutArrow;dy=10;dx=20;notch=60;arrowHead=10;html=1;" vertex="1" parent="1"><mxGeometry x="300" y="0" width="200" height="160" as="geometry"/></mxCell>
+<mxCell id="barb" style="shape=mxgraph.arrows2.sharpArrow;dy1=0.4;dx1=30;dx2=10;notch=15;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="200" width="200" height="160" as="geometry"/></mxCell>
+<mxCell id="stripes" style="shape=mxgraph.arrows2.stripedArrow;dy=0.6;dx=40;notch=25;html=1;" vertex="1" parent="1"><mxGeometry x="300" y="200" width="200" height="160" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    for expected in [
+        "M 110 70 L 180 70 L 180 60 L 200 80 L 180 100 L 180 90 L 110 90 L 110 140 L 120 140 \
+         L 100 160 L 80 140 L 90 140 L 90 90 L 20 90 L 20 100 L 0 80 L 20 60 L 20 70 L 90 70 \
+         L 90 20 L 80 20 L 100 0 L 120 20 L 110 20 Z",
+        "M 300 0 L 360 0 L 360 70 L 480 70 L 480 60 L 500 80 L 480 100 L 480 90 L 360 90 \
+         L 360 160 L 300 160 Z",
+        "M 0 232 L 170 232 L 166 200 L 190 200 L 200 280 L 190 360 L 166 360 L 170 328 L 0 328 \
+         L 15 280 Z",
+        "M 325 248 L 460 248 L 460 200 L 500 280 L 460 360 L 460 312 L 325 312 Z \
+         M 300 312 L 304 312 L 304 248 L 300 248 Z M 308 312 L 320 312 L 320 248 L 308 248 Z",
+    ] {
+        assert!(
+            svg.contains(&format!("d=\"{expected}\"")),
+            "{expected}\n{svg}"
+        );
+    }
+}
+
 /// A diagram can be saved with nothing on it. draw.io stands its own "click
 /// here to edit" placeholder on such a page, but that placeholder is not in the
 /// model, so the page is written blank at the size the model declares and the

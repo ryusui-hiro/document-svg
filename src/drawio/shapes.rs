@@ -33,6 +33,12 @@ pub(super) fn canonical_shape(name: &str) -> Option<&'static str> {
         "mxgraph.basic.4_point_star_2" => return Some("basicFourPointStar"),
         "mxgraph.basic.wave2" => return Some("basicWave"),
         "mxgraph.basic.cone2" => return Some("basicCone"),
+        "mxgraph.arrows2.quadarrow" => return Some("quadArrow"),
+        "mxgraph.arrows2.calloutarrow" => return Some("calloutArrow"),
+        "mxgraph.arrows2.calloutdoublearrow" => return Some("calloutDoubleArrow"),
+        "mxgraph.arrows2.calloutquadarrow" => return Some("calloutQuadArrow"),
+        "mxgraph.arrows2.sharparrow" => return Some("sharpArrow"),
+        "mxgraph.arrows2.stripedarrow" => return Some("stripedArrow"),
         _ => {}
     }
     if let Some(stencil) = flowchart_shape(name) {
@@ -2206,6 +2212,150 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
                 n(ry),
                 n(x),
                 n(rim)
+            ))
+        }
+        // The arrows library's block arrows. `dy` is half the shaft's
+        // thickness, `dx` a head's length, `arrowHead` how far a head reaches
+        // past the shaft and `notch` half a callout box's width, all in units,
+        // as draw.io's export measures them.
+        "quadArrow" | "calloutArrow" | "calloutDoubleArrow" | "calloutQuadArrow" => {
+            let short = width.min(height);
+            let t = style.number("dy", 0.5).clamp(0.0, short / 2.0);
+            let l = style.number("dx", 0.5).clamp(0.0, short / 2.0);
+            let a = style.number("arrowhead", 0.0).max(0.0);
+            let notch = style.number("notch", 0.0).max(0.0);
+            // A head pointing right, up, left or down, from its base on one
+            // side of the shaft round to the other.
+            let right_head = [
+                (right - l, cy - t),
+                (right - l, cy - t - a),
+                (right, cy),
+                (right - l, cy + t + a),
+                (right - l, cy + t),
+            ];
+            let down_head = [
+                (cx + t, bottom - l),
+                (cx + t + a, bottom - l),
+                (cx, bottom),
+                (cx - t - a, bottom - l),
+                (cx - t, bottom - l),
+            ];
+            let left_head = [
+                (x + l, cy + t),
+                (x + l, cy + t + a),
+                (x, cy),
+                (x + l, cy - t - a),
+                (x + l, cy - t),
+            ];
+            let up_head = [
+                (cx - t, y + l),
+                (cx - t - a, y + l),
+                (cx, y),
+                (cx + t + a, y + l),
+                (cx + t, y + l),
+            ];
+            let mut points: Vec<(f64, f64)> = Vec::new();
+            match name {
+                "quadArrow" => {
+                    points.push((cx + t, cy - t));
+                    points.extend(right_head);
+                    points.push((cx + t, cy + t));
+                    points.extend(down_head);
+                    points.push((cx - t, cy + t));
+                    points.extend(left_head);
+                    points.push((cx - t, cy - t));
+                    points.extend(up_head);
+                }
+                "calloutArrow" => {
+                    let edge = x + notch.min(width);
+                    points.extend([(x, y), (edge, y), (edge, cy - t)]);
+                    points.extend(right_head);
+                    points.extend([(edge, cy + t), (edge, bottom), (x, bottom)]);
+                }
+                "calloutDoubleArrow" => {
+                    let (left_edge, right_edge) = (cx - notch, cx + notch);
+                    points.extend([(left_edge, y), (right_edge, y), (right_edge, cy - t)]);
+                    points.extend(right_head);
+                    points.extend([
+                        (right_edge, cy + t),
+                        (right_edge, bottom),
+                        (left_edge, bottom),
+                    ]);
+                    points.push((left_edge, cy + t));
+                    points.extend(left_head);
+                    points.push((left_edge, cy - t));
+                }
+                _ => {
+                    let n2 = notch;
+                    points.extend([(cx + t, cy - n2), (cx + n2, cy - n2), (cx + n2, cy - t)]);
+                    points.extend(right_head);
+                    points.extend([(cx + n2, cy + t), (cx + n2, cy + n2), (cx + t, cy + n2)]);
+                    points.extend(down_head);
+                    points.extend([(cx - t, cy + n2), (cx - n2, cy + n2), (cx - n2, cy + t)]);
+                    points.extend(left_head);
+                    points.extend([(cx - n2, cy - t), (cx - n2, cy - n2), (cx - t, cy - n2)]);
+                    points.extend(up_head);
+                }
+            }
+            Paths::new(polygon_path(&points))
+        }
+        // An arrow with a barbed head: `dy1` sets the shaft's inset from the
+        // top and bottom as a fraction of half the height, `dx1` the shaft's
+        // distance from the tip, `dx2` the barbs' and `notch` the tail's cut.
+        "sharpArrow" => {
+            let top = y + style.number("dy1", 0.5).clamp(0.0, 1.0) * height / 2.0;
+            let low = bottom - (top - y);
+            let shaft_end = right - style.number("dx1", 0.5).clamp(0.0, width);
+            let barb = right - style.number("dx2", 0.5).clamp(0.0, width);
+            let slope = if height > 0.0 {
+                (right - barb) / (height / 2.0)
+            } else {
+                0.0
+            };
+            let back = shaft_end - slope * (top - y);
+            let tail = x + style.number("notch", 0.0).clamp(0.0, width);
+            Paths::new(polygon_path(&[
+                (x, top),
+                (shaft_end, top),
+                (back, y),
+                (barb, y),
+                (right, cy),
+                (barb, bottom),
+                (back, bottom),
+                (shaft_end, low),
+                (x, low),
+                (tail, cy),
+            ]))
+        }
+        // An arrow whose tail is cut into two stripes, the body starting
+        // `notch` along; `dy` insets the shaft by that fraction of half the
+        // height and `dx` is the head's length.
+        "stripedArrow" => {
+            let top = y + style.number("dy", 0.5).clamp(0.0, 1.0) * height / 2.0;
+            let low = bottom - (top - y);
+            let head = right - style.number("dx", 0.5).clamp(0.0, width);
+            let notch = style.number("notch", 0.0).clamp(0.0, width);
+            let body = polygon_path(&[
+                (x + notch, top),
+                (head, top),
+                (head, y),
+                (right, cy),
+                (head, bottom),
+                (head, low),
+                (x + notch, low),
+            ]);
+            let stripe = |from: f64, to: f64| {
+                polygon_path(&[
+                    (x + notch * from, low),
+                    (x + notch * to, low),
+                    (x + notch * to, top),
+                    (x + notch * from, top),
+                ])
+            };
+            Paths::new(format!(
+                "{body} {} {}",
+                stripe(0.0, 0.16),
+                stripe(0.32, 0.8)
             ))
         }
         // A triangle whose apex sits `dx` of the way along the top.
