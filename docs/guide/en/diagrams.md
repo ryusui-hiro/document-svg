@@ -86,6 +86,7 @@ The layout is docsvg's own: a Mermaid flowchart or Graphviz graph shows the same
 
 - **Masters and styles.** A shape placed from a stencil takes the cells, geometry and text it does not set itself from its master, as Visio does. Line, fill and text settings still unset come from the shape's style sheets. A shape whose master is missing from the file is drawn from its own cells only, and the report names it.
 - **Groups.** Members are drawn inside their group, moved and rotated with it.
+- **Scaled drawings.** A page with a drawing scale, such as a floor plan at 1/4 in = 1 ft, is drawn at its paper size, with line weights, arrowheads and text at their sizes on paper.
 - **Curves.** Arcs, elliptical arcs and ellipses keep their exact shape. NURBS curves, splines and polylines are drawn through densely sampled points.
 - **Connectors.** A routed connector follows its route, with its arrowheads at either end. The open arrowhead and the common filled triangles are drawn as such; other arrowhead styles become a filled triangle, with a warning.
 

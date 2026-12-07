@@ -228,6 +228,10 @@ pub(crate) struct ParsedPage {
     shadow_offset: (f64, f64),
     /// Indices of the page's layers that are hidden.
     hidden_layers: HashSet<u32>,
+    /// Paper inches per drawing unit: `PageScale / DrawingScale`. Shape
+    /// coordinates and the page size are in drawing units; line weights,
+    /// font sizes and text margins are in paper inches.
+    scale: f64,
     pub(crate) shapes: Vec<VisioShape>,
 }
 
@@ -387,12 +391,16 @@ pub(crate) fn convert(
                 options,
             )?;
         }
+        if let Some(scale) = drawing_scale(&page_ref.page_sheet_cells) {
+            parsed.scale = scale;
+        }
         if page_ref.page_sheet_cells.contains_key("PageWidth") {
             parsed.width_in = page_dimension(
                 &page_ref.page_sheet_cells,
                 "PageWidth",
                 parsed.width_in,
                 &pages_part,
+                parsed.scale,
             )?;
             parsed.has_width = true;
         }
@@ -402,6 +410,7 @@ pub(crate) fn convert(
                 "PageHeight",
                 parsed.height_in,
                 &pages_part,
+                parsed.scale,
             )?;
             parsed.has_height = true;
         }
@@ -984,7 +993,7 @@ fn capture_page_dimension_cell(cell: &BytesStart<'_>, page: Option<&mut PageRef>
     };
     if matches!(
         name.as_str(),
-        "PageWidth" | "PageHeight" | "ShdwOffsetX" | "ShdwOffsetY"
+        "PageWidth" | "PageHeight" | "ShdwOffsetX" | "ShdwOffsetY" | "PageScale" | "DrawingScale"
     ) {
         page.page_sheet_cells.insert(name, value);
     }
@@ -1123,8 +1132,21 @@ fn parse_shapes(
             "Visio page part {part} ended inside a shape or geometry row"
         )));
     }
-    let width_in = page_dimension(&page_cells, "PageWidth", DEFAULT_PAGE_WIDTH_IN, part)?;
-    let height_in = page_dimension(&page_cells, "PageHeight", DEFAULT_PAGE_HEIGHT_IN, part)?;
+    let scale = drawing_scale(&page_cells).unwrap_or(1.0);
+    let width_in = page_dimension(
+        &page_cells,
+        "PageWidth",
+        DEFAULT_PAGE_WIDTH_IN / scale,
+        part,
+        scale,
+    )?;
+    let height_in = page_dimension(
+        &page_cells,
+        "PageHeight",
+        DEFAULT_PAGE_HEIGHT_IN / scale,
+        part,
+        scale,
+    )?;
     Ok(ParsedPage {
         width_in,
         height_in,
@@ -1135,6 +1157,7 @@ fn parse_shapes(
             cell_number(&page_cells, "ShdwOffsetY", DEFAULT_SHADOW_OFFSET.1),
         ),
         hidden_layers: hidden_layers(&page_cells),
+        scale,
         shapes: parser.shapes,
     })
 }
@@ -2147,6 +2170,7 @@ fn page_dimension(
     name: &str,
     fallback: f64,
     part: &str,
+    scale: f64,
 ) -> Result<f64> {
     let Some(value) = cells.get(name) else {
         return Ok(fallback);
@@ -2156,12 +2180,27 @@ fn page_dimension(
             "Visio {name} is not a plain numeric value in {part}"
         ))
     })?;
-    if !parsed.is_finite() || !(MIN_PAGE_IN..=MAX_PAGE_IN).contains(&parsed) {
+    // The page is drawn at its paper size, so that is what is bounded.
+    if !parsed.is_finite()
+        || parsed > MAX_COORD_IN
+        || !(MIN_PAGE_IN..=MAX_PAGE_IN).contains(&(parsed * scale))
+    {
         return Err(Error::InvalidInput(format!(
             "Visio {name} is outside supported page bounds in {part}"
         )));
     }
     Ok(parsed)
+}
+
+/// Paper inches per drawing unit, from `PageScale` (a length on paper) and
+/// `DrawingScale` (the length it stands for), when the page sets either and
+/// the ratio is usable.
+fn drawing_scale(cells: &HashMap<String, String>) -> Option<f64> {
+    if !cells.contains_key("PageScale") && !cells.contains_key("DrawingScale") {
+        return None;
+    }
+    let scale = cell_number(cells, "PageScale", 1.0) / cell_number(cells, "DrawingScale", 1.0);
+    (scale.is_finite() && (1e-6..=1e6).contains(&scale)).then_some(scale)
 }
 
 #[cfg(test)]
@@ -2182,6 +2221,16 @@ struct RenderContext<'a> {
     hidden_layers: HashSet<u32>,
     /// Hatch patterns already defined on the page, by their colors.
     patterns: HashMap<String, String>,
+    /// Paper inches per drawing unit, as in [`ParsedPage::scale`].
+    scale: f64,
+}
+
+impl RenderContext<'_> {
+    /// A length in paper inches, such as a line weight or a font size, in
+    /// the drawing units shapes are placed in.
+    fn paper(&self, inches: f64) -> f64 {
+        inches / self.scale
+    }
 }
 
 /// Deepest nesting of groups and master instances that is drawn.
@@ -2202,10 +2251,11 @@ pub(crate) fn render_page_with_masters(
     name: &str,
     page_id: &str,
 ) -> Page {
+    let points = 72.0 * parsed.scale;
     let mut page = Page::new(
         number,
-        parsed.width_in * 72.0,
-        parsed.height_in * 72.0,
+        parsed.width_in * points,
+        parsed.height_in * points,
         "visio",
     );
     page.title = if name.is_empty() {
@@ -2227,8 +2277,9 @@ pub(crate) fn render_page_with_masters(
         shadow_offset: parsed.shadow_offset,
         hidden_layers: parsed.hidden_layers,
         patterns: HashMap::new(),
+        scale: parsed.scale,
     };
-    let page_transform = [72.0, 0.0, 0.0, -72.0, 0.0, parsed.height_in * 72.0];
+    let page_transform = [points, 0.0, 0.0, -points, 0.0, parsed.height_in * points];
     for shape in parsed.shapes {
         render_shape(&mut context, shape, page_transform, 0.0, None);
     }
@@ -2327,7 +2378,7 @@ fn render_shape(
         semantic_role: "office:visio-shape".into(),
         ..SourceMeta::default()
     };
-    let stroke = line_stroke(&shape.cells);
+    let stroke = line_stroke(&shape.cells, context.scale);
     let fill = hatch_fill(context, &shape.cells)
         .unwrap_or_else(|| fill_paint(&shape.cells, width, height, parent_angle + angle));
     let shadow = shape_shadow(&shape.cells, context.shadow_offset);
@@ -2510,7 +2561,7 @@ fn render_connector(
         )
     });
     report_geometry_notes(context, &shape.name, notes);
-    let stroke = line_stroke(&shape.cells);
+    let stroke = line_stroke(&shape.cells, context.scale);
     let shadow = shape_shadow(&shape.cells, context.shadow_offset);
     push_paths(
         context,
@@ -2633,7 +2684,8 @@ fn push_text_block(
                 .runs
                 .iter()
                 .map(|(text, row)| {
-                    let size = formats.get(row).map_or(12.0 / 72.0, |format| format.size);
+                    let size =
+                        context.paper(formats.get(row).map_or(12.0 / 72.0, |format| format.size));
                     text.chars()
                         .map(|character| text_advance_factor(character) * size)
                         .sum::<f64>()
@@ -2656,12 +2708,12 @@ fn push_text_block(
             });
         }
         if let Some((x0, y0, x1, y1)) = extent {
-            const PADDING: f64 = 0.03;
+            let padding = context.paper(0.03);
             let corners = [
-                turn(x0 - PADDING, y0 - PADDING),
-                turn(x1 + PADDING, y0 - PADDING),
-                turn(x1 + PADDING, y1 + PADDING),
-                turn(x0 - PADDING, y1 + PADDING),
+                turn(x0 - padding, y0 - padding),
+                turn(x1 + padding, y0 - padding),
+                turn(x1 + padding, y1 + padding),
+                turn(x0 - padding, y1 + padding),
             ];
             let d = format!(
                 "M {} {} L {} {} L {} {} L {} {} Z",
@@ -2786,8 +2838,9 @@ fn layout_text(
             shape.name
         ));
     }
+    let scale = context.scale;
     let mut lines = text::wrap(&paragraphs, available_width, &|row| {
-        formats.get(&row).map_or(12.0 / 72.0, |format| format.size)
+        formats.get(&row).map_or(12.0 / 72.0, |format| format.size) / scale
     });
     let remaining_lines = MAX_VSDX_TEXT_LINES.saturating_sub(context.text_lines);
     if lines.len() > remaining_lines {
@@ -2849,19 +2902,21 @@ fn character_style(cells: &HashMap<String, String>) -> (String, bool, bool) {
     (family, style & 1 != 0, style & 2 != 0)
 }
 
-/// Where the first line of a shape's text sits, in the shape's local
-/// coordinates, for the text block's vertical alignment (0 top, 1 middle,
-/// 2 bottom) and margins.
 /// Where a shape's lines of text start, as the top of their stack and the
 /// share of a line's size its baseline sits below the line's top, for the
 /// text block, its margins and `VerticalAlign`. `content` is the height of
-/// the lines.
-fn text_block_top(cells: &HashMap<String, String>, height: f64, content: f64) -> (f64, f64) {
+/// the lines. Margins are in paper inches, `scale` to a drawing unit.
+fn text_block_top(
+    cells: &HashMap<String, String>,
+    height: f64,
+    content: f64,
+    scale: f64,
+) -> (f64, f64) {
     let block_height = cell_number(cells, "TxtHeight", height);
     let block_bottom = cell_number(cells, "TxtPinY", height / 2.0)
         - cell_number(cells, "TxtLocPinY", block_height / 2.0);
-    let top = block_bottom + block_height - cell_number(cells, "TopMargin", 0.0).max(0.0);
-    let bottom = block_bottom + cell_number(cells, "BottomMargin", 0.0).max(0.0);
+    let top = block_bottom + block_height - cell_number(cells, "TopMargin", 0.0).max(0.0) / scale;
+    let bottom = block_bottom + cell_number(cells, "BottomMargin", 0.0).max(0.0) / scale;
     match cell_number(cells, "VerticalAlign", 1.0) as i32 {
         0 => (top, 0.85),
         2 => (bottom + content, 0.95),
@@ -3004,7 +3059,7 @@ fn push_arrowheads(
     let Paint::Solid { color, .. } = &stroke.paint else {
         return;
     };
-    let line_width = stroke.width * 72.0;
+    let line_width = stroke.width * 72.0 * context.scale;
     let ends = [
         (
             "BeginArrow",
@@ -3113,8 +3168,12 @@ fn render_shape_text(
     height: f64,
     meta: &SourceMeta,
 ) {
-    let left_margin = cell_number(&shape.cells, "LeftMargin", 0.1).clamp(0.0, width.max(0.0));
-    let right_margin = cell_number(&shape.cells, "RightMargin", 0.1).clamp(0.0, width.max(0.0));
+    let left_margin = context
+        .paper(cell_number(&shape.cells, "LeftMargin", 0.1))
+        .clamp(0.0, width.max(0.0));
+    let right_margin = context
+        .paper(cell_number(&shape.cells, "RightMargin", 0.1))
+        .clamp(0.0, width.max(0.0));
     let available_width = cell_number(
         &shape.cells,
         "TxtWidth",
@@ -3122,7 +3181,12 @@ fn render_shape_text(
     )
     .clamp(0.05, MAX_COORD_IN);
     let (lines, formats) = layout_text(context, shape, available_width, "shape");
-    let (top, ascent) = text_block_top(&shape.cells, height, text::block_height(&lines));
+    let (top, ascent) = text_block_top(
+        &shape.cells,
+        height,
+        text::block_height(&lines),
+        context.scale,
+    );
     let baselines = text::baselines(&lines, top, ascent);
     let placed = lines
         .into_iter()
@@ -3548,7 +3612,7 @@ fn hatch_fill(context: &mut RenderContext<'_>, cells: &HashMap<String, String>) 
         context.page.number,
         context.patterns.len() + 1
     );
-    let d = distance;
+    let d = context.paper(distance);
     let mut nodes = Vec::new();
     let path = |id: String, d: String, fill: Paint, stroke: Stroke| Node::Path {
         id,
@@ -3582,7 +3646,7 @@ fn hatch_fill(context: &mut RenderContext<'_>, cells: &HashMap<String, String>) 
         Paint::None,
         Stroke {
             paint: Paint::solid(foreground),
-            width: 0.75 / 72.0,
+            width: context.paper(0.75 / 72.0),
             line_cap: LineCap::Square,
             ..Stroke::default()
         },
@@ -3773,7 +3837,9 @@ fn line_dashes(pattern: f64, width: f64) -> Vec<f64> {
     pattern.iter().map(|value| value * unit).collect()
 }
 
-fn line_stroke(cells: &HashMap<String, String>) -> Stroke {
+/// The line of a shape. `LineWeight` is in paper inches; the stroke is in
+/// drawing units, `scale` paper inches each.
+fn line_stroke(cells: &HashMap<String, String>, scale: f64) -> Stroke {
     if cell_number(cells, "LinePattern", 1.0) == 0.0 {
         return Stroke::default();
     }
@@ -3786,7 +3852,7 @@ fn line_stroke(cells: &HashMap<String, String>) -> Stroke {
         width
     } else {
         0.01
-    };
+    } / scale;
     Stroke {
         paint: Paint::Solid {
             color,
@@ -4017,6 +4083,7 @@ mod tests {
                 has_height: true,
                 shadow_offset: super::DEFAULT_SHADOW_OFFSET,
                 hidden_layers: std::collections::HashSet::new(),
+                scale: 1.0,
                 shapes: vec![shape],
             },
             1,
@@ -4192,7 +4259,7 @@ mod tests {
         assert!(family.starts_with("'A) xy', "), "{family}");
 
         let first_baseline = |cells: &std::collections::HashMap<String, String>| {
-            let (top, ascent) = super::text_block_top(cells, 1.0, 0.12);
+            let (top, ascent) = super::text_block_top(cells, 1.0, 0.12, 1.0);
             top - ascent * 0.1
         };
         let middle = first_baseline(&cells(&[]));
@@ -4203,11 +4270,14 @@ mod tests {
 
         assert_eq!(super::line_dashes(2.0, 0.02), vec![0.08, 0.06]);
         assert!(super::line_dashes(1.0, 0.01).is_empty());
-        let stroke = super::line_stroke(&cells(&[
-            ("LinePattern", "3"),
-            ("LineColorTrans", "25%"),
-            ("LineCap", "2"),
-        ]));
+        let stroke = super::line_stroke(
+            &cells(&[
+                ("LinePattern", "3"),
+                ("LineColorTrans", "25%"),
+                ("LineCap", "2"),
+            ]),
+            1.0,
+        );
         assert_eq!(stroke.dash_array.len(), 2);
         assert_eq!(stroke.line_cap, crate::ir::LineCap::Square);
         match super::fill_paint(
@@ -4282,6 +4352,58 @@ mod tests {
         assert_eq!(runs[1].fill, crate::ir::Paint::solid("#00AA00"));
         // Row 1 leaves its size to row 0.
         assert!((runs[1].font_size - 7.2).abs() < 1e-9);
+    }
+
+    #[test]
+    fn scaled_drawings_are_drawn_at_their_paper_size() {
+        // 1/4 in on paper for 12 in: a 44 x 34 ft page on letter paper,
+        // with a 10 ft wall drawn 1 pt wide and labelled in 12 pt text.
+        let xml = br##"<PageContents xmlns="urn:visio"><PageSheet><Cell N="PageWidth" V="528"/><Cell N="PageHeight" V="408"/><Cell N="PageScale" V="0.25" U="IN"/><Cell N="DrawingScale" V="12" U="FT"/></PageSheet><Shapes><Shape ID="1" NameU="Wall" Type="Shape"><Cell N="PinX" V="264"/><Cell N="PinY" V="204"/><Cell N="Width" V="120"/><Cell N="Height" V="6"/><Cell N="LineWeight" V="0.013888889"/><Cell N="LinePattern" V="2"/><Section N="Geometry" IX="0"><Row T="MoveTo" IX="1"><Cell N="X" V="0"/><Cell N="Y" V="0"/></Row><Row T="LineTo" IX="2"><Cell N="X" V="120"/><Cell N="Y" V="0"/></Row><Row T="LineTo" IX="3"><Cell N="X" V="120"/><Cell N="Y" V="6"/></Row></Section><Text>Ten feet</Text><Section N="Character"><Row IX="0"><Cell N="Size" V="0.1666667"/></Row></Section></Shape></Shapes></PageContents>"##;
+        let parsed = parse_page(xml, 10_000, "page1.xml").unwrap();
+        let page = render_page(parsed, 1, "Plan", "0");
+        assert!((page.width - 11.0 * 72.0).abs() < 1e-6, "{}", page.width);
+        assert!((page.height - 8.5 * 72.0).abs() < 1e-6, "{}", page.height);
+        let mut saw_text = false;
+        for node in &page.nodes {
+            match node {
+                crate::ir::Node::Path {
+                    stroke, transform, ..
+                } if stroke.width > 0.0 => {
+                    // The stroke, in drawing units, comes out 1 pt on paper.
+                    assert!(
+                        (stroke.width * transform[0] - 1.0).abs() < 1e-6,
+                        "{stroke:?}"
+                    );
+                    assert!(
+                        stroke
+                            .dash_array
+                            .iter()
+                            .all(|dash| dash * transform[0] < 20.0)
+                    );
+                    // The 10 ft wall is 2.5 in on paper.
+                    assert!((transform[0] * 120.0 - 2.5 * 72.0).abs() < 1e-6);
+                }
+                crate::ir::Node::Text { runs, .. } => {
+                    saw_text = true;
+                    assert!((runs[0].font_size - 12.0).abs() < 1e-3);
+                    assert_eq!(runs[0].text, "Ten feet", "no wrapping at paper size");
+                }
+                _ => {}
+            }
+        }
+        assert!(saw_text);
+        // An 11 in sheet standing for 11,000 in is a scaled page, not an
+        // oversized one.
+        let site = br#"<PageContents xmlns="urn:visio"><PageSheet><Cell N="PageWidth" V="11000"/><Cell N="PageHeight" V="8500"/><Cell N="PageScale" V="1"/><Cell N="DrawingScale" V="1000"/></PageSheet><Shapes/></PageContents>"#;
+        let page = render_page(
+            parse_page(site, 1_000, "page1.xml").unwrap(),
+            1,
+            "Site",
+            "0",
+        );
+        assert!((page.width - 11.0 * 72.0).abs() < 1e-6);
+        let unscaled = br#"<PageContents xmlns="urn:visio"><PageSheet><Cell N="PageWidth" V="11000"/></PageSheet><Shapes/></PageContents>"#;
+        assert!(parse_page(unscaled, 1_000, "page1.xml").is_err());
     }
 
     #[test]
