@@ -34,7 +34,10 @@ Each page is drawn from its own content: paths, text, images, clipping, transpar
 - **Exact glyph shapes.** `--outline-embedded-pdf-text` draws text in embedded fonts as outlines. The page then looks exactly like the PDF on any machine, but the text can no longer be selected.
 - **Forms.** Filled fields are shown as they would print. Password fields are masked. Nothing is submitted and no script runs.
 - **Password-protected files** that need a password to open are rejected with an error; docsvg does not try to get around access controls.
-- **Scanned PDFs** come out as the page images they contain. docsvg does not run OCR, so there is no text layer to search.
+- **Scanned PDFs** come out as the page images they contain, including the JBIG2 and CCITT fax compression scanners use. docsvg does not run OCR, so there is no text layer to search. A scan's invisible OCR text, if it has one, stays invisible and selectable.
+- **Vertical text.** Japanese, Chinese and Korean text set vertically (fonts with a vertical CMap such as `Identity-V`) runs top to bottom, as in the PDF.
+- **Comments without their own appearance.** Rectangles, ellipses, lines, ink, polygons, highlights, underlines, strike-outs, squiggles and sticky notes saved without an appearance stream are drawn the way PDF viewers draw them. Any other annotation type without one is left out and named in a page warning.
+- **Blend modes** such as Multiply or Screen blend with what is drawn beneath them, not with the white page, as in PDF viewers.
 
 ```bash
 docsvg contract.pdf --output out/contract -j 4

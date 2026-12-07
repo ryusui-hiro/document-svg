@@ -2199,7 +2199,9 @@ fn converts_pdf_type3_charproc_glyphs() {
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     assert!(svg.contains("data-content-kind=\"type3-text\""));
     assert!(svg.contains("aria-label=\"A\""));
-    assert!(svg.contains("M 1 0 L 300 700 L 600 0 Z"));
+    // The glyph program is `d1 0 0 m 300 700 l 600 0 l h f`. This used to
+    // read `M 1 0`, the stray `1` of a `d1` the parser had split in two.
+    assert!(svg.contains("M 0 0 L 300 700 L 600 0 Z"), "{svg}");
     assert!(svg.contains("fill=\"#FF0000\""));
 }
 
@@ -8188,11 +8190,11 @@ fn accepts_grayscale_images_that_would_exceed_the_rgba_budget() {
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
 }
 
-/// JBIG2 is common in scanned manuals and has no decoder here. Naming the
-/// filter beats relaying the decoder's "missing feature" text, and skipping
-/// one image beats discarding the other 35 pages.
+/// JBIG2 is common in scanned manuals. A stream that does not decode is
+/// named in a warning, and skipping one image beats discarding the other
+/// 35 pages.
 #[test]
-fn skips_jbig2_images_by_name_without_failing_the_document() {
+fn skips_an_undecodable_jbig2_image_without_failing_the_document() {
     let temporary = TempDir::new().unwrap();
     let input = temporary.path().join("jbig2.pdf");
     let output = temporary.path().join("out");
@@ -8232,7 +8234,7 @@ fn skips_jbig2_images_by_name_without_failing_the_document() {
             .warnings
             .iter()
             .any(|warning| warning
-                .contains("uses the unsupported JBIG2Decode filter and was skipped")),
+                .contains("PDF JBIG2 image Scan could not be decoded and was skipped")),
         "{:?}",
         report.warnings
     );

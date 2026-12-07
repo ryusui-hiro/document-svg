@@ -50,6 +50,10 @@ impl PdfBuilder {
         let root = self.add(format!(
             "<< /Type /Catalog /Pages {pages} 0 R {catalog_extra} >>"
         ));
+        self.serialize(root)
+    }
+
+    fn serialize(&self, root: usize) -> Vec<u8> {
         let mut output = b"%PDF-1.7\n".to_vec();
         let mut offsets = Vec::new();
         for (index, body) in self.objects.iter().enumerate() {
@@ -128,16 +132,16 @@ fn draws_markup_annotations_that_have_no_appearance_stream() {
     assert!(converted.warnings.is_empty(), "{:?}", converted.warnings);
     let svg = &converted.svg;
     // Square: yellow interior, red border inset by half its width.
-    assert!(svg.contains("fill=\"#ffff00\""), "{svg}");
-    assert!(svg.contains("stroke=\"#ff0000\""), "{svg}");
+    assert!(svg.contains("fill=\"#FFFF00\""), "{svg}");
+    assert!(svg.contains("stroke=\"#FF0000\""), "{svg}");
     // Circle, Line, Ink and Polygon strokes.
-    for color in ["#0000ff", "#008000", "#800080", "#00ffff"] {
+    for color in ["#0000FF", "#008000", "#800080", "#00FFFF"] {
         assert!(svg.contains(color), "{color} missing: {svg}");
     }
     // Highlight multiplies onto the page.
     assert!(svg.contains("mix-blend-mode:multiply"), "{svg}");
     // Sticky note icon in its colour.
-    assert!(svg.contains("#ffcc00"), "{svg}");
+    assert!(svg.contains("#FFCC00"), "{svg}");
 }
 
 /// Annotation types with no appearance stream that are not synthesized are
@@ -179,16 +183,16 @@ fn hides_annotations_in_a_hidden_optional_content_group() {
     );
     let converted = convert(&bytes);
     assert_eq!(
-        converted.svg.matches("fill=\"#ff0000\"").count(),
+        converted.svg.matches("fill=\"#FF0000\"").count(),
         1,
         "{}",
         converted.svg
     );
 }
 
-/// A 16 x 8 JBIG2 page whose left half is black: one page-information
+/// A 16 x 8 JBIG2 page whose right half is black: one page-information
 /// segment and one immediate generic region coded with MMR (T.6).
-fn jbig2_left_half_black() -> Vec<u8> {
+fn jbig2_right_half_black() -> Vec<u8> {
     fn segment(number: u32, kind: u8, data: &[u8]) -> Vec<u8> {
         let mut bytes = number.to_be_bytes().to_vec();
         bytes.extend_from_slice(&[kind, 0, 1]);
@@ -217,7 +221,7 @@ fn jbig2_left_half_black() -> Vec<u8> {
 /// be skipped with a warning and the page came out blank.
 #[test]
 fn decodes_jbig2_images() {
-    let jbig2 = jbig2_left_half_black();
+    let jbig2 = jbig2_right_half_black();
     let mut pdf = PdfBuilder::new();
     let image = pdf.stream(
         "/Type /XObject /Subtype /Image /Width 16 /Height 8 /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /JBIG2Decode",
@@ -243,15 +247,15 @@ fn decodes_jbig2_images() {
         .unwrap();
     let image = image::load_from_memory(&png).unwrap().to_luma8();
     assert_eq!(image.dimensions(), (16, 8));
-    assert_eq!(image.get_pixel(2, 4).0[0], 0, "left half is black");
-    assert_eq!(image.get_pixel(13, 4).0[0], 255, "right half is white");
+    assert_eq!(image.get_pixel(2, 4).0[0], 255, "left half is white");
+    assert_eq!(image.get_pixel(13, 4).0[0], 0, "right half is black");
 }
 
 /// A JBIG2 image mask paints the fill colour where the decoded bit is
 /// black, like any other stencil mask.
 #[test]
 fn paints_jbig2_image_masks_in_the_fill_colour() {
-    let jbig2 = jbig2_left_half_black();
+    let jbig2 = jbig2_right_half_black();
     let mut pdf = PdfBuilder::new();
     let image = pdf.stream(
         "/Type /XObject /Subtype /Image /Width 16 /Height 8 /ImageMask true /Filter /JBIG2Decode",
@@ -276,31 +280,252 @@ fn paints_jbig2_image_masks_in_the_fill_colour() {
         .decode(encoded)
         .unwrap();
     let image = image::load_from_memory(&png).unwrap().to_rgba8();
-    assert_eq!(image.get_pixel(2, 4).0, [0, 0, 255, 255]);
-    assert_eq!(image.get_pixel(13, 4).0[3], 0);
+    assert_eq!(image.get_pixel(2, 4).0[3], 0);
+    assert_eq!(image.get_pixel(13, 4).0, [0, 0, 255, 255]);
 }
 
-/// A JBIG2 stream that does not parse is still a warning, not an error.
+/// The embedded PNG of the first image in a page, decoded.
+fn first_png(svg: &str) -> image::DynamicImage {
+    use base64::Engine as _;
+    let encoded = svg
+        .split("data:image/png;base64,")
+        .nth(1)
+        .and_then(|rest| rest.split('"').next())
+        .expect("an embedded PNG");
+    let png = base64::engine::general_purpose::STANDARD
+        .decode(encoded)
+        .unwrap();
+    image::load_from_memory(&png).unwrap()
+}
+
+/// The `e f` translation of every `transform="matrix(...)"` attribute on
+/// elements whose id starts with `prefix`, in document order.
+fn translations(svg: &str, prefix: &str) -> Vec<(f64, f64)> {
+    svg.split(&format!("id=\"{prefix}"))
+        .skip(1)
+        .filter_map(|element| {
+            let matrix = element
+                .split("transform=\"matrix(")
+                .nth(1)?
+                .split(')')
+                .next()?;
+            let values = matrix
+                .split_whitespace()
+                .filter_map(|value| value.parse::<f64>().ok())
+                .collect::<Vec<_>>();
+            (values.len() == 6).then(|| (values[4], values[5]))
+        })
+        .collect()
+}
+
+/// lopdf reads operators as letters only, so `d1` came out as the dash
+/// operator plus a stray `1` that became the first operand of the next
+/// operator: this glyph drew a zero-width rectangle at x = 1.
 #[test]
-fn skips_an_undecodable_jbig2_image_with_a_warning() {
+fn parses_type3_glyph_metric_operators_d0_and_d1() {
     let mut pdf = PdfBuilder::new();
-    let image = pdf.stream(
-        "/Type /XObject /Subtype /Image /Width 16 /Height 16 /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /JBIG2Decode",
-        &[0u8; 32],
-    );
+    let square = pdf.stream("", b"500 0 0 0 450 450 d1 0 0 450 450 re f");
+    let colored = pdf.stream("", b"600 0 d0 1 0 0 rg 0 0 250 250 re f");
+    let font = pdf.add(format!(
+        "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 600 500] /FontMatrix [0.001 0 0 0.001 0 0] /CharProcs << /sq {square} 0 R /col {colored} 0 R >> /Encoding << /Differences [65 /sq /col] >> /FirstChar 65 /LastChar 66 /Widths [500 600] /Resources << >> >>"
+    ));
     let bytes = pdf.finish_page(
-        "0 0 1 rg 0 0 10 10 re f q 16 0 0 16 0 0 cm /Scan Do Q",
-        &format!("/XObject << /Scan {image} 0 R >>"),
+        "0 0 1 rg BT /T3 100 Tf 20 50 Td (AB) Tj ET",
+        &format!("/Font << /T3 {font} 0 R >>"),
+        "",
+        "",
+    );
+    let converted = convert(&bytes);
+    assert!(converted.warnings.is_empty(), "{:?}", converted.warnings);
+    let svg = &converted.svg;
+    assert!(
+        svg.contains("d=\"M 0 0 L 450 0 L 450 450 L 0 450 Z\""),
+        "{svg}"
+    );
+    assert!(
+        svg.contains("d=\"M 0 0 L 250 0 L 250 250 L 0 250 Z\""),
+        "{svg}"
+    );
+    assert!(svg.contains("fill=\"#FF0000\""), "{svg}");
+    assert!(!svg.contains("#00FF00"), "{svg}");
+}
+
+/// Type3 /Widths are in glyph space. With a FontMatrix other than 0.001
+/// they were still divided by 1000, so every glyph of a string landed on
+/// the first one.
+#[test]
+fn advances_type3_glyphs_through_their_font_matrix() {
+    let mut pdf = PdfBuilder::new();
+    let bar = pdf.stream("", b"10 0 0 0 8 8 d1 0 0 8 4 re f");
+    let font = pdf.add(format!(
+        "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 10 10] /FontMatrix [0.1 0 0 0.1 0 0] /CharProcs << /a {bar} 0 R >> /Encoding << /Differences [97 /a] >> /FirstChar 97 /LastChar 97 /Widths [10] /Resources << >> >>"
+    ));
+    let bytes = pdf.finish_page(
+        "BT /T3 20 Tf 10 50 Td (aaa) Tj ET",
+        &format!("/Font << /T3 {font} 0 R >>"),
+        "",
+        "",
+    );
+    let converted = convert(&bytes);
+    let glyphs = translations(&converted.svg, "pdf-path-");
+    assert_eq!(glyphs.len(), 3, "{}", converted.svg);
+    // A width of 10 glyph units is one text-space unit: 20 points apart.
+    assert!(
+        (glyphs[1].0 - glyphs[0].0 - 20.0).abs() < 1e-6,
+        "{glyphs:?}"
+    );
+    assert!(
+        (glyphs[2].0 - glyphs[1].0 - 20.0).abs() < 1e-6,
+        "{glyphs:?}"
+    );
+}
+
+/// An image mask needs no /BPC. Assuming 8 bits made the exact-length
+/// check miss its EI, so the mask swallowed the next inline image; the
+/// mask's /D [1 0] was dropped as well.
+#[test]
+fn decodes_inline_image_masks_without_bits_per_component() {
+    let mut content = b"q 0 0 1 rg 80 0 0 80 10 10 cm BI /W 8 /H 2 /IM true /D [1 0] ID\n".to_vec();
+    content.extend_from_slice(&[0xF0, 0x0F]);
+    content.extend_from_slice(b"\nEI Q\nq 40 0 0 40 120 10 cm BI /W 2 /H 1 /CS /G /BPC 8 ID\n");
+    content.extend_from_slice(&[0x00, 0xFF]);
+    content.extend_from_slice(b"\nEI Q");
+    let mut pdf = PdfBuilder::new();
+    let content_id = pdf.stream("", &content);
+    let pages = pdf.objects.len() + 2;
+    let page = pdf.add(format!(
+        "<< /Type /Page /Parent {pages} 0 R /MediaBox [0 0 200 200] /Contents {content_id} 0 R >>"
+    ));
+    let bytes = finish_with_page(pdf, page);
+    let converted = convert(&bytes);
+    assert!(converted.warnings.is_empty(), "{:?}", converted.warnings);
+    assert_eq!(
+        converted.svg.matches("data:image/png;base64,").count(),
+        2,
+        "{}",
+        converted.svg
+    );
+    let mask = first_png(&converted.svg).to_rgba8();
+    // /D [1 0]: set bits paint the fill colour.
+    assert_eq!(mask.get_pixel(0, 0).0, [0, 0, 255, 255]);
+    assert_eq!(mask.get_pixel(7, 0).0[3], 0);
+    assert_eq!(mask.get_pixel(0, 1).0[3], 0);
+    assert_eq!(mask.get_pixel(7, 1).0, [0, 0, 255, 255]);
+}
+
+/// Writes the trailer objects for a page added by hand.
+fn finish_with_page(mut pdf: PdfBuilder, page: usize) -> Vec<u8> {
+    let pages = pdf.add(format!("<< /Type /Pages /Kids [{page} 0 R] /Count 1 >>"));
+    let root = pdf.add(format!("<< /Type /Catalog /Pages {pages} 0 R >>"));
+    pdf.serialize(root)
+}
+
+/// Inline images name their filters and colour spaces in short form and
+/// may chain filters in an array; `/F [/AHx /Fl]` and an indexed colour
+/// space array were both rejected before.
+#[test]
+fn decodes_inline_images_with_filter_arrays_and_indexed_colour() {
+    use std::io::Write as _;
+    let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder.write_all(&[0b0100_0000]).unwrap();
+    let flated = encoder.finish().unwrap();
+    let hex = flated
+        .iter()
+        .map(|byte| format!("{byte:02X}"))
+        .collect::<String>();
+    let content = format!(
+        "q 80 0 0 80 10 10 cm BI /W 2 /H 1 /CS [/I /RGB 1 <FF00000000FF>] /BPC 1 /F [/AHx /Fl] ID\n{hex}>\nEI Q"
+    );
+    let bytes = PdfBuilder::new().finish_page(&content, "", "", "");
+    let converted = convert(&bytes);
+    assert!(converted.warnings.is_empty(), "{:?}", converted.warnings);
+    let image = first_png(&converted.svg).to_rgb8();
+    assert_eq!(image.get_pixel(0, 0).0, [255, 0, 0]);
+    assert_eq!(image.get_pixel(1, 0).0, [0, 0, 255]);
+}
+
+/// A Type0 font with an `Identity-V` CMap writes top to bottom. It was
+/// laid out left to right like horizontal text.
+#[test]
+fn lays_out_identity_v_text_top_to_bottom() {
+    let mut pdf = PdfBuilder::new();
+    let to_unicode = pdf.stream(
+        "",
+        b"/CIDInit /ProcSet findresource begin 12 dict begin begincmap 1 begincodespacerange <0000> <FFFF> endcodespacerange 3 beginbfchar <0001> <65E5> <0002> <672C> <0003> <8A9E> endbfchar endcmap end end",
+    );
+    let descendant = pdf.add(
+        "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /VerticalTest /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /DW 1000 /W2 [3 [-1200 500 900]] >>",
+    );
+    let font = pdf.add(format!(
+        "<< /Type /Font /Subtype /Type0 /BaseFont /VerticalTest /Encoding /Identity-V /DescendantFonts [{descendant} 0 R] /ToUnicode {to_unicode} 0 R >>"
+    ));
+    let bytes = pdf.finish_page(
+        "BT /V 20 Tf 100 180 Td <000100020003> Tj [500 <0001>] TJ ET",
+        &format!("/Font << /V {font} 0 R >>"),
+        "",
+        "",
+    );
+    let converted = convert(&bytes);
+    let glyphs = translations(&converted.svg, "pdf-text-");
+    assert_eq!(glyphs.len(), 4, "{}", converted.svg);
+    // DW2 defaults to [880 -1000]: each glyph's horizontal origin sits
+    // half its width left of and 880/1000 em below the pen, and the pen
+    // moves one em down. SVG y grows downwards from the 200-point top.
+    let expected = [
+        (90.0, 200.0 - (180.0 - 17.6)),
+        (90.0, 200.0 - (160.0 - 17.6)),
+        // CID 3 has its own /W2 entry: vy 900, vx 500, w1 -1200.
+        (90.0, 200.0 - (140.0 - 18.0)),
+        // The pen moved 24 for CID 3, then 10 more for the TJ number.
+        (90.0, 200.0 - (140.0 - 24.0 - 10.0 - 17.6)),
+    ];
+    for (glyph, expected) in glyphs.iter().zip(expected) {
+        assert!(
+            (glyph.0 - expected.0).abs() < 1e-6 && (glyph.1 - expected.1).abs() < 1e-6,
+            "{glyphs:?}"
+        );
+    }
+}
+
+/// FreeText annotations without an appearance stream were drawn upside
+/// down: the text node took the page's y flip and nothing flipped it back.
+#[test]
+fn draws_free_text_fallback_upright() {
+    let converted = convert(&annotation_page(
+        &[
+            "/Subtype /FreeText /Rect [20 100 180 140] /Contents (Upright) /DA (0 0 1 rg /Helv 12 Tf)",
+        ],
+        "",
+    ));
+    let text = converted
+        .svg
+        .split("id=\"pdf-freetext-")
+        .nth(1)
+        .expect("a FreeText text node");
+    assert!(text.contains("transform=\"matrix(1 0 0 1 "), "{text}");
+}
+
+/// Blend modes composite against a transparent page in PDF viewers. The
+/// white page-background rectangle must not be their backdrop, or Screen
+/// over an empty part of the page blends with white and vanishes.
+#[test]
+fn keeps_the_page_background_out_of_blend_modes() {
+    let mut pdf = PdfBuilder::new();
+    let screen = pdf.add("<< /BM /Screen >>");
+    let bytes = pdf.finish_page(
+        "q /S gs 1 0 0 rg 10 10 50 50 re f Q",
+        &format!("/ExtGState << /S {screen} 0 R >>"),
         "",
         "",
     );
     let converted = convert(&bytes);
     assert!(
-        converted
-            .warnings
-            .iter()
-            .any(|warning| warning.contains("JBIG2 image Scan could not be decoded")),
-        "{:?}",
-        converted.warnings
+        converted.svg.contains("isolation:isolate"),
+        "{}",
+        converted.svg
     );
+    assert!(converted.svg.contains("mix-blend-mode:screen"));
+
+    let plain = convert(&PdfBuilder::new().finish_page("1 0 0 rg 10 10 50 50 re f", "", "", ""));
+    assert!(!plain.svg.contains("isolation:isolate"), "{}", plain.svg);
 }

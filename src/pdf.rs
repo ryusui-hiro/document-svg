@@ -320,6 +320,7 @@ fn render_page(
             .warn("PDF graphics-state stack was not balanced at end of page");
     }
     interpreter.render_annotations()?;
+    isolate_blended_page_content(&mut page);
     // A page that consumed a content stream yet drew nothing is indistinguishable
     // from a genuinely empty page in the SVG, so say which one it was. The most
     // common cause is a stream that survived loading still encrypted: lopdf
@@ -342,6 +343,46 @@ fn render_page(
         }
     }
     Ok(page)
+}
+
+/// Whether any node, at any depth, uses a blend mode other than Normal.
+fn uses_blend_mode(nodes: &[Node]) -> bool {
+    nodes.iter().any(|node| {
+        let meta = match node {
+            Node::Path { meta, .. }
+            | Node::Text { meta, .. }
+            | Node::Image { meta, .. }
+            | Node::Group { meta, .. } => meta,
+        };
+        (!meta.blend_mode.is_empty() && meta.blend_mode != "normal")
+            || matches!(node, Node::Group { nodes, .. } if uses_blend_mode(nodes))
+    })
+}
+
+/// PDF page content blends against a transparent backdrop and is then
+/// composited onto the paper, as poppler and Quartz both render it. In the
+/// SVG the white page-background rectangle would otherwise be the backdrop:
+/// Screen, Lighten, Difference or Hue over an empty part of the page then
+/// blended with white and vanished. One isolated group keeps the paper out
+/// of the blend; pages without blend modes are left as they were.
+fn isolate_blended_page_content(page: &mut Page) {
+    if !uses_blend_mode(&page.nodes) {
+        return;
+    }
+    let nodes = std::mem::take(&mut page.nodes);
+    page.nodes.push(Node::Group {
+        id: format!("pdf-page-group-{}", page.number),
+        nodes,
+        transform: IDENTITY,
+        opacity: 1.0,
+        clip_id: None,
+        meta: SourceMeta {
+            kind: "page-group".into(),
+            source_id: format!("page:{}:group", page.number),
+            isolation: true,
+            ..SourceMeta::default()
+        },
+    });
 }
 
 fn decode_content_operations(
@@ -8951,7 +8992,7 @@ fn parse_mesh_shading_triangles(
         );
         if has_reused_patch {
             page.warn(
-                "PDF patch mesh reuse flags 1-3 are detected; only independent flag-0 patches are rendered",
+                "PDF patch mesh has an invalid edge flag (above 3, or a shared edge on its first patch); the patches from there on were skipped",
             );
         }
         let divisions = ((max_output_triangles / (patches.len().max(1) * 2)) as f64)

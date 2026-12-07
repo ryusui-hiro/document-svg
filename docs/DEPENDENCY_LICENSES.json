@@ -1819,6 +1819,22 @@
       ]
     },
     {
+      "name": "hayro-jbig2",
+      "version": "0.3.0",
+      "license": "Apache-2.0 OR MIT",
+      "source": "https://crates.io/crates/hayro-jbig2/0.3.0",
+      "notice_files": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "0cec06e0e55fbc3dc5cee4fca9b607f66cb8f4e4dbcf3b3c013594dd156732e9"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "51b50e6120c344dcc146bbd6375ca1c78e079d97c8bea76e67a53d6ff0efebac"
+        }
+      ]
+    },
+    {
       "name": "heck",
       "version": "0.5.0",
       "license": "MIT OR Apache-2.0",
@@ -5743,7 +5759,7 @@
     }
   ],
   "lockfiles": {
-    "Cargo.lock": "fae1ead4861a6d0a8e722aa4163909a718acdfada666d92037c3b703bab1ac6c",
+    "Cargo.lock": "23a6a05cb2a51d87ae85142c44ead748c8d765da2528fc141a1fc907b60ab85e",
     "bindings/node/package-lock.json": "6bd5e83bee140c9d24072ceb1f193bddfaab2087f6fa5a2ad19e6e622bfe74ca"
   }
 }
