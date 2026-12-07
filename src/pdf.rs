@@ -1662,6 +1662,8 @@ struct PatternClip {
 struct TextState {
     font_name: Vec<u8>,
     font_size: f64,
+    /// `Tf` was given a negative size, which turns text space by 180°.
+    font_size_negative: bool,
     text_matrix: Matrix,
     line_matrix: Matrix,
     character_spacing: f64,
@@ -1677,6 +1679,7 @@ struct TextState {
 struct SavedTextParameters {
     font_name: Vec<u8>,
     font_size: f64,
+    font_size_negative: bool,
     character_spacing: f64,
     word_spacing: f64,
     horizontal_scale: f64,
@@ -1696,6 +1699,7 @@ impl TextState {
         SavedTextParameters {
             font_name: self.font_name.clone(),
             font_size: self.font_size,
+            font_size_negative: self.font_size_negative,
             character_spacing: self.character_spacing,
             word_spacing: self.word_spacing,
             horizontal_scale: self.horizontal_scale,
@@ -1708,6 +1712,7 @@ impl TextState {
     fn restore_parameters(&mut self, saved: SavedTextParameters) {
         self.font_name = saved.font_name;
         self.font_size = saved.font_size;
+        self.font_size_negative = saved.font_size_negative;
         self.character_spacing = saved.character_spacing;
         self.word_spacing = saved.word_spacing;
         self.horizontal_scale = saved.horizontal_scale;
@@ -1728,6 +1733,7 @@ impl Default for TextState {
         Self {
             font_name: Vec::new(),
             font_size: 12.0,
+            font_size_negative: false,
             text_matrix: IDENTITY,
             line_matrix: IDENTITY,
             character_spacing: 0.0,
@@ -2585,6 +2591,35 @@ impl FontDecoder {
     }
 }
 
+/// Re-expresses a pattern paint defined in `previous` space for content
+/// drawn in `next` space, adding the variant pattern to `patterns`.
+fn rebase_pattern_paint(
+    patterns: &mut Vec<TilingPatternDefinition>,
+    paint: &Paint,
+    previous: Matrix,
+    next: Matrix,
+) -> Paint {
+    let Paint::PatternRef { id, opacity } = paint else {
+        return paint.clone();
+    };
+    let Some(inverse) = inverse_matrix(next) else {
+        return paint.clone();
+    };
+    let Some(mut definition) = patterns.iter().find(|pattern| pattern.id == *id).cloned() else {
+        return paint.clone();
+    };
+    definition.transform = compose(inverse, compose(previous, definition.transform));
+    definition.id = pattern_variant_id(id, definition.transform);
+    let variant_id = definition.id.clone();
+    if !patterns.iter().any(|pattern| pattern.id == variant_id) {
+        patterns.push(definition);
+    }
+    Paint::PatternRef {
+        id: variant_id,
+        opacity: *opacity,
+    }
+}
+
 fn map_embedded_cmap(
     cmap: &skrifa::raw::tables::cmap::Cmap<'_>,
     codepoint: u32,
@@ -2989,7 +3024,9 @@ impl Interpreter<'_, '_> {
             }
             "Tf" => {
                 self.text.font_name = name(operands.first()).unwrap_or_default().to_vec();
-                self.text.font_size = number(operands.get(1)).unwrap_or(12.0).abs();
+                let size = number(operands.get(1)).unwrap_or(12.0);
+                self.text.font_size = size.abs();
+                self.text.font_size_negative = size < 0.0;
             }
             "Tm" => {
                 if let Some(matrix) = matrix_operands(operands) {
@@ -3015,14 +3052,16 @@ impl Interpreter<'_, '_> {
             "Tr" => self.text.rendering_mode = integer(operands.first()).unwrap_or(0),
             "Tj" => {
                 if let Some(bytes) = string_bytes(operands.first()) {
-                    self.show_text(bytes);
+                    self.with_signed_font_size(|interpreter| interpreter.show_text(bytes));
                 }
             }
-            "TJ" => self.show_text_array(operands.first()),
+            "TJ" => self.with_signed_font_size(|interpreter| {
+                interpreter.show_text_array(operands.first());
+            }),
             "'" => {
                 self.move_text(0.0, -self.text.leading);
                 if let Some(bytes) = string_bytes(operands.first()) {
-                    self.show_text(bytes);
+                    self.with_signed_font_size(|interpreter| interpreter.show_text(bytes));
                 }
             }
             "\"" => {
@@ -3030,7 +3069,7 @@ impl Interpreter<'_, '_> {
                 self.text.character_spacing = number(operands.get(1)).unwrap_or(0.0);
                 self.move_text(0.0, -self.text.leading);
                 if let Some(bytes) = string_bytes(operands.get(2)) {
-                    self.show_text(bytes);
+                    self.with_signed_font_size(|interpreter| interpreter.show_text(bytes));
                 }
             }
             "Do" => {
@@ -3193,36 +3232,7 @@ impl Interpreter<'_, '_> {
     }
 
     fn rebase_pattern_paint(&mut self, paint: &Paint, previous: Matrix, next: Matrix) -> Paint {
-        let Paint::PatternRef { id, opacity } = paint else {
-            return paint.clone();
-        };
-        let Some(inverse) = inverse_matrix(next) else {
-            return paint.clone();
-        };
-        let Some(mut definition) = self
-            .page
-            .patterns
-            .iter()
-            .find(|pattern| pattern.id == *id)
-            .cloned()
-        else {
-            return paint.clone();
-        };
-        definition.transform = compose(inverse, compose(previous, definition.transform));
-        definition.id = pattern_variant_id(id, definition.transform);
-        let variant_id = definition.id.clone();
-        if !self
-            .page
-            .patterns
-            .iter()
-            .any(|pattern| pattern.id == variant_id)
-        {
-            self.page.patterns.push(definition);
-        }
-        Paint::PatternRef {
-            id: variant_id,
-            opacity: *opacity,
-        }
+        rebase_pattern_paint(&mut self.page.patterns, paint, previous, next)
     }
 
     fn pattern_paint(
@@ -4319,6 +4329,30 @@ impl Interpreter<'_, '_> {
                 self.advance_text_bytes(bytes, &text);
                 return;
             }
+            // Pattern paints are defined in the space of the CTM, but the
+            // outline sits in glyph space: rebase them so that the tiles
+            // keep their size and phase instead of growing with the font.
+            let glyph_space = compose(self.state.ctm, compose(self.text.text_matrix, glyph_matrix));
+            let fill = if has_fill {
+                rebase_pattern_paint(
+                    &mut self.page.patterns,
+                    &self.state.fill,
+                    self.state.ctm,
+                    glyph_space,
+                )
+            } else {
+                Paint::None
+            };
+            let stroke_paint = if has_stroke {
+                rebase_pattern_paint(
+                    &mut self.page.patterns,
+                    &self.state.stroke,
+                    self.state.ctm,
+                    glyph_space,
+                )
+            } else {
+                Paint::None
+            };
             self.page.nodes.push(Node::Path {
                 id: format!(
                     "pdf-text-outline-{}-{}",
@@ -4326,17 +4360,9 @@ impl Interpreter<'_, '_> {
                 ),
                 d: path_data,
                 fill_rule: "nonzero".into(),
-                fill: if has_fill {
-                    self.state.fill.clone()
-                } else {
-                    Paint::None
-                },
+                fill,
                 stroke: Stroke {
-                    paint: if has_stroke {
-                        self.state.stroke.clone()
-                    } else {
-                        Paint::None
-                    },
+                    paint: stroke_paint,
                     width: self.state.line_width / glyph_space_scale,
                     line_cap: self.state.line_cap,
                     line_join: self.state.line_join,
@@ -4638,6 +4664,22 @@ impl Interpreter<'_, '_> {
                 ..SourceMeta::default()
             },
         });
+    }
+
+    /// Shows text with a negative `Tf` size: the glyphs and their advances
+    /// are scaled by the negative size, which turns text space by 180°.
+    /// The size is kept positive everywhere else, so the text matrix is
+    /// turned for the duration of the show and turned back afterwards; a
+    /// half turn is its own inverse, so the advance comes out reversed.
+    fn with_signed_font_size(&mut self, show: impl FnOnce(&mut Self)) {
+        if !self.text.font_size_negative {
+            show(self);
+            return;
+        }
+        const HALF_TURN: Matrix = [-1.0, 0.0, 0.0, -1.0, 0.0, 0.0];
+        self.text.text_matrix = compose(self.text.text_matrix, HALF_TURN);
+        show(self);
+        self.text.text_matrix = compose(self.text.text_matrix, HALF_TURN);
     }
 
     fn show_text_array(&mut self, operand: Option<&Object>) {
@@ -8380,6 +8422,10 @@ fn build_font_decoder(
     code_lengths.dedup();
     let (mut widths, mut default_width) =
         font_widths(document, dictionary, subtype, &glyph_names, &base_font);
+    // An embedded TrueType or OpenType simple font advances a code that
+    // /Widths does not cover (no /Widths at all, no /FirstChar, or a short
+    // array) by the font program's own advance when no MissingWidth is
+    // given, as poppler does; docsvg advanced it by a default 500 units.
     let type3 = (subtype == b"Type3")
         .then(|| build_type3_font(document, dictionary, &glyph_names))
         .flatten()

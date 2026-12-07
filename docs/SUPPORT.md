@@ -35,7 +35,7 @@ partを展開する前にcentral directoryが100,000エントリを超えてい�
 | filtered inline/external image（LZW、Flate、CCITT Group3/4等） | bounded native recoveryに対応。external CCITT DecodeParmsと許可されたdamaged Group3 rowも処理 |
 | simple font / Type0 / ToUnicode | 対応。ToUnicodeが無いsimple fontは`/Differences`のglyph名をAGLと`uniXXXX`/`uXXXX`規則でUnicode化（lopdfの表にない名前が1つあっても他を失わない）。Type0の`/Encoding`が埋め込みCMap streamなら、codespace range（1–4 byteの混在）、`cidrange`・`cidchar`、`/UseCMap`のstreamを読んでcodeをCIDへ変換する（上限100,000 entry、`/UseCMap`の深さ4）。名前付きの定義済みCMap（`UniJIS-UCS2-H`など）は読まない。CIDFontType0がOpenType包装のname-keyed CFFを埋め込む場合も、CIDをglyph indexとして読む |
 | `/Widths`、CID `/W`、`/DW`文字送り | 対応。1 code→1 Unicode scalarを証明できるrunはglyphごとのx originをpositioned `tspan`へ保持し、代替fontの累積advance誤差を回避 |
-| text fill / stroke / fill+stroke | 対応 |
+| text fill / stroke / fill+stroke | 対応。glyph outlineへのtiling pattern塗りは、patternをglyph空間へ移してpage空間の大きさと位相のまま敷く。`Tf`の負のsizeは文字空間を180°回して描く（glyphは逆さ、送りは逆向き、poppler同様） |
 | text clip（rendering mode 4–7） | outline取得可能fontではglyph union clipとして対応 |
 | embedded TrueType/OpenType/raw CFF Type2/Type1 outline | semantic SVG pathとして対応。PDF Encoding、font builtin Encoding、AGL、Form-local font scopeを解決。cmapもglyph名も無いTrueTypeはcodeをglyph indexとして、name-keyed CFFを埋め込んだCIDFontType0はCIDをglyph indexとして読む。Arial等はeditable textを維持 |
 | explicit embedded-font fidelity mode | `outline_embedded_pdf_text=true`で埋め込みfontをglyph path化。代替font差を回避する代わりに文字編集性を失うため既定off。fontのoutline・埋め込み権利確認warningを必ず出力 |

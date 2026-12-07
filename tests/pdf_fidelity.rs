@@ -7,6 +7,9 @@ use std::fs;
 use document_svg::{ConvertOptions, convert_path};
 use tempfile::TempDir;
 
+#[path = "../src/pdf/font_test_data.rs"]
+mod font_test_data;
+
 /// A minimal PDF writer: objects are numbered from 1 in the order added.
 struct PdfBuilder {
     objects: Vec<Vec<u8>>,
@@ -1470,4 +1473,99 @@ fn weighs_luminosity_mask_colours_as_pdf_does() {
     assert!(mask.contains("fill=\"#4D4D4D\""), "{mask}");
     assert!(mask.contains("fill=\"#969696\""), "{mask}");
     assert!(!mask.contains("#FF0000"), "{mask}");
+}
+
+/// A page showing `content` with `/F1`, a TrueType font embedded from
+/// the shared test font: `A` is a 500-unit-wide box. `resources` adds
+/// further objects and returns more resource entries.
+fn embedded_truetype_page(
+    content: &str,
+    resources: impl FnOnce(&mut PdfBuilder) -> String,
+) -> Vec<u8> {
+    let mut pdf = PdfBuilder::new();
+    let resources = resources(&mut pdf);
+    let program = font_test_data::font(None, false, false);
+    let file = pdf.stream(&format!("/Length1 {}", program.len()), &program);
+    let descriptor = pdf.add(format!(
+        "<< /Type /FontDescriptor /FontName /Box /Flags 32 /FontBBox [0 0 600 900] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 /FontFile2 {file} 0 R >>"
+    ));
+    let font = pdf.add(format!(
+        "<< /Type /Font /Subtype /TrueType /BaseFont /Box /FirstChar 65 /LastChar 65 /Widths [500] /Encoding /WinAnsiEncoding /FontDescriptor {descriptor} 0 R >>"
+    ));
+    pdf.finish_page(
+        content,
+        &format!("/Font << /F1 {font} 0 R >> {resources}"),
+        "",
+        "",
+    )
+}
+
+fn outline_transforms(svg: &str) -> Vec<String> {
+    svg.split("<path id=\"pdf-text-outline-")
+        .skip(1)
+        .map(|element| {
+            element
+                .split(" transform=\"")
+                .nth(1)
+                .and_then(|rest| rest.split('"').next())
+                .unwrap()
+                .to_owned()
+        })
+        .collect()
+}
+
+/// A negative `Tf` size scales text space by a negative factor, which
+/// turns the glyphs half a turn and runs the advance backwards, as in
+/// poppler. The size was made positive, so the text came out upright.
+#[test]
+fn turns_text_with_a_negative_font_size_half_a_turn() {
+    let svg = convert(&embedded_truetype_page(
+        "BT /F1 -40 Tf 100 150 Td (A) Tj /F1 40 Tf (A) Tj ET",
+        |_| String::new(),
+    ))
+    .svg;
+    assert_eq!(
+        outline_transforms(&svg),
+        ["matrix(-40 0 0 40 100 50)", "matrix(40 0 0 -40 80 50)"],
+        "{svg}"
+    );
+}
+
+/// A pattern is defined in the space of the CTM, but an outlined glyph
+/// is drawn in glyph space, so the pattern has to be rebased onto it.
+/// Without that the tiles grew with the font size and a 20-point checker
+/// pattern under 40-point text filled every glyph with one colour.
+#[test]
+fn tiles_pattern_fills_of_outlined_text_in_page_space() {
+    let svg = convert(&embedded_truetype_page(
+        "/Pattern cs /P scn BT /F1 40 Tf 20 100 Td (A) Tj ET",
+        |pdf| {
+            let tile = pdf.stream(
+                "/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 20 20] /XStep 20 /YStep 20 /Resources << >>",
+                b"1 0 0 rg 0 0 10 10 re f 0 0 1 rg 10 10 10 10 re f",
+            );
+            format!("/Pattern << /P {tile} 0 R >>")
+        },
+    ))
+    .svg;
+    let outline = svg
+        .split("<path id=\"pdf-text-outline-")
+        .nth(1)
+        .expect("an outline");
+    let pattern_id = outline
+        .split("fill=\"url(#")
+        .nth(1)
+        .and_then(|rest| rest.split(')').next())
+        .expect("a pattern fill");
+    let pattern = svg
+        .split(&format!("<pattern id=\"{pattern_id}\""))
+        .nth(1)
+        .expect("the pattern definition");
+    let scale = pattern
+        .split(" patternTransform=\"matrix(")
+        .nth(1)
+        .and_then(|rest| rest.split_whitespace().next())
+        .and_then(|value| value.parse::<f64>().ok())
+        .expect("a pattern transform");
+    assert!((scale - 1.0 / 40.0).abs() < 1e-6, "{svg}");
 }

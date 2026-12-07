@@ -29,7 +29,9 @@ added objects, broken `/Prev`, cross-reference streams on classic tables),
 CID fonts without `/ToUnicode` (`/W` and `/W2` forms, `/CIDToGIDMap`
 streams, embedded CMaps with mixed code lengths and `/UseCMap`), more Type3
 cases, blend modes on groups, strokes, text and images, soft masks, more
-annotations without appearance streams and unusual page sizes and boxes.
+annotations without appearance streams, unusual page sizes and boxes, and
+text state with an embedded TrueType font (missing or short `/Widths`,
+rendering modes, spacing, rise, negative sizes and pattern fills).
 
 Every byte is generated here; no third-party or user document is used. The
 fonts are drawn with fontTools and the AES cases need the `cryptography`
@@ -1226,6 +1228,55 @@ r5("pg-11-mediabox-real-numbers", PG, HELV, media=b"[0.5 0.25 300.75 200.5]")
 r5("pg-12-huge-beyond-limit", PG, HELV, media=b"[0 0 20000 20000]")
 r5("pg-13-cropbox-inherited", PG, HELV, pages_extra=b"/CropBox [0 0 200 200]")
 r5("pg-14-rotate-90-artbox-ignored", PG, HELV, page_extra=b"/Rotate 90 /ArtBox [0 0 100 100] /TrimBox [0 0 150 150] /BleedBox [0 0 50 50]")
+
+
+# ------------------------------------------------------------ text state with embedded fonts
+_fx_ttf = _cid_ttf
+FX_WIDTHS = b"/FirstChar 32 /LastChar 69 /Widths [600 " + b"0 " * 32 + b"600 600 600 600 600]"
+
+
+def fx_doc(name, content, font_dict=None, file_key=b"FontFile2", data=None, flags=32, extra=None, resources=b""):
+    blob = zlib.compress(data if data is not None else _fx_ttf)
+    objs = {
+        5: font_dict if font_dict is not None else b"<< /Type /Font /Subtype /TrueType /BaseFont /Box " + FX_WIDTHS + b" /Encoding /WinAnsiEncoding /FontDescriptor 6 0 R >>",
+        6: b"<< /Type /FontDescriptor /FontName /Box /Flags %d /FontBBox [0 -120 1000 880] /ItalicAngle 0 /Ascent 880 /Descent -120 /CapHeight 700 /StemV 80 /" % flags + file_key + b" 7 0 R >>",
+        7: b"<< /Filter /FlateDecode /Length %d >>\nstream\n" % len(blob) + blob + b"\nendstream",
+    }
+    if extra:
+        objs.update(extra)
+    r5(name, content + b" BT /F2 14 Tf 20 20 Td (text reference line) Tj ET", b"/Font << /F1 5 0 R /F2 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> " + resources, extra=objs)
+
+
+TT = b"<< /Type /Font /Subtype /TrueType /BaseFont /Box "
+TT_TAIL = b" /Encoding /WinAnsiEncoding /FontDescriptor 6 0 R >>"
+fx_doc("fx-01-truetype-without-widths", b"BT /F1 40 Tf 40 250 Td (ABCDE) Tj ET", TT + TT_TAIL)
+fx_doc("fx-02-widths-shorter-than-lastchar", b"BT /F1 40 Tf 40 250 Td (ABCDE) Tj ET", TT + b"/FirstChar 65 /LastChar 69 /Widths [600 600]" + TT_TAIL)
+fx_doc("fx-03-firstchar-missing", b"BT /F1 40 Tf 40 250 Td (ABCDE) Tj ET", TT + b"/LastChar 69 /Widths [600 600 600 600 600]" + TT_TAIL)
+fx_doc("fx-04-widths-wider-than-glyphs", b"BT /F1 40 Tf 40 250 Td (ABCDE) Tj ET", TT + b"/FirstChar 65 /LastChar 69 /Widths [1200 1200 1200 1200 1200]" + TT_TAIL)
+fx_doc("fx-05-render-mode-1-stroke", b"BT 1 Tr 2 w 0 0 1 RG /F1 48 Tf 40 250 Td (ABCDE) Tj ET")
+fx_doc("fx-06-render-mode-2-fill-stroke", b"BT 2 Tr 3 w 1 0 0 RG 0 0 1 rg /F1 48 Tf 40 250 Td (ABCDE) Tj ET")
+fx_doc("fx-07-render-mode-3-then-0", b"BT 3 Tr /F1 48 Tf 40 250 Td (ABC) Tj 0 Tr (DE) Tj ET")
+fx_doc("fx-08-render-mode-7-clip", b"BT 7 Tr /F1 60 Tf 40 250 Td (ABCDE) Tj ET 1 0 0 rg 0 0 400 400 re f")
+fx_doc("fx-09-render-mode-5-stroke-clip", b"BT 5 Tr 2 w 0 0 1 RG /F1 60 Tf 40 250 Td (ABCDE) Tj ET 0 0.6 0 rg 0 0 400 400 re f")
+fx_doc("fx-10-horizontal-scale-50", b"BT 50 Tz /F1 48 Tf 40 250 Td (ABCDE) Tj ET")
+fx_doc("fx-11-rise", b"BT /F1 40 Tf 40 250 Td (AB) Tj 15 Ts (CD) Tj -15 Ts (E) Tj ET")
+fx_doc("fx-12-char-spacing-negative", b"BT -8 Tc /F1 48 Tf 40 250 Td (ABCDE) Tj ET")
+fx_doc("fx-13-word-spacing-single-byte", b"BT 30 Tw /F1 40 Tf 40 250 Td (AB CD E) Tj ET")
+CIDF = b"<< /Type /Font /Subtype /Type0 /BaseFont /Box /Encoding /Identity-H /DescendantFonts [8 0 R] >>"
+CIDD = {8: b"<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Box /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 6 0 R /DW 600 /CIDToGIDMap /Identity >>"}
+fx_doc("fx-14-word-spacing-two-byte-ignored", b"BT 30 Tw /F1 40 Tf 40 250 Td <0002000300010004> Tj ET", CIDF, extra=CIDD)
+fx_doc("fx-15-tj-kerning-cid", b"BT /F1 40 Tf 40 250 Td [<0002> -400 <0003> 300 <0004> -1000 <0005>] TJ ET", CIDF, extra=CIDD)
+fx_doc("fx-16-negative-font-size", b"BT /F1 -40 Tf 200 250 Td (ABCDE) Tj ET")
+fx_doc("fx-17-skewed-text-matrix", b"BT /F1 40 Tf 1 0 0.5 1 40 200 Tm (ABCDE) Tj ET")
+fx_doc("fx-18-text-inside-clip", b"q 0 0 150 400 re W n BT /F1 48 Tf 40 250 Td (ABCDE) Tj ET Q")
+fx_doc("fx-19-text-leading-quote", b"BT /F1 30 Tf 50 TL 40 300 Td (ABC) Tj (DE) ' 10 5 (AB) \" ET")
+fx_doc("fx-20-cid-dw-zero", b"BT /F1 40 Tf 40 250 Td <00020003000400050006> Tj ET", CIDF,
+       extra={8: CIDD[8].replace(b"/DW 600", b"/DW 0")})
+fx_doc("fx-21-cid-w-missing-dw-default-1000", b"BT /F1 40 Tf 40 250 Td <00020003000400050006> Tj ET", CIDF,
+       extra={8: CIDD[8].replace(b"/DW 600 ", b"")})
+fx_doc("fx-22-symbolic-differences", b"BT /F1 48 Tf 40 250 Td <0102030405> Tj ET", TT + b"/FirstChar 1 /LastChar 5 /Widths [600 600 600 600 600] /Encoding << /Differences [1 /A /B /C /D /E] >> /FontDescriptor 6 0 R >>", flags=4)
+fx_doc("fx-23-font-without-descriptor-flags", b"BT /F1 48 Tf 40 250 Td (ABCDE) Tj ET", flags=0)
+fx_doc("fx-24-text-pattern-fill", b"/Pattern cs /P scn BT /F1 60 Tf 40 250 Td (ABCDE) Tj ET", resources=b"/Pattern << /P 9 0 R >>", extra={9: stream(b"/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 20 20] /XStep 20 /YStep 20 /Resources << >>", b"1 0 0 rg 0 0 10 10 re f 0 0 1 rg 10 10 10 10 re f")})
 
 
 print("wrote", len(list(OUT.glob("*.pdf"))))
