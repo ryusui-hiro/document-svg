@@ -1,6 +1,6 @@
 {
   "converter": "document-svg",
-  "version": "0.1.1",
+  "version": "2.1.0",
   "source": "samples/source/sample.xlsx",
   "source_format": "xlsx",
   "output_directory": "samples/svg/xlsx",

@@ -1,0 +1,28 @@
+name: Security audit
+# Checks Cargo.lock against the RustSec advisory database. It runs weekly and when
+# dependencies change rather than on every pull request, so a newly published
+# advisory opens a failing run here instead of blocking unrelated changes.
+on:
+  schedule:
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'deny.toml'
+      - 'bindings/*/Cargo.toml'
+      - '.github/workflows/security-audit.yml'
+permissions:
+  contents: read
+jobs:
+  advisories:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.93.0 --profile minimal
+      - run: cargo +1.93.0 install cargo-deny --version 0.20.2 --locked
+      - run: cargo deny --workspace --locked check advisories

@@ -27,7 +27,9 @@
           "reference": "Developer reference",
           "safety": "Safety & limits",
           "ai": "For AI agents",
-          "github": "GitHub"
+          "github": "GitHub",
+          "docs": "Docs",
+          "examples": "Examples"
         },
         "toc": "On this page",
         "next": "Read next",
@@ -51,9 +53,10 @@
           "eyebrow": "Rust · Node.js · Python · CLI",
           "title": "See every page of a file, without the app that made it.",
           "description": "document-svg turns PDFs, Word, Excel and PowerPoint files, diagrams and CAD drawings into ordinary SVG images, one per page, that any browser can show. It runs on your own machine, never uploads the file, and tells you plainly which parts it could not reproduce.",
-          "ctaPrimary": "Get started",
-          "ctaSecondary": "Check if your file works",
-          "ctaTertiary": "See real results"
+          "ctaPrimary": "Quickstart",
+          "ctaSecondary": "See it in practice",
+          "ctaTertiary": "Check if your file works",
+          "figureLabel": "sales.xlsx → page-0001.svg"
         },
         "imageToSvg": {
           "title": "Turn a picture into an SVG",
@@ -149,7 +152,87 @@
             "title": "Using it from an AI assistant",
             "description": "Plugins for Claude Code and Codex, and the rules an agent should follow."
           }
-        ]
+        ],
+        "steps": {
+          "title": "Three steps",
+          "description": "Install one package, convert a file, and use the pages anywhere an image goes.",
+          "items": [
+            {
+              "title": "1. Install",
+              "text": "Pick the one you call it from. Each contains the whole converter; no Rust needed.",
+              "code": "python -m pip install document-svg\nnpm install document-svg\ncargo install document-svg --locked"
+            },
+            {
+              "title": "2. Convert",
+              "text": "One SVG per page, plus a report of anything that could not be drawn exactly.",
+              "code": "docsvg slides.pptx --output out/slides"
+            },
+            {
+              "title": "3. Use the pages",
+              "text": "Open them in a browser, put them in a web page, a wiki or a pull request, or hand them to an AI model.",
+              "code": "out/slides/\n├── page-0001.svg\n├── page-0002.svg\n└── conversion.json"
+            }
+          ],
+          "more": "Installation, step by step"
+        },
+        "packages": {
+          "title": "Get the package",
+          "description": "The same converter, published for each place you may call it from.",
+          "pypi": "Python package on PyPI",
+          "npm": "Node.js package on npm",
+          "crates": "Rust crate on crates.io",
+          "releases": "Command for Windows, macOS, Linux"
+        },
+        "fewShot": {
+          "title": "Give an AI model examples it can copy",
+          "description": "SVG is text, so a converted page can go straight into a prompt. Two diagrams converted by docsvg teach a model your house style as few-shot examples, and the model draws a new process in that style. docsvg then checks and renders what it wrote.",
+          "example1": "Example 1 · converted by docsvg",
+          "example2": "Example 2 · converted by docsvg",
+          "answer": "Answer · written by the model",
+          "link": "How the few-shot example works",
+          "prompt": "Read the prompt"
+        },
+        "docs": {
+          "title": "Documentation",
+          "description": "Start with installation and the quickstart, then pick the guide for your job.",
+          "items": [
+            {
+              "href": "installation.html",
+              "title": "Installation",
+              "description": "The command, Python, Node.js and Rust: install, check, build from source, work offline."
+            },
+            {
+              "href": "quickstart.html",
+              "title": "Quickstart",
+              "description": "Convert a first file, read the report and show the pages, in five minutes."
+            },
+            {
+              "href": "guide-python.html",
+              "title": "How-to guides",
+              "description": "Batch jobs, web apps, notebooks, CI, images and AI prompts, with complete examples."
+            },
+            {
+              "href": "concepts.html",
+              "title": "Concepts",
+              "description": "What a conversion keeps, what it approximates, and the safety model."
+            },
+            {
+              "href": "reference.html",
+              "title": "Reference",
+              "description": "Every function, option, default and error."
+            },
+            {
+              "href": "formats.html",
+              "title": "Supported formats",
+              "description": "Search more than 260 formats and see how faithful each one is."
+            }
+          ]
+        },
+        "examples": {
+          "title": "In practice",
+          "description": "Real jobs, with the file that goes in, what you run and what comes out.",
+          "more": "All practical examples"
+        }
       },
       "useCases": {
         "meta": {
@@ -1561,6 +1644,152 @@
         "node": "Node.js / TypeScript",
         "python": "Python",
         "rust": "Rust"
+      },
+      "examples": {
+        "meta": {
+          "title": "Practical examples: document-svg in real jobs",
+          "description": "Pull request previews, upload previews, spreadsheet reports, CAD drawings, process diagrams, image tracing and few-shot AI prompts, each with the input, the code and the result."
+        },
+        "title": "Practical examples",
+        "description": "Each example is a job people actually do, with the file that goes in, what you run, and the real output for this repository's sample of that kind.",
+        "labels": {
+          "scene": "Situation",
+          "run": "What you run",
+          "result": "What you get",
+          "guide": "Step-by-step guide",
+          "source": "Sample input",
+          "svg": "Open the SVG"
+        },
+        "items": [
+          {
+            "id": "pr-review",
+            "title": "Review slide changes in a pull request",
+            "scene": "Your team keeps the sales deck in Git. A pull request shows only “binary file changed”, so nobody can see what moved.",
+            "result": "Every changed PowerPoint, Word, Excel or PDF file is converted, and a comment on the pull request links the pages, so reviewers compare the slides instead of guessing.",
+            "icon": "🔍",
+            "lang": "yaml",
+            "images": [
+              "pptx"
+            ],
+            "code": "# .github/workflows/document-preview.yml\non:\n  pull_request:\n    paths: ['**.pptx', '**.docx', '**.xlsx', '**.pdf']\njobs:\n  preview:\n    uses: ryusui-hiro/document-svg/.github/workflows/document-preview.yml@main\n    permissions:\n      contents: read\n      pull-requests: write",
+            "guide": "guide-ci.html#preview",
+            "source": "sample.pptx"
+          },
+          {
+            "id": "upload-preview",
+            "title": "Show uploaded files in your web app",
+            "scene": "Users upload contracts and proposals, and you want a preview without installing Office on the server or sending the files to an outside service.",
+            "result": "Every page as SVG text, ready for an <img>, with needsReview telling you when to say the preview is not exact.",
+            "icon": "🖥️",
+            "lang": "javascript",
+            "images": [
+              "docx"
+            ],
+            "code": "const { preview } = require('document-svg')\n\nconst result = await preview(uploadedFile, {\n  maxInputBytes: 20 * 1024 * 1024,\n  maxPages: 50,\n})\nres.json({\n  needsReview: result.needsReview,\n  pages: result.pages.map((p) => p.svg),\n})",
+            "guide": "guide-node.html#express",
+            "source": "sample.docx"
+          },
+          {
+            "id": "sheet-report",
+            "title": "Put a spreadsheet report on a wiki",
+            "scene": "The monthly sales workbook is the source of truth, but the wiki and the chat need something people can see without opening Excel.",
+            "result": "One image per printed page, as Excel would print it, sharp at any zoom, with the numbers still selectable text.",
+            "icon": "📊",
+            "lang": "sh",
+            "images": [
+              "xlsx"
+            ],
+            "code": "docsvg quarterly-sales.xlsx --output wiki/sales\n# wiki/sales/page-0001.svg … one image per printed page",
+            "guide": "guide-cli.html#convert",
+            "source": "sample.xlsx"
+          },
+          {
+            "id": "cad-preview",
+            "title": "Show a floor plan to people without CAD",
+            "scene": "An architect sends a DXF. The facilities team and the client have no CAD software.",
+            "result": "The drawing as an SVG that any browser opens, and a PNG for email or slides.",
+            "icon": "📐",
+            "lang": "sh",
+            "images": [
+              "dxf"
+            ],
+            "code": "docsvg office-floor-plan.dxf --output share/floor-plan\ndocsvg reverse share/floor-plan/page-0001.svg --output floor-plan.png",
+            "guide": "guide-cli.html#reverse",
+            "source": "sample.dxf"
+          },
+          {
+            "id": "process-docs",
+            "title": "Keep process diagrams up to date in the docs",
+            "scene": "Business processes are modelled in BPMN, and the pictures in the handbook are always a version behind.",
+            "result": "CI redraws the diagram from the model on every change, and fails the build when someone forgot to commit the new picture.",
+            "icon": "🔁",
+            "lang": "yaml",
+            "images": [
+              "bpmn"
+            ],
+            "code": "- uses: ryusui-hiro/document-svg/.github/actions/setup-docsvg@main\n- run: |\n    docsvg docs/order-process.bpmn --output /tmp/order --no-metadata\n    cp /tmp/order/page-0001.svg docs/order-process.svg\n- run: git diff --exit-code -- docs",
+            "guide": "guide-ci.html#sync",
+            "source": "sample.bpmn"
+          },
+          {
+            "id": "python-batch",
+            "title": "Convert a folder of documents in Python",
+            "scene": "Thousands of PDFs need thumbnails or a searchable preview, in an existing Python pipeline.",
+            "result": "Pages and a report per file; the conversions run in parallel on every core because the converter releases the GIL.",
+            "icon": "🐍",
+            "lang": "python",
+            "images": [
+              "pdf"
+            ],
+            "code": "from concurrent.futures import ThreadPoolExecutor\nfrom pathlib import Path\nfrom document_svg import convert\n\nfiles = sorted(Path(\"contracts\").glob(\"*.pdf\"))\nwith ThreadPoolExecutor(4) as pool:   # conversion releases the GIL\n    reports = list(pool.map(lambda f: convert(f, Path(\"preview\") / f.stem), files))\nprint(sum(r[\"page_count\"] for r in reports), \"pages\")",
+            "guide": "guide-python.html#batch",
+            "source": "sample.pdf"
+          },
+          {
+            "id": "trace-art",
+            "title": "Turn an illustration into a vector",
+            "scene": "An image from an image generator or a scan must go on a large print or be recoloured, and the pixels show.",
+            "result": "Smooth outlines in a few gray levels, sharp at any size and editable as shapes.",
+            "icon": "🎨",
+            "lang": "sh",
+            "images": [
+              "raster-tones"
+            ],
+            "code": "docsvg illustration.png --output out/art --raster-tones 8\ndocsvg illustration.png --output out/art-small --raster-tones 4 --svgz",
+            "guide": "guide-images.html",
+            "source": "codex-lighthouse.png"
+          },
+          {
+            "id": "few-shot",
+            "title": "Teach an AI model your diagram style",
+            "scene": "You want a model to draw new process diagrams that look exactly like the ones your team already has.",
+            "result": "Two converted diagrams as few-shot examples; the model answers with a new SVG in the same style, which docsvg checks and turns into PowerPoint or PNG.",
+            "icon": "🤖",
+            "lang": "sh",
+            "images": [
+              "few-shot/order-fulfillment",
+              "few-shot/invoice-approval",
+              "few-shot/return-handling"
+            ],
+            "code": "docsvg order-process.bpmn --output ex1 --no-metadata\ndocsvg transform ex1/page-0001.svg --output ex1.svg --minify --precision 1 --remove-metadata\n# put ex1.svg and ex2.svg in the prompt as examples, ask for a new process\ndocsvg reverse answer.svg --output answer.pptx   # check the answer and hand it on",
+            "guide": "guide-ai.html#few-shot",
+            "source": null
+          },
+          {
+            "id": "back-to-office",
+            "title": "Annotate a PDF in PowerPoint",
+            "scene": "Reviewers want to draw on the pages of a contract in the tool they know.",
+            "result": "A PowerPoint file with one slide per page, each a vector picture of that page to write on. The original text is not rebuilt as editable paragraphs.",
+            "icon": "↩️",
+            "lang": "sh",
+            "images": [
+              "pptx"
+            ],
+            "code": "docsvg contract.pdf --output review/contract\ndocsvg reverse review/contract --output contract-review.pptx",
+            "guide": "guide-cli.html#reverse",
+            "source": "sample.pdf"
+          }
+        ]
       }
     },
     "ja": {
@@ -1575,7 +1804,9 @@
           "reference": "開発者リファレンス",
           "safety": "安全性と限界",
           "ai": "AIエージェント向け",
-          "github": "GitHub"
+          "github": "GitHub",
+          "docs": "ドキュメント",
+          "examples": "実践例"
         },
         "toc": "このページの目次",
         "next": "次に読む",
@@ -1599,9 +1830,10 @@
           "eyebrow": "Rust ・ Node.js ・ Python ・ CLI",
           "title": "作ったアプリがなくても、ファイルの全ページが見られる。",
           "description": "document-svg は、PDF、Word、Excel、PowerPoint、ダイアグラム、CAD図面を、1ページ1枚のSVG画像に変換します。SVGならどのブラウザでも表示できます。変換は手元のマシンで行い、ファイルをどこにもアップロードしません。再現できなかった部分は、隠さずレポートに書き出します。",
-          "ctaPrimary": "はじめる",
-          "ctaSecondary": "自分のファイルが使えるか調べる",
-          "ctaTertiary": "変換の見本を見る"
+          "ctaPrimary": "クイックスタート",
+          "ctaSecondary": "実践例を見る",
+          "ctaTertiary": "自分のファイルが使えるか調べる",
+          "figureLabel": "sales.xlsx → page-0001.svg"
         },
         "imageToSvg": {
           "title": "画像をSVGにする",
@@ -1697,7 +1929,87 @@
             "title": "AIアシスタントから使う",
             "description": "Claude Code や Codex 用のプラグインと、AIに守ってほしいこと。"
           }
-        ]
+        ],
+        "steps": {
+          "title": "使い方は3ステップ",
+          "description": "パッケージを1つ入れて、ファイルを変換すれば、画像を置ける場所ならどこでもページを使えます。",
+          "items": [
+            {
+              "title": "1. インストール",
+              "text": "呼び出す場所に合わせて1つだけ選びます。どれにも変換器が丸ごと入っていて、Rust は要りません。",
+              "code": "python -m pip install document-svg\nnpm install document-svg\ncargo install document-svg --locked"
+            },
+            {
+              "title": "2. 変換",
+              "text": "1ページ1枚の SVG と、正確に描けなかった部分を書いたレポートができます。",
+              "code": "docsvg slides.pptx --output out/slides"
+            },
+            {
+              "title": "3. ページを使う",
+              "text": "ブラウザで開く、Webページや Wiki、プルリクエストに載せる、生成AIに渡す、のどれにも使えます。",
+              "code": "out/slides/\n├── page-0001.svg\n├── page-0002.svg\n└── conversion.json"
+            }
+          ],
+          "more": "インストールの手順を詳しく見る"
+        },
+        "packages": {
+          "title": "パッケージの入手先",
+          "description": "同じ変換器を、呼び出す場所ごとに公開しています。",
+          "pypi": "Python 用（PyPI）",
+          "npm": "Node.js 用（npm）",
+          "crates": "Rust 用（crates.io）",
+          "releases": "コマンド（Windows・macOS・Linux）"
+        },
+        "fewShot": {
+          "title": "生成AIに「手本」として渡せる",
+          "description": "SVG はテキストなので、変換したページをそのままプロンプトに入れられます。docsvg で変換した図を2枚、few-shot の手本として見せると、AI はその書式をまねて新しい業務フローを SVG で描きます。描かれた SVG は docsvg で確かめて、画像や PowerPoint にできます。",
+          "example1": "手本1 · docsvg で変換",
+          "example2": "手本2 · docsvg で変換",
+          "answer": "回答 · AI が書いた SVG",
+          "link": "few-shot の例の詳しい手順",
+          "prompt": "プロンプトを見る"
+        },
+        "docs": {
+          "title": "ドキュメント",
+          "description": "インストールとクイックスタートから始めて、やりたいことに合うガイドを選んでください。",
+          "items": [
+            {
+              "href": "installation.html",
+              "title": "インストール",
+              "description": "コマンド、Python、Node.js、Rust の入れ方、確かめ方、ソースからのビルド、オフラインでの使い方。"
+            },
+            {
+              "href": "quickstart.html",
+              "title": "クイックスタート",
+              "description": "最初のファイルを変換し、レポートを読み、ページを表示するまでを5分で。"
+            },
+            {
+              "href": "guide-python.html",
+              "title": "使い方ガイド",
+              "description": "一括変換、Webアプリ、ノートブック、CI、画像、生成AI。動くコード付き。"
+            },
+            {
+              "href": "concepts.html",
+              "title": "しくみ",
+              "description": "変換で残るもの、近似になるもの、安全のための考え方。"
+            },
+            {
+              "href": "reference.html",
+              "title": "リファレンス",
+              "description": "すべての関数、オプション、既定値、エラー。"
+            },
+            {
+              "href": "formats.html",
+              "title": "対応形式",
+              "description": "260以上の形式を検索して、どのくらい忠実に描けるかを確かめる。"
+            }
+          ]
+        },
+        "examples": {
+          "title": "実際の使い方",
+          "description": "よくある仕事ごとに、入れるファイル、実行するもの、出てくるものを並べました。",
+          "more": "実践例をすべて見る"
+        }
       },
       "useCases": {
         "meta": {
@@ -3109,6 +3421,152 @@
         "node": "Node.js / TypeScript",
         "python": "Python",
         "rust": "Rust"
+      },
+      "examples": {
+        "meta": {
+          "title": "実践例：document-svg を実際の仕事で使う",
+          "description": "プルリクエストでの確認、アップロードのプレビュー、Excel の報告書、CAD 図面、業務フロー、画像のトレース、生成AIの few-shot。入れるファイル、コード、結果をまとめました。"
+        },
+        "title": "実践例",
+        "description": "実際によくある仕事ごとに、入れるファイル、実行するもの、出てくるものを並べました。画像は、このリポジトリの同じ種類のサンプルを実際に変換した結果です。",
+        "labels": {
+          "scene": "こんなとき",
+          "run": "実行するもの",
+          "result": "できるもの",
+          "guide": "手順を詳しく見る",
+          "source": "入力のサンプル",
+          "svg": "SVGを開く"
+        },
+        "items": [
+          {
+            "id": "pr-review",
+            "title": "スライドの変更をプルリクエストで確かめる",
+            "scene": "営業資料を Git で管理しているが、プルリクエストには「バイナリファイルが変わった」としか出ず、何が変わったのか誰にも見えない。",
+            "result": "変わった PowerPoint、Word、Excel、PDF がすべてページの画像になり、プルリクエストのコメントにリンクが付きます。レビューする人はスライドを見比べられます。",
+            "icon": "🔍",
+            "lang": "yaml",
+            "images": [
+              "pptx"
+            ],
+            "code": "# .github/workflows/document-preview.yml\non:\n  pull_request:\n    paths: ['**.pptx', '**.docx', '**.xlsx', '**.pdf']\njobs:\n  preview:\n    uses: ryusui-hiro/document-svg/.github/workflows/document-preview.yml@main\n    permissions:\n      contents: read\n      pull-requests: write",
+            "guide": "guide-ci.html#preview",
+            "source": "sample.pptx"
+          },
+          {
+            "id": "upload-preview",
+            "title": "アップロードされたファイルを自分の Web アプリで見せる",
+            "scene": "契約書や提案書がアップロードされる。サーバーに Office を入れたり、外部のサービスにファイルを送ったりせずにプレビューを出したい。",
+            "result": "全ページの SVG テキストが返り、そのまま <img> で表示できます。needsReview で、プレビューが正確でないことを伝えるべきかが分かります。",
+            "icon": "🖥️",
+            "lang": "javascript",
+            "images": [
+              "docx"
+            ],
+            "code": "const { preview } = require('document-svg')\n\nconst result = await preview(uploadedFile, {\n  maxInputBytes: 20 * 1024 * 1024,\n  maxPages: 50,\n})\nres.json({\n  needsReview: result.needsReview,\n  pages: result.pages.map((p) => p.svg),\n})",
+            "guide": "guide-node.html#express",
+            "source": "sample.docx"
+          },
+          {
+            "id": "sheet-report",
+            "title": "Excel の報告書を Wiki に載せる",
+            "scene": "月次の売上は Excel が正本だが、Wiki やチャットでは Excel を開かずに見られる形がほしい。",
+            "result": "Excel で印刷したときと同じページ割りで、1ページ1枚の画像になります。拡大してもぼやけず、数字は文字として選べます。",
+            "icon": "📊",
+            "lang": "sh",
+            "images": [
+              "xlsx"
+            ],
+            "code": "docsvg quarterly-sales.xlsx --output wiki/sales\n# wiki/sales/page-0001.svg … one image per printed page",
+            "guide": "guide-cli.html#convert",
+            "source": "sample.xlsx"
+          },
+          {
+            "id": "cad-preview",
+            "title": "CAD を持っていない人に図面を見せる",
+            "scene": "設計者から DXF が届いたが、施設の担当者もお客さまも CAD ソフトを持っていない。",
+            "result": "どのブラウザでも開ける SVG の図面と、メールやスライドに貼れる PNG ができます。",
+            "icon": "📐",
+            "lang": "sh",
+            "images": [
+              "dxf"
+            ],
+            "code": "docsvg office-floor-plan.dxf --output share/floor-plan\ndocsvg reverse share/floor-plan/page-0001.svg --output floor-plan.png",
+            "guide": "guide-cli.html#reverse",
+            "source": "sample.dxf"
+          },
+          {
+            "id": "process-docs",
+            "title": "業務フロー図をドキュメントと一緒に最新に保つ",
+            "scene": "業務の流れは BPMN で管理しているのに、マニュアルの図はいつも1つ前の版のまま。",
+            "result": "変更のたびに CI がモデルから図を描き直し、新しい図をコミットし忘れたらビルドを止めます。",
+            "icon": "🔁",
+            "lang": "yaml",
+            "images": [
+              "bpmn"
+            ],
+            "code": "- uses: ryusui-hiro/document-svg/.github/actions/setup-docsvg@main\n- run: |\n    docsvg docs/order-process.bpmn --output /tmp/order --no-metadata\n    cp /tmp/order/page-0001.svg docs/order-process.svg\n- run: git diff --exit-code -- docs",
+            "guide": "guide-ci.html#sync",
+            "source": "sample.bpmn"
+          },
+          {
+            "id": "python-batch",
+            "title": "Python で大量の文書をまとめて変換する",
+            "scene": "数千件の PDF に、サムネイルや検索用のプレビューを作りたい。今ある Python の処理に組み込みたい。",
+            "result": "ファイルごとにページとレポートができます。変換中は GIL を手放すので、すべてのコアで並列に動きます。",
+            "icon": "🐍",
+            "lang": "python",
+            "images": [
+              "pdf"
+            ],
+            "code": "from concurrent.futures import ThreadPoolExecutor\nfrom pathlib import Path\nfrom document_svg import convert\n\nfiles = sorted(Path(\"contracts\").glob(\"*.pdf\"))\nwith ThreadPoolExecutor(4) as pool:   # conversion releases the GIL\n    reports = list(pool.map(lambda f: convert(f, Path(\"preview\") / f.stem), files))\nprint(sum(r[\"page_count\"] for r in reports), \"pages\")",
+            "guide": "guide-python.html#batch",
+            "source": "sample.pdf"
+          },
+          {
+            "id": "trace-art",
+            "title": "イラストをベクターにする",
+            "scene": "画像生成で作った絵やスキャンを大きく印刷したい、色を変えたい。でも画素が目立つ。",
+            "result": "数段階のグレーの滑らかな輪郭になり、どの大きさでもくっきりして、図形として編集できます。",
+            "icon": "🎨",
+            "lang": "sh",
+            "images": [
+              "raster-tones"
+            ],
+            "code": "docsvg illustration.png --output out/art --raster-tones 8\ndocsvg illustration.png --output out/art-small --raster-tones 4 --svgz",
+            "guide": "guide-images.html",
+            "source": "codex-lighthouse.png"
+          },
+          {
+            "id": "few-shot",
+            "title": "自分たちの図の書式を生成AIに覚えさせる",
+            "scene": "チームで使っている業務フロー図と同じ見た目で、新しい図を AI に描かせたい。",
+            "result": "変換した図2枚を few-shot の手本として渡すと、AI は同じ書式で新しい SVG を描きます。docsvg で確かめて、PowerPoint や PNG にできます。",
+            "icon": "🤖",
+            "lang": "sh",
+            "images": [
+              "few-shot/order-fulfillment",
+              "few-shot/invoice-approval",
+              "few-shot/return-handling"
+            ],
+            "code": "docsvg order-process.bpmn --output ex1 --no-metadata\ndocsvg transform ex1/page-0001.svg --output ex1.svg --minify --precision 1 --remove-metadata\n# put ex1.svg and ex2.svg in the prompt as examples, ask for a new process\ndocsvg reverse answer.svg --output answer.pptx   # check the answer and hand it on",
+            "guide": "guide-ai.html#few-shot",
+            "source": null
+          },
+          {
+            "id": "back-to-office",
+            "title": "PDF を PowerPoint で書き込みながら確認する",
+            "scene": "契約書のページに、レビューする人が使い慣れた道具で書き込みたい。",
+            "result": "1ページ1枚のスライドになった PowerPoint ファイルができます。各スライドはページのベクター画像で、その上に書き込めます。元の文章は編集できる段落には戻りません。",
+            "icon": "↩️",
+            "lang": "sh",
+            "images": [
+              "pptx"
+            ],
+            "code": "docsvg contract.pdf --output review/contract\ndocsvg reverse review/contract --output contract-review.pptx",
+            "guide": "guide-cli.html#reverse",
+            "source": "sample.pdf"
+          }
+        ]
       }
     },
     "zh": {
@@ -3123,7 +3581,9 @@
           "reference": "开发者参考",
           "safety": "安全与局限",
           "ai": "面向 AI 智能体",
-          "github": "GitHub"
+          "github": "GitHub",
+          "docs": "文档",
+          "examples": "实践示例"
         },
         "toc": "本页目录",
         "next": "接下来读",
@@ -3147,9 +3607,10 @@
           "eyebrow": "Rust · Node.js · Python · CLI",
           "title": "没有原来的软件，也能看到文件的每一页。",
           "description": "document-svg 把 PDF、Word、Excel、PowerPoint、各类图表和 CAD 图纸转换成普通的 SVG 图片，一页一张，任何浏览器都能显示。转换在你自己的机器上完成，文件不会上传到任何地方；哪些内容没能还原，它会在报告里如实写明。",
-          "ctaPrimary": "快速开始",
-          "ctaSecondary": "查查你的文件能不能用",
-          "ctaTertiary": "看看转换效果"
+          "ctaPrimary": "快速上手",
+          "ctaSecondary": "看实践示例",
+          "ctaTertiary": "查一查你的文件能否转换",
+          "figureLabel": "sales.xlsx → page-0001.svg"
         },
         "imageToSvg": {
           "title": "把图片变成 SVG",
@@ -3245,7 +3706,87 @@
             "title": "让 AI 助手来用",
             "description": "Claude Code 和 Codex 插件，以及智能体需要遵守的规则。"
           }
-        ]
+        ],
+        "steps": {
+          "title": "三步上手",
+          "description": "安装一个包，转换文件，然后在任何能放图片的地方使用这些页面。",
+          "items": [
+            {
+              "title": "1. 安装",
+              "text": "按调用的位置选一个即可。每个包都包含完整的转换器，不需要 Rust。",
+              "code": "python -m pip install document-svg\nnpm install document-svg\ncargo install document-svg --locked"
+            },
+            {
+              "title": "2. 转换",
+              "text": "每页一个 SVG，并附带一份报告，列出无法精确绘制的部分。",
+              "code": "docsvg slides.pptx --output out/slides"
+            },
+            {
+              "title": "3. 使用页面",
+              "text": "在浏览器中打开，放进网页、Wiki 或拉取请求，或交给 AI 模型。",
+              "code": "out/slides/\n├── page-0001.svg\n├── page-0002.svg\n└── conversion.json"
+            }
+          ],
+          "more": "详细的安装步骤"
+        },
+        "packages": {
+          "title": "获取软件包",
+          "description": "同一个转换器，按调用位置分别发布。",
+          "pypi": "Python 包（PyPI）",
+          "npm": "Node.js 包（npm）",
+          "crates": "Rust crate（crates.io）",
+          "releases": "命令行（Windows、macOS、Linux）"
+        },
+        "fewShot": {
+          "title": "给 AI 模型可以照着学的示例",
+          "description": "SVG 是文本，转换后的页面可以直接放进提示词。把两张由 docsvg 转换的图作为 few-shot 示例，模型就能学会你的图表风格，并按同样风格画出新的流程。docsvg 再检查并渲染模型写出的 SVG。",
+          "example1": "示例 1 · 由 docsvg 转换",
+          "example2": "示例 2 · 由 docsvg 转换",
+          "answer": "回答 · 由模型编写",
+          "link": "few-shot 示例的详细步骤",
+          "prompt": "查看提示词"
+        },
+        "docs": {
+          "title": "文档",
+          "description": "从安装和快速上手开始，再选择适合你任务的指南。",
+          "items": [
+            {
+              "href": "installation.html",
+              "title": "安装",
+              "description": "命令行、Python、Node.js 和 Rust：安装、检查、从源码构建、离线使用。"
+            },
+            {
+              "href": "quickstart.html",
+              "title": "快速上手",
+              "description": "五分钟内转换第一个文件、阅读报告并显示页面。"
+            },
+            {
+              "href": "guide-python.html",
+              "title": "使用指南",
+              "description": "批量转换、Web 应用、笔记本、CI、图像和 AI 提示词，附完整示例。"
+            },
+            {
+              "href": "concepts.html",
+              "title": "原理",
+              "description": "转换保留什么、近似处理什么，以及安全模型。"
+            },
+            {
+              "href": "reference.html",
+              "title": "参考",
+              "description": "所有函数、选项、默认值和错误。"
+            },
+            {
+              "href": "formats.html",
+              "title": "支持格式",
+              "description": "搜索 260 多种格式，查看各自的还原程度。"
+            }
+          ]
+        },
+        "examples": {
+          "title": "实际用法",
+          "description": "按常见任务列出：输入的文件、要运行的内容和得到的结果。",
+          "more": "查看全部实践示例"
+        }
       },
       "useCases": {
         "meta": {
@@ -4657,6 +5198,152 @@
         "node": "Node.js / TypeScript",
         "python": "Python",
         "rust": "Rust"
+      },
+      "examples": {
+        "meta": {
+          "title": "实践示例：在实际工作中使用 document-svg",
+          "description": "拉取请求预览、上传预览、表格报告、CAD 图纸、流程图、图像描摹和 few-shot AI 提示词，每个示例都附有输入、代码和结果。"
+        },
+        "title": "实践示例",
+        "description": "每个示例都是常见的实际任务，列出输入的文件、要运行的内容，以及用本仓库同类示例文件实际转换出的结果。",
+        "labels": {
+          "scene": "场景",
+          "run": "要运行的内容",
+          "result": "得到的结果",
+          "guide": "详细步骤",
+          "source": "示例输入",
+          "svg": "打开 SVG"
+        },
+        "items": [
+          {
+            "id": "pr-review",
+            "title": "在拉取请求中审阅幻灯片的改动",
+            "scene": "团队把销售演示文稿放在 Git 里，但拉取请求只显示“二进制文件已更改”，没人看得出改了什么。",
+            "result": "每个改动过的 PowerPoint、Word、Excel 或 PDF 文件都会被转换，拉取请求的评论里附上页面链接，审阅者可以直接对比幻灯片。",
+            "icon": "🔍",
+            "lang": "yaml",
+            "images": [
+              "pptx"
+            ],
+            "code": "# .github/workflows/document-preview.yml\non:\n  pull_request:\n    paths: ['**.pptx', '**.docx', '**.xlsx', '**.pdf']\njobs:\n  preview:\n    uses: ryusui-hiro/document-svg/.github/workflows/document-preview.yml@main\n    permissions:\n      contents: read\n      pull-requests: write",
+            "guide": "guide-ci.html#preview",
+            "source": "sample.pptx"
+          },
+          {
+            "id": "upload-preview",
+            "title": "在你的 Web 应用里显示上传的文件",
+            "scene": "用户上传合同和方案，你想显示预览，但不想在服务器上安装 Office，也不想把文件发给外部服务。",
+            "result": "得到每页的 SVG 文本，可直接用 <img> 显示；needsReview 告诉你何时应提示预览并不精确。",
+            "icon": "🖥️",
+            "lang": "javascript",
+            "images": [
+              "docx"
+            ],
+            "code": "const { preview } = require('document-svg')\n\nconst result = await preview(uploadedFile, {\n  maxInputBytes: 20 * 1024 * 1024,\n  maxPages: 50,\n})\nres.json({\n  needsReview: result.needsReview,\n  pages: result.pages.map((p) => p.svg),\n})",
+            "guide": "guide-node.html#express",
+            "source": "sample.docx"
+          },
+          {
+            "id": "sheet-report",
+            "title": "把表格报告放到 Wiki 上",
+            "scene": "月度销售工作簿是唯一的数据来源，但 Wiki 和聊天里需要不用打开 Excel 就能看的内容。",
+            "result": "按 Excel 打印时的分页，每页一张图，放大也清晰，数字仍是可选中的文字。",
+            "icon": "📊",
+            "lang": "sh",
+            "images": [
+              "xlsx"
+            ],
+            "code": "docsvg quarterly-sales.xlsx --output wiki/sales\n# wiki/sales/page-0001.svg … one image per printed page",
+            "guide": "guide-cli.html#convert",
+            "source": "sample.xlsx"
+          },
+          {
+            "id": "cad-preview",
+            "title": "给没有 CAD 的人看平面图",
+            "scene": "建筑师发来一个 DXF 文件，物业团队和客户都没有 CAD 软件。",
+            "result": "得到任何浏览器都能打开的 SVG 图纸，以及可用于邮件或幻灯片的 PNG。",
+            "icon": "📐",
+            "lang": "sh",
+            "images": [
+              "dxf"
+            ],
+            "code": "docsvg office-floor-plan.dxf --output share/floor-plan\ndocsvg reverse share/floor-plan/page-0001.svg --output floor-plan.png",
+            "guide": "guide-cli.html#reverse",
+            "source": "sample.dxf"
+          },
+          {
+            "id": "process-docs",
+            "title": "让文档里的流程图保持最新",
+            "scene": "业务流程用 BPMN 建模，但手册里的图总是落后一个版本。",
+            "result": "每次修改时 CI 都会根据模型重新绘图；如果有人忘了提交新图，构建就会失败。",
+            "icon": "🔁",
+            "lang": "yaml",
+            "images": [
+              "bpmn"
+            ],
+            "code": "- uses: ryusui-hiro/document-svg/.github/actions/setup-docsvg@main\n- run: |\n    docsvg docs/order-process.bpmn --output /tmp/order --no-metadata\n    cp /tmp/order/page-0001.svg docs/order-process.svg\n- run: git diff --exit-code -- docs",
+            "guide": "guide-ci.html#sync",
+            "source": "sample.bpmn"
+          },
+          {
+            "id": "python-batch",
+            "title": "用 Python 批量转换文档",
+            "scene": "需要在现有的 Python 流程里，为数千个 PDF 生成缩略图或可搜索的预览。",
+            "result": "每个文件得到页面和报告；转换器会释放 GIL，所以转换可以在所有核心上并行。",
+            "icon": "🐍",
+            "lang": "python",
+            "images": [
+              "pdf"
+            ],
+            "code": "from concurrent.futures import ThreadPoolExecutor\nfrom pathlib import Path\nfrom document_svg import convert\n\nfiles = sorted(Path(\"contracts\").glob(\"*.pdf\"))\nwith ThreadPoolExecutor(4) as pool:   # conversion releases the GIL\n    reports = list(pool.map(lambda f: convert(f, Path(\"preview\") / f.stem), files))\nprint(sum(r[\"page_count\"] for r in reports), \"pages\")",
+            "guide": "guide-python.html#batch",
+            "source": "sample.pdf"
+          },
+          {
+            "id": "trace-art",
+            "title": "把插画转成矢量图",
+            "scene": "图像生成工具画的图或扫描件需要大幅打印或改色，但像素很明显。",
+            "result": "几级灰度的平滑轮廓，任何尺寸都清晰，可以作为图形编辑。",
+            "icon": "🎨",
+            "lang": "sh",
+            "images": [
+              "raster-tones"
+            ],
+            "code": "docsvg illustration.png --output out/art --raster-tones 8\ndocsvg illustration.png --output out/art-small --raster-tones 4 --svgz",
+            "guide": "guide-images.html",
+            "source": "codex-lighthouse.png"
+          },
+          {
+            "id": "few-shot",
+            "title": "让 AI 模型学会你的图表风格",
+            "scene": "你希望模型画出的新流程图，和团队现有的图看起来完全一样。",
+            "result": "把两张转换后的图作为 few-shot 示例，模型就会用同样的风格写出新的 SVG；docsvg 会检查它，并能转成 PowerPoint 或 PNG。",
+            "icon": "🤖",
+            "lang": "sh",
+            "images": [
+              "few-shot/order-fulfillment",
+              "few-shot/invoice-approval",
+              "few-shot/return-handling"
+            ],
+            "code": "docsvg order-process.bpmn --output ex1 --no-metadata\ndocsvg transform ex1/page-0001.svg --output ex1.svg --minify --precision 1 --remove-metadata\n# put ex1.svg and ex2.svg in the prompt as examples, ask for a new process\ndocsvg reverse answer.svg --output answer.pptx   # check the answer and hand it on",
+            "guide": "guide-ai.html#few-shot",
+            "source": null
+          },
+          {
+            "id": "back-to-office",
+            "title": "在 PowerPoint 中批注 PDF",
+            "scene": "审阅者想用自己熟悉的工具在合同页面上做标注。",
+            "result": "得到每页一张幻灯片的 PowerPoint 文件，每张幻灯片是该页的矢量图，可以在上面书写。原文不会还原成可编辑的段落。",
+            "icon": "↩️",
+            "lang": "sh",
+            "images": [
+              "pptx"
+            ],
+            "code": "docsvg contract.pdf --output review/contract\ndocsvg reverse review/contract --output contract-review.pptx",
+            "guide": "guide-cli.html#reverse",
+            "source": "sample.pdf"
+          }
+        ]
       }
     }
   },

@@ -50,5 +50,12 @@
       "sha256": "0af54f2bbc1d741f89084f477488cde83714dd272243cb17667eabb8c0576932",
       "origin": "Generated with the Codex CLI image generation tool (codex-cli 0.149.1, built-in image_gen) from the prompt in samples/README.md as a 1024x1024 PNG, converted to 8-bit grayscale and downscaled to 512x512 (Lanczos) to stay under the 2 MiB publication limit, then traced by docsvg. Not hand-drawn and not traced from any existing artwork."
     }
+  },
+  "few-shot": {
+    "source/invoice-approval.bpmn": "f42384f2145573ad4543e4b15d5896e47fe9c68456a1b741641b10e1a56bfdd6",
+    "response/return-handling.svg": {
+      "sha256": "3bf7cc3439167c67011990699feb3cb7ae3c62faf646c17c11f87404d78b6fd8",
+      "origin": "Written by Claude (Anthropic, model claude-opus-5-5) in a Claude Code session, answering samples/few-shot/prompt.md. Claude chose the layout and wrote the markup with a short helper script that repeats the element patterns of the two examples, rendered it with `docsvg reverse` and moved one connector that crossed a label. Not converted from any BPMN file."
+    }
   }
 }

@@ -2316,6 +2316,153 @@ EXTERNAL_SOURCES = {
 }
 
 
+# --------------------------------------------------------------------------
+# few-shot prompt: SVG from docsvg as examples for a generative model
+# --------------------------------------------------------------------------
+#
+# samples/few-shot/ shows docsvg output used as in-context examples. Two
+# process diagrams are converted and shrunk with `docsvg transform`, put into
+# a prompt as examples of a house style, and a model is asked to draw a third
+# process in that style. The model's answer is an external input like the
+# Codex image: it is pinned by hash with where it came from, and checked here
+# by parsing and rendering it with docsvg.
+
+FEW_SHOT = SAMPLES / "few-shot"
+FEW_SHOT_TRANSFORM = ["--minify", "--precision", "1", "--remove-metadata"]
+
+
+def build_invoice_bpmn(path: Path) -> None:
+    """Write a second BPMN process in the same notation as sample.bpmn."""
+    path.write_text(
+        '''<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+ xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+ xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+ xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
+ id="Definitions_Invoice" targetNamespace="https://example.invalid/process">
+ <bpmn:process id="Process_Invoice" name="Invoice approval" isExecutable="false">
+  <bpmn:startEvent id="Start_Invoice" name="Invoice received" />
+  <bpmn:userTask id="Check_Invoice" name="Check invoice" />
+  <bpmn:exclusiveGateway id="Amount_Check" name="Over 5,000?" />
+  <bpmn:userTask id="Manager_Approval" name="Manager approval" />
+  <bpmn:serviceTask id="Pay_Invoice" name="Pay invoice" />
+  <bpmn:endEvent id="End_Invoice" name="Paid" />
+  <bpmn:sequenceFlow id="Flow_Start_Check" sourceRef="Start_Invoice" targetRef="Check_Invoice" />
+  <bpmn:sequenceFlow id="Flow_Check_Amount" sourceRef="Check_Invoice" targetRef="Amount_Check" />
+  <bpmn:sequenceFlow id="Flow_Large" name="yes" sourceRef="Amount_Check" targetRef="Manager_Approval" />
+  <bpmn:sequenceFlow id="Flow_Small" name="no" sourceRef="Amount_Check" targetRef="Pay_Invoice" />
+  <bpmn:sequenceFlow id="Flow_Approved" sourceRef="Manager_Approval" targetRef="Pay_Invoice" />
+  <bpmn:sequenceFlow id="Flow_Paid" sourceRef="Pay_Invoice" targetRef="End_Invoice" />
+ </bpmn:process>
+ <bpmndi:BPMNDiagram id="Diagram_Invoice" name="Invoice approval">
+  <bpmndi:BPMNPlane bpmnElement="Process_Invoice">
+   <bpmndi:BPMNShape id="Shape_Start_Invoice" bpmnElement="Start_Invoice"><dc:Bounds x="40" y="180" width="36" height="36" /></bpmndi:BPMNShape>
+   <bpmndi:BPMNShape id="Shape_Check" bpmnElement="Check_Invoice"><dc:Bounds x="140" y="160" width="120" height="76" /></bpmndi:BPMNShape>
+   <bpmndi:BPMNShape id="Shape_Amount" bpmnElement="Amount_Check"><dc:Bounds x="320" y="173" width="52" height="52" /></bpmndi:BPMNShape>
+   <bpmndi:BPMNShape id="Shape_Manager" bpmnElement="Manager_Approval"><dc:Bounds x="430" y="280" width="130" height="76" /></bpmndi:BPMNShape>
+   <bpmndi:BPMNShape id="Shape_Pay" bpmnElement="Pay_Invoice"><dc:Bounds x="560" y="160" width="120" height="76" /></bpmndi:BPMNShape>
+   <bpmndi:BPMNShape id="Shape_End_Invoice" bpmnElement="End_Invoice"><dc:Bounds x="740" y="180" width="36" height="36" /></bpmndi:BPMNShape>
+   <bpmndi:BPMNEdge id="Edge_Start_Check" bpmnElement="Flow_Start_Check"><di:waypoint x="76" y="198" /><di:waypoint x="140" y="198" /></bpmndi:BPMNEdge>
+   <bpmndi:BPMNEdge id="Edge_Check_Amount" bpmnElement="Flow_Check_Amount"><di:waypoint x="260" y="198" /><di:waypoint x="320" y="199" /></bpmndi:BPMNEdge>
+   <bpmndi:BPMNEdge id="Edge_Large" bpmnElement="Flow_Large"><di:waypoint x="346" y="225" /><di:waypoint x="346" y="318" /><di:waypoint x="430" y="318" /></bpmndi:BPMNEdge>
+   <bpmndi:BPMNEdge id="Edge_Small" bpmnElement="Flow_Small"><di:waypoint x="372" y="199" /><di:waypoint x="466" y="199" /><di:waypoint x="560" y="198" /></bpmndi:BPMNEdge>
+   <bpmndi:BPMNEdge id="Edge_Approved" bpmnElement="Flow_Approved"><di:waypoint x="560" y="318" /><di:waypoint x="620" y="318" /><di:waypoint x="620" y="236" /></bpmndi:BPMNEdge>
+   <bpmndi:BPMNEdge id="Edge_Paid" bpmnElement="Flow_Paid"><di:waypoint x="680" y="198" /><di:waypoint x="740" y="198" /></bpmndi:BPMNEdge>
+  </bpmndi:BPMNPlane>
+ </bpmndi:BPMNDiagram>
+</bpmn:definitions>
+''',
+        encoding="utf-8",
+    )
+
+
+FEW_SHOT_EXAMPLES = [
+    (
+        "order-fulfillment",
+        SOURCE / "sample.bpmn",
+        "Draw the order fulfillment process. An order is received and validated. "
+        "A gateway asks \"In stock?\": yes ships the order, no notifies the customer. "
+        "Both end at \"Complete\".",
+    ),
+    (
+        "invoice-approval",
+        FEW_SHOT / "source" / "invoice-approval.bpmn",
+        "Draw the invoice approval process. An invoice is received and checked. "
+        "A gateway asks \"Over 5,000?\": yes goes to manager approval first, no goes "
+        "straight to paying the invoice. Both lead to \"Pay invoice\", which ends at \"Paid\".",
+    ),
+]
+FEW_SHOT_REQUEST = (
+    "Draw the return handling process. A return is requested, then the item is "
+    "received and inspected. A gateway asks \"Item OK?\": yes refunds the customer, "
+    "no sends the item back. Both end at \"Closed\"."
+)
+FEW_SHOT_RESPONSE = "response/return-handling.svg"
+FEW_SHOT_ORIGIN = (
+    "Written by Claude (Anthropic, model claude-opus-5-5) in a Claude Code session, "
+    "answering samples/few-shot/prompt.md. Claude chose the layout and wrote the "
+    "markup with a short helper script that repeats the element patterns of the two "
+    "examples, rendered it with `docsvg reverse` and moved one connector that crossed "
+    "a label. Not converted from any BPMN file."
+)
+
+
+def few_shot_prompt(examples: list[tuple[str, str]]) -> str:
+    lines = [
+        "# Few-shot prompt: process diagrams as SVG",
+        "",
+        "<!-- Generated by scripts/make_samples.py from docsvg output. -->",
+        "",
+        "## System",
+        "",
+        "You draw business process diagrams as SVG in our house style. Use the same "
+        "page size, shapes, colours, stroke widths, fonts and arrowheads as the "
+        "examples. Answer with one complete SVG document and nothing else.",
+        "",
+    ]
+    for number, (request, svg) in enumerate(examples, start=1):
+        lines += [f"## Example {number}", "", f"**User:** {request}", "", "**Assistant:**", "",
+                  "```svg", svg, "```", ""]
+    lines += ["## Request", "", f"**User:** {FEW_SHOT_REQUEST}", ""]
+    return "\n".join(lines)
+
+
+def build_few_shot(binary: str) -> bool:
+    """Convert the examples, write the prompt and check the model's answer."""
+    import tempfile
+
+    (FEW_SHOT / "examples").mkdir(parents=True, exist_ok=True)
+    examples = []
+    with tempfile.TemporaryDirectory() as scratch:
+        for name, source, request in FEW_SHOT_EXAMPLES:
+            pages = Path(scratch) / name
+            target = FEW_SHOT / "examples" / f"{name}.svg"
+            for arguments in (
+                [binary, str(source), "--output", str(pages), "--no-metadata"],
+                [binary, "transform", str(pages / "page-0001.svg"), "--output", str(target),
+                 *FEW_SHOT_TRANSFORM],
+            ):
+                result = subprocess.run(arguments, capture_output=True, text=True)
+                if result.returncode != 0:
+                    print(f"FAILED few-shot {name}: {result.stderr.strip()}", file=sys.stderr)
+                    return False
+            examples.append((request, target.read_text(encoding="utf-8")))
+            print(f"wrote samples/few-shot/examples/{name}.svg ({target.stat().st_size} bytes)")
+        (FEW_SHOT / "prompt.md").write_text(few_shot_prompt(examples), encoding="utf-8")
+        print("wrote samples/few-shot/prompt.md")
+        # The answer must parse and render as SVG before it is shown anywhere.
+        result = subprocess.run(
+            [binary, "reverse", str(FEW_SHOT / FEW_SHOT_RESPONSE), "--output", str(Path(scratch) / "check.png")],
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode != 0:
+            print(f"FAILED few-shot response: {result.stderr.strip()}", file=sys.stderr)
+            return False
+    print(f"checked samples/few-shot/{FEW_SHOT_RESPONSE}")
+    return True
+
+
 def find_docsvg(explicit: str | None) -> str:
     if explicit:
         return explicit
@@ -2374,6 +2521,10 @@ def main() -> int:
         builder(SOURCE / name)
         print(f"wrote samples/source/{name}")
 
+    (FEW_SHOT / "source").mkdir(parents=True, exist_ok=True)
+    build_invoice_bpmn(FEW_SHOT / "source" / "invoice-approval.bpmn")
+    print("wrote samples/few-shot/source/invoice-approval.bpmn")
+
     provenance = {
         "generator": "scripts/make_samples.py",
         "license": "MIT OR Apache-2.0",
@@ -2385,6 +2536,14 @@ def main() -> int:
                 "origin": entry["origin"],
             }
             for name, entry in EXTERNAL_SOURCES.items()
+        },
+        "few-shot": {
+            "source/invoice-approval.bpmn": hashlib.sha256(
+                (FEW_SHOT / "source" / "invoice-approval.bpmn").read_bytes()).hexdigest(),
+            FEW_SHOT_RESPONSE: {
+                "sha256": hashlib.sha256((FEW_SHOT / FEW_SHOT_RESPONSE).read_bytes()).hexdigest(),
+                "origin": FEW_SHOT_ORIGIN,
+            },
         },
     }
     (SAMPLES / "provenance.json").write_text(json.dumps(provenance, indent=2) + "\n", encoding="utf-8")
@@ -2431,6 +2590,9 @@ def main() -> int:
                 continue
             relativize_report(destination / "conversion.json")
             print(f"converted {name} -> samples/svg/{sample_key}/")
+
+    if not build_few_shot(binary):
+        failed = True
 
     return 1 if failed else 0
 

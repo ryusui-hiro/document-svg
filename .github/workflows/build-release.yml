@@ -9,6 +9,7 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'bindings/**'
+      - 'src/**'
 permissions:
   contents: read
 concurrency:

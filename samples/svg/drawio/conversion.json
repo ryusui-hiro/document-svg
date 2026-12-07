@@ -1,6 +1,6 @@
 {
   "converter": "document-svg",
-  "version": "0.1.1",
+  "version": "2.1.0",
   "source": "samples/source/sample.drawio",
   "source_format": "drawio",
   "output_directory": "samples/svg/drawio",

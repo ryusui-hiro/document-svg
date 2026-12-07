@@ -1,0 +1,126 @@
+# Command line
+
+The `docsvg` command converts one file per run. This guide covers the everyday commands, the options you are most likely to need, converting many files, writing SVG back into Office and other formats, and tidying SVGs. Every option is listed in the [reference](https://ryusui-hiro.github.io/document-svg/reference.html#cli).
+
+## Convert a file {#convert}
+
+```bash
+docsvg report.pdf --output preview/report
+```
+
+- The format comes from the file extension. When the extension is missing or generic (`.xml`, `.json`, `.txt`), docsvg also looks at the first bytes of the file.
+- `--output` must be a new or empty folder. docsvg never overwrites or deletes files: if the folder has anything in it, the command stops before writing.
+- The command exits with status 0 on success. On failure it exits with 1 and prints the problem to standard error. The `Caused by:` line starts with its kind: `invalid input`, `unsupported input`, `safety limit exceeded` or `I/O error`.
+
+```text
+Error: failed to convert report.pdf into preview/report
+
+Caused by:
+    invalid input: output directory must be empty
+```
+
+To check whether a format is supported before you try:
+
+```bash
+docsvg formats dxf --details
+docsvg formats "visio" --lang ja
+```
+
+## Options you will use most {#options}
+
+| Option | Use it when |
+|---|---|
+| `--jobs 4` | A PDF has many pages. Converts that many pages at once; other formats are converted page by page. |
+| `--max-pages 20` | You only need the first pages, for example for a thumbnail. |
+| `--precision 2` | You want smaller files. Coordinates keep 2 decimal places instead of 5. |
+| `--no-metadata` | You do not want the source file name and converter version stored in each SVG. |
+| `--svgz` | You want gzip-compressed `page-NNNN.svgz` files, about a third of the size. |
+| `--json` | A script reads the result. The full report is printed to standard output as well as written to `conversion.json`. |
+| `--stencils shapes.xml` | A draw.io diagram uses a custom shape library. Without the library, such shapes are drawn as labelled boxes. |
+| `--embed-drawio-source` | You want to open the SVG in draw.io again as an editable diagram. |
+| `--outline-embedded-pdf-text` | A PDF's embedded fonts must look exactly right and the text need not be selectable. Check that the font license allows this. |
+
+The safety limits (`--max-input-mib`, `--max-entry-mib`, `--max-xml-events`) stop oversized or hostile files. Lower them for untrusted uploads; do not raise them just to push one difficult file through.
+
+## Read the result in a script {#json}
+
+```bash
+docsvg slides.pptx --output out/slides --json > report.json
+jq '.page_count, [.pages[] | select(.warning_count > 0) | .number]' report.json
+```
+
+That prints the number of pages and the numbers of the pages that have warnings. `conversion.json` in the output folder has the same content.
+
+## Convert many files {#batch}
+
+docsvg takes one input per run, so a loop converts a folder. Each file gets its own output folder named after it:
+
+```bash
+for f in documents/*.{pdf,docx,xlsx,pptx}; do
+  [ -e "$f" ] || continue
+  docsvg "$f" --output "preview/$(basename "${f%.*}")" || echo "failed: $f" >&2
+done
+```
+
+In PowerShell:
+
+```powershell
+Get-ChildItem documents -Include *.pdf,*.docx,*.xlsx,*.pptx -Recurse | ForEach-Object {
+  docsvg $_.FullName --output "preview/$($_.BaseName)"
+}
+```
+
+To use every core, run several conversions at once. With GNU parallel or xargs:
+
+```bash
+ls documents/*.pdf | xargs -P 4 -I{} sh -c 'docsvg "$1" --output "preview/$(basename "$1" .pdf)"' _ {}
+```
+
+A failed file does not stop the others. Check the exit status or the `failed:` lines to find the files that need a look.
+
+## Write SVG back into another format {#reverse}
+
+`docsvg reverse` packages SVG pages as another file. The output extension chooses the format:
+
+```bash
+docsvg reverse out/slides --output slides-copy.pptx    # one slide per SVG page
+docsvg reverse out/report --output report.pdf
+docsvg reverse diagram.svg --output diagram.drawio
+docsvg reverse plan.svg --output plan.dxf
+docsvg reverse page-0001.svg --output page.png
+```
+
+- A folder of pages becomes one multi-page file for PowerPoint, Word, Excel, PDF, draw.io and HTML. PNG, WebP, DXF, STL, code and most other formats take exactly one SVG.
+- In Office output each page is a vector picture. The original slide layouts, paragraphs and cell formulas are not rebuilt. You can draw on the picture, resize it and add text around it.
+- An SVG made with `--embed-drawio-source` comes back from `reverse … .drawio` as editable shapes; any other SVG becomes a picture inside the diagram.
+
+## Tidy, shrink and compress an SVG {#transform}
+
+```bash
+docsvg transform page-0001.svg --output small.svg --minify --precision 2 --remove-metadata
+docsvg transform logo.svg --output logo-dark.svg --monochrome "#e5e7eb"
+docsvg transform chart.svg --output chart-fluid.svg --responsive
+docsvg transform page-0001.svg --output page-0001.svgz      # gzip it
+docsvg transform page-0001.svgz --output page-0001.svg      # and back
+cat input.svg | docsvg transform - --output - --minify > out.svg
+```
+
+With no option other than the output name, `transform` only switches between SVG and SVGZ and leaves the SVG itself byte for byte the same.
+
+## Use it from other tools {#integrations}
+
+| Tool | How |
+|---|---|
+| Makefile | `preview/%: documents/%.pdf ; docsvg $< --output $@` |
+| GitHub Actions | `uses: ryusui-hiro/document-svg/.github/actions/setup-docsvg@main`, see [CI and GitHub Actions](ci.md) |
+| GitHub CLI | `gh docsvg convert report.pdf --output preview/report` after `./scripts/install-gh-extension.sh` |
+| AI assistants | The Claude Code and Codex plugins call `docsvg` for you, see [SVG for AI prompts](ai.md) |
+
+## Common errors {#errors}
+
+| The `Caused by:` line starts with | Cause and fix |
+|---|---|
+| `invalid input: output directory must be empty` | The folder already has files. Use a new folder or empty this one. |
+| `unsupported input` | The format was not recognised. Check the extension, or `docsvg formats <extension>`. |
+| `safety limit exceeded` | The file is larger than a limit. The message names the limit; raise it only if you trust the file. |
+| `I/O error` | The input does not exist or the folder cannot be written. |

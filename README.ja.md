@@ -7,10 +7,16 @@
 [サンプル](https://ryusui-hiro.github.io/document-svg/ja/samples.html) ·
 [リリース](https://github.com/ryusui-hiro/document-svg/releases)
 
-[![npm](https://img.shields.io/npm/v/document-svg?label=npm)](https://www.npmjs.com/package/document-svg)
-[![PyPI](https://img.shields.io/pypi/v/document-svg?label=PyPI)](https://pypi.org/project/document-svg/)
-[![crates.io](https://img.shields.io/crates/v/document-svg?label=crates.io)](https://crates.io/crates/document-svg)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#ライセンス)
+
+| 使う場所 | パッケージのページ | インストール |
+|---|---|---|
+| Python 3.10 以降 | [![PyPI](https://img.shields.io/pypi/v/document-svg?label=PyPI&logo=pypi&logoColor=white)](https://pypi.org/project/document-svg/) | `python -m pip install document-svg` |
+| Node.js 18 以降 | [![npm](https://img.shields.io/npm/v/document-svg?label=npm&logo=npm)](https://www.npmjs.com/package/document-svg) | `npm install document-svg` |
+| Rust | [![crates.io](https://img.shields.io/crates/v/document-svg?label=crates.io&logo=rust)](https://crates.io/crates/document-svg) [![docs.rs](https://img.shields.io/docsrs/document-svg?label=docs.rs)](https://docs.rs/document-svg) | `cargo add document-svg` |
+| コマンドだけ（Rust不要） | [![Release](https://img.shields.io/github/v/release/ryusui-hiro/document-svg?label=release&logo=github)](https://github.com/ryusui-hiro/document-svg/releases/latest) | [リリースからダウンロード](https://github.com/ryusui-hiro/document-svg/releases/latest) |
+
+**[インストールの詳しい手順](https://ryusui-hiro.github.io/document-svg/ja/installation.html)** · [ドキュメント](https://ryusui-hiro.github.io/document-svg/ja/docs.html) · [実践例](https://ryusui-hiro.github.io/document-svg/ja/examples.html)
 
 > **[document-svgの紹介サイトを見る](https://document-svg-guide.genialzebra5.chatgpt.site/)** — 実際の変換例を大きく見ながら、仕事での便利な使い方から導入手順まで確認できます。
 >

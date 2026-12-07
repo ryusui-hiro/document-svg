@@ -1,6 +1,6 @@
 {
   "converter": "document-svg",
-  "version": "0.1.1",
+  "version": "2.1.0",
   "source": "samples/source/sample.pptx",
   "source_format": "pptx",
   "output_directory": "samples/svg/pptx",

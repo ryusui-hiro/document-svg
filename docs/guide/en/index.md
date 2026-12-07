@@ -1,0 +1,50 @@
+# document-svg documentation
+
+document-svg turns documents, diagrams, drawings and images into SVG, one file per page, on your own machine. You can call it from a terminal, from Python, from Node.js, from Rust, inside a browser, from a CI job or from an AI assistant. This documentation shows how to install it for each of those, how to do common jobs with it, and how it works, so that you can tell what to expect from a conversion.
+
+If you have never used it, read [Installation](installation.md) and then the [Quickstart](quickstart.md). Both take about five minutes.
+
+:::cards
+- [Installation](installation.md): Install the command, the Python package, the npm package or the Rust crate, check it, and build from source.
+- [Quickstart](quickstart.md): Convert your first file, read the report, and show the pages in a web page.
+- [How-to guides](cli.md): Practical guides for one job each: batch conversion, web apps, notebooks, CI, images, AI prompts.
+- [Concepts](concepts.md): What happens during a conversion, what the warnings mean, and what document-svg does not promise.
+- [Reference](https://ryusui-hiro.github.io/document-svg/reference.html): Every function, option, default and error, for the command, Node.js, Python and Rust.
+- [Supported formats](https://ryusui-hiro.github.io/document-svg/formats.html): More than 260 input formats, with how faithfully each one is drawn.
+:::
+
+## What you can build with it {#what}
+
+| Job | Start here |
+|---|---|
+| Convert files in a terminal or a shell script | [Command line](cli.md) |
+| Show uploaded PDF, Word, Excel or PowerPoint files in a web app | [Node.js](node.md), [Showing pages in a web page](web.md) |
+| Convert files in a Python script, a notebook or a FastAPI service | [Python](python.md) |
+| Build conversion into a Rust program | [Rust](rust.md) |
+| Preview the documents changed by a pull request | [CI and GitHub Actions](ci.md) |
+| Turn a picture, a scan or an AI-generated image into smooth outlines | [Images to SVG](images.md) |
+| Give an AI model documents and diagrams as text it can read and imitate | [SVG for AI prompts](ai.md) |
+
+## Which package do I need? {#packages}
+
+All packages contain the same converter, written in Rust. They differ only in where you call it from.
+
+| Package | Install | Use it from |
+|---|---|---|
+| `docsvg` command | `cargo install document-svg --locked`, or a ready-made file from GitHub Releases | Terminal, shell scripts, CI, AI assistants |
+| PyPI `document-svg` | `python -m pip install document-svg` | Python 3.10 or newer |
+| npm `document-svg` | `npm install document-svg` | Node.js 18 or newer, Electron |
+| crates.io `document-svg` | `cargo add document-svg` | Rust programs |
+| Browser viewer | Built from the repository | A web page, with no server |
+
+## Three things that are true everywhere {#promises}
+
+- **Your files stay on your machine.** Nothing is uploaded and there is no account, key or network access. You can use it with confidential files and on machines with no internet connection.
+- **Files are read, never run.** Macros, scripts, external links and remote images in a document are not executed or fetched.
+- **What could not be drawn is reported.** Every conversion writes a report. When something was approximated or left out, the report says so, page by page.
+
+## Getting help {#help}
+
+- Something does not look right: open an [issue](https://github.com/ryusui-hiro/document-svg/issues) with the file (or a smaller file that shows the same problem) and the `conversion.json` report.
+- A security problem: follow [SECURITY.md](https://github.com/ryusui-hiro/document-svg/blob/main/SECURITY.md) instead of opening a public issue.
+- Every release and what changed in it: [CHANGELOG.md](https://github.com/ryusui-hiro/document-svg/blob/main/CHANGELOG.md).

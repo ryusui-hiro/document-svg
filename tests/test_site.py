@@ -95,9 +95,10 @@ def test_every_language_has_the_same_strings():
 
 
 def test_every_page_exists_in_every_language():
-    assert len(HTML_FILES) == len(build.PAGES) * len(build.LANG_DIRS)
+    pages = [filename for _, filename in build.PAGES] + list(build.GUIDE_FILES.values())
+    assert len(HTML_FILES) == len(pages) * len(build.LANG_DIRS)
     for lang, folder in build.LANG_DIRS.items():
-        for key, filename in build.PAGES:
+        for filename in pages:
             assert (SITE / folder / filename).is_file(), (lang, filename)
 
 

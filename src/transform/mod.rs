@@ -511,12 +511,26 @@ fn round_numbers_in_str<'a>(s: &'a str, precision: usize) -> Cow<'a, str> {
             }
 
             if let Some(token_out) = rounded {
-                if output.is_none() {
-                    let mut out = String::with_capacity(s.len());
-                    out.push_str(&s[token_start..start]);
-                    output = Some(out);
+                // Copy what lies between the previous rewritten number and this
+                // one (separators, commands and numbers left as they were) for
+                // every rewritten number, not only the first.
+                let out = output.get_or_insert_with(|| String::with_capacity(s.len()));
+                out.push_str(&s[token_start..start]);
+                // Path data may separate numbers by a decimal point alone
+                // (`1.5.5` is 1.5 and .5). Rounding can drop that point, or
+                // give the next number a leading zero, so keep the two apart.
+                if out
+                    .as_bytes()
+                    .last()
+                    .is_some_and(|b| b.is_ascii_digit() || *b == b'.')
+                    && token_out
+                        .as_bytes()
+                        .first()
+                        .is_some_and(|b| b.is_ascii_digit() || *b == b'.')
+                {
+                    out.push(' ');
                 }
-                output.as_mut().unwrap().push_str(&token_out);
+                out.push_str(&token_out);
                 token_start = i;
             }
         } else {

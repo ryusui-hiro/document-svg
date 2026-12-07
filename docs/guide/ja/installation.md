@@ -1,0 +1,217 @@
+# インストール
+
+document-svg は、呼び出す場所に合わせてインストールします。必要なのは下のパッケージのうち 1 つだけです。どのパッケージにも変換器全体が入っています。ソースからビルドする場合と Rust クレートを使う場合を除き、Rust のインストールは不要です。
+
+## 始める前に {#requirements}
+
+| パッケージ | 必要なもの | 動作確認済みの環境 |
+|---|---|---|
+| `docsvg` コマンド（リリース版のダウンロード） | なし | Windows、macOS、Linux（x64 と Arm64） |
+| Python | Python 3.10 以降 | Windows、macOS 11 以降、glibc 2.28 以降の Linux（x64 と Arm64） |
+| Node.js | Node.js 18 以降 | Windows、macOS、glibc または musl の Linux（x64 と Arm64） |
+| Rust クレート | Rust 1.89 以降（stable） | Rust が対応するすべてのプラットフォーム |
+
+ほかには何も要りません。システムライブラリ、フォント、Office、ブラウザのインストールは不要で、document-svg は実行中に何もダウンロードしません。
+
+## パッケージの公開先 {#packages}
+
+どのリリースも、同じバージョン番号で次のページに公開しています。リリースの履歴や、OSごとのファイル、インストールのコマンドはここで確かめられます。
+
+| パッケージ | ページ | インストール |
+|---|---|---|
+| Python (PyPI) | [pypi.org/project/document-svg](https://pypi.org/project/document-svg/) | `python -m pip install document-svg` |
+| Node.js (npm) | [npmjs.com/package/document-svg](https://www.npmjs.com/package/document-svg) | `npm install document-svg` |
+| Rust (crates.io) | [crates.io/crates/document-svg](https://crates.io/crates/document-svg) · [docs.rs](https://docs.rs/document-svg) | `cargo add document-svg` |
+| CLI (GitHub Releases) | [github.com/ryusui-hiro/document-svg/releases](https://github.com/ryusui-hiro/document-svg/releases/latest) | `docsvg --version` |
+
+## コマンドライン {#cli}
+
+### ビルド済みファイルをダウンロードする {#cli-release}
+
+1. [GitHub Releases](https://github.com/ryusui-hiro/document-svg/releases/latest) を開き、使っているシステム向けのアーカイブをダウンロードします。
+
+| システム | ファイル |
+|---|---|
+| macOS、Apple シリコン | `docsvg-<version>-aarch64-apple-darwin.zip` |
+| macOS、Intel | `docsvg-<version>-x86_64-apple-darwin.zip` |
+| Windows、x64 | `docsvg-<version>-x86_64-pc-windows-msvc.zip` |
+| Windows、Arm64 | `docsvg-<version>-aarch64-pc-windows-msvc.zip` |
+| Linux、x64（ディストリビューションを問わない） | `docsvg-<version>-x86_64-unknown-linux-musl.zip` |
+| Linux、Arm64（ディストリビューションを問わない） | `docsvg-<version>-aarch64-unknown-linux-musl.zip` |
+
+2. 同じリリースの `SHA256SUMS` でダウンロードしたファイルを検証します。
+
+```bash
+shasum -a 256 -c SHA256SUMS --ignore-missing
+```
+
+Windows PowerShell では、`Get-FileHash docsvg-<version>-x86_64-pc-windows-msvc.zip` の出力を `SHA256SUMS` の該当行と比べます。
+
+3. アーカイブを展開し、`docsvg`（Windows では `docsvg.exe`）を `PATH` の通ったフォルダに置きます。たとえば `~/.local/bin` や `C:\Users\<you>\bin` です。
+
+### cargo でインストールする {#cli-cargo}
+
+Rust がある場合は、次のコマンドでビルドし、`~/.cargo/bin`（Windows では `%USERPROFILE%\.cargo\bin`）にインストールします。
+
+```bash
+cargo install document-svg --locked
+```
+
+`--locked` を付けると、リリース時にテストしたものと同じ依存関係のバージョンでビルドします。
+
+### コマンドを確認する {#cli-check}
+
+```bash
+docsvg --version
+```
+
+```text
+docsvg 2.1.0
+```
+
+`docsvg formats pdf` で、そのフォーマットについてコマンドが持っている情報を一覧できます。`docsvg --help` ではすべてのオプションを一覧できます。
+
+## Python {#python}
+
+先にプロジェクト用の仮想環境を作ります。こうするとパッケージがほかのプロジェクトと混ざりません。
+
+```bash
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+```
+
+続けてパッケージをインストールします。
+
+```bash
+python -m pip install document-svg
+```
+
+uv を使う場合は、プロジェクトでは `uv add document-svg`、環境では `uv pip install document-svg` で同じことができます。パッケージは Windows、macOS、Linux（x64 と Arm64）向けのビルド済み wheel として公開しているので、pip がコンパイルすることはありません。1 つの wheel で Python 3.10 以降のすべてのバージョンに対応します。
+
+確認します。
+
+```bash
+python -c "import document_svg, importlib.metadata as m; print(m.version('document-svg'))"
+```
+
+```text
+2.1.0
+```
+
+PyPI でのパッケージ名は `document-svg`、import するモジュール名は `document_svg` です。
+
+## Node.js {#node}
+
+```bash
+npm install document-svg
+```
+
+pnpm（`pnpm add document-svg`）、Yarn（`yarn add document-svg`）、Bun（`bun add document-svg`）でも同じように動きます。npm は、`document-svg-darwin-arm64` や `document-svg-linux-x64-gnu` のような、使っているシステム向けの小さなネイティブパッケージも 1 つインストールし、自動で読み込みます。optional dependencies は有効のままにしてください（`--no-optional` や `--omit=optional` を付けてインストールしないでください）。無効にするとネイティブパッケージが入りません。
+
+確認します。
+
+```bash
+node -e "const d = require('document-svg'); console.log(Object.keys(d))"
+```
+
+```text
+[ 'convert', 'preview', 'reverse', 'transform', ... ]
+```
+
+インストールされたバージョンは `npm ls document-svg` で確認できます。パッケージに型定義が含まれているので、TypeScript 用の `@types` パッケージは不要です。ES モジュールでは `import { preview } from 'document-svg'` と書きます。
+
+### Electron {#electron}
+
+document-svg は Electron のメインプロセス（またはユーティリティプロセス）から呼び出してください。レンダラーからは呼び出さないでください。ネイティブモジュールは Node の ABI 安定な N-API 向けにビルドしているので、`electron-rebuild` は不要です。`asar` でパッケージングする場合は、ネイティブパッケージを展開対象にします。たとえば electron-builder では `asarUnpack: ["**/node_modules/document-svg-*/**"]` を設定します。
+
+## Rust {#rust}
+
+```bash
+cargo add document-svg
+```
+
+これでライブラリが `Cargo.toml` に追加されます。コマンドラインプログラムは `cargo install` でのみビルドされます。クレートを追加しても、プロジェクトにコマンドは入りません。API ドキュメントは [docs.rs](https://docs.rs/document-svg) にあります。
+
+## ブラウザ {#browser}
+
+ブラウザ版は、WebAssembly を使って PDF、Word、Excel、PowerPoint を Web ページの中で変換します。パッケージとしては公開していません。リポジトリからビルドし、サイトと一緒にファイルを配信します。[Web ページにページを表示する](web.md#wasm)を参照してください。
+
+## AI アシスタント {#assistants}
+
+| アシスタント | インストール |
+|---|---|
+| Claude Code | `/plugin marketplace add ryusui-hiro/document-svg` を実行し、続けて `/plugin install document-svg@document-svg` |
+| Codex | リポジトリのチェックアウトで `./scripts/install-codex-plugin.sh` を実行し、新しいタスクを開始 |
+| GitHub Copilot coding agent | Copilot のセットアップ手順で `setup-docsvg` アクションを使う（[CI と GitHub Actions](ci.md#copilot)） |
+| GitHub CLI | `./scripts/install-gh-extension.sh` を実行し、続けて `gh docsvg convert report.pdf --output preview/report` |
+
+インストーラーは、Rust がインストールされていなければリリース版をダウンロードして使い、そのチェックサムを検証します。
+
+## ソースからインストールする {#source}
+
+まだリリースされていない変更を使いたいときや、document-svg 自体を開発するときは、ソースからビルドします。
+
+```bash
+git clone https://github.com/ryusui-hiro/document-svg.git
+cd document-svg
+cargo build --release
+./target/release/docsvg --version
+```
+
+`main` ブランチはすべてのテストに通っていますが、リリースの合間に変わることがあります。依存する用途にはリリース版を使ってください。
+
+### Python の編集可能インストール {#python-dev}
+
+Python パッケージへの変更を公開せずに試すには、maturin で拡張モジュールを仮想環境にビルドします。
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install maturin pytest
+cd bindings/python
+VIRTUAL_ENV=$PWD/../../.venv ../../.venv/bin/maturin develop
+cd ../..
+.venv/bin/python -m pytest bindings/python/tests
+```
+
+Rust のコードを変更したら、もう一度 `maturin develop` を実行します。これを実行せずにテストすると `No module named 'document_svg'` で失敗します。これはモジュールがビルドされていないという意味で、バインディングが壊れているわけではありません。
+
+### ソースから Node.js パッケージをビルドする {#node-dev}
+
+```bash
+cd bindings/node
+npm ci
+npm run build
+npm test
+```
+
+`npm run build` は、使っているシステム向けのネイティブモジュールを `index.js` の隣に書き出します。`require('./bindings/node')` で読み込めます。
+
+## オフラインで使う {#offline}
+
+document-svg はネットワークに接続しません。変換するときも、更新を確認するときも、文書がリンクしているフォントや画像を読み込むときも同じです。インストール後は、接続がなくても同じように動きます。インターネットにつながっていないマシンにインストールするには、別のマシンでリリースアーカイブ、wheel（`document_svg-<version>-cp310-abi3-<platform>.whl`）、または npm の tarball（`document-svg-<version>.tgz` と対象システム向けのもの）をダウンロードし、コピーしてからファイルを指定してインストールします。
+
+```bash
+python -m pip install ./document_svg-2.1.0-cp310-abi3-manylinux_2_28_x86_64.whl
+npm install ./document-svg-2.1.0.tgz ./document-svg-linux-x64-gnu-2.1.0.tgz
+```
+
+## アップグレード {#upgrade}
+
+| パッケージ | アップグレード方法 |
+|---|---|
+| Python | `python -m pip install --upgrade document-svg` |
+| Node.js | `npm install document-svg@latest` |
+| cargo | もう一度 `cargo install document-svg --locked` |
+| リリース版のダウンロード | ファイルを置き換える |
+
+先に [変更履歴](https://github.com/ryusui-hiro/document-svg/blob/main/CHANGELOG.md) を読んでください。出力、オプション、API の変更がすべて載っています。
+
+## うまくいかないとき {#troubleshooting}
+
+| 起きていること | 対処 |
+|---|---|
+| `docsvg: command not found` | `docsvg` を置いたフォルダが `PATH` に入っていません。フルパスで実行するか、フォルダを `PATH` に追加して新しいターミナルを開いてください。 |
+| macOS で、ダウンロードした `docsvg` を開けないと表示される | チェックサムを確認したうえで、`xattr -d com.apple.quarantine ./docsvg` を一度実行してください。 |
+| `No module named 'document_svg'` | パッケージが別の環境にインストールされています。正しい環境を有効にするか、コードを実行するのと同じ `python` で `python -m pip install document-svg` を実行してください。 |
+| pip がソースからビルドしようとして失敗する | 使っている Python またはプラットフォーム向けのビルド済み wheel がありません（たとえば Python 3.9 や、glibc が 2.28 より古い Linux）。対応システム上で Python 3.10 以降を使ってください。 |
+| Node.js で `Cannot find module 'document-svg-…'` | 使っているシステム向けのネイティブパッケージがインストールされていません。optional dependencies を省いた場合や、`node_modules` を別のシステムからコピーした場合によく起きます。`node_modules` を削除し、対象システムで `npm install` を実行してください。 |
