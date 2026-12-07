@@ -19,7 +19,8 @@ use quick_xml::events::{BytesStart, Event};
 
 use crate::error::{Error, Result};
 use crate::ir::{
-    ClipPath, IDENTITY, Matrix, Node, Page, Paint, SourceMeta, Stroke, TextAnchor, TextRun,
+    ClipPath, GradientStop, IDENTITY, LinearGradient, Matrix, Node, Page, Paint, RadialGradient,
+    SourceMeta, Stroke, TextAnchor, TextRun,
 };
 use crate::ooxml::chart::{ChartData, parse_chart, render_chart};
 use crate::ooxml::pptx::transformed_drawingml_color;
@@ -315,6 +316,9 @@ pub(super) enum DrawingContent {
         picture: LoadedPicture,
         /// `<a:srcRect>` as fractions of the picture: left, top, right, bottom.
         crop: Option<[f64; 4]>,
+        /// The picture's own border, `<a:ln>` in its `spPr`, drawn over
+        /// its edge.
+        outline: Option<Stroke>,
     },
     /// A picture that could not be drawn, shown as a labelled box.
     Placeholder(String),
@@ -390,6 +394,18 @@ enum ColorTarget {
     StyleFill,
     StyleStroke,
     StyleText,
+    /// A stop of the shape's own `a:gradFill`.
+    GradientStop,
+}
+
+/// A shape's `a:gradFill` while it is read: stops in order of position,
+/// the angle of `a:lin` in degrees, and whether `a:path` makes it radial.
+#[derive(Default)]
+struct GradientBuilder {
+    stops: Vec<GradientStop>,
+    offset: f64,
+    angle: f64,
+    radial: bool,
 }
 
 struct PendingColor {
@@ -427,6 +443,7 @@ struct ObjectBuilder {
     chart_relationship: String,
     graphic_uri: String,
     arrows: [bool; 2],
+    gradient: Option<GradientBuilder>,
 }
 
 impl ObjectBuilder {
@@ -464,6 +481,7 @@ impl ObjectBuilder {
             chart_relationship: String::new(),
             graphic_uri: String::new(),
             arrows: [false; 2],
+            gradient: None,
         }
     }
 
@@ -858,6 +876,30 @@ fn handle_start(
                 object.style_fill = Some(Paint::None);
             }
         }
+        "gradFill" if parent == "spPr" => {
+            object.gradient = Some(GradientBuilder {
+                angle: 90.0,
+                ..GradientBuilder::default()
+            });
+        }
+        "gs" if parent == "gsLst" => {
+            if let Some(gradient) = object.gradient.as_mut() {
+                gradient.offset = parse_f64(attribute(start, b"pos"), 0.0) / 100_000.0;
+            }
+        }
+        "lin" if parent == "gradFill" => {
+            if let Some(gradient) = object.gradient.as_mut() {
+                gradient.angle = parse_f64(attribute(start, b"ang"), 0.0) / 60_000.0;
+            }
+        }
+        "path" if parent == "gradFill" => {
+            if let Some(gradient) = object.gradient.as_mut() {
+                gradient.radial = matches!(
+                    attribute(start, b"path").as_deref(),
+                    Some("circle" | "rect")
+                );
+            }
+        }
         "noFill" => match parent {
             "spPr" => object.fill = Some(Paint::None),
             "ln" if stack.iter().any(|item| item == "spPr") => {
@@ -1030,6 +1072,9 @@ fn color_target(stack: &[String]) -> Option<ColorTarget> {
         if has("ln") {
             return Some(ColorTarget::Stroke);
         }
+        if has("gradFill") {
+            return has("gs").then_some(ColorTarget::GradientStop);
+        }
         if has("bgClr") {
             return None;
         }
@@ -1038,7 +1083,76 @@ fn color_target(stack: &[String]) -> Option<ColorTarget> {
     None
 }
 
+/// A gradient in the unit square of the shape's box; `place_paint` moves
+/// it onto the box once the anchor is resolved.
+fn gradient_paint(mut gradient: GradientBuilder) -> Option<Paint> {
+    if gradient.stops.is_empty() {
+        return None;
+    }
+    gradient
+        .stops
+        .sort_by(|left, right| left.offset.total_cmp(&right.offset));
+    if gradient.radial {
+        return Some(Paint::RadialGradient(Box::new(RadialGradient {
+            fx: 0.5,
+            fy: 0.5,
+            fr: 0.0,
+            cx: 0.5,
+            cy: 0.5,
+            radius: 0.5,
+            transform: IDENTITY,
+            stops: gradient.stops,
+        })));
+    }
+    let radians = gradient.angle.to_radians();
+    let (direction_x, direction_y) = (radians.cos(), radians.sin());
+    // The line runs through the centre and reaches the box's corners, as
+    // DrawingML's unscaled angle does on a square.
+    let half = (direction_x.abs() + direction_y.abs()) / 2.0;
+    Some(Paint::LinearGradient(Box::new(LinearGradient {
+        x1: 0.5 - direction_x * half,
+        y1: 0.5 - direction_y * half,
+        x2: 0.5 + direction_x * half,
+        y2: 0.5 + direction_y * half,
+        stops: gradient.stops,
+    })))
+}
+
+/// Move a paint made in the unit square onto the box at `x`, `y`.
+fn place_paint(paint: &Paint, x: f64, y: f64, width: f64, height: f64) -> Paint {
+    match paint {
+        Paint::LinearGradient(gradient) => Paint::LinearGradient(Box::new(LinearGradient {
+            x1: x + gradient.x1 * width,
+            y1: y + gradient.y1 * height,
+            x2: x + gradient.x2 * width,
+            y2: y + gradient.y2 * height,
+            stops: gradient.stops.clone(),
+        })),
+        Paint::RadialGradient(gradient) => Paint::RadialGradient(Box::new(RadialGradient {
+            fx: x + gradient.fx * width,
+            fy: y + gradient.fy * height,
+            fr: 0.0,
+            cx: x + gradient.cx * width,
+            cy: y + gradient.cy * height,
+            radius: gradient.radius * width.max(height),
+            transform: IDENTITY,
+            stops: gradient.stops.clone(),
+        })),
+        other => other.clone(),
+    }
+}
+
 fn commit_color(object: &mut ObjectBuilder, pending: PendingColor) {
+    if pending.target == ColorTarget::GradientStop {
+        if let Some(gradient) = object.gradient.as_mut() {
+            gradient.stops.push(GradientStop {
+                offset: gradient.offset.clamp(0.0, 1.0),
+                color: pending.color,
+                opacity: pending.opacity,
+            });
+        }
+        return;
+    }
     let paint = Paint::Solid {
         color: pending.color,
         opacity: pending.opacity,
@@ -1058,6 +1172,7 @@ fn commit_color(object: &mut ObjectBuilder, pending: PendingColor) {
             }
         }
         ColorTarget::StyleText => object.style_text = Some(paint),
+        ColorTarget::GradientStop => {}
     }
 }
 
@@ -1135,6 +1250,13 @@ fn handle_end(
                 && let Some(object) = object.as_mut()
             {
                 commit_color(object, pending);
+            }
+        }
+        "gradFill" if stack.last().is_some_and(|item| item == "spPr") => {
+            if let Some(object) = object.as_mut()
+                && let Some(gradient) = object.gradient.take()
+            {
+                object.fill = gradient_paint(gradient).or(object.fill.take());
             }
         }
         "p" if stack.last().is_some_and(|item| item == "txBody") => {
@@ -1311,6 +1433,16 @@ fn finish_object(
                 Some(Ok(picture)) => DrawingContent::Picture {
                     picture,
                     crop: finished.crop,
+                    outline: finished
+                        .stroke_paint
+                        .clone()
+                        .filter(|paint| *paint != Paint::None)
+                        .map(|paint| Stroke {
+                            paint,
+                            width: finished.stroke_width.unwrap_or(0.75),
+                            miter_limit: 10.0,
+                            ..Stroke::default()
+                        }),
                 },
                 Some(Err(warning)) => {
                     if !warning.is_empty() {
@@ -1790,7 +1922,11 @@ pub(super) fn render_object(
     let mut nodes = Vec::new();
     let [x, y, width, height] = rectangle;
     match &object.content {
-        DrawingContent::Picture { picture, crop } => {
+        DrawingContent::Picture {
+            picture,
+            crop,
+            outline,
+        } => {
             let mut geometry = rectangle;
             let mut clip_id = None;
             if let Some([left, top, right, bottom]) = *crop {
@@ -1842,6 +1978,22 @@ pub(super) fn render_object(
                     ..SourceMeta::default()
                 },
             });
+            if let Some(outline) = outline {
+                nodes.push(Node::Path {
+                    id: format!("{id}-outline"),
+                    d: rectangle_path(rectangle),
+                    fill_rule: "nonzero".into(),
+                    fill: Paint::None,
+                    stroke: outline.clone(),
+                    transform: flip,
+                    clip_id: None,
+                    meta: SourceMeta {
+                        kind: "drawing-picture-outline".into(),
+                        source_id: object.name.clone(),
+                        ..SourceMeta::default()
+                    },
+                });
+            }
         }
         DrawingContent::Placeholder(label) => {
             nodes.push(Node::Path {
@@ -1893,7 +2045,7 @@ pub(super) fn render_object(
                 id: id.into(),
                 d: shape_path(&shape.preset, x, y, width, height),
                 fill_rule: "nonzero".into(),
-                fill: shape.fill.clone(),
+                fill: place_paint(&shape.fill, x, y, width, height),
                 stroke: shape.stroke.clone(),
                 transform: flip,
                 clip_id: None,

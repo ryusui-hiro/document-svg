@@ -16,6 +16,11 @@ business_spec = importlib.util.spec_from_file_location(
 )
 business = importlib.util.module_from_spec(business_spec)
 business_spec.loader.exec_module(business)
+realistic_spec = importlib.util.spec_from_file_location(
+    'xlsx_realistic_fixture_generator', ROOT / 'scripts/generate-xlsx-realistic-fixture.py'
+)
+realistic = importlib.util.module_from_spec(realistic_spec)
+realistic_spec.loader.exec_module(realistic)
 
 
 class XlsxFixtureGenerationTests(unittest.TestCase):
@@ -61,6 +66,30 @@ class XlsxBusinessFixtureGenerationTests(unittest.TestCase):
         self.assertIn('cellComments="atEnd"', sheet)
         self.assertIn('<brk id="12"', sheet)
         self.assertIn('<c:crosses val="max"/>', package['xl/charts/chart2.xml'].decode())
+
+
+class XlsxRealisticFixtureGenerationTests(unittest.TestCase):
+    def test_realistic_fixture_is_reproduced_byte_for_byte(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / 'book.xlsx'
+            realistic.write(output)
+            fixture = (ROOT / 'tests/fixtures/xlsx_realistic.xlsx').read_bytes()
+            self.assertEqual(output.read_bytes(), fixture)
+        manifest = json.loads((ROOT / 'tests/fixtures/xlsx_realistic.provenance.json').read_text())
+        self.assertEqual(
+            manifest['sha256']['tests/fixtures/xlsx_realistic.xlsx'],
+            hashlib.sha256(fixture).hexdigest(),
+        )
+
+    def test_realistic_fixture_hides_two_sheets_and_uses_2007_data_bars(self):
+        package = realistic.build()
+        workbook = package['xl/workbook.xml'].decode()
+        self.assertIn('name="Lookup" sheetId="2" state="hidden"', workbook)
+        self.assertIn('name="Archive" sheetId="4" state="veryHidden"', workbook)
+        dashboard = package['xl/worksheets/sheet3.xml'].decode()
+        self.assertEqual(dashboard.count('type="dataBar"'), 2)
+        self.assertNotIn('x14:', dashboard)
+        self.assertIn('inlineStr', package['xl/worksheets/sheet6.xml'].decode())
 
 
 if __name__ == '__main__':

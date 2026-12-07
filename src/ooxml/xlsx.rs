@@ -8,7 +8,8 @@ use quick_xml::events::Event;
 use crate::convert::{ConvertOptions, PageConsumer};
 use crate::error::{Error, Result};
 use crate::ir::{
-    IDENTITY, Node, Page, Paint, SourceMeta, Stroke, TextAnchor, TextRun, TilingPatternDefinition,
+    GradientStop, IDENTITY, LinearGradient, Node, Page, Paint, SourceMeta, Stroke, TextAnchor,
+    TextRun, TilingPatternDefinition,
 };
 use crate::ooxml::chart::{ChartData, ChartSeries};
 use crate::ooxml::pptx::theme_colors;
@@ -22,6 +23,7 @@ use crate::ooxml::xlsx_page::{
     HeaderFooter, HeaderFooterFields, HeaderPicture, PageMargins, parse_header_footer,
     parse_header_pictures, render_header_footer,
 };
+use crate::ooxml::xlsx_rich::{RichRun, parse_rich_cells, parse_shared_rich_runs};
 use crate::ooxml::xlsx_sparkline::{SparklineGroup, parse_sparkline_groups, render_sparkline};
 use crate::ooxml::{
     Relationships, ZipPackage, attribute, color_from_hex, decode_xml_reference, local_name,
@@ -145,9 +147,15 @@ fn convert_package<R: Read + Seek>(
             options.max_pages
         )));
     }
-    let shared_strings = package
-        .read_optional("xl/sharedStrings.xml")?
-        .map(|xml| parse_shared_strings(&xml, options.max_xml_events))
+    let shared_strings_xml = package.read_optional("xl/sharedStrings.xml")?;
+    let shared_strings = shared_strings_xml
+        .as_deref()
+        .map(|xml| parse_shared_strings(xml, options.max_xml_events))
+        .transpose()?
+        .unwrap_or_default();
+    let rich_shared_strings = shared_strings_xml
+        .as_deref()
+        .map(|xml| parse_shared_rich_runs(xml, options.max_xml_events))
         .transpose()?
         .unwrap_or_default();
     let mut styles = package
@@ -193,6 +201,18 @@ fn convert_package<R: Read + Seek>(
             workbook.print_titles.get(name).copied().unwrap_or_default(),
             options.max_xml_events,
         )?;
+        if !rich_shared_strings.is_empty()
+            || xml
+                .windows(b"inlineStr".len())
+                .any(|window| window == b"inlineStr")
+        {
+            sheet.rich_text = parse_rich_cells(
+                &xml,
+                &rich_shared_strings,
+                parse_cell_reference,
+                options.max_xml_events,
+            )?;
+        }
         if xml
             .windows(b"sparklineGroup".len())
             .any(|window| window == b"sparklineGroup")
@@ -1330,6 +1350,9 @@ struct CellStyle {
     rotation: u16,
     /// `<alignment indent>`: each level is three spaces of the normal font.
     indent: u32,
+    /// `<alignment shrinkToFit>`: a line wider than the cell is drawn in a
+    /// smaller font, so it fits.
+    shrink_to_fit: bool,
 }
 
 /// `<alignment vertical>`. Excel's default is the bottom of the cell.
@@ -1353,6 +1376,7 @@ impl Default for CellStyle {
             vertical: VerticalAlignment::Bottom,
             rotation: 0,
             indent: 0,
+            shrink_to_fit: false,
         }
     }
 }
@@ -1526,7 +1550,67 @@ impl Styles {
         }
         format_number(value, format_code)
     }
+
+    /// The colour a number format's section gives its value, as `[Red]` in
+    /// `#,##0;[Red]-#,##0` does for negative numbers.
+    fn value_color(&self, raw: &str, style: &CellStyle) -> Option<String> {
+        let value = raw.parse::<f64>().ok()?;
+        let format_code = self
+            .custom_number_formats
+            .get(&style.number_format_id)
+            .map(String::as_str)
+            .or_else(|| builtin_number_format(style.number_format_id))?;
+        let sections = number_format_sections(format_code);
+        let section = if value < 0.0 && sections.len() >= 2 {
+            sections[1]
+        } else if value == 0.0 && sections.len() >= 3 {
+            sections[2]
+        } else {
+            sections[0]
+        };
+        format_section_color(section)
+    }
 }
+
+/// The first `[Colour]` of a number-format section: one of the eight names
+/// or `[ColorN]` from the default palette.
+fn format_section_color(section: &str) -> Option<String> {
+    let mut rest = section;
+    while let Some(open) = rest.find('[') {
+        let close = rest[open..].find(']')? + open;
+        let name = rest[open + 1..close].to_ascii_lowercase();
+        let color = match name.as_str() {
+            "black" => Some("#000000"),
+            "white" => Some("#FFFFFF"),
+            "red" => Some("#FF0000"),
+            "green" => Some("#00FF00"),
+            "blue" => Some("#0000FF"),
+            "yellow" => Some("#FFFF00"),
+            "magenta" => Some("#FF00FF"),
+            "cyan" => Some("#00FFFF"),
+            _ => name
+                .strip_prefix("color")
+                .and_then(|index| index.parse::<usize>().ok())
+                .and_then(|index| FORMAT_PALETTE.get(index.checked_sub(1)?).copied()),
+        };
+        if let Some(color) = color {
+            return Some(color.to_string());
+        }
+        rest = &rest[close + 1..];
+    }
+    None
+}
+
+/// Excel's default 56-colour palette, which `[Color1]` to `[Color56]` name.
+const FORMAT_PALETTE: [&str; 56] = [
+    "#000000", "#FFFFFF", "#FF0000", "#00FF00", "#0000FF", "#FFFF00", "#FF00FF", "#00FFFF",
+    "#800000", "#008000", "#000080", "#808000", "#800080", "#008080", "#C0C0C0", "#808080",
+    "#9999FF", "#993366", "#FFFFCC", "#CCFFFF", "#660066", "#FF8080", "#0066CC", "#CCCCFF",
+    "#000080", "#FF00FF", "#FFFF00", "#00FFFF", "#800080", "#800000", "#008080", "#0000FF",
+    "#00CCFF", "#CCFFFF", "#CCFFCC", "#FFFF99", "#99CCFF", "#FF99CC", "#CC99FF", "#FFCC99",
+    "#3366FF", "#33CCCC", "#99CC00", "#FFCC00", "#FF9900", "#FF6600", "#666699", "#969696",
+    "#003366", "#339966", "#003300", "#333300", "#993300", "#993366", "#333399", "#333333",
+];
 
 /// Splits a number format into its `;`-separated sections, ignoring any `;`
 /// inside quotes, brackets or after a backslash.
@@ -1714,8 +1798,10 @@ fn builtin_number_format(id: u32) -> Option<&'static str> {
         20 => Some("h:mm"),
         21 => Some("h:mm:ss"),
         22 => Some("m/d/yy h:mm"),
-        37 | 38 => Some("#,##0;(#,##0)"),
-        39 | 40 => Some("#,##0.00;(#,##0.00)"),
+        37 => Some("#,##0;(#,##0)"),
+        38 => Some("#,##0;[Red](#,##0)"),
+        39 => Some("#,##0.00;(#,##0.00)"),
+        40 => Some("#,##0.00;[Red](#,##0.00)"),
         45 => Some("mm:ss"),
         46 => Some("[h]:mm:ss"),
         47 => Some("mm:ss.0"),
@@ -2140,6 +2226,8 @@ fn style_event(
                     _ => VerticalAlignment::Bottom,
                 };
                 style.indent = parse_i64(attribute(start, b"indent"), 0).clamp(0, 250) as u32;
+                style.shrink_to_fit = attribute(start, b"shrinkToFit")
+                    .is_some_and(|value| value == "1" || value == "true");
             }
         }
         _ => {}
@@ -2216,6 +2304,7 @@ enum ConditionalRuleKind {
         color: String,
         minimum_length: f64,
         maximum_length: f64,
+        look: DataBarLook,
     },
     ContainsBlanks {
         invert: bool,
@@ -2240,6 +2329,49 @@ enum ConditionalRuleKind {
     Unsupported(String),
 }
 
+/// How a data bar is drawn. A rule with only the Excel 2007 `<dataBar>`
+/// draws gradient bars from the left edge, the shortest one at the
+/// minimum length, negative values included; Excel 2010's `x14:dataBar`,
+/// found through the rule's `x14:id`, can draw solid bars and put an axis
+/// at zero with negative bars running left of it.
+#[derive(Clone, Debug, PartialEq)]
+struct DataBarLook {
+    gradient: bool,
+    axis: bool,
+    negative_color: Option<String>,
+    axis_color: String,
+}
+
+impl Default for DataBarLook {
+    fn default() -> Self {
+        Self {
+            gradient: true,
+            axis: false,
+            negative_color: None,
+            axis_color: "#000000".into(),
+        }
+    }
+}
+
+/// `x14:dataBar`, keyed by the `id` of its `x14:cfRule`.
+#[derive(Clone, Debug)]
+struct ExtendedDataBar {
+    minimum_length: f64,
+    maximum_length: f64,
+    look: DataBarLook,
+}
+
+/// A data bar in one cell: where it starts and ends as shares of the
+/// cell's width, its colour, and the axis position if one is drawn.
+#[derive(Clone, Debug, PartialEq)]
+struct AppliedDataBar {
+    start: f64,
+    end: f64,
+    color: String,
+    gradient: bool,
+    axis: Option<(f64, String)>,
+}
+
 #[derive(Clone, Debug)]
 struct ConditionalThreshold {
     kind: String,
@@ -2253,7 +2385,7 @@ struct ConditionalThreshold {
 struct AppliedConditionalStyle {
     fill: Option<String>,
     font_color: Option<String>,
-    data_bar: Option<(f64, f64, String)>,
+    data_bar: Option<AppliedDataBar>,
     /// An icon-set icon: the set and the band, 0 being the lowest.
     icon: Option<(String, usize)>,
     hide_value: bool,
@@ -2305,6 +2437,8 @@ struct Sheet {
     header_footer: HeaderFooter,
     header_pictures: HashMap<String, HeaderPicture>,
     file_name: Option<String>,
+    /// Cells whose text has runs in more than one font, by (row, column).
+    rich_text: HashMap<(usize, usize), Vec<RichRun>>,
 }
 
 struct SheetGrid {
@@ -2403,6 +2537,7 @@ fn parse_sheet(
         header_footer: HeaderFooter::default(),
         header_pictures: HashMap::new(),
         file_name: None,
+        rich_text: HashMap::new(),
     };
     let mut current_cell = None::<Cell>;
     let mut capture = None::<String>;
@@ -3783,6 +3918,9 @@ struct ConditionalRuleBuilder {
     icon_set: String,
     show_value: bool,
     reverse: bool,
+    /// `x14:id` in the rule's extension list: the Excel 2010 definition
+    /// of the same data bar.
+    extension_id: String,
 }
 
 fn parse_conditional_rules(xml: &[u8], max_events: usize) -> Result<Vec<ConditionalRule>> {
@@ -3795,6 +3933,9 @@ fn parse_conditional_rules(xml: &[u8], max_events: usize) -> Result<Vec<Conditio
     let mut formula = String::new();
     let mut capture_formula = false;
     let mut output = Vec::new();
+    let mut extended_bars = HashMap::<String, ExtendedDataBar>::new();
+    let mut extended_rule = None::<(String, ExtendedDataBar)>;
+    let mut capture_id = false;
     let mut events = 0usize;
     loop {
         events += 1;
@@ -3804,6 +3945,23 @@ fn parse_conditional_rules(xml: &[u8], max_events: usize) -> Result<Vec<Conditio
             ));
         }
         match reader.read_event_into(&mut buffer)? {
+            Event::Start(start) if stack.iter().any(|item| item == "extLst") => {
+                let name = String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
+                extended_data_bar_event(&start, &name, &stack, &mut extended_rule);
+                capture_id = name == "id" && builder.is_some();
+                stack.push(name);
+            }
+            Event::Empty(start) if stack.iter().any(|item| item == "extLst") => {
+                let name = String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
+                extended_data_bar_event(&start, &name, &stack, &mut extended_rule);
+            }
+            Event::Text(text) if capture_id => {
+                if let Some(builder) = builder.as_mut() {
+                    builder
+                        .extension_id
+                        .push_str(decode_xlsx_text(&text, "conditional-format id")?.trim());
+                }
+            }
             Event::Start(start) => {
                 let name = String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
                 if !stack.iter().any(|item| item == "extLst") {
@@ -3843,6 +4001,13 @@ fn parse_conditional_rules(xml: &[u8], max_events: usize) -> Result<Vec<Conditio
                 )?);
             }
             Event::End(end) => {
+                capture_id = false;
+                if stack.iter().any(|item| item == "extLst")
+                    && local_name(end.name().as_ref()) == b"cfRule"
+                    && let Some((id, bar)) = extended_rule.take()
+                {
+                    extended_bars.insert(id, bar);
+                }
                 if !stack.iter().any(|item| item == "extLst") {
                     match local_name(end.name().as_ref()) {
                         b"formula" => {
@@ -3853,7 +4018,8 @@ fn parse_conditional_rules(xml: &[u8], max_events: usize) -> Result<Vec<Conditio
                         }
                         b"cfRule" => {
                             if let Some(builder) = builder.take() {
-                                output.push(finish_conditional_rule(builder, ranges.clone()));
+                                let id = builder.extension_id.clone();
+                                output.push((finish_conditional_rule(builder, ranges.clone()), id));
                             }
                         }
                         b"conditionalFormatting" => ranges.clear(),
@@ -3867,8 +4033,72 @@ fn parse_conditional_rules(xml: &[u8], max_events: usize) -> Result<Vec<Conditio
         }
         buffer.clear();
     }
+    for (rule, id) in &mut output {
+        if let ConditionalRuleKind::DataBar {
+            minimum_length,
+            maximum_length,
+            look,
+            ..
+        } = &mut rule.kind
+            && let Some(extended) = extended_bars.get(id.as_str())
+        {
+            *minimum_length = extended.minimum_length;
+            *maximum_length = extended.maximum_length;
+            *look = extended.look.clone();
+        }
+    }
+    let mut output = output.into_iter().map(|(rule, _)| rule).collect::<Vec<_>>();
     output.sort_by_key(|rule| rule.priority);
     Ok(output)
+}
+
+/// Read `x14:cfRule type="dataBar"` and its `x14:dataBar` in a worksheet's
+/// extension list.
+fn extended_data_bar_event(
+    start: &quick_xml::events::BytesStart<'_>,
+    name: &str,
+    stack: &[String],
+    rule: &mut Option<(String, ExtendedDataBar)>,
+) {
+    let color = || attribute(start, b"rgb").map(|rgb| argb_to_rgb(&rgb));
+    match name {
+        "cfRule" if stack.iter().any(|item| item == "conditionalFormatting") => {
+            *rule = (attribute(start, b"type").as_deref() == Some("dataBar")).then(|| {
+                (
+                    attribute(start, b"id").unwrap_or_default(),
+                    ExtendedDataBar {
+                        minimum_length: 0.1,
+                        maximum_length: 0.9,
+                        look: DataBarLook::default(),
+                    },
+                )
+            });
+        }
+        "dataBar" => {
+            if let Some((_, bar)) = rule.as_mut() {
+                bar.minimum_length =
+                    (parse_f64(attribute(start, b"minLength"), 10.0) / 100.0).clamp(0.0, 1.0);
+                bar.maximum_length =
+                    (parse_f64(attribute(start, b"maxLength"), 90.0) / 100.0).clamp(0.0, 1.0);
+                bar.look.gradient = attribute(start, b"gradient")
+                    .is_none_or(|value| value != "0" && value != "false");
+                bar.look.axis = attribute(start, b"axisPosition").as_deref() != Some("none");
+            }
+        }
+        "negativeFillColor" => {
+            if let Some((_, bar)) = rule.as_mut() {
+                bar.look.negative_color = color();
+            }
+        }
+        "axisColor" => {
+            if let Some((_, bar)) = rule.as_mut()
+                && let Some(value) = color()
+            {
+                bar.look.axis_color = value;
+            }
+        }
+        _ => {}
+    }
 }
 
 fn parse_manual_page_breaks(xml: &[u8], max_events: usize) -> Result<(Vec<usize>, Vec<usize>)> {
@@ -4105,6 +4335,7 @@ fn finish_conditional_rule(
             color: builder.colors[0].clone(),
             minimum_length: builder.minimum_length.clamp(0.0, 1.0),
             maximum_length: builder.maximum_length.clamp(0.0, 1.0),
+            look: DataBarLook::default(),
         },
         "containsBlanks" => ConditionalRuleKind::ContainsBlanks {
             invert: false,
@@ -4267,6 +4498,7 @@ fn applied_conditional_style(
                 color,
                 minimum_length,
                 maximum_length,
+                look,
             } => {
                 if let (Some(value), Some((minimum, maximum))) = (numeric_value, bounds[index]) {
                     let lower =
@@ -4279,7 +4511,12 @@ fn applied_conditional_style(
                     } else {
                         ((value - lower) / (upper - lower)).clamp(0.0, 1.0)
                     };
-                    let (zero_position, value_position) = if lower < 0.0 && upper > 0.0 {
+                    let (zero_position, value_position) = if !look.axis {
+                        (
+                            0.0,
+                            minimum_length + value_position * (maximum_length - minimum_length),
+                        )
+                    } else if lower < 0.0 && upper > 0.0 {
                         ((-lower / (upper - lower)).clamp(0.0, 1.0), value_position)
                     } else if upper <= 0.0 {
                         (
@@ -4293,7 +4530,19 @@ fn applied_conditional_style(
                             minimum_length + value_position * (maximum_length - minimum_length),
                         )
                     };
-                    applied.data_bar = Some((zero_position, value_position, color.clone()));
+                    let negative = look.axis && value < 0.0;
+                    applied.data_bar = Some(AppliedDataBar {
+                        start: zero_position,
+                        end: value_position,
+                        color: look
+                            .negative_color
+                            .clone()
+                            .filter(|_| negative)
+                            .unwrap_or_else(|| color.clone()),
+                        gradient: look.gradient,
+                        axis: (look.axis && lower < 0.0 && upper > 0.0)
+                            .then(|| (zero_position, look.axis_color.clone())),
+                    });
                     true
                 } else {
                     false
@@ -5017,23 +5266,74 @@ impl Sheet {
                     "cell",
                 ));
             }
-            if let Some((start, end, color)) = &conditional.data_bar {
-                let start_x = x + 1.0 + (cell_width - 2.0) * start.clamp(0.0, 1.0);
-                let end_x = x + 1.0 + (cell_width - 2.0) * end.clamp(0.0, 1.0);
+            if let Some(bar) = &conditional.data_bar {
+                let start_x = x + 1.0 + (cell_width - 2.0) * bar.start.clamp(0.0, 1.0);
+                let end_x = x + 1.0 + (cell_width - 2.0) * bar.end.clamp(0.0, 1.0);
                 if (end_x - start_x).abs() > 0.1 {
+                    // A gradient bar fades from its colour at the base to
+                    // white at its tip, as Excel draws it.
+                    let paint = if bar.gradient {
+                        Paint::LinearGradient(Box::new(LinearGradient {
+                            x1: start_x,
+                            y1: 0.0,
+                            x2: end_x,
+                            y2: 0.0,
+                            stops: vec![
+                                GradientStop {
+                                    offset: 0.0,
+                                    color: bar.color.clone(),
+                                    opacity: 1.0,
+                                },
+                                GradientStop {
+                                    offset: 1.0,
+                                    color: "#FFFFFF".into(),
+                                    opacity: 1.0,
+                                },
+                            ],
+                        }))
+                    } else {
+                        Paint::Solid {
+                            color: bar.color.clone(),
+                            opacity: 0.65,
+                        }
+                    };
                     page.nodes.push(rect_node(
                         format!("cell-data-bar-{row}-{column}"),
                         start_x.min(end_x),
                         y + 2.0,
                         (end_x - start_x).abs(),
                         (cell_height - 4.0).max(1.0),
-                        Paint::Solid {
-                            color: color.clone(),
-                            opacity: 0.65,
-                        },
+                        paint,
                         Stroke::default(),
                         "conditional-data-bar",
                     ));
+                }
+                if let Some((position, color)) = &bar.axis {
+                    let axis_x = x + 1.0 + (cell_width - 2.0) * position.clamp(0.0, 1.0);
+                    page.nodes.push(Node::Path {
+                        id: format!("cell-data-bar-axis-{row}-{column}"),
+                        d: format!(
+                            "M {} {} V {}",
+                            fmt(axis_x),
+                            fmt(y + 1.0),
+                            fmt(y + cell_height - 1.0)
+                        ),
+                        fill_rule: "nonzero".into(),
+                        fill: Paint::None,
+                        stroke: Stroke {
+                            paint: Paint::solid(color.clone()),
+                            width: 0.5,
+                            dash_array: vec![1.0, 1.0],
+                            miter_limit: 10.0,
+                            ..Stroke::default()
+                        },
+                        transform: IDENTITY,
+                        clip_id: None,
+                        meta: SourceMeta {
+                            kind: "conditional-data-bar-axis".into(),
+                            ..SourceMeta::default()
+                        },
+                    });
                 }
             }
             append_borders(
@@ -5107,14 +5407,25 @@ impl Sheet {
                 ));
             }
             if !cell.value.is_empty() && !conditional.hide_value {
-                let font = styles.font(style.font_id);
+                let mut font = styles.font(style.font_id).clone();
+                let value_color = styles.value_color(&cell.raw_value, style);
+                let cell_font_size = font.size;
+                let indent = f64::from(style.indent) * indent_step;
+                if style.shrink_to_fit && !style.wrap_text && style.rotation == 0 {
+                    let available = cell_width - 6.0 - indent - icon_width;
+                    let needed = text_width(&cell.value, font.size);
+                    if needed > available && available > 0.0 {
+                        font.size = (font.size * available / needed).max(1.0);
+                    }
+                }
+                // Shrinking to fit scales a rich run's own size the same way.
+                let font_scale = font.size / cell_font_size;
                 let numeric = cell.raw_value.parse::<f64>().is_ok();
                 let anchor = if style.horizontal == TextAnchor::Start && numeric {
                     TextAnchor::End
                 } else {
                     style.horizontal
                 };
-                let indent = f64::from(style.indent) * indent_step;
                 let text_x = match anchor {
                     TextAnchor::Start => x + 3.0 + indent + icon_width,
                     TextAnchor::Middle => x + cell_width / 2.0,
@@ -5160,6 +5471,7 @@ impl Sheet {
                 // centred. Numbers, wrapped text and merged cells stay inside.
                 let (clip_left, clip_right) = if numeric
                     || style.wrap_text
+                    || style.shrink_to_fit
                     || merge.is_some()
                     || style.rotation != 0
                 {
@@ -5266,6 +5578,48 @@ impl Sheet {
                 for (line_index, (line, (line_x, line_y, line_anchor, line_transform))) in
                     lines.iter().zip(placements).enumerate()
                 {
+                    let cell_color = value_color
+                        .as_deref()
+                        .or(conditional.font_color.as_deref())
+                        .unwrap_or(&font.color);
+                    // A one-line rich-text cell keeps each run's font; the
+                    // cell's font fills in what a run leaves unset.
+                    let rich = self.rich_text.get(&(*row, *column)).filter(|runs| {
+                        lines.len() == 1
+                            && angle.is_none()
+                            && !stacked
+                            && runs.iter().map(|run| run.text.as_str()).collect::<String>() == *line
+                    });
+                    let runs = match rich {
+                        Some(runs) => runs
+                            .iter()
+                            .map(|run| TextRun {
+                                text: run.text.clone(),
+                                font_family: run
+                                    .family
+                                    .clone()
+                                    .unwrap_or_else(|| font.family.clone()),
+                                font_size: run.size.map_or(font.size, |size| size * font_scale),
+                                bold: run.bold.unwrap_or(font.bold),
+                                italic: run.italic.unwrap_or(font.italic),
+                                fill: Paint::solid(run.color.as_deref().unwrap_or(cell_color)),
+                                baseline_shift: 0.0,
+                                glyph_x_offsets: Vec::new(),
+                                target_advance: None,
+                            })
+                            .collect(),
+                        None => vec![TextRun {
+                            text: line.clone(),
+                            font_family: font.family.clone(),
+                            font_size: font.size,
+                            bold: font.bold,
+                            italic: font.italic,
+                            fill: Paint::solid(cell_color),
+                            baseline_shift: 0.0,
+                            glyph_x_offsets: Vec::new(),
+                            target_advance: None,
+                        }],
+                    };
                     let text = Node::Text {
                         id: if line_index == 0 {
                             format!("cell-text-{row}-{column}")
@@ -5274,19 +5628,7 @@ impl Sheet {
                         },
                         x: line_x,
                         y: line_y,
-                        runs: vec![TextRun {
-                            text: line.clone(),
-                            font_family: font.family.clone(),
-                            font_size: font.size,
-                            bold: font.bold,
-                            italic: font.italic,
-                            fill: Paint::solid(
-                                conditional.font_color.as_deref().unwrap_or(&font.color),
-                            ),
-                            baseline_shift: 0.0,
-                            glyph_x_offsets: Vec::new(),
-                            target_advance: None,
-                        }],
+                        runs,
                         anchor: line_anchor,
                         transform: line_transform,
                         opacity: 1.0,

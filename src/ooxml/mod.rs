@@ -9,6 +9,7 @@ mod xlsx_comments;
 mod xlsx_drawing;
 mod xlsx_icons;
 mod xlsx_page;
+mod xlsx_rich;
 mod xlsx_sparkline;
 mod xml;
 
