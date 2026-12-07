@@ -2,13 +2,16 @@
 
 document-svg turns documents, diagrams, drawings and images into SVG, one file per page, on your own machine. You can call it from a terminal, from Python, from Node.js, from Rust, inside a browser, from a CI job or from an AI assistant. This documentation shows how to install it for each of those, how to do common jobs with it, and how it works, so that you can tell what to expect from a conversion.
 
-If you have never used it, read [Installation](installation.md) and then the [Quickstart](quickstart.md). Both take about five minutes.
+New here? [Features at a glance](capabilities.md) shows in one page what goes in and what comes out. Then read [Installation](installation.md) and the [Quickstart](quickstart.md); both take about five minutes.
 
 :::cards
+- [Features at a glance](capabilities.md): Every kind of file it reads, what comes out, the way back to Office and CAD, and what it does not do.
 - [Installation](installation.md): Install the command, the Python package, the npm package or the Rust crate, check it, and build from source.
 - [Quickstart](quickstart.md): Convert your first file, read the report, and show the pages in a web page.
 - [How-to guides](cli.md): Practical guides for one job each: batch conversion, web apps, notebooks, CI, images, AI prompts.
 - [Concepts](concepts.md): What happens during a conversion, what the warnings mean, and what document-svg does not promise.
+- [Reading conversion reports](reports.md): Every field of `conversion.json`, what warnings mean, and how to act on them in code.
+- [Inside document-svg](internals.md): For contributors: the pipeline, the page model, the repository map, and how to add a format.
 - [Reference](https://ryusui-hiro.github.io/document-svg/reference.html): Every function, option, default and error, for the command, Node.js, Python and Rust.
 - [Supported formats](https://ryusui-hiro.github.io/document-svg/formats.html): More than 260 input formats, with how faithfully each one is drawn.
 :::
@@ -24,6 +27,8 @@ If you have never used it, read [Installation](installation.md) and then the [Qu
 | Preview the documents changed by a pull request | [CI and GitHub Actions](ci.md) |
 | Turn a picture, a scan or an AI-generated image into smooth outlines | [Images to SVG](images.md) |
 | Give an AI model documents and diagrams as text it can read and imitate | [SVG for AI prompts](ai.md) |
+| Decide in code which pages a person should check | [Reading conversion reports](reports.md) |
+| Fix a reader or add a new format | [Inside document-svg](internals.md) |
 
 ## Which package do I need? {#packages}
 

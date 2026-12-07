@@ -1,6 +1,6 @@
 // Behaviour for the static pages written by scripts/build-site.py.
 // Every page already contains its full content; this only adds the format
-// search, the code tabs, the sidebar, and redirects for older links.
+// search, the code tabs, the sidebar, copy buttons, and redirects for older links.
 (function () {
   "use strict";
 
@@ -116,5 +116,27 @@
     reverse.addEventListener("change", filter);
     tools.hidden = false;
     filter();
+  }
+
+  // --- copy buttons on guide code blocks ---------------------------------------
+
+  var COPY_LABELS = { en: ["Copy", "Copied"], ja: ["コピー", "コピーしました"], zh: ["复制", "已复制"] };
+  var copyLabels = COPY_LABELS[document.body.getAttribute("data-lang")] || COPY_LABELS.en;
+  if (navigator.clipboard) {
+    document.querySelectorAll(".code-block").forEach(function (block) {
+      var code = block.querySelector("code");
+      if (!code) return;
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = "copy-code";
+      button.textContent = copyLabels[0];
+      button.addEventListener("click", function () {
+        navigator.clipboard.writeText(code.textContent).then(function () {
+          button.textContent = copyLabels[1];
+          setTimeout(function () { button.textContent = copyLabels[0]; }, 1500);
+        });
+      });
+      block.appendChild(button);
+    });
   }
 })();

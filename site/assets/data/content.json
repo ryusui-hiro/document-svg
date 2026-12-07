@@ -197,6 +197,11 @@
           "description": "Start with installation and the quickstart, then pick the guide for your job.",
           "items": [
             {
+              "href": "capabilities.html",
+              "title": "Features at a glance",
+              "description": "Every kind of file it reads, what comes out, and what it does not do."
+            },
+            {
               "href": "installation.html",
               "title": "Installation",
               "description": "The command, Python, Node.js and Rust: install, check, build from source, work offline."
@@ -215,6 +220,11 @@
               "href": "concepts.html",
               "title": "Concepts",
               "description": "What a conversion keeps, what it approximates, and the safety model."
+            },
+            {
+              "href": "internals.html",
+              "title": "For contributors",
+              "description": "The pipeline, the page model, the repository map and how to add a format."
             },
             {
               "href": "reference.html",
@@ -1974,6 +1984,11 @@
           "description": "インストールとクイックスタートから始めて、やりたいことに合うガイドを選んでください。",
           "items": [
             {
+              "href": "capabilities.html",
+              "title": "機能の一覧",
+              "description": "読めるファイルの種類、出てくるもの、できないことを1ページで。"
+            },
+            {
               "href": "installation.html",
               "title": "インストール",
               "description": "コマンド、Python、Node.js、Rust の入れ方、確かめ方、ソースからのビルド、オフラインでの使い方。"
@@ -1992,6 +2007,11 @@
               "href": "concepts.html",
               "title": "しくみ",
               "description": "変換で残るもの、近似になるもの、安全のための考え方。"
+            },
+            {
+              "href": "internals.html",
+              "title": "開発に参加する",
+              "description": "変換の流れ、ページのデータ構造、リポジトリの地図、形式の追加方法。"
             },
             {
               "href": "reference.html",
@@ -3751,6 +3771,11 @@
           "description": "从安装和快速上手开始，再选择适合你任务的指南。",
           "items": [
             {
+              "href": "capabilities.html",
+              "title": "功能一览",
+              "description": "能读取哪些文件、输出什么、不做什么，一页看完。"
+            },
+            {
               "href": "installation.html",
               "title": "安装",
               "description": "命令行、Python、Node.js 和 Rust：安装、检查、从源码构建、离线使用。"
@@ -3769,6 +3794,11 @@
               "href": "concepts.html",
               "title": "原理",
               "description": "转换保留什么、近似处理什么，以及安全模型。"
+            },
+            {
+              "href": "internals.html",
+              "title": "参与开发",
+              "description": "转换流程、页面数据模型、仓库结构，以及如何添加格式。"
             },
             {
               "href": "reference.html",

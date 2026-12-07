@@ -852,3 +852,40 @@ footer {
   .hero-split { grid-template-columns: minmax(0, 1fr); gap: 1.6rem; }
   .fewshot { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* --- guide footer and code copy --- */
+.guide-pager {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+  margin-top: 2.5rem;
+}
+.guide-pager a {
+  display: block;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.8rem 1rem;
+  transition: border-color 0.15s;
+}
+.guide-pager a:hover { border-color: var(--accent); }
+.guide-pager span { display: block; font-size: 0.8rem; color: var(--fg-muted); }
+.guide-pager b { color: var(--accent); }
+.guide-pager .pager-next { text-align: right; }
+.code-block .copy-code {
+  position: absolute;
+  top: 0.3rem;
+  right: 4.2rem;
+  font: inherit;
+  font-size: 0.72rem;
+  padding: 0.15rem 0.55rem;
+  border-radius: 6px;
+  border: 1px solid #3a4150;
+  background: transparent;
+  color: #c9cfdb;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.code-block:hover .copy-code, .code-block .copy-code:focus { opacity: 1; }
+@media (hover: none) { .code-block .copy-code { opacity: 1; } }
+

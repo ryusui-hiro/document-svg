@@ -611,25 +611,35 @@ GUIDE_DIR = ROOT / "docs/guide"
 GUIDE_LANG_DIRS = {"en": "en", "ja": "ja", "zh": "zh"}
 # (group key, [(markdown name, site file name), ...]) in sidebar order.
 GUIDE_GROUPS = [
-    ("start", [("index", "docs.html"), ("installation", "installation.html"), ("quickstart", "quickstart.html")]),
+    ("start", [("index", "docs.html"), ("capabilities", "capabilities.html"), ("installation", "installation.html"),
+               ("quickstart", "quickstart.html")]),
     ("guides", [("cli", "guide-cli.html"), ("python", "guide-python.html"), ("node", "guide-node.html"),
                 ("rust", "guide-rust.html"), ("web", "guide-web.html"), ("images", "guide-images.html"),
                 ("ai", "guide-ai.html"), ("ci", "guide-ci.html")]),
-    ("concepts", [("concepts", "concepts.html")]),
+    ("concepts", [("concepts", "concepts.html"), ("reports", "reports.html")]),
+    ("develop", [("internals", "internals.html")]),
 ]
 GUIDE_FILES = {name: filename for _, pages in GUIDE_GROUPS for name, filename in pages}
 # Pages generated from content.json that the guide sidebar also lists.
 GUIDE_REFERENCE_LINKS = ["reference", "formats", "safety", "ai"]
 GUIDE_GROUP_LABELS = {
-    "en": {"start": "Get started", "guides": "How-to guides", "concepts": "Concepts", "reference": "Reference"},
-    "ja": {"start": "はじめに", "guides": "使い方ガイド", "concepts": "しくみ", "reference": "リファレンス"},
-    "zh": {"start": "入门", "guides": "使用指南", "concepts": "原理", "reference": "参考"},
+    "en": {"start": "Get started", "guides": "How-to guides", "concepts": "Concepts", "develop": "Contributing",
+           "reference": "Reference"},
+    "ja": {"start": "はじめに", "guides": "使い方ガイド", "concepts": "しくみ", "develop": "開発に参加する", "reference": "リファレンス"},
+    "zh": {"start": "入门", "guides": "使用指南", "concepts": "原理", "develop": "参与开发", "reference": "参考"},
 }
+GUIDE_PAGER_LABEL = {"en": ("Previous", "Next"), "ja": ("前へ", "次へ"), "zh": ("上一页", "下一页")}
 GUIDE_EDIT_LABEL = {"en": "Edit this page on GitHub", "ja": "このページを GitHub で直す", "zh": "在 GitHub 上编辑此页"}
 
 
 def guide_source(lang, name):
     return GUIDE_DIR / GUIDE_LANG_DIRS[lang] / f"{name}.md"
+
+
+def guide_title(lang, name):
+    md = Markdown(guide_source(guide_lang(lang, name), name).read_text(encoding="utf-8"), lambda h: h)
+    md.render()
+    return md.title
 
 
 def guide_lang(lang, name):
@@ -847,8 +857,25 @@ class GuidePage(Page):
         return (f'<details class="sidenav guide-nav" open><summary>{e(toc)}</summary>'
                 f'<nav aria-label="{e(toc)}">{"".join(groups)}</nav></details>')
 
+    def pager(self):
+        """Links to the guides before and after this one, in sidebar order."""
+        order = [(name, filename) for _, pages in GUIDE_GROUPS for name, filename in pages]
+        index = [filename for _, filename in order].index(self.filename)
+        labels = GUIDE_PAGER_LABEL[self.lang]
+        cells = []
+        for step, label, cls in ((-1, labels[0], "prev"), (1, labels[1], "next")):
+            j = index + step
+            if 0 <= j < len(order):
+                name, filename = order[j]
+                cells.append(f'<a class="pager-{cls} plain" href="{filename}"><span>{e(label)}</span>'
+                             f'<b>{e(guide_title(self.lang, name))}</b></a>')
+            else:
+                cells.append("<span></span>")
+        return f'<nav class="guide-pager" aria-label="{e(labels[0])} / {e(labels[1])}">{"".join(cells)}</nav>'
+
     def render_main(self):
-        edit = (f'<p class="guide-edit">{self.link(REPO + "/blob/main/" + self.source_path, GUIDE_EDIT_LABEL[self.lang])}</p>')
+        edit = (f'{self.pager()}'
+                f'<p class="guide-edit">{self.link(REPO + "/blob/main/" + self.source_path, GUIDE_EDIT_LABEL[self.lang])}</p>')
         lang_attr = f' lang="{HREFLANG[self.source_lang]}"' if self.source_lang != self.lang else ""
         return (f'<main id="main" class="wrap page-grid">{self.guide_nav()}'
                 f'<article class="page-body guide"{lang_attr}><h1>{e(self.md.title)}</h1>{self.body}{edit}</article></main>')
