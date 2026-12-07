@@ -269,7 +269,7 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 | 素の`mxGraphModel`文書 | 対応。`mxGraphModel`を含まないXMLは入力エラーとして拒否 |
 | `object` / `UserObject`ラッパー | id、labelを内側の`mxCell`へ適用 |
 | mxStyle文字列 | `;`区切りのkey=valueと先頭のshape名を解析。keyは大文字小文字を無視 |
-| 基本図形・フローチャート図形 | rectangle（rounded含む）、ellipse、doubleEllipse、rhombus、triangle、hexagon、parallelogram、trapezoid、step、process、cylinder、cloud、document、multiDocument、note、card、internalStorage、cube、tape、actor、or、xor、dataStorage、delay、display、manualInput、offPageConnector、loopLimit、collate、extract、merge、cross、singleArrow、doubleArrow、swimlane、text、line、callout、message、umlLifeline、umlFrameに対応 |
+| 基本図形・フローチャート図形 | rectangle（rounded含む）、ext（`double=1`の二重枠）、ellipse、doubleEllipse、rhombus、triangle、hexagon、parallelogram、trapezoid、step、process、cylinder、cloud、document、multiDocument、note、card、internalStorage、cube、tape、actor、or、xor、dataStorage、delay、display、manualInput、offPageConnector、loopLimit、collate、extract、merge、cross、singleArrow、doubleArrow、swimlane、text、line、callout、message、umlLifeline、umlFrameに対応 |
 | コンテナ系 | `group`は子要素の位置だけを決め、自身は描画しません。`waypoint`はdraw.ioと同じく線の色の小さな点だけを描きます（直径は`size`、既定6）。`partialRectangle`は塗りと、`top`/`right`/`bottom`/`left`で有効な辺だけを描きます。`table`／`tableRow`は矩形として描きます |
 | `=`を含まないスタイル語 | mxGraphと同じく、名前付きスタイルとして解決できるものだけをshapeとして扱い、解決できない語は無視します（`shape=`で明示された未対応shapeだけ警告します） |
 | ライブラリ接頭辞のない`shape=`名 | drawioが登録している綴りのときだけ、その図形を描きます。大文字小文字も区別します。登録のない名前はdrawioと同じく四角形で描き、警告を出します。たとえば`terminator`・`pie`のようなflowchart図形の短縮名や、`umllifeline`のような小文字の綴りが該当します |

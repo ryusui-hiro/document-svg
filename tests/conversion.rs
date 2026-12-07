@@ -11424,6 +11424,42 @@ fn draws_drawio_radial_gradients_and_fixed_dashes() {
     assert!(tag("scaled").contains(r#"stroke-dasharray="9 9""#), "{svg}");
 }
 
+/// `shape=ext;double=1` is a box inside a box, two units in, both filled and
+/// outlined; a rounded one takes its corner from its own, smaller size.
+#[test]
+fn draws_drawio_double_extended_boxes() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("double.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Double"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="square" style="shape=ext;double=1;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="120" height="80" as="geometry"/></mxCell>
+<mxCell id="round" style="shape=ext;double=1;rounded=1;html=1;" vertex="1" parent="1"><mxGeometry x="200" y="0" width="120" height="80" as="geometry"/></mxCell>
+<mxCell id="single" style="shape=ext;html=1;" vertex="1" parent="1"><mxGeometry x="400" y="0" width="120" height="80" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let tag = |id: &str| {
+        let start = svg.find(&format!("id=\"drawio-{id}\"")).unwrap();
+        svg[start..start + svg[start..].find('>').unwrap()].to_owned()
+    };
+    let inner = tag("square-inner");
+    assert!(
+        inner.contains(r#"d="M 2 2 H 118 V 78 H 2 Z""#),
+        "{inner}"
+    );
+    assert!(
+        inner.contains(r##"fill="#DAE8FC""##) && inner.contains(r##"stroke="#6C8EBF""##),
+        "{inner}"
+    );
+    assert!(tag("round-inner").contains("A 11.4 11.4"), "{svg}");
+    assert!(!svg.contains("drawio-single-inner"), "{svg}");
+}
+
 /// A browser writes colours back into an html label as `rgb(…)`, and a style
 /// may hold one too: both are read, and a fully transparent `rgba` is no paint.
 #[test]

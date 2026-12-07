@@ -1929,6 +1929,8 @@ fn draw_vertex(
     } else {
         look.fill.clone()
     };
+    let double_ext =
+        style.get("shape") == Some("ext") && style.flag("double") && !paths.outline.is_empty();
     if !paths.outline.is_empty() {
         nodes.push(Node::Path {
             id: format!("drawio-{}", cell.id),
@@ -1944,6 +1946,31 @@ fn draw_vertex(
             clip_id: None,
             meta: meta.clone(),
         });
+    }
+    // `shape=ext;double=1` draws a second box inside the first, `max(2,
+    // strokeWidth + 1)` in, filled and outlined like the outer one.
+    if double_ext {
+        let inset = (style.number("strokewidth", 1.0).max(0.0) + 1.0).max(2.0);
+        let inner = Rect {
+            x: drawing.x + inset,
+            y: drawing.y + inset,
+            width: drawing.width - 2.0 * inset,
+            height: drawing.height - 2.0 * inset,
+        };
+        if inner.width > 0.0 && inner.height > 0.0 {
+            let inner_paths = shape_paths(name, inner, style)
+                .unwrap_or_else(|| Paths::new(rectangle_path(inner)));
+            nodes.push(Node::Path {
+                id: format!("drawio-{}-inner", cell.id),
+                d: inner_paths.outline,
+                fill_rule: "nonzero".into(),
+                fill: outline_fill.clone(),
+                stroke: look.stroke.clone(),
+                transform,
+                clip_id: None,
+                meta: meta.clone(),
+            });
+        }
     }
     // A waypoint is a dot in its stroke colour, `size` across and growing with
     // the stroke width, however large its box.
