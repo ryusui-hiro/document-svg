@@ -11424,6 +11424,33 @@ fn draws_drawio_radial_gradients_and_fixed_dashes() {
     assert!(tag("scaled").contains(r#"stroke-dasharray="9 9""#), "{svg}");
 }
 
+/// A browser writes colours back into an html label as `rgb(…)`, and a style
+/// may hold one too: both are read, and a fully transparent `rgba` is no paint.
+#[test]
+fn reads_rgb_colours_in_drawio_styles_and_html_labels() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("rgb.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Rgb"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="span" value="&lt;span style=&quot;color: rgb(185, 28, 28);&quot;&gt;Urgent&lt;/span&gt;" style="html=1;fillColor=rgba(0, 0, 255, 0.5);strokeColor=rgba(0,0,0,0);" vertex="1" parent="1"><mxGeometry x="0" y="0" width="160" height="40" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(
+        svg.contains(r##"fill="#B91C1C" fill-opacity="1">Urgent"##),
+        "{svg}"
+    );
+    let start = svg.find(r#"id="drawio-span""#).unwrap();
+    let shape = &svg[start..start + svg[start..].find('>').unwrap()];
+    assert!(shape.contains(r##"fill="#0000FF""##), "{shape}");
+    assert!(shape.contains(r#"stroke="none""#), "{shape}");
+}
+
 /// An html label's character references are read as a browser reads them:
 /// named references decode, a numeric reference or a Latin-1 name still
 /// decodes without its semicolon, and any other name without one stays text.

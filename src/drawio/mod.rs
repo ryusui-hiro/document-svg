@@ -892,6 +892,45 @@ fn parse_color(value: &str) -> Option<String> {
     if (hex.len() == 3 || hex.len() == 6) && hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Some(format!("#{}", hex.to_ascii_uppercase()));
     }
+    // `rgb(185, 28, 28)` is how a browser writes a colour back into an html
+    // label's inline style; `rgba` keeps its colour and drops its alpha unless
+    // the alpha hides it.
+    let lower = value.to_ascii_lowercase();
+    if let Some(body) = lower
+        .strip_prefix("rgba(")
+        .or_else(|| lower.strip_prefix("rgb("))
+        .and_then(|rest| rest.strip_suffix(')'))
+    {
+        let parts: Vec<&str> = body
+            .split([',', ' ', '/'])
+            .filter(|part| !part.is_empty())
+            .collect();
+        if parts.len() == 3 || parts.len() == 4 {
+            let channel = |part: &str| -> Option<u8> {
+                let number = match part.strip_suffix('%') {
+                    Some(percent) => percent.parse::<f64>().ok()? * 2.55,
+                    None => part.parse::<f64>().ok()?,
+                };
+                Some(number.round().clamp(0.0, 255.0) as u8)
+            };
+            if parts.get(3).is_some_and(|alpha| {
+                alpha
+                    .strip_suffix('%')
+                    .map_or(alpha.parse::<f64>().ok(), |percent| {
+                        percent.parse::<f64>().ok().map(|p| p / 100.0)
+                    })
+                    == Some(0.0)
+            }) {
+                return None;
+            }
+            if let (Some(r), Some(g), Some(b)) =
+                (channel(parts[0]), channel(parts[1]), channel(parts[2]))
+            {
+                return Some(format!("#{r:02X}{g:02X}{b:02X}"));
+            }
+        }
+        return None;
+    }
     // Named CSS colours occur in hand-written styles; pass through the ones
     // that are safe identifiers and let anything else fall back to the default.
     if value.bytes().all(|byte| byte.is_ascii_alphabetic()) && value.len() <= 24 {
