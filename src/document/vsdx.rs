@@ -22,12 +22,13 @@ use crate::ir::{
 };
 use crate::ooxml::{
     Relationships, ZipPackage, attribute, decode_xml_reference, local_name, sniff_image_mime,
-    text_advance_factor,
 };
 
 mod geometry;
+mod text;
 
 use geometry::{GeometryNotes, GeometryRow, GeometrySection, SectionPath, section_paths};
+use text::{PARAGRAPH_PREFIX, TextMark, row_prefix};
 
 const MAX_VSDX_PART_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_VSDX_TOTAL_XML_BYTES: u64 = 512 * 1024 * 1024;
@@ -68,6 +69,9 @@ pub(crate) struct VisioShape {
     character_cells: HashMap<String, String>,
     geometry: Vec<GeometrySection>,
     text: String,
+    /// Where the text switches to another Character or Paragraph row, as
+    /// byte offsets into `text`.
+    text_marks: Vec<(usize, TextMark)>,
     has_text: bool,
     children: Vec<VisioShape>,
     foreign: Option<ForeignImage>,
@@ -1041,6 +1045,11 @@ struct ShapeParser {
     /// cells are stored under; `None` past the rows Visio uses.
     gradient_row: Option<String>,
     gradient_rows: usize,
+    /// The key prefix of the Character and Paragraph row being read: empty
+    /// for row 0, `"2."` and `"Para.2."` for row 2.
+    char_row: String,
+    para_row: String,
+    text_rows: usize,
     /// `Shape`, or `StyleSheet` when reading a document's style sheets.
     shape_element: &'static str,
 }
@@ -1057,6 +1066,7 @@ struct PendingCell {
 enum CellTarget {
     Shape,
     Character,
+    Paragraph,
     Section,
     Row,
     Page,
@@ -1144,7 +1154,7 @@ impl ShapeParser {
             return Some(CellTarget::Character);
         }
         if self.in_para && parent == "Para" {
-            return Some(CellTarget::Shape);
+            return Some(CellTarget::Paragraph);
         }
         if !self.open.is_empty()
             && grandparent == Some(self.shape_element)
@@ -1204,7 +1214,18 @@ impl ShapeParser {
             }
             CellTarget::Character => {
                 if let Some(shape) = self.open.last_mut() {
-                    shape.character_cells.entry(name).or_insert(value);
+                    shape
+                        .character_cells
+                        .entry(format!("{}{name}", self.char_row))
+                        .or_insert(value);
+                }
+            }
+            CellTarget::Paragraph => {
+                if let Some(shape) = self.open.last_mut() {
+                    shape
+                        .cells
+                        .entry(format!("{}{name}", self.para_row))
+                        .or_insert(value);
                 }
             }
             CellTarget::Shape => {
@@ -1265,10 +1286,28 @@ impl ShapeParser {
             }
             "Char" if !self.open.is_empty() && parent == Some(self.shape_element) => {
                 self.in_char = true;
+                self.char_row = row_prefix(attribute(start, b"IX"), "");
                 return Ok(());
             }
             "Para" if !self.open.is_empty() && parent == Some(self.shape_element) => {
                 self.in_para = true;
+                self.para_row = row_prefix(attribute(start, b"IX"), PARAGRAPH_PREFIX);
+                return Ok(());
+            }
+            "cp" | "pp" if self.in_text() && parent == Some("Text") => {
+                if let Some(shape) = self.open.last_mut()
+                    && shape.text_marks.len() < MAX_VSDX_TEXT_MARKS
+                {
+                    let ix = attribute(start, b"IX")
+                        .and_then(|ix| ix.parse::<u32>().ok())
+                        .unwrap_or(0);
+                    let mark = if name == "cp" {
+                        TextMark::Character(ix)
+                    } else {
+                        TextMark::Paragraph(ix)
+                    };
+                    shape.text_marks.push((shape.text.len(), mark));
+                }
                 return Ok(());
             }
             "ForeignData" if parent == Some(self.shape_element) => {
@@ -1318,6 +1357,7 @@ impl ShapeParser {
                 if section.as_deref() == Some("FillGradient") {
                     self.gradient_rows = 0;
                 }
+                self.text_rows = 0;
                 self.section = section;
             }
             "Row" if self.geometry.is_some() => {
@@ -1327,6 +1367,15 @@ impl ShapeParser {
                     deleted,
                     ..GeometryRow::default()
                 });
+            }
+            "Row" if matches!(self.section.as_deref(), Some("Character" | "Paragraph")) => {
+                let ix = attribute(start, b"IX").or_else(|| Some(self.text_rows.to_string()));
+                self.text_rows += 1;
+                if self.section.as_deref() == Some("Character") {
+                    self.char_row = row_prefix(ix, "");
+                } else {
+                    self.para_row = row_prefix(ix, PARAGRAPH_PREFIX);
+                }
             }
             "Row" if self.section.as_deref() == Some("FillGradient") => {
                 // Visio uses the first ten stops and ignores the rest.
@@ -1396,7 +1445,16 @@ impl ShapeParser {
         } else if let Some(shape) = self.open.last_mut() {
             match self.section.as_deref() {
                 Some("Character") => {
-                    shape.character_cells.entry(name).or_insert(value);
+                    shape
+                        .character_cells
+                        .entry(format!("{}{name}", self.char_row))
+                        .or_insert(value);
+                }
+                Some("Paragraph") => {
+                    shape
+                        .cells
+                        .entry(format!("{}{name}", self.para_row))
+                        .or_insert(value);
                 }
                 Some("FillGradient") => {
                     if let Some(prefix) = &self.gradient_row {
@@ -1406,7 +1464,7 @@ impl ShapeParser {
                             .or_insert(value);
                     }
                 }
-                None | Some("Paragraph") => {
+                None => {
                     shape.cells.entry(name).or_insert(value);
                 }
                 Some(_) => {}
@@ -1443,10 +1501,12 @@ impl ShapeParser {
             }
             "Char" => {
                 self.in_char = false;
+                self.char_row.clear();
                 return;
             }
             "Para" => {
                 self.in_para = false;
+                self.para_row.clear();
                 return;
             }
             "ForeignData" if self.in_foreign => {
@@ -1481,6 +1541,8 @@ impl ShapeParser {
                     section.rows.push(row);
                 }
                 self.gradient_row = None;
+                self.char_row.clear();
+                self.para_row.clear();
             }
             "Section" => {
                 if let (Some(section), Some(shape)) = (self.geometry.take(), self.open.last_mut()) {
@@ -1501,7 +1563,13 @@ impl ShapeParser {
                 self.in_foreign = false;
                 self.gradient_row = None;
                 if let Some(mut shape) = self.open.pop() {
-                    shape.text = shape.text.trim().to_owned();
+                    let trimmed = shape.text.trim();
+                    let leading = shape.text.len() - shape.text.trim_start().len();
+                    let kept = trimmed.len();
+                    shape.text = trimmed.to_owned();
+                    for (offset, _) in &mut shape.text_marks {
+                        *offset = offset.saturating_sub(leading).min(kept);
+                    }
                     match self.open.last_mut() {
                         Some(parent) => parent.children.push(shape),
                         None => self.shapes.push(shape),
@@ -1612,6 +1680,7 @@ fn shape_weight(shape: &VisioShape) -> usize {
     1 + shape.cells.len()
         + shape.character_cells.len()
         + shape.text.len() / 64
+        + shape.text_marks.len()
         + shape
             .geometry
             .iter()
@@ -1793,6 +1862,7 @@ fn inherit(mut shape: VisioShape, base: &VisioShape) -> VisioShape {
     shape.geometry = merge_geometry(&base.geometry, std::mem::take(&mut shape.geometry));
     if !shape.has_text {
         shape.text = base.text.clone();
+        shape.text_marks.clone_from(&base.text_marks);
         shape.has_text = base.has_text;
     }
     if shape.children.is_empty() {
@@ -1925,6 +1995,8 @@ struct RenderContext<'a> {
 
 /// Deepest nesting of groups and master instances that is drawn.
 const MAX_VSDX_RENDER_DEPTH: usize = 128;
+/// Format changes (`cp` and `pp`) kept in one shape's text.
+const MAX_VSDX_TEXT_MARKS: usize = 65_536;
 
 impl RenderContext<'_> {
     fn warn(&mut self, warning: String) {
@@ -2237,47 +2309,19 @@ fn render_connector(
     if shape.text.is_empty() {
         return;
     }
-    let font_size = cell_number(&shape.character_cells, "Size", 12.0 / 72.0);
-    let font_size = if (4.0 / 72.0..=2.0).contains(&font_size) {
-        font_size
-    } else {
-        12.0 / 72.0
-    };
-    let color = shape
-        .character_cells
-        .get("Color")
-        .and_then(|value| parse_visio_color(value))
-        .unwrap_or_else(|| "#1f2937".into());
     let available_width = ((end_x - begin_x).hypot(end_y - begin_y) * 0.8).max(1.0);
-    let mut lines = wrap_visio_text(&shape.text, available_width, font_size);
-    let remaining_lines = MAX_VSDX_TEXT_LINES.saturating_sub(context.text_lines);
-    if lines.len() > remaining_lines {
-        context.warn(format!(
-            "Visio connector '{}' text lines were truncated at the page limit of {MAX_VSDX_TEXT_LINES}",
-            shape.name
-        ));
-        lines.truncate(remaining_lines);
-    }
-    context.text_lines = context.text_lines.saturating_add(lines.len());
-    let line_height = font_size * 1.2;
+    let (lines, formats) = layout_text(context, &shape, available_width, "connector");
     let center_y = (begin_y + end_y) / 2.0;
-    let (font_family, bold, italic) = character_style(&shape.character_cells);
-    let start_offset = (lines.len().saturating_sub(1) as f64) * line_height / 2.0;
-    for (line_index, line) in lines.into_iter().enumerate() {
-        let baseline = center_y + start_offset - line_index as f64 * line_height - font_size * 0.35;
+    let baselines = text::baselines(&lines, center_y + text::block_height(&lines) / 2.0, 0.95);
+    for (line_index, (line, baseline)) in lines.iter().zip(baselines).enumerate() {
+        if line.runs.is_empty() {
+            continue;
+        }
         context.page.nodes.push(Node::Text {
             id: format!("visio-text-{}-{line_index}", safe_id(&shape.id)),
             x: 0.0,
             y: 0.0,
-            runs: vec![TextRun {
-                text: line,
-                font_family: font_family.clone(),
-                font_size,
-                bold,
-                italic,
-                fill: Paint::solid(color.clone()),
-                ..TextRun::default()
-            }],
+            runs: text_runs(line, &formats),
             anchor: TextAnchor::Middle,
             transform: shape_text_transform(
                 parent,
@@ -2291,6 +2335,119 @@ fn render_connector(
             meta: meta.clone(),
         });
     }
+}
+
+/// The look of one Character row.
+struct RunFormat {
+    family: String,
+    size: f64,
+    bold: bool,
+    italic: bool,
+    color: String,
+}
+
+/// A cell of Character row `row`, falling back to row 0 for cells the row
+/// leaves unset.
+fn character_cell<'a>(
+    cells: &'a HashMap<String, String>,
+    row: u32,
+    name: &str,
+) -> Option<&'a String> {
+    if row == 0 {
+        return cells.get(name);
+    }
+    cells
+        .get(&format!("{row}.{name}"))
+        .or_else(|| cells.get(name))
+}
+
+fn run_format(shape: &VisioShape, row: u32, unsupported_size: &mut bool) -> RunFormat {
+    let cells = &shape.character_cells;
+    let size = character_cell(cells, row, "Size")
+        .and_then(|value| value.parse::<f64>().ok())
+        .unwrap_or(12.0 / 72.0);
+    let size = if size.is_finite() && (4.0 / 72.0..=2.0).contains(&size) {
+        size
+    } else {
+        *unsupported_size = true;
+        12.0 / 72.0
+    };
+    let color = character_cell(cells, row, "Color")
+        .and_then(|value| parse_visio_color(value))
+        .unwrap_or_else(|| "#1f2937".into());
+    let mut row_cells = HashMap::new();
+    for name in ["Font", "Style"] {
+        if let Some(value) = character_cell(cells, row, name) {
+            row_cells.insert(name.to_owned(), value.clone());
+        }
+    }
+    let (family, bold, italic) = character_style(&row_cells);
+    RunFormat {
+        family,
+        size,
+        bold,
+        italic,
+        color,
+    }
+}
+
+/// A shape's text, wrapped to `available_width` inches, with the formats
+/// of the Character rows it uses. Lines past the page's limit are dropped
+/// with a warning.
+fn layout_text(
+    context: &mut RenderContext<'_>,
+    shape: &VisioShape,
+    available_width: f64,
+    kind: &str,
+) -> (Vec<text::Line>, HashMap<u32, RunFormat>) {
+    let paragraphs = text::paragraphs(&shape.text, &shape.text_marks);
+    let mut unsupported_size = false;
+    let mut formats = HashMap::new();
+    formats.insert(0, run_format(shape, 0, &mut unsupported_size));
+    for paragraph in &paragraphs {
+        for &(_, row) in &paragraph.characters {
+            formats
+                .entry(row)
+                .or_insert_with(|| run_format(shape, row, &mut unsupported_size));
+        }
+    }
+    if unsupported_size {
+        context.warn(format!(
+            "Visio {kind} '{}' has unsupported character sizing; 12-point text is used",
+            shape.name
+        ));
+    }
+    let mut lines = text::wrap(&paragraphs, available_width, &|row| {
+        formats.get(&row).map_or(12.0 / 72.0, |format| format.size)
+    });
+    let remaining_lines = MAX_VSDX_TEXT_LINES.saturating_sub(context.text_lines);
+    if lines.len() > remaining_lines {
+        context.warn(format!(
+            "Visio {kind} '{}' text lines were truncated at the page limit of {MAX_VSDX_TEXT_LINES}",
+            shape.name
+        ));
+        lines.truncate(remaining_lines);
+    }
+    context.text_lines = context.text_lines.saturating_add(lines.len());
+    (lines, formats)
+}
+
+fn text_runs(line: &text::Line, formats: &HashMap<u32, RunFormat>) -> Vec<TextRun> {
+    line.runs
+        .iter()
+        .filter_map(|(text, row)| {
+            let format = formats.get(row).or_else(|| formats.get(&0))?;
+            Some(TextRun {
+                text: text.clone(),
+                font_family: format.family.clone(),
+                font_size: format.size * 72.0,
+                bold: format.bold,
+                italic: format.italic,
+                fill: Paint::solid(format.color.clone()),
+                ..TextRun::default()
+            })
+        })
+        .collect()
 }
 
 const VISIO_FONT_FAMILY: &str = "Arial, 'Hiragino Sans', 'Yu Gothic', sans-serif";
@@ -2326,22 +2483,20 @@ fn character_style(cells: &HashMap<String, String>) -> (String, bool, bool) {
 /// Where the first line of a shape's text sits, in the shape's local
 /// coordinates, for the text block's vertical alignment (0 top, 1 middle,
 /// 2 bottom) and margins.
-fn first_text_baseline(
-    cells: &HashMap<String, String>,
-    height: f64,
-    line_count: usize,
-    font_size: f64,
-) -> f64 {
+/// Where a shape's lines of text start, as the top of their stack and the
+/// share of a line's size its baseline sits below the line's top, for the
+/// text block, its margins and `VerticalAlign`. `content` is the height of
+/// the lines.
+fn text_block_top(cells: &HashMap<String, String>, height: f64, content: f64) -> (f64, f64) {
     let block_height = cell_number(cells, "TxtHeight", height);
     let block_bottom = cell_number(cells, "TxtPinY", height / 2.0)
         - cell_number(cells, "TxtLocPinY", block_height / 2.0);
     let top = block_bottom + block_height - cell_number(cells, "TopMargin", 0.0).max(0.0);
     let bottom = block_bottom + cell_number(cells, "BottomMargin", 0.0).max(0.0);
-    let lines_span = line_count.saturating_sub(1) as f64 * font_size * 1.2;
     match cell_number(cells, "VerticalAlign", 1.0) as i32 {
-        0 => top - font_size * 0.85,
-        2 => bottom + font_size * 0.25 + lines_span,
-        _ => (top + bottom) / 2.0 + lines_span / 2.0 - font_size * 0.35,
+        0 => (top, 0.85),
+        2 => (bottom + content, 0.95),
+        _ => ((top + bottom) / 2.0 + content / 2.0, 0.95),
     }
 }
 
@@ -2589,67 +2744,44 @@ fn render_shape_text(
     height: f64,
     meta: &SourceMeta,
 ) {
-    let font_size = cell_number(&shape.character_cells, "Size", 12.0 / 72.0);
-    let font_size = if font_size.is_finite() && (4.0 / 72.0..=2.0).contains(&font_size) {
-        font_size
-    } else {
-        context.warn(format!(
-            "Visio shape '{}' has unsupported character sizing; 12-point text is used",
-            shape.name
-        ));
-        12.0 / 72.0
-    };
-    let color = shape
-        .character_cells
-        .get("Color")
-        .and_then(|value| parse_visio_color(value))
-        .unwrap_or_else(|| "#1f2937".into());
-    let anchor = match cell_number(&shape.cells, "HorzAlign", 1.0) as i32 {
-        0 => TextAnchor::Start,
-        2 => TextAnchor::End,
-        _ => TextAnchor::Middle,
-    };
     let left_margin = cell_number(&shape.cells, "LeftMargin", 0.1).clamp(0.0, width.max(0.0));
     let right_margin = cell_number(&shape.cells, "RightMargin", 0.1).clamp(0.0, width.max(0.0));
-    let local_x = match anchor {
-        TextAnchor::Start => left_margin,
-        TextAnchor::Middle => cell_number(&shape.cells, "TxtPinX", width / 2.0),
-        TextAnchor::End => width - right_margin,
-    };
     let available_width = cell_number(
         &shape.cells,
         "TxtWidth",
         (width - left_margin - right_margin).max(0.05),
     )
     .clamp(0.05, MAX_COORD_IN);
-    let mut lines = wrap_visio_text(&shape.text, available_width, font_size);
-    let remaining_lines = MAX_VSDX_TEXT_LINES.saturating_sub(context.text_lines);
-    if lines.len() > remaining_lines {
-        context.warn(format!(
-            "Visio shape '{}' text lines were truncated at the page limit of {MAX_VSDX_TEXT_LINES}",
-            shape.name
-        ));
-        lines.truncate(remaining_lines);
-    }
-    context.text_lines = context.text_lines.saturating_add(lines.len());
-    let line_height = font_size * 1.2;
-    let first_baseline = first_text_baseline(&shape.cells, height, lines.len(), font_size);
-    let (font_family, bold, italic) = character_style(&shape.character_cells);
-    for (line_index, line) in lines.into_iter().enumerate() {
-        let local_y = first_baseline - line_index as f64 * line_height;
+    let (lines, formats) = layout_text(context, shape, available_width, "shape");
+    let (top, ascent) = text_block_top(&shape.cells, height, text::block_height(&lines));
+    let baselines = text::baselines(&lines, top, ascent);
+    for (line_index, (line, local_y)) in lines.iter().zip(baselines).enumerate() {
+        if line.runs.is_empty() {
+            continue;
+        }
+        let align = if line.paragraph == 0 {
+            shape.cells.get("HorzAlign")
+        } else {
+            shape
+                .cells
+                .get(&format!("{PARAGRAPH_PREFIX}{}.HorzAlign", line.paragraph))
+                .or_else(|| shape.cells.get("HorzAlign"))
+        };
+        let anchor = match align.and_then(|value| value.parse::<f64>().ok()) {
+            Some(value) if value as i32 == 0 => TextAnchor::Start,
+            Some(value) if value as i32 == 2 => TextAnchor::End,
+            _ => TextAnchor::Middle,
+        };
+        let local_x = match anchor {
+            TextAnchor::Start => left_margin,
+            TextAnchor::Middle => cell_number(&shape.cells, "TxtPinX", width / 2.0),
+            TextAnchor::End => width - right_margin,
+        };
         context.page.nodes.push(Node::Text {
             id: format!("visio-text-{}-{line_index}", safe_id(&shape.id)),
             x: 0.0,
             y: 0.0,
-            runs: vec![TextRun {
-                text: line,
-                font_family: font_family.clone(),
-                font_size,
-                bold,
-                italic,
-                fill: Paint::solid(color.clone()),
-                ..TextRun::default()
-            }],
+            runs: text_runs(line, &formats),
             anchor,
             transform: shape_text_transform(transform, angle, local_x, local_y),
             opacity: 1.0,
@@ -2760,76 +2892,14 @@ fn one_dimensional_path(cells: &HashMap<String, String>) -> Option<String> {
     ))
 }
 
+/// Places a line of text at `(x, y)` in a shape's coordinates, turned by
+/// `angle`. The text itself is in page points, not inches: renderers lay
+/// out each run at its font size before the transform scales it, and runs
+/// after the first drift when that size is a fraction of a unit.
 fn shape_text_transform(path_transform: [f64; 6], angle: f64, x: f64, y: f64) -> [f64; 6] {
     let (sin, cos) = angle.sin_cos();
     let [a, b, c, d, e, f] = path_transform;
-    [
-        72.0 * cos,
-        -72.0 * sin,
-        72.0 * sin,
-        72.0 * cos,
-        e + a * x + c * y,
-        f + b * x + d * y,
-    ]
-}
-
-fn wrap_visio_text(text: &str, max_width: f64, font_size: f64) -> Vec<String> {
-    let max_width = if max_width.is_finite() {
-        max_width.clamp(0.05, MAX_COORD_IN)
-    } else {
-        1.0
-    };
-    let mut lines = Vec::new();
-    for paragraph in text.split('\n') {
-        if paragraph.trim().is_empty() {
-            if !lines.is_empty() {
-                lines.push(String::new());
-            }
-            continue;
-        }
-        let mut line = String::new();
-        let mut line_width = 0.0;
-        for token in paragraph.split_whitespace() {
-            let token_width = token
-                .chars()
-                .map(|character| text_advance_factor(character) * font_size)
-                .sum::<f64>();
-            let space_width = if line.is_empty() {
-                0.0
-            } else {
-                text_advance_factor(' ') * font_size
-            };
-            if !line.is_empty() && line_width + space_width + token_width > max_width {
-                lines.push(std::mem::take(&mut line));
-                line_width = 0.0;
-            }
-            if token_width <= max_width {
-                if !line.is_empty() {
-                    line.push(' ');
-                    line_width += text_advance_factor(' ') * font_size;
-                }
-                line.push_str(token);
-                line_width += token_width;
-                continue;
-            }
-            for character in token.chars() {
-                let character_width = text_advance_factor(character) * font_size;
-                if !line.is_empty() && line_width + character_width > max_width {
-                    lines.push(std::mem::take(&mut line));
-                    line_width = 0.0;
-                }
-                line.push(character);
-                line_width += character_width;
-            }
-        }
-        if !line.is_empty() {
-            lines.push(line);
-        }
-    }
-    if lines.is_empty() {
-        lines.push(text.to_owned());
-    }
-    lines
+    [cos, -sin, sin, cos, e + a * x + c * y, f + b * x + d * y]
 }
 
 fn line_endpoints(cells: &HashMap<String, String>) -> Option<(f64, f64, f64, f64)> {
@@ -3393,7 +3463,7 @@ fn safe_id(value: &str) -> String {
 mod tests {
     use super::{
         fallback_shape_path, one_dimensional_path, parse_page, parse_page_refs, render_page,
-        shape_transform, wrap_visio_text,
+        shape_transform,
     };
 
     #[test]
@@ -3410,7 +3480,12 @@ mod tests {
         assert_eq!(page.width, 360.0);
         assert_eq!(page.height, 288.0);
         match &page.nodes[1] {
-            crate::ir::Node::Text { transform, .. } => assert_eq!(transform[3], 72.0),
+            crate::ir::Node::Text {
+                transform, runs, ..
+            } => {
+                assert_eq!(transform[3], 1.0);
+                assert!((runs[0].font_size - 12.0).abs() < 1e-3);
+            }
             other => panic!("expected editable text node, found {other:?}"),
         }
         let serialized = serde_json::to_string(&page).unwrap();
@@ -3544,14 +3619,16 @@ mod tests {
 
     #[test]
     fn wraps_shape_text_to_its_width_and_preserves_cjk_lines() {
-        let lines = wrap_visio_text(
-            "Architecture review requires careful coordination",
-            1.0,
-            0.1667,
-        );
+        let wrap = |text: &str| -> Vec<String> {
+            super::text::wrap(&super::text::paragraphs(text, &[]), 1.0, &|_| 0.1667)
+                .into_iter()
+                .map(|line| line.runs.into_iter().map(|(text, _)| text).collect())
+                .collect()
+        };
+        let lines = wrap("Architecture review requires careful coordination");
         assert!(lines.len() > 2, "{lines:?}");
         assert!(lines.iter().all(|line| !line.is_empty()));
-        let cjk = wrap_visio_text("文書をページ幅に合わせて折り返す", 1.0, 0.1667);
+        let cjk = wrap("文書をページ幅に合わせて折り返す");
         assert!(cjk.len() > 2, "{cjk:?}");
         assert_eq!(cjk.concat(), "文書をページ幅に合わせて折り返す");
     }
@@ -3701,9 +3778,13 @@ mod tests {
         let (family, ..) = super::character_style(&cells(&[("Font", "A'); x<y")]));
         assert!(family.starts_with("'A) xy', "), "{family}");
 
-        let middle = super::first_text_baseline(&cells(&[]), 1.0, 1, 0.1);
-        let top = super::first_text_baseline(&cells(&[("VerticalAlign", "0")]), 1.0, 1, 0.1);
-        let bottom = super::first_text_baseline(&cells(&[("VerticalAlign", "2")]), 1.0, 1, 0.1);
+        let first_baseline = |cells: &std::collections::HashMap<String, String>| {
+            let (top, ascent) = super::text_block_top(cells, 1.0, 0.12);
+            top - ascent * 0.1
+        };
+        let middle = first_baseline(&cells(&[]));
+        let top = first_baseline(&cells(&[("VerticalAlign", "0")]));
+        let bottom = first_baseline(&cells(&[("VerticalAlign", "2")]));
         assert!((middle - 0.465).abs() < 1e-9, "{middle}");
         assert!(top > middle && middle > bottom, "{top} {middle} {bottom}");
 
@@ -3729,6 +3810,65 @@ mod tests {
             crate::ir::Paint::Solid { opacity, .. } => assert!((opacity - 0.75).abs() < 1e-9),
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn text_runs_follow_character_and_paragraph_rows() {
+        let xml = br##"<PageContents xmlns="urn:visio"><Shapes><Shape ID="1" NameU="Note" Type="Shape"><Cell N="PinX" V="2"/><Cell N="PinY" V="2"/><Cell N="Width" V="3"/><Cell N="Height" V="2"/><Section N="Character"><Row IX="0"><Cell N="Color" V="#111111"/><Cell N="Size" V="0.125"/></Row><Row IX="1"><Cell N="Color" V="#CC0000"/><Cell N="Size" V="0.25"/><Cell N="Style" V="1"/></Row></Section><Section N="Paragraph"><Row IX="0"><Cell N="HorzAlign" V="1"/></Row><Row IX="1"><Cell N="HorzAlign" V="0"/></Row></Section><Text><cp IX="1"/>Title<cp IX="0"/> line
+<pp IX="1"/>Left body</Text></Shape></Shapes></PageContents>"##;
+        let page = render_page(
+            super::parse_page(xml, 10_000, "page1.xml").unwrap(),
+            1,
+            "Main",
+            "0",
+        );
+        let texts: Vec<_> = page
+            .nodes
+            .iter()
+            .filter_map(|node| match node {
+                crate::ir::Node::Text { runs, anchor, .. } => Some((runs, *anchor)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(texts.len(), 2, "{texts:?}");
+        let (title, title_anchor) = &texts[0];
+        assert_eq!(*title_anchor, crate::ir::TextAnchor::Middle);
+        assert_eq!(title[0].text, "Title");
+        assert!(title[0].bold);
+        assert_eq!(title[0].font_size, 18.0);
+        assert_eq!(title[0].fill, crate::ir::Paint::solid("#CC0000"));
+        assert_eq!(title[1].text, " line");
+        assert!(!title[1].bold);
+        assert_eq!(title[1].fill, crate::ir::Paint::solid("#111111"));
+        let (body, body_anchor) = &texts[1];
+        assert_eq!(*body_anchor, crate::ir::TextAnchor::Start);
+        assert_eq!(body[0].text, "Left body");
+        assert_eq!(body[0].font_size, 9.0);
+    }
+
+    #[test]
+    fn vdx_character_rows_by_index_format_their_runs() {
+        let xml = br##"<PageContents xmlns="urn:visio"><Shapes><Shape ID="1" Type="Shape"><XForm><PinX>1</PinX><PinY>1</PinY><Width>2</Width><Height>1</Height></XForm><Char IX="0"><Color>#000000</Color><Size>0.1</Size></Char><Char IX="1"><Color>#00AA00</Color><Style>2</Style></Char><Text><cp IX="0"/>plain <cp IX="1"/>green</Text></Shape></Shapes></PageContents>"##;
+        let page = render_page(
+            super::parse_page(xml, 10_000, "page1.xml").unwrap(),
+            1,
+            "Main",
+            "0",
+        );
+        let runs = page
+            .nodes
+            .iter()
+            .find_map(|node| match node {
+                crate::ir::Node::Text { runs, .. } => Some(runs),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(runs.len(), 2, "{runs:?}");
+        assert_eq!(runs[1].text, "green");
+        assert!(runs[1].italic);
+        assert_eq!(runs[1].fill, crate::ir::Paint::solid("#00AA00"));
+        // Row 1 leaves its size to row 0.
+        assert!((runs[1].font_size - 7.2).abs() < 1e-9);
     }
 
     #[test]
