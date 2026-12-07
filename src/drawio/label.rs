@@ -327,7 +327,10 @@ pub(super) fn draw_label(
         && !is_edge;
     // An HTML label wraps inside a box that reaches a pixel further out on
     // each side than the inset its text is placed at, as draw.io lays it out.
-    let wrap_box = if wrap && html {
+    // draw.io lays out a wrapping plain-text label with the browser too, as
+    // if it were HTML.
+    let browser_layout = html || (wrap && style.get("whitespace") == Some("wrap"));
+    let wrap_box = if wrap && browser_layout {
         Some((
             box_rect.x + left - 1.0,
             (box_rect.width - left - right + 2.0).max(1.0),
@@ -439,7 +442,7 @@ pub(super) fn draw_label(
     // first baseline is a font size less one pixel below the top of the block,
     // and a centred one sits 2 px low, half the difference between draw.io's
     // extra top and bottom spacing.
-    let plain_shift = if html {
+    let plain_shift = if browser_layout {
         0.0
     } else {
         match vertical.as_str() {
