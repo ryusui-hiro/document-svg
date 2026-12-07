@@ -7,10 +7,16 @@
 [示例](https://ryusui-hiro.github.io/document-svg/zh/samples.html) ·
 [发布版本](https://github.com/ryusui-hiro/document-svg/releases)
 
-[![npm](https://img.shields.io/npm/v/document-svg?label=npm)](https://www.npmjs.com/package/document-svg)
-[![PyPI](https://img.shields.io/pypi/v/document-svg?label=PyPI)](https://pypi.org/project/document-svg/)
-[![crates.io](https://img.shields.io/crates/v/document-svg?label=crates.io)](https://crates.io/crates/document-svg)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#许可证)
+
+| 在哪里用 | 软件包页面 | 安装 |
+|---|---|---|
+| Python 3.10+ | [![PyPI](https://img.shields.io/pypi/v/document-svg?label=PyPI&logo=pypi&logoColor=white)](https://pypi.org/project/document-svg/) | `python -m pip install document-svg` |
+| Node.js 18+ | [![npm](https://img.shields.io/npm/v/document-svg?label=npm&logo=npm)](https://www.npmjs.com/package/document-svg) | `npm install document-svg` |
+| Rust | [![crates.io](https://img.shields.io/crates/v/document-svg?label=crates.io&logo=rust)](https://crates.io/crates/document-svg) [![docs.rs](https://img.shields.io/docsrs/document-svg?label=docs.rs)](https://docs.rs/document-svg) | `cargo add document-svg` |
+| 仅命令行（无需 Rust） | [![Release](https://img.shields.io/github/v/release/ryusui-hiro/document-svg?label=release&logo=github)](https://github.com/ryusui-hiro/document-svg/releases/latest) | [从 Releases 下载](https://github.com/ryusui-hiro/document-svg/releases/latest) |
+
+**[完整安装指南](https://ryusui-hiro.github.io/document-svg/zh/installation.html)** · [文档](https://ryusui-hiro.github.io/document-svg/zh/docs.html) · [实践示例](https://ryusui-hiro.github.io/document-svg/zh/examples.html)
 
 > **[了解 document-svg 的实际用法](https://document-svg-guide.genialzebra5.chatgpt.site/zh/)** — 查看真实转换效果，了解适合你的应用场景，并按步骤开始使用。
 >

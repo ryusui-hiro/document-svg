@@ -219,3 +219,127 @@ fn transform_preserves_a_namespaced_svg_root() {
         "{text}"
     );
 }
+
+#[test]
+fn rounding_keeps_the_separators_and_commands_between_rounded_numbers() {
+    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><path d="M 65.24 134.84 L 113.66 134.84 C 1 2.25,3.333 4 5 6 Z" points="1.25,2.25 3,4.75"/></svg>"#;
+    for minify in [false, true] {
+        let transformed = transform_svg(
+            svg,
+            &TransformOptions {
+                minify,
+                precision: Some(1),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let text = String::from_utf8(transformed).unwrap();
+        assert!(
+            text.contains(r#"d="M 65.2 134.8 L 113.7 134.8 C 1 2.2,3.3 4 5 6 Z""#)
+                || text.contains(r#"d="M 65.2 134.8 L 113.7 134.8 C 1 2.3,3.3 4 5 6 Z""#),
+            "{text}"
+        );
+        assert!(
+            text.contains(r#"points="1.2,2.2 3,4.8""#)
+                || text.contains(r#"points="1.3,2.3 3,4.8""#),
+            "{text}"
+        );
+    }
+}
+
+/// Splits SVG path data or a points list into numbers the way a viewer does:
+/// a sign or a second decimal point starts a new number.
+fn path_numbers(data: &str) -> Vec<f64> {
+    let bytes = data.as_bytes();
+    let mut numbers = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        let c = bytes[i];
+        if c.is_ascii_digit() || c == b'.' || c == b'-' || c == b'+' {
+            let start = i;
+            let mut seen_dot = false;
+            if c == b'-' || c == b'+' {
+                i += 1;
+            }
+            while i < bytes.len() {
+                match bytes[i] {
+                    b'0'..=b'9' => i += 1,
+                    b'.' if !seen_dot => {
+                        seen_dot = true;
+                        i += 1;
+                    }
+                    b'e' | b'E'
+                        if i + 1 < bytes.len()
+                            && (bytes[i + 1].is_ascii_digit() || bytes[i + 1] == b'-') =>
+                    {
+                        i += 2;
+                        while i < bytes.len() && bytes[i].is_ascii_digit() {
+                            i += 1;
+                        }
+                        break;
+                    }
+                    _ => break,
+                }
+            }
+            numbers.push(
+                data[start..i]
+                    .parse()
+                    .unwrap_or_else(|_| panic!("bad number in {data:?}")),
+            );
+        } else {
+            i += 1;
+        }
+    }
+    numbers
+}
+
+fn attribute<'a>(svg: &'a str, name: &str) -> &'a str {
+    let key = format!(" {name}=\"");
+    let start = svg
+        .find(&key)
+        .unwrap_or_else(|| panic!("no {name} in {svg}"))
+        + key.len();
+    &svg[start..start + svg[start..].find('"').unwrap()]
+}
+
+#[test]
+fn every_transform_keeps_each_coordinate_of_path_data_and_points() {
+    let d = "M1.234-5.678.5.5l1e-3 2 h-.25v.75 C 10.5,20.25 30.125 40 50 60.0625Z";
+    let points = "1.25,2.25 3,4.75 -5.5-6.125";
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><metadata>m</metadata><g/><path d="{d}"/><polygon points="{points}"/></svg>"#
+    );
+    let (expect_d, expect_points) = (path_numbers(d), path_numbers(points));
+    for precision in [None, Some(0), Some(1), Some(3)] {
+        for (minify, remove_metadata, strip_empty_groups, responsive) in [
+            (false, false, false, false),
+            (true, false, false, false),
+            (true, true, true, true),
+        ] {
+            let options = TransformOptions {
+                minify,
+                precision,
+                remove_metadata,
+                strip_empty_groups,
+                responsive,
+                ..Default::default()
+            };
+            let out = String::from_utf8(transform_svg(svg.as_bytes(), &options).unwrap()).unwrap();
+            for (name, expected) in [("d", &expect_d), ("points", &expect_points)] {
+                let got = path_numbers(attribute(&out, name));
+                assert_eq!(
+                    got.len(),
+                    expected.len(),
+                    "{name} with {precision:?}, minify {minify}: {out}"
+                );
+                let tolerance = precision.map_or(0.0, |p| 0.5 * 10f64.powi(-(p as i32)) + 1e-9);
+                for (g, e) in got.iter().zip(expected.iter()) {
+                    assert!(
+                        (g - e).abs() <= tolerance,
+                        "{name} {g} vs {e} with {precision:?}: {out}"
+                    );
+                }
+            }
+        }
+    }
+}

@@ -1,7 +1,7 @@
 # サンプル
 
 実際の入力ファイルと、そこから `docsvg` が作ったSVGのページを並べています。インストールする前に、仕上がりを自分の目で確かめられます。
-ここにあるファイルは、Codexで生成したイラストを除いてすべてこのリポジトリのスクリプトで作ったものです。どれもリポジトリのライセンスの範囲で自由に使えます。
+ここにあるファイルは、Codexで生成したイラストと、`few-shot/response/` にあるAIが描いた答えを除いてすべてこのリポジトリのスクリプトで作ったものです。どれもリポジトリのライセンスの範囲で自由に使えます。
 
 [English](README.md) · [ギャラリーで見る](https://ryusui-hiro.github.io/document-svg/ja/samples.html)
 
@@ -12,6 +12,8 @@ docsvg samples/source/sample.pptx --output out/slides
 ```
 
 出力フォルダには `page-0001.svg`、`page-0002.svg`… と、近似や省略をした箇所を書いた `conversion.json` ができます。
+
+[`few-shot/`](few-shot/) には、変換した図を生成AIへのプロンプトの手本として使った例と、AIがそれを見て描いた図があります。
 
 | | 入力 | 出力 |
 |---|---|---|
@@ -166,7 +168,7 @@ docsvg samples/source/codex-lighthouse.png --output out/lighthouse-high --raster
 
 サンプルの入力ファイルは、外部から持ち込まずにこのリポジトリのスクリプトで生成しています。
 そのためライセンスはリポジトリ本体と同じで、誰でも自由に使えます。
-例外は[Codexで生成したイラスト](#codexで生成したイラスト)だけです。スクリプトでは作り直せないため `EXTERNAL_SOURCES` に載せ、`provenance.json` の `external` にハッシュを記録し、変換だけを行います。
+例外は2つです。[Codexで生成したイラスト](#codexで生成したイラスト)はスクリプトでは作り直せないため `EXTERNAL_SOURCES` に載せ、`provenance.json` の `external` にハッシュを記録し、変換だけを行います。[`few-shot/response/`](few-shot/README.ja.md) にあるAIの答えも作り直しません。スクリプトは手本とプロンプトを作り直し、答えが今も描画できるかを確かめ、ハッシュと出どころを `provenance.json` の `few-shot` に記録します。
 
 ```bash
 cargo build --release

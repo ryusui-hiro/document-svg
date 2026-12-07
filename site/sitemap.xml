@@ -85,6 +85,27 @@
     <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/samples.html"/>
   </url>
   <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/examples.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/examples.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/examples.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/examples.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/examples.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/ja/examples.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/examples.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/examples.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/examples.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/examples.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/zh/examples.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/examples.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/examples.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/examples.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/examples.html"/>
+  </url>
+  <url>
     <loc>https://ryusui-hiro.github.io/document-svg/start.html</loc>
     <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/start.html"/>
     <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/start.html"/>
@@ -167,5 +188,320 @@
     <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/ai.html"/>
     <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/ai.html"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/ai.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/docs.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/docs.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/docs.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/docs.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/docs.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/ja/docs.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/docs.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/docs.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/docs.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/docs.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/zh/docs.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/docs.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/docs.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/docs.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/docs.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/capabilities.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/capabilities.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/capabilities.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/capabilities.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/capabilities.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/ja/capabilities.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/capabilities.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/capabilities.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/capabilities.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/capabilities.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/zh/capabilities.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/capabilities.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/capabilities.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/capabilities.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/capabilities.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/installation.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/installation.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/installation.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/installation.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/installation.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/ja/installation.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/installation.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/installation.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/installation.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/installation.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/zh/installation.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/installation.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/installation.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/installation.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/installation.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/quickstart.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/quickstart.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/quickstart.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/quickstart.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/quickstart.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/ja/quickstart.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/quickstart.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/quickstart.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/quickstart.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/quickstart.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/zh/quickstart.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/quickstart.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/quickstart.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/quickstart.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/quickstart.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/guide-cli.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/guide-cli.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/guide-cli.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/guide-cli.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/guide-cli.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/ja/guide-cli.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/guide-cli.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/guide-cli.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/guide-cli.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/guide-cli.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/zh/guide-cli.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/guide-cli.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/guide-cli.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/guide-cli.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/guide-cli.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/guide-python.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/guide-python.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/guide-python.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/guide-python.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/guide-python.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/ja/guide-python.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/guide-python.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/guide-python.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/guide-python.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/guide-python.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/zh/guide-python.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/guide-python.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/guide-python.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/guide-python.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/guide-python.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/guide-node.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/guide-node.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/guide-node.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/guide-node.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/guide-node.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/ja/guide-node.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/guide-node.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/guide-node.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/guide-node.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/guide-node.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/zh/guide-node.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/guide-node.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/guide-node.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/guide-node.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/guide-node.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/guide-rust.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/guide-rust.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/guide-rust.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/guide-rust.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/guide-rust.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/ja/guide-rust.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/guide-rust.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/guide-rust.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/guide-rust.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/guide-rust.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/zh/guide-rust.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/guide-rust.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/guide-rust.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/guide-rust.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/guide-rust.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/guide-web.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/guide-web.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/guide-web.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/guide-web.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/guide-web.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/ja/guide-web.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/guide-web.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/guide-web.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/guide-web.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/guide-web.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/zh/guide-web.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/guide-web.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/guide-web.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/guide-web.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/guide-web.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/guide-images.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/guide-images.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/guide-images.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/guide-images.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/guide-images.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/ja/guide-images.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/guide-images.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/guide-images.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/guide-images.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/guide-images.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/zh/guide-images.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/guide-images.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/guide-images.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/guide-images.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/guide-images.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/guide-ai.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/guide-ai.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/guide-ai.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/guide-ai.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/guide-ai.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/ja/guide-ai.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/guide-ai.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/guide-ai.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/guide-ai.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/guide-ai.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/zh/guide-ai.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/guide-ai.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/guide-ai.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/guide-ai.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/guide-ai.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/guide-ci.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/guide-ci.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/guide-ci.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/guide-ci.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/guide-ci.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/ja/guide-ci.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/guide-ci.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/guide-ci.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/guide-ci.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/guide-ci.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/zh/guide-ci.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/guide-ci.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/guide-ci.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/guide-ci.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/guide-ci.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/concepts.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/concepts.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/concepts.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/concepts.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/concepts.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/ja/concepts.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/concepts.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/concepts.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/concepts.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/concepts.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/zh/concepts.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/concepts.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/concepts.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/concepts.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/concepts.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/reports.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/reports.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/reports.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/reports.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/reports.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/ja/reports.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/reports.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/reports.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/reports.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/reports.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/zh/reports.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/reports.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/reports.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/reports.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/reports.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/internals.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/internals.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/internals.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/internals.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/internals.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/ja/internals.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/internals.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/internals.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/internals.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/internals.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/zh/internals.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/internals.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/internals.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/internals.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/internals.html"/>
   </url>
 </urlset>

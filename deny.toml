@@ -20,3 +20,13 @@ allow = [
 
 [licenses.private]
 ignore = false
+
+[advisories]
+# Unmaintained crates with no maintained release to move to (see CHANGELOG 2.1.0).
+# Each is reached only through another dependency; remove an entry once that
+# dependency drops the crate.
+ignore = [
+    { id = "RUSTSEC-2021-0153", reason = "encoding, through dicom-* text decoding" },
+    { id = "RUSTSEC-2024-0436", reason = "paste, through image's OpenEXR decoder (exr, pulp)" },
+    { id = "RUSTSEC-2026-0543", reason = "chrono, through dicom-*" },
+]

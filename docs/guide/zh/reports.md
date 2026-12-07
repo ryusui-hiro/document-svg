@@ -1,0 +1,113 @@
+# 阅读转换报告
+
+每次转换都会在页面之外返回一份报告。它告诉你的程序共有多少页、每页有多大，以及哪些内容无法精确再现。本页介绍报告的字段，并说明如何根据它们采取行动。
+
+## 报告从哪里来 {#where}
+
+| 接口 | 报告 |
+|---|---|
+| 命令行 | 输出文件夹中的 `conversion.json`，或使用 `--json` 时的标准输出 |
+| Python | `convert()` 和 `preview()` 返回的 `dict` |
+| Node.js | `convert()` 和 `preview()` 解析得到的对象 |
+| Rust | `convert_path` 返回的 `ConversionReport`，`convert_bytes` 返回的 `ByteConversionReport` |
+
+各处的字段都相同。Python 直接使用下面的名称；Node.js 使用驼峰命名（`pageCount`、`widthPoints`）。
+
+## 示例 {#example}
+
+下面是一个含 4 个工作表的工作簿的报告，已删减：
+
+```json
+{
+  "converter": "document-svg",
+  "version": "2.1.0",
+  "source": "samples/source/sample.xlsx",
+  "source_format": "xlsx",
+  "output_directory": "samples/svg/xlsx",
+  "elapsed_ms": 41,
+  "input_bytes": 9672,
+  "page_count": 4,
+  "largest_page_ir_bytes": 350261,
+  "pages": [
+    {
+      "number": 1,
+      "svg": "page-0001.svg",
+      "width_points": 595.28,
+      "height_points": 841.89,
+      "node_count": 1,
+      "warning_count": 0,
+      "warnings": [],
+      "estimated_ir_bytes": 250758
+    }
+  ],
+  "warnings": []
+}
+```
+
+## 文档字段 {#document}
+
+| 字段 | 含义 |
+|---|---|
+| `converter`、`version` | 前者总是 `document-svg`，后者是写出报告的版本。把它与缓存的页面一起保存，就知道何时需要重新转换。 |
+| `source` | 传入的输入路径。 |
+| `source_format` | 检测到的格式，例如 `pdf`、`xlsx`、`bpmn`。检测时既看文件名也看文件内容，因此改过名的文件仍能被正确读取。 |
+| `output_directory` | 页面写入的位置（`preview()` 中没有）。 |
+| `elapsed_ms` | 转换所用的时间。可用于超时设置和仪表板。 |
+| `input_bytes` | 输入的大小。 |
+| `page_count` | 写出的页数。 |
+| `largest_page_ir_bytes` | 最大的页面在绘制时估计占用的内存。可据此确定 worker 的规格。 |
+| `warnings` | 适用于整个文档的说明。 |
+| `needs_review` | 仅限 Python 和 Node.js 的 `preview()`：文档或任一页面有警告时为 `true`。 |
+
+## 页面字段 {#pages}
+
+| 字段 | 含义 |
+|---|---|
+| `number` | 页码，从 1 开始。 |
+| `svg` | 页面的文件名（`page-0001.svg`，使用 `--svgz` 时为 `.svgz`）。`preview()` 则在 `svg` 中直接返回 SVG 标记。 |
+| `width_points`、`height_points` | 以点（1/72 英寸）为单位的页面尺寸。纵向 A4 为 595.28 × 841.89。可在 SVG 加载之前用它们排布缩略图。 |
+| `node_count` | 顶层绘图元素的数量。 |
+| `warning_count`、`warnings` | 本页中哪些内容被近似处理、简化或跳过。 |
+| `estimated_ir_bytes` | 本页估计占用的内存。 |
+
+## 警告的含义 {#warnings}
+
+警告是一句普通的话，说明转换器无法精确再现的某一处内容。以下是来自示例的几条：
+
+- `ESRI ASCII Grid values use a deterministic continuous color ramp; data classification breaks and color tables are not read`
+- `8 NODATA_VALUE cells were rendered transparent`
+- `SVG pages are embedded as vector images; original document semantics are not reconstructed`（来自 `reverse`）
+
+警告是写给人看的。措辞可能随版本变化，因此不要按文本匹配。用数量来决定怎么处理，再把这些句子展示给审阅结果的人。
+
+无法生成可用页面的转换会以错误失败，而不是返回警告。参见 [Python](python.md#errors)、[Node.js](node.md#errors) 和[命令行](cli.md#errors)指南中的错误表。
+
+## 根据报告采取行动 {#acting}
+
+一种常见的策略是：没有警告的页面直接显示，有警告的页面标记为待审阅，没有页面或页数过多的文档则拒绝。
+
+```python
+from document_svg import preview
+
+result = preview("contract.pdf", max_pages=200)
+
+flagged = [p["number"] for p in result["pages"] if p["warning_count"]]
+if flagged:
+    print("Ask someone to check pages", flagged)
+    for page in result["pages"]:
+        for warning in page["warnings"]:
+            print(f'  page {page["number"]}: {warning}')
+```
+
+在命令行中，可以在 CI 步骤里用 `jq` 做同样的事：
+
+```bash
+docsvg contract.pdf --output out --json > report.json
+jq -e '[.pages[].warning_count] | add == 0' report.json || echo "pages need review"
+```
+
+## 保存报告 {#keeping}
+
+- 把 `conversion.json` 保存在页面旁边。它很小，能告诉以后的读者是哪个版本生成了这些页面，以及缺少了什么。
+- 复用缓存之前先比较 `version`。新版本可能把页面画得更好，也可能对新的问题发出警告。
+- `elapsed_ms` 每次运行都会变化。如果你把报告提交到 Git 并希望差异稳定，请去掉这个字段。

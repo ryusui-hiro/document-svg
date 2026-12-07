@@ -1,33 +1,33 @@
 {
   "converter": "document-svg",
-  "version": "0.1.1",
+  "version": "2.1.0",
   "source": "samples/source/sample.docx",
   "source_format": "docx",
   "output_directory": "samples/svg/docx",
   "elapsed_ms": 0,
-  "input_bytes": 3068,
+  "input_bytes": 5639,
   "page_count": 2,
-  "largest_page_ir_bytes": 26508,
+  "largest_page_ir_bytes": 77533,
   "pages": [
     {
       "number": 1,
       "svg": "page-0001.svg",
       "width_points": 595.3,
       "height_points": 841.9,
-      "node_count": 40,
+      "node_count": 80,
       "warning_count": 0,
       "warnings": [],
-      "estimated_ir_bytes": 26508
+      "estimated_ir_bytes": 53873
     },
     {
       "number": 2,
       "svg": "page-0002.svg",
       "width_points": 595.3,
       "height_points": 841.9,
-      "node_count": 5,
+      "node_count": 121,
       "warning_count": 0,
       "warnings": [],
-      "estimated_ir_bytes": 3765
+      "estimated_ir_bytes": 77533
     }
   ],
   "warnings": []

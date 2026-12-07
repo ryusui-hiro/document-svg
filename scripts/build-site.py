@@ -16,6 +16,7 @@ import argparse
 from html import escape
 import json
 from pathlib import Path
+import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,6 +34,7 @@ PAGES = [
     ("useCases", "use-cases.html"),
     ("formats", "formats.html"),
     ("samples", "samples.html"),
+    ("examples", "examples.html"),
     ("start", "start.html"),
     ("reference", "reference.html"),
     ("safety", "safety.html"),
@@ -43,6 +45,22 @@ LANG_DIRS = {"en": "", "ja": "ja/", "zh": "zh/"}
 HREFLANG = {"en": "en", "ja": "ja", "zh": "zh-Hans"}
 OG_LOCALE = {"en": "en_US", "ja": "ja_JP", "zh": "zh_CN"}
 LANG_LABEL = {"en": "EN", "ja": "日本語", "zh": "中文"}
+
+# The top bar: what a first-time visitor looks for, in the order they look.
+NAV = [("useCases", "use-cases.html"), ("examples", "examples.html"), ("samples", "samples.html"),
+       ("docs", "docs.html"), ("formats", "formats.html")]
+# Pages reached from the documentation, so the top bar marks "Docs" on them.
+DOC_KEYS = {"docs", "start", "reference", "safety", "ai"}
+PACKAGE_PAGES = [
+    ("pypi", "https://pypi.org/project/document-svg/", "python -m pip install document-svg"),
+    ("npm", "https://www.npmjs.com/package/document-svg", "npm install document-svg"),
+    ("crates", "https://crates.io/crates/document-svg", "cargo add document-svg"),
+    ("releases", "https://github.com/ryusui-hiro/document-svg/releases/latest", "docsvg --version"),
+]
+# The few-shot example: two docsvg conversions and the model's answer, copied to the site.
+FEW_SHOT_FILES = [("example1", "examples/order-fulfillment.svg"), ("example2", "examples/invoice-approval.svg"),
+                  ("answer", "response/return-handling.svg")]
+HERO_PAGE = "pptx/page-0002.svg"  # copied from samples/svg by outputs()
 
 HOME_SAMPLES = ["pptx", "xlsx", "drawio", "dxf", "stl", "chart"]
 USAGE_TAB_ORDER = ["cli", "node", "python", "rust"]
@@ -194,8 +212,9 @@ class Page:
     def header(self):
         nav = self.s["site"]["nav"]
         links = []
-        for key, filename in PAGES[1:]:
-            current = ' aria-current="page"' if key == self.key else ""
+        for key, filename in NAV:
+            here = key == self.key or (key == "docs" and self.key in DOC_KEYS)
+            current = ' aria-current="page"' if here else ""
             links.append(f'<a href="{filename}"{current}>{e(nav[key])}</a>')
         links.append(self.link(REPO, nav["github"]))
         langs = []
@@ -348,36 +367,102 @@ class Page:
         stat_html = "".join(f'<div class="stat"><b>{number(n, self.lang)}</b><span>{e(label)}</span></div>' for n, label in stats)
         by_key = {key: (key, title, cat) for _, cards in self.samples_by_category() for key, title, cat in cards}
 
-        def section(sid, title, description, inner):
+        def section(sid, title, description, inner, cls=""):
             desc = f"<p>{e(description)}</p>" if description else ""
-            return (f'<section id="{sid}" class="wrap"><div class="section-head"><h2>{e(title)}</h2>{desc}</div>'
+            return (f'<section id="{sid}" class="wrap{cls}"><div class="section-head"><h2>{e(title)}</h2>{desc}</div>'
                     f"{inner}</section>")
 
         hero = h["hero"]
+        figure = (f'<figure class="hero-figure"><div class="hero-frame">'
+                  f'<img src="{self.prefix}assets/samples/{HERO_PAGE}" alt="{e(hero["figureLabel"])}" '
+                  f'width="960" height="540" /></div><figcaption><code>{e(hero["figureLabel"])}</code></figcaption></figure>')
         out = [f"""<main id="main">
-<header class="wrap hero">
+<header class="wrap hero hero-split">
+<div class="hero-copy">
 <span class="eyebrow">{e(hero['eyebrow'])}</span>
 <h1>{e(hero['title'])}</h1>
 <p>{e(hero['description'])}</p>
-<div class="hero-ctas">{self.link('start.html', hero['ctaPrimary'], 'btn primary')}{self.link('formats.html', hero['ctaSecondary'], 'btn')}{self.link('samples.html', hero['ctaTertiary'], 'btn')}</div>
-<div class="stats">{stat_html}</div>
-</header>"""]
+<div class="hero-ctas">{self.link('quickstart.html', hero['ctaPrimary'], 'btn primary')}{self.link('examples.html', hero['ctaSecondary'], 'btn')}{self.link('formats.html', hero['ctaTertiary'], 'btn')}</div>
+</div>
+{figure}
+</header>
+<div class="wrap"><div class="stats">{stat_html}</div></div>"""]
+
+        steps = h["steps"]
+        step_cards = "".join(
+            f'<div class="step-card"><h3>{e(st["title"])}</h3><p>{e(st["text"])}</p>'
+            f'<pre><code>{e(st["code"])}</code></pre></div>' for st in steps["items"])
+        out.append(section("steps", steps["title"], steps["description"],
+                           f'<div class="step-grid">{step_cards}</div>'
+                           + self.link_list([{"href": "installation.html", "label": steps["more"]}])))
+
+        ex = self.s["examples"]
+        ex_cards = "".join(
+            f'<a class="usecase-card plain linked" href="examples.html#{e(i["id"])}">'
+            f'<div class="ico" aria-hidden="true">{e(i["icon"])}</div><h3>{e(i["title"])}</h3><p>{e(i["scene"])}</p></a>'
+            for i in ex["items"])
+        out.append(section("examples", h["examples"]["title"], h["examples"]["description"],
+                           f'<div class="usecases">{ex_cards}</div>'
+                           + self.link_list([{"href": "examples.html", "label": h["examples"]["more"]}])))
+
         out.append(section("image-to-svg", h["imageToSvg"]["title"], h["imageToSvg"]["description"],
                            self.image_to_svg()))
+        out.append(section("few-shot", h["fewShot"]["title"], h["fewShot"]["description"], self.few_shot()))
         out.append(section("why", h["why"]["title"], h["why"]["description"],
                            '<div class="usecases">' + "".join(self.card(i) for i in h["why"]["items"]) + "</div>"))
-        out.append(section("use-cases", h["useCases"]["title"], h["useCases"]["description"],
-                           '<div class="usecases">'
-                           + "".join(self.card(i, "use-cases.html#" + i["id"]) for i in self.s["useCases"]["items"])
-                           + "</div>" + self.link_list([{"href": "use-cases.html", "label": h["useCases"]["more"]}])))
         out.append(section("samples", h["samples"]["title"], h["samples"]["description"],
                            '<div class="gallery">' + "".join(self.gallery_card(*by_key[k]) for k in HOME_SAMPLES if k in by_key)
                            + "</div>" + self.link_list([{"href": "samples.html", "label": h["samples"]["more"]}])))
-        nxt = "".join(f'<a class="next-card plain" href="{e(n["href"])}"><h3>{e(n["title"])} →</h3>'
-                      f'<p>{e(n["description"])}</p></a>' for n in h["next"])
-        out.append(section("next", self.s["site"]["next"], None, f'<div class="next-grid">{nxt}</div>'))
+        out.append(section("packages", h["packages"]["title"], h["packages"]["description"], self.package_links()))
+        docs = "".join(f'<a class="next-card plain" href="{e(n["href"])}"><h3>{e(n["title"])} →</h3>'
+                       f'<p>{e(n["description"])}</p></a>' for n in h["docs"]["items"])
+        out.append(section("docs", h["docs"]["title"], h["docs"]["description"], f'<div class="next-grid">{docs}</div>'))
         out.append("</main>")
         return "\n".join(out)
+
+    def few_shot(self, compact=False):
+        """The two docsvg conversions given as examples and the SVG the model wrote back."""
+        t = self.s["home"]["fewShot"]
+        figures = "".join(
+            f'<figure class="fewshot-panel{" is-answer" if key == "answer" else ""}"><div class="fewshot-frame">'
+            f'<img src="{self.prefix}assets/samples/few-shot/{Path(name).name}" alt="{e(t[key])}" loading="lazy" '
+            f'width="595" height="300" /></div><figcaption>{e(t[key])}</figcaption></figure>'
+            for key, name in FEW_SHOT_FILES)
+        links = [] if compact else [{"href": "guide-ai.html#few-shot", "label": t["link"]}]
+        links.append({"href": REPO + "/blob/main/samples/few-shot/prompt.md", "label": t["prompt"]})
+        return f'<div class="fewshot">{figures}</div>' + self.link_list(links)
+
+    def package_links(self):
+        p = self.s["home"]["packages"]
+        cards = "".join(
+            f'<a class="package-card plain" href="{e(url)}" rel="noopener"><h3>{e(p[key])} ↗</h3>'
+            f'<code>{e(cmd)}</code></a>' for key, url, cmd in PACKAGE_PAGES)
+        return f'<div class="package-grid">{cards}</div>'
+
+    def examples_page(self):
+        x = self.s["examples"]
+        lab = x["labels"]
+        body = [self.page_head(x["title"], x["description"])]
+        for item in x["items"]:
+            if item["id"] == "few-shot":
+                images = self.few_shot(compact=True)
+            else:
+                images = '<div class="example-shots">' + "".join(
+                    f'<a href="{self.prefix}assets/samples/{k}/page-0001.svg" target="_blank" rel="noopener" class="example-shot">'
+                    f'<img src="{self.prefix}assets/samples/{k}/page-0001.svg" alt="{e(item["title"])}" loading="lazy" /></a>'
+                    for k in item["images"]) + "</div>"
+            links = [{"href": item["guide"], "label": lab["guide"]}]
+            if item.get("source"):
+                links.append({"href": REPO_RAW + item["source"], "label": lab["source"]})
+            body.append(
+                f'<section id="{e(item["id"])}" class="doc-section example">'
+                f'<h2><span class="h-ico" aria-hidden="true">{e(item["icon"])}</span>{e(item["title"])}</h2>'
+                f'<dl class="detail-grid"><dt>{e(lab["scene"])}</dt><dd>{e(item["scene"])}</dd></dl>'
+                f'<div class="usage-snippet"><h3>{e(lab["run"])}<span class="lang-tag">{e(item["lang"])}</span></h3>'
+                f'<pre><code>{e(item["code"])}</code></pre></div>'
+                f'<dl class="detail-grid"><dt>{e(lab["result"])}</dt><dd>{e(item["result"])}</dd></dl>'
+                f'{images}{self.link_list(links)}</section>')
+        return self.with_sidebar([(i["id"], i["title"]) for i in x["items"]], body)
 
     def use_cases(self):
         u = self.s["useCases"]
@@ -494,9 +579,10 @@ class Page:
     def render(self):
         main = {
             "home": self.home, "useCases": self.use_cases, "formats": self.formats_page,
-            "samples": self.samples_page, "start": self.section_page, "reference": self.section_page,
+            "samples": self.samples_page, "examples": self.examples_page, "start": self.section_page, "reference": self.section_page,
             "safety": self.section_page,
             "ai": self.section_page,
+            "docs": lambda: self.render_main(),
         }[self.key]()
         return f"""<!doctype html>
 <html lang="{HREFLANG[self.lang]}">
@@ -513,9 +599,291 @@ class Page:
 """
 
 
+# --- documentation guides -------------------------------------------------
+#
+# The guides are Markdown files in docs/guide/<lang>/, readable on GitHub as
+# they are, and rendered here into the site with a sidebar that lists every
+# guide. Only the Markdown the guides use is understood: headings (with an
+# optional {#id}), paragraphs, lists, fenced code, tables, images, block
+# quotes as callouts and a ":::cards" block for the overview page.
+
+GUIDE_DIR = ROOT / "docs/guide"
+GUIDE_LANG_DIRS = {"en": "en", "ja": "ja", "zh": "zh"}
+# (group key, [(markdown name, site file name), ...]) in sidebar order.
+GUIDE_GROUPS = [
+    ("start", [("index", "docs.html"), ("capabilities", "capabilities.html"), ("installation", "installation.html"),
+               ("quickstart", "quickstart.html")]),
+    ("guides", [("cli", "guide-cli.html"), ("python", "guide-python.html"), ("node", "guide-node.html"),
+                ("rust", "guide-rust.html"), ("web", "guide-web.html"), ("images", "guide-images.html"),
+                ("ai", "guide-ai.html"), ("ci", "guide-ci.html")]),
+    ("concepts", [("concepts", "concepts.html"), ("reports", "reports.html")]),
+    ("develop", [("internals", "internals.html")]),
+]
+GUIDE_FILES = {name: filename for _, pages in GUIDE_GROUPS for name, filename in pages}
+# Pages generated from content.json that the guide sidebar also lists.
+GUIDE_REFERENCE_LINKS = ["reference", "formats", "safety", "ai"]
+GUIDE_GROUP_LABELS = {
+    "en": {"start": "Get started", "guides": "How-to guides", "concepts": "Concepts", "develop": "Contributing",
+           "reference": "Reference"},
+    "ja": {"start": "はじめに", "guides": "使い方ガイド", "concepts": "しくみ", "develop": "開発に参加する", "reference": "リファレンス"},
+    "zh": {"start": "入门", "guides": "使用指南", "concepts": "原理", "develop": "参与开发", "reference": "参考"},
+}
+GUIDE_PAGER_LABEL = {"en": ("Previous", "Next"), "ja": ("前へ", "次へ"), "zh": ("上一页", "下一页")}
+GUIDE_EDIT_LABEL = {"en": "Edit this page on GitHub", "ja": "このページを GitHub で直す", "zh": "在 GitHub 上编辑此页"}
+
+
+def guide_source(lang, name):
+    return GUIDE_DIR / GUIDE_LANG_DIRS[lang] / f"{name}.md"
+
+
+def guide_title(lang, name):
+    md = Markdown(guide_source(guide_lang(lang, name), name).read_text(encoding="utf-8"), lambda h: h)
+    md.render()
+    return md.title
+
+
+def guide_lang(lang, name):
+    """The language a guide is actually written in: English stands in for a missing translation."""
+    return lang if guide_source(lang, name).exists() else "en"
+
+
+class Markdown:
+    """A small Markdown renderer for the guides; see the note above GUIDE_DIR."""
+
+    INLINE = re.compile(r"`([^`]+)`|\*\*(.+?)\*\*|!\[([^\]]*)\]\(([^)\s]+)\)|\[([^\]]+)\]\(([^)\s]+)\)")
+
+    def __init__(self, text, resolve):
+        self.lines = text.split("\n")
+        self.resolve = resolve  # href in the Markdown -> href on the site
+        self.title = ""
+        self.lead = ""
+        self.toc = []  # (id, title) of every ## heading
+        self.ids = set()
+
+    def inline(self, text):
+        out, pos = [], 0
+        for m in self.INLINE.finditer(text):
+            out.append(e(text[pos:m.start()]))
+            code, bold, alt, src, label, href = m.groups()
+            if code is not None:
+                out.append(f"<code>{e(code)}</code>")
+            elif bold is not None:
+                out.append(f"<b>{self.inline(bold)}</b>")
+            elif src is not None:
+                out.append(f'<img src="{e(self.resolve(src))}" alt="{e(alt)}" loading="lazy" />')
+            else:
+                target = self.resolve(href)
+                rel = ' rel="noopener"' if target.startswith("http") else ""
+                out.append(f'<a href="{e(target)}"{rel}>{self.inline(label)}</a>')
+            pos = m.end()
+        out.append(e(text[pos:]))
+        return "".join(out)
+
+    def heading_id(self, text):
+        m = re.search(r"\s*\{#([A-Za-z0-9_-]+)\}\s*$", text)
+        if m:
+            ident, text = m.group(1), text[:m.start()]
+        else:
+            ident = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-") or f"s{len(self.ids) + 1}"
+        base, n = ident, 2
+        while ident in self.ids:
+            ident, n = f"{base}-{n}", n + 1
+        self.ids.add(ident)
+        return ident, text.strip()
+
+    @staticmethod
+    def plain(text):
+        return re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text).replace("**", "").replace("`", "")
+
+    def render(self):
+        html, lines, i = [], self.lines, 0
+        para = []
+
+        def flush():
+            if para:
+                text = " ".join(para)
+                if not self.lead and self.title:
+                    self.lead = self.plain(text)
+                html.append(f"<p>{self.inline(text)}</p>")
+                para.clear()
+
+        while i < len(lines):
+            line = lines[i]
+            stripped = line.strip()
+            if stripped.startswith("<!--"):
+                while "-->" not in lines[i]:
+                    i += 1
+                i += 1
+                continue
+            if not stripped:
+                flush()
+                i += 1
+                continue
+            if stripped.startswith("```"):
+                flush()
+                lang = stripped[3:].strip()
+                body = []
+                i += 1
+                while i < len(lines) and not lines[i].strip().startswith("```"):
+                    body.append(lines[i])
+                    i += 1
+                i += 1
+                tag = f'<span class="lang-tag">{e(lang)}</span>' if lang else ""
+                html.append(f'<div class="code-block">{tag}<pre><code>{e(chr(10).join(body))}</code></pre></div>')
+                continue
+            m = re.match(r"(#{1,4})\s+(.*)", stripped)
+            if m:
+                flush()
+                level = len(m.group(1))
+                if level == 1:
+                    self.title = self.plain(m.group(2))
+                else:
+                    ident, text = self.heading_id(m.group(2))
+                    if level == 2:
+                        self.toc.append((ident, self.plain(text)))
+                    html.append(f'<h{level} id="{ident}">{self.inline(text)}</h{level}>')
+                i += 1
+                continue
+            if stripped == ":::cards":
+                flush()
+                cards = []
+                i += 1
+                while i < len(lines) and lines[i].strip() != ":::":
+                    cm = re.match(r"-\s+\[([^\]]+)\]\(([^)]+)\)\s*[:—-]?\s*(.*)", lines[i].strip())
+                    if cm:
+                        cards.append(f'<a class="next-card plain" href="{e(self.resolve(cm.group(2)))}">'
+                                     f'<h3>{e(cm.group(1))} →</h3><p>{self.inline(cm.group(3))}</p></a>')
+                    i += 1
+                i += 1
+                html.append(f'<div class="next-grid">{"".join(cards)}</div>')
+                continue
+            if stripped.startswith("|"):
+                flush()
+                rows = []
+                while i < len(lines) and lines[i].strip().startswith("|"):
+                    cells = [c.strip() for c in re.split(r"(?<!\\)\|", lines[i].strip())[1:-1]]
+                    rows.append([c.replace("\\|", "|") for c in cells])
+                    i += 1
+                head, body = rows[0], [r for r in rows[1:] if not all(re.fullmatch(r":?-+:?", c) for c in r)]
+                thead = "".join(f"<th>{self.inline(c)}</th>" for c in head)
+                tbody = "".join("<tr>" + "".join(f"<td>{self.inline(c)}</td>" for c in r) + "</tr>" for r in body)
+                html.append(f'<div class="table-scroll"><table class="formats ref-table"><thead><tr>{thead}</tr>'
+                            f"</thead><tbody>{tbody}</tbody></table></div>")
+                continue
+            if stripped.startswith(">"):
+                flush()
+                quote = []
+                while i < len(lines) and lines[i].strip().startswith(">"):
+                    quote.append(lines[i].strip()[1:].strip())
+                    i += 1
+                html.append(f'<div class="callout">{self.inline(" ".join(quote))}</div>')
+                continue
+            m = re.match(r"(-|\d+\.)\s+(.*)", stripped)
+            if m and not line.startswith("  "):
+                flush()
+                ordered = m.group(1) != "-"
+                items = []
+                while i < len(lines):
+                    lm = re.match(r"(-|\d+\.)\s+(.*)", lines[i].strip())
+                    if lm and not lines[i].startswith("  ") and (lm.group(1) != "-") == ordered:
+                        items.append([lm.group(2)])
+                    elif lines[i].startswith("  ") and lines[i].strip() and items:
+                        items[-1].append(lines[i].strip())
+                    else:
+                        break
+                    i += 1
+                tag = "ol" if ordered else "ul"
+                lis = "".join(f"<li>{self.inline(' '.join(item))}</li>" for item in items)
+                html.append(f'<{tag} class="bullets">{lis}</{tag}>')
+                continue
+            para.append(stripped)
+            i += 1
+        flush()
+        return "\n".join(html)
+
+
+class GuidePage(Page):
+    """One guide, rendered from docs/guide/<lang>/<name>.md."""
+
+    def __init__(self, content, formats, lang, name, filename):
+        super().__init__(content, formats, lang, "docs", filename)
+        self.name = name
+        self.source_lang = guide_lang(lang, name)
+        source = guide_source(self.source_lang, name)
+        self.md = Markdown(source.read_text(encoding="utf-8"), self.resolve)
+        self.body = self.md.render()
+        self.source_path = source.relative_to(ROOT).as_posix()
+
+    def resolve(self, href):
+        if href.startswith(BASE_URL):  # a page of this site: the same page in this language
+            rest = href[len(BASE_URL):]
+            if not rest or rest.startswith("#"):
+                return "index.html" + rest
+            return rest if rest.split("#")[0].endswith(".html") else self.prefix + rest
+        if href.startswith(("http:", "https:", "#", "mailto:")):
+            return href
+        page, _, anchor = href.partition("#")
+        if page.endswith(".md") and Path(page).stem in GUIDE_FILES:
+            return GUIDE_FILES[Path(page).stem] + ("#" + anchor if anchor else "")
+        if page.startswith("../../../"):  # a repository file
+            return REPO + "/blob/main/" + page[len("../../../"):] + ("#" + anchor if anchor else "")
+        return href
+
+    def head(self):
+        self.s = dict(self.s)
+        self.s["docs"] = {"meta": {"title": f"{self.md.title} — document-svg", "description": self.md.lead[:300]}}
+        return super().head()
+
+    def guide_nav(self):
+        labels = GUIDE_GROUP_LABELS[self.lang]
+        nav = self.s["site"]["nav"]
+        groups = []
+        for group, pages in GUIDE_GROUPS:
+            items = []
+            for name, filename in pages:
+                title = Markdown(guide_source(guide_lang(self.lang, name), name).read_text(encoding="utf-8"),
+                                 lambda h: h)
+                title.render()
+                current = ' aria-current="page"' if filename == self.filename else ""
+                sub = ""
+                if filename == self.filename and self.md.toc:
+                    sub = "<ol>" + "".join(f'<li><a href="#{e(i)}" data-target="{e(i)}">{e(t)}</a></li>'
+                                           for i, t in self.md.toc) + "</ol>"
+                items.append(f'<li><a href="{filename}"{current}>{e(title.title)}</a>{sub}</li>')
+            groups.append(f'<p class="guide-group">{e(labels[group])}</p><ol>{"".join(items)}</ol>')
+        refs = "".join(f'<li><a href="{dict(PAGES)[k]}">{e(nav[k])}</a></li>' for k in GUIDE_REFERENCE_LINKS)
+        groups.append(f'<p class="guide-group">{e(labels["reference"])}</p><ol>{refs}</ol>')
+        toc = self.s["site"]["toc"]
+        return (f'<details class="sidenav guide-nav" open><summary>{e(toc)}</summary>'
+                f'<nav aria-label="{e(toc)}">{"".join(groups)}</nav></details>')
+
+    def pager(self):
+        """Links to the guides before and after this one, in sidebar order."""
+        order = [(name, filename) for _, pages in GUIDE_GROUPS for name, filename in pages]
+        index = [filename for _, filename in order].index(self.filename)
+        labels = GUIDE_PAGER_LABEL[self.lang]
+        cells = []
+        for step, label, cls in ((-1, labels[0], "prev"), (1, labels[1], "next")):
+            j = index + step
+            if 0 <= j < len(order):
+                name, filename = order[j]
+                cells.append(f'<a class="pager-{cls} plain" href="{filename}"><span>{e(label)}</span>'
+                             f'<b>{e(guide_title(self.lang, name))}</b></a>')
+            else:
+                cells.append("<span></span>")
+        return f'<nav class="guide-pager" aria-label="{e(labels[0])} / {e(labels[1])}">{"".join(cells)}</nav>'
+
+    def render_main(self):
+        edit = (f'{self.pager()}'
+                f'<p class="guide-edit">{self.link(REPO + "/blob/main/" + self.source_path, GUIDE_EDIT_LABEL[self.lang])}</p>')
+        lang_attr = f' lang="{HREFLANG[self.source_lang]}"' if self.source_lang != self.lang else ""
+        return (f'<main id="main" class="wrap page-grid">{self.guide_nav()}'
+                f'<article class="page-body guide"{lang_attr}><h1>{e(self.md.title)}</h1>{self.body}{edit}</article></main>')
+
+
 def sitemap():
     entries = []
-    for _, filename in PAGES:
+    for filename in [f for _, f in PAGES] + list(GUIDE_FILES.values()):
         name = "" if filename == "index.html" else filename
         alternates = "".join(
             f'\n    <xhtml:link rel="alternate" hreflang="{HREFLANG[l]}" href="{BASE_URL}{LANG_DIRS[l]}{name}"/>'
@@ -585,11 +953,16 @@ def outputs():
     for lang, folder in LANG_DIRS.items():
         for key, filename in PAGES:
             files[SITE / folder / filename] = Page(content, formats, lang, key, filename).render()
+        for name, filename in GUIDE_FILES.items():
+            files[SITE / folder / filename] = GuidePage(content, formats, lang, name, filename).render()
     # robots.txt is only honoured at the host root, which a project site does not own;
     # submit sitemap.xml in Google Search Console instead.
     files[SITE / "sitemap.xml"] = sitemap()
     for lang, name in MD_FILES.items():
         files[ROOT / name] = reference_markdown(content, lang)
+    files[SITE / "assets/samples" / HERO_PAGE] = (ROOT / "samples/svg" / HERO_PAGE).read_bytes()
+    for _, name in FEW_SHOT_FILES:
+        files[SITE / "assets/samples/few-shot" / Path(name).name] = (ROOT / "samples/few-shot" / name).read_bytes()
     source = ROOT / "samples/source" / SAMPLE_SOURCE_FILES[SHOWCASE_SAMPLE]
     files[SITE / "assets/samples" / SHOWCASE_SAMPLE / SHOWCASE_PNG] = source.read_bytes()
     return files

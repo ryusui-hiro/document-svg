@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+ xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+ xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+ xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
+ id="Definitions_Invoice" targetNamespace="https://example.invalid/process">
+ <bpmn:process id="Process_Invoice" name="Invoice approval" isExecutable="false">
+  <bpmn:startEvent id="Start_Invoice" name="Invoice received" />
+  <bpmn:userTask id="Check_Invoice" name="Check invoice" />
+  <bpmn:exclusiveGateway id="Amount_Check" name="Over 5,000?" />
+  <bpmn:userTask id="Manager_Approval" name="Manager approval" />
+  <bpmn:serviceTask id="Pay_Invoice" name="Pay invoice" />
+  <bpmn:endEvent id="End_Invoice" name="Paid" />
+  <bpmn:sequenceFlow id="Flow_Start_Check" sourceRef="Start_Invoice" targetRef="Check_Invoice" />
+  <bpmn:sequenceFlow id="Flow_Check_Amount" sourceRef="Check_Invoice" targetRef="Amount_Check" />
+  <bpmn:sequenceFlow id="Flow_Large" name="yes" sourceRef="Amount_Check" targetRef="Manager_Approval" />
+  <bpmn:sequenceFlow id="Flow_Small" name="no" sourceRef="Amount_Check" targetRef="Pay_Invoice" />
+  <bpmn:sequenceFlow id="Flow_Approved" sourceRef="Manager_Approval" targetRef="Pay_Invoice" />
+  <bpmn:sequenceFlow id="Flow_Paid" sourceRef="Pay_Invoice" targetRef="End_Invoice" />
+ </bpmn:process>
+ <bpmndi:BPMNDiagram id="Diagram_Invoice" name="Invoice approval">
+  <bpmndi:BPMNPlane bpmnElement="Process_Invoice">
+   <bpmndi:BPMNShape id="Shape_Start_Invoice" bpmnElement="Start_Invoice"><dc:Bounds x="40" y="180" width="36" height="36" /></bpmndi:BPMNShape>
+   <bpmndi:BPMNShape id="Shape_Check" bpmnElement="Check_Invoice"><dc:Bounds x="140" y="160" width="120" height="76" /></bpmndi:BPMNShape>
+   <bpmndi:BPMNShape id="Shape_Amount" bpmnElement="Amount_Check"><dc:Bounds x="320" y="173" width="52" height="52" /></bpmndi:BPMNShape>
+   <bpmndi:BPMNShape id="Shape_Manager" bpmnElement="Manager_Approval"><dc:Bounds x="430" y="280" width="130" height="76" /></bpmndi:BPMNShape>
+   <bpmndi:BPMNShape id="Shape_Pay" bpmnElement="Pay_Invoice"><dc:Bounds x="560" y="160" width="120" height="76" /></bpmndi:BPMNShape>
+   <bpmndi:BPMNShape id="Shape_End_Invoice" bpmnElement="End_Invoice"><dc:Bounds x="740" y="180" width="36" height="36" /></bpmndi:BPMNShape>
+   <bpmndi:BPMNEdge id="Edge_Start_Check" bpmnElement="Flow_Start_Check"><di:waypoint x="76" y="198" /><di:waypoint x="140" y="198" /></bpmndi:BPMNEdge>
+   <bpmndi:BPMNEdge id="Edge_Check_Amount" bpmnElement="Flow_Check_Amount"><di:waypoint x="260" y="198" /><di:waypoint x="320" y="199" /></bpmndi:BPMNEdge>
+   <bpmndi:BPMNEdge id="Edge_Large" bpmnElement="Flow_Large"><di:waypoint x="346" y="225" /><di:waypoint x="346" y="318" /><di:waypoint x="430" y="318" /></bpmndi:BPMNEdge>
+   <bpmndi:BPMNEdge id="Edge_Small" bpmnElement="Flow_Small"><di:waypoint x="372" y="199" /><di:waypoint x="466" y="199" /><di:waypoint x="560" y="198" /></bpmndi:BPMNEdge>
+   <bpmndi:BPMNEdge id="Edge_Approved" bpmnElement="Flow_Approved"><di:waypoint x="560" y="318" /><di:waypoint x="620" y="318" /><di:waypoint x="620" y="236" /></bpmndi:BPMNEdge>
+   <bpmndi:BPMNEdge id="Edge_Paid" bpmnElement="Flow_Paid"><di:waypoint x="680" y="198" /><di:waypoint x="740" y="198" /></bpmndi:BPMNEdge>
+  </bpmndi:BPMNPlane>
+ </bpmndi:BPMNDiagram>
+</bpmn:definitions>
