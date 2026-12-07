@@ -42,6 +42,7 @@ Each page is drawn from its own content: paths, text, images, clipping, transpar
 - **Blend modes** such as Multiply or Screen blend with what is drawn beneath them, not with the white page, as in PDF viewers.
 - **Masks and layers.** An image cut by a stencil mask or a colour key is transparent where the mask says. Layers (optional content) hidden by default stay hidden, including ones whose visibility is an expression of other layers. A soft mask with a backdrop colour or a transfer function applies them across the whole page, as in PDF viewers.
 - **Cropped and rotated pages.** A page shows the part of it a PDF viewer shows: its crop box, kept within its media box, turned by its `/Rotate`.
+- **Form fields and stamps.** A checkbox or radio button with no state chosen shows its off state, and a stamp or note marked not to rotate stays upright on a rotated page, as in PDF viewers. A form, field or mask whose data cannot be read is left out with a warning; the rest of the page is still drawn.
 
 ```bash
 docsvg contract.pdf --output out/contract -j 4

@@ -297,7 +297,7 @@ fn render_page(
         .unwrap_or(0.0)
         .round() as i32;
     let rotation = rotation.rem_euclid(360);
-    let user_unit = page_user_unit(document, page_id)?;
+    let (user_unit, user_unit_warning) = page_user_unit(document, page_id)?;
     let source_width = (box_values[2] - box_values[0]).abs().max(1.0) * user_unit;
     let source_height = (box_values[3] - box_values[1]).abs().max(1.0) * user_unit;
     let (width, height) = if matches!(rotation, 90 | 270) {
@@ -311,6 +311,9 @@ fn render_page(
     );
     let mut page = Page::new(page_number, width, height, "pdf");
     page.description = format!("PDF page {page_number} converted from content operators");
+    if let Some(warning) = user_unit_warning {
+        page.warn(warning);
+    }
     let content_bytes = page_content_with_limit(document, page_id, content_limit)?;
     let fonts = build_font_decoders(document, page_id, content_limit, &mut page)?;
     let mut interpreter = Interpreter {
@@ -4685,7 +4688,19 @@ impl Interpreter<'_, '_> {
                 self.resources.push(resources.clone());
                 pushed_resources = true;
             }
-            let content = stream.decompressed_content_with_limit(self.content_limit)?;
+            // A form whose data cannot be decoded is left out with a warning,
+            // as PDF viewers leave it out, rather than failing the page; the
+            // resources and fonts pushed above are still restored below.
+            let content = match stream.decompressed_content_with_limit(self.content_limit) {
+                Ok(content) => content,
+                Err(error) => {
+                    self.page.warn(format!(
+                        "PDF Form XObject {} could not be decoded and was skipped: {error}",
+                        String::from_utf8_lossy(name)
+                    ));
+                    Vec::new()
+                }
+            };
             let interpret_result = self.interpret_content(&content, depth + 1);
             if pushed_resources {
                 self.resources.pop();
@@ -4818,9 +4833,14 @@ impl Interpreter<'_, '_> {
                 .ok()
                 .and_then(|o| o.as_i64().ok())
                 .unwrap_or(0);
-            if flags & 1 != 0 || flags & 2 != 0 || flags & 32 != 0 {
+            // Hidden (2) and NoView (32) keep an annotation off the screen.
+            // Invisible (1) only applies to a type the reader cannot draw
+            // (ISO 32000-1 12.5.3); an annotation with an appearance stream
+            // is drawn from it whatever its type, as PDF viewers do.
+            if flags & 2 != 0 || flags & 32 != 0 {
                 continue;
             }
+            let no_rotate = flags & 16 != 0;
             // PDF32000 8.11.3.3: an annotation's own /OC hides it with its
             // optional content group, like an XObject's.
             if !self.xobject_oc_visible(annot_dict) {
@@ -4849,20 +4869,23 @@ impl Interpreter<'_, '_> {
             let stream = normal_ap.and_then(|normal_ap| match normal_ap {
                 Object::Stream(stream) => Some(stream.clone()),
                 Object::Dictionary(subdict) => {
+                    // /AS picks the state to draw. Without one, a lone state
+                    // is drawn and otherwise `Off`, as poppler does: the first
+                    // entry, which this used to take, is as often `On`.
                     let as_state = annot_dict
-                        .get(b"AS")
+                        .get_deref(b"AS", self.document)
                         .ok()
                         .and_then(|object| object.as_name().ok());
-                    let state_obj = as_state
-                        .and_then(|key| subdict.get_deref(key, self.document).ok())
-                        .or_else(|| {
-                            subdict.iter().find_map(|(_, value)| {
-                                self.document
-                                    .dereference(value)
-                                    .ok()
-                                    .map(|(_, value)| value)
-                            })
-                        });
+                    let state_obj = match as_state {
+                        Some(key) => subdict.get_deref(key, self.document).ok(),
+                        None if subdict.len() == 1 => subdict.iter().find_map(|(_, value)| {
+                            self.document
+                                .dereference(value)
+                                .ok()
+                                .map(|(_, value)| value)
+                        }),
+                        None => subdict.get_deref(b"Off", self.document).ok(),
+                    };
                     match state_obj {
                         Some(Object::Stream(stream)) => Some(stream.clone()),
                         _ => None,
@@ -4878,7 +4901,11 @@ impl Interpreter<'_, '_> {
                     .map(|array| numbers(array, 4))
                     .unwrap_or_default();
                 if rect.len() == 4 {
-                    self.draw_annotation_appearance(&stream, &rect)?;
+                    if no_rotate {
+                        self.draw_unrotated_annotation_appearance(&stream, &rect)?;
+                    } else {
+                        self.draw_annotation_appearance(&stream, &rect)?;
+                    }
                 }
             } else if subtype == b"FreeText" {
                 self.draw_freetext_annotation_fallback(annot_dict)?;
@@ -5452,6 +5479,45 @@ impl Interpreter<'_, '_> {
         Ok(())
     }
 
+    /// Draws an annotation whose NoRotate flag is set: on a rotated page it
+    /// stays upright on screen, turned about the upper-left corner of its
+    /// rectangle, which stays where it is (ISO 32000-1 12.5.3).
+    fn draw_unrotated_annotation_appearance(
+        &mut self,
+        stream: &Stream,
+        rect: &[f64],
+    ) -> Result<()> {
+        let [a, b, ..] = self.page_matrix;
+        let degrees: f64 = if a.abs() >= b.abs() {
+            if a > 0.0 { 0.0 } else { 180.0 }
+        } else if b > 0.0 {
+            90.0
+        } else {
+            270.0
+        };
+        if degrees == 0.0 {
+            return self.draw_annotation_appearance(stream, rect);
+        }
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        let (sin, cos) = (sin.round(), cos.round());
+        let (x, y) = (rect[0].min(rect[2]), rect[1].max(rect[3]));
+        // Turn about (x, y) by the page's own rotation, against the way the
+        // page turns: translate(x, y) . rotate . translate(-x, -y).
+        let turn = [
+            cos,
+            sin,
+            -sin,
+            cos,
+            x - cos * x + sin * y,
+            y - sin * x - cos * y,
+        ];
+        let previous_page_matrix = self.page_matrix;
+        self.page_matrix = compose(self.page_matrix, turn);
+        let result = self.draw_annotation_appearance(stream, rect);
+        self.page_matrix = previous_page_matrix;
+        result
+    }
+
     fn draw_annotation_appearance(&mut self, stream: &Stream, rect: &[f64]) -> Result<()> {
         let bbox = stream
             .dict
@@ -5467,6 +5533,12 @@ impl Interpreter<'_, '_> {
             .ok()
             .and_then(|matrix| matrix_operands(matrix))
             .unwrap_or(IDENTITY);
+        // A form with an empty bounding box shows nothing (its content is
+        // clipped to the box); poppler and pdf.js draw nothing for it.
+        if bbox.len() == 4 && ((bbox[2] - bbox[0]).abs() < 1e-9 || (bbox[3] - bbox[1]).abs() < 1e-9)
+        {
+            return Ok(());
+        }
         let map_matrix = if bbox.len() == 4 {
             // PDF32000 12.5.5: BBox is mapped to Rect only after first
             // applying the appearance's own Matrix to its four corners --
@@ -5540,7 +5612,15 @@ impl Interpreter<'_, '_> {
             self.resources.push(resources.clone());
             pushed_resources = true;
         }
-        let content = stream.decompressed_content_with_limit(self.content_limit)?;
+        let content = match stream.decompressed_content_with_limit(self.content_limit) {
+            Ok(content) => content,
+            Err(error) => {
+                self.page.warn(format!(
+                    "PDF annotation appearance could not be decoded and was skipped: {error}"
+                ));
+                Vec::new()
+            }
+        };
         let interpret_result = self.interpret_content(&content, 0);
         if pushed_resources {
             self.resources.pop();
@@ -7623,7 +7703,16 @@ impl Interpreter<'_, '_> {
             .ok()
             .map(|values| numbers(values, 4))
             .filter(|values| values.len() == 4);
-        let content = group_stream.decompressed_content_with_limit(self.content_limit)?;
+        let content = match group_stream.decompressed_content_with_limit(self.content_limit) {
+            Ok(content) => content,
+            Err(error) => {
+                self.page.warn(format!(
+                    "PDF soft mask group could not be decoded; the soft mask was ignored: {error}"
+                ));
+                self.state.mask_id = None;
+                return Ok(());
+            }
+        };
         let mut mask_page = Page::new(
             self.page.number,
             self.page.width,
@@ -8379,6 +8468,14 @@ fn font_widths(
         .and_then(|value| integer(Some(value)))
         .and_then(|value| u32::try_from(value).ok())
         .unwrap_or(0);
+    // /Widths covers FirstChar to LastChar; entries past LastChar belong to
+    // no code (ISO 32000-1 9.6.2.1), and such codes take MissingWidth.
+    let last = dictionary
+        .get(b"LastChar")
+        .ok()
+        .and_then(|value| integer(Some(value)))
+        .and_then(|value| u32::try_from(value).ok())
+        .filter(|last| *last >= first);
     let widths = dictionary
         .get_deref(b"Widths", document)
         .and_then(Object::as_array)
@@ -8386,6 +8483,7 @@ fn font_widths(
         .map(|array| {
             array
                 .iter()
+                .take(last.map_or(usize::MAX, |last| (last - first) as usize + 1))
                 .enumerate()
                 .filter_map(|(offset, value)| {
                     number(Some(value)).map(|width| (first.saturating_add(offset as u32), width))
@@ -8399,7 +8497,9 @@ fn font_widths(
         .and_then(|descriptor| descriptor.get(b"MissingWidth"))
         .ok()
         .and_then(|value| number(Some(value)))
-        .unwrap_or(500.0);
+        // A Type3 font has only its /Widths: a code outside them advances by
+        // nothing, as in poppler (MissingWidth defaults to 0).
+        .unwrap_or(if subtype == b"Type3" { 0.0 } else { 500.0 });
     if !widths.is_empty() {
         return (widths, default_width);
     }
@@ -11221,23 +11321,31 @@ fn inherited_page_number(document: &Document, mut page_id: ObjectId, key: &[u8])
     None
 }
 
-fn page_user_unit(document: &Document, page_id: ObjectId) -> Result<f64> {
+/// The page's /UserUnit, with a warning when it is unusable. PDF viewers
+/// draw a page whose UserUnit is missing its value, zero, negative or not a
+/// number at the default of 1, so it does not fail the page.
+fn page_user_unit(document: &Document, page_id: ObjectId) -> Result<(f64, Option<String>)> {
     let page = document.get_dictionary(page_id)?;
     let Ok(value) = page.get(b"UserUnit") else {
-        return Ok(1.0);
+        return Ok((1.0, None));
     };
-    let (_, value) = document.dereference(value)?;
-    let Some(value) = number(Some(value)) else {
-        return Err(Error::InvalidInput(
-            "PDF page UserUnit is not numeric".into(),
-        ));
-    };
-    if !value.is_finite() || value <= 0.0 || value > 75_000.0 {
-        return Err(Error::InvalidInput(format!(
-            "PDF page UserUnit {value} is outside the supported positive range"
-        )));
+    let value = document
+        .dereference(value)
+        .ok()
+        .and_then(|(_, value)| number(Some(value)));
+    match value {
+        Some(value) if value.is_finite() && value > 0.0 && value <= 75_000.0 => Ok((value, None)),
+        Some(value) => Ok((
+            1.0,
+            Some(format!(
+                "PDF page UserUnit {value} is outside the supported positive range; the page was drawn at UserUnit 1"
+            )),
+        )),
+        None => Ok((
+            1.0,
+            Some("PDF page UserUnit is not numeric; the page was drawn at UserUnit 1".into()),
+        )),
     }
-    Ok(value)
 }
 
 fn page_resource_dicts(
@@ -13021,6 +13129,7 @@ fn load_document_bytes(
         undo_identity_crypt_filters(bytes, &mut document, &options);
     }
     let loaded_bytes = loaded_bytes.as_deref().unwrap_or(bytes);
+    resolve_stream_crypt_filters(loaded_bytes, &mut document);
     // Streams whose /Length does not reach `endstream` are dropped (or left
     // empty) by the parser. Viewers read such streams up to `endstream`
     // instead, so append corrected copies and load the file again.
@@ -13245,6 +13354,109 @@ fn undo_identity_crypt_filters(
             if belongs_here {
                 document.objects.entry(object_id).or_insert(object);
             }
+        }
+    }
+}
+
+/// Remove the `/Crypt` filter from streams that name one, so their other
+/// filters can decode them.
+///
+/// ISO 32000-1 7.4.10 lets a stream of an encrypted file choose its own
+/// crypt filter with a leading `/Crypt` entry in /Filter, whose decode
+/// parameters name it (`Identity`, data stored in the clear, when /Name is
+/// absent). lopdf decrypts such a stream with the filter it names only when
+/// /DecodeParms is a dictionary; with a parameter array, as a /Filter array
+/// takes, it applies the document's default filter, and no stream naming
+/// `/Crypt` decodes at all, because lopdf has no decoder for it -- so one
+/// such form failed the whole document. A stream left in the clear by
+/// Identity is read again from the file; then the entry is dropped.
+fn resolve_stream_crypt_filters(bytes: &[u8], document: &mut Document) {
+    let encrypted = document.was_encrypted();
+    let candidates = document
+        .objects
+        .iter()
+        .filter_map(|(id, object)| match object {
+            Object::Stream(stream) => stream
+                .filters()
+                .ok()
+                .filter(|filters| filters.contains(&&b"Crypt"[..]))
+                .map(|_| *id),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let mut scan_budget = bytes.len().saturating_mul(4).max(1 << 20);
+    for id in candidates {
+        let Some(Object::Stream(stream)) = document.objects.get(&id) else {
+            continue;
+        };
+        let filters = match stream.dict.get(b"Filter") {
+            Ok(Object::Array(filters)) => filters.clone(),
+            Ok(filter) => vec![filter.clone()],
+            Err(_) => continue,
+        };
+        let Some(index) = filters
+            .iter()
+            .position(|filter| filter.as_name().is_ok_and(|name| name == b"Crypt"))
+        else {
+            continue;
+        };
+        let (parameters, parameters_are_array) = match stream.dict.get(b"DecodeParms") {
+            Ok(Object::Array(parameters)) => (Some(parameters.clone()), true),
+            Ok(parameters) => (Some(vec![parameters.clone()]), false),
+            Err(_) => (None, false),
+        };
+        let crypt_name = parameters
+            .as_ref()
+            .and_then(|parameters| parameters.get(if parameters_are_array { index } else { 0 }))
+            .and_then(|parameters| document.dereference(parameters).ok())
+            .and_then(|(_, parameters)| parameters.as_dict().ok())
+            .and_then(|parameters| parameters.get(b"Name").and_then(Object::as_name).ok())
+            .unwrap_or(b"Identity")
+            .to_vec();
+        let reread = (encrypted && parameters_are_array && crypt_name == b"Identity")
+            .then(|| match document.reference_table.entries.get(&id.0) {
+                Some(&lopdf::xref::XrefEntry::Normal { offset, generation })
+                    if generation == id.1 =>
+                {
+                    measured_stream_object(bytes, offset as usize, id, &mut scan_budget)
+                        .and_then(|object| parse_standalone_object(&object))
+                }
+                _ => None,
+            })
+            .flatten();
+        let Some(Object::Stream(stream)) = document.objects.get_mut(&id) else {
+            continue;
+        };
+        if let Some(Object::Stream(raw)) = reread {
+            stream.set_content(raw.content);
+        }
+        let mut filters = filters;
+        filters.remove(index);
+        match filters.len() {
+            0 => {
+                stream.dict.remove(b"Filter");
+            }
+            1 if !parameters_are_array => stream.dict.set("Filter", filters.remove(0)),
+            _ => stream.dict.set("Filter", Object::Array(filters)),
+        }
+        match parameters {
+            Some(mut parameters) if parameters_are_array => {
+                if index < parameters.len() {
+                    parameters.remove(index);
+                }
+                if parameters
+                    .iter()
+                    .all(|parameters| matches!(parameters, Object::Null))
+                {
+                    stream.dict.remove(b"DecodeParms");
+                } else {
+                    stream.dict.set("DecodeParms", Object::Array(parameters));
+                }
+            }
+            Some(_) => {
+                stream.dict.remove(b"DecodeParms");
+            }
+            None => {}
         }
     }
 }
@@ -13628,7 +13840,18 @@ fn skip_whitespace_back(bytes: &[u8], position: usize) -> Option<usize> {
 
 /// Find the object number of the document catalog.
 fn find_catalog(bytes: &[u8], offsets: &HashMap<u32, (u16, usize)>) -> Option<u32> {
-    let marker = find(bytes, b"/Catalog")?;
+    let Some(marker) = find(bytes, b"/Catalog") else {
+        // A catalog without its /Type is still named by the trailer's /Root
+        // (the last one, as an incremental update's trailer comes last),
+        // which PDF viewers fall back to.
+        return bytes
+            .windows(b"/Root".len())
+            .enumerate()
+            .filter(|(_, window)| *window == b"/Root")
+            .filter_map(|(position, _)| parse_reference(&bytes[position + b"/Root".len()..]))
+            .map(|(number, _)| number)
+            .rfind(|number| offsets.contains_key(number));
+    };
     // The catalog belongs to the object with the greatest offset at or before
     // the `/Catalog` name.
     offsets
@@ -14015,21 +14238,23 @@ mod tests {
     }
 
     #[test]
-    fn user_unit_is_page_local_and_rejects_invalid_values() {
+    fn user_unit_is_page_local_and_replaces_invalid_values() {
         let mut document = Document::with_version("1.7");
         let parent_id = document.add_object(dictionary! { "UserUnit" => 2 });
         let page_id = document.add_object(dictionary! {
             "Type" => "Page",
             "Parent" => Object::Reference(parent_id),
         });
-        assert_eq!(page_user_unit(&document, page_id).unwrap(), 1.0);
+        assert_eq!(page_user_unit(&document, page_id).unwrap(), (1.0, None));
         document
             .get_object_mut(page_id)
             .unwrap()
             .as_dict_mut()
             .unwrap()
             .set("UserUnit", 0);
-        assert!(page_user_unit(&document, page_id).is_err());
+        let (unit, warning) = page_user_unit(&document, page_id).unwrap();
+        assert_eq!(unit, 1.0);
+        assert!(warning.is_some_and(|warning| warning.contains("UserUnit 0")));
     }
 
     #[test]

@@ -16,7 +16,15 @@ knockout groups and image masks), tagged text, `/Rotate` with a CropBox
 (reversed, inherited, larger than the MediaBox), transparency groups and
 soft masks inside forms (`/BC`, `/TR`), mesh shadings of types 4 to 7
 (with a `/Function`, as patterns, in CMYK) and non-embedded TrueType fonts
-(Wingdings, Symbol, Arial with a style suffix).
+(Wingdings, Symbol, Arial with a style suffix). Later cases cover Type3
+fonts (`d0`/`d1`, colour, nested resources, widths outside
+FirstChar..LastChar), annotation appearances (state dictionaries with and
+without `/AS`, visibility flags, empty BBoxes, NoRotate, form fields),
+optional content in forms and annotations, `/Rotate` with `/UserUnit`
+(including invalid values), damaged cross-reference data (wrong offsets, a
+catalog without `/Type`, broken object streams) and encryption with every
+empty-password handler, including streams that choose their own `/Crypt`
+filter.
 
 Every byte is generated here; no third-party or user document is used. The
 fonts are drawn with fontTools and the AES cases need the `cryptography`
@@ -650,5 +658,344 @@ o = page_objs()
 for n in range(10, 3010):
     o[n] = b"<< /Length 1 >>\nstream\n" + b"q Q " * 50
 case("d20-many-unterminated-streams", build(o)[0])
+
+# ================================================================ round 4: Type3 fonts, annotation appearances,
+# optional content, /Rotate and /UserUnit, damaged cross-reference tables and encryption
+
+def r4(name, content, resources=b"", page_extra=b"", catalog_extra=b"", extra=None, media=b"[0 0 400 400]", pages_extra=b""):
+    doc(name, content, resources, page_extra, catalog_extra, extra, media, pages_extra)
+
+
+# ------------------------------------------------------------ Type3 fonts
+SQUARE_D1 = b"1000 0 0 0 800 800 d1 0 0 800 800 re f"
+TRI_D1 = b"1000 0 0 0 800 800 d1 0 0 m 800 0 l 400 800 l h f"
+
+
+def t3_font(procs, matrix=b"[0.001 0 0 0.001 0 0]", bbox=b"[0 0 1000 1000]", first=65, widths=None, resources=b"", encoding=None):
+    names = list(procs)
+    widths = widths or [1000] * len(names)
+    enc = encoding or (b"<< /Type /Encoding /Differences [%d " % first + b" ".join(b"/" + n for n in names) + b"] >>")
+    return (b"<< /Type /Font /Subtype /Type3 /FontBBox " + bbox + b" /FontMatrix " + matrix + b" /CharProcs 20 0 R /Encoding " + enc
+            + b" /FirstChar %d /LastChar %d /Widths [" % (first, first + len(names) - 1) + b" ".join(b"%d" % w for w in widths) + b"] " + resources + b" >>")
+
+
+def t3_doc(name, text_ops, procs, font_kwargs=None, page_resources=b"", extra=None):
+    objs = {9: t3_font(procs, **(font_kwargs or {}))}
+    n = 21
+    entries = b""
+    for glyph, body in procs.items():
+        objs[n] = stream(b"", body)
+        entries += b"/" + glyph + b" %d 0 R " % n
+        n += 1
+    objs[20] = b"<< " + entries + b">>"
+    if extra:
+        objs.update(extra)
+    r4(name, b"BT /T3 36 Tf " + text_ops + b" ET BT /F1 14 Tf 20 20 Td (Type3 reference line) Tj ET",
+       b"/Font << /T3 9 0 R /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> " + page_resources, extra=objs)
+
+
+SQ = {b"sq": SQUARE_D1, b"tri": TRI_D1}
+t3_doc("k3-01-d1-uses-fill-colour", b"1 0 0 rg 40 300 Td (ABAB) Tj", SQ)
+t3_doc("k3-02-d0-own-colour", b"1 0 0 rg 40 300 Td (ABAB) Tj", {b"sq": b"1000 0 d0 0 0 1 rg 0 0 800 800 re f", b"tri": b"1000 0 d0 0 0.6 0 rg 0 0 m 800 0 l 400 800 l h f"})
+t3_doc("k3-03-fontmatrix-100-units", b"0 0 1 rg 40 300 Td (ABAB) Tj", {b"sq": b"100 0 0 0 80 80 d1 0 0 80 80 re f", b"tri": b"100 0 0 0 80 80 d1 0 0 m 80 0 l 40 80 l h f"}, {"matrix": b"[0.01 0 0 0.01 0 0]", "bbox": b"[0 0 100 100]", "widths": [100, 100]})
+t3_doc("k3-04-fontmatrix-skewed", b"0 0 1 rg 40 300 Td (ABAB) Tj", SQ, {"matrix": b"[0.001 0 0.0004 0.001 0 0]"})
+t3_doc("k3-05-fontmatrix-negative-y", b"0 0 1 rg 40 300 Td (ABAB) Tj", {b"sq": b"1000 0 0 -800 800 0 d1 0 -800 800 800 re f", b"tri": b"1000 0 0 -800 800 0 d1 0 0 m 800 0 l 400 -800 l h f"}, {"matrix": b"[0.001 0 0 -0.001 0 0]", "bbox": b"[0 -1000 1000 0]"})
+t3_doc("k3-06-inline-image-mask-glyph", b"0.8 0 0.4 rg 40 300 Td (AAA) Tj", {b"im": b"1000 0 0 0 1000 1000 d1 q 1000 0 0 1000 0 0 cm BI /W 8 /H 8 /IM true /BPC 1 ID \x81\x42\x24\x18\x18\x24\x42\x81 EI Q"})
+t3_doc("k3-07-spacing-scaling-tj", b"0 0.5 0 rg 50 Tz 5 Tc 40 300 Td [(A) -500 (B) 250 (AB)] TJ 100 Tz 0 Tc 0 -60 Td 20 Ts (AB) Tj", SQ)
+t3_doc("k3-08-glyph-draws-shading", b"40 300 Td (AA) Tj", {b"sh": b"1000 0 d0 q 0 0 800 800 re W n /Sh sh Q"}, {"resources": b"/Resources << /Shading << /Sh << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 800 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >> >> >>"})
+t3_doc("k3-09-resources-from-page", b"40 300 Td (AA) Tj", {b"g": b"1000 0 d0 /Half gs 0 0 1 rg 0 0 800 800 re f"}, page_resources=b"/ExtGState << /Half << /ca 0.4 >> >>")
+t3_doc("k3-10-rotated-text-matrix", b"1 0 0 rg 0.866 0.5 -0.5 0.866 120 150 Tm (ABAB) Tj", SQ)
+t3_doc("k3-11-glyph-uses-form", b"40 300 Td (AA) Tj", {b"f": b"1000 0 d0 /Fx Do"}, {"resources": b"/Resources << /XObject << /Fx 30 0 R >> >>"}, extra={30: stream(b"/Type /XObject /Subtype /Form /BBox [0 0 800 800]", b"0 0.5 0.5 rg 0 0 400 800 re f 1 0.5 0 rg 400 0 400 800 re f")})
+t3_doc("k3-12-stroked-glyph", b"0 0 1 RG 40 300 Td (AB) Tj", {b"s": b"1000 0 0 0 800 800 d1 40 w 50 50 700 700 re S", b"t": TRI_D1})
+t3_doc("k3-13-render-mode-invisible", b"3 Tr 40 300 Td (AB) Tj 0 Tr 0 -60 Td (BA) Tj", SQ)
+t3_doc("k3-14-width-from-d0-vs-widths", b"1 0 0 rg 40 300 Td (ABAB) Tj", {b"sq": b"500 0 0 0 400 800 d1 0 0 400 800 re f", b"tri": TRI_D1}, {"widths": [1500, 500]})
+t3_doc("k3-15-code-zero-and-high", b"0 0 1 rg 40 300 Td <00FF00FF> Tj", SQ, {"encoding": b"<< /Type /Encoding /Differences [0 /sq 255 /tri] >>", "first": 0, "widths": [1000] + [0] * 254 + [1000]})
+
+
+# ------------------------------------------------------------ annotation appearance streams
+def ap_doc(name, annots, extra=None, catalog_extra=b"", content=b"0.9 g 0 0 400 400 re f", page_extra=b"", media=b"[0 0 400 400]", refs=None):
+    objs = {}
+    refs_list = []
+    for i, (annot, ap_streams) in enumerate(annots):
+        n = 30 + i * 10
+        objs[n] = annot
+        for j, body in enumerate(ap_streams):
+            objs[n + 1 + j] = body
+        refs_list.append(b"%d 0 R" % n)
+    if refs is not None:
+        refs_list = refs
+    if extra:
+        objs.update(extra)
+    r4(name, content, HELV, page_extra=b"/Annots [" + b" ".join(refs_list) + b"] " + page_extra, catalog_extra=catalog_extra, extra=objs, media=media)
+
+
+def ap_form(bbox, body, extra=b""):
+    return stream(b"/Type /XObject /Subtype /Form /BBox " + bbox + b" " + extra, body)
+
+
+ap_doc("ap-01-bbox-offset", [(b"<< /Type /Annot /Subtype /Square /Rect [50 50 250 150] /F 4 /AP << /N 31 0 R >> >>", [ap_form(b"[100 100 300 200]", b"1 0 0 rg 100 100 200 100 re f 0 0 1 rg 100 100 50 50 re f")])])
+ap_doc("ap-02-matrix-rotated", [(b"<< /Type /Annot /Subtype /Stamp /Rect [100 100 200 300] /F 4 /AP << /N 31 0 R >> >>", [ap_form(b"[0 0 200 100]", b"1 0 0 rg 0 0 200 100 re f 0 0 1 rg 0 0 50 50 re f", b"/Matrix [0 1 -1 0 0 0]")])])
+ap_doc("ap-03-matrix-scaled-fit", [(b"<< /Type /Annot /Subtype /Stamp /Rect [50 50 350 150] /F 4 /AP << /N 31 0 R >> >>", [ap_form(b"[0 0 100 100]", b"0 0.6 0 rg 0 0 100 100 re f 1 1 0 rg 25 25 50 50 re f", b"/Matrix [2 0 0 1 0 0]")])])
+ap_doc("ap-04-checkbox-as-on", [(b"<< /Type /Annot /Subtype /Widget /FT /Btn /T (cb) /V /On /AS /On /Rect [50 250 110 310] /F 4 /AP << /N << /On 31 0 R /Off 32 0 R >> >> >>",
+        [ap_form(b"[0 0 60 60]", b"0 0 0 RG 2 w 1 1 58 58 re S 0 0.5 0 rg 10 10 40 40 re f"), ap_form(b"[0 0 60 60]", b"0 0 0 RG 2 w 1 1 58 58 re S")]),
+       (b"<< /Type /Annot /Subtype /Widget /FT /Btn /T (cb2) /V /Off /AS /Off /Rect [150 250 210 310] /F 4 /AP << /N << /On 41 0 R /Off 42 0 R >> >> >>",
+        [ap_form(b"[0 0 60 60]", b"0 0 0 RG 2 w 1 1 58 58 re S 0.8 0 0 rg 10 10 40 40 re f"), ap_form(b"[0 0 60 60]", b"0 0 0 RG 2 w 1 1 58 58 re S")])])
+ap_doc("ap-05-state-dict-without-as", [(b"<< /Type /Annot /Subtype /Widget /FT /Btn /T (cb) /Rect [50 250 110 310] /F 4 /AP << /N << /On 31 0 R /Off 32 0 R >> >> >>",
+        [ap_form(b"[0 0 60 60]", b"0.8 0 0 rg 0 0 60 60 re f"), ap_form(b"[0 0 60 60]", b"0 0 0.8 rg 0 0 60 60 re f")])])
+ap_doc("ap-06-flags-hidden-noview", [
+    (b"<< /Type /Annot /Subtype /Square /Rect [20 20 120 120] /F 2 /AP << /N 31 0 R >> >>", [ap_form(b"[0 0 100 100]", b"1 0 0 rg 0 0 100 100 re f")]),
+    (b"<< /Type /Annot /Subtype /Square /Rect [140 20 240 120] /F 32 /AP << /N 41 0 R >> >>", [ap_form(b"[0 0 100 100]", b"0 1 0 rg 0 0 100 100 re f")]),
+    (b"<< /Type /Annot /Subtype /Square /Rect [260 20 360 120] /F 4 /AP << /N 51 0 R >> >>", [ap_form(b"[0 0 100 100]", b"0 0 1 rg 0 0 100 100 re f")]),
+    (b"<< /Type /Annot /Subtype /Square /Rect [20 200 120 300] /F 0 /AP << /N 61 0 R >> >>", [ap_form(b"[0 0 100 100]", b"1 0 1 rg 0 0 100 100 re f")]),
+    (b"<< /Type /Annot /Subtype /Foo /Rect [140 200 240 300] /F 1 /AP << /N 71 0 R >> >>", [ap_form(b"[0 0 100 100]", b"0 1 1 rg 0 0 100 100 re f")])])
+ap_doc("ap-07-own-font-resources", [(b"<< /Type /Annot /Subtype /FreeText /Rect [40 150 360 250] /DA (/Helv 12 Tf 0 g) /Contents (ignored) /F 4 /AP << /N 31 0 R >> >>",
+        [ap_form(b"[0 0 320 100]", b"0 0 0.6 rg BT /Fa 28 Tf 10 40 Td (From appearance) Tj ET", b"/Resources << /Font << /Fa << /Type /Font /Subtype /Type1 /BaseFont /Times-Bold >> >> >>")])])
+ap_doc("ap-08-group-alpha", [(b"<< /Type /Annot /Subtype /Square /Rect [50 50 350 350] /F 4 /CA 0.5 /AP << /N 31 0 R >> >>",
+        [ap_form(b"[0 0 300 300]", b"1 0 0 rg 0 0 200 200 re f 0 0 1 rg 100 100 200 200 re f", b"/Group << /S /Transparency >>")])], content=b"0 0.6 0 rg 0 150 400 100 re f")
+ap_doc("ap-09-only-down-appearance", [(b"<< /Type /Annot /Subtype /Widget /FT /Btn /Ff 65536 /T (b) /Rect [50 50 250 150] /F 4 /AP << /D 31 0 R /R 32 0 R >> >>",
+        [ap_form(b"[0 0 200 100]", b"1 0 0 rg 0 0 200 100 re f"), ap_form(b"[0 0 200 100]", b"0 0 1 rg 0 0 200 100 re f")])])
+ap_doc("ap-10-reversed-rect", [(b"<< /Type /Annot /Subtype /Square /Rect [250 150 50 50] /F 4 /AP << /N 31 0 R >> >>", [ap_form(b"[0 0 200 100]", b"0.6 0 0.6 rg 0 0 200 100 re f 1 1 1 rg 0 0 50 50 re f")])])
+ap_doc("ap-11-text-field-mk", [(b"<< /Type /Annot /Subtype /Widget /FT /Tx /T (name) /V (Jane Doe) /DA (/Helv 14 Tf 0 0 1 rg) /MK << /BG [1 1 0.6] /BC [1 0 0] >> /Rect [50 200 300 240] /F 4 /AP << /N 31 0 R >> >>",
+        [ap_form(b"[0 0 250 40]", b"1 1 0.6 rg 0 0 250 40 re f 1 0 0 RG 1 w 0.5 0.5 249 39 re S /Tx BMC BT /Helv 14 Tf 0 0 1 rg 4 14 Td (Jane Doe) Tj ET EMC", b"/Resources << /Font << /Helv << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >>")])],
+       catalog_extra=b"/AcroForm << /Fields [30 0 R] /DA (/Helv 0 Tf 0 g) /DR << /Font << /Helv << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> >>")
+ap_doc("ap-12-zero-bbox", [(b"<< /Type /Annot /Subtype /Square /Rect [50 50 250 150] /F 4 /AP << /N 31 0 R >> >>", [ap_form(b"[0 0 0 0]", b"1 0 0 rg 0 0 200 100 re f")])])
+ap_doc("ap-13-rotated-page-widget", [(b"<< /Type /Annot /Subtype /Widget /FT /Tx /T (r) /V (Turned) /MK << /R 90 >> /Rect [50 50 90 250] /F 4 /AP << /N 31 0 R >> >>",
+        [ap_form(b"[0 0 200 40]", b"0.8 0.9 1 rg 0 0 200 40 re f BT /Helv 20 Tf 0 0 0 rg 6 12 Td (Turned) Tj ET", b"/Matrix [0 1 -1 0 0 0] /Resources << /Font << /Helv << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >>")])], page_extra=b"/Rotate 90")
+ap_doc("ap-14-noview-and-print-flags", [(b"<< /Type /Annot /Subtype /Square /Rect [50 50 250 150] /F 36 /AP << /N 31 0 R >> >>", [ap_form(b"[0 0 200 100]", b"1 0 0 rg 0 0 200 100 re f")]),
+        (b"<< /Type /Annot /Subtype /Square /Rect [50 200 250 300] /F 256 /AP << /N 41 0 R >> >>", [ap_form(b"[0 0 200 100]", b"0 0 1 rg 0 0 200 100 re f")])])
+ap_doc("ap-15-popup-not-drawn", [(b"<< /Type /Annot /Subtype /Text /Rect [50 300 70 320] /F 4 /Popup 40 0 R /Contents (note) /AP << /N 31 0 R >> >>", [ap_form(b"[0 0 20 20]", b"1 0.8 0 rg 0 0 20 20 re f")]),
+        (b"<< /Type /Annot /Subtype /Popup /Rect [80 150 300 300] /Open true /Parent 30 0 R /F 0 >>", [])])
+ap_doc("ap-16-radio-kids", [(b"<< /FT /Btn /Ff 49152 /T (choice) /V /B /Kids [31 0 R 32 0 R] >>", [
+        b"<< /Type /Annot /Subtype /Widget /Parent 30 0 R /AS /Off /Rect [50 200 100 250] /F 4 /AP << /N << /A 33 0 R /Off 34 0 R >> >> >>",
+        b"<< /Type /Annot /Subtype /Widget /Parent 30 0 R /AS /B /Rect [150 200 200 250] /F 4 /AP << /N << /B 35 0 R /Off 36 0 R >> >> >>",
+        ap_form(b"[0 0 50 50]", b"0 0 0 RG 25 2 m 48 25 l 25 48 l 2 25 l h S 0 0 0 rg 15 15 20 20 re f"), ap_form(b"[0 0 50 50]", b"0 0 0 RG 25 2 m 48 25 l 25 48 l 2 25 l h S"),
+        ap_form(b"[0 0 50 50]", b"0 0 0 RG 25 2 m 48 25 l 25 48 l 2 25 l h S 0 0 0 rg 15 15 20 20 re f"), ap_form(b"[0 0 50 50]", b"0 0 0 RG 25 2 m 48 25 l 25 48 l 2 25 l h S")])],
+       catalog_extra=b"/AcroForm << /Fields [30 0 R] >>", refs=[b"31 0 R", b"32 0 R"])
+
+
+# ------------------------------------------------------------ optional content
+def oc4(name, content, props, ocgs=b"[5 0 R 6 0 R]", off=b"[5 0 R]", resources=b"", extra=None, page_extra=b""):
+    o = {5: b"<< /Type /OCG /Name (Hidden) >>", 6: b"<< /Type /OCG /Name (Shown) >>"}
+    if extra:
+        o.update(extra)
+    r4(name, content, b"/Properties << /h 5 0 R /s 6 0 R " + props + b" >> " + HELV + b" " + resources,
+       catalog_extra=b"/OCProperties << /OCGs " + ocgs + b" /D << /OFF " + off + b" >> >>", extra=o, page_extra=page_extra)
+
+
+oc4("oc4-01-annotation-oc", b"", b"", page_extra=b"/Annots [30 0 R 31 0 R]", extra={
+    30: b"<< /Type /Annot /Subtype /Square /Rect [40 40 160 160] /OC 5 0 R /F 4 /C [1 0 0] /BS << /W 8 >> >>",
+    31: b"<< /Type /Annot /Subtype /Square /Rect [220 40 340 160] /OC 6 0 R /F 4 /C [0 0 1] /BS << /W 8 >> >>"})
+oc4("oc4-02-state-changes-in-hidden-content", b"/OC /h BDC 1 0 0 rg 2 0 0 2 0 0 cm 0 0 1 RG EMC 20 20 100 50 re f 5 w 20 120 m 180 120 l S", b"")
+oc4("oc4-03-ocmd-anyoff-allon", b"/OC /m1 BDC 1 0 0 rg 40 40 120 120 re f EMC /OC /m2 BDC 0 0 1 rg 220 40 120 120 re f EMC /OC /m3 BDC 0 0.6 0 rg 40 220 120 120 re f EMC /OC /m4 BDC 0.6 0 0.6 rg 220 220 120 120 re f EMC",
+    b"/m1 << /Type /OCMD /OCGs [5 0 R 6 0 R] /P /AnyOff >> /m2 << /Type /OCMD /OCGs [5 0 R 6 0 R] /P /AllOn >> /m3 << /Type /OCMD /OCGs 6 0 R >> /m4 << /Type /OCMD /OCGs [] /P /AllOn >>")
+oc4("oc4-04-form-with-oc-and-inner-hidden", b"/Fm Do", b"", resources=b"/XObject << /Fm 9 0 R >>", extra={
+    9: stream(b"/Type /XObject /Subtype /Form /BBox [0 0 400 400] /OC 6 0 R /Resources << /Properties << /h 5 0 R >> >>", b"0 0.6 0 rg 40 40 120 120 re f /OC /h BDC 1 0 0 rg 220 40 120 120 re f EMC")})
+oc4("oc4-05-unknown-property-name", b"/OC /nope BDC 1 0 0 rg 40 40 120 120 re f EMC 0 0 1 rg 220 40 120 120 re f", b"")
+oc4("oc4-06-hidden-text-advances-nothing", b"BT /F1 30 Tf 40 200 Td (Visible ) Tj /OC /h BDC (HIDDEN ) Tj EMC (after) Tj ET", b"")
+oc4("oc4-07-ocg-not-in-ocgs-array", b"/OC /x BDC 1 0 0 rg 40 40 120 120 re f EMC", b"/x 7 0 R", extra={7: b"<< /Type /OCG /Name (Unlisted) >>"})
+oc4("oc4-08-hidden-image-and-shading", b"/OC /h BDC q 120 0 0 120 40 40 cm /Im Do Q /Sh sh EMC 0 0 1 rg 220 220 100 100 re f", b"",
+    resources=b"/XObject << /Im 9 0 R >> /Shading << /Sh << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 400 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 1 0] /N 1 >> >> >>",
+    extra={9: stream(b"/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8", b"\xff\x00\x00")})
+oc4("oc4-09-on-overrides-baseoff", b"/OC /h BDC 1 0 0 rg 40 40 120 120 re f EMC /OC /s BDC 0 0 1 rg 220 40 120 120 re f EMC", b"", off=b"[5 0 R 6 0 R] /ON [6 0 R]")
+oc4("oc4-10-nested-visible-in-hidden", b"/OC /h BDC /OC /s BDC 1 0 0 rg 40 40 120 120 re f EMC EMC 0 0 1 rg 220 40 120 120 re f", b"")
+
+
+# ------------------------------------------------------------ /Rotate and /UserUnit
+for label, extra in [("uu-01-userunit-2", b"/UserUnit 2"), ("uu-02-userunit-2-rotate-90", b"/UserUnit 2 /Rotate 90"), ("uu-03-userunit-half", b"/UserUnit 0.5"),
+                     ("uu-04-rotate-45", b"/Rotate 45"), ("uu-05-rotate-minus-270", b"/Rotate -270"), ("uu-06-rotate-real-90", b"/Rotate 90.0"),
+                     ("uu-07-rotate-720", b"/Rotate 720"), ("uu-08-userunit-zero", b"/UserUnit 0"), ("uu-09-userunit-3-cropbox", b"/UserUnit 3 /CropBox [50 50 250 350]"),
+                     ("uu-10-rotate-indirect", b"/Rotate 9 0 R")]:
+    r4(label, ARROW, HELV, page_extra=extra, extra={9: b"270"} if b"9 0 R" in extra else None)
+r4("uu-11-rotate-on-pages-overridden", ARROW, HELV, page_extra=b"/Rotate 0", pages_extra=b"/Rotate 90")
+r4("uu-12-userunit-on-pages-ignored", ARROW, HELV, pages_extra=b"/UserUnit 2")
+r4("uu-13-rotate-180-annotation", ARROW, HELV, page_extra=b"/Rotate 180 /Annots [9 0 R]", extra={9: b"<< /Type /Annot /Subtype /Square /Rect [200 50 300 150] /C [0 0.6 0] /BS << /W 4 >> /F 4 >>"})
+r4("uu-14-norotate-annotation", ARROW, HELV, page_extra=b"/Rotate 90 /Annots [9 0 R]", extra={9: b"<< /Type /Annot /Subtype /Stamp /Rect [200 200 300 250] /F 20 /AP << /N 10 0 R >> >>",
+    10: stream(b"/Type /XObject /Subtype /Form /BBox [0 0 100 50] /Resources << " + HELV + b" >>", b"1 0 0 rg 0 0 100 50 re f BT /F1 20 Tf 1 g 10 15 Td (UP) Tj ET")})
+
+
+# ------------------------------------------------------------ damaged cross-reference tables
+base, offs, xref_at = build(page_objs())
+def shift_offsets(data, delta):
+    head, tail = data.split(b"xref\n", 1)
+    lines = tail.split(b"\n")
+    out = []
+    for line in lines:
+        if len(line) == 19 and line.endswith(b" n ") and line[:10].isdigit():
+            out.append(b"%010d" % (int(line[:10]) + delta) + line[10:])
+        else:
+            out.append(line)
+    return head + b"xref\n" + b"\n".join(out)
+case("x-01-offsets-shifted-5", shift_offsets(base, 5))
+case("x-02-offsets-shifted-minus-3", shift_offsets(base, -3))
+case("x-03-no-xref-no-startxref", base[:base.index(b"xref\n")] + b"trailer\n<< /Size 5 /Root 1 0 R >>\n%%EOF\n")
+case("x-04-garbage-before-header", b"GARBAGE " * 20 + b"\n" + base)
+case("x-05-cr-line-endings", base.replace(b"\n", b"\r"))
+o = page_objs(); dup = build(o)[0]
+dup = dup.replace(b"4 0 obj", b"4 0 obj\n<< /Length 18 >>\nstream\n1 0 0 rg 0 0 50 50 re f\nendstream\nendobj\n4 0 obj", 1)
+case("x-06-duplicate-object-last-wins", dup)
+case("x-07-trailer-without-root", base.replace(b"/Root 1 0 R", b""))
+case("x-08-xref-size-too-small", base.replace(b"xref\n0 5\n", b"xref\n0 3\n", 1))
+case("x-09-xref-points-to-wrong-object", base.replace(b"%010d 00000 n \n" % offs[3], b"%010d 00000 n \n" % offs[2], 1))
+case("x-10-startxref-past-eof", base[:base.rindex(b"startxref")] + b"startxref\n999999\n%%EOF\n")
+case("x-11-object-number-in-wrong-generation", base.replace(b"4 0 obj", b"4 1 obj", 1))
+case("x-12-missing-eof-trailing-garbage", base.replace(b"%%EOF\n", b"") + b"\x00\x00junk junk")
+case("x-13-catalog-type-missing", base.replace(b"<< /Type /Catalog /Pages", b"<< /Pages", 1))
+case("x-14-pages-count-wrong", base.replace(b"/Count 1", b"/Count 7", 1))
+case("x-15-kids-points-to-missing", base.replace(b"/Kids [3 0 R]", b"/Kids [3 0 R 77 0 R]", 1).replace(b"/Count 1", b"/Count 2", 1))
+
+
+# ------------------------------------------------------------ encryption with an empty user password
+def estr(text):
+    """A string to be encrypted with the object that holds it."""
+    return b"\x01" + text.hex().encode() + b"\x02"
+
+
+def security_handler(name, revision, bits=128, aes=False, encrypt_metadata=True, crypt_filters=b""):
+    fid = hashlib.md5(name.encode()).digest()
+    p = -3904
+    length = bits // 8
+    if revision >= 5:
+        from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+        fk = hashlib.sha256(name.encode()).digest()
+        vs, ks = b"\x01" * 8, b"\x02" * 8
+        def h6(pw, salt, u=b""):
+            k = hashlib.sha256(pw + salt + u).digest(); r = 0
+            while True:
+                e = Cipher(algorithms.AES(k[:16]), modes.CBC(k[16:32])).encryptor().update((pw + k + u) * 64)
+                k = [hashlib.sha256, hashlib.sha384, hashlib.sha512][sum(e[:16]) % 3](e).digest(); r += 1
+                if r >= 64 and e[-1] <= r - 32:
+                    return k[:32]
+        u = h6(b"", vs) + vs + ks
+        ue = Cipher(algorithms.AES(h6(b"", ks)), modes.CBC(b"\x00" * 16)).encryptor().update(fk)
+        o_ = h6(b"own", vs, u) + vs + ks
+        oe = Cipher(algorithms.AES(h6(b"own", ks, u)), modes.CBC(b"\x00" * 16)).encryptor().update(fk)
+        perms = Cipher(algorithms.AES(fk), modes.ECB()).encryptor().update(struct.pack("<i", p) + b"\xff\xff\xff\xff" + (b"T" if encrypt_metadata else b"F") + b"adb" + b"\x00" * 4)
+        enc = b"<< /Filter /Standard /V 5 /R 6 /Length 256 /CF << /StdCF << /CFM /AESV3 /AuthEvent /DocOpen /Length 32 >> %s >> /StmF /StdCF /StrF /StdCF /O <%s> /U <%s> /OE <%s> /UE <%s> /Perms <%s> /P %d %s >>" % (
+            crypt_filters, o_.hex().encode(), u.hex().encode(), oe.hex().encode(), ue.hex().encode(), perms.hex().encode(), p, b"" if encrypt_metadata else b"/EncryptMetadata false")
+        return enc, fid, (lambda n: fk), True
+    ok = hashlib.md5(PAD).digest()
+    if revision >= 3:
+        for _ in range(50):
+            ok = hashlib.md5(ok[:length]).digest()
+    o_ = rc4(ok[:length], PAD)
+    if revision >= 3:
+        for i in range(1, 20):
+            o_ = rc4(bytes(b ^ i for b in ok[:length]), o_)
+    hh = hashlib.md5(PAD); hh.update(o_); hh.update(struct.pack("<i", p)); hh.update(fid)
+    if revision >= 4 and not encrypt_metadata:
+        hh.update(b"\xff\xff\xff\xff")
+    key = hh.digest()
+    if revision >= 3:
+        for _ in range(50):
+            key = hashlib.md5(key[:length]).digest()
+    key = key[:length]
+    if revision == 2:
+        u = rc4(key, PAD)
+    else:
+        u = rc4(key, hashlib.md5(PAD + fid).digest())
+        for i in range(1, 20):
+            u = rc4(bytes(b ^ i for b in key), u)
+        u += b"\x00" * 16
+    key_for = lambda n: hashlib.md5(key + struct.pack("<I", n)[:3] + b"\x00\x00" + (b"sAlT" if aes else b"")).digest()[: min(length + 5, 16)]
+    if revision >= 4:
+        cfm = b"AESV2" if aes else b"V2"
+        enc = b"<< /Filter /Standard /V 4 /R 4 /Length %d /CF << /StdCF << /CFM /%s /AuthEvent /DocOpen /Length %d >> %s >> /StmF /StdCF /StrF /StdCF /O <%s> /U <%s> /P %d %s >>" % (
+            bits, cfm, length, crypt_filters, o_.hex().encode(), u.hex().encode(), p, b"" if encrypt_metadata else b"/EncryptMetadata false")
+    else:
+        enc = b"<< /Filter /Standard /V %d /R %d /Length %d /O <%s> /U <%s> /P %d >>" % (1 if revision == 2 else 2, revision, bits, o_.hex().encode(), u.hex().encode(), p)
+    return enc, fid, key_for, aes
+
+
+def encrypted_doc(name, objs, revision=4, bits=128, aes=True, encrypt_metadata=True, plain=(), crypt_filters=b"", object_stream=()):
+    """Encrypt every stream and every `estr` string of `objs`, except the objects in `plain`;
+    the objects in `object_stream` go into one encrypted object stream instead."""
+    import re
+    enc, fid, key_for, use_aes = security_handler(name, revision, bits, aes, encrypt_metadata, crypt_filters)
+    def cipher(n, data):
+        k = key_for(n)
+        return aes_cbc(k, data) if use_aes else rc4(k, data)
+    def plain_strings(body):
+        return re.sub(rb"\x01([0-9a-f]*)\x02", lambda m: b"<" + m.group(1) + b">", body)
+    out = {}
+    for n, body in objs.items():
+        if n in object_stream:
+            continue
+        if n in plain:
+            out[n] = plain_strings(body)
+            continue
+        if b"\nstream\n" in body and body.endswith(b"\nendstream"):
+            head, data = body.split(b"\nstream\n", 1)
+            data = data[: -len(b"\nendstream")]
+            data = cipher(n, data)
+            head = re.sub(rb"/Length \d+", b"/Length %d" % len(data), plain_strings(head))
+            out[n] = head + b"\nstream\n" + data + b"\nendstream"
+        else:
+            out[n] = re.sub(rb"\x01([0-9a-f]*)\x02", lambda m: b"<" + cipher(n, bytes.fromhex(m.group(1).decode())).hex().encode() + b">", body)
+    out[90] = enc
+    trailer = b"/Encrypt 90 0 R /ID [<%s> <%s>]" % (fid.hex().encode(), fid.hex().encode())
+    if not object_stream:
+        case(name, build(out, trailer=trailer)[0])
+        return
+    # Objects packed into object stream 80, with a cross-reference stream.
+    members = sorted(object_stream)
+    bodies = [plain_strings(objs[n]) for n in members]
+    header, offset = b"", 0
+    for n, body in zip(members, bodies):
+        header += b"%d %d " % (n, offset)
+        offset += len(body) + 1
+    packed = header + b"".join(body + b"\n" for body in bodies)
+    data = cipher(80, packed)
+    out[80] = b"<< /Type /ObjStm /N %d /First %d /Length %d >>\nstream\n" % (len(members), len(header), len(data)) + data + b"\nendstream"
+    pdf = bytearray(b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n")
+    offsets = {}
+    for n in sorted(out):
+        offsets[n] = len(pdf)
+        pdf += b"%d 0 obj\n" % n + out[n] + b"\nendobj\n"
+    size = max(max(out), max(members)) + 2
+    xref_number = size - 1
+    rows = b""
+    for n in range(size):
+        if n == xref_number:
+            rows += struct.pack(">BIH", 1, len(pdf), 0)
+        elif n in offsets:
+            rows += struct.pack(">BIH", 1, offsets[n], 0)
+        elif n in members:
+            rows += struct.pack(">BIH", 2, 80, members.index(n))
+        else:
+            rows += struct.pack(">BIH", 0, 0, 0)
+    xref_at = len(pdf)
+    pdf += b"%d 0 obj\n<< /Type /XRef /Size %d /W [1 4 2] /Root 1 0 R %s /Length %d >>\nstream\n" % (xref_number, size, trailer, len(rows)) + rows + b"\nendstream\nendobj\n"
+    pdf += b"startxref\n%d\n%%%%EOF\n" % xref_at
+    case(name, bytes(pdf))
+
+
+def enc_page(content, resources=b"", page_extra=b"", extra=None):
+    o = page_objs(content=content, resources=resources, page_extra=page_extra)
+    if extra:
+        o.update(extra)
+    return o
+
+
+T3_RES = b"/Font << /T3 9 0 R >>"
+T3_OBJS = {9: t3_font(SQ), 20: b"<< /sq 21 0 R /tri 22 0 R >>", 21: stream(b"", SQUARE_D1), 22: stream(b"", TRI_D1)}
+for label, kw in [("rc4-128", dict(revision=3, aes=False)), ("aes-128", dict(revision=4, aes=True)), ("aes-256", dict(revision=6))]:
+    encrypted_doc(f"en-01-{label}-type3-charprocs", enc_page(b"1 0 0 rg BT /T3 40 Tf 40 300 Td (ABAB) Tj ET", T3_RES, extra=T3_OBJS), **kw)
+    encrypted_doc(f"en-02-{label}-appearance-stream", enc_page(b"0.9 g 0 0 400 400 re f", HELV, page_extra=b"/Annots [30 0 R]", extra={
+        30: b"<< /Type /Annot /Subtype /FreeText /Rect [40 150 360 250] /DA " + estr(b"/Helv 12 Tf 0 g") + b" /Contents " + estr(b"Encrypted contents") + b" /F 4 /AP << /N 31 0 R >> >>",
+        31: stream(b"/Type /XObject /Subtype /Form /BBox [0 0 320 100] /Resources << " + HELV + b" >>", b"0 0 0.6 rg BT /F1 24 Tf 10 40 Td (Appearance text) Tj ET")}), **kw)
+    encrypted_doc(f"en-03-{label}-flate-image", enc_page(b"q 300 0 0 300 50 50 cm /Im Do Q", b"/XObject << /Im 9 0 R >>", extra={
+        9: stream(b"/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode", zlib.compress(b"\xff\x00\x00\x00\xff\x00\x00\x00\xff\xff\xff\x00"))}), **kw)
+    encrypted_doc(f"en-04-{label}-object-stream", enc_page(b"0 0 1 rg 40 40 320 100 re f BT /F1 30 Tf 40 250 Td (In an object stream) Tj ET", HELV), object_stream=(2, 3), **kw)
+    encrypted_doc(f"en-05-{label}-widget-value", enc_page(b"0.9 g 0 0 400 400 re f", page_extra=b"/Annots [30 0 R]", extra={
+        30: b"<< /Type /Annot /Subtype /Widget /FT /Tx /T " + estr(b"field") + b" /V " + estr(b"Secret value") + b" /DA " + estr(b"/Helv 18 Tf 0 0 1 rg") + b" /Rect [40 200 360 240] /F 4 >>"}), **kw)
+encrypted_doc("en-06-aes-128-identity-crypt-filter-on-one-stream", enc_page(b"/Fm Do", b"/XObject << /Fm 9 0 R >>", extra={
+    9: stream(b"/Type /XObject /Subtype /Form /BBox [0 0 400 400] /Filter [/Crypt] /DecodeParms [<< /Name /Identity >>]", b"0 0.6 0 rg 40 40 320 320 re f")}), revision=4, aes=True, plain=(9,))
+encrypted_doc("en-07-aes-256-metadata-plain", {**enc_page(DRAW), 1: b"<< /Type /Catalog /Pages 2 0 R /Metadata 9 0 R >>", 9: stream(b"/Type /Metadata /Subtype /XML", b"<x:xmpmeta xmlns:x='adobe:ns:meta/'/>")}, revision=6, encrypt_metadata=False, plain=(9,))
+encrypted_doc("en-08-rc4-40-strings-in-annots", enc_page(b"0.9 g 0 0 400 400 re f", page_extra=b"/Annots [30 0 R]", extra={
+    30: b"<< /Type /Annot /Subtype /FreeText /Rect [40 150 360 250] /DA " + estr(b"0 0 1 rg /Helv 20 Tf") + b" /Contents " + estr(b"RC4 40-bit note") + b" /F 4 >>"}), revision=2, bits=40, aes=False)
+encrypted_doc("en-09-aes-128-shading-pattern-tiling", enc_page(b"/Pattern cs /P0 scn 20 20 360 360 re f", b"/Pattern << /P0 9 0 R >>", extra={
+    9: stream(b"/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 40 40] /XStep 40 /YStep 40 /Resources << >>", b"1 0 0 rg 0 0 20 20 re f 0 0 1 rg 20 20 20 20 re f")}), revision=4, aes=True)
+encrypted_doc("en-10-aes-256-softmask-form", enc_page(b"0.9 0.6 0.1 rg 0 0 400 400 re f /G gs 0 0 1 rg 40 40 320 320 re f", b"/ExtGState << /G << /SMask << /S /Luminosity /G 9 0 R >> >> >>", extra={
+    9: stream(b"/Type /XObject /Subtype /Form /BBox [0 0 400 400] /Group << /S /Transparency /CS /DeviceGray >>", b"1 g 100 100 200 200 re f")}), revision=6)
 
 print("wrote", len(list(OUT.glob("*.pdf"))))

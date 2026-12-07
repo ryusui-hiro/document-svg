@@ -665,3 +665,162 @@ fn unpacks_object_streams_left_unencrypted_by_identity_crypt_filters() {
     let converted = convert(&file);
     assert!(converted.svg.contains("#FF0000"), "{}", converted.svg);
 }
+
+/// A stream of an encrypted file may choose its own crypt filter with a
+/// leading `/Crypt` in /Filter; `Identity` (also what an absent /Name
+/// means) leaves it in the clear. With /DecodeParms as an array, as a
+/// /Filter array takes, lopdf decrypted the stream with the document's
+/// AES filter anyway, and no stream naming `/Crypt` could be decoded, so
+/// the whole document failed to convert.
+#[test]
+fn reads_streams_that_choose_the_identity_crypt_filter() {
+    let mut pdf = Pdf::new();
+    pdf.objects[0] = b"<< /Type /Catalog /Pages 2 0 R >>".to_vec();
+    pdf.objects[1] = b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec();
+    pdf.objects[2] = b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /Resources << /XObject << /Fm 5 0 R >> >> >>".to_vec();
+    pdf.stream(
+        "/Filter [/Crypt] /DecodeParms [<< /Type /CryptFilterDecodeParms >>]",
+        b"1 0 0 rg 10 10 50 50 re f /Fm Do",
+    );
+    pdf.stream(
+        "/Type /XObject /Subtype /Form /BBox [0 0 200 200] /Filter [/Crypt /FlateDecode] /DecodeParms [<< /Name /Identity >> null]",
+        &deflate(b"0 0 1 rg 100 100 50 50 re f"),
+    );
+    let encrypt = pdf.add(format!(
+        "<< /Filter /Standard /V 4 /R 4 /Length 128 /CF << /StdCF << /CFM /AESV2 /AuthEvent /DocOpen /Length 16 >> >> /StmF /StdCF /StrF /StdCF /O <{IDENTITY_OWNER}> /U <{IDENTITY_USER}> /P -3904 >>"
+    ));
+    let bytes = pdf.serialize(0);
+    let trailer = bytes
+        .windows(14)
+        .rposition(|window| window == b"/Root 1 0 R >>")
+        .unwrap();
+    let mut patched = bytes[..trailer].to_vec();
+    patched.extend_from_slice(
+        format!(
+            "/Root 1 0 R /Encrypt {encrypt} 0 R /ID [<{IDENTITY_FILE_ID}> <{IDENTITY_FILE_ID}>] >>"
+        )
+        .as_bytes(),
+    );
+    patched.extend_from_slice(&bytes[trailer + 14..]);
+    let converted = convert(&patched);
+    assert!(converted.svg.contains("#FF0000"), "{}", converted.svg);
+    assert!(converted.svg.contains("#0000FF"), "{}", converted.svg);
+}
+
+/// `/Crypt` means nothing in a file that is not encrypted, and used to
+/// fail the document all the same.
+#[test]
+fn ignores_a_crypt_filter_in_a_file_that_is_not_encrypted() {
+    let mut pdf = Pdf::new();
+    let form = pdf.stream(
+        "/Type /XObject /Subtype /Form /BBox [0 0 200 200] /Filter [/Crypt /FlateDecode]",
+        &deflate(b"0 0 1 rg 100 100 50 50 re f"),
+    );
+    let converted = convert(&pdf.page(
+        b"1 0 0 rg 10 10 50 50 re f /Fm Do",
+        &format!("/XObject << /Fm {form} 0 R >>"),
+        "",
+    ));
+    assert!(converted.svg.contains("#FF0000"), "{}", converted.svg);
+    assert!(converted.svg.contains("#0000FF"), "{}", converted.svg);
+}
+
+/// A form, annotation appearance or soft-mask group whose data cannot be
+/// decoded is left out with a warning; it used to fail the whole document.
+#[test]
+fn skips_streams_it_cannot_decode_with_a_warning() {
+    let mut pdf = Pdf::new();
+    let form = pdf.stream(
+        "/Type /XObject /Subtype /Form /BBox [0 0 200 200] /Filter /NoSuchDecode",
+        b"0 0 1 rg 100 100 50 50 re f",
+    );
+    let appearance = pdf.stream(
+        "/Type /XObject /Subtype /Form /BBox [0 0 20 20] /Filter /NoSuchDecode",
+        b"0 1 0 rg 0 0 20 20 re f",
+    );
+    let annotation = pdf.add(format!(
+        "<< /Type /Annot /Subtype /Square /Rect [150 150 170 170] /F 4 /AP << /N {appearance} 0 R >> >>"
+    ));
+    let group = pdf.stream(
+        "/Type /XObject /Subtype /Form /BBox [0 0 200 200] /Group << /S /Transparency >> /Filter /NoSuchDecode",
+        b"1 g 0 0 200 200 re f",
+    );
+    let converted = convert(&pdf.page(
+        b"/Fm Do q /M gs 0 1 1 rg 10 150 30 30 re f Q 1 0 0 rg 10 10 50 50 re f",
+        &format!(
+            "/XObject << /Fm {form} 0 R >> /ExtGState << /M << /SMask << /S /Luminosity /G {group} 0 R >> >> >>"
+        ),
+        &format!("/Annots [{annotation} 0 R]"),
+    ));
+    assert!(converted.svg.contains("#FF0000"), "{}", converted.svg);
+    assert!(converted.svg.contains("#00FFFF"), "{}", converted.svg);
+    for kind in [
+        "Form XObject Fm",
+        "annotation appearance",
+        "soft mask group",
+    ] {
+        assert!(
+            converted
+                .warnings
+                .iter()
+                .any(|warning| warning.contains(kind) && warning.contains("could not be decoded")),
+            "{kind}: {:?}",
+            converted.warnings
+        );
+    }
+}
+
+/// PDF viewers draw a page whose /UserUnit is zero, negative or not a
+/// number at the default unit; it used to fail the document.
+#[test]
+fn draws_a_page_whose_user_unit_is_unusable_at_the_default_unit() {
+    for unit in ["0", "-2", "/Big"] {
+        let converted = convert(&Pdf::new().page(RED_SQUARE, "", &format!("/UserUnit {unit}")));
+        assert!(
+            converted.svg.contains("width=\"200pt\""),
+            "{unit}: {}",
+            converted.svg
+        );
+        assert!(
+            converted.svg.contains("#FF0000"),
+            "{unit}: {}",
+            converted.svg
+        );
+        assert!(
+            converted
+                .warnings
+                .iter()
+                .any(|warning| warning.contains("drawn at UserUnit 1")),
+            "{unit}: {:?}",
+            converted.warnings
+        );
+    }
+}
+
+/// When the cross-reference table has to be rebuilt, the catalog was found
+/// only by its `/Type /Catalog`; one without it failed the document. The
+/// trailer's /Root still names it, as PDF viewers use.
+#[test]
+fn finds_a_catalog_without_its_type_through_the_trailer() {
+    let mut pdf = Pdf::new();
+    let mut bytes = pdf_without_catalog_type(&mut pdf);
+    // Point startxref past the end, so the table has to be rebuilt.
+    let at = bytes
+        .windows(9)
+        .rposition(|window| window == b"startxref")
+        .unwrap();
+    bytes.truncate(at);
+    bytes.extend_from_slice(b"startxref\n999999\n%%EOF\n");
+    let converted = convert(&bytes);
+    assert!(converted.svg.contains("#FF0000"), "{}", converted.svg);
+}
+
+fn pdf_without_catalog_type(pdf: &mut Pdf) -> Vec<u8> {
+    let content = pdf.stream("", RED_SQUARE);
+    pdf.objects[0] = b"<< /Pages 2 0 R >>".to_vec();
+    pdf.objects[1] = b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec();
+    pdf.objects[2] =
+        format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents {content} 0 R >>")
+            .into_bytes();
+    pdf.serialize(0)
+}

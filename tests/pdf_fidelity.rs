@@ -1060,3 +1060,180 @@ fn passes_codes_of_unembedded_symbolic_fonts_through() {
         converted.warnings
     );
 }
+
+/// A page whose annotations draw their appearance streams: each entry is
+/// the annotation dictionary without /AP, then the `/AP` value, in which
+/// `{N}` and `{D}` stand for appearance streams that fill their BBox in
+/// red and in blue.
+fn appearance_page(annotations: &[(&str, &str)], page_extra: &str) -> Vec<u8> {
+    let mut pdf = PdfBuilder::new();
+    let red = pdf.stream(
+        "/Type /XObject /Subtype /Form /BBox [0 0 40 20]",
+        b"1 0 0 rg 0 0 40 20 re f",
+    );
+    let blue = pdf.stream(
+        "/Type /XObject /Subtype /Form /BBox [0 0 40 20]",
+        b"0 0 1 rg 0 0 40 20 re f",
+    );
+    let ids = annotations
+        .iter()
+        .map(|(annotation, appearance)| {
+            let appearance = appearance
+                .replace("{N}", &format!("{red} 0 R"))
+                .replace("{D}", &format!("{blue} 0 R"));
+            pdf.add(format!("<< /Type /Annot {annotation} /AP {appearance} >>"))
+        })
+        .collect::<Vec<_>>();
+    let annots = ids
+        .iter()
+        .map(|id| format!("{id} 0 R"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    pdf.finish_page("", "", &format!("/Annots [{annots}] {page_extra}"), "")
+}
+
+/// Viewers draw an Invisible (1) annotation that has an appearance and
+/// leave out Hidden (2) and NoView (32) ones. Invisible ones used to be
+/// left out as well.
+#[test]
+fn follows_the_annotation_visibility_flags() {
+    let shown = |flags: u32| {
+        let converted = convert(&appearance_page(
+            &[(
+                &format!("/Subtype /Square /Rect [10 10 50 30] /F {flags}"),
+                "<< /N {N} >>",
+            )],
+            "",
+        ));
+        converted.svg.contains("#FF0000")
+    };
+    assert!(shown(4));
+    assert!(shown(1 | 4));
+    assert!(!shown(2 | 4));
+    assert!(!shown(32 | 4));
+}
+
+/// Without /AS, an appearance state dictionary is drawn in its Off state,
+/// or in its only state; a state named by /AS must exist. docsvg used to
+/// draw whichever state came first.
+#[test]
+fn draws_the_off_state_when_an_annotation_has_no_appearance_state() {
+    let draws = |annotation: &str, appearance: &str| {
+        let svg = convert(&appearance_page(&[(annotation, appearance)], "")).svg;
+        (svg.contains("#FF0000"), svg.contains("#0000FF"))
+    };
+    let widget = "/Subtype /Widget /FT /Btn /Rect [10 10 50 30] /F 4";
+    assert_eq!(
+        draws(widget, "<< /N << /Yes {N} /Off {D} >> >>"),
+        (false, true)
+    );
+    assert_eq!(draws(widget, "<< /N << /Yes {N} >> >>"), (true, false));
+    assert_eq!(
+        draws(
+            &format!("{widget} /AS /Yes"),
+            "<< /N << /Yes {N} /Off {D} >> >>"
+        ),
+        (true, false)
+    );
+    assert_eq!(
+        draws(
+            &format!("{widget} /AS /Missing"),
+            "<< /N << /Yes {N} /Off {D} >> >>"
+        ),
+        (false, false)
+    );
+}
+
+/// An appearance whose BBox has no area draws nothing, as in PDF viewers.
+/// Its content used to be drawn.
+#[test]
+fn draws_nothing_for_an_appearance_with_an_empty_bbox() {
+    let mut pdf = PdfBuilder::new();
+    let flat = pdf.stream(
+        "/Type /XObject /Subtype /Form /BBox [0 0 40 0]",
+        b"1 0 0 rg 0 0 200 200 re f",
+    );
+    let annotation = pdf.add(format!(
+        "<< /Type /Annot /Subtype /Square /Rect [10 10 50 30] /F 4 /AP << /N {flat} 0 R >> >>"
+    ));
+    let svg = convert(&pdf.finish_page("", "", &format!("/Annots [{annotation} 0 R]"), "")).svg;
+    assert!(!svg.contains("#FF0000"), "{svg}");
+}
+
+/// A NoRotate (16) annotation stays upright on a rotated page, turned
+/// about the upper-left corner of its rectangle, as viewers show it. It
+/// used to rotate with the page.
+#[test]
+fn keeps_no_rotate_annotations_upright_on_rotated_pages() {
+    let path_matrix = |flags: u32| {
+        let svg = convert(&appearance_page(
+            &[(
+                &format!("/Subtype /Square /Rect [10 10 50 30] /F {flags}"),
+                "<< /N {N} >>",
+            )],
+            "/Rotate 90",
+        ))
+        .svg;
+        let path = svg
+            .split("<path")
+            .find(|element| element.contains("#FF0000"))
+            .unwrap_or_else(|| panic!("{svg}"))
+            .to_owned();
+        path.split("transform=\"matrix(")
+            .nth(1)
+            .and_then(|rest| rest.split(')').next())
+            .unwrap_or_else(|| panic!("{path}"))
+            .split_whitespace()
+            .map(|value| value.parse::<f64>().unwrap())
+            .collect::<Vec<_>>()
+    };
+    // The page is turned a quarter turn: the rotating annotation's matrix
+    // has no x-scale, the upright one has no shear.
+    let rotated = path_matrix(4);
+    assert!(rotated[0].abs() < 1e-6, "{rotated:?}");
+    let upright = path_matrix(4 | 16);
+    assert!(
+        upright[1].abs() < 1e-6 && upright[2].abs() < 1e-6,
+        "{upright:?}"
+    );
+    // Upright: x to the right, PDF y up (SVG y down).
+    assert!(upright[0] > 0.0 && upright[3] < 0.0, "{upright:?}");
+    // The appearance's upper-left corner (0, 20) lands where the page
+    // rotation puts the rectangle's upper-left corner (10, 30): x = 30,
+    // y = 10 on the rotated 200 x 200 page.
+    let corner = (
+        upright[2] * 20.0 + upright[4],
+        upright[3] * 20.0 + upright[5],
+    );
+    assert!((corner.0 - 30.0).abs() < 1e-6, "{upright:?}");
+    assert!((corner.1 - 10.0).abs() < 1e-6, "{upright:?}");
+}
+
+/// Type3 glyphs whose codes lie outside FirstChar..LastChar advance by
+/// zero, and /Widths entries past LastChar are ignored. They used to
+/// advance by 500 units and by the stray entries.
+#[test]
+fn ignores_type3_widths_outside_first_and_last_char() {
+    let mut pdf = PdfBuilder::new();
+    let bar = pdf.stream("", b"10 0 0 0 8 8 d1 0 0 8 4 re f");
+    let font = pdf.add(format!(
+        "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 10 10] /FontMatrix [0.1 0 0 0.1 0 0] /CharProcs << /a {bar} 0 R >> /Encoding << /Differences [97 /a /a /a] >> /FirstChar 97 /LastChar 98 /Widths [10 5 40] >>"
+    ));
+    let bytes = pdf.finish_page(
+        "BT /T3 20 Tf 10 50 Td (abca) Tj ET",
+        &format!("/Font << /T3 {font} 0 R >>"),
+        "",
+        "",
+    );
+    let converted = convert(&bytes);
+    let glyphs = translations(&converted.svg, "pdf-path-");
+    assert_eq!(glyphs.len(), 4, "{}", converted.svg);
+    let advances = glyphs
+        .windows(2)
+        .map(|pair| pair[1].0 - pair[0].0)
+        .collect::<Vec<_>>();
+    // a = 10 units (20 pt), b = 5 units (10 pt), c is past LastChar: 0.
+    for (advance, expected) in advances.iter().zip([20.0, 10.0, 0.0]) {
+        assert!((advance - expected).abs() < 1e-6, "{advances:?}");
+    }
+}
