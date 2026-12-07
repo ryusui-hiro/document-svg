@@ -1604,7 +1604,10 @@ def test_converts_eml_cid_inline_image(tmp_path: Path) -> None:
     assert report["source_format"] == "eml"
     assert report["page_count"] == 1
     svg = (output / report["pages"][0]["svg"]).read_text(encoding="utf-8")
-    assert svg.count("data:image/png;base64,") == 2
+    # The message shows one picture twice: its data is written once and each
+    # copy refers to it.
+    assert svg.count("data:image/png;base64,") == 1
+    assert svg.count('href="#docsvg-image-1"') == 2
     assert "brand logo" in svg
     assert "location logo" in svg
     assert "example.invalid" not in svg

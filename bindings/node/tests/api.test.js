@@ -1432,7 +1432,10 @@ test('previews CID images in a safe EML HTML alternative', async () => {
 
   assert.equal(report.sourceFormat, 'eml')
   assert.equal(report.pageCount, 1)
-  assert.equal(report.pages[0].svg.match(/data:image\/png;base64,/g)?.length, 2)
+  // The message shows one picture twice: its data is written once and each
+  // copy refers to it.
+  assert.equal(report.pages[0].svg.match(/data:image\/png;base64,/g)?.length, 1)
+  assert.equal(report.pages[0].svg.match(/href="#docsvg-image-1"/g)?.length, 2)
   assert.match(report.pages[0].svg, /brand logo/)
   assert.match(report.pages[0].svg, /location logo/)
   assert.doesNotMatch(report.pages[0].svg, /example\.invalid|must not render/)
