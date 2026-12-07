@@ -1,0 +1,92 @@
+# 图表
+
+图表的底层是文本或 XML，因此转换效果很好：形状保持其几何形状，标签保持为文本，而且有几种格式可以转回可编辑的图表。本指南介绍 draw.io、BPMN 以及基于文本的图表语言。
+
+![示例 draw.io 流程图，已转换为 SVG](https://ryusui-hiro.github.io/document-svg/assets/samples/drawio/page-0001.svg)
+
+## 支持的图表格式 {#formats}
+
+| 格式 | 扩展名 | 绘制内容 | 从 SVG 转回 |
+|---|---|---|---|
+| draw.io / diagrams.net | `.drawio`、`.dio`、`.xml` | 文件的每一页、形状、连接线、标签、形状库 | `.drawio`，嵌入了源数据时可编辑 |
+| BPMN 2.0 | `.bpmn` | 事件、活动、网关、泳道和顺序流，位于图表坐标处 | 否 |
+| CMMN、DMN | `.cmmn`、`.dmn` | 案例计划；决策表绘制为表格 | 否 |
+| Graphviz | `.dot`、`.gv` | 按层次布局的图 | `.dot` |
+| Mermaid | `.mmd` | 流程图和时序图 | `.mmd` |
+| PlantUML | `.puml` | 时序图和类图 | 否 |
+| D2、Excalidraw | `.d2`、`.excalidraw` | 形状和连接 | 否 |
+| Visio | `.vsdx`、`.vsd`、`.vdx` | 形状、文本和直线连接线 | 否 |
+| 图文件 | `.graphml`、`.gexf`、`.gml` | 节点和边 | 否 |
+
+## draw.io {#drawio}
+
+包含多页的 `.drawio` 文件会为每页生成一个 SVG（`page-0001.svg`、`page-0002.svg`……）。每页的名称保存在 SVG 的 `<title>` 中。
+
+```bash
+docsvg architecture.drawio --output out/architecture
+```
+
+### 形状库 {#stencils}
+
+来自形状库的形状（AWS、Azure、网络图标、你公司自己的形状）定义在图表之外。传入该库的模板 XML，这些形状就会被绘制；没有它时，每个这样的形状都会变成带标签的占位方框，报告会指出它来自哪个库：
+
+```text
+drawio shape 'mxgraph.docsvg.gauge' comes from a shape library; pass that library's stencil file to draw it, or a placeholder rectangle with its label is used instead
+```
+
+```bash
+docsvg samples/source/sample.drawio --output out/flow --stencils samples/source/sample-stencils.xml
+```
+
+`--stencils` 接受一个文件或文件夹，并且可以重复指定。本仓库不附带厂商图标库；请使用你有权使用的图标库。
+
+### 往返转回 draw.io {#roundtrip}
+
+使用 `--embed-drawio-source` 时，每个 SVG 都带有其所在页面的图表副本。该 SVG 仍然像普通图像一样显示，而 draw.io（或 `docsvg reverse`）可以再次把它打开为可编辑的形状：
+
+```bash
+docsvg samples/source/sample.drawio --output out/flow --embed-drawio-source
+docsvg reverse out/flow --output flow-again.drawio
+```
+
+`reverse` 会报告它做了什么，例如 `3 page(s) were restored from the diagram source the SVG carries; they are editable shapes again`。没有嵌入源数据的 SVG 则会变成图表中的一张图片，报告也会说明这一点。
+
+当图表以 SVG 形式保存在 Git 仓库或 wiki 中时，这很有用：每个人都能看到图像，需要修改的人则在 draw.io 中打开同一个文件。
+
+## BPMN {#bpmn}
+
+BPMN 文件根据其图表交换（BPMN DI）部分绘制：每个形状和路径点都放在建模工具放置的位置。没有 DI 坐标的文件会被拒绝，因为没有可绘制的布局。
+
+```bash
+docsvg samples/source/sample.bpmn --output out/process
+```
+
+消息流、数据对象、事件定义图标和注释会被省略，并给出警告。流程永远不会被执行。
+
+转换后的 BPMN 图表也很适合作为生成式 AI 模型的示例。参见[少样本示例](ai.md#few-shot)。
+
+## Graphviz、Mermaid 和 PlantUML {#text-diagrams}
+
+这些格式由 docsvg 自己进行布局，因为文件描述的是结构而不是位置：
+
+```bash
+docsvg samples/source/sample.dot --output out/graph
+docsvg samples/source/sample.mmd --output out/flowchart
+docsvg samples/source/sample.puml --output out/sequence
+```
+
+布局由 docsvg 自己计算：Mermaid 流程图或 Graphviz 图显示的节点和边与官方工具相同，但位置不一定相同。Mermaid 支持流程图和时序图。其他 Mermaid 图表类型（例如 `pie`）不会按该类图表绘制，而且当前版本不会对此发出警告，因此请用肉眼检查这些结果。
+
+`reverse` 可以从 SVG 写出 `.dot` 和 `.mmd`。docsvg 从 `.dot` 或 `.mmd` 文件写出的 SVG 会根据其元数据精确还原。其他 SVG 则通过查找方框、标签和线条来启发式地读取。
+
+## Visio {#visio}
+
+`.vsdx` 图纸按页读取：来自 ShapeSheet 的形状几何和样式、常见的命名形状、文本和直线连接线。主控形状、组合、箭头和曲线走线会被近似处理或省略，并给出警告。宏永远不会被运行。
+
+## 文档中的图表 {#docs}
+
+图表与 docsvg 结合使用的几种方式：
+
+- **保留源文件，发布 SVG。** 在 CI 中转换 `.drawio` 或 `.bpmn` 文件，然后提交或部署 SVG；[CI 与 GitHub Actions](ci.md#sync) 中有一个让二者保持同步的工作流。
+- **让它们更小。** `docsvg transform page-0001.svg --output diagram.svg --minify --precision 1 --remove-metadata` 把 BPMN 示例从 12 KB 缩小到 9 KB。先用 `--no-metadata` 转换还能再省一点。
+- **让它们可以随主题变化。** `--monochrome currentColor` 和 `--responsive` 会生成类似图标的 SVG，跟随页面的文字颜色和宽度。

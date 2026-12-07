@@ -29,6 +29,8 @@ document-svg はファイルを読み込み、各ページを SVG 画像とし�
 | ラスター画像 | 8 | `.png`, `.jpg`, `.tif`, `.jp2`, `.dcm`（DICOM）、Netpbm |
 | Windows メタファイル | 1 | `.emf` |
 
+よく使われるグループには、それぞれ詳しいガイドがあります。[PDF と Office 文書](office.md)、[ダイアグラム](diagrams.md)、[CAD、PCB、3D](cad.md) です。
+
 すべてを一覧にするには `docsvg formats` を、1 つのフォーマットの注意点を見るには `docsvg formats pdf --details` を実行します。[フォーマットの一覧](https://ryusui-hiro.github.io/document-svg/formats.html)にも同じ情報があり、検索もできます。
 
 各フォーマットには、結果が元のファイルにどれだけ近いかを示す評価があります。
