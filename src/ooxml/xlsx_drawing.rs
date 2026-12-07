@@ -19,8 +19,8 @@ use quick_xml::events::{BytesStart, Event};
 
 use crate::error::{Error, Result};
 use crate::ir::{
-    ClipPath, GradientStop, IDENTITY, LinearGradient, Matrix, Node, Page, Paint, RadialGradient,
-    SourceMeta, Stroke, TextAnchor, TextRun,
+    ClipPath, GradientStop, IDENTITY, ImageColorEffect, LinearGradient, Matrix, Node, Page, Paint,
+    RadialGradient, SourceMeta, Stroke, TextAnchor, TextRun,
 };
 use crate::ooxml::chart::{ChartData, parse_chart, render_chart};
 use crate::ooxml::pptx::transformed_drawingml_color;
@@ -319,6 +319,10 @@ pub(super) enum DrawingContent {
         /// The picture's own border, `<a:ln>` in its `spPr`, drawn over
         /// its edge.
         outline: Option<Stroke>,
+        /// Recolouring from its `a:blip`.
+        effects: Vec<ImageColorEffect>,
+        /// `a:alphaModFix`.
+        opacity: f64,
     },
     /// A picture that could not be drawn, shown as a labelled box.
     Placeholder(String),
@@ -396,6 +400,11 @@ enum ColorTarget {
     StyleText,
     /// A stop of the shape's own `a:gradFill`.
     GradientStop,
+    /// The dark, then the light colour of a picture's `a:duotone`.
+    Duotone,
+    /// `a:clrFrom` and `a:clrTo` of a picture's `a:clrChange`.
+    ChangeFrom,
+    ChangeTo,
 }
 
 /// A shape's `a:gradFill` while it is read: stops in order of position,
@@ -444,6 +453,13 @@ struct ObjectBuilder {
     graphic_uri: String,
     arrows: [bool; 2],
     gradient: Option<GradientBuilder>,
+    /// Recolouring of a picture's `a:blip`: duotone, greyscale,
+    /// brightness and contrast, and a colour made transparent.
+    image_effects: Vec<ImageColorEffect>,
+    /// How many duotone colours have been read.
+    duotone_colors: usize,
+    /// `a:alphaModFix`: the picture's opacity.
+    image_opacity: f64,
 }
 
 impl ObjectBuilder {
@@ -482,6 +498,9 @@ impl ObjectBuilder {
             graphic_uri: String::new(),
             arrows: [false; 2],
             gradient: None,
+            image_effects: Vec::new(),
+            duotone_colors: 0,
+            image_opacity: 1.0,
         }
     }
 
@@ -1013,6 +1032,35 @@ fn handle_start(
         "svgBlip" => {
             object.svg_relationship = attribute(start, b"embed").unwrap_or_default();
         }
+        "alphaModFix" if stack.iter().any(|item| item == "blip") => {
+            object.image_opacity =
+                (parse_f64(attribute(start, b"amt"), 100_000.0) / 100_000.0).clamp(0.0, 1.0);
+        }
+        "duotone" if stack.iter().any(|item| item == "blip") => {
+            object.image_effects.push(ImageColorEffect::Duotone {
+                dark: "#000000".into(),
+                light: "#FFFFFF".into(),
+            });
+            object.duotone_colors = 0;
+        }
+        "grayscl" if stack.iter().any(|item| item == "blip") => {
+            object.image_effects.push(ImageColorEffect::Grayscale);
+        }
+        "lum" if stack.iter().any(|item| item == "blip") => {
+            let share =
+                |key: &[u8]| (parse_f64(attribute(start, key), 0.0) / 100_000.0).clamp(-1.0, 1.0);
+            object.image_effects.push(ImageColorEffect::Luminance {
+                brightness: share(b"bright"),
+                contrast: share(b"contrast"),
+            });
+        }
+        "clrChange" if stack.iter().any(|item| item == "blip") => {
+            object.image_effects.push(ImageColorEffect::ColorChange {
+                from: "#000000".into(),
+                to: "#000000".into(),
+                to_opacity: 1.0,
+            });
+        }
         "srcRect" => {
             let value = |key: &[u8]| parse_i64(attribute(start, key), 0) as f64 / 100_000.0;
             let crop = [value(b"l"), value(b"t"), value(b"r"), value(b"b")];
@@ -1058,6 +1106,17 @@ fn color_target(stack: &[String]) -> Option<ColorTarget> {
             Some(ColorTarget::StyleFill)
         } else if has("fontRef") {
             Some(ColorTarget::StyleText)
+        } else {
+            None
+        };
+    }
+    if has("blip") {
+        return if has("duotone") {
+            Some(ColorTarget::Duotone)
+        } else if has("clrFrom") {
+            Some(ColorTarget::ChangeFrom)
+        } else if has("clrTo") {
+            Some(ColorTarget::ChangeTo)
         } else {
             None
         };
@@ -1173,6 +1232,35 @@ fn commit_color(object: &mut ObjectBuilder, pending: PendingColor) {
         }
         ColorTarget::StyleText => object.style_text = Some(paint),
         ColorTarget::GradientStop => {}
+        ColorTarget::Duotone => {
+            if let Some(ImageColorEffect::Duotone { dark, light }) = object.image_effects.last_mut()
+            {
+                if let Paint::Solid { color, .. } = paint {
+                    if object.duotone_colors == 0 {
+                        *dark = color;
+                    } else {
+                        *light = color;
+                    }
+                }
+                object.duotone_colors += 1;
+            }
+        }
+        ColorTarget::ChangeFrom | ColorTarget::ChangeTo => {
+            if let Some(ImageColorEffect::ColorChange {
+                from,
+                to,
+                to_opacity,
+            }) = object.image_effects.last_mut()
+                && let Paint::Solid { color, opacity } = paint
+            {
+                if pending.target == ColorTarget::ChangeFrom {
+                    *from = color;
+                } else {
+                    *to = color;
+                    *to_opacity = opacity;
+                }
+            }
+        }
     }
 }
 
@@ -1443,6 +1531,8 @@ fn finish_object(
                             miter_limit: 10.0,
                             ..Stroke::default()
                         }),
+                    effects: finished.image_effects.clone(),
+                    opacity: finished.image_opacity,
                 },
                 Some(Err(warning)) => {
                     if !warning.is_empty() {
@@ -1926,6 +2016,8 @@ pub(super) fn render_object(
             picture,
             crop,
             outline,
+            effects,
+            opacity,
         } => {
             let mut geometry = rectangle;
             let mut clip_id = None;
@@ -1969,12 +2061,13 @@ pub(super) fn render_object(
                 width: geometry[2],
                 height: geometry[3],
                 transform: flip,
-                opacity: 1.0,
+                opacity: *opacity,
                 clip_id,
                 meta: SourceMeta {
                     kind: picture.kind.into(),
                     source_id: object.name.clone(),
                     alt_text: object.alt_text.clone(),
+                    image_effects: effects.clone(),
                     ..SourceMeta::default()
                 },
             });

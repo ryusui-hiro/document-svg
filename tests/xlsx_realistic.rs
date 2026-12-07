@@ -349,15 +349,15 @@ fn the_realistic_fixture_prints_its_invoice_dashboard_terms_and_ledger() {
         &ConvertOptions::default(),
     )
     .unwrap();
-    // Invoice, Lookup (hidden), Dashboard on two pages split at the column
-    // break after F, Archive (very hidden), Terms on two pages split at the
-    // row break after 18, and Ledger.
-    assert_eq!(report.page_count, 8);
+    // Invoice, Dashboard on two pages split at the column break after F,
+    // Terms on two pages split at the row break after 18, and Ledger. The
+    // hidden Lookup and very hidden Archive are not printed, as in Excel.
+    assert_eq!(report.page_count, 6);
     assert!(
         report
             .warnings
             .iter()
-            .any(|warning| warning.contains("Lookup is hidden"))
+            .any(|warning| warning.contains("Lookup is hidden in the workbook and was not printed"))
     );
     assert!(
         report
@@ -377,22 +377,22 @@ fn the_realistic_fixture_prints_its_invoice_dashboard_terms_and_ledger() {
 
     // Dashboard: Excel 2007 bars start at the cell edge, the lowest score
     // (-40, Team E) included; the ellipse keeps its gradient.
-    let dashboard = &pages[2];
+    let dashboard = &pages[1];
     let (left, _) = horizontal_extent(dashboard, "cell-data-bar-6-2");
     let (first_left, _) = horizontal_extent(dashboard, "cell-data-bar-2-2");
     assert_eq!(left, first_left);
     assert_eq!(
-        gradient_stops(&pages[3], "drawing-shape-4-4"),
+        gradient_stops(&pages[2], "drawing-shape-3-4"),
         ["#FFC000", "#C55A11"]
     );
 
     // Terms: the shrink-to-fit line is drawn smaller than the 11 pt font.
-    let shrunk = tspans(&pages[6], "cell-text-36-1")[0];
+    let shrunk = tspans(&pages[4], "cell-text-36-1")[0];
     assert!(attribute(shrunk, "font-size").parse::<f64>().unwrap() < 11.0);
 
     // Ledger: negative balances and changes in red, rich-text notes, and
     // the framed picture's border.
-    let ledger = &pages[7];
+    let ledger = &pages[5];
     assert_eq!(
         attribute(tspans(ledger, "cell-text-7-5")[0], "fill"),
         "#FF0000"
@@ -405,7 +405,7 @@ fn the_realistic_fixture_prints_its_invoice_dashboard_terms_and_ledger() {
     assert_eq!(note.len(), 2);
     assert_eq!(attribute(note[1], "fill"), "#C00000");
     assert_eq!(
-        attribute(element(ledger, "drawing-image-8-1-outline"), "stroke"),
+        attribute(element(ledger, "drawing-image-6-1-outline"), "stroke"),
         "#1F4E79"
     );
 }

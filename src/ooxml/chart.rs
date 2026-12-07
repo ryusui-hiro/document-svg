@@ -106,6 +106,29 @@ pub(crate) struct SeriesReferences {
     pub values: Option<String>,
 }
 
+/// `<c:legendPos>`. Without one the legend is on the right.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum LegendPosition {
+    #[default]
+    Right,
+    TopRight,
+    Left,
+    Top,
+    Bottom,
+}
+
+impl LegendPosition {
+    fn parse(value: Option<&str>) -> Self {
+        match value {
+            Some("l") => Self::Left,
+            Some("t") => Self::Top,
+            Some("b") => Self::Bottom,
+            Some("tr") => Self::TopRight,
+            _ => Self::Right,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ChartData {
     pub kind: ChartKind,
@@ -117,6 +140,8 @@ pub(crate) struct ChartData {
     pub grouping: BarGrouping,
     pub scatter_style: ScatterStyle,
     pub legend_visible: bool,
+    /// `<c:legendPos>`: where the legend sits around the plot area.
+    pub legend_position: LegendPosition,
     pub doughnut_hole_percent: Option<u8>,
     /// `<c:plotVisOnly>`: hidden rows and columns are left out of the series.
     /// Excel's default is on.
@@ -393,6 +418,12 @@ pub(crate) fn parse_chart(xml: &[u8], max_events: usize) -> Result<ChartData> {
             }
             Event::Empty(start) if local_name(start.name().as_ref()) == b"legend" => {
                 chart.legend_visible = true;
+            }
+            Event::Empty(start)
+                if local_name(start.name().as_ref()) == b"legendPos"
+                    && stack.last().is_some_and(|item| item == "legend") =>
+            {
+                chart.legend_position = LegendPosition::parse(attribute(&start, b"val").as_deref());
             }
             Event::Empty(start)
                 if local_name(start.name().as_ref()) == b"delete"
@@ -772,17 +803,56 @@ pub(crate) fn render_chart(
             "chart-title",
         ));
     }
-    let legend_width = if chart.legend_visible
-        && !matches!(chart.kind, ChartKind::Bubble | ChartKind::Unsupported)
-    {
+    let show_legend =
+        chart.legend_visible && !matches!(chart.kind, ChartKind::Bubble | ChartKind::Unsupported);
+    let position = chart.legend_position;
+    let beside = matches!(
+        position,
+        LegendPosition::Right | LegendPosition::TopRight | LegendPosition::Left
+    );
+    let legend_width = if show_legend && beside {
         (width * 0.28).clamp(48.0, 100.0)
     } else {
         0.0
     };
-    let plot_x = x + 36.0;
-    let plot_y = y + title_height;
-    let plot_width = (width - 48.0 - legend_width).max(12.0);
-    let plot_height = (height - title_height - 28.0).max(12.0);
+    // A legend above or below the plot is a centred row of items, wrapped
+    // onto more rows when they do not fit across.
+    let rows = if show_legend && !beside {
+        legend_rows(&legend_labels(chart), width - 16.0)
+    } else {
+        Vec::new()
+    };
+    let legend_height = if rows.is_empty() {
+        0.0
+    } else {
+        rows.len() as f64 * 11.0 + 4.0
+    };
+    // The box left for the plot once the title and the legend have theirs.
+    let mut inner = [x, y + title_height, width, height - title_height];
+    match position {
+        LegendPosition::Left => inner[0] += legend_width,
+        LegendPosition::Top => inner[1] += legend_height,
+        _ => {}
+    }
+    inner[2] -= legend_width;
+    inner[3] -= legend_height;
+    let plot_x = inner[0] + 36.0;
+    let plot_y = inner[1];
+    let plot_width = (inner[2] - 48.0).max(12.0);
+    let plot_height = (inner[3] - 28.0).max(12.0);
+    if !rows.is_empty() {
+        let row_y = if position == LegendPosition::Top {
+            y + title_height
+        } else {
+            y + height - legend_height + 2.0
+        };
+        render_legend_rows(&rows, x + width / 2.0, row_y, id_prefix, &mut nodes);
+    }
+    let legend_x = if position == LegendPosition::Left {
+        x + 4.0
+    } else {
+        x + width - legend_width + 4.0
+    };
     if matches!(chart.kind, ChartKind::Pie | ChartKind::Doughnut) {
         render_pie(
             chart,
@@ -793,10 +863,14 @@ pub(crate) fn render_chart(
             id_prefix,
             &mut nodes,
         );
-        if chart.legend_visible {
-            render_pie_legend(
-                chart,
-                plot_x + plot_width + 8.0,
+        if show_legend && beside {
+            render_legend_items(
+                &legend_labels(chart),
+                if position == LegendPosition::Left {
+                    legend_x
+                } else {
+                    plot_x + plot_width + 8.0
+                },
                 plot_y + 8.0,
                 id_prefix,
                 legend_item_limit(plot_height),
@@ -823,16 +897,11 @@ pub(crate) fn render_chart(
         ));
         return nodes;
     }
-    let plot = axes::render_cartesian(
-        chart,
-        [x, plot_y, width - legend_width, height - title_height],
-        id_prefix,
-        &mut nodes,
-    );
-    if chart.legend_visible {
-        render_series_legend(
-            chart,
-            x + width - legend_width + 4.0,
+    let plot = axes::render_cartesian(chart, inner, id_prefix, &mut nodes);
+    if show_legend && beside {
+        render_legend_items(
+            &legend_labels(chart),
+            legend_x,
             plot[1] + 8.0,
             id_prefix,
             legend_item_limit(plot[3]),
@@ -891,16 +960,31 @@ fn category_value_domain(chart: &ChartData, categories: usize) -> (f64, f64) {
     }
 }
 
-fn render_series_legend(
-    chart: &ChartData,
-    x: f64,
-    y: f64,
-    id_prefix: &str,
-    max_items: usize,
-    max_label_chars: usize,
-    nodes: &mut Vec<Node>,
-) {
-    let labels = chart
+/// The legend's entries as (colour, label): one per series, or one per
+/// category for a pie or doughnut.
+fn legend_labels(chart: &ChartData) -> Vec<(String, String)> {
+    if matches!(chart.kind, ChartKind::Pie | ChartKind::Doughnut) {
+        return chart
+            .series
+            .first()
+            .map(|series| {
+                series
+                    .categories
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, label)| {
+                        label.as_ref().map(|label| {
+                            (
+                                CHART_COLORS[index % CHART_COLORS.len()].to_string(),
+                                label.clone(),
+                            )
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+    }
+    chart
         .series
         .iter()
         .enumerate()
@@ -912,36 +996,79 @@ fn render_series_legend(
             };
             (series_color(series, index), name)
         })
-        .collect::<Vec<_>>();
-    render_legend_items(&labels, x, y, id_prefix, max_items, max_label_chars, nodes);
+        .collect()
 }
 
-fn render_pie_legend(
-    chart: &ChartData,
-    x: f64,
-    y: f64,
+/// A legend entry's width in a row: the swatch, the gap and the label.
+fn legend_entry_width(label: &str) -> f64 {
+    11.0 + label.chars().count().min(MAX_LEGEND_LABEL_CHARS) as f64 * 3.9
+}
+
+/// Split the entries into rows no wider than `width`, at most
+/// `MAX_LEGEND_ITEMS` entries in all.
+fn legend_rows(labels: &[(String, String)], width: f64) -> Vec<Vec<(String, String)>> {
+    let mut rows = Vec::<Vec<(String, String)>>::new();
+    let mut used = 0.0;
+    for entry in labels.iter().take(MAX_LEGEND_ITEMS) {
+        let entry_width = legend_entry_width(&entry.1) + 8.0;
+        match rows.last_mut() {
+            Some(row) if used + entry_width <= width => {
+                row.push(entry.clone());
+                used += entry_width;
+            }
+            _ => {
+                rows.push(vec![entry.clone()]);
+                used = entry_width;
+            }
+        }
+    }
+    rows
+}
+
+fn render_legend_rows(
+    rows: &[Vec<(String, String)>],
+    centre_x: f64,
+    top: f64,
     id_prefix: &str,
-    max_items: usize,
-    max_label_chars: usize,
     nodes: &mut Vec<Node>,
 ) {
-    let Some(series) = chart.series.first() else {
-        return;
-    };
-    let labels = series
-        .categories
-        .iter()
-        .enumerate()
-        .filter_map(|(index, label)| {
-            label.as_ref().map(|label| {
-                (
-                    CHART_COLORS[index % CHART_COLORS.len()].to_string(),
-                    label.clone(),
-                )
-            })
-        })
-        .collect::<Vec<_>>();
-    render_legend_items(&labels, x, y, id_prefix, max_items, max_label_chars, nodes);
+    let mut index = 0usize;
+    for (row_index, row) in rows.iter().enumerate() {
+        let row_width = row
+            .iter()
+            .map(|(_, label)| legend_entry_width(label) + 8.0)
+            .sum::<f64>()
+            - 8.0;
+        let mut entry_x = centre_x - row_width / 2.0;
+        let row_y = top + row_index as f64 * 11.0 + 2.0;
+        for (color, label) in row {
+            nodes.push(path_node(
+                format!("{id_prefix}-legend-swatch-{index}"),
+                rectangle(entry_x, row_y, 7.0, 7.0),
+                Paint::solid(color.as_str()),
+                Stroke::default(),
+                "chart-legend-swatch",
+            ));
+            let mut text = label
+                .chars()
+                .take(MAX_LEGEND_LABEL_CHARS)
+                .collect::<String>();
+            if label.chars().nth(MAX_LEGEND_LABEL_CHARS).is_some() {
+                text.push('…');
+            }
+            nodes.push(text_node(
+                format!("{id_prefix}-legend-label-{index}"),
+                entry_x + 11.0,
+                row_y + 6.5,
+                text,
+                7.0,
+                TextAnchor::Start,
+                "chart-legend-label",
+            ));
+            entry_x += legend_entry_width(label) + 8.0;
+            index += 1;
+        }
+    }
 }
 
 fn render_legend_items(

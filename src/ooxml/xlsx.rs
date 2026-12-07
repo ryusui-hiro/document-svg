@@ -179,10 +179,28 @@ fn convert_package<R: Read + Seek>(
     )?;
     let mut warnings = Vec::new();
     let mut output_page_number = 0usize;
+    // Excel prints only the sheets that are not hidden. A workbook whose
+    // every sheet is hidden (Excel will not save one, but other tools do)
+    // prints them all rather than nothing.
+    let any_visible = workbook
+        .sheets
+        .iter()
+        .any(|(name, _)| !workbook.sheet_states.contains_key(name));
     for (name, relationship_id) in &workbook.sheets {
         let is_chart_sheet = workbook_relationships
             .relationship_type(relationship_id)
             .is_some_and(|kind| kind.ends_with("/chartsheet"));
+        if any_visible && let Some(state) = workbook.sheet_states.get(name) {
+            warnings.push(format!(
+                "{} {name} is {state} in the workbook and was not printed, as in Excel",
+                if is_chart_sheet {
+                    "chart sheet"
+                } else {
+                    "worksheet"
+                }
+            ));
+            continue;
+        }
         let Some(sheet_part) = workbook_relationships.target(relationship_id, workbook_part) else {
             return Err(Error::InvalidInput(format!(
                 "worksheet relationship {relationship_id} for {name} is missing"
@@ -252,8 +270,12 @@ fn convert_package<R: Read + Seek>(
         sheet.file_name.clone_from(&file_name);
         if let Some(state) = workbook.sheet_states.get(name) {
             sheet.warnings.push(format!(
-                "{} {name} is {state} in the workbook; Excel does not print it, but it was rendered",
-                if is_chart_sheet { "chart sheet" } else { "worksheet" }
+                "{} {name} is {state} in the workbook, like every other sheet; all were printed",
+                if is_chart_sheet {
+                    "chart sheet"
+                } else {
+                    "worksheet"
+                }
             ));
         }
         if is_chart_sheet {
