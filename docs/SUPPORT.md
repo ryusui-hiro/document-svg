@@ -272,7 +272,7 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 | 基本図形・フローチャート図形 | rectangle（rounded含む）、ext（`double=1`の二重枠）、ellipse、doubleEllipse、rhombus、triangle、hexagon、parallelogram、trapezoid、step、process、cylinder、cloud、document、multiDocument、note、card、internalStorage、cube、tape、actor、or、xor、dataStorage、delay、display、manualInput、offPageConnector、loopLimit、collate、extract、merge、cross、singleArrow、doubleArrow、swimlane、text、line、callout、message、umlLifeline、umlFrameに対応 |
 | コンテナ系 | `group`は子要素の位置だけを決め、自身は描画しません。`waypoint`はdraw.ioと同じく線の色の小さな点だけを描きます（直径は`size`、既定6）。`partialRectangle`は塗りと、`top`/`right`/`bottom`/`left`で有効な辺だけを描きます。`table`／`tableRow`は矩形として描きます |
 | `=`を含まないスタイル語 | mxGraphと同じく、名前付きスタイルとして解決できるものだけをshapeとして扱い、解決できない語は無視します（`shape=`で明示された未対応shapeだけ警告します） |
-| ライブラリ接頭辞のない`shape=`名 | drawioが登録している綴りのときだけ、その図形を描きます。大文字小文字も区別します。登録のない名前はdrawioと同じく四角形で描き、警告を出します。たとえば`terminator`・`pie`のようなflowchart図形の短縮名や、`umllifeline`のような小文字の綴りが該当します |
+| ライブラリ接頭辞のない`shape=`名 | drawioが登録している綴りのときだけ、その図形を描きます。大文字小文字も区別します。登録のない名前はdrawioと同じく四角形で描き、そのことを警告で伝えます（代替表示ではなく、drawioと同じ見た目です）。たとえば`terminator`・`pie`のようなflowchart図形の短縮名や、`umllifeline`のような小文字の綴りが該当します |
 | 点で組み立てる図形の`rounded=1` | rhombus・hexagon・triangle・parallelogram・trapezoid・step・card・offPageConnector・manualInput・loopLimit・singleArrow・doubleArrow・callout・corner・teeの角を、draw.ioと同じく`arcSize`の半分（既定10）だけ切り詰め、角を通る曲線でつなぐ。calloutのしっぽの先は尖ったまま |
 | `shape=cylinder` / `datastore` / `plus` | draw.ioの旧cylinderとして、高さの1/5（最大40）の蓋を曲線で描く。`datastore`は蓋の下にさらに2本の線を重ねる。`plus`は箱の中に十字を描く。`cylinder3`とflowchartの円柱は`size`で描く |
 | `shape=mxgraph.arrows.*`（旧arrowsライブラリ） | arrow_right等の4方向、bent・callout・chevron・circular・notched・signal-in・slender・striped・triad・quadの25図形をdraw.ioのステンシルと同じ形で描く。draw.ioにない名前は四角形のプレースホルダー |

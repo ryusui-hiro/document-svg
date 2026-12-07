@@ -1828,6 +1828,12 @@ fn draw_vertex(
             format!(
                 "drawio shape '{declared}' comes from a shape library; pass that library's stencil file to draw it, or a placeholder rectangle with its label is used instead"
             )
+        } else if !registered_bare_shape(declared) {
+            // draw.io has no shape by this name and draws a plain rectangle,
+            // so the rectangle here is not a stand-in.
+            format!(
+                "drawio shape '{declared}' is not a shape draw.io knows; draw.io draws it as a plain rectangle, and so does this conversion"
+            )
         } else {
             format!(
                 "drawio shape '{declared}' is not drawn; a placeholder rectangle with its label is used instead"

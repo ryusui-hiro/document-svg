@@ -11690,6 +11690,13 @@ fn draws_unregistered_bare_drawio_shape_names_as_rectangles() {
     // draw.io matches shape names exactly and draws its rectangle for a name it
     // has not registered: a stencil's short name, or one spelt in lower case.
     assert_eq!(report.warnings.len(), 3, "{:?}", report.warnings);
+    // draw.io draws an unknown name as a plain rectangle itself, so the
+    // warning says the rectangle matches rather than calling it a stand-in.
+    assert!(
+        report.warnings.contains(&"drawio shape 'terminator' is not a shape draw.io knows; draw.io draws it as a plain rectangle, and so does this conversion".to_owned()),
+        "{:?}",
+        report.warnings
+    );
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     for rectangle in [
         r#"id="drawio-end" d="M 0 0 H 200 V 100 H 0 Z""#,
