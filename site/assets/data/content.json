@@ -56,7 +56,7 @@
           "ctaPrimary": "Quickstart",
           "ctaSecondary": "See it in practice",
           "ctaTertiary": "Check if your file works",
-          "figureLabel": "sales.xlsx → page-0001.svg"
+          "figureLabel": "quarterly-review.pptx → page-0002.svg"
         },
         "imageToSvg": {
           "title": "Turn a picture into an SVG",
@@ -1843,7 +1843,7 @@
           "ctaPrimary": "クイックスタート",
           "ctaSecondary": "実践例を見る",
           "ctaTertiary": "自分のファイルが使えるか調べる",
-          "figureLabel": "sales.xlsx → page-0001.svg"
+          "figureLabel": "quarterly-review.pptx → page-0002.svg"
         },
         "imageToSvg": {
           "title": "画像をSVGにする",
@@ -3630,7 +3630,7 @@
           "ctaPrimary": "快速上手",
           "ctaSecondary": "看实践示例",
           "ctaTertiary": "查一查你的文件能否转换",
-          "figureLabel": "sales.xlsx → page-0001.svg"
+          "figureLabel": "quarterly-review.pptx → page-0002.svg"
         },
         "imageToSvg": {
           "title": "把图片变成 SVG",

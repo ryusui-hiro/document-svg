@@ -3,9 +3,9 @@
   "license": "MIT OR Apache-2.0",
   "sha256": {
     "source/sample.pdf": "e863fd5d285f916b01f07f12a8b2ca8a4781f624e95c3ac97044eaf41f81850f",
-    "source/sample.docx": "1d5f152220ba72e9adf56ad3f4716299d40be8759f676a5c706e08d0f847fa28",
-    "source/sample.pptx": "8857bad1a0d01986e610d43f189db8d3885b610335a4b84fef42217a6781ad34",
-    "source/sample.xlsx": "dde613089bb9b3e7a666bb34d515809710ef4275d473782bdbf907d94eec442b",
+    "source/sample.docx": "8b25dafac33fca863968515f0b98cbf753653ef42e079f970875c695c56f07f7",
+    "source/sample.pptx": "bb2976be1c4a85117c07cd29de84f389aa8e653e8156f9fe4a8d727085e9b0c1",
+    "source/sample.xlsx": "0298177c0dd11b8f6c9d88089986a60bb214f7f489f5625c5620355fb85ff122",
     "source/sample.drawio": "f09fccca4883dd07cf161fa9fdc1198f09157e10f30d17798ce8aa618e07b685",
     "source/sample.dxf": "9e8847848ad623ba1ac3ea0462a40d304be7f2d96edcb5ea792bf3557b15b2ae",
     "source/sample.gbr": "717d93141982f983dcb9c21be94e298f12e88fe400a37d2610b89fc7a2e6c2bb",

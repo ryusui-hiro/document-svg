@@ -5,29 +5,29 @@
   "source_format": "pptx",
   "output_directory": "samples/svg/pptx",
   "elapsed_ms": 0,
-  "input_bytes": 5753,
+  "input_bytes": 7481,
   "page_count": 2,
-  "largest_page_ir_bytes": 6724,
+  "largest_page_ir_bytes": 34474,
   "pages": [
     {
       "number": 1,
       "svg": "page-0001.svg",
       "width_points": 720.0,
       "height_points": 405.0,
-      "node_count": 3,
+      "node_count": 13,
       "warning_count": 0,
       "warnings": [],
-      "estimated_ir_bytes": 2177
+      "estimated_ir_bytes": 8329
     },
     {
       "number": 2,
       "svg": "page-0002.svg",
       "width_points": 720.0,
       "height_points": 405.0,
-      "node_count": 10,
+      "node_count": 52,
       "warning_count": 0,
       "warnings": [],
-      "estimated_ir_bytes": 6724
+      "estimated_ir_bytes": 34474
     }
   ],
   "warnings": []

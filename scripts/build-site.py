@@ -60,7 +60,7 @@ PACKAGE_PAGES = [
 # The few-shot example: two docsvg conversions and the model's answer, copied to the site.
 FEW_SHOT_FILES = [("example1", "examples/order-fulfillment.svg"), ("example2", "examples/invoice-approval.svg"),
                   ("answer", "response/return-handling.svg")]
-HERO_SAMPLE = "xlsx"
+HERO_PAGE = "pptx/page-0002.svg"  # copied from samples/svg by outputs()
 
 HOME_SAMPLES = ["pptx", "xlsx", "drawio", "dxf", "stl", "chart"]
 USAGE_TAB_ORDER = ["cli", "node", "python", "rust"]
@@ -374,8 +374,8 @@ class Page:
 
         hero = h["hero"]
         figure = (f'<figure class="hero-figure"><div class="hero-frame">'
-                  f'<img src="{self.prefix}assets/samples/{HERO_SAMPLE}/page-0001.svg" alt="{e(hero["figureLabel"])}" '
-                  f'width="595" height="842" /></div><figcaption><code>{e(hero["figureLabel"])}</code></figcaption></figure>')
+                  f'<img src="{self.prefix}assets/samples/{HERO_PAGE}" alt="{e(hero["figureLabel"])}" '
+                  f'width="960" height="540" /></div><figcaption><code>{e(hero["figureLabel"])}</code></figcaption></figure>')
         out = [f"""<main id="main">
 <header class="wrap hero hero-split">
 <div class="hero-copy">
@@ -960,6 +960,7 @@ def outputs():
     files[SITE / "sitemap.xml"] = sitemap()
     for lang, name in MD_FILES.items():
         files[ROOT / name] = reference_markdown(content, lang)
+    files[SITE / "assets/samples" / HERO_PAGE] = (ROOT / "samples/svg" / HERO_PAGE).read_bytes()
     for _, name in FEW_SHOT_FILES:
         files[SITE / "assets/samples/few-shot" / Path(name).name] = (ROOT / "samples/few-shot" / name).read_bytes()
     source = ROOT / "samples/source" / SAMPLE_SOURCE_FILES[SHOWCASE_SAMPLE]

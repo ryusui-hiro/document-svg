@@ -278,68 +278,176 @@ PKG = "http://schemas.openxmlformats.org/package/2006/relationships"
 
 
 def build_docx(path: Path) -> None:
-    def paragraph(text: str, style: str | None = None, bold: bool = False) -> str:
+    """Write a two-page statement of work between two fictional companies."""
+
+    navy, teal, muted = "0B2545", "13807A", "5B6B7B"
+
+    def run(text: str, bold: bool = False, color: str | None = None, size: float | None = None,
+            italic: bool = False) -> str:
+        properties = ("<w:b/>" if bold else "") + ("<w:i/>" if italic else "")
+        properties += f'<w:color w:val="{color}"/>' if color else ""
+        properties += f'<w:sz w:val="{int(size * 2)}"/>' if size else ""
+        run_properties = f"<w:rPr>{properties}</w:rPr>" if properties else ""
+        return f"<w:r>{run_properties}<w:t xml:space='preserve'>{text}</w:t></w:r>"
+
+    def paragraph(*runs: str, style: str | None = None, align: str | None = None,
+                  after: int | None = None, bullet: bool = False) -> str:
         properties = f'<w:pStyle w:val="{style}"/>' if style else ""
-        run_properties = "<w:rPr><w:b/></w:rPr>" if bold else ""
+        properties += '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>' if bullet else ""
+        properties += f'<w:spacing w:after="{after}"/>' if after is not None else ""
+        properties += f'<w:jc w:val="{align}"/>' if align else ""
+        return f"<w:p><w:pPr>{properties}</w:pPr>{''.join(runs)}</w:p>"
+
+    def text(value: str, **options: object) -> str:
+        return paragraph(run(value), **options)  # type: ignore[arg-type]
+
+    def cell(content: str, width: int, fill: str | None = None, span: int = 1) -> str:
+        shading = f'<w:shd w:val="clear" w:color="auto" w:fill="{fill}"/>' if fill else ""
+        spanning = f'<w:gridSpan w:val="{span}"/>' if span > 1 else ""
         return (
-            f"<w:p><w:pPr>{properties}</w:pPr>"
-            f"<w:r>{run_properties}<w:t xml:space='preserve'>{text}</w:t></w:r></w:p>"
+            f'<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/>{spanning}{shading}</w:tcPr>'
+            f"{content}</w:tc>"
         )
 
-    def cell(text: str, bold: bool = False, width: int = 2600) -> str:
-        run_properties = "<w:rPr><w:b/></w:rPr>" if bold else ""
+    def table(widths: list[int], rows: list[str]) -> str:
+        grid = "".join(f'<w:gridCol w:w="{width}"/>' for width in widths)
+        side = 'w:val="single" w:sz="4" w:color="9DB4CC"'
         return (
-            f'<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/></w:tcPr>'
-            f"<w:p><w:r>{run_properties}<w:t xml:space='preserve'>{text}</w:t></w:r></w:p></w:tc>"
+            "<w:tbl><w:tblPr><w:tblBorders>"
+            + "".join(f"<w:{edge} {side}/>" for edge in
+                      ("top", "left", "bottom", "right", "insideH", "insideV"))
+            + f"</w:tblBorders></w:tblPr><w:tblGrid>{grid}</w:tblGrid>"
+            + "".join(f"<w:tr>{row}</w:tr>" for row in rows)
+            + "</w:tbl>"
         )
 
-    table_rows = [("Format", "Entry point", "Output"), ("PDF", "convert_path", "page-NNNN.svg")]
-    table_rows += [
-        ("PPTX", "convert_path", "one page per slide"),
-        ("XLSX", "convert_path", "one page per print page"),
-        ("DOCX", "convert_path", "one page per laid-out page"),
+    def cell_text(value: str, bold: bool = False, color: str | None = None) -> str:
+        return paragraph(run(value, bold=bold, color=color), after=0)
+
+    # Key facts, as a two-column table with a shaded label column.
+    facts = [
+        ("SOW reference", "NWA-SOW-2026-118 under Master Services Agreement MSA-2024-031"),
+        ("Client", "Harbor &amp; Pine Logistics, Inc."),
+        ("Supplier", "Northwind Analytics Ltd."),
+        ("Term", "2 November 2026 to 26 February 2027 (17 weeks)"),
+        ("Engagement lead", "Maya Okafor, VP Revenue Operations"),
     ]
-    rows = "".join(
-        "<w:tr>" + "".join(cell(value, bold=index == 0) for value in row) + "</w:tr>"
-        for index, row in enumerate(table_rows)
-    )
-    table = (
-        "<w:tbl><w:tblPr>"
-        '<w:tblBorders><w:top w:val="single" w:sz="6" w:color="9E9E9E"/>'
-        '<w:left w:val="single" w:sz="6" w:color="9E9E9E"/>'
-        '<w:bottom w:val="single" w:sz="6" w:color="9E9E9E"/>'
-        '<w:right w:val="single" w:sz="6" w:color="9E9E9E"/>'
-        '<w:insideH w:val="single" w:sz="6" w:color="9E9E9E"/>'
-        '<w:insideV w:val="single" w:sz="6" w:color="9E9E9E"/></w:tblBorders>'
-        "</w:tblPr>" + rows + "</w:tbl>"
-    )
+    fact_table = table([2600, 7038], [
+        cell(cell_text(label, bold=True, color=navy), 2600, "F2F5F8") + cell(cell_text(value), 7038)
+        for label, value in facts
+    ])
+
+    scope = [
+        "Connect the warehouse management system and carrier feeds to a governed data pipeline.",
+        "Build weekly demand forecasts for 1,850 SKUs across the six distribution centres.",
+        "Configure Forecast Studio dashboards for planners, with exception alerts by lane.",
+        "Run two planner training sessions and hand over operating runbooks.",
+        "Provide hypercare support for four weeks after go-live.",
+    ]
+    milestones = [
+        ("M1", "Data pipeline live", "Week 4", "Daily feeds reconciled to source"),
+        ("M2", "Forecast model signed off", "Week 9", "MAPE at or below 18% on holdout"),
+        ("M3", "Dashboards in production", "Week 13", "Planner acceptance sign-off"),
+        ("M4", "Hypercare closed", "Week 17", "No open severity-1 issues"),
+    ]
+    milestone_widths = [900, 3100, 1400, 4238]
+    milestone_table = table(milestone_widths, [
+        "".join(cell(cell_text(value, bold=True, color="FFFFFF"), width, navy)
+                for value, width in zip(("ID", "Milestone", "Due", "Acceptance criterion"),
+                                        milestone_widths))
+    ] + [
+        "".join(cell(cell_text(value), width) for value, width in zip(row, milestone_widths))
+        for row in milestones
+    ])
+
+    fees = [
+        ("Discovery and data audit", "Fixed fee", "1", "$18,500", "$18,500"),
+        ("Data pipeline engineering", "Days", "24", "$1,450", "$34,800"),
+        ("Forecast model build", "Days", "30", "$1,600", "$48,000"),
+        ("Dashboard configuration", "Days", "12", "$1,350", "$16,200"),
+        ("Training and handover", "Fixed fee", "1", "$6,800", "$6,800"),
+        ("Hypercare (4 weeks)", "Weeks", "4", "$2,250", "$9,000"),
+    ]
+    fee_widths = [3400, 1500, 900, 1700, 2138]
+    fee_rows = [
+        "".join(cell(cell_text(value, bold=True, color="FFFFFF"), width, navy)
+                for value, width in zip(("Item", "Basis", "Qty", "Rate", "Amount"), fee_widths))
+    ] + [
+        "".join(cell(cell_text(value), width) for value, width in zip(row, fee_widths))
+        for row in fees
+    ] + [
+        cell(cell_text("Subtotal", bold=True), sum(fee_widths[:4]), "F2F5F8", span=4)
+        + cell(cell_text("$133,300", bold=True), fee_widths[4], "F2F5F8"),
+        cell(cell_text("Expenses cap (travel, at cost)"), sum(fee_widths[:4]), span=4)
+        + cell(cell_text("$6,000"), fee_widths[4]),
+        cell(cell_text("Total not to exceed", bold=True, color="FFFFFF"), sum(fee_widths[:4]),
+             teal, span=4)
+        + cell(cell_text("$139,300", bold=True, color="FFFFFF"), fee_widths[4], teal),
+    ]
+    fee_table = table(fee_widths, fee_rows)
+
+    signature_widths = [4819, 4819]
+    signatures = table(signature_widths, [
+        cell(cell_text("For Northwind Analytics Ltd.", bold=True, color=navy), 4819, "F2F5F8")
+        + cell(cell_text("For Harbor &amp; Pine Logistics, Inc.", bold=True, color=navy), 4819, "F2F5F8"),
+        cell(paragraph(run("Signature", color=muted, size=8), after=0) + paragraph(after=0)
+             + paragraph(after=0), 4819)
+        + cell(paragraph(run("Signature", color=muted, size=8), after=0) + paragraph(after=0)
+               + paragraph(after=0), 4819),
+        cell(cell_text("Name: Maya Okafor"), 4819) + cell(cell_text("Name: Daniel Reyes"), 4819),
+        cell(cell_text("Title: VP, Revenue Operations"), 4819)
+        + cell(cell_text("Title: Director of Supply Chain Planning"), 4819),
+        cell(cell_text("Date:"), 4819) + cell(cell_text("Date:"), 4819),
+    ])
 
     body = (
-        paragraph("document-svg sample", style="Title")
-        + paragraph(
-            "This document is written by scripts/make_samples.py so that the "
-            "repository can ship a sample without borrowing someone else's file."
-        )
-        + paragraph("What the converter reads here", style="Heading1")
-        + paragraph(
-            "Paper size and margins, style inheritance, word-aware paragraph "
-            "wrapping, tables with borders, and the header and footer below."
-        )
-        + paragraph("Supported inputs", style="Heading1")
-        + table
-        + paragraph("")
-        + paragraph("A page break follows, so the sample spans two pages.")
+        paragraph(run("NORTHWIND ANALYTICS", bold=True, color=teal, size=16), after=0)
+        + paragraph(run("Forecasting and data engineering  |  410 Meridian Way, Suite 1200, "
+                        "Portland, OR 97204  |  northwind-analytics.example", color=muted, size=8),
+                    after=360)
+        + text("Statement of Work", style="Title")
+        + paragraph(run("Demand forecasting rollout for Harbor &amp; Pine Logistics",
+                        color=muted, size=13), after=240)
+        + fact_table
+        + text("1. Background", style="Heading1")
+        + text("Harbor &amp; Pine Logistics plans inventory for six distribution centres from "
+               "spreadsheet forecasts that are refreshed monthly. Stock-outs on fast-moving lanes "
+               "and excess safety stock on slow ones cost an estimated $2.4M in 2025. This "
+               "statement of work sets out how Northwind Analytics will replace the monthly "
+               "process with weekly, SKU-level forecasts that planners can act on.")
+        + text("2. Scope of services", style="Heading1")
+        + "".join(text(item, bullet=True, after=60) for item in scope)
+        + paragraph(run("Out of scope: ", bold=True), run(
+            "changes to the warehouse management system itself, procurement automation, and "
+            "forecasts for the retail channel, which will be quoted separately if required."),
+            after=120)
+        + text("3. Milestones", style="Heading1")
+        + milestone_table
         + '<w:p><w:r><w:br w:type="page"/></w:r></w:p>'
-        + paragraph("Second page", style="Heading1")
-        + paragraph(
-            "Each page of a DOCX becomes one SVG file. The footer carries a PAGE "
-            "field, which the converter resolves to the page it is drawn on."
-        )
+        + text("4. Fees", style="Heading1")
+        + text("Fees are in US dollars, exclude sales tax, and are invoiced monthly in arrears "
+               "against time recorded or, for fixed fees, on acceptance of the milestone.",
+               after=160)
+        + fee_table
+        + text("5. Payment terms", style="Heading1")
+        + text("Invoices are payable within 30 days of receipt. Each milestone is accepted when "
+               "the client confirms its acceptance criterion in writing, or 10 business days "
+               "after delivery if no defect has been reported. Changes to scope follow the "
+               "change-request procedure in section 9 of the Master Services Agreement.")
+        + text("6. Assumptions", style="Heading1")
+        + text("Client provides read access to the warehouse and carrier systems by week 1.",
+               bullet=True, after=60)
+        + text("A named product owner is available for at least four hours each week.",
+               bullet=True, after=60)
+        + text("Historical shipment data covers at least 36 months.", bullet=True, after=120)
+        + text("7. Acceptance", style="Heading1")
+        + text("Signed by the authorised representatives of both parties.", after=160)
+        + signatures
         + '<w:sectPr><w:headerReference w:type="default" r:id="rId4"/>'
         '<w:footerReference w:type="default" r:id="rId5"/>'
         '<w:pgSz w:w="11906" w:h="16838"/>'
         '<w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" '
-        'w:header="709" w:footer="709"/></w:sectPr>'
+        'w:header="567" w:footer="567"/></w:sectPr>'
     )
 
     namespaces = (
@@ -351,26 +459,49 @@ def build_docx(path: Path) -> None:
     styles = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         f"<w:styles {namespaces}>"
-        '<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/>'
-        '<w:sz w:val="22"/></w:rPr></w:rPrDefault></w:docDefaults>'
+        '<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/>'
+        '<w:color w:val="1F2933"/><w:sz w:val="20"/></w:rPr></w:rPrDefault>'
+        '<w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="264" w:lineRule="auto"/></w:pPr>'
+        "</w:pPrDefault></w:docDefaults>"
         '<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/>'
-        '<w:rPr><w:b/><w:sz w:val="56"/><w:color w:val="304FFE"/></w:rPr></w:style>'
+        '<w:pPr><w:spacing w:after="60"/></w:pPr>'
+        f'<w:rPr><w:b/><w:sz w:val="48"/><w:color w:val="{navy}"/></w:rPr></w:style>'
         '<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/>'
-        '<w:rPr><w:b/><w:sz w:val="32"/><w:color w:val="1A237E"/></w:rPr></w:style>'
+        '<w:pPr><w:spacing w:before="300" w:after="100"/></w:pPr>'
+        f'<w:rPr><w:b/><w:sz w:val="26"/><w:color w:val="{navy}"/></w:rPr></w:style>'
         "</w:styles>"
+    )
+    numbering = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        f"<w:numbering {namespaces}>"
+        '<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/>'
+        '<w:numFmt w:val="bullet"/><w:lvlText w:val="&#8226;"/><w:lvlJc w:val="left"/>'
+        '<w:pPr><w:ind w:left="567" w:hanging="283"/></w:pPr></w:lvl></w:abstractNum>'
+        '<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>'
+        "</w:numbering>"
     )
     header = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-        f"<w:hdr {namespaces}><w:p><w:r><w:t>document-svg / sample document</w:t></w:r></w:p></w:hdr>"
+        f"<w:hdr {namespaces}>"
+        + paragraph(run("Northwind Analytics  |  Statement of Work NWA-SOW-2026-118  |  Confidential",
+                        color=muted, size=8), align="right")
+        + "</w:hdr>"
     )
+    small = '<w:rPr><w:color w:val="5B6B7B"/><w:sz w:val="16"/></w:rPr>'
     footer = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-        f"<w:ftr {namespaces}><w:p><w:r><w:t xml:space='preserve'>Page </w:t></w:r>"
-        '<w:r><w:fldChar w:fldCharType="begin"/></w:r>'
-        "<w:r><w:instrText xml:space='preserve'> PAGE </w:instrText></w:r>"
-        '<w:r><w:fldChar w:fldCharType="separate"/></w:r>'
-        "<w:r><w:t>1</w:t></w:r>"
-        '<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p></w:ftr>'
+        f'<w:ftr {namespaces}><w:p><w:pPr><w:jc w:val="right"/></w:pPr>'
+        '<w:r><w:rPr><w:color w:val="5B6B7B"/><w:sz w:val="16"/></w:rPr>'
+        "<w:t xml:space='preserve'>Page </w:t></w:r>"
+        # Every field run carries the formatting: docsvg styles the page
+        # number from the field-code runs, not from the cached result run.
+        f'<w:r>{small}<w:fldChar w:fldCharType="begin"/></w:r>'
+        f"<w:r>{small}<w:instrText xml:space='preserve'> PAGE </w:instrText></w:r>"
+        f'<w:r>{small}<w:fldChar w:fldCharType="separate"/></w:r>'
+        f'<w:r>{small}<w:t>1</w:t></w:r>'
+        f'<w:r>{small}<w:fldChar w:fldCharType="end"/></w:r>'
+        f'<w:r>{small}'
+        "<w:t xml:space='preserve'> of 2</w:t></w:r></w:p></w:ftr>"
     )
 
     write_package(
@@ -381,6 +512,7 @@ def build_docx(path: Path) -> None:
                 {
                     "/word/document.xml": "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml",
                     "/word/styles.xml": "application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml",
+                    "/word/numbering.xml": "application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml",
                     "/word/header1.xml": "application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml",
                     "/word/footer1.xml": "application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml",
                 },
@@ -391,10 +523,12 @@ def build_docx(path: Path) -> None:
             "word/document.xml": document.encode(),
             "word/_rels/document.xml.rels": relationships(
                 ("rId2", f"{R}/styles", "styles.xml"),
+                ("rId3", f"{R}/numbering", "numbering.xml"),
                 ("rId4", f"{R}/header", "header1.xml"),
                 ("rId5", f"{R}/footer", "footer1.xml"),
             ),
             "word/styles.xml": styles.encode(),
+            "word/numbering.xml": numbering.encode(),
             "word/header1.xml": header.encode(),
             "word/footer1.xml": footer.encode(),
         },
@@ -407,36 +541,71 @@ def build_docx(path: Path) -> None:
 
 
 def build_pptx(path: Path) -> None:
+    """Write a two-slide quarterly business review for a fictional company."""
+
     a = "http://schemas.openxmlformats.org/drawingml/2006/main"
     p = "http://schemas.openxmlformats.org/presentationml/2006/main"
 
+    navy, teal, mist, ink, muted = "0B2545", "13807A", "F2F5F8", "1F2933", "5B6B7B"
+    font = '<a:latin typeface="Arial"/>'
+
+    def pt(value: float) -> int:
+        return int(round(value * EMU_PER_POINT))
+
+    counter = iter(range(2, 1000))
+
     def shape(
-        identifier: int,
         name: str,
-        x: int,
-        y: int,
-        width: int,
-        height: int,
-        fill: str | None,
-        body: str,
+        x: float,
+        y: float,
+        width: float,
+        height: float,
+        fill: str | None = None,
+        body: str = "",
+        anchor: str = "t",
+        geometry: str = "rect",
+        inset: float = 0,
+        outline: str | None = None,
     ) -> str:
+        """A shape positioned in points, so the layout below reads as a grid."""
+
         fill_xml = f'<a:solidFill><a:srgbClr val="{fill}"/></a:solidFill>' if fill else "<a:noFill/>"
+        line_xml = (
+            f'<a:ln w="9525"><a:solidFill><a:srgbClr val="{outline}"/></a:solidFill></a:ln>'
+            if outline
+            else "<a:ln><a:noFill/></a:ln>"
+        )
+        margin = pt(inset)
+        text = body or "<a:p><a:endParaRPr lang=\"en-US\"/></a:p>"
         return (
-            f'<p:sp><p:nvSpPr><p:cNvPr id="{identifier}" name="{name}"/>'
+            f'<p:sp><p:nvSpPr><p:cNvPr id="{next(counter)}" name="{name}"/>'
             "<p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>"
-            f'<a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{width}" cy="{height}"/></a:xfrm>'
-            '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
-            f"{fill_xml}<a:ln><a:noFill/></a:ln></p:spPr>"
-            f"<p:txBody><a:bodyPr anchor='ctr'/><a:lstStyle/>{body}</p:txBody></p:sp>"
+            f'<a:xfrm><a:off x="{pt(x)}" y="{pt(y)}"/><a:ext cx="{pt(width)}" cy="{pt(height)}"/></a:xfrm>'
+            f'<a:prstGeom prst="{geometry}"><a:avLst/></a:prstGeom>'
+            f"{fill_xml}{line_xml}</p:spPr>"
+            f'<p:txBody><a:bodyPr wrap="square" anchor="{anchor}" lIns="{margin}" '
+            f'rIns="{margin}" tIns="{margin}" bIns="{margin}"/><a:lstStyle/>{text}</p:txBody></p:sp>'
         )
 
-    def para(text: str, size: int, color: str, bold: bool = False, align: str = "l") -> str:
+    def run(text: str, size: float, color: str, bold: bool = False) -> str:
         return (
-            f'<a:p><a:pPr algn="{align}"><a:buNone/><a:buClr><a:srgbClr val="000000"/></a:buClr></a:pPr>'
-            f'<a:r><a:rPr lang="en" sz="{size}" b="{1 if bold else 0}">'
-            f'<a:solidFill><a:srgbClr val="{color}"/></a:solidFill></a:rPr>'
+            f'<a:r><a:rPr lang="en-US" sz="{int(size * 100)}" b="{1 if bold else 0}">'
+            f'<a:solidFill><a:srgbClr val="{color}"/></a:solidFill>{font}</a:rPr>'
             f"<a:t>{text}</a:t></a:r>"
-            '<a:endParaRPr><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:endParaRPr></a:p>'
+        )
+
+    def para(text: str, size: float, color: str, bold: bool = False, align: str = "l") -> str:
+        return (
+            f'<a:p><a:pPr algn="{align}"><a:buNone/></a:pPr>'
+            f"{run(text, size, color, bold)}</a:p>"
+        )
+
+    def bullet(text: str, size: float = 12) -> str:
+        return (
+            '<a:p><a:pPr marL="228600" indent="-228600">'
+            f'<a:buClr><a:srgbClr val="{teal}"/></a:buClr><a:buFont typeface="Arial"/>'
+            '<a:buChar char="&#8226;"/></a:pPr>'
+            f"{run(text, size, ink)}</a:p>"
         )
 
     def slide(shapes: str) -> bytes:
@@ -448,56 +617,94 @@ def build_pptx(path: Path) -> None:
             f"{shapes}</p:spTree></p:cSld></p:sld>"
         ).encode()
 
-    slide_width, slide_height = 9144000, 5143500  # 16:9
+    slide_width, slide_height = 9144000, 5143500  # 16:9, 720 x 405 pt
 
-    slide1 = slide(
-        shape(2, "Banner", 0, 0, slide_width, slide_height, "304FFE", "")
-        + shape(
-            3,
-            "Title",
-            600000,
-            1500000,
-            7900000,
-            1400000,
-            None,
-            para("document-svg", 5400, "FFFFFF", bold=True)
-            + para("PDF and Office documents as self-contained SVG pages", 1800, "E8EAF6"),
-        )
+    # Slide 1: title slide.
+    title_slide = (
+        shape("Background", 0, 0, 720, 405, navy)
+        + shape("Accent strip", 0, 0, 14, 405, teal)
+        + shape("Band 1", 556, 0, 164, 405, "123A63")
+        + shape("Band 2", 620, 0, 100, 405, "1A4C7C")
+        + shape("Band 3", 676, 0, 44, 405, teal)
+        + shape("Company", 56, 64, 460, 24, None,
+                para("NORTHWIND ANALYTICS", 13, "7FD1C7", bold=True))
+        + shape("Title", 56, 118, 480, 100, None,
+                para("Q3 FY2026 Quarterly", 34, "FFFFFF", bold=True)
+                + para("Business Review", 34, "FFFFFF", bold=True))
+        + shape("Subtitle", 56, 222, 480, 26, None,
+                para("Revenue, retention and the plan for Q4", 16, "C9D6E3"))
+        + shape("Rule", 56, 270, 64, 3, teal)
+        + shape("Presenter", 56, 288, 460, 44, None,
+                para("Maya Okafor", 14, "FFFFFF", bold=True)
+                + para("VP, Revenue Operations", 12, "C9D6E3"))
+        + shape("Footer", 56, 362, 480, 18, None,
+                para("Board session  |  14 October 2026  |  Confidential", 10, "8FA6BE"))
     )
 
-    def bullet(text: str) -> str:
-        return para("•  " + text, 1600, "263238")
+    # Slide 2: KPI cards, a revenue chart drawn with shapes, takeaways.
+    def kpi(index: int, label: str, value: str, delta: str) -> str:
+        x = 36 + index * 165
+        # One shape per line: docsvg does not apply paragraph spacing
+        # (spcBef/spcAft), so the gaps are set by position instead.
+        return (
+            shape(f"KPI {label}", x, 78, 153, 84, mist)
+            + shape(f"KPI {label} accent", x, 78, 153, 4, teal)
+            + shape(f"KPI {label} label", x + 12, 92, 133, 14, None,
+                    para(label.upper(), 9, muted, bold=True))
+            + shape(f"KPI {label} value", x + 12, 110, 133, 30, None,
+                    para(value, 24, navy, bold=True))
+            + shape(f"KPI {label} delta", x + 12, 142, 133, 14, None,
+                    para(delta, 10, teal, bold=True))
+        )
 
-    slide2 = slide(
-        shape(2, "Header", 0, 0, slide_width, 900000, "304FFE", "")
-        + shape(
-            3,
-            "Header text",
-            500000,
-            0,
-            8000000,
-            900000,
-            None,
-            para("One page in, one SVG out", 2800, "FFFFFF", bold=True),
-        )
-        + shape(
-            4,
-            "Body",
-            500000,
-            1200000,
-            5000000,
-            3200000,
-            None,
-            bullet("Every page becomes page-NNNN.svg")
-            + bullet("Fonts, shapes and images stay in the file")
-            + bullet("A conversion.json records warnings and timing")
-            + bullet("Nothing is fetched at render time"),
-        )
-        + shape(5, "Accent A", 5900000, 1400000, 1000000, 1000000, "00BFA5", "")
-        + shape(6, "Accent B", 7100000, 1400000, 1000000, 1000000, "FF6D00", "")
-        + shape(7, "Accent C", 5900000, 2600000, 1000000, 1000000, "AA00FF", "")
-        + shape(8, "Accent D", 7100000, 2600000, 1000000, 1000000, "FFD600", ""),
+    quarters = [("Q3 FY25", 36.4), ("Q4 FY25", 39.1), ("Q1 FY26", 41.8),
+                ("Q2 FY26", 43.0), ("Q3 FY26", 48.2)]
+    chart_left, chart_base, chart_height, bar_width, bar_step = 52, 352, 120, 38, 64
+    chart = (
+        shape("Chart title", 36, 184, 340, 20, None,
+              para("Quarterly revenue, $M", 12, ink, bold=True))
+        + shape("Chart baseline", chart_left - 8, chart_base, 316, 1, "B8C4D0")
     )
+    for index, (quarter, revenue) in enumerate(quarters):
+        height = chart_height * revenue / 50
+        x = chart_left + index * bar_step
+        latest = index == len(quarters) - 1
+        chart += (
+            shape(f"Bar {quarter}", x, chart_base - height, bar_width, height,
+                  teal if latest else "9DB4CC")
+            + shape(f"Value {quarter}", x - 12, chart_base - height - 18, bar_width + 24, 16, None,
+                    para(f"{revenue:.1f}", 10, navy if latest else muted, bold=latest, align="ctr"))
+            + shape(f"Label {quarter}", x - 14, chart_base + 4, bar_width + 28, 16, None,
+                    para(quarter, 9, muted, align="ctr"))
+        )
+
+    summary_slide = (
+        shape("Kicker", 36, 20, 400, 16, None,
+              para("NORTHWIND ANALYTICS  |  Q3 FY2026", 9, teal, bold=True))
+        + shape("Heading", 36, 36, 560, 30, None,
+                para("Q3 at a glance: record quarter, margin up", 22, navy, bold=True))
+        + kpi(0, "Revenue", "$48.2M", "+12.1% vs Q2")
+        + kpi(1, "YoY growth", "+32.4%", "Target was +25%")
+        + kpi(2, "Gross margin", "71.4%", "+2.1 pts vs Q2")
+        + kpi(3, "NPS", "52", "+6 vs Q2")
+        + chart
+        + shape("Takeaways panel", 400, 184, 284, 192, None, outline="D5DDE5", inset=0)
+        + shape("Takeaways title", 414, 194, 260, 20, None,
+                para("Key takeaways", 12, ink, bold=True))
+        + "".join(
+            shape(f"Takeaway {index + 1}", 414, 224 + index * 48, 262, 40, None, bullet(text))
+            for index, text in enumerate([
+                "Enterprise renewals drove 64% of new ARR; net revenue retention reached 118%.",
+                "Gross margin rose 2.1 pts after moving batch jobs to reserved compute.",
+                "Q4 focus: close the EMEA pipeline gap and launch Forecast Studio.",
+            ])
+        )
+        + shape("Footer", 36, 384, 400, 14, None,
+                para("Northwind Analytics  |  Confidential  |  Figures unaudited", 8, muted))
+        + shape("Page number", 640, 384, 44, 14, None, para("2", 8, muted, align="r"))
+    )
+    slide1 = slide(title_slide)
+    slide2 = slide(summary_slide)
 
     master = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
@@ -522,23 +729,23 @@ def build_pptx(path: Path) -> None:
 
     theme = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-        f'<a:theme xmlns:a="{a}" name="sample"><a:themeElements><a:clrScheme name="sample">'
+        f'<a:theme xmlns:a="{a}" name="Northwind"><a:themeElements><a:clrScheme name="sample">'
         + theme_color("dk1", "000000")
         + theme_color("lt1", "FFFFFF")
-        + theme_color("dk2", "1A237E")
-        + theme_color("lt2", "E8EAF6")
-        + theme_color("accent1", "304FFE")
-        + theme_color("accent2", "00BFA5")
-        + theme_color("accent3", "FF6D00")
-        + theme_color("accent4", "AA00FF")
-        + theme_color("accent5", "FFD600")
-        + theme_color("accent6", "455A64")
-        + theme_color("hlink", "304FFE")
-        + theme_color("folHlink", "AA00FF")
+        + theme_color("dk2", "0B2545")
+        + theme_color("lt2", "F2F5F8")
+        + theme_color("accent1", "0B2545")
+        + theme_color("accent2", "13807A")
+        + theme_color("accent3", "9DB4CC")
+        + theme_color("accent4", "1A4C7C")
+        + theme_color("accent5", "7FD1C7")
+        + theme_color("accent6", "5B6B7B")
+        + theme_color("hlink", "13807A")
+        + theme_color("folHlink", "1A4C7C")
         + "</a:clrScheme>"
-        '<a:fontScheme name="sample"><a:majorFont><a:latin typeface="Calibri"/>'
+        '<a:fontScheme name="sample"><a:majorFont><a:latin typeface="Arial"/>'
         "<a:ea typeface=\"\"/><a:cs typeface=\"\"/></a:majorFont>"
-        '<a:minorFont><a:latin typeface="Calibri"/><a:ea typeface=""/><a:cs typeface=""/>'
+        '<a:minorFont><a:latin typeface="Arial"/><a:ea typeface=""/><a:cs typeface=""/>'
         "</a:minorFont></a:fontScheme>"
         "<a:fmtScheme name=\"sample\"><a:fillStyleLst>"
         '<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>'
@@ -616,8 +823,11 @@ def build_pptx(path: Path) -> None:
 
 
 def build_xlsx(path: Path) -> None:
-    regions = ["North", "South", "East", "West"]
-    products = ["Carretera", "Montana", "Paseo", "Velo", "VTT", "Amarilla"]
+    """Write a fictional company's FY2026 workbook: an income statement and Q3 sales.
+
+    The income statement fits on one page; the sales sheet runs to several,
+    with its header row repeated through `_xlnm.Print_Titles`.
+    """
 
     strings: list[str] = []
     index_of: dict[str, int] = {}
@@ -628,87 +838,320 @@ def build_xlsx(path: Path) -> None:
             strings.append(value)
         return index_of[value]
 
-    header = ["Region", "Product", "Month", "Units", "Unit price", "Revenue"]
-    rows: list[str] = []
-    merged = '<mergeCells count="1"><mergeCell ref="A1:F1"/></mergeCells>'
-    title_cell = f'<c r="A1" s="1" t="s"><v>{shared("Quarterly sales by region")}</v></c>'
-    rows.append(f'<row r="1" ht="26" customHeight="1">{title_cell}</row>')
-    header_cells = "".join(
-        f'<c r="{chr(ord("A") + column)}2" s="2" t="s"><v>{shared(name)}</v></c>'
-        for column, name in enumerate(header)
-    )
-    rows.append(f'<row r="2">{header_cells}</row>')
+    def column(index: int) -> str:
+        return chr(ord("A") + index)
 
-    # 180 data rows: more than fits on one sheet of paper, so the sample shows
-    # how a worksheet is split across pages.
-    for offset in range(180):
-        row = offset + 3
-        region = regions[offset % len(regions)]
-        product = products[(offset // 4) % len(products)]
-        month = f"2026-{(offset % 12) + 1:02}-01"
-        units = 120 + (offset * 37) % 900
-        price = 12.5 + (offset % 17) * 3.25
-        cells = (
-            f'<c r="A{row}" t="s"><v>{shared(region)}</v></c>'
-            f'<c r="B{row}" t="s"><v>{shared(product)}</v></c>'
-            f'<c r="C{row}" t="s"><v>{shared(month)}</v></c>'
-            f'<c r="D{row}"><v>{units}</v></c>'
-            f'<c r="E{row}" s="3"><v>{price:.2f}</v></c>'
-            f'<c r="F{row}" s="3"><f>D{row}*E{row}</f><v>{units * price:.2f}</v></c>'
+    def text_cell(reference: str, value: str, style: int) -> str:
+        return f'<c r="{reference}" s="{style}" t="s"><v>{shared(value)}</v></c>'
+
+    def number_cell(reference: str, value: float, style: int, formula: str | None = None) -> str:
+        formula_xml = f"<f>{formula}</f>" if formula else ""
+        return f'<c r="{reference}" s="{style}">{formula_xml}<v>{round(value, 6)}</v></c>'
+
+    # Cell style indices, matching cellXfs below.
+    TITLE, SUBTITLE, HEAD, HEAD_RIGHT, TEXT, MONEY, PERCENT = 1, 2, 3, 4, 5, 6, 7
+    TOTAL_TEXT, TOTAL_MONEY, TOTAL_PERCENT, SECTION, MONTH, COUNT = 8, 9, 10, 11, 12, 13
+    TOTAL_COUNT, GRAND_TEXT, GRAND_MONEY, GRAND_PERCENT, GRAND_COUNT, PRICE = 14, 15, 16, 17, 18, 19
+    NOTE = 20
+
+    # ---- Sheet 2: Q3 sales by region, product and month ------------------
+    regions = [
+        ("North America", [("United States", 1.00), ("Canada", 0.34)]),
+        ("EMEA", [("United Kingdom", 0.52), ("Germany", 0.47), ("Netherlands", 0.21)]),
+        ("APAC", [("Australia", 0.30), ("Japan", 0.38), ("Singapore", 0.17)]),
+        ("Latin America", [("Brazil", 0.22), ("Mexico", 0.16)]),
+    ]
+    products = [
+        ("Forecast Studio", 1840.0, 0.78),
+        ("Signal Hub", 960.0, 0.74),
+        ("Data Pipeline", 2450.0, 0.66),
+        ("Insight Seats", 115.0, 0.82),
+    ]
+    product_weight = [0.34, 0.24, 0.27, 0.15]
+    months = [(46204, 0.31), (46235, 0.32), (46266, 0.37)]  # Jul, Aug, Sep 2026 serials
+    target_revenue = 42_400_000  # subscription revenue; services are booked separately
+
+    raw: list[tuple[str, str, str, int, float, float, float]] = []
+    for region, countries in regions:
+        for country, country_weight in countries:
+            for product_index, (product, price, margin) in enumerate(products):
+                for month_index, (serial, month_weight) in enumerate(months):
+                    wobble = 1 + ((len(country) * 7 + product_index * 5 + month_index * 3) % 11 - 5) / 40
+                    weight = country_weight * product_weight[product_index] * month_weight * wobble
+                    raw.append((region, country, product, serial, price, margin, weight))
+    scale = target_revenue / sum(item[6] for item in raw)
+
+    sales_header = ["Region", "Country", "Product", "Month", "Units", "Unit price",
+                    "Revenue", "Margin"]
+    sales_rows = [
+        f'<row r="1" ht="24" customHeight="1">'
+        + text_cell("A1", "Q3 FY2026 sales by region, country and product", TITLE) + "</row>",
+        '<row r="2">' + text_cell("A2", "Northwind Analytics  |  USD  |  "
+                                  "Subscription revenue, July to September 2026", SUBTITLE) + "</row>",
+        '<row r="4" ht="20" customHeight="1">' + "".join(
+            text_cell(f"{column(index)}4", name, HEAD if index < 4 else HEAD_RIGHT)
+            for index, name in enumerate(sales_header)) + "</row>",
+    ]
+    row_number = 5
+    subtotal_rows: list[int] = []
+    region_totals: dict[str, tuple[float, float, int]] = {}
+    for region, _ in regions:
+        first = row_number
+        region_units = 0
+        region_revenue = 0.0
+        region_profit = 0.0
+        for item in (entry for entry in raw if entry[0] == region):
+            _, country, product, serial, price, margin, weight = item
+            units = max(1, round(weight * scale / price))
+            revenue = units * price
+            row_margin = margin + ((units % 7) - 3) / 200
+            region_units += units
+            region_revenue += revenue
+            region_profit += revenue * row_margin
+            r = row_number
+            sales_rows.append(
+                f'<row r="{r}">'
+                + text_cell(f"A{r}", region, TEXT)
+                + text_cell(f"B{r}", country, TEXT)
+                + text_cell(f"C{r}", product, TEXT)
+                + number_cell(f"D{r}", serial, MONTH)
+                + number_cell(f"E{r}", units, COUNT)
+                + number_cell(f"F{r}", price, PRICE)
+                + number_cell(f"G{r}", revenue, MONEY, f"E{r}*F{r}")
+                + number_cell(f"H{r}", row_margin, PERCENT)
+                + "</row>"
+            )
+            row_number += 1
+        last = row_number - 1
+        r = row_number
+        region_totals[region] = (region_revenue, region_profit, region_units)
+        sales_rows.append(
+            f'<row r="{r}">'
+            + text_cell(f"A{r}", f"{region} total", TOTAL_TEXT)
+            + "".join(f'<c r="{column(index)}{r}" s="{TOTAL_TEXT}"/>' for index in (1, 2, 3))
+            + number_cell(f"E{r}", region_units, TOTAL_COUNT, f"SUBTOTAL(9,E{first}:E{last})")
+            + f'<c r="F{r}" s="{TOTAL_TEXT}"/>'
+            + number_cell(f"G{r}", region_revenue, TOTAL_MONEY, f"SUBTOTAL(9,G{first}:G{last})")
+            + number_cell(f"H{r}", region_profit / region_revenue, TOTAL_PERCENT)
+            + "</row>"
         )
-        rows.append(f'<row r="{row}">{cells}</row>')
+        subtotal_rows.append(r)
+        row_number += 2
+    total_units = sum(value[2] for value in region_totals.values())
+    total_revenue = sum(value[0] for value in region_totals.values())
+    total_profit = sum(value[1] for value in region_totals.values())
+    r = row_number
+    sales_rows.append(
+        f'<row r="{r}" ht="20" customHeight="1">'
+        + text_cell(f"A{r}", "Grand total", GRAND_TEXT)
+        + "".join(f'<c r="{column(index)}{r}" s="{GRAND_TEXT}"/>' for index in (1, 2, 3))
+        + number_cell(f"E{r}", total_units, GRAND_COUNT, f"SUBTOTAL(9,E5:E{r - 1})")
+        + f'<c r="F{r}" s="{GRAND_TEXT}"/>'
+        + number_cell(f"G{r}", total_revenue, GRAND_MONEY, f"SUBTOTAL(9,G5:G{r - 1})")
+        + number_cell(f"H{r}", total_profit / total_revenue, GRAND_PERCENT)
+        + "</row>"
+    )
+    sales_last_row = r
 
-    sheet = (
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-        f'<dimension ref="A1:F{len(rows) + 1}"/>'
-        "<cols>"
-        '<col min="1" max="1" width="14" customWidth="1"/>'
-        '<col min="2" max="2" width="14" customWidth="1"/>'
-        '<col min="3" max="3" width="12" customWidth="1"/>'
-        '<col min="4" max="4" width="10" customWidth="1"/>'
-        '<col min="5" max="6" width="14" customWidth="1"/>'
-        "</cols>"
-        f"<sheetData>{''.join(rows)}</sheetData>"
-        f"{merged}"
-        '<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>'
-        '<pageSetup orientation="portrait" paperSize="9"/>'
-        "</worksheet>"
-    ).encode()
+    # ---- Sheet 1: income statement, USD thousands -------------------------
+    q3_subscription = round(total_revenue / 1000)
+    subscription = [36_310, 37_220, q3_subscription, 44_900]
+    services = [5_490, 5_780, 48_200 - q3_subscription, 6_600]
+    revenue = [s + v for s, v in zip(subscription, services)]
+    cost = [round(value * share) for value, share in zip(revenue, [0.307, 0.302, 0.286, 0.284])]
+    sales_marketing = [12_420, 12_960, 13_480, 14_100]
+    research = [8_910, 9_150, 9_620, 10_050]
+    admin = [3_870, 3_910, 4_020, 4_150]
+    prior_year = {"revenue": 141_600, "gross": 96_900, "opex": 92_300}
+
+    pl_header = ["USD thousands", "Q1 FY26", "Q2 FY26", "Q3 FY26", "Q4 FY26 (fcst)", "FY2026", "FY2025"]
+    pl_rows = [
+        '<row r="1" ht="24" customHeight="1">'
+        + text_cell("A1", "Northwind Analytics  |  FY2026 income statement", TITLE) + "</row>",
+        '<row r="2">' + text_cell("A2", "Management accounts, unaudited. Q4 is the October forecast.",
+                                  SUBTITLE) + "</row>",
+        '<row r="4" ht="20" customHeight="1">' + "".join(
+            text_cell(f"{column(index)}4", name, HEAD if index == 0 else HEAD_RIGHT)
+            for index, name in enumerate(pl_header)) + "</row>",
+    ]
+    current = 5
+
+    def pl_line(label: str, values: list[float], prior: float, kind: str = "line",
+                formula: str | None = None, full_year: float | None = None) -> int:
+        """One statement row; ratio rows pass their full-year value explicitly."""
+        nonlocal current
+        r = current
+        label_style, value_style = {
+            "line": (TEXT, MONEY),
+            "total": (TOTAL_TEXT, TOTAL_MONEY),
+            "grand": (GRAND_TEXT, GRAND_MONEY),
+            "ratio": (NOTE, PERCENT),
+        }[kind]
+        cells = text_cell(f"A{r}", label, label_style)
+        for index, value in enumerate(values):
+            letter = column(index + 1)
+            cells += number_cell(f"{letter}{r}", value, value_style,
+                                 formula.format(c=letter) if formula else None)
+        if full_year is None:
+            cells += number_cell(f"F{r}", sum(values), value_style, f"SUM(B{r}:E{r})")
+        else:
+            cells += number_cell(f"F{r}", full_year, value_style)
+        cells += number_cell(f"G{r}", prior, value_style)
+        pl_rows.append(f'<row r="{r}">{cells}</row>')
+        current += 1
+        return r
+
+    def section(label: str) -> None:
+        nonlocal current
+        pl_rows.append(f'<row r="{current}">' + text_cell(f"A{current}", label, SECTION) + "</row>")
+        current += 1
+
+    section("Revenue")
+    first = pl_line("   Subscription", subscription, 124_100)
+    pl_line("   Professional services", services, 17_500)
+    revenue_row = pl_line("Total revenue", revenue, prior_year["revenue"], "total",
+                          f"SUM({{c}}{first}:{{c}}{first + 1})")
+    current += 1
+    cost_row = pl_line("Cost of revenue", cost, prior_year["revenue"] - prior_year["gross"])
+    gross = [v - c for v, c in zip(revenue, cost)]
+    gross_row = pl_line("Gross profit", gross, prior_year["gross"], "total",
+                        f"{{c}}{revenue_row}-{{c}}{cost_row}")
+    pl_line("   Gross margin", [g / v for g, v in zip(gross, revenue)],
+            prior_year["gross"] / prior_year["revenue"], "ratio",
+            full_year=sum(gross) / sum(revenue))
+    current += 1
+    section("Operating expenses")
+    opex_first = pl_line("   Sales and marketing", sales_marketing, 46_800)
+    pl_line("   Research and development", research, 33_600)
+    pl_line("   General and administrative", admin, 11_900)
+    opex = [a + b + c for a, b, c in zip(sales_marketing, research, admin)]
+    opex_row = pl_line("Total operating expenses", opex, prior_year["opex"], "total",
+                       f"SUM({{c}}{opex_first}:{{c}}{opex_first + 2})")
+    current += 1
+    operating = [g - o for g, o in zip(gross, opex)]
+    pl_line("Operating income", operating, prior_year["gross"] - prior_year["opex"], "grand",
+            f"{{c}}{gross_row}-{{c}}{opex_row}")
+    pl_line("   Operating margin", [o / v for o, v in zip(operating, revenue)],
+            (prior_year["gross"] - prior_year["opex"]) / prior_year["revenue"], "ratio",
+            full_year=sum(operating) / sum(revenue))
+    current += 1
+    pl_rows.append(
+        f'<row r="{current}">'
+        + text_cell(f"A{current}", "Q3 subscription revenue ties to the Q3 sales sheet. "
+                    "FY2025 figures are audited.", NOTE)
+        + "</row>"
+    )
+    pl_last_row = current
+
+    # docsvg clips a cell's text at its own border rather than letting it run
+    # into empty neighbours as Excel does, so long labels are merged across.
+    def worksheet(dimension: str, columns: str, rows: list[str], merges: list[str],
+                  orientation: str, centred: bool = False) -> bytes:
+        merge_xml = "".join(f'<mergeCell ref="{reference}"/>' for reference in merges)
+        print_options = '<printOptions horizontalCentered="1"/>' if centred else ""
+        return (
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+            f'xmlns:r="{R}">'
+            f'<dimension ref="{dimension}"/>'
+            '<sheetViews><sheetView workbookViewId="0" showGridLines="0"/></sheetViews>'
+            f"<cols>{columns}</cols>"
+            f"<sheetData>{''.join(rows)}</sheetData>"
+            f'<mergeCells count="{len(merges)}">{merge_xml}</mergeCells>'
+            f"{print_options}"
+            '<pageMargins left="0.5" right="0.5" top="0.7" bottom="0.7" header="0.3" footer="0.3"/>'
+            f'<pageSetup orientation="{orientation}" paperSize="9"/>'
+            "</worksheet>"
+        ).encode()
+
+    def widths(*values: float) -> str:
+        return "".join(
+            f'<col min="{index + 1}" max="{index + 1}" width="{value}" customWidth="1"/>'
+            for index, value in enumerate(values)
+        )
+
+    pl_sheet = worksheet(f"A1:G{pl_last_row}", widths(32, 12, 12, 12, 15, 13, 13), pl_rows,
+                         ["A1:G1", "A2:G2", f"A{pl_last_row}:G{pl_last_row}"], "landscape",
+                         centred=True)
+    sales_merges = ["A1:H1", "A2:H2"] + [f"A{r}:D{r}" for r in subtotal_rows + [sales_last_row]]
+    sales_sheet = worksheet(f"A1:H{sales_last_row}", widths(14, 14.5, 15, 9, 7, 10, 12, 8),
+                            sales_rows, sales_merges, "portrait")
 
     shared_strings = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
         f'count="{len(strings)}" uniqueCount="{len(strings)}">'
-        + "".join(f"<si><t>{value}</t></si>" for value in strings)
+        + "".join(f'<si><t xml:space="preserve">{value}</t></si>' for value in strings)
         + "</sst>"
     ).encode()
 
+    navy, teal, mist, rule = "FF0B2545", "FF13807A", "FFF2F5F8", "FF9DB4CC"
     styles = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-        '<numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.00"/></numFmts>'
-        '<fonts count="3"><font><sz val="11"/><name val="Calibri"/></font>'
-        '<font><b/><sz val="18"/><color rgb="FF304FFE"/><name val="Calibri"/></font>'
-        '<font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts>'
-        '<fills count="3"><fill><patternFill patternType="none"/></fill>'
+        '<numFmts count="4">'
+        '<numFmt numFmtId="164" formatCode="&quot;$&quot;#,##0"/>'
+        '<numFmt numFmtId="165" formatCode="0.0%"/>'
+        '<numFmt numFmtId="166" formatCode="mmm yyyy"/>'
+        '<numFmt numFmtId="167" formatCode="&quot;$&quot;#,##0.00"/>'
+        "</numFmts>"
+        '<fonts count="6">'
+        '<font><sz val="10"/><color rgb="FF1F2933"/><name val="Arial"/></font>'
+        f'<font><b/><sz val="15"/><color rgb="{navy}"/><name val="Arial"/></font>'
+        '<font><i/><sz val="9"/><color rgb="FF5B6B7B"/><name val="Arial"/></font>'
+        '<font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Arial"/></font>'
+        f'<font><b/><sz val="10"/><color rgb="{navy}"/><name val="Arial"/></font>'
+        '<font><sz val="9"/><color rgb="FF5B6B7B"/><name val="Arial"/></font>'
+        "</fonts>"
+        '<fills count="5"><fill><patternFill patternType="none"/></fill>'
         '<fill><patternFill patternType="gray125"/></fill>'
-        '<fill><patternFill patternType="solid"><fgColor rgb="FF304FFE"/>'
-        "<bgColor indexed=\"64\"/></patternFill></fill></fills>"
-        '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
+        f'<fill><patternFill patternType="solid"><fgColor rgb="{navy}"/><bgColor indexed="64"/></patternFill></fill>'
+        f'<fill><patternFill patternType="solid"><fgColor rgb="{mist}"/><bgColor indexed="64"/></patternFill></fill>'
+        f'<fill><patternFill patternType="solid"><fgColor rgb="{teal}"/><bgColor indexed="64"/></patternFill></fill>'
+        "</fills>"
+        '<borders count="3"><border><left/><right/><top/><bottom/><diagonal/></border>'
+        f'<border><left/><right/><top style="thin"><color rgb="{rule}"/></top>'
+        f'<bottom style="thin"><color rgb="{rule}"/></bottom><diagonal/></border>'
+        '<border><left/><right/><top/><bottom style="hair"><color rgb="FFD5DDE5"/></bottom><diagonal/></border>'
+        "</borders>"
         '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-        '<cellXfs count="4">'
+        '<cellXfs count="21">'
         '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
         '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
-        '<xf numFmtId="0" fontId="2" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/>'
-        '<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
+        '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
+        '<xf numFmtId="0" fontId="3" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/>'
+        '<xf numFmtId="0" fontId="3" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" '
+        'applyAlignment="1"><alignment horizontal="right"/></xf>'
+        '<xf numFmtId="0" fontId="0" fillId="0" borderId="2" xfId="0" applyBorder="1"/>'
+        '<xf numFmtId="164" fontId="0" fillId="0" borderId="2" xfId="0" applyNumberFormat="1" applyBorder="1"/>'
+        '<xf numFmtId="165" fontId="0" fillId="0" borderId="2" xfId="0" applyNumberFormat="1" applyBorder="1"/>'
+        '<xf numFmtId="0" fontId="4" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/>'
+        '<xf numFmtId="164" fontId="4" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" '
+        'applyFill="1" applyBorder="1"/>'
+        '<xf numFmtId="165" fontId="4" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" '
+        'applyFill="1" applyBorder="1"/>'
+        '<xf numFmtId="0" fontId="4" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
+        '<xf numFmtId="166" fontId="0" fillId="0" borderId="2" xfId="0" applyNumberFormat="1" applyBorder="1"/>'
+        '<xf numFmtId="3" fontId="0" fillId="0" borderId="2" xfId="0" applyNumberFormat="1" applyBorder="1"/>'
+        '<xf numFmtId="3" fontId="4" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" '
+        'applyFill="1" applyBorder="1"/>'
+        '<xf numFmtId="0" fontId="3" fillId="4" borderId="0" xfId="0" applyFont="1" applyFill="1"/>'
+        '<xf numFmtId="164" fontId="3" fillId="4" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"/>'
+        '<xf numFmtId="165" fontId="3" fillId="4" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"/>'
+        '<xf numFmtId="3" fontId="3" fillId="4" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"/>'
+        '<xf numFmtId="167" fontId="0" fillId="0" borderId="2" xfId="0" applyNumberFormat="1" applyBorder="1"/>'
+        '<xf numFmtId="0" fontId="5" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
         "</cellXfs></styleSheet>"
     ).encode()
 
     workbook = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
-        f'xmlns:r="{R}"><sheets><sheet name="Sales" sheetId="1" r:id="rId1"/></sheets></workbook>'
+        f'xmlns:r="{R}"><sheets>'
+        '<sheet name="Income statement" sheetId="1" r:id="rId1"/>'
+        '<sheet name="Q3 sales" sheetId="2" r:id="rId4"/></sheets>'
+        '<definedNames><definedName name="_xlnm.Print_Titles" localSheetId="1">'
+        "'Q3 sales'!$4:$4</definedName></definedNames></workbook>"
     ).encode()
 
     sheet_kinds = "application/vnd.openxmlformats-officedocument.spreadsheetml"
@@ -720,6 +1163,7 @@ def build_xlsx(path: Path) -> None:
                 {
                     "/xl/workbook.xml": f"{sheet_kinds}.sheet.main+xml",
                     "/xl/worksheets/sheet1.xml": f"{sheet_kinds}.worksheet+xml",
+                    "/xl/worksheets/sheet2.xml": f"{sheet_kinds}.worksheet+xml",
                     "/xl/sharedStrings.xml": f"{sheet_kinds}.sharedStrings+xml",
                     "/xl/styles.xml": f"{sheet_kinds}.styles+xml",
                 },
@@ -730,8 +1174,10 @@ def build_xlsx(path: Path) -> None:
                 ("rId1", f"{R}/worksheet", "worksheets/sheet1.xml"),
                 ("rId2", f"{R}/sharedStrings", "sharedStrings.xml"),
                 ("rId3", f"{R}/styles", "styles.xml"),
+                ("rId4", f"{R}/worksheet", "worksheets/sheet2.xml"),
             ),
-            "xl/worksheets/sheet1.xml": sheet,
+            "xl/worksheets/sheet1.xml": pl_sheet,
+            "xl/worksheets/sheet2.xml": sales_sheet,
             "xl/sharedStrings.xml": shared_strings,
             "xl/styles.xml": styles,
         },
