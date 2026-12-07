@@ -142,6 +142,25 @@ impl Diagram {
         if trimmed.is_empty() {
             return Err(Error::InvalidInput("drawio diagram is empty".into()));
         }
+        // Some tools wrap a readable model in CDATA, or store it as escaped
+        // text (`&lt;mxGraphModel …`) where draw.io would put compressed data.
+        if let Some(inner) = trimmed
+            .strip_prefix(b"<![CDATA[")
+            .and_then(|inner| inner.strip_suffix(b"]]>"))
+        {
+            return Ok(inner.trim_ascii().to_vec());
+        }
+        if trimmed.starts_with(b"&lt;") {
+            let text = std::str::from_utf8(trimmed).map_err(|error| {
+                Error::InvalidInput(format!("drawio diagram is not UTF-8: {error}"))
+            })?;
+            let unescaped = quick_xml::escape::unescape(text).map_err(|error| {
+                Error::InvalidInput(format!(
+                    "drawio diagram text is not valid XML text: {error}"
+                ))
+            })?;
+            return Ok(unescaped.trim().as_bytes().to_vec());
+        }
         if trimmed.starts_with(b"<") {
             return Ok(trimmed.to_vec());
         }
@@ -404,10 +423,13 @@ fn parse_model(xml: &[u8], max_events: usize) -> Result<Model> {
                     };
                     if cell.edge {
                         // draw.io's `defaultEdge` style: edge labels are 11 px
-                        // on a white band that hides the line behind them.
-                        for (key, value) in
-                            [("labelbackgroundcolor", "#FFFFFF"), ("fontsize", "11")]
-                        {
+                        // on a white band that hides the line behind them, and
+                        // corners are rounded unless the style says `rounded=0`.
+                        for (key, value) in [
+                            ("labelbackgroundcolor", "#FFFFFF"),
+                            ("fontsize", "11"),
+                            ("rounded", "1"),
+                        ] {
                             cell.style
                                 .values
                                 .entry(key.to_owned())
@@ -487,7 +509,71 @@ fn parse_model(xml: &[u8], max_events: usize) -> Result<Model> {
         ));
     }
     resolve_color_keywords(&mut model.cells);
+    resolve_visible_terminals(&mut model.cells);
     Ok(model)
+}
+
+/// Connects each edge to the end draw.io shows it at. A terminal inside a
+/// collapsed container is drawn at the outermost collapsed container, and a
+/// hidden terminal at the nearest shown cell that holds it; when that would
+/// be a layer, there is no shown end and the edge is not drawn, as draw.io
+/// leaves it out.
+fn resolve_visible_terminals(cells: &mut [Cell]) {
+    let index: HashMap<&str, usize> = cells
+        .iter()
+        .enumerate()
+        .map(|(position, cell)| (cell.id.as_str(), position))
+        .collect();
+    let is_layer = |position: usize| {
+        let parent = cells[position].parent.as_str();
+        parent.is_empty()
+            || index.get(parent).is_none_or(|&parent| {
+                cells[parent].parent.is_empty()
+                    || !index.contains_key(cells[parent].parent.as_str())
+            })
+    };
+    let shown_end = |id: &str| -> Option<Option<String>> {
+        let &start = index.get(id)?;
+        let mut result = start;
+        let mut current = Some(start);
+        for _ in 0..MAX_PARENT_DEPTH {
+            let Some(position) = current else { break };
+            if !cells[result].visible || cells[position].collapsed {
+                result = position;
+            }
+            current = index.get(cells[position].parent.as_str()).copied();
+        }
+        // A cell inside a hidden container is not shown either.
+        let mut shown = cells[result].visible && !is_layer(result);
+        let mut ancestor = index.get(cells[result].parent.as_str()).copied();
+        for _ in 0..MAX_PARENT_DEPTH {
+            let Some(position) = ancestor else { break };
+            shown &= cells[position].visible;
+            ancestor = index.get(cells[position].parent.as_str()).copied();
+        }
+        Some(shown.then(|| cells[result].id.clone()))
+    };
+    let mut changes = Vec::new();
+    for (position, cell) in cells.iter().enumerate() {
+        if !cell.edge {
+            continue;
+        }
+        let source = shown_end(&cell.source);
+        let target = shown_end(&cell.target);
+        if source.is_some() || target.is_some() {
+            changes.push((position, source, target));
+        }
+    }
+    for (position, source, target) in changes {
+        for (end, slot) in [(source, 0), (target, 1)] {
+            match end {
+                None => {}
+                Some(None) => cells[position].visible = false,
+                Some(Some(id)) if slot == 0 => cells[position].source = id,
+                Some(Some(id)) => cells[position].target = id,
+            }
+        }
+    }
 }
 
 /// draw.io's two colour keywords. `default` is the theme's own colour for
@@ -2099,18 +2185,39 @@ fn image_href(source: &str) -> std::result::Result<String, String> {
         ));
     }
     // draw.io leaves the `;base64` marker off, so confirm the payload really is
-    // base64 before promising a renderer that it is.
-    let decoded = base64::engine::general_purpose::STANDARD
-        .decode(payload)
-        .map_err(|error| {
-            format!("drawio image payload is not base64 ({error}); the shape is drawn without it")
-        })?;
+    // base64 before promising a renderer that it is. An SVG may instead be
+    // written out as percent-encoded markup, `data:image/svg+xml,%3Csvg…`.
+    let markup = mime == "image/svg+xml"
+        && !header.ends_with(";base64")
+        && (payload.starts_with('<')
+            || payload
+                .get(..3)
+                .is_some_and(|start| start.eq_ignore_ascii_case("%3c")));
+    let decoded = if markup {
+        percent_decode(payload)
+            .map_err(|error| {
+                format!("drawio embedded SVG markup could not be decoded ({error}); the shape is drawn without it")
+            })?
+            .into_bytes()
+    } else {
+        base64::engine::general_purpose::STANDARD
+            .decode(payload)
+            .map_err(|error| {
+                format!(
+                    "drawio image payload is not base64 ({error}); the shape is drawn without it"
+                )
+            })?
+    };
     if mime == "image/svg+xml" {
         crate::reverse::validate_svg_document(&decoded, 1).map_err(|error| {
             format!(
                 "drawio embedded SVG image was refused ({error}); the shape is drawn without it"
             )
         })?;
+    }
+    if markup {
+        let encoded = base64::engine::general_purpose::STANDARD.encode(&decoded);
+        return Ok(format!("data:{mime};base64,{encoded}"));
     }
     Ok(format!("data:{mime};base64,{payload}"))
 }

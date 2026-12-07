@@ -52,7 +52,38 @@ impl Side {
 /// side that table does in the ordinary cases: the axis on which the two boxes
 /// are actually separated, and the axis with the larger centre distance when
 /// they overlap on both.
-pub(super) fn choose_sides(source: Rect, target: Rect) -> (Side, Side) {
+pub(super) fn choose_sides(
+    source: Rect,
+    target: Rect,
+    source_fixed: Option<Side>,
+    target_fixed: Option<Side>,
+) -> (Side, Side) {
+    // mxEdgeStyle.OrthConnector: shapes apart on both axes are joined by a
+    // single corner, leaving the source sideways and entering the target from
+    // above or below, unless a fixed port rules that out, in which case the
+    // other single corner is tried.
+    let apart_x = target.x > source.right() || source.x > target.right();
+    let apart_y = target.y > source.bottom() || source.y > target.bottom();
+    if apart_x && apart_y {
+        let (source_center, target_center) = (source.center(), target.center());
+        let across = if target_center.0 >= source_center.0 {
+            Side::East
+        } else {
+            Side::West
+        };
+        let down = if target_center.1 >= source_center.1 {
+            Side::South
+        } else {
+            Side::North
+        };
+        let allowed = |fixed: Option<Side>, side: Side| fixed.is_none_or(|fixed| fixed == side);
+        if allowed(source_fixed, across) && allowed(target_fixed, down.opposite()) {
+            return (across, down.opposite());
+        }
+        if allowed(source_fixed, down) && allowed(target_fixed, across.opposite()) {
+            return (down, across.opposite());
+        }
+    }
     let horizontal_gap = if target.x >= source.right() {
         target.x - source.right()
     } else if source.x >= target.right() {
@@ -456,7 +487,12 @@ pub(super) fn orthogonal_route(
         })
     })?;
     let (default_source_side, default_target_side) = match elbow {
-        None => choose_sides(source_box, target_box),
+        None => choose_sides(
+            source_box,
+            target_box,
+            source_fixed.and_then(|end| end.side),
+            target_fixed.and_then(|end| end.side),
+        ),
         Some(vertical) => {
             let (from, to) = (source_box.center(), target_box.center());
             let side = if vertical {
@@ -654,6 +690,7 @@ fn crossing(a: (f64, f64), b: (f64, f64), c: (f64, f64), d: (f64, f64)) -> Optio
 /// thousands of hopping connectors stays quick; past it, lines just cross.
 pub(super) fn jumped_path(
     points: &[(f64, f64)],
+    rounded: bool,
     earlier: &[Vec<(f64, f64)>],
     kind: &str,
     size: f64,
@@ -663,12 +700,25 @@ pub(super) fn jumped_path(
         return String::new();
     }
     let half = size / 2.0;
+    // The radius of each corner, as `edge_path` rounds it; the ends have none.
+    let radii: Vec<f64> = (0..points.len())
+        .map(|index| {
+            if !rounded || index == 0 || index == points.len() - 1 {
+                return 0.0;
+            }
+            let radius = CONNECTOR_ARC
+                .min(distance(points[index - 1], points[index]) / 2.0)
+                .min(distance(points[index], points[index + 1]) / 2.0);
+            if radius <= 0.01 { 0.0 } else { radius }
+        })
+        .collect();
     let mut path = format!("M {} {}", n(points[0].0), n(points[0].1));
-    for pair in points.windows(2) {
+    for (index, pair) in points.windows(2).enumerate() {
         let (a, b) = (pair[0], pair[1]);
         let length = distance(a, b);
+        let (from, to) = (radii[index], length - radii[index + 1]);
         let mut hops = Vec::new();
-        if length > size && half > 0.0 {
+        if to - from > size && half > 0.0 {
             'earlier: for other in earlier {
                 for segment in other.windows(2) {
                     if *budget == 0 {
@@ -677,7 +727,7 @@ pub(super) fn jumped_path(
                     *budget -= 1;
                     if let Some(t) = crossing(a, b, segment[0], segment[1]) {
                         let along = t * length;
-                        if along > half && along < length - half {
+                        if along > from + half && along < to - half {
                             hops.push(along);
                         }
                     }
@@ -716,7 +766,22 @@ pub(super) fn jumped_path(
                 )),
             }
         }
-        path.push_str(&format!(" L {} {}", n(b.0), n(b.1)));
+        let radius = radii[index + 1];
+        if radius > 0.0 {
+            let next = points[index + 2];
+            let outgoing = unit(b, next);
+            path.push_str(&format!(
+                " L {} {} Q {} {} {} {}",
+                n(b.0 - dx * radius),
+                n(b.1 - dy * radius),
+                n(b.0),
+                n(b.1),
+                n(b.0 + outgoing.0 * radius),
+                n(b.1 + outgoing.1 * radius)
+            ));
+        } else {
+            path.push_str(&format!(" L {} {}", n(b.0), n(b.1)));
+        }
     }
     path
 }
@@ -842,6 +907,20 @@ pub(super) fn marker(
     if length <= 0.0 || (direction.0 == 0.0 && direction.1 == 0.0) {
         return None;
     }
+    // The arrows draw.io draws with a mitred tip pull the tip back so the
+    // stroke's mitre lands on the end point: 1.118 strokes for the arrows,
+    // less for the diamonds.
+    let pull = width
+        * match kind {
+            "classic" | "classicThin" | "block" | "blockThin" | "async" | "open" | "openThin" => {
+                1.118
+            }
+            "diamond" => std::f64::consts::FRAC_1_SQRT_2,
+            "diamondThin" => 0.9862,
+            _ => 0.0,
+        };
+    let end = tip;
+    let tip = (tip.0 - direction.0 * pull, tip.1 - direction.1 * pull);
     let perpendicular = (-direction.1, direction.0);
     let along = |distance: f64| {
         (
@@ -860,6 +939,9 @@ pub(super) fn marker(
     let segment = |from: (f64, f64), to: (f64, f64)| {
         format!("M {} {} L {} {}", n(from.0), n(from.1), n(to.0), n(to.1))
     };
+    // The marks drawn from `size + strokeWidth + 1`, as draw.io's own
+    // markers in Graph.js measure them.
+    let mark = size + width + 1.0;
     match kind {
         "classic" | "classicThin" => {
             let back = along(length);
@@ -872,19 +954,28 @@ pub(super) fn marker(
                     offset(back, -half),
                 ]),
                 filled_default,
-                length * 0.75,
+                pull + length * 0.75,
             ))
         }
-        "block" | "blockThin" | "async" => {
+        "block" | "blockThin" => {
             let back = along(length);
             let half = length / if thin { 3.0 } else { 2.0 };
             Some(Marker::head(
                 polygon_path(&[tip, offset(back, half), offset(back, -half)]),
                 filled_default,
-                length,
+                pull + length,
             ))
         }
-        "open" | "openThin" | "openAsync" => {
+        // Half a block, on the left of the direction of travel.
+        "async" => {
+            let back = along(length);
+            Some(Marker::head(
+                polygon_path(&[tip, offset(back, -length / 2.0), back]),
+                filled_default,
+                pull + length,
+            ))
+        }
+        "open" | "openThin" => {
             let back = along(length);
             let half = length / if thin { 3.0 } else { 2.0 };
             Some(Marker::line(
@@ -897,26 +988,39 @@ pub(super) fn marker(
                     n(offset(back, -half).0),
                     n(offset(back, -half).1)
                 ),
-                0.0,
+                pull * 2.0,
             ))
         }
-        "oval" | "circle" | "circlePlus" => {
-            let radius = length / 2.0;
-            let center = along(radius);
+        "openAsync" => Some(Marker::line(
+            segment(tip, offset(along(length), -length / 2.0)),
+            0.0,
+        )),
+        // An oval sits on the end point, `size` across.
+        "oval" => {
+            let radius = size / 2.0;
+            Some(Marker::head(
+                ellipse_path(Rect {
+                    x: end.0 - radius,
+                    y: end.1 - radius,
+                    width: size,
+                    height: size,
+                }),
+                filled_default,
+                radius,
+            ))
+        }
+        // A circle is `size + strokeWidth` in radius and stops a stroke short
+        // of the end point.
+        "circle" | "circlePlus" => {
+            let radius = length;
+            let center = along(radius + width);
             let circle = ellipse_path(Rect {
                 x: center.0 - radius,
                 y: center.1 - radius,
                 width: radius * 2.0,
                 height: radius * 2.0,
             });
-            let mut head = if kind == "oval" {
-                Marker::head(circle, filled_default, radius * 2.0)
-            } else {
-                Marker {
-                    parts: vec![(circle, MarkerPaint::Hollow)],
-                    trim: radius * 2.0,
-                }
-            };
+            let mut head = Marker::head(circle, filled_default, radius * 2.0 + width);
             if kind == "circlePlus" {
                 head.parts.push((
                     format!(
@@ -939,23 +1043,22 @@ pub(super) fn marker(
             Some(head)
         }
         "diamond" | "diamondThin" => {
-            let long = length * 1.118;
-            let half = long / if thin { 4.0 } else { 2.0 };
-            let middle = along(long / 2.0);
+            let half = length / if thin { 3.4 } else { 2.0 };
+            let middle = along(length / 2.0);
             Some(Marker::head(
                 polygon_path(&[
                     tip,
                     offset(middle, half),
-                    along(long),
+                    along(length),
                     offset(middle, -half),
                 ]),
                 filled_default,
-                long,
+                pull + length,
             ))
         }
         "box" => {
-            let back = along(length);
-            let half = length / 2.0;
+            let back = along(mark);
+            let half = mark / 2.0;
             Some(Marker::head(
                 polygon_path(&[
                     offset(tip, half),
@@ -964,50 +1067,52 @@ pub(super) fn marker(
                     offset(back, half),
                 ]),
                 filled_default,
-                length,
+                mark,
             ))
         }
-        "dash" => Some(Marker::line(
-            segment(
-                offset(tip, length / 2.0),
-                offset(along(length), -length / 2.0),
-            ),
-            0.0,
-        )),
-        "cross" => Some(Marker::line(
-            format!(
-                "{} {}",
-                segment(
-                    offset(tip, length / 2.0),
-                    offset(along(length), -length / 2.0)
-                ),
-                segment(
-                    offset(tip, -length / 2.0),
-                    offset(along(length), length / 2.0)
-                ),
-            ),
-            0.0,
-        )),
+        "dash" | "cross" => {
+            let center = along(mark);
+            let half = mark / 2.0;
+            let corner = |forward: f64, side: f64| {
+                offset(
+                    (
+                        center.0 + direction.0 * forward,
+                        center.1 + direction.1 * forward,
+                    ),
+                    side,
+                )
+            };
+            let mut d = segment(corner(half, half), corner(-half, -half));
+            if kind == "cross" {
+                d = format!("{d} {}", segment(corner(half, -half), corner(-half, half)));
+            }
+            Some(Marker::line(d, 0.0))
+        }
+        // An open half circle `size + strokeWidth + 1` in radius around the end
+        // point, drawn as draw.io draws it, with two quadratic curves.
         "halfCircle" => {
-            let radius = length / 2.0;
-            let back = along(length);
+            let back = along(mark);
             Some(Marker::line(
                 format!(
-                    "M {} {} A {} {} 0 0 1 {} {}",
-                    n(offset(back, radius).0),
-                    n(offset(back, radius).1),
-                    n(radius),
-                    n(radius),
-                    n(offset(back, -radius).0),
-                    n(offset(back, -radius).1)
+                    "M {} {} Q {} {} {} {} Q {} {} {} {}",
+                    n(offset(end, mark).0),
+                    n(offset(end, mark).1),
+                    n(offset(back, mark).0),
+                    n(offset(back, mark).1),
+                    n(back.0),
+                    n(back.1),
+                    n(offset(back, -mark).0),
+                    n(offset(back, -mark).1),
+                    n(offset(end, -mark).0),
+                    n(offset(end, -mark).1)
                 ),
-                0.0,
+                mark,
             ))
         }
         // Entity-relationship ends: a tick for one, a crow's foot for many and
         // a ring for zero, at the distances draw.io draws them.
         "ERone" | "ERmandOne" | "ERmany" | "ERoneToMany" | "ERzeroToOne" | "ERzeroToMany" => Some(
-            entity_relationship_marker(kind, tip, direction, size, width),
+            entity_relationship_marker(kind, end, direction, size, width),
         ),
         _ => None,
     }
@@ -1162,12 +1267,16 @@ pub(super) fn draw_edge(
     // two straight ends.
     let curved = style.flag("curved") || style.get("edgestyle") == Some("entityRelationEdgeStyle");
     let jump = style.text("jumpstyle", "none");
-    let path = if matches!(jump.as_str(), "arc" | "gap" | "sharp" | "line")
-        && !curved
-        && !style.flag("rounded")
-    {
+    let path = if matches!(jump.as_str(), "arc" | "gap" | "sharp" | "line") && !curved {
         let size = style.number("jumpsize", 6.0).clamp(0.0, 1_000.0);
-        jumped_path(&line, earlier, &jump, size, jump_budget)
+        jumped_path(
+            &line,
+            style.flag("rounded"),
+            earlier,
+            &jump,
+            size,
+            jump_budget,
+        )
     } else {
         edge_path(&line, style.flag("rounded"), curved)
     };

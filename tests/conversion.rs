@@ -9414,10 +9414,11 @@ fn routes_orthogonal_drawio_edges_square_on_to_the_shapes_they_join() {
         .lines()
         .find(|line| line.contains(r#"id="drawio-edge""#))
         .unwrap_or_default();
-    // The route leaves the ellipse's right side and enters the rhombus's left
-    // side, turning halfway between the two shapes rather than at either one.
+    // The shapes are apart on both axes, so, as in draw.io, the route leaves
+    // the ellipse's right side and turns once, down into the top of the
+    // rhombus, stopping short of it by the classic arrowhead and its mitre.
     assert!(
-        path.contains(r#"d="M 160 70 L 220 70 L 220 185 L "#),
+        path.contains(r#"d="M 160 70 L 350 70 L 350 133.632""#),
         "{path}"
     );
 }
@@ -22957,4 +22958,84 @@ fn converts_3dxml_manifest_and_product_structure_without_decoding_reps() {
         SourceFormat::detect(&extensionless).unwrap(),
         SourceFormat::ThreeDXml
     );
+}
+
+#[test]
+fn routes_and_ends_drawio_connectors_as_drawio_shows_them() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("ends.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Ends"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="a" style="html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="100" height="60" as="geometry"/></mxCell>
+<mxCell id="b" style="html=1;" vertex="1" parent="1"><mxGeometry x="240" y="100" width="100" height="60" as="geometry"/></mxCell>
+<mxCell id="ab" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="a" target="b"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="gone" value="Gone" style="html=1;" vertex="1" parent="1" visible="0"><mxGeometry x="0" y="300" width="100" height="60" as="geometry"/></mxCell>
+<mxCell id="from-gone" style="html=1;" edge="1" parent="1" source="gone" target="b"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="box" value="Box" style="swimlane;html=1;" vertex="1" collapsed="1" parent="1"><mxGeometry x="400" y="0" width="120" height="100" as="geometry"/></mxCell>
+<mxCell id="inner" style="html=1;" vertex="1" parent="box"><mxGeometry x="20" y="40" width="80" height="40" as="geometry"/></mxCell>
+<mxCell id="to-inner" style="html=1;endArrow=oval;" edge="1" parent="1" source="b" target="inner"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="picture" style="shape=image;html=1;image=data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='10'%20height='10'%3E%3Crect%20width='10'%20height='10'%20fill='%23e0f2fe'/%3E%3C/svg%3E;" vertex="1" parent="1"><mxGeometry x="0" y="200" width="40" height="40" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    assert!(
+        report.pages[0].warnings.is_empty(),
+        "{:?}",
+        report.pages[0].warnings
+    );
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let d = |id: &str| {
+        let start = svg
+            .find(&format!("id=\"drawio-{id}\""))
+            .unwrap_or_else(|| panic!("{id}: {svg}"));
+        let tail = &svg[start..];
+        let from = tail.find(" d=\"").unwrap() + 4;
+        tail[from..from + tail[from..].find('"').unwrap()].to_owned()
+    };
+    // Apart on both axes, the shapes are joined by one corner, rounded as
+    // draw.io rounds connectors unless told `rounded=0`, and the line stops
+    // where the classic head's mitred tip, 1.118 strokes back, needs it to.
+    assert_eq!(d("ab"), "M 100 30 L 280 30 Q 290 30 290 40 L 290 93.632");
+    assert_eq!(
+        d("ab-end-0"),
+        "M 290 98.882 L 286.5 91.882 L 290 93.632 L 293.5 91.882 Z"
+    );
+    // A connector from a hidden shape is not drawn at all.
+    assert!(!svg.contains("drawio-from-gone"), "{svg}");
+    // One into a collapsed container ends at the container, whose oval end
+    // sits on its outline.
+    assert!(d("to-inner-end-0").contains("A 3 3 "), "{svg}");
+    // A picture written as percent-encoded SVG markup is embedded.
+    assert!(
+        svg.contains("<image id=\"drawio-picture-image\" href=\"data:image/svg+xml;base64,"),
+        "{svg}"
+    );
+}
+
+#[test]
+fn reads_drawio_bodies_kept_in_cdata_or_as_escaped_text() {
+    let temporary = TempDir::new().unwrap();
+    let model = r##"<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="n" value="Body" style="html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="80" height="40" as="geometry"/></mxCell></root></mxGraphModel>"##;
+    let escaped = model
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;");
+    for (name, body) in [
+        ("cdata", format!("<![CDATA[\n{model}\n]]>")),
+        ("escaped", escaped),
+    ] {
+        let input = temporary.path().join(format!("{name}.drawio"));
+        let output = temporary.path().join(name);
+        drawio_file(
+            &input,
+            &format!(r##"<mxfile><diagram name="P">{body}</diagram></mxfile>"##),
+        );
+        convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+        let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+        assert!(svg.contains(">Body</tspan>"), "{name}: {svg}");
+    }
 }
