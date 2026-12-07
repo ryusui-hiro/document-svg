@@ -6,8 +6,8 @@
 # downloaded into the shared cache instead, which the wrappers also search.
 set -eu
 
-script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-repo_root=$(CDPATH= cd -- "$script_dir/.." && pwd)
+script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+repo_root=$(CDPATH='' cd -- "$script_dir/.." && pwd)
 resolver="$repo_root/plugins/document-svg/skills/document-svg/scripts/ensure-docsvg.py"
 
 if command -v cargo >/dev/null 2>&1; then

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-script_dir=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-repo_root=$(CDPATH= cd -- "$script_dir/.." && pwd)
+script_dir=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+repo_root=$(CDPATH='' cd -- "$script_dir/.." && pwd)
 
 command -v gh >/dev/null 2>&1 || {
   echo "GitHub CLI is required: https://cli.github.com/" >&2
@@ -32,6 +32,6 @@ fi
 if gh extension list | awk '$1 == "gh" && $2 == "docsvg" { found = 1 } END { exit !found }'; then
   echo "The gh docsvg command is already installed; leaving the existing extension in place."
 else
-  (CDPATH= cd -- "$staged_repo" && gh extension install .)
+  (CDPATH='' cd -- "$staged_repo" && gh extension install .)
 fi
 echo "Installed the GitHub CLI extension. Run: gh docsvg --help"

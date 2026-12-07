@@ -17,7 +17,7 @@ as vector images/drawings into Office, PDF, or CAD/CAM formats, standalone HTML 
 EOF
 }
 
-script_dir=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+script_dir=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 
 run_docsvg() {
   exec "$script_dir/plugins/document-svg/skills/document-svg/scripts/run-docsvg.sh" "$@"
