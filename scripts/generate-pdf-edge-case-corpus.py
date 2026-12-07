@@ -33,7 +33,9 @@ annotations without appearance streams, unusual page sizes and boxes, and
 text state with an embedded TrueType font (missing or short `/Widths`,
 rendering modes, spacing, rise, negative sizes and pattern fills), patterns
 in forms, annotations, text and strokes, and operators given too many, too
-few or wrongly typed operands.
+few or wrongly typed operands, and image samples (16-bit, 2- and 4-bit,
+`/Decode` arrays, short palettes, truncated data, `/Matte`, colour keys on
+Indexed images and other colour spaces).
 
 Every byte is generated here; no third-party or user document is used. The
 fonts are drawn with fontTools and the AES cases need the `cryptography`
@@ -1338,6 +1340,65 @@ r5("op-09-rg-leading-string", OPS + b"0 0 1 rg (x) 1 0 0 rg 50 50 300 300 re f",
 r5("op-10-tj-number-operand", OPS + b"BT /F1 30 Tf 50 200 Td 5 Tj (After) Tj ET", HELV)
 r5("op-11-tf-three-operands", OPS + b"BT /F1 /F1 40 Tf 50 200 Td (Font) Tj ET", HELV)
 r5("op-12-k-five-operands", OPS + b"0 1 0 0 1 k 50 50 300 300 re f", HELV)
+
+
+# ------------------------------------------------------------ image samples, decode arrays and colour spaces
+def im(name, dictionary, data, content=b"q 300 0 0 300 50 50 cm /Im Do Q", extra=None, resources=b""):
+    objs = {9: stream(b"/Type /XObject /Subtype /Image " + dictionary, data)}
+    if extra:
+        objs.update(extra)
+    r5(name, b"0.85 g 0 0 400 400 re f " + content, b"/XObject << /Im 9 0 R >> " + resources, extra=objs)
+
+
+def grid(w, h, pixel):
+    return b"".join(pixel(x, y) for y in range(h) for x in range(w))
+
+
+def pack(values, bits, w):
+    """Pack rows of `bits`-bit samples, each row padded to a byte."""
+    out = bytearray()
+    for row in range(len(values) // w):
+        acc = 0
+        n = 0
+        for v in values[row * w:(row + 1) * w]:
+            acc = (acc << bits) | v
+            n += bits
+            while n >= 8:
+                n -= 8
+                out.append((acc >> n) & 0xFF)
+        if n:
+            out.append((acc << (8 - n)) & 0xFF)
+    return bytes(out)
+
+
+RGB4 = lambda x, y: [b"\xff\x00\x00", b"\x00\xff\x00", b"\x00\x00\xff", b"\xff\xff\x00"][(x + y) % 4]
+im("im-01-rgb-16-bit", b"/Width 4 /Height 4 /ColorSpace /DeviceRGB /BitsPerComponent 16",
+   grid(4, 4, lambda x, y: b"".join(bytes([c, 0x80]) for c in RGB4(x, y))))
+im("im-02-smask-matte", b"/Width 2 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8 /SMask 10 0 R",
+   b"\x80\x00\x00\x00\x00\x80",
+   extra={10: stream(b"/Type /XObject /Subtype /Image /Width 2 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8 /Matte [0 0 0]", b"\x80\x80")})
+im("im-03-indexed-lookup-short", b"/Width 4 /Height 1 /ColorSpace [/Indexed /DeviceRGB 3 <ff000000ff00>] /BitsPerComponent 8", b"\x00\x01\x02\x03")
+im("im-04-rgb-decode-inverted", b"/Width 4 /Height 4 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Decode [1 0 1 0 1 0]", grid(4, 4, RGB4))
+im("im-05-imagemask-decode-inverted", b"/Width 4 /Height 4 /ImageMask true /BitsPerComponent 1 /Decode [1 0]",
+   pack([(x + y) % 2 for y in range(4) for x in range(4)], 1, 4), content=b"0 0 1 rg q 300 0 0 300 50 50 cm /Im Do Q")
+im("im-06-gray-1-bit-decode", b"/Width 8 /Height 8 /ColorSpace /DeviceGray /BitsPerComponent 1 /Decode [1 0]",
+   pack([(x // 2 + y // 2) % 2 for y in range(8) for x in range(8)], 1, 8))
+im("im-07-gray-4-bit", b"/Width 16 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 4", pack(list(range(16)), 4, 16))
+im("im-08-indexed-2-bit", b"/Width 4 /Height 2 /ColorSpace [/Indexed /DeviceRGB 3 <ff000000ff000000ffffff00>] /BitsPerComponent 2",
+   pack([0, 1, 2, 3, 3, 2, 1, 0], 2, 4))
+im("im-09-flipped-matrix", b"/Width 4 /Height 4 /ColorSpace /DeviceRGB /BitsPerComponent 8", grid(4, 4, lambda x, y: RGB4(x, 0) if y == 0 else b"\x40\x40\x40"),
+   content=b"q 300 0 0 -300 50 350 cm /Im Do Q")
+im("im-10-data-truncated", b"/Width 4 /Height 4 /ColorSpace /DeviceRGB /BitsPerComponent 8", grid(4, 2, RGB4))
+im("im-11-cmyk", b"/Width 4 /Height 1 /ColorSpace /DeviceCMYK /BitsPerComponent 8", b"\xff\x00\x00\x00\x00\xff\x00\x00\x00\x00\xff\x00\x00\x00\x00\x80")
+im("im-12-lab", b"/Width 3 /Height 1 /ColorSpace [/Lab << /WhitePoint [0.9505 1 1.089] /Range [-100 100 -100 100] >>] /BitsPerComponent 8", b"\x80\xff\x80\x80\x80\x00\xff\x80\x80")
+im("im-13-calrgb", b"/Width 4 /Height 4 /ColorSpace [/CalRGB << /WhitePoint [0.9505 1 1.089] /Gamma [2.2 2.2 2.2] >>] /BitsPerComponent 8", grid(4, 4, RGB4))
+im("im-14-indexed-decode", b"/Width 4 /Height 1 /ColorSpace [/Indexed /DeviceRGB 3 <ff000000ff000000ffffff00>] /BitsPerComponent 8 /Decode [3 0]", b"\x00\x01\x02\x03")
+im("im-15-smask-higher-resolution", b"/Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /SMask 10 0 R", b"\xff\x00\x00\x00\x00\xff\x00\xff\x00\xff\xff\x00",
+   extra={10: stream(b"/Type /XObject /Subtype /Image /Width 8 /Height 8 /ColorSpace /DeviceGray /BitsPerComponent 8", grid(8, 8, lambda x, y: b"\xff" if (x + y) % 2 else b"\x00"))})
+im("im-16-color-key-indexed", b"/Width 4 /Height 1 /ColorSpace [/Indexed /DeviceRGB 3 <ff000000ff000000ffffff00>] /BitsPerComponent 8 /Mask [1 2]", b"\x00\x01\x02\x03")
+im("im-17-separation-image", b"/Width 4 /Height 1 /ColorSpace [/Separation /Spot /DeviceRGB << /FunctionType 2 /Domain [0 1] /C0 [1 1 1] /C1 [0.8 0 0.4] /N 1 >>] /BitsPerComponent 8", b"\x00\x55\xaa\xff")
+im("im-18-iccbased-bad-profile", b"/Width 4 /Height 4 /ColorSpace [/ICCBased 10 0 R] /BitsPerComponent 8", grid(4, 4, RGB4),
+   extra={10: stream(b"/N 3 /Alternate /DeviceRGB", b"not an icc profile")})
 
 
 print("wrote", len(list(OUT.glob("*.pdf"))))

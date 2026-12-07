@@ -1641,3 +1641,83 @@ fn tiles_pattern_fills_of_unembedded_text_in_page_space() {
         "{svg}"
     );
 }
+
+/// An Indexed image's samples are palette indices: without `/Decode`,
+/// the default range is [0 2^bpc-1], the sample itself. docsvg used
+/// [0 hival], so an 8-bit index into a four-colour palette was scaled by
+/// 3/255 and every pixel drew palette entry 0. Two-bit images, where the
+/// two ranges coincide, were right by accident. A colour-key `/Mask` on
+/// such an image compares indices, so it keyed out the wrong pixels too.
+#[test]
+fn reads_eight_bit_indexed_samples_as_palette_indices() {
+    let pixels = |mask: &str| {
+        let mut pdf = PdfBuilder::new();
+        let image = pdf.stream(
+            &format!(
+                "/Type /XObject /Subtype /Image /Width 4 /Height 1 /ColorSpace [/Indexed /DeviceRGB 3 <ff000000ff000000ffffff00>] /BitsPerComponent 8 {mask}"
+            ),
+            b"\x00\x01\x02\x03",
+        );
+        let svg = convert(&pdf.finish_page(
+            "q 100 0 0 100 50 50 cm /Im Do Q",
+            &format!("/XObject << /Im {image} 0 R >>"),
+            "",
+            "",
+        ))
+        .svg;
+        first_png(&svg)
+            .to_rgba8()
+            .pixels()
+            .map(|pixel| pixel.0)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        pixels(""),
+        [
+            [255, 0, 0, 255],
+            [0, 255, 0, 255],
+            [0, 0, 255, 255],
+            [255, 255, 0, 255]
+        ]
+    );
+    let keyed = pixels("/Mask [1 2]");
+    assert_eq!(
+        keyed.iter().map(|pixel| pixel[3]).collect::<Vec<_>>(),
+        [255, 0, 0, 255]
+    );
+    assert_eq!((keyed[0], keyed[3]), ([255, 0, 0, 255], [255, 255, 0, 255]));
+}
+
+/// A soft mask with `/Matte` means the image's colours were stored
+/// premultiplied towards the matte colour, and a viewer divides that back
+/// out. docsvg used the stored colours, so a half-transparent pure red
+/// came out as half-transparent dark red.
+#[test]
+fn divides_the_matte_out_of_preblended_soft_masked_images() {
+    let mut pdf = PdfBuilder::new();
+    let mask = pdf.stream(
+        "/Type /XObject /Subtype /Image /Width 2 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8 /Matte [0 0 0]",
+        b"\x80\x00",
+    );
+    let image = pdf.stream(
+        &format!(
+            "/Type /XObject /Subtype /Image /Width 2 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8 /SMask {mask} 0 R"
+        ),
+        b"\x80\x00\x00\x00\x00\x80",
+    );
+    let svg = convert(&pdf.finish_page(
+        "q 100 0 0 100 50 50 cm /Im Do Q",
+        &format!("/XObject << /Im {image} 0 R >>"),
+        "",
+        "",
+    ))
+    .svg;
+    let pixels = first_png(&svg)
+        .to_rgba8()
+        .pixels()
+        .map(|pixel| pixel.0)
+        .collect::<Vec<_>>();
+    assert_eq!(pixels[0], [255, 0, 0, 128], "{svg}");
+    // A fully transparent pixel keeps what was stored.
+    assert_eq!(pixels[1][3], 0, "{svg}");
+}

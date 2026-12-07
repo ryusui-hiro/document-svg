@@ -6113,6 +6113,14 @@ impl Interpreter<'_, '_> {
                 } else {
                     stream
                 };
+                if image_sample_bytes(width, height, bits as usize, components)
+                    .is_some_and(|needed| pixels.len() < needed)
+                {
+                    self.page.warn(format!(
+                        "PDF image {} has less data than its size needs; the missing samples were padded as poppler pads them",
+                        String::from_utf8_lossy(name)
+                    ));
+                }
                 let Some(pixels) = normalize_image_samples(
                     normalization_stream,
                     &pixels,
@@ -7124,6 +7132,13 @@ impl Interpreter<'_, '_> {
                     (mask_width, mask_height),
                     (target_width, target_height),
                 );
+                if !stencil
+                    && let Ok(matte) = mask.dict.get(b"Matte").and_then(Object::as_array)
+                    && let matte = numbers(matte, 4)
+                    && matte.len() == components
+                {
+                    unpremultiply_matte(&mut output, components, &matte);
+                }
                 color_type = if components == 1 {
                     png::ColorType::GrayscaleAlpha
                 } else {
@@ -13219,6 +13234,21 @@ fn cmyk_samples_to_rgb(samples: &[u8]) -> Vec<u8> {
     rgb
 }
 
+/// The bytes of packed samples an image of this size needs, each row
+/// starting on a byte.
+fn image_sample_bytes(
+    width: usize,
+    height: usize,
+    bits_per_component: usize,
+    components: usize,
+) -> Option<usize> {
+    width
+        .checked_mul(components)?
+        .checked_mul(bits_per_component)?
+        .div_ceil(8)
+        .checked_mul(height)
+}
+
 fn normalize_image_samples(
     stream: &Stream,
     samples: &[u8],
@@ -13234,9 +13264,16 @@ fn normalize_image_samples(
     let samples_per_row = width.checked_mul(components)?;
     let row_bits = samples_per_row.checked_mul(bits_per_component)?;
     let row_bytes = row_bits.div_ceil(8);
-    if samples.len() < row_bytes.checked_mul(height)? {
-        return None;
-    }
+    // Data cut short is padded with 0xFF bytes, as poppler pads a short
+    // image stream, so the rows that are there are still drawn.
+    let needed = row_bytes.checked_mul(height)?;
+    let padded;
+    let samples = if samples.len() < needed {
+        padded = [samples, &vec![0xFF; needed - samples.len()]].concat();
+        padded.as_slice()
+    } else {
+        samples
+    };
     let decode = stream
         .dict
         .get(b"Decode")
@@ -13267,7 +13304,14 @@ fn normalize_image_samples(
                 bits_per_component,
             )?;
             let component = sample_index % components;
-            let default_end = indexed_maximum.unwrap_or(1.0);
+            // An index's default Decode is [0 2^bpc-1], the sample itself
+            // (ISO 32000-1, Table 90), not [0 hival]: an 8-bit index into
+            // a 16-colour palette is not rescaled onto the palette.
+            let default_end = if indexed_maximum.is_some() {
+                largest as f64
+            } else {
+                1.0
+            };
             let minimum = decode
                 .as_ref()
                 .and_then(|values| values.get(component * 2))
@@ -13349,6 +13393,27 @@ fn read_bits_at(data: &[u8], bit_start: usize, bits: usize) -> Option<u64> {
         value = (value << 1) | u64::from((data[position / 8] >> (7 - position % 8)) & 1);
     }
     Some(value)
+}
+
+/// Undoes the preblending of a soft-masked image whose mask has `/Matte`
+/// (ISO 32000-1, 11.6.5.3): each colour was stored as
+/// `m + alpha * (c - m)`, so `c = m + (stored - m) / alpha`. `pixels` hold
+/// `components` colour bytes followed by one alpha byte; the matte is in
+/// the image's colour space, which is only used when its component count
+/// matches the output's.
+fn unpremultiply_matte(pixels: &mut [u8], components: usize, matte: &[f64]) {
+    for pixel in pixels.chunks_exact_mut(components + 1) {
+        let alpha = f64::from(pixel[components]) / 255.0;
+        if alpha <= 0.0 {
+            continue;
+        }
+        for (value, matte) in pixel[..components].iter_mut().zip(matte) {
+            let matte = matte.clamp(0.0, 1.0) * 255.0;
+            *value = (matte + (f64::from(*value) - matte) / alpha)
+                .round()
+                .clamp(0.0, 255.0) as u8;
+        }
+    }
 }
 
 /// Unblends JPX color samples for PDF `SMaskInData=2` images. The color

@@ -2469,8 +2469,10 @@ fn rejects_pdf_image_dimension_bombs_before_allocation() {
     );
 }
 
+/// Data cut short is padded as poppler pads it, so what is there is
+/// drawn; the image used to be skipped.
 #[test]
-fn skips_pdf_images_with_invalid_packed_samples_and_reports_warning() {
+fn pads_pdf_images_whose_data_is_cut_short_and_reports_warning() {
     let temporary = TempDir::new().unwrap();
     let input = temporary.path().join("invalid-packed-image.pdf");
     let output = temporary.path().join("out");
@@ -2501,11 +2503,12 @@ fn skips_pdf_images_with_invalid_packed_samples_and_reports_warning() {
         report
             .warnings
             .iter()
-            .any(|warning| warning.contains("invalid packed samples and was skipped")),
+            .any(|warning| warning.contains("has less data than its size needs")),
         "{:?}",
         report.warnings
     );
-    assert!(output.join("page-0001.svg").exists());
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(svg.contains("<image "), "{svg}");
 }
 
 #[test]
