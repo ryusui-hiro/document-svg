@@ -1,9 +1,26 @@
 # Python
 
-`document-svg` パッケージを使うと、コマンドラインと同じ変換器を Python から呼び出せます。変換はプロセスの中で動き、サーバーは不要です。変換中は GIL を解放するので、ほかのスレッドは動き続けます。このガイドでは 4 つの関数を紹介し、続けて一括処理、ノートブック、Web サービス、エラー処理の完全な例を示します。
+`document-svg` パッケージは、コマンドラインと同じ変換器を Python のプロセスの中で動かします。
+
+サーバーは不要です。変換中は GIL を解放するので、ほかのスレッドは動き続けます。このガイドでは 4 つの関数を紹介し、続けて一括処理、ノートブック、Web サービス、エラー処理の完全な例を示します。
+
+## 始める前に {#before}
+
+- Windows、macOS、Linux（x64 または Arm64）上の Python 3.10 以降。
+- コードを実行する環境にパッケージがインストールされていること。仮想環境と uv については[インストール](installation.md#python)で説明しています。
 
 ```bash
 python -m pip install document-svg
+```
+
+## 簡単な例 {#quick}
+
+```python
+from document_svg import preview
+
+result = preview("report.pdf")
+print(result["page_count"], "pages")
+svg_text = result["pages"][0]["svg"]   # the first page, as SVG text
 ```
 
 ## 4 つの関数 {#functions}
@@ -224,3 +241,27 @@ except OSError:
 - 1 つの変換は 1 コアを使い、PDF のページ用に `jobs` 個のワーカーが加わります。スレッドプールで複数の変換を実行すると並列に動きます。
 - 大きなファイルは 1 ページずつ変換するので、メモリ使用量はファイル全体ではなく最も大きいページで決まります。レポートの `largest_page_ir_bytes` で、そのページのサイズがわかります。
 - 長時間動くサービスでは、`max_input_bytes`、`max_pages`、`max_total_svg_bytes` をマシンに見合った低い値に保ち、サイズを固定したプールで変換を実行してください。
+
+## つまずきやすい点 {#pitfalls}
+
+> [!WARNING]
+> **出力フォルダは新しいものか空のものにする。** ファイルが入っているフォルダに対しては、`convert()` は何も書き込む前に `ValueError` を送出します。
+
+> [!WARNING]
+> **パッケージとモジュールは名前が違う。** インストールするのは `document-svg`、import するのは `document_svg` です。`No module named 'document_svg'` は、パッケージが別の環境に入っているという意味です。
+
+> [!WARNING]
+> **SVG のテキストを HTML に直接挿入しない。** 各ページは `<img>` で表示し、`preview()` のテキストには Blob URL を使ってください。[Web ページにページを表示する](web.md#safety)を見てください。
+
+> [!WARNING]
+> **アップロードには上限を下げる。** デフォルト値は信頼できるファイル向けです。知らない人から届くファイルには、[FastAPI の例](#fastapi)のように `max_input_bytes`、`max_pages`、`max_total_svg_bytes` を設定してください。
+
+> [!WARNING]
+> **`jobs` で速くなるのは PDF だけ。** ほかのフォーマットは 1 ページずつ変換するので、`jobs` は効果がありません。
+
+## 関連ページ {#related}
+
+- [リファレンス: Python](https://ryusui-hiro.github.io/document-svg/reference.html#python): すべての関数、オプション、戻り値の型。
+- [変換レポートの読み方](reports.md): `convert()` と `preview()` が返す辞書のフィールド。
+- [Web ページにページを表示する](web.md): ページを安全に画面に表示します。
+- [Node.js](node.md): JavaScript と TypeScript から使う同じ API。

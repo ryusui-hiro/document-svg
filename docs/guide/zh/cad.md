@@ -1,8 +1,15 @@
 # CAD、PCB 与 3D
 
-图纸和模型通常需要用创建它们的软件才能查看。docsvg 把它们的一个视图绘制为 SVG，因此审阅者、客户或网页无需那些软件就能看到零件、平面图或电路板。本指南介绍每种文件会变成什么，以及哪些内容会被省略。
+docsvg 把 CAD 图纸、3D 模型、电路板和加工文件绘制为 SVG，因此任何人无需创建它们的软件即可查看。
+
+图纸和模型通常需要那些软件才能查看；有了 SVG 视图，审阅者、客户或网页就能看到零件、平面图或电路板。本指南介绍每种文件会变成什么，以及哪些内容会被省略。
 
 ![示例 DXF 平面图，已转换为 SVG，每个图层保留各自的颜色](https://ryusui-hiro.github.io/document-svg/assets/samples/dxf/page-0001.svg)
+
+## 开始之前 {#before}
+
+- 已安装 docsvg 或其中一个包。参见[安装](installation.md)。
+- 运行示例需要仓库的检出目录，其中包含 `samples/source/` 中的文件。
 
 ## 每种文件会变成什么 {#mapping}
 
@@ -78,3 +85,24 @@ Gerber（RS-274X）图层按其光圈和闪光绘制，Excellon 文件绘制为�
 ## 从不做的事 {#safety}
 
 CAD 文件可能引用其他文件，也可能带有脚本。docsvg 只读取传给它的那个文件：外部参照、链接的模型、图像、库和宏都不会被打开或运行。大小上限适用于每个文件，以及 `.ifczip` 或 `.3mf` 等归档中的每个部分。
+
+## 注意事项 {#pitfalls}
+
+> [!WARNING]
+> **是视图，不是可测量的图纸。** 图纸会缩放到适合页面的大小，文件中声明的单位不用于确定比例。参见[单位与比例](#units)。
+
+> [!WARNING]
+> **大多数 DWG 文件只显示文件头信息。** 只有 Release 11/12（`AC1009`）格式的 DWG 会读取真实的几何图形。要查看完整内容，请另存为 DXF。
+
+> [!WARNING]
+> **STEP 和 IGES 是线框图。** 会绘制边和曲线；不绘制着色、消隐线、颜色和材质。
+
+> [!WARNING]
+> **不会打开被引用的文件。** 外部参照、链接的模型、图像、库和宏都会被跳过。参见[从不做的事](#safety)。
+
+## 相关页面 {#related}
+
+- [支持的格式](https://ryusui-hiro.github.io/document-svg/formats.html): 每种 CAD、CAM、3D 和仿真格式及其评级。
+- [命令行](cli.md#reverse): 把 SVG 写回 DXF、STEP、STL 或 G-code。
+- [document-svg 的工作原理](concepts.md): 为什么每种格式都会变成同一类 SVG。
+- [安全与上限](https://ryusui-hiro.github.io/document-svg/safety.html): 适用于每个文件的大小上限。

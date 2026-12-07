@@ -168,3 +168,140 @@ def test_pages_workflow_stages_the_viewer():
     assert "sh scripts/stage-pages.sh _site" in workflow and "path: _site" in workflow
     stage = (ROOT / "scripts/stage-pages.sh").read_text(encoding="utf-8")
     assert '"$OUT/viewer/web/"' in stage
+
+
+# --- guides: structure and rendering ------------------------------------------
+
+# Guides that follow the full order: summary, before you begin, a quick example,
+# the details, pitfalls and related pages. Pages added later can opt in here.
+STRUCTURED_GUIDES = ["installation", "quickstart", "cli", "python", "node", "rust", "web", "images", "ai", "ci",
+                     "office", "diagrams", "cad", "concepts", "reports", "internals"]
+# Guides that end with related pages without the rest of the order.
+RELATED_ONLY_GUIDES = ["capabilities", "faq"]
+
+
+def guide_html(lang, name):
+    return (SITE / build.LANG_DIRS[lang] / build.GUIDE_FILES[name]).read_text(encoding="utf-8")
+
+
+def h2_ids(html):
+    import re
+    article = html.split('<article class="page-body guide"', 1)[1].split("</article>", 1)[0]
+    return re.findall(r'<h2 id="([^"]+)"', article), article
+
+
+def test_structured_guides_follow_one_order():
+    for lang in LANGS:
+        for name in STRUCTURED_GUIDES:
+            ids, article = h2_ids(guide_html(lang, name))
+            where = (lang, name, ids)
+            assert ids[0] == "before" and ids[-2:] == ["pitfalls", "related"], where
+            assert '<p class="lead">' in article.split('<h2 id="before"', 1)[0], where
+            quick = article.split(f'<h2 id="{ids[1]}"', 1)[1].split("<h2 ", 1)[0]
+            assert 'class="code-block"' in quick, (where, "the first section after 'before' shows code")
+            pitfalls = article.split('<h2 id="pitfalls"', 1)[1].split("<h2 ", 1)[0]
+            assert pitfalls.count('class="callout callout-warning"') >= 2, where
+            related = article.split('<h2 id="related"', 1)[1]
+            assert related.count("<li>") >= 3, where
+        for name in RELATED_ONLY_GUIDES:
+            ids, _ = h2_ids(guide_html(lang, name))
+            assert ids[-1] == "related", (lang, name, ids)
+
+
+def test_guide_sources_use_the_same_section_ids_in_every_language():
+    import re
+    for name in build.GUIDE_FILES:
+        ids = {}
+        for lang in LANGS:
+            source = build.guide_source(lang, name)
+            if source.exists():
+                ids[lang] = re.findall(r"^#{2,3} .*\{#([A-Za-z0-9_-]+)\}\s*$", source.read_text(encoding="utf-8"), re.M)
+        assert len({tuple(v) for v in ids.values()}) == 1, (name, ids)
+
+
+def render(text, lang="en"):
+    md = build.Markdown(text, lambda href: href, lang)
+    return md.render(), md
+
+
+def test_callouts_render_with_a_localized_label_and_an_icon():
+    for lang, label in (("en", "Warning"), ("ja", "注意"), ("zh", "警告")):
+        html, _ = render("> [!WARNING]\n> Do **not** do this.\n>\n> - a list item", lang)
+        assert html.startswith('<div class="callout callout-warning" role="note"><p class="callout-title"><svg'), html
+        assert f"<span>{label}</span>" in html and "<b>not</b>" in html and "<li>a list item</li>" in html
+    for kind in ("NOTE", "TIP", "IMPORTANT", "CAUTION"):
+        html, _ = render(f"> [!{kind}]\n> text")
+        assert f"callout-{kind.lower()}" in html
+    html, _ = render("> A plain quote.")
+    assert html == '<div class="callout"><p>A plain quote.</p></div>'
+
+
+def test_code_is_highlighted_at_build_time():
+    import re
+    cases = {
+        "bash": ("docsvg report.pdf --output out  # convert", ['<span class="hl-f">docsvg</span>',
+                                                               '<span class="hl-o">--output</span>',
+                                                               '<span class="hl-c"># convert</span>']),
+        "python": ('from x import y\ndef f():\n    return "s"', ['<span class="hl-k">from</span>',
+                                                               '<span class="hl-f">f</span>',
+                                                               '<span class="hl-s">&quot;s&quot;</span>']),
+        "javascript": ("const a = await f('x') // c", ['<span class="hl-k">const</span>', '<span class="hl-f">f</span>',
+                                                        '<span class="hl-s">&#x27;x&#x27;</span>',
+                                                        '<span class="hl-c">// c</span>']),
+        "json": ('{"a": 1, "b": true}', ['<span class="hl-p">&quot;a&quot;</span>', '<span class="hl-n">1</span>',
+                                         '<span class="hl-n">true</span>']),
+        "toml": ('[package]\nname = "x"', ['<span class="hl-t">[package]</span>', '<span class="hl-p">name</span>']),
+        "yaml": ("on:\n  push: # c\n    run: ${{ x }}", ['<span class="hl-p">push</span>', '<span class="hl-c"># c</span>',
+                                                          '<span class="hl-v">${{ x }}</span>']),
+        "html": ('<img src="a.svg">', ['<span class="hl-t">&lt;img</span>', '<span class="hl-p">src</span>',
+                                       '<span class="hl-s">&quot;a.svg&quot;</span>']),
+        "rust": ("fn main() { println!(\"{}\", Path::new(1)); }", ['<span class="hl-k">fn</span>',
+                                                                     '<span class="hl-f">println!</span>',
+                                                                     '<span class="hl-t">Path</span>']),
+    }
+    for lang, (code, spans) in cases.items():
+        html, _ = render(f"```{lang}\n{code}\n```")
+        for span in spans:
+            assert span in html, (lang, span, html)
+    html, _ = render("```text\nplain <b>\n```")
+    assert "hl-" not in html and "plain &lt;b&gt;" in html
+    # Highlighting adds markup only: without the spans, the block is the escaped source again.
+    source = "for f in *.pdf; do\n  docsvg \"$f\" --output \"out/${f%.pdf}\" # <b>\ndone"
+    html, _ = render(f"```bash\n{source}\n```")
+    code = html.split("<code", 1)[1].split(">", 1)[1].split("</code>", 1)[0]
+    assert re.sub(r'<span class="hl-[a-z]">|</span>', "", code) == build.e(source)
+
+
+def test_every_guide_has_an_on_this_page_list_of_its_headings():
+    import re
+    for lang in LANGS:
+        for name in build.GUIDE_FILES:
+            html = guide_html(lang, name)
+            ids, article = h2_ids(html)
+            toc = html.split('<aside class="page-toc">', 1)[1].split("</aside>", 1)[0]
+            assert build.GUIDE_TOC_LABEL[lang] in toc, (lang, name)
+            targets = re.findall(r'data-target="([^"]+)"', toc)
+            assert [t for t in targets if t in ids] == ids, (lang, name)
+            for target in targets:
+                assert f'id="{target}"' in article, (lang, name, target)
+            assert 'class="tab-panel"' not in toc
+
+
+def test_tabs_render_every_panel_without_javascript():
+    html, md = render("<!-- tabs -->\n### Python\n\n```python\nx = 1\n```\n\n### Node.js\n\n```javascript\nx\n```\n<!-- /tabs -->")
+    assert html.count('role="tabpanel"') == 2 and '<div class="tab-list" role="tablist" hidden>' in html
+    assert 'aria-controls="python"' in html and '<h3 class="tab-label">Node.js</h3>' in html
+    assert md.toc == []  # tab labels are not sections
+
+
+def test_pager_follows_the_sidebar_order():
+    import re
+    order = [filename for _, pages in build.GUIDE_GROUPS for _, filename in pages]
+    for lang in LANGS:
+        for i, filename in enumerate(order):
+            html = (SITE / build.LANG_DIRS[lang] / filename).read_text(encoding="utf-8")
+            pager = html.split('<nav class="guide-pager"', 1)[1].split("</nav>", 1)[0]
+            prev = re.search(r'class="pager-prev plain" href="([^"]+)"', pager)
+            nxt = re.search(r'class="pager-next plain" href="([^"]+)"', pager)
+            assert (prev.group(1) if prev else None) == (order[i - 1] if i else None), (lang, filename)
+            assert (nxt.group(1) if nxt else None) == (order[i + 1] if i + 1 < len(order) else None), (lang, filename)

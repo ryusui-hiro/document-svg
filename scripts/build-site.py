@@ -18,6 +18,7 @@ import json
 from pathlib import Path
 import re
 import sys
+import textwrap
 
 ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / "site"
@@ -604,8 +605,17 @@ class Page:
 # The guides are Markdown files in docs/guide/<lang>/, readable on GitHub as
 # they are, and rendered here into the site with a sidebar that lists every
 # guide. Only the Markdown the guides use is understood: headings (with an
-# optional {#id}), paragraphs, lists, fenced code, tables, images, block
-# quotes as callouts and a ":::cards" block for the overview page.
+# optional {#id}), paragraphs, lists (an item may hold a code block after a
+# blank line), fenced code (highlighted, see highlight()), tables, images,
+# block quotes as callouts (GitHub's "> [!NOTE]", "[!TIP]", "[!IMPORTANT]",
+# "[!WARNING]" and "[!CAUTION]" give them a kind), a ":::cards" block for the
+# overview page, and tabs: "<!-- tabs -->", then one "### Label" per tab, then
+# "<!-- /tabs -->". GitHub shows the tabs one after another under their headings.
+#
+# Most guides follow one order, which tests/test_site.py checks: a one-sentence
+# summary, "## … {#before}", a first section with code, the details,
+# "## … {#pitfalls}" made of [!WARNING] callouts, and "## … {#related}" as a
+# list of "- [Title](link): what it is".
 
 GUIDE_DIR = ROOT / "docs/guide"
 GUIDE_LANG_DIRS = {"en": "en", "ja": "ja", "zh": "zh"}
@@ -631,6 +641,21 @@ GUIDE_GROUP_LABELS = {
 }
 GUIDE_PAGER_LABEL = {"en": ("Previous", "Next"), "ja": ("前へ", "次へ"), "zh": ("上一页", "下一页")}
 GUIDE_EDIT_LABEL = {"en": "Edit this page on GitHub", "ja": "このページを GitHub で直す", "zh": "在 GitHub 上编辑此页"}
+GUIDE_TOC_LABEL = {"en": "On this page", "ja": "このページの内容", "zh": "本页内容"}
+# Labels of the GitHub alert syntax (> [!NOTE] …), in each language.
+CALLOUT_LABELS = {
+    "en": {"note": "Note", "tip": "Tip", "important": "Important", "warning": "Warning", "caution": "Caution"},
+    "ja": {"note": "メモ", "tip": "ヒント", "important": "重要", "warning": "注意", "caution": "警告"},
+    "zh": {"note": "说明", "tip": "提示", "important": "重要", "warning": "警告", "caution": "小心"},
+}
+# 16 x 16 outline icons, drawn here so the pages need nothing from elsewhere.
+CALLOUT_ICONS = {
+    "note": '<circle cx="8" cy="8" r="6.25"/><path d="M8 7.25v4M8 4.75v.01"/>',
+    "tip": '<path d="M5.75 12.25h4.5M6.5 14.25h3M8 1.75a4.25 4.25 0 0 0-2.5 7.7c.5.4.75.9.75 1.5v.3h3.5v-.3c0-.6.25-1.1.75-1.5A4.25 4.25 0 0 0 8 1.75z"/>',
+    "important": '<path d="M2.25 2.75h11.5v8.5H8.5l-3.25 2.5v-2.5h-3z"/><path d="M8 4.75v3M8 9.5v.01"/>',
+    "warning": '<path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/>',
+    "caution": '<path d="M5.4 1.75h5.2l3.65 3.65v5.2l-3.65 3.65H5.4L1.75 10.6V5.4z"/><path d="M8 4.75v3.5M8 10.75v.01"/>',
+}
 
 
 def guide_source(lang, name):
@@ -648,18 +673,194 @@ def guide_lang(lang, name):
     return lang if guide_source(lang, name).exists() else "en"
 
 
+# --- syntax highlighting -----------------------------------------------------
+#
+# Code in the guides is coloured when the site is built, so the pages need no
+# script or stylesheet from elsewhere. Each language is a list of (class, regex)
+# rules tried left to right; the earliest match wins and text no rule matches
+# stays plain. The classes are hl-c comment, hl-s string, hl-k keyword,
+# hl-n number or literal, hl-f function or command, hl-v variable, hl-o option,
+# hl-p key or attribute, hl-t type or tag and hl-m decorator or attribute macro.
+# The rules only need to be right for the code the guides show.
+
+def _words(*words):
+    return r"\b(?:" + "|".join(words) + r")\b"
+
+
+_STRINGS = r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\''
+_NUMBER = r"\b(?:0x[0-9a-fA-F_]+|\d[\d_]*(?:\.\d+)?(?:[eE][+-]?\d+)?)\b"
+_CALL = r"\b[A-Za-z_]\w*(?=\()"
+_BASH_KEYWORDS = ("if", "then", "else", "elif", "fi", "for", "in", "do", "done", "while", "until", "case",
+                  "esac", "function", "export", "return", "local")
+HIGHLIGHT_RULES = {
+    "bash": [
+        ("c", r"(?:^|(?<=\s))#[^\n]*"),
+        ("s", r'"(?:\\.|[^"\\])*"|\'[^\']*\''),
+        ("v", r"\$\{[^}\n]*\}|\$[A-Za-z_]\w*|\$[0-9@#?*!$]"),
+        ("k", r"(?<![\w./-])(?:" + "|".join(_BASH_KEYWORDS) + r")(?![\w./-])"),
+        ("f", r"(?:^|(?<=[|;&(]))[ \t]*(?!(?:" + "|".join(_BASH_KEYWORDS)
+         + r")(?![\w./-]))[A-Za-z_.~/][\w./~-]*"),
+        ("o", r"(?<![\w./-])--?[A-Za-z][\w-]*"),
+    ],
+    "powershell": [
+        ("c", r"#[^\n]*"),
+        ("s", _STRINGS),
+        ("v", r"\$[\w:]+"),
+        ("f", r"\b[A-Z][a-z]+-[A-Z]\w*\b|(?:^|(?<=[|;]))[ \t]*[a-z][\w.-]*"),
+        ("o", r"(?<![\w-])-[A-Za-z]\w*"),
+    ],
+    "python": [
+        ("c", r"#[^\n]*"),
+        ("s", r'(?<!\w)[rRbBfFuU]{0,2}(?:"""[\s\S]*?"""|\'\'\'[\s\S]*?\'\'\'|' + _STRINGS + ")"),
+        ("m", r"^[ \t]*@[\w.]+"),
+        ("k", _words("def", "class", "return", "if", "elif", "else", "for", "while", "in", "not", "and", "or",
+                     "is", "import", "from", "as", "with", "try", "except", "finally", "raise", "lambda", "yield",
+                     "pass", "break", "continue", "async", "await", "global", "nonlocal", "assert", "del")),
+        ("n", _words("None", "True", "False") + "|" + _NUMBER),
+        ("f", r"(?<=def )\w+|(?<=class )\w+|" + _CALL),
+    ],
+    "js": [
+        ("c", r"//[^\n]*|/\*[\s\S]*?\*/"),
+        ("s", _STRINGS + r"|`(?:\\.|[^`\\])*`"),
+        ("k", _words("const", "let", "var", "function", "return", "if", "else", "for", "while", "of", "in",
+                     "new", "class", "extends", "import", "export", "from", "default", "async", "await", "try",
+                     "catch", "finally", "throw", "typeof", "instanceof", "this", "yield")),
+        ("n", _words("null", "undefined", "true", "false") + "|" + _NUMBER),
+        ("f", _CALL),
+    ],
+    "json": [
+        ("p", r'"(?:\\.|[^"\\\n])*"(?=\s*:)'),
+        ("s", r'"(?:\\.|[^"\\\n])*"'),
+        ("n", _words("true", "false", "null") + r"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?"),
+    ],
+    "toml": [
+        ("c", r"#[^\n]*"),
+        ("t", r"^[ \t]*\[\[?[^\]\n]+\]\]?"),
+        ("p", r"^[ \t]*[\w.\"-]+(?=[ \t]*=)"),
+        ("s", r'"""[\s\S]*?"""|' + _STRINGS),
+        ("n", _words("true", "false") + "|" + _NUMBER),
+    ],
+    "yaml": [
+        ("c", r"(?:^|(?<=\s))#[^\n]*"),
+        ("v", r"\$\{\{[^}\n]*\}\}"),
+        ("p", r"[\w][\w./-]*(?=:(?:[ \t]|$))"),
+        ("s", _STRINGS),
+        ("n", r"(?<=: )(?:true|false|null|~|-?\d+(?:\.\d+)?)[ \t]*$"),
+    ],
+    "html": [
+        ("c", r"<!--[\s\S]*?-->"),
+        ("t", r"</?[A-Za-z][\w:-]*|/?>"),
+        ("p", r"(?<=\s)[A-Za-z_:][\w:.-]*(?==)"),
+        ("s", r'"[^"]*"|\'[^\']*\''),
+    ],
+    "rust": [
+        ("c", r"//[^\n]*|/\*[\s\S]*?\*/"),
+        ("s", r'b?"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\\n])\''),
+        ("m", r"#!?\[[^\]\n]*\]"),
+        ("k", _words("fn", "let", "mut", "pub", "use", "mod", "struct", "enum", "impl", "trait", "for", "in",
+                     "if", "else", "match", "return", "where", "as", "ref", "move", "async", "await", "loop",
+                     "while", "break", "continue", "const", "static", "crate", "self", "super", "type", "unsafe",
+                     "dyn", "extern")),
+        ("n", _words("true", "false") + "|" + _NUMBER),
+        ("f", r"\b[a-z_]\w*!|" + _CALL),
+        ("t", r"\b[A-Z][A-Za-z0-9]*\b"),
+    ],
+}
+HIGHLIGHT_ALIASES = {
+    "sh": "bash", "shell": "bash", "zsh": "bash", "console": "bash", "ps1": "powershell", "py": "python",
+    "javascript": "js", "typescript": "js", "ts": "js", "mjs": "js", "jsonc": "json", "yml": "yaml",
+    "xml": "html", "svg": "html", "rs": "rust",
+}
+HIGHLIGHTERS = {
+    lang: re.compile("|".join(f"(?P<{cls}{i}>{rx})" for i, (cls, rx) in enumerate(rules)), re.M)
+    for lang, rules in HIGHLIGHT_RULES.items()
+}
+
+
+def highlight(code, lang):
+    """Escaped HTML for a code block, with <span class="hl-…"> around the tokens of known languages."""
+    rx = HIGHLIGHTERS.get(HIGHLIGHT_ALIASES.get(lang, lang))
+    if rx is None:
+        return e(code)
+    out, pos = [], 0
+    for m in rx.finditer(code):
+        if m.end() == m.start():
+            continue
+        out.append(e(code[pos:m.start()]))
+        out.append(f'<span class="hl-{m.lastgroup.rstrip("0123456789")}">{e(m.group())}</span>')
+        pos = m.end()
+    out.append(e(code[pos:]))
+    return "".join(out)
+
+
 class Markdown:
     """A small Markdown renderer for the guides; see the note above GUIDE_DIR."""
 
     INLINE = re.compile(r"`([^`]+)`|\*\*(.+?)\*\*|!\[([^\]]*)\]\(([^)\s]+)\)|\[([^\]]+)\]\(([^)\s]+)\)")
 
-    def __init__(self, text, resolve):
+    def __init__(self, text, resolve, lang="en", ids=None):
         self.lines = text.split("\n")
         self.resolve = resolve  # href in the Markdown -> href on the site
+        self.lang = lang  # the language the Markdown is written in, for callout labels
         self.title = ""
         self.lead = ""
-        self.toc = []  # (id, title) of every ## heading
-        self.ids = set()
+        self.toc = []  # (level, id, title) of every ## and ### heading outside tabs
+        self.ids = set() if ids is None else ids
+
+    def child(self, lines):
+        """Render nested Markdown (a callout or a tab) with the same links and heading ids."""
+        return Markdown("\n".join(lines), self.resolve, self.lang, self.ids).render()
+
+    def code_block(self, lang, body):
+        tag = f'<span class="lang-tag">{e(lang)}</span>' if lang else ""
+        cls = f' class="language-{e(lang)}"' if lang else ""
+        return f'<div class="code-block">{tag}<pre><code{cls}>{highlight(chr(10).join(body), lang)}</code></pre></div>'
+
+    def callout(self, quote):
+        """A block quote; GitHub's > [!NOTE] / [!TIP] / [!IMPORTANT] / [!WARNING] / [!CAUTION] marks its kind."""
+        kind = None
+        m = re.fullmatch(r"\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*(.*)", quote[0].strip()) if quote else None
+        if m:
+            kind = m.group(1).lower()
+            quote = ([m.group(2)] if m.group(2) else []) + quote[1:]
+        inner = self.child(quote)
+        if not kind:
+            return f'<div class="callout">{inner}</div>'
+        label = CALLOUT_LABELS.get(self.lang, CALLOUT_LABELS["en"])[kind]
+        icon = (f'<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" '
+                f'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">{CALLOUT_ICONS[kind]}</svg>')
+        return (f'<div class="callout callout-{kind}" role="note"><p class="callout-title">{icon}'
+                f'<span>{e(label)}</span></p>{inner}</div>')
+
+    LINK_ITEM = re.compile(r"(\[[^\]]+\]\([^)\s]+\)):\s+(.+)")
+
+    def list_item(self, text):
+        """A list item; "[Title](link): what it is" keeps the description apart, for link cards."""
+        m = self.LINK_ITEM.fullmatch(text)
+        if not m:
+            return self.inline(text)
+        return (f'{self.inline(m.group(1))}<span class="link-sep">: </span>'
+                f'<span class="link-desc">{self.inline(m.group(2))}</span>')
+
+    def tabs(self, lines):
+        """<!-- tabs --> … <!-- /tabs -->: every ### heading inside starts a tab, labelled by the heading."""
+        panels = []
+        for line in lines:
+            m = re.match(r"###\s+(.*)", line.strip())
+            if m:
+                ident, text = self.heading_id(m.group(1))
+                panels.append((ident, self.plain(text), []))
+            elif panels:
+                panels[-1][2].append(line)
+        buttons, sections = [], []
+        for n, (ident, label, body) in enumerate(panels):
+            self.ids.add("tab-" + ident)
+            buttons.append(f'<button type="button" role="tab" id="tab-{ident}" aria-controls="{ident}" '
+                           f'aria-selected="{"true" if n == 0 else "false"}">{e(label)}</button>')
+            sections.append(f'<div class="tab-panel" role="tabpanel" id="{ident}" aria-labelledby="tab-{ident}">'
+                            f'<h3 class="tab-label">{e(label)}</h3>{self.child(body)}</div>')
+        return (f'<div class="code-tabs"><div class="tab-list" role="tablist" hidden>{"".join(buttons)}</div>'
+                f'{"".join(sections)}</div>')
 
     def inline(self, text):
         out, pos = [], 0
@@ -705,12 +906,24 @@ class Markdown:
                 text = " ".join(para)
                 if not self.lead and self.title:
                     self.lead = self.plain(text)
-                html.append(f"<p>{self.inline(text)}</p>")
+                    html.append(f'<p class="lead">{self.inline(text)}</p>')
+                else:
+                    html.append(f"<p>{self.inline(text)}</p>")
                 para.clear()
 
         while i < len(lines):
             line = lines[i]
             stripped = line.strip()
+            if stripped == "<!-- tabs -->":
+                flush()
+                body = []
+                i += 1
+                while i < len(lines) and lines[i].strip() != "<!-- /tabs -->":
+                    body.append(lines[i])
+                    i += 1
+                i += 1
+                html.append(self.tabs(body))
+                continue
             if stripped.startswith("<!--"):
                 while "-->" not in lines[i]:
                     i += 1
@@ -723,14 +936,14 @@ class Markdown:
             if stripped.startswith("```"):
                 flush()
                 lang = stripped[3:].strip()
+                indent = len(line) - len(line.lstrip())
                 body = []
                 i += 1
                 while i < len(lines) and not lines[i].strip().startswith("```"):
-                    body.append(lines[i])
+                    body.append(lines[i][indent:] if lines[i][:indent].isspace() else lines[i])
                     i += 1
                 i += 1
-                tag = f'<span class="lang-tag">{e(lang)}</span>' if lang else ""
-                html.append(f'<div class="code-block">{tag}<pre><code>{e(chr(10).join(body))}</code></pre></div>')
+                html.append(self.code_block(lang, body))
                 continue
             m = re.match(r"(#{1,4})\s+(.*)", stripped)
             if m:
@@ -740,8 +953,8 @@ class Markdown:
                     self.title = self.plain(m.group(2))
                 else:
                     ident, text = self.heading_id(m.group(2))
-                    if level == 2:
-                        self.toc.append((ident, self.plain(text)))
+                    if level in (2, 3):
+                        self.toc.append((level, ident, self.plain(text)))
                     html.append(f'<h{level} id="{ident}">{self.inline(text)}</h{level}>')
                 i += 1
                 continue
@@ -775,27 +988,38 @@ class Markdown:
                 flush()
                 quote = []
                 while i < len(lines) and lines[i].strip().startswith(">"):
-                    quote.append(lines[i].strip()[1:].strip())
+                    quote.append(re.sub(r"^ ?", "", lines[i].strip()[1:], count=1))
                     i += 1
-                html.append(f'<div class="callout">{self.inline(" ".join(quote))}</div>')
+                html.append(self.callout(quote))
                 continue
             m = re.match(r"(-|\d+\.)\s+(.*)", stripped)
             if m and not line.startswith("  "):
                 flush()
                 ordered = m.group(1) != "-"
+                start = int(m.group(1)[:-1]) if ordered else 1
                 items = []
                 while i < len(lines):
-                    lm = re.match(r"(-|\d+\.)\s+(.*)", lines[i].strip())
-                    if lm and not lines[i].startswith("  ") and (lm.group(1) != "-") == ordered:
+                    cur = lines[i]
+                    lm = re.match(r"(-|\d+\.)\s+(.*)", cur.strip())
+                    if lm and not cur.startswith("  ") and (lm.group(1) != "-") == ordered:
                         items.append([lm.group(2)])
-                    elif lines[i].startswith("  ") and lines[i].strip() and items:
-                        items[-1].append(lines[i].strip())
+                    elif cur.startswith("  ") and cur.strip() and items:
+                        items[-1].append(cur)
+                    elif (not cur.strip() and items and i + 1 < len(lines) and lines[i + 1].startswith("  ")
+                          and lines[i + 1].strip()):
+                        items[-1].append("")  # a blank line inside an item: a code block or a second paragraph
                     else:
                         break
                     i += 1
                 tag = "ol" if ordered else "ul"
-                lis = "".join(f"<li>{self.inline(' '.join(item))}</li>" for item in items)
-                html.append(f'<{tag} class="bullets">{lis}</{tag}>')
+                lis = []
+                for first, *rest in items:
+                    if "" in rest:
+                        lis.append(f"<li>{self.child([first, *textwrap.dedent(chr(10).join(rest)).split(chr(10))])}</li>")
+                    else:
+                        lis.append(f"<li>{self.list_item(' '.join([first, *(r.strip() for r in rest)]))}</li>")
+                start_attr = f' start="{start}"' if start != 1 else ""
+                html.append(f'<{tag} class="bullets"{start_attr}>{"".join(lis)}</{tag}>')
                 continue
             para.append(stripped)
             i += 1
@@ -811,7 +1035,7 @@ class GuidePage(Page):
         self.name = name
         self.source_lang = guide_lang(lang, name)
         source = guide_source(self.source_lang, name)
-        self.md = Markdown(source.read_text(encoding="utf-8"), self.resolve)
+        self.md = Markdown(source.read_text(encoding="utf-8"), self.resolve, self.source_lang)
         self.body = self.md.render()
         self.source_path = source.relative_to(ROOT).as_posix()
 
@@ -846,17 +1070,23 @@ class GuidePage(Page):
                                  lambda h: h)
                 title.render()
                 current = ' aria-current="page"' if filename == self.filename else ""
-                sub = ""
-                if filename == self.filename and self.md.toc:
-                    sub = "<ol>" + "".join(f'<li><a href="#{e(i)}" data-target="{e(i)}">{e(t)}</a></li>'
-                                           for i, t in self.md.toc) + "</ol>"
-                items.append(f'<li><a href="{filename}"{current}>{e(title.title)}</a>{sub}</li>')
+                items.append(f'<li><a href="{filename}"{current}>{e(title.title)}</a></li>')
             groups.append(f'<p class="guide-group">{e(labels[group])}</p><ol>{"".join(items)}</ol>')
         refs = "".join(f'<li><a href="{dict(PAGES)[k]}">{e(nav[k])}</a></li>' for k in GUIDE_REFERENCE_LINKS)
         groups.append(f'<p class="guide-group">{e(labels["reference"])}</p><ol>{refs}</ol>')
-        toc = self.s["site"]["toc"]
-        return (f'<details class="sidenav guide-nav" open><summary>{e(toc)}</summary>'
-                f'<nav aria-label="{e(toc)}">{"".join(groups)}</nav></details>')
+        label = nav["docs"]
+        return (f'<details class="sidenav guide-nav" open><summary>{e(label)}</summary>'
+                f'<nav aria-label="{e(label)}">{"".join(groups)}</nav></details>')
+
+    def page_toc(self):
+        """"On this page": the ## and ### headings, beside the guide on wide screens and above it on narrow ones."""
+        if not self.md.toc:
+            return ""
+        label = GUIDE_TOC_LABEL[self.lang]
+        items = "".join(f'<li class="toc-h{level}"><a href="#{e(i)}" data-target="{e(i)}">{e(t)}</a></li>'
+                        for level, i, t in self.md.toc)
+        return (f'<aside class="page-toc"><details open><summary>{e(label)}</summary>'
+                f'<nav aria-label="{e(label)}"><ol>{items}</ol></nav></details></aside>')
 
     def pager(self):
         """Links to the guides before and after this one, in sidebar order."""
@@ -868,7 +1098,8 @@ class GuidePage(Page):
             j = index + step
             if 0 <= j < len(order):
                 name, filename = order[j]
-                cells.append(f'<a class="pager-{cls} plain" href="{filename}"><span>{e(label)}</span>'
+                arrow = ("← " + label) if step < 0 else (label + " →")
+                cells.append(f'<a class="pager-{cls} plain" href="{filename}" rel="{cls}"><span>{e(arrow)}</span>'
                              f'<b>{e(guide_title(self.lang, name))}</b></a>')
             else:
                 cells.append("<span></span>")
@@ -878,7 +1109,7 @@ class GuidePage(Page):
         edit = (f'{self.pager()}'
                 f'<p class="guide-edit">{self.link(REPO + "/blob/main/" + self.source_path, GUIDE_EDIT_LABEL[self.lang])}</p>')
         lang_attr = f' lang="{HREFLANG[self.source_lang]}"' if self.source_lang != self.lang else ""
-        return (f'<main id="main" class="wrap page-grid">{self.guide_nav()}'
+        return (f'<main id="main" class="wrap page-grid guide-grid">{self.guide_nav()}{self.page_toc()}'
                 f'<article class="page-body guide"{lang_attr}><h1>{e(self.md.title)}</h1>{self.body}{edit}</article></main>')
 
 

@@ -1,9 +1,26 @@
 # Python
 
-The `document-svg` package gives Python the same converter as the command line. It runs inside your process, needs no server, and releases the GIL while it converts, so other threads keep running. This guide shows the four functions, then complete examples for a batch job, a notebook, a web service and error handling.
+The `document-svg` package runs the same converter as the command line inside your Python process.
+
+It needs no server, and it releases the GIL while it converts, so other threads keep running. This guide shows the four functions, then complete examples for a batch job, a notebook, a web service and error handling.
+
+## Before you begin {#before}
+
+- Python 3.10 or newer on Windows, macOS or Linux (x64 or Arm64).
+- The package installed in the environment that runs your code. [Installation](installation.md#python) covers virtual environments and uv.
 
 ```bash
 python -m pip install document-svg
+```
+
+## Quick example {#quick}
+
+```python
+from document_svg import preview
+
+result = preview("report.pdf")
+print(result["page_count"], "pages")
+svg_text = result["pages"][0]["svg"]   # the first page, as SVG text
 ```
 
 ## The four functions {#functions}
@@ -224,3 +241,27 @@ except OSError:
 - One conversion uses one core, plus `jobs` workers for PDF pages. Several conversions in a thread pool run in parallel.
 - Large files are converted page by page, so memory follows the largest page, not the whole file. `largest_page_ir_bytes` in the report shows that page's size.
 - For a long-running service, keep `max_input_bytes`, `max_pages` and `max_total_svg_bytes` low enough for your machine, and run conversions in a pool with a fixed size.
+
+## Pitfalls {#pitfalls}
+
+> [!WARNING]
+> **The output folder must be new or empty.** `convert()` raises `ValueError` before it writes anything into a folder that has files in it.
+
+> [!WARNING]
+> **The package and the module have different names.** You install `document-svg` and import `document_svg`. `No module named 'document_svg'` means the package is in another environment.
+
+> [!WARNING]
+> **Never insert SVG text into your HTML.** Show each page through an `<img>`, with a Blob URL for text from `preview()`. See [Showing pages in a web page](web.md#safety).
+
+> [!WARNING]
+> **Lower the limits for uploads.** The defaults suit files you trust. For files from strangers, set `max_input_bytes`, `max_pages` and `max_total_svg_bytes` as in the [FastAPI example](#fastapi).
+
+> [!WARNING]
+> **`jobs` only speeds up PDFs.** Other formats are converted page by page, so `jobs` makes no difference for them.
+
+## Related pages {#related}
+
+- [Reference: Python](https://ryusui-hiro.github.io/document-svg/reference.html#python): Every function, option and return type.
+- [Reading conversion reports](reports.md): The fields of the dictionaries `convert()` and `preview()` return.
+- [Showing pages in a web page](web.md): Put the pages on screen safely.
+- [Node.js](node.md): The same API for JavaScript and TypeScript.

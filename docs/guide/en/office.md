@@ -1,8 +1,15 @@
 # PDF and Office documents
 
-PDF, Word, Excel and PowerPoint files are what most people convert first. This guide explains what each one becomes, which options matter, and what to expect from older formats, so you can tell your users what they will see.
+PDF, Word, Excel and PowerPoint files each become one SVG per page, slide or printed page of a sheet.
+
+They are what most people convert first. This guide explains what each one becomes, which options matter, and what to expect from older formats, so you can tell your users what they will see.
 
 ![Slide 2 of the sample quarterly review deck, converted to SVG](https://ryusui-hiro.github.io/document-svg/assets/samples/pptx/page-0002.svg)
+
+## Before you begin {#before}
+
+- docsvg or one of the packages installed. See [Installation](installation.md).
+- For the examples, a checkout of the repository, which holds the files in `samples/source/`.
 
 ## What each format becomes {#mapping}
 
@@ -88,3 +95,30 @@ The SVG names the fonts the document uses, such as Arial or Yu Gothic, and the b
 ## Checking the result {#checking}
 
 Every page in the report has a `warnings` list. Office files usually produce few warnings; when they do, it is something like a chart type that is not drawn or an image format that is not supported. See [Reading conversion reports](reports.md) for how to flag such pages for review.
+
+## Pitfalls {#pitfalls}
+
+> [!WARNING]
+> **Formulas are not recalculated.** An Excel cell shows the value Excel saved with the file.
+
+> [!WARNING]
+> **Password-protected files are rejected.** A PDF that needs a password to open, and an encrypted `.doc` or `.ppt`, fail with an error.
+
+> [!WARNING]
+> **Scanned PDFs have no text layer.** docsvg does not run OCR, so the page images cannot be searched.
+
+> [!WARNING]
+> **Word line breaks can differ.** docsvg lays out the lines itself, so a line or a page can break at a different place than in Word.
+
+> [!WARNING]
+> **`.doc` and `.ppt` give text only.** Formatting, images and slide layouts are left out. Save the file in a current format for a faithful result.
+
+> [!WARNING]
+> **Missing fonts change the width of text.** The viewer picks a similar font when the document's font is not installed. See [Fonts](#fonts).
+
+## Related pages {#related}
+
+- [Reading conversion reports](reports.md): Flag pages with warnings for review.
+- [How document-svg works](concepts.md#tiers): What the A, B and C ratings mean.
+- [Supported formats](https://ryusui-hiro.github.io/document-svg/formats.html): Every format and its rating, with search.
+- [Frequently asked questions](faq.md#fonts): Why text can look slightly different.

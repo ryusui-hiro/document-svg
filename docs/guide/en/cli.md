@@ -1,6 +1,13 @@
 # Command line
 
-The `docsvg` command converts one file per run. This guide covers the everyday commands, the options you are most likely to need, converting many files, writing SVG back into Office and other formats, and tidying SVGs. Every option is listed in the [reference](https://ryusui-hiro.github.io/document-svg/reference.html#cli).
+The `docsvg` command converts one file per run into one SVG per page and a report.
+
+This guide covers the everyday commands, the options you are most likely to need, converting many files, writing SVG back into Office and other formats, and tidying SVGs. Every option is listed in the [reference](https://ryusui-hiro.github.io/document-svg/reference.html#cli).
+
+## Before you begin {#before}
+
+- `docsvg` is installed and on your `PATH`: `docsvg --version` prints its version. See [Installation](installation.md#cli).
+- A new or empty folder for the output of each conversion.
 
 ## Convert a file {#convert}
 
@@ -124,3 +131,27 @@ With no option other than the output name, `transform` only switches between SVG
 | `unsupported input` | The format was not recognised. Check the extension, or `docsvg formats <extension>`. |
 | `safety limit exceeded` | The file is larger than a limit. The message names the limit; raise it only if you trust the file. |
 | `I/O error` | The input does not exist or the folder cannot be written. |
+
+## Pitfalls {#pitfalls}
+
+> [!WARNING]
+> **The output folder must be new or empty.** docsvg never overwrites or deletes files: if the folder has anything in it, the command stops before writing, with `invalid input: output directory must be empty`.
+
+> [!WARNING]
+> **One input per run.** To convert several files, loop over them with one output folder each, as in [Convert many files](#batch).
+
+> [!WARNING]
+> **Raising a safety limit is not a fix.** `--max-input-mib`, `--max-entry-mib` and `--max-xml-events` stop oversized or hostile files. Lower them for untrusted uploads, and raise one only for a file you trust.
+
+> [!WARNING]
+> **`--outline-embedded-pdf-text` turns text into shapes.** The page looks exactly like the PDF, but its text can no longer be selected. Check that the font license allows it.
+
+> [!WARNING]
+> **`reverse` does not rebuild Office documents.** In PowerPoint, Word and Excel output each page is a vector picture; the original layouts, paragraphs and formulas are not rebuilt. See [Write SVG back into another format](#reverse).
+
+## Related pages {#related}
+
+- [Reference: command line](https://ryusui-hiro.github.io/document-svg/reference.html#cli): Every option and its default.
+- [Reading conversion reports](reports.md): What `conversion.json` and `--json` contain.
+- [CI and GitHub Actions](ci.md): Run docsvg in a workflow and preview changed documents.
+- [Images to SVG](images.md): The tracing options for pictures and scans.

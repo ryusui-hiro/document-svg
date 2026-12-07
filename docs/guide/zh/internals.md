@@ -1,6 +1,14 @@
 # document-svg 内部结构
 
-本页面向参与开发 document-svg 本身的人：修复读取器、添加格式或修改 SVG 写出器。它说明一个文件如何变成 SVG、各个部分位于仓库的哪里，以及如何像 CI 那样检查一次改动。请先阅读 [document-svg 的工作原理](concepts.md)了解基本思路；本页讲的是代码。
+本页面向参与开发 document-svg 本身的人：修复读取器、添加格式或修改 SVG 写出器。
+
+它说明一个文件如何变成 SVG、各个部分位于仓库的哪里，以及如何像 CI 那样检查一次改动。
+
+## 开始之前 {#before}
+
+- 仓库的克隆、Rust 1.89 或更高版本（stable），以及用于网站和示例脚本的 Python 3。
+- 先阅读 [document-svg 的工作原理](concepts.md)了解基本思路；本页讲的是代码。
+- 仅对于 `./scripts/check-local.sh --all`：还需要 `wasm32-unknown-unknown` 目标、Node.js，以及 maturin 和 pytest。
 
 ## 一个文件的处理路径 {#pipeline}
 
@@ -145,8 +153,6 @@ python3 scripts/build-site.py
 python3 -m http.server 4173 --directory site
 ```
 
-> 执行 `cargo package` 之后，在下一次 `cargo test` 之前请删除 `target/package` 并运行 `cargo clean -p document-svg`，否则测试会针对过时的构建运行。
-
 ## 绑定 {#bindings}
 
 绑定中不包含任何解析逻辑。修改选项或报告通常需要改四处：Rust 中的 `ConvertOptions`；`bindings/python/src/lib.rs` 和 `bindings/node/src/lib.rs` 中的选项映射；`bindings/node/index.d.ts` 中的 Node.js 类型定义和 `bindings/python/python/document_svg/__init__.py` 中的 Python 封装；以及[开发者参考](https://ryusui-hiro.github.io/document-svg/reference.html)，它由 `scripts/build-site.py` 根据 `content.json` 生成。
@@ -161,3 +167,27 @@ cd bindings/python && python3 -m venv .venv && VIRTUAL_ENV=$PWD/.venv .venv/bin/
 ## 发布 {#releases}
 
 发布版本由 `.github/workflows/build-release.yml` 为八个目标平台构建，并由 `publish-*.yml` 工作流发布到 GitHub Releases、npm、PyPI 和 crates.io。[docs/PUBLISHING.md](../../../docs/PUBLISHING.md) 列出了具体步骤以及在各个注册表上需要检查的内容。每次发布都会在 `CHANGELOG.md` 中添加一条记录，说明对用户而言有哪些变化；凡是测量过的改动，都附上数字。
+
+## 注意事项 {#pitfalls}
+
+> [!WARNING]
+> **`cargo package` 会留下过时的构建。** 执行它之后，在下一次 `cargo test` 之前请删除 `target/package` 并运行 `cargo clean -p document-svg`，否则测试会针对过时的构建运行。
+
+> [!WARNING]
+> **Python 测试需要先构建模块。** 在 pytest 之前运行 `maturin develop`。`No module named 'document_svg'` 表示模块尚未构建，而不是绑定有问题。
+
+> [!WARNING]
+> **读取输入时一定要有上限。** 使用 `read_limited_file` 或有上限的读取器，绝不要使用 `std::fs::read`。参见[读取器的规则](#reader-rules)。
+
+> [!WARNING]
+> **保持输出确定。** SVG 中不能有哈希表的迭代顺序、时间戳或随机 ID，否则页面就难以进行差异比较。
+
+> [!WARNING]
+> **不要把别人的文件作为示例提交。** 请改为在 `scripts/make_samples.py` 中写出一个小的合成文件。
+
+## 相关页面 {#related}
+
+- [document-svg 的工作原理](concepts.md): 处理流程背后的思路。
+- [参考](https://ryusui-hiro.github.io/document-svg/reference.html): 绑定所公开的公共 API。
+- [架构](../../../docs/ARCHITECTURE.md): 更深入地介绍仓库的设计。
+- [发布](../../../docs/PUBLISHING.md): 一个版本如何发布到每个注册表。

@@ -1,6 +1,13 @@
 # コマンドライン
 
-`docsvg` コマンドは、1 回の実行で 1 つのファイルを変換します。このガイドでは、日常的に使うコマンド、よく使うオプション、多数のファイルの変換、SVG から Office などのフォーマットへの書き戻し、SVG の整理を説明します。すべてのオプションは[リファレンス](https://ryusui-hiro.github.io/document-svg/reference.html#cli)に載っています。
+`docsvg` コマンドは、1 回の実行で 1 つのファイルを、ページごとに 1 つの SVG とレポートに変換します。
+
+このガイドでは、日常的に使うコマンド、よく使うオプション、多数のファイルの変換、SVG から Office などのフォーマットへの書き戻し、SVG の整理を説明します。すべてのオプションは[リファレンス](https://ryusui-hiro.github.io/document-svg/reference.html#cli)に載っています。
+
+## 始める前に {#before}
+
+- `docsvg` がインストールされ、`PATH` に入っていること。`docsvg --version` でバージョンが表示されます。[インストール](installation.md#cli)を見てください。
+- 変換ごとに、出力用の新しいフォルダか空のフォルダ。
 
 ## ファイルを変換する {#convert}
 
@@ -124,3 +131,27 @@ cat input.svg | docsvg transform - --output - --minify > out.svg
 | `unsupported input` | フォーマットを判別できませんでした。拡張子を確認するか、`docsvg formats <extension>` を実行してください。 |
 | `safety limit exceeded` | ファイルが上限を超えています。メッセージにどの上限かが書かれています。上げるのは、そのファイルを信頼できる場合だけにしてください。 |
 | `I/O error` | 入力が存在しないか、フォルダに書き込めません。 |
+
+## つまずきやすい点 {#pitfalls}
+
+> [!WARNING]
+> **出力フォルダは新しいものか空のものにする。** docsvg はファイルを上書きも削除もしません。フォルダに何か入っていれば、書き込む前に `invalid input: output directory must be empty` で停止します。
+
+> [!WARNING]
+> **1 回の実行で入力は 1 つ。** 複数のファイルを変換するには、[多数のファイルを変換する](#batch)のように、それぞれに出力フォルダを用意してループします。
+
+> [!WARNING]
+> **安全のための上限を上げても解決にはならない。** `--max-input-mib`、`--max-entry-mib`、`--max-xml-events` は、大きすぎるファイルや悪意のあるファイルを止めます。信頼できないアップロードに対しては値を下げ、上げるのは信頼できるファイルのときだけにしてください。
+
+> [!WARNING]
+> **`--outline-embedded-pdf-text` はテキストを図形にする。** ページは PDF とまったく同じ見た目になりますが、テキストは選択できなくなります。フォントのライセンスがこれを許しているか確認してください。
+
+> [!WARNING]
+> **`reverse` は Office 文書を再構築しない。** PowerPoint、Word、Excel の出力では、各ページはベクター画像になります。元のレイアウト、段落、数式は再構築されません。[SVG を別のフォーマットに書き戻す](#reverse)を見てください。
+
+## 関連ページ {#related}
+
+- [リファレンス: コマンドライン](https://ryusui-hiro.github.io/document-svg/reference.html#cli): すべてのオプションとそのデフォルト値。
+- [変換レポートの読み方](reports.md): `conversion.json` と `--json` の中身。
+- [CI と GitHub Actions](ci.md): ワークフローで docsvg を実行し、変更された文書をプレビューします。
+- [画像を SVG に](images.md): 写真やスキャン画像のトレースのオプション。

@@ -1,23 +1,38 @@
 # Images to SVG
 
-docsvg redraws PNG, JPEG, BMP, GIF, WebP and TIFF images as SVG paths. It splits the image into a few gray levels and traces the outline of each one with smooth curves. The result stays sharp at any zoom, can be recoloured and edited as shapes, and is often smaller than the picture for line art. Color is not kept.
+docsvg redraws PNG, JPEG, BMP, GIF, WebP and TIFF images as SVG paths that stay sharp at any zoom.
+
+It splits the image into a few gray levels and traces the outline of each one with smooth curves. The result can be recoloured and edited as shapes, and is often smaller than the picture for line art. Color is not kept.
 
 ![A Codex-generated illustration traced into 8 gray levels](https://ryusui-hiro.github.io/document-svg/assets/samples/raster-tones/page-0001.svg)
 
+## Before you begin {#before}
+
+- docsvg or one of the packages installed. See [Installation](installation.md).
+- An image file. Logos, scans and line art trace best.
+
 ## Trace an image {#trace}
+
+<!-- tabs -->
+### Command line
 
 ```bash
 docsvg sketch.png --output out/sketch
 ```
+
+### Python
 
 ```python
 from document_svg import convert
 convert("sketch.png", "out/sketch", raster_tones=4)
 ```
 
+### Node.js
+
 ```javascript
 await convert('sketch.png', 'out/sketch', { rasterTones: 4 })
 ```
+<!-- /tabs -->
 
 A black-and-white image (only two colors) is traced pixel for pixel, as exact rectangles. Every other image goes through the tone tracer described below.
 
@@ -77,3 +92,24 @@ See [Rust](rust.md#vectorize) for a complete example.
 - Outlines are smooth curves, not pixel steps, so edges look clean when zoomed. Very fine noise and halftone dots may be merged or dropped at standard fidelity.
 - Color photos come out as grayscale. For a color picture that must look exactly the same, keep the original image; an SVG can embed it with `<image>`.
 - The conversion report counts the layers and paths as nodes. A trace that would exceed the vector budget falls back to fewer levels and says so in its warnings.
+
+## Pitfalls {#pitfalls}
+
+> [!WARNING]
+> **Color is not kept.** Color photos come out as grayscale. Keep the original image when the colors matter; an SVG can embed it with `<image>`.
+
+> [!WARNING]
+> **More levels mean larger files.** Each level is one stacked layer. Use fewer levels or `--svgz` before anything else, as in [Make the files smaller](#size).
+
+> [!WARNING]
+> **Fine detail can be merged or dropped.** At standard fidelity, very fine noise and halftone dots may disappear. Use `--raster-fidelity high` to keep them.
+
+> [!WARNING]
+> **A trace can fall back to fewer levels.** A trace that would exceed the vector budget uses fewer levels and says so in its warnings.
+
+## Related pages {#related}
+
+- [Command line](cli.md#transform): Recolour, shrink and compress the traced SVG.
+- [Rust](rust.md#vectorize): Trace grayscale pixels you already hold in memory.
+- [Reading conversion reports](reports.md): Where the fallback and other warnings appear.
+- [Samples](https://ryusui-hiro.github.io/document-svg/samples.html): Traced images next to every other format.

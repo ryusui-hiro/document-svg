@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Node.js — document-svg</title>
-<meta name="description" content="npm の document-svg パッケージは、Node.js、Electron、サーバーサイドの TypeScript からファイルを変換します。変換は libuv のワーカースレッドで動くので、文書の変換中もイベントループはリクエストを処理し続けます。このガイドでは API を紹介し、続けて Express でのアップロードプレビュー、Electron アプリ、ビルドスクリプトの完全な例を示します。" />
+<meta name="description" content="npm の document-svg パッケージは、Node.js、Electron、サーバーサイドの TypeScript から、イベントループを止めずにファイルを変換します。" />
 <link rel="canonical" href="https://ryusui-hiro.github.io/document-svg/ja/guide-node.html" />
 <link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/guide-node.html" />
 <link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/guide-node.html" />
@@ -13,7 +13,7 @@
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="document-svg" />
 <meta property="og:title" content="Node.js — document-svg" />
-<meta property="og:description" content="npm の document-svg パッケージは、Node.js、Electron、サーバーサイドの TypeScript からファイルを変換します。変換は libuv のワーカースレッドで動くので、文書の変換中もイベントループはリクエストを処理し続けます。このガイドでは API を紹介し、続けて Express でのアップロードプレビュー、Electron アプリ、ビルドスクリプトの完全な例を示します。" />
+<meta property="og:description" content="npm の document-svg パッケージは、Node.js、Electron、サーバーサイドの TypeScript から、イベントループを止めずにファイルを変換します。" />
 <meta property="og:url" content="https://ryusui-hiro.github.io/document-svg/ja/guide-node.html" />
 <meta property="og:locale" content="ja_JP" />
 <meta property="og:image" content="https://ryusui-hiro.github.io/document-svg/assets/og.png" />
@@ -37,143 +37,161 @@
 <div class="langswitch" role="group" aria-label="Language"><a href="../guide-node.html" hreflang="en" lang="en" data-lang="en">EN</a><a href="../ja/guide-node.html" hreflang="ja" lang="ja" data-lang="ja" aria-current="true">日本語</a><a href="../zh/guide-node.html" hreflang="zh-Hans" lang="zh-Hans" data-lang="zh">中文</a></div>
 </div>
 </header>
-<main id="main" class="wrap page-grid"><details class="sidenav guide-nav" open><summary>このページの目次</summary><nav aria-label="このページの目次"><p class="guide-group">はじめに</p><ol><li><a href="docs.html">document-svg ドキュメント</a></li><li><a href="capabilities.html">機能の一覧</a></li><li><a href="installation.html">インストール</a></li><li><a href="quickstart.html">クイックスタート</a></li></ol><p class="guide-group">使い方ガイド</p><ol><li><a href="guide-cli.html">コマンドライン</a></li><li><a href="guide-python.html">Python</a></li><li><a href="guide-node.html" aria-current="page">Node.js</a><ol><li><a href="#api" data-target="api">API</a></li><li><a href="#preview" data-target="preview">preview()</a></li><li><a href="#options" data-target="options">オプション</a></li><li><a href="#express" data-target="express">例: Express でアップロードをプレビューする</a></li><li><a href="#electron" data-target="electron">例: Electron</a></li><li><a href="#build" data-target="build">例: ビルドスクリプト</a></li><li><a href="#errors" data-target="errors">エラー</a></li><li><a href="#platforms" data-target="platforms">プラットフォームとバンドラー</a></li></ol></li><li><a href="guide-rust.html">Rust</a></li><li><a href="guide-web.html">Web ページにページを表示する</a></li><li><a href="guide-images.html">画像を SVG に</a></li><li><a href="guide-ai.html">AI プロンプト向けの SVG</a></li><li><a href="guide-ci.html">CI と GitHub Actions</a></li></ol><p class="guide-group">ファイル別ガイド</p><ol><li><a href="guide-office.html">PDF と Office 文書</a></li><li><a href="guide-diagrams.html">ダイアグラム</a></li><li><a href="guide-cad.html">CAD、PCB、3D</a></li></ol><p class="guide-group">しくみ</p><ol><li><a href="concepts.html">document-svg の仕組み</a></li><li><a href="reports.html">変換レポートの読み方</a></li><li><a href="faq.html">よくある質問</a></li></ol><p class="guide-group">開発に参加する</p><ol><li><a href="internals.html">document-svg の内部</a></li></ol><p class="guide-group">リファレンス</p><ol><li><a href="reference.html">開発者リファレンス</a></li><li><a href="formats.html">対応形式</a></li><li><a href="safety.html">安全性と限界</a></li><li><a href="ai.html">AIエージェント向け</a></li></ol></nav></details><article class="page-body guide"><h1>Node.js</h1><p>npm の <code>document-svg</code> パッケージは、Node.js、Electron、サーバーサイドの TypeScript からファイルを変換します。変換は libuv のワーカースレッドで動くので、文書の変換中もイベントループはリクエストを処理し続けます。このガイドでは API を紹介し、続けて Express でのアップロードプレビュー、Electron アプリ、ビルドスクリプトの完全な例を示します。</p>
-<div class="code-block"><span class="lang-tag">bash</span><pre><code>npm install document-svg</code></pre></div>
+<main id="main" class="wrap page-grid guide-grid"><details class="sidenav guide-nav" open><summary>ドキュメント</summary><nav aria-label="ドキュメント"><p class="guide-group">はじめに</p><ol><li><a href="docs.html">document-svg ドキュメント</a></li><li><a href="capabilities.html">機能の一覧</a></li><li><a href="installation.html">インストール</a></li><li><a href="quickstart.html">クイックスタート</a></li></ol><p class="guide-group">使い方ガイド</p><ol><li><a href="guide-cli.html">コマンドライン</a></li><li><a href="guide-python.html">Python</a></li><li><a href="guide-node.html" aria-current="page">Node.js</a></li><li><a href="guide-rust.html">Rust</a></li><li><a href="guide-web.html">Web ページにページを表示する</a></li><li><a href="guide-images.html">画像を SVG に</a></li><li><a href="guide-ai.html">AI プロンプト向けの SVG</a></li><li><a href="guide-ci.html">CI と GitHub Actions</a></li></ol><p class="guide-group">ファイル別ガイド</p><ol><li><a href="guide-office.html">PDF と Office 文書</a></li><li><a href="guide-diagrams.html">ダイアグラム</a></li><li><a href="guide-cad.html">CAD、PCB、3D</a></li></ol><p class="guide-group">しくみ</p><ol><li><a href="concepts.html">document-svg の仕組み</a></li><li><a href="reports.html">変換レポートの読み方</a></li><li><a href="faq.html">よくある質問</a></li></ol><p class="guide-group">開発に参加する</p><ol><li><a href="internals.html">document-svg の内部</a></li></ol><p class="guide-group">リファレンス</p><ol><li><a href="reference.html">開発者リファレンス</a></li><li><a href="formats.html">対応形式</a></li><li><a href="safety.html">安全性と限界</a></li><li><a href="ai.html">AIエージェント向け</a></li></ol></nav></details><aside class="page-toc"><details open><summary>このページの内容</summary><nav aria-label="このページの内容"><ol><li class="toc-h2"><a href="#before" data-target="before">始める前に</a></li><li class="toc-h2"><a href="#quick" data-target="quick">簡単な例</a></li><li class="toc-h2"><a href="#api" data-target="api">API</a></li><li class="toc-h2"><a href="#preview" data-target="preview">preview()</a></li><li class="toc-h2"><a href="#options" data-target="options">オプション</a></li><li class="toc-h2"><a href="#express" data-target="express">例: Express でアップロードをプレビューする</a></li><li class="toc-h2"><a href="#electron" data-target="electron">例: Electron</a></li><li class="toc-h2"><a href="#build" data-target="build">例: ビルドスクリプト</a></li><li class="toc-h2"><a href="#errors" data-target="errors">エラー</a></li><li class="toc-h2"><a href="#platforms" data-target="platforms">プラットフォームとバンドラー</a></li><li class="toc-h2"><a href="#pitfalls" data-target="pitfalls">つまずきやすい点</a></li><li class="toc-h2"><a href="#related" data-target="related">関連ページ</a></li></ol></nav></details></aside><article class="page-body guide"><h1>Node.js</h1><p class="lead">npm の <code>document-svg</code> パッケージは、Node.js、Electron、サーバーサイドの TypeScript から、イベントループを止めずにファイルを変換します。</p>
+<p>変換は libuv のワーカースレッドで動くので、文書の変換中もイベントループはリクエストを処理し続けます。このガイドでは API を紹介し、続けて Express でのアップロードプレビュー、Electron アプリ、ビルドスクリプトの完全な例を示します。</p>
+<h2 id="before">始める前に</h2>
+<ul class="bullets"><li>Windows、macOS、Linux（x64 または Arm64）上の Node.js 18 以降。</li><li>optional dependencies を有効にしてパッケージをインストールしていること。そうすると npm は、使っているシステム向けのネイティブパッケージもインストールします。<a href="installation.html#node">インストール</a>を見てください。</li></ul>
+<div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">npm</span> install document-svg</code></pre></div>
+<h2 id="quick">簡単な例</h2>
+<div class="code-block"><span class="lang-tag">javascript</span><pre><code class="language-javascript"><span class="hl-k">const</span> { preview } = <span class="hl-f">require</span>(<span class="hl-s">&#x27;document-svg&#x27;</span>)
+
+<span class="hl-f">preview</span>(<span class="hl-s">&#x27;report.pdf&#x27;</span>).<span class="hl-f">then</span>((result) =&gt; {
+  console.<span class="hl-f">log</span>(result.pageCount, <span class="hl-s">&#x27;pages&#x27;</span>)
+  <span class="hl-k">const</span> svgText = result.pages[<span class="hl-n">0</span>].svg   <span class="hl-c">// the first page, as SVG text</span>
+})</code></pre></div>
 <h2 id="api">API</h2>
-<div class="code-block"><span class="lang-tag">javascript</span><pre><code>const { convert, preview, reverse, transform } = require(&#x27;document-svg&#x27;)
-// or, in an ES module or TypeScript:
-import { convert, preview, reverse, transform } from &#x27;document-svg&#x27;</code></pre></div>
+<div class="code-block"><span class="lang-tag">javascript</span><pre><code class="language-javascript"><span class="hl-k">const</span> { convert, preview, reverse, transform } = <span class="hl-f">require</span>(<span class="hl-s">&#x27;document-svg&#x27;</span>)
+<span class="hl-c">// or, in an ES module or TypeScript:</span>
+<span class="hl-k">import</span> { convert, preview, reverse, transform } <span class="hl-k">from</span> <span class="hl-s">&#x27;document-svg&#x27;</span></code></pre></div>
 <div class="table-scroll"><table class="formats ref-table"><thead><tr><th>関数</th><th>戻り値</th><th>何をするか</th></tr></thead><tbody><tr><td><code>preview(file, options?)</code></td><td><code>Promise&lt;PreviewReport&gt;</code></td><td>すべてのページを SVG のテキストとしてメモリ上に返します。ディスクには何も書き込みません。</td></tr><tr><td><code>convert(file, folder, options?)</code></td><td><code>Promise&lt;ConversionReport&gt;</code></td><td>新しいフォルダか空のフォルダに <code>page-NNNN.svg</code> と <code>conversion.json</code> を書き出します。</td></tr><tr><td><code>reverse(svgOrFolder, file, options?)</code></td><td><code>Promise&lt;ReverseReport&gt;</code></td><td>SVG のページを PPTX、DOCX、XLSX、PDF、draw.io、DXF、PNG などにまとめます。</td></tr><tr><td><code>transform(svg, options?)</code></td><td><code>string</code></td><td>SVG の文字列を整理します。同期関数です。</td></tr></tbody></table></div>
 <p>2 つ目のエントリポイント <code>document-svg/preview-ui</code> には、ページを表示するためのブラウザ用ヘルパーがあります。ネイティブコードを含まないので、バンドラーでフロントエンドのコードに含められます。</p>
 <div class="table-scroll"><table class="formats ref-table"><thead><tr><th>関数</th><th>何をするか</th></tr></thead><tbody><tr><td><code>createSvgPreviewUrl(svg)</code></td><td>SVG を検査し、<code>&lt;img&gt;</code> 用の Blob URL を返します。</td></tr><tr><td><code>revokeSvgPreviewUrl(url)</code></td><td>画像がなくなったときに、その URL を解放します。</td></tr><tr><td><code>createSvgPreviewDataUrl(svg)</code></td><td><code>data:</code> URL を返します。ページを別のウィンドウやプロセスに渡すときに使います。</td></tr><tr><td><code>copySvgToClipboard(svg)</code></td><td>画像をコピーします（画像をコピーできない環境ではソースをコピーします）。クリックのハンドラーから呼び出してください。</td></tr><tr><td><code>copySvgSourceToClipboard(svg)</code></td><td>SVG のソースをテキストとしてコピーします。</td></tr></tbody></table></div>
 <p>レポートは camelCase です。<code>pageCount</code>、<code>sourceFormat</code>、<code>needsReview</code>、<code>pages[].widthPoints</code> のようになります。TypeScript の型（<code>PreviewReport</code>、<code>ConvertOptions</code> など）はパッケージに含まれています。</p>
 <h2 id="preview">preview()</h2>
-<div class="code-block"><span class="lang-tag">javascript</span><pre><code>const { preview } = require(&#x27;document-svg&#x27;)
+<div class="code-block"><span class="lang-tag">javascript</span><pre><code class="language-javascript"><span class="hl-k">const</span> { preview } = <span class="hl-f">require</span>(<span class="hl-s">&#x27;document-svg&#x27;</span>)
 
-async function main() {
-  const result = await preview(&#x27;proposal.docx&#x27;, { maxPages: 30 })
-  console.log(`${result.sourceFormat}: ${result.pageCount} pages`)
+<span class="hl-k">async</span> <span class="hl-k">function</span> <span class="hl-f">main</span>() {
+  <span class="hl-k">const</span> result = <span class="hl-k">await</span> <span class="hl-f">preview</span>(<span class="hl-s">&#x27;proposal.docx&#x27;</span>, { maxPages: <span class="hl-n">30</span> })
+  console.<span class="hl-f">log</span>(<span class="hl-s">`${result.sourceFormat}: ${result.pageCount} pages`</span>)
 
-  for (const page of result.pages) {
-    console.log(page.number, `${page.widthPoints}×${page.heightPoints} pt`, page.warnings)
+  <span class="hl-k">for</span> (<span class="hl-k">const</span> page <span class="hl-k">of</span> result.pages) {
+    console.<span class="hl-f">log</span>(page.number, <span class="hl-s">`${page.widthPoints}×${page.heightPoints} pt`</span>, page.warnings)
   }
-  if (result.needsReview) {
-    console.warn(&#x27;Approximated:&#x27;, result.warnings)
+  <span class="hl-k">if</span> (result.needsReview) {
+    console.<span class="hl-f">warn</span>(<span class="hl-s">&#x27;Approximated:&#x27;</span>, result.warnings)
   }
 }
 
-main().catch((error) =&gt; {
-  console.error(error.message)
-  process.exitCode = 1
+<span class="hl-f">main</span>().<span class="hl-k">catch</span>((error) =&gt; {
+  console.<span class="hl-f">error</span>(error.message)
+  process.exitCode = <span class="hl-n">1</span>
 })</code></pre></div>
 <h2 id="options">オプション</h2>
 <p><code>preview()</code> と <code>convert()</code> は同じオプションを受け取ります。<code>preview()</code> には、返す SVG のメモリ上限が 2 つ加わります。</p>
 <div class="table-scroll"><table class="formats ref-table"><thead><tr><th>オプション</th><th>デフォルト</th><th>何をするか</th></tr></thead><tbody><tr><td><code>jobs</code></td><td><code>1</code></td><td>同時に変換する PDF のページ数です。</td></tr><tr><td><code>maxPages</code></td><td><code>10000</code></td><td>ページ、スライド、シートの最大数です。</td></tr><tr><td><code>maxInputBytes</code></td><td>512 MiB</td><td>入力ファイルの最大サイズです。アップロードでは下げてください。</td></tr><tr><td><code>maxZipEntryBytes</code></td><td>128 MiB</td><td>PDF や ZIP ベースのファイルの中で、展開後の 1 パートの最大サイズです。</td></tr><tr><td><code>maxXmlEvents</code></td><td><code>5000000</code></td><td>1 パートあたりの XML パーサーの最大ステップ数です。</td></tr><tr><td><code>precision</code></td><td><code>5</code></td><td>座標の小数点以下の桁数です。</td></tr><tr><td><code>includeMetadata</code></td><td><code>true</code></td><td><code>false</code> にすると、来歴のメタデータを入れません。</td></tr><tr><td><code>outlineEmbeddedPdfText</code></td><td><code>false</code></td><td>PDF の埋め込みフォントをアウトラインとして描画します。</td></tr><tr><td><code>embedDrawioSource</code></td><td><code>false</code></td><td>各 SVG に draw.io のソースを残します。</td></tr><tr><td><code>rasterTones</code></td><td><code>8</code></td><td>画像をトレースするときの階調数です。1〜16。</td></tr><tr><td><code>rasterFidelity</code></td><td><code>&#x27;standard&#x27;</code></td><td><code>&#x27;high&#x27;</code> にすると、画像をより忠実にトレースします。</td></tr><tr><td><code>stencilPaths</code></td><td>なし</td><td>draw.io の図形ライブラリです。</td></tr><tr><td><code>svgz</code></td><td><code>false</code></td><td><code>convert()</code> のみ。gzip で圧縮したページを書き出します。</td></tr><tr><td><code>maxSvgBytes</code></td><td>64 MiB</td><td><code>preview()</code> のみ。1 ページの SVG の最大サイズです。</td></tr><tr><td><code>maxTotalSvgBytes</code></td><td>256 MiB</td><td><code>preview()</code> のみ。全ページ合計の最大サイズです。</td></tr></tbody></table></div>
 <h2 id="express">例: Express でアップロードをプレビューする</h2>
 <p>サーバーはアップロードを変換し、ページを JSON で返します。ブラウザは各ページを <code>&lt;img&gt;</code> で表示します。</p>
-<div class="code-block"><span class="lang-tag">javascript</span><pre><code>// server.js
-const express = require(&#x27;express&#x27;)
-const { mkdtemp, writeFile, rm } = require(&#x27;node:fs/promises&#x27;)
-const { tmpdir } = require(&#x27;node:os&#x27;)
-const path = require(&#x27;node:path&#x27;)
-const { preview } = require(&#x27;document-svg&#x27;)
+<div class="code-block"><span class="lang-tag">javascript</span><pre><code class="language-javascript"><span class="hl-c">// server.js</span>
+<span class="hl-k">const</span> express = <span class="hl-f">require</span>(<span class="hl-s">&#x27;express&#x27;</span>)
+<span class="hl-k">const</span> { mkdtemp, writeFile, rm } = <span class="hl-f">require</span>(<span class="hl-s">&#x27;node:fs/promises&#x27;</span>)
+<span class="hl-k">const</span> { tmpdir } = <span class="hl-f">require</span>(<span class="hl-s">&#x27;node:os&#x27;</span>)
+<span class="hl-k">const</span> path = <span class="hl-f">require</span>(<span class="hl-s">&#x27;node:path&#x27;</span>)
+<span class="hl-k">const</span> { preview } = <span class="hl-f">require</span>(<span class="hl-s">&#x27;document-svg&#x27;</span>)
 
-const app = express()
-const ALLOWED = new Set([&#x27;.pdf&#x27;, &#x27;.docx&#x27;, &#x27;.xlsx&#x27;, &#x27;.pptx&#x27;])
+<span class="hl-k">const</span> app = <span class="hl-f">express</span>()
+<span class="hl-k">const</span> ALLOWED = <span class="hl-k">new</span> <span class="hl-f">Set</span>([<span class="hl-s">&#x27;.pdf&#x27;</span>, <span class="hl-s">&#x27;.docx&#x27;</span>, <span class="hl-s">&#x27;.xlsx&#x27;</span>, <span class="hl-s">&#x27;.pptx&#x27;</span>])
 
-app.post(&#x27;/preview/:name&#x27;, express.raw({ type: &#x27;*/*&#x27;, limit: &#x27;20mb&#x27; }), async (req, res) =&gt; {
-  const ext = path.extname(req.params.name).toLowerCase()
-  if (!ALLOWED.has(ext)) return res.status(415).json({ error: &#x27;Upload a PDF, Word, Excel or PowerPoint file.&#x27; })
+app.<span class="hl-f">post</span>(<span class="hl-s">&#x27;/preview/:name&#x27;</span>, express.<span class="hl-f">raw</span>({ type: <span class="hl-s">&#x27;*/*&#x27;</span>, limit: <span class="hl-s">&#x27;20mb&#x27;</span> }), <span class="hl-k">async</span> (req, res) =&gt; {
+  <span class="hl-k">const</span> ext = path.<span class="hl-f">extname</span>(req.params.name).<span class="hl-f">toLowerCase</span>()
+  <span class="hl-k">if</span> (!ALLOWED.<span class="hl-f">has</span>(ext)) <span class="hl-k">return</span> res.<span class="hl-f">status</span>(<span class="hl-n">415</span>).<span class="hl-f">json</span>({ error: <span class="hl-s">&#x27;Upload a PDF, Word, Excel or PowerPoint file.&#x27;</span> })
 
-  const dir = await mkdtemp(path.join(tmpdir(), &#x27;preview-&#x27;))
-  try {
-    const file = path.join(dir, &#x27;upload&#x27; + ext)
-    await writeFile(file, req.body)
-    const result = await preview(file, {
-      maxInputBytes: 20 * 1024 * 1024,
-      maxPages: 50,
-      maxTotalSvgBytes: 64 * 1024 * 1024,
+  <span class="hl-k">const</span> dir = <span class="hl-k">await</span> <span class="hl-f">mkdtemp</span>(path.<span class="hl-f">join</span>(<span class="hl-f">tmpdir</span>(), <span class="hl-s">&#x27;preview-&#x27;</span>))
+  <span class="hl-k">try</span> {
+    <span class="hl-k">const</span> file = path.<span class="hl-f">join</span>(dir, <span class="hl-s">&#x27;upload&#x27;</span> + ext)
+    <span class="hl-k">await</span> <span class="hl-f">writeFile</span>(file, req.body)
+    <span class="hl-k">const</span> result = <span class="hl-k">await</span> <span class="hl-f">preview</span>(file, {
+      maxInputBytes: <span class="hl-n">20</span> * <span class="hl-n">1024</span> * <span class="hl-n">1024</span>,
+      maxPages: <span class="hl-n">50</span>,
+      maxTotalSvgBytes: <span class="hl-n">64</span> * <span class="hl-n">1024</span> * <span class="hl-n">1024</span>,
     })
-    res.json({
+    res.<span class="hl-f">json</span>({
       needsReview: result.needsReview,
-      pages: result.pages.map(({ number, svg, warnings }) =&gt; ({ number, svg, warnings })),
+      pages: result.pages.<span class="hl-f">map</span>(({ number, svg, warnings }) =&gt; ({ number, svg, warnings })),
     })
-  } catch (error) {
-    res.status(422).json({ error: error.message })
-  } finally {
-    await rm(dir, { recursive: true, force: true })
+  } <span class="hl-k">catch</span> (error) {
+    res.<span class="hl-f">status</span>(<span class="hl-n">422</span>).<span class="hl-f">json</span>({ error: error.message })
+  } <span class="hl-k">finally</span> {
+    <span class="hl-k">await</span> <span class="hl-f">rm</span>(dir, { recursive: <span class="hl-n">true</span>, force: <span class="hl-n">true</span> })
   }
 })
 
-app.use(express.static(&#x27;public&#x27;))
-app.listen(3000)</code></pre></div>
-<div class="code-block"><span class="lang-tag">javascript</span><pre><code>// public/app.js (bundled, so the import resolves)
-import { createSvgPreviewUrl, revokeSvgPreviewUrl } from &#x27;document-svg/preview-ui&#x27;
+app.<span class="hl-f">use</span>(express.<span class="hl-f">static</span>(<span class="hl-s">&#x27;public&#x27;</span>))
+app.<span class="hl-f">listen</span>(<span class="hl-n">3000</span>)</code></pre></div>
+<div class="code-block"><span class="lang-tag">javascript</span><pre><code class="language-javascript"><span class="hl-c">// public/app.js (bundled, so the import resolves)</span>
+<span class="hl-k">import</span> { createSvgPreviewUrl, revokeSvgPreviewUrl } <span class="hl-k">from</span> <span class="hl-s">&#x27;document-svg/preview-ui&#x27;</span>
 
-const urls = []
-async function show(file) {
-  urls.splice(0).forEach(revokeSvgPreviewUrl)
-  const res = await fetch(&#x27;/preview/&#x27; + encodeURIComponent(file.name), { method: &#x27;POST&#x27;, body: file })
-  const data = await res.json()
-  if (!res.ok) throw new Error(data.error)
-  pages.replaceChildren(...data.pages.map((page) =&gt; {
-    const img = new Image()
-    img.alt = `Page ${page.number}`
-    img.src = createSvgPreviewUrl(page.svg)
-    urls.push(img.src)
-    return img
+<span class="hl-k">const</span> urls = []
+<span class="hl-k">async</span> <span class="hl-k">function</span> <span class="hl-f">show</span>(file) {
+  urls.<span class="hl-f">splice</span>(<span class="hl-n">0</span>).<span class="hl-f">forEach</span>(revokeSvgPreviewUrl)
+  <span class="hl-k">const</span> res = <span class="hl-k">await</span> <span class="hl-f">fetch</span>(<span class="hl-s">&#x27;/preview/&#x27;</span> + <span class="hl-f">encodeURIComponent</span>(file.name), { method: <span class="hl-s">&#x27;POST&#x27;</span>, body: file })
+  <span class="hl-k">const</span> data = <span class="hl-k">await</span> res.<span class="hl-f">json</span>()
+  <span class="hl-k">if</span> (!res.ok) <span class="hl-k">throw</span> <span class="hl-k">new</span> <span class="hl-f">Error</span>(data.error)
+  pages.<span class="hl-f">replaceChildren</span>(...data.pages.<span class="hl-f">map</span>((page) =&gt; {
+    <span class="hl-k">const</span> img = <span class="hl-k">new</span> <span class="hl-f">Image</span>()
+    img.alt = <span class="hl-s">`Page ${page.number}`</span>
+    img.src = <span class="hl-f">createSvgPreviewUrl</span>(page.svg)
+    urls.<span class="hl-f">push</span>(img.src)
+    <span class="hl-k">return</span> img
   }))
 }</code></pre></div>
 <p><code>&lt;img&gt;</code> 要素は SVG を描画しますが、中身を実行することはありません。また、Blob URL を使うとページが HTML に入り込みません。そのため、この例では SVG のテキストを <code>innerHTML</code> に書き込んでいません。</p>
 <h2 id="electron">例: Electron</h2>
 <p>メインプロセスで変換し、SVG のテキストを IPC でレンダラーに送ります。</p>
-<div class="code-block"><span class="lang-tag">javascript</span><pre><code>// main.js
-const { app, BrowserWindow, dialog, ipcMain } = require(&#x27;electron&#x27;)
-const { preview } = require(&#x27;document-svg&#x27;)
+<div class="code-block"><span class="lang-tag">javascript</span><pre><code class="language-javascript"><span class="hl-c">// main.js</span>
+<span class="hl-k">const</span> { app, BrowserWindow, dialog, ipcMain } = <span class="hl-f">require</span>(<span class="hl-s">&#x27;electron&#x27;</span>)
+<span class="hl-k">const</span> { preview } = <span class="hl-f">require</span>(<span class="hl-s">&#x27;document-svg&#x27;</span>)
 
-ipcMain.handle(&#x27;open-document&#x27;, async () =&gt; {
-  const { canceled, filePaths } = await dialog.showOpenDialog({
-    filters: [{ name: &#x27;Documents&#x27;, extensions: [&#x27;pdf&#x27;, &#x27;docx&#x27;, &#x27;xlsx&#x27;, &#x27;pptx&#x27;, &#x27;drawio&#x27;, &#x27;dxf&#x27;] }],
+ipcMain.<span class="hl-f">handle</span>(<span class="hl-s">&#x27;open-document&#x27;</span>, <span class="hl-k">async</span> () =&gt; {
+  <span class="hl-k">const</span> { canceled, filePaths } = <span class="hl-k">await</span> dialog.<span class="hl-f">showOpenDialog</span>({
+    filters: [{ name: <span class="hl-s">&#x27;Documents&#x27;</span>, extensions: [<span class="hl-s">&#x27;pdf&#x27;</span>, <span class="hl-s">&#x27;docx&#x27;</span>, <span class="hl-s">&#x27;xlsx&#x27;</span>, <span class="hl-s">&#x27;pptx&#x27;</span>, <span class="hl-s">&#x27;drawio&#x27;</span>, <span class="hl-s">&#x27;dxf&#x27;</span>] }],
   })
-  if (canceled) return null
-  const result = await preview(filePaths[0], { maxPages: 200 })
-  return { pages: result.pages.map((p) =&gt; p.svg), needsReview: result.needsReview }
+  <span class="hl-k">if</span> (canceled) <span class="hl-k">return</span> <span class="hl-n">null</span>
+  <span class="hl-k">const</span> result = <span class="hl-k">await</span> <span class="hl-f">preview</span>(filePaths[<span class="hl-n">0</span>], { maxPages: <span class="hl-n">200</span> })
+  <span class="hl-k">return</span> { pages: result.pages.<span class="hl-f">map</span>((p) =&gt; p.svg), needsReview: result.needsReview }
 })</code></pre></div>
-<div class="code-block"><span class="lang-tag">javascript</span><pre><code>// preload.js
-const { contextBridge, ipcRenderer } = require(&#x27;electron&#x27;)
-contextBridge.exposeInMainWorld(&#x27;docs&#x27;, { open: () =&gt; ipcRenderer.invoke(&#x27;open-document&#x27;) })</code></pre></div>
+<div class="code-block"><span class="lang-tag">javascript</span><pre><code class="language-javascript"><span class="hl-c">// preload.js</span>
+<span class="hl-k">const</span> { contextBridge, ipcRenderer } = <span class="hl-f">require</span>(<span class="hl-s">&#x27;electron&#x27;</span>)
+contextBridge.<span class="hl-f">exposeInMainWorld</span>(<span class="hl-s">&#x27;docs&#x27;</span>, { open: () =&gt; ipcRenderer.<span class="hl-f">invoke</span>(<span class="hl-s">&#x27;open-document&#x27;</span>) })</code></pre></div>
 <p>レンダラーでは、Express の例と同じように <code>createSvgPreviewUrl()</code> で各 SVG を表示します。<code>contextIsolation</code> は有効、<code>nodeIntegration</code> は無効のままにしてください。レンダラーがネイティブモジュールを必要とすることはありません。</p>
 <h2 id="build">例: ビルドスクリプト</h2>
 <p><code>docs/</code> 内のすべての文書を静的サイト用の SVG に変換し、確認が必要なページがあればビルドを失敗させます。</p>
-<div class="code-block"><span class="lang-tag">javascript</span><pre><code>// scripts/docs-to-svg.mjs
-import { readdir } from &#x27;node:fs/promises&#x27;
-import path from &#x27;node:path&#x27;
-import { convert } from &#x27;document-svg&#x27;
+<div class="code-block"><span class="lang-tag">javascript</span><pre><code class="language-javascript"><span class="hl-c">// scripts/docs-to-svg.mjs</span>
+<span class="hl-k">import</span> { readdir } <span class="hl-k">from</span> <span class="hl-s">&#x27;node:fs/promises&#x27;</span>
+<span class="hl-k">import</span> path <span class="hl-k">from</span> <span class="hl-s">&#x27;node:path&#x27;</span>
+<span class="hl-k">import</span> { convert } <span class="hl-k">from</span> <span class="hl-s">&#x27;document-svg&#x27;</span>
 
-const files = (await readdir(&#x27;docs&#x27;)).filter((f) =&gt; /\.(pdf|docx|pptx|xlsx|drawio)$/i.test(f))
-let flagged = 0
-for (const name of files) {
-  const out = path.join(&#x27;public/previews&#x27;, path.parse(name).name)
-  const report = await convert(path.join(&#x27;docs&#x27;, name), out, { precision: 3, includeMetadata: false })
-  const pages = report.pages.filter((p) =&gt; p.warningCount &gt; 0).map((p) =&gt; p.number)
-  if (pages.length) {
+<span class="hl-k">const</span> files = (<span class="hl-k">await</span> <span class="hl-f">readdir</span>(<span class="hl-s">&#x27;docs&#x27;</span>)).<span class="hl-f">filter</span>((f) =&gt; /\.(pdf|docx|pptx|xlsx|drawio)$/i.<span class="hl-f">test</span>(f))
+<span class="hl-k">let</span> flagged = <span class="hl-n">0</span>
+<span class="hl-k">for</span> (<span class="hl-k">const</span> name <span class="hl-k">of</span> files) {
+  <span class="hl-k">const</span> out = path.<span class="hl-f">join</span>(<span class="hl-s">&#x27;public/previews&#x27;</span>, path.<span class="hl-f">parse</span>(name).name)
+  <span class="hl-k">const</span> report = <span class="hl-k">await</span> <span class="hl-f">convert</span>(path.<span class="hl-f">join</span>(<span class="hl-s">&#x27;docs&#x27;</span>, name), out, { precision: <span class="hl-n">3</span>, includeMetadata: <span class="hl-n">false</span> })
+  <span class="hl-k">const</span> pages = report.pages.<span class="hl-f">filter</span>((p) =&gt; p.warningCount &gt; <span class="hl-n">0</span>).<span class="hl-f">map</span>((p) =&gt; p.number)
+  <span class="hl-k">if</span> (pages.length) {
     flagged++
-    console.warn(`${name}: check pages ${pages.join(&#x27;, &#x27;)}`)
+    console.<span class="hl-f">warn</span>(<span class="hl-s">`${name}: check pages ${pages.join(&#x27;, &#x27;)}`</span>)
   }
 }
-process.exitCode = flagged ? 1 : 0</code></pre></div>
+process.exitCode = flagged ? <span class="hl-n">1</span> : <span class="hl-n">0</span></code></pre></div>
 <h2 id="errors">エラー</h2>
 <p>どの関数も <code>Error</code> で reject します（<code>transform()</code> の場合は throw します）。<code>message</code> は問題の種類で始まります。</p>
 <div class="table-scroll"><table class="formats ref-table"><thead><tr><th>メッセージの始まり</th><th>発生するとき</th></tr></thead><tbody><tr><td><code>invalid input</code></td><td>ファイルまたは引数が不正なとき。出力フォルダが空でない場合など。</td></tr><tr><td><code>unsupported input</code></td><td>フォーマットを判別できなかったとき、または機能に対応していないとき。</td></tr><tr><td><code>safety limit exceeded</code></td><td><code>maxInputBytes</code> や <code>maxPages</code> などの上限に達したとき。</td></tr><tr><td><code>I/O error</code></td><td>ファイルを読み書きできなかったとき。</td></tr></tbody></table></div>
-<div class="code-block"><span class="lang-tag">javascript</span><pre><code>try {
-  await preview(file, { maxInputBytes: 20 * 1024 * 1024 })
-} catch (error) {
-  if (error.message.startsWith(&#x27;safety limit exceeded&#x27;)) return tooLarge()
-  if (error.message.startsWith(&#x27;unsupported input&#x27;)) return notSupported()
-  throw error
+<div class="code-block"><span class="lang-tag">javascript</span><pre><code class="language-javascript"><span class="hl-k">try</span> {
+  <span class="hl-k">await</span> <span class="hl-f">preview</span>(file, { maxInputBytes: <span class="hl-n">20</span> * <span class="hl-n">1024</span> * <span class="hl-n">1024</span> })
+} <span class="hl-k">catch</span> (error) {
+  <span class="hl-k">if</span> (error.message.<span class="hl-f">startsWith</span>(<span class="hl-s">&#x27;safety limit exceeded&#x27;</span>)) <span class="hl-k">return</span> <span class="hl-f">tooLarge</span>()
+  <span class="hl-k">if</span> (error.message.<span class="hl-f">startsWith</span>(<span class="hl-s">&#x27;unsupported input&#x27;</span>)) <span class="hl-k">return</span> <span class="hl-f">notSupported</span>()
+  <span class="hl-k">throw</span> error
 }</code></pre></div>
 <h2 id="platforms">プラットフォームとバンドラー</h2>
-<ul class="bullets"><li>ビルド済みのネイティブモジュールは、macOS（x64、Arm64）、Windows（x64、Arm64）、Linux（x64、Arm64、glibc と musl）向けに配布しています。そのため Alpine のイメージでも動きます。</li><li>サーバー用のバンドルでは、<code>document-svg</code> を external に指定してください（esbuild では <code>external: [&#x27;document-svg&#x27;]</code>、Next.js では <code>serverExternalPackages</code>）。こうするとバンドラーがネイティブモジュールに手を加えません。</li><li><code>document-svg/preview-ui</code> は素の JavaScript なので、ブラウザ向けにバンドルできます。</li></ul><nav class="guide-pager" aria-label="前へ / 次へ"><a class="pager-prev plain" href="guide-python.html"><span>前へ</span><b>Python</b></a><a class="pager-next plain" href="guide-rust.html"><span>次へ</span><b>Rust</b></a></nav><p class="guide-edit"><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/guide/ja/node.md" rel="noopener">このページを GitHub で直す</a></p></article></main>
+<ul class="bullets"><li>ビルド済みのネイティブモジュールは、macOS（x64、Arm64）、Windows（x64、Arm64）、Linux（x64、Arm64、glibc と musl）向けに配布しています。そのため Alpine のイメージでも動きます。</li><li>サーバー用のバンドルでは、<code>document-svg</code> を external に指定してください（esbuild では <code>external: [&#x27;document-svg&#x27;]</code>、Next.js では <code>serverExternalPackages</code>）。こうするとバンドラーがネイティブモジュールに手を加えません。</li><li><code>document-svg/preview-ui</code> は素の JavaScript なので、ブラウザ向けにバンドルできます。</li></ul>
+<h2 id="pitfalls">つまずきやすい点</h2>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>注意</span></p><p><b>optional dependencies を省かない。</b> <code>--no-optional</code> や <code>--omit=optional</code> を付けてインストールしたり、<code>node_modules</code> を別のシステムからコピーしたりすると、ネイティブパッケージが入らず <code>Cannot find module &#x27;document-svg-…&#x27;</code> になります。</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>注意</span></p><p><b>変換はメインプロセスで行う。</b> Electron では、document-svg をメインプロセスかユーティリティプロセスから呼び出し、レンダラーからは呼び出さないでください。また、ネイティブパッケージを <code>asar</code> から展開してください。<a href="#electron">例: Electron</a>を見てください。</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>注意</span></p><p><b>サーバー用のバンドルにパッケージを含めない。</b> <code>document-svg</code> を external に指定して、バンドラーがネイティブモジュールに手を加えないようにしてください。<a href="#platforms">プラットフォームとバンドラー</a>を見てください。</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>注意</span></p><p><b>SVG のテキストを HTML に直接挿入しない。</b> 各ページは <code>createSvgPreviewUrl()</code> を使って <code>&lt;img&gt;</code> で表示してください。<a href="guide-web.html#safety">Web ページにページを表示する</a>を見てください。</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>注意</span></p><p><b>出力フォルダは新しいものか空のものにする。</b> ファイルが入っているフォルダに対しては、<code>convert()</code> は何も書き込む前に <code>invalid input</code> で reject します。</p></div>
+<h2 id="related">関連ページ</h2>
+<ul class="bullets"><li><a href="reference.html#node">リファレンス: Node.js</a><span class="link-sep">: </span><span class="link-desc">すべての関数、オプション、型。</span></li><li><a href="guide-web.html">Web ページにページを表示する</a><span class="link-sep">: </span><span class="link-desc">Blob URL、React、ブラウザのビューア。</span></li><li><a href="reports.html">変換レポートの読み方</a><span class="link-sep">: </span><span class="link-desc"><code>pageCount</code>、<code>needsReview</code>、警告の意味。</span></li><li><a href="guide-python.html">Python</a><span class="link-sep">: </span><span class="link-desc">Python から使う同じ API。</span></li></ul><nav class="guide-pager" aria-label="前へ / 次へ"><a class="pager-prev plain" href="guide-python.html" rel="prev"><span>← 前へ</span><b>Python</b></a><a class="pager-next plain" href="guide-rust.html" rel="next"><span>次へ →</span><b>Rust</b></a></nav><p class="guide-edit"><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/guide/ja/node.md" rel="noopener">このページを GitHub で直す</a></p></article></main>
 <footer id="site-footer" class="wrap">
 <div class="footer-links"><a href="https://github.com/ryusui-hiro/document-svg" rel="noopener">リポジトリ</a><a href="https://github.com/ryusui-hiro/document-svg/releases" rel="noopener">リリース</a><a href="https://github.com/ryusui-hiro/document-svg/tree/main/docs" rel="noopener">ドキュメント</a><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/SUPPORT.md" rel="noopener">対応機能と制限</a><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/ARCHITECTURE.md" rel="noopener">内部構成</a></div>
 <p>無料のオープンソースです（MIT または Apache-2.0）。手元のマシンで動き、アップロードも通信も、利用状況の送信もしません。</p>

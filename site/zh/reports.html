@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>阅读转换报告 — document-svg</title>
-<meta name="description" content="每次转换都会在页面之外返回一份报告。它告诉你的程序共有多少页、每页有多大，以及哪些内容无法精确再现。本页介绍报告的字段，并说明如何根据它们采取行动。" />
+<meta name="description" content="每次转换都会返回一份报告，告诉你的程序共有多少页、每页有多大，以及哪些内容无法精确再现。" />
 <link rel="canonical" href="https://ryusui-hiro.github.io/document-svg/zh/reports.html" />
 <link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/reports.html" />
 <link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/reports.html" />
@@ -13,7 +13,7 @@
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="document-svg" />
 <meta property="og:title" content="阅读转换报告 — document-svg" />
-<meta property="og:description" content="每次转换都会在页面之外返回一份报告。它告诉你的程序共有多少页、每页有多大，以及哪些内容无法精确再现。本页介绍报告的字段，并说明如何根据它们采取行动。" />
+<meta property="og:description" content="每次转换都会返回一份报告，告诉你的程序共有多少页、每页有多大，以及哪些内容无法精确再现。" />
 <meta property="og:url" content="https://ryusui-hiro.github.io/document-svg/zh/reports.html" />
 <meta property="og:locale" content="zh_CN" />
 <meta property="og:image" content="https://ryusui-hiro.github.io/document-svg/assets/og.png" />
@@ -37,36 +37,41 @@
 <div class="langswitch" role="group" aria-label="Language"><a href="../reports.html" hreflang="en" lang="en" data-lang="en">EN</a><a href="../ja/reports.html" hreflang="ja" lang="ja" data-lang="ja">日本語</a><a href="../zh/reports.html" hreflang="zh-Hans" lang="zh-Hans" data-lang="zh" aria-current="true">中文</a></div>
 </div>
 </header>
-<main id="main" class="wrap page-grid"><details class="sidenav guide-nav" open><summary>本页目录</summary><nav aria-label="本页目录"><p class="guide-group">入门</p><ol><li><a href="docs.html">document-svg 文档</a></li><li><a href="capabilities.html">功能一览</a></li><li><a href="installation.html">安装</a></li><li><a href="quickstart.html">快速入门</a></li></ol><p class="guide-group">使用指南</p><ol><li><a href="guide-cli.html">命令行</a></li><li><a href="guide-python.html">Python</a></li><li><a href="guide-node.html">Node.js</a></li><li><a href="guide-rust.html">Rust</a></li><li><a href="guide-web.html">在网页中显示页面</a></li><li><a href="guide-images.html">图像转 SVG</a></li><li><a href="guide-ai.html">用于 AI 提示词的 SVG</a></li><li><a href="guide-ci.html">CI 与 GitHub Actions</a></li></ol><p class="guide-group">按文件类型</p><ol><li><a href="guide-office.html">PDF 与 Office 文档</a></li><li><a href="guide-diagrams.html">图表</a></li><li><a href="guide-cad.html">CAD、PCB 与 3D</a></li></ol><p class="guide-group">原理</p><ol><li><a href="concepts.html">document-svg 的工作原理</a></li><li><a href="reports.html" aria-current="page">阅读转换报告</a><ol><li><a href="#where" data-target="where">报告从哪里来</a></li><li><a href="#example" data-target="example">示例</a></li><li><a href="#document" data-target="document">文档字段</a></li><li><a href="#pages" data-target="pages">页面字段</a></li><li><a href="#warnings" data-target="warnings">警告的含义</a></li><li><a href="#acting" data-target="acting">根据报告采取行动</a></li><li><a href="#keeping" data-target="keeping">保存报告</a></li></ol></li><li><a href="faq.html">常见问题</a></li></ol><p class="guide-group">参与开发</p><ol><li><a href="internals.html">document-svg 内部结构</a></li></ol><p class="guide-group">参考</p><ol><li><a href="reference.html">开发者参考</a></li><li><a href="formats.html">支持格式</a></li><li><a href="safety.html">安全与局限</a></li><li><a href="ai.html">面向 AI 智能体</a></li></ol></nav></details><article class="page-body guide"><h1>阅读转换报告</h1><p>每次转换都会在页面之外返回一份报告。它告诉你的程序共有多少页、每页有多大，以及哪些内容无法精确再现。本页介绍报告的字段，并说明如何根据它们采取行动。</p>
+<main id="main" class="wrap page-grid guide-grid"><details class="sidenav guide-nav" open><summary>文档</summary><nav aria-label="文档"><p class="guide-group">入门</p><ol><li><a href="docs.html">document-svg 文档</a></li><li><a href="capabilities.html">功能一览</a></li><li><a href="installation.html">安装</a></li><li><a href="quickstart.html">快速入门</a></li></ol><p class="guide-group">使用指南</p><ol><li><a href="guide-cli.html">命令行</a></li><li><a href="guide-python.html">Python</a></li><li><a href="guide-node.html">Node.js</a></li><li><a href="guide-rust.html">Rust</a></li><li><a href="guide-web.html">在网页中显示页面</a></li><li><a href="guide-images.html">图像转 SVG</a></li><li><a href="guide-ai.html">用于 AI 提示词的 SVG</a></li><li><a href="guide-ci.html">CI 与 GitHub Actions</a></li></ol><p class="guide-group">按文件类型</p><ol><li><a href="guide-office.html">PDF 与 Office 文档</a></li><li><a href="guide-diagrams.html">图表</a></li><li><a href="guide-cad.html">CAD、PCB 与 3D</a></li></ol><p class="guide-group">原理</p><ol><li><a href="concepts.html">document-svg 的工作原理</a></li><li><a href="reports.html" aria-current="page">阅读转换报告</a></li><li><a href="faq.html">常见问题</a></li></ol><p class="guide-group">参与开发</p><ol><li><a href="internals.html">document-svg 内部结构</a></li></ol><p class="guide-group">参考</p><ol><li><a href="reference.html">开发者参考</a></li><li><a href="formats.html">支持格式</a></li><li><a href="safety.html">安全与局限</a></li><li><a href="ai.html">面向 AI 智能体</a></li></ol></nav></details><aside class="page-toc"><details open><summary>本页内容</summary><nav aria-label="本页内容"><ol><li class="toc-h2"><a href="#before" data-target="before">开始之前</a></li><li class="toc-h2"><a href="#example" data-target="example">示例</a></li><li class="toc-h2"><a href="#where" data-target="where">报告从哪里来</a></li><li class="toc-h2"><a href="#document" data-target="document">文档字段</a></li><li class="toc-h2"><a href="#pages" data-target="pages">页面字段</a></li><li class="toc-h2"><a href="#warnings" data-target="warnings">警告的含义</a></li><li class="toc-h2"><a href="#acting" data-target="acting">根据报告采取行动</a></li><li class="toc-h2"><a href="#keeping" data-target="keeping">保存报告</a></li><li class="toc-h2"><a href="#pitfalls" data-target="pitfalls">注意事项</a></li><li class="toc-h2"><a href="#related" data-target="related">相关页面</a></li></ol></nav></details></aside><article class="page-body guide"><h1>阅读转换报告</h1><p class="lead">每次转换都会返回一份报告，告诉你的程序共有多少页、每页有多大，以及哪些内容无法精确再现。</p>
+<p>本页介绍报告的字段，并说明如何根据它们采取行动。</p>
+<h2 id="before">开始之前</h2>
+<ul class="bullets"><li>一次可供查看的转换，来自任意一篇<a href="guide-cli.html">指南</a>。示例使用仓库检出目录中的示例工作簿。</li></ul>
+<h2 id="example">示例</h2>
+<p>这条命令转换含 4 个工作表的示例工作簿：</p>
+<div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">docsvg</span> samples/source/sample.xlsx <span class="hl-o">--output</span> out/workbook</code></pre></div>
+<p><code>out/workbook/conversion.json</code> 中的报告与下面这份类似。下面这份是 <code>scripts/make_samples.py</code> 写入 <code>samples/svg/xlsx/</code> 的报告，已删减：</p>
+<div class="code-block"><span class="lang-tag">json</span><pre><code class="language-json">{
+  <span class="hl-p">&quot;converter&quot;</span>: <span class="hl-s">&quot;document-svg&quot;</span>,
+  <span class="hl-p">&quot;version&quot;</span>: <span class="hl-s">&quot;2.1.0&quot;</span>,
+  <span class="hl-p">&quot;source&quot;</span>: <span class="hl-s">&quot;samples/source/sample.xlsx&quot;</span>,
+  <span class="hl-p">&quot;source_format&quot;</span>: <span class="hl-s">&quot;xlsx&quot;</span>,
+  <span class="hl-p">&quot;output_directory&quot;</span>: <span class="hl-s">&quot;samples/svg/xlsx&quot;</span>,
+  <span class="hl-p">&quot;elapsed_ms&quot;</span>: <span class="hl-n">41</span>,
+  <span class="hl-p">&quot;input_bytes&quot;</span>: <span class="hl-n">9672</span>,
+  <span class="hl-p">&quot;page_count&quot;</span>: <span class="hl-n">4</span>,
+  <span class="hl-p">&quot;largest_page_ir_bytes&quot;</span>: <span class="hl-n">350261</span>,
+  <span class="hl-p">&quot;pages&quot;</span>: [
+    {
+      <span class="hl-p">&quot;number&quot;</span>: <span class="hl-n">1</span>,
+      <span class="hl-p">&quot;svg&quot;</span>: <span class="hl-s">&quot;page-0001.svg&quot;</span>,
+      <span class="hl-p">&quot;width_points&quot;</span>: <span class="hl-n">595.28</span>,
+      <span class="hl-p">&quot;height_points&quot;</span>: <span class="hl-n">841.89</span>,
+      <span class="hl-p">&quot;node_count&quot;</span>: <span class="hl-n">1</span>,
+      <span class="hl-p">&quot;warning_count&quot;</span>: <span class="hl-n">0</span>,
+      <span class="hl-p">&quot;warnings&quot;</span>: [],
+      <span class="hl-p">&quot;estimated_ir_bytes&quot;</span>: <span class="hl-n">250758</span>
+    }
+  ],
+  <span class="hl-p">&quot;warnings&quot;</span>: []
+}</code></pre></div>
 <h2 id="where">报告从哪里来</h2>
 <div class="table-scroll"><table class="formats ref-table"><thead><tr><th>接口</th><th>报告</th></tr></thead><tbody><tr><td>命令行</td><td>输出文件夹中的 <code>conversion.json</code>，或使用 <code>--json</code> 时的标准输出</td></tr><tr><td>Python</td><td><code>convert()</code> 和 <code>preview()</code> 返回的 <code>dict</code></td></tr><tr><td>Node.js</td><td><code>convert()</code> 和 <code>preview()</code> 解析得到的对象</td></tr><tr><td>Rust</td><td><code>convert_path</code> 返回的 <code>ConversionReport</code>，<code>convert_bytes</code> 返回的 <code>ByteConversionReport</code></td></tr></tbody></table></div>
 <p>各处的字段都相同。Python 直接使用下面的名称；Node.js 使用驼峰命名（<code>pageCount</code>、<code>widthPoints</code>）。</p>
-<h2 id="example">示例</h2>
-<p>下面是一个含 4 个工作表的工作簿的报告，已删减：</p>
-<div class="code-block"><span class="lang-tag">json</span><pre><code>{
-  &quot;converter&quot;: &quot;document-svg&quot;,
-  &quot;version&quot;: &quot;2.1.0&quot;,
-  &quot;source&quot;: &quot;samples/source/sample.xlsx&quot;,
-  &quot;source_format&quot;: &quot;xlsx&quot;,
-  &quot;output_directory&quot;: &quot;samples/svg/xlsx&quot;,
-  &quot;elapsed_ms&quot;: 41,
-  &quot;input_bytes&quot;: 9672,
-  &quot;page_count&quot;: 4,
-  &quot;largest_page_ir_bytes&quot;: 350261,
-  &quot;pages&quot;: [
-    {
-      &quot;number&quot;: 1,
-      &quot;svg&quot;: &quot;page-0001.svg&quot;,
-      &quot;width_points&quot;: 595.28,
-      &quot;height_points&quot;: 841.89,
-      &quot;node_count&quot;: 1,
-      &quot;warning_count&quot;: 0,
-      &quot;warnings&quot;: [],
-      &quot;estimated_ir_bytes&quot;: 250758
-    }
-  ],
-  &quot;warnings&quot;: []
-}</code></pre></div>
 <h2 id="document">文档字段</h2>
 <div class="table-scroll"><table class="formats ref-table"><thead><tr><th>字段</th><th>含义</th></tr></thead><tbody><tr><td><code>converter</code>、<code>version</code></td><td>前者总是 <code>document-svg</code>，后者是写出报告的版本。把它与缓存的页面一起保存，就知道何时需要重新转换。</td></tr><tr><td><code>source</code></td><td>传入的输入路径。</td></tr><tr><td><code>source_format</code></td><td>检测到的格式，例如 <code>pdf</code>、<code>xlsx</code>、<code>bpmn</code>。检测时既看文件名也看文件内容，因此改过名的文件仍能被正确读取。</td></tr><tr><td><code>output_directory</code></td><td>页面写入的位置（<code>preview()</code> 中没有）。</td></tr><tr><td><code>elapsed_ms</code></td><td>转换所用的时间。可用于超时设置和仪表板。</td></tr><tr><td><code>input_bytes</code></td><td>输入的大小。</td></tr><tr><td><code>page_count</code></td><td>写出的页数。</td></tr><tr><td><code>largest_page_ir_bytes</code></td><td>最大的页面在绘制时估计占用的内存。可据此确定 worker 的规格。</td></tr><tr><td><code>warnings</code></td><td>适用于整个文档的说明。</td></tr><tr><td><code>needs_review</code></td><td>仅限 Python 和 Node.js 的 <code>preview()</code>：文档或任一页面有警告时为 <code>true</code>。</td></tr></tbody></table></div>
 <h2 id="pages">页面字段</h2>
@@ -78,21 +83,28 @@
 <p>无法生成可用页面的转换会以错误失败，而不是返回警告。参见 <a href="guide-python.html#errors">Python</a>、<a href="guide-node.html#errors">Node.js</a> 和<a href="guide-cli.html#errors">命令行</a>指南中的错误表。</p>
 <h2 id="acting">根据报告采取行动</h2>
 <p>一种常见的策略是：没有警告的页面直接显示，有警告的页面标记为待审阅，没有页面或页数过多的文档则拒绝。</p>
-<div class="code-block"><span class="lang-tag">python</span><pre><code>from document_svg import preview
+<div class="code-block"><span class="lang-tag">python</span><pre><code class="language-python"><span class="hl-k">from</span> document_svg <span class="hl-k">import</span> preview
 
-result = preview(&quot;contract.pdf&quot;, max_pages=200)
+result = <span class="hl-f">preview</span>(<span class="hl-s">&quot;contract.pdf&quot;</span>, max_pages=<span class="hl-n">200</span>)
 
-flagged = [p[&quot;number&quot;] for p in result[&quot;pages&quot;] if p[&quot;warning_count&quot;]]
-if flagged:
-    print(&quot;Ask someone to check pages&quot;, flagged)
-    for page in result[&quot;pages&quot;]:
-        for warning in page[&quot;warnings&quot;]:
-            print(f&#x27;  page {page[&quot;number&quot;]}: {warning}&#x27;)</code></pre></div>
+flagged = [p[<span class="hl-s">&quot;number&quot;</span>] <span class="hl-k">for</span> p <span class="hl-k">in</span> result[<span class="hl-s">&quot;pages&quot;</span>] <span class="hl-k">if</span> p[<span class="hl-s">&quot;warning_count&quot;</span>]]
+<span class="hl-k">if</span> flagged:
+    <span class="hl-f">print</span>(<span class="hl-s">&quot;Ask someone to check pages&quot;</span>, flagged)
+    <span class="hl-k">for</span> page <span class="hl-k">in</span> result[<span class="hl-s">&quot;pages&quot;</span>]:
+        <span class="hl-k">for</span> warning <span class="hl-k">in</span> page[<span class="hl-s">&quot;warnings&quot;</span>]:
+            <span class="hl-f">print</span>(<span class="hl-s">f&#x27;  page {page[&quot;number&quot;]}: {warning}&#x27;</span>)</code></pre></div>
 <p>在命令行中，可以在 CI 步骤里用 <code>jq</code> 做同样的事：</p>
-<div class="code-block"><span class="lang-tag">bash</span><pre><code>docsvg contract.pdf --output out --json &gt; report.json
-jq -e &#x27;[.pages[].warning_count] | add == 0&#x27; report.json || echo &quot;pages need review&quot;</code></pre></div>
+<div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">docsvg</span> contract.pdf <span class="hl-o">--output</span> out <span class="hl-o">--json</span> &gt; report.json
+<span class="hl-f">jq</span> <span class="hl-o">-e</span> <span class="hl-s">&#x27;[.pages[].warning_count] | add == 0&#x27;</span> report.json ||<span class="hl-f"> echo</span> <span class="hl-s">&quot;pages need review&quot;</span></code></pre></div>
 <h2 id="keeping">保存报告</h2>
-<ul class="bullets"><li>把 <code>conversion.json</code> 保存在页面旁边。它很小，能告诉以后的读者是哪个版本生成了这些页面，以及缺少了什么。</li><li>复用缓存之前先比较 <code>version</code>。新版本可能把页面画得更好，也可能对新的问题发出警告。</li><li><code>elapsed_ms</code> 每次运行都会变化。如果你把报告提交到 Git 并希望差异稳定，请去掉这个字段。</li></ul><nav class="guide-pager" aria-label="上一页 / 下一页"><a class="pager-prev plain" href="concepts.html"><span>上一页</span><b>document-svg 的工作原理</b></a><a class="pager-next plain" href="faq.html"><span>下一页</span><b>常见问题</b></a></nav><p class="guide-edit"><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/guide/zh/reports.md" rel="noopener">在 GitHub 上编辑此页</a></p></article></main>
+<ul class="bullets"><li>把 <code>conversion.json</code> 保存在页面旁边。它很小，能告诉以后的读者是哪个版本生成了这些页面，以及缺少了什么。</li><li>复用缓存之前先比较 <code>version</code>。新版本可能把页面画得更好，也可能对新的问题发出警告。</li><li><code>elapsed_ms</code> 每次运行都会变化。如果你把报告提交到 Git 并希望差异稳定，请去掉这个字段。</li></ul>
+<h2 id="pitfalls">注意事项</h2>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>警告</span></p><p><b>不要根据警告文本进行匹配。</b> 措辞可能在不同版本之间变化。请用计数来判断，把句子展示给人看。</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>警告</span></p><p><b>错误不是警告。</b> 无法生成可用页面的转换会以错误失败，并且不写出报告。参见<a href="#warnings">警告的含义</a>。</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>警告</span></p><p><b><code>needs_review</code> 只存在于 <code>preview()</code> 中。</b> 在 <code>conversion.json</code> 和 <code>convert()</code> 的结果中，请改为统计 <code>warning_count</code> 和 <code>warnings</code>。</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>警告</span></p><p><b><code>elapsed_ms</code> 每次运行都会变化。</b> 在你提交的报告中去掉它，否则每次转换都会显示为一次改动。</p></div>
+<h2 id="related">相关页面</h2>
+<ul class="bullets"><li><a href="concepts.html#warnings">document-svg 的工作原理</a><span class="link-sep">: </span><span class="link-desc">警告从何而来。</span></li><li><a href="guide-cli.html#json">命令行</a><span class="link-sep">: </span><span class="link-desc">在 shell 脚本中读取报告。</span></li><li><a href="guide-python.html#errors">Python</a><span class="link-sep">: </span><span class="link-desc">转换失败时抛出的异常。</span></li><li><a href="guide-ci.html#gate">CI 与 GitHub Actions</a><span class="link-sep">: </span><span class="link-desc">有近似处理时让构建失败。</span></li></ul><nav class="guide-pager" aria-label="上一页 / 下一页"><a class="pager-prev plain" href="concepts.html" rel="prev"><span>← 上一页</span><b>document-svg 的工作原理</b></a><a class="pager-next plain" href="faq.html" rel="next"><span>下一页 →</span><b>常见问题</b></a></nav><p class="guide-edit"><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/guide/zh/reports.md" rel="noopener">在 GitHub 上编辑此页</a></p></article></main>
 <footer id="site-footer" class="wrap">
 <div class="footer-links"><a href="https://github.com/ryusui-hiro/document-svg" rel="noopener">代码仓库</a><a href="https://github.com/ryusui-hiro/document-svg/releases" rel="noopener">发布版本</a><a href="https://github.com/ryusui-hiro/document-svg/tree/main/docs" rel="noopener">文档</a><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/SUPPORT.md" rel="noopener">支持的功能与限制</a><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/ARCHITECTURE.md" rel="noopener">内部架构</a></div>
 <p>免费开源（MIT 或 Apache-2.0）。在你自己的机器上运行：不上传、不联网、不收集使用数据。</p>

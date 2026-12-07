@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Reading conversion reports — document-svg</title>
-<meta name="description" content="Every conversion returns a report alongside the pages. It tells your program how many pages there are, how big each one is, and what could not be reproduced exactly. This page describes its fields and shows how to act on them." />
+<meta name="description" content="Every conversion returns a report that tells your program how many pages there are, how big each one is, and what could not be reproduced exactly." />
 <link rel="canonical" href="https://ryusui-hiro.github.io/document-svg/reports.html" />
 <link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/reports.html" />
 <link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/reports.html" />
@@ -13,7 +13,7 @@
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="document-svg" />
 <meta property="og:title" content="Reading conversion reports — document-svg" />
-<meta property="og:description" content="Every conversion returns a report alongside the pages. It tells your program how many pages there are, how big each one is, and what could not be reproduced exactly. This page describes its fields and shows how to act on them." />
+<meta property="og:description" content="Every conversion returns a report that tells your program how many pages there are, how big each one is, and what could not be reproduced exactly." />
 <meta property="og:url" content="https://ryusui-hiro.github.io/document-svg/reports.html" />
 <meta property="og:locale" content="en_US" />
 <meta property="og:image" content="https://ryusui-hiro.github.io/document-svg/assets/og.png" />
@@ -37,36 +37,41 @@
 <div class="langswitch" role="group" aria-label="Language"><a href="reports.html" hreflang="en" lang="en" data-lang="en" aria-current="true">EN</a><a href="ja/reports.html" hreflang="ja" lang="ja" data-lang="ja">日本語</a><a href="zh/reports.html" hreflang="zh-Hans" lang="zh-Hans" data-lang="zh">中文</a></div>
 </div>
 </header>
-<main id="main" class="wrap page-grid"><details class="sidenav guide-nav" open><summary>On this page</summary><nav aria-label="On this page"><p class="guide-group">Get started</p><ol><li><a href="docs.html">document-svg documentation</a></li><li><a href="capabilities.html">Features at a glance</a></li><li><a href="installation.html">Installation</a></li><li><a href="quickstart.html">Quickstart</a></li></ol><p class="guide-group">How-to guides</p><ol><li><a href="guide-cli.html">Command line</a></li><li><a href="guide-python.html">Python</a></li><li><a href="guide-node.html">Node.js</a></li><li><a href="guide-rust.html">Rust</a></li><li><a href="guide-web.html">Showing pages in a web page</a></li><li><a href="guide-images.html">Images to SVG</a></li><li><a href="guide-ai.html">SVG for AI prompts</a></li><li><a href="guide-ci.html">CI and GitHub Actions</a></li></ol><p class="guide-group">By file type</p><ol><li><a href="guide-office.html">PDF and Office documents</a></li><li><a href="guide-diagrams.html">Diagrams</a></li><li><a href="guide-cad.html">CAD, PCB and 3D</a></li></ol><p class="guide-group">Concepts</p><ol><li><a href="concepts.html">How document-svg works</a></li><li><a href="reports.html" aria-current="page">Reading conversion reports</a><ol><li><a href="#where" data-target="where">Where the report comes from</a></li><li><a href="#example" data-target="example">An example</a></li><li><a href="#document" data-target="document">Document fields</a></li><li><a href="#pages" data-target="pages">Page fields</a></li><li><a href="#warnings" data-target="warnings">What warnings mean</a></li><li><a href="#acting" data-target="acting">Acting on a report</a></li><li><a href="#keeping" data-target="keeping">Keeping reports</a></li></ol></li><li><a href="faq.html">Frequently asked questions</a></li></ol><p class="guide-group">Contributing</p><ol><li><a href="internals.html">Inside document-svg</a></li></ol><p class="guide-group">Reference</p><ol><li><a href="reference.html">Developer reference</a></li><li><a href="formats.html">Formats</a></li><li><a href="safety.html">Safety &amp; limits</a></li><li><a href="ai.html">For AI agents</a></li></ol></nav></details><article class="page-body guide"><h1>Reading conversion reports</h1><p>Every conversion returns a report alongside the pages. It tells your program how many pages there are, how big each one is, and what could not be reproduced exactly. This page describes its fields and shows how to act on them.</p>
+<main id="main" class="wrap page-grid guide-grid"><details class="sidenav guide-nav" open><summary>Docs</summary><nav aria-label="Docs"><p class="guide-group">Get started</p><ol><li><a href="docs.html">document-svg documentation</a></li><li><a href="capabilities.html">Features at a glance</a></li><li><a href="installation.html">Installation</a></li><li><a href="quickstart.html">Quickstart</a></li></ol><p class="guide-group">How-to guides</p><ol><li><a href="guide-cli.html">Command line</a></li><li><a href="guide-python.html">Python</a></li><li><a href="guide-node.html">Node.js</a></li><li><a href="guide-rust.html">Rust</a></li><li><a href="guide-web.html">Showing pages in a web page</a></li><li><a href="guide-images.html">Images to SVG</a></li><li><a href="guide-ai.html">SVG for AI prompts</a></li><li><a href="guide-ci.html">CI and GitHub Actions</a></li></ol><p class="guide-group">By file type</p><ol><li><a href="guide-office.html">PDF and Office documents</a></li><li><a href="guide-diagrams.html">Diagrams</a></li><li><a href="guide-cad.html">CAD, PCB and 3D</a></li></ol><p class="guide-group">Concepts</p><ol><li><a href="concepts.html">How document-svg works</a></li><li><a href="reports.html" aria-current="page">Reading conversion reports</a></li><li><a href="faq.html">Frequently asked questions</a></li></ol><p class="guide-group">Contributing</p><ol><li><a href="internals.html">Inside document-svg</a></li></ol><p class="guide-group">Reference</p><ol><li><a href="reference.html">Developer reference</a></li><li><a href="formats.html">Formats</a></li><li><a href="safety.html">Safety &amp; limits</a></li><li><a href="ai.html">For AI agents</a></li></ol></nav></details><aside class="page-toc"><details open><summary>On this page</summary><nav aria-label="On this page"><ol><li class="toc-h2"><a href="#before" data-target="before">Before you begin</a></li><li class="toc-h2"><a href="#example" data-target="example">An example</a></li><li class="toc-h2"><a href="#where" data-target="where">Where the report comes from</a></li><li class="toc-h2"><a href="#document" data-target="document">Document fields</a></li><li class="toc-h2"><a href="#pages" data-target="pages">Page fields</a></li><li class="toc-h2"><a href="#warnings" data-target="warnings">What warnings mean</a></li><li class="toc-h2"><a href="#acting" data-target="acting">Acting on a report</a></li><li class="toc-h2"><a href="#keeping" data-target="keeping">Keeping reports</a></li><li class="toc-h2"><a href="#pitfalls" data-target="pitfalls">Pitfalls</a></li><li class="toc-h2"><a href="#related" data-target="related">Related pages</a></li></ol></nav></details></aside><article class="page-body guide"><h1>Reading conversion reports</h1><p class="lead">Every conversion returns a report that tells your program how many pages there are, how big each one is, and what could not be reproduced exactly.</p>
+<p>This page describes its fields and shows how to act on them.</p>
+<h2 id="before">Before you begin</h2>
+<ul class="bullets"><li>A conversion to look at, from any of the <a href="guide-cli.html">guides</a>. The example uses the sample workbook in a checkout of the repository.</li></ul>
+<h2 id="example">An example</h2>
+<p>Convert the 4-sheet sample workbook:</p>
+<div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">docsvg</span> samples/source/sample.xlsx <span class="hl-o">--output</span> out/workbook</code></pre></div>
+<p><code>out/workbook/conversion.json</code> then holds a report like this one, which <code>scripts/make_samples.py</code> wrote into <code>samples/svg/xlsx/</code> (shortened):</p>
+<div class="code-block"><span class="lang-tag">json</span><pre><code class="language-json">{
+  <span class="hl-p">&quot;converter&quot;</span>: <span class="hl-s">&quot;document-svg&quot;</span>,
+  <span class="hl-p">&quot;version&quot;</span>: <span class="hl-s">&quot;2.1.0&quot;</span>,
+  <span class="hl-p">&quot;source&quot;</span>: <span class="hl-s">&quot;samples/source/sample.xlsx&quot;</span>,
+  <span class="hl-p">&quot;source_format&quot;</span>: <span class="hl-s">&quot;xlsx&quot;</span>,
+  <span class="hl-p">&quot;output_directory&quot;</span>: <span class="hl-s">&quot;samples/svg/xlsx&quot;</span>,
+  <span class="hl-p">&quot;elapsed_ms&quot;</span>: <span class="hl-n">41</span>,
+  <span class="hl-p">&quot;input_bytes&quot;</span>: <span class="hl-n">9672</span>,
+  <span class="hl-p">&quot;page_count&quot;</span>: <span class="hl-n">4</span>,
+  <span class="hl-p">&quot;largest_page_ir_bytes&quot;</span>: <span class="hl-n">350261</span>,
+  <span class="hl-p">&quot;pages&quot;</span>: [
+    {
+      <span class="hl-p">&quot;number&quot;</span>: <span class="hl-n">1</span>,
+      <span class="hl-p">&quot;svg&quot;</span>: <span class="hl-s">&quot;page-0001.svg&quot;</span>,
+      <span class="hl-p">&quot;width_points&quot;</span>: <span class="hl-n">595.28</span>,
+      <span class="hl-p">&quot;height_points&quot;</span>: <span class="hl-n">841.89</span>,
+      <span class="hl-p">&quot;node_count&quot;</span>: <span class="hl-n">1</span>,
+      <span class="hl-p">&quot;warning_count&quot;</span>: <span class="hl-n">0</span>,
+      <span class="hl-p">&quot;warnings&quot;</span>: [],
+      <span class="hl-p">&quot;estimated_ir_bytes&quot;</span>: <span class="hl-n">250758</span>
+    }
+  ],
+  <span class="hl-p">&quot;warnings&quot;</span>: []
+}</code></pre></div>
 <h2 id="where">Where the report comes from</h2>
 <div class="table-scroll"><table class="formats ref-table"><thead><tr><th>Interface</th><th>Report</th></tr></thead><tbody><tr><td>Command line</td><td><code>conversion.json</code> in the output folder, or standard output with <code>--json</code></td></tr><tr><td>Python</td><td>The <code>dict</code> that <code>convert()</code> and <code>preview()</code> return</td></tr><tr><td>Node.js</td><td>The object that <code>convert()</code> and <code>preview()</code> resolve to</td></tr><tr><td>Rust</td><td><code>ConversionReport</code> from <code>convert_path</code>, <code>ByteConversionReport</code> from <code>convert_bytes</code></td></tr></tbody></table></div>
 <p>The fields are the same everywhere. Python uses the names below as they are; Node.js uses camelCase (<code>pageCount</code>, <code>widthPoints</code>).</p>
-<h2 id="example">An example</h2>
-<p>This is the report for a 4-sheet workbook, shortened:</p>
-<div class="code-block"><span class="lang-tag">json</span><pre><code>{
-  &quot;converter&quot;: &quot;document-svg&quot;,
-  &quot;version&quot;: &quot;2.1.0&quot;,
-  &quot;source&quot;: &quot;samples/source/sample.xlsx&quot;,
-  &quot;source_format&quot;: &quot;xlsx&quot;,
-  &quot;output_directory&quot;: &quot;samples/svg/xlsx&quot;,
-  &quot;elapsed_ms&quot;: 41,
-  &quot;input_bytes&quot;: 9672,
-  &quot;page_count&quot;: 4,
-  &quot;largest_page_ir_bytes&quot;: 350261,
-  &quot;pages&quot;: [
-    {
-      &quot;number&quot;: 1,
-      &quot;svg&quot;: &quot;page-0001.svg&quot;,
-      &quot;width_points&quot;: 595.28,
-      &quot;height_points&quot;: 841.89,
-      &quot;node_count&quot;: 1,
-      &quot;warning_count&quot;: 0,
-      &quot;warnings&quot;: [],
-      &quot;estimated_ir_bytes&quot;: 250758
-    }
-  ],
-  &quot;warnings&quot;: []
-}</code></pre></div>
 <h2 id="document">Document fields</h2>
 <div class="table-scroll"><table class="formats ref-table"><thead><tr><th>Field</th><th>Meaning</th></tr></thead><tbody><tr><td><code>converter</code>, <code>version</code></td><td>Always <code>document-svg</code>, and the version that wrote the report. Store it with cached pages so you know when to convert again.</td></tr><tr><td><code>source</code></td><td>The input path as given.</td></tr><tr><td><code>source_format</code></td><td>The detected format, such as <code>pdf</code>, <code>xlsx</code>, <code>bpmn</code>. Detection uses the file contents as well as the name, so a renamed file is still read correctly.</td></tr><tr><td><code>output_directory</code></td><td>Where the pages were written (not in <code>preview()</code>).</td></tr><tr><td><code>elapsed_ms</code></td><td>Time spent converting. Useful for timeouts and dashboards.</td></tr><tr><td><code>input_bytes</code></td><td>Size of the input.</td></tr><tr><td><code>page_count</code></td><td>Number of pages written.</td></tr><tr><td><code>largest_page_ir_bytes</code></td><td>Estimated memory of the largest page while it was being drawn. Use it to size workers.</td></tr><tr><td><code>warnings</code></td><td>Notes that apply to the whole document.</td></tr><tr><td><code>needs_review</code></td><td>Python and Node.js <code>preview()</code> only: <code>true</code> when the document or any page has a warning.</td></tr></tbody></table></div>
 <h2 id="pages">Page fields</h2>
@@ -78,21 +83,28 @@
 <p>A conversion that cannot produce a usable page fails with an error instead of returning warnings. See the error tables in the <a href="guide-python.html#errors">Python</a>, <a href="guide-node.html#errors">Node.js</a> and <a href="guide-cli.html#errors">command line</a> guides.</p>
 <h2 id="acting">Acting on a report</h2>
 <p>A common policy is: show pages without warnings as they are, mark pages with warnings for review, and reject documents with no pages or too many.</p>
-<div class="code-block"><span class="lang-tag">python</span><pre><code>from document_svg import preview
+<div class="code-block"><span class="lang-tag">python</span><pre><code class="language-python"><span class="hl-k">from</span> document_svg <span class="hl-k">import</span> preview
 
-result = preview(&quot;contract.pdf&quot;, max_pages=200)
+result = <span class="hl-f">preview</span>(<span class="hl-s">&quot;contract.pdf&quot;</span>, max_pages=<span class="hl-n">200</span>)
 
-flagged = [p[&quot;number&quot;] for p in result[&quot;pages&quot;] if p[&quot;warning_count&quot;]]
-if flagged:
-    print(&quot;Ask someone to check pages&quot;, flagged)
-    for page in result[&quot;pages&quot;]:
-        for warning in page[&quot;warnings&quot;]:
-            print(f&#x27;  page {page[&quot;number&quot;]}: {warning}&#x27;)</code></pre></div>
+flagged = [p[<span class="hl-s">&quot;number&quot;</span>] <span class="hl-k">for</span> p <span class="hl-k">in</span> result[<span class="hl-s">&quot;pages&quot;</span>] <span class="hl-k">if</span> p[<span class="hl-s">&quot;warning_count&quot;</span>]]
+<span class="hl-k">if</span> flagged:
+    <span class="hl-f">print</span>(<span class="hl-s">&quot;Ask someone to check pages&quot;</span>, flagged)
+    <span class="hl-k">for</span> page <span class="hl-k">in</span> result[<span class="hl-s">&quot;pages&quot;</span>]:
+        <span class="hl-k">for</span> warning <span class="hl-k">in</span> page[<span class="hl-s">&quot;warnings&quot;</span>]:
+            <span class="hl-f">print</span>(<span class="hl-s">f&#x27;  page {page[&quot;number&quot;]}: {warning}&#x27;</span>)</code></pre></div>
 <p>On the command line, <code>jq</code> does the same in a CI step:</p>
-<div class="code-block"><span class="lang-tag">bash</span><pre><code>docsvg contract.pdf --output out --json &gt; report.json
-jq -e &#x27;[.pages[].warning_count] | add == 0&#x27; report.json || echo &quot;pages need review&quot;</code></pre></div>
+<div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">docsvg</span> contract.pdf <span class="hl-o">--output</span> out <span class="hl-o">--json</span> &gt; report.json
+<span class="hl-f">jq</span> <span class="hl-o">-e</span> <span class="hl-s">&#x27;[.pages[].warning_count] | add == 0&#x27;</span> report.json ||<span class="hl-f"> echo</span> <span class="hl-s">&quot;pages need review&quot;</span></code></pre></div>
 <h2 id="keeping">Keeping reports</h2>
-<ul class="bullets"><li>Save <code>conversion.json</code> next to the pages. It is small, and it tells a later reader which version produced the pages and what was missing.</li><li>Compare <code>version</code> before reusing a cache. A newer version may draw a page better or warn about something new.</li><li><code>elapsed_ms</code> changes from run to run. Leave it out if you commit reports to Git and want stable diffs.</li></ul><nav class="guide-pager" aria-label="Previous / Next"><a class="pager-prev plain" href="concepts.html"><span>Previous</span><b>How document-svg works</b></a><a class="pager-next plain" href="faq.html"><span>Next</span><b>Frequently asked questions</b></a></nav><p class="guide-edit"><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/guide/en/reports.md" rel="noopener">Edit this page on GitHub</a></p></article></main>
+<ul class="bullets"><li>Save <code>conversion.json</code> next to the pages. It is small, and it tells a later reader which version produced the pages and what was missing.</li><li>Compare <code>version</code> before reusing a cache. A newer version may draw a page better or warn about something new.</li><li><code>elapsed_ms</code> changes from run to run. Leave it out if you commit reports to Git and want stable diffs.</li></ul>
+<h2 id="pitfalls">Pitfalls</h2>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>Warning</span></p><p><b>Do not match on warning text.</b> The wording can change between versions. Use the counts to decide, and show the sentences to people.</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>Warning</span></p><p><b>Errors are not warnings.</b> A conversion that cannot produce a usable page fails with an error and writes no report. See <a href="#warnings">What warnings mean</a>.</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>Warning</span></p><p><b><code>needs_review</code> exists only in <code>preview()</code>.</b> In <code>conversion.json</code> and in <code>convert()</code> results, count <code>warning_count</code> and <code>warnings</code> instead.</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>Warning</span></p><p><b><code>elapsed_ms</code> changes on every run.</b> Leave it out of reports you commit, or every conversion shows up as a change.</p></div>
+<h2 id="related">Related pages</h2>
+<ul class="bullets"><li><a href="concepts.html#warnings">How document-svg works</a><span class="link-sep">: </span><span class="link-desc">Where warnings come from.</span></li><li><a href="guide-cli.html#json">Command line</a><span class="link-sep">: </span><span class="link-desc">Read the report in a shell script.</span></li><li><a href="guide-python.html#errors">Python</a><span class="link-sep">: </span><span class="link-desc">The exceptions a failed conversion raises.</span></li><li><a href="guide-ci.html#gate">CI and GitHub Actions</a><span class="link-sep">: </span><span class="link-desc">Fail a build on approximations.</span></li></ul><nav class="guide-pager" aria-label="Previous / Next"><a class="pager-prev plain" href="concepts.html" rel="prev"><span>← Previous</span><b>How document-svg works</b></a><a class="pager-next plain" href="faq.html" rel="next"><span>Next →</span><b>Frequently asked questions</b></a></nav><p class="guide-edit"><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/guide/en/reports.md" rel="noopener">Edit this page on GitHub</a></p></article></main>
 <footer id="site-footer" class="wrap">
 <div class="footer-links"><a href="https://github.com/ryusui-hiro/document-svg" rel="noopener">Repository</a><a href="https://github.com/ryusui-hiro/document-svg/releases" rel="noopener">Releases</a><a href="https://github.com/ryusui-hiro/document-svg/tree/main/docs" rel="noopener">Documentation</a><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/SUPPORT.md" rel="noopener">Supported features &amp; limitations</a><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/ARCHITECTURE.md" rel="noopener">Architecture</a></div>
 <p>Free and open source (MIT or Apache-2.0). Runs on your machine: no upload, no network calls, no tracking.</p>

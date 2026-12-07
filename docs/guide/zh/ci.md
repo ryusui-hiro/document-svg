@@ -1,6 +1,13 @@
 # CI 与 GitHub Actions
 
-仓库中的文档很难审阅：修改了 `pricing.pptx` 的拉取请求只显示“二进制文件已更改”。document-svg 把这类改动转换为审阅者可以查看的页面，并为任何 CI 任务提供一个可信赖的 `docsvg` 命令。本指南对两者都作介绍。
+document-svg 把拉取请求改动的文档转换为审阅者可以查看的页面，并为任何 CI 任务提供一个可信赖的 `docsvg` 命令。
+
+仓库中的文档很难审阅：修改了 `pricing.pptx` 的拉取请求只显示“二进制文件已更改”。本指南对两者都作介绍。
+
+## 开始之前 {#before}
+
+- 一个启用了 Actions 的 GitHub 仓库，或任何能运行 shell 的 CI 系统。
+- 要发布拉取请求评论，工作流需要 `pull-requests: write` 权限。
 
 ## 在工作流中安装 docsvg {#setup}
 
@@ -30,6 +37,7 @@ jobs:
 
 该 action 的输出是 `docsvg-path` 和 `version`。
 
+> [!TIP]
 > 对于你要依赖的工作流，请像对待任何第三方 action 一样，把该 action 固定到某个提交，而不是 `@main`。
 
 ## 预览拉取请求改动的文档 {#preview}
@@ -112,3 +120,24 @@ jobs:
 ## 其他 CI 系统 {#other}
 
 在任何能运行 shell 的地方，按[安装](installation.md#cli-release)中的方法，下载适合运行器的发布版，校验 `SHA256SUMS` 并解压。在 Python 或 Node.js 流水线中，`pip install document-svg` 或 `npm install document-svg` 就足够了：两者都包含转换器，运行时不需要网络。
+
+## 注意事项 {#pitfalls}
+
+> [!WARNING]
+> **`latest` 会悄悄变化。** 当输出不能在不知情的情况下变化时，把 `version` 固定为 `2.1.0` 这样的发布版，并把该 action 固定到某个提交。
+
+> [!WARNING]
+> **提交到仓库的 SVG 需要 `--no-metadata`。** 没有它，源路径和转换器版本会写入每个 SVG，因此即使只有版本变化，图表也会改变。参见[让图表与其源文件保持同步](#sync)。
+
+> [!WARNING]
+> **评论需要权限。** `document-preview` 工作流只有在具有 `pull-requests: write` 权限时才会发布其报告。
+
+> [!WARNING]
+> **大型拉取请求有上限。** `max-documents`（默认 20）限制一次运行最多转换多少个改动的文档。
+
+## 相关页面 {#related}
+
+- [安装](installation.md#cli-release): 在任何 CI 系统上下载并校验发布版。
+- [阅读转换报告](reports.md#acting): 在脚本中判断哪些页面需要人工检查。
+- [图表](diagrams.md#docs): 保留图表源文件并发布 SVG。
+- [命令行](cli.md): 任务可以运行的所有命令。

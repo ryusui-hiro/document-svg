@@ -1,6 +1,13 @@
 # 命令行
 
-`docsvg` 命令每次运行转换一个文件。本指南介绍日常命令、最常用的选项、转换大量文件、把 SVG 写回 Office 及其他格式，以及整理 SVG。所有选项都列在[参考](https://ryusui-hiro.github.io/document-svg/reference.html#cli)中。
+`docsvg` 命令每次运行把一个文件转换为每页一个 SVG 和一份报告。
+
+本指南介绍日常命令、最常用的选项、转换大量文件、把 SVG 写回 Office 及其他格式，以及整理 SVG。所有选项都列在[参考](https://ryusui-hiro.github.io/document-svg/reference.html#cli)中。
+
+## 开始之前 {#before}
+
+- 已安装 `docsvg`，并且它在你的 `PATH` 中：`docsvg --version` 会打印其版本。参见[安装](installation.md#cli)。
+- 每次转换都用一个新的或空的文件夹存放输出。
 
 ## 转换文件 {#convert}
 
@@ -124,3 +131,27 @@ cat input.svg | docsvg transform - --output - --minify > out.svg
 | `unsupported input` | 无法识别该格式。检查扩展名，或运行 `docsvg formats <extension>`。 |
 | `safety limit exceeded` | 文件超过了某个上限。消息会指出是哪个上限；只有在信任该文件时才调高它。 |
 | `I/O error` | 输入不存在，或无法写入该文件夹。 |
+
+## 注意事项 {#pitfalls}
+
+> [!WARNING]
+> **输出文件夹必须是新的或空的。** docsvg 从不覆盖或删除文件：如果文件夹中有任何内容，命令会在写入之前停止，并显示 `invalid input: output directory must be empty`。
+
+> [!WARNING]
+> **每次运行只有一个输入。** 要转换多个文件，请循环处理，每个文件使用一个输出文件夹，如[转换大量文件](#batch)所示。
+
+> [!WARNING]
+> **调高安全上限不是解决办法。** `--max-input-mib`、`--max-entry-mib` 和 `--max-xml-events` 用于拦下超大或恶意的文件。对不可信的上传文件请调低它们，只有对你信任的文件才调高其中某一项。
+
+> [!WARNING]
+> **`--outline-embedded-pdf-text` 会把文本变成形状。** 页面看起来与 PDF 完全一致，但其中的文本无法再被选中。请确认字体许可允许这样做。
+
+> [!WARNING]
+> **`reverse` 不会重建 Office 文档。** 在 PowerPoint、Word 和 Excel 输出中，每一页都是一张矢量图片；原来的版式、段落和公式不会被重建。参见[把 SVG 写回其他格式](#reverse)。
+
+## 相关页面 {#related}
+
+- [参考：命令行](https://ryusui-hiro.github.io/document-svg/reference.html#cli): 每个选项及其默认值。
+- [阅读转换报告](reports.md): `conversion.json` 和 `--json` 包含什么。
+- [CI 与 GitHub Actions](ci.md): 在工作流中运行 docsvg，并预览改动的文档。
+- [图像转 SVG](images.md): 用于图片和扫描件的描摹选项。

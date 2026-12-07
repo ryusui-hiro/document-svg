@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>CI と GitHub Actions — document-svg</title>
-<meta name="description" content="リポジトリにある文書はレビューしにくいものです。pricing.pptx を変更したプルリクエストには「binary file changed」としか表示されません。document-svg はそうした変更を、レビュー担当者が目で見られるページに変えます。また、どの CI ジョブにも信頼できる docsvg コマンドを用意します。このガイドでは両方を説明します。" />
+<meta name="description" content="document-svg は、プルリクエストで変更された文書をレビュー担当者が目で見られるページに変え、どの CI ジョブにも信頼できる docsvg コマンドを用意します。" />
 <link rel="canonical" href="https://ryusui-hiro.github.io/document-svg/ja/guide-ci.html" />
 <link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/guide-ci.html" />
 <link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/guide-ci.html" />
@@ -13,7 +13,7 @@
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="document-svg" />
 <meta property="og:title" content="CI と GitHub Actions — document-svg" />
-<meta property="og:description" content="リポジトリにある文書はレビューしにくいものです。pricing.pptx を変更したプルリクエストには「binary file changed」としか表示されません。document-svg はそうした変更を、レビュー担当者が目で見られるページに変えます。また、どの CI ジョブにも信頼できる docsvg コマンドを用意します。このガイドでは両方を説明します。" />
+<meta property="og:description" content="document-svg は、プルリクエストで変更された文書をレビュー担当者が目で見られるページに変え、どの CI ジョブにも信頼できる docsvg コマンドを用意します。" />
 <meta property="og:url" content="https://ryusui-hiro.github.io/document-svg/ja/guide-ci.html" />
 <meta property="og:locale" content="ja_JP" />
 <meta property="og:image" content="https://ryusui-hiro.github.io/document-svg/assets/og.png" />
@@ -37,77 +37,87 @@
 <div class="langswitch" role="group" aria-label="Language"><a href="../guide-ci.html" hreflang="en" lang="en" data-lang="en">EN</a><a href="../ja/guide-ci.html" hreflang="ja" lang="ja" data-lang="ja" aria-current="true">日本語</a><a href="../zh/guide-ci.html" hreflang="zh-Hans" lang="zh-Hans" data-lang="zh">中文</a></div>
 </div>
 </header>
-<main id="main" class="wrap page-grid"><details class="sidenav guide-nav" open><summary>このページの目次</summary><nav aria-label="このページの目次"><p class="guide-group">はじめに</p><ol><li><a href="docs.html">document-svg ドキュメント</a></li><li><a href="capabilities.html">機能の一覧</a></li><li><a href="installation.html">インストール</a></li><li><a href="quickstart.html">クイックスタート</a></li></ol><p class="guide-group">使い方ガイド</p><ol><li><a href="guide-cli.html">コマンドライン</a></li><li><a href="guide-python.html">Python</a></li><li><a href="guide-node.html">Node.js</a></li><li><a href="guide-rust.html">Rust</a></li><li><a href="guide-web.html">Web ページにページを表示する</a></li><li><a href="guide-images.html">画像を SVG に</a></li><li><a href="guide-ai.html">AI プロンプト向けの SVG</a></li><li><a href="guide-ci.html" aria-current="page">CI と GitHub Actions</a><ol><li><a href="#setup" data-target="setup">ワークフローに docsvg をインストールする</a></li><li><a href="#preview" data-target="preview">プルリクエストで変更された文書をプレビューする</a></li><li><a href="#sync" data-target="sync">図をソースと同期させる</a></li><li><a href="#gate" data-target="gate">近似があればビルドを失敗させる</a></li><li><a href="#copilot" data-target="copilot">GitHub Copilot coding agent</a></li><li><a href="#other" data-target="other">ほかの CI システム</a></li></ol></li></ol><p class="guide-group">ファイル別ガイド</p><ol><li><a href="guide-office.html">PDF と Office 文書</a></li><li><a href="guide-diagrams.html">ダイアグラム</a></li><li><a href="guide-cad.html">CAD、PCB、3D</a></li></ol><p class="guide-group">しくみ</p><ol><li><a href="concepts.html">document-svg の仕組み</a></li><li><a href="reports.html">変換レポートの読み方</a></li><li><a href="faq.html">よくある質問</a></li></ol><p class="guide-group">開発に参加する</p><ol><li><a href="internals.html">document-svg の内部</a></li></ol><p class="guide-group">リファレンス</p><ol><li><a href="reference.html">開発者リファレンス</a></li><li><a href="formats.html">対応形式</a></li><li><a href="safety.html">安全性と限界</a></li><li><a href="ai.html">AIエージェント向け</a></li></ol></nav></details><article class="page-body guide"><h1>CI と GitHub Actions</h1><p>リポジトリにある文書はレビューしにくいものです。<code>pricing.pptx</code> を変更したプルリクエストには「binary file changed」としか表示されません。document-svg はそうした変更を、レビュー担当者が目で見られるページに変えます。また、どの CI ジョブにも信頼できる <code>docsvg</code> コマンドを用意します。このガイドでは両方を説明します。</p>
+<main id="main" class="wrap page-grid guide-grid"><details class="sidenav guide-nav" open><summary>ドキュメント</summary><nav aria-label="ドキュメント"><p class="guide-group">はじめに</p><ol><li><a href="docs.html">document-svg ドキュメント</a></li><li><a href="capabilities.html">機能の一覧</a></li><li><a href="installation.html">インストール</a></li><li><a href="quickstart.html">クイックスタート</a></li></ol><p class="guide-group">使い方ガイド</p><ol><li><a href="guide-cli.html">コマンドライン</a></li><li><a href="guide-python.html">Python</a></li><li><a href="guide-node.html">Node.js</a></li><li><a href="guide-rust.html">Rust</a></li><li><a href="guide-web.html">Web ページにページを表示する</a></li><li><a href="guide-images.html">画像を SVG に</a></li><li><a href="guide-ai.html">AI プロンプト向けの SVG</a></li><li><a href="guide-ci.html" aria-current="page">CI と GitHub Actions</a></li></ol><p class="guide-group">ファイル別ガイド</p><ol><li><a href="guide-office.html">PDF と Office 文書</a></li><li><a href="guide-diagrams.html">ダイアグラム</a></li><li><a href="guide-cad.html">CAD、PCB、3D</a></li></ol><p class="guide-group">しくみ</p><ol><li><a href="concepts.html">document-svg の仕組み</a></li><li><a href="reports.html">変換レポートの読み方</a></li><li><a href="faq.html">よくある質問</a></li></ol><p class="guide-group">開発に参加する</p><ol><li><a href="internals.html">document-svg の内部</a></li></ol><p class="guide-group">リファレンス</p><ol><li><a href="reference.html">開発者リファレンス</a></li><li><a href="formats.html">対応形式</a></li><li><a href="safety.html">安全性と限界</a></li><li><a href="ai.html">AIエージェント向け</a></li></ol></nav></details><aside class="page-toc"><details open><summary>このページの内容</summary><nav aria-label="このページの内容"><ol><li class="toc-h2"><a href="#before" data-target="before">始める前に</a></li><li class="toc-h2"><a href="#setup" data-target="setup">ワークフローに docsvg をインストールする</a></li><li class="toc-h2"><a href="#preview" data-target="preview">プルリクエストで変更された文書をプレビューする</a></li><li class="toc-h2"><a href="#sync" data-target="sync">図をソースと同期させる</a></li><li class="toc-h2"><a href="#gate" data-target="gate">近似があればビルドを失敗させる</a></li><li class="toc-h2"><a href="#copilot" data-target="copilot">GitHub Copilot coding agent</a></li><li class="toc-h2"><a href="#other" data-target="other">ほかの CI システム</a></li><li class="toc-h2"><a href="#pitfalls" data-target="pitfalls">つまずきやすい点</a></li><li class="toc-h2"><a href="#related" data-target="related">関連ページ</a></li></ol></nav></details></aside><article class="page-body guide"><h1>CI と GitHub Actions</h1><p class="lead">document-svg は、プルリクエストで変更された文書をレビュー担当者が目で見られるページに変え、どの CI ジョブにも信頼できる <code>docsvg</code> コマンドを用意します。</p>
+<p>リポジトリにある文書はレビューしにくいものです。<code>pricing.pptx</code> を変更したプルリクエストには「binary file changed」としか表示されません。このガイドでは両方を説明します。</p>
+<h2 id="before">始める前に</h2>
+<ul class="bullets"><li>Actions を有効にした GitHub リポジトリ、またはシェルを実行できる何らかの CI システム。</li><li>プルリクエストにコメントするには、<code>pull-requests: write</code> の権限を持つワークフロー。</li></ul>
 <h2 id="setup">ワークフローに docsvg をインストールする</h2>
 <p><code>setup-docsvg</code> アクションは、リリース版をダウンロードしてチェックサムを検証し、<code>docsvg</code> を <code>PATH</code> に追加します。Rust のツールチェーンは不要です。</p>
-<div class="code-block"><span class="lang-tag">yaml</span><pre><code>jobs:
-  previews:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ryusui-hiro/document-svg/.github/actions/setup-docsvg@main
-        with:
-          version: latest        # or a release such as 2.1.0
-      - run: docsvg docs/handbook.pdf --output previews/handbook
-      - uses: actions/upload-artifact@v4
-        with:
-          name: previews
-          path: previews</code></pre></div>
+<div class="code-block"><span class="lang-tag">yaml</span><pre><code class="language-yaml"><span class="hl-p">jobs</span>:
+  <span class="hl-p">previews</span>:
+    <span class="hl-p">runs-on</span>: ubuntu-latest
+    <span class="hl-p">steps</span>:
+      - <span class="hl-p">uses</span>: actions/checkout@v4
+      - <span class="hl-p">uses</span>: ryusui-hiro/document-svg/.github/actions/setup-docsvg@main
+        <span class="hl-p">with</span>:
+          <span class="hl-p">version</span>: latest        <span class="hl-c"># or a release such as 2.1.0</span>
+      - <span class="hl-p">run</span>: docsvg docs/handbook.pdf --output previews/handbook
+      - <span class="hl-p">uses</span>: actions/upload-artifact@v4
+        <span class="hl-p">with</span>:
+          <span class="hl-p">name</span>: previews
+          <span class="hl-p">path</span>: previews</code></pre></div>
 <div class="table-scroll"><table class="formats ref-table"><thead><tr><th>入力</th><th>デフォルト</th><th>意味</th></tr></thead><tbody><tr><td><code>version</code></td><td><code>latest</code></td><td>インストールするリリースです。出力が気づかないうちに変わっては困る場合は、固定してください（たとえば <code>2.1.0</code>）。</td></tr><tr><td><code>destination</code></td><td><code>$RUNNER_TEMP/docsvg-bin</code></td><td>実行ファイルを置くフォルダです。</td></tr><tr><td><code>token</code></td><td><code>github.token</code></td><td>リリースのダウンロードに使うトークンです。</td></tr></tbody></table></div>
 <p>アクションの出力は <code>docsvg-path</code> と <code>version</code> です。</p>
-<div class="callout">依存するワークフローでは、ほかのサードパーティのアクションと同じく、<code>@main</code> ではなくコミットでアクションを固定してください。</div>
+<div class="callout callout-tip" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5.75 12.25h4.5M6.5 14.25h3M8 1.75a4.25 4.25 0 0 0-2.5 7.7c.5.4.75.9.75 1.5v.3h3.5v-.3c0-.6.25-1.1.75-1.5A4.25 4.25 0 0 0 8 1.75z"/></svg><span>ヒント</span></p><p>依存するワークフローでは、ほかのサードパーティのアクションと同じく、<code>@main</code> ではなくコミットでアクションを固定してください。</p></div>
 <h2 id="preview">プルリクエストで変更された文書をプレビューする</h2>
 <p>再利用可能な <code>document-preview</code> ワークフローは、プルリクエストで変更された PDF、PowerPoint、Excel、Word、draw.io のファイルを見つけて、それぞれを変換し、まとめのコメントを投稿します。ページは artifact として添付されます。</p>
-<div class="code-block"><span class="lang-tag">yaml</span><pre><code># .github/workflows/document-preview.yml in your repository
-name: Document preview
-on:
-  pull_request:
-    paths: [&#x27;**.pdf&#x27;, &#x27;**.pptx&#x27;, &#x27;**.xlsx&#x27;, &#x27;**.docx&#x27;, &#x27;**.drawio&#x27;]
+<div class="code-block"><span class="lang-tag">yaml</span><pre><code class="language-yaml"><span class="hl-c"># .github/workflows/document-preview.yml in your repository</span>
+<span class="hl-p">name</span>: Document preview
+<span class="hl-p">on</span>:
+  <span class="hl-p">pull_request</span>:
+    <span class="hl-p">paths</span>: [<span class="hl-s">&#x27;**.pdf&#x27;</span>, <span class="hl-s">&#x27;**.pptx&#x27;</span>, <span class="hl-s">&#x27;**.xlsx&#x27;</span>, <span class="hl-s">&#x27;**.docx&#x27;</span>, <span class="hl-s">&#x27;**.drawio&#x27;</span>]
 
-jobs:
-  preview:
-    uses: ryusui-hiro/document-svg/.github/workflows/document-preview.yml@main
-    permissions:
-      contents: read
-      pull-requests: write
-    with:
-      max-documents: 20
-      comment: true</code></pre></div>
+<span class="hl-p">jobs</span>:
+  <span class="hl-p">preview</span>:
+    <span class="hl-p">uses</span>: ryusui-hiro/document-svg/.github/workflows/document-preview.yml@main
+    <span class="hl-p">permissions</span>:
+      <span class="hl-p">contents</span>: read
+      <span class="hl-p">pull-requests</span>: write
+    <span class="hl-p">with</span>:
+      <span class="hl-p">max-documents</span>: <span class="hl-n">20</span>
+      <span class="hl-p">comment</span>: <span class="hl-n">true</span></code></pre></div>
 <div class="table-scroll"><table class="formats ref-table"><thead><tr><th>入力</th><th>デフォルト</th><th>意味</th></tr></thead><tbody><tr><td><code>docsvg-version</code></td><td><code>latest</code></td><td>インストールするリリースです。</td></tr><tr><td><code>max-documents</code></td><td><code>20</code></td><td>1 回の実行で変換する、変更された文書の最大数です。</td></tr><tr><td><code>comment</code></td><td><code>true</code></td><td>レポートをプルリクエストのコメントとして投稿します。</td></tr></tbody></table></div>
 <p>代わりに自分でステップを組む場合は、<code>setup-docsvg</code> のあとに <code>document-preview</code> アクションを使います。入力は <code>base</code>（必須。ベースのリビジョン）、<code>head</code>（デフォルト <code>HEAD</code>）、<code>output</code>（デフォルト <code>document-svg-preview</code>）、<code>summary</code>（デフォルト <code>preview-report.md</code>）、<code>max-documents</code> です。出力は <code>report</code> と <code>document-count</code> です。</p>
 <h2 id="sync">図をソースと同期させる</h2>
 <p>リポジトリで図をコード（Mermaid、Graphviz DOT、D2、PlantUML、draw.io）として管理している場合、CI で SVG を描き直し、誰かが描き直し忘れていたら失敗させられます。</p>
-<div class="code-block"><span class="lang-tag">yaml</span><pre><code>      - uses: ryusui-hiro/document-svg/.github/actions/setup-docsvg@main
-      - name: Redraw diagrams
-        run: |
+<div class="code-block"><span class="lang-tag">yaml</span><pre><code class="language-yaml">      - <span class="hl-p">uses</span>: ryusui-hiro/document-svg/.github/actions/setup-docsvg@main
+      - <span class="hl-p">name</span>: Redraw diagrams
+        <span class="hl-p">run</span>: |
           for f in docs/diagrams/*.{mmd,dot,d2,drawio}; do
-            [ -e &quot;$f&quot; ] || continue
-            name=$(basename &quot;${f%.*}&quot;)
-            rm -rf &quot;/tmp/$name&quot;
-            docsvg &quot;$f&quot; --output &quot;/tmp/$name&quot; --no-metadata
-            cp &quot;/tmp/$name/page-0001.svg&quot; &quot;docs/diagrams/$name.svg&quot;
+            [ -e <span class="hl-s">&quot;$f&quot;</span> ] || continue
+            name=$(basename <span class="hl-s">&quot;${f%.*}&quot;</span>)
+            rm -rf <span class="hl-s">&quot;/tmp/$name&quot;</span>
+            docsvg <span class="hl-s">&quot;$f&quot;</span> --output <span class="hl-s">&quot;/tmp/$name&quot;</span> --no-metadata
+            cp <span class="hl-s">&quot;/tmp/$name/page-0001.svg&quot;</span> <span class="hl-s">&quot;docs/diagrams/$name.svg&quot;</span>
           done
-      - name: Fail if a diagram is out of date
-        run: git diff --exit-code -- docs/diagrams</code></pre></div>
+      - <span class="hl-p">name</span>: Fail if a diagram is out of date
+        <span class="hl-p">run</span>: git diff --exit-code -- docs/diagrams</code></pre></div>
 <p><code>--no-metadata</code> を付けると、ソースのパスと変換器のバージョンが SVG に入らないので、図が変わったときだけ出力が変わります。</p>
 <h2 id="gate">近似があればビルドを失敗させる</h2>
 <p><code>conversion.json</code> には、正確に描画できなかったものが記録されています。人が確認すべき文書があれば、ジョブを止められます。</p>
-<div class="code-block"><span class="lang-tag">bash</span><pre><code>docsvg release-notes.docx --output out/notes
-jq -e &#x27;[.warnings[], .pages[].warnings[]] | length == 0&#x27; out/notes/conversion.json \
-  || { echo &quot;::warning::release-notes.docx has approximated content&quot;; exit 1; }</code></pre></div>
+<div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">docsvg</span> release-notes.docx <span class="hl-o">--output</span> out/notes
+<span class="hl-f">jq</span> <span class="hl-o">-e</span> <span class="hl-s">&#x27;[.warnings[], .pages[].warnings[]] | length == 0&#x27;</span> out/notes/conversion.json \
+  || { echo <span class="hl-s">&quot;::warning::release-notes.docx has approximated content&quot;</span>;<span class="hl-f"> exit</span> 1; }</code></pre></div>
 <h2 id="copilot">GitHub Copilot coding agent</h2>
 <p>Copilot の coding agent は、<code>copilot-setup-steps.yml</code> ワークフローで環境を準備します。ここにセットアップのアクションを追加すると、エージェントが作業中に <code>docsvg</code> を実行できます。</p>
-<div class="code-block"><span class="lang-tag">yaml</span><pre><code># .github/workflows/copilot-setup-steps.yml
-name: Copilot setup steps
-on: workflow_dispatch
-jobs:
-  copilot-setup-steps:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ryusui-hiro/document-svg/.github/actions/setup-docsvg@main</code></pre></div>
+<div class="code-block"><span class="lang-tag">yaml</span><pre><code class="language-yaml"><span class="hl-c"># .github/workflows/copilot-setup-steps.yml</span>
+<span class="hl-p">name</span>: Copilot setup steps
+<span class="hl-p">on</span>: workflow_dispatch
+<span class="hl-p">jobs</span>:
+  <span class="hl-p">copilot-setup-steps</span>:
+    <span class="hl-p">runs-on</span>: ubuntu-latest
+    <span class="hl-p">steps</span>:
+      - <span class="hl-p">uses</span>: actions/checkout@v4
+      - <span class="hl-p">uses</span>: ryusui-hiro/document-svg/.github/actions/setup-docsvg@main</code></pre></div>
 <h2 id="other">ほかの CI システム</h2>
-<p>シェルが動く環境ならどこでも、<a href="installation.html#cli-release">インストール</a>と同じように、ランナー向けのリリース版をダウンロードし、<code>SHA256SUMS</code> で検証して展開します。Python や Node.js のパイプラインでは、<code>pip install document-svg</code> または <code>npm install document-svg</code> だけで足ります。どちらも変換器を含み、実行時にネットワークを必要としません。</p><nav class="guide-pager" aria-label="前へ / 次へ"><a class="pager-prev plain" href="guide-ai.html"><span>前へ</span><b>AI プロンプト向けの SVG</b></a><a class="pager-next plain" href="guide-office.html"><span>次へ</span><b>PDF と Office 文書</b></a></nav><p class="guide-edit"><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/guide/ja/ci.md" rel="noopener">このページを GitHub で直す</a></p></article></main>
+<p>シェルが動く環境ならどこでも、<a href="installation.html#cli-release">インストール</a>と同じように、ランナー向けのリリース版をダウンロードし、<code>SHA256SUMS</code> で検証して展開します。Python や Node.js のパイプラインでは、<code>pip install document-svg</code> または <code>npm install document-svg</code> だけで足ります。どちらも変換器を含み、実行時にネットワークを必要としません。</p>
+<h2 id="pitfalls">つまずきやすい点</h2>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>注意</span></p><p><b><code>latest</code> は知らないうちに変わる。</b> 出力が気づかないうちに変わっては困る場合は、<code>version</code> を <code>2.1.0</code> のようなリリースに固定し、アクションもコミットで固定してください。</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>注意</span></p><p><b>コミットする SVG には <code>--no-metadata</code> が必要。</b> 付けないと、ソースのパスと変換器のバージョンが各 SVG に保存されるので、バージョンが変わっただけで図が変わります。<a href="#sync">図をソースと同期させる</a>を見てください。</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>注意</span></p><p><b>コメントには権限が必要。</b> <code>document-preview</code> ワークフローは、<code>pull-requests: write</code> があるときだけレポートを投稿します。</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>注意</span></p><p><b>大きなプルリクエストには上限がある。</b> <code>max-documents</code>（デフォルト 20）は、1 回の実行で変換する、変更された文書の数を制限します。</p></div>
+<h2 id="related">関連ページ</h2>
+<ul class="bullets"><li><a href="installation.html#cli-release">インストール</a><span class="link-sep">: </span><span class="link-desc">どの CI システムでも、リリース版をダウンロードして検証します。</span></li><li><a href="reports.html#acting">変換レポートの読み方</a><span class="link-sep">: </span><span class="link-desc">人が確認すべきページをスクリプトで判断します。</span></li><li><a href="guide-diagrams.html#docs">ダイアグラム</a><span class="link-sep">: </span><span class="link-desc">図のソースを残し、SVG を公開します。</span></li><li><a href="guide-cli.html">コマンドライン</a><span class="link-sep">: </span><span class="link-desc">ジョブで実行できるすべてのコマンド。</span></li></ul><nav class="guide-pager" aria-label="前へ / 次へ"><a class="pager-prev plain" href="guide-ai.html" rel="prev"><span>← 前へ</span><b>AI プロンプト向けの SVG</b></a><a class="pager-next plain" href="guide-office.html" rel="next"><span>次へ →</span><b>PDF と Office 文書</b></a></nav><p class="guide-edit"><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/guide/ja/ci.md" rel="noopener">このページを GitHub で直す</a></p></article></main>
 <footer id="site-footer" class="wrap">
 <div class="footer-links"><a href="https://github.com/ryusui-hiro/document-svg" rel="noopener">リポジトリ</a><a href="https://github.com/ryusui-hiro/document-svg/releases" rel="noopener">リリース</a><a href="https://github.com/ryusui-hiro/document-svg/tree/main/docs" rel="noopener">ドキュメント</a><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/SUPPORT.md" rel="noopener">対応機能と制限</a><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/ARCHITECTURE.md" rel="noopener">内部構成</a></div>
 <p>無料のオープンソースです（MIT または Apache-2.0）。手元のマシンで動き、アップロードも通信も、利用状況の送信もしません。</p>

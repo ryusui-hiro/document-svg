@@ -1,6 +1,8 @@
 # Frequently asked questions
 
-Short answers to the questions people ask first. Each one links to the guide that explains it in full.
+Short answers to the questions people ask first.
+
+Each one links to the guide that explains it in full.
 
 ## Does it need the internet or upload my files? {#offline}
 
@@ -57,3 +59,10 @@ Run `docsvg --version`. From Python or Node.js, read the `version` field of any 
 ## Where do I report a problem? {#report}
 
 Open an issue on [GitHub](https://github.com/ryusui-hiro/document-svg/issues). Attach the file if you can share it, or the `conversion.json` report and a description if you cannot. Report security problems privately, as the [security policy](../../../SECURITY.md) describes.
+
+## Related pages {#related}
+
+- [Installation](installation.md#troubleshooting): What to do when an install fails.
+- [How document-svg works](concepts.md): Fidelity, warnings and the safety model.
+- [Safety and limits](https://ryusui-hiro.github.io/document-svg/safety.html): The threat model and the default limits.
+- [Support](../../../docs/SUPPORT.md): Where to ask and how to report a problem.

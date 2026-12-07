@@ -1,12 +1,20 @@
 # Rust
 
-The `document-svg` crate is the converter itself; the command, the Python package and the npm package are thin layers over it. Use the crate when you want conversion inside a Rust program, without spawning a process.
+The `document-svg` crate is the converter itself, for conversion inside a Rust program without spawning a process.
+
+The command, the Python package and the npm package are thin layers over it. The full API documentation is on [docs.rs](https://docs.rs/document-svg).
+
+## Before you begin {#before}
+
+- Rust 1.89 or newer (stable).
+- The crate in your `Cargo.toml`:
 
 ```bash
 cargo add document-svg
 ```
 
-The public API is the crate root (the functions below, their option and report types, and `Error`) plus the `ir`, `svg`, `svgz` and `vectorize` modules. Other modules hold the format readers and can change between releases. The full API documentation is on [docs.rs](https://docs.rs/document-svg).
+> [!IMPORTANT]
+> The public API is the crate root (the functions below, their option and report types, and `Error`) plus the `ir`, `svg`, `svgz` and `vectorize` modules. Other modules hold the format readers and can change between releases.
 
 ## Convert a file to a folder {#convert-path}
 
@@ -157,3 +165,24 @@ match convert_path(input, output, &options) {
 ## Building for WebAssembly {#wasm}
 
 `convert_bytes` compiles for `wasm32-unknown-unknown`; the repository's browser viewer in `bindings/wasm` is built that way. PDF page parallelism (`jobs`) has no effect there.
+
+## Pitfalls {#pitfalls}
+
+> [!WARNING]
+> **Use only the public API.** Modules other than the crate root, `ir`, `svg`, `svgz` and `vectorize` can change in any release.
+
+> [!WARNING]
+> **`cargo add` does not install the command.** The `docsvg` program is built by `cargo install document-svg --locked`; adding the crate only adds the library.
+
+> [!WARNING]
+> **The output folder must be new or empty.** `convert_path` returns `Error::InvalidInput` before it writes anything into a folder that has files in it.
+
+> [!WARNING]
+> **`jobs` does nothing in WebAssembly.** PDF page parallelism has no effect on `wasm32-unknown-unknown`. See [Building for WebAssembly](#wasm).
+
+## Related pages {#related}
+
+- [docs.rs](https://docs.rs/document-svg): The full API documentation.
+- [Reference: Rust](https://ryusui-hiro.github.io/document-svg/reference.html#rust): Functions, options and errors on one page.
+- [Images to SVG](images.md): Thresholds, tiles and the accuracy measure of the tracer.
+- [Inside document-svg](internals.md): The page model and how a reader is written.

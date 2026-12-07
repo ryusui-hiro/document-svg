@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>CAD、PCB 与 3D — document-svg</title>
-<meta name="description" content="图纸和模型通常需要用创建它们的软件才能查看。docsvg 把它们的一个视图绘制为 SVG，因此审阅者、客户或网页无需那些软件就能看到零件、平面图或电路板。本指南介绍每种文件会变成什么，以及哪些内容会被省略。" />
+<meta name="description" content="docsvg 把 CAD 图纸、3D 模型、电路板和加工文件绘制为 SVG，因此任何人无需创建它们的软件即可查看。" />
 <link rel="canonical" href="https://ryusui-hiro.github.io/document-svg/zh/guide-cad.html" />
 <link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/guide-cad.html" />
 <link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/guide-cad.html" />
@@ -13,7 +13,7 @@
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="document-svg" />
 <meta property="og:title" content="CAD、PCB 与 3D — document-svg" />
-<meta property="og:description" content="图纸和模型通常需要用创建它们的软件才能查看。docsvg 把它们的一个视图绘制为 SVG，因此审阅者、客户或网页无需那些软件就能看到零件、平面图或电路板。本指南介绍每种文件会变成什么，以及哪些内容会被省略。" />
+<meta property="og:description" content="docsvg 把 CAD 图纸、3D 模型、电路板和加工文件绘制为 SVG，因此任何人无需创建它们的软件即可查看。" />
 <meta property="og:url" content="https://ryusui-hiro.github.io/document-svg/zh/guide-cad.html" />
 <meta property="og:locale" content="zh_CN" />
 <meta property="og:image" content="https://ryusui-hiro.github.io/document-svg/assets/og.png" />
@@ -37,40 +37,50 @@
 <div class="langswitch" role="group" aria-label="Language"><a href="../guide-cad.html" hreflang="en" lang="en" data-lang="en">EN</a><a href="../ja/guide-cad.html" hreflang="ja" lang="ja" data-lang="ja">日本語</a><a href="../zh/guide-cad.html" hreflang="zh-Hans" lang="zh-Hans" data-lang="zh" aria-current="true">中文</a></div>
 </div>
 </header>
-<main id="main" class="wrap page-grid"><details class="sidenav guide-nav" open><summary>本页目录</summary><nav aria-label="本页目录"><p class="guide-group">入门</p><ol><li><a href="docs.html">document-svg 文档</a></li><li><a href="capabilities.html">功能一览</a></li><li><a href="installation.html">安装</a></li><li><a href="quickstart.html">快速入门</a></li></ol><p class="guide-group">使用指南</p><ol><li><a href="guide-cli.html">命令行</a></li><li><a href="guide-python.html">Python</a></li><li><a href="guide-node.html">Node.js</a></li><li><a href="guide-rust.html">Rust</a></li><li><a href="guide-web.html">在网页中显示页面</a></li><li><a href="guide-images.html">图像转 SVG</a></li><li><a href="guide-ai.html">用于 AI 提示词的 SVG</a></li><li><a href="guide-ci.html">CI 与 GitHub Actions</a></li></ol><p class="guide-group">按文件类型</p><ol><li><a href="guide-office.html">PDF 与 Office 文档</a></li><li><a href="guide-diagrams.html">图表</a></li><li><a href="guide-cad.html" aria-current="page">CAD、PCB 与 3D</a><ol><li><a href="#mapping" data-target="mapping">每种文件会变成什么</a></li><li><a href="#dxf" data-target="dxf">DXF 和 DWG</a></li><li><a href="#step" data-target="step">STEP 和 IGES</a></li><li><a href="#ifc" data-target="ifc">IFC</a></li><li><a href="#meshes" data-target="meshes">网格</a></li><li><a href="#pcb" data-target="pcb">电路板和加工</a></li><li><a href="#units" data-target="units">单位与比例</a></li><li><a href="#safety" data-target="safety">从不做的事</a></li></ol></li></ol><p class="guide-group">原理</p><ol><li><a href="concepts.html">document-svg 的工作原理</a></li><li><a href="reports.html">阅读转换报告</a></li><li><a href="faq.html">常见问题</a></li></ol><p class="guide-group">参与开发</p><ol><li><a href="internals.html">document-svg 内部结构</a></li></ol><p class="guide-group">参考</p><ol><li><a href="reference.html">开发者参考</a></li><li><a href="formats.html">支持格式</a></li><li><a href="safety.html">安全与局限</a></li><li><a href="ai.html">面向 AI 智能体</a></li></ol></nav></details><article class="page-body guide"><h1>CAD、PCB 与 3D</h1><p>图纸和模型通常需要用创建它们的软件才能查看。docsvg 把它们的一个视图绘制为 SVG，因此审阅者、客户或网页无需那些软件就能看到零件、平面图或电路板。本指南介绍每种文件会变成什么，以及哪些内容会被省略。</p>
+<main id="main" class="wrap page-grid guide-grid"><details class="sidenav guide-nav" open><summary>文档</summary><nav aria-label="文档"><p class="guide-group">入门</p><ol><li><a href="docs.html">document-svg 文档</a></li><li><a href="capabilities.html">功能一览</a></li><li><a href="installation.html">安装</a></li><li><a href="quickstart.html">快速入门</a></li></ol><p class="guide-group">使用指南</p><ol><li><a href="guide-cli.html">命令行</a></li><li><a href="guide-python.html">Python</a></li><li><a href="guide-node.html">Node.js</a></li><li><a href="guide-rust.html">Rust</a></li><li><a href="guide-web.html">在网页中显示页面</a></li><li><a href="guide-images.html">图像转 SVG</a></li><li><a href="guide-ai.html">用于 AI 提示词的 SVG</a></li><li><a href="guide-ci.html">CI 与 GitHub Actions</a></li></ol><p class="guide-group">按文件类型</p><ol><li><a href="guide-office.html">PDF 与 Office 文档</a></li><li><a href="guide-diagrams.html">图表</a></li><li><a href="guide-cad.html" aria-current="page">CAD、PCB 与 3D</a></li></ol><p class="guide-group">原理</p><ol><li><a href="concepts.html">document-svg 的工作原理</a></li><li><a href="reports.html">阅读转换报告</a></li><li><a href="faq.html">常见问题</a></li></ol><p class="guide-group">参与开发</p><ol><li><a href="internals.html">document-svg 内部结构</a></li></ol><p class="guide-group">参考</p><ol><li><a href="reference.html">开发者参考</a></li><li><a href="formats.html">支持格式</a></li><li><a href="safety.html">安全与局限</a></li><li><a href="ai.html">面向 AI 智能体</a></li></ol></nav></details><aside class="page-toc"><details open><summary>本页内容</summary><nav aria-label="本页内容"><ol><li class="toc-h2"><a href="#before" data-target="before">开始之前</a></li><li class="toc-h2"><a href="#mapping" data-target="mapping">每种文件会变成什么</a></li><li class="toc-h2"><a href="#dxf" data-target="dxf">DXF 和 DWG</a></li><li class="toc-h2"><a href="#step" data-target="step">STEP 和 IGES</a></li><li class="toc-h2"><a href="#ifc" data-target="ifc">IFC</a></li><li class="toc-h2"><a href="#meshes" data-target="meshes">网格</a></li><li class="toc-h2"><a href="#pcb" data-target="pcb">电路板和加工</a></li><li class="toc-h2"><a href="#units" data-target="units">单位与比例</a></li><li class="toc-h2"><a href="#safety" data-target="safety">从不做的事</a></li><li class="toc-h2"><a href="#pitfalls" data-target="pitfalls">注意事项</a></li><li class="toc-h2"><a href="#related" data-target="related">相关页面</a></li></ol></nav></details></aside><article class="page-body guide"><h1>CAD、PCB 与 3D</h1><p class="lead">docsvg 把 CAD 图纸、3D 模型、电路板和加工文件绘制为 SVG，因此任何人无需创建它们的软件即可查看。</p>
+<p>图纸和模型通常需要那些软件才能查看；有了 SVG 视图，审阅者、客户或网页就能看到零件、平面图或电路板。本指南介绍每种文件会变成什么，以及哪些内容会被省略。</p>
 <p><img src="../assets/samples/dxf/page-0001.svg" alt="示例 DXF 平面图，已转换为 SVG，每个图层保留各自的颜色" loading="lazy" /></p>
+<h2 id="before">开始之前</h2>
+<ul class="bullets"><li>已安装 docsvg 或其中一个包。参见<a href="installation.html">安装</a>。</li><li>运行示例需要仓库的检出目录，其中包含 <code>samples/source/</code> 中的文件。</li></ul>
 <h2 id="mapping">每种文件会变成什么</h2>
 <div class="table-scroll"><table class="formats ref-table"><thead><tr><th>输入</th><th>扩展名</th><th>视图</th><th>从 SVG 转回</th></tr></thead><tbody><tr><td>2D 图纸</td><td><code>.dxf</code>（ASCII 和二进制）、<code>.dwg</code></td><td>按坐标绘制的图纸，每个图层一个组</td><td><code>.dxf</code>（AutoCAD R12）</td></tr><tr><td>实体和曲面模型</td><td><code>.step</code>、<code>.stp</code>、<code>.iges</code>、<code>.igs</code></td><td>边和曲线的等轴测线框图</td><td><code>.step</code>、<code>.iges</code></td></tr><tr><td>建筑（BIM）</td><td><code>.ifc</code>、<code>.ifcxml</code>、<code>.ifczip</code></td><td>建筑构件的着色等轴测视图</td><td>否</td></tr><tr><td>网格和 3D 打印</td><td><code>.stl</code>、<code>.obj</code>、<code>.ply</code>、<code>.3mf</code>、<code>.off</code>、<code>.gltf</code></td><td>着色等轴测视图</td><td><code>.stl</code>、<code>.obj</code>、<code>.ply</code>、<code>.3mf</code>（拉伸）</td></tr><tr><td>印制电路板</td><td><code>.gbr</code> 及 Gerber 各层扩展名、<code>.drl</code>、<code>.kicad_pcb</code></td><td>从上方看的铜箔、焊盘、钻孔和外形</td><td>Gerber、Excellon</td></tr><tr><td>加工</td><td><code>.gcode</code>、<code>.nc</code>、<code>.plt</code>（HP-GL）</td><td>刀具路径和笔的移动</td><td>G-code、HP-GL</td></tr><tr><td>仿真网格</td><td><code>.vtk</code>、<code>.msh</code>、<code>.su2</code>、<code>.inp</code>、<code>.bdf</code> 等</td><td>网格轮廓；部分格式会按文件中的某个值着色</td><td><code>.vtk</code>、<code>.msh</code></td></tr><tr><td>点云</td><td><code>.e57</code>、<code>.las</code>、<code>.pcd</code>、<code>.pts</code>、<code>.xyz</code></td><td>等轴测视图中的点</td><td>否</td></tr></tbody></table></div>
 <p>可以用示例文件试一试：</p>
-<div class="code-block"><span class="lang-tag">bash</span><pre><code>docsvg samples/source/sample.dxf --output out/plan
-docsvg samples/source/sample.step --output out/part
-docsvg samples/source/sample.ifc --output out/building
-docsvg samples/source/sample.gbr --output out/board</code></pre></div>
+<div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">docsvg</span> samples/source/sample.dxf <span class="hl-o">--output</span> out/plan
+<span class="hl-f">docsvg</span> samples/source/sample.step <span class="hl-o">--output</span> out/part
+<span class="hl-f">docsvg</span> samples/source/sample.ifc <span class="hl-o">--output</span> out/building
+<span class="hl-f">docsvg</span> samples/source/sample.gbr <span class="hl-o">--output</span> out/board</code></pre></div>
 <h2 id="dxf">DXF 和 DWG</h2>
 <p>DXF 会被完整读取：直线、圆弧、圆、多段线、样条曲线、填充图案、带对齐方式的文本、块（<code>INSERT</code>）和尺寸标注，使用各自图层的颜色和线型。冻结和隐藏的图层会被省略。</p>
 <p>每个图层都会成为一个独立的 SVG 组，因此网页可以用 CSS 显示或隐藏图层：</p>
-<div class="code-block"><span class="lang-tag">html</span><pre><code>&lt;style&gt;
+<div class="code-block"><span class="lang-tag">html</span><pre><code class="language-html"><span class="hl-t">&lt;style</span><span class="hl-t">&gt;</span>
   .plan #layer-FURNITURE { display: none; }
-&lt;/style&gt;
-&lt;div class=&quot;plan&quot;&gt;&lt;!-- inline the converted SVG here --&gt;&lt;/div&gt;</code></pre></div>
+<span class="hl-t">&lt;/style</span><span class="hl-t">&gt;</span>
+<span class="hl-t">&lt;div</span> <span class="hl-p">class</span>=<span class="hl-s">&quot;plan&quot;</span><span class="hl-t">&gt;</span><span class="hl-c">&lt;!-- inline the converted SVG here --&gt;</span><span class="hl-t">&lt;/div</span><span class="hl-t">&gt;</span></code></pre></div>
 <p>组的 <code>id</code> 是 <code>layer-</code> 加上图层名，<code>data-semantic-role</code> 则是 <code>cad:layer:</code> 加上图层名。</p>
 <p>只有 Release 11/12（<code>AC1009</code>）格式的 DWG 会读取真实的几何图形：直线、圆弧、圆、多段线、实体、文本、块和尺寸标注。其他版本的 DWG 只会得到文件头信息的预览，而不是图纸本身。要查看完整内容，请在 CAD 工具中另存为 DXF。</p>
 <h2 id="step">STEP 和 IGES</h2>
 <p>模型绘制为等轴测线框图：每个面的边，包括圆、椭圆、裁剪曲线、组合曲线和 NURBS。这能清楚地显示零件的形状。它不是着色或消隐渲染，也不显示颜色和材质。</p>
 <h2 id="ifc">IFC</h2>
 <p>IFC 建筑模型绘制为其构件的着色等轴测视图：带有三角化或拉伸几何的墙、楼板和其他构件，放在模型指定的位置。报告会说明哪些内容没有显示：</p>
-<div class="code-block"><span class="lang-tag">text</span><pre><code>IFC materials, object properties, units, georeferencing, and project hierarchy are not displayed; mesh geometry is shaded with a neutral preview style</code></pre></div>
+<div class="code-block"><span class="lang-tag">text</span><pre><code class="language-text">IFC materials, object properties, units, georeferencing, and project hierarchy are not displayed; mesh geometry is shaded with a neutral preview style</code></pre></div>
 <h2 id="meshes">网格</h2>
 <p>STL、OBJ、PLY、3MF 和其他网格以带简单着色的等轴测视图绘制，因此零件的形态一目了然。只有点的 PLY 文件会保留其颜色。</p>
 <p><code>reverse</code> 可以反向转换：把 SVG 轮廓拉伸成可打印的网格，便于把标志或标牌变成 STL：</p>
-<div class="code-block"><span class="lang-tag">bash</span><pre><code>docsvg reverse logo.svg --output logo.stl</code></pre></div>
+<div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">docsvg</span> reverse logo.svg <span class="hl-o">--output</span> logo.stl</code></pre></div>
 <p>报告会显示 <code>SVG vector contours were extruded into a 3D printable STL triangle mesh</code>。</p>
 <h2 id="pcb">电路板和加工</h2>
 <p>Gerber（RS-274X）图层按其光圈和闪光绘制，Excellon 文件绘制为钻孔，KiCad 电路板绘制为走线、焊盘、外形和填充区域。G-code 显示刀具路径，HP-GL 显示笔的移动。这样就能在电路板或加工任务交给制造商或机床之前快速目视检查。</p>
 <h2 id="units">单位与比例</h2>
 <p>图纸会缩放到适合页面的大小。文件中声明的单位不用于确定比例，因此要按 1:1 打印，需要根据原文件计算比例。目标是一个用于查看的视图，而不是可测量的图纸。</p>
 <h2 id="safety">从不做的事</h2>
-<p>CAD 文件可能引用其他文件，也可能带有脚本。docsvg 只读取传给它的那个文件：外部参照、链接的模型、图像、库和宏都不会被打开或运行。大小上限适用于每个文件，以及 <code>.ifczip</code> 或 <code>.3mf</code> 等归档中的每个部分。</p><nav class="guide-pager" aria-label="上一页 / 下一页"><a class="pager-prev plain" href="guide-diagrams.html"><span>上一页</span><b>图表</b></a><a class="pager-next plain" href="concepts.html"><span>下一页</span><b>document-svg 的工作原理</b></a></nav><p class="guide-edit"><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/guide/zh/cad.md" rel="noopener">在 GitHub 上编辑此页</a></p></article></main>
+<p>CAD 文件可能引用其他文件，也可能带有脚本。docsvg 只读取传给它的那个文件：外部参照、链接的模型、图像、库和宏都不会被打开或运行。大小上限适用于每个文件，以及 <code>.ifczip</code> 或 <code>.3mf</code> 等归档中的每个部分。</p>
+<h2 id="pitfalls">注意事项</h2>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>警告</span></p><p><b>是视图，不是可测量的图纸。</b> 图纸会缩放到适合页面的大小，文件中声明的单位不用于确定比例。参见<a href="#units">单位与比例</a>。</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>警告</span></p><p><b>大多数 DWG 文件只显示文件头信息。</b> 只有 Release 11/12（<code>AC1009</code>）格式的 DWG 会读取真实的几何图形。要查看完整内容，请另存为 DXF。</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>警告</span></p><p><b>STEP 和 IGES 是线框图。</b> 会绘制边和曲线；不绘制着色、消隐线、颜色和材质。</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>警告</span></p><p><b>不会打开被引用的文件。</b> 外部参照、链接的模型、图像、库和宏都会被跳过。参见<a href="#safety">从不做的事</a>。</p></div>
+<h2 id="related">相关页面</h2>
+<ul class="bullets"><li><a href="formats.html">支持的格式</a><span class="link-sep">: </span><span class="link-desc">每种 CAD、CAM、3D 和仿真格式及其评级。</span></li><li><a href="guide-cli.html#reverse">命令行</a><span class="link-sep">: </span><span class="link-desc">把 SVG 写回 DXF、STEP、STL 或 G-code。</span></li><li><a href="concepts.html">document-svg 的工作原理</a><span class="link-sep">: </span><span class="link-desc">为什么每种格式都会变成同一类 SVG。</span></li><li><a href="safety.html">安全与上限</a><span class="link-sep">: </span><span class="link-desc">适用于每个文件的大小上限。</span></li></ul><nav class="guide-pager" aria-label="上一页 / 下一页"><a class="pager-prev plain" href="guide-diagrams.html" rel="prev"><span>← 上一页</span><b>图表</b></a><a class="pager-next plain" href="concepts.html" rel="next"><span>下一页 →</span><b>document-svg 的工作原理</b></a></nav><p class="guide-edit"><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/guide/zh/cad.md" rel="noopener">在 GitHub 上编辑此页</a></p></article></main>
 <footer id="site-footer" class="wrap">
 <div class="footer-links"><a href="https://github.com/ryusui-hiro/document-svg" rel="noopener">代码仓库</a><a href="https://github.com/ryusui-hiro/document-svg/releases" rel="noopener">发布版本</a><a href="https://github.com/ryusui-hiro/document-svg/tree/main/docs" rel="noopener">文档</a><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/SUPPORT.md" rel="noopener">支持的功能与限制</a><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/ARCHITECTURE.md" rel="noopener">内部架构</a></div>
 <p>免费开源（MIT 或 Apache-2.0）。在你自己的机器上运行：不上传、不联网、不收集使用数据。</p>

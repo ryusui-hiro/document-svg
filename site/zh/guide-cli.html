@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>命令行 — document-svg</title>
-<meta name="description" content="docsvg 命令每次运行转换一个文件。本指南介绍日常命令、最常用的选项、转换大量文件、把 SVG 写回 Office 及其他格式，以及整理 SVG。所有选项都列在参考中。" />
+<meta name="description" content="docsvg 命令每次运行把一个文件转换为每页一个 SVG 和一份报告。" />
 <link rel="canonical" href="https://ryusui-hiro.github.io/document-svg/zh/guide-cli.html" />
 <link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/guide-cli.html" />
 <link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/guide-cli.html" />
@@ -13,7 +13,7 @@
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="document-svg" />
 <meta property="og:title" content="命令行 — document-svg" />
-<meta property="og:description" content="docsvg 命令每次运行转换一个文件。本指南介绍日常命令、最常用的选项、转换大量文件、把 SVG 写回 Office 及其他格式，以及整理 SVG。所有选项都列在参考中。" />
+<meta property="og:description" content="docsvg 命令每次运行把一个文件转换为每页一个 SVG 和一份报告。" />
 <meta property="og:url" content="https://ryusui-hiro.github.io/document-svg/zh/guide-cli.html" />
 <meta property="og:locale" content="zh_CN" />
 <meta property="og:image" content="https://ryusui-hiro.github.io/document-svg/assets/og.png" />
@@ -37,57 +37,68 @@
 <div class="langswitch" role="group" aria-label="Language"><a href="../guide-cli.html" hreflang="en" lang="en" data-lang="en">EN</a><a href="../ja/guide-cli.html" hreflang="ja" lang="ja" data-lang="ja">日本語</a><a href="../zh/guide-cli.html" hreflang="zh-Hans" lang="zh-Hans" data-lang="zh" aria-current="true">中文</a></div>
 </div>
 </header>
-<main id="main" class="wrap page-grid"><details class="sidenav guide-nav" open><summary>本页目录</summary><nav aria-label="本页目录"><p class="guide-group">入门</p><ol><li><a href="docs.html">document-svg 文档</a></li><li><a href="capabilities.html">功能一览</a></li><li><a href="installation.html">安装</a></li><li><a href="quickstart.html">快速入门</a></li></ol><p class="guide-group">使用指南</p><ol><li><a href="guide-cli.html" aria-current="page">命令行</a><ol><li><a href="#convert" data-target="convert">转换文件</a></li><li><a href="#options" data-target="options">最常用的选项</a></li><li><a href="#json" data-target="json">在脚本中读取结果</a></li><li><a href="#batch" data-target="batch">转换大量文件</a></li><li><a href="#reverse" data-target="reverse">把 SVG 写回其他格式</a></li><li><a href="#transform" data-target="transform">整理、缩小和压缩 SVG</a></li><li><a href="#integrations" data-target="integrations">在其他工具中使用</a></li><li><a href="#errors" data-target="errors">常见错误</a></li></ol></li><li><a href="guide-python.html">Python</a></li><li><a href="guide-node.html">Node.js</a></li><li><a href="guide-rust.html">Rust</a></li><li><a href="guide-web.html">在网页中显示页面</a></li><li><a href="guide-images.html">图像转 SVG</a></li><li><a href="guide-ai.html">用于 AI 提示词的 SVG</a></li><li><a href="guide-ci.html">CI 与 GitHub Actions</a></li></ol><p class="guide-group">按文件类型</p><ol><li><a href="guide-office.html">PDF 与 Office 文档</a></li><li><a href="guide-diagrams.html">图表</a></li><li><a href="guide-cad.html">CAD、PCB 与 3D</a></li></ol><p class="guide-group">原理</p><ol><li><a href="concepts.html">document-svg 的工作原理</a></li><li><a href="reports.html">阅读转换报告</a></li><li><a href="faq.html">常见问题</a></li></ol><p class="guide-group">参与开发</p><ol><li><a href="internals.html">document-svg 内部结构</a></li></ol><p class="guide-group">参考</p><ol><li><a href="reference.html">开发者参考</a></li><li><a href="formats.html">支持格式</a></li><li><a href="safety.html">安全与局限</a></li><li><a href="ai.html">面向 AI 智能体</a></li></ol></nav></details><article class="page-body guide"><h1>命令行</h1><p><code>docsvg</code> 命令每次运行转换一个文件。本指南介绍日常命令、最常用的选项、转换大量文件、把 SVG 写回 Office 及其他格式，以及整理 SVG。所有选项都列在<a href="reference.html#cli">参考</a>中。</p>
+<main id="main" class="wrap page-grid guide-grid"><details class="sidenav guide-nav" open><summary>文档</summary><nav aria-label="文档"><p class="guide-group">入门</p><ol><li><a href="docs.html">document-svg 文档</a></li><li><a href="capabilities.html">功能一览</a></li><li><a href="installation.html">安装</a></li><li><a href="quickstart.html">快速入门</a></li></ol><p class="guide-group">使用指南</p><ol><li><a href="guide-cli.html" aria-current="page">命令行</a></li><li><a href="guide-python.html">Python</a></li><li><a href="guide-node.html">Node.js</a></li><li><a href="guide-rust.html">Rust</a></li><li><a href="guide-web.html">在网页中显示页面</a></li><li><a href="guide-images.html">图像转 SVG</a></li><li><a href="guide-ai.html">用于 AI 提示词的 SVG</a></li><li><a href="guide-ci.html">CI 与 GitHub Actions</a></li></ol><p class="guide-group">按文件类型</p><ol><li><a href="guide-office.html">PDF 与 Office 文档</a></li><li><a href="guide-diagrams.html">图表</a></li><li><a href="guide-cad.html">CAD、PCB 与 3D</a></li></ol><p class="guide-group">原理</p><ol><li><a href="concepts.html">document-svg 的工作原理</a></li><li><a href="reports.html">阅读转换报告</a></li><li><a href="faq.html">常见问题</a></li></ol><p class="guide-group">参与开发</p><ol><li><a href="internals.html">document-svg 内部结构</a></li></ol><p class="guide-group">参考</p><ol><li><a href="reference.html">开发者参考</a></li><li><a href="formats.html">支持格式</a></li><li><a href="safety.html">安全与局限</a></li><li><a href="ai.html">面向 AI 智能体</a></li></ol></nav></details><aside class="page-toc"><details open><summary>本页内容</summary><nav aria-label="本页内容"><ol><li class="toc-h2"><a href="#before" data-target="before">开始之前</a></li><li class="toc-h2"><a href="#convert" data-target="convert">转换文件</a></li><li class="toc-h2"><a href="#options" data-target="options">最常用的选项</a></li><li class="toc-h2"><a href="#json" data-target="json">在脚本中读取结果</a></li><li class="toc-h2"><a href="#batch" data-target="batch">转换大量文件</a></li><li class="toc-h2"><a href="#reverse" data-target="reverse">把 SVG 写回其他格式</a></li><li class="toc-h2"><a href="#transform" data-target="transform">整理、缩小和压缩 SVG</a></li><li class="toc-h2"><a href="#integrations" data-target="integrations">在其他工具中使用</a></li><li class="toc-h2"><a href="#errors" data-target="errors">常见错误</a></li><li class="toc-h2"><a href="#pitfalls" data-target="pitfalls">注意事项</a></li><li class="toc-h2"><a href="#related" data-target="related">相关页面</a></li></ol></nav></details></aside><article class="page-body guide"><h1>命令行</h1><p class="lead"><code>docsvg</code> 命令每次运行把一个文件转换为每页一个 SVG 和一份报告。</p>
+<p>本指南介绍日常命令、最常用的选项、转换大量文件、把 SVG 写回 Office 及其他格式，以及整理 SVG。所有选项都列在<a href="reference.html#cli">参考</a>中。</p>
+<h2 id="before">开始之前</h2>
+<ul class="bullets"><li>已安装 <code>docsvg</code>，并且它在你的 <code>PATH</code> 中：<code>docsvg --version</code> 会打印其版本。参见<a href="installation.html#cli">安装</a>。</li><li>每次转换都用一个新的或空的文件夹存放输出。</li></ul>
 <h2 id="convert">转换文件</h2>
-<div class="code-block"><span class="lang-tag">bash</span><pre><code>docsvg report.pdf --output preview/report</code></pre></div>
+<div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">docsvg</span> report.pdf <span class="hl-o">--output</span> preview/report</code></pre></div>
 <ul class="bullets"><li>格式由文件扩展名决定。当扩展名缺失或过于通用（<code>.xml</code>、<code>.json</code>、<code>.txt</code>）时，docsvg 还会查看文件的开头字节。</li><li><code>--output</code> 必须是新的或空的文件夹。docsvg 从不覆盖或删除文件：如果该文件夹中已有任何内容，命令会在写入之前停止。</li><li>成功时命令以状态 0 退出。失败时以 1 退出，并把问题输出到标准错误。<code>Caused by:</code> 行以错误类型开头：<code>invalid input</code>、<code>unsupported input</code>、<code>safety limit exceeded</code> 或 <code>I/O error</code>。</li></ul>
-<div class="code-block"><span class="lang-tag">text</span><pre><code>Error: failed to convert report.pdf into preview/report
+<div class="code-block"><span class="lang-tag">text</span><pre><code class="language-text">Error: failed to convert report.pdf into preview/report
 
 Caused by:
     invalid input: output directory must be empty</code></pre></div>
 <p>在尝试之前检查某种格式是否受支持：</p>
-<div class="code-block"><span class="lang-tag">bash</span><pre><code>docsvg formats dxf --details
-docsvg formats &quot;visio&quot; --lang ja</code></pre></div>
+<div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">docsvg</span> formats dxf <span class="hl-o">--details</span>
+<span class="hl-f">docsvg</span> formats <span class="hl-s">&quot;visio&quot;</span> <span class="hl-o">--lang</span> ja</code></pre></div>
 <h2 id="options">最常用的选项</h2>
 <div class="table-scroll"><table class="formats ref-table"><thead><tr><th>选项</th><th>适用场景</th></tr></thead><tbody><tr><td><code>--jobs 4</code></td><td>PDF 页数很多。同时转换这么多页；其他格式逐页转换。</td></tr><tr><td><code>--max-pages 20</code></td><td>只需要前几页，例如用于缩略图。</td></tr><tr><td><code>--precision 2</code></td><td>希望文件更小。坐标保留 2 位小数，而不是 5 位。</td></tr><tr><td><code>--no-metadata</code></td><td>不希望在每个 SVG 中保存源文件名和转换器版本。</td></tr><tr><td><code>--svgz</code></td><td>需要 gzip 压缩的 <code>page-NNNN.svgz</code> 文件，大小约为三分之一。</td></tr><tr><td><code>--json</code></td><td>由脚本读取结果。完整报告既输出到标准输出，也写入 <code>conversion.json</code>。</td></tr><tr><td><code>--stencils shapes.xml</code></td><td>draw.io 图表使用了自定义形状库。没有该库时，这类形状会绘制为带标签的方框。</td></tr><tr><td><code>--embed-drawio-source</code></td><td>希望之后在 draw.io 中把该 SVG 作为可编辑图表再次打开。</td></tr><tr><td><code>--outline-embedded-pdf-text</code></td><td>PDF 的嵌入字体必须显示得完全准确，且文字不需要可选中。请确认字体许可允许这样做。</td></tr></tbody></table></div>
 <p>安全上限（<code>--max-input-mib</code>、<code>--max-entry-mib</code>、<code>--max-xml-events</code>）用于阻止过大或恶意的文件。处理不受信任的上传文件时请调低它们；不要只为了让某个难处理的文件通过而调高它们。</p>
 <h2 id="json">在脚本中读取结果</h2>
-<div class="code-block"><span class="lang-tag">bash</span><pre><code>docsvg slides.pptx --output out/slides --json &gt; report.json
-jq &#x27;.page_count, [.pages[] | select(.warning_count &gt; 0) | .number]&#x27; report.json</code></pre></div>
+<div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">docsvg</span> slides.pptx <span class="hl-o">--output</span> out/slides <span class="hl-o">--json</span> &gt; report.json
+<span class="hl-f">jq</span> <span class="hl-s">&#x27;.page_count, [.pages[] | select(.warning_count &gt; 0) | .number]&#x27;</span> report.json</code></pre></div>
 <p>这会输出页数以及有警告的页面编号。输出文件夹中的 <code>conversion.json</code> 内容相同。</p>
 <h2 id="batch">转换大量文件</h2>
 <p>docsvg 每次运行只接受一个输入，因此用循环来转换一个文件夹。每个文件都有一个以其名称命名的输出文件夹：</p>
-<div class="code-block"><span class="lang-tag">bash</span><pre><code>for f in documents/*.{pdf,docx,xlsx,pptx}; do
-  [ -e &quot;$f&quot; ] || continue
-  docsvg &quot;$f&quot; --output &quot;preview/$(basename &quot;${f%.*}&quot;)&quot; || echo &quot;failed: $f&quot; &gt;&amp;2
-done</code></pre></div>
+<div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-k">for</span> f <span class="hl-k">in</span> documents/*.{pdf,docx,xlsx,pptx}; <span class="hl-k">do</span>
+  [ <span class="hl-o">-e</span> <span class="hl-s">&quot;$f&quot;</span> ] ||<span class="hl-f"> continue</span>
+<span class="hl-f">  docsvg</span> <span class="hl-s">&quot;$f&quot;</span> <span class="hl-o">--output</span> <span class="hl-s">&quot;preview/$(basename &quot;</span><span class="hl-v">${f%.*}</span><span class="hl-s">&quot;)&quot;</span> ||<span class="hl-f"> echo</span> <span class="hl-s">&quot;failed: $f&quot;</span> &gt;&amp;2
+<span class="hl-k">done</span></code></pre></div>
 <p>在 PowerShell 中：</p>
-<div class="code-block"><span class="lang-tag">powershell</span><pre><code>Get-ChildItem documents -Include *.pdf,*.docx,*.xlsx,*.pptx -Recurse | ForEach-Object {
-  docsvg $_.FullName --output &quot;preview/$($_.BaseName)&quot;
+<div class="code-block"><span class="lang-tag">powershell</span><pre><code class="language-powershell"><span class="hl-f">Get-ChildItem</span> documents <span class="hl-o">-Include</span> *.pdf,*.docx,*.xlsx,*.pptx <span class="hl-o">-Recurse</span> | ForEach-Object {
+<span class="hl-f">  docsvg</span> <span class="hl-v">$_</span>.FullName --output <span class="hl-s">&quot;preview/$($_.BaseName)&quot;</span>
 }</code></pre></div>
 <p>要利用所有核心，可以同时运行多个转换。使用 GNU parallel 或 xargs：</p>
-<div class="code-block"><span class="lang-tag">bash</span><pre><code>ls documents/*.pdf | xargs -P 4 -I{} sh -c &#x27;docsvg &quot;$1&quot; --output &quot;preview/$(basename &quot;$1&quot; .pdf)&quot;&#x27; _ {}</code></pre></div>
+<div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">ls</span> documents/*.pdf |<span class="hl-f"> xargs</span> <span class="hl-o">-P</span> 4 <span class="hl-o">-I</span>{} sh <span class="hl-o">-c</span> <span class="hl-s">&#x27;docsvg &quot;$1&quot; --output &quot;preview/$(basename &quot;$1&quot; .pdf)&quot;&#x27;</span> _ {}</code></pre></div>
 <p>一个文件失败不会让其他文件停止。检查退出状态或 <code>failed:</code> 行，找出需要查看的文件。</p>
 <h2 id="reverse">把 SVG 写回其他格式</h2>
 <p><code>docsvg reverse</code> 把 SVG 页面打包为另一种文件。输出扩展名决定格式：</p>
-<div class="code-block"><span class="lang-tag">bash</span><pre><code>docsvg reverse out/slides --output slides-copy.pptx    # one slide per SVG page
-docsvg reverse out/report --output report.pdf
-docsvg reverse diagram.svg --output diagram.drawio
-docsvg reverse plan.svg --output plan.dxf
-docsvg reverse page-0001.svg --output page.png</code></pre></div>
+<div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">docsvg</span> reverse out/slides <span class="hl-o">--output</span> slides-copy.pptx    <span class="hl-c"># one slide per SVG page</span>
+<span class="hl-f">docsvg</span> reverse out/report <span class="hl-o">--output</span> report.pdf
+<span class="hl-f">docsvg</span> reverse diagram.svg <span class="hl-o">--output</span> diagram.drawio
+<span class="hl-f">docsvg</span> reverse plan.svg <span class="hl-o">--output</span> plan.dxf
+<span class="hl-f">docsvg</span> reverse page-0001.svg <span class="hl-o">--output</span> page.png</code></pre></div>
 <ul class="bullets"><li>对于 PowerPoint、Word、Excel、PDF、draw.io 和 HTML，一个包含页面的文件夹会变成一个多页文件。PNG、WebP、DXF、STL、代码以及大多数其他格式只接受一个 SVG。</li><li>在 Office 输出中，每个页面是一张矢量图片。原来的幻灯片版式、段落和单元格公式不会重建。你可以在图片上绘制、调整其大小，并在其周围添加文字。</li><li>用 <code>--embed-drawio-source</code> 生成的 SVG，经 <code>reverse … .drawio</code> 后会恢复为可编辑的形状；其他 SVG 会变成图表中的一张图片。</li></ul>
 <h2 id="transform">整理、缩小和压缩 SVG</h2>
-<div class="code-block"><span class="lang-tag">bash</span><pre><code>docsvg transform page-0001.svg --output small.svg --minify --precision 2 --remove-metadata
-docsvg transform logo.svg --output logo-dark.svg --monochrome &quot;#e5e7eb&quot;
-docsvg transform chart.svg --output chart-fluid.svg --responsive
-docsvg transform page-0001.svg --output page-0001.svgz      # gzip it
-docsvg transform page-0001.svgz --output page-0001.svg      # and back
-cat input.svg | docsvg transform - --output - --minify &gt; out.svg</code></pre></div>
+<div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">docsvg</span> transform page-0001.svg <span class="hl-o">--output</span> small.svg <span class="hl-o">--minify</span> <span class="hl-o">--precision</span> 2 <span class="hl-o">--remove-metadata</span>
+<span class="hl-f">docsvg</span> transform logo.svg <span class="hl-o">--output</span> logo-dark.svg <span class="hl-o">--monochrome</span> <span class="hl-s">&quot;#e5e7eb&quot;</span>
+<span class="hl-f">docsvg</span> transform chart.svg <span class="hl-o">--output</span> chart-fluid.svg <span class="hl-o">--responsive</span>
+<span class="hl-f">docsvg</span> transform page-0001.svg <span class="hl-o">--output</span> page-0001.svgz      <span class="hl-c"># gzip it</span>
+<span class="hl-f">docsvg</span> transform page-0001.svgz <span class="hl-o">--output</span> page-0001.svg      <span class="hl-c"># and back</span>
+<span class="hl-f">cat</span> input.svg |<span class="hl-f"> docsvg</span> transform - <span class="hl-o">--output</span> - <span class="hl-o">--minify</span> &gt; out.svg</code></pre></div>
 <p>除输出名称外不带任何选项时，<code>transform</code> 只在 SVG 和 SVGZ 之间转换，SVG 本身逐字节保持不变。</p>
 <h2 id="integrations">在其他工具中使用</h2>
 <div class="table-scroll"><table class="formats ref-table"><thead><tr><th>工具</th><th>方法</th></tr></thead><tbody><tr><td>Makefile</td><td><code>preview/%: documents/%.pdf ; docsvg $&lt; --output $@</code></td></tr><tr><td>GitHub Actions</td><td><code>uses: ryusui-hiro/document-svg/.github/actions/setup-docsvg@main</code>，参见 <a href="guide-ci.html">CI 与 GitHub Actions</a></td></tr><tr><td>GitHub CLI</td><td>运行 <code>./scripts/install-gh-extension.sh</code> 后，使用 <code>gh docsvg convert report.pdf --output preview/report</code></td></tr><tr><td>AI 助手</td><td>Claude Code 和 Codex 插件会替你调用 <code>docsvg</code>，参见<a href="guide-ai.html">用于 AI 提示词的 SVG</a></td></tr></tbody></table></div>
 <h2 id="errors">常见错误</h2>
-<div class="table-scroll"><table class="formats ref-table"><thead><tr><th><code>Caused by:</code> 行的开头</th><th>原因与解决方法</th></tr></thead><tbody><tr><td><code>invalid input: output directory must be empty</code></td><td>该文件夹中已有文件。使用新文件夹，或清空这个文件夹。</td></tr><tr><td><code>unsupported input</code></td><td>无法识别该格式。检查扩展名，或运行 <code>docsvg formats &lt;extension&gt;</code>。</td></tr><tr><td><code>safety limit exceeded</code></td><td>文件超过了某个上限。消息会指出是哪个上限；只有在信任该文件时才调高它。</td></tr><tr><td><code>I/O error</code></td><td>输入不存在，或无法写入该文件夹。</td></tr></tbody></table></div><nav class="guide-pager" aria-label="上一页 / 下一页"><a class="pager-prev plain" href="quickstart.html"><span>上一页</span><b>快速入门</b></a><a class="pager-next plain" href="guide-python.html"><span>下一页</span><b>Python</b></a></nav><p class="guide-edit"><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/guide/zh/cli.md" rel="noopener">在 GitHub 上编辑此页</a></p></article></main>
+<div class="table-scroll"><table class="formats ref-table"><thead><tr><th><code>Caused by:</code> 行的开头</th><th>原因与解决方法</th></tr></thead><tbody><tr><td><code>invalid input: output directory must be empty</code></td><td>该文件夹中已有文件。使用新文件夹，或清空这个文件夹。</td></tr><tr><td><code>unsupported input</code></td><td>无法识别该格式。检查扩展名，或运行 <code>docsvg formats &lt;extension&gt;</code>。</td></tr><tr><td><code>safety limit exceeded</code></td><td>文件超过了某个上限。消息会指出是哪个上限；只有在信任该文件时才调高它。</td></tr><tr><td><code>I/O error</code></td><td>输入不存在，或无法写入该文件夹。</td></tr></tbody></table></div>
+<h2 id="pitfalls">注意事项</h2>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>警告</span></p><p><b>输出文件夹必须是新的或空的。</b> docsvg 从不覆盖或删除文件：如果文件夹中有任何内容，命令会在写入之前停止，并显示 <code>invalid input: output directory must be empty</code>。</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>警告</span></p><p><b>每次运行只有一个输入。</b> 要转换多个文件，请循环处理，每个文件使用一个输出文件夹，如<a href="#batch">转换大量文件</a>所示。</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>警告</span></p><p><b>调高安全上限不是解决办法。</b> <code>--max-input-mib</code>、<code>--max-entry-mib</code> 和 <code>--max-xml-events</code> 用于拦下超大或恶意的文件。对不可信的上传文件请调低它们，只有对你信任的文件才调高其中某一项。</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>警告</span></p><p><b><code>--outline-embedded-pdf-text</code> 会把文本变成形状。</b> 页面看起来与 PDF 完全一致，但其中的文本无法再被选中。请确认字体许可允许这样做。</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>警告</span></p><p><b><code>reverse</code> 不会重建 Office 文档。</b> 在 PowerPoint、Word 和 Excel 输出中，每一页都是一张矢量图片；原来的版式、段落和公式不会被重建。参见<a href="#reverse">把 SVG 写回其他格式</a>。</p></div>
+<h2 id="related">相关页面</h2>
+<ul class="bullets"><li><a href="reference.html#cli">参考：命令行</a><span class="link-sep">: </span><span class="link-desc">每个选项及其默认值。</span></li><li><a href="reports.html">阅读转换报告</a><span class="link-sep">: </span><span class="link-desc"><code>conversion.json</code> 和 <code>--json</code> 包含什么。</span></li><li><a href="guide-ci.html">CI 与 GitHub Actions</a><span class="link-sep">: </span><span class="link-desc">在工作流中运行 docsvg，并预览改动的文档。</span></li><li><a href="guide-images.html">图像转 SVG</a><span class="link-sep">: </span><span class="link-desc">用于图片和扫描件的描摹选项。</span></li></ul><nav class="guide-pager" aria-label="上一页 / 下一页"><a class="pager-prev plain" href="quickstart.html" rel="prev"><span>← 上一页</span><b>快速入门</b></a><a class="pager-next plain" href="guide-python.html" rel="next"><span>下一页 →</span><b>Python</b></a></nav><p class="guide-edit"><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/guide/zh/cli.md" rel="noopener">在 GitHub 上编辑此页</a></p></article></main>
 <footer id="site-footer" class="wrap">
 <div class="footer-links"><a href="https://github.com/ryusui-hiro/document-svg" rel="noopener">代码仓库</a><a href="https://github.com/ryusui-hiro/document-svg/releases" rel="noopener">发布版本</a><a href="https://github.com/ryusui-hiro/document-svg/tree/main/docs" rel="noopener">文档</a><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/SUPPORT.md" rel="noopener">支持的功能与限制</a><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/ARCHITECTURE.md" rel="noopener">内部架构</a></div>
 <p>免费开源（MIT 或 Apache-2.0）。在你自己的机器上运行：不上传、不联网、不收集使用数据。</p>

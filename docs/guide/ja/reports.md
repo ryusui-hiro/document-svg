@@ -1,21 +1,22 @@
 # 変換レポートの読み方
 
-どの変換も、ページと一緒にレポートを返します。レポートを見れば、ページがいくつあるか、各ページの大きさ、正確に再現できなかったものがプログラムからわかります。このページでは、レポートのフィールドと、その値に応じた処理の書き方を説明します。
+どの変換もページと一緒にレポートを返し、ページがいくつあるか、各ページの大きさ、正確に再現できなかったものをプログラムに伝えます。
 
-## レポートの出どころ {#where}
+このページでは、レポートのフィールドと、その値に応じた処理の書き方を説明します。
 
-| 呼び出し方 | レポート |
-|---|---|
-| コマンドライン | 出力フォルダの `conversion.json`。`--json` を付けると標準出力に出ます |
-| Python | `convert()` と `preview()` が返す `dict` |
-| Node.js | `convert()` と `preview()` が返す Promise の結果のオブジェクト |
-| Rust | `convert_path` が返す `ConversionReport`、`convert_bytes` が返す `ByteConversionReport` |
+## 始める前に {#before}
 
-フィールドはどこでも同じです。Python では下の名前をそのまま使います。Node.js ではキャメルケース（`pageCount`、`widthPoints`）になります。
+- 確認する変換結果。どの[ガイド](cli.md)の方法で変換したものでもかまいません。例では、リポジトリのチェックアウトにあるサンプルのブックを使います。
 
 ## 例 {#example}
 
-4 枚のシートを持つブックのレポートを、一部省略して示します。
+次のコマンドで、4 枚のシートを持つサンプルのブックを変換します。
+
+```bash
+docsvg samples/source/sample.xlsx --output out/workbook
+```
+
+`out/workbook/conversion.json` には、次のようなレポートが入ります。下に示すのは `scripts/make_samples.py` が `samples/svg/xlsx/` に書き出したもので、一部を省略しています。
 
 ```json
 {
@@ -43,6 +44,17 @@
   "warnings": []
 }
 ```
+
+## レポートの出どころ {#where}
+
+| 呼び出し方 | レポート |
+|---|---|
+| コマンドライン | 出力フォルダの `conversion.json`。`--json` を付けると標準出力に出ます |
+| Python | `convert()` と `preview()` が返す `dict` |
+| Node.js | `convert()` と `preview()` が返す Promise の結果のオブジェクト |
+| Rust | `convert_path` が返す `ConversionReport`、`convert_bytes` が返す `ByteConversionReport` |
+
+フィールドはどこでも同じです。Python では下の名前をそのまま使います。Node.js ではキャメルケース（`pageCount`、`widthPoints`）になります。
 
 ## 文書のフィールド {#document}
 
@@ -111,3 +123,24 @@ jq -e '[.pages[].warning_count] | add == 0' report.json || echo "pages need revi
 - `conversion.json` はページの隣に保存してください。小さなファイルで、どのバージョンがページを作ったか、何が欠けていたかを、あとで読む人に伝えられます。
 - キャッシュを使い回す前に `version` を比べてください。新しいバージョンでは、ページをよりよく描画したり、新しいことについて警告したりすることがあります。
 - `elapsed_ms` は実行のたびに変わります。レポートを Git にコミットして差分を安定させたい場合は、このフィールドを除いてください。
+
+## つまずきやすい点 {#pitfalls}
+
+> [!WARNING]
+> **警告のテキストで照合しない。** 文言はバージョンによって変わることがあります。どう処理するかは件数で決め、文そのものは人に見せてください。
+
+> [!WARNING]
+> **エラーは警告ではない。** 使えるページを作れない変換はエラーで失敗し、レポートを書き出しません。[警告の意味](#warnings)を見てください。
+
+> [!WARNING]
+> **`needs_review` があるのは `preview()` だけ。** `conversion.json` と `convert()` の結果では、代わりに `warning_count` と `warnings` を数えてください。
+
+> [!WARNING]
+> **`elapsed_ms` は実行のたびに変わる。** コミットするレポートからは除いてください。そうしないと、変換のたびに変更として表れます。
+
+## 関連ページ {#related}
+
+- [document-svg の仕組み](concepts.md#warnings): 警告がどこから来るか。
+- [コマンドライン](cli.md#json): シェルスクリプトでレポートを読みます。
+- [Python](python.md#errors): 変換に失敗したときに送出される例外。
+- [CI と GitHub Actions](ci.md#gate): 近似があればビルドを失敗させます。

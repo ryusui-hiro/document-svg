@@ -1,9 +1,26 @@
 # Python
 
-`document-svg` 包为 Python 提供与命令行相同的转换器。它在你的进程内运行，不需要服务器，并在转换期间释放 GIL，因此其他线程可以继续运行。本指南先介绍四个函数，然后给出批量任务、notebook、Web 服务和错误处理的完整示例。
+`document-svg` 包在你的 Python 进程内运行与命令行相同的转换器。
+
+它不需要服务器，并在转换期间释放 GIL，因此其他线程可以继续运行。本指南先介绍四个函数，然后给出批量任务、notebook、Web 服务和错误处理的完整示例。
+
+## 开始之前 {#before}
+
+- Windows、macOS 或 Linux（x64 或 Arm64）上的 Python 3.10 或更高版本。
+- 该包已安装在运行你代码的环境中。[安装](installation.md#python)介绍了虚拟环境和 uv。
 
 ```bash
 python -m pip install document-svg
+```
+
+## 快速示例 {#quick}
+
+```python
+from document_svg import preview
+
+result = preview("report.pdf")
+print(result["page_count"], "pages")
+svg_text = result["pages"][0]["svg"]   # the first page, as SVG text
 ```
 
 ## 四个函数 {#functions}
@@ -224,3 +241,27 @@ except OSError:
 - 一次转换使用一个核心，另加用于 PDF 页面的 `jobs` 个工作线程。线程池中的多个转换会并行运行。
 - 大文件逐页转换，因此内存占用取决于最大的页面，而不是整个文件。报告中的 `largest_page_ir_bytes` 显示该页面的大小。
 - 对于长时间运行的服务，请把 `max_input_bytes`、`max_pages` 和 `max_total_svg_bytes` 设置得足够低以适合你的机器，并在固定大小的池中运行转换。
+
+## 注意事项 {#pitfalls}
+
+> [!WARNING]
+> **输出文件夹必须是新的或空的。** 对于已有文件的文件夹，`convert()` 会在写入任何内容之前抛出 `ValueError`。
+
+> [!WARNING]
+> **包名和模块名不同。** 安装的是 `document-svg`，导入的是 `document_svg`。`No module named 'document_svg'` 表示该包安装在另一个环境中。
+
+> [!WARNING]
+> **绝不要把 SVG 文本插入 HTML。** 通过 `<img>` 显示每一页；对于来自 `preview()` 的文本，请使用 Blob URL。参见[在网页中显示页面](web.md#safety)。
+
+> [!WARNING]
+> **为上传文件调低上限。** 默认值适用于你信任的文件。对于来自陌生人的文件，请像 [FastAPI 示例](#fastapi)那样设置 `max_input_bytes`、`max_pages` 和 `max_total_svg_bytes`。
+
+> [!WARNING]
+> **`jobs` 只能加速 PDF。** 其他格式逐页转换，因此 `jobs` 对它们没有影响。
+
+## 相关页面 {#related}
+
+- [参考：Python](https://ryusui-hiro.github.io/document-svg/reference.html#python): 所有函数、选项和返回类型。
+- [阅读转换报告](reports.md): `convert()` 和 `preview()` 返回的字典中的字段。
+- [在网页中显示页面](web.md): 安全地把页面显示到屏幕上。
+- [Node.js](node.md): JavaScript 和 TypeScript 中的同一套 API。

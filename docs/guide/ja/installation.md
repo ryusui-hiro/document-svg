@@ -1,8 +1,10 @@
 # インストール
 
-document-svg は、呼び出す場所に合わせてインストールします。必要なのは下のパッケージのうち 1 つだけです。どのパッケージにも変換器全体が入っています。ソースからビルドする場合と Rust クレートを使う場合を除き、Rust のインストールは不要です。
+document-svg は呼び出す場所に合わせてインストールします。どのパッケージにも変換器全体が入っています。
 
-## 始める前に {#requirements}
+必要なのは下のパッケージのうち 1 つだけです。ソースからビルドする場合と Rust クレートを使う場合を除き、Rust のインストールは不要です。
+
+## 始める前に {#before}
 
 | パッケージ | 必要なもの | 動作確認済みの環境 |
 |---|---|---|
@@ -12,6 +14,38 @@ document-svg は、呼び出す場所に合わせてインストールします�
 | Rust クレート | Rust 1.89 以降（stable） | Rust が対応するすべてのプラットフォーム |
 
 ほかには何も要りません。システムライブラリ、フォント、Office、ブラウザのインストールは不要で、document-svg は実行中に何もダウンロードしません。
+
+## すぐにインストール {#quick}
+
+呼び出す場所を選んでください。それぞれの確認方法と、うまくいかないときの対処は、下の各節で説明します。
+
+<!-- tabs -->
+### Python
+
+```bash
+python -m pip install document-svg
+```
+
+### Node.js
+
+```bash
+npm install document-svg
+```
+
+### Rust
+
+```bash
+cargo add document-svg
+```
+
+### コマンドライン
+
+```bash
+cargo install document-svg --locked
+```
+
+Rust がない場合は、[ビルド済みファイルをダウンロードする](#cli-release)のとおり、代わりにビルド済みのファイルをダウンロードしてください。
+<!-- /tabs -->
 
 ## パッケージの公開先 {#packages}
 
@@ -215,3 +249,27 @@ npm install ./document-svg-2.1.0.tgz ./document-svg-linux-x64-gnu-2.1.0.tgz
 | `No module named 'document_svg'` | パッケージが別の環境にインストールされています。正しい環境を有効にするか、コードを実行するのと同じ `python` で `python -m pip install document-svg` を実行してください。 |
 | pip がソースからビルドしようとして失敗する | 使っている Python またはプラットフォーム向けのビルド済み wheel がありません（たとえば Python 3.9 や、glibc が 2.28 より古い Linux）。対応システム上で Python 3.10 以降を使ってください。 |
 | Node.js で `Cannot find module 'document-svg-…'` | 使っているシステム向けのネイティブパッケージがインストールされていません。optional dependencies を省いた場合や、`node_modules` を別のシステムからコピーした場合によく起きます。`node_modules` を削除し、対象システムで `npm install` を実行してください。 |
+
+## つまずきやすい点 {#pitfalls}
+
+> [!WARNING]
+> **npm の optional dependencies を省かない。** 使っているシステム向けのネイティブパッケージはその 1 つです。これがないと、Node.js は `Cannot find module 'document-svg-…'` で失敗します。
+
+> [!WARNING]
+> **Python のパッケージ名とモジュール名は違う。** インストールするのは `document-svg`、import するのは `document_svg` です。
+
+> [!WARNING]
+> **`cargo add` ではコマンドはインストールされない。** `docsvg` をビルドするのは `cargo install document-svg --locked` だけです。
+
+> [!WARNING]
+> **ダウンロードしたファイルは実行する前に検証する。** `SHA256SUMS` と照合し、そのあとで初めて macOS の quarantine フラグを外してください。
+
+> [!WARNING]
+> **`main` はリリースではない。** すべてのテストに通っていますが、リリースの合間に変わることがあります。依存する用途にはリリース版を使ってください。
+
+## 関連ページ {#related}
+
+- [クイックスタート](quickstart.md): 5 分で最初のファイルを変換します。
+- [コマンドライン](cli.md): 日常的に使うコマンドとオプション。
+- [よくある質問](faq.md#version): 使っているバージョンを確かめる方法。
+- [リファレンス](https://ryusui-hiro.github.io/document-svg/reference.html): すべての関数、オプション、デフォルト値。

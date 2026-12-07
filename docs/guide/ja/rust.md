@@ -1,12 +1,20 @@
 # Rust
 
-`document-svg` クレートは変換器そのものです。コマンド、Python パッケージ、npm パッケージは、その上に載った薄い層です。プロセスを起動せずに Rust プログラムの中で変換したいときは、クレートを使います。
+`document-svg` クレートは変換器そのもので、プロセスを起動せずに Rust プログラムの中で変換するために使います。
+
+コマンド、Python パッケージ、npm パッケージは、その上に載った薄い層です。API ドキュメントの全体は [docs.rs](https://docs.rs/document-svg) にあります。
+
+## 始める前に {#before}
+
+- Rust 1.89 以降（stable）。
+- `Cargo.toml` にクレートを追加します。
 
 ```bash
 cargo add document-svg
 ```
 
-公開 API は、クレートのルート（下で紹介する関数、そのオプションとレポートの型、`Error`）と、`ir`、`svg`、`svgz`、`vectorize` の各モジュールです。それ以外のモジュールにはフォーマットごとの読み込み処理が入っていて、リリースの間で変わることがあります。API ドキュメントの全体は [docs.rs](https://docs.rs/document-svg) にあります。
+> [!IMPORTANT]
+> 公開 API は、クレートのルート（下で紹介する関数、そのオプションとレポートの型、`Error`）と、`ir`、`svg`、`svgz`、`vectorize` の各モジュールです。それ以外のモジュールにはフォーマットごとの読み込み処理が入っていて、リリースの間で変わることがあります。
 
 ## ファイルをフォルダに変換する {#convert-path}
 
@@ -157,3 +165,24 @@ match convert_path(input, output, &options) {
 ## WebAssembly 向けにビルドする {#wasm}
 
 `convert_bytes` は `wasm32-unknown-unknown` 向けにコンパイルできます。リポジトリの `bindings/wasm` にあるブラウザビューアは、この方法でビルドしています。WebAssembly では PDF ページの並列化（`jobs`）は効果がありません。
+
+## つまずきやすい点 {#pitfalls}
+
+> [!WARNING]
+> **公開 API だけを使う。** クレートのルート、`ir`、`svg`、`svgz`、`vectorize` 以外のモジュールは、どのリリースでも変わることがあります。
+
+> [!WARNING]
+> **`cargo add` ではコマンドはインストールされない。** `docsvg` プログラムは `cargo install document-svg --locked` でビルドします。クレートを追加しても、追加されるのはライブラリだけです。
+
+> [!WARNING]
+> **出力フォルダは新しいものか空のものにする。** ファイルが入っているフォルダに対しては、`convert_path` は何も書き込む前に `Error::InvalidInput` を返します。
+
+> [!WARNING]
+> **WebAssembly では `jobs` は何もしない。** `wasm32-unknown-unknown` では PDF ページの並列化は効果がありません。[WebAssembly 向けにビルドする](#wasm)を見てください。
+
+## 関連ページ {#related}
+
+- [docs.rs](https://docs.rs/document-svg): API ドキュメントの全体。
+- [リファレンス: Rust](https://ryusui-hiro.github.io/document-svg/reference.html#rust): 関数、オプション、エラーを 1 ページにまとめています。
+- [画像を SVG に](images.md): トレーサーのしきい値、タイル、精度の測定。
+- [document-svg の内部](internals.md): ページモデルと、読み込み処理の書き方。

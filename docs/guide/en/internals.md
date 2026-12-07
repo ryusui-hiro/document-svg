@@ -1,6 +1,14 @@
 # Inside document-svg
 
-This page is for people who work on document-svg itself: fixing a reader, adding a format or changing the SVG writer. It explains how a file becomes SVG, where each part lives in the repository, and how to check a change the way CI does. Read [How document-svg works](concepts.md) first for the ideas; this page is about the code.
+This page is for people who work on document-svg itself: fixing a reader, adding a format or changing the SVG writer.
+
+It explains how a file becomes SVG, where each part lives in the repository, and how to check a change the way CI does.
+
+## Before you begin {#before}
+
+- A clone of the repository, Rust 1.89 or newer (stable) and Python 3 for the site and sample scripts.
+- [How document-svg works](concepts.md) read first, for the ideas; this page is about the code.
+- For `./scripts/check-local.sh --all` only: the `wasm32-unknown-unknown` target, Node.js, and maturin with pytest.
 
 ## The path of one file {#pipeline}
 
@@ -145,8 +153,6 @@ python3 scripts/build-site.py
 python3 -m http.server 4173 --directory site
 ```
 
-> After `cargo package`, delete `target/package` and run `cargo clean -p document-svg` before the next `cargo test`, or the tests run against a stale build.
-
 ## Bindings {#bindings}
 
 The bindings contain no parsing. A change to options or reports usually needs four edits: `ConvertOptions` in Rust, the option mapping in `bindings/python/src/lib.rs` and `bindings/node/src/lib.rs`, the Node.js type definitions in `bindings/node/index.d.ts` and the Python wrapper in `bindings/python/python/document_svg/__init__.py`, and the [developer reference](https://ryusui-hiro.github.io/document-svg/reference.html), which is generated from `content.json` by `scripts/build-site.py`.
@@ -161,3 +167,27 @@ cd bindings/python && python3 -m venv .venv && VIRTUAL_ENV=$PWD/.venv .venv/bin/
 ## Releases {#releases}
 
 Releases are built by `.github/workflows/build-release.yml` for eight targets and published to GitHub Releases, npm, PyPI and crates.io by the `publish-*.yml` workflows. [docs/PUBLISHING.md](../../../docs/PUBLISHING.md) has the steps and what to check on each registry. Every release gets a `CHANGELOG.md` entry that says what changed for users, with numbers where a change was measured.
+
+## Pitfalls {#pitfalls}
+
+> [!WARNING]
+> **`cargo package` leaves a stale build behind.** After it, delete `target/package` and run `cargo clean -p document-svg` before the next `cargo test`, or the tests run against a stale build.
+
+> [!WARNING]
+> **The Python tests need the module built first.** Run `maturin develop` before pytest. `No module named 'document_svg'` means the module was not built, not that the binding is broken.
+
+> [!WARNING]
+> **Never read an input without a limit.** Use `read_limited_file` or a bounded reader, never `std::fs::read`. See [Rules for readers](#reader-rules).
+
+> [!WARNING]
+> **Keep the output deterministic.** No hash-map iteration order, timestamps or random IDs in the SVG, or the pages stop diffing well.
+
+> [!WARNING]
+> **Never commit someone else's file as a sample.** Write a small synthetic file in `scripts/make_samples.py` instead.
+
+## Related pages {#related}
+
+- [How document-svg works](concepts.md): The ideas behind the pipeline.
+- [Reference](https://ryusui-hiro.github.io/document-svg/reference.html): The public API the bindings expose.
+- [Architecture](../../../docs/ARCHITECTURE.md): The design of the repository in more depth.
+- [Publishing](../../../docs/PUBLISHING.md): How a release reaches every registry.

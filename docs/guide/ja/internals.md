@@ -1,6 +1,14 @@
 # document-svg の内部
 
-このページは、document-svg そのものに手を入れる人のためのものです。読み込み処理を直す、フォーマットを追加する、SVG の書き出し処理を変える、といった作業が対象です。ファイルがどのように SVG になるか、各部分がリポジトリのどこにあるか、CI と同じ方法で変更を確かめる手順を説明します。考え方は先に [document-svg の仕組み](concepts.md)を読んでください。このページはコードについて説明します。
+このページは、読み込み処理を直す、フォーマットを追加する、SVG の書き出し処理を変えるなど、document-svg そのものに手を入れる人のためのものです。
+
+ファイルがどのように SVG になるか、各部分がリポジトリのどこにあるか、CI と同じ方法で変更を確かめる手順を説明します。
+
+## 始める前に {#before}
+
+- リポジトリのクローン、Rust 1.89 以降（stable）、サイトとサンプルのスクリプト用の Python 3。
+- 考え方は先に [document-svg の仕組み](concepts.md)を読んでください。このページはコードについて説明します。
+- `./scripts/check-local.sh --all` を使う場合だけ: `wasm32-unknown-unknown` ターゲット、Node.js、maturin と pytest。
 
 ## 1 つのファイルがたどる道 {#pipeline}
 
@@ -145,8 +153,6 @@ python3 scripts/build-site.py
 python3 -m http.server 4173 --directory site
 ```
 
-> `cargo package` を実行したあとは、次の `cargo test` の前に `target/package` を削除して `cargo clean -p document-svg` を実行してください。そうしないと、古いビルドに対してテストが動きます。
-
 ## バインディング {#bindings}
 
 バインディングには解析の処理が入っていません。オプションやレポートを変えるときは、たいてい 4 か所を直します。Rust の `ConvertOptions`、`bindings/python/src/lib.rs` と `bindings/node/src/lib.rs` のオプションの対応付け、`bindings/node/index.d.ts` の Node.js の型定義と `bindings/python/python/document_svg/__init__.py` の Python のラッパー、そして[開発者向けリファレンス](https://ryusui-hiro.github.io/document-svg/reference.html)です。リファレンスは `scripts/build-site.py` が `content.json` から生成します。
@@ -161,3 +167,27 @@ cd bindings/python && python3 -m venv .venv && VIRTUAL_ENV=$PWD/.venv .venv/bin/
 ## リリース {#releases}
 
 リリースは `.github/workflows/build-release.yml` が 8 つのターゲット向けにビルドし、`publish-*.yml` のワークフローが GitHub Releases、npm、PyPI、crates.io に公開します。手順と、各レジストリで確かめることは [docs/PUBLISHING.md](../../../docs/PUBLISHING.md) にあります。どのリリースにも `CHANGELOG.md` の項目を書き、利用者にとって何が変わったかを伝えます。測定した変更には数値を添えます。
+
+## つまずきやすい点 {#pitfalls}
+
+> [!WARNING]
+> **`cargo package` は古いビルドを残す。** `cargo package` を実行したあとは、次の `cargo test` の前に `target/package` を削除して `cargo clean -p document-svg` を実行してください。そうしないと、古いビルドに対してテストが動きます。
+
+> [!WARNING]
+> **Python のテストには、先にモジュールのビルドが必要。** pytest の前に `maturin develop` を実行してください。`No module named 'document_svg'` は、モジュールがビルドされていないという意味で、バインディングが壊れているという意味ではありません。
+
+> [!WARNING]
+> **入力を上限なしで読まない。** `std::fs::read` ではなく、`read_limited_file` か上限のある読み込み方を使ってください。[読み込み処理のルール](#reader-rules)を見てください。
+
+> [!WARNING]
+> **出力を毎回同じにする。** SVG にハッシュマップの走査順、タイムスタンプ、ランダムな ID を持ち込まないでください。持ち込むと、ページの差分がきれいに取れなくなります。
+
+> [!WARNING]
+> **他人のファイルをサンプルとしてコミットしない。** 代わりに、`scripts/make_samples.py` で小さな合成ファイルを書き出してください。
+
+## 関連ページ {#related}
+
+- [document-svg の仕組み](concepts.md): 処理の流れの背景にある考え方。
+- [リファレンス](https://ryusui-hiro.github.io/document-svg/reference.html): バインディングが公開する API。
+- [アーキテクチャ](../../../docs/ARCHITECTURE.md): リポジトリの設計をさらに詳しく説明します。
+- [公開の手順](../../../docs/PUBLISHING.md): リリースが各レジストリに届くまで。
