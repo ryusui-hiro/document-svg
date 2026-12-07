@@ -157,6 +157,13 @@ const FLOWCHART: &[(&str, &[(bool, &str)])] = &[
         ],
     ),
     (
+        "mxgraph.flowchart.transfer",
+        &[(
+            true,
+            "M 0 0.28571 L 0.60513 0.28571 L 0.60513 0 L 1 0.5 L 0.60513 1 L 0.60513 0.71429 L 0 0.71429 Z",
+        )],
+    ),
+    (
         "mxgraph.flowchart.paper_tape",
         &[(
             true,

@@ -11424,6 +11424,30 @@ fn draws_drawio_radial_gradients_and_fixed_dashes() {
     assert!(tag("scaled").contains(r#"stroke-dasharray="9 9""#), "{svg}");
 }
 
+/// The flowchart library's transfer is a block arrow, drawn from draw.io's own
+/// stencil at 200 × 60.
+#[test]
+fn draws_the_drawio_flowchart_transfer_stencil() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("transfer.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Transfer"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="transfer" style="shape=mxgraph.flowchart.transfer;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="200" height="60" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(
+        svg.contains("M 0 17.143 L 121.026 17.143 L 121.026 0 L 200 30 L 121.026 60"),
+        "{svg}"
+    );
+}
+
 /// `shape=ext;double=1` is a box inside a box, two units in, both filled and
 /// outlined; a rounded one takes its corner from its own, smaller size.
 #[test]
@@ -11448,10 +11472,7 @@ fn draws_drawio_double_extended_boxes() {
         svg[start..start + svg[start..].find('>').unwrap()].to_owned()
     };
     let inner = tag("square-inner");
-    assert!(
-        inner.contains(r#"d="M 2 2 H 118 V 78 H 2 Z""#),
-        "{inner}"
-    );
+    assert!(inner.contains(r#"d="M 2 2 H 118 V 78 H 2 Z""#), "{inner}");
     assert!(
         inner.contains(r##"fill="#DAE8FC""##) && inner.contains(r##"stroke="#6C8EBF""##),
         "{inner}"
