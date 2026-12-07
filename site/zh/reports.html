@@ -42,7 +42,7 @@
 <div class="table-scroll"><table class="formats ref-table"><thead><tr><th>接口</th><th>报告</th></tr></thead><tbody><tr><td>命令行</td><td>输出文件夹中的 <code>conversion.json</code>，或使用 <code>--json</code> 时的标准输出</td></tr><tr><td>Python</td><td><code>convert()</code> 和 <code>preview()</code> 返回的 <code>dict</code></td></tr><tr><td>Node.js</td><td><code>convert()</code> 和 <code>preview()</code> 解析得到的对象</td></tr><tr><td>Rust</td><td><code>convert_path</code> 返回的 <code>ConversionReport</code>，<code>convert_bytes</code> 返回的 <code>ByteConversionReport</code></td></tr></tbody></table></div>
 <p>各处的字段都相同。Python 直接使用下面的名称；Node.js 使用驼峰命名（<code>pageCount</code>、<code>widthPoints</code>）。</p>
 <h2 id="example">示例</h2>
-<p>下面是一个含 4 个工作表的工作簿的报告，已删减：</p>
+<p>下面是一个含 3 个工作表、打印为 5 页的工作簿的报告，已删减：</p>
 <div class="code-block"><span class="lang-tag">json</span><pre><code>{
   &quot;converter&quot;: &quot;document-svg&quot;,
   &quot;version&quot;: &quot;2.1.0&quot;,
@@ -50,19 +50,19 @@
   &quot;source_format&quot;: &quot;xlsx&quot;,
   &quot;output_directory&quot;: &quot;samples/svg/xlsx&quot;,
   &quot;elapsed_ms&quot;: 41,
-  &quot;input_bytes&quot;: 9672,
-  &quot;page_count&quot;: 4,
-  &quot;largest_page_ir_bytes&quot;: 350261,
+  &quot;input_bytes&quot;: 14426,
+  &quot;page_count&quot;: 5,
+  &quot;largest_page_ir_bytes&quot;: 801924,
   &quot;pages&quot;: [
     {
       &quot;number&quot;: 1,
       &quot;svg&quot;: &quot;page-0001.svg&quot;,
-      &quot;width_points&quot;: 595.28,
-      &quot;height_points&quot;: 841.89,
+      &quot;width_points&quot;: 841.89,
+      &quot;height_points&quot;: 595.28,
       &quot;node_count&quot;: 1,
       &quot;warning_count&quot;: 0,
       &quot;warnings&quot;: [],
-      &quot;estimated_ir_bytes&quot;: 250758
+      &quot;estimated_ir_bytes&quot;: 154739
     }
   ],
   &quot;warnings&quot;: []

@@ -2,17 +2,26 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{Read, Seek};
 use std::path::Path;
 
-use base64::Engine;
 use quick_xml::Reader;
 use quick_xml::events::Event;
 
 use crate::convert::{ConvertOptions, PageConsumer};
 use crate::error::{Error, Result};
-use crate::ir::{IDENTITY, Node, Page, Paint, SourceMeta, Stroke, TextAnchor, TextRun};
-use crate::ooxml::chart::{ChartData, parse_chart, render_chart};
+use crate::ir::{
+    IDENTITY, Node, Page, Paint, SourceMeta, Stroke, TextAnchor, TextRun, TilingPatternDefinition,
+};
+use crate::ooxml::pptx::theme_colors;
+use crate::ooxml::xlsx_drawing::{
+    CellImage, DrawingContent, DrawingContext, DrawingObject, LoadedPicture, PictureCache,
+    parse_cell_images, parse_drawing, render_object,
+};
+use crate::ooxml::xlsx_page::{
+    HeaderFooter, HeaderFooterFields, HeaderPicture, PageMargins, parse_header_footer,
+    parse_header_pictures, render_header_footer,
+};
 use crate::ooxml::{
     Relationships, ZipPackage, attribute, color_from_hex, decode_xml_reference, local_name,
-    parse_f64, parse_i64, sniff_image_mime, text_advance_factor,
+    parse_f64, parse_i64, text_advance_factor,
 };
 
 const DEFAULT_COLUMN_POINTS: f64 = 48.0;
@@ -47,7 +56,10 @@ pub(crate) fn convert(
     sink: &mut dyn PageConsumer,
 ) -> Result<Vec<String>> {
     let package = ZipPackage::open(path, options.max_zip_entry_bytes)?;
-    convert_package(package, options, sink)
+    let file_name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned());
+    convert_package(package, file_name, options, sink)
 }
 
 pub(crate) fn convert_bytes(
@@ -56,11 +68,12 @@ pub(crate) fn convert_bytes(
     sink: &mut dyn PageConsumer,
 ) -> Result<Vec<String>> {
     let package = ZipPackage::from_bytes(bytes, options.max_zip_entry_bytes)?;
-    convert_package(package, options, sink)
+    convert_package(package, None, options, sink)
 }
 
 fn convert_package<R: Read + Seek>(
     mut package: ZipPackage<R>,
+    file_name: Option<String>,
     options: &ConvertOptions,
     sink: &mut dyn PageConsumer,
 ) -> Result<Vec<String>> {
@@ -96,9 +109,25 @@ fn convert_package<R: Read + Seek>(
         .transpose()?
         .unwrap_or_default();
     styles.date_1904 = workbook.date_1904;
+    let theme_part = workbook_relationships
+        .ids_of_type("/theme")
+        .find_map(|(id, _)| workbook_relationships.target(id, workbook_part))
+        .unwrap_or_else(|| "xl/theme/theme1.xml".into());
+    let theme_xml = package.read_optional(&theme_part)?;
+    let theme = theme_colors(theme_xml.as_deref(), options.max_xml_events)?;
+    let mut pictures = PictureCache::default();
+    let cell_images = parse_cell_images(
+        &mut package,
+        &workbook_relationships,
+        workbook_part,
+        options.max_xml_events,
+    )?;
     let mut warnings = Vec::new();
     let mut output_page_number = 0usize;
     for (name, relationship_id) in &workbook.sheets {
+        let is_chart_sheet = workbook_relationships
+            .relationship_type(relationship_id)
+            .is_some_and(|kind| kind.ends_with("/chartsheet"));
         let Some(sheet_part) = workbook_relationships.target(relationship_id, workbook_part) else {
             return Err(Error::InvalidInput(format!(
                 "worksheet relationship {relationship_id} for {name} is missing"
@@ -126,15 +155,48 @@ fn convert_package<R: Read + Seek>(
             let drawing_xml = package.read(&drawing_part)?;
             let drawing_relationships =
                 package.relationships(&drawing_part, options.max_xml_events)?;
-            let (mut objects, drawing_warnings) = parse_drawing_objects(
+            let (mut objects, drawing_warnings) = parse_drawing(
                 &drawing_xml,
                 &drawing_relationships,
                 &drawing_part,
-                &mut package,
-                options.max_xml_events,
+                &mut DrawingContext {
+                    package: &mut package,
+                    pictures: &mut pictures,
+                    theme: &theme,
+                    max_events: options.max_xml_events,
+                },
             )?;
             drawing_objects.append(&mut objects);
             sheet.warnings.extend(drawing_warnings);
+        }
+        sheet.file_name.clone_from(&file_name);
+        if let Some(state) = workbook.sheet_states.get(name) {
+            sheet.warnings.push(format!(
+                "{} {name} is {state} in the workbook; Excel does not print it, but it was rendered",
+                if is_chart_sheet { "chart sheet" } else { "worksheet" }
+            ));
+        }
+        if is_chart_sheet {
+            load_sheet_pictures(
+                &mut sheet,
+                &relationships,
+                &sheet_part,
+                &cell_images,
+                &mut package,
+                &mut pictures,
+                options.max_xml_events,
+            )?;
+            output_page_number += 1;
+            if output_page_number > options.max_pages {
+                return Err(Error::LimitExceeded(format!(
+                    "XLSX pagination exceeds {} pages",
+                    options.max_pages
+                )));
+            }
+            let page = sheet.render_chart_sheet(output_page_number, &styles, &drawing_objects);
+            warnings.extend(page.warnings.iter().cloned());
+            sink.consume(page)?;
+            continue;
         }
         let formula_context = if sheet_needs_formula_resolver(&sheet, &workbook.defined_names) {
             build_formula_context(
@@ -155,6 +217,17 @@ fn convert_package<R: Read + Seek>(
             }
         };
         evaluate_missing_formulas(&mut sheet, &styles, &formula_context);
+        // After the formulas: a picture cell's `#VALUE!` text is cleared here,
+        // and an empty formula result would otherwise be re-evaluated.
+        load_sheet_pictures(
+            &mut sheet,
+            &relationships,
+            &sheet_part,
+            &cell_images,
+            &mut package,
+            &mut pictures,
+            options.max_xml_events,
+        )?;
         let conditional_expression_results = sheet
             .conditional_rules
             .iter()
@@ -204,6 +277,85 @@ fn convert_package<R: Read + Seek>(
     Ok(deduplicate(warnings))
 }
 
+/// Resolve the pictures a sheet refers to outside its drawing: the sheet
+/// background, the header and footer pictures and pictures placed in cells.
+fn load_sheet_pictures(
+    sheet: &mut Sheet,
+    relationships: &Relationships,
+    sheet_part: &str,
+    cell_images: &HashMap<usize, CellImage>,
+    package: &mut ZipPackage<impl Read + Seek>,
+    pictures: &mut PictureCache,
+    max_events: usize,
+) -> Result<()> {
+    if !sheet.background_relationship.is_empty() {
+        match relationships.target(&sheet.background_relationship, sheet_part) {
+            Some(part) => match pictures.load(package, &part)? {
+                Ok(picture) => sheet.background = Some(picture),
+                Err(warning) => sheet.warnings.push(format!("sheet background {warning}")),
+            },
+            None => sheet.warnings.push(format!(
+                "sheet background relationship {} is missing",
+                sheet.background_relationship
+            )),
+        }
+    }
+    let header_relationship = sheet.header_footer.picture_relationship.clone();
+    if !header_relationship.is_empty() {
+        if let Some(vml_part) = relationships.target(&header_relationship, sheet_part)
+            && let Some(vml) = package.read_optional(&vml_part)?
+        {
+            let vml_relationships = package.relationships(&vml_part, max_events)?;
+            let (found, warnings) = parse_header_pictures(
+                &vml,
+                &vml_relationships,
+                &vml_part,
+                package,
+                pictures,
+                max_events,
+            )?;
+            sheet.header_pictures = found;
+            sheet.warnings.extend(warnings);
+        } else {
+            sheet.warnings.push(format!(
+                "header/footer picture part {header_relationship} is missing"
+            ));
+        }
+    }
+    if cell_images.is_empty() {
+        return Ok(());
+    }
+    for cell in sheet.cells.values_mut() {
+        if cell.value_metadata == 0 {
+            continue;
+        }
+        let reference = cell_reference(cell.row, cell.column);
+        match cell_images.get(&cell.value_metadata) {
+            Some(CellImage::Local { part, alt_text }) => match pictures.load(package, part)? {
+                Ok(picture) => {
+                    sheet
+                        .cell_pictures
+                        .insert((cell.row, cell.column), (picture, alt_text.clone()));
+                    cell.value.clear();
+                }
+                Err(warning) => sheet.warnings.push(format!(
+                    "picture in cell {}!{reference}: {warning}",
+                    sheet.name
+                )),
+            },
+            Some(CellImage::Web { address }) => {
+                sheet.warnings.push(format!(
+                    "cell {}!{reference} shows the web picture {address} (IMAGE()), which was not fetched",
+                    sheet.name
+                ));
+                cell.value.clear();
+            }
+            None => {}
+        }
+    }
+    Ok(())
+}
+
 fn sheet_needs_formula_resolver(
     sheet: &Sheet,
     defined_names: &HashMap<String, CellTarget>,
@@ -230,6 +382,8 @@ fn sheet_needs_formula_resolver(
 
 struct WorkbookInfo {
     sheets: Vec<(String, String)>,
+    /// `state="hidden"` or `state="veryHidden"`, by sheet name.
+    sheet_states: HashMap<String, String>,
     date_1904: bool,
     print_areas: HashMap<String, Vec<MergeRange>>,
     print_titles: HashMap<String, PrintTitles>,
@@ -254,6 +408,7 @@ fn parse_workbook(xml: &[u8], max_events: usize) -> Result<WorkbookInfo> {
     reader.config_mut().trim_text(true);
     let mut buffer = Vec::new();
     let mut result = Vec::new();
+    let mut sheet_states = HashMap::new();
     let mut date_1904 = false;
     let mut print_area_capture = None::<usize>;
     let mut print_area_text = String::new();
@@ -272,6 +427,11 @@ fn parse_workbook(xml: &[u8], max_events: usize) -> Result<WorkbookInfo> {
                     let name = attribute(&start, b"name")
                         .unwrap_or_else(|| format!("Sheet{}", result.len() + 1));
                     let relationship_id = attribute(&start, b"id").unwrap_or_default();
+                    if let Some(state) = attribute(&start, b"state")
+                        && state != "visible"
+                    {
+                        sheet_states.insert(name.clone(), state);
+                    }
                     if !relationship_id.is_empty() {
                         result.push((name, relationship_id));
                     }
@@ -318,6 +478,7 @@ fn parse_workbook(xml: &[u8], max_events: usize) -> Result<WorkbookInfo> {
     let defined_names = parse_workbook_defined_names(xml, max_events)?;
     Ok(WorkbookInfo {
         sheets: result,
+        sheet_states,
         date_1904,
         print_areas,
         print_titles,
@@ -602,6 +763,8 @@ struct CellStyle {
     number_format_id: u32,
     horizontal: TextAnchor,
     wrap_text: bool,
+    /// `<alignment indent>`: each level is three spaces of the normal font.
+    indent: u32,
 }
 
 impl Default for CellStyle {
@@ -613,6 +776,7 @@ impl Default for CellStyle {
             number_format_id: 0,
             horizontal: TextAnchor::Start,
             wrap_text: false,
+            indent: 0,
         }
     }
 }
@@ -784,30 +948,173 @@ impl Styles {
         if is_excel_datetime_format(format_code) {
             return format_excel_datetime(value, format_code, self.date_1904);
         }
-        let section = format_code.split(';').next().unwrap_or(format_code);
-        let decimals = number_format_decimals(section);
-        if section.contains('%') {
-            return format!("{:.*}%", decimals, value * 100.0);
-        }
-        if section.to_ascii_uppercase().contains("E+")
-            || section.to_ascii_uppercase().contains("E-")
-        {
-            return format!("{value:.*E}", decimals.max(1));
-        }
-        let grouping = section.contains(',');
-        let mut formatted = format_decimal_number(value, decimals, grouping);
-        if let Some(currency) = section
-            .chars()
-            .find(|character| "$¥€£￥".contains(*character))
-        {
-            formatted.insert(0, currency);
-        }
-        let negative_section = format_code.split(';').nth(1).unwrap_or_default();
-        if value < 0.0 && negative_section.contains('(') {
-            formatted = format!("({})", formatted.trim_start_matches('-'));
-        }
-        formatted
+        format_number(value, format_code)
     }
+}
+
+/// Splits a number format into its `;`-separated sections, ignoring any `;`
+/// inside quotes, brackets or after a backslash.
+fn number_format_sections(format_code: &str) -> Vec<&str> {
+    let mut sections = Vec::new();
+    let (mut start, mut quoted, mut bracketed, mut escaped) = (0, false, false, false);
+    for (index, character) in format_code.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match character {
+            '\\' if !quoted => escaped = true,
+            '"' if !bracketed => quoted = !quoted,
+            '[' if !quoted => bracketed = true,
+            ']' if !quoted => bracketed = false,
+            ';' if !quoted && !bracketed => {
+                sections.push(&format_code[start..index]);
+                start = index + 1;
+            }
+            _ => {}
+        }
+    }
+    sections.push(&format_code[start..]);
+    sections
+}
+
+/// One piece of a number-format section.
+enum FormatToken {
+    Literal(String),
+    /// The digit pattern: every `0`, `#`, `?`, `,` and `.` run, joined.
+    Number,
+}
+
+/// Formats `value` with an Excel number format such as
+/// `"$"#,##0;("$"#,##0)`. A negative value uses the second section when
+/// there is one, and that section supplies its own sign or parentheses; with
+/// one section the minus sign goes in front of everything, as in `-$1,200`.
+fn format_number(value: f64, format_code: &str) -> String {
+    let sections = number_format_sections(format_code);
+    let (section, value, sign) = if value < 0.0 && sections.len() >= 2 {
+        (sections[1], -value, "")
+    } else if value == 0.0 && sections.len() >= 3 {
+        (sections[2], 0.0, "")
+    } else if value < 0.0 {
+        (sections[0], -value, "-")
+    } else {
+        (sections[0], value, "")
+    };
+    if section.trim().eq_ignore_ascii_case("general") {
+        return format!("{sign}{value}");
+    }
+    let upper = section.to_ascii_uppercase();
+    if upper.contains("E+") || upper.contains("E-") {
+        return format!("{sign}{value:.*E}", number_format_decimals(section).max(1));
+    }
+    let mut tokens = Vec::new();
+    let mut pattern = String::new();
+    let mut literal = String::new();
+    let mut percent = false;
+    let mut characters = section.chars().peekable();
+    let push_literal = |tokens: &mut Vec<FormatToken>, literal: &mut String| {
+        if !literal.is_empty() {
+            tokens.push(FormatToken::Literal(std::mem::take(literal)));
+        }
+    };
+    while let Some(character) = characters.next() {
+        match character {
+            '"' => {
+                for quoted in characters.by_ref() {
+                    if quoted == '"' {
+                        break;
+                    }
+                    literal.push(quoted);
+                }
+            }
+            '\\' => literal.extend(characters.next()),
+            // `_x` leaves the width of `x` blank; `*x` repeats `x` to fill
+            // the cell. Neither has a fixed width here, so both become a space
+            // and nothing respectively.
+            '_' => {
+                characters.next();
+                literal.push(' ');
+            }
+            '*' => {
+                characters.next();
+            }
+            '[' => {
+                let mut bracket = String::new();
+                for inner in characters.by_ref() {
+                    if inner == ']' {
+                        break;
+                    }
+                    bracket.push(inner);
+                }
+                // `[$€-407]` is a currency symbol and locale; colours and
+                // conditions such as `[Red]` or `[<1000]` print nothing.
+                if let Some(currency) = bracket.strip_prefix('$') {
+                    literal.push_str(currency.split('-').next().unwrap_or_default());
+                }
+            }
+            '0' | '#' | '?' | ',' | '.' => {
+                // A comma only belongs to the digit pattern once it has begun.
+                if character == ',' && pattern.is_empty() {
+                    literal.push(character);
+                    continue;
+                }
+                if pattern.is_empty() || !literal.is_empty() {
+                    push_literal(&mut tokens, &mut literal);
+                    if !tokens
+                        .iter()
+                        .any(|token| matches!(token, FormatToken::Number))
+                    {
+                        tokens.push(FormatToken::Number);
+                    }
+                }
+                pattern.push(character);
+            }
+            '%' => {
+                percent = true;
+                literal.push('%');
+            }
+            '@' => {}
+            _ => literal.push(character),
+        }
+    }
+    push_literal(&mut tokens, &mut literal);
+    let mut scaled = if percent { value * 100.0 } else { value }.abs();
+    let digits = if pattern.is_empty() {
+        String::new()
+    } else {
+        // Commas after the last digit placeholder divide by a thousand each.
+        let trailing_commas = pattern.len() - pattern.trim_end_matches(',').len();
+        let pattern = pattern.trim_end_matches(',');
+        scaled /= 1000f64.powi(trailing_commas as i32);
+        let integer_part = pattern.split('.').next().unwrap_or_default();
+        let grouping = integer_part.contains(',');
+        let minimum_integer_digits = integer_part.chars().filter(|&c| c == '0').count();
+        let mut digits = format_decimal_number(scaled, number_format_decimals(pattern), grouping);
+        if minimum_integer_digits == 0 {
+            if let Some(rest) = digits.strip_prefix("0.") {
+                digits = format!(".{rest}");
+            } else if digits == "0" {
+                digits.clear();
+            }
+        } else {
+            let integer_length = digits.find('.').unwrap_or(digits.len());
+            let padding = minimum_integer_digits.saturating_sub(integer_length);
+            digits.insert_str(0, &"0".repeat(padding));
+        }
+        digits
+    };
+    let mut formatted = String::from(sign);
+    for token in tokens {
+        match token {
+            FormatToken::Literal(text) => formatted.push_str(&text),
+            FormatToken::Number => formatted.push_str(&digits),
+        }
+    }
+    // A lone `-0` from rounding a tiny negative value reads as zero in Excel.
+    if sign == "-" && !formatted.chars().any(|c| c.is_ascii_digit() && c != '0') {
+        formatted.remove(0);
+    }
+    formatted
 }
 
 fn builtin_number_format(id: u32) -> Option<&'static str> {
@@ -1246,6 +1553,7 @@ fn style_event(
                 };
                 style.wrap_text = attribute(start, b"wrapText")
                     .is_some_and(|value| value == "1" || value == "true");
+                style.indent = parse_i64(attribute(start, b"indent"), 0).clamp(0, 250) as u32;
             }
         }
         _ => {}
@@ -1289,6 +1597,9 @@ struct Cell {
     row: usize,
     column: usize,
     style_id: usize,
+    /// `vm`: the 1-based value-metadata index, set on Excel 365 rich values
+    /// such as pictures placed in a cell.
+    value_metadata: usize,
     value: String,
     raw_value: String,
     data_type: String,
@@ -1357,459 +1668,11 @@ struct MergeRange {
     end_column: usize,
 }
 
-#[derive(Clone, Debug, Default)]
-struct DrawingMarker {
-    column: usize,
-    row: usize,
-    column_offset: f64,
-    row_offset: f64,
-}
-
-#[derive(Clone, Debug, Default)]
-struct DrawingImage {
-    from: DrawingMarker,
-    to: Option<DrawingMarker>,
-    position: Option<(f64, f64)>,
-    width: f64,
-    height: f64,
-    href: String,
-    name: String,
-    alt_text: String,
-}
-
-#[derive(Clone, Debug, Default)]
-struct DrawingShape {
-    from: DrawingMarker,
-    to: Option<DrawingMarker>,
-    position: Option<(f64, f64)>,
-    width: f64,
-    height: f64,
-    name: String,
-    alt_text: String,
-    preset: String,
-    fill: Paint,
-    stroke: Stroke,
-    text: String,
-    font_family: String,
-    font_size: f64,
-    text_fill: Paint,
-}
-
-#[derive(Clone, Debug, Default)]
-struct DrawingChart {
-    from: DrawingMarker,
-    to: Option<DrawingMarker>,
-    position: Option<(f64, f64)>,
-    width: f64,
-    height: f64,
-    name: String,
-    data: ChartData,
-}
-
-#[derive(Clone, Debug)]
-enum DrawingObject {
-    Image(DrawingImage),
-    Shape(Box<DrawingShape>),
-    Chart(Box<DrawingChart>),
-}
-
-#[derive(Clone, Debug)]
-struct DrawingAnchorBuilder {
-    from: DrawingMarker,
-    to: DrawingMarker,
-    has_to: bool,
-    width: f64,
-    height: f64,
-    explicit_x: Option<f64>,
-    explicit_y: Option<f64>,
-    relationship_id: String,
-    name: String,
-    alt_text: String,
-    hidden: bool,
-    has_shape: bool,
-    preset: String,
-    fill: Paint,
-    stroke: Stroke,
-    text: String,
-    font_family: String,
-    font_size: f64,
-    text_fill: Paint,
-    chart_relationship_id: String,
-}
-
-impl Default for DrawingAnchorBuilder {
-    fn default() -> Self {
-        Self {
-            from: DrawingMarker::default(),
-            to: DrawingMarker::default(),
-            has_to: false,
-            width: 0.0,
-            height: 0.0,
-            explicit_x: None,
-            explicit_y: None,
-            relationship_id: String::new(),
-            name: String::new(),
-            alt_text: String::new(),
-            hidden: false,
-            has_shape: false,
-            preset: String::new(),
-            fill: Paint::None,
-            stroke: Stroke {
-                paint: Paint::None,
-                width: 0.75,
-                miter_limit: 10.0,
-                ..Stroke::default()
-            },
-            text: String::new(),
-            font_family: "Arial, 'Hiragino Sans', 'Yu Gothic', sans-serif".into(),
-            font_size: 11.0,
-            text_fill: Paint::solid("#000000"),
-            chart_relationship_id: String::new(),
-        }
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn parse_drawing_objects(
-    xml: &[u8],
-    relationships: &Relationships,
-    drawing_part: &str,
-    package: &mut ZipPackage<impl Read + Seek>,
-    max_events: usize,
-) -> Result<(Vec<DrawingObject>, Vec<String>)> {
-    let mut reader = Reader::from_reader(xml);
-    reader.config_mut().trim_text(true);
-    let mut buffer = Vec::new();
-    let mut stack = Vec::<String>::new();
-    let mut anchor = None::<DrawingAnchorBuilder>;
-    let mut captured_field = None::<(bool, String)>;
-    let mut captured_text = String::new();
-    let mut shape_text = String::new();
-    let mut objects = Vec::new();
-    let mut warnings = Vec::new();
-    let mut events = 0usize;
-    loop {
-        events += 1;
-        if events > max_events {
-            return Err(Error::LimitExceeded(format!(
-                "drawing {drawing_part} exceeds {max_events} XML events"
-            )));
-        }
-        match reader.read_event_into(&mut buffer)? {
-            Event::Start(start) => {
-                let name = String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
-                match name.as_str() {
-                    "oneCellAnchor" | "twoCellAnchor" | "absoluteAnchor" => {
-                        anchor = Some(DrawingAnchorBuilder::default());
-                    }
-                    "col" | "row" | "colOff" | "rowOff" if anchor.is_some() => {
-                        captured_field =
-                            Some((stack.iter().any(|item| item == "to"), name.clone()));
-                        captured_text.clear();
-                    }
-                    "t" if anchor.as_ref().is_some_and(|anchor| anchor.has_shape) => {
-                        shape_text.clear();
-                    }
-                    _ => apply_drawing_event(&start, &name, &stack, anchor.as_mut()),
-                }
-                stack.push(name);
-            }
-            Event::Empty(start) => {
-                let name = String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
-                apply_drawing_event(&start, &name, &stack, anchor.as_mut());
-            }
-            Event::Text(text) if captured_field.is_some() => {
-                captured_text.push_str(&decode_xlsx_text(&text, "drawing marker")?);
-            }
-            Event::GeneralRef(reference) if captured_field.is_some() => {
-                captured_text.push_str(&decode_xlsx_reference(&reference, "drawing marker")?);
-            }
-            Event::Text(text)
-                if stack.last().is_some_and(|name| name == "t")
-                    && anchor.as_ref().is_some_and(|anchor| anchor.has_shape) =>
-            {
-                shape_text.push_str(&decode_xlsx_text(&text, "drawing text")?);
-            }
-            Event::GeneralRef(reference)
-                if stack.last().is_some_and(|name| name == "t")
-                    && anchor.as_ref().is_some_and(|anchor| anchor.has_shape) =>
-            {
-                shape_text.push_str(&decode_xlsx_reference(&reference, "drawing text")?);
-            }
-            Event::End(end) => {
-                let name = String::from_utf8_lossy(local_name(end.name().as_ref())).into_owned();
-                if matches!(name.as_str(), "col" | "row" | "colOff" | "rowOff")
-                    && let Some((is_to, field)) = captured_field.take()
-                    && let Some(anchor) = anchor.as_mut()
-                {
-                    apply_drawing_marker_value(anchor, is_to, &field, &captured_text);
-                } else if name == "t"
-                    && let Some(anchor) = anchor.as_mut()
-                    && anchor.has_shape
-                {
-                    anchor.text.push_str(&shape_text);
-                } else if name == "p"
-                    && let Some(anchor) = anchor.as_mut()
-                    && anchor.has_shape
-                    && !anchor.text.ends_with('\n')
-                {
-                    anchor.text.push('\n');
-                } else if matches!(
-                    name.as_str(),
-                    "oneCellAnchor" | "twoCellAnchor" | "absoluteAnchor"
-                ) && let Some(mut finished) = anchor.take()
-                {
-                    if finished.hidden {
-                        stack.pop();
-                        buffer.clear();
-                        continue;
-                    }
-                    if finished.has_shape && !finished.text.trim().is_empty() {
-                        if finished.width <= 0.0 {
-                            finished.width = finished
-                                .text
-                                .lines()
-                                .map(|line| {
-                                    line.chars()
-                                        .map(|character| {
-                                            finished.font_size * text_advance_factor(character)
-                                        })
-                                        .sum::<f64>()
-                                })
-                                .fold(0.0, f64::max)
-                                + 6.0;
-                        }
-                        if finished.height <= 0.0 {
-                            finished.height = finished.text.lines().count().max(1) as f64
-                                * finished.font_size
-                                * 1.2
-                                + 6.0;
-                        }
-                    }
-                    if !finished.relationship_id.is_empty() {
-                        if let Some(media_part) =
-                            relationships.target(&finished.relationship_id, drawing_part)
-                        {
-                            if let Some(bytes) = package.read_optional(&media_part)? {
-                                objects.push(DrawingObject::Image(DrawingImage {
-                                    from: finished.from.clone(),
-                                    to: finished.has_to.then_some(finished.to.clone()),
-                                    position: finished.explicit_x.zip(finished.explicit_y),
-                                    width: finished.width,
-                                    height: finished.height,
-                                    href: format!(
-                                        "data:{};base64,{}",
-                                        sniff_image_mime(&bytes)
-                                            .unwrap_or_else(|| drawing_mime_type(&media_part)),
-                                        base64::engine::general_purpose::STANDARD.encode(bytes)
-                                    ),
-                                    name: finished.name.clone(),
-                                    alt_text: finished.alt_text.clone(),
-                                }));
-                            } else {
-                                warnings
-                                    .push(format!("drawing image part {media_part} is missing"));
-                            }
-                        } else if let Some(target) =
-                            relationships.external_target(&finished.relationship_id)
-                        {
-                            warnings
-                                .push(format!("external drawing image {target} was not fetched"));
-                        }
-                    }
-                    if !finished.chart_relationship_id.is_empty() {
-                        if let Some(chart_part) =
-                            relationships.target(&finished.chart_relationship_id, drawing_part)
-                        {
-                            if let Some(chart_xml) = package.read_optional(&chart_part)? {
-                                objects.push(DrawingObject::Chart(Box::new(DrawingChart {
-                                    from: finished.from.clone(),
-                                    to: finished.has_to.then_some(finished.to.clone()),
-                                    position: finished.explicit_x.zip(finished.explicit_y),
-                                    width: finished.width,
-                                    height: finished.height,
-                                    name: finished.name.clone(),
-                                    data: parse_chart(&chart_xml, max_events)?,
-                                })));
-                            } else {
-                                warnings.push(format!("chart part {chart_part} is missing"));
-                            }
-                        } else {
-                            warnings.push(format!(
-                                "chart relationship {} is missing",
-                                finished.chart_relationship_id
-                            ));
-                        }
-                    }
-                    if finished.has_shape {
-                        objects.push(DrawingObject::Shape(Box::new(DrawingShape {
-                            from: finished.from,
-                            to: finished.has_to.then_some(finished.to),
-                            position: finished.explicit_x.zip(finished.explicit_y),
-                            width: finished.width,
-                            height: finished.height,
-                            name: finished.name,
-                            alt_text: finished.alt_text,
-                            preset: finished.preset,
-                            fill: finished.fill,
-                            stroke: finished.stroke,
-                            text: finished.text.trim_end_matches('\n').into(),
-                            font_family: finished.font_family,
-                            font_size: finished.font_size,
-                            text_fill: finished.text_fill,
-                        })));
-                    }
-                }
-                stack.pop();
-            }
-            Event::Eof => break,
-            _ => {}
-        }
-        buffer.clear();
-    }
-    Ok((objects, deduplicate(warnings)))
-}
-
-fn apply_drawing_event(
-    start: &quick_xml::events::BytesStart<'_>,
-    name: &str,
-    stack: &[String],
-    anchor: Option<&mut DrawingAnchorBuilder>,
-) {
-    let Some(anchor) = anchor else {
-        return;
-    };
-    match name {
-        "sp" => anchor.has_shape = true,
-        "pos" if stack.last().is_some_and(|item| item == "absoluteAnchor") => {
-            anchor.from.column = 0;
-            anchor.from.row = 0;
-            anchor.from.column_offset = parse_i64(attribute(start, b"x"), 0) as f64 / 12_700.0;
-            anchor.from.row_offset = parse_i64(attribute(start, b"y"), 0) as f64 / 12_700.0;
-        }
-        "ext"
-            if stack.last().is_some_and(|item| {
-                matches!(item.as_str(), "oneCellAnchor" | "absoluteAnchor")
-            }) =>
-        {
-            anchor.width = parse_i64(attribute(start, b"cx"), 0).max(0) as f64 / 12_700.0;
-            anchor.height = parse_i64(attribute(start, b"cy"), 0).max(0) as f64 / 12_700.0;
-        }
-        "off"
-            if stack.last().is_some_and(|item| item == "xfrm")
-                && stack.iter().any(|item| item == "spPr") =>
-        {
-            anchor.explicit_x = Some(parse_i64(attribute(start, b"x"), 0) as f64 / 12_700.0);
-            anchor.explicit_y = Some(parse_i64(attribute(start, b"y"), 0) as f64 / 12_700.0);
-        }
-        "ext"
-            if stack.last().is_some_and(|item| item == "xfrm")
-                && stack.iter().any(|item| item == "spPr") =>
-        {
-            anchor.width = parse_i64(attribute(start, b"cx"), 0).max(0) as f64 / 12_700.0;
-            anchor.height = parse_i64(attribute(start, b"cy"), 0).max(0) as f64 / 12_700.0;
-        }
-        "blip" => anchor.relationship_id = attribute(start, b"embed").unwrap_or_default(),
-        "cNvPr" => {
-            anchor.name = attribute(start, b"name").unwrap_or_default();
-            anchor.alt_text = attribute(start, b"descr").unwrap_or_default();
-            anchor.hidden =
-                attribute(start, b"hidden").is_some_and(|value| value == "1" || value == "true");
-        }
-        "prstGeom" => {
-            anchor.preset = attribute(start, b"prst").unwrap_or_else(|| "rect".into());
-        }
-        "ln" => {
-            anchor.stroke.width = parse_i64(attribute(start, b"w"), 9_525).max(0) as f64 / 12_700.0;
-        }
-        "noFill" => {
-            if stack.iter().any(|item| item == "ln") {
-                anchor.stroke.paint = Paint::None;
-            } else {
-                anchor.fill = Paint::None;
-            }
-        }
-        "srgbClr" => {
-            let color = Paint::solid(color_from_hex(
-                &attribute(start, b"val").unwrap_or_default(),
-                "#000000",
-            ));
-            if stack.iter().any(|item| item == "ln") {
-                anchor.stroke.paint = color;
-            } else if stack.iter().any(|item| item == "rPr") {
-                anchor.text_fill = color;
-            } else {
-                anchor.fill = color;
-            }
-        }
-        "schemeClr" => {
-            let color = Paint::solid(match attribute(start, b"val").as_deref() {
-                Some("lt1") => "#FFFFFF",
-                Some("dk1") | Some("tx1") => "#000000",
-                Some("accent1") => "#4472C4",
-                Some("accent2") => "#ED7D31",
-                _ => "#000000",
-            });
-            if stack.iter().any(|item| item == "ln") {
-                anchor.stroke.paint = color;
-            } else if stack.iter().any(|item| item == "rPr") {
-                anchor.text_fill = color;
-            } else {
-                anchor.fill = color;
-            }
-        }
-        "rPr" => {
-            if let Some(size) = attribute(start, b"sz") {
-                anchor.font_size = size.parse::<f64>().unwrap_or(1_100.0) / 100.0;
-            }
-        }
-        "latin" | "ea" => {
-            if let Some(typeface) = attribute(start, b"typeface")
-                && !typeface.is_empty()
-            {
-                anchor.font_family = typeface;
-            }
-        }
-        "chart" => {
-            anchor.chart_relationship_id = attribute(start, b"id").unwrap_or_default();
-        }
-        _ => {}
-    }
-}
-
-fn apply_drawing_marker_value(
-    anchor: &mut DrawingAnchorBuilder,
-    is_to: bool,
-    field: &str,
-    value: &str,
-) {
-    let marker = if is_to {
-        anchor.has_to = true;
-        &mut anchor.to
-    } else {
-        &mut anchor.from
-    };
-    match field {
-        "col" => marker.column = value.parse().unwrap_or(0),
-        "row" => marker.row = value.parse().unwrap_or(0),
-        "colOff" => marker.column_offset = value.parse::<f64>().unwrap_or(0.0) / 12_700.0,
-        "rowOff" => marker.row_offset = value.parse::<f64>().unwrap_or(0.0) / 12_700.0,
-        _ => {}
-    }
-}
-
-fn drawing_mime_type(path: &str) -> &'static str {
-    match Path::new(path)
-        .extension()
-        .and_then(|value| value.to_str())
-        .map(str::to_ascii_lowercase)
-        .as_deref()
-    {
-        Some("jpg" | "jpeg") => "image/jpeg",
-        Some("gif") => "image/gif",
-        Some("svg") => "image/svg+xml",
-        Some("webp") => "image/webp",
-        _ => "image/png",
+/// Only the first `<sheetView>` counts: it is the one Excel opens with.
+fn apply_sheet_view(start: &quick_xml::events::BytesStart<'_>, sheet: &mut Sheet) {
+    if sheet.show_grid_lines {
+        sheet.show_grid_lines = !attribute(start, b"showGridLines")
+            .is_some_and(|value| value == "0" || value == "false");
     }
 }
 
@@ -1831,6 +1694,16 @@ struct Sheet {
     row_breaks: Vec<usize>,
     column_breaks: Vec<usize>,
     print_setup: PrintSetup,
+    /// `<sheetView showGridLines="0">` turns the sheet's gridlines off.
+    show_grid_lines: bool,
+    /// `<picture r:id>`: the sheet background, tiled behind the cells.
+    background_relationship: String,
+    background: Option<LoadedPicture>,
+    /// Pictures placed in cells, by (row, column), with their alt text.
+    cell_pictures: HashMap<(usize, usize), (LoadedPicture, String)>,
+    header_footer: HeaderFooter,
+    header_pictures: HashMap<String, HeaderPicture>,
+    file_name: Option<String>,
 }
 
 struct SheetGrid {
@@ -1847,6 +1720,11 @@ struct PrintSetup {
     margin_right: f64,
     margin_top: f64,
     margin_bottom: f64,
+    /// Distance from the paper edge to the header and to the footer.
+    margin_header: f64,
+    margin_footer: f64,
+    /// `firstPageNumber` when `useFirstPageNumber` is set.
+    first_page_number: Option<i64>,
     fit_to_page: bool,
     fit_to_width: usize,
     fit_to_height: usize,
@@ -1865,6 +1743,9 @@ impl Default for PrintSetup {
             margin_right: 0.7 * 72.0,
             margin_top: 0.75 * 72.0,
             margin_bottom: 0.75 * 72.0,
+            margin_header: 0.3 * 72.0,
+            margin_footer: 0.3 * 72.0,
+            first_page_number: None,
             fit_to_page: false,
             fit_to_width: 0,
             fit_to_height: 0,
@@ -1907,6 +1788,13 @@ fn parse_sheet(
         row_breaks: Vec::new(),
         column_breaks: Vec::new(),
         print_setup: PrintSetup::default(),
+        show_grid_lines: true,
+        background_relationship: String::new(),
+        background: None,
+        cell_pictures: HashMap::new(),
+        header_footer: HeaderFooter::default(),
+        header_pictures: HashMap::new(),
+        file_name: None,
     };
     let mut current_cell = None::<Cell>;
     let mut capture = None::<String>;
@@ -1930,6 +1818,7 @@ fn parse_sheet(
                         row,
                         column,
                         style_id: parse_i64(attribute(&start, b"s"), 0).max(0) as usize,
+                        value_metadata: parse_i64(attribute(&start, b"vm"), 0).max(0) as usize,
                         data_type: attribute(&start, b"t").unwrap_or_default(),
                         ..Cell::default()
                     });
@@ -1943,11 +1832,37 @@ fn parse_sheet(
                 }
                 b"row" => apply_row(&start, &mut sheet),
                 b"col" => apply_column(&start, &mut sheet),
+                b"sheetView" => apply_sheet_view(&start, &mut sheet),
                 _ => {}
             },
             Event::Empty(start) => match local_name(start.name().as_ref()) {
                 b"row" => apply_row(&start, &mut sheet),
                 b"col" => apply_column(&start, &mut sheet),
+                b"sheetView" => apply_sheet_view(&start, &mut sheet),
+                b"picture" => {
+                    sheet.background_relationship = attribute(&start, b"id").unwrap_or_default();
+                }
+                // `<c r="B4" s="3"/>`: an empty cell that still carries a
+                // fill or borders. An unstyled one draws nothing.
+                b"c" => {
+                    let style_id = parse_i64(attribute(&start, b"s"), 0).max(0) as usize;
+                    if style_id > 0
+                        && let Some((row, column)) =
+                            attribute(&start, b"r").and_then(|value| parse_cell_reference(&value))
+                    {
+                        sheet.max_row = sheet.max_row.max(row);
+                        sheet.max_column = sheet.max_column.max(column);
+                        sheet.cells.insert(
+                            (row, column),
+                            Cell {
+                                row,
+                                column,
+                                style_id,
+                                ..Cell::default()
+                            },
+                        );
+                    }
+                }
                 b"mergeCell" => {
                     if let Some(range) =
                         attribute(&start, b"ref").and_then(|value| parse_merge_range(&value))
@@ -2018,6 +1933,7 @@ fn parse_sheet(
     sheet.conditional_rules = parse_conditional_rules(xml, max_events)?;
     (sheet.row_breaks, sheet.column_breaks) = parse_manual_page_breaks(xml, max_events)?;
     sheet.print_setup = parse_print_setup(xml, max_events)?;
+    sheet.header_footer = parse_header_footer(xml, max_events)?;
     let _ = (relationships, sheet_part);
     if sheet.cells.len() > MAX_POPULATED_CELLS {
         return Err(Error::LimitExceeded(format!(
@@ -3414,6 +3330,12 @@ fn parse_print_setup(xml: &[u8], max_events: usize) -> Result<PrintSetup> {
                         parse_i64(attribute(&start, b"fitToHeight"), 0).max(0) as usize;
                     setup.scale =
                         (parse_f64(attribute(&start, b"scale"), 100.0) / 100.0).clamp(0.1, 4.0);
+                    if attribute(&start, b"useFirstPageNumber")
+                        .is_some_and(|value| value == "1" || value == "true")
+                    {
+                        setup.first_page_number =
+                            Some(parse_i64(attribute(&start, b"firstPageNumber"), 1));
+                    }
                 }
                 b"pageMargins" => {
                     setup.margin_left = parse_f64(attribute(&start, b"left"), 0.7).max(0.0) * 72.0;
@@ -3422,6 +3344,10 @@ fn parse_print_setup(xml: &[u8], max_events: usize) -> Result<PrintSetup> {
                     setup.margin_top = parse_f64(attribute(&start, b"top"), 0.75).max(0.0) * 72.0;
                     setup.margin_bottom =
                         parse_f64(attribute(&start, b"bottom"), 0.75).max(0.0) * 72.0;
+                    setup.margin_header =
+                        parse_f64(attribute(&start, b"header"), 0.3).max(0.0) * 72.0;
+                    setup.margin_footer =
+                        parse_f64(attribute(&start, b"footer"), 0.3).max(0.0) * 72.0;
                 }
                 b"pageSetUpPr" => {
                     setup.fit_to_page = attribute(&start, b"fitToPage")
@@ -3627,6 +3553,9 @@ fn resolve_cell_value(
             "0" => "FALSE".into(),
             _ => raw.into(),
         },
+        // Excel stores the error as it shows it, `#DIV/0!`; only add the
+        // hash when a writer left it off.
+        "e" if raw.starts_with('#') => raw.into(),
         "e" => format!("#{raw}"),
         _ => styles.format_value(raw, styles.cell_style(style_id)),
     }
@@ -3969,22 +3898,7 @@ impl Sheet {
     }
 
     fn build_grid(&self, drawing_objects: &[DrawingObject]) -> SheetGrid {
-        let drawing_max_column = drawing_objects
-            .iter()
-            .map(|object| {
-                let (from, to, _, _) = drawing_object_geometry(object);
-                to.map_or(from.column + 1, |marker| marker.column + 1)
-            })
-            .max()
-            .unwrap_or(1);
-        let drawing_max_row = drawing_objects
-            .iter()
-            .map(|object| {
-                let (from, to, _, _) = drawing_object_geometry(object);
-                to.map_or(from.row + 1, |marker| marker.row + 1)
-            })
-            .max()
-            .unwrap_or(1);
+        let (drawing_max_row, drawing_max_column) = drawing_extent(drawing_objects);
         let print_max_column = self
             .print_areas
             .iter()
@@ -4089,22 +4003,7 @@ impl Sheet {
         drawing_objects: &[DrawingObject],
         max_regions: usize,
     ) -> Option<Vec<MergeRange>> {
-        let drawing_max_column = drawing_objects
-            .iter()
-            .map(|object| {
-                let (from, to, _, _) = drawing_object_geometry(object);
-                to.map_or(from.column + 1, |marker| marker.column + 1)
-            })
-            .max()
-            .unwrap_or(1);
-        let drawing_max_row = drawing_objects
-            .iter()
-            .map(|object| {
-                let (from, to, _, _) = drawing_object_geometry(object);
-                to.map_or(from.row + 1, |marker| marker.row + 1)
-            })
-            .max()
-            .unwrap_or(1);
+        let (drawing_max_row, drawing_max_column) = drawing_extent(drawing_objects);
         let full = MergeRange {
             start_row: 1,
             start_column: 1,
@@ -4311,6 +4210,11 @@ impl Sheet {
                 .entry((range.start_row, range.start_column))
                 .or_insert(*range);
         }
+        // Cell text is drawn after every cell's fill and borders, so text that
+        // runs into an empty neighbour is not painted over by that neighbour.
+        let mut text_nodes = Vec::new();
+        let normal_font = styles.font(0);
+        let indent_step = 3.0 * normal_font.size * text_advance_factor(' ');
         for ((row, column), cell) in &self.cells {
             let row_in_body = *row >= region.start_row && *row <= region.end_row;
             let column_in_body = *column >= region.start_column && *column <= region.end_column;
@@ -4401,38 +4305,137 @@ impl Sheet {
                 cell_width,
                 cell_height,
             );
+            if let Some((picture, alt_text)) = self.cell_pictures.get(&(*row, *column)) {
+                // "Place in cell" fits the picture inside the cell, keeping
+                // its proportions, and centres it.
+                let (natural_width, natural_height) = picture
+                    .pixels
+                    .map_or((cell_width, cell_height), |(width, height)| {
+                        (f64::from(width), f64::from(height))
+                    });
+                let scale = ((cell_width - 2.0).max(0.0) / natural_width)
+                    .min((cell_height - 2.0).max(0.0) / natural_height);
+                let (picture_width, picture_height) =
+                    (natural_width * scale, natural_height * scale);
+                if picture_width > 0.0 && picture_height > 0.0 {
+                    page.nodes.push(Node::Image {
+                        id: format!("cell-picture-{row}-{column}"),
+                        href: picture.href.clone(),
+                        x: x + (cell_width - picture_width) / 2.0,
+                        y: y + (cell_height - picture_height) / 2.0,
+                        width: picture_width,
+                        height: picture_height,
+                        transform: IDENTITY,
+                        opacity: 1.0,
+                        clip_id: None,
+                        meta: SourceMeta {
+                            kind: "cell-picture".into(),
+                            source_id: format!("{}!{}", self.name, cell_reference(*row, *column)),
+                            alt_text: alt_text.clone(),
+                            ..SourceMeta::default()
+                        },
+                    });
+                }
+            }
+            if (shift_x.abs() > 1e-12 || shift_y.abs() > 1e-12) && page.nodes.len() > node_start {
+                let nodes = page.nodes.split_off(node_start);
+                page.nodes.push(Node::Group {
+                    id: format!("cell-region-{page_number}-{row}-{column}"),
+                    nodes,
+                    transform: [1.0, 0.0, 0.0, 1.0, shift_x, shift_y],
+                    opacity: 1.0,
+                    clip_id: None,
+                    meta: SourceMeta {
+                        kind: "worksheet-cell-region".into(),
+                        source_id: format!("{}!{}", self.name, cell_reference(*row, *column)),
+                        ..SourceMeta::default()
+                    },
+                });
+            }
             if !cell.value.is_empty() {
                 let font = styles.font(style.font_id);
-                let anchor = if style.horizontal == TextAnchor::Start
-                    && cell.raw_value.parse::<f64>().is_ok()
-                {
+                let numeric = cell.raw_value.parse::<f64>().is_ok();
+                let anchor = if style.horizontal == TextAnchor::Start && numeric {
                     TextAnchor::End
                 } else {
                     style.horizontal
                 };
+                let indent = f64::from(style.indent) * indent_step;
                 let text_x = match anchor {
-                    TextAnchor::Start => x + 3.0,
+                    TextAnchor::Start => x + 3.0 + indent,
                     TextAnchor::Middle => x + cell_width / 2.0,
-                    TextAnchor::End => x + cell_width - 3.0,
+                    TextAnchor::End => x + cell_width - 3.0 - indent,
                 };
                 let text_y = y + (cell_height + font.size * 0.72) / 2.0;
+                // Excel lets text run into empty neighbours: rightwards when it
+                // is left-aligned, leftwards when right-aligned, both ways when
+                // centred. Numbers, wrapped text and merged cells stay inside.
+                let (clip_left, clip_right) = if numeric || style.wrap_text || merge.is_some() {
+                    (x, x + cell_width)
+                } else {
+                    let text_width = indent
+                        + 6.0
+                        + cell
+                            .value
+                            .chars()
+                            .map(|character| font.size * text_advance_factor(character))
+                            .sum::<f64>();
+                    let (first_column, last_column) = if column_in_title {
+                        repeated_columns.unwrap_or((*column, *column))
+                    } else {
+                        (region.start_column, region.end_column)
+                    };
+                    let free = |neighbour: usize| {
+                        !hidden_by_merge.contains(&(*row, neighbour))
+                            && !self.merges.iter().any(|range| {
+                                range.start_row <= *row
+                                    && *row <= range.end_row
+                                    && range.start_column <= neighbour
+                                    && neighbour <= range.end_column
+                            })
+                            && self
+                                .cells
+                                .get(&(*row, neighbour))
+                                .is_none_or(|other| other.value.is_empty())
+                    };
+                    let overflow = (text_width - cell_width).max(0.0);
+                    let (left_need, right_need) = match anchor {
+                        TextAnchor::Start => (0.0, overflow),
+                        TextAnchor::End => (overflow, 0.0),
+                        TextAnchor::Middle => (overflow / 2.0, overflow / 2.0),
+                    };
+                    let mut right = x + cell_width;
+                    let mut next = *column + 1;
+                    while right - (x + cell_width) < right_need && next <= last_column && free(next)
+                    {
+                        right = column_positions[next + 1];
+                        next += 1;
+                    }
+                    let mut left = x;
+                    let mut previous = *column;
+                    while x - left < left_need && previous > first_column && free(previous - 1) {
+                        previous -= 1;
+                        left = column_positions[previous];
+                    }
+                    (left, right)
+                };
                 let clip_id = format!("cell-clip-{row}-{column}");
                 page.clips.push(crate::ir::ClipPath {
                     id: clip_id.clone(),
                     d: format!(
                         "M {} {} H {} V {} H {} Z",
-                        fmt(x),
+                        fmt(clip_left),
                         fmt(y),
-                        fmt(x + cell_width),
+                        fmt(clip_right),
                         fmt(y + cell_height),
-                        fmt(x)
+                        fmt(clip_left)
                     ),
                     transform: IDENTITY,
                     fill_rule: "nonzero".into(),
                     parent_id: None,
                     additional_paths: Vec::new(),
                 });
-                page.nodes.push(Node::Text {
+                let text = Node::Text {
                     id: format!("cell-text-{row}-{column}"),
                     x: text_x,
                     y: text_y,
@@ -4461,24 +4464,26 @@ impl Sheet {
                         alt_text: String::new(),
                         ..SourceMeta::default()
                     },
-                });
-            }
-            if (shift_x.abs() > 1e-12 || shift_y.abs() > 1e-12) && page.nodes.len() > node_start {
-                let nodes = page.nodes.split_off(node_start);
-                page.nodes.push(Node::Group {
-                    id: format!("cell-region-{page_number}-{row}-{column}"),
-                    nodes,
-                    transform: [1.0, 0.0, 0.0, 1.0, shift_x, shift_y],
-                    opacity: 1.0,
-                    clip_id: None,
-                    meta: SourceMeta {
-                        kind: "worksheet-cell-region".into(),
-                        source_id: format!("{}!{}", self.name, cell_reference(*row, *column)),
-                        ..SourceMeta::default()
-                    },
+                };
+                text_nodes.push(if shift_x.abs() > 1e-12 || shift_y.abs() > 1e-12 {
+                    Node::Group {
+                        id: format!("cell-text-region-{page_number}-{row}-{column}"),
+                        nodes: vec![text],
+                        transform: [1.0, 0.0, 0.0, 1.0, shift_x, shift_y],
+                        opacity: 1.0,
+                        clip_id: None,
+                        meta: SourceMeta {
+                            kind: "worksheet-cell-region".into(),
+                            source_id: format!("{}!{}", self.name, cell_reference(*row, *column)),
+                            ..SourceMeta::default()
+                        },
+                    }
+                } else {
+                    text
                 });
             }
         }
+        page.nodes.append(&mut text_nodes);
         let grid_color = "#D9D9D9";
         let mut grid_x = Vec::new();
         if let Some((start, end)) = repeated_columns {
@@ -4536,31 +4541,85 @@ impl Sheet {
             miter_limit: 10.0,
             ..Stroke::default()
         };
-        page.nodes.insert(
-            0,
-            Node::Path {
-                id: format!("sheet-grid-{page_number}"),
-                d: format!("{vertical}{horizontal}"),
-                fill_rule: "nonzero".into(),
-                fill: Paint::None,
-                stroke: grid_stroke,
-                transform: IDENTITY,
-                clip_id: None,
-                meta: SourceMeta {
-                    kind: "grid".into(),
-                    source_id: self.name.clone(),
-                    ..SourceMeta::default()
+        if self.show_grid_lines {
+            page.nodes.insert(
+                0,
+                Node::Path {
+                    id: format!("sheet-grid-{page_number}"),
+                    d: format!("{vertical}{horizontal}"),
+                    fill_rule: "nonzero".into(),
+                    fill: Paint::None,
+                    stroke: grid_stroke,
+                    transform: IDENTITY,
+                    clip_id: None,
+                    meta: SourceMeta {
+                        kind: "grid".into(),
+                        source_id: self.name.clone(),
+                        ..SourceMeta::default()
+                    },
                 },
-            },
-        );
+            );
+        }
+        if let Some(background) = &self.background {
+            if let Some((pixel_width, pixel_height)) = background.pixels {
+                // A background tiles from A1 at the picture's 96-dpi size.
+                let tile_width = f64::from(pixel_width) * 0.75;
+                let tile_height = f64::from(pixel_height) * 0.75;
+                let pattern_id = format!("sheet-background-{page_number}");
+                page.patterns.push(TilingPatternDefinition {
+                    id: pattern_id.clone(),
+                    x: title_width - origin_x,
+                    y: title_height - origin_y,
+                    width: tile_width,
+                    height: tile_height,
+                    transform: IDENTITY,
+                    nodes: vec![Node::Image {
+                        id: format!("{pattern_id}-tile"),
+                        href: background.href.clone(),
+                        x: 0.0,
+                        y: 0.0,
+                        width: tile_width,
+                        height: tile_height,
+                        transform: IDENTITY,
+                        opacity: 1.0,
+                        clip_id: None,
+                        meta: SourceMeta {
+                            kind: "sheet-background-tile".into(),
+                            source_id: self.name.clone(),
+                            ..SourceMeta::default()
+                        },
+                    }],
+                });
+                page.nodes.insert(
+                    0,
+                    rect_node(
+                        pattern_id.clone(),
+                        0.0,
+                        0.0,
+                        width,
+                        height,
+                        Paint::PatternRef {
+                            id: pattern_id,
+                            opacity: 1.0,
+                        },
+                        Stroke::default(),
+                        "sheet-background",
+                    ),
+                );
+            } else {
+                page.warn(format!(
+                    "sheet background of {} has no readable pixel size; it was not drawn",
+                    self.name
+                ));
+            }
+        }
         for (index, object) in drawing_objects.iter().enumerate() {
-            let (from, _, _, _) = drawing_object_geometry(object);
-            let (x, y) = drawing_object_position(object)
-                .unwrap_or_else(|| drawing_marker_position(from, column_positions, row_positions));
-            let (object_width, object_height) =
-                drawing_object_size(object, column_positions, row_positions);
-            let drawing_row = from.row + 1;
-            let drawing_column = from.column + 1;
+            let anchor_rectangle = object.anchor.rectangle(column_positions, row_positions);
+            let rectangle = object.rectangle(anchor_rectangle);
+            let [x, y, object_width, object_height] = rectangle;
+            let ((from_row, from_column), _) = object.anchor.cell_span();
+            let drawing_row = from_row + 1;
+            let drawing_column = from_column + 1;
             let row_in_body =
                 y + object_height >= origin_y && y <= row_positions[region.end_row + 1];
             let column_in_body =
@@ -4582,8 +4641,7 @@ impl Sheet {
             } else {
                 title_height - origin_y
             };
-            let is_line = matches!(object, DrawingObject::Shape(shape) if shape.preset == "line");
-            let invalid_extent = if is_line {
+            let invalid_extent = if object.is_line() {
                 object_width <= 0.0 && object_height <= 0.0
             } else {
                 object_width <= 0.0 || object_height <= 0.0
@@ -4591,92 +4649,22 @@ impl Sheet {
             if invalid_extent {
                 page.warn(format!(
                     "drawing object {} has no positive anchor extent",
-                    drawing_object_name(object)
+                    object.name
                 ));
                 continue;
             }
-            let node_start = page.nodes.len();
-            match object {
-                DrawingObject::Image(image) => page.nodes.push(Node::Image {
-                    id: format!("drawing-image-{}-{}", page_number, index + 1),
-                    href: image.href.clone(),
-                    x,
-                    y,
-                    width: object_width,
-                    height: object_height,
-                    transform: IDENTITY,
-                    opacity: 1.0,
-                    clip_id: None,
-                    meta: SourceMeta {
-                        kind: "drawing-image".into(),
-                        source_id: image.name.clone(),
-                        alt_text: image.alt_text.clone(),
-                        ..SourceMeta::default()
-                    },
-                }),
-                DrawingObject::Shape(shape) => {
-                    page.nodes.push(Node::Path {
-                        id: format!("drawing-shape-{}-{}", page_number, index + 1),
-                        d: drawing_shape_path(&shape.preset, x, y, object_width, object_height),
-                        fill_rule: "nonzero".into(),
-                        fill: shape.fill.clone(),
-                        stroke: shape.stroke.clone(),
-                        transform: IDENTITY,
-                        clip_id: None,
-                        meta: SourceMeta {
-                            kind: "drawing-shape".into(),
-                            source_id: shape.name.clone(),
-                            alt_text: shape.alt_text.clone(),
-                            ..SourceMeta::default()
-                        },
-                    });
-                    for (line_index, line) in shape.text.lines().enumerate() {
-                        page.nodes.push(Node::Text {
-                            id: format!(
-                                "drawing-text-{}-{}-{}",
-                                page_number,
-                                index + 1,
-                                line_index + 1
-                            ),
-                            x: x + 3.0,
-                            y: y + shape.font_size * (line_index as f64 + 1.0),
-                            runs: vec![TextRun {
-                                text: line.into(),
-                                font_family: shape.font_family.clone(),
-                                font_size: shape.font_size,
-                                bold: false,
-                                italic: false,
-                                fill: shape.text_fill.clone(),
-                                baseline_shift: 0.0,
-                                glyph_x_offsets: Vec::new(),
-                                target_advance: None,
-                            }],
-                            anchor: TextAnchor::Start,
-                            transform: IDENTITY,
-                            opacity: 1.0,
-                            stroke: Stroke::default(),
-                            clip_id: None,
-                            meta: SourceMeta {
-                                kind: "drawing-text".into(),
-                                source_id: shape.name.clone(),
-                                ..SourceMeta::default()
-                            },
-                        });
-                    }
+            let id = match &object.content {
+                DrawingContent::Picture { .. } | DrawingContent::Placeholder(_) => {
+                    format!("drawing-image-{}-{}", page_number, index + 1)
                 }
-                DrawingObject::Chart(chart) => {
-                    page.nodes.extend(render_chart(
-                        &chart.data,
-                        x,
-                        y,
-                        object_width,
-                        object_height,
-                        &format!("drawing-chart-{}-{}", page_number, index + 1),
-                    ));
-                }
+                DrawingContent::Shape(_) => format!("drawing-shape-{}-{}", page_number, index + 1),
+                DrawingContent::Chart(_) => format!("drawing-chart-{}-{}", page_number, index + 1),
+            };
+            let nodes = render_object(&mut page, object, rectangle, &id);
+            if nodes.is_empty() {
+                continue;
             }
-            if (shift_x.abs() > 1e-12 || shift_y.abs() > 1e-12) && page.nodes.len() > node_start {
-                let nodes = page.nodes.split_off(node_start);
+            if shift_x.abs() > 1e-12 || shift_y.abs() > 1e-12 {
                 page.nodes.push(Node::Group {
                     id: format!("drawing-region-{page_number}-{}", index + 1),
                     nodes,
@@ -4685,10 +4673,12 @@ impl Sheet {
                     clip_id: None,
                     meta: SourceMeta {
                         kind: "worksheet-drawing-region".into(),
-                        source_id: drawing_object_name(object).into(),
+                        source_id: object.name.clone(),
                         ..SourceMeta::default()
                     },
                 });
+            } else {
+                page.nodes.extend(nodes);
             }
         }
         if ((content_scale - 1.0).abs() > 1e-12 || offset_x.abs() > 1e-12 || offset_y.abs() > 1e-12)
@@ -4707,155 +4697,132 @@ impl Sheet {
                 },
             }];
         }
+        self.draw_header_footer(&mut page, styles, region_index, region_count);
         Ok(page)
     }
-}
 
-fn drawing_marker_position(
-    marker: &DrawingMarker,
-    column_positions: &[f64],
-    row_positions: &[f64],
-) -> (f64, f64) {
-    let column_index = (marker.column + 1).min(column_positions.len().saturating_sub(1));
-    let row_index = (marker.row + 1).min(row_positions.len().saturating_sub(1));
-    (
-        column_positions[column_index] + marker.column_offset,
-        row_positions[row_index] + marker.row_offset,
-    )
-}
-
-fn drawing_object_geometry(
-    object: &DrawingObject,
-) -> (&DrawingMarker, Option<&DrawingMarker>, f64, f64) {
-    match object {
-        DrawingObject::Image(image) => (&image.from, image.to.as_ref(), image.width, image.height),
-        DrawingObject::Shape(shape) => (&shape.from, shape.to.as_ref(), shape.width, shape.height),
-        DrawingObject::Chart(chart) => (&chart.from, chart.to.as_ref(), chart.width, chart.height),
-    }
-}
-
-fn drawing_object_position(object: &DrawingObject) -> Option<(f64, f64)> {
-    match object {
-        DrawingObject::Image(image) => image.position,
-        DrawingObject::Shape(shape) => shape.position,
-        DrawingObject::Chart(chart) => chart.position,
-    }
-}
-
-fn drawing_object_size(
-    object: &DrawingObject,
-    column_positions: &[f64],
-    row_positions: &[f64],
-) -> (f64, f64) {
-    let (from, to, width, height) = drawing_object_geometry(object);
-    if let Some(to) = to {
-        let (x, y) = drawing_marker_position(from, column_positions, row_positions);
-        let (to_x, to_y) = drawing_marker_position(to, column_positions, row_positions);
-        let anchor_width = (to_x - x).max(0.0);
-        let anchor_height = (to_y - y).max(0.0);
-        (
-            if anchor_width > 0.0 {
-                anchor_width
-            } else {
-                width.max(0.0)
+    /// Draw the header and footer of the `sequence`-th of `count` pages.
+    fn draw_header_footer(&self, page: &mut Page, styles: &Styles, sequence: usize, count: usize) {
+        if self.header_footer.is_empty() {
+            return;
+        }
+        if !self.print_setup.enabled {
+            page.warn(format!(
+                "header and footer of {} were not drawn: the sheet has no page setup to place them on",
+                self.name
+            ));
+            return;
+        }
+        let first = self.print_setup.first_page_number.unwrap_or(1);
+        let number = (first + sequence as i64 - 1).max(0) as usize;
+        let font = styles.font(0);
+        render_header_footer(
+            page,
+            &self.header_footer,
+            &self.header_pictures,
+            &HeaderFooterFields {
+                sequence,
+                page: number,
+                pages: count,
+                sheet: &self.name,
+                file_name: self.file_name.as_deref(),
+                font_family: &font.family,
+                font_size: font.size,
             },
-            if anchor_height > 0.0 {
-                anchor_height
-            } else {
-                height.max(0.0)
+            &PageMargins {
+                left: self.print_setup.margin_left,
+                right: self.print_setup.margin_right,
+                header: self.print_setup.margin_header,
+                footer: self.print_setup.margin_footer,
             },
-        )
-    } else {
-        (width.max(0.0), height.max(0.0))
+        );
+    }
+
+    /// A chart sheet prints its chart across the printable area of the page.
+    fn render_chart_sheet(
+        &self,
+        page_number: usize,
+        styles: &Styles,
+        drawing_objects: &[DrawingObject],
+    ) -> Page {
+        let mut setup = self.print_setup.clone();
+        if !setup.enabled {
+            // Excel lays a new chart sheet out landscape on Letter.
+            setup = PrintSetup {
+                enabled: true,
+                paper_width: 792.0,
+                paper_height: 612.0,
+                ..PrintSetup::default()
+            };
+        }
+        let mut page = Page::new(page_number, setup.paper_width, setup.paper_height, "xlsx");
+        page.title.clone_from(&self.name);
+        page.description = format!("Chart sheet {}", self.name);
+        page.warnings.clone_from(&self.warnings);
+        let edges = [0.0, 0.0];
+        let rectangles = drawing_objects
+            .iter()
+            .map(|object| object.rectangle(object.anchor.rectangle(&edges, &edges)))
+            .collect::<Vec<_>>();
+        let left = rectangles
+            .iter()
+            .map(|r| r[0])
+            .fold(f64::INFINITY, f64::min);
+        let top = rectangles
+            .iter()
+            .map(|r| r[1])
+            .fold(f64::INFINITY, f64::min);
+        let right = rectangles
+            .iter()
+            .map(|r| r[0] + r[2])
+            .fold(f64::NEG_INFINITY, f64::max);
+        let bottom = rectangles
+            .iter()
+            .map(|r| r[1] + r[3])
+            .fold(f64::NEG_INFINITY, f64::max);
+        let printable = [
+            setup.margin_left,
+            setup.margin_top,
+            (setup.paper_width - setup.margin_left - setup.margin_right).max(1.0),
+            (setup.paper_height - setup.margin_top - setup.margin_bottom).max(1.0),
+        ];
+        if drawing_objects.is_empty() || right <= left || bottom <= top {
+            page.warn(format!("chart sheet {} has no chart to draw", self.name));
+        } else {
+            let scale_x = printable[2] / (right - left);
+            let scale_y = printable[3] / (bottom - top);
+            for (index, (object, rectangle)) in drawing_objects.iter().zip(rectangles).enumerate() {
+                let mapped = [
+                    printable[0] + (rectangle[0] - left) * scale_x,
+                    printable[1] + (rectangle[1] - top) * scale_y,
+                    rectangle[2] * scale_x,
+                    rectangle[3] * scale_y,
+                ];
+                let id = format!("chart-sheet-{page_number}-{}", index + 1);
+                let nodes = render_object(&mut page, object, mapped, &id);
+                page.nodes.extend(nodes);
+            }
+        }
+        let chart_sheet = Sheet {
+            print_setup: setup,
+            ..self.clone()
+        };
+        chart_sheet.draw_header_footer(&mut page, styles, 1, 1);
+        page
     }
 }
 
-fn drawing_object_name(object: &DrawingObject) -> &str {
-    match object {
-        DrawingObject::Image(image) => &image.name,
-        DrawingObject::Shape(shape) => &shape.name,
-        DrawingObject::Chart(chart) => &chart.name,
-    }
-}
-
-fn drawing_shape_path(preset: &str, x: f64, y: f64, width: f64, height: f64) -> String {
-    match preset {
-        "line" => format!(
-            "M {} {} L {} {}",
-            fmt(x),
-            fmt(y),
-            fmt(x + width),
-            fmt(y + height)
-        ),
-        "rightBrace" => format!(
-            "M {} {} C {} {} {} {} {} {} C {} {} {} {} {} {}",
-            fmt(x),
-            fmt(y),
-            fmt(x + width * 0.7),
-            fmt(y),
-            fmt(x + width * 0.7),
-            fmt(y + height * 0.35),
-            fmt(x + width),
-            fmt(y + height / 2.0),
-            fmt(x + width * 0.7),
-            fmt(y + height * 0.65),
-            fmt(x + width * 0.7),
-            fmt(y + height),
-            fmt(x),
-            fmt(y + height)
-        ),
-        "leftBrace" => format!(
-            "M {} {} C {} {} {} {} {} {} C {} {} {} {} {} {}",
-            fmt(x + width),
-            fmt(y),
-            fmt(x + width * 0.3),
-            fmt(y),
-            fmt(x + width * 0.3),
-            fmt(y + height * 0.35),
-            fmt(x),
-            fmt(y + height / 2.0),
-            fmt(x + width * 0.3),
-            fmt(y + height * 0.65),
-            fmt(x + width * 0.3),
-            fmt(y + height),
-            fmt(x + width),
-            fmt(y + height)
-        ),
-        "ellipse" => format!(
-            "M {} {} A {} {} 0 1 0 {} {} A {} {} 0 1 0 {} {} Z",
-            fmt(x),
-            fmt(y + height / 2.0),
-            fmt(width / 2.0),
-            fmt(height / 2.0),
-            fmt(x + width),
-            fmt(y + height / 2.0),
-            fmt(width / 2.0),
-            fmt(height / 2.0),
-            fmt(x),
-            fmt(y + height / 2.0)
-        ),
-        "rightArrow" => format!(
-            "M {} {} H {} V {} L {} {} L {} {} V {} H {} Z",
-            fmt(x),
-            fmt(y + height * 0.25),
-            fmt(x + width * 0.6),
-            fmt(y),
-            fmt(x + width),
-            fmt(y + height * 0.5),
-            fmt(x + width * 0.6),
-            fmt(y + height),
-            fmt(y + height * 0.75),
-            fmt(x),
-        ),
-        _ => format!(
-            "M {} {} H {} V {} H {} Z",
-            fmt(x),
-            fmt(y),
-            fmt(x + width),
-            fmt(y + height),
-            fmt(x)
-        ),
-    }
+/// The last 1-based row and column any drawing anchor reaches.
+fn drawing_extent(drawing_objects: &[DrawingObject]) -> (usize, usize) {
+    drawing_objects
+        .iter()
+        .map(|object| {
+            let (_, (row, column)) = object.anchor.cell_span();
+            (row + 1, column + 1)
+        })
+        .fold((1, 1), |(rows, columns), (row, column)| {
+            (rows.max(row), columns.max(column))
+        })
 }
 
 #[allow(clippy::too_many_arguments)]
