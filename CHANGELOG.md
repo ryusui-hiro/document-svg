@@ -1,6 +1,27 @@
 # Changelog
 
 ## Unreleased
+- Rebuilding other formats as Word and Excel with `docsvg reverse --editable` now keeps the page. Each sample in `samples/source/` was converted to SVG, rebuilt as `.docx` and `.xlsx`, converted again and compared.
+  - Excel: a page that was not a worksheet used to become one picture on a sheet, so none of its text could be edited. It now becomes a sheet whose columns and rows follow the drawing.
+    - Text goes into cells, merged where a line spans several.
+    - Plain rectangles become cell fills, and straight horizontal and vertical rules become borders.
+    - Other shapes, lines and images become drawings anchored to the cells. So does text that overlaps them, is rotated or mixes styles, as text boxes.
+    - The paper is the page's own size, fitted to one page, with the page as the print area.
+    - On the samples, every word comes back as cell or text box text, at its size and within 0.1 % of the page of where it was. Pixels off fell from 2.9–39.8 % to 0.01–2.2 %: 25.4 % to 2.2 % for the deck, 39.8 % to 0.6 % for the PDF and 9.4 % to 0.8 % for the diagram.
+    - Columns narrower than 5 pixels are written at their width; they used to be widened.
+    - The sheet has no formulas or named styles, and its grid is the drawing's, not a table the source had; the report says so.
+  - Word: text beside other text, such as the cells of a card on a slide, cannot follow in the flow of paragraphs. It used to be pushed down below the line before it. It now becomes a text box at its place on the page. The deck rebuilt as Word fell from 1.25 % to 0.05 % of pixels off, and its text from up to 2.7 % of the page out of place to none.
+  - docsvg's XLSX reader:
+    - Reads `paperWidth` and `paperHeight`.
+    - Draws the fill and borders of a styled cell with no value.
+    - Keeps an explicitly left-aligned number on the left.
+    - Keeps the spaces around an entity in drawing text, so "Analytics & Event" no longer reads "Analytics&Event".
+    - In drawings, reads custom geometry, preset adjustments, flips and rotation, fill and line `alpha`, custom dashes, line caps, paragraph alignment, runs in their own styles, and `svgBlip`. It no longer takes a shadow's colour as the fill.
+  - docsvg's DOCX reader:
+    - Places framed (`w:framePr`) paragraphs at their frame.
+    - Honours a text box's `bodyPr` insets and its paragraph's line spacing.
+    - Draws a `behindDoc` picture behind the text boxes of its paragraph.
+    - Reads `svgBlip`.
 - Round trips through `docsvg reverse --editable` now come back close to where they started. Each sample in `samples/source/` was converted to SVG, rebuilt as its own format, converted again, and both renders compared pixel by pixel. The share of differing pixels fell from 5.5 % to 0.0 % for the deck, 14.2 % to 0.04 % for the statement of work and 3.7 % to 1.3 % for the diagram; the workbook stays at 0.2 %. A new test, `tests/reverse_roundtrip.rs`, holds each format below a limit. The fixes:
   - PowerPoint: text boxes no longer start 0.1 em left of the text, and their first baseline is placed where PowerPoint and LibreOffice put it. Measured in LibreOffice, the rebuilt deck's words now sit where the original's do (median 0.0 pt; it was 1.2 pt left and up to 9.5 pt high).
   - docsvg's PPTX reader lays text out as LibreOffice does: single lines 1.2 em apart, the first baseline 1 em below the top, `lnSpc`, `spcBef` and `spcAft` from the paragraph and from the master's level styles, and centre and bottom anchors from the height of the whole text block. Its text now sits within 0.1 pt of LibreOffice's on the sample deck; it was up to 6.7 pt high and its line pitch 0.2 em short. Text without a size of 12 pt or more is no longer spaced as if it were 12 pt.

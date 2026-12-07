@@ -29,6 +29,7 @@ use crate::error::Result;
 const DESCENT: f64 = 0.212;
 /// One single-spaced line, in ems.
 const LINE_HEIGHT: f64 = 1.2;
+const PLACED_TEXT_NOTE: &str = "text beside other text, which cannot follow in the flow, became text boxes at its place on the page";
 
 pub(super) fn write_editable<W: Write + Seek>(
     package: &mut Package<W>,
@@ -81,7 +82,7 @@ pub(super) fn write_editable<W: Write + Seek>(
         "word/document.xml",
         format!(
             r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main"><w:body>{body}</w:body></w:document>"#
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><w:body>{body}</w:body></w:document>"#
         ),
     )?;
     package.part(
@@ -110,6 +111,7 @@ struct FlowLine {
     baseline: f64,
     anchor_x: f64,
     left: f64,
+    width: f64,
     anchor: Anchor,
     size: f64,
     runs: Vec<TextRun>,
@@ -193,6 +195,7 @@ impl Document {
                             baseline: line.origin.y,
                             anchor_x: line.origin.x,
                             left,
+                            width,
                             anchor: line.anchor,
                             size: line.max_size().max(1.0),
                             runs: line.runs.clone(),
@@ -266,8 +269,25 @@ impl Document {
         let page_width = page.width_points;
         let mut cursor = first_top;
         let mut paragraphs = Vec::new();
+        let mut text_boxes = String::new();
         for block in &blocks {
             let top = block.top();
+            // A block whose first line box starts above the end of the text
+            // before it, such as labels beside a chart or a column next to
+            // another, cannot follow in the flow without moving down. It
+            // becomes a text box at its own place on the page instead.
+            if top < cursor - 0.05 {
+                for single in block.placed_blocks() {
+                    let id = self.drawing_id();
+                    text_boxes.push_str(&single.text_box(id));
+                    summary.text_boxes += 1;
+                }
+                *summary
+                    .approximations
+                    .entry(PLACED_TEXT_NOTE.into())
+                    .or_default() += 1;
+                continue;
+            }
             let before = (top - cursor).max(0.0);
             // Keep the cursor in whole twips, as Word does, so rounding never
             // adds up down the page.
@@ -280,6 +300,7 @@ impl Document {
         if paragraphs.is_empty() {
             paragraphs.push(String::from("<w:p><w:pPr></w:pPr></w:p>"));
         }
+        drawings.push_str(&text_boxes);
         // The drawings ride on the page's first paragraph; the section's
         // properties close its last one.
         let first = paragraphs.remove(0);
@@ -355,6 +376,86 @@ impl Block {
         self.rows[0][0].baseline - (self.line_height() - self.size() * DESCENT)
     }
 
+    /// The block as blocks that each go in one text box: the whole block
+    /// when it has one line per row, else each line of its rows.
+    fn placed_blocks(&self) -> Vec<Block> {
+        if self.rows.iter().all(|row| row.len() == 1) {
+            return vec![Block {
+                rows: self.rows.clone(),
+                pitch: self.pitch,
+            }];
+        }
+        self.rows
+            .iter()
+            .flatten()
+            .map(|line| Block {
+                rows: vec![vec![line.clone()]],
+                pitch: None,
+            })
+            .collect()
+    }
+
+    /// A text box at the block's place on the page, without insets, whose
+    /// lines sit on the page's baselines.
+    fn text_box(&self, id: usize) -> String {
+        let first = &self.rows[0][0];
+        // Wide enough that no reader's own measure wraps the line.
+        let width = self.rows.iter().map(|row| row[0].width).fold(0.0, f64::max) * 1.3 + 12.0;
+        let (x, width, justification) = match first.anchor {
+            Anchor::Start => (first.anchor_x, width, "left"),
+            Anchor::Middle => {
+                let half = (width / 2.0).min(first.anchor_x.max(1.0));
+                (first.anchor_x - half, half * 2.0, "center")
+            }
+            Anchor::End => {
+                let width = width.min(first.anchor_x.max(1.0));
+                (first.anchor_x - width, width, "right")
+            }
+        };
+        let line = (self.line_height() * 20.0).round().max(1.0) as i64;
+        let height = line as f64 / 20.0 * self.rows.len() as f64;
+        let (cx, cy) = (points_to_emu(width), points_to_emu(height));
+        let x = super::drawingml::emu(x * super::EMU_PER_POINT);
+        let y = super::drawingml::emu(self.top() * super::EMU_PER_POINT);
+        let paragraph = format!(
+            r#"<w:p><w:pPr><w:widowControl w:val="0"/><w:spacing w:before="0" w:after="0" w:line="{line}" w:lineRule="exact"/><w:ind w:left="0" w:right="0"/><w:jc w:val="{justification}"/></w:pPr>{}</w:p>"#,
+            self.runs()
+        );
+        format!(
+            r#"<w:r><mc:AlternateContent><mc:Choice Requires="wps"><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="{id}" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>{x}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>{y}</wp:posOffset></wp:positionV><wp:extent cx="{cx}" cy="{cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="{id}" name="Text {id}"/><wp:cNvGraphicFramePr/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp><wps:cNvSpPr txBox="1"/><wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></wps:spPr><wps:txbx><w:txbxContent>{paragraph}</w:txbxContent></wps:txbx><wps:bodyPr rot="0" vert="horz" wrap="none" lIns="0" tIns="0" rIns="0" bIns="0" anchor="t" anchorCtr="0"><a:noAutofit/></wps:bodyPr></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></mc:Choice><mc:Fallback/></mc:AlternateContent></w:r>"#
+        )
+    }
+
+    fn runs(&self) -> String {
+        let mut runs = String::new();
+        for (index, row) in self.rows.iter().enumerate() {
+            if index > 0 {
+                runs.push_str("<w:r><w:br/></w:r>");
+            }
+            let tabbed = row.len() > 1;
+            for line in row {
+                if tabbed {
+                    // The tab takes the face and size of the text it leads
+                    // to: Word sets a line's height and descent from every
+                    // run on it, tabs included, and the document default
+                    // would make the line deeper than the drawing's.
+                    let lead = line.runs.first().map_or_else(String::new, |run| {
+                        let face = super::scene::escape_attribute(&run.family);
+                        let half_points = half_points(run.size);
+                        format!(
+                            r#"<w:rPr><w:rFonts w:ascii="{face}" w:hAnsi="{face}" w:eastAsia="{face}" w:cs="{face}"/><w:sz w:val="{half_points}"/><w:szCs w:val="{half_points}"/></w:rPr>"#
+                        )
+                    });
+                    runs.push_str(&format!("<w:r>{lead}<w:tab/></w:r>"));
+                }
+                for run in &line.runs {
+                    runs.push_str(&word_run(run));
+                }
+            }
+        }
+        runs
+    }
+
     fn paragraph(&self, before: i64, line: i64, page_width: f64) -> String {
         let first_row = &self.rows[0];
         let page_twips = points_to_twips(page_width);
@@ -405,32 +506,7 @@ impl Block {
             );
             (r#"<w:ind w:left="0" w:right="0"/>"#.to_owned(), "left")
         };
-        let mut runs = String::new();
-        for (index, row) in self.rows.iter().enumerate() {
-            if index > 0 {
-                runs.push_str("<w:r><w:br/></w:r>");
-            }
-            let tabbed = row.len() > 1;
-            for line in row {
-                if tabbed {
-                    // The tab takes the face and size of the text it leads
-                    // to: Word sets a line's height and descent from every
-                    // run on it, tabs included, and the document default
-                    // would make the line deeper than the drawing's.
-                    let lead = line.runs.first().map_or_else(String::new, |run| {
-                        let face = super::scene::escape_attribute(&run.family);
-                        let half_points = half_points(run.size);
-                        format!(
-                            r#"<w:rPr><w:rFonts w:ascii="{face}" w:hAnsi="{face}" w:eastAsia="{face}" w:cs="{face}"/><w:sz w:val="{half_points}"/><w:szCs w:val="{half_points}"/></w:rPr>"#
-                        )
-                    });
-                    runs.push_str(&format!("<w:r>{lead}<w:tab/></w:r>"));
-                }
-                for run in &line.runs {
-                    runs.push_str(&word_run(run));
-                }
-            }
-        }
+        let runs = self.runs();
         format!(
             r#"<w:p><w:pPr><w:widowControl w:val="0"/>{tabs}<w:spacing w:before="{before}" w:after="0" w:line="{line}" w:lineRule="exact"/>{indent}<w:jc w:val="{justification}"/></w:pPr>{runs}</w:p>"#
         )

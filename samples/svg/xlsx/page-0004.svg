@@ -952,6 +952,11 @@
         </text>
       </g>
     </g>
+    <g id="cell-region-4-105-6" transform="matrix(1 0 0 1 0 -1419)" opacity="1" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F105">
+      <path id="cell-fill-105-6" d="M 312 1574 H 364.5 V 1589 H 312 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
+      <path id="cell-border-105-6-2" d="M 312 1574 H 364.5" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F105"/>
+      <path id="cell-border-105-6-3" d="M 312 1589 H 364.5" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F105"/>
+    </g>
     <g id="cell-region-4-105-7" transform="matrix(1 0 0 1 0 -1419)" opacity="1" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G105">
       <path id="cell-fill-105-7" d="M 364.5 1574 H 427.5 V 1589 H 364.5 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
       <path id="cell-border-105-7-2" d="M 364.5 1574 H 427.5" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G105"/>
@@ -2528,6 +2533,11 @@
         </text>
       </g>
     </g>
+    <g id="cell-region-4-131-6" transform="matrix(1 0 0 1 0 -1419)" opacity="1" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F131">
+      <path id="cell-fill-131-6" d="M 312 1964 H 364.5 V 1979 H 312 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
+      <path id="cell-border-131-6-2" d="M 312 1964 H 364.5" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F131"/>
+      <path id="cell-border-131-6-3" d="M 312 1979 H 364.5" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F131"/>
+    </g>
     <g id="cell-region-4-131-7" transform="matrix(1 0 0 1 0 -1419)" opacity="1" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G131">
       <path id="cell-fill-131-7" d="M 364.5 1964 H 427.5 V 1979 H 364.5 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
       <path id="cell-border-131-7-2" d="M 364.5 1964 H 427.5" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G131"/>
@@ -2563,6 +2573,9 @@
           <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">78,844</tspan>
         </text>
       </g>
+    </g>
+    <g id="cell-region-4-133-6" transform="matrix(1 0 0 1 0 -1419)" opacity="1" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F133">
+      <path id="cell-fill-133-6" d="M 312 1994 H 364.5 V 2014 H 312 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#13807A" fill-opacity="1" stroke="none" data-content-kind="cell"/>
     </g>
     <g id="cell-region-4-133-7" transform="matrix(1 0 0 1 0 -1419)" opacity="1" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G133">
       <path id="cell-fill-133-7" d="M 364.5 1994 H 427.5 V 2014 H 364.5 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#13807A" fill-opacity="1" stroke="none" data-content-kind="cell"/>

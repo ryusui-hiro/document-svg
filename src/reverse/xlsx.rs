@@ -17,7 +17,7 @@ use std::str::FromStr;
 use resvg::usvg::{self, roxmltree};
 
 use super::scene::{
-    Rgba, Segment, escape_attribute, escape_text, parse_color, path_segments, url_reference,
+    Bounds, Rgba, Segment, escape_attribute, escape_text, parse_color, path_segments, url_reference,
 };
 use super::{
     EMU_PER_POINT, EditableSummary, Package, SvgPage, points_to_emu,
@@ -25,6 +25,15 @@ use super::{
     write_common_properties,
 };
 use crate::error::Result;
+
+mod page;
+
+use page::{Drawing, DrawingKind, PageSheet};
+
+/// The note for a page rebuilt from its drawing rather than from cells.
+const PAGE_SHEET_NOTE: &str = "a page that was not a worksheet became cells from its text, plain rectangles and rules, with everything else as drawings over them; columns and rows follow the drawing, not a table the source had";
+const MIXED_RUNS_NOTE: &str =
+    "text lines in more than one style became text boxes rather than cells";
 
 /// Excel's default row height in points and column width in characters.
 const DEFAULT_ROW_HEIGHT: f64 = 15.0;
@@ -49,12 +58,49 @@ pub(super) fn write_editable<W: Write + Seek>(
                 sheets[sheet_index].merge(worksheet, summary);
             }
             None => {
-                summary.pages_kept_as_pictures += 1;
-                *summary
-                    .picture_reasons
-                    .entry("page that is not a worksheet this converter drew".into())
-                    .or_default() += 1;
-                sheets.push(Sheet::picture(index, page));
+                let scene = super::scene::build_scene(
+                    &page.bytes,
+                    page.width_points,
+                    page.height_points,
+                    render,
+                )?;
+                summary.add_scene_notes(&scene);
+                let built = match scene.whole_page {
+                    Some(reason) => Err(reason),
+                    None => page::page_sheet(&scene),
+                };
+                match built {
+                    Ok(sheet) => {
+                        summary.pages_rebuilt += 1;
+                        summary.cells += sheet.counts.cells;
+                        summary.text_boxes += sheet.counts.text_boxes;
+                        summary.shapes += sheet.counts.shapes;
+                        summary.connectors += sheet.counts.connectors;
+                        summary.images += sheet.counts.images;
+                        summary.element_pictures += sheet.counts.pictures;
+                        if sheet.counts.mixed_runs > 0 {
+                            *summary
+                                .approximations
+                                .entry(MIXED_RUNS_NOTE.into())
+                                .or_default() += sheet.counts.mixed_runs;
+                        }
+                        if !sheet.drawings.is_empty() || sheet.counts.cells > 0 {
+                            *summary
+                                .approximations
+                                .entry(PAGE_SHEET_NOTE.into())
+                                .or_default() += 1;
+                        }
+                        sheets.push(Sheet {
+                            name: format!("Page {}", index + 1),
+                            kind: SheetKind::Page(Box::new(sheet)),
+                        });
+                    }
+                    Err(reason) => {
+                        summary.pages_kept_as_pictures += 1;
+                        *summary.picture_reasons.entry(reason.into()).or_default() += 1;
+                        sheets.push(Sheet::picture(index, page));
+                    }
+                }
             }
         }
     }
@@ -233,6 +279,8 @@ enum SheetKind {
         print: Option<PrintSetup>,
         title_rows: Option<(u32, u32)>,
     },
+    /// A page rebuilt from its drawing.
+    Page(Box<PageSheet>),
     Picture(usize),
 }
 
@@ -1140,6 +1188,7 @@ fn write_workbook<W: Write + Seek>(
         let has_drawing = match &sheet.kind {
             SheetKind::Picture(_) => true,
             SheetKind::Cells { overlays, .. } => !overlays.is_empty(),
+            SheetKind::Page(page) => !page.drawings.is_empty(),
         };
         if has_drawing {
             overrides.push_str(&format!(r#"<Override PartName="/xl/drawings/drawing{number}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>"#));
@@ -1158,11 +1207,20 @@ fn write_workbook<W: Write + Seek>(
                 escape_text(&names[index].replace('\'', "''"))
             ));
         }
+        if let SheetKind::Page(page) = &sheet.kind {
+            // The whole grid prints, so the page comes back the size it was.
+            defined_names.push_str(&format!(
+                r#"<definedName name="_xlnm.Print_Area" localSheetId="{index}">'{}'!$A$1:${}${}</definedName>"#,
+                escape_text(&names[index].replace('\'', "''")),
+                column_name(page.column_widths.len().max(1) as u32),
+                page.row_heights.len().max(1)
+            ));
+        }
         workbook_relationships.push_str(&format!(r#"<Relationship Id="rId{number}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet{number}.xml"/>"#));
     }
     workbook_relationships.push_str(&format!(r#"<Relationship Id="rId{}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>"#, sheets.len() + 1));
     package.part("[Content_Types].xml", format!(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="svg" ContentType="image/svg+xml"/><Default Extension="png" ContentType="image/png"/>{properties}<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>{overrides}</Types>"#,
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="svg" ContentType="image/svg+xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/><Default Extension="gif" ContentType="image/gif"/>{properties}<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>{overrides}</Types>"#,
         properties = property_content_type_overrides(),
     ))?;
     package.part(
@@ -1185,17 +1243,22 @@ fn write_workbook<W: Write + Seek>(
         match &sheet.kind {
             SheetKind::Picture(page_index) => {
                 let page = &pages[*page_index];
-                let picture = Overlay {
-                    svg: page.bytes.clone(),
-                    x: 0.0,
-                    y: 0.0,
-                    width: page.width_points,
-                    height: page.height_points,
+                let picture = Drawing {
+                    bounds: Bounds {
+                        x0: 0.0,
+                        y0: 0.0,
+                        x1: page.width_points,
+                        y1: page.height_points,
+                    },
+                    kind: DrawingKind::Picture {
+                        svg: page.bytes.clone(),
+                        png: Some(page.fallback_png_bytes()?.into_owned()),
+                        reason: None,
+                    },
                 };
-                let png = page.fallback_png_bytes()?.into_owned();
                 package.part(&format!("xl/worksheets/sheet{number}.xml"), r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><dimension ref="A1"/><sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/><sheetData/><pageMargins left="0.25" right="0.25" top="0.25" bottom="0.25" header="0" footer="0"/><drawing r:id="rId1"/></worksheet>"#)?;
-                write_drawing(package, number, &[(picture, png)])?;
+                write_drawing(package, number, &[picture], None, render)?;
             }
             SheetKind::Cells {
                 cells,
@@ -1206,112 +1269,85 @@ fn write_workbook<W: Write + Seek>(
                 print,
                 ..
             } => {
-                let mut rows = BTreeMap::<u32, String>::new();
-                let mut last_row = 1;
-                let mut last_column = 1;
-                for ((row, column), cell) in cells {
-                    if cell.value.is_none() && cell.style == CellStyle::default() {
-                        continue;
-                    }
-                    last_row = last_row.max(*row);
-                    last_column = last_column.max(*column);
-                    let reference = format!("{}{row}", column_name(*column));
-                    let style = styles.style(&cell.style);
-                    let style = if style > 0 {
-                        format!(r#" s="{style}""#)
-                    } else {
-                        String::new()
-                    };
-                    let xml = match &cell.value {
-                        Some(CellValue::Number(value)) => {
-                            format!(r#"<c r="{reference}"{style}><v>{value}</v></c>"#)
-                        }
-                        Some(CellValue::Text(text)) => format!(
-                            r#"<c r="{reference}"{style} t="inlineStr"><is><t xml:space="preserve">{}</t></is></c>"#,
-                            escape_text(text)
-                        ),
-                        None => format!(r#"<c r="{reference}"{style}/>"#),
-                    };
-                    rows.entry(*row).or_default().push_str(&xml);
-                }
-                for row in row_heights.keys() {
-                    rows.entry(*row).or_default();
-                }
-                let columns = column_widths
-                    .iter()
-                    .map(|(column, width)| {
-                        // Excel measures widths in characters of its default
-                        // font: about 7 pixels each, plus 5 pixels padding.
-                        let characters = ((width / 0.75 - 5.0) / 7.0).max(0.1);
-                        format!(
-                            r#"<col min="{column}" max="{column}" width="{:.2}" customWidth="1"/>"#,
-                            characters + 5.0 / 7.0
-                        )
-                    })
-                    .collect::<String>();
-                let columns = if columns.is_empty() {
-                    String::new()
-                } else {
-                    format!("<cols>{columns}</cols>")
-                };
-                let data = rows
-                    .iter()
-                    .map(|(row, cells)| {
-                        let height = row_heights.get(row).map_or_else(String::new, |height| {
-                            format!(r#" ht="{:.2}" customHeight="1""#, height.clamp(0.0, 409.0))
-                        });
-                        format!(r#"<row r="{row}"{height}>{cells}</row>"#)
-                    })
-                    .collect::<String>();
-                let merge_cells = if merges.is_empty() {
-                    String::new()
-                } else {
-                    format!(
-                        r#"<mergeCells count="{}">{}</mergeCells>"#,
-                        merges.len(),
-                        merges
-                            .iter()
-                            .map(|(r0, c0, r1, c1)| format!(
-                                r#"<mergeCell ref="{}{r0}:{}{r1}"/>"#,
-                                column_name(*c0),
-                                column_name(*c1)
-                            ))
-                            .collect::<String>()
-                    )
-                };
-                let drawing = if overlays.is_empty() {
-                    ""
-                } else {
-                    r#"<drawing r:id="rId1"/>"#
-                };
-                let dimension = format!("A1:{}{last_row}", column_name(last_column));
-                package.part(&format!("xl/worksheets/sheet{number}.xml"), format!(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><dimension ref="{dimension}"/><sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="{DEFAULT_ROW_HEIGHT}"/>{columns}<sheetData>{data}</sheetData>{merge_cells}{page_setup}{drawing}</worksheet>"#,
-                    page_setup = print.map_or_else(
-                        || r#"<pageMargins left="0.25" right="0.25" top="0.25" bottom="0.25" header="0" footer="0"/>"#.to_owned(),
-                        |print| print.xml(),
-                    )))?;
+                let page_setup = print.map_or_else(
+                    || r#"<pageMargins left="0.25" right="0.25" top="0.25" bottom="0.25" header="0" footer="0"/>"#.to_owned(),
+                    |print| print.xml(),
+                );
+                let xml = sheet_xml(
+                    &mut styles,
+                    cells,
+                    column_widths,
+                    row_heights,
+                    merges,
+                    "",
+                    &page_setup,
+                    !overlays.is_empty(),
+                );
+                package.part(&format!("xl/worksheets/sheet{number}.xml"), xml)?;
                 if !overlays.is_empty() {
-                    let mut pictures = Vec::new();
-                    for overlay in overlays {
-                        let png = render_svg_fallback(
-                            &overlay.svg,
-                            overlay.width * 2.0,
-                            overlay.height * 2.0,
-                            render,
-                        )?;
-                        pictures.push((
-                            Overlay {
-                                svg: overlay.svg.clone(),
-                                x: overlay.x,
-                                y: overlay.y,
-                                width: overlay.width,
-                                height: overlay.height,
+                    let pictures = overlays
+                        .iter()
+                        .map(|overlay| Drawing {
+                            bounds: Bounds {
+                                x0: overlay.x,
+                                y0: overlay.y,
+                                x1: overlay.x + overlay.width,
+                                y1: overlay.y + overlay.height,
                             },
-                            png,
-                        ));
-                    }
-                    write_drawing(package, number, &pictures)?;
+                            kind: DrawingKind::Picture {
+                                svg: overlay.svg.clone(),
+                                png: None,
+                                reason: None,
+                            },
+                        })
+                        .collect::<Vec<_>>();
+                    write_drawing(package, number, &pictures, None, render)?;
+                }
+            }
+            SheetKind::Page(page) => {
+                let width = page.columns.last().copied().unwrap_or(0.0);
+                let height = page.rows.last().copied().unwrap_or(0.0);
+                // Whole pixels are exact in hundredths of a point.
+                let measure = |points: f64| format!("{:.2}pt", points);
+                // Paper the size of the page, no margins and fit to one
+                // page: the sheet prints as the page it came from.
+                let page_setup = format!(
+                    r#"<pageMargins left="0" right="0" top="0" bottom="0" header="0" footer="0"/><pageSetup paperSize="{}" paperWidth="{}" paperHeight="{}" fitToWidth="1" fitToHeight="1" orientation="{}"/>"#,
+                    PrintSetup::PAPERS
+                        .iter()
+                        .find(|(_, a, b)| {
+                            (a - width.min(height)).abs() < 1.0
+                                && (b - width.max(height)).abs() < 1.0
+                        })
+                        .map_or(1, |paper| paper.0),
+                    // Paper is named upright; the orientation turns it.
+                    measure(width.min(height)),
+                    measure(width.max(height)),
+                    if width > height {
+                        "landscape"
+                    } else {
+                        "portrait"
+                    },
+                );
+                let xml = sheet_xml(
+                    &mut styles,
+                    &page.cells,
+                    &page.column_widths,
+                    &page.row_heights,
+                    &page.merges,
+                    r#"<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>"#,
+                    &page_setup,
+                    !page.drawings.is_empty(),
+                );
+                package.part(&format!("xl/worksheets/sheet{number}.xml"), xml)?;
+                if !page.drawings.is_empty() {
+                    write_drawing(
+                        package,
+                        number,
+                        &page.drawings,
+                        Some((&page.columns, &page.rows)),
+                        render,
+                    )?;
                 }
             }
         }
@@ -1320,25 +1356,204 @@ fn write_workbook<W: Write + Seek>(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
+fn sheet_xml(
+    styles: &mut Styles,
+    cells: &BTreeMap<(u32, u32), Cell>,
+    column_widths: &BTreeMap<u32, f64>,
+    row_heights: &BTreeMap<u32, f64>,
+    merges: &BTreeSet<(u32, u32, u32, u32)>,
+    properties: &str,
+    page_setup: &str,
+    has_drawing: bool,
+) -> String {
+    let mut rows = BTreeMap::<u32, String>::new();
+    let mut last_row = 1;
+    let mut last_column = 1;
+    for ((row, column), cell) in cells {
+        if cell.value.is_none() && cell.style == CellStyle::default() {
+            continue;
+        }
+        last_row = last_row.max(*row);
+        last_column = last_column.max(*column);
+        let reference = format!("{}{row}", column_name(*column));
+        let style = styles.style(&cell.style);
+        let style = if style > 0 {
+            format!(r#" s="{style}""#)
+        } else {
+            String::new()
+        };
+        let xml = match &cell.value {
+            Some(CellValue::Number(value)) => {
+                format!(r#"<c r="{reference}"{style}><v>{value}</v></c>"#)
+            }
+            Some(CellValue::Text(text)) => format!(
+                r#"<c r="{reference}"{style} t="inlineStr"><is><t xml:space="preserve">{}</t></is></c>"#,
+                escape_text(text)
+            ),
+            None => format!(r#"<c r="{reference}"{style}/>"#),
+        };
+        rows.entry(*row).or_default().push_str(&xml);
+    }
+    for row in row_heights.keys() {
+        rows.entry(*row).or_default();
+    }
+    let columns = column_widths
+        .iter()
+        .map(|(column, width)| {
+            // Excel measures widths in characters of its default font's
+            // 7-pixel digits; a width of n/7 is n pixels wide.
+            let pixels = (width / 0.75).round().max(1.0);
+            format!(
+                r#"<col min="{column}" max="{column}" width="{:.4}" customWidth="1"/>"#,
+                pixels / 7.0
+            )
+        })
+        .collect::<String>();
+    let columns = if columns.is_empty() {
+        String::new()
+    } else {
+        format!("<cols>{columns}</cols>")
+    };
+    let data = rows
+        .iter()
+        .map(|(row, cells)| {
+            let height = row_heights.get(row).map_or_else(String::new, |height| {
+                format!(r#" ht="{:.2}" customHeight="1""#, height.clamp(0.0, 409.0))
+            });
+            format!(r#"<row r="{row}"{height}>{cells}</row>"#)
+        })
+        .collect::<String>();
+    let merge_cells = if merges.is_empty() {
+        String::new()
+    } else {
+        format!(
+            r#"<mergeCells count="{}">{}</mergeCells>"#,
+            merges.len(),
+            merges
+                .iter()
+                .map(|(r0, c0, r1, c1)| format!(
+                    r#"<mergeCell ref="{}{r0}:{}{r1}"/>"#,
+                    column_name(*c0),
+                    column_name(*c1)
+                ))
+                .collect::<String>()
+        )
+    };
+    let drawing = if has_drawing {
+        r#"<drawing r:id="rId1"/>"#
+    } else {
+        ""
+    };
+    let dimension = format!("A1:{}{last_row}", column_name(last_column));
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">{properties}<dimension ref="{dimension}"/><sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="{DEFAULT_ROW_HEIGHT}"/>{columns}<sheetData>{data}</sheetData>{merge_cells}{page_setup}{drawing}</worksheet>"#
+    )
+}
+
+/// Where a point falls on the grid: the 0-based column or row and the
+/// offset into it, in EMU.
+fn marker(edges: &[f64], at: f64) -> (usize, i64) {
+    let last = edges.len().saturating_sub(2);
+    let index = edges
+        .windows(2)
+        .position(|pair| at < pair[1])
+        .unwrap_or(last)
+        .min(last);
+    let start = edges.get(index).copied().unwrap_or(0.0);
+    (
+        index,
+        super::drawingml::emu((at - start).max(0.0) * EMU_PER_POINT),
+    )
+}
+
+/// The sheet's drawing part. With a grid, each object is anchored to the
+/// cells it covers and moves with them; without one, to the sheet's corner.
 fn write_drawing<W: Write + Seek>(
     package: &mut Package<W>,
     number: usize,
-    pictures: &[(Overlay, Vec<u8>)],
+    drawings: &[Drawing],
+    grid: Option<(&[f64], &[f64])>,
+    render: &usvg::Options<'_>,
 ) -> Result<()> {
     let mut anchors = String::new();
     let mut relationships = String::new();
-    for (index, (picture, png)) in pictures.iter().enumerate() {
-        let image = index + 1;
-        let png_id = image * 2 - 1;
-        let svg_id = image * 2;
-        let x = super::drawingml::emu(picture.x.max(0.0) * EMU_PER_POINT);
-        let y = super::drawingml::emu(picture.y.max(0.0) * EMU_PER_POINT);
-        let cx = points_to_emu(picture.width);
-        let cy = points_to_emu(picture.height);
-        anchors.push_str(&format!(r#"<xdr:absoluteAnchor><xdr:pos x="{x}" y="{y}"/><xdr:ext cx="{cx}" cy="{cy}"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="{image}" name="Picture {image}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId{png_id}"><a:extLst><a:ext uri="{{96DAC541-7B7A-43D3-8B79-37D633B846F1}}"><asvg:svgBlip r:embed="rId{svg_id}"/></a:ext></a:extLst></a:blip><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></xdr:spPr></xdr:pic><xdr:clientData/></xdr:absoluteAnchor>"#));
-        relationships.push_str(&format!(r#"<Relationship Id="rId{png_id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image{number}-{image}.png"/><Relationship Id="rId{svg_id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image{number}-{image}.svg"/>"#));
-        package.part(&format!("xl/media/image{number}-{image}.svg"), &picture.svg)?;
-        package.part(&format!("xl/media/image{number}-{image}.png"), png)?;
+    let mut media = 0usize;
+    let mut add_media = |package: &mut Package<W>,
+                         extension: &str,
+                         bytes: &[u8]|
+     -> Result<usize> {
+        media += 1;
+        relationships.push_str(&format!(r#"<Relationship Id="rId{media}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image{number}-{media}.{extension}"/>"#));
+        package.part(
+            &format!("xl/media/image{number}-{media}.{extension}"),
+            bytes,
+        )?;
+        Ok(media)
+    };
+    for (index, drawing) in drawings.iter().enumerate() {
+        let id = index + 2;
+        let bounds = drawing.bounds;
+        let x = super::drawingml::emu(bounds.x0 * EMU_PER_POINT);
+        let y = super::drawingml::emu(bounds.y0 * EMU_PER_POINT);
+        let cx = points_to_emu(bounds.width().max(0.0)).max(1);
+        let cy = points_to_emu(bounds.height().max(0.0)).max(1);
+        let content = match &drawing.kind {
+            DrawingKind::Shape {
+                name,
+                text_box,
+                body,
+            } => format!(
+                r#"<xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="{id}" name="{}"/><xdr:cNvSpPr{}/></xdr:nvSpPr>{body}</xdr:sp>"#,
+                escape_attribute(name),
+                if *text_box { r#" txBox="1""# } else { "" }
+            ),
+            DrawingKind::Image {
+                data,
+                extension,
+                blip,
+                crop,
+                properties,
+            } => {
+                let image = add_media(package, extension, data)?;
+                format!(
+                    r#"<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="{id}" name="Image {id}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId{image}">{blip}</a:blip>{crop}<a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr>{properties}</xdr:spPr></xdr:pic>"#
+                )
+            }
+            DrawingKind::Picture { svg, png, reason } => {
+                let png = match png {
+                    Some(png) => png.clone(),
+                    None => render_svg_fallback(
+                        svg,
+                        bounds.width().max(0.1) * 2.0,
+                        bounds.height().max(0.1) * 2.0,
+                        render,
+                    )?,
+                };
+                let fallback = add_media(package, "png", &png)?;
+                let vector = add_media(package, "svg", svg)?;
+                let description = reason.map_or_else(String::new, |reason| {
+                    format!(
+                        r#" descr="Kept as a picture: {}""#,
+                        escape_attribute(reason)
+                    )
+                });
+                format!(
+                    r#"<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="{id}" name="Picture {id}"{description}/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId{fallback}"><a:extLst><a:ext uri="{{96DAC541-7B7A-43D3-8B79-37D633B846F1}}"><asvg:svgBlip r:embed="rId{vector}"/></a:ext></a:extLst></a:blip><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></xdr:spPr></xdr:pic>"#
+                )
+            }
+        };
+        match grid {
+            Some((columns, rows)) => {
+                let (from_column, from_column_offset) = marker(columns, bounds.x0);
+                let (from_row, from_row_offset) = marker(rows, bounds.y0);
+                let (to_column, to_column_offset) = marker(columns, bounds.x1);
+                let (to_row, to_row_offset) = marker(rows, bounds.y1);
+                anchors.push_str(&format!(r#"<xdr:twoCellAnchor editAs="oneCell"><xdr:from><xdr:col>{from_column}</xdr:col><xdr:colOff>{from_column_offset}</xdr:colOff><xdr:row>{from_row}</xdr:row><xdr:rowOff>{from_row_offset}</xdr:rowOff></xdr:from><xdr:to><xdr:col>{to_column}</xdr:col><xdr:colOff>{to_column_offset}</xdr:colOff><xdr:row>{to_row}</xdr:row><xdr:rowOff>{to_row_offset}</xdr:rowOff></xdr:to>{content}<xdr:clientData/></xdr:twoCellAnchor>"#));
+            }
+            None => anchors.push_str(&format!(r#"<xdr:absoluteAnchor><xdr:pos x="{x}" y="{y}"/><xdr:ext cx="{cx}" cy="{cy}"/>{content}<xdr:clientData/></xdr:absoluteAnchor>"#)),
+        }
     }
     package.part(&format!("xl/worksheets/_rels/sheet{number}.xml.rels"), format!(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing{number}.xml"/></Relationships>"#))?;

@@ -584,6 +584,9 @@ struct CellStyle {
     border_id: usize,
     number_format_id: u32,
     horizontal: TextAnchor,
+    /// Whether the style names its horizontal alignment; under the general
+    /// alignment numbers sit on the right.
+    horizontal_set: bool,
     wrap_text: bool,
 }
 
@@ -595,6 +598,7 @@ impl Default for CellStyle {
             border_id: 0,
             number_format_id: 0,
             horizontal: TextAnchor::Start,
+            horizontal_set: false,
             wrap_text: false,
         }
     }
@@ -1222,7 +1226,11 @@ fn style_event(
         }
         "alignment" if in_cell_xfs => {
             if let Some(style) = cell_style.as_mut() {
-                style.horizontal = match attribute(start, b"horizontal").as_deref() {
+                let horizontal = attribute(start, b"horizontal");
+                style.horizontal_set = horizontal
+                    .as_deref()
+                    .is_some_and(|value| value != "general");
+                style.horizontal = match horizontal.as_deref() {
                     Some("center" | "centerContinuous") => TextAnchor::Middle,
                     Some("right") => TextAnchor::End,
                     _ => TextAnchor::Start,
@@ -1370,12 +1378,29 @@ struct DrawingShape {
     name: String,
     alt_text: String,
     preset: String,
+    geometry: DrawingGeometry,
     fill: Paint,
     stroke: Stroke,
-    text: String,
-    font_family: String,
     font_size: f64,
-    text_fill: Paint,
+    text_anchor: TextAnchor,
+    /// Each paragraph's runs, each in its own style.
+    lines: Vec<Vec<TextRun>>,
+}
+
+/// The parts of a drawing shape's geometry beyond its preset.
+#[derive(Clone, Debug, Default)]
+struct DrawingGeometry {
+    /// A `custGeom` outline: commands with their points as fractions of the
+    /// shape's box.
+    custom: Vec<(char, Vec<(f64, f64)>)>,
+    /// Whether a `custGeom` path is drawn without its fill.
+    unfilled: bool,
+    /// The `roundRect` corner adjustment, in 100000ths of the shorter side.
+    adjust: Option<f64>,
+    flip_horizontal: bool,
+    flip_vertical: bool,
+    /// Clockwise, in degrees.
+    rotation: f64,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1411,12 +1436,19 @@ struct DrawingAnchorBuilder {
     hidden: bool,
     has_shape: bool,
     preset: String,
+    geometry: DrawingGeometry,
+    /// The size of the `custGeom` path being read.
+    path_size: (f64, f64),
     fill: Paint,
     stroke: Stroke,
     text: String,
     font_family: String,
     font_size: f64,
     text_fill: Paint,
+    bold: bool,
+    italic: bool,
+    text_anchor: TextAnchor,
+    lines: Vec<Vec<TextRun>>,
     chart_relationship_id: String,
 }
 
@@ -1436,6 +1468,8 @@ impl Default for DrawingAnchorBuilder {
             hidden: false,
             has_shape: false,
             preset: String::new(),
+            geometry: DrawingGeometry::default(),
+            path_size: (1.0, 1.0),
             fill: Paint::None,
             stroke: Stroke {
                 paint: Paint::None,
@@ -1447,6 +1481,10 @@ impl Default for DrawingAnchorBuilder {
             font_family: "Arial, 'Hiragino Sans', 'Yu Gothic', sans-serif".into(),
             font_size: 11.0,
             text_fill: Paint::solid("#000000"),
+            bold: false,
+            italic: false,
+            text_anchor: TextAnchor::Start,
+            lines: Vec::new(),
             chart_relationship_id: String::new(),
         }
     }
@@ -1461,7 +1499,8 @@ fn parse_drawing_objects(
     max_events: usize,
 ) -> Result<(Vec<DrawingObject>, Vec<String>)> {
     let mut reader = Reader::from_reader(xml);
-    reader.config_mut().trim_text(true);
+    // Spaces around an entity in shape text are part of the text.
+    reader.config_mut().trim_text(false);
     let mut buffer = Vec::new();
     let mut stack = Vec::<String>::new();
     let mut anchor = None::<DrawingAnchorBuilder>;
@@ -1531,12 +1570,28 @@ fn parse_drawing_objects(
                     && anchor.has_shape
                 {
                     anchor.text.push_str(&shape_text);
+                    let run = TextRun {
+                        text: shape_text.clone(),
+                        font_family: anchor.font_family.clone(),
+                        font_size: anchor.font_size,
+                        bold: anchor.bold,
+                        italic: anchor.italic,
+                        fill: anchor.text_fill.clone(),
+                        baseline_shift: 0.0,
+                        glyph_x_offsets: Vec::new(),
+                        target_advance: None,
+                    };
+                    match anchor.lines.last_mut() {
+                        Some(line) => line.push(run),
+                        None => anchor.lines.push(vec![run]),
+                    }
                 } else if name == "p"
                     && let Some(anchor) = anchor.as_mut()
                     && anchor.has_shape
                     && !anchor.text.ends_with('\n')
                 {
                     anchor.text.push('\n');
+                    anchor.lines.push(Vec::new());
                 } else if matches!(
                     name.as_str(),
                     "oneCellAnchor" | "twoCellAnchor" | "absoluteAnchor"
@@ -1634,12 +1689,16 @@ fn parse_drawing_objects(
                             name: finished.name,
                             alt_text: finished.alt_text,
                             preset: finished.preset,
+                            geometry: finished.geometry,
                             fill: finished.fill,
                             stroke: finished.stroke,
-                            text: finished.text.trim_end_matches('\n').into(),
-                            font_family: finished.font_family,
                             font_size: finished.font_size,
-                            text_fill: finished.text_fill,
+                            text_anchor: finished.text_anchor,
+                            lines: finished
+                                .lines
+                                .into_iter()
+                                .filter(|line| line.iter().any(|run| !run.text.is_empty()))
+                                .collect(),
                         })));
                     }
                 }
@@ -1662,8 +1721,90 @@ fn apply_drawing_event(
     let Some(anchor) = anchor else {
         return;
     };
+    // Colours inside an effect, such as a shadow's, are not the shape's.
+    if stack.iter().any(|item| item == "effectLst") {
+        return;
+    }
     match name {
         "sp" => anchor.has_shape = true,
+        "xfrm" if stack.last().is_some_and(|item| item == "spPr") => {
+            let flag = |key: &[u8]| {
+                attribute(start, key).is_some_and(|value| value == "1" || value == "true")
+            };
+            anchor.geometry.flip_horizontal = flag(b"flipH");
+            anchor.geometry.flip_vertical = flag(b"flipV");
+            anchor.geometry.rotation = parse_i64(attribute(start, b"rot"), 0) as f64 / 60_000.0;
+        }
+        "gd" if stack.iter().any(|item| item == "prstGeom") => {
+            if let Some(value) = attribute(start, b"fmla")
+                .and_then(|formula| formula.strip_prefix("val ").map(str::to_owned))
+                .and_then(|value| value.trim().parse::<f64>().ok())
+            {
+                anchor.geometry.adjust = Some(value);
+            }
+        }
+        "path" if stack.iter().any(|item| item == "custGeom") => {
+            anchor.path_size = (
+                parse_f64(attribute(start, b"w"), 1.0).max(1.0),
+                parse_f64(attribute(start, b"h"), 1.0).max(1.0),
+            );
+            if attribute(start, b"fill").as_deref() == Some("none") {
+                anchor.geometry.unfilled = true;
+            }
+        }
+        "moveTo" | "lnTo" | "cubicBezTo" | "quadBezTo"
+            if stack.iter().any(|item| item == "custGeom") =>
+        {
+            let command = match name {
+                "moveTo" => 'M',
+                "lnTo" => 'L',
+                "cubicBezTo" => 'C',
+                _ => 'Q',
+            };
+            anchor.geometry.custom.push((command, Vec::new()));
+        }
+        "close" if stack.iter().any(|item| item == "custGeom") => {
+            anchor.geometry.custom.push(('Z', Vec::new()));
+        }
+        "pt" if stack.iter().any(|item| item == "custGeom") => {
+            let (width, height) = anchor.path_size;
+            if let Some((_, points)) = anchor.geometry.custom.last_mut() {
+                points.push((
+                    parse_f64(attribute(start, b"x"), 0.0) / width,
+                    parse_f64(attribute(start, b"y"), 0.0) / height,
+                ));
+            }
+        }
+        "custGeom" => anchor.preset = "custom".into(),
+        "pPr" if stack.iter().any(|item| item == "txBody") => {
+            anchor.text_anchor = match attribute(start, b"algn").as_deref() {
+                Some("ctr") => TextAnchor::Middle,
+                Some("r") => TextAnchor::End,
+                _ => TextAnchor::Start,
+            };
+        }
+        "alpha" => {
+            let opacity = parse_f64(attribute(start, b"val"), 100_000.0) / 100_000.0;
+            let paint = if stack.iter().any(|item| item == "ln") {
+                &mut anchor.stroke.paint
+            } else if stack.iter().any(|item| item == "rPr") {
+                &mut anchor.text_fill
+            } else {
+                &mut anchor.fill
+            };
+            if let Paint::Solid { opacity: value, .. } = paint {
+                *value = opacity.clamp(0.0, 1.0);
+            }
+        }
+        "ds" if stack.iter().any(|item| item == "custDash") => {
+            let width = anchor.stroke.width.max(0.1);
+            for key in [b"d".as_slice(), b"sp".as_slice()] {
+                anchor
+                    .stroke
+                    .dash_array
+                    .push(parse_f64(attribute(start, key), 100_000.0) / 100_000.0 * width);
+            }
+        }
         "pos" if stack.last().is_some_and(|item| item == "absoluteAnchor") => {
             anchor.from.column = 0;
             anchor.from.row = 0;
@@ -1692,7 +1833,13 @@ fn apply_drawing_event(
             anchor.width = parse_i64(attribute(start, b"cx"), 0).max(0) as f64 / 12_700.0;
             anchor.height = parse_i64(attribute(start, b"cy"), 0).max(0) as f64 / 12_700.0;
         }
-        "blip" => anchor.relationship_id = attribute(start, b"embed").unwrap_or_default(),
+        // An SVG picture's vector original (`asvg:svgBlip`, inside the
+        // blip) wins over its PNG stand-in, as in Excel.
+        "blip" | "svgBlip" => {
+            if let Some(value) = attribute(start, b"embed").filter(|value| !value.is_empty()) {
+                anchor.relationship_id = value;
+            }
+        }
         "cNvPr" => {
             anchor.name = attribute(start, b"name").unwrap_or_default();
             anchor.alt_text = attribute(start, b"descr").unwrap_or_default();
@@ -1704,6 +1851,11 @@ fn apply_drawing_event(
         }
         "ln" => {
             anchor.stroke.width = parse_i64(attribute(start, b"w"), 9_525).max(0) as f64 / 12_700.0;
+            anchor.stroke.line_cap = match attribute(start, b"cap").as_deref() {
+                Some("rnd") => crate::ir::LineCap::Round,
+                Some("sq") => crate::ir::LineCap::Square,
+                _ => crate::ir::LineCap::Butt,
+            };
         }
         "noFill" => {
             if stack.iter().any(|item| item == "ln") {
@@ -1745,6 +1897,11 @@ fn apply_drawing_event(
             if let Some(size) = attribute(start, b"sz") {
                 anchor.font_size = size.parse::<f64>().unwrap_or(1_100.0) / 100.0;
             }
+            let flag = |key: &[u8]| {
+                attribute(start, key).is_some_and(|value| value == "1" || value == "true")
+            };
+            anchor.bold = flag(b"b");
+            anchor.italic = flag(b"i");
         }
         "latin" | "ea" => {
             if let Some(typeface) = attribute(start, b"typeface")
@@ -1772,6 +1929,7 @@ fn apply_drawing_marker_value(
     } else {
         &mut anchor.from
     };
+    let value = value.trim();
     match field {
         "col" => marker.column = value.parse().unwrap_or(0),
         "row" => marker.row = value.parse().unwrap_or(0),
@@ -1929,6 +2087,27 @@ fn parse_sheet(
                 _ => {}
             },
             Event::Empty(start) => match local_name(start.name().as_ref()) {
+                // A cell with a style and no value, as Excel writes the
+                // fills and borders of empty cells.
+                b"c" => {
+                    let reference = attribute(&start, b"r").unwrap_or_default();
+                    let (row, column) =
+                        parse_cell_reference(&reference).unwrap_or((sheet.max_row, 1));
+                    let style_id = parse_i64(attribute(&start, b"s"), 0).max(0) as usize;
+                    if style_id > 0 {
+                        sheet.max_row = sheet.max_row.max(row);
+                        sheet.max_column = sheet.max_column.max(column);
+                        sheet.cells.insert(
+                            (row, column),
+                            Cell {
+                                row,
+                                column,
+                                style_id,
+                                ..Cell::default()
+                            },
+                        );
+                    }
+                }
                 b"row" => apply_row(&start, &mut sheet),
                 b"col" => apply_column(&start, &mut sheet),
                 b"mergeCell" => {
@@ -3390,6 +3569,14 @@ fn parse_print_setup(xml: &[u8], max_events: usize) -> Result<PrintSetup> {
                     setup.enabled = true;
                     let paper_size = parse_i64(attribute(&start, b"paperSize"), 1).max(1) as u32;
                     (setup.paper_width, setup.paper_height) = excel_paper_size(paper_size);
+                    // A custom paper size, which Excel writes as a measure
+                    // with its unit, wins over the paper code.
+                    if let (Some(width), Some(height)) = (
+                        attribute(&start, b"paperWidth").and_then(|value| measure_points(&value)),
+                        attribute(&start, b"paperHeight").and_then(|value| measure_points(&value)),
+                    ) {
+                        (setup.paper_width, setup.paper_height) = (width, height);
+                    }
                     landscape = attribute(&start, b"orientation").as_deref() == Some("landscape");
                     setup.fit_to_width =
                         parse_i64(attribute(&start, b"fitToWidth"), 0).max(0) as usize;
@@ -3427,6 +3614,23 @@ fn parse_print_setup(xml: &[u8], max_events: usize) -> Result<PrintSetup> {
         std::mem::swap(&mut setup.paper_width, &mut setup.paper_height);
     }
     Ok(setup)
+}
+
+/// A positive universal measure, such as `210mm` or `8.5in`, in points.
+fn measure_points(value: &str) -> Option<f64> {
+    let value = value.trim();
+    let split = value.find(|character: char| character.is_ascii_alphabetic())?;
+    let number = value[..split].trim().parse::<f64>().ok()?;
+    let points = number
+        * match &value[split..] {
+            "mm" => 72.0 / 25.4,
+            "cm" => 72.0 / 2.54,
+            "in" => 72.0,
+            "pt" => 1.0,
+            "pc" | "pi" => 12.0,
+            _ => return None,
+        };
+    (points.is_finite() && points > 0.0).then_some(points)
 }
 
 fn excel_paper_size(paper_size: u32) -> (f64, f64) {
@@ -4375,6 +4579,7 @@ impl Sheet {
             if !cell.value.is_empty() {
                 let font = styles.font(style.font_id);
                 let anchor = if style.horizontal == TextAnchor::Start
+                    && !style.horizontal_set
                     && cell.raw_value.parse::<f64>().is_ok()
                 {
                     TextAnchor::End
@@ -4586,11 +4791,16 @@ impl Sheet {
                     },
                 }),
                 DrawingObject::Shape(shape) => {
+                    let rotation_start = page.nodes.len();
                     page.nodes.push(Node::Path {
                         id: format!("drawing-shape-{}-{}", page_number, index + 1),
-                        d: drawing_shape_path(&shape.preset, x, y, object_width, object_height),
+                        d: drawing_geometry_path(shape, x, y, object_width, object_height),
                         fill_rule: "nonzero".into(),
-                        fill: shape.fill.clone(),
+                        fill: if shape.geometry.unfilled {
+                            Paint::None
+                        } else {
+                            shape.fill.clone()
+                        },
                         stroke: shape.stroke.clone(),
                         transform: IDENTITY,
                         clip_id: None,
@@ -4601,7 +4811,7 @@ impl Sheet {
                             ..SourceMeta::default()
                         },
                     });
-                    for (line_index, line) in shape.text.lines().enumerate() {
+                    for (line_index, runs) in shape.lines.iter().enumerate() {
                         page.nodes.push(Node::Text {
                             id: format!(
                                 "drawing-text-{}-{}-{}",
@@ -4609,26 +4819,47 @@ impl Sheet {
                                 index + 1,
                                 line_index + 1
                             ),
-                            x: x + 3.0,
+                            x: match shape.text_anchor {
+                                TextAnchor::Start => x + 3.0,
+                                TextAnchor::Middle => x + object_width / 2.0,
+                                TextAnchor::End => x + object_width - 3.0,
+                            },
                             y: y + shape.font_size * (line_index as f64 + 1.0),
-                            runs: vec![TextRun {
-                                text: line.into(),
-                                font_family: shape.font_family.clone(),
-                                font_size: shape.font_size,
-                                bold: false,
-                                italic: false,
-                                fill: shape.text_fill.clone(),
-                                baseline_shift: 0.0,
-                                glyph_x_offsets: Vec::new(),
-                                target_advance: None,
-                            }],
-                            anchor: TextAnchor::Start,
+                            runs: runs.clone(),
+                            anchor: shape.text_anchor,
                             transform: IDENTITY,
                             opacity: 1.0,
                             stroke: Stroke::default(),
                             clip_id: None,
                             meta: SourceMeta {
                                 kind: "drawing-text".into(),
+                                source_id: shape.name.clone(),
+                                ..SourceMeta::default()
+                            },
+                        });
+                    }
+                    let rotation = shape.geometry.rotation;
+                    if rotation.abs() > 0.01 && page.nodes.len() > rotation_start {
+                        // DrawingML turns a shape about its own centre.
+                        let (sin, cos) = rotation.to_radians().sin_cos();
+                        let (center_x, center_y) =
+                            (x + object_width / 2.0, y + object_height / 2.0);
+                        let nodes = page.nodes.split_off(rotation_start);
+                        page.nodes.push(Node::Group {
+                            id: format!("drawing-rotation-{}-{}", page_number, index + 1),
+                            nodes,
+                            transform: [
+                                cos,
+                                sin,
+                                -sin,
+                                cos,
+                                center_x - cos * center_x + sin * center_y,
+                                center_y - sin * center_x - cos * center_y,
+                            ],
+                            opacity: 1.0,
+                            clip_id: None,
+                            meta: SourceMeta {
+                                kind: "drawing-shape".into(),
                                 source_id: shape.name.clone(),
                                 ..SourceMeta::default()
                             },
@@ -4746,6 +4977,62 @@ fn drawing_object_name(object: &DrawingObject) -> &str {
         DrawingObject::Image(image) => &image.name,
         DrawingObject::Shape(shape) => &shape.name,
         DrawingObject::Chart(chart) => &chart.name,
+    }
+}
+
+/// A drawing shape's outline: its custom geometry, or its preset, flipped
+/// as its frame says.
+fn drawing_geometry_path(shape: &DrawingShape, x: f64, y: f64, width: f64, height: f64) -> String {
+    let geometry = &shape.geometry;
+    let point = |(u, v): (f64, f64)| {
+        let u = if geometry.flip_horizontal { 1.0 - u } else { u };
+        let v = if geometry.flip_vertical { 1.0 - v } else { v };
+        format!("{} {}", fmt(x + u * width), fmt(y + v * height))
+    };
+    if !geometry.custom.is_empty() {
+        let mut path = String::new();
+        for (command, points) in &geometry.custom {
+            if *command != 'Z' && points.is_empty() {
+                continue;
+            }
+            if !path.is_empty() {
+                path.push(' ');
+            }
+            path.push(*command);
+            for value in points {
+                path.push(' ');
+                path.push_str(&point(*value));
+            }
+        }
+        return path;
+    }
+    match shape.preset.as_str() {
+        "line" => format!("M {} L {}", point((0.0, 0.0)), point((1.0, 1.0))),
+        "roundRect" => {
+            let radius = width.min(height)
+                * geometry.adjust.unwrap_or(16_667.0).clamp(0.0, 50_000.0)
+                / 100_000.0;
+            let (right, bottom) = (x + width, y + height);
+            format!(
+                "M {} {} H {} A {r} {r} 0 0 1 {} {} V {} A {r} {r} 0 0 1 {} {} H {} A {r} {r} 0 0 1 {} {} V {} A {r} {r} 0 0 1 {} {} Z",
+                fmt(x + radius),
+                fmt(y),
+                fmt(right - radius),
+                fmt(right),
+                fmt(y + radius),
+                fmt(bottom - radius),
+                fmt(right - radius),
+                fmt(bottom),
+                fmt(x + radius),
+                fmt(x),
+                fmt(bottom - radius),
+                fmt(y + radius),
+                fmt(x + radius),
+                fmt(y),
+                r = fmt(radius),
+            )
+        }
+        preset => drawing_shape_path(preset, x, y, width, height),
     }
 }
 

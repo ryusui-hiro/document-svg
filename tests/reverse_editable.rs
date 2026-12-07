@@ -403,32 +403,167 @@ fn rebuilds_cells_from_a_worksheet_the_converter_drew() {
     );
 }
 
+/// A page that no workbook drew: a filled header, a small table of ruled
+/// cells, a labelled rounded box, an ellipse, an image and a blurred circle.
+fn report_page() -> String {
+    format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="400pt" height="300pt" viewBox="0 0 400 300">
+<defs><filter id="blur"><feGaussianBlur stdDeviation="2"/></filter></defs>
+<rect width="400" height="40" fill="#0b2545"/>
+<text x="20" y="26" font-family="Arial" font-size="16" font-weight="bold" fill="#ffffff">Quarterly report</text>
+<rect x="20" y="60" width="200" height="20" fill="#dde5ee" stroke="#333333"/>
+<rect x="20" y="80" width="200" height="20" fill="none" stroke="#333333"/>
+<line x1="120" y1="60" x2="120" y2="100" stroke="#333333"/>
+<text x="26" y="74" font-family="Arial" font-size="10">Item</text>
+<text x="214" y="74" font-family="Arial" font-size="10" text-anchor="end">Qty</text>
+<text x="26" y="94" font-family="Arial" font-size="10">Licences</text>
+<text x="214" y="94" font-family="Arial" font-size="10" text-anchor="end">1,250</text>
+<rect x="250" y="60" width="120" height="40" rx="8" fill="#336699" stroke="#000000"/>
+<text x="310" y="84" font-family="Arial" font-size="12" text-anchor="middle" fill="#ffffff">Approved</text>
+<ellipse cx="80" cy="180" rx="50" ry="30" fill="#00aa00"/>
+<image x="300" y="150" width="40" height="40" href="data:image/png;base64,{png}"/>
+<circle cx="250" cy="250" r="20" fill="#cc0000" filter="url(#blur)"/>
+</svg>"##,
+        png = tiny_png()
+    )
+}
+
+/// Each text line's anchor point, by its text.
+fn text_points(svg: &str) -> Vec<(String, f64, f64)> {
+    let document = roxmltree::Document::parse(svg).unwrap();
+    let mut points = Vec::new();
+    for node in document
+        .descendants()
+        .filter(|node| node.has_tag_name("text"))
+    {
+        let text = node
+            .descendants()
+            .filter(|node| node.is_text())
+            .filter_map(|node| node.text())
+            .collect::<String>();
+        let number = |name: &str| {
+            node.attribute(name)
+                .and_then(|value| value.parse::<f64>().ok())
+        };
+        let mut offset = (0.0, 0.0);
+        for ancestor in node.ancestors() {
+            if let Some(transform) = ancestor.attribute("transform")
+                && let Some(values) = transform
+                    .strip_prefix("matrix(")
+                    .and_then(|rest| rest.strip_suffix(')'))
+            {
+                let values = values
+                    .split([' ', ','])
+                    .filter(|part| !part.is_empty())
+                    .map(|part| part.parse::<f64>().unwrap())
+                    .collect::<Vec<_>>();
+                offset.0 += values[4];
+                offset.1 += values[5];
+            }
+        }
+        if let (Some(x), Some(y)) = (number("x"), number("y"))
+            && !text.trim().is_empty()
+        {
+            points.push((text.trim().to_owned(), x + offset.0, y + offset.1));
+        }
+    }
+    points
+}
+
 #[test]
-fn keeps_pages_that_are_not_worksheets_as_pictures_in_xlsx_and_says_so() {
+fn rebuilds_pages_that_are_not_worksheets_as_cells_and_drawings_in_xlsx() {
     let temporary = TempDir::new().unwrap();
-    let input = write(&temporary, "page.svg", &mixed_page());
+    let input = write(&temporary, "page.svg", &report_page());
     let output = temporary.path().join("page.xlsx");
 
     let report = svg_to_document(&input, &output, &editable()).unwrap();
 
     let summary = report.editable.as_ref().unwrap();
-    assert_eq!(summary.pages_rebuilt, 0);
-    assert_eq!(summary.pages_kept_as_pictures, 1);
-    assert_eq!(summary.cells, 0);
+    assert_eq!(summary.pages_rebuilt, 1, "{summary:?}");
+    assert_eq!(summary.pages_kept_as_pictures, 0, "{summary:?}");
+    // The heading and the table's four values are cells; the label over
+    // the rounded box is a text box, since cells sit under drawings.
+    assert_eq!(summary.cells, 5, "{summary:?}");
+    assert_eq!(summary.text_boxes, 1, "{summary:?}");
+    assert_eq!(summary.shapes, 2, "{summary:?}");
+    assert_eq!(summary.images, 1, "{summary:?}");
+    assert_eq!(summary.element_pictures, 1, "{summary:?}");
     assert!(
-        report.warnings[0].contains("rebuilt no page"),
-        "{:?}",
-        report.warnings
+        summary.picture_reasons.contains_key("filter effect"),
+        "{summary:?}"
     );
     assert!(
-        report
+        !report
             .warnings
             .iter()
-            .any(|warning| warning.contains("not a worksheet")),
+            .any(|warning| warning.contains("rebuilt no page")),
         "{:?}",
         report.warnings
     );
-    assert!(zip_part(&output, "xl/drawings/drawing1.xml").contains("svgBlip"));
+
+    let sheet = zip_part(&output, "xl/worksheets/sheet1.xml");
+    let styles = zip_part(&output, "xl/styles.xml");
+    let workbook = zip_part(&output, "xl/workbook.xml");
+    // Values in cells: the number is a number, shown as it was.
+    assert!(sheet.contains(">Quarterly report</t>"), "{sheet}");
+    assert!(sheet.contains(">Licences</t>"), "{sheet}");
+    assert!(sheet.contains("<v>1250</v>"), "{sheet}");
+    assert!(styles.contains(r##"formatCode="#,##0""##), "{styles}");
+    assert!(sheet.contains("<mergeCell "), "{sheet}");
+    // The header's and the table head's fills, and the rules as borders.
+    assert!(styles.contains(r#"<fgColor rgb="FF0B2545"/>"#), "{styles}");
+    assert!(styles.contains(r#"<fgColor rgb="FFDDE5EE"/>"#), "{styles}");
+    assert!(
+        styles.contains(r#"style="thin"><color rgb="FF333333"/>"#),
+        "{styles}"
+    );
+    assert!(styles.contains(r#"horizontal="right""#), "{styles}");
+    // The sheet prints as the page: paper its size, the whole grid.
+    assert!(sheet.contains(r#"<pageSetUpPr fitToPage="1"/>"#), "{sheet}");
+    assert!(
+        sheet.contains(r#"paperWidth="300.00pt" paperHeight="399.75pt""#),
+        "{sheet}"
+    );
+    assert!(sheet.contains(r#"orientation="landscape""#), "{sheet}");
+    assert!(workbook.contains("_xlnm.Print_Area"), "{workbook}");
+
+    let drawing = zip_part(&output, "xl/drawings/drawing1.xml");
+    assert!(!drawing.contains("absoluteAnchor"), "{drawing}");
+    assert_eq!(
+        drawing.matches("<xdr:twoCellAnchor").count(),
+        5,
+        "{drawing}"
+    );
+    assert!(drawing.contains(r#"prst="roundRect""#), "{drawing}");
+    assert!(drawing.contains(r#"prst="ellipse""#), "{drawing}");
+    assert!(drawing.contains(r#"txBox="1""#), "{drawing}");
+    assert!(drawing.contains(r#"<a:pPr algn="ctr"/>"#), "{drawing}");
+    assert!(
+        drawing.contains("Kept as a picture: filter effect"),
+        "{drawing}"
+    );
+    assert!(
+        zip_names(&output)
+            .iter()
+            .any(|name| name.starts_with("xl/media/") && name.ends_with(".png")),
+    );
+
+    // Read back, every line of text is where the page had it.
+    let back = temporary.path().join("back");
+    convert_path(&output, &back, &ConvertOptions::default()).unwrap();
+    let rebuilt = fs::read_to_string(back.join("page-0001.svg")).unwrap();
+    assert!(rebuilt.contains(r#"viewBox="0 0 399.75 300""#), "{rebuilt}");
+    let rebuilt = text_points(&rebuilt);
+    for (text, x, y) in text_points(&report_page()) {
+        let (_, bx, by) = rebuilt
+            .iter()
+            .find(|(other, _, _)| *other == text)
+            .unwrap_or_else(|| panic!("{text} missing: {rebuilt:?}"));
+        assert!(
+            (bx - x).abs() <= 0.4 && (by - y).abs() <= 0.4,
+            "{text}: ({x}, {y}) came back at ({bx}, {by})"
+        );
+    }
 }
 
 /// Two boxes joined by an arrow, drawn the way Graphviz draws one: the line
@@ -1158,5 +1293,56 @@ fn rebuilds_pattern_image_fills_as_pictures_cut_to_their_shape() {
                 .is_some_and(|style| style.starts_with("ellipse;")
                     && style.contains("fillColor=none")
                     && style.contains("strokeColor=#FF0000")))
+    );
+}
+
+#[test]
+fn places_docx_text_beside_other_text_in_text_boxes_over_the_drawing() {
+    let temporary = TempDir::new().unwrap();
+    // Chart labels at staggered heights beside a column of text: each line
+    // box starts above the end of the one before it.
+    let page = r##"<svg xmlns="http://www.w3.org/2000/svg" width="400pt" height="200pt" viewBox="0 0 400 200">
+<rect x="20" y="100" width="30" height="80" fill="#9db4cc"/>
+<rect x="70" y="80" width="30" height="100" fill="#9db4cc"/>
+<rect x="210" y="40" width="170" height="140" fill="#ffffff" stroke="#d5dde5"/>
+<text x="230" y="64" font-family="Arial" font-size="12" font-weight="bold">Key takeaways</text>
+<text x="35" y="95" font-family="Arial" font-size="9" text-anchor="middle">36.4</text>
+<text x="230" y="90" font-family="Arial" font-size="11">Renewals drove 64%</text>
+<text x="85" y="75" font-family="Arial" font-size="9" text-anchor="middle">39.1</text>
+<text x="230" y="104" font-family="Arial" font-size="11">of new ARR.</text>
+</svg>"##;
+    let input = write(&temporary, "page.svg", page);
+    let output = temporary.path().join("page.docx");
+
+    let report = svg_to_document(&input, &output, &editable()).unwrap();
+
+    let summary = report.editable.as_ref().unwrap();
+    assert!(summary.text_boxes >= 1, "{summary:?}");
+    let document = zip_part(&output, "word/document.xml");
+    assert!(document.contains("<wps:txbx><w:txbxContent>"), "{document}");
+    assert!(document.contains(r#"lIns="0" tIns="0" rIns="0" bIns="0""#));
+    assert!(!document.contains("framePr"), "{document}");
+    // The page drawing is behind the text.
+    assert!(document.contains(r#"behindDoc="1""#), "{document}");
+
+    let back = temporary.path().join("back");
+    convert_path(&output, &back, &ConvertOptions::default()).unwrap();
+    let rebuilt = fs::read_to_string(back.join("page-0001.svg")).unwrap();
+    let rebuilt_points = text_points(&rebuilt);
+    for (text, x, y) in text_points(page) {
+        let (_, bx, by) = rebuilt_points
+            .iter()
+            .find(|(other, _, _)| *other == text)
+            .unwrap_or_else(|| panic!("{text} missing: {rebuilt_points:?}"));
+        assert!(
+            (bx - x).abs() <= 0.1 && (by - y).abs() <= 0.1,
+            "{text}: ({x}, {y}) came back at ({bx}, {by})"
+        );
+    }
+    // Every line is drawn after the page picture, so none is hidden by it.
+    let picture = rebuilt.find("<image").unwrap();
+    assert!(
+        rebuilt[..picture].matches("<text").count() == 0,
+        "{rebuilt}"
     );
 }

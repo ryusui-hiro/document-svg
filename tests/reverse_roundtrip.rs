@@ -1,13 +1,15 @@
-//! Same-format round trips through `reverse --editable`: a sample document
-//! becomes SVG pages (A), the pages are rebuilt as the same format, and that
-//! file becomes SVG pages again (B). A and B are rendered and compared pixel
-//! by pixel, so a change that moves text, drops a line end or rescales a
-//! page shows up as a larger share of differing pixels.
+//! Round trips through `reverse --editable`: a sample document becomes SVG
+//! pages (A), the pages are rebuilt as the same format or as DOCX or XLSX,
+//! and that file becomes SVG pages again (B). A and B are rendered and
+//! compared pixel by pixel, so a change that moves text, drops a line end or
+//! rescales a page shows up as a larger share of differing pixels. Every
+//! word of A must also be in B.
 //!
 //! Both sides go through docsvg's own readers and the same renderer and
 //! fonts, so the numbers measure what the rebuild loses, not how one
 //! renderer differs from another.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -86,16 +88,46 @@ fn differing_share(a: &tiny_skia::Pixmap, b: &tiny_skia::Pixmap) -> f64 {
     differing as f64 * 100.0 / (WIDTH as f64 * height as f64)
 }
 
-/// Runs the round trip and returns the share of differing pixels per page.
+/// How many times each word appears in the pages' text.
+fn words(pages: &[PathBuf]) -> BTreeMap<String, usize> {
+    let mut words = BTreeMap::new();
+    for page in pages {
+        let svg = fs::read_to_string(page).unwrap();
+        let document = usvg::roxmltree::Document::parse(&svg).unwrap();
+        for node in document
+            .descendants()
+            .filter(|node| node.has_tag_name("text"))
+        {
+            let text = node
+                .descendants()
+                .filter(|node| node.is_text())
+                .filter_map(|node| node.text())
+                .collect::<String>();
+            for word in text.split_whitespace() {
+                *words.entry(word.to_owned()).or_default() += 1;
+            }
+        }
+    }
+    words
+}
+
+/// Runs the round trip through the same format and returns the share of
+/// differing pixels per page.
 fn round_trip(sample: &str) -> Vec<f64> {
+    let extension = Path::new(sample).extension().unwrap().to_str().unwrap();
+    round_trip_to(sample, extension)
+}
+
+/// Runs the round trip through `target` and returns the share of
+/// differing pixels per page.
+fn round_trip_to(sample: &str, target: &str) -> Vec<f64> {
     let temporary = TempDir::new().unwrap();
     let source = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("samples/source")
         .join(sample);
-    let extension = source.extension().unwrap().to_str().unwrap();
     let a = temporary.path().join("a");
     convert_path(&source, &a, &ConvertOptions::default()).unwrap();
-    let rebuilt = temporary.path().join(format!("rebuilt.{extension}"));
+    let rebuilt = temporary.path().join(format!("rebuilt.{target}"));
     let options = ReverseOptions {
         editable: true,
         ..ReverseOptions::default()
@@ -112,8 +144,14 @@ fn round_trip(sample: &str) -> Vec<f64> {
     assert_eq!(
         a_pages.len(),
         b_pages.len(),
-        "{sample}: the round trip changed the page count"
+        "{sample} → {target}: the round trip changed the page count"
     );
+    let (before, after) = (words(&a_pages), words(&b_pages));
+    let lost = before
+        .iter()
+        .filter(|(word, count)| after.get(*word).copied().unwrap_or(0) < **count)
+        .collect::<Vec<_>>();
+    assert!(lost.is_empty(), "{sample} → {target}: lost words {lost:?}");
     a_pages
         .iter()
         .zip(&b_pages)
@@ -127,7 +165,19 @@ fn round_trip(sample: &str) -> Vec<f64> {
 /// rebuild or in the readers fails here while font differences between
 /// machines do not.
 fn assert_round_trip(sample: &str, mean_limit: f64, page_limit: f64) {
-    let shares = round_trip(sample);
+    check_shares(sample, &round_trip(sample), mean_limit, page_limit);
+}
+
+fn assert_round_trip_to(sample: &str, target: &str, mean_limit: f64, page_limit: f64) {
+    check_shares(
+        &format!("{sample} → {target}"),
+        &round_trip_to(sample, target),
+        mean_limit,
+        page_limit,
+    );
+}
+
+fn check_shares(sample: &str, shares: &[f64], mean_limit: f64, page_limit: f64) {
     let mean = shares.iter().sum::<f64>() / shares.len().max(1) as f64;
     assert!(
         mean <= mean_limit && shares.iter().all(|share| *share <= page_limit),
@@ -160,4 +210,49 @@ fn drawio_round_trip_stays_close_to_the_original() {
     // cells' own boxes, which the SVG does not record, so it comes back a
     // few pixels shorter.
     assert_round_trip("sample.drawio", 2.0, 5.0);
+}
+
+// Into DOCX and XLSX from formats that are neither. In DOCX the page
+// becomes paragraphs, and frames for text beside other text, over one
+// picture of the drawing. In XLSX it becomes cells for its text, plain
+// rectangles and rules, and drawings anchored to the cells for the rest.
+// What XLSX still differs by is mostly text moved by up to half a pixel,
+// because Excel's columns and rows are whole pixels, and hairline seams
+// between filled cells in docsvg's own drawing of a sheet.
+
+#[test]
+fn pptx_into_docx_stays_close_to_the_original() {
+    // Measured: 0.01 and 0.04. Before frames: 1.2 on average.
+    assert_round_trip_to("sample.pptx", "docx", 0.5, 1.0);
+}
+
+#[test]
+fn drawio_into_docx_stays_close_to_the_original() {
+    // Measured: 0.03, 0.01 and 0.00.
+    assert_round_trip_to("sample.drawio", "docx", 0.5, 1.0);
+}
+
+#[test]
+fn pptx_into_xlsx_stays_close_to_the_original() {
+    // Measured: 1.53 and 0.47. Before, each slide was one picture on a sheet.
+    assert_round_trip_to("sample.pptx", "xlsx", 2.5, 3.0);
+}
+
+#[test]
+fn pdf_into_xlsx_stays_close_to_the_original() {
+    // Measured: 0.95 and 1.08.
+    assert_round_trip_to("sample.pdf", "xlsx", 1.5, 2.0);
+}
+
+#[test]
+fn drawio_into_xlsx_stays_close_to_the_original() {
+    // Measured: 0.08, 1.17 and 0.62.
+    assert_round_trip_to("sample.drawio", "xlsx", 1.5, 2.0);
+}
+
+#[test]
+fn docx_into_xlsx_stays_close_to_the_original() {
+    // Measured: 3.42 and 2.82: two pages of small text, each line moved by
+    // up to half a pixel.
+    assert_round_trip_to("sample.docx", "xlsx", 4.0, 4.5);
 }

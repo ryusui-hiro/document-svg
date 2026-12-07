@@ -22707,3 +22707,106 @@ fn converts_3dxml_manifest_and_product_structure_without_decoding_reps() {
         SourceFormat::ThreeDXml
     );
 }
+
+#[test]
+fn reads_xlsx_custom_paper_styled_empty_cells_and_drawing_text() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("page.xlsx");
+    let output = temporary.path().join("out");
+    // Two 7-pixel columns (5.25 pt) and two 15 pt rows on custom paper the
+    // size of the grid, no margins, fit to one page.
+    make_zip(
+        &input,
+        &[
+            (
+                "xl/workbook.xml",
+                r#"<workbook xmlns:r="r"><sheets><sheet name="Page" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm.Print_Area" localSheetId="0">'Page'!$A$1:$B$2</definedName></definedNames></workbook>"#,
+            ),
+            (
+                "xl/_rels/workbook.xml.rels",
+                r#"<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#,
+            ),
+            (
+                "xl/styles.xml",
+                r#"<styleSheet><fonts count="1"><font><sz val="10"/><name val="Arial"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF123456"/></patternFill></fill></fills><borders count="1"><border/></borders><cellXfs count="3"><xf/><xf fillId="2"/><xf><alignment horizontal="left"/></xf></cellXfs></styleSheet>"#,
+            ),
+            (
+                "xl/worksheets/sheet1.xml",
+                r#"<worksheet xmlns:r="r"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><cols><col min="1" max="2" width="1" customWidth="1"/></cols><sheetData><row r="1"><c r="A1" s="1"/></row><row r="2"><c r="B2" s="2"><v>42</v></c></row></sheetData><pageMargins left="0" right="0" top="0" bottom="0" header="0" footer="0"/><pageSetup paperSize="1" paperWidth="10.5pt" paperHeight="30pt" fitToWidth="1" fitToHeight="1"/><drawing r:id="rId1"/></worksheet>"#,
+            ),
+            (
+                "xl/worksheets/_rels/sheet1.xml.rels",
+                r#"<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/></Relationships>"#,
+            ),
+            (
+                "xl/drawings/drawing1.xml",
+                r#"<xdr:wsDr xmlns:xdr="x" xmlns:a="a"><xdr:twoCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id="2" name="Label"/></xdr:nvSpPr><xdr:spPr><a:xfrm flipH="1"><a:off x="0" y="0"/><a:ext cx="66675" cy="190500"/></a:xfrm><a:custGeom><a:pathLst><a:path w="100" h="100" fill="none"><a:moveTo><a:pt x="0" y="0"/></a:moveTo><a:lnTo><a:pt x="100" y="50"/></a:lnTo></a:path></a:pathLst></a:custGeom><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill><a:ln w="12700"><a:solidFill><a:srgbClr val="00FF00"><a:alpha val="50000"/></a:srgbClr></a:solidFill></a:ln><a:effectLst><a:outerShdw><a:srgbClr val="0000FF"/></a:outerShdw></a:effectLst></xdr:spPr><xdr:txBody><a:bodyPr/><a:p><a:pPr algn="ctr"/><a:r><a:rPr sz="800" b="1"/><a:t>A &amp; B</a:t></a:r></a:p></xdr:txBody></xdr:sp><xdr:clientData/></xdr:twoCellAnchor></xdr:wsDr>"#,
+            ),
+        ],
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    // The page is the custom paper, 10.5 by 30 points, at full scale.
+    assert!(svg.contains(r#"viewBox="0 0 10.5 30""#), "{svg}");
+    assert!(!svg.contains("sheet-region"), "{svg}");
+    // A self-closing cell keeps its fill.
+    assert!(
+        svg.contains(r##"id="cell-fill-1-1""##) && svg.contains("#123456"),
+        "{svg}"
+    );
+    // A number aligned left on purpose stays on the left.
+    let (x, _, tag) = text_origin(&svg, "42");
+    assert!((x - (5.25 + 3.0)).abs() < 0.01, "{x}");
+    assert!(tag.contains(r#"text-anchor="start""#), "{tag}");
+    // Drawing text keeps its spaces, alignment and weight; the outline is
+    // the flipped custom path, unfilled, with the stroke's alpha and not
+    // the shadow's colour.
+    let (x, _, tag) = text_origin(&svg, "A &amp; B");
+    assert!((x - 5.25 / 2.0).abs() < 0.01, "{x}");
+    assert!(tag.contains(r#"text-anchor="middle""#), "{tag}");
+    let label = &svg[..svg.find(">A &amp; B</tspan>").unwrap()];
+    assert!(label[label.rfind("<tspan").unwrap()..].contains(r#"font-weight="700""#));
+    let shape = &svg[svg.find(r#"id="drawing-shape-1-1""#).unwrap()..];
+    let shape = &shape[..shape.find("/>").unwrap()];
+    assert!(shape.contains(r#"d="M 5.25 0 L 0 7.5""#), "{shape}");
+    assert!(shape.contains(r#"fill="none""#), "{shape}");
+    assert!(shape.contains(r#"stroke-opacity="0.5""#), "{shape}");
+    assert!(!svg.contains("#0000FF"), "{svg}");
+}
+
+#[test]
+fn places_docx_framed_paragraphs_at_their_frame() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("frames.docx");
+    let output = temporary.path().join("out");
+    let paragraph = |frame: &str, text: &str| {
+        format!(
+            r#"<w:p><w:pPr>{frame}<w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="exact"/></w:pPr><w:r><w:rPr><w:sz w:val="20"/></w:rPr><w:t>{text}</w:t></w:r></w:p>"#
+        )
+    };
+    let document = format!(
+        r#"<w:document xmlns:w="w"><w:body>{}{}{}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>"#,
+        paragraph("", "Flow"),
+        paragraph(
+            r#"<w:framePr w:w="2000" w:x="4000" w:y="1000" w:hAnchor="page" w:vAnchor="page" w:wrap="through"/>"#,
+            "Framed"
+        ),
+        paragraph("", "Next"),
+    );
+    make_zip(&input, &[("word/document.xml", document.as_str())]);
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    // The frame's top is 50 pt down the page, 200 pt in.
+    let (x, y, _) = text_origin(&svg, "Framed");
+    assert!((x - 200.0).abs() < 0.01, "{x}");
+    assert!((y - (50.0 + 12.0 - 10.0 * 0.212)).abs() < 0.05, "{y}");
+    // The flow carries on below the first paragraph as if the frame were
+    // not there.
+    let (_, flow, _) = text_origin(&svg, "Flow");
+    let (_, next, _) = text_origin(&svg, "Next");
+    assert!((next - flow - 12.0).abs() < 0.01, "{flow} {next}");
+}

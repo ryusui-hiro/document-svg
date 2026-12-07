@@ -427,6 +427,19 @@ struct ParagraphStyle {
     left_indent: Option<f64>,
     right_indent: Option<f64>,
     first_line_indent: Option<f64>,
+    /// `<w:framePr>`: the paragraph sits in a frame at its own place.
+    frame: Option<Frame>,
+}
+
+/// Where a framed paragraph sits, in points, and what the position is
+/// measured from.
+#[derive(Clone, Debug, PartialEq)]
+struct Frame {
+    x: f64,
+    y: f64,
+    width: f64,
+    horizontal: String,
+    vertical: String,
 }
 
 impl ParagraphStyle {
@@ -451,6 +464,7 @@ impl ParagraphStyle {
         inherit!(left_indent);
         inherit!(right_indent);
         inherit!(first_line_indent);
+        inherit!(frame);
     }
 }
 
@@ -849,6 +863,21 @@ fn apply_style_property(
                 stops.sort_by(|a, b| a.position.total_cmp(&b.position));
             }
         }
+        "framePr" => {
+            let twips = |key: &[u8]| {
+                attribute(start, key)
+                    .and_then(|value| value.parse::<f64>().ok())
+                    .filter(|value| value.is_finite())
+                    .map_or(0.0, |value| value / TWIPS_PER_POINT)
+            };
+            style.frame = Some(Frame {
+                x: twips(b"x"),
+                y: twips(b"y"),
+                width: twips(b"w"),
+                horizontal: attribute(start, b"hAnchor").unwrap_or_else(|| "text".into()),
+                vertical: attribute(start, b"vAnchor").unwrap_or_else(|| "text".into()),
+            });
+        }
         "ind" => {
             style.left_indent = attribute(start, b"left")
                 .or_else(|| attribute(start, b"start"))
@@ -880,6 +909,8 @@ struct Paragraph {
 #[derive(Clone, Debug)]
 struct InlineImage {
     href: String,
+    /// `behindDoc`: drawn under the text and the other drawings.
+    behind: bool,
     width: f64,
     height: f64,
     alt_text: String,
@@ -903,6 +934,8 @@ struct FloatingTextBox {
     stroke: Stroke,
     alt_text: String,
     floating: bool,
+    /// The left, top and right insets its `bodyPr` names, in points.
+    insets: Option<[f64; 3]>,
 }
 
 impl Default for FloatingTextBox {
@@ -924,6 +957,7 @@ impl Default for FloatingTextBox {
             },
             alt_text: String::new(),
             floating: true,
+            insets: None,
         }
     }
 }
@@ -1043,6 +1077,7 @@ fn parse_document(
     let mut image_height = 0.0;
     let mut image_alt_text = String::new();
     let mut image_floating = false;
+    let mut image_behind = false;
     let mut image_x = 0.0;
     let mut image_y = 0.0;
     let mut image_horizontal_relative = String::new();
@@ -1156,7 +1191,11 @@ fn parse_document(
                             "(",
                         );
                     }
-                    "anchor" => image_floating = true,
+                    "anchor" => {
+                        image_floating = true;
+                        image_behind = attribute(&start, b"behindDoc")
+                            .is_some_and(|value| value == "1" || value == "true");
+                    }
                     "inline" => image_floating = false,
                     "positionH" => {
                         image_horizontal_relative =
@@ -1168,6 +1207,9 @@ fn parse_document(
                     }
                     "wsp" => {
                         text_box.get_or_insert_with(FloatingTextBox::default);
+                    }
+                    "bodyPr" if stack.iter().any(|item| item == "wsp") => {
+                        apply_text_box_insets(&start, text_box.as_mut(), paragraph.as_mut());
                     }
                     "shape" if stack.iter().any(|item| item == "pict") => {
                         let mut builder = text_box.take().unwrap_or_default();
@@ -1307,6 +1349,9 @@ fn parse_document(
                     continue;
                 }
                 match name.as_str() {
+                    "bodyPr" if stack.iter().any(|item| item == "wsp") => {
+                        apply_text_box_insets(&start, text_box.as_mut(), paragraph.as_mut());
+                    }
                     "srgbClr" | "noFill" | "ln"
                         if text_box.is_some()
                             && stack.iter().any(|item| item == "spPr")
@@ -1464,6 +1509,7 @@ fn parse_document(
                                         .images
                                         .push(InlineImage {
                                             href,
+                                            behind: image_behind,
                                             width: image_width.max(1.0),
                                             height: image_height.max(1.0),
                                             alt_text: image_alt_text.clone(),
@@ -1495,6 +1541,7 @@ fn parse_document(
                         image_height = 0.0;
                         image_alt_text.clear();
                         image_floating = false;
+                        image_behind = false;
                         image_x = 0.0;
                         image_y = 0.0;
                         image_horizontal_relative.clear();
@@ -1793,7 +1840,7 @@ fn apply_document_property(
             });
         }
         "spacing" => apply_style_property(start, name, stack, paragraph_style),
-        "ind" => apply_style_property(start, name, stack, paragraph_style),
+        "ind" | "framePr" => apply_style_property(start, name, stack, paragraph_style),
         "tab" if stack.iter().any(|item| item == "tabs") => {
             apply_style_property(start, name, stack, paragraph_style);
         }
@@ -1822,7 +1869,13 @@ fn apply_document_property(
                 cell.fill = Some(color_from_hex(&fill, "#FFFFFF"));
             }
         }
-        "blip" => *image_relationship_id = attribute(start, b"embed").unwrap_or_default(),
+        // An SVG picture's vector original (`asvg:svgBlip`, inside the
+        // blip) wins over its PNG stand-in, as in Word.
+        "blip" | "svgBlip" => {
+            if let Some(value) = attribute(start, b"embed").filter(|value| !value.is_empty()) {
+                *image_relationship_id = value;
+            }
+        }
         "extent" => {
             *image_width = parse_f64(attribute(start, b"cx"), 0.0) / EMU_PER_POINT;
             *image_height = parse_f64(attribute(start, b"cy"), 0.0) / EMU_PER_POINT;
@@ -2021,6 +2074,40 @@ fn apply_text_box_shape_property(
             text_box.stroke.width = parse_f64(attribute(start, b"w"), 9_525.0) / EMU_PER_POINT;
         }
         _ => {}
+    }
+}
+
+/// A text box's insets from its `bodyPr`, which follows its content, so the
+/// box may already sit in its paragraph.
+fn apply_text_box_insets(
+    start: &quick_xml::events::BytesStart<'_>,
+    text_box: Option<&mut FloatingTextBox>,
+    paragraph: Option<&mut Paragraph>,
+) {
+    let inset = |key: &[u8], default: f64| {
+        attribute(start, key)
+            .and_then(|value| value.parse::<f64>().ok())
+            .filter(|value| value.is_finite())
+            .map_or(default, |value| value.max(0.0) / EMU_PER_POINT)
+    };
+    if [b"lIns".as_slice(), b"tIns", b"rIns"]
+        .iter()
+        .all(|key| attribute(start, key).is_none())
+    {
+        return;
+    }
+    // Word's defaults: 0.1 in either side, 0.05 in at the top.
+    let insets = [
+        inset(b"lIns", 7.2),
+        inset(b"tIns", 3.6),
+        inset(b"rIns", 7.2),
+    ];
+    let target = match text_box {
+        Some(text_box) => Some(text_box),
+        None => paragraph.and_then(|paragraph| paragraph.text_boxes.last_mut()),
+    };
+    if let Some(text_box) = target {
+        text_box.insets = Some(insets);
     }
 }
 
@@ -2439,10 +2526,51 @@ impl Layout<'_> {
             self.flush_page(true)?;
         }
         let style = &paragraph.style;
+        // A framed paragraph is laid out at its frame and leaves the flow
+        // where it was.
+        let frame = style.frame.as_ref().map(|frame| {
+            let x = match frame.horizontal.as_str() {
+                "page" => frame.x,
+                _ => self.setup.margin_left + frame.x,
+            };
+            let y = match frame.vertical.as_str() {
+                "page" => frame.y,
+                "margin" => self.setup.margin_top + frame.y,
+                _ => self.y + frame.y,
+            };
+            let width = if frame.width > 0.0 {
+                frame.width
+            } else {
+                self.setup.width - self.setup.margin_right - x
+            };
+            (x, y, width)
+        });
+        let flow_y = self.y;
+        if let Some((_, y, _)) = frame {
+            self.y = y;
+        }
         self.y += style.space_before.unwrap_or(0.0);
-        let left = self.setup.margin_left + style.left_indent.unwrap_or(0.0);
-        let right = self.setup.margin_right + style.right_indent.unwrap_or(0.0);
-        let available = (self.setup.width - left - right).max(12.0);
+        let (left, available) = match frame {
+            Some((x, _, width)) => (
+                x + style.left_indent.unwrap_or(0.0),
+                (width - style.left_indent.unwrap_or(0.0) - style.right_indent.unwrap_or(0.0))
+                    .max(12.0),
+            ),
+            None => {
+                let left = self.setup.margin_left + style.left_indent.unwrap_or(0.0);
+                let right = self.setup.margin_right + style.right_indent.unwrap_or(0.0);
+                (left, (self.setup.width - left - right).max(12.0))
+            }
+        };
+        // Pictures behind the text come first, then text boxes, then the
+        // other pictures, as Word stacks them.
+        for image in paragraph
+            .images
+            .iter()
+            .filter(|image| image.floating && image.behind)
+        {
+            self.place_image(image, left, available)?;
+        }
         for text_box in &paragraph.text_boxes {
             if !text_box.floating && self.y + text_box.height > self.bottom() {
                 self.flush_page(true)?;
@@ -2452,48 +2580,12 @@ impl Layout<'_> {
                 self.y += text_box.height + 4.0;
             }
         }
-        for image in &paragraph.images {
-            if !image.floating && self.y + image.height > self.bottom() {
-                self.flush_page(true)?;
-            }
-            // An anchored picture keeps its own extent; only one in the
-            // text flow is narrowed to the column.
-            let displayed_width = if image.floating {
-                image.width
-            } else {
-                image.width.min(available)
-            };
-            let displayed_height = image.height * (displayed_width / image.width.max(1.0));
-            let (image_x, image_y) = if image.floating {
-                floating_image_position(image, &self.setup, self.y)
-            } else {
-                (left, self.y)
-            };
-            self.node_counter += 1;
-            self.page.nodes.push(Node::Image {
-                id: format!("docx-image-{}", self.node_counter),
-                href: image.href.clone(),
-                x: image_x,
-                y: image_y,
-                width: displayed_width,
-                height: displayed_height,
-                transform: IDENTITY,
-                opacity: 1.0,
-                clip_id: None,
-                meta: SourceMeta {
-                    kind: if image.floating {
-                        "floating-image"
-                    } else {
-                        "image"
-                    }
-                    .into(),
-                    alt_text: image.alt_text.clone(),
-                    ..SourceMeta::default()
-                },
-            });
-            if !image.floating {
-                self.y += displayed_height + 4.0;
-            }
+        for image in paragraph
+            .images
+            .iter()
+            .filter(|image| !(image.floating && image.behind))
+        {
+            self.place_image(image, left, available)?;
         }
         let numbered_runs = self.numbered_runs(paragraph);
         let line_spacing = style.line_spacing.unwrap_or(LineSpacing::Multiple(1.0));
@@ -2509,7 +2601,7 @@ impl Layout<'_> {
                 // How tall the line is, and how far below its top the
                 // baseline sits.
                 let (line_height, ascent) = line_metrics(line_spacing, font_size.max(1.0), family);
-                if self.y + line_height > self.bottom() {
+                if frame.is_none() && self.y + line_height > self.bottom() {
                     self.flush_page(true)?;
                 }
                 let baseline = self.y + ascent;
@@ -2560,7 +2652,56 @@ impl Layout<'_> {
                 self.flush_page(true)?;
             }
         }
+        if frame.is_some() {
+            self.y = flow_y;
+            return Ok(());
+        }
         self.y += style.space_after.unwrap_or(8.0);
+        Ok(())
+    }
+
+    fn place_image(&mut self, image: &InlineImage, left: f64, available: f64) -> Result<()> {
+        if !image.floating && self.y + image.height > self.bottom() {
+            self.flush_page(true)?;
+        }
+        // An anchored picture keeps its own extent; only one in the
+        // text flow is narrowed to the column.
+        let displayed_width = if image.floating {
+            image.width
+        } else {
+            image.width.min(available)
+        };
+        let displayed_height = image.height * (displayed_width / image.width.max(1.0));
+        let (image_x, image_y) = if image.floating {
+            floating_image_position(image, &self.setup, self.y)
+        } else {
+            (left, self.y)
+        };
+        self.node_counter += 1;
+        self.page.nodes.push(Node::Image {
+            id: format!("docx-image-{}", self.node_counter),
+            href: image.href.clone(),
+            x: image_x,
+            y: image_y,
+            width: displayed_width,
+            height: displayed_height,
+            transform: IDENTITY,
+            opacity: 1.0,
+            clip_id: None,
+            meta: SourceMeta {
+                kind: if image.floating {
+                    "floating-image"
+                } else {
+                    "image"
+                }
+                .into(),
+                alt_text: image.alt_text.clone(),
+                ..SourceMeta::default()
+            },
+        });
+        if !image.floating {
+            self.y += displayed_height + 4.0;
+        }
         Ok(())
     }
 
@@ -2604,7 +2745,9 @@ impl Layout<'_> {
                 ..SourceMeta::default()
             },
         });
-        let mut text_y = y + 4.0;
+        // Without insets of its own, the box keeps 4 points all round.
+        let [inset_left, inset_top, inset_right] = text_box.insets.unwrap_or([4.0; 3]);
+        let mut text_y = y + inset_top;
         for paragraph in &text_box.paragraphs {
             for image in &paragraph.images {
                 let image_width = image.width.min((width - 8.0).max(1.0));
@@ -2630,14 +2773,28 @@ impl Layout<'_> {
             }
             let numbered = self.numbered_runs(paragraph);
             let materialized = self.materialize_fields(&numbered);
-            for runs in wrap_runs(&materialized, (width - 8.0).max(6.0)) {
-                let font_size = runs.iter().map(|run| run.font_size).fold(11.0, f64::max);
-                text_y += font_size;
+            let spacing = paragraph.style.line_spacing;
+            for runs in wrap_runs(&materialized, (width - inset_left - inset_right).max(6.0)) {
+                // A paragraph that names its line spacing is laid out as in
+                // the body; otherwise one line per font size, as before.
+                let advance = match spacing {
+                    Some(spacing) => {
+                        let (size, family) = line_font(&runs);
+                        let (height, ascent) = line_metrics(spacing, size.max(1.0), family);
+                        text_y += ascent;
+                        height - ascent
+                    }
+                    None => {
+                        let size = runs.iter().map(|run| run.font_size).fold(11.0, f64::max);
+                        text_y += size;
+                        size * 0.2
+                    }
+                };
                 let anchor = paragraph.style.alignment.unwrap_or(TextAnchor::Start);
                 let text_x = match anchor {
-                    TextAnchor::Start => x + 4.0,
-                    TextAnchor::Middle => x + width / 2.0,
-                    TextAnchor::End => x + width - 4.0,
+                    TextAnchor::Start => x + inset_left,
+                    TextAnchor::Middle => x + inset_left + (width - inset_left - inset_right) / 2.0,
+                    TextAnchor::End => x + width - inset_right,
                 };
                 self.node_counter += 1;
                 self.page.nodes.push(Node::Text {
@@ -2656,7 +2813,7 @@ impl Layout<'_> {
                         ..SourceMeta::default()
                     },
                 });
-                text_y += font_size * 0.2;
+                text_y += advance;
             }
         }
         // Clip to the frame or to the overflow, whichever is taller, and never

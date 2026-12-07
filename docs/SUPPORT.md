@@ -129,9 +129,11 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 | conditional formatting | DXF font/fill、cellIs、expression（AND/OR/range比較/COUNTIF/CONCAT等）、containsText、contains/notContainsBlanks、2/3色scale、data barに対応。expression結果はsheet単位cache。standard fallbackがあるx14 extLstは重複解析しない |
 | Drawing oneCell/twoCell/absolute image | hidden互換objectを除外し、anchor直下extだけを解決して対応 |
 | Drawing basic shape / text box / horizontal-vertical line | markerが逆転/同一点ならshape-local xfrm off/extへfallback。0寸法auto-fit text boxはscript-aware自然寸法で復元 |
+| Drawing geometry / text style / SVG picture | `custGeom`のpath（moveTo/lnTo/cubicBezTo/quadBezTo/close）、`prstGeom`の調整値、`xfrm`のflipH/flipV/rot、塗りと線の`alpha`、`custDash`、線端、段落の`algn`、runごとのfont・色・太字・斜体、`svgBlip`（SVGを優先）に対応。`effectLst`内の色は塗りに使わない |
 | cached bar / line / pie / doughnut / area / XY scatter chart | 簡易native SVG previewとして対応。カテゴリと疎なpoint indexを保持し、負値はzero axisをまたいで表示。areaはfill、doughnutはhole、XY scatterは数値x/yとmarker/line styleを反映。chartにlegendがある場合は右側へ最大16項目を配置。bubble、その他のchart type、combo chartは未対応placeholder。軸目盛り・ラベル、legendの指定位置、data labels、chart styling、3D効果は再現しない。仕様: [ECMA-376 Part 1](https://dev.ecma-international.org/publications-and-standards/standards/ecma-376/) |
 | print area / manual page breaks | `_xlnm.Print_Area`とrow/column breakをregion分割し、1 sheetから複数SVG pageを生成 |
-| pageSetup / fit-to-page | Letter/Legal/A3/A4/A5等、portrait/landscape、margin、scale、fitToWidth/Height、中央配置に対応 |
+| pageSetup / fit-to-page | Letter/Legal/A3/A4/A5等、`paperWidth`/`paperHeight`（mm/cm/in/pt/pc）、portrait/landscape、margin、scale、fitToWidth/Height、中央配置に対応 |
+| empty styled cell | 値のない`<c s="…"/>`も塗り・罫線を描く |
 | print titles | `_xlnm.Print_Titles`の反復行・反復列をmanual break後の各SVG pageへ再配置 |
 | large sheet auto tile | print area/pageSetupがないsheetを16,384ptまたは2,000 grid-cell単位へ自動分割。prefix座標を共有しPage IRをbounded化 |
 
@@ -175,9 +177,10 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 | inline image | 対応 |
 | header / footer | section別default/first/even storyを選択・継承し、paragraph、image、tableを各pageへ繰返し対応 |
 | PAGE field | 生成ページ番号をmaterialize |
-| floating image（page/margin/paragraph offset） | 対応。anchor画像は本文幅に縮めず`wp:extent`の大きさのまま |
+| floating image（page/margin/paragraph offset） | 対応。anchor画像は本文幅に縮めず`wp:extent`の大きさのまま。`svgBlip`があればSVGを優先 |
 | numbering.xml list | multi-level decimal、letter、Roman、bullet、lvlText、indentに対応 |
-| DrawingML / VML text box | anchorはpage/margin/paragraph offset、inlineはflow heightと改ページへ反映。fill/stroke、clipped text、box内imageに対応 |
+| DrawingML / VML text box | anchorはpage/margin/paragraph offset、inlineはflow heightと改ページへ反映。fill/stroke、clipped text、box内imageに対応。`bodyPr`の`lIns`/`tIns`/`rIns`と段落の行間を反映し、`behindDoc`の画像はテキストボックスより先（背面）に描く |
+| framed paragraph (`w:framePr`) | frameの`x`/`y`/`w`とpage/margin基準で、本文の流れとは別に配置 |
 | arbitrary floating shape / wrap polygon | 未対応 |
 | footnote / endnote | text referenceをsuperscript化し、本文領域を予約してseparator付きページ下部noteとして対応。note内Drawingは未対応 |
 | comment | commentReferenceをsuperscript化し、comments.xml textをページnoteとして対応 |
@@ -590,8 +593,8 @@ DXF、G-code、Gerber、HP-GL、Excellon、STL、OBJ、PLY、3MF、STEP、IGES�
 | 出力 | 対応 | 契約 |
 |---|---|---|
 | PPTX | 対応 | SVG 1件をスライド1枚のベクター画像として格納し、`mc:AlternateContent`へPNG fallbackを併設。`--editable`では図形・テキストボックス・画像・グループに組み立て直す。Figma/Inkscape/`feDropShadow`のドロップシャドウは図形の`outerShdw`、Figmaの画像塗り（`objectBoundingBox`の`<pattern>`に画像1枚）は四角形・角丸・楕円に切り抜いた`p:pic`（`srcRect`、枠線付き）。それ以外のフィルター、マスク、ブレンドモード、繰り返しパターン、四角形でないクリップ、`textPath`は要素ごとの画像として残し、理由をレポートに記載 |
-| DOCX | 対応 | SVG 1件をページ1枚のベクター画像として格納し、`svgBlip`の基底PNG fallbackを併設。`--editable`ではまっすぐなテキストを段落に、埋め込み画像と画像塗りをトリミング・形・枠線・影付きのアンカー画像にし、線や塗りなどのベクター部分はページごとの背面画像1枚のまま |
-| XLSX | 対応 | SVG 1件をシート1枚のベクター画像として格納し、`svgBlip`の基底PNG fallbackを併設。`--editable`では docsvg が `.xlsx` から描いたワークシートのページをセルに戻し、用紙サイズ・向き・余白・拡大縮小・水平中央揃え・印刷タイトル行をページ上の配置から読み戻す（中央揃えのシートの左右余白は元の値ではない）。ヘッダー/フッター、印刷範囲、数式は戻らない |
+| DOCX | 対応 | SVG 1件をページ1枚のベクター画像として格納し、`svgBlip`の基底PNG fallbackを併設。`--editable`ではまっすぐなテキストを段落に、埋め込み画像と画像塗りをトリミング・形・枠線・影付きのアンカー画像にし、線や塗りなどのベクター部分はページごとの背面画像1枚のまま。ほかのテキストの横にあって流れに乗せられないテキストは、ページ上の位置に置いた`wps`テキストボックスにする |
+| XLSX | 対応 | SVG 1件をシート1枚のベクター画像として格納し、`svgBlip`の基底PNG fallbackを併設。`--editable`では docsvg が `.xlsx` から描いたワークシートのページをセルに戻し、用紙サイズ・向き・余白・拡大縮小・水平中央揃え・印刷タイトル行をページ上の配置から読み戻す（中央揃えのシートの左右余白は元の値ではない）。ヘッダー/フッター、印刷範囲、数式は戻らない。ワークシート以外のページは、絵に合わせた列幅・行高のセル格子にし、テキストをセル（必要なら結合）、塗りだけの四角形をセルの塗り、水平・垂直の線を罫線にし、残りの図形・線・画像と、それに重なる・回転した・複数スタイルのテキストをセルに固定した図形・画像・テキストボックスにする。用紙はページの大きさ（`paperWidth`/`paperHeight`）で1ページに収め、ページ全体を印刷範囲にする。数式・名前付きスタイル・元の表構造は再構成しない |
 | drawio | 対応 | 図面のsourceを持つSVGは`<diagram>`をそのまま復元し、編集可能な図形に戻す。持たないSVGはpage 1枚＝`shape=image`のSVG data URI 1件として格納。`--editable`では図形・ラベル・接続線に組み立て直し、ドロップシャドウは`shadow=1`と色・不透明度・ずれ・ぼかし、トリミングや角丸・楕円の画像は切り抜いたPNGの画像セルにする。draw.ioが図形の直前に描く平らな影のコピーは`shadow=1`、`Q`で角を丸めた経路は角をwaypointにした`rounded=1`、開いた「V」の矢じりは`endArrow=open`、複数の`<text>`に分かれたラベルの行は1つのラベル、ページ全面の背景は`background`属性にし、セルとしては書かない。同じ図形の輪郭から輪郭へ引いた線は接続線にしない |
 | DXF | 対応 | SVGのベクター形状（`<path>`, `<line>`, `<circle>`, `<rect>`）とテキスト、レイヤー構造（`<g id="layer-...">`）から、AutoCAD Release 12（AC1009）形式のCAD図面エンティティを生成 |
 | G-code (.gcode / .nc) | 対応 | SVGのベクター線分・矩形・円・パスから、CNC加工用の標準G-code（G21, G90, G00 移動, M03 スピンドルON, G01 切削送り, M05/M02 終了）を生成 |
