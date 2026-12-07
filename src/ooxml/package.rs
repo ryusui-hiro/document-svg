@@ -236,6 +236,12 @@ impl Relationships {
             .then_some(relationship.target.as_str())
     }
 
+    pub fn relationship_type(&self, id: &str) -> Option<&str> {
+        self.by_id
+            .get(id)
+            .map(|relationship| relationship.relationship_type.as_str())
+    }
+
     pub fn ids_of_type(&self, suffix: &str) -> impl Iterator<Item = (&str, &str)> {
         self.by_id.iter().filter_map(move |(id, relationship)| {
             relationship

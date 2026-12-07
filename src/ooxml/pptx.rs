@@ -1771,6 +1771,18 @@ impl Default for Theme {
     }
 }
 
+/// The colour scheme of a DrawingML theme part, keyed by scheme name
+/// (`dk1`, `accent1`, …), for the other Office readers.
+pub(crate) fn theme_colors(
+    xml: Option<&[u8]>,
+    max_events: usize,
+) -> Result<HashMap<String, String>> {
+    Ok(match xml {
+        Some(xml) => Theme::parse(xml, max_events)?.colors,
+        None => Theme::default().colors,
+    })
+}
+
 impl Theme {
     fn parse(xml: &[u8], max_events: usize) -> Result<Self> {
         let mut theme = Self::default();
@@ -3972,7 +3984,7 @@ fn transformed_alpha(opacity: f64, operation: &str, raw_value: f64) -> f64 {
     }
 }
 
-fn transformed_drawingml_color(color: &str, operation: &str, raw_value: f64) -> String {
+pub(crate) fn transformed_drawingml_color(color: &str, operation: &str, raw_value: f64) -> String {
     let Some(mut rgb) = parse_hex_rgb(color) else {
         return color.into();
     };
