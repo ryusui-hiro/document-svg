@@ -1555,8 +1555,11 @@ pub(super) fn draw_edge(
                 | "ERzeroToOne"
                 | "ERzeroToMany"
         ) {
-            let warning =
-                format!("drawio arrowhead '{kind}' is not drawn; the connector keeps its line");
+            // Every arrowhead draw.io registers is drawn above; draw.io draws a
+            // connector with any other name as a bare line, as this does.
+            let warning = format!(
+                "drawio arrowhead '{kind}' is not one draw.io knows; draw.io draws the connector without an arrowhead, and so does this conversion"
+            );
             if !warnings.contains(&warning) {
                 warnings.push(warning);
             }

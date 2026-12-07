@@ -11424,6 +11424,31 @@ fn draws_drawio_radial_gradients_and_fixed_dashes() {
     assert!(tag("scaled").contains(r#"stroke-dasharray="9 9""#), "{svg}");
 }
 
+/// draw.io draws a connector whose arrowhead name it does not know as a bare
+/// line, and the warning says the conversion matches it.
+#[test]
+fn draws_unknown_drawio_arrowheads_as_bare_lines() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("arrowheads.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Arrowheads"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="line" style="endArrow=openBlock;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="0" y="0" as="sourcePoint"/><mxPoint x="200" y="0" as="targetPoint"/></mxGeometry></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    assert_eq!(
+        report.warnings,
+        vec!["drawio arrowhead 'openBlock' is not one draw.io knows; draw.io draws the connector without an arrowhead, and so does this conversion".to_owned()]
+    );
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(svg.contains(r#"id="drawio-line""#), "{svg}");
+    assert!(!svg.contains("drawio-line-end-"), "{svg}");
+}
+
 /// The flowchart library's transfer is a block arrow, drawn from draw.io's own
 /// stencil at 200 × 60.
 #[test]
