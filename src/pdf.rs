@@ -54,10 +54,6 @@ struct JpxSampleLayout {
     bits: usize,
 }
 
-/// Image compression filters without a decoder in this crate.
-/// `JPXDecode` is handled separately by the bounded JPEG 2000 path below.
-const UNDECODABLE_IMAGE_FILTERS: &[&[u8]] = &[b"JBIG2Decode"];
-
 pub(crate) fn convert(
     path: &Path,
     options: &ConvertOptions,
@@ -438,7 +434,15 @@ fn decode_content_operations(
 /// end of line; an empty one is legal). This is `Content::decode`'s only
 /// caller, so every caller of *this* function gets the same robustness.
 fn decode_pdf_content(data: &[u8]) -> Result<Content> {
-    Ok(Content::decode(&strip_pdf_content_comments(data))?)
+    let mut content = Content::decode(&strip_pdf_content_comments(data))?;
+    for operation in &mut content.operations {
+        if operation.operator == TYPE3_D0_PLACEHOLDER {
+            operation.operator = "d0".into();
+        } else if operation.operator == TYPE3_D1_PLACEHOLDER {
+            operation.operator = "d1".into();
+        }
+    }
+    Ok(content)
 }
 
 /// Removes `%...` PDF comments (up to but excluding the next CR or LF)
@@ -497,6 +501,21 @@ fn strip_pdf_content_comments(data: &[u8]) -> Vec<u8> {
                     position += 1;
                 }
             }
+            b'd' if matches!(data.get(position + 1), Some(b'0' | b'1'))
+                && data
+                    .get(position + 2)
+                    .is_none_or(|next| is_pdf_delimiter(*next))
+                && output
+                    .last()
+                    .is_none_or(|previous| is_pdf_delimiter(*previous) && *previous != b'/') =>
+            {
+                output.extend_from_slice(if data[position + 1] == b'0' {
+                    TYPE3_D0_PLACEHOLDER.as_bytes()
+                } else {
+                    TYPE3_D1_PLACEHOLDER.as_bytes()
+                });
+                position += 2;
+            }
             _ => {
                 output.push(byte);
                 position += 1;
@@ -505,6 +524,17 @@ fn strip_pdf_content_comments(data: &[u8]) -> Vec<u8> {
     }
     output
 }
+
+/// lopdf's content parser reads an operator as letters only, so the Type3
+/// glyph-metric operators `d0` and `d1` came out as the dash operator `d`
+/// followed by a stray `0` or `1` operand on the *next* operator: a
+/// CharProc's `d1 0 0 450 450 re` drew a rectangle from `1 0 0 450`, and
+/// `d0 1 0 0 rg` set the colour to `0 1 0`. Matplotlib writes its Type3
+/// fonts exactly this way. [`strip_pdf_content_comments`] writes these
+/// letter-only names in their place and [`decode_pdf_content`] restores
+/// the real operator names.
+const TYPE3_D0_PLACEHOLDER: &str = "DocsvgGlyphWidthZero";
+const TYPE3_D1_PLACEHOLDER: &str = "DocsvgGlyphWidthOne";
 
 fn find_pdf_syntax_token(data: &[u8], start: usize, token: &[u8]) -> Option<usize> {
     let mut position = start;
@@ -648,6 +678,97 @@ struct InlineImageSpec {
     damaged_rows_before_error: usize,
     interpolate: bool,
     image_mask: bool,
+    /// Every filter in application order, abbreviations expanded.
+    filters: Vec<String>,
+    /// The inline dictionary itself with long key and value names, for
+    /// what the fields above do not carry: `/Decode`, `/DecodeParms` and a
+    /// colour space given as an array or a resource name.
+    dictionary: Dictionary,
+}
+
+/// Parses the key/value pairs between `BI` and `ID` with lopdf's own object
+/// parser, so arrays (`/F [/AHx /Fl]`, `/D [1 0]`, `/CS [/I /RGB 1 <...>]`)
+/// and nested dictionaries (`/DP << ... >>`) come out whole.
+fn parse_inline_image_dictionary(data: &[u8]) -> Dictionary {
+    let mut wrapped = Vec::with_capacity(data.len() + 32);
+    wrapped.extend_from_slice(b"<< ");
+    wrapped.extend_from_slice(data);
+    wrapped.extend_from_slice(b" >> DocsvgInlineImage");
+    Content::decode(&wrapped)
+        .ok()
+        .and_then(|content| content.operations.into_iter().next())
+        .and_then(|operation| operation.operands.into_iter().next())
+        .and_then(|operand| operand.as_dict().ok().cloned())
+        .map(expand_inline_image_dictionary)
+        .unwrap_or_default()
+}
+
+/// PDF32000 Table 91 and 92: the abbreviated keys, colour-space and filter
+/// names an inline image may use, written out in full.
+fn expand_inline_image_dictionary(mut dictionary: Dictionary) -> Dictionary {
+    let keys: [(&[u8], &[u8]); 10] = [
+        (b"W", b"Width"),
+        (b"H", b"Height"),
+        (b"BPC", b"BitsPerComponent"),
+        (b"CS", b"ColorSpace"),
+        (b"D", b"Decode"),
+        (b"DP", b"DecodeParms"),
+        (b"F", b"Filter"),
+        (b"I", b"Interpolate"),
+        (b"IM", b"ImageMask"),
+        (b"L", b"Length"),
+    ];
+    for (short, long) in keys {
+        if let Some(value) = dictionary.remove(short)
+            && !dictionary.has(long)
+        {
+            dictionary.set(long, value);
+        }
+    }
+    let expand_color_space = |name: &[u8]| -> Vec<u8> {
+        match name {
+            b"G" => b"DeviceGray".to_vec(),
+            b"RGB" => b"DeviceRGB".to_vec(),
+            b"CMYK" => b"DeviceCMYK".to_vec(),
+            b"I" => b"Indexed".to_vec(),
+            _ => name.to_vec(),
+        }
+    };
+    match dictionary.get_mut(b"ColorSpace") {
+        Ok(Object::Name(name)) => *name = expand_color_space(name),
+        Ok(Object::Array(values)) => {
+            for value in values.iter_mut().take(2) {
+                if let Object::Name(name) = value {
+                    *name = expand_color_space(name);
+                }
+            }
+        }
+        _ => {}
+    }
+    let expand_filter = |name: &[u8]| -> Vec<u8> {
+        match name {
+            b"AHx" => b"ASCIIHexDecode".to_vec(),
+            b"A85" => b"ASCII85Decode".to_vec(),
+            b"LZW" => b"LZWDecode".to_vec(),
+            b"Fl" => b"FlateDecode".to_vec(),
+            b"RL" => b"RunLengthDecode".to_vec(),
+            b"CCF" => b"CCITTFaxDecode".to_vec(),
+            b"DCT" => b"DCTDecode".to_vec(),
+            _ => name.to_vec(),
+        }
+    };
+    match dictionary.get_mut(b"Filter") {
+        Ok(Object::Name(name)) => *name = expand_filter(name),
+        Ok(Object::Array(values)) => {
+            for value in values.iter_mut() {
+                if let Object::Name(name) = value {
+                    *name = expand_filter(name);
+                }
+            }
+        }
+        _ => {}
+    }
+    dictionary
 }
 
 impl InlineImageSpec {
@@ -670,12 +791,30 @@ impl InlineImageSpec {
             |names: &[&str], default: bool| value(names).map_or(default, |value| value == "true");
         let width = integer(&["/W", "/Width"], 0).max(0) as usize;
         let height = integer(&["/H", "/Height"], 0).max(0) as usize;
+        let dictionary = parse_inline_image_dictionary(data);
+        let filters = match dictionary.get(b"Filter") {
+            Ok(Object::Name(name)) => vec![String::from_utf8_lossy(name).into_owned()],
+            Ok(Object::Array(values)) => values
+                .iter()
+                .filter_map(|value| value.as_name().ok())
+                .map(|name| String::from_utf8_lossy(name).into_owned())
+                .collect(),
+            _ => Vec::new(),
+        };
+        let image_mask = boolean(&["/IM", "/ImageMask"], false);
         Self {
             width,
             height,
-            bits: integer(&["/BPC", "/BitsPerComponent"], 8).max(1) as usize,
+            // PDF32000 Table 89: an image mask is always one bit per sample,
+            // and /BPC is optional for one. Assuming 8 made the exact-length
+            // check miss its EI and swallow the next inline image whole.
+            bits: if image_mask {
+                1
+            } else {
+                integer(&["/BPC", "/BitsPerComponent"], 8).max(1) as usize
+            },
             color_space: value(&["/CS", "/ColorSpace"]).unwrap_or_else(|| "/G".into()),
-            filter: value(&["/F", "/Filter"]),
+            filter: (!filters.is_empty()).then(|| format!("/{}", filters.join(" /"))),
             k: integer(&["/K"], 0),
             columns: integer(&["/Columns"], width as i64).max(0) as usize,
             rows: integer(&["/Rows"], height as i64).max(0) as usize,
@@ -685,11 +824,16 @@ impl InlineImageSpec {
             black_is_one: boolean(&["/BlackIs1"], false),
             damaged_rows_before_error: integer(&["/DamagedRowsBeforeError"], 0).max(0) as usize,
             interpolate: boolean(&["/I", "/Interpolate"], false),
-            image_mask: boolean(&["/IM", "/ImageMask"], false),
+            image_mask,
+            filters,
+            dictionary,
         }
     }
 
     fn components(&self) -> usize {
+        if self.image_mask {
+            return 1;
+        }
         match self.color_space.as_str() {
             "/RGB" | "/DeviceRGB" => 3,
             "/CMYK" | "/DeviceCMYK" => 4,
@@ -697,12 +841,22 @@ impl InlineImageSpec {
         }
     }
 
+    /// Whether [`Self::components`] is known from the dictionary alone: a
+    /// colour space named in the page resources could have any number.
+    fn components_known(&self) -> bool {
+        self.image_mask
+            || matches!(
+                self.color_space.as_str(),
+                "/G" | "/DeviceGray" | "/RGB" | "/DeviceRGB" | "/CMYK" | "/DeviceCMYK" | "["
+            )
+    }
+
     /// The exact byte length of an *unfiltered* inline image's own raw data,
     /// row-padded like any other raster image, or `None` if the width or
     /// height is not yet known. Filtered data has no such fixed length here
     /// (its compressed size does not follow from the pixel dimensions).
     fn unfiltered_byte_length(&self) -> Option<usize> {
-        if self.width == 0 || self.height == 0 {
+        if self.width == 0 || self.height == 0 || !self.components_known() {
             return None;
         }
         let row_bytes = self
@@ -717,26 +871,42 @@ impl InlineImageSpec {
         if self.width == 0 || self.height == 0 {
             return None;
         }
-        let filter = self.filter.as_deref().unwrap_or("");
-        let pixels = if matches!(filter, "/CCF" | "/CCITTFaxDecode") {
-            self.decode_ccitt(raw)?
-        } else if filter.is_empty() {
-            raw.to_vec()
-        } else {
-            let filter_name = match filter {
-                "/LZW" | "/LZWDecode" => b"LZWDecode".to_vec(),
-                "/Fl" | "/FlateDecode" => b"FlateDecode".to_vec(),
-                "/RL" | "/RunLengthDecode" => b"RunLengthDecode".to_vec(),
-                "/A85" | "/ASCII85Decode" => b"ASCII85Decode".to_vec(),
-                "/AHx" | "/ASCIIHexDecode" => b"ASCIIHexDecode".to_vec(),
-                _ => return None,
+        // Apply the filters in order. CCITT and DCT data must come last:
+        // CCITT is decoded here, and DCT is left for the image decoder.
+        let mut pixels = raw.to_vec();
+        let mut ccitt = false;
+        let mut dct = false;
+        let parameters = self.dictionary.get(b"DecodeParms").ok();
+        for (index, filter) in self.filters.iter().enumerate() {
+            let last = index + 1 == self.filters.len();
+            let filter_parameters = match parameters {
+                Some(Object::Array(values)) => values.get(index).cloned(),
+                Some(value) if self.filters.len() == 1 => Some(value.clone()),
+                _ => None,
             };
-            let mut dictionary = Dictionary::new();
-            dictionary.set("Filter", Object::Name(filter_name));
-            Stream::new(dictionary, raw.to_vec())
-                .decompressed_content_with_limit(content_limit)
-                .ok()?
-        };
+            match filter.as_str() {
+                "CCITTFaxDecode" if last => {
+                    pixels = self.decode_ccitt(&pixels)?;
+                    ccitt = true;
+                }
+                "DCTDecode" if last => dct = true,
+                "ASCIIHexDecode" => pixels = decode_ascii_hex(&pixels),
+                "LZWDecode" | "FlateDecode" | "RunLengthDecode" | "ASCII85Decode" => {
+                    let mut dictionary = Dictionary::new();
+                    dictionary.set("Filter", Object::Name(filter.as_bytes().to_vec()));
+                    if let Some(Object::Dictionary(filter_parameters)) = filter_parameters {
+                        dictionary.set("DecodeParms", Object::Dictionary(filter_parameters));
+                    }
+                    pixels = Stream::new(dictionary, pixels)
+                        .decompressed_content_with_limit(content_limit)
+                        .ok()?;
+                }
+                _ => return None,
+            }
+            if pixels.len() > content_limit {
+                return None;
+            }
+        }
         let components = self.components();
         let expected = self
             .width
@@ -744,29 +914,30 @@ impl InlineImageSpec {
             .saturating_mul(components)
             .saturating_mul(self.bits)
             .div_ceil(8);
-        if self.bits == 8 && pixels.len() < expected {
+        if !dct && self.components_known() && pixels.len() < expected {
             return None;
         }
         let mut dictionary = Dictionary::new();
         dictionary.set("Subtype", Object::Name(b"Image".to_vec()));
         dictionary.set("Width", self.width as i64);
         dictionary.set("Height", self.height as i64);
-        dictionary.set(
-            "BitsPerComponent",
-            if filter.contains("CCF") {
-                8
-            } else {
-                self.bits as i64
-            },
-        );
-        dictionary.set(
-            "ColorSpace",
-            Object::Name(match self.color_space.as_str() {
-                "/RGB" | "/DeviceRGB" => b"DeviceRGB".to_vec(),
-                "/CMYK" | "/DeviceCMYK" => b"DeviceCMYK".to_vec(),
-                _ => b"DeviceGray".to_vec(),
-            }),
-        );
+        dictionary.set("BitsPerComponent", if ccitt { 8 } else { self.bits as i64 });
+        if !self.image_mask {
+            dictionary.set(
+                "ColorSpace",
+                self.dictionary
+                    .get(b"ColorSpace")
+                    .ok()
+                    .cloned()
+                    .unwrap_or_else(|| Object::Name(b"DeviceGray".to_vec())),
+            );
+        }
+        if let Ok(decode) = self.dictionary.get(b"Decode") {
+            dictionary.set("Decode", decode.clone());
+        }
+        if dct {
+            dictionary.set("Filter", Object::Name(b"DCTDecode".to_vec()));
+        }
         dictionary.set("Interpolate", self.interpolate);
         if self.image_mask {
             dictionary.set("ImageMask", true);
@@ -866,6 +1037,8 @@ fn ccitt_spec_from_stream(stream: &Stream, width: usize, height: usize) -> Inlin
             .and_then(Object::as_bool)
             .unwrap_or(false),
         image_mask: false,
+        filters: vec!["CCITTFaxDecode".into()],
+        dictionary: Dictionary::new(),
     }
 }
 
@@ -1076,6 +1249,102 @@ impl hayro_ccitt::Decoder for GrayCcittDecoder {
     fn next_line(&mut self) {
         self.rows += 1;
     }
+}
+
+/// Collects a decoded JBIG2 bitmap as 8-bit gray samples. PDF32000 7.4.7:
+/// a decoded JBIG2 `1` (black) is the image sample `0`.
+#[derive(Default)]
+struct GrayJbig2Decoder {
+    pixels: Vec<u8>,
+}
+
+impl hayro_jbig2::Decoder for GrayJbig2Decoder {
+    fn push_pixel(&mut self, black: bool) {
+        self.pixels.push(if black { 0 } else { 255 });
+    }
+
+    fn push_pixel_chunk(&mut self, black: bool, chunk_count: u32) {
+        self.pixels.extend(std::iter::repeat_n(
+            if black { 0 } else { 255 },
+            chunk_count as usize * 8,
+        ));
+    }
+
+    fn next_line(&mut self) {}
+}
+
+/// The `/DecodeParms` entry that belongs to `filter` in a stream whose
+/// `/Filter` may be one name or an array of them.
+fn stream_filter_parameters<'a>(
+    document: &'a Document,
+    stream: &'a Stream,
+    filter: &[u8],
+) -> Option<&'a Dictionary> {
+    let parameters = stream.dict.get_deref(b"DecodeParms", document).ok()?;
+    match parameters {
+        Object::Dictionary(dictionary) => Some(dictionary),
+        Object::Array(entries) => {
+            let index = stream
+                .filters()
+                .ok()?
+                .iter()
+                .position(|name| *name == filter)?;
+            document
+                .dereference(entries.get(index)?)
+                .ok()?
+                .1
+                .as_dict()
+                .ok()
+        }
+        _ => None,
+    }
+}
+
+/// Decodes a `JBIG2Decode` image (embedded organisation, PDF32000 7.4.7)
+/// to one 8-bit gray sample per pixel, `width` x `height`. The page
+/// bitmap the stream declares is checked against `content_limit` before
+/// anything is allocated for it, and it is cropped or padded with white to
+/// the image dictionary's own size.
+fn decode_jbig2_image(
+    document: &Document,
+    stream: &Stream,
+    width: usize,
+    height: usize,
+    content_limit: usize,
+) -> Option<Vec<u8>> {
+    let data = image_codec_content(stream, content_limit).ok()?;
+    let globals = stream_filter_parameters(document, stream, b"JBIG2Decode")
+        .and_then(|parameters| parameters.get_deref(b"JBIG2Globals", document).ok())
+        .and_then(|object| object.as_stream().ok())
+        .and_then(|globals| globals.decompressed_content_with_limit(content_limit).ok());
+    let image = hayro_jbig2::Image::new_embedded(&data, globals.as_deref()).ok()?;
+    let (page_width, page_height) = (image.width() as usize, image.height() as usize);
+    // hayro-jbig2 keeps the page as a packed bitmap and emits one byte per
+    // pixel here; bound both by the conversion's content limit.
+    let page_pixels = page_width.checked_mul(page_height)?;
+    if page_pixels > content_limit || width.checked_mul(height)? > content_limit {
+        return None;
+    }
+    let mut decoder = GrayJbig2Decoder {
+        pixels: Vec::with_capacity(page_pixels),
+    };
+    image.decode(&mut decoder).ok()?;
+    if decoder.pixels.len() < page_pixels {
+        return None;
+    }
+    if page_width == width && page_height == height {
+        decoder.pixels.truncate(page_pixels);
+        return Some(decoder.pixels);
+    }
+    let mut pixels = vec![255u8; width * height];
+    let copy_width = width.min(page_width);
+    for row in 0..height.min(page_height) {
+        let source = row * page_width;
+        let target = row * width;
+        pixels[target..target + copy_width]
+            .copy_from_slice(&decoder.pixels[source..source + copy_width]);
+    }
+    Some(pixels)
 }
 
 #[derive(Clone, Debug)]
@@ -1330,6 +1599,9 @@ struct FontDecoder {
     widths: HashMap<u32, f64>,
     default_width: f64,
     type3: Option<Arc<Type3Font>>,
+    /// Vertical metrics of a Type0 font whose CMap writes top to bottom
+    /// (`Identity-V` and other `-V` CMaps), or `None` for horizontal text.
+    vertical: Option<Arc<VerticalMetrics>>,
     type1: Type1Cache,
     /// `true` for a Type0 font using Identity-H/V encoding, where the raw
     /// character code already *is* the CID (per PDF32000 9.7.5.2) rather
@@ -1341,6 +1613,75 @@ struct FontDecoder {
     /// means the map is `/Identity` (the default, and by far the most
     /// common case): CID and GID are the same value.
     cid_to_gid_map: Option<Arc<[u8]>>,
+}
+
+/// PDF32000 9.7.4.3: a vertical CIDFont's `/W2` and `/DW2`, in thousandths
+/// of text space. `w1` is the vertical displacement (negative: downwards)
+/// and `(vx, vy)` the position vector from the horizontal glyph origin to
+/// the vertical one.
+#[derive(Debug, Default)]
+struct VerticalMetrics {
+    default_w1: f64,
+    default_vy: f64,
+    metrics: HashMap<u32, (f64, f64, f64)>,
+}
+
+/// Bound on the CIDs one `/W2` array may describe.
+const MAX_VERTICAL_METRIC_CIDS: usize = 65_536;
+
+fn vertical_metrics(document: &Document, descendant: &Dictionary) -> VerticalMetrics {
+    let default = descendant
+        .get_deref(b"DW2", document)
+        .ok()
+        .and_then(|object| object.as_array().ok())
+        .map(|array| numbers(array, 2))
+        .filter(|values| values.len() == 2 && values.iter().all(|value| value.is_finite()))
+        .unwrap_or_else(|| vec![880.0, -1000.0]);
+    let mut metrics = HashMap::new();
+    if let Some(entries) = descendant
+        .get_deref(b"W2", document)
+        .ok()
+        .and_then(|object| object.as_array().ok())
+    {
+        let mut index = 0;
+        while index < entries.len() && metrics.len() < MAX_VERTICAL_METRIC_CIDS {
+            let Some(first) = integer(entries.get(index)).filter(|value| *value >= 0) else {
+                break;
+            };
+            let next = entries
+                .get(index + 1)
+                .and_then(|object| document.dereference(object).ok())
+                .map(|(_, object)| object);
+            if let Some(Object::Array(values)) = next {
+                let values = numbers(values, MAX_VERTICAL_METRIC_CIDS * 3);
+                for (offset, triple) in values.chunks_exact(3).enumerate() {
+                    metrics.insert(
+                        first as u32 + offset as u32,
+                        (triple[0], triple[1], triple[2]),
+                    );
+                }
+                index += 2;
+            } else {
+                let Some(last) = integer(entries.get(index + 1)) else {
+                    break;
+                };
+                let values = numbers(&entries[(index + 2).min(entries.len())..], 3);
+                if values.len() < 3 || last < first {
+                    break;
+                }
+                let last = last.min(first + MAX_VERTICAL_METRIC_CIDS as i64);
+                for cid in first..=last {
+                    metrics.insert(cid as u32, (values[0], values[1], values[2]));
+                }
+                index += 5;
+            }
+        }
+    }
+    VerticalMetrics {
+        default_w1: default[1],
+        default_vy: default[0],
+        metrics,
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -1453,6 +1794,15 @@ impl FontDecoder {
             })
             .sum::<f64>()
             / 1_000.0
+    }
+
+    /// Bytes per character code for splitting a shown string.
+    fn code_length(&self) -> usize {
+        if matches!(self.fallback_kind, FontFallback::Utf16Be) {
+            self.code_lengths.first().copied().unwrap_or(2).max(1)
+        } else {
+            1
+        }
     }
 
     fn code_count(&self, bytes: &[u8]) -> usize {
@@ -3429,6 +3779,58 @@ impl Interpreter<'_, '_> {
     }
 
     fn show_text(&mut self, bytes: &[u8]) {
+        let Some((vertical, code_length, widths, default_width)) =
+            self.fonts.get(&self.text.font_name).and_then(|decoder| {
+                decoder.vertical.clone().map(|vertical| {
+                    (
+                        vertical,
+                        decoder.code_length(),
+                        decoder.widths.clone(),
+                        decoder.default_width,
+                    )
+                })
+            })
+        else {
+            self.show_text_run(bytes);
+            return;
+        };
+        // Vertical writing (PDF32000 9.7.4.3): each glyph is drawn with its
+        // horizontal origin at the vertical origin minus the position
+        // vector, and the pen then moves down by the glyph's own vertical
+        // displacement plus the character spacing.
+        let font_size = self.text.font_size;
+        for code in bytes.chunks(code_length) {
+            let cid = bytes_to_u32(code);
+            let horizontal_width = widths.get(&cid).copied().unwrap_or(default_width);
+            let (w1, vx, vy) = vertical.metrics.get(&cid).copied().unwrap_or((
+                vertical.default_w1,
+                horizontal_width / 2.0,
+                vertical.default_vy,
+            ));
+            let origin = self.text.text_matrix;
+            self.text.text_matrix = compose(
+                origin,
+                [
+                    1.0,
+                    0.0,
+                    0.0,
+                    1.0,
+                    -vx / 1_000.0 * font_size * self.text.horizontal_scale,
+                    -vy / 1_000.0 * font_size,
+                ],
+            );
+            self.show_text_run(code);
+            let word_spacing = if code == b" " {
+                self.text.word_spacing
+            } else {
+                0.0
+            };
+            let advance = w1 / 1_000.0 * font_size + self.text.character_spacing + word_spacing;
+            self.text.text_matrix = compose(origin, [1.0, 0.0, 0.0, 1.0, 0.0, advance]);
+        }
+    }
+
+    fn show_text_run(&mut self, bytes: &[u8]) {
         let has_fill = matches!(self.text.rendering_mode, 0 | 2 | 4 | 6);
         let has_stroke = matches!(self.text.rendering_mode, 1 | 2 | 5 | 6);
         let pattern_clip = self.selected_pattern_clip(has_fill, has_stroke);
@@ -3879,10 +4281,21 @@ impl Interpreter<'_, '_> {
             if let Some(bytes) = string_bytes(Some(item)) {
                 self.show_text(bytes);
             } else if let Some(adjustment) = number(Some(item)) {
-                self.advance_text(
-                    "",
-                    -adjustment / 1_000.0 * self.text.font_size * self.text.horizontal_scale,
-                );
+                let vertical = self
+                    .fonts
+                    .get(&self.text.font_name)
+                    .is_some_and(|decoder| decoder.vertical.is_some());
+                if vertical {
+                    // In vertical writing a TJ number moves the pen down.
+                    let shift = -adjustment / 1_000.0 * self.text.font_size;
+                    self.text.text_matrix =
+                        compose(self.text.text_matrix, [1.0, 0.0, 0.0, 1.0, 0.0, shift]);
+                } else {
+                    self.advance_text(
+                        "",
+                        -adjustment / 1_000.0 * self.text.font_size * self.text.horizontal_scale,
+                    );
+                }
             }
         }
     }
@@ -4121,6 +4534,11 @@ impl Interpreter<'_, '_> {
             if flags & 1 != 0 || flags & 2 != 0 || flags & 32 != 0 {
                 continue;
             }
+            // PDF32000 8.11.3.3: an annotation's own /OC hides it with its
+            // optional content group, like an XObject's.
+            if !self.xobject_oc_visible(annot_dict) {
+                continue;
+            }
             if subtype == b"Link" {
                 // A Link's own /AP, when it has one, is still never drawn --
                 // a Link is conventionally just an invisible active area --
@@ -4179,6 +4597,17 @@ impl Interpreter<'_, '_> {
                 self.draw_freetext_annotation_fallback(annot_dict)?;
             } else if subtype == b"Widget" {
                 self.draw_widget_text_fallback(annot_dict)?;
+            } else if SYNTHESIZED_ANNOTATION_SUBTYPES.contains(&subtype) {
+                if let Some((appearance, rect)) =
+                    synthesized_annotation_appearance(self.document, subtype, annot_dict)
+                {
+                    self.draw_annotation_appearance(&appearance, &rect)?;
+                }
+            } else if !subtype.is_empty() && !matches!(subtype, b"Popup" | b"Redact") {
+                self.page.warn(format!(
+                    "PDF {} annotation has no appearance stream and was not drawn",
+                    String::from_utf8_lossy(subtype)
+                ));
             }
         }
         Ok(())
@@ -4700,10 +5129,15 @@ impl Interpreter<'_, '_> {
         };
         for (index, line) in lines.iter().enumerate() {
             self.node_counter += 1;
+            // SVG text runs downwards, PDF user space upwards: place the
+            // baseline in PDF space and flip the glyphs back upright, as
+            // ordinary page text does. Using the page matrix alone drew
+            // every line upside down.
+            let baseline = top - 2.0 - font_size - index as f64 * font_size * 1.2;
             self.page.nodes.push(Node::Text {
                 id: format!("pdf-freetext-{}-{}", self.page.number, self.node_counter),
-                x,
-                y: top - 2.0 - font_size - index as f64 * font_size * 1.2,
+                x: 0.0,
+                y: 0.0,
                 runs: vec![TextRun {
                     text: line.clone(),
                     font_family: font_family.clone(),
@@ -4712,7 +5146,7 @@ impl Interpreter<'_, '_> {
                     ..TextRun::default()
                 }],
                 anchor,
-                transform: self.page_matrix,
+                transform: compose(self.page_matrix, [1.0, 0.0, 0.0, -1.0, x, baseline]),
                 opacity: 1.0,
                 stroke: Stroke::default(),
                 clip_id: None,
@@ -4963,23 +5397,22 @@ impl Interpreter<'_, '_> {
             }
         } else {
             let ccitt = filters.iter().any(|filter| *filter == b"CCITTFaxDecode");
-            // Report the filter by name rather than letting the decoder's
-            // "missing feature" text reach the report. JBIG2 in particular is
-            // common in scanned manuals and needs a decoder this crate does
-            // not carry.
-            if let Some(filter) = filters
-                .iter()
-                .copied()
-                .find(|filter| UNDECODABLE_IMAGE_FILTERS.contains(filter))
-            {
-                self.page.warn(format!(
-                    "PDF image {} uses the unsupported {} filter and was skipped",
-                    String::from_utf8_lossy(name),
-                    String::from_utf8_lossy(filter)
-                ));
-                return Ok(());
-            }
-            let pixels = if has_dct {
+            let jbig2 = filters.iter().any(|filter| *filter == b"JBIG2Decode");
+            let pixels = if jbig2 {
+                // JBIG2 is how most scanners compress bilevel pages. A stream
+                // that does not decode is one skipped image, not a failed
+                // document.
+                let Some(pixels) =
+                    decode_jbig2_image(self.document, stream, width, height, self.content_limit)
+                else {
+                    self.page.warn(format!(
+                        "PDF JBIG2 image {} could not be decoded and was skipped",
+                        String::from_utf8_lossy(name)
+                    ));
+                    return Ok(());
+                };
+                pixels
+            } else if has_dct {
                 decode_pdf_jpeg_content(stream, width, height, self.content_limit)?
             } else if ccitt {
                 ccitt_spec_from_stream(stream, width, height)
@@ -4993,7 +5426,7 @@ impl Interpreter<'_, '_> {
             } else {
                 decode_predicted_content(self.document, stream, self.content_limit)?
             };
-            let bits = if ccitt || has_dct {
+            let bits = if ccitt || jbig2 || has_dct {
                 8
             } else {
                 stream
@@ -7143,12 +7576,26 @@ fn build_font_decoder(
     let mut code_lengths = unicode_map.keys().map(Vec::len).collect::<Vec<_>>();
     code_lengths.sort_unstable_by(|left, right| right.cmp(left));
     code_lengths.dedup();
-    let (widths, default_width) =
+    let (mut widths, mut default_width) =
         font_widths(document, dictionary, subtype, &glyph_names, &base_font);
     let type3 = (subtype == b"Type3")
         .then(|| build_type3_font(document, dictionary, &glyph_names))
         .flatten()
         .map(Arc::new);
+    // Type3 /Widths are in glyph space, which /FontMatrix maps to text
+    // space (PDF32000 9.6.5); every other font's are in thousandths of
+    // text space. Rescale them so advances read the same way for both:
+    // a FontMatrix other than the common 0.001 otherwise stacked every
+    // glyph of a string on top of the first.
+    if let Some(type3) = &type3 {
+        let scale = type3.font_matrix[0] * 1_000.0;
+        if scale.is_finite() && (scale - 1.0).abs() > 1e-9 {
+            for width in widths.values_mut() {
+                *width *= scale;
+            }
+            default_width *= scale;
+        }
+    }
     if unicode_map.is_empty() && subtype == b"Type0" {
         page.warn(format!(
             "Type0 font {} has no usable ToUnicode map; text may require replacement glyphs",
@@ -7198,6 +7645,36 @@ fn build_font_decoder(
                 .map(Arc::<[u8]>::from)
         })
         .flatten();
+    let vertical = (subtype == b"Type0")
+        .then(|| {
+            let vertical_cmap = match dictionary.get_deref(b"Encoding", document).ok()? {
+                Object::Name(name) => name.ends_with(b"-V"),
+                Object::Stream(stream) => {
+                    stream
+                        .dict
+                        .get(b"WMode")
+                        .ok()
+                        .and_then(|mode| mode.as_i64().ok())
+                        == Some(1)
+                }
+                _ => false,
+            };
+            if !vertical_cmap {
+                return None;
+            }
+            let descendant = dictionary
+                .get_deref(b"DescendantFonts", document)
+                .and_then(Object::as_array)
+                .ok()
+                .and_then(|array| array.first())
+                .and_then(|object| document.dereference(object).ok().map(|(_, value)| value))
+                .and_then(|object| object.as_dict().ok());
+            Some(Arc::new(descendant.map_or_else(
+                || vertical_metrics(document, &Dictionary::new()),
+                |descendant| vertical_metrics(document, descendant),
+            )))
+        })
+        .flatten();
     FontDecoder {
         family,
         bold,
@@ -7211,6 +7688,7 @@ fn build_font_decoder(
         widths,
         default_width,
         type3,
+        vertical,
         type1: Type1Cache::default(),
         identity_cid,
         cid_to_gid_map,
@@ -10459,6 +10937,543 @@ fn annotation_rect(annotation: &Dictionary, document: &Document) -> Option<Vec<f
         .filter(|rect| rect.len() == 4 && rect.iter().all(|value| value.is_finite()))
 }
 
+/// Annotation subtypes that [`synthesized_annotation_appearance`] can draw
+/// when the annotation carries no `/AP` stream of its own.
+const SYNTHESIZED_ANNOTATION_SUBTYPES: &[&[u8]] = &[
+    b"Square",
+    b"Circle",
+    b"Line",
+    b"Ink",
+    b"Polygon",
+    b"PolyLine",
+    b"Highlight",
+    b"Underline",
+    b"StrikeOut",
+    b"Squiggly",
+    b"Text",
+];
+
+/// Bound on the coordinates read from one annotation's `/QuadPoints`,
+/// `/Vertices` or `/InkList`, so a hostile file cannot make the synthesized
+/// appearance stream arbitrarily large.
+const MAX_SYNTHESIZED_ANNOTATION_COORDINATES: usize = 200_000;
+
+/// PDF operators that set the colour in an annotation `/C` or `/IC` array:
+/// no components means transparent, which PDF32000 12.5.2 allows.
+fn annotation_color_operator(
+    document: &Document,
+    annotation: &Dictionary,
+    key: &[u8],
+    stroke: bool,
+) -> Option<String> {
+    let array = annotation.get_deref(key, document).ok()?.as_array().ok()?;
+    let values = numbers(array, 4);
+    let values = values
+        .iter()
+        .map(|value| fmt(value.clamp(0.0, 1.0)))
+        .collect::<Vec<_>>();
+    let operator = match (values.len(), stroke) {
+        (1, false) => "g",
+        (1, true) => "G",
+        (3, false) => "rg",
+        (3, true) => "RG",
+        (4, false) => "k",
+        (4, true) => "K",
+        _ => return None,
+    };
+    Some(format!("{} {operator}\n", values.join(" ")))
+}
+
+/// Flattened numbers of one annotation array entry (`/QuadPoints`,
+/// `/Vertices`, `/L`), bounded by [`MAX_SYNTHESIZED_ANNOTATION_COORDINATES`].
+fn annotation_numbers(document: &Document, annotation: &Dictionary, key: &[u8]) -> Vec<f64> {
+    annotation
+        .get_deref(key, document)
+        .ok()
+        .and_then(|object| object.as_array().ok())
+        .map(|array| numbers(array, MAX_SYNTHESIZED_ANNOTATION_COORDINATES))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|value| value.is_finite())
+        .collect()
+}
+
+fn annotation_point_path(points: &[f64], close: bool) -> String {
+    let mut path = String::new();
+    for (index, pair) in points.chunks_exact(2).enumerate() {
+        let operator = if index == 0 { "m" } else { "l" };
+        path.push_str(&format!("{} {} {operator}\n", fmt(pair[0]), fmt(pair[1])));
+    }
+    if close && !path.is_empty() {
+        path.push_str("h\n");
+    }
+    path
+}
+
+fn annotation_ellipse_path(x: f64, y: f64, width: f64, height: f64) -> String {
+    const KAPPA: f64 = 0.552_284_749_8;
+    let (rx, ry) = (width / 2.0, height / 2.0);
+    let (cx, cy) = (x + rx, y + ry);
+    let (ox, oy) = (rx * KAPPA, ry * KAPPA);
+    let point = |value: f64| fmt(value);
+    format!(
+        "{} {} m\n{} {} {} {} {} {} c\n{} {} {} {} {} {} c\n{} {} {} {} {} {} c\n{} {} {} {} {} {} c\nh\n",
+        point(cx + rx),
+        point(cy),
+        point(cx + rx),
+        point(cy + oy),
+        point(cx + ox),
+        point(cy + ry),
+        point(cx),
+        point(cy + ry),
+        point(cx - ox),
+        point(cy + ry),
+        point(cx - rx),
+        point(cy + oy),
+        point(cx - rx),
+        point(cy),
+        point(cx - rx),
+        point(cy - oy),
+        point(cx - ox),
+        point(cy - ry),
+        point(cx),
+        point(cy - ry),
+        point(cx + ox),
+        point(cy - ry),
+        point(cx + rx),
+        point(cy - oy),
+        point(cx + rx),
+        point(cy),
+    )
+}
+
+/// One arrowhead-style line ending (PDF32000 Table 179) drawn at `tip`,
+/// pointing away from `from`.
+fn annotation_line_ending(
+    style: &[u8],
+    tip: (f64, f64),
+    from: (f64, f64),
+    width: f64,
+    has_interior: bool,
+) -> String {
+    let (dx, dy) = (tip.0 - from.0, tip.1 - from.1);
+    let length = dx.hypot(dy);
+    if length <= f64::EPSILON {
+        return String::new();
+    }
+    let (ux, uy) = (dx / length, dy / length);
+    let size = (width * 3.0).max(6.0);
+    let back = |distance: f64, side: f64| {
+        (
+            tip.0 - ux * distance - uy * side,
+            tip.1 - uy * distance + ux * side,
+        )
+    };
+    let point = |(x, y): (f64, f64)| format!("{} {}", fmt(x), fmt(y));
+    match style {
+        b"OpenArrow" | b"ClosedArrow" | b"ROpenArrow" | b"RClosedArrow" => {
+            let reversed = style.starts_with(b"R");
+            let closed = style.ends_with(b"ClosedArrow");
+            let (base, apex) = if reversed { (0.0, size) } else { (size, 0.0) };
+            let left = back(base, size * 0.5);
+            let right = back(base, -size * 0.5);
+            let apex = back(apex, 0.0);
+            if closed {
+                let paint = if has_interior { "b" } else { "s" };
+                format!(
+                    "{} m {} l {} l h {paint}\n",
+                    point(left),
+                    point(apex),
+                    point(right)
+                )
+            } else {
+                format!("{} m {} l {} l S\n", point(left), point(apex), point(right))
+            }
+        }
+        b"Square" | b"Circle" | b"Diamond" => {
+            let half = size * 0.5;
+            let paint = if has_interior { "b" } else { "s" };
+            match style {
+                b"Square" => format!(
+                    "{} {} {} {} re {paint}\n",
+                    fmt(tip.0 - half),
+                    fmt(tip.1 - half),
+                    fmt(size),
+                    fmt(size)
+                ),
+                b"Circle" => format!(
+                    "{}{paint}\n",
+                    annotation_ellipse_path(tip.0 - half, tip.1 - half, size, size)
+                ),
+                _ => format!(
+                    "{} {} m {} {} l {} {} l {} {} l h {paint}\n",
+                    fmt(tip.0 + half),
+                    fmt(tip.1),
+                    fmt(tip.0),
+                    fmt(tip.1 + half),
+                    fmt(tip.0 - half),
+                    fmt(tip.1),
+                    fmt(tip.0),
+                    fmt(tip.1 - half)
+                ),
+            }
+        }
+        b"Butt" => {
+            let left = back(0.0, size * 0.5);
+            let right = back(0.0, -size * 0.5);
+            format!("{} m {} l S\n", point(left), point(right))
+        }
+        _ => String::new(),
+    }
+}
+
+/// An appearance stream for an annotation that has no `/AP` of its own.
+///
+/// PDF32000 12.5.5 lets a reader build one from the annotation's own
+/// dictionary, and every mainstream viewer does so for the markup types;
+/// without this, Square, Ink or Highlight annotations written by tools
+/// that omit `/AP` vanished from the page. The stream's `/BBox` equals the
+/// annotation `/Rect`, so its content is written in page space.
+fn synthesized_annotation_appearance(
+    document: &Document,
+    subtype: &[u8],
+    annotation: &Dictionary,
+) -> Option<(Stream, Vec<f64>)> {
+    let rect = annotation_rect(annotation, document)?;
+    let (x0, y0) = (rect[0].min(rect[2]), rect[1].min(rect[3]));
+    let (x1, y1) = (rect[0].max(rect[2]), rect[1].max(rect[3]));
+    let border_style = annotation
+        .get_deref(b"BS", document)
+        .ok()
+        .and_then(|object| object.as_dict().ok());
+    let border_width = border_style
+        .and_then(|style| number(style.get(b"W").ok()))
+        .or_else(|| {
+            annotation
+                .get_deref(b"Border", document)
+                .ok()
+                .and_then(|object| object.as_array().ok())
+                .and_then(|border| numbers(border, 3).get(2).copied())
+        })
+        .unwrap_or(1.0)
+        .clamp(0.0, 1000.0);
+    let dash = border_style
+        .filter(|style| {
+            style
+                .get(b"S")
+                .ok()
+                .and_then(|object| object.as_name().ok())
+                == Some(b"D".as_slice())
+        })
+        .map(|style| {
+            let values = style
+                .get_deref(b"D", document)
+                .ok()
+                .and_then(|object| object.as_array().ok())
+                .map(|array| numbers(array, 16))
+                .filter(|values| values.iter().any(|value| *value > 0.0))
+                .unwrap_or_else(|| vec![3.0]);
+            format!(
+                "[{}] 0 d\n",
+                values
+                    .iter()
+                    .map(|value| fmt(value.max(0.0)))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            )
+        })
+        .unwrap_or_default();
+    let opacity = number(annotation.get(b"CA").ok())
+        .filter(|value| value.is_finite())
+        .unwrap_or(1.0)
+        .clamp(0.0, 1.0);
+    let stroke_color = annotation_color_operator(document, annotation, b"C", true);
+    let fill_color = annotation_color_operator(document, annotation, b"C", false);
+    let interior = annotation_color_operator(document, annotation, b"IC", false);
+    let mut blend_mode = "Normal";
+    let mut content = String::new();
+    let stroke_setup = |content: &mut String| {
+        if let Some(color) = &stroke_color {
+            content.push_str(color);
+        }
+        content.push_str(&format!("{} w\n{dash}", fmt(border_width)));
+    };
+    // Paint operator for a closed shape: interior colour fills, `/C` strokes.
+    let closed_paint = |has_stroke: bool| match (interior.is_some(), has_stroke) {
+        (true, true) => Some("b"),
+        (true, false) => Some("f"),
+        (false, true) => Some("s"),
+        (false, false) => None,
+    };
+    let has_stroke = stroke_color.is_some() && border_width > 0.0;
+    let quads = || {
+        annotation_numbers(document, annotation, b"QuadPoints")
+            .chunks_exact(8)
+            .map(|quad| quad.to_vec())
+            .collect::<Vec<_>>()
+    };
+    match subtype {
+        b"Square" | b"Circle" => {
+            let paint = closed_paint(has_stroke)?;
+            let inset = if has_stroke { border_width / 2.0 } else { 0.0 };
+            let difference = annotation_numbers(document, annotation, b"RD");
+            let (left, bottom, right, top) = if difference.len() == 4 {
+                (difference[0], difference[3], difference[2], difference[1])
+            } else {
+                (0.0, 0.0, 0.0, 0.0)
+            };
+            let x = x0 + left + inset;
+            let y = y0 + bottom + inset;
+            let width = (x1 - right - inset) - x;
+            let height = (y1 - top - inset) - y;
+            if width <= 0.0 || height <= 0.0 {
+                return None;
+            }
+            stroke_setup(&mut content);
+            if let Some(color) = &interior {
+                content.push_str(color);
+            }
+            if subtype == b"Square" {
+                content.push_str(&format!(
+                    "{} {} {} {} re {paint}\n",
+                    fmt(x),
+                    fmt(y),
+                    fmt(width),
+                    fmt(height)
+                ));
+            } else {
+                content.push_str(&annotation_ellipse_path(x, y, width, height));
+                content.push_str(paint);
+                content.push('\n');
+            }
+        }
+        b"Line" => {
+            let line = annotation_numbers(document, annotation, b"L");
+            if line.len() < 4 || !has_stroke {
+                return None;
+            }
+            stroke_setup(&mut content);
+            if let Some(color) = &interior {
+                content.push_str(color);
+            }
+            content.push_str(&annotation_point_path(&line[..4], false));
+            content.push_str("S\n[] 0 d\n");
+            let endings = annotation
+                .get_deref(b"LE", document)
+                .ok()
+                .and_then(|object| object.as_array().ok())
+                .map(|array| {
+                    array
+                        .iter()
+                        .filter_map(|value| value.as_name().ok().map(<[u8]>::to_vec))
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            let (start, end) = ((line[0], line[1]), (line[2], line[3]));
+            if let Some(style) = endings.first() {
+                content.push_str(&annotation_line_ending(
+                    style,
+                    start,
+                    end,
+                    border_width,
+                    interior.is_some(),
+                ));
+            }
+            if let Some(style) = endings.get(1) {
+                content.push_str(&annotation_line_ending(
+                    style,
+                    end,
+                    start,
+                    border_width,
+                    interior.is_some(),
+                ));
+            }
+        }
+        b"Polygon" | b"PolyLine" => {
+            let vertices = annotation_numbers(document, annotation, b"Vertices");
+            if vertices.len() < 4 {
+                return None;
+            }
+            let paint = if subtype == b"Polygon" {
+                closed_paint(has_stroke)?
+            } else if has_stroke {
+                "S"
+            } else {
+                return None;
+            };
+            stroke_setup(&mut content);
+            if subtype == b"Polygon"
+                && let Some(color) = &interior
+            {
+                content.push_str(color);
+            }
+            content.push_str(&annotation_point_path(&vertices, subtype == b"Polygon"));
+            content.push_str(paint);
+            content.push('\n');
+        }
+        b"Ink" => {
+            if !has_stroke {
+                return None;
+            }
+            let strokes = annotation
+                .get_deref(b"InkList", document)
+                .ok()
+                .and_then(|object| object.as_array().ok())?;
+            stroke_setup(&mut content);
+            content.push_str("1 J 1 j\n");
+            let mut budget = MAX_SYNTHESIZED_ANNOTATION_COORDINATES;
+            for stroke in strokes {
+                let Some(points) = document
+                    .dereference(stroke)
+                    .ok()
+                    .and_then(|(_, object)| object.as_array().ok())
+                else {
+                    continue;
+                };
+                let points = numbers(points, budget);
+                budget = budget.saturating_sub(points.len());
+                if points.len() >= 2 {
+                    content.push_str(&annotation_point_path(&points, false));
+                    if points.len() == 2 {
+                        content.push_str(&format!("{} {} l\n", fmt(points[0]), fmt(points[1])));
+                    }
+                    content.push_str("S\n");
+                }
+                if budget == 0 {
+                    break;
+                }
+            }
+        }
+        b"Highlight" => {
+            let color = fill_color.clone()?;
+            blend_mode = "Multiply";
+            content.push_str(&color);
+            for quad in quads() {
+                // QuadPoints list the corners top-left, top-right,
+                // bottom-left, bottom-right in Acrobat's own order.
+                let corners = [
+                    quad[0], quad[1], quad[2], quad[3], quad[6], quad[7], quad[4], quad[5],
+                ];
+                content.push_str(&annotation_point_path(&corners, true));
+                content.push_str("f\n");
+            }
+        }
+        b"Underline" | b"StrikeOut" | b"Squiggly" => {
+            let color = stroke_color.clone()?;
+            content.push_str(&color);
+            for quad in quads() {
+                let top_left = (quad[0], quad[1]);
+                let (bottom_left, bottom_right) = ((quad[4], quad[5]), (quad[6], quad[7]));
+                let height = (top_left.0 - bottom_left.0).hypot(top_left.1 - bottom_left.1);
+                if height <= f64::EPSILON {
+                    continue;
+                }
+                // Unit vector from the bottom edge towards the top edge.
+                let (ux, uy) = (
+                    (top_left.0 - bottom_left.0) / height,
+                    (top_left.1 - bottom_left.1) / height,
+                );
+                // Viewers draw these one unit wide whatever the line height.
+                let thickness = 1.0;
+                content.push_str("1 w\n");
+                let along =
+                    |from: (f64, f64), offset: f64| (from.0 + ux * offset, from.1 + uy * offset);
+                match subtype {
+                    b"Underline" => {
+                        let start = along(bottom_left, thickness);
+                        let end = along(bottom_right, thickness);
+                        content.push_str(&annotation_point_path(
+                            &[start.0, start.1, end.0, end.1],
+                            false,
+                        ));
+                    }
+                    b"StrikeOut" => {
+                        let start = along(bottom_left, height / 2.0);
+                        let end = along(bottom_right, height / 2.0);
+                        content.push_str(&annotation_point_path(
+                            &[start.0, start.1, end.0, end.1],
+                            false,
+                        ));
+                    }
+                    _ => {
+                        let length =
+                            (bottom_right.0 - bottom_left.0).hypot(bottom_right.1 - bottom_left.1);
+                        let step = (height / 12.0).clamp(1.0, 2.0);
+                        let steps = ((length / step).ceil() as usize).clamp(1, 10_000);
+                        let mut points = Vec::with_capacity(steps * 2 + 2);
+                        for index in 0..=steps {
+                            let t = (index as f64 / steps as f64).min(1.0);
+                            let base = (
+                                bottom_left.0 + (bottom_right.0 - bottom_left.0) * t,
+                                bottom_left.1 + (bottom_right.1 - bottom_left.1) * t,
+                            );
+                            let offset = if index % 2 == 0 {
+                                thickness
+                            } else {
+                                thickness + (height / 12.0).clamp(1.0, 2.5)
+                            };
+                            let point = along(base, offset);
+                            points.extend([point.0, point.1]);
+                        }
+                        content.push_str(&annotation_point_path(&points, false));
+                    }
+                }
+                content.push_str("S\n");
+            }
+        }
+        b"Text" => {
+            // A sticky-note icon: viewers draw their own artwork at a
+            // fixed size in the Rect's top-left corner.
+            let size = (x1 - x0).min(y1 - y0).clamp(4.0, 24.0);
+            let (left, top) = (x0, y1);
+            let fill = fill_color.clone().unwrap_or_else(|| "1 1 0 rg\n".into());
+            content.push_str(&fill);
+            content.push_str(&format!(
+                "0 G 0.75 w\n{} {} {} {} re b\n",
+                fmt(left + 0.5),
+                fmt(top - size + 0.5),
+                fmt(size - 1.0),
+                fmt(size - 1.0)
+            ));
+            for line in 1..=3 {
+                let y = top - size * (line as f64) / 4.0;
+                content.push_str(&format!(
+                    "{} {} m {} {} l S\n",
+                    fmt(left + size * 0.2),
+                    fmt(y),
+                    fmt(left + size * 0.8),
+                    fmt(y)
+                ));
+            }
+        }
+        _ => return None,
+    }
+    if content.is_empty() {
+        return None;
+    }
+    let mut state = Dictionary::new();
+    state.set("CA", Object::Real(opacity as f32));
+    state.set("ca", Object::Real(opacity as f32));
+    state.set("BM", Object::Name(blend_mode.as_bytes().to_vec()));
+    let mut states = Dictionary::new();
+    states.set("A0", Object::Dictionary(state));
+    let mut resources = Dictionary::new();
+    resources.set("ExtGState", Object::Dictionary(states));
+    let mut dictionary = Dictionary::new();
+    dictionary.set(
+        "BBox",
+        Object::Array(
+            [x0, y0, x1, y1]
+                .iter()
+                .map(|value| Object::Real(*value as f32))
+                .collect(),
+        ),
+    );
+    dictionary.set("Resources", Object::Dictionary(resources));
+    let content = format!("q\n/A0 gs\n{content}Q\n");
+    Some((Stream::new(dictionary, content.into_bytes()), rect))
+}
+
 fn acroform_default_appearance(document: &Document) -> Option<&[u8]> {
     let root = document
         .trailer
@@ -11570,6 +12585,7 @@ mod tests {
             widths: HashMap::from([(65, 500.0), (32, 250.0)]),
             default_width: 500.0,
             type3: None,
+            vertical: None,
             type1: Type1Cache::default(),
             identity_cid: false,
             cid_to_gid_map: None,
@@ -11864,6 +12880,7 @@ mod tests {
             widths: HashMap::from([(65, 500.0)]),
             default_width: 500.0,
             type3: None,
+            vertical: None,
             type1: Type1Cache::default(),
             identity_cid: false,
             cid_to_gid_map: None,
@@ -11899,6 +12916,7 @@ mod tests {
             widths: HashMap::from([(65, 500.0)]),
             default_width: 500.0,
             type3: None,
+            vertical: None,
             type1: Type1Cache::default(),
             identity_cid: false,
             cid_to_gid_map: None,
@@ -11935,6 +12953,7 @@ mod tests {
             widths: HashMap::from([(1, 500.0)]),
             default_width: 500.0,
             type3: None,
+            vertical: None,
             type1: Type1Cache::default(),
             identity_cid: true,
             cid_to_gid_map: None,
@@ -11974,6 +12993,7 @@ mod tests {
             widths: HashMap::from([(69, 500.0)]),
             default_width: 500.0,
             type3: None,
+            vertical: None,
             type1: Type1Cache::default(),
             identity_cid: false,
             cid_to_gid_map: None,
@@ -12031,6 +13051,8 @@ mod tests {
             damaged_rows_before_error: 1,
             interpolate: false,
             image_mask: false,
+            filters: vec!["CCITTFaxDecode".into()],
+            dictionary: Dictionary::new(),
         };
         let encoded = [
             0x00, 0x1d, 0xb0, 0x01, 0x60, 0x02, 0x00, 0x00, 0x00, 0xe6, 0x00, 0x20, 0x02, 0x00,
