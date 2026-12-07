@@ -405,6 +405,71 @@ pub(super) fn route_edge(scene: &Scene<'_>, position: usize) -> Vec<(f64, f64)> 
             end,
         ]);
     }
+    // An orthogonal connector with waypoints is draw.io's SegmentConnector:
+    // each waypoint fixes where one segment runs, the segments alternating
+    // between horizontal and vertical.
+    let segmented = matches!(
+        style.get("edgestyle"),
+        Some("orthogonalEdgeStyle" | "segmentEdgeStyle")
+    ) || style.has_bare("orthogonalEdgeStyle")
+        || style.has_bare("segmentEdgeStyle");
+    let fixed_start = source_fixed
+        .as_ref()
+        .filter(|end| end.fixed)
+        .map(|end| end.point)
+        .or(if source_rect.is_none() {
+            floating_source
+        } else {
+            None
+        });
+    let fixed_end = target_fixed
+        .as_ref()
+        .filter(|end| end.fixed)
+        .map(|end| end.point)
+        .or(if target_rect.is_none() {
+            floating_target
+        } else {
+            None
+        });
+    if segmented
+        && !waypoints.is_empty()
+        && (source_rect.is_some() || fixed_start.is_some())
+        && (target_rect.is_some() || fixed_end.is_some())
+    {
+        let bends = segment_bends(source_rect, target_rect, fixed_start, fixed_end, &waypoints);
+        let toward_start = bends
+            .first()
+            .copied()
+            .or(fixed_end)
+            .or_else(|| target_rect.map(Rect::center));
+        let start = fixed_start.or_else(|| {
+            let rect = source_rect?;
+            let toward = toward_start?;
+            Some(orthogonal_perimeter_point(
+                source_cell?,
+                rect,
+                toward,
+                source_shape,
+            ))
+        });
+        let toward_end = bends.last().copied().or(start);
+        let end = fixed_end.or_else(|| {
+            let rect = target_rect?;
+            let toward = toward_end?;
+            Some(orthogonal_perimeter_point(
+                target_cell?,
+                rect,
+                toward,
+                target_shape,
+            ))
+        });
+        if let (Some(start), Some(end)) = (start, end) {
+            let mut points = vec![start];
+            points.extend(bends);
+            points.push(end);
+            return simplify(points);
+        }
+    }
     // An elbow connector leaves and enters on the axis `elbow` names:
     // sideways by default, through the top or bottom when it is `vertical`.
     let elbow = (style.get("edgestyle") == Some("elbowEdgeStyle")
@@ -457,6 +522,205 @@ pub(super) fn route_edge(scene: &Scene<'_>, position: usize) -> Vec<(f64, f64)> 
         points.push(end);
     }
     simplify(points)
+}
+
+/// Where a connector leaves a shape toward `toward`: straight across, as
+/// draw.io's orthogonal perimeters do, when `toward` lies level with or
+/// above or below the shape's box; otherwise along the line to its centre.
+pub(super) fn orthogonal_perimeter_point(
+    cell: &Cell,
+    rect: Rect,
+    toward: (f64, f64),
+    shape: &str,
+) -> (f64, f64) {
+    let named = cell.style.text("perimeter", "");
+    let boxy = match named.as_str() {
+        "rectanglePerimeter" | "orthogonalPerimeter" | "calloutPerimeter" => true,
+        "" => {
+            !matches!(
+                shape,
+                "ellipse"
+                    | "doubleEllipse"
+                    | "actor"
+                    | "cloud"
+                    | "startState"
+                    | "endState"
+                    | "rhombus"
+            ) && perimeter_polygon(shape, cell, rect).is_none()
+        }
+        _ => false,
+    };
+    let level = toward.1 >= rect.y && toward.1 <= rect.bottom();
+    let plumb = toward.0 >= rect.x && toward.0 <= rect.right();
+    if boxy && level && !plumb {
+        let x = if toward.0 > rect.center().0 {
+            rect.right()
+        } else {
+            rect.x
+        };
+        return (x, toward.1);
+    }
+    if boxy && plumb && !level {
+        let y = if toward.1 > rect.center().1 {
+            rect.bottom()
+        } else {
+            rect.y
+        };
+        return (toward.0, y);
+    }
+    perimeter_point(cell, rect, toward, shape)
+}
+
+/// The bends of draw.io's `mxEdgeStyle.SegmentConnector` for `hints`, the
+/// connector's waypoints. `start` and `end` are the fixed or floating end
+/// points, when the connector has them instead of a free end on a shape.
+pub(super) fn segment_bends(
+    source: Option<Rect>,
+    target: Option<Rect>,
+    start: Option<(f64, f64)>,
+    end: Option<(f64, f64)>,
+    hints: &[(f64, f64)],
+) -> Vec<(f64, f64)> {
+    const TOLERANCE: f64 = 1.0;
+    let mut result: Vec<(f64, f64)> = Vec::new();
+    let push = |result: &mut Vec<(f64, f64)>, point: (f64, f64)| {
+        if result.last().is_none_or(|last: &(f64, f64)| {
+            (last.0 - point.0).abs() >= TOLERANCE || (last.1 - point.1).abs() >= TOLERANCE
+        }) {
+            result.push(point);
+        }
+    };
+    let Some(mut point) = start.or_else(|| source.map(Rect::center)) else {
+        return Vec::new();
+    };
+    let mut hints = hints.to_vec();
+    if let Some(first) = hints.first_mut()
+        && start.is_some()
+    {
+        if (first.0 - point.0).abs() < TOLERANCE {
+            first.0 = point.0;
+        }
+        if (first.1 - point.1).abs() < TOLERANCE {
+            first.1 = point.1;
+        }
+    }
+    if let (Some(last), Some(end)) = (hints.last_mut(), end) {
+        if (last.0 - end.0).abs() < TOLERANCE {
+            last.0 = end.0;
+        }
+        if (last.1 - end.1).abs() < TOLERANCE {
+            last.1 = end.1;
+        }
+    }
+    let Some(&first_hint) = hints.first() else {
+        return Vec::new();
+    };
+    // Which way the first segment runs: along a hint that lies in a
+    // terminal's horizontal or vertical channel, tried from the source and
+    // then from the target.
+    let mut horizontal = true;
+    let mut term = if start.is_some() { None } else { source };
+    let mut fixed = start;
+    let mut hint = first_hint;
+    for pass in 0..2 {
+        let fixed_vertical = fixed.is_some_and(|fixed| fixed.0 == hint.0);
+        let fixed_level = fixed.is_some_and(|fixed| fixed.1 == hint.1);
+        let in_level = term.is_some_and(|term| hint.1 >= term.y && hint.1 <= term.bottom());
+        let in_plumb = term.is_some_and(|term| hint.0 >= term.x && hint.0 <= term.right());
+        let level_channel = fixed_level || (fixed.is_none() && in_level);
+        let plumb_channel = fixed_vertical || (fixed.is_none() && in_plumb);
+        let ambiguous =
+            pass == 0 && ((level_channel && plumb_channel) || (fixed_vertical && fixed_level));
+        if !ambiguous {
+            if fixed.is_some() && !fixed_level && !fixed_vertical && (in_level || in_plumb) {
+                horizontal = !in_level;
+                break;
+            }
+            if plumb_channel || level_channel {
+                horizontal = level_channel;
+                if pass == 1 {
+                    horizontal = if hints.len().is_multiple_of(2) {
+                        level_channel
+                    } else {
+                        plumb_channel
+                    };
+                }
+                break;
+            }
+        }
+        term = if end.is_some() { None } else { target };
+        fixed = end;
+        hint = *hints.last().expect("hints");
+        if fixed_vertical && fixed_level {
+            hints.remove(0);
+            if hints.is_empty() {
+                return Vec::new();
+            }
+        }
+    }
+    let hint = hints[0];
+    let outside_level =
+        |rect: Option<Rect>, y: f64| rect.is_some_and(|r| y < r.y || y > r.bottom());
+    let outside_plumb = |rect: Option<Rect>, x: f64| rect.is_some_and(|r| x < r.x || x > r.right());
+    if horizontal
+        && (start.is_some_and(|start| start.1 != hint.1)
+            || (start.is_none() && outside_level(source, hint.1)))
+    {
+        push(&mut result, (point.0, hint.1));
+    } else if !horizontal
+        && (start.is_some_and(|start| start.0 != hint.0)
+            || (start.is_none() && outside_plumb(source, hint.0)))
+    {
+        push(&mut result, (hint.0, point.1));
+    }
+    if horizontal {
+        point.1 = hint.1;
+    } else {
+        point.0 = hint.0;
+    }
+    let mut last_hint = hint;
+    for &hint in &hints {
+        horizontal = !horizontal;
+        if horizontal {
+            point.1 = hint.1;
+        } else {
+            point.0 = hint.0;
+        }
+        push(&mut result, point);
+        last_hint = hint;
+    }
+    if let Some(finish) = end.or_else(|| target.map(Rect::center)) {
+        if horizontal
+            && (end.is_some_and(|end| end.1 != last_hint.1)
+                || (end.is_none() && outside_level(target, last_hint.1)))
+        {
+            push(&mut result, (finish.0, last_hint.1));
+        } else if !horizontal
+            && (end.is_some_and(|end| end.0 != last_hint.0)
+                || (end.is_none() && outside_plumb(target, last_hint.0)))
+        {
+            push(&mut result, (last_hint.0, finish.1));
+        }
+    }
+    let inside = |rect: Rect, point: (f64, f64)| {
+        point.0 >= rect.x
+            && point.0 <= rect.right()
+            && point.1 >= rect.y
+            && point.1 <= rect.bottom()
+    };
+    if let (None, Some(source)) = (start, source) {
+        // As mxGraph does, the first bend stays and the ones after it that
+        // fall inside the source go.
+        while result.len() > 1 && inside(source, result[1]) {
+            result.remove(1);
+        }
+    }
+    if let (None, Some(target)) = (end, target) {
+        while result.len() > 1 && inside(target, result[result.len() - 1]) {
+            result.pop();
+        }
+    }
+    result
 }
 
 #[allow(clippy::too_many_arguments)]

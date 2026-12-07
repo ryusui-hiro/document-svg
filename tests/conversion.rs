@@ -23122,3 +23122,49 @@ fn lays_out_html_tables_in_drawio_labels_as_tables() {
     assert_eq!(attribute("span-label-table-frame", "stroke-width"), "2");
     assert!(svg.contains(">Wide header</tspan>"), "{svg}");
 }
+
+#[test]
+fn routes_drawio_orthogonal_waypoints_as_draw_io_segment_connector() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("segments.drawio");
+    let output = temporary.path().join("out");
+    let pair = |index: usize, x: f64, points: &[(f64, f64)]| {
+        let points: String = points
+            .iter()
+            .map(|(px, py)| format!(r#"<mxPoint x="{}" y="{py}"/>"#, x + px))
+            .collect();
+        format!(
+            r#"<mxCell id="s{index}" style="rounded=0;html=1;" vertex="1" parent="1"><mxGeometry x="{x}" y="0" width="100" height="60" as="geometry"/></mxCell><mxCell id="t{index}" style="rounded=0;html=1;" vertex="1" parent="1"><mxGeometry x="{}" y="100" width="100" height="60" as="geometry"/></mxCell><mxCell id="e{index}" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=none;" edge="1" parent="1" source="s{index}" target="t{index}"><mxGeometry relative="1" as="geometry"><Array as="points">{points}</Array></mxGeometry></mxCell>"#,
+            x + 240.0
+        )
+    };
+    let cells = [
+        pair(0, 0.0, &[(170.0, 200.0)]),
+        pair(1, 1000.0, &[(300.0, 30.0), (300.0, 150.0)]),
+        pair(2, 2000.0, &[(400.0, -60.0), (450.0, 90.0)]),
+    ]
+    .concat();
+    drawio_file(
+        &input,
+        &format!(
+            r#"<mxfile><diagram name="Segments"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>{cells}</root></mxGraphModel></diagram></mxfile>"#
+        ),
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let d = |id: &str| {
+        let start = svg.find(&format!("id=\"drawio-{id}\"")).unwrap();
+        let tail = &svg[start..];
+        let from = tail.find(" d=\"").unwrap() + 4;
+        tail[from..from + tail[from..].find('"').unwrap()].to_owned()
+    };
+    // The routes draw.io's desktop app exports for the same diagram: each
+    // waypoint fixes one segment, and the segments alternate direction.
+    assert_eq!(d("e0"), "M 50 60 L 50 200 L 170 200 L 170 130 L 240 130");
+    assert_eq!(d("e1"), "M 1100 30 L 1300 30 L 1300 100");
+    assert_eq!(
+        d("e2"),
+        "M 2050 0 L 2050 -60 L 2400 -60 L 2400 90 L 2290 90 L 2290 100"
+    );
+}

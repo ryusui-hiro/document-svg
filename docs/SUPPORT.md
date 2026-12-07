@@ -296,7 +296,7 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 | コネクタ（直線・`curved=1`・`orthogonalEdgeStyle`） | 対応。`elbowEdgeStyle`と`entityRelationEdgeStyle`は直交ルートとして扱います |
 | 固定接続点（`exitX`/`exitY`/`exitDx`、`entryX`/`entryY`/`entryDx`） | 対応。辺上の点は進入方向を決める側面として解釈 |
 | 経由点（`Array as="points"`）と`sourcePoint`/`targetPoint` | 対応 |
-| 直交ルーターの一致 | 近似。`mxEdgeStyle.orthBuffer`の10 px分だけ図形から離れてから曲がります。縦横どちらにも離れた図形同士はdrawioと同じく横に出て上下から入る1回曲がりのL字、片方向だけ離れている場合は図形間の中点で折れるZ字になります。mxGraphのroute pattern表そのものではありません |
+| 直交ルーターの一致 | 近似。`mxEdgeStyle.orthBuffer`の10 px分だけ図形から離れてから曲がります。縦横どちらにも離れた図形同士はdrawioと同じく横に出て上下から入る1回曲がりのL字、片方向だけ離れている場合は図形間の中点で折れるZ字になります。経由点がある場合はdrawioの`SegmentConnector`と同じく、経由点ごとに1本の線分の位置が決まり、横と縦が交互になります。mxGraphのroute pattern表そのものではありません |
 | エッジラベルの位置（`relative`な`x`とoffset） | 経路長に沿った位置として対応 |
 | swimlane | title barとlane本体の分割線、`swimlaneFillColor`、縦向きtitleに対応。lane内の折り畳みは未対応 |
 | 背景色（`mxGraphModel background`） | 対応 |
