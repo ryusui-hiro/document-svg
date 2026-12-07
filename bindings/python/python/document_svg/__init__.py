@@ -44,6 +44,7 @@ class EditableSummary(TypedDict):
     text_boxes: int
     paragraphs: int
     cells: int
+    tables: int
     images: int
     groups: int
     element_pictures: int

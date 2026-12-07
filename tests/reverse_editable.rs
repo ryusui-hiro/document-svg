@@ -1706,3 +1706,144 @@ fn names_the_pages_on_which_something_stayed_a_picture() {
         assert_eq!(named, expected.len() < 2, "{name}: {:?}", report.warnings);
     }
 }
+
+/// A table drawn as docsvg draws a Word table: one outlined rectangle per
+/// cell, each followed by its text, with the heading row filled and one cell
+/// spanning two columns. A box after it is not part of it.
+fn table_page() -> &'static str {
+    r##"<svg xmlns="http://www.w3.org/2000/svg" width="400pt" height="200pt" viewBox="0 0 400 200">
+<path d="M 40 40 H 160 V 60 H 40 Z" fill="#0B2545" stroke="#808080" stroke-width="0.5"/>
+<text x="45" y="54" font-family="Arial" font-size="10" font-weight="700" fill="#FFFFFF">Item</text>
+<path d="M 160 40 H 260 V 60 H 160 Z" fill="#0B2545" stroke="#808080" stroke-width="0.5"/>
+<text x="255" y="54" text-anchor="end" font-family="Arial" font-size="10" font-weight="700" fill="#FFFFFF">Amount</text>
+<path d="M 40 60 H 160 V 80 H 40 Z" fill="none" stroke="#808080" stroke-width="0.5"/>
+<text x="45" y="74" font-family="Arial" font-size="10">Audit</text>
+<path d="M 160 60 H 260 V 80 H 160 Z" fill="none" stroke="#808080" stroke-width="0.5"/>
+<text x="255" y="74" text-anchor="end" font-family="Arial" font-size="10">$18,500</text>
+<path d="M 40 80 H 260 V 100 H 40 Z" fill="#F2F5F8" stroke="#808080" stroke-width="0.5"/>
+<text x="45" y="94" font-family="Arial" font-size="10" font-style="italic">Total not to exceed</text>
+<rect x="300" y="40" width="60" height="30" fill="#DDEEFF"/>
+<text x="305" y="58" font-family="Arial" font-size="10">Note</text>
+</svg>"##
+}
+
+#[test]
+fn rebuilds_a_grid_of_cells_as_one_native_pptx_table() {
+    let temporary = TempDir::new().unwrap();
+    let input = write(&temporary, "table.svg", table_page());
+    let output = temporary.path().join("table.pptx");
+
+    let report = svg_to_document(&input, &output, &editable()).unwrap();
+
+    let summary = report.editable.as_ref().expect("editable summary");
+    assert_eq!(summary.tables, 1, "{summary:?}");
+    assert_eq!(summary.cells, 5, "{summary:?}");
+    // The box after the table stays a shape with its text box.
+    assert_eq!(summary.shapes, 1, "{summary:?}");
+    assert_eq!(summary.text_boxes, 1, "{summary:?}");
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("1 table, 5 cells")),
+        "{:?}",
+        report.warnings
+    );
+
+    let slide = zip_part(&output, "ppt/slides/slide1.xml");
+    let document = roxmltree::Document::parse(&slide).unwrap();
+    let tables = elements(&document, "tbl");
+    assert_eq!(tables.len(), 1);
+    // 120 pt and 100 pt columns, 20 pt rows, in EMU.
+    let widths = elements(&document, "gridCol")
+        .iter()
+        .map(|column| column.attribute("w").unwrap().parse::<i64>().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(widths, [1_524_000, 1_270_000]);
+    let rows = elements(&document, "tr");
+    assert_eq!(rows.len(), 3);
+    assert!(rows.iter().all(|row| row.attribute("h") == Some("254000")));
+    let cells = elements(&document, "tc");
+    assert_eq!(cells.len(), 6);
+    assert_eq!(cells[4].attribute("gridSpan"), Some("2"));
+    assert_eq!(cells[5].attribute("hMerge"), Some("1"));
+    // Text keeps its runs and alignment; the cell its insets, fill and
+    // outline on every side.
+    assert!(texts(&document, "t").contains("Total not to exceed"));
+    let amount = cells[1];
+    assert_eq!(
+        amount
+            .descendants()
+            .find(|node| node.tag_name().name() == "pPr")
+            .and_then(|node| node.attribute("algn")),
+        Some("r")
+    );
+    fn properties<'a, 'input>(cell: roxmltree::Node<'a, 'input>) -> roxmltree::Node<'a, 'input> {
+        cell.children()
+            .find(|node| node.tag_name().name() == "tcPr")
+            .unwrap()
+    }
+    let heading = properties(cells[0]);
+    assert_eq!(heading.attribute("marL"), Some("63500"));
+    assert_eq!(heading.attribute("marR"), Some("63500"));
+    assert_eq!(heading.attribute("marT"), Some("50800"));
+    assert_eq!(properties(cells[1]).attribute("marR"), Some("63500"));
+    for side in ["lnL", "lnR", "lnT", "lnB"] {
+        let line = heading
+            .children()
+            .find(|node| node.tag_name().name() == side)
+            .unwrap_or_else(|| panic!("{side}"));
+        assert_eq!(line.attribute("w"), Some("6350"));
+        assert!(
+            line.descendants()
+                .any(|node| node.attribute("val") == Some("808080"))
+        );
+    }
+    assert!(heading.children().any(|node| {
+        node.tag_name().name() == "solidFill"
+            && node
+                .descendants()
+                .any(|color| color.attribute("val") == Some("0B2545"))
+    }));
+    assert!(
+        properties(cells[2])
+            .children()
+            .any(|node| node.tag_name().name() == "noFill")
+    );
+
+    // docsvg reads the table back where it was drawn: the spanning cell's
+    // rectangle, its outline, and the text at its baseline.
+    let back = temporary.path().join("back");
+    convert_path(&output, &back, &ConvertOptions::default()).unwrap();
+    let svg = fs::read_to_string(back.join("page-0001.svg")).unwrap();
+    assert_eq!(svg.matches("data-content-kind=\"table-cell\"").count(), 5);
+    let parsed = roxmltree::Document::parse(&svg).unwrap();
+    let spanning = parsed
+        .descendants()
+        .filter(|node| node.attribute("data-content-kind") == Some("table-cell"))
+        .map(|node| {
+            node.attribute("d")
+                .unwrap()
+                .split_whitespace()
+                .filter_map(|part| part.parse::<f64>().ok())
+                .collect::<Vec<_>>()
+        })
+        .any(|numbers| {
+            numbers.len() == 5
+                && numbers
+                    .iter()
+                    .zip([40.0, 80.0, 260.0, 100.0, 40.0])
+                    .all(|(found, expected)| (found - expected).abs() < 0.01)
+        });
+    assert!(spanning, "{svg}");
+    assert!(svg.contains("stroke=\"#808080\""));
+    assert!(!svg.contains("stroke=\"#1F2937\""));
+    let (_, x, y) = text_points(&svg)
+        .into_iter()
+        .find(|(text, _, _)| text == "Total not to exceed")
+        .expect("the spanning cell's text");
+    assert!(
+        (x - 45.0).abs() < 0.05 && (y - 94.0).abs() < 0.05,
+        "{x} {y}"
+    );
+}

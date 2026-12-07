@@ -149,6 +149,8 @@ pub struct EditableSummary {
     pub text_boxes: f64,
     pub paragraphs: f64,
     pub cells: f64,
+    /// Native tables rebuilt from rectangles that tile a grid.
+    pub tables: f64,
     pub images: f64,
     pub groups: f64,
     pub element_pictures: f64,
@@ -175,6 +177,7 @@ impl From<document_svg::EditableSummary> for EditableSummary {
             text_boxes: summary.text_boxes as f64,
             paragraphs: summary.paragraphs as f64,
             cells: summary.cells as f64,
+            tables: summary.tables as f64,
             images: summary.images as f64,
             groups: summary.groups as f64,
             element_pictures: summary.element_pictures as f64,

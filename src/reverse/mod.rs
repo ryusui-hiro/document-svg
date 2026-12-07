@@ -16,6 +16,7 @@ mod drawingml;
 mod drawio_shapes;
 mod pptx;
 pub(crate) mod scene;
+mod table;
 mod xlsx;
 
 use std::borrow::Cow;
@@ -277,6 +278,9 @@ pub struct EditableSummary {
     pub text_boxes: usize,
     pub paragraphs: usize,
     pub cells: usize,
+    /// Native tables, rebuilt from rectangles that tile a grid; their cells
+    /// are counted in `cells`.
+    pub tables: usize,
     pub images: usize,
     pub groups: usize,
     /// Single elements kept as pictures inside otherwise rebuilt pages.
@@ -958,6 +962,7 @@ fn editable_warnings(
         (summary.connectors, "connector", "connectors"),
         (summary.text_boxes, "text box", "text boxes"),
         (summary.paragraphs, "paragraph", "paragraphs"),
+        (summary.tables, "table", "tables"),
         (summary.cells, "cell", "cells"),
         (summary.images, "image", "images"),
         (summary.groups, "group", "groups"),
@@ -984,7 +989,7 @@ fn editable_warnings(
             parts.join(", ")
         };
         warnings.push(format!(
-            "editable reconstruction rebuilt {rebuilt} on {} page(s) as {label} objects; this is rebuilt from the drawing, so the source application's semantics (styles, layouts, tables, charts, formulas) are not reconstructed and positions, fonts and line breaks are approximate",
+            "editable reconstruction rebuilt {rebuilt} on {} page(s) as {label} objects; this is rebuilt from the drawing, so the source application's semantics (styles, layouts, tables as the source defined them, charts, formulas) are not reconstructed and positions, fonts and line breaks are approximate",
             summary.pages_rebuilt
         ));
     }

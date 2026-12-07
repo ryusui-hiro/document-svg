@@ -447,6 +447,11 @@ struct PptxTableCell {
     vertical_merge: bool,
     text_outer_shadow: Option<OuterShadow>,
     text_glow: Option<GlowEffect>,
+    /// The cell's own left border (`a:lnL`): its width in points and its
+    /// paint, `Paint::None` for `a:noFill`. Without one the cell gets the
+    /// default border.
+    border_width: Option<f64>,
+    border_paint: Option<Paint>,
 }
 
 impl Default for PptxTableCell {
@@ -465,6 +470,8 @@ impl Default for PptxTableCell {
             vertical_merge: false,
             text_outer_shadow: None,
             text_glow: None,
+            border_width: None,
+            border_paint: None,
         }
     }
 }
@@ -516,7 +523,16 @@ fn parse_pptx_table_frames(
                             cells: Vec::new(),
                         });
                     }
-                    "tc" if row.is_some() => cell = Some(PptxTableCell::default()),
+                    "tc" if row.is_some() => {
+                        // DrawingML puts spans and merges on `a:tc` itself.
+                        cell = Some(PptxTableCell {
+                            grid_span: parse_i64(attribute(&start, b"gridSpan"), 1).max(1) as usize,
+                            row_span: parse_i64(attribute(&start, b"rowSpan"), 1).max(1) as usize,
+                            horizontal_merge: drawingml_toggle(attribute(&start, b"hMerge")),
+                            vertical_merge: drawingml_toggle(attribute(&start, b"vMerge")),
+                            ..PptxTableCell::default()
+                        });
+                    }
                     "p" if cell.is_some() && stack.iter().any(|item| item == "txBody") => {
                         paragraph = Some(Paragraph::default());
                     }
@@ -722,6 +738,51 @@ fn apply_pptx_table_event(
         "bodyPr" => {
             if let Some(cell) = cell {
                 cell.vertical_anchor = attribute(start, b"anchor");
+            }
+        }
+        "lnL" if stack.iter().any(|item| item == "tcPr") => {
+            if let Some(cell) = cell {
+                cell.border_width =
+                    Some(parse_i64(attribute(start, b"w"), 12_700).max(0) as f64 / EMU_PER_POINT);
+            }
+        }
+        "srgbClr" | "schemeClr" | "noFill"
+            if stack.iter().any(|item| item == "tcPr")
+                && stack
+                    .last()
+                    .is_some_and(|item| item == "lnL" || item == "solidFill")
+                && stack.iter().any(|item| item == "lnL") =>
+        {
+            if let Some(cell) = cell {
+                cell.border_paint = Some(match name {
+                    "noFill" => Paint::None,
+                    "schemeClr" => {
+                        Paint::solid(theme.color(&attribute(start, b"val").unwrap_or_default()))
+                    }
+                    _ => Paint::solid(color_from_hex(
+                        &attribute(start, b"val").unwrap_or_default(),
+                        "#000000",
+                    )),
+                });
+            }
+        }
+        // DrawingML gives a cell's insets and anchor as attributes of
+        // `a:tcPr`, in EMU; the elements above are kept for older files.
+        "tcPr" => {
+            if let Some(cell) = cell {
+                for (key, margin) in [
+                    (&b"marL"[..], &mut cell.margin_left),
+                    (b"marR", &mut cell.margin_right),
+                    (b"marT", &mut cell.margin_top),
+                    (b"marB", &mut cell.margin_bottom),
+                ] {
+                    if let Some(value) = attribute(start, key) {
+                        *margin = parse_i64(Some(value), 0).max(0) as f64 / EMU_PER_POINT;
+                    }
+                }
+                if let Some(anchor) = attribute(start, b"anchor") {
+                    cell.vertical_anchor = Some(anchor);
+                }
             }
         }
         "pPr" => {
@@ -967,7 +1028,7 @@ fn table_cell_lines(
             if runs.is_empty() {
                 continue;
             }
-            let font_size = runs.iter().map(|run| run.font_size).fold(10.0, f64::max);
+            let font_size = runs.iter().map(|run| run.font_size).fold(1.0, f64::max);
             lines.push((runs, anchor, font_size * 1.15));
         }
     }
@@ -1138,8 +1199,11 @@ fn render_pptx_table(
                 fill_rule: "nonzero".into(),
                 fill,
                 stroke: Stroke {
-                    paint: Paint::solid(border_color),
-                    width: 0.75,
+                    paint: cell
+                        .border_paint
+                        .clone()
+                        .unwrap_or_else(|| Paint::solid(border_color)),
+                    width: cell.border_width.unwrap_or(0.75),
                     miter_limit: 10.0,
                     ..Stroke::default()
                 },
@@ -1172,7 +1236,7 @@ fn render_pptx_table(
                 _ => y + cell.margin_top,
             };
             for (line_index, (runs, anchor, line_height)) in lines.into_iter().enumerate() {
-                let font_size = runs.iter().map(|run| run.font_size).fold(10.0, f64::max);
+                let font_size = runs.iter().map(|run| run.font_size).fold(1.0, f64::max);
                 text_y += font_size;
                 let text_x = match anchor {
                     TextAnchor::Start => x + cell.margin_left,

@@ -56,6 +56,8 @@ export interface EditableSummary {
   textBoxes: number
   paragraphs: number
   cells: number
+  /** Native tables rebuilt from rectangles that tile a grid; their cells count in `cells`. */
+  tables: number
   images: number
   groups: number
   elementPictures: number

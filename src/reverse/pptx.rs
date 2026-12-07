@@ -11,6 +11,7 @@ use super::scene::{
     Anchor, Bounds, Group, ImageGeometry, ImageItem, Item, Paint, Picture, Shape, ShapeKind,
     TextBlock, TextLine, build_scene, escape_attribute, rotated_box_bounds,
 };
+use super::table::{self, Grid, GridCell};
 use super::{
     EMU_PER_POINT, EditableSummary, IMAGE_RELATIONSHIP, Package, SlideParts, SvgPage, fit_rect,
     picture_slide, render_svg_fallback, write_pptx_package,
@@ -72,9 +73,7 @@ pub(super) fn write_editable<W: Write + Seek>(
             ));
             items = &items[1..];
         }
-        for item in items {
-            slide.item(item)?;
-        }
+        slide.items(items)?;
         let parts = SlideParts {
             shapes: slide.shapes,
             background,
@@ -120,6 +119,22 @@ impl Slide<'_, '_> {
         let id = self.next_id;
         self.next_id += 1;
         id
+    }
+
+    /// The items in paint order, with each run of cells that tiles a grid
+    /// written as one table.
+    fn items(&mut self, items: &[Item]) -> Result<()> {
+        let mut index = 0;
+        while index < items.len() {
+            if let Some(grid) = table::find(&items[index..]) {
+                self.table(&grid);
+                index += grid.items;
+            } else {
+                self.item(&items[index])?;
+                index += 1;
+            }
+        }
+        Ok(())
     }
 
     fn item(&mut self, item: &Item) -> Result<()> {
@@ -361,12 +376,192 @@ impl Slide<'_, '_> {
         Ok(())
     }
 
+    /// A run of cells that tiles a grid, as one native table: its cells keep
+    /// their fill, outline and text, and merged cells their span.
+    fn table(&mut self, grid: &Grid) {
+        let id = self.id();
+        let name = Self::name(None, "Table", id);
+        let placement = self.placement;
+        let columns = grid
+            .columns
+            .iter()
+            .map(|x| placement.x(*x))
+            .collect::<Vec<_>>();
+        let rows = grid
+            .rows
+            .iter()
+            .map(|y| placement.y(*y))
+            .collect::<Vec<_>>();
+        let (width, height) = (columns.len() - 1, rows.len() - 1);
+        let x = columns[0];
+        let y = rows[0];
+        let cx = (columns[width] - x).max(1);
+        let cy = (rows[height] - y).max(1);
+        let grid_columns = columns
+            .windows(2)
+            .map(|pair| format!(r#"<a:gridCol w="{}"/>"#, (pair[1] - pair[0]).max(1)))
+            .collect::<String>();
+        let mut owners = vec![0; width * height];
+        for (index, cell) in grid.cells.iter().enumerate() {
+            for row in cell.row..cell.row + cell.rows {
+                for column in cell.column..cell.column + cell.columns {
+                    owners[row * width + column] = index;
+                }
+            }
+        }
+        // An empty cell still holds one paragraph; at the size of the
+        // table's text, and no taller than its row, it does not grow the row.
+        let text_size = grid
+            .cells
+            .iter()
+            .flat_map(|cell| cell.lines.iter().map(|line| line.max_size()))
+            .fold(f64::INFINITY, f64::min);
+        let text_size = if text_size.is_finite() {
+            text_size
+        } else {
+            10.0
+        };
+        let mut body = String::new();
+        for row in 0..height {
+            let row_height = (rows[row + 1] - rows[row]).max(1);
+            let row_points = grid.rows[row + 1] - grid.rows[row];
+            let empty_size = text_size.min(row_points / LINE_HEIGHT);
+            body.push_str(&format!(r#"<a:tr h="{row_height}">"#));
+            for column in 0..width {
+                let cell = &grid.cells[owners[row * width + column]];
+                if cell.row == row && cell.column == column {
+                    body.push_str(&self.table_cell(cell, empty_size));
+                } else {
+                    let horizontal = if column > cell.column {
+                        r#" hMerge="1""#
+                    } else {
+                        ""
+                    };
+                    let vertical = if row > cell.row { r#" vMerge="1""# } else { "" };
+                    body.push_str(&format!(
+                        r#"<a:tc{horizontal}{vertical}><a:txBody><a:bodyPr/><a:lstStyle/>{}</a:txBody><a:tcPr/></a:tc>"#,
+                        empty_paragraph(empty_size * placement.scale)
+                    ));
+                }
+            }
+            body.push_str("</a:tr>");
+        }
+        self.shapes.push_str(&format!(
+            r#"<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="{id}" name="{name}"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{cx}" cy="{cy}"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr/><a:tblGrid>{grid_columns}</a:tblGrid>{body}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>"#
+        ));
+        self.summary.tables += 1;
+        self.summary.cells += grid.cells.len();
+    }
+
+    /// One table cell: insets that put its first baseline and its text's
+    /// left or right edge where they were drawn, its lines as paragraphs, and
+    /// the rectangle's outline on all four sides.
+    fn table_cell(&self, cell: &GridCell, empty_size: f64) -> String {
+        let placement = self.placement;
+        let bounds = cell.shape.bounds;
+        let lines = &cell.lines;
+        let (mut left, mut right, mut top) = (0.0_f64, 0.0_f64, 0.0_f64);
+        let paragraphs = if lines.is_empty() {
+            empty_paragraph(empty_size * placement.scale)
+        } else {
+            let starts = lines
+                .iter()
+                .filter(|line| line.anchor == Anchor::Start)
+                .map(|line| line.origin.x - bounds.x0)
+                .fold(f64::INFINITY, f64::min);
+            let ends = lines
+                .iter()
+                .filter(|line| line.anchor == Anchor::End)
+                .map(|line| bounds.x1 - line.origin.x)
+                .fold(f64::INFINITY, f64::min);
+            match (starts.is_finite(), ends.is_finite()) {
+                (true, true) => (left, right) = (starts, ends),
+                (true, false) => (left, right) = (starts, starts),
+                (false, true) => (left, right) = (ends, ends),
+                (false, false) => {
+                    // Centred text only: shift the box its centre is in.
+                    let offset = lines[0].origin.x - (bounds.x0 + bounds.x1) / 2.0;
+                    (left, right) = (offset.max(0.0) * 2.0, (-offset).max(0.0) * 2.0);
+                }
+            }
+            left = left.max(0.0);
+            right = right.max(0.0);
+            let first = lines[0];
+            let first_size = first.max_size();
+            let pitch = if lines.len() > 1 {
+                (lines[lines.len() - 1].origin.y - first.origin.y) / (lines.len() - 1) as f64
+            } else {
+                first_size * LINE_HEIGHT
+            };
+            let above = if lines.len() > 1 {
+                pitch - first_size * (LINE_HEIGHT - BASELINE_OFFSET)
+            } else {
+                first_size * BASELINE_OFFSET
+            };
+            top = (first.origin.y - bounds.y0 - above).max(0.0);
+            let spacing = if lines.len() > 1 {
+                format!(
+                    r#"<a:lnSpc><a:spcPts val="{}"/></a:lnSpc>"#,
+                    (pitch * placement.scale * 100.0)
+                        .round()
+                        .clamp(0.0, 158_400.0) as i64
+                )
+            } else {
+                String::new()
+            };
+            lines
+                .iter()
+                .map(|line| {
+                    let alignment = match line.anchor {
+                        Anchor::Start => "l",
+                        Anchor::Middle => "ctr",
+                        Anchor::End => "r",
+                    };
+                    let runs = line
+                        .runs
+                        .iter()
+                        .map(|run| drawingml::text_run(run, placement.scale))
+                        .collect::<String>();
+                    format!(
+                        r#"<a:p><a:pPr algn="{alignment}">{spacing}<a:spcBef><a:spcPts val="0"/></a:spcBef><a:spcAft><a:spcPts val="0"/></a:spcAft><a:buNone/></a:pPr>{runs}</a:p>"#
+                    )
+                })
+                .collect::<String>()
+        };
+        let spans = format!(
+            "{}{}",
+            if cell.columns > 1 {
+                format!(r#" gridSpan="{}""#, cell.columns)
+            } else {
+                String::new()
+            },
+            if cell.rows > 1 {
+                format!(r#" rowSpan="{}""#, cell.rows)
+            } else {
+                String::new()
+            },
+        );
+        let line = drawingml::line(cell.shape.stroke.as_ref(), &placement);
+        let borders = ["lnL", "lnR", "lnT", "lnB"]
+            .iter()
+            .map(|tag| {
+                line.replacen("<a:ln", &format!("<a:{tag}"), 1)
+                    .replace("</a:ln>", &format!("</a:{tag}>"))
+            })
+            .collect::<String>();
+        format!(
+            r#"<a:tc{spans}><a:txBody><a:bodyPr/><a:lstStyle/>{paragraphs}</a:txBody><a:tcPr marL="{}" marR="{}" marT="{}" marB="0" anchor="t">{borders}{}</a:tcPr></a:tc>"#,
+            placement.length(left),
+            placement.length(right),
+            placement.length(top),
+            drawingml::fill(cell.shape.fill.as_ref()),
+        )
+    }
+
     fn group(&mut self, group: &Group) -> Result<()> {
         let id = self.id();
         let start = self.shapes.len();
-        for child in &group.children {
-            self.item(child)?;
-        }
+        self.items(&group.children)?;
         if self.shapes.len() == start {
             return Ok(());
         }
@@ -387,6 +582,14 @@ impl Slide<'_, '_> {
         self.summary.groups += 1;
         Ok(())
     }
+}
+
+/// The paragraph of an empty table cell, at `size` points.
+fn empty_paragraph(size: f64) -> String {
+    format!(
+        r#"<a:p><a:endParaRPr lang="en-US" sz="{}" dirty="0"/></a:p>"#,
+        (size * 100.0).round().clamp(100.0, 400_000.0) as i64
+    )
 }
 
 /// The distance between successive baselines, or one line's height.

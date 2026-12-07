@@ -3704,6 +3704,60 @@ fn converts_pptx_native_table_cells_text_and_merges() {
     assert!(svg.contains("flood-color=\"#00AAFF\" flood-opacity=\"0.3\""));
 }
 
+/// DrawingML puts a cell's spans and merges on `a:tc` and its insets and
+/// anchor on `a:tcPr`, as attributes in EMU; a cell's own border is in
+/// `a:lnL`. The reader read only element forms, drew every border dark at
+/// 0.75 pt, and laid text out as if no font were smaller than 10 pt.
+#[test]
+fn reads_pptx_table_spans_insets_and_borders_from_their_drawingml_attributes() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("attributes.pptx");
+    let output = temporary.path().join("out");
+    let cell = |attributes: &str, text: &str, border: &str| {
+        format!(
+            r#"<a:tc{attributes}><a:txBody><a:bodyPr/><a:p><a:r><a:rPr sz="700"/><a:t>{text}</a:t></a:r></a:p></a:txBody><a:tcPr marL="25400" marR="25400" marT="12700" marB="0" anchor="t">{border}<a:noFill/></a:tcPr></a:tc>"#
+        )
+    };
+    let grey = r#"<a:lnL w="6350"><a:solidFill><a:srgbClr val="808080"/></a:solidFill></a:lnL>"#;
+    let none = r#"<a:lnL><a:noFill/></a:lnL>"#;
+    let slide = format!(
+        r#"<p:sld xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree><p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="1" name="Spec"/></p:nvGraphicFramePr><p:xfrm><a:off x="0" y="0"/><a:ext cx="2540000" cy="254000"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr/><a:tblGrid><a:gridCol w="1270000"/><a:gridCol w="1270000"/></a:tblGrid><a:tr h="127000">{}{}</a:tr><a:tr h="127000">{}{}</a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame></p:spTree></p:cSld></p:sld>"#,
+        cell(r#" gridSpan="2""#, "Spanning", grey),
+        cell(r#" hMerge="1""#, "", grey),
+        cell("", "Left", none),
+        cell("", "Right", grey),
+    );
+    make_zip(
+        &input,
+        &[
+            (
+                "ppt/presentation.xml",
+                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="2540000" cy="254000"/></p:presentation>"#,
+            ),
+            (
+                "ppt/_rels/presentation.xml.rels",
+                r#"<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/></Relationships>"#,
+            ),
+            ("ppt/slides/slide1.xml", &slide),
+        ],
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert_eq!(svg.matches("data-content-kind=\"table-cell\"").count(), 3);
+    // The spanning cell is the width of both columns; rows stay 10 pt high.
+    assert!(svg.contains("d=\"M 0 0 H 200 V 10 H 0 Z\""), "{svg}");
+    assert!(svg.contains("d=\"M 0 10 H 100 V 20 H 0 Z\""), "{svg}");
+    // Text starts at the cell's own insets: 2 pt in, 1 pt + 7 pt down.
+    assert!(svg.contains(r#"x="2" y="8""#), "{svg}");
+    assert!(svg.contains(r#"x="2" y="18""#), "{svg}");
+    // Borders are the cells' own: grey and thin, or none.
+    assert_eq!(svg.matches(r##"stroke="#808080""##).count(), 2, "{svg}");
+    assert!(svg.contains(r#"stroke-width="0.5""#));
+    assert!(!svg.contains("#1F2937"));
+}
+
 #[test]
 fn recovers_pptx_zero_height_table_rows_from_frame_extent() {
     let temporary = TempDir::new().unwrap();

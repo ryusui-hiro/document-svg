@@ -280,6 +280,14 @@ fn pptx_into_docx_stays_close_to_the_original() {
 }
 
 #[test]
+fn docx_into_pptx_stays_close_to_the_original() {
+    // Measured: 1.33 and 1.44. The Word tables come back as native PowerPoint
+    // tables; their text sits 0.7 pt lower than Word draws it, because a cell
+    // cannot inset its text above the top of its first line.
+    assert_round_trip_to("sample.docx", "pptx", 1.75, 2.0);
+}
+
+#[test]
 fn drawio_into_docx_stays_close_to_the_original() {
     // Measured: 0.03, 0.01 and 0.00.
     assert_round_trip_to("sample.drawio", "docx", 0.5, 1.0);
