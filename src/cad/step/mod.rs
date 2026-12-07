@@ -197,9 +197,15 @@ pub(crate) fn convert<R: Read>(
     let mut segments: Vec<(Point3D, Point3D)> = Vec::new();
     let mut referenced_curves: std::collections::HashSet<u64> = std::collections::HashSet::new();
 
+    // Visit entities in their file order (by #id), not hash order: the order
+    // decides the order of the drawn edges and which points the fallback
+    // connects, and the same file must render to the same SVG every time.
+    let mut ordered: Vec<(u64, &StepEntity)> = entities.iter().map(|(id, e)| (*id, e)).collect();
+    ordered.sort_unstable_by_key(|(id, _)| *id);
+
     // A curve drawn as part of something else (an edge, a trimmed curve's
     // basis, a composite curve's segment) must not be drawn again on its own.
-    for entity in entities.values() {
+    for (_, entity) in &ordered {
         match entity {
             StepEntity::EdgeCurve { curve_id, .. }
             | StepEntity::CompositeCurveSegment { curve_id } => {
@@ -215,7 +221,7 @@ pub(crate) fn convert<R: Read>(
         }
     }
 
-    for entity in entities.values() {
+    for (_, entity) in &ordered {
         if let StepEntity::EdgeCurve {
             start_v,
             end_v,
@@ -230,8 +236,8 @@ pub(crate) fn convert<R: Read>(
 
     // Include standalone curves (not referenced by any edge, trimmed curve
     // or composite curve) if any exist.
-    for (id, entity) in &entities {
-        if referenced_curves.contains(id) {
+    for &(id, entity) in &ordered {
+        if referenced_curves.contains(&id) {
             continue;
         }
         if matches!(
@@ -243,14 +249,14 @@ pub(crate) fn convert<R: Read>(
                 | StepEntity::TrimmedCurve { .. }
                 | StepEntity::CompositeCurve(_)
         ) {
-            push_curve_segments(*id, None, None, &entities, &mut segments, 0);
+            push_curve_segments(id, None, None, &entities, &mut segments, 0);
         }
     }
 
     // Fallback: If no EDGE_CURVE was present, attempt connecting cartesian points
     if segments.is_empty() {
         let mut pts: Vec<Point3D> = Vec::new();
-        for entity in entities.values() {
+        for (_, entity) in &ordered {
             if let StepEntity::CartesianPoint(p) = entity {
                 pts.push(*p);
             }
@@ -1476,6 +1482,16 @@ END-ISO-10303-21;
             assert_eq!(nodes.len(), 12);
         } else {
             panic!("expected wireframe group");
+        }
+        // Every conversion builds a fresh, differently seeded entity map; the
+        // edges must still come out in the same order each time.
+        for _ in 0..8 {
+            let mut again = DummySink(Vec::new());
+            convert(Cursor::new(step_content), &options, &mut again).expect("convert step");
+            assert_eq!(
+                format!("{:?}", again.0[0].nodes),
+                format!("{:?}", page.nodes)
+            );
         }
     }
 

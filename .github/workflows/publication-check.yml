@@ -19,7 +19,10 @@ jobs:
       - run: python3 scripts/check-publication.py
         env:
           PUBLICATION_DENY_TERMS: ${{ vars.PUBLICATION_DENY_TERMS }}
-      - run: python3 scripts/check-action-pins.py
+      - name: Check action pins, including the actions they call
+        run: python3 scripts/check-action-pins.py
+        env:
+          GH_TOKEN: ${{ github.token }}
   quality:
     runs-on: ubuntu-latest
     timeout-minutes: 25
