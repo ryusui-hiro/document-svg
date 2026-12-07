@@ -89,7 +89,19 @@ let report = svg_to_document("out/report", "report-review.pptx", &ReverseOptions
 println!("{} pages as {}", report.page_count, report.output_format);
 ```
 
-The output extension chooses the format, as with `docsvg reverse`.
+The output extension chooses the format, as with `docsvg reverse`. Set `editable` to rebuild PPTX, DOCX, XLSX or draw.io output as editable objects ([what that covers](cli.md#reverse-editable)):
+
+```rust
+use document_svg::{svg_to_document, ReverseOptions};
+
+let options = ReverseOptions { editable: true, ..ReverseOptions::default() };
+let report = svg_to_document("out/report", "report-editable.docx", &options)?;
+if let Some(summary) = &report.editable {
+    println!("{} paragraphs, {} kept as pictures", summary.paragraphs, summary.element_pictures);
+}
+```
+
+As with `ConvertOptions`, build `ReverseOptions` with `..ReverseOptions::default()` so later fields keep their defaults.
 
 ## Tidy an SVG {#transform}
 

@@ -47,6 +47,22 @@ export interface ConvertOptions {
   stencilPaths?: Array<string>
 }
 
+/** What editable reconstruction rebuilt, and what stayed a picture. */
+export interface EditableSummary {
+  pagesRebuilt: number
+  pagesKeptAsPictures: number
+  shapes: number
+  connectors: number
+  textBoxes: number
+  paragraphs: number
+  cells: number
+  images: number
+  groups: number
+  elementPictures: number
+  pictureReasons: Record<string, number>
+  approximations: Record<string, number>
+}
+
 export interface PageReport {
   number: number
   svg: string
@@ -134,6 +150,12 @@ export declare function reverse(inputPath: string, outputPath: string, options?:
 export interface ReverseOptions {
   maxInputBytes?: number
   maxPages?: number
+  /**
+   * Rebuild PPTX, DOCX, XLSX or draw.io output as editable shapes, text,
+   * paragraphs and cells instead of one picture per page (default false).
+   * What could not be rebuilt stays a picture and is listed in the report.
+   */
+  editable?: boolean
 }
 
 export interface ReverseReport {
@@ -145,6 +167,8 @@ export interface ReverseReport {
   pageCount: number
   inputBytes: number
   warnings: Array<string>
+  /** Present when `editable` was set: what was rebuilt and what stayed a picture. */
+  editable?: EditableSummary
 }
 
 /** Transform and optimize an SVG string (minify, monochrome, responsive scaling, precision rounding, and metadata stripping). */

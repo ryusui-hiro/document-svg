@@ -53,7 +53,7 @@
 <p>使用 <code>--embed-drawio-source</code> 时，每个 SVG 都带有其所在页面的图表副本。该 SVG 仍然像普通图像一样显示，而 draw.io（或 <code>docsvg reverse</code>）可以再次把它打开为可编辑的形状：</p>
 <div class="code-block"><span class="lang-tag">bash</span><pre><code>docsvg samples/source/sample.drawio --output out/flow --embed-drawio-source
 docsvg reverse out/flow --output flow-again.drawio</code></pre></div>
-<p><code>reverse</code> 会报告它做了什么，例如 <code>3 page(s) were restored from the diagram source the SVG carries; they are editable shapes again</code>。没有嵌入源数据的 SVG 则会变成图表中的一张图片，报告也会说明这一点。</p>
+<p><code>reverse</code> 会报告它做了什么，例如 <code>3 page(s) were restored from the diagram source the SVG carries; they are editable shapes again</code>。没有嵌入源数据的 SVG 则会变成图表中的一张图片，报告也会说明这一点。加上 <code>--editable</code> 后，这样的页面会根据所画内容重建为 draw.io 形状、标签和连接线；原来的形状类型和样式无从得知，因此之后需要整理（<a href="guide-cli.html#reverse-editable">详情</a>）。</p>
 <p>当图表以 SVG 形式保存在 Git 仓库或 wiki 中时，这很有用：每个人都能看到图像，需要修改的人则在 draw.io 中打开同一个文件。</p>
 <h2 id="bpmn">BPMN</h2>
 <p>BPMN 文件根据其图表交换（BPMN DI）部分绘制：每个形状和路径点都放在建模工具放置的位置。没有 DI 坐标的文件会被拒绝，因为没有可绘制的布局。</p>

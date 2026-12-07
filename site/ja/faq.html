@@ -51,7 +51,7 @@
 <h2 id="safe-to-show">SVG を自分の Web サイトに表示しても安全ですか？</h2>
 <p><code>&lt;img src=&quot;page-0001.svg&quot;&gt;</code> か、CSS の背景として表示してください。この形なら、ブラウザは SVG の中のスクリプトを実行せず、外から何も取得しません。docsvg は出力にスクリプトや外部リンクを書きませんが、他人がアップロードしたファイルから作った SVG をインラインで埋め込むのは、それでも避けたほうが安全です。<a href="guide-web.html#safety">他人から届いたファイルを扱うときの安全対策</a>を見てください。</p>
 <h2 id="edit-back">SVG を編集して元のフォーマットに戻せますか？</h2>
-<p>一部はできます。<code>docsvg reverse</code> は SVG のページを PowerPoint、Word、Excel、PDF などのフォーマットにまとめます。ただし Office のページは画像として戻り、編集できるテキストやセルにはなりません。<code>--embed-drawio-source</code> を付けて作った draw.io の図は、編集できる図形として戻ります。CAD、加工、3D のフォーマットには SVG の図形が渡されます。<a href="concepts.html#reverse">reverse で書き戻す</a>を見てください。</p>
+<p>一部はできます。<code>docsvg reverse</code> は SVG のページを PowerPoint、Word、Excel、PDF などのフォーマットにまとめます。既定では Office のページは画像として戻り、編集できるテキストやセルにはなりません。<code>--editable</code> を付けると、描かれた絵から図形、テキストボックス、段落、セルとして組み立て直します。見た目はページに近くなりますが元のファイルそのものではなく、スタイル、レイアウト、数式は戻りません。<code>--embed-drawio-source</code> を付けて作った draw.io の図は、編集できる図形として戻ります。CAD、加工、3D のフォーマットには SVG の図形が渡されます。<a href="concepts.html#reverse">reverse で書き戻す</a>を見てください。</p>
 <h2 id="fidelity">変換はどこまで忠実ですか？</h2>
 <p>各フォーマットには評価があります。評価 A のフォーマットは、ファイル自体のベクターの内容から描画します。評価 B のフォーマット（ラスター画像や科学データのグリッドなど）は、トレースするか描画し直します。評価 C のフォーマットは、古い <code>.doc</code> のテキストのように、ファイルに書かれた内容から組み立て直します。すべてのフォーマットの評価は<a href="formats.html">フォーマットの一覧</a>に載っています。評価の意味は<a href="concepts.html#tiers">結果はどこまで忠実か</a>で説明しています。</p>
 <h2 id="warnings">確認が必要という印が付くページがあるのはなぜですか？</h2>

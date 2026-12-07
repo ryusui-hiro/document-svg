@@ -54,7 +54,8 @@
 <h2 id="text">文本保持为文本</h2>
 <p>文本以 SVG <code>&lt;text&gt;</code> 写出，因此可以被选中、搜索，也可以被屏幕阅读器和语言模型读取。有两个例外：<code>--outline-embedded-pdf-text</code> 为了外观精确而把 PDF 嵌入字体绘制为形状；描摹得到的图像完全不含文本。</p>
 <h2 id="reverse">用 reverse 写回</h2>
-<p><code>reverse</code> 把 SVG 页面打包为另一种格式。它不会重建原应用程序的结构：页面会变成幻灯片或文档中的一张矢量图片，而不是可编辑的段落、单元格或幻灯片版式。例外是 draw.io（用 <code>--embed-drawio-source</code> 生成的 SVG 会恢复为可编辑的形状），以及 CAD、CAM 和 3D 格式，它们会以线条和形状的形式接收 SVG 的几何图形。</p>
+<p><code>reverse</code> 把 SVG 页面打包为另一种格式。它不会重建原应用程序的结构：默认情况下，页面会变成幻灯片或文档中的一张矢量图片，而不是可编辑的段落、单元格或幻灯片版式。例外是 draw.io（用 <code>--embed-drawio-source</code> 生成的 SVG 会恢复为可编辑的形状），以及 CAD、CAM 和 3D 格式，它们会以线条和形状的形式接收 SVG 的几何图形。</p>
+<p>加上 <code>--editable</code> 后，PowerPoint、Word、Excel 和 draw.io 输出会根据页面所画的内容重建为可编辑的形状、文本框、段落、单元格和连接线。这仍然是对所画内容的读取，而不是对原文件的读取，因此样式、版式和公式不会恢复，位置和字体是近似的，无法重建的内容保留为图片并在报告中列出。参见<a href="guide-cli.html#reverse-editable">可编辑的形状和文字</a>。</p>
 <h2 id="safety">安全模型</h2>
 <ul class="bullets"><li><b>仅在本地。</b> 没有网络访问、没有遥测、不检查更新。</li><li><b>惰性输入。</b> 宏、脚本、外部关系、远程图像和 DTD 从不被执行、获取或展开。</li><li><b>有限的工作量。</b> 每个读取器都在输入大小、解压后大小、页数和 XML 解析步数的上限下运行，因此恶意文件会快速失败，而不会耗尽内存。</li><li><b>不覆盖文件。</b> 输出文件夹必须是新的或空的。</li><li><b>干净的输出。</b> SVG 不含脚本、事件处理器或外部引用。尽管如此，来自他人的 SVG 仍应通过 <code>&lt;img&gt;</code> 显示，如<a href="guide-web.html#safety">在网页中显示页面</a>中所述。</li></ul>
 <p>document-svg 无法保证的内容，以及如何报告漏洞：<a href="safety.html">安全与上限</a>。</p><nav class="guide-pager" aria-label="上一页 / 下一页"><a class="pager-prev plain" href="guide-cad.html"><span>上一页</span><b>CAD、PCB 与 3D</b></a><a class="pager-next plain" href="reports.html"><span>下一页</span><b>阅读转换报告</b></a></nav><p class="guide-edit"><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/guide/zh/concepts.md" rel="noopener">在 GitHub 上编辑此页</a></p></article></main>

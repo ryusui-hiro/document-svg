@@ -71,7 +71,7 @@ out/
 | 数据 | `.csv`、`.md`、`.html`、`.tex`、图表 JSON |
 | 图像与代码 | `.png`、`.jpg`、`.webp`、`.gif`、`.bmp`、React、Vue、Svelte、data URI |
 
-Office 文件中的每一页都是一张矢量图片；原来的文本框、表格和公式不会被重建。用 `--embed-drawio-source` 转换的 draw.io 图表会恢复为可编辑的形状。
+Office 文件中的每一页都是一张矢量图片；原来的文本框、表格和公式不会被重建。用 `--embed-drawio-source` 转换的 draw.io 图表会恢复为可编辑的形状。`--editable` 会根据所画内容把 PowerPoint、Word、Excel 和 draw.io 输出重建为形状、文字、段落、单元格和连接线，并列出保留为图片的内容（[详情](cli.md#reverse-editable)）。
 
 ## 整理 SVG {#transform}
 

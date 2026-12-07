@@ -77,6 +77,7 @@
 - `ESRI ASCII Grid values use a deterministic continuous color ramp; data classification breaks and color tables are not read`
 - `8 NODATA_VALUE cells were rendered transparent`
 - `SVG pages are embedded as vector images; original document semantics are not reconstructed`（来自 `reverse`）
+- `3 element(s) stayed pictures and are not editable: element with a filter (2), text along a path (1)`（来自 `reverse --editable`，其报告中还有包含这些数量的 `editable` 项）
 
 警告是写给人看的。措辞可能随版本变化，因此不要按文本匹配。用数量来决定怎么处理，再把这些句子展示给审阅结果的人。
 

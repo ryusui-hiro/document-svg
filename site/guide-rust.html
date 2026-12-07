@@ -87,7 +87,15 @@ fn pages_of(name: &amp;str, bytes: &amp;[u8]) -&gt; document_svg::Result&lt;Vec&
 
 let report = svg_to_document(&quot;out/report&quot;, &quot;report-review.pptx&quot;, &amp;ReverseOptions::default())?;
 println!(&quot;{} pages as {}&quot;, report.page_count, report.output_format);</code></pre></div>
-<p>The output extension chooses the format, as with <code>docsvg reverse</code>.</p>
+<p>The output extension chooses the format, as with <code>docsvg reverse</code>. Set <code>editable</code> to rebuild PPTX, DOCX, XLSX or draw.io output as editable objects (<a href="guide-cli.html#reverse-editable">what that covers</a>):</p>
+<div class="code-block"><span class="lang-tag">rust</span><pre><code>use document_svg::{svg_to_document, ReverseOptions};
+
+let options = ReverseOptions { editable: true, ..ReverseOptions::default() };
+let report = svg_to_document(&quot;out/report&quot;, &quot;report-editable.docx&quot;, &amp;options)?;
+if let Some(summary) = &amp;report.editable {
+    println!(&quot;{} paragraphs, {} kept as pictures&quot;, summary.paragraphs, summary.element_pictures);
+}</code></pre></div>
+<p>As with <code>ConvertOptions</code>, build <code>ReverseOptions</code> with <code>..ReverseOptions::default()</code> so later fields keep their defaults.</p>
 <h2 id="transform">Tidy an SVG</h2>
 <div class="code-block"><span class="lang-tag">rust</span><pre><code>use document_svg::{transform_svg, TransformOptions};
 

@@ -91,8 +91,26 @@ docsvg reverse page-0001.svg --output page.png
 ```
 
 - 对于 PowerPoint、Word、Excel、PDF、draw.io 和 HTML，一个包含页面的文件夹会变成一个多页文件。PNG、WebP、DXF、STL、代码以及大多数其他格式只接受一个 SVG。
-- 在 Office 输出中，每个页面是一张矢量图片。原来的幻灯片版式、段落和单元格公式不会重建。你可以在图片上绘制、调整其大小，并在其周围添加文字。
-- 用 `--embed-drawio-source` 生成的 SVG，经 `reverse … .drawio` 后会恢复为可编辑的形状；其他 SVG 会变成图表中的一张图片。
+- 在 Office 输出中，默认每个页面是一张矢量图片。原来的幻灯片版式、段落和单元格公式不会重建。你可以在图片上绘制、调整其大小，并在其周围添加文字。
+- 用 `--embed-drawio-source` 生成的 SVG，经 `reverse … .drawio` 后会恢复为可编辑的形状；其他 SVG 会变成图表中的一张图片，除非加上 `--editable`。
+
+### 用可编辑的形状和文字代替图片 {#reverse-editable}
+
+加上 `--editable` 后，PowerPoint、Word、Excel 和 draw.io 输出会根据 SVG 所画的内容重建：
+
+```bash
+docsvg reverse out/slides --output slides-editable.pptx --editable
+docsvg reverse out/flow --output flow.drawio --editable --json
+```
+
+| 输出 | 变为可编辑的内容 | 保留为图片的内容 |
+|---|---|---|
+| `.pptx` | 矩形、椭圆、线条和轮廓成为形状（含填充、渐变、虚线和箭头），文字成为文本框，嵌入的 PNG、JPEG、GIF 成为图片，组成为组 | 使用滤镜、蒙版、混合模式、图案、非矩形裁剪、嵌套 `<svg>` 或路径文字的元素，各自成为一张小图片 |
+| `.docx` | 水平的文字按阅读顺序成为段落（含字体、字号、颜色和行距）；嵌入图片固定在原来绘制的位置 | 线条、填充和其他矢量图形，作为每页文字后面的一张图片；旋转的文字也留在这张图片中 |
+| `.xlsx` | docsvg 从 `.xlsx` 绘制的工作表的单元格：值（数字带数字格式）、字体、填充、边框、合并单元格、列宽和行高，按工作表合并为一张工作表 | 其他页面成为图片工作表；工作表上的图形成为覆盖在单元格上的图片 |
+| `.drawio` | 矩形、圆角矩形和椭圆成为 draw.io 形状，其他轮廓成为用内联模具绘制的形状，居中的文字成为其下方形状的标签，线条和曲线成为连接到所接触形状的连接线 | 图像和不支持的元素成为图像单元格。带有图表源数据的页面与不加 `--editable` 时一样从源数据恢复 |
+
+这是对所画内容的读取，而不是对原文件的读取。位置、字体和换行是近似的，原应用的样式、版式、表格、图表和公式不会恢复。警告和 `--json` 报告中的 `editable` 会统计重建的数量，并列出每个保留为图片的元素及其原因。对其他输出格式使用 `--editable` 会报错。
 
 ## 整理、缩小和压缩 SVG {#transform}
 

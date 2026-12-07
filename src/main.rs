@@ -108,6 +108,12 @@ struct ReverseCli {
     #[arg(long, default_value_t = 10_000)]
     max_pages: usize,
 
+    /// Rebuild PPTX, DOCX, XLSX or draw.io output as editable shapes, text,
+    /// paragraphs and cells instead of one picture per page. Elements that
+    /// cannot be rebuilt stay pictures, and the report lists them.
+    #[arg(long)]
+    editable: bool,
+
     /// Write the complete reverse report as JSON to standard output.
     #[arg(long)]
     json: bool,
@@ -310,6 +316,7 @@ fn reverse(cli: ReverseCli) -> anyhow::Result<()> {
     let options = ReverseOptions {
         max_input_bytes: cli.max_input_mib.saturating_mul(1024 * 1024),
         max_pages: cli.max_pages,
+        editable: cli.editable,
     };
     let report = svg_to_document(&cli.input, &cli.output, &options).with_context(|| {
         format!(

@@ -1,0 +1,1213 @@
+//! Editable XLSX: worksheet pages this converter drew from a workbook become
+//! cells again; any other page stays a picture on a sheet of its own.
+//!
+//! A worksheet page records which cell every value came from (`cell-text-…`
+//! with `data-source-id="Sheet!B4"`), with its fill, borders, font and the
+//! column and row grid. That is enough to put each value back in its cell
+//! with its look. What the drawing never held — formulas, number formats,
+//! data validation, charts as charts — cannot come back: numbers are read
+//! from the text as displayed, and anything else on the page is kept as a
+//! picture over the cells.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::io::{Seek, Write};
+use std::ops::Range;
+use std::str::FromStr;
+
+use resvg::usvg::{self, roxmltree};
+
+use super::scene::{
+    Rgba, Segment, escape_attribute, escape_text, parse_color, path_segments, url_reference,
+};
+use super::{
+    EMU_PER_POINT, EditableSummary, Package, SvgPage, points_to_emu,
+    property_content_type_overrides, render_svg_fallback, root_relationships,
+    write_common_properties,
+};
+use crate::error::Result;
+
+/// Excel's default row height in points and column width in characters.
+const DEFAULT_ROW_HEIGHT: f64 = 15.0;
+
+pub(super) fn write_editable<W: Write + Seek>(
+    package: &mut Package<W>,
+    pages: &[SvgPage],
+    render: &usvg::Options<'_>,
+    summary: &mut EditableSummary,
+) -> Result<()> {
+    let mut sheets: Vec<Sheet> = Vec::new();
+    let mut by_name = HashMap::<String, usize>::new();
+    for (index, page) in pages.iter().enumerate() {
+        match read_worksheet_page(&page.bytes, render)? {
+            Some(worksheet) => {
+                summary.pages_rebuilt += 1;
+                let key = worksheet.name.to_lowercase();
+                let sheet_index = *by_name.entry(key).or_insert_with(|| {
+                    sheets.push(Sheet::cells(worksheet.name.clone()));
+                    sheets.len() - 1
+                });
+                sheets[sheet_index].merge(worksheet, summary);
+            }
+            None => {
+                summary.pages_kept_as_pictures += 1;
+                *summary
+                    .picture_reasons
+                    .entry("page that is not a worksheet this converter drew".into())
+                    .or_default() += 1;
+                sheets.push(Sheet::picture(index, page));
+            }
+        }
+    }
+    write_workbook(package, pages, &sheets, render)
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Font {
+    family: String,
+    size: f64,
+    bold: bool,
+    italic: bool,
+    underline: bool,
+    strike: bool,
+    color: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct BorderSide {
+    style: &'static str,
+    color: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+struct CellStyle {
+    font: Option<Font>,
+    fill: Option<String>,
+    borders: [Option<BorderSide>; 4],
+    horizontal: Option<&'static str>,
+    wrap: bool,
+    number_format: Option<String>,
+}
+
+#[derive(Clone, Debug, Default)]
+struct Cell {
+    value: Option<CellValue>,
+    style: CellStyle,
+}
+
+#[derive(Clone, Debug)]
+enum CellValue {
+    Number(f64),
+    Text(String),
+}
+
+/// What one worksheet page holds.
+struct WorksheetPage {
+    name: String,
+    cells: BTreeMap<(u32, u32), Cell>,
+    column_widths: BTreeMap<u32, f64>,
+    row_heights: BTreeMap<u32, f64>,
+    merges: BTreeSet<(u32, u32, u32, u32)>,
+    overlay: Option<Overlay>,
+}
+
+/// Page content that is not part of the cell grid, as a picture positioned
+/// relative to cell A1 of the region.
+struct Overlay {
+    svg: Vec<u8>,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+enum SheetKind {
+    Cells {
+        cells: BTreeMap<(u32, u32), Cell>,
+        column_widths: BTreeMap<u32, f64>,
+        row_heights: BTreeMap<u32, f64>,
+        merges: BTreeSet<(u32, u32, u32, u32)>,
+        overlays: Vec<Overlay>,
+    },
+    Picture(usize),
+}
+
+struct Sheet {
+    name: String,
+    kind: SheetKind,
+}
+
+impl Sheet {
+    fn cells(name: String) -> Self {
+        Self {
+            name,
+            kind: SheetKind::Cells {
+                cells: BTreeMap::new(),
+                column_widths: BTreeMap::new(),
+                row_heights: BTreeMap::new(),
+                merges: BTreeSet::new(),
+                overlays: Vec::new(),
+            },
+        }
+    }
+
+    fn picture(index: usize, _page: &SvgPage) -> Self {
+        Self {
+            name: format!("Page {}", index + 1),
+            kind: SheetKind::Picture(index),
+        }
+    }
+
+    /// Add a page of this sheet. A cell already read from an earlier page,
+    /// such as a heading row repeated on every printed page, keeps its first
+    /// reading.
+    fn merge(&mut self, page: WorksheetPage, summary: &mut EditableSummary) {
+        let SheetKind::Cells {
+            cells,
+            column_widths,
+            row_heights,
+            merges,
+            overlays,
+        } = &mut self.kind
+        else {
+            return;
+        };
+        for (address, cell) in page.cells {
+            if cells.contains_key(&address) {
+                continue;
+            }
+            if cell.value.is_some() {
+                summary.cells += 1;
+            }
+            cells.insert(address, cell);
+        }
+        for (column, width) in page.column_widths {
+            column_widths.entry(column).or_insert(width);
+        }
+        for (row, height) in page.row_heights {
+            row_heights.entry(row).or_insert(height);
+        }
+        merges.extend(page.merges);
+        if let Some(overlay) = page.overlay {
+            summary.element_pictures += 1;
+            *summary
+                .picture_reasons
+                .entry("worksheet content outside the cells, such as charts or images".into())
+                .or_default() += 1;
+            overlays.push(overlay);
+        }
+    }
+}
+
+const CELL_KINDS: &[&str] = &[
+    "cell",
+    "cell-text",
+    "cell-border",
+    "worksheet-region",
+    "worksheet-cell-region",
+];
+
+fn read_worksheet_page(bytes: &[u8], render: &usvg::Options<'_>) -> Result<Option<WorksheetPage>> {
+    let Ok(text) = std::str::from_utf8(bytes) else {
+        return Ok(None);
+    };
+    let Ok(document) = roxmltree::Document::parse_with_options(
+        text,
+        roxmltree::ParsingOptions {
+            allow_dtd: true,
+            nodes_limit: 4_000_000,
+            ..Default::default()
+        },
+    ) else {
+        return Ok(None);
+    };
+    let root = document.root_element();
+    if root.attribute("data-source-format") != Some("xlsx") {
+        return Ok(None);
+    }
+    let elements = document
+        .descendants()
+        .filter(roxmltree::Node::is_element)
+        .collect::<Vec<_>>();
+    let Some(region) = elements
+        .iter()
+        .find(|node| node.attribute("data-content-kind") == Some("worksheet-region"))
+    else {
+        return Ok(None);
+    };
+    let Some((name, range)) = region
+        .attribute("data-source-id")
+        .and_then(|value| value.rsplit_once('!'))
+    else {
+        return Ok(None);
+    };
+    let Some((_, start_column)) = range.split(':').next().and_then(parse_address) else {
+        return Ok(None);
+    };
+    let ids = elements
+        .iter()
+        .filter_map(|node| node.attribute("id").map(|id| (id, *node)))
+        .collect::<HashMap<_, _>>();
+    let mut page = WorksheetPage {
+        name: sheet_name(name),
+        cells: BTreeMap::new(),
+        column_widths: BTreeMap::new(),
+        row_heights: BTreeMap::new(),
+        merges: BTreeSet::new(),
+        overlay: None,
+    };
+    let mut cell_ranges = Vec::<Range<usize>>::new();
+    // The grid: vertical lines give the columns, horizontal ones the rows.
+    let mut column_edges = Vec::new();
+    let mut row_edges = Vec::new();
+    if let Some(grid) = elements.iter().find(|node| {
+        node.attribute("id")
+            .is_some_and(|id| id.starts_with("sheet-grid"))
+    }) {
+        cell_ranges.push(grid.range());
+        let (segments, _) = path_segments(grid.attribute("d").unwrap_or(""));
+        for pair in segments.windows(2) {
+            if let [Segment::Move(from), Segment::Line(to)] = pair {
+                if (from.x - to.x).abs() < 1e-6 {
+                    column_edges.push(from.x);
+                } else if (from.y - to.y).abs() < 1e-6 {
+                    row_edges.push(from.y);
+                }
+            }
+        }
+    }
+    sort_dedup(&mut column_edges);
+    sort_dedup(&mut row_edges);
+    for (offset, pair) in column_edges.windows(2).enumerate() {
+        page.column_widths
+            .insert(start_column + offset as u32, pair[1] - pair[0]);
+    }
+    // Rows are matched to grid bands by where their cells start, so empty
+    // rows between them still get their height.
+    let mut row_tops = BTreeMap::<i64, u32>::new();
+    let key = |value: f64| (value * 100.0).round() as i64;
+    let mut rectangles = Vec::new();
+    for node in &elements {
+        let Some(id) = node.attribute("id") else {
+            continue;
+        };
+        let inside_repeated = node.ancestors().any(|ancestor| {
+            ancestor.attribute("data-content-kind") == Some("worksheet-cell-region")
+        });
+        if let Some(rest) = id.strip_prefix("cell-fill-") {
+            cell_ranges.push(node.range());
+            let Some((row, column)) = parse_pair(rest) else {
+                continue;
+            };
+            let bounds = rectangle_of(node.attribute("d").unwrap_or(""));
+            if let (Some(bounds), false) = (bounds, inside_repeated) {
+                row_tops.insert(key(bounds.1), row);
+                rectangles.push((row, bounds.3 - bounds.1));
+            }
+            let fill = node
+                .attribute("fill")
+                .and_then(parse_color)
+                .filter(|color| color.a > 0.0)
+                .map(|color| color.hex());
+            page.cells.entry((row, column)).or_default().style.fill = fill;
+        } else if let Some(rest) = id.strip_prefix("cell-border-") {
+            cell_ranges.push(node.range());
+            let mut parts = rest.split('-');
+            let (Some(row), Some(column), Some(side)) = (
+                parts.next().and_then(|v| v.parse::<u32>().ok()),
+                parts.next().and_then(|v| v.parse::<u32>().ok()),
+                parts.next().and_then(|v| v.parse::<usize>().ok()),
+            ) else {
+                continue;
+            };
+            if side > 3 {
+                continue;
+            }
+            let color = node
+                .attribute("stroke")
+                .and_then(parse_color)
+                .unwrap_or(Rgba {
+                    r: 0,
+                    g: 0,
+                    b: 0,
+                    a: 1.0,
+                });
+            let width = node
+                .attribute("stroke-width")
+                .and_then(|value| value.parse::<f64>().ok())
+                .unwrap_or(1.0);
+            let dashed = node
+                .attribute("stroke-dasharray")
+                .is_some_and(|value| value != "none");
+            let style = match (dashed, width) {
+                (true, width) if width <= 1.0 => "dashed",
+                (true, _) => "mediumDashed",
+                (false, width) if width <= 0.75 => "thin",
+                (false, width) if width <= 1.5 => "medium",
+                _ => "thick",
+            };
+            page.cells.entry((row, column)).or_default().style.borders[side] = Some(BorderSide {
+                style,
+                color: color.hex(),
+            });
+        } else if let Some(rest) = id.strip_prefix("cell-text-") {
+            let Some((row, column)) = node
+                .attribute("data-source-id")
+                .and_then(|value| value.rsplit('!').next())
+                .and_then(parse_address)
+                .or_else(|| parse_pair(rest))
+            else {
+                continue;
+            };
+            // The text and the group that clips it to its cell.
+            let wrapper = node
+                .parent_element()
+                .filter(|parent| parent.attribute("clip-path").is_some());
+            cell_ranges.push(wrapper.map_or_else(|| node.range(), |parent| parent.range()));
+            let clip = wrapper
+                .and_then(|parent| parent.attribute("clip-path"))
+                .and_then(url_reference)
+                .and_then(|id| ids.get(id.as_str()))
+                .and_then(|clip| clip.children().find(roxmltree::Node::is_element))
+                .and_then(|shape| rectangle_of(shape.attribute("d").unwrap_or("")));
+            if let (Some(clip), false) = (clip, inside_repeated) {
+                row_tops.insert(key(clip.1), row);
+                rectangles.push((row, clip.3 - clip.1));
+            }
+            let (text, font, lines) = cell_text(*node);
+            let anchor = node.attribute("text-anchor").unwrap_or("start");
+            let cell = page.cells.entry((row, column)).or_default();
+            let number = parse_display_number(&text);
+            cell.style.font = font;
+            cell.style.wrap = lines > 1;
+            cell.style.horizontal = match (anchor, number.is_some()) {
+                ("middle", _) => Some("center"),
+                ("end", false) => Some("right"),
+                ("start", true) => Some("left"),
+                _ => None,
+            };
+            match number {
+                Some((value, format)) => {
+                    cell.value = Some(CellValue::Number(value));
+                    cell.style.number_format = format;
+                }
+                None if !text.is_empty() => cell.value = Some(CellValue::Text(text)),
+                None => {}
+            }
+            if let Some(clip) = clip
+                && let Some(end) = span(&page.column_widths, column, clip.2 - clip.0)
+                && end > column
+            {
+                page.merges.insert((row, column, row, end));
+            }
+        } else if id.starts_with("cell-clip-") {
+            cell_ranges.push(node.range());
+        }
+    }
+    // Grid bands below a known row take the following row numbers.
+    let mut current = None::<u32>;
+    for band in row_edges.windows(2) {
+        let height = band[1] - band[0];
+        let row = row_tops
+            .get(&key(band[0]))
+            .copied()
+            .or(current.map(|row| row + 1));
+        if let Some(row) = row {
+            page.row_heights.entry(row).or_insert(height);
+            current = Some(row);
+        }
+    }
+    for (row, height) in rectangles {
+        page.row_heights
+            .entry(row)
+            .and_modify(|current| *current = current.min(height))
+            .or_insert(height);
+    }
+    if let Some(background) = elements
+        .iter()
+        .find(|node| node.attribute("data-role") == Some("page-background"))
+    {
+        cell_ranges.push(background.range());
+    }
+    page.overlay = overlay(text, &document, &cell_ranges, region, render)?;
+    Ok(Some(page))
+}
+
+/// The page with its cells removed, as a picture, when anything is left.
+fn overlay(
+    text: &str,
+    document: &roxmltree::Document<'_>,
+    removed: &[Range<usize>],
+    region: &roxmltree::Node<'_, '_>,
+    render: &usvg::Options<'_>,
+) -> Result<Option<Overlay>> {
+    let drawable = [
+        "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text", "image", "use",
+    ];
+    let leftover = document
+        .descendants()
+        .filter(roxmltree::Node::is_element)
+        .any(|node| {
+            drawable.contains(&node.tag_name().name())
+                && !removed
+                    .iter()
+                    .any(|range| range.start <= node.range().start && node.range().end <= range.end)
+                && !node.ancestors().any(|ancestor| {
+                    matches!(
+                        ancestor.tag_name().name(),
+                        "defs" | "clipPath" | "mask" | "pattern" | "marker" | "symbol"
+                    )
+                })
+                && !node
+                    .attribute("data-content-kind")
+                    .is_some_and(|kind| CELL_KINDS.contains(&kind))
+        });
+    if !leftover {
+        return Ok(None);
+    }
+    let art = super::scene::remove_ranges(text.as_bytes(), removed.to_vec());
+    let Ok(tree) = usvg::Tree::from_data(&art, render) else {
+        return Ok(None);
+    };
+    if !tree.root().has_children() {
+        return Ok(None);
+    }
+    let layer = tree.root().abs_layer_bounding_box();
+    let (natural_width, _) = super::svg_dimensions(&art)?;
+    let scale = natural_width / f64::from(tree.size().width());
+    let (region_x, region_y) = region
+        .attribute("transform")
+        .and_then(|value| svgtypes::Transform::from_str(value).ok())
+        .map_or((0.0, 0.0), |transform| (transform.e, transform.f));
+    let view_box = document
+        .root_element()
+        .attribute("viewBox")
+        .and_then(|value| svgtypes::ViewBox::from_str(value).ok());
+    let (view_x, view_y, unit) = view_box.map_or((0.0, 0.0, 0.75), |view| {
+        (view.x, view.y, natural_width / view.w)
+    });
+    let x0 = f64::from(layer.x()) * scale / unit + view_x;
+    let y0 = f64::from(layer.y()) * scale / unit + view_y;
+    let width = f64::from(layer.width()) * scale / unit;
+    let height = f64::from(layer.height()) * scale / unit;
+    if !(width > 0.0 && height > 0.0) {
+        return Ok(None);
+    }
+    let cropped = String::from_utf8_lossy(&art).replacen(
+        "<svg ",
+        &format!(
+            r#"<svg viewBox="{x0} {y0} {width} {height}" width="{}pt" height="{}pt" "#,
+            width * unit,
+            height * unit
+        ),
+        1,
+    );
+    let cropped = strip_root_size(&cropped);
+    Ok(Some(Overlay {
+        svg: cropped.into_bytes(),
+        x: (x0 - region_x) * unit,
+        y: (y0 - region_y) * unit,
+        width: width * unit,
+        height: height * unit,
+    }))
+}
+
+/// Drop the root's original size and viewBox, keeping the ones just added
+/// in front of them.
+fn strip_root_size(document: &str) -> String {
+    let Some(start) = document.find("<svg ") else {
+        return document.to_owned();
+    };
+    let end = document[start..]
+        .find('>')
+        .map_or(document.len(), |index| start + index);
+    let tag = &document[start..end];
+    let mut seen = HashMap::new();
+    let mut rebuilt = String::new();
+    let mut rest = tag;
+    // Attributes are `name="value"`; keep the first of each name.
+    while let Some(equals) = rest.find("=\"") {
+        let name_start = rest[..equals].rfind(' ').map_or(0, |index| index + 1);
+        let name = rest[name_start..equals].to_owned();
+        let value_end = rest[equals + 2..]
+            .find('"')
+            .map_or(rest.len(), |index| equals + 2 + index);
+        let piece = &rest[..=value_end.min(rest.len() - 1)];
+        if seen.insert(name, ()).is_none() {
+            rebuilt.push_str(piece);
+        } else {
+            rebuilt.push_str(piece[..name_start].trim_end());
+        }
+        rest = &rest[(value_end + 1).min(rest.len())..];
+    }
+    rebuilt.push_str(rest);
+    format!("{}{}{}", &document[..start], rebuilt, &document[end..])
+}
+
+fn sort_dedup(values: &mut Vec<f64>) {
+    values.sort_by(f64::total_cmp);
+    values.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+}
+
+/// The last column a box `width` wide starting at `column` reaches.
+fn span(widths: &BTreeMap<u32, f64>, column: u32, width: f64) -> Option<u32> {
+    let mut total = 0.0;
+    let mut current = column;
+    loop {
+        total += *widths.get(&current)?;
+        if total >= width - 0.5 {
+            return Some(current);
+        }
+        current += 1;
+        if current > column + 16_384 {
+            return None;
+        }
+    }
+}
+
+/// `x0, y0, x1, y1` of a path that traces an axis-aligned rectangle.
+fn rectangle_of(data: &str) -> Option<(f64, f64, f64, f64)> {
+    let (segments, _) = path_segments(data);
+    let mut points = Vec::new();
+    for segment in &segments {
+        match segment {
+            Segment::Move(point) | Segment::Line(point) => points.push(*point),
+            Segment::Cubic(..) => return None,
+            Segment::Close => {}
+        }
+    }
+    if points.len() < 4 {
+        return None;
+    }
+    let x0 = points.iter().map(|p| p.x).fold(f64::INFINITY, f64::min);
+    let y0 = points.iter().map(|p| p.y).fold(f64::INFINITY, f64::min);
+    let x1 = points.iter().map(|p| p.x).fold(f64::NEG_INFINITY, f64::max);
+    let y1 = points.iter().map(|p| p.y).fold(f64::NEG_INFINITY, f64::max);
+    (x1 > x0 && y1 > y0).then_some((x0, y0, x1, y1))
+}
+
+/// A cell's displayed text, its font, and how many lines it had.
+fn cell_text(node: roxmltree::Node<'_, '_>) -> (String, Option<Font>, usize) {
+    let mut lines: Vec<String> = Vec::new();
+    let mut last_y = None::<String>;
+    let mut font = None;
+    for span in node
+        .descendants()
+        .filter(|child| child.tag_name().name() == "tspan")
+    {
+        if font.is_none() && span.attribute("font-size").is_some() {
+            font = Some(Font {
+                family: span
+                    .attribute("font-family")
+                    .map_or("Calibri".into(), |family| {
+                        family
+                            .split(',')
+                            .next()
+                            .unwrap_or("Calibri")
+                            .trim()
+                            .trim_matches(['\'', '"'])
+                            .to_owned()
+                    }),
+                size: span
+                    .attribute("font-size")
+                    .and_then(|value| value.parse::<f64>().ok())
+                    .filter(|size| size.is_finite() && *size > 0.0)
+                    .unwrap_or(11.0),
+                bold: span.attribute("font-weight").is_some_and(|weight| {
+                    weight == "bold" || weight.parse::<f64>().is_ok_and(|w| w >= 600.0)
+                }),
+                italic: span
+                    .attribute("font-style")
+                    .is_some_and(|style| style != "normal"),
+                underline: span
+                    .attribute("text-decoration")
+                    .is_some_and(|decoration| decoration.contains("underline")),
+                strike: span
+                    .attribute("text-decoration")
+                    .is_some_and(|decoration| decoration.contains("line-through")),
+                color: span
+                    .attribute("fill")
+                    .and_then(parse_color)
+                    .map_or("000000".into(), |color| color.hex()),
+            });
+        }
+        let y = span.attribute("y").map(str::to_owned);
+        if y.is_some() && y != last_y && !lines.is_empty() && last_y.is_some() {
+            lines.push(String::new());
+        }
+        if y.is_some() {
+            last_y = y;
+        }
+        let own = span
+            .children()
+            .filter_map(|child| child.text())
+            .collect::<String>();
+        if lines.is_empty() {
+            lines.push(String::new());
+        }
+        lines.last_mut().expect("a line").push_str(&own);
+    }
+    if lines.is_empty() {
+        lines.push(
+            node.descendants()
+                .filter_map(|child| child.text())
+                .collect::<String>()
+                .trim()
+                .to_owned(),
+        );
+    }
+    let count = lines.iter().filter(|line| !line.is_empty()).count();
+    (lines.join("\n").trim_end().to_owned(), font, count.max(1))
+}
+
+/// `B4` as (row 4, column 2).
+fn parse_address(address: &str) -> Option<(u32, u32)> {
+    let address = address.trim().replace('$', "");
+    let letters = address
+        .chars()
+        .take_while(char::is_ascii_alphabetic)
+        .collect::<String>();
+    let digits = &address[letters.len()..];
+    if letters.is_empty() || letters.len() > 3 || digits.is_empty() {
+        return None;
+    }
+    let mut column = 0u32;
+    for letter in letters.chars() {
+        column = column * 26 + (letter.to_ascii_uppercase() as u32 - 'A' as u32 + 1);
+    }
+    let row = digits.parse::<u32>().ok()?;
+    (row > 0 && row <= 1_048_576 && column <= 16_384).then_some((row, column))
+}
+
+fn parse_pair(value: &str) -> Option<(u32, u32)> {
+    let mut parts = value.split('-');
+    let row = parts.next()?.parse().ok()?;
+    let column = parts.next()?.parse().ok()?;
+    (row > 0 && column > 0).then_some((row, column))
+}
+
+fn column_name(mut column: u32) -> String {
+    let mut name = Vec::new();
+    while column > 0 {
+        let remainder = (column - 1) % 26;
+        name.push(char::from(b'A' + remainder as u8));
+        column = (column - 1) / 26;
+    }
+    name.iter().rev().collect()
+}
+
+/// A sheet name Excel accepts: at most 31 characters, none of `[]:*?/\`.
+fn sheet_name(name: &str) -> String {
+    let cleaned = name
+        .chars()
+        .map(|character| {
+            if "[]:*?/\\".contains(character) {
+                '_'
+            } else {
+                character
+            }
+        })
+        .collect::<String>();
+    let trimmed = cleaned.trim().trim_matches('\'');
+    let name = trimmed.chars().take(31).collect::<String>();
+    if name.is_empty() {
+        "Sheet".into()
+    } else {
+        name
+    }
+}
+
+/// A number read from a cell's displayed text, with the format that shows it
+/// the same way: `1,234.5`, `(12)`, `-3`, `$9.99`, `18.2%`. Anything else,
+/// including numbers with leading zeros, stays text.
+fn parse_display_number(text: &str) -> Option<(f64, Option<String>)> {
+    let mut body = text.trim();
+    if body.is_empty() || body.len() > 40 {
+        return None;
+    }
+    let mut parenthesised = false;
+    if let Some(inner) = body
+        .strip_prefix('(')
+        .and_then(|value| value.strip_suffix(')'))
+    {
+        parenthesised = true;
+        body = inner.trim();
+    }
+    let mut negative = parenthesised;
+    for minus in ["-", "\u{2212}"] {
+        if let Some(rest) = body.strip_prefix(minus) {
+            negative = !negative;
+            body = rest.trim_start();
+        }
+    }
+    let mut currency = None;
+    for symbol in ['$', '€', '£', '¥'] {
+        if let Some(rest) = body.strip_prefix(symbol) {
+            currency = Some(symbol);
+            body = rest.trim_start();
+        }
+    }
+    let percent = body.ends_with('%');
+    if percent {
+        body = body[..body.len() - 1].trim_end();
+    }
+    let (integer, fraction) = match body.split_once('.') {
+        Some((integer, fraction)) => (integer, Some(fraction)),
+        None => (body, None),
+    };
+    if integer.is_empty()
+        || fraction.is_some_and(|f| f.is_empty() || !f.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return None;
+    }
+    let grouped = integer.contains(',');
+    if grouped {
+        let groups = integer.split(',').collect::<Vec<_>>();
+        if groups[0].is_empty()
+            || groups[0].len() > 3
+            || groups[1..].iter().any(|group| group.len() != 3)
+            || !groups
+                .iter()
+                .all(|group| group.bytes().all(|b| b.is_ascii_digit()))
+        {
+            return None;
+        }
+    } else if !integer.bytes().all(|b| b.is_ascii_digit())
+        || (integer.len() > 1 && integer.starts_with('0'))
+        || integer.len() > 15
+    {
+        return None;
+    }
+    let digits = integer.replace(',', "");
+    let mut value = format!("{digits}.{}", fraction.unwrap_or("0"))
+        .parse::<f64>()
+        .ok()?;
+    if percent {
+        value /= 100.0;
+    }
+    if negative {
+        value = -value;
+    }
+    let decimals = fraction.map_or(0, str::len).min(10);
+    let mut format = if grouped {
+        "#,##0".to_owned()
+    } else {
+        "0".to_owned()
+    };
+    if decimals > 0 {
+        format.push('.');
+        format.push_str(&"0".repeat(decimals));
+    }
+    if percent {
+        format.push('%');
+    }
+    if let Some(symbol) = currency {
+        format = if symbol == '$' {
+            format!("\"$\"{format}")
+        } else {
+            format!("[${symbol}]{format}")
+        };
+    }
+    if parenthesised {
+        format = format!("{format};({format})");
+    }
+    Some((value, (format != "0").then_some(format)))
+}
+
+/// The workbook's distinct fonts, fills, borders, formats and cell styles.
+#[derive(Default)]
+struct Styles {
+    fonts: Vec<Font>,
+    fills: Vec<String>,
+    borders: Vec<[Option<BorderSide>; 4]>,
+    formats: Vec<String>,
+    cell_styles: Vec<CellStyle>,
+}
+
+impl Styles {
+    fn index<T: PartialEq + Clone>(list: &mut Vec<T>, value: &T) -> usize {
+        match list.iter().position(|item| item == value) {
+            Some(index) => index,
+            None => {
+                list.push(value.clone());
+                list.len() - 1
+            }
+        }
+    }
+
+    /// The `s` index of a cell style; 0 is the default.
+    fn style(&mut self, style: &CellStyle) -> usize {
+        if *style == CellStyle::default() {
+            return 0;
+        }
+        Self::index(&mut self.cell_styles, style) + 1
+    }
+
+    fn xml(&mut self) -> String {
+        let styles = self.cell_styles.clone();
+        let mut xfs =
+            String::from(r#"<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>"#);
+        for style in &styles {
+            let font = style
+                .font
+                .as_ref()
+                .map_or(0, |font| Self::index(&mut self.fonts, font) + 1);
+            let fill = style
+                .fill
+                .as_ref()
+                .map_or(0, |fill| Self::index(&mut self.fills, fill) + 2);
+            let border = if style.borders.iter().all(Option::is_none) {
+                0
+            } else {
+                Self::index(&mut self.borders, &style.borders) + 1
+            };
+            let format = style
+                .number_format
+                .as_ref()
+                .map_or(0, |format| Self::index(&mut self.formats, format) + 164);
+            let alignment = if style.horizontal.is_some() || style.wrap {
+                format!(
+                    r#"<alignment{}{} vertical="center"/>"#,
+                    style
+                        .horizontal
+                        .map_or_else(String::new, |value| format!(r#" horizontal="{value}""#)),
+                    if style.wrap { r#" wrapText="1""# } else { "" }
+                )
+            } else {
+                r#"<alignment vertical="center"/>"#.to_owned()
+            };
+            xfs.push_str(&format!(
+                r#"<xf numFmtId="{format}" fontId="{font}" fillId="{fill}" borderId="{border}" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">{alignment}</xf>"#
+            ));
+        }
+        let formats = self
+            .formats
+            .iter()
+            .enumerate()
+            .map(|(index, code)| {
+                format!(
+                    r#"<numFmt numFmtId="{}" formatCode="{}"/>"#,
+                    index + 164,
+                    escape_attribute(code)
+                )
+            })
+            .collect::<String>();
+        let fonts = self
+            .fonts
+            .iter()
+            .map(|font| {
+                format!(
+                    r#"<font>{}{}{}{}<sz val="{}"/><color rgb="FF{}"/><name val="{}"/></font>"#,
+                    if font.bold { "<b/>" } else { "" },
+                    if font.italic { "<i/>" } else { "" },
+                    if font.strike { "<strike/>" } else { "" },
+                    if font.underline { "<u/>" } else { "" },
+                    (font.size * 100.0).round() / 100.0,
+                    font.color,
+                    escape_attribute(&font.family)
+                )
+            })
+            .collect::<String>();
+        let fills = self
+            .fills
+            .iter()
+            .map(|color| {
+                format!(
+                    r#"<fill><patternFill patternType="solid"><fgColor rgb="FF{color}"/><bgColor indexed="64"/></patternFill></fill>"#
+                )
+            })
+            .collect::<String>();
+        let borders = self
+            .borders
+            .iter()
+            .map(|sides| {
+                let side = |name: &str, side: &Option<BorderSide>| match side {
+                    Some(side) => format!(
+                        r#"<{name} style="{}"><color rgb="FF{}"/></{name}>"#,
+                        side.style, side.color
+                    ),
+                    None => format!("<{name}/>"),
+                };
+                format!(
+                    "<border>{}{}{}{}<diagonal/></border>",
+                    side("left", &sides[0]),
+                    side("right", &sides[1]),
+                    side("top", &sides[2]),
+                    side("bottom", &sides[3])
+                )
+            })
+            .collect::<String>();
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="{format_count}">{formats}</numFmts><fonts count="{font_count}"><font><sz val="11"/><color theme="1"/><name val="Calibri"/><family val="2"/><scheme val="minor"/></font>{fonts}</fonts><fills count="{fill_count}"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>{fills}</fills><borders count="{border_count}"><border><left/><right/><top/><bottom/><diagonal/></border>{borders}</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="{xf_count}">{xfs}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>"#,
+            format_count = self.formats.len(),
+            font_count = self.fonts.len() + 1,
+            fill_count = self.fills.len() + 2,
+            border_count = self.borders.len() + 1,
+            xf_count = styles.len() + 1,
+        )
+        .replace(r#"<numFmts count="0"></numFmts>"#, "")
+    }
+}
+
+fn write_workbook<W: Write + Seek>(
+    package: &mut Package<W>,
+    pages: &[SvgPage],
+    sheets: &[Sheet],
+    render: &usvg::Options<'_>,
+) -> Result<()> {
+    let mut names = Vec::<String>::new();
+    for sheet in sheets {
+        let mut name = sheet.name.clone();
+        let mut suffix = 2;
+        while names
+            .iter()
+            .any(|existing| existing.eq_ignore_ascii_case(&name))
+        {
+            let tail = format!(" ({suffix})");
+            name = sheet.name.chars().take(31 - tail.len()).collect::<String>() + &tail;
+            suffix += 1;
+        }
+        names.push(name);
+    }
+    let mut overrides = String::new();
+    let mut sheet_list = String::new();
+    let mut workbook_relationships = String::new();
+    for (index, sheet) in sheets.iter().enumerate() {
+        let number = index + 1;
+        overrides.push_str(&format!(r#"<Override PartName="/xl/worksheets/sheet{number}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>"#));
+        let has_drawing = match &sheet.kind {
+            SheetKind::Picture(_) => true,
+            SheetKind::Cells { overlays, .. } => !overlays.is_empty(),
+        };
+        if has_drawing {
+            overrides.push_str(&format!(r#"<Override PartName="/xl/drawings/drawing{number}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>"#));
+        }
+        sheet_list.push_str(&format!(
+            r#"<sheet name="{}" sheetId="{number}" r:id="rId{number}"/>"#,
+            escape_attribute(&names[index])
+        ));
+        workbook_relationships.push_str(&format!(r#"<Relationship Id="rId{number}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet{number}.xml"/>"#));
+    }
+    workbook_relationships.push_str(&format!(r#"<Relationship Id="rId{}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>"#, sheets.len() + 1));
+    package.part("[Content_Types].xml", format!(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="svg" ContentType="image/svg+xml"/><Default Extension="png" ContentType="image/png"/>{properties}<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>{overrides}</Types>"#,
+        properties = property_content_type_overrides(),
+    ))?;
+    package.part(
+        "_rels/.rels",
+        root_relationships("xl/workbook.xml", "officeDocument"),
+    )?;
+    write_common_properties(package)?;
+    package.part("xl/workbook.xml", format!(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>{sheet_list}</sheets></workbook>"#))?;
+    package.part("xl/_rels/workbook.xml.rels", format!(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{workbook_relationships}</Relationships>"#))?;
+    let mut styles = Styles::default();
+    for (index, sheet) in sheets.iter().enumerate() {
+        let number = index + 1;
+        match &sheet.kind {
+            SheetKind::Picture(page_index) => {
+                let page = &pages[*page_index];
+                let picture = Overlay {
+                    svg: page.bytes.clone(),
+                    x: 0.0,
+                    y: 0.0,
+                    width: page.width_points,
+                    height: page.height_points,
+                };
+                let png = page.fallback_png_bytes()?.into_owned();
+                package.part(&format!("xl/worksheets/sheet{number}.xml"), r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><dimension ref="A1"/><sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/><sheetData/><pageMargins left="0.25" right="0.25" top="0.25" bottom="0.25" header="0" footer="0"/><drawing r:id="rId1"/></worksheet>"#)?;
+                write_drawing(package, number, &[(picture, png)])?;
+            }
+            SheetKind::Cells {
+                cells,
+                column_widths,
+                row_heights,
+                merges,
+                overlays,
+            } => {
+                let mut rows = BTreeMap::<u32, String>::new();
+                let mut last_row = 1;
+                let mut last_column = 1;
+                for ((row, column), cell) in cells {
+                    if cell.value.is_none() && cell.style == CellStyle::default() {
+                        continue;
+                    }
+                    last_row = last_row.max(*row);
+                    last_column = last_column.max(*column);
+                    let reference = format!("{}{row}", column_name(*column));
+                    let style = styles.style(&cell.style);
+                    let style = if style > 0 {
+                        format!(r#" s="{style}""#)
+                    } else {
+                        String::new()
+                    };
+                    let xml = match &cell.value {
+                        Some(CellValue::Number(value)) => {
+                            format!(r#"<c r="{reference}"{style}><v>{value}</v></c>"#)
+                        }
+                        Some(CellValue::Text(text)) => format!(
+                            r#"<c r="{reference}"{style} t="inlineStr"><is><t xml:space="preserve">{}</t></is></c>"#,
+                            escape_text(text)
+                        ),
+                        None => format!(r#"<c r="{reference}"{style}/>"#),
+                    };
+                    rows.entry(*row).or_default().push_str(&xml);
+                }
+                for row in row_heights.keys() {
+                    rows.entry(*row).or_default();
+                }
+                let columns = column_widths
+                    .iter()
+                    .map(|(column, width)| {
+                        // Excel measures widths in characters of its default
+                        // font: about 7 pixels each, plus 5 pixels padding.
+                        let characters = ((width / 0.75 - 5.0) / 7.0).max(0.1);
+                        format!(
+                            r#"<col min="{column}" max="{column}" width="{:.2}" customWidth="1"/>"#,
+                            characters + 5.0 / 7.0
+                        )
+                    })
+                    .collect::<String>();
+                let columns = if columns.is_empty() {
+                    String::new()
+                } else {
+                    format!("<cols>{columns}</cols>")
+                };
+                let data = rows
+                    .iter()
+                    .map(|(row, cells)| {
+                        let height = row_heights.get(row).map_or_else(String::new, |height| {
+                            format!(r#" ht="{:.2}" customHeight="1""#, height.clamp(0.0, 409.0))
+                        });
+                        format!(r#"<row r="{row}"{height}>{cells}</row>"#)
+                    })
+                    .collect::<String>();
+                let merge_cells = if merges.is_empty() {
+                    String::new()
+                } else {
+                    format!(
+                        r#"<mergeCells count="{}">{}</mergeCells>"#,
+                        merges.len(),
+                        merges
+                            .iter()
+                            .map(|(r0, c0, r1, c1)| format!(
+                                r#"<mergeCell ref="{}{r0}:{}{r1}"/>"#,
+                                column_name(*c0),
+                                column_name(*c1)
+                            ))
+                            .collect::<String>()
+                    )
+                };
+                let drawing = if overlays.is_empty() {
+                    ""
+                } else {
+                    r#"<drawing r:id="rId1"/>"#
+                };
+                let dimension = format!("A1:{}{last_row}", column_name(last_column));
+                package.part(&format!("xl/worksheets/sheet{number}.xml"), format!(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><dimension ref="{dimension}"/><sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="{DEFAULT_ROW_HEIGHT}"/>{columns}<sheetData>{data}</sheetData>{merge_cells}<pageMargins left="0.25" right="0.25" top="0.25" bottom="0.25" header="0" footer="0"/>{drawing}</worksheet>"#))?;
+                if !overlays.is_empty() {
+                    let mut pictures = Vec::new();
+                    for overlay in overlays {
+                        let png = render_svg_fallback(
+                            &overlay.svg,
+                            overlay.width * 2.0,
+                            overlay.height * 2.0,
+                            render,
+                        )?;
+                        pictures.push((
+                            Overlay {
+                                svg: overlay.svg.clone(),
+                                x: overlay.x,
+                                y: overlay.y,
+                                width: overlay.width,
+                                height: overlay.height,
+                            },
+                            png,
+                        ));
+                    }
+                    write_drawing(package, number, &pictures)?;
+                }
+            }
+        }
+    }
+    package.part("xl/styles.xml", styles.xml())?;
+    Ok(())
+}
+
+fn write_drawing<W: Write + Seek>(
+    package: &mut Package<W>,
+    number: usize,
+    pictures: &[(Overlay, Vec<u8>)],
+) -> Result<()> {
+    let mut anchors = String::new();
+    let mut relationships = String::new();
+    for (index, (picture, png)) in pictures.iter().enumerate() {
+        let image = index + 1;
+        let png_id = image * 2 - 1;
+        let svg_id = image * 2;
+        let x = super::drawingml::emu(picture.x.max(0.0) * EMU_PER_POINT);
+        let y = super::drawingml::emu(picture.y.max(0.0) * EMU_PER_POINT);
+        let cx = points_to_emu(picture.width);
+        let cy = points_to_emu(picture.height);
+        anchors.push_str(&format!(r#"<xdr:absoluteAnchor><xdr:pos x="{x}" y="{y}"/><xdr:ext cx="{cx}" cy="{cy}"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="{image}" name="Picture {image}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId{png_id}"><a:extLst><a:ext uri="{{96DAC541-7B7A-43D3-8B79-37D633B846F1}}"><asvg:svgBlip r:embed="rId{svg_id}"/></a:ext></a:extLst></a:blip><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></xdr:spPr></xdr:pic><xdr:clientData/></xdr:absoluteAnchor>"#));
+        relationships.push_str(&format!(r#"<Relationship Id="rId{png_id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image{number}-{image}.png"/><Relationship Id="rId{svg_id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image{number}-{image}.svg"/>"#));
+        package.part(&format!("xl/media/image{number}-{image}.svg"), &picture.svg)?;
+        package.part(&format!("xl/media/image{number}-{image}.png"), png)?;
+    }
+    package.part(&format!("xl/worksheets/_rels/sheet{number}.xml.rels"), format!(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing{number}.xml"/></Relationships>"#))?;
+    package.part(&format!("xl/drawings/drawing{number}.xml"), format!(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main">{anchors}</xdr:wsDr>"#))?;
+    package.part(&format!("xl/drawings/_rels/drawing{number}.xml.rels"), format!(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{relationships}</Relationships>"#))?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_displayed_numbers_and_leaves_text_alone() {
+        assert_eq!(
+            parse_display_number("1,234.50").unwrap(),
+            (1234.5, Some("#,##0.00".into()))
+        );
+        assert_eq!(
+            parse_display_number("(12)").unwrap(),
+            (-12.0, Some("0;(0)".into()))
+        );
+        assert_eq!(parse_display_number("18.2%").unwrap().0, 0.182);
+        assert_eq!(
+            parse_display_number("$9.99").unwrap().1.unwrap(),
+            "\"$\"0.00"
+        );
+        assert_eq!(parse_display_number("42").unwrap(), (42.0, None));
+        for text in ["007", "FY2026", "1,23", "12.", "", "Q1 FY26", "1.2.3"] {
+            assert!(parse_display_number(text).is_none(), "{text}");
+        }
+    }
+
+    #[test]
+    fn reads_addresses_and_names_sheets() {
+        assert_eq!(parse_address("B4"), Some((4, 2)));
+        assert_eq!(parse_address("$AA$10"), Some((10, 27)));
+        assert_eq!(parse_address("4B"), None);
+        assert_eq!(column_name(27), "AA");
+        assert_eq!(sheet_name("a/b:c"), "a_b_c");
+        assert_eq!(sheet_name(&"x".repeat(40)).len(), 31);
+    }
+
+    #[test]
+    fn keeps_the_first_of_repeated_root_attributes() {
+        let document =
+            r#"<svg viewBox="1 2 3 4" width="5" xmlns="x" viewBox="0 0 9 9" width="9"><g/></svg>"#;
+        assert_eq!(
+            strip_root_size(document),
+            r#"<svg viewBox="1 2 3 4" width="5" xmlns="x"><g/></svg>"#
+        );
+    }
+}

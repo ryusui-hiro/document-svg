@@ -77,6 +77,7 @@ A warning is a plain sentence about one thing the converter could not reproduce 
 - `ESRI ASCII Grid values use a deterministic continuous color ramp; data classification breaks and color tables are not read`
 - `8 NODATA_VALUE cells were rendered transparent`
 - `SVG pages are embedded as vector images; original document semantics are not reconstructed` (from `reverse`)
+- `3 element(s) stayed pictures and are not editable: element with a filter (2), text along a path (1)` (from `reverse --editable`, whose report also has an `editable` entry with these counts)
 
 Warnings are for people. Their wording can change between versions, so do not match on the text. Use the count to decide what to do, and show the sentences to whoever reviews the result.
 

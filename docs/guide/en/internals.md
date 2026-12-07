@@ -39,7 +39,7 @@ Three properties hold everywhere and are worth keeping:
 | `src/cad/` | DXF, DWG, STEP, IGES, IFC, Gerber, G-code, meshes and simulation formats |
 | `src/geospatial/`, `src/chart/`, `src/table/`, `src/math/` | GIS, charts, the shared paginated table renderer, math |
 | `src/vectorize/` | Raster tracing (`vectorize_tones_with_options`) |
-| `src/reverse.rs` | `svg_to_document`: SVG pages to Office, CAD, images and code |
+| `src/reverse/` | `svg_to_document`: SVG pages to Office, CAD, images and code; `scene.rs` reads an SVG into shapes, text and pictures for `--editable`, and `pptx.rs`, `docx.rs`, `xlsx.rs` and `drawio_shapes.rs` write them |
 | `src/transform/` | `transform_svg`: minify, round, recolour |
 | `src/main.rs` | The `docsvg` command line |
 | `bindings/python`, `bindings/node`, `bindings/wasm` | Thin bindings. They translate options, reports and errors and call the same Rust functions. |

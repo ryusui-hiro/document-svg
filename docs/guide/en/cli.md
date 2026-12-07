@@ -91,8 +91,26 @@ docsvg reverse page-0001.svg --output page.png
 ```
 
 - A folder of pages becomes one multi-page file for PowerPoint, Word, Excel, PDF, draw.io and HTML. PNG, WebP, DXF, STL, code and most other formats take exactly one SVG.
-- In Office output each page is a vector picture. The original slide layouts, paragraphs and cell formulas are not rebuilt. You can draw on the picture, resize it and add text around it.
-- An SVG made with `--embed-drawio-source` comes back from `reverse … .drawio` as editable shapes; any other SVG becomes a picture inside the diagram.
+- In Office output each page is a vector picture by default. The original slide layouts, paragraphs and cell formulas are not rebuilt. You can draw on the picture, resize it and add text around it.
+- An SVG made with `--embed-drawio-source` comes back from `reverse … .drawio` as editable shapes; any other SVG becomes a picture inside the diagram, unless you add `--editable`.
+
+### Editable shapes and text instead of pictures {#reverse-editable}
+
+`--editable` rebuilds the page from what the SVG draws, for PowerPoint, Word, Excel and draw.io output:
+
+```bash
+docsvg reverse out/slides --output slides-editable.pptx --editable
+docsvg reverse out/flow --output flow.drawio --editable --json
+```
+
+| Output | What becomes editable | What stays a picture |
+|---|---|---|
+| `.pptx` | Rectangles, ellipses, lines and outlines as shapes (with fills, gradients, dashes and arrowheads), text as text boxes, embedded PNG, JPEG and GIF images as pictures, groups as groups | Anything with a filter, mask, blend mode, pattern, non-rectangular clip, nested `<svg>` or text along a path, each as its own small picture |
+| `.docx` | Upright text as paragraphs in reading order, with fonts, sizes, colours and line spacing; embedded images anchored where they were drawn | Lines, fills and other vector art, as one picture behind the text of each page; rotated text stays in that picture |
+| `.xlsx` | Cells of a worksheet docsvg drew from an `.xlsx`: values (numbers with their number format), fonts, fills, borders, merged cells, column widths and row heights, page by page into one sheet per worksheet | Any other page, as a picture sheet; drawings on a worksheet, as a picture over the cells |
+| `.drawio` | Rectangles, rounded rectangles and ellipses as draw.io shapes, other outlines as shapes drawn with an inline stencil, centred text as the label of the shape it sits on, lines and curves as connectors attached to the shapes they touch | Images and unsupported elements, as image cells. Pages that carry their diagram source are restored from it, as without `--editable` |
+
+This is a reading of the drawing, not of the file the drawing came from. Positions, fonts and line breaks are approximate, and the source application's styles, layouts, tables, charts and formulas are not recovered. The warnings and the `editable` entry of the `--json` report count what was rebuilt and list every element that stayed a picture, with the reason. `--editable` is refused for other output formats.
 
 ## Tidy, shrink and compress an SVG {#transform}
 

@@ -87,7 +87,15 @@ fn pages_of(name: &amp;str, bytes: &amp;[u8]) -&gt; document_svg::Result&lt;Vec&
 
 let report = svg_to_document(&quot;out/report&quot;, &quot;report-review.pptx&quot;, &amp;ReverseOptions::default())?;
 println!(&quot;{} pages as {}&quot;, report.page_count, report.output_format);</code></pre></div>
-<p><code>docsvg reverse</code> と同じく、出力ファイルの拡張子でフォーマットが決まります。</p>
+<p><code>docsvg reverse</code> と同じく、出力ファイルの拡張子でフォーマットが決まります。<code>editable</code> を設定すると、PPTX、DOCX、XLSX、draw.io の出力を編集できるオブジェクトとして組み立て直します（<a href="guide-cli.html#reverse-editable">対象の範囲</a>）。</p>
+<div class="code-block"><span class="lang-tag">rust</span><pre><code>use document_svg::{svg_to_document, ReverseOptions};
+
+let options = ReverseOptions { editable: true, ..ReverseOptions::default() };
+let report = svg_to_document(&quot;out/report&quot;, &quot;report-editable.docx&quot;, &amp;options)?;
+if let Some(summary) = &amp;report.editable {
+    println!(&quot;{} paragraphs, {} kept as pictures&quot;, summary.paragraphs, summary.element_pictures);
+}</code></pre></div>
+<p><code>ConvertOptions</code> と同じく、<code>ReverseOptions</code> も <code>..ReverseOptions::default()</code> で作ると、のちのバージョンで増えるフィールドが既定値のままになります。</p>
 <h2 id="transform">SVG を整理する</h2>
 <div class="code-block"><span class="lang-tag">rust</span><pre><code>use document_svg::{transform_svg, TransformOptions};
 

@@ -89,7 +89,19 @@ let report = svg_to_document("out/report", "report-review.pptx", &ReverseOptions
 println!("{} pages as {}", report.page_count, report.output_format);
 ```
 
-与 `docsvg reverse` 一样，输出扩展名决定格式。
+与 `docsvg reverse` 一样，输出扩展名决定格式。设置 `editable` 可把 PPTX、DOCX、XLSX 或 draw.io 输出重建为可编辑对象（[涵盖范围](cli.md#reverse-editable)）：
+
+```rust
+use document_svg::{svg_to_document, ReverseOptions};
+
+let options = ReverseOptions { editable: true, ..ReverseOptions::default() };
+let report = svg_to_document("out/report", "report-editable.docx", &options)?;
+if let Some(summary) = &report.editable {
+    println!("{} paragraphs, {} kept as pictures", summary.paragraphs, summary.element_pictures);
+}
+```
+
+与 `ConvertOptions` 一样，用 `..ReverseOptions::default()` 构造 `ReverseOptions`，以后新增的字段就会保持默认值。
 
 ## 整理 SVG {#transform}
 

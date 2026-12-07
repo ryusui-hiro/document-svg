@@ -39,7 +39,7 @@ page-0001.svg … + conversion.json
 | `src/cad/` | DXF、DWG、STEP、IGES、IFC、Gerber、G-code、メッシュとシミュレーションのフォーマット |
 | `src/geospatial/`, `src/chart/`, `src/table/`, `src/math/` | GIS、グラフ、共通のページ分割付き表描画、数式 |
 | `src/vectorize/` | ラスター画像のトレース（`vectorize_tones_with_options`） |
-| `src/reverse.rs` | `svg_to_document`。SVG のページを Office、CAD、画像、コードにします |
+| `src/reverse/` | `svg_to_document`。SVG のページを Office、CAD、画像、コードにします。`scene.rs` は `--editable` のために SVG を図形、テキスト、画像に読み分け、`pptx.rs`、`docx.rs`、`xlsx.rs`、`drawio_shapes.rs` がそれを書き出します |
 | `src/transform/` | `transform_svg`。縮小、丸め、色の変更 |
 | `src/main.rs` | `docsvg` コマンドライン |
 | `bindings/python`, `bindings/node`, `bindings/wasm` | 薄いバインディングです。オプション、レポート、エラーを変換して、同じ Rust の関数を呼び出します。 |

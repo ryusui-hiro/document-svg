@@ -75,7 +75,13 @@ docsvg reverse out/report --output report.pdf
 docsvg reverse diagram.svg --output diagram.drawio
 docsvg reverse plan.svg --output plan.dxf
 docsvg reverse page-0001.svg --output page.png</code></pre></div>
-<ul class="bullets"><li>对于 PowerPoint、Word、Excel、PDF、draw.io 和 HTML，一个包含页面的文件夹会变成一个多页文件。PNG、WebP、DXF、STL、代码以及大多数其他格式只接受一个 SVG。</li><li>在 Office 输出中，每个页面是一张矢量图片。原来的幻灯片版式、段落和单元格公式不会重建。你可以在图片上绘制、调整其大小，并在其周围添加文字。</li><li>用 <code>--embed-drawio-source</code> 生成的 SVG，经 <code>reverse … .drawio</code> 后会恢复为可编辑的形状；其他 SVG 会变成图表中的一张图片。</li></ul>
+<ul class="bullets"><li>对于 PowerPoint、Word、Excel、PDF、draw.io 和 HTML，一个包含页面的文件夹会变成一个多页文件。PNG、WebP、DXF、STL、代码以及大多数其他格式只接受一个 SVG。</li><li>在 Office 输出中，默认每个页面是一张矢量图片。原来的幻灯片版式、段落和单元格公式不会重建。你可以在图片上绘制、调整其大小，并在其周围添加文字。</li><li>用 <code>--embed-drawio-source</code> 生成的 SVG，经 <code>reverse … .drawio</code> 后会恢复为可编辑的形状；其他 SVG 会变成图表中的一张图片，除非加上 <code>--editable</code>。</li></ul>
+<h3 id="reverse-editable">用可编辑的形状和文字代替图片</h3>
+<p>加上 <code>--editable</code> 后，PowerPoint、Word、Excel 和 draw.io 输出会根据 SVG 所画的内容重建：</p>
+<div class="code-block"><span class="lang-tag">bash</span><pre><code>docsvg reverse out/slides --output slides-editable.pptx --editable
+docsvg reverse out/flow --output flow.drawio --editable --json</code></pre></div>
+<div class="table-scroll"><table class="formats ref-table"><thead><tr><th>输出</th><th>变为可编辑的内容</th><th>保留为图片的内容</th></tr></thead><tbody><tr><td><code>.pptx</code></td><td>矩形、椭圆、线条和轮廓成为形状（含填充、渐变、虚线和箭头），文字成为文本框，嵌入的 PNG、JPEG、GIF 成为图片，组成为组</td><td>使用滤镜、蒙版、混合模式、图案、非矩形裁剪、嵌套 <code>&lt;svg&gt;</code> 或路径文字的元素，各自成为一张小图片</td></tr><tr><td><code>.docx</code></td><td>水平的文字按阅读顺序成为段落（含字体、字号、颜色和行距）；嵌入图片固定在原来绘制的位置</td><td>线条、填充和其他矢量图形，作为每页文字后面的一张图片；旋转的文字也留在这张图片中</td></tr><tr><td><code>.xlsx</code></td><td>docsvg 从 <code>.xlsx</code> 绘制的工作表的单元格：值（数字带数字格式）、字体、填充、边框、合并单元格、列宽和行高，按工作表合并为一张工作表</td><td>其他页面成为图片工作表；工作表上的图形成为覆盖在单元格上的图片</td></tr><tr><td><code>.drawio</code></td><td>矩形、圆角矩形和椭圆成为 draw.io 形状，其他轮廓成为用内联模具绘制的形状，居中的文字成为其下方形状的标签，线条和曲线成为连接到所接触形状的连接线</td><td>图像和不支持的元素成为图像单元格。带有图表源数据的页面与不加 <code>--editable</code> 时一样从源数据恢复</td></tr></tbody></table></div>
+<p>这是对所画内容的读取，而不是对原文件的读取。位置、字体和换行是近似的，原应用的样式、版式、表格、图表和公式不会恢复。警告和 <code>--json</code> 报告中的 <code>editable</code> 会统计重建的数量，并列出每个保留为图片的元素及其原因。对其他输出格式使用 <code>--editable</code> 会报错。</p>
 <h2 id="transform">整理、缩小和压缩 SVG</h2>
 <div class="code-block"><span class="lang-tag">bash</span><pre><code>docsvg transform page-0001.svg --output small.svg --minify --precision 2 --remove-metadata
 docsvg transform logo.svg --output logo-dark.svg --monochrome &quot;#e5e7eb&quot;

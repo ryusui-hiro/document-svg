@@ -154,6 +154,12 @@ convert(&quot;contract.pdf&quot;, &quot;work/contract&quot;)
 report = reverse(&quot;work/contract&quot;, &quot;contract-review.pptx&quot;)
 print(report[&quot;output_format&quot;], report[&quot;page_count&quot;], report[&quot;warnings&quot;])</code></pre></div>
 <p>Each SVG page becomes one slide holding a vector picture of the page, which reviewers can annotate. The original document structure (paragraphs, tables, formulas) is not rebuilt, and the report says so in its warnings.</p>
+<p>To get shapes and text boxes that can be edited instead, pass <code>editable=True</code> (PPTX, DOCX, XLSX and draw.io only). The report then has an <code>editable</code> entry:</p>
+<div class="code-block"><span class="lang-tag">python</span><pre><code>report = reverse(&quot;work/contract&quot;, &quot;contract-editable.pptx&quot;, editable=True)
+summary = report[&quot;editable&quot;]
+print(summary[&quot;shapes&quot;], summary[&quot;text_boxes&quot;], summary[&quot;element_pictures&quot;])
+print(summary[&quot;picture_reasons&quot;])  # what stayed a picture, and why</code></pre></div>
+<p>Positions and fonts are approximate, and the original styles and layouts are still not recovered. See <a href="guide-cli.html#reverse-editable">Editable shapes and text</a>.</p>
 <h2 id="errors">Errors</h2>
 <div class="table-scroll"><table class="formats ref-table"><thead><tr><th>Exception</th><th>When</th><th>Example message</th></tr></thead><tbody><tr><td><code>ValueError</code></td><td>The input is invalid or unsupported, the output folder is not empty, or a safety limit was reached.</td><td><code>safety limit exceeded: input is 54310 bytes; maximum is 10 bytes</code></td></tr><tr><td><code>OSError</code></td><td>A file could not be read or written.</td><td><code>I/O error: No such file or directory (os error 2)</code></td></tr><tr><td><code>RuntimeError</code></td><td>Anything else, such as a damaged PDF, ZIP or XML structure.</td><td></td></tr></tbody></table></div>
 <div class="code-block"><span class="lang-tag">python</span><pre><code>from document_svg import preview

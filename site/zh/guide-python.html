@@ -154,6 +154,12 @@ convert(&quot;contract.pdf&quot;, &quot;work/contract&quot;)
 report = reverse(&quot;work/contract&quot;, &quot;contract-review.pptx&quot;)
 print(report[&quot;output_format&quot;], report[&quot;page_count&quot;], report[&quot;warnings&quot;])</code></pre></div>
 <p>每个 SVG 页面变成一张幻灯片，其中是该页面的矢量图片，审阅者可以在上面添加批注。原文档的结构（段落、表格、公式）不会重建，报告会在警告中说明这一点。</p>
+<p>如果想要可编辑的形状和文本框，请传入 <code>editable=True</code>（仅限 PPTX、DOCX、XLSX 和 draw.io）。报告中会多出 <code>editable</code> 项：</p>
+<div class="code-block"><span class="lang-tag">python</span><pre><code>report = reverse(&quot;work/contract&quot;, &quot;contract-editable.pptx&quot;, editable=True)
+summary = report[&quot;editable&quot;]
+print(summary[&quot;shapes&quot;], summary[&quot;text_boxes&quot;], summary[&quot;element_pictures&quot;])
+print(summary[&quot;picture_reasons&quot;])  # what stayed a picture, and why</code></pre></div>
+<p>位置和字体是近似的，原来的样式和版式仍然不会恢复。参见<a href="guide-cli.html#reverse-editable">可编辑的形状和文字</a>。</p>
 <h2 id="errors">错误</h2>
 <div class="table-scroll"><table class="formats ref-table"><thead><tr><th>异常</th><th>何时抛出</th><th>消息示例</th></tr></thead><tbody><tr><td><code>ValueError</code></td><td>输入无效或不受支持、输出文件夹非空，或达到了安全上限。</td><td><code>safety limit exceeded: input is 54310 bytes; maximum is 10 bytes</code></td></tr><tr><td><code>OSError</code></td><td>无法读取或写入某个文件。</td><td><code>I/O error: No such file or directory (os error 2)</code></td></tr><tr><td><code>RuntimeError</code></td><td>其他任何情况，例如 PDF、ZIP 或 XML 结构损坏。</td><td></td></tr></tbody></table></div>
 <div class="code-block"><span class="lang-tag">python</span><pre><code>from document_svg import preview

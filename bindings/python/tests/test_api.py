@@ -2240,6 +2240,42 @@ def test_packages_svg_as_pptx(tmp_path: Path) -> None:
     assert output.is_file()
 
 
+
+EDITABLE_PAGE = (
+    '<svg xmlns="http://www.w3.org/2000/svg" width="200pt" height="100pt" viewBox="0 0 200 100">'
+    '<rect x="10" y="10" width="80" height="40" fill="#336699"/>'
+    '<text x="20" y="80" font-family="Arial" font-size="12">Hello</text></svg>'
+)
+
+
+def test_rebuilds_editable_shapes_and_text_when_asked(tmp_path: Path) -> None:
+    source = tmp_path / "page.svg"
+    source.write_text(EDITABLE_PAGE, encoding="utf-8")
+
+    plain = reverse(source, tmp_path / "plain.pptx")
+    assert "editable" not in plain
+
+    output = tmp_path / "page.pptx"
+    report = reverse(source, output, editable=True)
+
+    summary = report["editable"]
+    assert summary["pages_rebuilt"] == 1
+    assert summary["shapes"] == 1
+    assert summary["text_boxes"] == 1
+    assert any("not reconstructed" in warning for warning in report["warnings"])
+    with zipfile.ZipFile(output) as package:
+        slide = package.read("ppt/slides/slide1.xml").decode("utf-8")
+    assert "<p:sp>" in slide
+    assert "<a:t>Hello</a:t>" in slide
+
+
+def test_refuses_editable_for_formats_it_cannot_rebuild(tmp_path: Path) -> None:
+    source = tmp_path / "page.svg"
+    source.write_text(EDITABLE_PAGE, encoding="utf-8")
+
+    with pytest.raises(Exception, match="editable reconstruction applies to"):
+        reverse(source, tmp_path / "page.dxf", editable=True)
+
 DRAWIO_DIAGRAM = (
     '<mxfile><diagram id="p1" name="Flow"><mxGraphModel><root>'
     '<mxCell id="0"/><mxCell id="1" parent="0"/>'

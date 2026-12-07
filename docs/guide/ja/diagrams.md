@@ -49,7 +49,7 @@ docsvg samples/source/sample.drawio --output out/flow --embed-drawio-source
 docsvg reverse out/flow --output flow-again.drawio
 ```
 
-`reverse` は何をしたかを報告します。たとえば `3 page(s) were restored from the diagram source the SVG carries; they are editable shapes again` のようにです。ソースが埋め込まれていない SVG は、図の中の画像になります。その場合もレポートにそう書かれます。
+`reverse` は何をしたかを報告します。たとえば `3 page(s) were restored from the diagram source the SVG carries; they are editable shapes again` のようにです。ソースが埋め込まれていない SVG は、図の中の画像になります。その場合もレポートにそう書かれます。`--editable` を付けると、そのページを描かれた絵から draw.io の図形、ラベル、コネクタとして組み立て直します。元の図形の種類やスタイルはわからないので、あとで整える前提で使ってください（[詳しく](cli.md#reverse-editable)）。
 
 図を SVG として Git リポジトリや Wiki に置いている場合に便利です。だれでも画像として見られ、直したい人は同じファイルを draw.io で開けます。
 

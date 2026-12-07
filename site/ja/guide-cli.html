@@ -75,7 +75,13 @@ docsvg reverse out/report --output report.pdf
 docsvg reverse diagram.svg --output diagram.drawio
 docsvg reverse plan.svg --output plan.dxf
 docsvg reverse page-0001.svg --output page.png</code></pre></div>
-<ul class="bullets"><li>PowerPoint、Word、Excel、PDF、draw.io、HTML では、ページの入ったフォルダが 1 つの複数ページのファイルになります。PNG、WebP、DXF、STL、コードなど、ほとんどのほかのフォーマットは SVG をちょうど 1 つだけ受け取ります。</li><li>Office 形式の出力では、各ページはベクター画像になります。元のスライドレイアウト、段落、セルの数式は再構築されません。画像の上に描き込んだり、サイズを変えたり、周りにテキストを追加したりはできます。</li><li><code>--embed-drawio-source</code> を付けて作った SVG は、<code>reverse … .drawio</code> で編集できる図形として戻ります。それ以外の SVG は、図の中の画像になります。</li></ul>
+<ul class="bullets"><li>PowerPoint、Word、Excel、PDF、draw.io、HTML では、ページの入ったフォルダが 1 つの複数ページのファイルになります。PNG、WebP、DXF、STL、コードなど、ほとんどのほかのフォーマットは SVG をちょうど 1 つだけ受け取ります。</li><li>Office 形式の出力では、既定では各ページはベクター画像になります。元のスライドレイアウト、段落、セルの数式は再構築されません。画像の上に描き込んだり、サイズを変えたり、周りにテキストを追加したりはできます。</li><li><code>--embed-drawio-source</code> を付けて作った SVG は、<code>reverse … .drawio</code> で編集できる図形として戻ります。それ以外の SVG は、<code>--editable</code> を付けない限り、図の中の画像になります。</li></ul>
+<h3 id="reverse-editable">画像ではなく、編集できる図形とテキストにする</h3>
+<p><code>--editable</code> を付けると、PowerPoint、Word、Excel、draw.io の出力を、SVG が描いているものから組み立て直します。</p>
+<div class="code-block"><span class="lang-tag">bash</span><pre><code>docsvg reverse out/slides --output slides-editable.pptx --editable
+docsvg reverse out/flow --output flow.drawio --editable --json</code></pre></div>
+<div class="table-scroll"><table class="formats ref-table"><thead><tr><th>出力</th><th>編集できるようになるもの</th><th>画像のまま残るもの</th></tr></thead><tbody><tr><td><code>.pptx</code></td><td>四角形、楕円、線、輪郭を図形に（塗り、グラデーション、破線、矢印付き）、テキストをテキストボックスに、埋め込みの PNG・JPEG・GIF を画像に、グループをグループに</td><td>フィルター、マスク、ブレンドモード、パターン、四角形でないクリップ、入れ子の <code>&lt;svg&gt;</code>、パスに沿ったテキストを使う要素。それぞれ小さな画像になります</td></tr><tr><td><code>.docx</code></td><td>まっすぐなテキストを、読む順の段落に（フォント、サイズ、色、行間付き）。埋め込み画像は描かれていた位置に固定</td><td>線、塗り、そのほかのベクターの絵は、各ページのテキストの背面に置く 1 枚の画像に。回転したテキストもその画像に残ります</td></tr><tr><td><code>.xlsx</code></td><td>docsvg が <code>.xlsx</code> から描いたワークシートのセル。値（数値は表示形式付き）、フォント、塗り、罫線、結合セル、列幅、行の高さを、ワークシートごとに 1 枚のシートへまとめます</td><td>それ以外のページは画像のシートに。ワークシート上の図形は、セルの上に重ねた画像に</td></tr><tr><td><code>.drawio</code></td><td>四角形、角丸四角形、楕円を draw.io の図形に、そのほかの輪郭をインラインステンシルで描く図形に、中央揃えのテキストを下にある図形のラベルに、線と曲線を触れている図形につながったコネクタに</td><td>画像と、対応していない要素は画像のセルに。図のソースを持つページは、<code>--editable</code> なしのときと同じくソースから復元されます</td></tr></tbody></table></div>
+<p>これは描かれた絵の読み取りで、絵の元になったファイルの読み取りではありません。位置、フォント、改行は近似で、元のアプリのスタイル、レイアウト、表、グラフ、数式は戻りません。警告と、<code>--json</code> のレポートの <code>editable</code> には、組み立て直した数と、画像のまま残ったすべての要素がその理由とともに載ります。ほかの出力形式に <code>--editable</code> を付けるとエラーになります。</p>
 <h2 id="transform">SVG を整理・縮小・圧縮する</h2>
 <div class="code-block"><span class="lang-tag">bash</span><pre><code>docsvg transform page-0001.svg --output small.svg --minify --precision 2 --remove-metadata
 docsvg transform logo.svg --output logo-dark.svg --monochrome &quot;#e5e7eb&quot;

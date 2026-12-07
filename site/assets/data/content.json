@@ -696,6 +696,11 @@
                     "Most SVG pages read."
                   ],
                   [
+                    "--editable",
+                    "off",
+                    "Rebuild PPTX, DOCX, XLSX or draw.io output as shapes, text boxes, paragraphs, cells and connectors instead of one picture per page. Whatever cannot be rebuilt stays a picture, and the report lists it with the reason. Positions and fonts are approximate; the source application's styles, layouts and formulas are not recovered."
+                  ],
+                  [
                     "--json",
                     "off",
                     "Write the complete reverse report as JSON to standard output."
@@ -846,7 +851,7 @@
                   [
                     "reverse(svgOrFolder, file, options?)",
                     "Promise<ReverseReport>",
-                    "Package SVG pages as another file type. Options: maxInputBytes, maxPages."
+                    "Package SVG pages as another file type. Options: maxInputBytes, maxPages, editable (rebuild PPTX, DOCX, XLSX or draw.io as editable objects; the report's editable entry says what was rebuilt)."
                   ],
                   [
                     "transform(svg, options?)",
@@ -1073,9 +1078,9 @@
                     "Write pages and conversion.json to a folder."
                   ],
                   [
-                    "reverse(svg_or_folder, path, *, max_input_bytes=None, max_pages=None)",
+                    "reverse(svg_or_folder, path, *, max_input_bytes=None, max_pages=None, editable=None)",
                     "dict",
-                    "Package SVG pages as another file type."
+                    "Package SVG pages as another file type. editable=True rebuilds PPTX, DOCX, XLSX or draw.io as editable objects; the report's \"editable\" entry says what was rebuilt."
                   ],
                   [
                     "transform(svg, **options)",
@@ -1227,7 +1232,7 @@
                   [
                     "svg_to_document(input, output, &ReverseOptions)",
                     "Result<ReverseReport>",
-                    "Package SVG pages as another file type (the CLI's reverse)."
+                    "Package SVG pages as another file type (the CLI's reverse). Set ReverseOptions { editable: true, .. } to rebuild PPTX, DOCX, XLSX or draw.io as editable objects; ReverseReport::editable says what was rebuilt."
                   ],
                   [
                     "transform_svg(&bytes, &TransformOptions)",
@@ -2483,6 +2488,11 @@
                     "読むSVGページ数の上限。"
                   ],
                   [
+                    "--editable",
+                    "オフ",
+                    "PPTX・DOCX・XLSX・draw.io の出力を、ページ1枚の画像ではなく、図形・テキストボックス・段落・セル・コネクタとして組み立て直します。組み立て直せないものは画像のまま残り、レポートに理由とともに載ります。位置とフォントは近似で、元のアプリのスタイル・レイアウト・数式は戻りません。"
+                  ],
+                  [
                     "--json",
                     "オフ",
                     "書き戻しレポート全体を JSON として標準出力へ書きます。"
@@ -2633,7 +2643,7 @@
                   [
                     "reverse(svgOrFolder, file, options?)",
                     "Promise<ReverseReport>",
-                    "SVGのページを別の形式のファイルにまとめます。オプション：maxInputBytes、maxPages。"
+                    "SVGのページを別の形式のファイルにまとめます。オプション：maxInputBytes、maxPages、editable（PPTX・DOCX・XLSX・draw.io を編集できるオブジェクトとして組み立て直す。何を組み立て直したかはレポートの editable に載る）。"
                   ],
                   [
                     "transform(svg, options?)",
@@ -2860,9 +2870,9 @@
                     "ページと conversion.json をフォルダに書き出します。"
                   ],
                   [
-                    "reverse(svg_or_folder, path, *, max_input_bytes=None, max_pages=None)",
+                    "reverse(svg_or_folder, path, *, max_input_bytes=None, max_pages=None, editable=None)",
                     "dict",
-                    "SVGのページを別の形式のファイルにまとめます。"
+                    "SVGのページを別の形式のファイルにまとめます。editable=True で PPTX・DOCX・XLSX・draw.io を編集できるオブジェクトとして組み立て直します。何を組み立て直したかはレポートの \"editable\" に載ります。"
                   ],
                   [
                     "transform(svg, **options)",
@@ -3014,7 +3024,7 @@
                   [
                     "svg_to_document(input, output, &ReverseOptions)",
                     "Result<ReverseReport>",
-                    "SVGのページを別の形式のファイルにまとめます（コマンドの reverse と同じ）。"
+                    "SVGのページを別の形式のファイルにまとめます（コマンドの reverse と同じ）。ReverseOptions { editable: true, .. } で PPTX・DOCX・XLSX・draw.io を編集できるオブジェクトとして組み立て直し、ReverseReport::editable に何を組み立て直したかが入ります。"
                   ],
                   [
                     "transform_svg(&bytes, &TransformOptions)",
@@ -4270,6 +4280,11 @@
                     "读取的 SVG 页数上限。"
                   ],
                   [
+                    "--editable",
+                    "关",
+                    "把 PPTX、DOCX、XLSX 或 draw.io 输出重建为形状、文本框、段落、单元格和连接线，而不是每页一张图片。无法重建的内容保留为图片，报告会列出它们和原因。位置和字体是近似的，原应用的样式、版式和公式不会恢复。"
+                  ],
+                  [
                     "--json",
                     "关闭",
                     "将完整反向转换报告以 JSON 写入标准输出。"
@@ -4420,7 +4435,7 @@
                   [
                     "reverse(svgOrFolder, file, options?)",
                     "Promise<ReverseReport>",
-                    "把 SVG 页面打包成其他类型的文件。选项：maxInputBytes、maxPages。"
+                    "把 SVG 页面打包成其他类型的文件。选项：maxInputBytes、maxPages、editable（把 PPTX、DOCX、XLSX 或 draw.io 重建为可编辑对象；报告中的 editable 说明重建了什么）。"
                   ],
                   [
                     "transform(svg, options?)",
@@ -4647,9 +4662,9 @@
                     "把页面和 conversion.json 写到文件夹。"
                   ],
                   [
-                    "reverse(svg_or_folder, path, *, max_input_bytes=None, max_pages=None)",
+                    "reverse(svg_or_folder, path, *, max_input_bytes=None, max_pages=None, editable=None)",
                     "dict",
-                    "把 SVG 页面打包成其他类型的文件。"
+                    "把 SVG 页面打包成其他类型的文件。editable=True 会把 PPTX、DOCX、XLSX 或 draw.io 重建为可编辑对象；报告中的 \"editable\" 说明重建了什么。"
                   ],
                   [
                     "transform(svg, **options)",
@@ -4801,7 +4816,7 @@
                   [
                     "svg_to_document(input, output, &ReverseOptions)",
                     "Result<ReverseReport>",
-                    "把 SVG 页面打包成其他类型的文件（即命令行的 reverse）。"
+                    "把 SVG 页面打包成其他类型的文件（即命令行的 reverse）。设置 ReverseOptions { editable: true, .. } 可把 PPTX、DOCX、XLSX 或 draw.io 重建为可编辑对象；ReverseReport::editable 说明重建了什么。"
                   ],
                   [
                     "transform_svg(&bytes, &TransformOptions)",

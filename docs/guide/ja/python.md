@@ -196,6 +196,17 @@ print(report["output_format"], report["page_count"], report["warnings"])
 
 SVG の各ページが、ページのベクター画像を 1 枚載せたスライドになり、レビュー担当者が書き込みできます。元の文書構造（段落、表、数式）は再構築されません。レポートの警告にもそのことが記録されます。
 
+代わりに編集できる図形とテキストボックスがほしいときは、`editable=True` を渡します（PPTX、DOCX、XLSX、draw.io のみ）。レポートに `editable` が加わります。
+
+```python
+report = reverse("work/contract", "contract-editable.pptx", editable=True)
+summary = report["editable"]
+print(summary["shapes"], summary["text_boxes"], summary["element_pictures"])
+print(summary["picture_reasons"])  # what stayed a picture, and why
+```
+
+位置とフォントは近似で、元のスタイルやレイアウトはやはり戻りません。[編集できる図形とテキスト](cli.md#reverse-editable)を見てください。
+
 ## エラー {#errors}
 
 | 例外 | 発生するとき | メッセージの例 |

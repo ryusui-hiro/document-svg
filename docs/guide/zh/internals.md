@@ -39,7 +39,7 @@ page-0001.svg … + conversion.json
 | `src/cad/` | DXF、DWG、STEP、IGES、IFC、Gerber、G-code、网格和仿真格式 |
 | `src/geospatial/`、`src/chart/`、`src/table/`、`src/math/` | GIS、图表、共用的分页表格渲染器、数学 |
 | `src/vectorize/` | 栅格描摹（`vectorize_tones_with_options`） |
-| `src/reverse.rs` | `svg_to_document`：把 SVG 页面转为 Office、CAD、图像和代码 |
+| `src/reverse/` | `svg_to_document`：把 SVG 页面转为 Office、CAD、图像和代码；`scene.rs` 为 `--editable` 把 SVG 读成形状、文字和图片，`pptx.rs`、`docx.rs`、`xlsx.rs` 和 `drawio_shapes.rs` 负责写出 |
 | `src/transform/` | `transform_svg`：压缩、舍入、重新着色 |
 | `src/main.rs` | `docsvg` 命令行 |
 | `bindings/python`、`bindings/node`、`bindings/wasm` | 很薄的绑定层。它们转换选项、报告和错误，并调用同样的 Rust 函数。 |

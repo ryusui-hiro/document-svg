@@ -71,7 +71,7 @@ out/
 | Data | `.csv`, `.md`, `.html`, `.tex`, chart JSON |
 | Images and code | `.png`, `.jpg`, `.webp`, `.gif`, `.bmp`, React, Vue, Svelte, data URI |
 
-Office files get each page as a vector picture; the original text boxes, tables and formulas are not rebuilt. A draw.io diagram converted with `--embed-drawio-source` comes back as editable shapes.
+Office files get each page as a vector picture; the original text boxes, tables and formulas are not rebuilt. A draw.io diagram converted with `--embed-drawio-source` comes back as editable shapes. `--editable` rebuilds PowerPoint, Word, Excel and draw.io output from the drawing as shapes, text, paragraphs, cells and connectors, and lists what stayed a picture ([details](cli.md#reverse-editable)).
 
 ## Tidying SVG {#transform}
 
