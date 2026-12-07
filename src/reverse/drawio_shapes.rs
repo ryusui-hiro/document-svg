@@ -16,8 +16,9 @@ use flate2::write::DeflateEncoder;
 use resvg::usvg;
 
 use super::scene::{
-    Anchor, Bounds, ImageItem, Item, Paint, Picture, Point, Segment, Shape, ShapeKind, Stroke,
-    TextBlock, TextLine, build_scene, escape_attribute, escape_text,
+    Anchor, Bounds, ImageFormat, ImageGeometry, ImageItem, Item, Paint, Picture, Point, Segment,
+    Shadow, Shape, ShapeKind, Stroke, TextBlock, TextLine, build_scene, escape_attribute,
+    escape_text,
 };
 use super::{EditableSummary, PIXELS_PER_POINT, SvgPage, drawio_picture_diagram};
 use crate::error::Result;
@@ -122,7 +123,13 @@ fn page_diagram(
         match item {
             Item::Shape(shape) => cells.push(shape_cell(shape, id)),
             Item::Text(text) => cells.push(Cell::Vertex(text_vertex(text, id))),
-            Item::Image(image) => cells.push(Cell::Vertex(image_vertex(image, id))),
+            Item::Image(image) => {
+                cells.push(Cell::Vertex(image_vertex(image, id)));
+                if let Some(outline) = image_outline(image) {
+                    next += 1;
+                    cells.push(shape_cell(&outline, format!("page-{number}-{next}")));
+                }
+            }
             Item::Picture(picture) => cells.push(Cell::Vertex(picture_vertex(picture, id))),
             Item::Group(_) => {}
         }
@@ -297,9 +304,29 @@ fn stroke_style(stroke: Option<&Stroke>) -> String {
     style
 }
 
+/// draw.io's shadow keys. draw.io blurs with the same Gaussian deviation SVG
+/// gives, so the numbers carry over.
+fn shadow_style(shadow: Option<&Shadow>) -> String {
+    let Some(shadow) = shadow else {
+        return String::new();
+    };
+    format!(
+        "shadow=1;shadowColor=#{};shadowOpacity={};shadowOffsetX={};shadowOffsetY={};shadowBlur={};",
+        shadow.color.hex(),
+        (shadow.color.a * 100.0).round(),
+        px(shadow.dx),
+        px(shadow.dy),
+        px(shadow.blur)
+    )
+}
+
 fn shape_cell(shape: &Shape, id: String) -> Cell {
     let fill = fill_style(shape.fill.as_ref());
-    let stroke = stroke_style(shape.stroke.as_ref());
+    let stroke = format!(
+        "{}{}",
+        stroke_style(shape.stroke.as_ref()),
+        shadow_style(shape.shadow.as_ref())
+    );
     if let Some((points, curved)) = edge_points(shape) {
         return Cell::Edge(Edge {
             id,
@@ -640,10 +667,12 @@ fn text_vertex(text: &TextBlock, id: String) -> Vertex {
 }
 
 fn image_vertex(image: &ImageItem, id: String) -> Vertex {
-    let encoded = base64::engine::general_purpose::STANDARD.encode(&image.data);
+    let (data, format) = drawn_image(image);
+    let encoded = base64::engine::general_purpose::STANDARD.encode(&data);
     let mut style = format!(
-        "shape=image;html=1;imageAspect=0;image=data:{},{encoded};",
-        image.format.mime()
+        "shape=image;html=1;imageAspect=0;image=data:{},{encoded};{}",
+        format.mime(),
+        shadow_style(image.shadow.as_ref())
     );
     if image.rotation.abs() > 0.01 {
         style.push_str(&format!(
@@ -668,6 +697,93 @@ fn image_vertex(image: &ImageItem, id: String) -> Vertex {
         attachable: true,
         corners: Vec::new(),
     }
+}
+
+/// The outline a pattern-filled shape drew around its image, as a shape of
+/// its own over the image cell.
+fn image_outline(image: &ImageItem) -> Option<Shape> {
+    let stroke = image.outline.as_deref()?.clone();
+    Some(Shape {
+        id: None,
+        kind: match image.geometry {
+            ImageGeometry::Rect => ShapeKind::Rect,
+            ImageGeometry::RoundRect(radius) => ShapeKind::RoundRect(radius),
+            ImageGeometry::Ellipse => ShapeKind::Ellipse,
+        },
+        segments: Vec::new(),
+        bounds: image.bounds(),
+        fill: None,
+        stroke: Some(stroke),
+        shadow: None,
+    })
+}
+
+/// Images larger than this many pixels are placed uncropped rather than
+/// decoded and cut.
+const MAX_CUT_PIXELS: u64 = 40_000_000;
+
+/// The pixels an image cell shows. A draw.io image cell has no crop and no
+/// outline of its own, so a cropped image, or one cut to a rounded rectangle
+/// or an ellipse, is cut here and stored as a PNG with the corners
+/// transparent. An image that cannot be decoded is placed whole.
+fn drawn_image(image: &ImageItem) -> (std::borrow::Cow<'_, [u8]>, ImageFormat) {
+    use std::borrow::Cow;
+    let whole = (Cow::Borrowed(image.data.as_slice()), image.format);
+    if image.crop.is_none() && image.geometry == ImageGeometry::Rect {
+        return whole;
+    }
+    let Ok(decoded) = image::load_from_memory(&image.data) else {
+        return whole;
+    };
+    let (width, height) = (decoded.width(), decoded.height());
+    if u64::from(width) * u64::from(height) > MAX_CUT_PIXELS || width == 0 || height == 0 {
+        return whole;
+    }
+    let [left, top, right, bottom] = image.crop.unwrap_or([0.0; 4]);
+    let x0 = ((left * f64::from(width)).round() as u32).min(width - 1);
+    let y0 = ((top * f64::from(height)).round() as u32).min(height - 1);
+    let x1 = (((1.0 - right) * f64::from(width)).round() as u32).clamp(x0 + 1, width);
+    let y1 = (((1.0 - bottom) * f64::from(height)).round() as u32).clamp(y0 + 1, height);
+    let mut cut = decoded.crop_imm(x0, y0, x1 - x0, y1 - y0).into_rgba8();
+    let (cut_width, cut_height) = (f64::from(cut.width()), f64::from(cut.height()));
+    // Distance outside the outline, in pixels; negative inside.
+    let outside: Box<dyn Fn(f64, f64) -> f64> = match image.geometry {
+        ImageGeometry::Rect => Box::new(|_, _| -1.0),
+        ImageGeometry::Ellipse => {
+            let (rx, ry) = (cut_width / 2.0, cut_height / 2.0);
+            Box::new(move |x, y| {
+                let (nx, ny) = ((x - rx) / rx, (y - ry) / ry);
+                (nx.hypot(ny) - 1.0) * rx.min(ry)
+            })
+        }
+        ImageGeometry::RoundRect(radius) => {
+            let scale = cut_width / image.width.max(1e-9);
+            let radius = (radius * scale).min(cut_width / 2.0).min(cut_height / 2.0);
+            Box::new(move |x, y| {
+                let dx = (radius - x).max(x - (cut_width - radius)).max(0.0);
+                let dy = (radius - y).max(y - (cut_height - radius)).max(0.0);
+                if dx > 0.0 && dy > 0.0 {
+                    dx.hypot(dy) - radius
+                } else {
+                    -1.0
+                }
+            })
+        }
+    };
+    for (x, y, pixel) in cut.enumerate_pixels_mut() {
+        let coverage = (0.5 - outside(f64::from(x) + 0.5, f64::from(y) + 0.5)).clamp(0.0, 1.0);
+        if coverage < 1.0 {
+            pixel.0[3] = (f64::from(pixel.0[3]) * coverage).round() as u8;
+        }
+    }
+    let mut png = Vec::new();
+    if image::DynamicImage::ImageRgba8(cut)
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .is_err()
+    {
+        return whole;
+    }
+    (Cow::Owned(png), ImageFormat::Png)
 }
 
 fn picture_vertex(picture: &Picture, id: String) -> Vertex {

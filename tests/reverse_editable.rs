@@ -12,6 +12,8 @@ use resvg::usvg::roxmltree;
 use tempfile::TempDir;
 use zip::ZipArchive;
 
+const DRAWINGML: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
+
 fn editable() -> ReverseOptions {
     ReverseOptions {
         editable: true,
@@ -321,13 +323,84 @@ fn rebuilds_cells_from_a_worksheet_the_converter_drew() {
     assert!(roxmltree::Document::parse(&styles).is_ok());
     assert!(styles.contains("<numFmt "));
 
+    // Each sheet prints as it did: the same paper, orientation, margins,
+    // centring and print titles, so the same cell ranges land on the same
+    // pages.
+    let page_setup = |path: &Path, number: usize| {
+        let sheet = zip_part(path, &format!("xl/worksheets/sheet{number}.xml"));
+        let sheet = roxmltree::Document::parse(&sheet).unwrap();
+        let attribute = |name: &str, key: &str| {
+            elements(&sheet, name)
+                .first()
+                .and_then(|node| node.attribute(key))
+                .map(str::to_owned)
+        };
+        (
+            attribute("pageSetup", "paperSize"),
+            attribute("pageSetup", "orientation"),
+            attribute("pageMargins", "top"),
+            attribute("printOptions", "horizontalCentered"),
+        )
+    };
+    for number in [1, 2] {
+        assert_eq!(
+            page_setup(&output, number),
+            page_setup(&source, number),
+            "sheet {number}"
+        );
+    }
+    let print_titles = |path: &Path| {
+        let workbook = zip_part(path, "xl/workbook.xml");
+        let workbook = roxmltree::Document::parse(&workbook).unwrap();
+        let mut titles = elements(&workbook, "definedName")
+            .iter()
+            .filter(|node| node.attribute("name") == Some("_xlnm.Print_Titles"))
+            .filter_map(|node| node.text())
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        titles.sort();
+        titles
+    };
+    assert_eq!(print_titles(&output), print_titles(&source));
+    assert!(!print_titles(&output).is_empty());
+
     let back = convert_path(
         &output,
         temporary.path().join("back"),
         &ConvertOptions::default(),
     )
     .unwrap();
-    assert!(back.page_count >= 2);
+    let printed = |directory: &Path, pages: &[document_svg::PageReport]| {
+        pages
+            .iter()
+            .filter_map(|page| {
+                let svg = fs::read_to_string(directory.join(&page.svg)).unwrap();
+                let document = roxmltree::Document::parse(&svg).unwrap();
+                elements(&document, "g")
+                    .iter()
+                    .find(|node| node.attribute("data-content-kind") == Some("worksheet-region"))
+                    .and_then(|node| node.attribute("data-source-id"))
+                    .map(str::to_owned)
+            })
+            .filter(|range| {
+                source_sheets[..2]
+                    .iter()
+                    .any(|name| range.starts_with(&format!("{name}!")))
+            })
+            .collect::<Vec<_>>()
+    };
+    let original = convert_path(
+        &source,
+        temporary.path().join("original"),
+        &ConvertOptions::default(),
+    )
+    .unwrap();
+    let original_ranges = printed(&temporary.path().join("original"), &original.pages);
+    assert!(original_ranges.len() >= 3, "{original_ranges:?}");
+    assert_eq!(
+        printed(&temporary.path().join("back"), &back.pages),
+        original_ranges
+    );
 }
 
 #[test]
@@ -727,4 +800,249 @@ fn an_exponential_use_tree_stays_one_picture_instead_of_exploding() {
             "{error}"
         ),
     }
+}
+
+/// The same card three ways, as Figma, Inkscape and `feDropShadow` write a
+/// drop shadow, and three filters that draw more than a shadow.
+fn shadow_page() -> &'static str {
+    r##"<svg xmlns="http://www.w3.org/2000/svg" width="400pt" height="300pt" viewBox="0 0 400 300">
+<defs>
+<filter id="figma" x="0" y="0" width="200" height="120" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+<feOffset dy="4"/>
+<feGaussianBlur stdDeviation="2"/>
+<feComposite in2="hardAlpha" operator="out"/>
+<feColorMatrix type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.25 0"/>
+<feBlend mode="normal" in2="BackgroundImageFix" result="effect1_dropShadow"/>
+<feBlend mode="normal" in="SourceGraphic" in2="effect1_dropShadow" result="shape"/>
+</filter>
+<filter id="inkscape" style="color-interpolation-filters:sRGB">
+<feFlood flood-opacity="0.5" flood-color="rgb(0,0,128)" result="flood"/>
+<feComposite in="flood" in2="SourceGraphic" operator="in" result="composite1"/>
+<feGaussianBlur in="composite1" stdDeviation="3" result="blur"/>
+<feOffset dx="2" dy="2" result="offset"/>
+<feComposite in="SourceGraphic" in2="offset" operator="over" result="composite2"/>
+</filter>
+<filter id="css"><feDropShadow dx="3" dy="-3" stdDeviation="1" flood-color="#ff0000" flood-opacity="0.5"/></filter>
+<filter id="inner">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feBlend mode="normal" in="SourceGraphic" in2="BackgroundImageFix" result="shape"/>
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+<feOffset dy="4"/>
+<feGaussianBlur stdDeviation="2"/>
+<feComposite in2="hardAlpha" operator="arithmetic" k2="-1" k3="1"/>
+<feColorMatrix type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.25 0"/>
+<feBlend mode="normal" in2="shape" result="effect1_innerShadow"/>
+</filter>
+<filter id="blur"><feGaussianBlur stdDeviation="2"/></filter>
+<filter id="glow"><feGaussianBlur stdDeviation="2" result="glow"/><feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="glow"/></feMerge></filter>
+</defs>
+<g filter="url(#figma)">
+<rect x="20" y="20" width="160" height="80" rx="12" fill="#a5b4fc"/>
+<text x="36" y="56" font-family="Inter" font-size="16">Quarterly revenue</text>
+</g>
+<rect x="220" y="20" width="160" height="80" fill="#ffffff" stroke="#333333" filter="url(#inkscape)"/>
+<ellipse cx="100" cy="170" rx="60" ry="30" fill="#00aa00" filter="url(#css)"/>
+<rect x="220" y="140" width="40" height="40" fill="#cccccc" filter="url(#inner)"/>
+<rect x="280" y="140" width="40" height="40" fill="#cccccc" filter="url(#blur)"/>
+<rect x="340" y="140" width="40" height="40" fill="#cccccc" filter="url(#glow)"/>
+</svg>"##
+}
+
+#[test]
+fn rebuilds_drop_shadow_filters_as_shape_shadows() {
+    let temporary = TempDir::new().unwrap();
+    let input = write(&temporary, "shadows.svg", shadow_page());
+    let output = temporary.path().join("shadows.pptx");
+
+    let report = svg_to_document(&input, &output, &editable()).unwrap();
+
+    let summary = report.editable.as_ref().unwrap();
+    // The inner shadow, the blur and the glow draw more than a shadow.
+    assert_eq!(summary.element_pictures, 3, "{summary:?}");
+    assert_eq!(summary.picture_reasons.get("filter effect"), Some(&3));
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("drop shadows were rebuilt")
+                && warning.contains("approximate")),
+        "{:?}",
+        report.warnings
+    );
+
+    let slide = zip_part(&output, "ppt/slides/slide1.xml");
+    let document = roxmltree::Document::parse(&slide).unwrap();
+    let shadows = elements(&document, "outerShdw");
+    assert_eq!(shadows.len(), 3, "{slide}");
+    // Figma's: 4 pt down, blurred with a deviation of 2 pt, black at 25 %.
+    let figma = shadows[0];
+    assert_eq!(figma.attribute("dist"), Some("50800"));
+    assert_eq!(figma.attribute("dir"), Some("5400000"));
+    assert_eq!(figma.attribute("blurRad"), Some("50800"));
+    let color = figma.first_element_child().unwrap();
+    assert_eq!(color.attribute("val"), Some("000000"));
+    assert_eq!(
+        color.first_element_child().unwrap().attribute("val"),
+        Some("25000")
+    );
+    // The card's text is still text, not part of a picture.
+    assert!(texts(&document, "t").contains("Quarterly revenue"));
+    // Inkscape's flood colour, and feDropShadow's offset up and right.
+    let colors = shadows
+        .iter()
+        .map(|shadow| {
+            shadow
+                .first_element_child()
+                .unwrap()
+                .attribute("val")
+                .unwrap()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(colors, ["000000", "000080", "FF0000"]);
+    assert_eq!(shadows[2].attribute("dir"), Some("18900000"));
+
+    let drawio = temporary.path().join("shadows.drawio");
+    svg_to_document(&input, &drawio, &editable()).unwrap();
+    let text = fs::read_to_string(&drawio).unwrap();
+    assert_eq!(text.matches("shadow=1;").count(), 3, "{text}");
+    assert!(text.contains("shadowColor=#000000;shadowOpacity=25;"));
+    assert!(text.contains("shadowOffsetX=0;shadowOffsetY=5.33;"));
+}
+
+fn pattern_page() -> String {
+    let mut bytes = Vec::new();
+    let image = image::RgbaImage::from_fn(40, 40, |x, y| {
+        image::Rgba([(x * 6) as u8, (y * 6) as u8, 200, 255])
+    });
+    image::DynamicImage::ImageRgba8(image)
+        .write_to(
+            &mut std::io::Cursor::new(&mut bytes),
+            image::ImageFormat::Png,
+        )
+        .unwrap();
+    let png = base64::engine::general_purpose::STANDARD.encode(bytes);
+    // As Figma writes an image fill: the 40 px square image covers the
+    // 128 × 96 box, so an eighth of it is cut from the top and the bottom.
+    format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="400pt" height="300pt" viewBox="0 0 400 300">
+<rect x="20" y="20" width="128" height="96" rx="12" fill="url(#cover)"/>
+<circle cx="250" cy="70" r="40" fill="url(#stretch)" stroke="#ff0000" stroke-width="2"/>
+<rect x="20" y="160" width="100" height="100" fill="url(#tile)"/>
+<defs>
+<pattern id="cover" patternContentUnits="objectBoundingBox" width="1" height="1">
+<use xlink:href="#photo" transform="matrix(0.025 0 0 0.0333333 0 -0.166667)"/>
+</pattern>
+<pattern id="stretch" patternContentUnits="objectBoundingBox" width="1" height="1">
+<use xlink:href="#photo" transform="scale(0.025)"/>
+</pattern>
+<pattern id="tile" patternUnits="userSpaceOnUse" width="20" height="20">
+<rect width="10" height="10" fill="#000000"/>
+</pattern>
+<image id="photo" width="40" height="40" xlink:href="data:image/png;base64,{png}"/>
+</defs>
+</svg>"##
+    )
+}
+
+#[test]
+fn rebuilds_pattern_image_fills_as_pictures_cut_to_their_shape() {
+    let temporary = TempDir::new().unwrap();
+    let input = write(&temporary, "pattern.svg", &pattern_page());
+
+    let pptx = temporary.path().join("pattern.pptx");
+    let report = svg_to_document(&input, &pptx, &editable()).unwrap();
+    let summary = report.editable.as_ref().unwrap();
+    assert_eq!(summary.images, 2, "{summary:?}");
+    // A tiled pattern is not an image fill.
+    assert_eq!(summary.picture_reasons.get("pattern fill"), Some(&1));
+
+    let slide = zip_part(&pptx, "ppt/slides/slide1.xml");
+    let document = roxmltree::Document::parse(&slide).unwrap();
+    let pictures = elements(&document, "pic")
+        .into_iter()
+        .filter(|picture| {
+            picture.descendants().any(|node| {
+                node.attribute("name")
+                    .is_some_and(|name| name.starts_with("Image"))
+            })
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(pictures.len(), 2);
+    let geometry = |picture: &roxmltree::Node<'_, '_>| {
+        picture
+            .descendants()
+            .find(|node| node.has_tag_name((DRAWINGML, "prstGeom")))
+            .and_then(|node| node.attribute("prst"))
+            .unwrap()
+            .to_owned()
+    };
+    assert_eq!(geometry(&pictures[0]), "roundRect");
+    assert_eq!(geometry(&pictures[1]), "ellipse");
+    let crop = pictures[0]
+        .descendants()
+        .find(|node| node.has_tag_name((DRAWINGML, "srcRect")))
+        .unwrap();
+    assert_eq!(
+        ["l", "t", "r", "b"].map(|side| crop.attribute(side).unwrap()),
+        ["0", "12500", "0", "12500"]
+    );
+    assert!(
+        !pictures[1]
+            .descendants()
+            .any(|node| node.has_tag_name((DRAWINGML, "srcRect")))
+    );
+    // The circle's stroke outlines its picture.
+    let outline = pictures[1]
+        .descendants()
+        .find(|node| node.has_tag_name((DRAWINGML, "ln")))
+        .unwrap();
+    assert_eq!(outline.attribute("w"), Some("25400"));
+
+    // Word gets the same cut and outline.
+    let docx = temporary.path().join("pattern.docx");
+    svg_to_document(&input, &docx, &editable()).unwrap();
+    let body = zip_part(&docx, "word/document.xml");
+    assert!(body.contains(r#"<a:srcRect l="0" t="12500" r="0" b="12500"/>"#));
+    assert!(body.contains(r#"prst="roundRect""#) && body.contains(r#"prst="ellipse""#));
+
+    // draw.io image cells have no crop: the pixels are cut instead, and the
+    // corners outside the rounded rectangle are transparent.
+    let drawio = temporary.path().join("pattern.drawio");
+    svg_to_document(&input, &drawio, &editable()).unwrap();
+    let text = fs::read_to_string(&drawio).unwrap();
+    let document = roxmltree::Document::parse(&text).unwrap();
+    let images = elements(&document, "mxCell")
+        .iter()
+        .filter_map(|cell| cell.attribute("style"))
+        .filter_map(|style| style.split("image=data:image/png,").nth(1))
+        .map(|data| {
+            let data = data.split(';').next().unwrap();
+            image::load_from_memory(
+                &base64::engine::general_purpose::STANDARD
+                    .decode(data)
+                    .unwrap(),
+            )
+            .unwrap()
+            .into_rgba8()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(images.len(), 2);
+    assert_eq!(images[0].dimensions(), (40, 30));
+    assert_eq!(images[0].get_pixel(0, 0).0[3], 0);
+    assert_eq!(images[0].get_pixel(20, 15).0[3], 255);
+    // The rows left are those from 5 px down.
+    assert_eq!(images[0].get_pixel(20, 0).0[1], 30);
+    assert_eq!(images[1].get_pixel(0, 0).0[3], 0);
+    // The circle's outline is a shape of its own over the image.
+    assert!(
+        elements(&document, "mxCell")
+            .iter()
+            .any(|cell| cell
+                .attribute("style")
+                .is_some_and(|style| style.starts_with("ellipse;")
+                    && style.contains("fillColor=none")
+                    && style.contains("strokeColor=#FF0000")))
+    );
 }

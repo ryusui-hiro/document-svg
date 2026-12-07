@@ -13,7 +13,11 @@ use std::ops::Range;
 
 use resvg::usvg;
 
-use super::scene::{Anchor, ImageItem, Item, Scene, Shift, TextRun, build_scene, escape_text};
+use super::drawingml::{self, Placement};
+use super::scene::{
+    Anchor, ImageGeometry, ImageItem, Item, SHADOW_NOTE, Scene, Shift, TextRun, build_scene,
+    escape_text,
+};
 use super::{
     EditableSummary, Package, SvgPage, points_to_emu, points_to_twips, render_svg_fallback,
     root_relationships, write_common_properties,
@@ -53,6 +57,16 @@ pub(super) fn write_editable<W: Write + Seek>(
         let last = index + 1 == pages.len();
         let scene = build_scene(&page.bytes, page.width_points, page.height_points, render)?;
         summary.add_scene_notes(&scene);
+        // Shapes stay in the page picture here, drawn with their own filter;
+        // only an image placed on its own carries a rebuilt shadow.
+        if let Some(count) = scene.notes.get(SHADOW_NOTE)
+            && let Some(total) = summary.approximations.get_mut(SHADOW_NOTE)
+        {
+            *total -= count;
+            if *total == 0 {
+                summary.approximations.remove(SHADOW_NOTE);
+            }
+        }
         let media = if scene.whole_page.is_some() {
             summary.pages_kept_as_pictures += 1;
             document.picture_page(package, page, last)?
@@ -238,6 +252,12 @@ impl Document {
             let relationship = self.add_media(package, image.format.extension(), &image.data)?;
             media += 1;
             drawings.push_str(&image_anchor(id_number, &relationship, image));
+            if image.shadow.is_some() {
+                *summary
+                    .approximations
+                    .entry(SHADOW_NOTE.into())
+                    .or_default() += 1;
+            }
             summary.images += 1;
         }
         let rows = into_rows(lines);
@@ -496,14 +516,15 @@ fn picture_graphic(
     svg: Option<&str>,
     cx: i64,
     cy: i64,
-    alpha: Option<f64>,
+    image: Option<&ImageItem>,
 ) -> String {
     let svg = svg.map_or_else(String::new, |svg| {
         format!(
             r#"<a:extLst><a:ext uri="{{96DAC541-7B7A-43D3-8B79-37D633B846F1}}"><asvg:svgBlip r:embed="{svg}"/></a:ext></a:extLst>"#
         )
     });
-    let alpha = alpha
+    let alpha = image
+        .map(|image| image.opacity)
         .filter(|alpha| *alpha < 0.999)
         .map_or_else(String::new, |alpha| {
             format!(
@@ -511,8 +532,24 @@ fn picture_graphic(
                 (alpha * 100_000.0).round() as i64
             )
         });
+    let placement = Placement {
+        scale: 1.0,
+        offset_x: 0.0,
+        offset_y: 0.0,
+    };
+    let crop = image
+        .and_then(|image| image.crop)
+        .map_or_else(String::new, drawingml::source_rect);
+    let geometry = drawingml::preset_geometry(
+        image.map_or(ImageGeometry::Rect, |image| image.geometry),
+        cx,
+        cy,
+        &placement,
+    );
+    let line = drawingml::line(image.and_then(|image| image.outline.as_deref()), &placement);
+    let shadow = drawingml::shadow(image.and_then(|image| image.shadow.as_ref()), &placement);
     format!(
-        r#"<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="{id}" name="{name} {id}"/><pic:cNvPicPr><a:picLocks noChangeAspect="1"/></pic:cNvPicPr></pic:nvPicPr><pic:blipFill><a:blip r:embed="{png}">{alpha}{svg}</a:blip><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></pic:spPr></pic:pic></a:graphicData></a:graphic>"#
+        r#"<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="{id}" name="{name} {id}"/><pic:cNvPicPr><a:picLocks noChangeAspect="1"/></pic:cNvPicPr></pic:nvPicPr><pic:blipFill><a:blip r:embed="{png}">{alpha}{svg}</a:blip>{crop}<a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm>{geometry}<a:noFill/>{line}{shadow}</pic:spPr></pic:pic></a:graphicData></a:graphic>"#
     )
 }
 
@@ -527,13 +564,13 @@ fn anchor(
     width: f64,
     height: f64,
     behind: bool,
-    alpha: Option<f64>,
+    image: Option<&ImageItem>,
 ) -> String {
     let cx = points_to_emu(width);
     let cy = points_to_emu(height);
     let x = super::drawingml::emu(x * super::EMU_PER_POINT);
     let y = super::drawingml::emu(y * super::EMU_PER_POINT);
-    let graphic = picture_graphic(id, name, png, svg, cx, cy, alpha);
+    let graphic = picture_graphic(id, name, png, svg, cx, cy, image);
     let behind = u8::from(behind);
     format!(
         r#"<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="{id}" behindDoc="{behind}" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>{x}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>{y}</wp:posOffset></wp:positionV><wp:extent cx="{cx}" cy="{cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="{id}" name="{name} {id}"/><wp:cNvGraphicFramePr/>{graphic}</wp:anchor></w:drawing></w:r>"#
@@ -551,6 +588,6 @@ fn image_anchor(id: usize, relationship: &str, image: &ImageItem) -> String {
         image.width,
         image.height,
         false,
-        Some(image.opacity),
+        Some(image),
     )
 }

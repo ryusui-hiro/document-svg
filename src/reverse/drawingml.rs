@@ -1,7 +1,9 @@
 //! DrawingML fragments shared by the editable PPTX and DOCX writers.
 
 use super::EMU_PER_POINT;
-use super::scene::{Bounds, LineCap, LineJoin, Paint, Rgba, Segment, Stroke, escape_text};
+use super::scene::{
+    Bounds, ImageGeometry, LineCap, LineJoin, Paint, Rgba, Segment, Shadow, Stroke, escape_text,
+};
 
 /// Where a scene's page points land in the target, in EMU.
 #[derive(Clone, Copy, Debug)]
@@ -142,6 +144,65 @@ pub(crate) fn line(stroke: Option<&Stroke>, placement: &Placement) -> String {
     format!(
         r#"<a:ln w="{width}" cap="{cap}">{}{dash}{join}{head}{tail}</a:ln>"#,
         fill(Some(&paint))
+    )
+}
+
+/// A preset outline for a box `cx` by `cy` EMU: a rectangle, an ellipse, or
+/// a rounded rectangle whose corner radius is in page points.
+pub(crate) fn preset_geometry(
+    geometry: ImageGeometry,
+    cx: i64,
+    cy: i64,
+    placement: &Placement,
+) -> String {
+    match geometry {
+        ImageGeometry::Rect => r#"<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>"#.to_owned(),
+        ImageGeometry::Ellipse => {
+            r#"<a:prstGeom prst="ellipse"><a:avLst/></a:prstGeom>"#.to_owned()
+        }
+        ImageGeometry::RoundRect(radius) => {
+            let shorter = cx.min(cy).max(1) as f64;
+            let adjust = ((placement.length(radius) as f64 / shorter) * 100_000.0)
+                .round()
+                .clamp(0.0, 50_000.0) as i64;
+            format!(
+                r#"<a:prstGeom prst="roundRect"><a:avLst><a:gd name="adj" fmla="val {adjust}"/></a:avLst></a:prstGeom>"#
+            )
+        }
+    }
+}
+
+/// The part of a picture shown, from the fractions cut from its left, top,
+/// right and bottom edges.
+pub(crate) fn source_rect([left, top, right, bottom]: [f64; 4]) -> String {
+    let part = |value: f64| (value * 100_000.0).round() as i64;
+    format!(
+        r#"<a:srcRect l="{}" t="{}" r="{}" b="{}"/>"#,
+        part(left),
+        part(top),
+        part(right),
+        part(bottom)
+    )
+}
+
+/// An outer shadow, or nothing. DrawingML takes a blur radius where SVG
+/// takes the Gaussian's standard deviation; twice the deviation is about
+/// where the blur fades out, as CSS `box-shadow` reads it.
+pub(crate) fn shadow(shadow: Option<&Shadow>, placement: &Placement) -> String {
+    let Some(shadow) = shadow else {
+        return String::new();
+    };
+    let distance = shadow.dx.hypot(shadow.dy);
+    let direction = if distance > 0.0 {
+        angle(shadow.dy.atan2(shadow.dx).to_degrees())
+    } else {
+        0
+    };
+    format!(
+        r#"<a:effectLst><a:outerShdw blurRad="{}" dist="{}" dir="{direction}" algn="ctr" rotWithShape="0">{}</a:outerShdw></a:effectLst>"#,
+        placement.length(2.0 * shadow.blur),
+        placement.length(distance),
+        color(&shadow.color)
     )
 }
 

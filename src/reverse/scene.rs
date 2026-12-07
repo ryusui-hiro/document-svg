@@ -294,6 +294,28 @@ pub(crate) struct Stroke {
     pub arrow_end: bool,
 }
 
+/// A drop shadow read from an SVG filter that only draws a shadow under the
+/// element: an offset, a Gaussian blur and one colour.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Shadow {
+    /// Offset in page points.
+    pub dx: f64,
+    pub dy: f64,
+    /// The blur's standard deviation in page points.
+    pub blur: f64,
+    pub color: Rgba,
+}
+
+/// The outline an image is cut to, from the shape a pattern image fill
+/// filled.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum ImageGeometry {
+    Rect,
+    /// Corner radius in page points.
+    RoundRect(f64),
+    Ellipse,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Segment {
     Move(Point),
@@ -321,6 +343,7 @@ pub(crate) struct Shape {
     pub bounds: Bounds,
     pub fill: Option<Paint>,
     pub stroke: Option<Stroke>,
+    pub shadow: Option<Shadow>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -495,6 +518,12 @@ pub(crate) struct ImageItem {
     /// Fractions cut from the left, top, right and bottom edges, for
     /// `preserveAspectRatio="… slice"`.
     pub crop: Option<[f64; 4]>,
+    /// The outline the image is cut to: a rectangle, unless the image came
+    /// from a pattern fill of a rounded rectangle or an ellipse.
+    pub geometry: ImageGeometry,
+    /// The outline drawn around the image, from that shape's stroke.
+    pub outline: Option<Box<Stroke>>,
+    pub shadow: Option<Shadow>,
     pub source: Range<usize>,
 }
 
@@ -1013,11 +1042,39 @@ fn parse_declarations(body: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+const PATTERN_FILL: &str = "pattern fill";
+
+/// The note for a filter read as a drop shadow.
+pub(crate) const SHADOW_NOTE: &str =
+    "drop shadows were rebuilt as shape shadows; their blur is approximate";
+
+// One value on its way back from reading one element, never stored, so the
+// size of an item is not worth a box here.
+#[allow(clippy::large_enum_variant)]
 enum Outcome {
     Item(Item),
     Skip,
     Unsupported(&'static str),
 }
+
+/// Why an element yields no item: nothing to draw, or something only a
+/// picture can show.
+enum Refusal {
+    Skip,
+    Unsupported(&'static str),
+}
+
+impl From<Refusal> for Outcome {
+    fn from(refusal: Refusal) -> Self {
+        match refusal {
+            Refusal::Skip => Self::Skip,
+            Refusal::Unsupported(reason) => Self::Unsupported(reason),
+        }
+    }
+}
+
+/// An embedded raster: its bytes, format and natural size in pixels.
+type Raster = (Vec<u8>, ImageFormat, (f64, f64));
 
 struct Builder<'a, 'input> {
     text: &'input str,
@@ -1352,11 +1409,20 @@ impl<'a, 'input> Builder<'a, 'input> {
         if style.opacity <= 0.0 {
             return;
         }
-        for (property, reason) in [
-            ("filter", "filter effect"),
-            ("mask", "mask"),
-            ("mix-blend-mode", "blend mode"),
-        ] {
+        let mut shadow = None;
+        if let Some(value) = self
+            .property(node, "filter")
+            .filter(|value| value != "none")
+        {
+            match self.drop_shadow(&value, &self.root.then(&node_ctm)) {
+                Some(found) => shadow = Some(found),
+                None => {
+                    self.keep_as_picture(node, ctm, parent, "filter effect", out);
+                    return;
+                }
+            }
+        }
+        for (property, reason) in [("mask", "mask"), ("mix-blend-mode", "blend mode")] {
             if self
                 .property(node, property)
                 .is_some_and(|value| value != "none" && value != "normal")
@@ -1412,12 +1478,19 @@ impl<'a, 'input> Builder<'a, 'input> {
         match outcome {
             Outcome::Skip => {}
             Outcome::Unsupported(reason) => self.keep_as_picture(node, ctm, parent, reason, out),
-            Outcome::Item(item) => {
+            Outcome::Item(mut item) => {
                 if let Some(clip) = clip
                     && !self.fits_clip(&item, &clip)
                 {
                     self.keep_as_picture(node, ctm, parent, "content cut by a clip path", out);
                     return;
+                }
+                if let Some(shadow) = shadow {
+                    if !cast_shadow(&mut item, shadow) {
+                        self.keep_as_picture(node, ctm, parent, "filter effect", out);
+                        return;
+                    }
+                    self.note(SHADOW_NOTE);
                 }
                 out.push(item);
             }
@@ -1429,8 +1502,12 @@ impl<'a, 'input> Builder<'a, 'input> {
     /// run is nearly always the cell or box it already sits in.
     fn fits_clip(&mut self, item: &Item, clip: &Bounds) -> bool {
         match item {
-            Item::Text(_) => {
-                self.note("clip rectangles on text were dropped; long text may run past its box");
+            Item::Text(text) => {
+                if !clip.contains(&text.bounds(), 0.75) {
+                    self.note(
+                        "clip rectangles on text were dropped; long text may run past its box",
+                    );
+                }
                 true
             }
             Item::Group(group) => group
@@ -1593,7 +1670,7 @@ impl<'a, 'input> Builder<'a, 'input> {
                     "linearGradient" | "radialGradient" => Ok(self
                         .gradient(node, bounds, page)
                         .map(|paint| paint.with_alpha(opacity))),
-                    "pattern" => Err("pattern fill"),
+                    "pattern" => Err(PATTERN_FILL),
                     _ => Ok(None),
                 }
             }
@@ -1865,6 +1942,7 @@ impl<'a, 'input> Builder<'a, 'input> {
             return Outcome::Skip;
         }
         let scale = page.scale_factor();
+        let mut pattern = None;
         let fill = if kind == ShapeKind::Line {
             None
         } else {
@@ -1876,7 +1954,13 @@ impl<'a, 'input> Builder<'a, 'input> {
                 &page,
             ) {
                 Ok(paint) => paint,
-                Err(reason) => return Outcome::Unsupported(reason),
+                Err(reason) => match &style.fill {
+                    PaintSpec::Url(id, _) if reason == PATTERN_FILL => {
+                        pattern = Some(id.clone());
+                        None
+                    }
+                    _ => return Outcome::Unsupported(reason),
+                },
             }
         };
         let stroke_paint = match self.resolve_paint(
@@ -1905,7 +1989,7 @@ impl<'a, 'input> Builder<'a, 'input> {
                     arrow_end: style.marker_end,
                 }
             });
-        if fill.is_none() && stroke.is_none() {
+        if fill.is_none() && stroke.is_none() && pattern.is_none() {
             return Outcome::Skip;
         }
         if kind == ShapeKind::Path {
@@ -1940,6 +2024,37 @@ impl<'a, 'input> Builder<'a, 'input> {
         if let ShapeKind::RoundRect(radius) = kind {
             kind = ShapeKind::RoundRect(radius * scale);
         }
+        if let Some(pattern) = pattern {
+            let geometry = match kind {
+                ShapeKind::Rect => ImageGeometry::Rect,
+                ShapeKind::RoundRect(radius) => ImageGeometry::RoundRect(radius),
+                ShapeKind::Ellipse => ImageGeometry::Ellipse,
+                _ => return Outcome::Unsupported(PATTERN_FILL),
+            };
+            if page.a <= 0.0 || page.d <= 0.0 {
+                return Outcome::Unsupported(PATTERN_FILL);
+            }
+            return match self.pattern_image(&pattern) {
+                Some((data, format, crop)) => Outcome::Item(Item::Image(ImageItem {
+                    data,
+                    format,
+                    center: Point {
+                        x: (bounds.x0 + bounds.x1) / 2.0,
+                        y: (bounds.y0 + bounds.y1) / 2.0,
+                    },
+                    width: bounds.width(),
+                    height: bounds.height(),
+                    rotation: 0.0,
+                    opacity: (style.fill_opacity * style.opacity).clamp(0.0, 1.0),
+                    crop,
+                    geometry,
+                    outline: stroke.map(Box::new),
+                    shadow: None,
+                    source: node.range(),
+                })),
+                None => Outcome::Unsupported(PATTERN_FILL),
+            };
+        }
         Outcome::Item(Item::Shape(Shape {
             id: element_id(node),
             kind,
@@ -1947,6 +2062,7 @@ impl<'a, 'input> Builder<'a, 'input> {
             bounds,
             fill,
             stroke,
+            shadow: None,
         }))
     }
 
@@ -2211,27 +2327,319 @@ impl<'a, 'input> Builder<'a, 'input> {
         });
     }
 
-    fn image(&mut self, node: roxmltree::Node<'a, 'input>, ctm: &Affine, style: &Style) -> Outcome {
-        if !style.visible {
-            return Outcome::Skip;
+    /// The image a pattern fill shows, when the pattern is the kind design
+    /// tools write for an image fill: one embedded raster stretched over the
+    /// shape's bounding box, covering all of it. Returns the image and the
+    /// fractions cut from its left, top, right and bottom edges.
+    fn pattern_image(&mut self, id: &str) -> Option<(Vec<u8>, ImageFormat, Option<[f64; 4]>)> {
+        let pattern = self.ids.get(id).copied()?;
+        let number = |name: &str, default: f64| {
+            pattern
+                .attribute(name)
+                .map_or(Some(default), |value| value.trim().parse::<f64>().ok())
+        };
+        let unit_box = number("x", 0.0).is_some_and(|value| value.abs() < 1e-6)
+            && number("y", 0.0).is_some_and(|value| value.abs() < 1e-6)
+            && number("width", 0.0).is_some_and(|value| (value - 1.0).abs() < 1e-6)
+            && number("height", 0.0).is_some_and(|value| (value - 1.0).abs() < 1e-6);
+        if !unit_box
+            || href(pattern).is_some()
+            || pattern.attribute("patternTransform").is_some()
+            || pattern.attribute("viewBox").is_some()
+            || pattern.attribute("patternContentUnits") != Some("objectBoundingBox")
+            || pattern
+                .attribute("patternUnits")
+                .is_some_and(|units| units != "objectBoundingBox")
+        {
+            return None;
         }
+        let mut children = pattern.children().filter(roxmltree::Node::is_element);
+        let (Some(child), None) = (children.next(), children.next()) else {
+            return None;
+        };
+        let placement = transform_of(child)?;
+        let image = match child.tag_name().name() {
+            "image" => child,
+            "use" => {
+                let offset = |name| {
+                    child
+                        .attribute(name)
+                        .is_some_and(|value| value.trim().parse::<f64>() != Ok(0.0))
+                };
+                if offset("x") || offset("y") {
+                    return None;
+                }
+                let target = href(child)
+                    .and_then(|value| value.trim().strip_prefix('#'))
+                    .and_then(|target| self.ids.get(target).copied())?;
+                if target.tag_name().name() != "image" || target.attribute("transform").is_some() {
+                    return None;
+                }
+                target
+            }
+            _ => return None,
+        };
+        if placement.b.abs() > 1e-9
+            || placement.c.abs() > 1e-9
+            || placement.a <= 0.0
+            || placement.d <= 0.0
+        {
+            return None;
+        }
+        let (data, format, (natural_width, natural_height)) = self.embedded_image(image).ok()?;
+        let length = |name: &str, default: f64| {
+            image
+                .attribute(name)
+                .map_or(Some(default), |value| value.trim().parse::<f64>().ok())
+                .filter(|value| value.is_finite())
+        };
+        let (Some(x), Some(y), Some(width), Some(height)) = (
+            length("x", 0.0),
+            length("y", 0.0),
+            length("width", natural_width),
+            length("height", natural_height),
+        ) else {
+            return None;
+        };
+        if !(width > 0.0 && height > 0.0) {
+            return None;
+        }
+        let stretched = image
+            .attribute("preserveAspectRatio")
+            .is_some_and(|value| value.trim() == "none");
+        if !stretched
+            && ((width / height) - (natural_width / natural_height)).abs()
+                > 0.01 * (natural_width / natural_height)
+        {
+            return None;
+        }
+        let top_left = placement.apply(x, y);
+        let bottom_right = placement.apply(x + width, y + height);
+        let span_x = bottom_right.x - top_left.x;
+        let span_y = bottom_right.y - top_left.y;
+        let covers = top_left.x <= 1e-3
+            && top_left.y <= 1e-3
+            && bottom_right.x >= 1.0 - 1e-3
+            && bottom_right.y >= 1.0 - 1e-3;
+        if !(covers && span_x > 0.0 && span_y > 0.0) {
+            return None;
+        }
+        let crop = [
+            (-top_left.x / span_x).max(0.0),
+            (-top_left.y / span_y).max(0.0),
+            ((bottom_right.x - 1.0) / span_x).max(0.0),
+            ((bottom_right.y - 1.0) / span_y).max(0.0),
+        ];
+        let crop = (crop.iter().any(|part| *part > 1e-4)).then_some(crop);
+        Some((data, format, crop))
+    }
+
+    /// The shadow a filter draws, when that is all it draws: the element on
+    /// top of one offset, blurred copy of its silhouette in one colour, as
+    /// Figma, Inkscape, Illustrator and `feDropShadow` write it. `None` for
+    /// any other filter, which then stays a picture.
+    fn drop_shadow(&self, value: &str, page: &Affine) -> Option<Shadow> {
+        let value = value.trim();
+        let id = url_reference(value)?;
+        if !value.ends_with(')') || value.matches("url(").count() != 1 {
+            return None;
+        }
+        let filter = *self.ids.get(id.as_str())?;
+        if filter.tag_name().name() != "filter"
+            || href(filter).is_some()
+            || filter.attribute("primitiveUnits") == Some("objectBoundingBox")
+        {
+            return None;
+        }
+        let primitives = filter
+            .children()
+            .filter(roxmltree::Node::is_element)
+            .collect::<Vec<_>>();
+        let last = *primitives.last()?;
+        let mut transparent = Vec::<&str>::new();
+        let mut offset = None::<(f64, f64)>;
+        let mut blur = None::<f64>;
+        let mut matrix_color = None::<Rgba>;
+        let mut flood_color = None::<Rgba>;
+        let numbers = |value: Option<&str>| -> Vec<f64> {
+            value
+                .unwrap_or("")
+                .split(|c: char| c.is_ascii_whitespace() || c == ',')
+                .filter(|part| !part.is_empty())
+                .map_while(|part| part.parse::<f64>().ok().filter(|n| n.is_finite()))
+                .collect()
+        };
+        let flood = |node: roxmltree::Node<'_, '_>| {
+            let color = self
+                .property(node, "flood-color")
+                .and_then(|value| parse_color(&value))
+                .unwrap_or(Rgba::BLACK);
+            let opacity = self
+                .property(node, "flood-opacity")
+                .and_then(|value| parse_opacity(&value))
+                .unwrap_or(1.0);
+            color.with_alpha(opacity)
+        };
+        for primitive in &primitives {
+            let input = primitive.attribute("in");
+            let reads_transparent = input.is_some_and(|input| transparent.contains(&input));
+            match primitive.tag_name().name() {
+                "feFlood" => {
+                    let color = flood(*primitive);
+                    if color.a <= 0.0 {
+                        if let Some(result) = primitive.attribute("result") {
+                            transparent.push(result);
+                        }
+                    } else if flood_color.replace(color).is_some() {
+                        return None;
+                    }
+                }
+                "feOffset" => {
+                    if reads_transparent || offset.is_some() {
+                        return None;
+                    }
+                    let dx = numbers(primitive.attribute("dx"))
+                        .first()
+                        .copied()
+                        .unwrap_or(0.0);
+                    let dy = numbers(primitive.attribute("dy"))
+                        .first()
+                        .copied()
+                        .unwrap_or(0.0);
+                    offset = Some((dx, dy));
+                }
+                "feGaussianBlur" => {
+                    if reads_transparent || blur.is_some() {
+                        return None;
+                    }
+                    let deviation = numbers(primitive.attribute("stdDeviation"));
+                    blur = Some(deviation.iter().copied().fold(0.0, f64::max).max(0.0));
+                }
+                "feColorMatrix" => {
+                    let kind = primitive.attribute("type").unwrap_or("matrix");
+                    if input == Some("SourceAlpha") {
+                        continue;
+                    }
+                    if kind != "matrix" {
+                        return None;
+                    }
+                    let values = numbers(primitive.attribute("values"));
+                    if values.len() != 20 {
+                        return None;
+                    }
+                    // A flat colour: no channel depends on the source colour.
+                    let flat = [0, 1, 2, 3, 5, 6, 7, 8, 10, 11, 12, 13]
+                        .iter()
+                        .all(|index| values[*index].abs() < 1e-9);
+                    if !flat {
+                        return None;
+                    }
+                    let channel = |value: f64| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
+                    matrix_color = Some(Rgba {
+                        r: channel(values[4]),
+                        g: channel(values[9]),
+                        b: channel(values[14]),
+                        a: (values[18] + values[19]).clamp(0.0, 1.0),
+                    });
+                }
+                "feComposite" => {
+                    if primitive.attribute("operator") == Some("arithmetic") {
+                        return None;
+                    }
+                }
+                "feBlend" => {
+                    if primitive
+                        .attribute("mode")
+                        .is_some_and(|mode| mode != "normal")
+                    {
+                        return None;
+                    }
+                }
+                "feMerge" => {
+                    if primitive
+                        .children()
+                        .filter(roxmltree::Node::is_element)
+                        .any(|node| node.tag_name().name() != "feMergeNode")
+                    {
+                        return None;
+                    }
+                }
+                "feDropShadow" => {
+                    if offset.is_some() || blur.is_some() || primitives.len() != 1 {
+                        return None;
+                    }
+                    let number = |name, default| {
+                        numbers(primitive.attribute(name))
+                            .first()
+                            .copied()
+                            .unwrap_or(default)
+                    };
+                    offset = Some((number("dx", 2.0), number("dy", 2.0)));
+                    blur = Some(number("stdDeviation", 2.0).max(0.0));
+                    flood_color = Some(flood(*primitive));
+                }
+                _ => return None,
+            }
+        }
+        let source_on_top = match last.tag_name().name() {
+            "feBlend" => last.attribute("in") == Some("SourceGraphic"),
+            "feComposite" => {
+                last.attribute("in") == Some("SourceGraphic")
+                    && last.attribute("operator").unwrap_or("over") == "over"
+            }
+            "feMerge" => last
+                .children()
+                .rfind(roxmltree::Node::is_element)
+                .is_some_and(|node| node.attribute("in") == Some("SourceGraphic")),
+            "feDropShadow" => last
+                .attribute("in")
+                .is_none_or(|input| input == "SourceGraphic"),
+            _ => false,
+        };
+        if !source_on_top || (offset.is_none() && blur.is_none()) {
+            return None;
+        }
+        let color = matrix_color.or(flood_color).unwrap_or(Rgba::BLACK);
+        if color.a <= 0.0 {
+            return None;
+        }
+        let (dx, dy) = offset.unwrap_or((0.0, 0.0));
+        let shadow = Shadow {
+            dx: page.a * dx + page.c * dy,
+            dy: page.b * dx + page.d * dy,
+            blur: blur.unwrap_or(0.0) * page.scale_factor(),
+            color,
+        };
+        (shadow.dx.is_finite()
+            && shadow.dy.is_finite()
+            && shadow.blur.is_finite()
+            && shadow.dx.abs().max(shadow.dy.abs()).max(shadow.blur) < MAX_COORDINATE)
+            .then_some(shadow)
+    }
+
+    /// The raster an `<image>` embeds as a data URI, with its natural size in
+    /// pixels; the outcome to report instead when it cannot be used.
+    fn embedded_image(
+        &mut self,
+        node: roxmltree::Node<'_, '_>,
+    ) -> std::result::Result<Raster, Refusal> {
         let Some(href) = href(node) else {
-            return Outcome::Skip;
+            return Err(Refusal::Skip);
         };
         let Some(rest) = href.trim().strip_prefix("data:") else {
             self.note("images that are not embedded were skipped");
-            return Outcome::Skip;
+            return Err(Refusal::Skip);
         };
         let Some((header, data)) = rest.split_once(',') else {
             self.note("invalid embedded images were skipped");
-            return Outcome::Skip;
+            return Err(Refusal::Skip);
         };
         let header = header.to_ascii_lowercase();
         if header.starts_with("image/svg+xml") {
-            return Outcome::Unsupported("SVG image");
+            return Err(Refusal::Unsupported("SVG image"));
         }
         if !header.ends_with(";base64") {
-            return Outcome::Unsupported("image that is not base64 encoded");
+            return Err(Refusal::Unsupported("image that is not base64 encoded"));
         }
         let compact = data
             .bytes()
@@ -2239,7 +2647,7 @@ impl<'a, 'input> Builder<'a, 'input> {
             .collect::<Vec<_>>();
         let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(compact) else {
             self.note("invalid embedded images were skipped");
-            return Outcome::Skip;
+            return Err(Refusal::Skip);
         };
         let decoded = if header.starts_with("image/png") {
             image_size_png_jpeg(&bytes).map(|size| (bytes, ImageFormat::Png, size))
@@ -2252,8 +2660,16 @@ impl<'a, 'input> Builder<'a, 'input> {
         } else {
             None
         };
-        let Some((data, format, (natural_width, natural_height))) = decoded else {
-            return Outcome::Unsupported("image that could not be decoded");
+        decoded.ok_or(Refusal::Unsupported("image that could not be decoded"))
+    }
+
+    fn image(&mut self, node: roxmltree::Node<'a, 'input>, ctm: &Affine, style: &Style) -> Outcome {
+        if !style.visible {
+            return Outcome::Skip;
+        }
+        let (data, format, (natural_width, natural_height)) = match self.embedded_image(node) {
+            Ok(decoded) => decoded,
+            Err(refusal) => return refusal.into(),
         };
         let size = style.font_size;
         let x = self
@@ -2341,6 +2757,9 @@ impl<'a, 'input> Builder<'a, 'input> {
             rotation: page.rotation_degrees(),
             opacity: style.opacity,
             crop,
+            geometry: ImageGeometry::Rect,
+            outline: None,
+            shadow: None,
             source: node.range(),
         }))
     }
@@ -2571,6 +2990,60 @@ impl RunBuild {
             && self.style.underline == style.underline
             && self.style.strike == style.strike
             && self.style.shift == style.shift
+    }
+}
+
+/// The element's own `transform`: identity when it has none, `None` when it
+/// cannot be read.
+fn transform_of(node: roxmltree::Node<'_, '_>) -> Option<Affine> {
+    match node.attribute("transform") {
+        None => Some(Affine::IDENTITY),
+        Some(value) => svgtypes::Transform::from_str(value).ok().map(|t| Affine {
+            a: t.a,
+            b: t.b,
+            c: t.c,
+            d: t.d,
+            e: t.e,
+            f: t.f,
+        }),
+    }
+}
+
+/// Give `item` the shadow a filter drew under it. A group casts it from its
+/// first member when that member is an opaque backdrop that every other
+/// member sits on, such as a card with its text; anything else is refused.
+fn cast_shadow(item: &mut Item, shadow: Shadow) -> bool {
+    match item {
+        Item::Shape(shape) if shape.shadow.is_none() => {
+            shape.shadow = Some(shadow);
+            true
+        }
+        Item::Image(image) if image.shadow.is_none() => {
+            image.shadow = Some(shadow);
+            true
+        }
+        Item::Group(group) => {
+            let Some((first, rest)) = group.children.split_first_mut() else {
+                return false;
+            };
+            let opaque = match &*first {
+                Item::Shape(shape) => match &shape.fill {
+                    Some(Paint::Solid(color)) => color.a >= 0.999,
+                    Some(Paint::Gradient(gradient)) => {
+                        gradient.stops.iter().all(|(_, color)| color.a >= 0.999)
+                    }
+                    None => false,
+                },
+                _ => false,
+            };
+            let backdrop = first.bounds();
+            opaque
+                && rest
+                    .iter()
+                    .all(|member| backdrop.contains(&member.bounds(), 0.75))
+                && cast_shadow(first, shadow)
+        }
+        _ => false,
     }
 }
 
@@ -2975,6 +3448,37 @@ mod tests {
     fn scene(svg: &str) -> Scene {
         let (width, height) = super::super::svg_dimensions(svg.as_bytes()).unwrap();
         build_scene(svg.as_bytes(), width, height, &options()).unwrap()
+    }
+
+    #[test]
+    fn scales_a_drop_shadow_with_the_element_and_keeps_clipped_text_quiet() {
+        let page = scene(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="200pt" height="200pt" viewBox="0 0 100 100">
+<defs><filter id="shadow"><feDropShadow dx="1" dy="2" stdDeviation="0.5"/></filter>
+<clipPath id="cell"><rect x="0" y="40" width="90" height="20"/></clipPath></defs>
+<g transform="translate(10 10) scale(2)"><rect width="20" height="10" fill="#ff0000" filter="url(#shadow)"/></g>
+<text x="2" y="55" font-size="8" clip-path="url(#cell)">fits</text>
+</svg>"##,
+        );
+        let Item::Shape(shape) = &page.items[0] else {
+            panic!("{:?}", page.items);
+        };
+        let shadow = shape.shadow.expect("shadow");
+        // viewBox units are 2 page points, and the group doubles them again.
+        assert!((shadow.dx - 4.0).abs() < 1e-9, "{shadow:?}");
+        assert!((shadow.dy - 8.0).abs() < 1e-9, "{shadow:?}");
+        assert!((shadow.blur - 2.0).abs() < 1e-9, "{shadow:?}");
+        assert_eq!(shadow.color, Rgba::BLACK);
+        assert!(page.notes.contains_key(SHADOW_NOTE));
+        // Text well inside its clip is not reported as possibly running out.
+        assert!(
+            !page
+                .notes
+                .keys()
+                .any(|note| note.contains("clip rectangles on text")),
+            "{:?}",
+            page.notes
+        );
     }
 
     #[test]

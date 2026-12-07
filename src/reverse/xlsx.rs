@@ -108,6 +108,109 @@ struct WorksheetPage {
     row_heights: BTreeMap<u32, f64>,
     merges: BTreeSet<(u32, u32, u32, u32)>,
     overlay: Option<Overlay>,
+    print: Option<PrintSetup>,
+    /// The rows printed at the top of every page, read from the copies the
+    /// page repeats.
+    title_rows: Option<(u32, u32)>,
+}
+
+/// How a worksheet page was laid out on paper, read back from where the
+/// page put its cells, so the rebuilt sheet prints the same way.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct PrintSetup {
+    /// Excel's `paperSize` code.
+    paper: u32,
+    landscape: bool,
+    /// Percent.
+    scale: u32,
+    /// Margins in points.
+    left: f64,
+    right: f64,
+    top: f64,
+    bottom: f64,
+    centered: bool,
+}
+
+impl PrintSetup {
+    /// Paper sizes the workbook reader knows, short side first, in points.
+    const PAPERS: [(u32, f64, f64); 6] = [
+        (1, 612.0, 792.0),
+        (5, 612.0, 1_008.0),
+        (8, 841.89, 1_190.55),
+        (9, 595.28, 841.89),
+        (11, 419.53, 595.28),
+        (13, 612.0, 936.0),
+    ];
+
+    /// The setup that puts content `content_width` points wide, scaled by
+    /// `scale`, at (`x`, `y`) on a page `width` by `height` points. `None`
+    /// when the page is not a paper size Excel names, as for a sheet drawn
+    /// without print settings, whose page is the size of its content.
+    fn read(
+        width: f64,
+        height: f64,
+        x: f64,
+        y: f64,
+        scale: f64,
+        content_width: f64,
+    ) -> Option<Self> {
+        let (short, long) = (width.min(height), width.max(height));
+        let paper = Self::PAPERS
+            .iter()
+            .find(|(_, a, b)| (a - short).abs() < 1.0 && (b - long).abs() < 1.0)?
+            .0;
+        if !(x.is_finite() && y.is_finite() && scale.is_finite() && scale > 0.0) {
+            return None;
+        }
+        let right_gap = width - x - content_width * scale;
+        // Centred content has equal gaps either side and more room than the
+        // top margin; its true side margins are not on the page, and any
+        // pair narrower than the gaps centres it in the same place.
+        let centered = (x - right_gap).abs() < 1.0 && x > y + 1.0;
+        let side = if centered { x.min(18.0) } else { x };
+        Some(Self {
+            paper,
+            landscape: width > height,
+            scale: (scale * 100.0).round().clamp(10.0, 400.0) as u32,
+            left: side.clamp(0.0, width / 2.0),
+            right: if centered {
+                side
+            } else {
+                side.min(right_gap.max(0.0))
+            }
+            .clamp(0.0, width / 2.0),
+            top: y.clamp(0.0, height / 2.0),
+            bottom: y.clamp(0.0, height / 2.0),
+            centered,
+        })
+    }
+
+    fn xml(&self) -> String {
+        let inches = |points: f64| (points / 72.0 * 1000.0).round() / 1000.0;
+        let centered = if self.centered {
+            r#"<printOptions horizontalCentered="1"/>"#
+        } else {
+            ""
+        };
+        let scale = if self.scale == 100 {
+            String::new()
+        } else {
+            format!(r#" scale="{}""#, self.scale)
+        };
+        format!(
+            r#"{centered}<pageMargins left="{}" right="{}" top="{}" bottom="{}" header="0.3" footer="0.3"/><pageSetup paperSize="{}"{scale} orientation="{}"/>"#,
+            inches(self.left),
+            inches(self.right),
+            inches(self.top),
+            inches(self.bottom),
+            self.paper,
+            if self.landscape {
+                "landscape"
+            } else {
+                "portrait"
+            }
+        )
+    }
 }
 
 /// Page content that is not part of the cell grid, as a picture positioned
@@ -127,6 +230,8 @@ enum SheetKind {
         row_heights: BTreeMap<u32, f64>,
         merges: BTreeSet<(u32, u32, u32, u32)>,
         overlays: Vec<Overlay>,
+        print: Option<PrintSetup>,
+        title_rows: Option<(u32, u32)>,
     },
     Picture(usize),
 }
@@ -146,6 +251,8 @@ impl Sheet {
                 row_heights: BTreeMap::new(),
                 merges: BTreeSet::new(),
                 overlays: Vec::new(),
+                print: None,
+                title_rows: None,
             },
         }
     }
@@ -167,10 +274,21 @@ impl Sheet {
             row_heights,
             merges,
             overlays,
+            print,
+            title_rows,
         } = &mut self.kind
         else {
             return;
         };
+        if print.is_none() {
+            *print = page.print;
+        }
+        if let Some((first, last)) = page.title_rows {
+            *title_rows = Some(match *title_rows {
+                Some((start, end)) => (start.min(first), end.max(last)),
+                None => (first, last),
+            });
+        }
         for (address, cell) in page.cells {
             if cells.contains_key(&address) {
                 continue;
@@ -254,6 +372,8 @@ fn read_worksheet_page(bytes: &[u8], render: &usvg::Options<'_>) -> Result<Optio
         row_heights: BTreeMap::new(),
         merges: BTreeSet::new(),
         overlay: None,
+        print: None,
+        title_rows: None,
     };
     let mut cell_ranges = Vec::<Range<usize>>::new();
     // The grid: vertical lines give the columns, horizontal ones the rows.
@@ -277,6 +397,47 @@ fn read_worksheet_page(bytes: &[u8], render: &usvg::Options<'_>) -> Result<Optio
     }
     sort_dedup(&mut column_edges);
     sort_dedup(&mut row_edges);
+    let view = root
+        .attribute("viewBox")
+        .and_then(|value| svgtypes::ViewBox::from_str(value).ok());
+    let placed = region
+        .attribute("transform")
+        .and_then(|value| svgtypes::Transform::from_str(value).ok())
+        .filter(|transform| transform.b.abs() < 1e-9 && transform.c.abs() < 1e-9)
+        .unwrap_or_default();
+    if let (Some(view), Some(first), Some(last)) = (view, column_edges.first(), column_edges.last())
+    {
+        page.print = PrintSetup::read(
+            view.w,
+            view.h,
+            placed.e - view.x,
+            placed.f - view.y,
+            placed.a,
+            last - first,
+        );
+    }
+    // Rows drawn on the page from outside its own range are the print
+    // titles repeated on it.
+    let own_rows = {
+        let mut ends = range.split(':').filter_map(parse_address);
+        let first = ends.next().map_or(0, |(row, _)| row);
+        let last = ends.next().map_or(first, |(row, _)| row);
+        first..=last
+    };
+    for node in &elements {
+        if node.attribute("data-content-kind") == Some("worksheet-cell-region")
+            && let Some((row, _)) = node
+                .attribute("data-source-id")
+                .and_then(|value| value.rsplit('!').next())
+                .and_then(parse_address)
+            && !own_rows.contains(&row)
+        {
+            page.title_rows = Some(match page.title_rows {
+                Some((first, last)) => (first.min(row), last.max(row)),
+                None => (row, row),
+            });
+        }
+    }
     for (offset, pair) in column_edges.windows(2).enumerate() {
         page.column_widths
             .insert(start_column + offset as u32, pair[1] - pair[0]);
@@ -971,6 +1132,7 @@ fn write_workbook<W: Write + Seek>(
     }
     let mut overrides = String::new();
     let mut sheet_list = String::new();
+    let mut defined_names = String::new();
     let mut workbook_relationships = String::new();
     for (index, sheet) in sheets.iter().enumerate() {
         let number = index + 1;
@@ -986,6 +1148,16 @@ fn write_workbook<W: Write + Seek>(
             r#"<sheet name="{}" sheetId="{number}" r:id="rId{number}"/>"#,
             escape_attribute(&names[index])
         ));
+        if let SheetKind::Cells {
+            title_rows: Some((first, last)),
+            ..
+        } = &sheet.kind
+        {
+            defined_names.push_str(&format!(
+                r#"<definedName name="_xlnm.Print_Titles" localSheetId="{index}">'{}'!${first}:${last}</definedName>"#,
+                escape_text(&names[index].replace('\'', "''"))
+            ));
+        }
         workbook_relationships.push_str(&format!(r#"<Relationship Id="rId{number}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet{number}.xml"/>"#));
     }
     workbook_relationships.push_str(&format!(r#"<Relationship Id="rId{}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>"#, sheets.len() + 1));
@@ -999,7 +1171,12 @@ fn write_workbook<W: Write + Seek>(
     )?;
     write_common_properties(package)?;
     package.part("xl/workbook.xml", format!(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>{sheet_list}</sheets></workbook>"#))?;
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>{sheet_list}</sheets>{defined_names}</workbook>"#,
+        defined_names = if defined_names.is_empty() {
+            String::new()
+        } else {
+            format!("<definedNames>{defined_names}</definedNames>")
+        }))?;
     package.part("xl/_rels/workbook.xml.rels", format!(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{workbook_relationships}</Relationships>"#))?;
     let mut styles = Styles::default();
@@ -1026,6 +1203,8 @@ fn write_workbook<W: Write + Seek>(
                 row_heights,
                 merges,
                 overlays,
+                print,
+                ..
             } => {
                 let mut rows = BTreeMap::<u32, String>::new();
                 let mut last_row = 1;
@@ -1107,7 +1286,11 @@ fn write_workbook<W: Write + Seek>(
                 };
                 let dimension = format!("A1:{}{last_row}", column_name(last_column));
                 package.part(&format!("xl/worksheets/sheet{number}.xml"), format!(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><dimension ref="{dimension}"/><sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="{DEFAULT_ROW_HEIGHT}"/>{columns}<sheetData>{data}</sheetData>{merge_cells}<pageMargins left="0.25" right="0.25" top="0.25" bottom="0.25" header="0" footer="0"/>{drawing}</worksheet>"#))?;
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><dimension ref="{dimension}"/><sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="{DEFAULT_ROW_HEIGHT}"/>{columns}<sheetData>{data}</sheetData>{merge_cells}{page_setup}{drawing}</worksheet>"#,
+                    page_setup = print.map_or_else(
+                        || r#"<pageMargins left="0.25" right="0.25" top="0.25" bottom="0.25" header="0" footer="0"/>"#.to_owned(),
+                        |print| print.xml(),
+                    )))?;
                 if !overlays.is_empty() {
                     let mut pictures = Vec::new();
                     for overlay in overlays {

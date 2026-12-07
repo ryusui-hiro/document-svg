@@ -587,10 +587,10 @@ DXF、G-code、Gerber、HP-GL、Excellon、STL、OBJ、PLY、3MF、STEP、IGES�
 
 | 出力 | 対応 | 契約 |
 |---|---|---|
-| PPTX | 対応 | SVG 1件をスライド1枚のベクター画像として格納し、`mc:AlternateContent`へPNG fallbackを併設 |
-| DOCX | 対応 | SVG 1件をページ1枚のベクター画像として格納し、`svgBlip`の基底PNG fallbackを併設 |
-| XLSX | 対応 | SVG 1件をシート1枚のベクター画像として格納し、`svgBlip`の基底PNG fallbackを併設 |
-| drawio | 対応 | 図面のsourceを持つSVGは`<diagram>`をそのまま復元し、編集可能な図形に戻す。持たないSVGはpage 1枚＝`shape=image`のSVG data URI 1件として格納 |
+| PPTX | 対応 | SVG 1件をスライド1枚のベクター画像として格納し、`mc:AlternateContent`へPNG fallbackを併設。`--editable`では図形・テキストボックス・画像・グループに組み立て直す。Figma/Inkscape/`feDropShadow`のドロップシャドウは図形の`outerShdw`、Figmaの画像塗り（`objectBoundingBox`の`<pattern>`に画像1枚）は四角形・角丸・楕円に切り抜いた`p:pic`（`srcRect`、枠線付き）。それ以外のフィルター、マスク、ブレンドモード、繰り返しパターン、四角形でないクリップ、`textPath`は要素ごとの画像として残し、理由をレポートに記載 |
+| DOCX | 対応 | SVG 1件をページ1枚のベクター画像として格納し、`svgBlip`の基底PNG fallbackを併設。`--editable`ではまっすぐなテキストを段落に、埋め込み画像と画像塗りをトリミング・形・枠線・影付きのアンカー画像にし、線や塗りなどのベクター部分はページごとの背面画像1枚のまま |
+| XLSX | 対応 | SVG 1件をシート1枚のベクター画像として格納し、`svgBlip`の基底PNG fallbackを併設。`--editable`では docsvg が `.xlsx` から描いたワークシートのページをセルに戻し、用紙サイズ・向き・余白・拡大縮小・水平中央揃え・印刷タイトル行をページ上の配置から読み戻す（中央揃えのシートの左右余白は元の値ではない）。ヘッダー/フッター、印刷範囲、数式は戻らない |
+| drawio | 対応 | 図面のsourceを持つSVGは`<diagram>`をそのまま復元し、編集可能な図形に戻す。持たないSVGはpage 1枚＝`shape=image`のSVG data URI 1件として格納。`--editable`では図形・ラベル・接続線に組み立て直し、ドロップシャドウは`shadow=1`と色・不透明度・ずれ・ぼかし、トリミングや角丸・楕円の画像は切り抜いたPNGの画像セルにする |
 | DXF | 対応 | SVGのベクター形状（`<path>`, `<line>`, `<circle>`, `<rect>`）とテキスト、レイヤー構造（`<g id="layer-...">`）から、AutoCAD Release 12（AC1009）形式のCAD図面エンティティを生成 |
 | G-code (.gcode / .nc) | 対応 | SVGのベクター線分・矩形・円・パスから、CNC加工用の標準G-code（G21, G90, G00 移動, M03 スピンドルON, G01 切削送り, M05/M02 終了）を生成 |
 | Gerber RS-274X (.gbr) | 対応 | SVGの円・パッド・線分トレース・塗りつぶし矩形/ポリゴンから、基板製造用の標準Extended Gerber RS-274X（D10 トレース, D11.. パッドフラッシュ, G36/G37 ポリゴン）を生成 |

@@ -8,8 +8,8 @@ use resvg::usvg;
 
 use super::drawingml::{self, Placement, angle, custom_geometry};
 use super::scene::{
-    Anchor, Bounds, Group, ImageItem, Item, Paint, Picture, Shape, ShapeKind, TextBlock, TextLine,
-    build_scene, escape_attribute, rotated_box_bounds,
+    Anchor, Bounds, Group, ImageGeometry, ImageItem, Item, Paint, Picture, Shape, ShapeKind,
+    TextBlock, TextLine, build_scene, escape_attribute, rotated_box_bounds,
 };
 use super::{
     EMU_PER_POINT, EditableSummary, IMAGE_RELATIONSHIP, Package, SlideParts, SvgPage, fit_rect,
@@ -156,18 +156,12 @@ impl Slide<'_, '_> {
         }
         let (x, y, cx, cy) = placement.rect(&shape.bounds);
         let geometry = match shape.kind {
-            ShapeKind::Rect => r#"<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>"#.to_owned(),
+            ShapeKind::Rect => drawingml::preset_geometry(ImageGeometry::Rect, cx, cy, &placement),
             ShapeKind::Ellipse => {
-                r#"<a:prstGeom prst="ellipse"><a:avLst/></a:prstGeom>"#.to_owned()
+                drawingml::preset_geometry(ImageGeometry::Ellipse, cx, cy, &placement)
             }
             ShapeKind::RoundRect(radius) => {
-                let shorter = cx.min(cy).max(1) as f64;
-                let adjust = ((placement.length(radius) as f64 / shorter) * 100_000.0)
-                    .round()
-                    .clamp(0.0, 50_000.0) as i64;
-                format!(
-                    r#"<a:prstGeom prst="roundRect"><a:avLst><a:gd name="adj" fmla="val {adjust}"/></a:avLst></a:prstGeom>"#
-                )
+                drawingml::preset_geometry(ImageGeometry::RoundRect(radius), cx, cy, &placement)
             }
             ShapeKind::Line | ShapeKind::Path => custom_geometry(
                 &shape.segments,
@@ -177,9 +171,10 @@ impl Slide<'_, '_> {
             ),
         };
         self.shapes.push_str(&format!(
-            r#"<p:sp><p:nvSpPr><p:cNvPr id="{id}" name="{name}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm>{geometry}{fill}{line}</p:spPr></p:sp>"#,
+            r#"<p:sp><p:nvSpPr><p:cNvPr id="{id}" name="{name}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm>{geometry}{fill}{line}{shadow}</p:spPr></p:sp>"#,
             fill = drawingml::fill(shape.fill.as_ref()),
             line = drawingml::line(shape.stroke.as_ref(), &placement),
+            shadow = drawingml::shadow(shape.shadow.as_ref(), &placement),
         ));
         self.summary.shapes += 1;
     }
@@ -324,18 +319,15 @@ impl Slide<'_, '_> {
         } else {
             String::new()
         };
-        let crop = image.crop.map_or_else(String::new, |[l, t, r, b]| {
-            let part = |value: f64| (value * 100_000.0).round() as i64;
-            format!(
-                r#"<a:srcRect l="{}" t="{}" r="{}" b="{}"/>"#,
-                part(l),
-                part(t),
-                part(r),
-                part(b)
-            )
-        });
+        let crop = image.crop.map_or_else(String::new, drawingml::source_rect);
         self.shapes.push_str(&format!(
-            r#"<p:pic><p:nvPicPr><p:cNvPr id="{id}" name="Image {id}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId{relationship}">{alpha}</a:blip>{crop}<a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm{rotation}><a:off x="{x}" y="{y}"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>"#
+            r#"<p:pic><p:nvPicPr><p:cNvPr id="{id}" name="Image {id}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId{relationship}">{alpha}</a:blip>{crop}<a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm{rotation}><a:off x="{x}" y="{y}"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm>{geometry}{outline}{shadow}</p:spPr></p:pic>"#,
+            geometry = drawingml::preset_geometry(image.geometry, cx, cy, &placement),
+            outline = image
+                .outline
+                .as_deref()
+                .map_or_else(String::new, |stroke| drawingml::line(Some(stroke), &placement)),
+            shadow = drawingml::shadow(image.shadow.as_ref(), &placement),
         ));
         self.summary.images += 1;
     }
