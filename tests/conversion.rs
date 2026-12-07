@@ -11230,6 +11230,37 @@ fn draws_a_polygon_a_style_spells_out_and_the_shapes_beside_it() {
 /// under their `mxgraph.basic.` names: the short names are not registered, so
 /// draw.io itself shows a rectangle for them and they stay placeholders here.
 #[test]
+fn draws_the_drawio_basic_smiley_with_its_stencil_proportions() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("smiley.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Smiley"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="face" value="Hi" style="shape=mxgraph.basic.smiley;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="900" width="200" height="60" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    // The 98-unit stencil stretched to 200 × 60: its mouth is twice and its
+    // eyes six times as thick as a line at the smaller scale, 60 / 98.
+    for part in [
+        r#"d="M 0 930 A 100 30 0 1 0 200 930 A 100 30 0 1 0 0 930 Z""#,
+        r#"d="M 22.449 933.061 C 22.449 942.19 57.163 949.592 100 949.592 C 142.837 949.592 177.551 942.19 177.551 933.061""#,
+        r#"d="M 32.653 931.224 L 12.245 934.898""#,
+        r#"d="M 48.98 921.429 A 6.122 4.898 0 1 0 61.224 921.429 A 6.122 4.898 0 1 0 48.98 921.429 Z""#,
+        r#"stroke-width="1.22449""#,
+        r#"stroke-width="3.67347""#,
+        ">Hi<",
+    ] {
+        assert!(svg.contains(part), "{part}\n{svg}");
+    }
+}
+
+#[test]
 fn hatches_drawio_pattern_filled_rectangles_under_their_border() {
     let temporary = TempDir::new().unwrap();
     let input = temporary.path().join("pattern.drawio");
@@ -11465,7 +11496,7 @@ fn applies_drawio_named_styles_in_order_and_shades_only_painted_lanes() {
 /// The basic library's stencils with no settings of their own are drawn from
 /// draw.io's own geometry: a heart comes to its point at the bottom centre and
 /// a sun's eight rays are filled like its disc. A smiley draws its features with
-/// line widths of their own, so it stays a placeholder.
+/// line widths of their own and has a test of its own.
 #[test]
 fn draws_drawio_basic_stencils_as_draw_io_draws_them() {
     let temporary = TempDir::new().unwrap();
@@ -11482,12 +11513,7 @@ fn draws_drawio_basic_stencils_as_draw_io_draws_them() {
 
     let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
 
-    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
-    assert!(
-        report.warnings[0].contains("mxgraph.basic.smiley"),
-        "{:?}",
-        report.warnings
-    );
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     assert!(
         svg.contains("id=\"drawio-love\" d=\"M 49.995 100 C"),

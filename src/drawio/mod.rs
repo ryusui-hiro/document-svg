@@ -1584,6 +1584,7 @@ fn draw_vertex(
                 | "mxgraph.bootstrap.leftButtonStriped"
                 | "mxgraph.networks.bus"
                 | "smileyFace"
+                | "mxgraph.basic.smiley"
                 | "mxgraph.mockup.containers.userMale"
                 | "mxgraph.ios.iBgMap"
                 | "mxgraph.ios.iBgStriped"
@@ -3156,6 +3157,74 @@ fn draw_shaded_shape(cell: &Cell, rect: Rect, transform: Matrix, nodes: &mut Vec
     }
     // A face: two eyes and a mouth that turns up, flat or down. Everything but
     // the face itself is drawn in the feature colour.
+    // The basic library's smiley: draw.io's stencil on a 98-unit square,
+    // stretched to the box, with a mouth twice and eyes six times as thick as
+    // a line at that scale.
+    if style.get("shape") == Some("mxgraph.basic.smiley") {
+        let (sx, sy) = (w / 98.0, h / 98.0);
+        let at = |px: f64, py: f64| (x + px * sx, y + py * sy);
+        let scale = sx.min(sy);
+        shade.paint(nodes, ellipse_path(rect), fill.as_deref(), 1.0, true, None);
+        let (a, b, c, d, e, f, g) = (
+            at(11.0, 54.0),
+            at(11.0, 68.91),
+            at(28.01, 81.0),
+            at(49.0, 81.0),
+            at(69.99, 81.0),
+            at(87.0, 68.91),
+            at(87.0, 54.0),
+        );
+        shade.line(
+            nodes,
+            format!(
+                "M {} {} C {} {} {} {} {} {} C {} {} {} {} {} {}",
+                n(a.0),
+                n(a.1),
+                n(b.0),
+                n(b.1),
+                n(c.0),
+                n(c.1),
+                n(d.0),
+                n(d.1),
+                n(e.0),
+                n(e.1),
+                n(f.0),
+                n(f.1),
+                n(g.0),
+                n(g.1)
+            ),
+            None,
+            2.0 * scale,
+        );
+        for (from, to) in [((16.0, 51.0), (6.0, 57.0)), ((82.0, 51.0), (92.0, 57.0))] {
+            shade.line(
+                nodes,
+                line_path(at(from.0, from.1), at(to.0, to.1)),
+                None,
+                width,
+            );
+        }
+        for eye in [27.0, 71.0] {
+            let (ex, ey) = at(eye - 3.0, 27.0);
+            shade.push(
+                nodes,
+                ellipse_path(Rect {
+                    x: ex,
+                    y: ey,
+                    width: 6.0 * sx,
+                    height: 16.0 * sy,
+                }),
+                fill.as_deref().map_or(Paint::None, |color| Paint::Solid {
+                    color: color.to_owned(),
+                    opacity,
+                }),
+                true,
+                None,
+                Some(6.0 * scale),
+            );
+        }
+        return true;
+    }
     if style.get("shape") == Some("smileyFace") {
         let radius = w.min(h) / 2.0;
         let ink = style.text("smileyfeaturecolor", "#666666");
