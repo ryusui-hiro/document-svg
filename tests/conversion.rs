@@ -11273,6 +11273,68 @@ fn draws_drawio_basic_half_circles_rings_and_pointed_ovals() {
     );
 }
 
+/// The flowchart library's shapes are stencils in draw.io, and several are
+/// not the core shape their name matches: a terminator is a stadium, a process
+/// has no side bars, a manual operation narrows downward, an `or` crosses its
+/// circle diagonally and a multi-document stacks three filled sheets. The core
+/// `process` shape keeps its bars.
+#[test]
+fn draws_drawio_flowchart_library_shapes_as_draw_io_stencils() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("flow.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Flow"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="end" style="shape=mxgraph.flowchart.terminator;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="140" height="100" as="geometry"/></mxCell>
+<mxCell id="step" style="shape=mxgraph.flowchart.process;html=1;" vertex="1" parent="1"><mxGeometry x="200" y="0" width="200" height="60" as="geometry"/></mxCell>
+<mxCell id="hand" style="shape=mxgraph.flowchart.manual_operation;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="200" width="140" height="100" as="geometry"/></mxCell>
+<mxCell id="join" style="shape=mxgraph.flowchart.or;html=1;" vertex="1" parent="1"><mxGeometry x="200" y="200" width="100" height="100" as="geometry"/></mxCell>
+<mxCell id="docs" style="shape=mxgraph.flowchart.multi-document;html=1;" vertex="1" parent="1"><mxGeometry x="400" y="200" width="100" height="100" as="geometry"/></mxCell>
+<mxCell id="core" style="shape=process;html=1;" vertex="1" parent="1"><mxGeometry x="600" y="0" width="100" height="60" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(
+        svg.contains(
+            "d=\"M 42.857 0 L 97.143 0 C 120.812 0 140 22.386 140 50 C 140 77.614 120.812 100 \
+             97.143 100 L 42.857 100"
+        ),
+        "{svg}"
+    );
+    // A process is a box with corners rounded by its shorter side, and no bars.
+    assert!(
+        svg.contains("d=\"M 203.6 0 H 396.4 A 3.6 3.6 0 0 1 400 3.6"),
+        "{svg}"
+    );
+    assert!(!svg.contains("drawio-step-detail"), "{svg}");
+    assert!(
+        svg.contains("id=\"drawio-core-detail-1\" d=\"M 690 0 L 690 60\""),
+        "{svg}"
+    );
+    // A manual operation is wide at the top.
+    assert!(svg.contains("L 132.348 200.067"), "{svg}");
+    assert!(
+        svg.contains("d=\"M 214.286 285.714 L 285.714 214.286\""),
+        "{svg}"
+    );
+    assert!(
+        svg.contains("d=\"M 214.286 214.286 L 285.714 285.714\""),
+        "{svg}"
+    );
+    // The sheets behind are painted first, and filled like the front one.
+    let back = svg.find("id=\"drawio-docs-sheet-0\"").unwrap();
+    let middle = svg.find("id=\"drawio-docs-sheet-1\"").unwrap();
+    let front = svg.find("id=\"drawio-docs\"").unwrap();
+    assert!(back < middle && middle < front, "{svg}");
+    let sheet = &svg[back..back + svg[back..].find('>').unwrap()];
+    assert!(sheet.contains("fill=\"#FFFFFF\""), "{sheet}");
+}
+
 /// A diagram can be saved with nothing on it. draw.io stands its own "click
 /// here to edit" placeholder on such a page, but that placeholder is not in the
 /// model, so the page is written blank at the size the model declares and the

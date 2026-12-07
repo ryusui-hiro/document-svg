@@ -15,6 +15,7 @@
 mod artwork;
 mod bpmn;
 mod edge;
+mod flowchart;
 mod geometry;
 mod label;
 mod shapes;
@@ -24,6 +25,7 @@ mod table;
 use artwork::*;
 use bpmn::*;
 use edge::*;
+use flowchart::*;
 use geometry::*;
 use label::*;
 use shapes::*;
@@ -1815,6 +1817,20 @@ fn draw_vertex(
     } else {
         look.fill.clone()
     };
+    // Sheets stacked behind the outline, such as a multi-document's, are
+    // filled and stroked like it and painted first.
+    for (index, sheet) in paths.underlays.iter().enumerate() {
+        nodes.push(Node::Path {
+            id: format!("drawio-{}-sheet-{index}", cell.id),
+            d: sheet.clone(),
+            fill_rule: "nonzero".into(),
+            fill: outline_fill.clone(),
+            stroke: look.stroke.clone(),
+            transform,
+            clip_id: None,
+            meta: meta.clone(),
+        });
+    }
     if !paths.outline.is_empty() {
         nodes.push(Node::Path {
             id: format!("drawio-{}", cell.id),

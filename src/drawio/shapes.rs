@@ -19,6 +19,9 @@ pub(super) fn canonical_shape(name: &str) -> Option<&'static str> {
         "mxgraph.basic.pointed_oval" => return Some("basicPointedOval"),
         _ => {}
     }
+    if let Some(stencil) = flowchart_shape(name) {
+        return Some(stencil);
+    }
     let tail = name.rsplit('.').next().unwrap_or(name);
     let library_shape = name.starts_with("mxgraph.flowchart.")
         || name.starts_with("mxgraph.basic.")
@@ -2878,7 +2881,7 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
                 (x, bottom - depth),
             ]))
         }
-        _ => return None,
+        other => return flowchart_paths(other, rect),
     })
 }
 

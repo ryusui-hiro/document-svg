@@ -173,6 +173,9 @@ pub(super) struct Paths {
     /// draws only some of its sides fills the whole outline and strokes those
     /// sides as decorations instead.
     pub(super) stroke_outline: bool,
+    /// Filled and stroked shapes painted before the outline, such as the
+    /// sheets stacked behind a multi-document.
+    pub(super) underlays: Vec<String>,
 }
 
 impl Paths {
@@ -181,6 +184,7 @@ impl Paths {
             outline,
             decorations: Vec::new(),
             stroke_outline: true,
+            underlays: Vec::new(),
         }
     }
 
@@ -189,6 +193,7 @@ impl Paths {
             outline,
             decorations,
             stroke_outline: true,
+            underlays: Vec::new(),
         }
     }
 
@@ -197,6 +202,7 @@ impl Paths {
             outline,
             decorations,
             stroke_outline: false,
+            underlays: Vec::new(),
         }
     }
 }
