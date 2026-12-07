@@ -372,11 +372,16 @@ pub(super) fn draw_label(
         false,
     );
     if let Some(color) = style.color("labelbackgroundcolor") {
+        let wrapped = wrap_box.is_some_and(|(_, width)| {
+            wrap_paragraphs(&runs, width, false)
+                .iter()
+                .any(|(line, _)| line_width(line) > width)
+        });
         nodes.push(Node::Path {
             id: format!("drawio-{}-label-background", cell.id),
-            // A wrapping label's background spans its whole wrap box; any
-            // other hugs the text.
-            d: rectangle_path(match wrap_box {
+            // The background is the label's inline block: it hugs the text,
+            // unless the text had to wrap, which stretches it to the wrap box.
+            d: rectangle_path(match wrap_box.filter(|_| wrapped) {
                 Some((x, width)) => Rect {
                     x,
                     width,
