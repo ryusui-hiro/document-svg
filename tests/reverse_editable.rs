@@ -246,18 +246,47 @@ fn rebuilds_cells_from_a_worksheet_the_converter_drew() {
 
     let report = svg_to_document(&pages, &output, &editable()).unwrap();
 
+    // The sample workbook may gain sheets; what matters is that its
+    // worksheets come back as sheets of the same names, in its order.
+    let sheet_names = |path: &Path| {
+        let workbook = zip_part(path, "xl/workbook.xml");
+        let workbook = roxmltree::Document::parse(&workbook).unwrap();
+        elements(&workbook, "sheet")
+            .iter()
+            .filter_map(|node| node.attribute("name"))
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let source_sheets = sheet_names(&source);
+    assert!(
+        source_sheets.starts_with(&["Income statement".to_owned(), "Q3 sales".to_owned()]),
+        "{source_sheets:?}"
+    );
+
     let summary = report.editable.as_ref().unwrap();
     assert!(summary.cells > 100, "{summary:?}");
-    assert_eq!(summary.pages_kept_as_pictures, 0, "{summary:?}");
+    assert!(summary.pages_rebuilt >= 2, "{summary:?}");
 
-    let workbook = zip_part(&output, "xl/workbook.xml");
-    let workbook = roxmltree::Document::parse(&workbook).unwrap();
-    let sheets = elements(&workbook, "sheet")
+    let sheets = sheet_names(&output);
+    let rebuilt = sheets
         .iter()
-        .filter_map(|node| node.attribute("name"))
-        .map(str::to_owned)
+        .filter(|name| source_sheets.contains(name))
         .collect::<Vec<_>>();
-    assert_eq!(sheets, ["Income statement", "Q3 sales"]);
+    let expected = source_sheets
+        .iter()
+        .filter(|name| sheets.contains(name))
+        .collect::<Vec<_>>();
+    assert_eq!(rebuilt, expected, "sheets out of order: {sheets:?}");
+    assert_eq!(&sheets[..2], &source_sheets[..2], "{sheets:?}");
+    // Any other sheet is a page kept as a picture, and is counted as one.
+    let pictures = sheets
+        .iter()
+        .filter(|name| !source_sheets.contains(name))
+        .count();
+    assert_eq!(
+        pictures, summary.pages_kept_as_pictures,
+        "{sheets:?} {summary:?}"
+    );
 
     let sheet = zip_part(&output, "xl/worksheets/sheet1.xml");
     let sheet = roxmltree::Document::parse(&sheet).unwrap();
@@ -274,11 +303,19 @@ fn rebuilds_cells_from_a_worksheet_the_converter_drew() {
             "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
             "v"
         )))));
-    assert!(
-        elements(&sheet, "mergeCell")
+    // Merged cells come back as the workbook had them, whatever they are.
+    let merges = |sheet: &roxmltree::Document<'_>| {
+        let mut refs = elements(sheet, "mergeCell")
             .iter()
-            .any(|merge| merge.attribute("ref") == Some("A1:G1"))
-    );
+            .filter_map(|merge| merge.attribute("ref"))
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        refs.sort();
+        refs
+    };
+    let source_sheet = zip_part(&source, "xl/worksheets/sheet1.xml");
+    let source_sheet = roxmltree::Document::parse(&source_sheet).unwrap();
+    assert_eq!(merges(&sheet), merges(&source_sheet));
     assert!(elements(&sheet, "col").len() >= 7);
     let styles = zip_part(&output, "xl/styles.xml");
     assert!(roxmltree::Document::parse(&styles).is_ok());
