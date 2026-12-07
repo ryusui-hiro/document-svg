@@ -11449,8 +11449,9 @@ fn draws_unknown_drawio_arrowheads_as_bare_lines() {
     assert!(!svg.contains("drawio-line-end-"), "{svg}");
 }
 
-/// The flowchart library's transfer is a block arrow, drawn from draw.io's own
-/// stencil at 200 × 60.
+/// The flowchart library's transfer is a block arrow, and its off-page
+/// reference and database are stencils with their own proportions, drawn from
+/// draw.io's own stencils at 200 × 60.
 #[test]
 fn draws_the_drawio_flowchart_transfer_stencil() {
     let temporary = TempDir::new().unwrap();
@@ -11460,6 +11461,8 @@ fn draws_the_drawio_flowchart_transfer_stencil() {
         &input,
         r##"<mxfile><diagram name="Transfer"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
 <mxCell id="transfer" style="shape=mxgraph.flowchart.transfer;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="200" height="60" as="geometry"/></mxCell>
+<mxCell id="offpage" style="shape=mxgraph.flowchart.off-page_reference;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="100" width="200" height="60" as="geometry"/></mxCell>
+<mxCell id="database" style="shape=mxgraph.flowchart.database;html=1;" vertex="1" parent="1"><mxGeometry x="300" y="0" width="200" height="60" as="geometry"/></mxCell>
 </root></mxGraphModel></diagram></mxfile>"##,
     );
 
@@ -11471,6 +11474,13 @@ fn draws_the_drawio_flowchart_transfer_stencil() {
         svg.contains("M 0 17.143 L 121.026 17.143 L 121.026 0 L 200 30 L 121.026 60"),
         "{svg}"
     );
+    // draw.io's flowchart off-page reference points halfway down, and its
+    // database's lids are a sixth of its height, whatever its size.
+    assert!(
+        svg.contains("M 0 100 L 200 100 L 200 130 L 100 160 L 0 130 Z"),
+        "{svg}"
+    );
+    assert!(svg.contains("M 300 50 L 300 10"), "{svg}");
 }
 
 /// `shape=ext;double=1` is a box inside a box, two units in, both filled and
