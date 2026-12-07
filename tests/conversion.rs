@@ -11230,7 +11230,7 @@ fn draws_a_polygon_a_style_spells_out_and_the_shapes_beside_it() {
 /// under their `mxgraph.basic.` names: the short names are not registered, so
 /// draw.io itself shows a rectangle for them and they stay placeholders here.
 #[test]
-fn draws_the_drawio_basic_smiley_with_its_stencil_proportions() {
+fn draws_the_drawio_basic_smiley_and_isometric_cube_as_draw_io_does() {
     let temporary = TempDir::new().unwrap();
     let input = temporary.path().join("smiley.drawio");
     let output = temporary.path().join("out");
@@ -11238,6 +11238,7 @@ fn draws_the_drawio_basic_smiley_with_its_stencil_proportions() {
         &input,
         r##"<mxfile><diagram name="Smiley"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
 <mxCell id="face" value="Hi" style="shape=mxgraph.basic.smiley;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="900" width="200" height="60" as="geometry"/></mxCell>
+<mxCell id="iso" style="shape=mxgraph.basic.isocube;isoAngle=15;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="200" height="100" as="geometry"/></mxCell>
 </root></mxGraphModel></diagram></mxfile>"##,
     );
 
@@ -11255,6 +11256,8 @@ fn draws_the_drawio_basic_smiley_with_its_stencil_proportions() {
         r#"stroke-width="1.22449""#,
         r#"stroke-width="3.67347""#,
         ">Hi<",
+        // The library's isometric cube is draw.io's isoCube2.
+        r#"id="drawio-iso" d="M 100 0 L 200 48.016 L 200 51.984 L 100 100 L 0 51.984 L 0 48.016 Z""#,
     ] {
         assert!(svg.contains(part), "{part}\n{svg}");
     }

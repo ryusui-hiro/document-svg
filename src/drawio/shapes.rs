@@ -131,6 +131,8 @@ pub(super) fn canonical_shape(name: &str) -> Option<&'static str> {
         "mxgraph.basic.wave2" => return Some("basicWave"),
         "mxgraph.basic.cone2" => return Some("basicCone"),
         "mxgraph.basic.patternfillrect" => return Some("patternFillRect"),
+        // The basic library's isometric cube is draw.io's isoCube2, not a cube.
+        "mxgraph.basic.isocube" => return Some("isoCube2"),
         "mxgraph.arrows2.quadarrow" => return Some("quadArrow"),
         "mxgraph.arrows2.calloutarrow" => return Some("calloutArrow"),
         "mxgraph.arrows2.calloutdoublearrow" => return Some("calloutDoubleArrow"),
