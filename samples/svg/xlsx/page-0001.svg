@@ -5,8 +5,8 @@
   <metadata id="docsvg-metadata">{"page":1,"nodes":1,"warnings":[]}</metadata>
   <rect x="0" y="0" width="841.89" height="595.28" fill="#FFFFFF" data-role="page-background"/>
   <defs>
-    <clipPath id="cell-clip-1-1" clipPathUnits="userSpaceOnUse"><path d="M 0 0 H 572.25 V 24 H 0 Z" transform="matrix(1 0 0 1 0 0)" clip-rule="nonzero"/></clipPath>
-    <clipPath id="cell-clip-2-1" clipPathUnits="userSpaceOnUse"><path d="M 0 24 H 572.25 V 39 H 0 Z" transform="matrix(1 0 0 1 0 0)" clip-rule="nonzero"/></clipPath>
+    <clipPath id="cell-clip-1-1" clipPathUnits="userSpaceOnUse"><path d="M 0 0 H 357 V 24 H 0 Z" transform="matrix(1 0 0 1 0 0)" clip-rule="nonzero"/></clipPath>
+    <clipPath id="cell-clip-2-1" clipPathUnits="userSpaceOnUse"><path d="M 0 24 H 294 V 39 H 0 Z" transform="matrix(1 0 0 1 0 0)" clip-rule="nonzero"/></clipPath>
     <clipPath id="cell-clip-4-1" clipPathUnits="userSpaceOnUse"><path d="M 0 54 H 168 V 74 H 0 Z" transform="matrix(1 0 0 1 0 0)" clip-rule="nonzero"/></clipPath>
     <clipPath id="cell-clip-4-2" clipPathUnits="userSpaceOnUse"><path d="M 168 54 H 231 V 74 H 168 Z" transform="matrix(1 0 0 1 0 0)" clip-rule="nonzero"/></clipPath>
     <clipPath id="cell-clip-4-3" clipPathUnits="userSpaceOnUse"><path d="M 231 54 H 294 V 74 H 231 Z" transform="matrix(1 0 0 1 0 0)" clip-rule="nonzero"/></clipPath>
@@ -100,10 +100,142 @@
     <clipPath id="cell-clip-21-5" clipPathUnits="userSpaceOnUse"><path d="M 357 314 H 435.75 V 329 H 357 Z" transform="matrix(1 0 0 1 0 0)" clip-rule="nonzero"/></clipPath>
     <clipPath id="cell-clip-21-6" clipPathUnits="userSpaceOnUse"><path d="M 435.75 314 H 504 V 329 H 435.75 Z" transform="matrix(1 0 0 1 0 0)" clip-rule="nonzero"/></clipPath>
     <clipPath id="cell-clip-21-7" clipPathUnits="userSpaceOnUse"><path d="M 504 314 H 572.25 V 329 H 504 Z" transform="matrix(1 0 0 1 0 0)" clip-rule="nonzero"/></clipPath>
-    <clipPath id="cell-clip-23-1" clipPathUnits="userSpaceOnUse"><path d="M 0 344 H 572.25 V 359 H 0 Z" transform="matrix(1 0 0 1 0 0)" clip-rule="nonzero"/></clipPath>
+    <clipPath id="cell-clip-23-1" clipPathUnits="userSpaceOnUse"><path d="M 0 344 H 357 V 359 H 0 Z" transform="matrix(1 0 0 1 0 0)" clip-rule="nonzero"/></clipPath>
   </defs>
   <g id="sheet-region-1" transform="matrix(1 0 0 1 134.82 50.4)" opacity="1" data-content-kind="worksheet-region" data-source-id="Income statement!A1:G23">
-    <path id="sheet-grid-1" d="M 0 0 V 359 M 168 0 V 359 M 231 0 V 359 M 294 0 V 359 M 357 0 V 359 M 435.75 0 V 359 M 504 0 V 359 M 572.25 0 V 359 M 0 0 H 572.25 M 0 24 H 572.25 M 0 39 H 572.25 M 0 54 H 572.25 M 0 74 H 572.25 M 0 89 H 572.25 M 0 104 H 572.25 M 0 119 H 572.25 M 0 134 H 572.25 M 0 149 H 572.25 M 0 164 H 572.25 M 0 179 H 572.25 M 0 194 H 572.25 M 0 209 H 572.25 M 0 224 H 572.25 M 0 239 H 572.25 M 0 254 H 572.25 M 0 269 H 572.25 M 0 284 H 572.25 M 0 299 H 572.25 M 0 314 H 572.25 M 0 329 H 572.25 M 0 344 H 572.25 M 0 359 H 572.25 " fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D9D9D9" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="grid" data-source-id="Income statement"/>
+    <path id="cell-fill-4-1" d="M 0 54 H 168 V 74 H 0 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#0B2545" fill-opacity="1" stroke="none" data-content-kind="cell"/>
+    <path id="cell-fill-4-2" d="M 168 54 H 231 V 74 H 168 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#0B2545" fill-opacity="1" stroke="none" data-content-kind="cell"/>
+    <path id="cell-fill-4-3" d="M 231 54 H 294 V 74 H 231 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#0B2545" fill-opacity="1" stroke="none" data-content-kind="cell"/>
+    <path id="cell-fill-4-4" d="M 294 54 H 357 V 74 H 294 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#0B2545" fill-opacity="1" stroke="none" data-content-kind="cell"/>
+    <path id="cell-fill-4-5" d="M 357 54 H 435.75 V 74 H 357 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#0B2545" fill-opacity="1" stroke="none" data-content-kind="cell"/>
+    <path id="cell-fill-4-6" d="M 435.75 54 H 504 V 74 H 435.75 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#0B2545" fill-opacity="1" stroke="none" data-content-kind="cell"/>
+    <path id="cell-fill-4-7" d="M 504 54 H 572.25 V 74 H 504 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#0B2545" fill-opacity="1" stroke="none" data-content-kind="cell"/>
+    <path id="cell-border-6-1-3" d="M 0 104 H 168" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A6"/>
+    <path id="cell-border-6-2-3" d="M 168 104 H 231" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B6"/>
+    <path id="cell-border-6-3-3" d="M 231 104 H 294" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C6"/>
+    <path id="cell-border-6-4-3" d="M 294 104 H 357" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D6"/>
+    <path id="cell-border-6-5-3" d="M 357 104 H 435.75" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E6"/>
+    <path id="cell-border-6-6-3" d="M 435.75 104 H 504" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F6"/>
+    <path id="cell-border-6-7-3" d="M 504 104 H 572.25" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G6"/>
+    <path id="cell-border-7-1-3" d="M 0 119 H 168" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A7"/>
+    <path id="cell-border-7-2-3" d="M 168 119 H 231" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B7"/>
+    <path id="cell-border-7-3-3" d="M 231 119 H 294" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C7"/>
+    <path id="cell-border-7-4-3" d="M 294 119 H 357" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D7"/>
+    <path id="cell-border-7-5-3" d="M 357 119 H 435.75" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E7"/>
+    <path id="cell-border-7-6-3" d="M 435.75 119 H 504" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F7"/>
+    <path id="cell-border-7-7-3" d="M 504 119 H 572.25" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G7"/>
+    <path id="cell-fill-8-1" d="M 0 119 H 168 V 134 H 0 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
+    <path id="cell-border-8-1-2" d="M 0 119 H 168" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A8"/>
+    <path id="cell-border-8-1-3" d="M 0 134 H 168" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A8"/>
+    <path id="cell-fill-8-2" d="M 168 119 H 231 V 134 H 168 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
+    <path id="cell-border-8-2-2" d="M 168 119 H 231" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B8"/>
+    <path id="cell-border-8-2-3" d="M 168 134 H 231" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B8"/>
+    <path id="cell-fill-8-3" d="M 231 119 H 294 V 134 H 231 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
+    <path id="cell-border-8-3-2" d="M 231 119 H 294" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C8"/>
+    <path id="cell-border-8-3-3" d="M 231 134 H 294" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C8"/>
+    <path id="cell-fill-8-4" d="M 294 119 H 357 V 134 H 294 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
+    <path id="cell-border-8-4-2" d="M 294 119 H 357" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D8"/>
+    <path id="cell-border-8-4-3" d="M 294 134 H 357" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D8"/>
+    <path id="cell-fill-8-5" d="M 357 119 H 435.75 V 134 H 357 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
+    <path id="cell-border-8-5-2" d="M 357 119 H 435.75" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E8"/>
+    <path id="cell-border-8-5-3" d="M 357 134 H 435.75" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E8"/>
+    <path id="cell-fill-8-6" d="M 435.75 119 H 504 V 134 H 435.75 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
+    <path id="cell-border-8-6-2" d="M 435.75 119 H 504" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F8"/>
+    <path id="cell-border-8-6-3" d="M 435.75 134 H 504" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F8"/>
+    <path id="cell-fill-8-7" d="M 504 119 H 572.25 V 134 H 504 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
+    <path id="cell-border-8-7-2" d="M 504 119 H 572.25" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G8"/>
+    <path id="cell-border-8-7-3" d="M 504 134 H 572.25" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G8"/>
+    <path id="cell-border-10-1-3" d="M 0 164 H 168" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A10"/>
+    <path id="cell-border-10-2-3" d="M 168 164 H 231" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B10"/>
+    <path id="cell-border-10-3-3" d="M 231 164 H 294" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C10"/>
+    <path id="cell-border-10-4-3" d="M 294 164 H 357" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D10"/>
+    <path id="cell-border-10-5-3" d="M 357 164 H 435.75" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E10"/>
+    <path id="cell-border-10-6-3" d="M 435.75 164 H 504" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F10"/>
+    <path id="cell-border-10-7-3" d="M 504 164 H 572.25" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G10"/>
+    <path id="cell-fill-11-1" d="M 0 164 H 168 V 179 H 0 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
+    <path id="cell-border-11-1-2" d="M 0 164 H 168" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A11"/>
+    <path id="cell-border-11-1-3" d="M 0 179 H 168" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A11"/>
+    <path id="cell-fill-11-2" d="M 168 164 H 231 V 179 H 168 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
+    <path id="cell-border-11-2-2" d="M 168 164 H 231" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B11"/>
+    <path id="cell-border-11-2-3" d="M 168 179 H 231" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B11"/>
+    <path id="cell-fill-11-3" d="M 231 164 H 294 V 179 H 231 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
+    <path id="cell-border-11-3-2" d="M 231 164 H 294" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C11"/>
+    <path id="cell-border-11-3-3" d="M 231 179 H 294" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C11"/>
+    <path id="cell-fill-11-4" d="M 294 164 H 357 V 179 H 294 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
+    <path id="cell-border-11-4-2" d="M 294 164 H 357" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D11"/>
+    <path id="cell-border-11-4-3" d="M 294 179 H 357" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D11"/>
+    <path id="cell-fill-11-5" d="M 357 164 H 435.75 V 179 H 357 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
+    <path id="cell-border-11-5-2" d="M 357 164 H 435.75" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E11"/>
+    <path id="cell-border-11-5-3" d="M 357 179 H 435.75" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E11"/>
+    <path id="cell-fill-11-6" d="M 435.75 164 H 504 V 179 H 435.75 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
+    <path id="cell-border-11-6-2" d="M 435.75 164 H 504" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F11"/>
+    <path id="cell-border-11-6-3" d="M 435.75 179 H 504" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F11"/>
+    <path id="cell-fill-11-7" d="M 504 164 H 572.25 V 179 H 504 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
+    <path id="cell-border-11-7-2" d="M 504 164 H 572.25" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G11"/>
+    <path id="cell-border-11-7-3" d="M 504 179 H 572.25" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G11"/>
+    <path id="cell-border-12-1-3" d="M 0 194 H 168" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A12"/>
+    <path id="cell-border-12-2-3" d="M 168 194 H 231" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B12"/>
+    <path id="cell-border-12-3-3" d="M 231 194 H 294" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C12"/>
+    <path id="cell-border-12-4-3" d="M 294 194 H 357" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D12"/>
+    <path id="cell-border-12-5-3" d="M 357 194 H 435.75" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E12"/>
+    <path id="cell-border-12-6-3" d="M 435.75 194 H 504" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F12"/>
+    <path id="cell-border-12-7-3" d="M 504 194 H 572.25" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G12"/>
+    <path id="cell-border-15-1-3" d="M 0 239 H 168" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A15"/>
+    <path id="cell-border-15-2-3" d="M 168 239 H 231" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B15"/>
+    <path id="cell-border-15-3-3" d="M 231 239 H 294" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C15"/>
+    <path id="cell-border-15-4-3" d="M 294 239 H 357" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D15"/>
+    <path id="cell-border-15-5-3" d="M 357 239 H 435.75" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E15"/>
+    <path id="cell-border-15-6-3" d="M 435.75 239 H 504" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F15"/>
+    <path id="cell-border-15-7-3" d="M 504 239 H 572.25" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G15"/>
+    <path id="cell-border-16-1-3" d="M 0 254 H 168" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A16"/>
+    <path id="cell-border-16-2-3" d="M 168 254 H 231" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B16"/>
+    <path id="cell-border-16-3-3" d="M 231 254 H 294" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C16"/>
+    <path id="cell-border-16-4-3" d="M 294 254 H 357" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D16"/>
+    <path id="cell-border-16-5-3" d="M 357 254 H 435.75" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E16"/>
+    <path id="cell-border-16-6-3" d="M 435.75 254 H 504" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F16"/>
+    <path id="cell-border-16-7-3" d="M 504 254 H 572.25" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G16"/>
+    <path id="cell-border-17-1-3" d="M 0 269 H 168" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A17"/>
+    <path id="cell-border-17-2-3" d="M 168 269 H 231" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B17"/>
+    <path id="cell-border-17-3-3" d="M 231 269 H 294" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C17"/>
+    <path id="cell-border-17-4-3" d="M 294 269 H 357" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D17"/>
+    <path id="cell-border-17-5-3" d="M 357 269 H 435.75" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E17"/>
+    <path id="cell-border-17-6-3" d="M 435.75 269 H 504" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F17"/>
+    <path id="cell-border-17-7-3" d="M 504 269 H 572.25" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G17"/>
+    <path id="cell-fill-18-1" d="M 0 269 H 168 V 284 H 0 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
+    <path id="cell-border-18-1-2" d="M 0 269 H 168" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A18"/>
+    <path id="cell-border-18-1-3" d="M 0 284 H 168" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A18"/>
+    <path id="cell-fill-18-2" d="M 168 269 H 231 V 284 H 168 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
+    <path id="cell-border-18-2-2" d="M 168 269 H 231" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B18"/>
+    <path id="cell-border-18-2-3" d="M 168 284 H 231" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B18"/>
+    <path id="cell-fill-18-3" d="M 231 269 H 294 V 284 H 231 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
+    <path id="cell-border-18-3-2" d="M 231 269 H 294" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C18"/>
+    <path id="cell-border-18-3-3" d="M 231 284 H 294" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C18"/>
+    <path id="cell-fill-18-4" d="M 294 269 H 357 V 284 H 294 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
+    <path id="cell-border-18-4-2" d="M 294 269 H 357" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D18"/>
+    <path id="cell-border-18-4-3" d="M 294 284 H 357" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D18"/>
+    <path id="cell-fill-18-5" d="M 357 269 H 435.75 V 284 H 357 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
+    <path id="cell-border-18-5-2" d="M 357 269 H 435.75" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E18"/>
+    <path id="cell-border-18-5-3" d="M 357 284 H 435.75" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E18"/>
+    <path id="cell-fill-18-6" d="M 435.75 269 H 504 V 284 H 435.75 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
+    <path id="cell-border-18-6-2" d="M 435.75 269 H 504" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F18"/>
+    <path id="cell-border-18-6-3" d="M 435.75 284 H 504" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F18"/>
+    <path id="cell-fill-18-7" d="M 504 269 H 572.25 V 284 H 504 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
+    <path id="cell-border-18-7-2" d="M 504 269 H 572.25" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G18"/>
+    <path id="cell-border-18-7-3" d="M 504 284 H 572.25" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G18"/>
+    <path id="cell-fill-20-1" d="M 0 299 H 168 V 314 H 0 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#13807A" fill-opacity="1" stroke="none" data-content-kind="cell"/>
+    <path id="cell-fill-20-2" d="M 168 299 H 231 V 314 H 168 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#13807A" fill-opacity="1" stroke="none" data-content-kind="cell"/>
+    <path id="cell-fill-20-3" d="M 231 299 H 294 V 314 H 231 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#13807A" fill-opacity="1" stroke="none" data-content-kind="cell"/>
+    <path id="cell-fill-20-4" d="M 294 299 H 357 V 314 H 294 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#13807A" fill-opacity="1" stroke="none" data-content-kind="cell"/>
+    <path id="cell-fill-20-5" d="M 357 299 H 435.75 V 314 H 357 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#13807A" fill-opacity="1" stroke="none" data-content-kind="cell"/>
+    <path id="cell-fill-20-6" d="M 435.75 299 H 504 V 314 H 435.75 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#13807A" fill-opacity="1" stroke="none" data-content-kind="cell"/>
+    <path id="cell-fill-20-7" d="M 504 299 H 572.25 V 314 H 504 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#13807A" fill-opacity="1" stroke="none" data-content-kind="cell"/>
+    <path id="cell-border-21-1-3" d="M 0 329 H 168" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A21"/>
+    <path id="cell-border-21-2-3" d="M 168 329 H 231" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B21"/>
+    <path id="cell-border-21-3-3" d="M 231 329 H 294" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C21"/>
+    <path id="cell-border-21-4-3" d="M 294 329 H 357" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D21"/>
+    <path id="cell-border-21-5-3" d="M 357 329 H 435.75" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E21"/>
+    <path id="cell-border-21-6-3" d="M 435.75 329 H 504" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F21"/>
+    <path id="cell-border-21-7-3" d="M 504 329 H 572.25" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G21"/>
     <g clip-path="url(#cell-clip-1-1)">
       <text id="cell-text-1-1" x="3" y="17.4" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A1" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="15" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">Northwind Analytics  |  FY2026 income statement</tspan>
@@ -114,43 +246,36 @@
         <tspan xml:space="preserve" font-family="Arial" font-size="9" font-weight="400" font-style="italic" baseline-shift="0" fill="#5B6B7B" fill-opacity="1">Management accounts, unaudited. Q4 is the October forecast.</tspan>
       </text>
     </g>
-    <path id="cell-fill-4-1" d="M 0 54 H 168 V 74 H 0 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#0B2545" fill-opacity="1" stroke="none" data-content-kind="cell"/>
     <g clip-path="url(#cell-clip-4-1)">
       <text id="cell-text-4-1" x="3" y="67.6" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A4" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">USD thousands</tspan>
       </text>
     </g>
-    <path id="cell-fill-4-2" d="M 168 54 H 231 V 74 H 168 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#0B2545" fill-opacity="1" stroke="none" data-content-kind="cell"/>
     <g clip-path="url(#cell-clip-4-2)">
       <text id="cell-text-4-2" x="228" y="67.6" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!B4" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">Q1 FY26</tspan>
       </text>
     </g>
-    <path id="cell-fill-4-3" d="M 231 54 H 294 V 74 H 231 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#0B2545" fill-opacity="1" stroke="none" data-content-kind="cell"/>
     <g clip-path="url(#cell-clip-4-3)">
       <text id="cell-text-4-3" x="291" y="67.6" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!C4" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">Q2 FY26</tspan>
       </text>
     </g>
-    <path id="cell-fill-4-4" d="M 294 54 H 357 V 74 H 294 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#0B2545" fill-opacity="1" stroke="none" data-content-kind="cell"/>
     <g clip-path="url(#cell-clip-4-4)">
       <text id="cell-text-4-4" x="354" y="67.6" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!D4" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">Q3 FY26</tspan>
       </text>
     </g>
-    <path id="cell-fill-4-5" d="M 357 54 H 435.75 V 74 H 357 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#0B2545" fill-opacity="1" stroke="none" data-content-kind="cell"/>
     <g clip-path="url(#cell-clip-4-5)">
       <text id="cell-text-4-5" x="432.75" y="67.6" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!E4" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">Q4 FY26 (fcst)</tspan>
       </text>
     </g>
-    <path id="cell-fill-4-6" d="M 435.75 54 H 504 V 74 H 435.75 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#0B2545" fill-opacity="1" stroke="none" data-content-kind="cell"/>
     <g clip-path="url(#cell-clip-4-6)">
       <text id="cell-text-4-6" x="501" y="67.6" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!F4" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">FY2026</tspan>
       </text>
     </g>
-    <path id="cell-fill-4-7" d="M 504 54 H 572.25 V 74 H 504 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#0B2545" fill-opacity="1" stroke="none" data-content-kind="cell"/>
     <g clip-path="url(#cell-clip-4-7)">
       <text id="cell-text-4-7" x="569.25" y="67.6" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!G4" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">FY2025</tspan>
@@ -161,280 +286,211 @@
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">Revenue</tspan>
       </text>
     </g>
-    <path id="cell-border-6-1-3" d="M 0 104 H 168" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A6"/>
     <g clip-path="url(#cell-clip-6-1)">
-      <text id="cell-text-6-1" x="3" y="100.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A6" data-semantic-role="cell">
-        <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">   Subscription</tspan>
+      <text id="cell-text-6-1" x="11.4" y="100.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A6" data-semantic-role="cell">
+        <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Subscription</tspan>
       </text>
     </g>
-    <path id="cell-border-6-2-3" d="M 168 104 H 231" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B6"/>
     <g clip-path="url(#cell-clip-6-2)">
       <text id="cell-text-6-2" x="228" y="100.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!B6" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$36,310</tspan>
       </text>
     </g>
-    <path id="cell-border-6-3-3" d="M 231 104 H 294" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C6"/>
     <g clip-path="url(#cell-clip-6-3)">
       <text id="cell-text-6-3" x="291" y="100.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!C6" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$37,220</tspan>
       </text>
     </g>
-    <path id="cell-border-6-4-3" d="M 294 104 H 357" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D6"/>
     <g clip-path="url(#cell-clip-6-4)">
       <text id="cell-text-6-4" x="354" y="100.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!D6" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$42,397</tspan>
       </text>
     </g>
-    <path id="cell-border-6-5-3" d="M 357 104 H 435.75" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E6"/>
     <g clip-path="url(#cell-clip-6-5)">
       <text id="cell-text-6-5" x="432.75" y="100.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!E6" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$44,900</tspan>
       </text>
     </g>
-    <path id="cell-border-6-6-3" d="M 435.75 104 H 504" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F6"/>
     <g clip-path="url(#cell-clip-6-6)">
       <text id="cell-text-6-6" x="501" y="100.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!F6" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$160,827</tspan>
       </text>
     </g>
-    <path id="cell-border-6-7-3" d="M 504 104 H 572.25" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G6"/>
     <g clip-path="url(#cell-clip-6-7)">
       <text id="cell-text-6-7" x="569.25" y="100.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!G6" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$124,100</tspan>
       </text>
     </g>
-    <path id="cell-border-7-1-3" d="M 0 119 H 168" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A7"/>
     <g clip-path="url(#cell-clip-7-1)">
-      <text id="cell-text-7-1" x="3" y="115.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A7" data-semantic-role="cell">
-        <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">   Professional services</tspan>
+      <text id="cell-text-7-1" x="11.4" y="115.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A7" data-semantic-role="cell">
+        <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Professional services</tspan>
       </text>
     </g>
-    <path id="cell-border-7-2-3" d="M 168 119 H 231" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B7"/>
     <g clip-path="url(#cell-clip-7-2)">
       <text id="cell-text-7-2" x="228" y="115.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!B7" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$5,490</tspan>
       </text>
     </g>
-    <path id="cell-border-7-3-3" d="M 231 119 H 294" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C7"/>
     <g clip-path="url(#cell-clip-7-3)">
       <text id="cell-text-7-3" x="291" y="115.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!C7" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$5,780</tspan>
       </text>
     </g>
-    <path id="cell-border-7-4-3" d="M 294 119 H 357" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D7"/>
     <g clip-path="url(#cell-clip-7-4)">
       <text id="cell-text-7-4" x="354" y="115.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!D7" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$5,803</tspan>
       </text>
     </g>
-    <path id="cell-border-7-5-3" d="M 357 119 H 435.75" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E7"/>
     <g clip-path="url(#cell-clip-7-5)">
       <text id="cell-text-7-5" x="432.75" y="115.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!E7" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$6,600</tspan>
       </text>
     </g>
-    <path id="cell-border-7-6-3" d="M 435.75 119 H 504" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F7"/>
     <g clip-path="url(#cell-clip-7-6)">
       <text id="cell-text-7-6" x="501" y="115.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!F7" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$23,673</tspan>
       </text>
     </g>
-    <path id="cell-border-7-7-3" d="M 504 119 H 572.25" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G7"/>
     <g clip-path="url(#cell-clip-7-7)">
       <text id="cell-text-7-7" x="569.25" y="115.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!G7" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$17,500</tspan>
       </text>
     </g>
-    <path id="cell-fill-8-1" d="M 0 119 H 168 V 134 H 0 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
-    <path id="cell-border-8-1-2" d="M 0 119 H 168" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A8"/>
-    <path id="cell-border-8-1-3" d="M 0 134 H 168" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A8"/>
     <g clip-path="url(#cell-clip-8-1)">
       <text id="cell-text-8-1" x="3" y="130.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A8" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">Total revenue</tspan>
       </text>
     </g>
-    <path id="cell-fill-8-2" d="M 168 119 H 231 V 134 H 168 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
-    <path id="cell-border-8-2-2" d="M 168 119 H 231" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B8"/>
-    <path id="cell-border-8-2-3" d="M 168 134 H 231" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B8"/>
     <g clip-path="url(#cell-clip-8-2)">
       <text id="cell-text-8-2" x="228" y="130.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!B8" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">$41,800</tspan>
       </text>
     </g>
-    <path id="cell-fill-8-3" d="M 231 119 H 294 V 134 H 231 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
-    <path id="cell-border-8-3-2" d="M 231 119 H 294" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C8"/>
-    <path id="cell-border-8-3-3" d="M 231 134 H 294" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C8"/>
     <g clip-path="url(#cell-clip-8-3)">
       <text id="cell-text-8-3" x="291" y="130.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!C8" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">$43,000</tspan>
       </text>
     </g>
-    <path id="cell-fill-8-4" d="M 294 119 H 357 V 134 H 294 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
-    <path id="cell-border-8-4-2" d="M 294 119 H 357" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D8"/>
-    <path id="cell-border-8-4-3" d="M 294 134 H 357" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D8"/>
     <g clip-path="url(#cell-clip-8-4)">
       <text id="cell-text-8-4" x="354" y="130.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!D8" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">$48,200</tspan>
       </text>
     </g>
-    <path id="cell-fill-8-5" d="M 357 119 H 435.75 V 134 H 357 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
-    <path id="cell-border-8-5-2" d="M 357 119 H 435.75" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E8"/>
-    <path id="cell-border-8-5-3" d="M 357 134 H 435.75" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E8"/>
     <g clip-path="url(#cell-clip-8-5)">
       <text id="cell-text-8-5" x="432.75" y="130.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!E8" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">$51,500</tspan>
       </text>
     </g>
-    <path id="cell-fill-8-6" d="M 435.75 119 H 504 V 134 H 435.75 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
-    <path id="cell-border-8-6-2" d="M 435.75 119 H 504" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F8"/>
-    <path id="cell-border-8-6-3" d="M 435.75 134 H 504" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F8"/>
     <g clip-path="url(#cell-clip-8-6)">
       <text id="cell-text-8-6" x="501" y="130.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!F8" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">$184,500</tspan>
       </text>
     </g>
-    <path id="cell-fill-8-7" d="M 504 119 H 572.25 V 134 H 504 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
-    <path id="cell-border-8-7-2" d="M 504 119 H 572.25" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G8"/>
-    <path id="cell-border-8-7-3" d="M 504 134 H 572.25" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G8"/>
     <g clip-path="url(#cell-clip-8-7)">
       <text id="cell-text-8-7" x="569.25" y="130.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!G8" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">$141,600</tspan>
       </text>
     </g>
-    <path id="cell-border-10-1-3" d="M 0 164 H 168" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A10"/>
     <g clip-path="url(#cell-clip-10-1)">
       <text id="cell-text-10-1" x="3" y="160.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A10" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Cost of revenue</tspan>
       </text>
     </g>
-    <path id="cell-border-10-2-3" d="M 168 164 H 231" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B10"/>
     <g clip-path="url(#cell-clip-10-2)">
       <text id="cell-text-10-2" x="228" y="160.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!B10" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$12,833</tspan>
       </text>
     </g>
-    <path id="cell-border-10-3-3" d="M 231 164 H 294" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C10"/>
     <g clip-path="url(#cell-clip-10-3)">
       <text id="cell-text-10-3" x="291" y="160.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!C10" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$12,986</tspan>
       </text>
     </g>
-    <path id="cell-border-10-4-3" d="M 294 164 H 357" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D10"/>
     <g clip-path="url(#cell-clip-10-4)">
       <text id="cell-text-10-4" x="354" y="160.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!D10" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$13,785</tspan>
       </text>
     </g>
-    <path id="cell-border-10-5-3" d="M 357 164 H 435.75" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E10"/>
     <g clip-path="url(#cell-clip-10-5)">
       <text id="cell-text-10-5" x="432.75" y="160.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!E10" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$14,626</tspan>
       </text>
     </g>
-    <path id="cell-border-10-6-3" d="M 435.75 164 H 504" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F10"/>
     <g clip-path="url(#cell-clip-10-6)">
       <text id="cell-text-10-6" x="501" y="160.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!F10" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$54,230</tspan>
       </text>
     </g>
-    <path id="cell-border-10-7-3" d="M 504 164 H 572.25" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G10"/>
     <g clip-path="url(#cell-clip-10-7)">
       <text id="cell-text-10-7" x="569.25" y="160.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!G10" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$44,700</tspan>
       </text>
     </g>
-    <path id="cell-fill-11-1" d="M 0 164 H 168 V 179 H 0 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
-    <path id="cell-border-11-1-2" d="M 0 164 H 168" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A11"/>
-    <path id="cell-border-11-1-3" d="M 0 179 H 168" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A11"/>
     <g clip-path="url(#cell-clip-11-1)">
       <text id="cell-text-11-1" x="3" y="175.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A11" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">Gross profit</tspan>
       </text>
     </g>
-    <path id="cell-fill-11-2" d="M 168 164 H 231 V 179 H 168 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
-    <path id="cell-border-11-2-2" d="M 168 164 H 231" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B11"/>
-    <path id="cell-border-11-2-3" d="M 168 179 H 231" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B11"/>
     <g clip-path="url(#cell-clip-11-2)">
       <text id="cell-text-11-2" x="228" y="175.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!B11" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">$28,967</tspan>
       </text>
     </g>
-    <path id="cell-fill-11-3" d="M 231 164 H 294 V 179 H 231 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
-    <path id="cell-border-11-3-2" d="M 231 164 H 294" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C11"/>
-    <path id="cell-border-11-3-3" d="M 231 179 H 294" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C11"/>
     <g clip-path="url(#cell-clip-11-3)">
       <text id="cell-text-11-3" x="291" y="175.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!C11" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">$30,014</tspan>
       </text>
     </g>
-    <path id="cell-fill-11-4" d="M 294 164 H 357 V 179 H 294 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
-    <path id="cell-border-11-4-2" d="M 294 164 H 357" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D11"/>
-    <path id="cell-border-11-4-3" d="M 294 179 H 357" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D11"/>
     <g clip-path="url(#cell-clip-11-4)">
       <text id="cell-text-11-4" x="354" y="175.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!D11" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">$34,415</tspan>
       </text>
     </g>
-    <path id="cell-fill-11-5" d="M 357 164 H 435.75 V 179 H 357 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
-    <path id="cell-border-11-5-2" d="M 357 164 H 435.75" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E11"/>
-    <path id="cell-border-11-5-3" d="M 357 179 H 435.75" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E11"/>
     <g clip-path="url(#cell-clip-11-5)">
       <text id="cell-text-11-5" x="432.75" y="175.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!E11" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">$36,874</tspan>
       </text>
     </g>
-    <path id="cell-fill-11-6" d="M 435.75 164 H 504 V 179 H 435.75 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
-    <path id="cell-border-11-6-2" d="M 435.75 164 H 504" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F11"/>
-    <path id="cell-border-11-6-3" d="M 435.75 179 H 504" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F11"/>
     <g clip-path="url(#cell-clip-11-6)">
       <text id="cell-text-11-6" x="501" y="175.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!F11" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">$130,270</tspan>
       </text>
     </g>
-    <path id="cell-fill-11-7" d="M 504 164 H 572.25 V 179 H 504 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
-    <path id="cell-border-11-7-2" d="M 504 164 H 572.25" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G11"/>
-    <path id="cell-border-11-7-3" d="M 504 179 H 572.25" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G11"/>
     <g clip-path="url(#cell-clip-11-7)">
       <text id="cell-text-11-7" x="569.25" y="175.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!G11" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">$96,900</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-12-1)">
-      <text id="cell-text-12-1" x="3" y="189.74" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A12" data-semantic-role="cell">
-        <tspan xml:space="preserve" font-family="Arial" font-size="9" font-weight="400" font-style="normal" baseline-shift="0" fill="#5B6B7B" fill-opacity="1">   Gross margin</tspan>
+      <text id="cell-text-12-1" x="11.4" y="189.74" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A12" data-semantic-role="cell">
+        <tspan xml:space="preserve" font-family="Arial" font-size="9" font-weight="400" font-style="normal" baseline-shift="0" fill="#5B6B7B" fill-opacity="1">Gross margin</tspan>
       </text>
     </g>
-    <path id="cell-border-12-2-3" d="M 168 194 H 231" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B12"/>
     <g clip-path="url(#cell-clip-12-2)">
       <text id="cell-text-12-2" x="228" y="190.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!B12" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">69.3%</tspan>
       </text>
     </g>
-    <path id="cell-border-12-3-3" d="M 231 194 H 294" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C12"/>
     <g clip-path="url(#cell-clip-12-3)">
       <text id="cell-text-12-3" x="291" y="190.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!C12" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">69.8%</tspan>
       </text>
     </g>
-    <path id="cell-border-12-4-3" d="M 294 194 H 357" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D12"/>
     <g clip-path="url(#cell-clip-12-4)">
       <text id="cell-text-12-4" x="354" y="190.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!D12" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">71.4%</tspan>
       </text>
     </g>
-    <path id="cell-border-12-5-3" d="M 357 194 H 435.75" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E12"/>
     <g clip-path="url(#cell-clip-12-5)">
       <text id="cell-text-12-5" x="432.75" y="190.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!E12" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">71.6%</tspan>
       </text>
     </g>
-    <path id="cell-border-12-6-3" d="M 435.75 194 H 504" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F12"/>
     <g clip-path="url(#cell-clip-12-6)">
       <text id="cell-text-12-6" x="501" y="190.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!F12" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">70.6%</tspan>
       </text>
     </g>
-    <path id="cell-border-12-7-3" d="M 504 194 H 572.25" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G12"/>
     <g clip-path="url(#cell-clip-12-7)">
       <text id="cell-text-12-7" x="569.25" y="190.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!G12" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">68.4%</tspan>
@@ -445,266 +501,211 @@
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">Operating expenses</tspan>
       </text>
     </g>
-    <path id="cell-border-15-1-3" d="M 0 239 H 168" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A15"/>
     <g clip-path="url(#cell-clip-15-1)">
-      <text id="cell-text-15-1" x="3" y="235.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A15" data-semantic-role="cell">
-        <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">   Sales and marketing</tspan>
+      <text id="cell-text-15-1" x="11.4" y="235.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A15" data-semantic-role="cell">
+        <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Sales and marketing</tspan>
       </text>
     </g>
-    <path id="cell-border-15-2-3" d="M 168 239 H 231" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B15"/>
     <g clip-path="url(#cell-clip-15-2)">
       <text id="cell-text-15-2" x="228" y="235.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!B15" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$12,420</tspan>
       </text>
     </g>
-    <path id="cell-border-15-3-3" d="M 231 239 H 294" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C15"/>
     <g clip-path="url(#cell-clip-15-3)">
       <text id="cell-text-15-3" x="291" y="235.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!C15" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$12,960</tspan>
       </text>
     </g>
-    <path id="cell-border-15-4-3" d="M 294 239 H 357" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D15"/>
     <g clip-path="url(#cell-clip-15-4)">
       <text id="cell-text-15-4" x="354" y="235.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!D15" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$13,480</tspan>
       </text>
     </g>
-    <path id="cell-border-15-5-3" d="M 357 239 H 435.75" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E15"/>
     <g clip-path="url(#cell-clip-15-5)">
       <text id="cell-text-15-5" x="432.75" y="235.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!E15" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$14,100</tspan>
       </text>
     </g>
-    <path id="cell-border-15-6-3" d="M 435.75 239 H 504" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F15"/>
     <g clip-path="url(#cell-clip-15-6)">
       <text id="cell-text-15-6" x="501" y="235.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!F15" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$52,960</tspan>
       </text>
     </g>
-    <path id="cell-border-15-7-3" d="M 504 239 H 572.25" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G15"/>
     <g clip-path="url(#cell-clip-15-7)">
       <text id="cell-text-15-7" x="569.25" y="235.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!G15" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$46,800</tspan>
       </text>
     </g>
-    <path id="cell-border-16-1-3" d="M 0 254 H 168" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A16"/>
     <g clip-path="url(#cell-clip-16-1)">
-      <text id="cell-text-16-1" x="3" y="250.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A16" data-semantic-role="cell">
-        <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">   Research and development</tspan>
+      <text id="cell-text-16-1" x="11.4" y="250.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A16" data-semantic-role="cell">
+        <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Research and development</tspan>
       </text>
     </g>
-    <path id="cell-border-16-2-3" d="M 168 254 H 231" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B16"/>
     <g clip-path="url(#cell-clip-16-2)">
       <text id="cell-text-16-2" x="228" y="250.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!B16" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$8,910</tspan>
       </text>
     </g>
-    <path id="cell-border-16-3-3" d="M 231 254 H 294" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C16"/>
     <g clip-path="url(#cell-clip-16-3)">
       <text id="cell-text-16-3" x="291" y="250.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!C16" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$9,150</tspan>
       </text>
     </g>
-    <path id="cell-border-16-4-3" d="M 294 254 H 357" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D16"/>
     <g clip-path="url(#cell-clip-16-4)">
       <text id="cell-text-16-4" x="354" y="250.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!D16" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$9,620</tspan>
       </text>
     </g>
-    <path id="cell-border-16-5-3" d="M 357 254 H 435.75" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E16"/>
     <g clip-path="url(#cell-clip-16-5)">
       <text id="cell-text-16-5" x="432.75" y="250.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!E16" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$10,050</tspan>
       </text>
     </g>
-    <path id="cell-border-16-6-3" d="M 435.75 254 H 504" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F16"/>
     <g clip-path="url(#cell-clip-16-6)">
       <text id="cell-text-16-6" x="501" y="250.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!F16" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$37,730</tspan>
       </text>
     </g>
-    <path id="cell-border-16-7-3" d="M 504 254 H 572.25" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G16"/>
     <g clip-path="url(#cell-clip-16-7)">
       <text id="cell-text-16-7" x="569.25" y="250.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!G16" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$33,600</tspan>
       </text>
     </g>
-    <path id="cell-border-17-1-3" d="M 0 269 H 168" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A17"/>
     <g clip-path="url(#cell-clip-17-1)">
-      <text id="cell-text-17-1" x="3" y="265.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A17" data-semantic-role="cell">
-        <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">   General and administrative</tspan>
+      <text id="cell-text-17-1" x="11.4" y="265.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A17" data-semantic-role="cell">
+        <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">General and administrative</tspan>
       </text>
     </g>
-    <path id="cell-border-17-2-3" d="M 168 269 H 231" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B17"/>
     <g clip-path="url(#cell-clip-17-2)">
       <text id="cell-text-17-2" x="228" y="265.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!B17" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$3,870</tspan>
       </text>
     </g>
-    <path id="cell-border-17-3-3" d="M 231 269 H 294" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C17"/>
     <g clip-path="url(#cell-clip-17-3)">
       <text id="cell-text-17-3" x="291" y="265.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!C17" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$3,910</tspan>
       </text>
     </g>
-    <path id="cell-border-17-4-3" d="M 294 269 H 357" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D17"/>
     <g clip-path="url(#cell-clip-17-4)">
       <text id="cell-text-17-4" x="354" y="265.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!D17" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$4,020</tspan>
       </text>
     </g>
-    <path id="cell-border-17-5-3" d="M 357 269 H 435.75" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E17"/>
     <g clip-path="url(#cell-clip-17-5)">
       <text id="cell-text-17-5" x="432.75" y="265.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!E17" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$4,150</tspan>
       </text>
     </g>
-    <path id="cell-border-17-6-3" d="M 435.75 269 H 504" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F17"/>
     <g clip-path="url(#cell-clip-17-6)">
       <text id="cell-text-17-6" x="501" y="265.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!F17" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$15,950</tspan>
       </text>
     </g>
-    <path id="cell-border-17-7-3" d="M 504 269 H 572.25" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G17"/>
     <g clip-path="url(#cell-clip-17-7)">
       <text id="cell-text-17-7" x="569.25" y="265.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!G17" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$11,900</tspan>
       </text>
     </g>
-    <path id="cell-fill-18-1" d="M 0 269 H 168 V 284 H 0 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
-    <path id="cell-border-18-1-2" d="M 0 269 H 168" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A18"/>
-    <path id="cell-border-18-1-3" d="M 0 284 H 168" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A18"/>
     <g clip-path="url(#cell-clip-18-1)">
       <text id="cell-text-18-1" x="3" y="280.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A18" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">Total operating expenses</tspan>
       </text>
     </g>
-    <path id="cell-fill-18-2" d="M 168 269 H 231 V 284 H 168 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
-    <path id="cell-border-18-2-2" d="M 168 269 H 231" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B18"/>
-    <path id="cell-border-18-2-3" d="M 168 284 H 231" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B18"/>
     <g clip-path="url(#cell-clip-18-2)">
       <text id="cell-text-18-2" x="228" y="280.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!B18" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">$25,200</tspan>
       </text>
     </g>
-    <path id="cell-fill-18-3" d="M 231 269 H 294 V 284 H 231 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
-    <path id="cell-border-18-3-2" d="M 231 269 H 294" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C18"/>
-    <path id="cell-border-18-3-3" d="M 231 284 H 294" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C18"/>
     <g clip-path="url(#cell-clip-18-3)">
       <text id="cell-text-18-3" x="291" y="280.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!C18" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">$26,020</tspan>
       </text>
     </g>
-    <path id="cell-fill-18-4" d="M 294 269 H 357 V 284 H 294 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
-    <path id="cell-border-18-4-2" d="M 294 269 H 357" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D18"/>
-    <path id="cell-border-18-4-3" d="M 294 284 H 357" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D18"/>
     <g clip-path="url(#cell-clip-18-4)">
       <text id="cell-text-18-4" x="354" y="280.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!D18" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">$27,120</tspan>
       </text>
     </g>
-    <path id="cell-fill-18-5" d="M 357 269 H 435.75 V 284 H 357 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
-    <path id="cell-border-18-5-2" d="M 357 269 H 435.75" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E18"/>
-    <path id="cell-border-18-5-3" d="M 357 284 H 435.75" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E18"/>
     <g clip-path="url(#cell-clip-18-5)">
       <text id="cell-text-18-5" x="432.75" y="280.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!E18" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">$28,300</tspan>
       </text>
     </g>
-    <path id="cell-fill-18-6" d="M 435.75 269 H 504 V 284 H 435.75 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
-    <path id="cell-border-18-6-2" d="M 435.75 269 H 504" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F18"/>
-    <path id="cell-border-18-6-3" d="M 435.75 284 H 504" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F18"/>
     <g clip-path="url(#cell-clip-18-6)">
       <text id="cell-text-18-6" x="501" y="280.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!F18" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">$106,640</tspan>
       </text>
     </g>
-    <path id="cell-fill-18-7" d="M 504 269 H 572.25 V 284 H 504 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="none" data-content-kind="cell"/>
-    <path id="cell-border-18-7-2" d="M 504 269 H 572.25" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G18"/>
-    <path id="cell-border-18-7-3" d="M 504 284 H 572.25" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G18"/>
     <g clip-path="url(#cell-clip-18-7)">
       <text id="cell-text-18-7" x="569.25" y="280.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!G18" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">$92,300</tspan>
       </text>
     </g>
-    <path id="cell-fill-20-1" d="M 0 299 H 168 V 314 H 0 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#13807A" fill-opacity="1" stroke="none" data-content-kind="cell"/>
     <g clip-path="url(#cell-clip-20-1)">
       <text id="cell-text-20-1" x="3" y="310.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A20" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">Operating income</tspan>
       </text>
     </g>
-    <path id="cell-fill-20-2" d="M 168 299 H 231 V 314 H 168 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#13807A" fill-opacity="1" stroke="none" data-content-kind="cell"/>
     <g clip-path="url(#cell-clip-20-2)">
       <text id="cell-text-20-2" x="228" y="310.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!B20" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">$3,767</tspan>
       </text>
     </g>
-    <path id="cell-fill-20-3" d="M 231 299 H 294 V 314 H 231 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#13807A" fill-opacity="1" stroke="none" data-content-kind="cell"/>
     <g clip-path="url(#cell-clip-20-3)">
       <text id="cell-text-20-3" x="291" y="310.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!C20" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">$3,994</tspan>
       </text>
     </g>
-    <path id="cell-fill-20-4" d="M 294 299 H 357 V 314 H 294 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#13807A" fill-opacity="1" stroke="none" data-content-kind="cell"/>
     <g clip-path="url(#cell-clip-20-4)">
       <text id="cell-text-20-4" x="354" y="310.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!D20" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">$7,295</tspan>
       </text>
     </g>
-    <path id="cell-fill-20-5" d="M 357 299 H 435.75 V 314 H 357 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#13807A" fill-opacity="1" stroke="none" data-content-kind="cell"/>
     <g clip-path="url(#cell-clip-20-5)">
       <text id="cell-text-20-5" x="432.75" y="310.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!E20" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">$8,574</tspan>
       </text>
     </g>
-    <path id="cell-fill-20-6" d="M 435.75 299 H 504 V 314 H 435.75 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#13807A" fill-opacity="1" stroke="none" data-content-kind="cell"/>
     <g clip-path="url(#cell-clip-20-6)">
       <text id="cell-text-20-6" x="501" y="310.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!F20" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">$23,630</tspan>
       </text>
     </g>
-    <path id="cell-fill-20-7" d="M 504 299 H 572.25 V 314 H 504 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#13807A" fill-opacity="1" stroke="none" data-content-kind="cell"/>
     <g clip-path="url(#cell-clip-20-7)">
       <text id="cell-text-20-7" x="569.25" y="310.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!G20" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">$4,600</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-21-1)">
-      <text id="cell-text-21-1" x="3" y="324.74" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A21" data-semantic-role="cell">
-        <tspan xml:space="preserve" font-family="Arial" font-size="9" font-weight="400" font-style="normal" baseline-shift="0" fill="#5B6B7B" fill-opacity="1">   Operating margin</tspan>
+      <text id="cell-text-21-1" x="11.4" y="324.74" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A21" data-semantic-role="cell">
+        <tspan xml:space="preserve" font-family="Arial" font-size="9" font-weight="400" font-style="normal" baseline-shift="0" fill="#5B6B7B" fill-opacity="1">Operating margin</tspan>
       </text>
     </g>
-    <path id="cell-border-21-2-3" d="M 168 329 H 231" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B21"/>
     <g clip-path="url(#cell-clip-21-2)">
       <text id="cell-text-21-2" x="228" y="325.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!B21" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">9.0%</tspan>
       </text>
     </g>
-    <path id="cell-border-21-3-3" d="M 231 329 H 294" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C21"/>
     <g clip-path="url(#cell-clip-21-3)">
       <text id="cell-text-21-3" x="291" y="325.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!C21" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">9.3%</tspan>
       </text>
     </g>
-    <path id="cell-border-21-4-3" d="M 294 329 H 357" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D21"/>
     <g clip-path="url(#cell-clip-21-4)">
       <text id="cell-text-21-4" x="354" y="325.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!D21" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">15.1%</tspan>
       </text>
     </g>
-    <path id="cell-border-21-5-3" d="M 357 329 H 435.75" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E21"/>
     <g clip-path="url(#cell-clip-21-5)">
       <text id="cell-text-21-5" x="432.75" y="325.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!E21" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">16.6%</tspan>
       </text>
     </g>
-    <path id="cell-border-21-6-3" d="M 435.75 329 H 504" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F21"/>
     <g clip-path="url(#cell-clip-21-6)">
       <text id="cell-text-21-6" x="501" y="325.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!F21" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">12.8%</tspan>
       </text>
     </g>
-    <path id="cell-border-21-7-3" d="M 504 329 H 572.25" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G21"/>
     <g clip-path="url(#cell-clip-21-7)">
       <text id="cell-text-21-7" x="569.25" y="325.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!G21" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">3.2%</tspan>

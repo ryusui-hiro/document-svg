@@ -5,9 +5,9 @@
   "source_format": "xlsx",
   "output_directory": "samples/svg/xlsx",
   "elapsed_ms": 0,
-  "input_bytes": 11094,
+  "input_bytes": 10997,
   "page_count": 4,
-  "largest_page_ir_bytes": 666484,
+  "largest_page_ir_bytes": 801924,
   "pages": [
     {
       "number": 1,
@@ -17,7 +17,7 @@
       "node_count": 1,
       "warning_count": 0,
       "warnings": [],
-      "estimated_ir_bytes": 154742
+      "estimated_ir_bytes": 154739
     },
     {
       "number": 2,
@@ -27,7 +27,7 @@
       "node_count": 1,
       "warning_count": 0,
       "warnings": [],
-      "estimated_ir_bytes": 484109
+      "estimated_ir_bytes": 489050
     },
     {
       "number": 3,
@@ -37,7 +37,7 @@
       "node_count": 1,
       "warning_count": 0,
       "warnings": [],
-      "estimated_ir_bytes": 666484
+      "estimated_ir_bytes": 801924
     },
     {
       "number": 4,
@@ -47,7 +47,7 @@
       "node_count": 1,
       "warning_count": 0,
       "warnings": [],
-      "estimated_ir_bytes": 506561
+      "estimated_ir_bytes": 621523
     }
   ],
   "warnings": []

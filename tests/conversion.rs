@@ -6345,10 +6345,18 @@ fn renders_docx_numbered_and_bulleted_lists() {
 
     assert!(report.warnings.is_empty());
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
-    assert!(svg.contains(">1. First</tspan>"));
-    assert!(svg.contains(">1.a) Nested</tspan>"));
-    assert!(svg.contains(">2. Second</tspan>"));
-    assert!(svg.contains(">• Bullet</tspan>"));
+    // Word follows a list number with a tab, so the number and the text are
+    // placed apart: the text starts at the hanging indent.
+    for marker in [">1.</tspan>", ">1.a)</tspan>", ">2.</tspan>", ">•</tspan>"] {
+        assert!(svg.contains(marker), "{marker} in {svg}");
+    }
+    for text in ["First", "Nested", "Second", "Bullet"] {
+        assert!(svg.contains(&format!(">{text}</tspan>")), "{text} in {svg}");
+    }
+    assert!(
+        svg.contains("x=\"90\"") && svg.contains("x=\"108\""),
+        "{svg}"
+    );
 }
 
 #[test]
