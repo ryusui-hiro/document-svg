@@ -5,6 +5,103 @@
 
 use super::*;
 
+/// Whether draw.io registers a shape under this name without a library prefix.
+///
+/// draw.io matches shape names exactly, so `umlLifeline` draws a lifeline while
+/// `umllifeline`, a flowchart stencil's short name such as `terminator` or
+/// `pie`, and an invented one such as `diamond` all draw its default
+/// rectangle. The list is what draw.io itself draws, checked name by name
+/// against its export; `ext`, `image`, `label`, `text` and `group` are
+/// rectangles there too and are resolved further by their own style settings,
+/// and `flexArrow` and `filledEdge` are connector shapes.
+pub(super) fn registered_bare_shape(name: &str) -> bool {
+    matches!(
+        name,
+        "actor"
+            | "arrow"
+            | "callout"
+            | "card"
+            | "cloud"
+            | "collate"
+            | "component"
+            | "connector"
+            | "corner"
+            | "cross"
+            | "crossbar"
+            | "cube"
+            | "curlyBracket"
+            | "cylinder"
+            | "cylinder2"
+            | "cylinder3"
+            | "dataStorage"
+            | "datastore"
+            | "delay"
+            | "dimension"
+            | "display"
+            | "document"
+            | "doubleArrow"
+            | "doubleEllipse"
+            | "ellipse"
+            | "endState"
+            | "folder"
+            | "hexagon"
+            | "internalStorage"
+            | "isoCube2"
+            | "isoRectangle"
+            | "line"
+            | "lineEllipse"
+            | "link"
+            | "lollipop"
+            | "loopLimit"
+            | "manualInput"
+            | "message"
+            | "module"
+            | "note"
+            | "note2"
+            | "offPageConnector"
+            | "or"
+            | "parallelMarker"
+            | "parallelogram"
+            | "partialRectangle"
+            | "plus"
+            | "process"
+            | "requiredInterface"
+            | "rhombus"
+            | "singleArrow"
+            | "sortShape"
+            | "startState"
+            | "step"
+            | "swimlane"
+            | "switch"
+            | "table"
+            | "tableRow"
+            | "tape"
+            | "tee"
+            | "trapezoid"
+            | "triangle"
+            | "umlActor"
+            | "umlBoundary"
+            | "umlControl"
+            | "umlDestroy"
+            | "umlEntity"
+            | "umlFrame"
+            | "umlLifeline"
+            | "umlState"
+            | "waypoint"
+            | "xor"
+            | "flexArrow"
+            | "filledEdge"
+            | "ext"
+            | "image"
+            | "label"
+            | "text"
+            | "group"
+            | "rect"
+            | "rectangle"
+            | ""
+    )
+}
+
 /// Resolve draw.io's shape aliases onto the small set this module draws.
 ///
 /// Shape-library names (`shape=mxgraph.<library>.<name>`) are matched on their

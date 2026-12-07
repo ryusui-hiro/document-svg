@@ -726,7 +726,12 @@ impl Style {
     /// by a bad edit selects nothing.
     fn shape(&self) -> Shape {
         if let Some(declared) = self.get("shape") {
-            return match canonical_shape(&declared.to_ascii_lowercase()) {
+            let known = if declared.contains('.') || registered_bare_shape(declared) {
+                canonical_shape(&declared.to_ascii_lowercase())
+            } else {
+                None
+            };
+            return match known {
                 Some(drawn) => Shape {
                     drawn,
                     unknown: None,

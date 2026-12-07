@@ -11230,6 +11230,47 @@ fn draws_a_polygon_a_style_spells_out_and_the_shapes_beside_it() {
 /// under their `mxgraph.basic.` names: the short names are not registered, so
 /// draw.io itself shows a rectangle for them and they stay placeholders here.
 #[test]
+fn draws_unregistered_bare_drawio_shape_names_as_rectangles() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("bare.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Bare"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="end" style="shape=terminator;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="200" height="100" as="geometry"/></mxCell>
+<mxCell id="slice" style="shape=pie;html=1;" vertex="1" parent="1"><mxGeometry x="300" y="0" width="100" height="100" as="geometry"/></mxCell>
+<mxCell id="lower" style="shape=umllifeline;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="200" width="100" height="200" as="geometry"/></mxCell>
+<mxCell id="life" style="shape=umlLifeline;html=1;" vertex="1" parent="1"><mxGeometry x="300" y="200" width="100" height="200" as="geometry"/></mxCell>
+<mxCell id="flow" style="shape=mxgraph.flowchart.terminator;html=1;" vertex="1" parent="1"><mxGeometry x="500" y="0" width="200" height="100" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    // draw.io matches shape names exactly and draws its rectangle for a name it
+    // has not registered: a stencil's short name, or one spelt in lower case.
+    assert_eq!(report.warnings.len(), 3, "{:?}", report.warnings);
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    for rectangle in [
+        r#"id="drawio-end" d="M 0 0 H 200 V 100 H 0 Z""#,
+        r#"id="drawio-slice" d="M 300 0 H 400 V 100 H 300 Z""#,
+        r#"id="drawio-lower" d="M 0 200 H 100 V 400 H 0 Z""#,
+    ] {
+        assert!(svg.contains(rectangle), "{rectangle}\n{svg}");
+    }
+    // The registered spelling and the library name still draw their shapes.
+    assert!(
+        !svg.contains(r#"id="drawio-life" d="M 300 200 H 400 V 400"#),
+        "{svg}"
+    );
+    assert!(svg.contains("drawio-life-detail-0"), "{svg}");
+    assert!(
+        !svg.contains(r#"id="drawio-flow" d="M 500 0 H 700"#),
+        "{svg}"
+    );
+}
+
+#[test]
 fn draws_drawio_basic_half_circles_rings_and_pointed_ovals() {
     let temporary = TempDir::new().unwrap();
     let input = temporary.path().join("basic.drawio");
