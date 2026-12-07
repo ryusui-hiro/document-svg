@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Draw the EMF and WMF pictures of Visio drawings. They are converted to SVG, as PowerPoint pictures already are, and placed in the picture's rectangle, instead of being left out with a warning. WMF pictures without the placeable header, which is how Visio stores them, are recognised too. A metafile over 12 MiB or one that cannot be converted is still reported by shape.
 - Place Visio text as Visio does. A connector's label sits at its `TxtPinX`/`TxtPinY` in the connector's coordinates and wraps at its `TxtWidth`, instead of always at the midpoint of its ends. A text block turns by its own `TxtAngle` about its text pin, on top of the shape's rotation. A shape with a `TextBkgnd` color (an index plus one, as Visio writes it, or `#RRGGBB`) draws that color, at `TextBkgndTrans`, behind its text.
 - Blur Visio shadows that set `ShapeShdwBlur` and draw the glow of `GlowSize` (`GlowColor`, `GlowColorTrans`), with the SVG filters PowerPoint shapes already use, on a group of the shape's outline, arrowheads and picture. Shadows without a blur stay a sharp copy of the outline.
 - Leave out Visio shapes on hidden layers. A shape whose `LayerMember` layers all have `Visible` 0 in the page's Layer section is not drawn, with its members if it is a group; a shape on a visible layer, or on none, is drawn as before. Layers are read from `pages.xml` and page parts in `.vsdx` and from `<Layer>` in `.vdx`. A background page applies its own layers before it is drawn behind another page.

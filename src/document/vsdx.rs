@@ -104,10 +104,41 @@ fn image_href(bytes: &[u8]) -> std::result::Result<String, String> {
         Some(mime @ ("image/png" | "image/jpeg" | "image/gif" | "image/webp" | "image/bmp")) => Ok(
             format!("data:{mime};base64,{}", BASE64_STANDARD.encode(bytes)),
         ),
-        Some("image/x-emf") => Err("an EMF picture".into()),
-        Some("image/x-wmf") => Err("a WMF picture".into()),
+        Some("image/x-emf") => metafile_href(bytes, "an EMF picture"),
+        Some("image/x-wmf") => metafile_href(bytes, "a WMF picture"),
+        _ if is_unplaceable_wmf(bytes) => metafile_href(bytes, "a WMF picture"),
         _ => Err("a picture or embedded object in a format that is not drawn".into()),
     }
+}
+
+/// The largest EMF or WMF picture converted to SVG.
+const MAX_VSDX_METAFILE_BYTES: usize = 12 * 1024 * 1024;
+
+/// Draws an EMF or WMF picture as an SVG picture, as PowerPoint pictures
+/// are drawn.
+fn metafile_href(bytes: &[u8], label: &str) -> std::result::Result<String, String> {
+    if bytes.len() > MAX_VSDX_METAFILE_BYTES {
+        return Err(format!(
+            "{label} larger than the {MAX_VSDX_METAFILE_BYTES}-byte conversion limit"
+        ));
+    }
+    match emf_core::converter::convert_to_svg(bytes) {
+        Ok(svg) => Ok(format!(
+            "data:image/svg+xml;base64,{}",
+            BASE64_STANDARD.encode(svg)
+        )),
+        Err(error) => Err(format!("{label} that could not be converted ({error})")),
+    }
+}
+
+/// Whether `bytes` start with the header of a WMF without the placeable
+/// header in front, as Visio stores them: a memory or disk metafile type, a
+/// header nine words long and a Windows 3.0 or 2.0 version.
+fn is_unplaceable_wmf(bytes: &[u8]) -> bool {
+    bytes.len() >= 18
+        && matches!(bytes[0..2], [1, 0] | [2, 0])
+        && bytes[2..4] == [9, 0]
+        && matches!(bytes[4..6], [0, 3] | [0, 1])
 }
 
 /// Reads the pictures that the shapes of one part refer to through its
@@ -4251,6 +4282,44 @@ mod tests {
         assert_eq!(runs[1].fill, crate::ir::Paint::solid("#00AA00"));
         // Row 1 leaves its size to row 0.
         assert!((runs[1].font_size - 7.2).abs() < 1e-9);
+    }
+
+    #[test]
+    fn wmf_pictures_without_a_placeable_header_are_drawn_as_svg() {
+        let record = |function: u16, params: &[i16]| {
+            let mut bytes = (3 + params.len() as u32).to_le_bytes().to_vec();
+            bytes.extend(function.to_le_bytes());
+            bytes.extend(params.iter().flat_map(|param| param.to_le_bytes()));
+            bytes
+        };
+        let mut records = [
+            record(0x020B, &[0, 0]),
+            record(0x020C, &[100, 200]),
+            record(0x02FC, &[0, 0x00FF, 0, 0]),
+            record(0x012D, &[0]),
+            record(0x041B, &[90, 190, 10, 10]),
+            record(0x0000, &[]),
+        ]
+        .concat();
+        let words = ((18 + records.len()) / 2) as u32;
+        let mut wmf = [1u16, 9, 0x0300]
+            .iter()
+            .flat_map(|word| word.to_le_bytes())
+            .collect::<Vec<u8>>();
+        wmf.extend(words.to_le_bytes());
+        wmf.extend(1u16.to_le_bytes());
+        wmf.extend(7u32.to_le_bytes());
+        wmf.extend(0u16.to_le_bytes());
+        wmf.append(&mut records);
+        assert!(super::is_unplaceable_wmf(&wmf));
+        let href = super::image_href(&wmf).unwrap();
+        use base64::Engine as _;
+        let svg = super::BASE64_STANDARD
+            .decode(href.strip_prefix("data:image/svg+xml;base64,").unwrap())
+            .unwrap();
+        assert!(String::from_utf8_lossy(&svg).contains("#FF0000"));
+        let problem = super::image_href(&wmf[..20]).unwrap_err();
+        assert!(problem.contains("WMF"), "{problem}");
     }
 
     #[test]
