@@ -63,7 +63,7 @@
 <h2 id="browser">浏览器版本支持哪些格式？</h2>
 <p>WebAssembly 版本可以转换 PDF、Word、Excel 和 PowerPoint。其他格式需要使用命令行、Python、Node.js 或 Rust。参见<a href="guide-web.html#wasm">在浏览器中使用 WebAssembly</a>。</p>
 <h2 id="version">如何知道我使用的是哪个版本？</h2>
-<p>运行 <code>docsvg --version</code>。在 Python 或 Node.js 中，读取任意一份报告的 <code>version</code> 字段，即写出该报告的版本。<a href="https://github.com/ryusui-hiro/document-svg/blob/main/CHANGELOG.md" rel="noopener">CHANGELOG</a> 列出了每个版本的改动。</p>
+<p>运行 <code>docsvg --version</code>。在 Python 中，<code>document_svg.__version__</code> 是已安装的版本；在 Node.js 中，用 <code>require(&#x27;document-svg/package.json&#x27;).version</code> 读取。每份报告也有 <code>version</code> 字段，即写出该报告的版本，与缓存的页面一起保存的应是这个值。<a href="https://github.com/ryusui-hiro/document-svg/blob/main/CHANGELOG.md" rel="noopener">CHANGELOG</a> 列出了每个版本的改动。</p>
 <h2 id="report">在哪里报告问题？</h2>
 <p>在 <a href="https://github.com/ryusui-hiro/document-svg/issues" rel="noopener">GitHub</a> 上提交 issue。如果可以分享，请附上文件；如果不能，请附上 <code>conversion.json</code> 报告和问题描述。安全问题请按照<a href="https://github.com/ryusui-hiro/document-svg/blob/main/SECURITY.md" rel="noopener">安全策略</a>的说明私下报告。</p><nav class="guide-pager" aria-label="上一页 / 下一页"><a class="pager-prev plain" href="reports.html"><span>上一页</span><b>阅读转换报告</b></a><a class="pager-next plain" href="internals.html"><span>下一页</span><b>document-svg 内部结构</b></a></nav><p class="guide-edit"><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/guide/zh/faq.md" rel="noopener">在 GitHub 上编辑此页</a></p></article></main>
 <footer id="site-footer" class="wrap">

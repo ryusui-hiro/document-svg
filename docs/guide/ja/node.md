@@ -21,6 +21,8 @@ import { convert, preview, reverse, transform } from 'document-svg'
 | `reverse(svgOrFolder, file, options?)` | `Promise<ReverseReport>` | SVG のページを PPTX、DOCX、XLSX、PDF、draw.io、DXF、PNG などにまとめます。 |
 | `transform(svg, options?)` | `string` | SVG の文字列を整理します。同期関数です。 |
 
+インストールされているバージョンは `require('document-svg/package.json').version` で読めます。
+
 2 つ目のエントリポイント `document-svg/preview-ui` には、ページを表示するためのブラウザ用ヘルパーがあります。ネイティブコードを含まないので、バンドラーでフロントエンドのコードに含められます。
 
 | 関数 | 何をするか |

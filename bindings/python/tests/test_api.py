@@ -5,6 +5,7 @@ import zipfile
 
 import pytest
 
+import document_svg
 from document_svg import convert, preview, reverse, transform
 
 
@@ -198,6 +199,17 @@ def write_minimal_rtf(path: Path) -> None:
 
 def write_minimal_rtf_cp932(path: Path) -> None:
     path.write_bytes(br"{\rtf1\ansi\ansicpg932\uc1 \'82\'a0\par}")
+
+
+def test_version_matches_the_report_version(tmp_path: Path) -> None:
+    source = tmp_path / "input.pdf"
+    write_minimal_pdf(source)
+
+    report = preview(source, jobs=1)
+
+    assert re.fullmatch(r"\d+\.\d+\.\d+", document_svg.__version__)
+    assert document_svg.__version__ == report["version"]
+    assert "__version__" in document_svg.__all__
 
 
 def test_converts_pdf_and_returns_typed_report_shape(tmp_path: Path) -> None:

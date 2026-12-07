@@ -52,7 +52,7 @@ The WebAssembly build converts PDF, Word, Excel and PowerPoint. The other format
 
 ## How do I know which version I have? {#version}
 
-Run `docsvg --version`. From Python or Node.js, read the `version` field of any report, which is the version that wrote it. The [CHANGELOG](../../../CHANGELOG.md) lists what changed in each release.
+Run `docsvg --version`. In Python, `document_svg.__version__` is the installed version; in Node.js, read it with `require('document-svg/package.json').version`. Every report also has a `version` field: the version that wrote it, which is the one to store with cached pages. The [CHANGELOG](../../../CHANGELOG.md) lists what changed in each release.
 
 ## Where do I report a problem? {#report}
 

@@ -42,7 +42,7 @@
 <h2 id="functions">4 つの関数</h2>
 <div class="code-block"><span class="lang-tag">python</span><pre><code>from document_svg import convert, preview, reverse, transform</code></pre></div>
 <div class="table-scroll"><table class="formats ref-table"><thead><tr><th>関数</th><th>何をするか</th><th>戻り値</th></tr></thead><tbody><tr><td><code>preview(path, **options)</code></td><td>ファイルを変換し、すべてのページを SVG のテキストとして返します。ディスクには何も書き込みません。</td><td><code>PreviewReport</code>（dict）</td></tr><tr><td><code>convert(path, folder, **options)</code></td><td>ファイルを変換し、新しいフォルダか空のフォルダに <code>page-NNNN.svg</code> と <code>conversion.json</code> を書き出します。</td><td><code>ConversionReport</code>（dict）</td></tr><tr><td><code>reverse(svg_or_folder, path, *, max_input_bytes=None, max_pages=None)</code></td><td>SVG のページを PPTX、DOCX、XLSX、PDF、draw.io、DXF、PNG などのフォーマットにまとめます。<code>path</code> の拡張子でフォーマットが決まります。</td><td><code>ReverseReport</code>（dict）</td></tr><tr><td><code>transform(svg, **options)</code></td><td>SVG を縮小、丸め、色の変更、レスポンシブ化します。</td><td><code>str</code> を渡すと <code>str</code>、<code>bytes</code> を渡すと <code>bytes</code></td></tr></tbody></table></div>
-<p>パスには <code>str</code> と <code>pathlib.Path</code> のどちらも使えます。オプションはすべてキーワード専用引数です。レポートは <code>conversion.json</code> と同じフィールドを持つ普通の辞書で、<code>TypedDict</code> として型が付いているので、エディタや型チェッカーがキーを把握できます。</p>
+<p>パスには <code>str</code> と <code>pathlib.Path</code> のどちらも使えます。オプションはすべてキーワード専用引数です。レポートは <code>conversion.json</code> と同じフィールドを持つ普通の辞書で、<code>TypedDict</code> として型が付いているので、エディタや型チェッカーがキーを把握できます。インストールされているバージョンは <code>document_svg.__version__</code> で分かります。</p>
 <h2 id="preview">preview(): メモリ上のページ</h2>
 <div class="code-block"><span class="lang-tag">python</span><pre><code>from document_svg import preview
 

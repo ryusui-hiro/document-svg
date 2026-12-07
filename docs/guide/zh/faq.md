@@ -52,7 +52,7 @@ WebAssembly 版本可以转换 PDF、Word、Excel 和 PowerPoint。其他格式�
 
 ## 如何知道我使用的是哪个版本？ {#version}
 
-运行 `docsvg --version`。在 Python 或 Node.js 中，读取任意一份报告的 `version` 字段，即写出该报告的版本。[CHANGELOG](../../../CHANGELOG.md) 列出了每个版本的改动。
+运行 `docsvg --version`。在 Python 中，`document_svg.__version__` 是已安装的版本；在 Node.js 中，用 `require('document-svg/package.json').version` 读取。每份报告也有 `version` 字段，即写出该报告的版本，与缓存的页面一起保存的应是这个值。[CHANGELOG](../../../CHANGELOG.md) 列出了每个版本的改动。
 
 ## 在哪里报告问题？ {#report}
 

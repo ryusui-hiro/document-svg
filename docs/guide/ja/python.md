@@ -19,7 +19,7 @@ from document_svg import convert, preview, reverse, transform
 | `reverse(svg_or_folder, path, *, max_input_bytes=None, max_pages=None)` | SVG のページを PPTX、DOCX、XLSX、PDF、draw.io、DXF、PNG などのフォーマットにまとめます。`path` の拡張子でフォーマットが決まります。 | `ReverseReport`（dict） |
 | `transform(svg, **options)` | SVG を縮小、丸め、色の変更、レスポンシブ化します。 | `str` を渡すと `str`、`bytes` を渡すと `bytes` |
 
-パスには `str` と `pathlib.Path` のどちらも使えます。オプションはすべてキーワード専用引数です。レポートは `conversion.json` と同じフィールドを持つ普通の辞書で、`TypedDict` として型が付いているので、エディタや型チェッカーがキーを把握できます。
+パスには `str` と `pathlib.Path` のどちらも使えます。オプションはすべてキーワード専用引数です。レポートは `conversion.json` と同じフィールドを持つ普通の辞書で、`TypedDict` として型が付いているので、エディタや型チェッカーがキーを把握できます。インストールされているバージョンは `document_svg.__version__` で分かります。
 
 ## preview(): メモリ上のページ {#preview}
 

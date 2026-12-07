@@ -21,6 +21,8 @@ import { convert, preview, reverse, transform } from 'document-svg'
 | `reverse(svgOrFolder, file, options?)` | `Promise<ReverseReport>` | 把 SVG 页面打包为 PPTX、DOCX、XLSX、PDF、draw.io、DXF、PNG 等格式。 |
 | `transform(svg, options?)` | `string` | 整理一个 SVG 字符串。同步执行。 |
 
+已安装的版本可以用 `require('document-svg/package.json').version` 读取。
+
 第二个入口 `document-svg/preview-ui` 提供用于显示页面的浏览器辅助函数。它不含原生代码，因此打包工具可以把它放进前端代码：
 
 | 函数 | 作用 |
