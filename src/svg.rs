@@ -1570,6 +1570,96 @@ mod tests {
     }
 
     #[test]
+    fn huge_finite_coordinates_are_written_without_panicking() {
+        // A reader that lets a coordinate such as 3.4e38 through used to
+        // crash the whole conversion: numbers were formatted into a 32-byte
+        // stack buffer. Every value must now come out as a well-formed page.
+        for value in [1e30f64, -3.4e38, 1e300] {
+            for precision in 0..=12 {
+                let paint = Paint::Solid {
+                    color: "#112233".into(),
+                    opacity: 1.0,
+                };
+                let mut page = Page::new(1, value.abs(), value.abs(), "test");
+                page.nodes.push(Node::Group {
+                    id: "g".into(),
+                    nodes: vec![Node::Path {
+                        id: "p".into(),
+                        d: format!("M 0 0 L {value} {value} L 1 {value} Z"),
+                        fill_rule: "nonzero".into(),
+                        fill: paint.clone(),
+                        stroke: Stroke {
+                            paint: paint.clone(),
+                            width: value.abs(),
+                            dash_array: vec![value.abs(), 1.0],
+                            dash_offset: value,
+                            ..Stroke::default()
+                        },
+                        transform: [1.0, 0.0, 0.0, -1.0, value, value],
+                        clip_id: None,
+                        meta: SourceMeta::default(),
+                    }],
+                    transform: [value, 0.0, 0.0, value, value, -value],
+                    opacity: 1.0,
+                    clip_id: None,
+                    meta: SourceMeta::default(),
+                });
+                page.nodes.push(Node::Text {
+                    id: "t".into(),
+                    x: value,
+                    y: -value,
+                    runs: vec![TextRun {
+                        text: "ab".into(),
+                        font_size: value.abs(),
+                        baseline_shift: value,
+                        glyph_x_offsets: vec![value, -value],
+                        fill: paint.clone(),
+                        ..TextRun::default()
+                    }],
+                    anchor: TextAnchor::Start,
+                    transform: [value, 0.0, 0.0, value, 0.0, 0.0],
+                    opacity: 1.0,
+                    stroke: Stroke::default(),
+                    clip_id: None,
+                    meta: SourceMeta::default(),
+                });
+                page.nodes.push(Node::Image {
+                    id: "i".into(),
+                    href: "data:image/png;base64,AAAA".into(),
+                    x: value,
+                    y: value,
+                    width: value.abs(),
+                    height: value.abs(),
+                    transform: IDENTITY,
+                    opacity: 1.0,
+                    clip_id: None,
+                    meta: SourceMeta::default(),
+                });
+                let mut output = Vec::new();
+                write_page(
+                    &page,
+                    &mut output,
+                    SvgOptions {
+                        precision,
+                        ..SvgOptions::default()
+                    },
+                )
+                .unwrap_or_else(|error| panic!("{value} at {precision}: {error}"));
+                let svg = String::from_utf8(output).unwrap();
+                let mut reader = quick_xml::Reader::from_str(&svg);
+                loop {
+                    match reader.read_event() {
+                        Ok(quick_xml::events::Event::Eof) => break,
+                        Ok(_) => {}
+                        Err(error) => panic!("{value} at {precision}: {error}\n{svg}"),
+                    }
+                }
+                assert!(svg.contains("</svg>"));
+            }
+        }
+    }
+
+    #[test]
     fn runs_of_one_text_carry_no_whitespace_between_them() {
         let mut page = Page::new(1, 100.0, 50.0, "test");
         let run = |text: &str| TextRun {
