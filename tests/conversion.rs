@@ -16610,6 +16610,10 @@ fn converts_visio_2003_xml_element_cells_masters_and_indexed_colors() {
     fs::write(&input, r##"<?xml version="1.0" encoding="utf-8"?>
 <VisioDocument xmlns="http://schemas.microsoft.com/visio/2003/core" xml:space="preserve">
 <Colors><ColorEntry IX="24" RGB="#3366CC"/><ColorEntry IX="25" RGB="#FDE68A"/></Colors>
+<StyleSheets>
+<StyleSheet ID="0" NameU="No Style"><Line><LineWeight>0.01</LineWeight><LineColor>0</LineColor></Line><Fill><FillForegnd>1</FillForegnd></Fill><Char IX="0"><Color>0</Color><Size>0.1667</Size></Char></StyleSheet>
+<StyleSheet ID="3" NameU="Decision" LineStyle="0" FillStyle="0" TextStyle="0"><Line><LineColor>#92400E</LineColor></Line><Char IX="0"><Color>#7C2D12</Color></Char></StyleSheet>
+</StyleSheets>
 <Masters>
 <Master ID="2" NameU="Process"><PageSheet><PageProps><PageWidth>2</PageWidth></PageProps></PageSheet><Shapes>
 <Shape ID="5" NameU="Process" Type="Shape">
@@ -16626,7 +16630,7 @@ fn converts_visio_2003_xml_element_cells_masters_and_indexed_colors() {
 <PageSheet><PageProps><PageWidth Unit="IN">6</PageWidth><PageHeight Unit="IN">3</PageHeight></PageProps></PageSheet>
 <Shapes>
 <Shape ID="1" NameU="Process" Master="2"><XForm><PinX>1.5</PinX><PinY>1.5</PinY><Width>2</Width><Height>1</Height></XForm><Text>Order received</Text></Shape>
-<Shape ID="2" NameU="Decision" Type="Shape"><XForm><PinX>4.5</PinX><PinY>1.5</PinY><Width>1.6</Width><Height>1.2</Height></XForm><Fill><FillForegnd>25</FillForegnd></Fill><Line><LineColor>#92400E</LineColor></Line>
+<Shape ID="2" NameU="Decision" Type="Shape" LineStyle="3" FillStyle="3" TextStyle="3"><XForm><PinX>4.5</PinX><PinY>1.5</PinY><Width>1.6</Width><Height>1.2</Height></XForm><Fill><FillForegnd>25</FillForegnd></Fill>
 <Geom IX="0"><MoveTo IX="1"><X>0.8</X><Y>0</Y></MoveTo><LineTo IX="2"><X>1.6</X><Y>0.6</Y></LineTo><LineTo IX="3"><X>0.8</X><Y>1.2</Y></LineTo><LineTo IX="4"><X>0</X><Y>0.6</Y></LineTo><LineTo IX="5"><X>0.8</X><Y>0</Y></LineTo></Geom><Text>In stock?</Text></Shape>
 <Shape ID="3" NameU="Dynamic connector" Type="Shape"><XForm1D><BeginX>2.5</BeginX><BeginY>1.5</BeginY><EndX>3.7</EndX><EndY>1.5</EndY></XForm1D><Line><LineColor>2</LineColor><EndArrow>4</EndArrow></Line></Shape>
 </Shapes></Page>
@@ -16651,6 +16655,8 @@ fn converts_visio_2003_xml_element_cells_masters_and_indexed_colors() {
     assert!(svg.contains("#FDE68A") && svg.contains(">In stock?<"));
     assert!(svg.contains("#FF0000"));
     assert!(svg.contains("visio-arrow-3-end"));
+    // The decision takes its outline and text colours from its style sheet.
+    assert!(svg.contains("#92400E") && svg.contains("#7C2D12"));
 }
 
 #[test]

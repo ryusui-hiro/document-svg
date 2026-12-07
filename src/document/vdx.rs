@@ -64,6 +64,7 @@ pub(crate) fn convert(
     let mut library = vsdx::MasterLibrary::default();
     let mut colors = HashMap::<u32, String>::new();
     let mut master: Option<String> = None;
+    let mut style_sheet = false;
     let mut master_count = 0usize;
 
     loop {
@@ -95,9 +96,15 @@ pub(crate) fn convert(
                     )));
                 }
                 if writer.is_none() && name.as_slice() == b"ColorEntry" {
-                    read_color_entry(&start, &mut colors);
+                    vsdx::read_color_entry(&start, &mut colors);
                 }
-                if writer.is_none() && name.as_slice() == b"Master" {
+                if writer.is_none() && name.as_slice() == b"StyleSheet" {
+                    style_sheet = true;
+                    let mut style_writer = start_part(&root_namespaces, "StyleSheets")?;
+                    style_writer.write_event(Event::Start(start.into_owned()))?;
+                    writer = Some(style_writer);
+                    page_depth = 1;
+                } else if writer.is_none() && name.as_slice() == b"Master" {
                     master_count += 1;
                     if master_count > MAX_VDX_MASTERS {
                         return Err(Error::LimitExceeded(format!(
@@ -143,7 +150,7 @@ pub(crate) fn convert(
                     root_namespaces = namespace_attributes(&start);
                 }
                 if writer.is_none() && name.as_slice() == b"ColorEntry" {
-                    read_color_entry(&start, &mut colors);
+                    vsdx::read_color_entry(&start, &mut colors);
                 }
                 if let Some(page_writer) = writer.as_mut() {
                     page_writer.write_event(Event::Empty(start.into_owned()))?;
@@ -181,7 +188,13 @@ pub(crate) fn convert(
             Event::End(end) => {
                 depth = depth.saturating_sub(1);
                 if let Some(page_writer) = writer.as_mut() {
-                    let root: &[u8] = if master.is_some() { b"Master" } else { b"Page" };
+                    let root: &[u8] = if style_sheet {
+                        b"StyleSheet"
+                    } else if master.is_some() {
+                        b"Master"
+                    } else {
+                        b"Page"
+                    };
                     let is_page_end = local_name(end.name().as_ref()) == root && page_depth == 1;
                     page_writer.write_event(Event::End(end.to_owned()))?;
                     page_depth = page_depth.saturating_sub(1);
@@ -190,7 +203,19 @@ pub(crate) fn convert(
                             "VDX page exceeds {MAX_VDX_PAGE_BYTES} bytes"
                         )));
                     }
-                    if is_page_end && let Some(master_id) = master.take() {
+                    if is_page_end && style_sheet {
+                        style_sheet = false;
+                        let style_writer = writer.take().expect("style writer exists");
+                        let style_xml = finish_part(style_writer, "StyleSheets")?;
+                        vsdx::add_style_sheets(
+                            &mut library,
+                            &style_xml,
+                            options.max_xml_events,
+                            "VDX StyleSheet",
+                            &colors,
+                        )?;
+                        page_depth = 0;
+                    } else if is_page_end && let Some(master_id) = master.take() {
                         let master_writer = writer.take().expect("master writer exists");
                         let master_xml = finish_part(master_writer, "MasterContents")?;
                         let parsed = vsdx::parse_page_with_colors(
@@ -324,22 +349,6 @@ fn start_part(namespaces: &[(String, String)], root: &str) -> Result<Writer<Vec<
 fn finish_part(mut writer: Writer<Vec<u8>>, root: &str) -> Result<Vec<u8>> {
     writer.write_event(Event::End(BytesEnd::new(root)))?;
     Ok(writer.into_inner())
-}
-
-/// Reads one `<ColorEntry IX="24" RGB="#3366CC"/>` of the document's color table.
-fn read_color_entry(start: &BytesStart<'_>, colors: &mut HashMap<u32, String>) {
-    if colors.len() >= 65_536 {
-        return;
-    }
-    if let (Some(index), Some(rgb)) = (
-        attribute(start, b"IX").and_then(|value| value.parse::<u32>().ok()),
-        attribute(start, b"RGB"),
-    ) {
-        let hex = rgb.trim().trim_start_matches('#');
-        if hex.len() == 6 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-            colors.insert(index, format!("#{}", hex.to_ascii_uppercase()));
-        }
-    }
 }
 
 fn namespace_attributes(start: &BytesStart<'_>) -> Vec<(String, String)> {

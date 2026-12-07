@@ -54,6 +54,9 @@ struct VisioShape {
     shape_type: String,
     master: Option<String>,
     master_shape: Option<String>,
+    line_style: Option<String>,
+    fill_style: Option<String>,
+    text_style: Option<String>,
     cells: HashMap<String, String>,
     character_cells: HashMap<String, String>,
     geometry: Vec<GeometrySection>,
@@ -62,11 +65,13 @@ struct VisioShape {
     children: Vec<VisioShape>,
 }
 
-/// Shapes of the masters (stencil shapes) a drawing uses, by master ID.
+/// What shapes inherit from outside their page: the masters (stencil
+/// shapes) a drawing uses, by master ID, and the document's style sheets.
 #[derive(Debug, Default)]
 pub(crate) struct MasterLibrary {
     masters: HashMap<String, Vec<VisioShape>>,
     with_foreign_data: HashSet<String>,
+    styles: HashMap<String, VisioShape>,
 }
 
 #[derive(Clone, Debug)]
@@ -159,6 +164,15 @@ pub(crate) fn convert(
         MAX_VSDX_PART_BYTES,
     )?;
     add_xml_bytes(&mut total_xml_bytes, relationship_bytes, options)?;
+    let colors = read_color_table(&document_xml, options.max_xml_events)?;
+    let mut library = MasterLibrary::default();
+    add_style_sheets(
+        &mut library,
+        &document_xml,
+        options.max_xml_events,
+        &document_part,
+        &colors,
+    )?;
     let mut masters = MasterSource::locate(
         &mut package,
         &document_rels,
@@ -166,7 +180,6 @@ pub(crate) fn convert(
         &mut total_xml_bytes,
         options,
     )?;
-    let mut library = MasterLibrary::default();
     let mut warnings = Vec::new();
     if has_unrendered_background {
         warnings
@@ -181,7 +194,7 @@ pub(crate) fn convert(
         };
         let xml = read_xml_part(&mut package, &page_part, &mut total_xml_bytes, options)?;
         validate_xml_root(&xml, "PageContents", options.max_xml_events, &page_part)?;
-        let mut parsed = parse_page(&xml, options.max_xml_events, &page_part)?;
+        let mut parsed = parse_page_with_colors(&xml, options.max_xml_events, &page_part, &colors)?;
         if let Some(masters) = masters.as_mut() {
             let mut needed = BTreeSet::new();
             referenced_masters(&parsed.shapes, &mut needed);
@@ -189,6 +202,7 @@ pub(crate) fn convert(
                 &mut package,
                 &mut library,
                 needed,
+                &colors,
                 &mut total_xml_bytes,
                 options,
             )?;
@@ -284,6 +298,7 @@ impl MasterSource {
         package: &mut ZipPackage<File>,
         library: &mut MasterLibrary,
         needed: BTreeSet<String>,
+        colors: &HashMap<u32, String>,
         total_xml_bytes: &mut u64,
         options: &ConvertOptions,
     ) -> Result<()> {
@@ -303,13 +318,62 @@ impl MasterSource {
             }
             let xml = read_xml_part(package, &target, total_xml_bytes, options)?;
             validate_xml_root(&xml, "MasterContents", options.max_xml_events, &target)?;
-            let parsed = parse_page(&xml, options.max_xml_events, &target)?;
+            let parsed = parse_page_with_colors(&xml, options.max_xml_events, &target, colors)?;
             if parsed.has_foreign_data {
                 library.with_foreign_data.insert(id.clone());
             }
             library.masters.insert(id, parsed.shapes);
         }
         Ok(())
+    }
+}
+
+/// Reads the `<Colors>` table of a document part, for colors given by index.
+fn read_color_table(xml: &[u8], max_events: usize) -> Result<HashMap<u32, String>> {
+    let mut reader = Reader::from_reader(xml);
+    reader.config_mut().trim_text(true);
+    let mut buffer = Vec::new();
+    let mut colors = HashMap::new();
+    let mut events = 0usize;
+    loop {
+        events += 1;
+        if events > max_events {
+            return Err(Error::LimitExceeded(format!(
+                "Visio document part exceeds {max_events} XML events"
+            )));
+        }
+        match reader.read_event_into(&mut buffer)? {
+            Event::Start(start) | Event::Empty(start)
+                if local_name(start.name().as_ref()) == b"ColorEntry" =>
+            {
+                read_color_entry(&start, &mut colors);
+            }
+            Event::DocType(_) => {
+                return Err(Error::InvalidInput(
+                    "Visio document part contains a document type declaration".into(),
+                ));
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+        buffer.clear();
+    }
+    Ok(colors)
+}
+
+/// Reads one `<ColorEntry IX="24" RGB="#3366CC"/>` of a document's color table.
+pub(crate) fn read_color_entry(start: &BytesStart<'_>, colors: &mut HashMap<u32, String>) {
+    if colors.len() >= 65_536 {
+        return;
+    }
+    if let (Some(index), Some(rgb)) = (
+        attribute(start, b"IX").and_then(|value| value.parse::<u32>().ok()),
+        attribute(start, b"RGB"),
+    ) {
+        let hex = rgb.trim().trim_start_matches('#');
+        if hex.len() == 6 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            colors.insert(index, format!("#{}", hex.to_ascii_uppercase()));
+        }
     }
 }
 
@@ -545,6 +609,7 @@ fn push_page_ref(pages: &mut Vec<PageRef>, page: PageRef) -> Result<()> {
     Ok(())
 }
 
+#[cfg(test)]
 pub(crate) fn parse_page(xml: &[u8], max_events: usize, part: &str) -> Result<ParsedPage> {
     parse_page_with_colors(xml, max_events, part, &HashMap::new())
 }
@@ -557,6 +622,39 @@ pub(crate) fn parse_page_with_colors(
     part: &str,
     colors: &HashMap<u32, String>,
 ) -> Result<ParsedPage> {
+    parse_shapes(xml, max_events, part, colors, "Shape")
+}
+
+/// Reads the `<StyleSheet>` entries of a document part into the library.
+/// They are spelled like shapes, so the shape parser reads them.
+pub(crate) fn add_style_sheets(
+    library: &mut MasterLibrary,
+    xml: &[u8],
+    max_events: usize,
+    part: &str,
+    colors: &HashMap<u32, String>,
+) -> Result<()> {
+    let parsed = parse_shapes(xml, max_events, part, colors, "StyleSheet")?;
+    for style in parsed.shapes {
+        if library.styles.len() >= MAX_VSDX_STYLES {
+            return Err(Error::LimitExceeded(format!(
+                "Visio document has more than {MAX_VSDX_STYLES} style sheets"
+            )));
+        }
+        library.styles.insert(style.id.clone(), style);
+    }
+    Ok(())
+}
+
+const MAX_VSDX_STYLES: usize = 10_000;
+
+fn parse_shapes(
+    xml: &[u8],
+    max_events: usize,
+    part: &str,
+    colors: &HashMap<u32, String>,
+    shape_element: &'static str,
+) -> Result<ParsedPage> {
     let mut reader = Reader::from_reader(xml);
     reader.config_mut().trim_text(false);
     let mut buffer = Vec::new();
@@ -565,6 +663,7 @@ pub(crate) fn parse_page_with_colors(
     let mut page_cells = HashMap::<String, String>::new();
     let mut parser = ShapeParser {
         colors: colors.clone(),
+        shape_element,
         ..ShapeParser::default()
     };
     let mut has_foreign_data = false;
@@ -670,6 +769,9 @@ struct ShapeParser {
     element_geometry: bool,
     row_element: Option<String>,
     in_char: bool,
+    in_para: bool,
+    /// `Shape`, or `StyleSheet` when reading a document's style sheets.
+    shape_element: &'static str,
 }
 
 /// A cell written as an element, waiting for its text.
@@ -753,8 +855,11 @@ impl ShapeParser {
         if self.in_char && parent == "Char" {
             return Some(CellTarget::Character);
         }
+        if self.in_para && parent == "Para" {
+            return Some(CellTarget::Shape);
+        }
         if !self.open.is_empty()
-            && grandparent == Some("Shape")
+            && grandparent == Some(self.shape_element)
             && ELEMENT_CELL_GROUPS.contains(&parent)
         {
             return Some(CellTarget::Shape);
@@ -852,7 +957,7 @@ impl ShapeParser {
         }
         let parent = stack.last().map(String::as_str);
         match name {
-            "Geom" if !self.open.is_empty() && parent == Some("Shape") => {
+            "Geom" if !self.open.is_empty() && parent == Some(self.shape_element) => {
                 self.geometry = Some(GeometrySection {
                     ix: attribute(start, b"IX"),
                     deleted,
@@ -875,14 +980,18 @@ impl ShapeParser {
                 self.row_element = Some(kind.to_owned());
                 return Ok(());
             }
-            "Char" if !self.open.is_empty() && parent == Some("Shape") => {
+            "Char" if !self.open.is_empty() && parent == Some(self.shape_element) => {
                 self.in_char = true;
+                return Ok(());
+            }
+            "Para" if !self.open.is_empty() && parent == Some(self.shape_element) => {
+                self.in_para = true;
                 return Ok(());
             }
             _ => {}
         }
         match name {
-            "Shape" => {
+            shape if shape == self.shape_element => {
                 if self.shape_count >= MAX_VSDX_SHAPES_PER_PAGE {
                     return Err(Error::LimitExceeded(format!(
                         "Visio page {part} exceeds {MAX_VSDX_SHAPES_PER_PAGE} shapes"
@@ -913,7 +1022,11 @@ impl ShapeParser {
                     ..GeometryRow::default()
                 });
             }
-            "Text" if stack.last().is_some_and(|parent| parent == "Shape") => {
+            "Text"
+                if stack
+                    .last()
+                    .is_some_and(|parent| parent == self.shape_element) =>
+            {
                 if let Some(shape) = self.open.last_mut() {
                     shape.has_text = true;
                     self.in_text = true;
@@ -961,7 +1074,7 @@ impl ShapeParser {
                 Some("Character") => {
                     shape.character_cells.entry(name).or_insert(value);
                 }
-                None => {
+                None | Some("Paragraph") => {
                     shape.cells.entry(name).or_insert(value);
                 }
                 Some(_) => {}
@@ -1000,6 +1113,10 @@ impl ShapeParser {
                 self.in_char = false;
                 return;
             }
+            "Para" => {
+                self.in_para = false;
+                return;
+            }
             _ => {}
         }
         match name {
@@ -1015,7 +1132,7 @@ impl ShapeParser {
                 }
                 self.section = None;
             }
-            "Shape" => {
+            shape if shape == self.shape_element => {
                 self.section = None;
                 self.geometry = None;
                 self.row = None;
@@ -1024,6 +1141,7 @@ impl ShapeParser {
                 self.element_geometry = false;
                 self.row_element = None;
                 self.in_char = false;
+                self.in_para = false;
                 if let Some(mut shape) = self.open.pop() {
                     shape.text = shape.text.trim().to_owned();
                     match self.open.last_mut() {
@@ -1065,6 +1183,9 @@ fn shape_from_start(start: &BytesStart<'_>) -> Result<VisioShape> {
         shape_type: attribute(start, b"Type").unwrap_or_default(),
         master: attribute(start, b"Master").filter(|value| !value.is_empty()),
         master_shape: attribute(start, b"MasterShape").filter(|value| !value.is_empty()),
+        line_style: attribute(start, b"LineStyle").filter(|value| !value.is_empty()),
+        fill_style: attribute(start, b"FillStyle").filter(|value| !value.is_empty()),
+        text_style: attribute(start, b"TextStyle").filter(|value| !value.is_empty()),
         ..VisioShape::default()
     })
 }
@@ -1186,6 +1307,87 @@ fn resolve_master(
     }
 }
 
+const LINE_STYLE_CELLS: &[&str] = &[
+    "LineWeight",
+    "LineColor",
+    "LinePattern",
+    "LineCap",
+    "Rounding",
+    "BeginArrow",
+    "EndArrow",
+    "BeginArrowSize",
+    "EndArrowSize",
+];
+const FILL_STYLE_CELLS: &[&str] = &[
+    "FillForegnd",
+    "FillBkgnd",
+    "FillPattern",
+    "ShdwForegnd",
+    "ShdwBkgnd",
+    "ShdwPattern",
+];
+const TEXT_STYLE_CELLS: &[&str] = &[
+    "LeftMargin",
+    "RightMargin",
+    "TopMargin",
+    "BottomMargin",
+    "VerticalAlign",
+    "HorzAlign",
+    "TextBkgnd",
+];
+const MAX_STYLE_DEPTH: usize = 32;
+
+/// Fills the line, fill and text cells a shape and its master leave unset
+/// from the shape's style sheets, following each style's own base style.
+fn apply_styles(shape: &mut VisioShape, styles: &HashMap<String, VisioShape>) {
+    if styles.is_empty() {
+        return;
+    }
+    let chain = |start: &Option<String>, next: fn(&VisioShape) -> &Option<String>| {
+        let mut found = Vec::new();
+        let mut current = start.clone();
+        while let Some(id) = current {
+            if found.len() >= MAX_STYLE_DEPTH {
+                break;
+            }
+            let Some(style) = styles.get(&id) else {
+                break;
+            };
+            if found.iter().any(|seen: &&VisioShape| seen.id == style.id) {
+                break;
+            }
+            found.push(style);
+            current = next(style).clone();
+        }
+        found
+    };
+    for style in chain(&shape.line_style, |style| &style.line_style) {
+        copy_cells(&mut shape.cells, &style.cells, LINE_STYLE_CELLS);
+    }
+    for style in chain(&shape.fill_style, |style| &style.fill_style) {
+        copy_cells(&mut shape.cells, &style.cells, FILL_STYLE_CELLS);
+    }
+    for style in chain(&shape.text_style, |style| &style.text_style) {
+        copy_cells(&mut shape.cells, &style.cells, TEXT_STYLE_CELLS);
+        for (name, value) in &style.character_cells {
+            shape
+                .character_cells
+                .entry(name.clone())
+                .or_insert_with(|| value.clone());
+        }
+    }
+}
+
+fn copy_cells(cells: &mut HashMap<String, String>, from: &HashMap<String, String>, names: &[&str]) {
+    for name in names {
+        if let Some(value) = from.get(*name) {
+            cells
+                .entry((*name).to_owned())
+                .or_insert_with(|| value.clone());
+        }
+    }
+}
+
 fn inherit(mut shape: VisioShape, base: &VisioShape) -> VisioShape {
     for (name, value) in &base.cells {
         shape
@@ -1212,6 +1414,15 @@ fn inherit(mut shape: VisioShape, base: &VisioShape) -> VisioShape {
     }
     if shape.shape_type.is_empty() {
         shape.shape_type = base.shape_type.clone();
+    }
+    for (own, inherited) in [
+        (&mut shape.line_style, &base.line_style),
+        (&mut shape.fill_style, &base.fill_style),
+        (&mut shape.text_style, &base.text_style),
+    ] {
+        if own.is_none() {
+            own.clone_from(inherited);
+        }
     }
     shape
 }
@@ -1388,6 +1599,7 @@ fn render_shape(
         inherited_master,
         &mut context.inheritance_budget,
     );
+    apply_styles(&mut shape, &context.library.styles);
     if cell_number(&shape.cells, "NoShow", 0.0) != 0.0 {
         return;
     }
@@ -2462,6 +2674,30 @@ mod tests {
             super::resolve_master(over, &library, None, &mut spent).1,
             super::Resolution::OverBudget
         );
+    }
+
+    #[test]
+    fn shapes_take_unset_line_fill_and_text_cells_from_their_style_sheets() {
+        let document = br##"<VisioDocument xmlns="urn:visio"><StyleSheets><StyleSheet ID="0" NameU="No Style"><Cell N="LineWeight" V="0.01"/><Cell N="LineColor" V="#000000"/><Cell N="FillForegnd" V="#FFFFFF"/><Section N="Character"><Row IX="0"><Cell N="Size" V="0.1667"/><Cell N="Color" V="#000000"/></Row></Section></StyleSheet><StyleSheet ID="3" NameU="Flow" LineStyle="0" FillStyle="0" TextStyle="0"><Cell N="LineColor" V="#92400E"/><Section N="Character"><Row IX="0"><Cell N="Color" V="#7C2D12"/></Row></Section><Section N="Paragraph"><Row IX="0"><Cell N="HorzAlign" V="0"/></Row></Section></StyleSheet></StyleSheets></VisioDocument>"##;
+        let mut library = super::MasterLibrary::default();
+        super::add_style_sheets(
+            &mut library,
+            document,
+            1_000,
+            "document.xml",
+            &Default::default(),
+        )
+        .unwrap();
+        assert_eq!(library.styles.len(), 2);
+        let page = br##"<PageContents xmlns="urn:visio"><Shapes><Shape ID="1" NameU="Process" LineStyle="3" FillStyle="3" TextStyle="3"><Cell N="PinX" V="2"/><Cell N="PinY" V="2"/><Cell N="Width" V="2"/><Cell N="Height" V="1"/><Text>Styled</Text></Shape></Shapes></PageContents>"##;
+        let parsed = parse_page(page, 1_000, "page1.xml").unwrap();
+        let page = super::render_page_with_masters(parsed, &library, 1, "Main", "0");
+        let serialized = serde_json::to_string(&page).unwrap();
+        // Line colour from style 3, fill and weight from its base style 0, text from both.
+        assert!(serialized.contains("#92400E"), "{serialized}");
+        assert!(serialized.contains("#FFFFFF"));
+        assert!(serialized.contains("#7C2D12"));
+        assert!(serialized.contains("\"anchor\":\"start\""), "{serialized}");
     }
 
     #[test]
