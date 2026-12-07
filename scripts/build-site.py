@@ -681,7 +681,7 @@ GUIDE_GROUPS = [
                 ("ai", "guide-ai.html"), ("ci", "guide-ci.html")]),
     ("formats", [("office", "guide-office.html"), ("diagrams", "guide-diagrams.html"), ("cad", "guide-cad.html")]),
     ("concepts", [("concepts", "concepts.html"), ("reports", "reports.html"), ("faq", "faq.html")]),
-    ("develop", [("internals", "internals.html"), ("architecture", "architecture.html"),
+    ("develop", [("internals", "internals.html"), ("architecture", "architecture.html"), ("modules", "modules.html"),
                  ("contributing-format", "contributing-format.html")]),
 ]
 GUIDE_FILES = {name: filename for _, pages in GUIDE_GROUPS for name, filename in pages}
@@ -705,6 +705,10 @@ SEARCH_LABELS = {
            "count": "{n} 条结果", "close": "关闭", "shortcut": "按 / 键搜索"},
 }
 THEME_LABEL = {"en": "Dark mode", "ja": "ダークモード", "zh": "深色模式"}
+# Shown under a diagram on a phone, where the diagram keeps its size and scrolls sideways.
+DIAGRAM_HINT = {"en": "Scroll sideways to see the whole diagram, or tap it to open it full size.",
+                "ja": "図は横にスクロールすると全体が見えます。タップすると原寸で開きます。",
+                "zh": "左右滑动可查看整张图，点按图片可按原尺寸打开。"}
 SEARCH_ICON = ('<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" '
                'stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.75"/><path d="m10.5 10.5 3.75 3.75"/></svg>')
 THEME_ICON = ('<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" '
@@ -969,7 +973,11 @@ class Markdown:
             elif bold is not None:
                 out.append(f"<b>{self.inline(bold)}</b>")
             elif src is not None:
-                out.append(f'<img src="{e(self.resolve(src))}" alt="{e(alt)}" loading="lazy" />')
+                target = e(self.resolve(src))
+                img = f'<img src="{target}" alt="{e(alt)}" loading="lazy" />'
+                if "assets/diagrams/" in target:  # a diagram opens on its own, where it can be zoomed
+                    img = f'<a class="diagram-link" href="{target}">{img}</a>'
+                out.append(img)
             else:
                 target = self.resolve(href)
                 rel = ' rel="noopener"' if target.startswith("http") else ""
@@ -1004,6 +1012,9 @@ class Markdown:
                 if not self.lead and self.title:
                     self.lead = self.plain(text)
                     html.append(f'<p class="lead">{self.inline(text)}</p>')
+                elif re.fullmatch(r"!\[[^\]]*\]\([^)\s]*assets/diagrams/[^)\s]+\)", text):
+                    html.append(f'<p class="diagram">{self.inline(text)}</p>'
+                                f'<p class="diagram-hint">{e(DIAGRAM_HINT[self.lang])}</p>')
                 else:
                     html.append(f"<p>{self.inline(text)}</p>")
                 para.clear()
@@ -1287,7 +1298,8 @@ def reference_markdown(content, lang):
 # the first time the search dialog opens.
 
 SEARCH_SKIP_TAGS = {"header", "nav", "footer", "script", "style", "button", "svg", "aside", "template"}
-SEARCH_SKIP_CLASSES = {"sidenav", "page-toc", "guide-pager", "guide-edit", "skip-link", "lang-tag", "tab-list"}
+SEARCH_SKIP_CLASSES = {"sidenav", "page-toc", "guide-pager", "guide-edit", "skip-link", "lang-tag", "tab-list",
+                       "diagram-hint"}
 SEARCH_INLINE_TAGS = {"a", "b", "strong", "em", "i", "code", "span", "kbd", "mark", "small", "sub", "sup", "wbr"}
 VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
 SEARCH_TEXT_LIMIT = 1200

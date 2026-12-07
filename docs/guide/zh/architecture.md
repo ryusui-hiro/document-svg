@@ -36,6 +36,22 @@ cargo run --bin docsvg -- samples/source/sample.drawio --output out/drawio --emb
 > [!IMPORTANT]
 > 读取器**一次交出一页**。内存占用取决于最大的页面，而不是整个文档，因此 `conversion.json` 会报告 `largest_page_ir_bytes`。
 
+## 逐步走读代码 {#steps}
+
+下面按顺序说明 `src/convert.rs` 中的 `convert_path` 如何处理一个文件。命令行以及 Python 和 Node.js 的 `convert` 函数最终都会到达这里。
+
+1. **检查输出文件夹。** 它必须尚不存在或为空；否则调用会在读取任何内容之前以 `invalid input: output directory must be empty` 失败。
+2. **打开暂存文件夹。** 页面写入输出位置旁边一个隐藏的 `.docsvg-…` 文件夹，因此转换失败时不会留下写了一半的页面。
+3. **检查输入。** 它必须是不超过 `max_input_bytes` 的普通文件，并且 `jobs` 至少为 1。
+4. **识别格式**，使用 `SourceFormat::detect`：先看文件名，共用的扩展名再看开头字节。
+5. **运行读取器。** `convert_path_into` 中的 `match format` 调用某个读取器的 `convert(input, options, &mut sink)`，它一次交出一页，并返回文档的警告。
+6. **写出每一页**，在它到达时写出。`PageSink::consume` 检查 `max_pages`，用 `write_page` 写出 `page-NNNN.svg`（或 `.svgz`），把该页记入报告，然后释放它。
+7. **写出报告。** `conversion.json` 记录格式、耗时、每一页以及警告。
+8. **发布。** 暂存文件夹通过一次重命名成为输出文件夹。如果输出文件夹已存在且为空，则先移入页面，最后移入 `conversion.json`，因此它出现就表示转换已完成。
+
+> [!TIP]
+> 如果有其他进程监视输出文件夹，请等待 `conversion.json`，而不是第一页：它是最后写出的。
+
 ## 整理 SVG 与写回 {#after}
 
 ![转换之后：transform 让 SVG 变小或重新着色；reverse 读取 SVG 页面，写出 Office 和 PDF 文件（每页作为一张图片）、draw.io（嵌入了源数据时为可编辑的形状），或 CAD、3D、图像和代码文件](../../../site/assets/diagrams/after.zh.svg)
@@ -74,6 +90,7 @@ python3 scripts/make-diagrams.py --check
 ## 相关页面 {#related}
 
 - [document-svg 内部结构](internals.md): 仓库地图、页面模型以及 CI 运行的检查。
+- [模块地图](modules.md): 这些方框背后 `src/` 的每一个条目。
 - [添加一种格式](contributing-format.md): 逐步讲解一个真实的读取器，以及每个读取器都要执行的上限。
 - [document-svg 的工作原理](concepts.md): 从用户角度看同样的处理流程。
 - [阅读转换报告](reports.md): `conversion.json` 中的内容，逐个字段说明。

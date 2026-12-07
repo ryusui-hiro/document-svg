@@ -4,6 +4,9 @@
 
 它说明一个文件如何变成 SVG、各个部分位于仓库的哪里，以及如何像 CI 那样检查一次改动。
 
+> [!TIP]
+> **开发者文档的阅读顺序：** 本页介绍环境准备和改动检查；[架构](architecture.md)说明一次转换如何流转；[模块地图](modules.md)说明各个部分位于哪里；[添加一种格式](contributing-format.md)说明如何添加读取器。
+
 ## 开始之前 {#before}
 
 - 仓库的克隆、Rust 1.89 或更高版本（stable），以及用于网站和示例脚本的 Python 3。
@@ -37,26 +40,12 @@ page-0001.svg … + conversion.json
 
 ## 仓库地图 {#map}
 
-| 路径 | 内容 |
-|---|---|
-| `src/convert.rs` | `ConvertOptions`、`SourceFormat::detect`、从格式到读取器的分发、`PageSink`、`convert_path`、`convert_bytes`、`read_limited_file` |
-| `src/ir.rs` | 所有读取器生成的页面模型：`Page`、`Node`、`Paint`、`Stroke`、`ClipPath`、`MaskDefinition` |
-| `src/svg.rs`、`src/svg/` | `write_page` 和 `SvgOptions`：把 IR 转为 SVG 文本；以及 `reverse` 使用的 SVG 读取器 |
-| `src/pdf.rs`、`src/pdf/` | PDF 读取器（内容流、字体、图像、注释） |
-| `src/ooxml/` | PPTX、XLSX、DOCX 以及旧版二进制 Office 读取器 |
-| `src/document/` | 约 200 种较小的文档和数据格式（BPMN、TOML、Jupyter、基因组学等） |
-| `src/diagram/`、`src/drawio/` | 图布局和 draw.io |
-| `src/cad/` | DXF、DWG、STEP、IGES、IFC、Gerber、G-code、网格和仿真格式 |
-| `src/geospatial/`、`src/chart/`、`src/table/`、`src/math/` | GIS、图表、共用的分页表格渲染器、数学 |
-| `src/vectorize/` | 栅格描摹（`vectorize_tones_with_options`） |
-| `src/reverse.rs` | `svg_to_document`：把 SVG 页面转为 Office、CAD、图像和代码 |
-| `src/transform/` | `transform_svg`：压缩、舍入、重新着色 |
-| `src/main.rs` | `docsvg` 命令行 |
-| `bindings/python`、`bindings/node`、`bindings/wasm` | 很薄的绑定层。它们转换选项、报告和错误，并调用同样的 Rust 函数。 |
-| `site/assets/data/formats.json` | 格式列表。`docsvg formats` 在构建时读取它，网站也用它渲染页面，因此格式有变化时请编辑它。 |
-| `scripts/make_samples.py` | 生成 `samples/` 中的每个文件并转换它们 |
-| `scripts/build-site.py` | 根据 `content.json`、`formats.json` 和 `docs/guide/` 构建网站 |
-| `tests/` | Rust 集成测试（`*.rs`），以及针对脚本、网站和发布的 Python 检查（`test_*.py`） |
+[模块地图](modules.md)列出 `src/` 的每一个条目、它的用途以及从哪里开始阅读。大多数改动会涉及以下四处：
+
+- `src/convert.rs`：选项、格式识别、从格式到读取器的分发，以及输出文件夹。
+- `src/<family>/<format>.rs`：每种格式一个读取器。
+- `src/svg.rs`：每个页面都要经过的 SVG 写出器。
+- `site/assets/data/formats.json`：`docsvg formats`、网站和测试都读取的格式列表。
 
 [docs/ARCHITECTURE.md](../../../docs/ARCHITECTURE.md) 按格式逐一说明每个读取器的上限以及它省略的内容。
 
@@ -157,7 +146,13 @@ python3 -m http.server 4173 --directory site
 
 ## 绑定 {#bindings}
 
-绑定中不包含任何解析逻辑。修改选项或报告通常需要改四处：Rust 中的 `ConvertOptions`；`bindings/python/src/lib.rs` 和 `bindings/node/src/lib.rs` 中的选项映射；`bindings/node/index.d.ts` 中的 Node.js 类型定义和 `bindings/python/python/document_svg/__init__.py` 中的 Python 封装；以及[开发者参考](https://ryusui-hiro.github.io/document-svg/reference.html)，它由 `scripts/build-site.py` 根据 `content.json` 生成。
+绑定中不包含任何解析逻辑。修改选项或报告通常要改动五处：
+
+1. `src/convert.rs` 中的 `ConvertOptions`。
+2. `bindings/python/src/lib.rs` 和 `bindings/node/src/lib.rs` 中的选项映射。
+3. `bindings/node/index.d.ts` 中的 Node.js 类型定义。
+4. `bindings/python/python/document_svg/__init__.py` 中的 Python 封装。
+5. [开发者参考](https://ryusui-hiro.github.io/document-svg/reference.html)，它由 `scripts/build-site.py` 根据 `content.json` 生成。
 
 在本地构建并测试它们：
 
@@ -190,6 +185,7 @@ cd bindings/python && python3 -m venv .venv && VIRTUAL_ENV=$PWD/.venv .venv/bin/
 ## 相关页面 {#related}
 
 - [架构](architecture.md): 用图展示处理流程和回程。
+- [模块地图](modules.md): `src/` 的每一个条目，以及从哪里开始阅读。
 - [添加一种格式](contributing-format.md): 一步步讲解一个真实的读取器，以及它执行的上限。
 - [document-svg 的工作原理](concepts.md): 处理流程背后的思路。
 - [参考](https://ryusui-hiro.github.io/document-svg/reference.html): 绑定所公开的公共 API。

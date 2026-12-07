@@ -55,7 +55,8 @@ svg_text = result["pages"][0]["svg"]   # complete SVG markup, a str
 
 `preview()` is the right choice for apps: an API that returns pages, a desktop tool that shows them, a test that checks them. Two extra options bound the memory it may use for the returned SVG: `max_svg_bytes` for one page (default 64 MiB) and `max_total_svg_bytes` for all pages (default 256 MiB).
 
-`result["needs_review"]` is `True` when the document or any page has a warning. Use it to flag a result for a person instead of showing it as exact.
+> [!TIP]
+> `result["needs_review"]` is `True` when the document or any page has a warning. Use it to flag a result for a person instead of showing it as exact.
 
 ## convert(): pages on disk {#convert}
 

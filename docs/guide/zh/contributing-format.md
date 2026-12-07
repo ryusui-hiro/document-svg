@@ -277,5 +277,6 @@ cargo test --locked --test visual_verification java_properties
 
 - [document-svg 内部结构](internals.md): 页面模型、读取器的规则以及 CI 运行的检查。
 - [架构](architecture.md): 读取器位于格式识别和 SVG 写出器之间的什么位置。
+- [模块地图](modules.md): 新读取器应放在哪个文件夹中。
 - [支持的格式](https://ryusui-hiro.github.io/document-svg/formats.html): 每种格式及其评级、上限，以及能否用 reverse 写回。
 - [架构说明](../../../docs/ARCHITECTURE.md): 按格式逐一说明每个读取器的上限以及它省略的内容。

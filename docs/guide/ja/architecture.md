@@ -36,6 +36,22 @@ cargo run --bin docsvg -- samples/source/sample.drawio --output out/drawio --emb
 > [!IMPORTANT]
 > 読み込み処理は**1 ページずつ**渡します。メモリ使用量は文書全体ではなく最も大きいページで決まります。`conversion.json` が `largest_page_ir_bytes` を報告するのはそのためです。
 
+## コードを順にたどる {#steps}
+
+`src/convert.rs` の `convert_path` が 1 つのファイルに対して行うことを、順に示します。コマンドラインも、Python と Node.js の `convert` 関数も、最後はここに来ます。
+
+1. **出力フォルダーを確かめる。** まだ存在しないか、空である必要があります。そうでなければ、何も読む前に `invalid input: output directory must be empty` で失敗します。
+2. **作業用のフォルダーを開く。** ページは出力先の隣にある隠しフォルダー `.docsvg-…` に書き出します。そのため、変換に失敗しても書きかけのページは残りません。
+3. **入力を確かめる。** 入力は `max_input_bytes` 以下の通常のファイルである必要があります。`jobs` は 1 以上である必要があります。
+4. **フォーマットを判別する。** `SourceFormat::detect` を使います。まずファイル名で決め、ほかのフォーマットと共有する拡張子は先頭のバイトで見分けます。
+5. **読み込み処理を動かす。** `convert_path_into` の `match format` が、1 つの読み込み処理の `convert(input, options, &mut sink)` を呼び出します。読み込み処理はページを 1 つずつ渡し、文書の警告を返します。
+6. **届いたページを書き出す。** `PageSink::consume` が `max_pages` を確かめ、`write_page` で `page-NNNN.svg`（または `.svgz`）を書き出し、ページをレポートに記録してから破棄します。
+7. **レポートを書き出す。** `conversion.json` に、フォーマット、所要時間、すべてのページ、警告を書きます。
+8. **公開する。** 作業用のフォルダーを、1 回の名前の変更で出力フォルダーにします。既存の空のフォルダーに出力する場合は、先にページを移し、`conversion.json` を最後に移します。そのため、`conversion.json` があれば変換は終わっています。
+
+> [!TIP]
+> ほかのプロセスが出力フォルダーを見張る場合は、最初のページではなく `conversion.json` を待ってください。最後に書き出されるのはこのファイルです。
+
 ## SVG の整形と書き戻し {#after}
 
 ![変換のあと。transform は SVG を小さくしたり色を変えたりします。reverse は SVG のページを読み、Office と PDF には各ページを画像として、draw.io にはソースが埋め込まれていれば編集できる図形として、または CAD、3D、画像、コードのファイルとして書き出します](../../../site/assets/diagrams/after.ja.svg)
@@ -74,6 +90,7 @@ python3 scripts/make-diagrams.py --check
 ## 関連ページ {#related}
 
 - [document-svg の内部](internals.md): リポジトリの地図、ページモデル、CI が実行するチェック。
+- [モジュールの地図](modules.md): これらの箱の裏にある `src/` のすべてのエントリ。
 - [フォーマットを追加する](contributing-format.md): 実際の読み込み処理を 1 つたどり、どの読み込み処理も守る上限を説明します。
 - [document-svg の仕組み](concepts.md): 同じ処理の流れを、使う人の立場から説明します。
 - [変換レポートの読み方](reports.md): `conversion.json` の中身を、フィールドごとに説明します。

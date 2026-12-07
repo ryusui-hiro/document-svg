@@ -277,5 +277,6 @@ cargo test --locked --test visual_verification java_properties
 
 - [document-svg の内部](internals.md): ページモデル、読み込み処理のルール、CI が実行するチェック。
 - [アーキテクチャ](architecture.md): 判別と SVG の書き出し処理の間で、読み込み処理がどこにあるか。
+- [モジュールの地図](modules.md): 新しい読み込み処理をどのフォルダーに置くか。
 - [対応フォーマット](https://ryusui-hiro.github.io/document-svg/formats.html): すべてのフォーマットの評価、上限、書き戻せるかどうか。
 - [アーキテクチャのメモ](../../../docs/ARCHITECTURE.md): 各読み込み処理の上限と、省いているものを、フォーマットごとにまとめています。

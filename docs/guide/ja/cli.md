@@ -112,7 +112,8 @@ docsvg transform page-0001.svgz --output page-0001.svg      # and back
 cat input.svg | docsvg transform - --output - --minify > out.svg
 ```
 
-出力ファイル名のほかにオプションを指定しなければ、`transform` は SVG と SVGZ を切り替えるだけで、SVG 自体はバイト単位で同じまま残します。
+> [!NOTE]
+> 出力ファイル名のほかにオプションを指定しなければ、`transform` は SVG と SVGZ を切り替えるだけで、SVG 自体はバイト単位で同じまま残します。
 
 ## ほかのツールから使う {#integrations}
 

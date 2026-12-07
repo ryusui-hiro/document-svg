@@ -86,7 +86,8 @@ fn pages_of(name: &str, bytes: &[u8]) -> document_svg::Result<Vec<String>> {
 | `svgz` | `false` | `convert_path` only: gzip-compressed pages. |
 | `stencil_paths` | empty | draw.io shape libraries. |
 
-Always start from `ConvertOptions::default()` with `..`, so new fields in later releases keep their defaults.
+> [!TIP]
+> Always start from `ConvertOptions::default()` with `..`, so new fields in later releases keep their defaults.
 
 ## Write SVG back into another format {#reverse}
 

@@ -156,7 +156,8 @@ node -e "const d = require('document-svg'); console.log(Object.keys(d))"
 
 ### Electron {#electron}
 
-Call document-svg from Electron's main process (or a utility process), never from a renderer. The native module is built for Node's ABI-stable N-API, so it needs no `electron-rebuild`. If you package with `asar`, unpack the native package: for example, in electron-builder set `asarUnpack: ["**/node_modules/document-svg-*/**"]`.
+> [!WARNING]
+> Call document-svg from Electron's main process (or a utility process), never from a renderer. The native module is built for Node's ABI-stable N-API, so it needs no `electron-rebuild`. If you package with `asar`, unpack the native package: for example, in electron-builder set `asarUnpack: ["**/node_modules/document-svg-*/**"]`.
 
 ## Rust {#rust}
 

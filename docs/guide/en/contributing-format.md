@@ -277,5 +277,6 @@ cargo test --locked --test visual_verification java_properties
 
 - [Inside document-svg](internals.md): The page model, the rules for readers and the checks CI runs.
 - [Architecture](architecture.md): Where a reader sits between detection and the SVG writer.
+- [Module map](modules.md): Which folder a new reader belongs in.
 - [Supported formats](https://ryusui-hiro.github.io/document-svg/formats.html): Every format with its tier, its limits and whether it can be reversed.
 - [Architecture notes](../../../docs/ARCHITECTURE.md): Each reader's limits and what it leaves out, format by format.

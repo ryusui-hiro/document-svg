@@ -4,6 +4,9 @@
 
 ファイルがどのように SVG になるか、各部分がリポジトリのどこにあるか、CI と同じ方法で変更を確かめる手順を説明します。
 
+> [!TIP]
+> **開発者向けドキュメントを読む順番:** 変更の準備と確認はこのページ、変換の流れは[アーキテクチャ](architecture.md)、各部分の場所は[モジュールの地図](modules.md)、読み込み処理の追加は[フォーマットを追加する](contributing-format.md)です。
+
 ## 始める前に {#before}
 
 - リポジトリのクローン、Rust 1.89 以降（stable）、サイトとサンプルのスクリプト用の Python 3。
@@ -37,26 +40,12 @@ page-0001.svg … + conversion.json
 
 ## リポジトリの地図 {#map}
 
-| パス | 中身 |
-|---|---|
-| `src/convert.rs` | `ConvertOptions`、`SourceFormat::detect`、フォーマットから読み込み処理への振り分け、`PageSink`、`convert_path`、`convert_bytes`、`read_limited_file` |
-| `src/ir.rs` | すべての読み込み処理が作るページモデル。`Page`、`Node`、`Paint`、`Stroke`、`ClipPath`、`MaskDefinition` |
-| `src/svg.rs`, `src/svg/` | `write_page` と `SvgOptions`。IR を SVG のテキストにします。`reverse` が使う SVG の読み込み処理もここにあります |
-| `src/pdf.rs`, `src/pdf/` | PDF の読み込み処理（コンテンツストリーム、フォント、画像、注釈） |
-| `src/ooxml/` | PPTX、XLSX、DOCX と、古いバイナリ形式の Office の読み込み処理 |
-| `src/document/` | 約 200 の小さな文書やデータのフォーマット（BPMN、TOML、Jupyter、ゲノミクスなど） |
-| `src/diagram/`, `src/drawio/` | グラフのレイアウトと draw.io |
-| `src/cad/` | DXF、DWG、STEP、IGES、IFC、Gerber、G-code、メッシュとシミュレーションのフォーマット |
-| `src/geospatial/`, `src/chart/`, `src/table/`, `src/math/` | GIS、グラフ、共通のページ分割付き表描画、数式 |
-| `src/vectorize/` | ラスター画像のトレース（`vectorize_tones_with_options`） |
-| `src/reverse.rs` | `svg_to_document`。SVG のページを Office、CAD、画像、コードにします |
-| `src/transform/` | `transform_svg`。縮小、丸め、色の変更 |
-| `src/main.rs` | `docsvg` コマンドライン |
-| `bindings/python`, `bindings/node`, `bindings/wasm` | 薄いバインディングです。オプション、レポート、エラーを変換して、同じ Rust の関数を呼び出します。 |
-| `site/assets/data/formats.json` | フォーマットの一覧です。`docsvg formats` がビルド時に読み込み、サイトもこれを表示するので、フォーマットを変えたらここも直してください。 |
-| `scripts/make_samples.py` | `samples/` のファイルをすべて作り、変換します |
-| `scripts/build-site.py` | `content.json`、`formats.json`、`docs/guide/` からサイトを作ります |
-| `tests/` | Rust の結合テスト（`*.rs`）と、スクリプト、サイト、リリースを確かめる Python のテスト（`test_*.py`） |
+[モジュールの地図](modules.md)に、`src/` のすべてのエントリ、その役割、読み始める場所をまとめてあります。多くの変更が触れるのは次の 4 か所です。
+
+- `src/convert.rs`: オプション、判別、フォーマットから読み込み処理への振り分け、出力フォルダー。
+- `src/<family>/<format>.rs`: フォーマットごとに 1 つの読み込み処理。
+- `src/svg.rs`: すべてのページが通る SVG の書き出し処理。
+- `site/assets/data/formats.json`: `docsvg formats`、サイト、テストが読むフォーマットの一覧。
 
 各読み込み処理の上限と、省いているものは、[docs/ARCHITECTURE.md](../../../docs/ARCHITECTURE.md) にフォーマットごとにまとめてあります。
 
@@ -157,7 +146,13 @@ python3 -m http.server 4173 --directory site
 
 ## バインディング {#bindings}
 
-バインディングには解析の処理が入っていません。オプションやレポートを変えるときは、たいてい 4 か所を直します。Rust の `ConvertOptions`、`bindings/python/src/lib.rs` と `bindings/node/src/lib.rs` のオプションの対応付け、`bindings/node/index.d.ts` の Node.js の型定義と `bindings/python/python/document_svg/__init__.py` の Python のラッパー、そして[開発者向けリファレンス](https://ryusui-hiro.github.io/document-svg/reference.html)です。リファレンスは `scripts/build-site.py` が `content.json` から生成します。
+バインディングには解析の処理が入っていません。オプションやレポートを変えるときは、たいてい 5 か所を直します。
+
+1. `src/convert.rs` の `ConvertOptions`。
+2. `bindings/python/src/lib.rs` と `bindings/node/src/lib.rs` のオプションの対応付け。
+3. `bindings/node/index.d.ts` の Node.js の型定義。
+4. `bindings/python/python/document_svg/__init__.py` の Python のラッパー。
+5. [開発者向けリファレンス](https://ryusui-hiro.github.io/document-svg/reference.html)。`scripts/build-site.py` が `content.json` から生成します。
 
 ローカルでビルドしてテストするには、次のようにします。
 
@@ -190,6 +185,7 @@ cd bindings/python && python3 -m venv .venv && VIRTUAL_ENV=$PWD/.venv .venv/bin/
 ## 関連ページ {#related}
 
 - [アーキテクチャ](architecture.md): 処理の流れと戻る道を、図で示します。
+- [モジュールの地図](modules.md): `src/` のすべてのエントリと、読み始める場所。
 - [フォーマットを追加する](contributing-format.md): 実際の読み込み処理を 1 つ、守っている上限とともに順を追って説明します。
 - [document-svg の仕組み](concepts.md): 処理の流れの背景にある考え方。
 - [リファレンス](https://ryusui-hiro.github.io/document-svg/reference.html): バインディングが公開する API。

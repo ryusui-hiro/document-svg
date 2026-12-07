@@ -186,7 +186,8 @@ const { contextBridge, ipcRenderer } = require('electron')
 contextBridge.exposeInMainWorld('docs', { open: () => ipcRenderer.invoke('open-document') })
 ```
 
-レンダラーでは、Express の例と同じように `createSvgPreviewUrl()` で各 SVG を表示します。`contextIsolation` は有効、`nodeIntegration` は無効のままにしてください。レンダラーがネイティブモジュールを必要とすることはありません。
+> [!WARNING]
+> レンダラーでは、Express の例と同じように `createSvgPreviewUrl()` で各 SVG を表示します。`contextIsolation` は有効、`nodeIntegration` は無効のままにしてください。レンダラーがネイティブモジュールを必要とすることはありません。
 
 ## 例: ビルドスクリプト {#build}
 

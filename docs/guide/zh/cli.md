@@ -112,7 +112,8 @@ docsvg transform page-0001.svgz --output page-0001.svg      # and back
 cat input.svg | docsvg transform - --output - --minify > out.svg
 ```
 
-除输出名称外不带任何选项时，`transform` 只在 SVG 和 SVGZ 之间转换，SVG 本身逐字节保持不变。
+> [!NOTE]
+> 除输出名称外不带任何选项时，`transform` 只在 SVG 和 SVGZ 之间转换，SVG 本身逐字节保持不变。
 
 ## 在其他工具中使用 {#integrations}
 

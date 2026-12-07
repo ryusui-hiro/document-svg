@@ -156,7 +156,8 @@ node -e "const d = require('document-svg'); console.log(Object.keys(d))"
 
 ### Electron {#electron}
 
-请在 Electron 的主进程（或 utility 进程）中调用 document-svg，不要在渲染进程中调用。原生模块基于 Node 的 ABI 稳定的 N-API 构建，因此不需要 `electron-rebuild`。如果使用 `asar` 打包，请解包该原生包：例如在 electron-builder 中设置 `asarUnpack: ["**/node_modules/document-svg-*/**"]`。
+> [!WARNING]
+> 请在 Electron 的主进程（或 utility 进程）中调用 document-svg，不要在渲染进程中调用。原生模块基于 Node 的 ABI 稳定的 N-API 构建，因此不需要 `electron-rebuild`。如果使用 `asar` 打包，请解包该原生包：例如在 electron-builder 中设置 `asarUnpack: ["**/node_modules/document-svg-*/**"]`。
 
 ## Rust {#rust}
 

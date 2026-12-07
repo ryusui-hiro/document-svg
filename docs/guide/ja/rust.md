@@ -86,7 +86,8 @@ fn pages_of(name: &str, bytes: &[u8]) -> document_svg::Result<Vec<String>> {
 | `svgz` | `false` | `convert_path` のみ。gzip で圧縮したページを書き出します。 |
 | `stencil_paths` | 空 | draw.io の図形ライブラリです。 |
 
-必ず `ConvertOptions::default()` と `..` から始めてください。こうしておくと、今後のリリースで追加されるフィールドはデフォルト値のままになります。
+> [!TIP]
+> 必ず `ConvertOptions::default()` と `..` から始めてください。こうしておくと、今後のリリースで追加されるフィールドはデフォルト値のままになります。
 
 ## SVG を別のフォーマットに書き戻す {#reverse}
 

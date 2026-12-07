@@ -156,7 +156,8 @@ node -e "const d = require('document-svg'); console.log(Object.keys(d))"
 
 ### Electron {#electron}
 
-document-svg は Electron のメインプロセス（またはユーティリティプロセス）から呼び出してください。レンダラーからは呼び出さないでください。ネイティブモジュールは Node の ABI 安定な N-API 向けにビルドしているので、`electron-rebuild` は不要です。`asar` でパッケージングする場合は、ネイティブパッケージを展開対象にします。たとえば electron-builder では `asarUnpack: ["**/node_modules/document-svg-*/**"]` を設定します。
+> [!WARNING]
+> document-svg は Electron のメインプロセス（またはユーティリティプロセス）から呼び出してください。レンダラーからは呼び出さないでください。ネイティブモジュールは Node の ABI 安定な N-API 向けにビルドしているので、`electron-rebuild` は不要です。`asar` でパッケージングする場合は、ネイティブパッケージを展開対象にします。たとえば electron-builder では `asarUnpack: ["**/node_modules/document-svg-*/**"]` を設定します。
 
 ## Rust {#rust}
 

@@ -112,7 +112,8 @@ docsvg transform page-0001.svgz --output page-0001.svg      # and back
 cat input.svg | docsvg transform - --output - --minify > out.svg
 ```
 
-With no option other than the output name, `transform` only switches between SVG and SVGZ and leaves the SVG itself byte for byte the same.
+> [!NOTE]
+> With no option other than the output name, `transform` only switches between SVG and SVGZ and leaves the SVG itself byte for byte the same.
 
 ## Use it from other tools {#integrations}
 

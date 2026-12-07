@@ -186,7 +186,8 @@ const { contextBridge, ipcRenderer } = require('electron')
 contextBridge.exposeInMainWorld('docs', { open: () => ipcRenderer.invoke('open-document') })
 ```
 
-在渲染进程中，按 Express 示例的方法用 `createSvgPreviewUrl()` 显示每个 SVG。保持 `contextIsolation` 开启、`nodeIntegration` 关闭；渲染进程从不需要原生模块。
+> [!WARNING]
+> 在渲染进程中，按 Express 示例的方法用 `createSvgPreviewUrl()` 显示每个 SVG。保持 `contextIsolation` 开启、`nodeIntegration` 关闭；渲染进程从不需要原生模块。
 
 ## 示例：构建脚本 {#build}
 

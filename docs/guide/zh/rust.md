@@ -86,7 +86,8 @@ fn pages_of(name: &str, bytes: &[u8]) -> document_svg::Result<Vec<String>> {
 | `svgz` | `false` | 仅限 `convert_path`：gzip 压缩的页面。 |
 | `stencil_paths` | 空 | draw.io 形状库。 |
 
-请始终以 `..` 从 `ConvertOptions::default()` 开始，这样以后版本中新增的字段会保持其默认值。
+> [!TIP]
+> 请始终以 `..` 从 `ConvertOptions::default()` 开始，这样以后版本中新增的字段会保持其默认值。
 
 ## 把 SVG 写回其他格式 {#reverse}
 

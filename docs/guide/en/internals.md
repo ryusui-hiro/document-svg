@@ -4,6 +4,9 @@ This page is for people who work on document-svg itself: fixing a reader, adding
 
 It explains how a file becomes SVG, where each part lives in the repository, and how to check a change the way CI does.
 
+> [!TIP]
+> **The developer docs, in order:** this page for setting up and checking a change; [Architecture](architecture.md) for how a conversion flows; [Module map](modules.md) for where each part lives; [Contributing a format](contributing-format.md) for adding a reader.
+
 ## Before you begin {#before}
 
 - A clone of the repository, Rust 1.89 or newer (stable) and Python 3 for the site and sample scripts.
@@ -37,26 +40,12 @@ Three properties hold everywhere and are worth keeping:
 
 ## Repository map {#map}
 
-| Path | What is there |
-|---|---|
-| `src/convert.rs` | `ConvertOptions`, `SourceFormat::detect`, the dispatch from format to reader, `PageSink`, `convert_path`, `convert_bytes`, `read_limited_file` |
-| `src/ir.rs` | The page model every reader produces: `Page`, `Node`, `Paint`, `Stroke`, `ClipPath`, `MaskDefinition` |
-| `src/svg.rs`, `src/svg/` | `write_page` and `SvgOptions`: IR to SVG text; the SVG reader used by `reverse` |
-| `src/pdf.rs`, `src/pdf/` | The PDF reader (content streams, fonts, images, annotations) |
-| `src/ooxml/` | PPTX, XLSX, DOCX and the legacy binary Office readers |
-| `src/document/` | About 200 smaller document and data formats (BPMN, TOML, Jupyter, genomics, ...) |
-| `src/diagram/`, `src/drawio/` | Graph layouts and draw.io |
-| `src/cad/` | DXF, DWG, STEP, IGES, IFC, Gerber, G-code, meshes and simulation formats |
-| `src/geospatial/`, `src/chart/`, `src/table/`, `src/math/` | GIS, charts, the shared paginated table renderer, math |
-| `src/vectorize/` | Raster tracing (`vectorize_tones_with_options`) |
-| `src/reverse.rs` | `svg_to_document`: SVG pages to Office, CAD, images and code |
-| `src/transform/` | `transform_svg`: minify, round, recolour |
-| `src/main.rs` | The `docsvg` command line |
-| `bindings/python`, `bindings/node`, `bindings/wasm` | Thin bindings. They translate options, reports and errors and call the same Rust functions. |
-| `site/assets/data/formats.json` | The format list. `docsvg formats` reads it at build time and the site renders it, so edit it when a format changes. |
-| `scripts/make_samples.py` | Builds every file in `samples/` and converts it |
-| `scripts/build-site.py` | Builds the site from `content.json`, `formats.json` and `docs/guide/` |
-| `tests/` | Rust integration tests (`*.rs`) and Python checks for scripts, site and releases (`test_*.py`) |
+The [Module map](modules.md) lists every entry of `src/`, what it is for and where to start reading it. The four places most changes touch:
+
+- `src/convert.rs`: options, detection, the dispatch from format to reader, and the output folder.
+- `src/<family>/<format>.rs`: one reader per format.
+- `src/svg.rs`: the SVG writer every page goes through.
+- `site/assets/data/formats.json`: the format list that `docsvg formats`, the site and the tests read.
 
 [docs/ARCHITECTURE.md](../../../docs/ARCHITECTURE.md) describes each reader's limits and what it leaves out, format by format.
 
@@ -157,7 +146,13 @@ python3 -m http.server 4173 --directory site
 
 ## Bindings {#bindings}
 
-The bindings contain no parsing. A change to options or reports usually needs four edits: `ConvertOptions` in Rust, the option mapping in `bindings/python/src/lib.rs` and `bindings/node/src/lib.rs`, the Node.js type definitions in `bindings/node/index.d.ts` and the Python wrapper in `bindings/python/python/document_svg/__init__.py`, and the [developer reference](https://ryusui-hiro.github.io/document-svg/reference.html), which is generated from `content.json` by `scripts/build-site.py`.
+The bindings contain no parsing. A change to options or reports usually touches five places:
+
+1. `ConvertOptions` in `src/convert.rs`.
+2. The option mapping in `bindings/python/src/lib.rs` and `bindings/node/src/lib.rs`.
+3. The Node.js type definitions in `bindings/node/index.d.ts`.
+4. The Python wrapper in `bindings/python/python/document_svg/__init__.py`.
+5. The [developer reference](https://ryusui-hiro.github.io/document-svg/reference.html), generated from `content.json` by `scripts/build-site.py`.
 
 Build and test them locally:
 
@@ -190,6 +185,7 @@ Releases are built by `.github/workflows/build-release.yml` for eight targets an
 ## Related pages {#related}
 
 - [Architecture](architecture.md): The pipeline and the way back, as diagrams.
+- [Module map](modules.md): Every entry of `src/` and where to start reading it.
 - [Contributing a format](contributing-format.md): One real reader, step by step, with the limits it enforces.
 - [How document-svg works](concepts.md): The ideas behind the pipeline.
 - [Reference](https://ryusui-hiro.github.io/document-svg/reference.html): The public API the bindings expose.

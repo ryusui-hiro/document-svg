@@ -55,7 +55,8 @@ svg_text = result["pages"][0]["svg"]   # complete SVG markup, a str
 
 `preview()` 适合用于应用：返回页面的 API、显示页面的桌面工具、检查页面的测试。另有两个选项限制返回的 SVG 可占用的内存：`max_svg_bytes` 针对单个页面（默认 64 MiB），`max_total_svg_bytes` 针对所有页面（默认 256 MiB）。
 
-当文档或任一页面有警告时，`result["needs_review"]` 为 `True`。用它把结果标记为需要人工检查，而不是将其作为精确结果显示。
+> [!TIP]
+> 当文档或任一页面有警告时，`result["needs_review"]` 为 `True`。用它把结果标记为需要人工检查，而不是将其作为精确结果显示。
 
 ## convert()：磁盘上的页面 {#convert}
 

@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- The developer docs now read in order, in English, Japanese and Chinese: Inside document-svg (setting up and checking a change), Architecture, a new Module map, and Contributing a format.
+  - Module map lists every top-level entry of `src/`, what it is for and where to start reading it, grouped into entry points, the page model and SVG, readers, and what runs after conversion, with a "where to look when…" table. `tests/test_site.py` fails when an entry of `src/` is missing from it in any language.
+  - Architecture follows one file through `convert_path` in eight steps, from the empty-output check and the staging folder to writing `conversion.json` last.
+  - Inside document-svg points to the module map instead of keeping its own shorter repository map, and lists the five places a new binding option touches.
+  - Notes that readers act on are callouts where they apply: `transform` and SVGZ (command line), `needs_review` (Python), `ConvertOptions::default()` (Rust), and the Electron main and renderer processes (installation, Node.js).
+  - On a phone, the diagrams keep a readable size and say that they scroll sideways; tapping one opens it full size. All four tabs of a tab bar fit at 375 px, and code in table headings and language tags is easier to read.
 - The project site is easier to read on every page and in every language.
   - Search from any page with the Search button or `/` (Ctrl/Cmd+K also works). The build writes an index per language to `site/assets/search/<lang>.json`, one entry per section of every page and one per format, made from the finished pages so nothing runs on a server. The index loads the first time search opens (85–103 KB compressed). A result can open the formats page already filtered to that extension.
   - A dark mode switch in the top bar overrides the system setting and is remembered; a small script in `<head>` applies it before the first paint.

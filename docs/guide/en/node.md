@@ -186,7 +186,8 @@ const { contextBridge, ipcRenderer } = require('electron')
 contextBridge.exposeInMainWorld('docs', { open: () => ipcRenderer.invoke('open-document') })
 ```
 
-In the renderer, show each SVG with `createSvgPreviewUrl()` as in the Express example. Keep `contextIsolation` on and `nodeIntegration` off; the renderer never needs the native module.
+> [!WARNING]
+> In the renderer, show each SVG with `createSvgPreviewUrl()` as in the Express example. Keep `contextIsolation` on and `nodeIntegration` off; the renderer never needs the native module.
 
 ## Example: a build script {#build}
 

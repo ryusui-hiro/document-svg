@@ -176,7 +176,7 @@ def test_pages_workflow_stages_the_viewer():
 # the details, pitfalls and related pages. Pages added later can opt in here.
 STRUCTURED_GUIDES = ["installation", "quickstart", "cli", "python", "node", "rust", "web", "images", "ai", "ci",
                      "office", "diagrams", "cad", "concepts", "reports", "internals", "architecture",
-                     "contributing-format"]
+                     "modules", "contributing-format"]
 # Guides that end with related pages without the rest of the order.
 RELATED_ONLY_GUIDES = ["capabilities", "faq"]
 
@@ -454,3 +454,12 @@ def test_home_lists_its_sections():
         jump = html.split('<nav class="wrap page-jump"', 1)[1].split("</nav>", 1)[0]
         targets = re.findall(r'<a href="#([^"]+)">', jump)
         assert len(targets) == 8 and all(f'<section id="{t}"' in html for t in targets), (lang, targets)
+
+
+def test_module_map_lists_every_entry_of_src_in_every_language():
+    entries = sorted(f"src/{p.name}/" if p.is_dir() else f"src/{p.name}" for p in (ROOT / "src").iterdir()
+                     if not p.name.startswith("."))
+    for lang in LANGS:
+        text = build.guide_source(lang, "modules").read_text(encoding="utf-8")
+        missing = [entry for entry in entries if f"`{entry}`" not in text]
+        assert not missing, (lang, missing)

@@ -1191,8 +1191,13 @@ table.formats.matrix tfoot th, table.formats.matrix tfoot td {
 .code-block .code-path:hover, .code-block .code-path:focus-visible { color: #fff; text-decoration: underline; }
 .guide img[src*="assets/diagrams/"] { display: block; width: 100%; padding: 0.75rem; box-sizing: border-box; }
 /* On a phone a diagram keeps a readable size and scrolls sideways. */
-.guide p:has(> img[src*="assets/diagrams/"]) { overflow-x: auto; }
-@media (max-width: 720px) { .guide img[src*="assets/diagrams/"] { width: 680px; max-width: none; } }
+.guide p.diagram { overflow-x: auto; }
+.guide .diagram-link { display: block; }
+.guide p.diagram-hint { display: none; margin-top: -0.4rem; font-size: 0.85rem; color: var(--fg-muted); }
+@media (max-width: 720px) {
+  .guide img[src*="assets/diagrams/"] { width: 680px; max-width: none; }
+  .guide p.diagram-hint { display: block; }
+}
 
 /* --- one look for code on every page: never wrapped, scrolled sideways --- */
 .code-block pre, .usage-snippet .code-block pre, .step-card .code-block pre, .info-card .code-block pre {
@@ -1303,4 +1308,12 @@ table.formats code { overflow-wrap: normal; word-break: normal; }
   .page-jump { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-bottom: 1.25rem; padding-bottom: 0.2rem; }
   .page-jump::-webkit-scrollbar { display: none; }
   .page-jump a, .page-jump-label { flex: none; white-space: nowrap; }
+}
+
+/* --- small text: labels stay readable on a phone --- */
+.code-block .lang-tag { font-size: 0.74rem; }
+table.formats th code { font-size: 1em; text-transform: none; letter-spacing: 0; }
+@media (max-width: 480px) {
+  .code-tabs .tab-list { padding: 0 0.3rem; gap: 0; }
+  .code-tabs .tab-list button { padding: 0.6rem 0.55rem; }
 }
