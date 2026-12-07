@@ -617,6 +617,11 @@ GUIDE_GROUPS = [
                 ("rust", "guide-rust.html"), ("web", "guide-web.html"), ("images", "guide-images.html"),
                 ("ai", "guide-ai.html"), ("ci", "guide-ci.html")]),
     ("formats", [("office", "guide-office.html"), ("diagrams", "guide-diagrams.html"), ("cad", "guide-cad.html")]),
+    ("recipes", [("recipes", "recipes.html"), ("recipe-fastapi", "recipe-fastapi.html"),
+                 ("recipe-flask", "recipe-flask.html"), ("recipe-node-server", "recipe-node-server.html"),
+                 ("recipe-docker", "recipe-docker.html"), ("recipe-serverless", "recipe-serverless.html"),
+                 ("recipe-queue", "recipe-queue.html"), ("recipe-static-site", "recipe-static-site.html"),
+                 ("recipe-thumbnails", "recipe-thumbnails.html")]),
     ("concepts", [("concepts", "concepts.html"), ("reports", "reports.html"), ("faq", "faq.html")]),
     ("develop", [("internals", "internals.html")]),
 ]
@@ -624,10 +629,10 @@ GUIDE_FILES = {name: filename for _, pages in GUIDE_GROUPS for name, filename in
 # Pages generated from content.json that the guide sidebar also lists.
 GUIDE_REFERENCE_LINKS = ["reference", "formats", "safety", "ai"]
 GUIDE_GROUP_LABELS = {
-    "en": {"start": "Get started", "guides": "How-to guides", "formats": "By file type", "concepts": "Concepts", "develop": "Contributing",
+    "en": {"start": "Get started", "guides": "How-to guides", "formats": "By file type", "recipes": "Recipes", "concepts": "Concepts", "develop": "Contributing",
            "reference": "Reference"},
-    "ja": {"start": "はじめに", "guides": "使い方ガイド", "formats": "ファイル別ガイド", "concepts": "しくみ", "develop": "開発に参加する", "reference": "リファレンス"},
-    "zh": {"start": "入门", "guides": "使用指南", "formats": "按文件类型", "concepts": "原理", "develop": "参与开发", "reference": "参考"},
+    "ja": {"start": "はじめに", "guides": "使い方ガイド", "formats": "ファイル別ガイド", "recipes": "レシピ", "concepts": "しくみ", "develop": "開発に参加する", "reference": "リファレンス"},
+    "zh": {"start": "入门", "guides": "使用指南", "formats": "按文件类型", "recipes": "集成示例", "concepts": "原理", "develop": "参与开发", "reference": "参考"},
 }
 GUIDE_PAGER_LABEL = {"en": ("Previous", "Next"), "ja": ("前へ", "次へ"), "zh": ("上一页", "下一页")}
 GUIDE_EDIT_LABEL = {"en": "Edit this page on GitHub", "ja": "このページを GitHub で直す", "zh": "在 GitHub 上编辑此页"}

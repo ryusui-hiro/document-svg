@@ -10,6 +10,7 @@ New here? [Features at a glance](capabilities.md) shows in one page what goes in
 - [Quickstart](quickstart.md): Convert your first file, read the report, and show the pages in a web page.
 - [How-to guides](cli.md): Practical guides for one job each: batch conversion, web apps, notebooks, CI, images, AI prompts.
 - [Guides by file type](office.md): What PDF and Office files, diagrams, and CAD, PCB and 3D files each become, and which options matter for them.
+- [Recipes](recipes.md): Copy-ready integrations: FastAPI, Flask, Next.js and Express routes, Docker, AWS Lambda and Cloud Run, job queues, static-site builds and thumbnails.
 - [Concepts](concepts.md): What happens during a conversion, what the warnings mean, and what document-svg does not promise.
 - [Reading conversion reports](reports.md): Every field of `conversion.json`, what warnings mean, and how to act on them in code.
 - [Frequently asked questions](faq.md): Short answers about privacy, licensing, fonts, scans, safety, limits and threads.
@@ -32,6 +33,7 @@ New here? [Features at a glance](capabilities.md) shows in one page what goes in
 | Know what a PDF, Word, Excel or PowerPoint file will look like | [PDF and Office documents](office.md) |
 | Publish draw.io, BPMN or Mermaid diagrams and keep them editable | [Diagrams](diagrams.md) |
 | Show DXF drawings, STEP parts, IFC buildings or circuit boards without CAD software | [CAD, PCB and 3D](cad.md) |
+| Add an upload preview, a job queue or a docs build to a real application | [Recipes](recipes.md) |
 | Decide in code which pages a person should check | [Reading conversion reports](reports.md) |
 | Fix a reader or add a new format | [Inside document-svg](internals.md) |
 
