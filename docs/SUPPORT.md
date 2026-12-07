@@ -44,6 +44,8 @@ the hostile inputs they were measured against.
 | Diagram labels (DOT, Mermaid, D2, PlantUML, GraphML, GEXF, GML, XGMML, Newick, Nexus) | 1,000 characters per node, edge, title, participant or message label | page with a warning; the label is cut and ends in `…` |
 | VSDX and VDX geometry | 100,000 geometry rows per shape | page with a warning; later rows are omitted |
 | Source embedded in the SVG (`content` attribute: SVG input, diagrams, `--embed-drawio-source`) | 10,000,000 bytes once escaped, the most libxml2 reads in one attribute | page with a warning; the source is not embedded, so `reverse` restores a picture |
+| Every picture, whatever the reader | width and height finite and at least 1e-5 units | page without a warning: the picture could not be seen, and an SVG picture of no size makes rsvg refuse the page |
+| draw.io label font size (`fontSize`, and `font-size` in label HTML) | 1 to 10,000 points | page without a warning; a larger size is drawn at 10,000 points and a non-finite one at the default 12 |
 | draw.io compressed diagrams and inline stencils | the deflate stream must reach its end marker | error saying the data is truncated |
 
 `scripts/stress-inputs.py` generates very large and very deep DOCX, PPTX,

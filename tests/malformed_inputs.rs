@@ -843,3 +843,88 @@ fn missing_package_part_is_named() {
         "ZIP package has no entry visio/pages/pages.xml",
     );
 }
+
+// --- round 5: draw.io reader from #96, and CMMN ---------------------------------
+
+fn drawio_cell(value: &str, style: &str) -> String {
+    format!(
+        r#"<mxfile><diagram id="a"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="2" value="{value}" style="{style}" vertex="1" parent="1"><mxGeometry x="10" y="10" width="160" height="80" as="geometry"/></mxCell></root></mxGraphModel></diagram></mxfile>"#
+    )
+}
+
+#[test]
+fn picture_with_no_area_is_left_out() {
+    // A draw.io image cell 1e-320 high was written as an `<image>` with
+    // `height="0"`. SVG draws nothing for it, but rsvg failed the whole page
+    // with "InvalidSize" because the picture was itself an SVG.
+    use base64::Engine;
+    let image = base64::engine::general_purpose::STANDARD
+        .encode(r#"<svg xmlns="http://www.w3.org/2000/svg" width="192" height="99"/>"#);
+    let page = drawio_cell("", &format!("table;image=data:image/svg+xml,{image}"))
+        .replace(r#"height="80""#, r#"height="1e-320""#);
+    let (report, pages) = convert_svgs("empty-image.drawio", page.as_bytes());
+    assert_finite_pages("empty-image.drawio", &report, &pages);
+    for image in pages[0].split("<image ").skip(1) {
+        let tag = &image[..image.find('>').unwrap()];
+        assert!(
+            !tag.contains(r#"width="0""#) && !tag.contains(r#"height="0""#),
+            "{tag}"
+        );
+    }
+}
+
+#[test]
+fn compressed_drawio_body_in_cdata_is_read() {
+    // A CDATA section was taken to hold a readable model only, so compressed
+    // data in one failed as "not a drawio document". draw.io reads it.
+    let body = drawio_compressed(MX_CELLS);
+    let file = format!(r#"<mxfile><diagram id="a"><![CDATA[ {body} ]]></diagram></mxfile>"#);
+    let (report, pages) = convert_svgs("cdata.drawio", file.as_bytes());
+    assert_finite_pages("cdata.drawio", &report, &pages);
+    assert!(pages[0].contains(">x</tspan>"), "{}", pages[0]);
+}
+
+#[test]
+fn drawio_label_font_size_is_bounded() {
+    // `font-size:1e400px` in a label's HTML reached the page as an infinite
+    // size, written `font-size="0"`, and `fontSize=1000000` drew a long label
+    // at a size rsvg took over a minute on.
+    let label = "&lt;span style=&quot;font-size:1e400px&quot;&gt;ab&lt;/span&gt; &lt;span style=&quot;font-size:4294967296px&quot;&gt;cd&lt;/span&gt;";
+    for style in ["html=1;whiteSpace=wrap;", "fontSize=1000000;"] {
+        let (report, pages) = convert_svgs("font.drawio", drawio_cell(label, style).as_bytes());
+        assert_finite_pages("font.drawio", &report, &pages);
+        for size in pages[0].split(r#"font-size=""#).skip(1) {
+            let size: f64 = size[..size.find('"').unwrap()].parse().unwrap();
+            assert!((1.0..=10_000.0).contains(&size), "{style}: {size}");
+        }
+    }
+}
+
+fn longest_text_run(page: &str) -> usize {
+    page.split("<tspan")
+        .skip(1)
+        .filter_map(|piece| piece.split_once('>'))
+        .map(|(_, rest)| rest.split('<').next().unwrap_or("").chars().count())
+        .max()
+        .unwrap_or(0)
+}
+
+#[test]
+fn unbroken_word_in_a_cmmn_or_bpmn_shape_is_cut() {
+    // The shape label wrapper kept a word longer than the line whole, so a
+    // name of one 20,000-character word became one text run, which rsvg took
+    // over 30 s to lay out.
+    let word = "x".repeat(20_000);
+    let cmmn = format!(
+        r#"<definitions xmlns="http://www.omg.org/spec/CMMN/20151109/MODEL" xmlns:cmmndi="http://www.omg.org/spec/CMMN/20151109/CMMNDI" xmlns:dc="http://www.omg.org/spec/CMMN/20151109/DC"><case id="c"><casePlanModel id="p" name="Plan"><planItem id="i" name="{word}" definitionRef="t"/><humanTask id="t" name="{word}"/></casePlanModel></case><cmmndi:CMMNDI><cmmndi:CMMNDiagram id="d"><cmmndi:CMMNShape id="s" cmmnElementRef="i"><dc:Bounds x="10" y="10" width="140" height="70"/></cmmndi:CMMNShape></cmmndi:CMMNDiagram></cmmndi:CMMNDI></definitions>"#
+    );
+    let bpmn = format!(
+        r#"<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"><process id="p"><task id="t" name="{word}"/></process><bpmndi:BPMNDiagram id="d"><bpmndi:BPMNPlane id="pl" bpmnElement="p"><bpmndi:BPMNShape id="s" bpmnElement="t"><dc:Bounds x="10" y="10" width="140" height="70"/></bpmndi:BPMNShape></bpmndi:BPMNPlane></bpmndi:BPMNDiagram></definitions>"#
+    );
+    for (name, source) in [("long-word.cmmn", cmmn), ("long-word.bpmn", bpmn)] {
+        let (report, pages) = convert_svgs(name, source.as_bytes());
+        assert_finite_pages(name, &report, &pages);
+        let longest = pages.iter().map(|page| longest_text_run(page)).max();
+        assert!(longest.unwrap_or(0) <= 40, "{name}: {longest:?}");
+    }
+}

@@ -1145,6 +1145,204 @@ def round4(out: Path) -> None:
             write(out, f"r4/seed/{sample.name}/flip-{index}{sample.suffix}", bytes(mutant))
 
 
+
+# --- draw.io grammar fuzzing ------------------------------------------------------
+
+
+DRAWIO_EXTREMES = ["NaN", "nan", "inf", "-inf", "Infinity", "1e308", "-1e308", "1e309", "1e-320", "-0", "0", "-1",
+                   "99999999999999999999", "4294967296", "0.5", "", "x", "1,5", "1e400", "-2147483649", "3.4e38"]
+
+
+def drawio_vocabulary() -> tuple[list[str], list[str]]:
+    """Style keys and shape names the draw.io reader looks for, read from its source."""
+    root = Path(__file__).resolve().parent.parent / "src" / "drawio"
+    keys: set[str] = set()
+    names: set[str] = set()
+    for source in sorted(root.glob("*.rs")):
+        text = source.read_text(encoding="utf-8")
+        keys.update(re.findall(r'style\.[a-z_]+\("([A-Za-z]+)"', text))
+        names.update(re.findall(r'"((?:mxgraph\.)?[a-z][a-zA-Z0-9_.]{2,60})"', text))
+    keys.update({"edgeStyle", "shape", "html", "whiteSpace", "points", "entryX", "entryY", "exitX", "exitY", "exitDx", "entryDx",
+                 "sourcePortConstraint", "targetPortConstraint", "jettySize", "orthogonalLoop", "childLayout", "collapsible",
+                 "startSize", "swimlaneLine", "container", "pointerEvents", "verticalLabelPosition", "labelPosition", "aspect"})
+    return sorted(keys), sorted(names)
+
+
+def drawio_fuzz(out: Path, count: int, rng: random.Random) -> None:
+    keys, names = drawio_vocabulary()
+    edge_styles = ["segmentEdgeStyle", "orthogonalEdgeStyle", "elbowEdgeStyle", "entityRelationEdgeStyle", "isometricEdgeStyle",
+                   "loopEdgeStyle", "sideToSideEdgeStyle", "topToBottomEdgeStyle", "none", ""]
+    named = ["swimlane", "ellipse", "rhombus", "triangle", "line", "group", "text", "label", "image", "table", "tableRow",
+             "partialRectangle", "shape=table", "edgeLabel", "rounded=1", "html=1"]
+
+    def number() -> str:
+        if rng.random() < 0.35:
+            return rng.choice(DRAWIO_EXTREMES)
+        return str(rng.choice([rng.randint(-50, 400), round(rng.uniform(-2, 2), 3), rng.randint(0, 2000)]))
+
+    def style() -> str:
+        parts = []
+        if rng.random() < 0.5:
+            parts.append(rng.choice(named))
+        for _ in range(rng.randint(0, 10)):
+            key = rng.choice(keys)
+            roll = rng.random()
+            if key == "shape" or roll < 0.25:
+                value = rng.choice(names) if names else "rect"
+            elif key == "edgeStyle":
+                value = rng.choice(edge_styles)
+            elif roll < 0.8:
+                value = number()
+            else:
+                value = rng.choice(["#ff0000", "none", "default", "1", "0", "%", ";", "=", "data:image/png,%", "é", "a" * 300])
+            parts.append(f"{key}={value}")
+        return ";".join(parts) + (";" if rng.random() < 0.5 else "")
+
+    def html_label() -> str:
+        roll = rng.random()
+        if roll < 0.4:
+            rows = rng.randint(0, 6)
+            body = "".join(
+                "<tr>" + "".join(
+                    f'<{rng.choice(["td", "th"])} colspan="{rng.choice(["1", "2", "0", "-1", "99999", "x", "1e9"])}" '
+                    f'style="font-size:{number()}px;text-align:{rng.choice(["left", "right", "center", "x"])}">'
+                    f'{rng.choice(["a", "", "<b>b</b>", "<br>", "<table><tr><td>n</td></tr></table>", "&amp;", "x" * 50])}'
+                    f'</{rng.choice(["td", "th", "tr", ""])}>'
+                    for _ in range(rng.randint(0, 5))) + rng.choice(["</tr>", "", "<tr>"])
+                for _ in range(rows))
+            table = (f'<table border="{number()}" cellpadding="{number()}" cellspacing="{number()}" '
+                     f'style="width:{rng.choice(["100%", "50px", number()])};height:{rng.choice(["100%", number()])};'
+                     f'border-collapse:{rng.choice(["collapse", "separate"])};font-size:{number()}px">{body}'
+                     f'{rng.choice(["</table>", "", "</table></table>"])}')
+            return rng.choice([table, "</table>" + table, table + "<table", "<table>", "</table><table>", "x" + table])
+        if roll < 0.6:
+            return rng.choice(["<div>", "<span style=\"font-size:" + number() + "px\">", "<b>", "<i>", "<u>", "<font size=\"" + number() + "\">"]) * rng.randint(1, 50) + "x"
+        if roll < 0.7:
+            return "<br>" * rng.randint(0, 3000)
+        return rng.choice(["", "x", "word " * rng.randint(1, 400), "&lt;b&gt;", "‮́", "a\x01b"])
+
+    def escape(text: str) -> str:
+        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+
+    def image() -> str:
+        return rng.choice([
+            "data:image/png," + base64.b64encode(png(rng.choice([1, 0, 100000]), rng.choice([1, 0, 100000]))).decode(),
+            "data:image/png;base64," + base64.b64encode(png(1, 1)).decode(),
+            "data:image/svg+xml," + base64.b64encode(f'<svg xmlns="http://www.w3.org/2000/svg" width="{number()}" height="{number()}"/>'.encode()).decode(),
+            "data:image/svg+xml;base64,!!!", "data:image/jpeg;base64," + base64.b64encode(jpeg_sof(65535, 65535)).decode(),
+            "data:,", "data:image/png;base64,", "data:image/gif;base64," + "A" * 1000,
+        ])
+
+    for index in range(count):
+        cells = ['<mxCell id="0"/>', '<mxCell id="1" parent="0"/>']
+        ids = ["1"]
+        for cell in range(rng.randint(1, 25)):
+            cid = f"c{cell}"
+            parent = rng.choice(ids + ["missing", cid])
+            st = style()
+            if rng.random() < 0.15:
+                st += ";image=" + image().replace(";", "%3B")
+            value = escape(html_label()) if rng.random() < 0.7 else ""
+            geometry = (f'<mxGeometry x="{number()}" y="{number()}" width="{number()}" height="{number()}" as="geometry"'
+                        + (' relative="1"' if rng.random() < 0.2 else "") + ">")
+            if rng.random() < 0.4:
+                points = "".join(f'<mxPoint x="{number()}" y="{number()}"/>' for _ in range(rng.randint(0, 30)))
+                geometry += f'<Array as="points">{points}</Array>'
+            if rng.random() < 0.3:
+                geometry += f'<mxPoint x="{number()}" y="{number()}" as="{rng.choice(["sourcePoint", "targetPoint", "offset"])}"/>'
+            geometry += "</mxGeometry>"
+            if rng.random() < 0.4 and len(ids) > 1:
+                kind = (f'edge="1" source="{rng.choice(ids + ["nope", cid])}" target="{rng.choice(ids + ["nope", cid])}" '
+                        f'style="edgeStyle={rng.choice(edge_styles)};{st}"')
+            else:
+                kind = f'vertex="1" style="{escape(st)}"'
+            cells.append(f'<mxCell id="{cid}" value="{value}" {kind} parent="{parent}">{geometry}</mxCell>')
+            ids.append(cid)
+        model = (f'<mxGraphModel dx="{number()}" dy="{number()}" pageWidth="{number()}" pageHeight="{number()}" '
+                 f'background="{rng.choice(["#fff", "none", "x"])}"><root>{"".join(cells)}</root></mxGraphModel>')
+        wrap = rng.random()
+        if wrap < 0.4:
+            body = model
+        elif wrap < 0.75:
+            body = drawio_compressed(model.encode())
+        elif wrap < 0.9:
+            body = f"<![CDATA[{drawio_compressed(model.encode()) if rng.random() < 0.5 else model}]]>"
+        else:
+            body = drawio_compressed(model.encode(), url_encode=False)
+        write(out, f"drawio-fuzz/{index // 500:03}/case-{index:05}.drawio", mxfile(body))
+
+
+def cmmn_fuzz(out: Path, count: int, rng: random.Random) -> None:
+    """Random CMMN models with Diagram Interchange, and mutations of the samples."""
+    # Half the cases rarely use an extreme number: the reader refuses a model
+    # with one bad bound, so those are the cases that reach the layout code.
+    extreme = [0.3]
+
+    def number() -> str:
+        if rng.random() < extreme[0]:
+            return rng.choice(DRAWIO_EXTREMES)
+        return str(rng.choice([rng.randint(0, 2000), round(rng.uniform(1, 500), 2)]))
+
+    kinds = ["humanTask", "processTask", "caseTask", "decisionTask", "task", "milestone", "stage", "eventListener",
+             "timerEventListener", "userEventListener", "caseFileItem", "planningTable", "sentry", "discretionaryItem"]
+    names = lambda: rng.choice(["", "Review", "word " * rng.randint(1, 3000), "x" * rng.randint(1, 20_000),
+                                "&amp;&lt;", "‮́", "a\tb\nc"])
+    for index in range(count):
+        extreme[0] = 0.3 if index % 2 else 0.003
+        items = rng.randint(1, 40)
+        ids = [f"i{n}" for n in range(items)]
+        nested = rng.randint(0, 120 if extreme[0] > 0.1 else 70) if rng.random() < 0.2 else 0
+        model = "".join(f'<stage id="s{n}" name="{names()}">' for n in range(nested))
+        for n, item in enumerate(ids):
+            kind = rng.choice(kinds)
+            model += (f'<planItem id="{item}" name="{names()}" definitionRef="{rng.choice(["d" + str(n), "missing", item, ""])}">'
+                      + (f'<entryCriterion id="e{n}" sentryRef="{rng.choice(ids + ["nope"])}"/>' if rng.random() < 0.3 else "")
+                      + f'</planItem><{kind} id="d{n}" name="{names()}"/>')
+            if rng.random() < 0.3:
+                model += (f'<sentry id="se{n}"><planItemOnPart id="op{n}" sourceRef="{rng.choice(ids + ["nope"])}">'
+                          f'<standardEvent>{rng.choice(["complete", "x", ""])}</standardEvent></planItemOnPart></sentry>')
+        model += "</stage>" * nested
+        shapes = "".join(
+            f'<cmmndi:CMMNShape id="sh{n}" cmmnElementRef="{rng.choice(ids + ["nope", "CasePlan"])}" isCollapsed="{rng.choice(["true", "false", "x"])}">'
+            f'<dc:Bounds x="{number()}" y="{number()}" width="{number()}" height="{number()}"/>'
+            + (f'<cmmndi:CMMNLabel><dc:Bounds x="{number()}" y="{number()}" width="{number()}" height="{number()}"/></cmmndi:CMMNLabel>' if rng.random() < 0.3 else "")
+            + "</cmmndi:CMMNShape>"
+            for n in range(rng.randint(0, items + 5)))
+        edges = "".join(
+            f'<cmmndi:CMMNEdge id="ed{n}" cmmnElementRef="{rng.choice(["op0", "nope", ""])}" '
+            f'sourceCMMNElementRef="{rng.choice(ids + ["nope"])}" targetCMMNElementRef="{rng.choice(ids + ["nope"])}">'
+            + "".join(f'<di:waypoint x="{number()}" y="{number()}"/>'
+                      for _ in range(rng.choice([0, 1, 2, 5, 50, 5000] if extreme[0] > 0.1 else [2, 3, 5, 50])))
+            + "</cmmndi:CMMNEdge>"
+            for n in range(rng.randint(0, items)))
+        diagrams = rng.choice([1, 1, 1, 0, 2, 150] if extreme[0] > 0.1 else [1, 1, 2])
+        if diagrams > 2:
+            # Many diagrams, each small: the file stays a few megabytes.
+            shapes, edges = shapes[:2_000], ""
+        di = "".join(f'<cmmndi:CMMNDiagram id="dg{d}" name="{names()}" cmmnElementRef="CasePlan">{shapes}{edges}</cmmndi:CMMNDiagram>'
+                     for d in range(diagrams))
+        document = ('<?xml version="1.0" encoding="UTF-8"?><definitions xmlns="http://www.omg.org/spec/CMMN/20151109/MODEL" '
+                    'xmlns:cmmndi="http://www.omg.org/spec/CMMN/20151109/CMMNDI" xmlns:dc="http://www.omg.org/spec/CMMN/20151109/DC" '
+                    'xmlns:di="http://www.omg.org/spec/CMMN/20151109/DI">'
+                    f'<case id="Case"><casePlanModel id="CasePlan" name="{names()}">{model}</casePlanModel></case>'
+                    f'<cmmndi:CMMNDI>{di}</cmmndi:CMMNDI></definitions>')
+        write(out, f"cmmn-fuzz/{index // 500:03}/case-{index:05}.cmmn", document)
+    root = Path(__file__).resolve().parent.parent / "samples" / "source"
+    for sample in (root / "sample.cmmn", root / "sample.dmn"):
+        if not sample.exists():
+            continue
+        data = sample.read_bytes()
+        for index, mutant in enumerate(mutate_text(data, rng) * 5):
+            write(out, f"cmmn-fuzz/seed/{sample.name}/mut-{index}{sample.suffix}", mutant)
+        for index in range(1, 40):
+            write(out, f"cmmn-fuzz/seed/{sample.name}/trunc-{index}{sample.suffix}", data[: len(data) * index // 40])
+        for index in range(200):
+            mutant = bytearray(data)
+            for _ in range(rng.randint(1, 6)):
+                position = rng.randrange(len(mutant))
+                mutant[position] = rng.choice([0x00, 0xFF, ord("<"), ord(">"), ord('"'), ord("-"), ord("9"), ord("e"), rng.randrange(256)])
+            write(out, f"cmmn-fuzz/seed/{sample.name}/flip-{index}{sample.suffix}", bytes(mutant))
+
 def generic(out: Path, rng: random.Random) -> None:
     png_bytes = png(4, 4)
     zip_garbage = zip_bytes([("x.txt", "hello")])
@@ -1352,7 +1550,8 @@ def main() -> int:
     gen.add_argument("out", type=Path)
     gen.add_argument("--seeds", type=Path, nargs="*", default=[])
     gen.add_argument("--seed", type=int, default=1)
-    gen.add_argument("--only", choices=["targeted", "generic", "seeds", "round4"], nargs="*")
+    gen.add_argument("--only", choices=["targeted", "generic", "seeds", "round4", "drawio-fuzz", "cmmn-fuzz"], nargs="*")
+    gen.add_argument("--count", type=int, default=3000, help="drawio-fuzz and cmmn-fuzz cases")
     run = sub.add_parser("run")
     run.add_argument("dir", type=Path)
     run.add_argument("--bin", type=Path, required=True)
@@ -1377,6 +1576,10 @@ def main() -> int:
             seeds(args.out, args.seeds, rng)
         if "round4" in only:
             round4(args.out)
+        if "drawio-fuzz" in only:
+            drawio_fuzz(args.out, args.count, rng)
+        if "cmmn-fuzz" in only:
+            cmmn_fuzz(args.out, args.count, rng)
         print(sum(1 for p in args.out.rglob("*") if p.is_file()), "inputs in", args.out)
         return 0
 

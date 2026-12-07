@@ -378,6 +378,7 @@ impl Page {
             ));
         }
         shrink_svg_images(&mut self.nodes);
+        drop_empty_images(&mut self.nodes);
         if let Some(source) = &self.embedded_source {
             let length = escaped_attribute_length(source);
             if length > MAX_EMBEDDED_SOURCE_BYTES {
@@ -409,6 +410,28 @@ fn escaped_attribute_length(value: &str) -> usize {
             character => character.len_utf8(),
         })
         .sum()
+}
+
+/// Smallest picture side kept. The writer's default precision prints
+/// anything under 5e-6 as `0`, and a picture this small is invisible unless
+/// a transform scales it up a hundred thousand times.
+const MIN_IMAGE_EXTENT: f64 = 1e-5;
+
+/// Removes pictures with no area. SVG draws nothing for an `<image>` of zero
+/// width or height, but rsvg fails the whole page with "InvalidSize" when
+/// the picture is itself an SVG: a draw.io image 1e-320 high was written
+/// with `height="0"`.
+fn drop_empty_images(nodes: &mut Vec<Node>) {
+    let drawable = |length: f64| length.is_finite() && length >= MIN_IMAGE_EXTENT;
+    nodes.retain(|node| {
+        !matches!(node, Node::Image { width, height, .. }
+            if !(drawable(*width) && drawable(*height)))
+    });
+    for node in nodes {
+        if let Node::Group { nodes, .. } = node {
+            drop_empty_images(nodes);
+        }
+    }
 }
 
 /// rsvg draws an embedded SVG picture on a surface of the picture's own

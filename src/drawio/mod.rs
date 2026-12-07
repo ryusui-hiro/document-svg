@@ -151,14 +151,20 @@ impl Diagram {
         if trimmed.is_empty() {
             return Err(Error::InvalidInput("drawio diagram is empty".into()));
         }
-        // Some tools wrap a readable model in CDATA, or store it as escaped
-        // text (`&lt;mxGraphModel …`) where draw.io would put compressed data.
-        if let Some(inner) = trimmed
+        // Some tools wrap the body in CDATA, or store a readable model as
+        // escaped text (`&lt;mxGraphModel …`) where draw.io would put
+        // compressed data. draw.io reads the diagram's text either way, so a
+        // CDATA section may hold a readable model or compressed data.
+        let trimmed = match trimmed
             .strip_prefix(b"<![CDATA[")
             .and_then(|inner| inner.strip_suffix(b"]]>"))
         {
-            return Ok(inner.trim_ascii().to_vec());
-        }
+            Some(inner) if inner.trim_ascii().starts_with(b"<") => {
+                return Ok(inner.trim_ascii().to_vec());
+            }
+            Some(inner) => inner.trim_ascii(),
+            None => trimmed,
+        };
         if trimmed.starts_with(b"&lt;") {
             let text = std::str::from_utf8(trimmed).map_err(|error| {
                 Error::InvalidInput(format!("drawio diagram is not UTF-8: {error}"))
