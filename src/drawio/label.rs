@@ -664,6 +664,24 @@ pub(super) fn html_label(text: &str, base: &TextRun) -> (Vec<TextRun>, Vec<Optio
                             };
                         }
                     }
+                    // `<small>` and `<big>` are a browser's `smaller` and
+                    // `larger`, a step of 1.2 each way; `<code>` and `<tt>`
+                    // are in its monospace font.
+                    "small" | "big" | "code" | "tt" | "kbd" | "samp" => {
+                        flush(&mut pending, &current, &mut runs);
+                        if closing {
+                            if let Some(previous) = fonts.pop() {
+                                current = previous;
+                            }
+                        } else {
+                            fonts.push(current.clone());
+                            match name.as_str() {
+                                "small" => current.font_size /= 1.2,
+                                "big" => current.font_size *= 1.2,
+                                _ => current.font_family = "monospace".to_owned(),
+                            }
+                        }
+                    }
                     "font" | "span" | "a" => {
                         flush(&mut pending, &current, &mut runs);
                         if closing {

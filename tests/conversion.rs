@@ -11516,6 +11516,33 @@ fn draws_drawio_double_extended_boxes() {
     assert!(!svg.contains("drawio-single-inner"), "{svg}");
 }
 
+/// `<small>` and `<big>` step the size down and up by 1.2, as a browser does,
+/// and `<code>` is in the monospace font.
+#[test]
+fn sizes_drawio_html_small_big_and_code_text_as_a_browser_does() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("sizes.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Sizes"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="t" value="A &lt;small&gt;small&lt;/small&gt; &lt;big&gt;big&lt;/big&gt; &lt;code&gt;code&lt;/code&gt; B" style="html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="240" height="60" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let run = |text: &str| {
+        let end = svg.find(&format!(">{text}</tspan>")).unwrap();
+        svg[svg[..end].rfind("<tspan").unwrap()..end].to_owned()
+    };
+    assert!(run("small").contains(r#"font-size="10""#), "{svg}");
+    assert!(run("big").contains(r#"font-size="14.4""#), "{svg}");
+    assert!(run("code").contains(r#"font-family="monospace""#), "{svg}");
+    assert!(run(" B").contains(r#"font-size="12""#), "{svg}");
+}
+
 /// A link in an html label is in the browser's link blue, unless its own style
 /// colours it, and the text after it goes back to the label's colour.
 #[test]
