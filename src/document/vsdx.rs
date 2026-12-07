@@ -1995,6 +1995,14 @@ const TEXT_STYLE_CELLS: &[&str] = &[
     "BottomMargin",
     "VerticalAlign",
     "HorzAlign",
+    "IndFirst",
+    "IndLeft",
+    "IndRight",
+    "SpLine",
+    "SpBefore",
+    "SpAfter",
+    "Bullet",
+    "BulletStr",
     "TextBkgnd",
     "TextBkgndTrans",
 ];
@@ -2618,7 +2626,15 @@ fn render_connector(
     let placed = lines
         .into_iter()
         .zip(baselines)
-        .map(|(line, baseline)| (line, TextAnchor::Middle, centre.0, baseline))
+        .map(|(line, baseline)| {
+            let x = centre.0 + (line.left - line.right) / 2.0;
+            (
+                split_bullet(line, TextAnchor::Middle).0,
+                TextAnchor::Middle,
+                x,
+                baseline,
+            )
+        })
         .collect();
     push_text_block(
         context,
@@ -2632,6 +2648,30 @@ fn render_connector(
         },
         &meta,
     );
+}
+
+/// Takes a line's hanging bullet: as a line of its own, at its indent, for
+/// left-aligned text; in front of the text otherwise.
+fn split_bullet(mut line: text::Line, anchor: TextAnchor) -> (text::Line, Option<text::Line>) {
+    let Some((bullet, row, indent)) = line.bullet.take() else {
+        return (line, None);
+    };
+    if !matches!(anchor, TextAnchor::Start) {
+        line.runs.insert(0, (format!("{bullet} "), row));
+        return (line, None);
+    }
+    let alone = text::Line {
+        runs: vec![(bullet, row)],
+        paragraph: line.paragraph,
+        size: line.size,
+        left: indent,
+        right: 0.0,
+        before: line.before,
+        advance: line.advance,
+        after: line.after,
+        bullet: None,
+    };
+    (line, Some(alone))
 }
 
 /// Where a shape's text block is drawn: the shape's local-to-page transform,
@@ -2770,6 +2810,62 @@ fn push_text_block(
     }
 }
 
+/// A cell of Paragraph row `row`, falling back to row 0 for cells the row
+/// leaves unset.
+fn paragraph_cell<'a>(
+    cells: &'a HashMap<String, String>,
+    row: u32,
+    name: &str,
+) -> Option<&'a String> {
+    if row == 0 {
+        return cells.get(name);
+    }
+    cells
+        .get(&format!("{PARAGRAPH_PREFIX}{row}.{name}"))
+        .or_else(|| cells.get(name))
+}
+
+/// The indents and spacing of Paragraph row `row`, from paper inches into
+/// drawing units, `scale` paper inches each. `SpLine` below zero is a share
+/// of the font size and stays as it is.
+fn paragraph_format(
+    cells: &HashMap<String, String>,
+    row: u32,
+    scale: f64,
+) -> text::ParagraphFormat {
+    let length = |name: &str, low: f64| {
+        paragraph_cell(cells, row, name)
+            .and_then(|value| value.parse::<f64>().ok())
+            .filter(|value| value.is_finite())
+            .map_or(0.0, |value| value.clamp(low, 100.0))
+    };
+    let line = length("SpLine", -10.0);
+    text::ParagraphFormat {
+        first: length("IndFirst", -100.0) / scale,
+        left: length("IndLeft", 0.0) / scale,
+        right: length("IndRight", 0.0) / scale,
+        line: if line > 0.0 { line / scale } else { line },
+        before: length("SpBefore", 0.0) / scale,
+        after: length("SpAfter", 0.0) / scale,
+    }
+}
+
+/// The bullet of Paragraph row `row`: its `BulletStr`, or a round bullet
+/// for any `Bullet` style without one. `None` when the row has no bullet.
+fn bullet(cells: &HashMap<String, String>, row: u32) -> Option<String> {
+    let style = paragraph_cell(cells, row, "Bullet")
+        .and_then(|value| value.parse::<f64>().ok())
+        .unwrap_or(0.0);
+    if !(style.is_finite() && style >= 1.0) {
+        return None;
+    }
+    let custom = paragraph_cell(cells, row, "BulletStr")
+        .map(|value| value.trim())
+        .filter(|value| !value.is_empty())
+        .map(|value| value.chars().take(8).collect::<String>());
+    Some(custom.unwrap_or_else(|| "\u{2022}".to_owned()))
+}
+
 /// The look of one Character row.
 struct RunFormat {
     family: String,
@@ -2833,7 +2929,10 @@ fn layout_text(
     available_width: f64,
     kind: &str,
 ) -> (Vec<text::Line>, HashMap<u32, RunFormat>) {
-    let paragraphs = text::paragraphs(&shape.text, &shape.text_marks);
+    let mut paragraphs = text::paragraphs(&shape.text, &shape.text_marks);
+    for paragraph in &mut paragraphs {
+        paragraph.bullet = bullet(&shape.cells, paragraph.row);
+    }
     let mut unsupported_size = false;
     let mut formats = HashMap::new();
     formats.insert(0, run_format(shape, 0, &mut unsupported_size));
@@ -2851,9 +2950,12 @@ fn layout_text(
         ));
     }
     let scale = context.scale;
-    let mut lines = text::wrap(&paragraphs, available_width, &|row| {
-        formats.get(&row).map_or(12.0 / 72.0, |format| format.size) / scale
-    });
+    let mut lines = text::wrap(
+        &paragraphs,
+        available_width,
+        &|row| formats.get(&row).map_or(12.0 / 72.0, |format| format.size) / scale,
+        &|row| paragraph_format(&shape.cells, row, scale),
+    );
     let remaining_lines = MAX_VSDX_TEXT_LINES.saturating_sub(context.text_lines);
     if lines.len() > remaining_lines {
         context.warn(format!(
@@ -3180,18 +3282,16 @@ fn render_shape_text(
     height: f64,
     meta: &SourceMeta,
 ) {
+    let block_width = cell_number(&shape.cells, "TxtWidth", width).clamp(0.0, MAX_COORD_IN);
+    let block_left = cell_number(&shape.cells, "TxtPinX", width / 2.0)
+        - cell_number(&shape.cells, "TxtLocPinX", block_width / 2.0);
     let left_margin = context
         .paper(cell_number(&shape.cells, "LeftMargin", 0.1))
-        .clamp(0.0, width.max(0.0));
+        .clamp(0.0, block_width);
     let right_margin = context
         .paper(cell_number(&shape.cells, "RightMargin", 0.1))
-        .clamp(0.0, width.max(0.0));
-    let available_width = cell_number(
-        &shape.cells,
-        "TxtWidth",
-        (width - left_margin - right_margin).max(0.05),
-    )
-    .clamp(0.05, MAX_COORD_IN);
+        .clamp(0.0, block_width);
+    let available_width = (block_width - left_margin - right_margin).clamp(0.05, MAX_COORD_IN);
     let (lines, formats) = layout_text(context, shape, available_width, "shape");
     let (top, ascent) = text_block_top(
         &shape.cells,
@@ -3203,7 +3303,7 @@ fn render_shape_text(
     let placed = lines
         .into_iter()
         .zip(baselines)
-        .map(|(line, local_y)| {
+        .flat_map(|(line, local_y)| {
             let align = if line.paragraph == 0 {
                 shape.cells.get("HorzAlign")
             } else {
@@ -3218,11 +3318,19 @@ fn render_shape_text(
                 _ => TextAnchor::Middle,
             };
             let local_x = match anchor {
-                TextAnchor::Start => left_margin,
-                TextAnchor::Middle => cell_number(&shape.cells, "TxtPinX", width / 2.0),
-                TextAnchor::End => width - right_margin,
+                TextAnchor::Start => block_left + left_margin + line.left,
+                TextAnchor::Middle => {
+                    block_left
+                        + (block_width + left_margin - right_margin + line.left - line.right) / 2.0
+                }
+                TextAnchor::End => block_left + block_width - right_margin - line.right,
             };
-            (line, anchor, local_x, local_y)
+            let (line, bullet) = split_bullet(line, anchor);
+            let bullet = bullet.map(|bullet| {
+                let x = block_left + left_margin + bullet.left;
+                (bullet, TextAnchor::Start, x, local_y)
+            });
+            bullet.into_iter().chain([(line, anchor, local_x, local_y)])
         })
         .collect();
     let pin = (
@@ -4112,10 +4220,15 @@ mod tests {
     #[test]
     fn wraps_shape_text_to_its_width_and_preserves_cjk_lines() {
         let wrap = |text: &str| -> Vec<String> {
-            super::text::wrap(&super::text::paragraphs(text, &[]), 1.0, &|_| 0.1667)
-                .into_iter()
-                .map(|line| line.runs.into_iter().map(|(text, _)| text).collect())
-                .collect()
+            super::text::wrap(
+                &super::text::paragraphs(text, &[]),
+                1.0,
+                &|_| 0.1667,
+                &|_| super::text::ParagraphFormat::default(),
+            )
+            .into_iter()
+            .map(|line| line.runs.into_iter().map(|(text, _)| text).collect())
+            .collect()
         };
         let lines = wrap("Architecture review requires careful coordination");
         assert!(lines.len() > 2, "{lines:?}");
@@ -4364,6 +4477,46 @@ mod tests {
         assert_eq!(runs[1].fill, crate::ir::Paint::solid("#00AA00"));
         // Row 1 leaves its size to row 0.
         assert!((runs[1].font_size - 7.2).abs() < 1e-9);
+    }
+
+    #[test]
+    fn paragraphs_keep_their_bullets_indents_and_spacing() {
+        let xml = br##"<PageContents xmlns="urn:visio"><PageSheet><Cell N="PageWidth" V="4"/><Cell N="PageHeight" V="4"/></PageSheet><Shapes><Shape ID="1" Type="Shape"><Cell N="PinX" V="2"/><Cell N="PinY" V="2"/><Cell N="Width" V="3"/><Cell N="Height" V="3"/><Cell N="LeftMargin" V="0"/><Cell N="RightMargin" V="0"/><Section N="Paragraph"><Row IX="0"><Cell N="HorzAlign" V="0"/><Cell N="IndFirst" V="-0.25"/><Cell N="IndLeft" V="0.5"/><Cell N="Bullet" V="1"/><Cell N="SpAfter" V="0.5"/></Row><Row IX="1"><Cell N="HorzAlign" V="2"/><Cell N="IndRight" V="0.4"/><Cell N="IndFirst" V="0"/><Cell N="IndLeft" V="0"/><Cell N="Bullet" V="0"/><Cell N="SpAfter" V="0"/></Row></Section><Text><pp IX="0"/>First
+<pp IX="1"/>Right</Text></Shape></Shapes></PageContents>"##;
+        let page = render_page(
+            parse_page(xml, 10_000, "page1.xml").unwrap(),
+            1,
+            "Main",
+            "0",
+        );
+        let texts: Vec<(String, crate::ir::TextAnchor, [f64; 6])> = page
+            .nodes
+            .iter()
+            .filter_map(|node| match node {
+                crate::ir::Node::Text {
+                    runs,
+                    anchor,
+                    transform,
+                    ..
+                } => Some((runs[0].text.clone(), *anchor, *transform)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(texts.len(), 3, "{texts:?}");
+        // The shape's left edge is at 0.5 in, 36 pt.
+        let (bullet, _, at) = &texts[0];
+        assert_eq!(bullet, "\u{2022}");
+        assert!((at[4] - (36.0 + 0.25 * 72.0)).abs() < 1e-6, "{at:?}");
+        let (first, _, at) = &texts[1];
+        assert_eq!(first, "First");
+        assert!((at[4] - (36.0 + 0.5 * 72.0)).abs() < 1e-6, "{at:?}");
+        let first_baseline = at[5];
+        let (right, anchor, at) = &texts[2];
+        assert_eq!(right, "Right");
+        assert!(matches!(anchor, crate::ir::TextAnchor::End));
+        assert!((at[4] - (36.0 + 2.6 * 72.0)).abs() < 1e-6, "{at:?}");
+        // 12 pt lines 1.2 apart, with 0.5 in after the first paragraph.
+        assert!((at[5] - first_baseline - (0.2 + 0.5) * 72.0).abs() < 1e-6);
     }
 
     #[test]

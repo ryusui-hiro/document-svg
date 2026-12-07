@@ -32,6 +32,8 @@ pub(super) fn row_prefix(ix: Option<String>, base: &str) -> String {
 pub(super) struct Paragraph {
     pub row: u32,
     pub characters: Vec<(char, u32)>,
+    /// The paragraph's bullet, if its Paragraph row sets one.
+    pub bullet: Option<String>,
 }
 
 /// Splits `text` at line breaks, following the marks. A paragraph keeps
@@ -42,6 +44,7 @@ pub(super) fn paragraphs(text: &str, marks: &[(usize, TextMark)]) -> Vec<Paragra
     let mut current = Paragraph {
         row: 0,
         characters: Vec::new(),
+        bullet: None,
     };
     let mut character_row = 0;
     let mut next_mark = 0;
@@ -63,6 +66,7 @@ pub(super) fn paragraphs(text: &str, marks: &[(usize, TextMark)]) -> Vec<Paragra
                 Paragraph {
                     row,
                     characters: Vec::new(),
+                    bullet: None,
                 },
             ));
             continue;
@@ -76,6 +80,23 @@ pub(super) fn paragraphs(text: &str, marks: &[(usize, TextMark)]) -> Vec<Paragra
     paragraphs
 }
 
+/// The layout of a Paragraph row, in the units text is laid out in.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct ParagraphFormat {
+    /// `IndFirst`: added to `left` on a paragraph's first line; negative
+    /// for a hanging indent.
+    pub first: f64,
+    /// `IndLeft` and `IndRight`.
+    pub left: f64,
+    pub right: f64,
+    /// `SpLine`: negative is a multiple of the font size (-1.5 is 150%),
+    /// positive a fixed distance, 0 single spacing (120%).
+    pub line: f64,
+    /// `SpBefore` and `SpAfter`.
+    pub before: f64,
+    pub after: f64,
+}
+
 /// A wrapped line: runs of text with the Character row of each, the
 /// Paragraph row of its paragraph and its largest font size in inches.
 #[derive(Debug, PartialEq)]
@@ -83,16 +104,29 @@ pub(super) struct Line {
     pub runs: Vec<(String, u32)>,
     pub paragraph: u32,
     pub size: f64,
+    /// Indents of this line from the left and right of the text block.
+    pub left: f64,
+    pub right: f64,
+    /// Space above the line, the distance to the next line, and space
+    /// below it: paragraph spacing on a paragraph's first and last lines.
+    pub before: f64,
+    pub advance: f64,
+    pub after: f64,
+    /// A bullet hanging in the first-line indent, apart from the text: its
+    /// text, Character row and indent from the left of the text block.
+    pub bullet: Option<(String, u32, f64)>,
 }
 
-/// Wraps paragraphs at spaces into lines no wider than `max_width` inches,
-/// breaking a word that is wider than a line between characters. `size`
-/// gives the font size of a Character row. Empty paragraphs become empty
-/// lines, except before the first line.
+/// Wraps paragraphs at spaces into lines no wider than `max_width` inches
+/// less their indents, breaking a word that is wider than a line between
+/// characters. `size` gives the font size of a Character row and `format`
+/// the layout of a Paragraph row. Empty paragraphs become empty lines,
+/// except before the first line.
 pub(super) fn wrap(
     paragraphs: &[Paragraph],
     max_width: f64,
     size: &dyn Fn(u32) -> f64,
+    format: &dyn Fn(u32) -> ParagraphFormat,
 ) -> Vec<Line> {
     let max_width = if max_width.is_finite() {
         max_width.clamp(0.05, 100_000.0)
@@ -102,9 +136,52 @@ pub(super) fn wrap(
     let advance = |(character, row): (char, u32)| text_advance_factor(character) * size(row);
     let mut lines = Vec::new();
     for paragraph in paragraphs {
+        let layout = format(paragraph.row);
+        let first_line = lines.len();
+        let has_text = paragraph
+            .characters
+            .iter()
+            .any(|(character, _)| !character.is_whitespace());
+        // A bullet hangs in a negative first-line indent when it fits there,
+        // with the text at the left indent as in Visio; otherwise it starts
+        // the text.
+        let row = paragraph.characters.first().map_or(0, |(_, row)| *row);
+        let mut bulleted = Vec::new();
+        let mut hanging = None;
+        if let Some(bullet) = paragraph.bullet.as_ref().filter(|_| has_text) {
+            let mark: Vec<(char, u32)> = bullet.chars().chain([' ']).map(|c| (c, row)).collect();
+            let width: f64 = mark.iter().copied().map(advance).sum();
+            if layout.first < 0.0 && width <= -layout.first + 1e-9 {
+                hanging = Some((bullet.clone(), row, layout.left + layout.first));
+            } else {
+                bulleted = mark;
+                bulleted.extend_from_slice(&paragraph.characters);
+            }
+        }
+        let characters_of = if bulleted.is_empty() {
+            &paragraph.characters
+        } else {
+            &bulleted
+        };
+        let indent = |first: bool| {
+            layout.left
+                + if first && hanging.is_none() {
+                    layout.first
+                } else {
+                    0.0
+                }
+        };
+        let room = |first: bool| (max_width - indent(first) - layout.right).max(0.05);
         let finish = |characters: &mut Vec<(char, u32)>, lines: &mut Vec<Line>| {
             let characters = std::mem::take(characters);
-            lines.push(line_from(&characters, paragraph.row, size));
+            let first = lines.len() == first_line;
+            let mut line = line_from(&characters, paragraph.row, size);
+            line.left = indent(first);
+            line.right = layout.right;
+            if first {
+                line.bullet = hanging.clone();
+            }
+            lines.push(line);
         };
         if paragraph
             .characters
@@ -117,13 +194,20 @@ pub(super) fn wrap(
                     runs: Vec::new(),
                     paragraph: paragraph.row,
                     size: size(row),
+                    left: 0.0,
+                    right: 0.0,
+                    before: 0.0,
+                    advance: 0.0,
+                    after: 0.0,
+                    bullet: None,
                 });
+                space(&mut lines[first_line..], layout);
             }
             continue;
         }
         let mut line: Vec<(char, u32)> = Vec::new();
         let mut width = 0.0;
-        let characters = &paragraph.characters;
+        let characters = characters_of;
         let mut start = 0;
         while start < characters.len() {
             if characters[start].0.is_whitespace() {
@@ -141,10 +225,12 @@ pub(super) fn wrap(
             start = end;
             let word_width: f64 = word.iter().copied().map(advance).sum();
             let space_width = if line.is_empty() { 0.0 } else { advance(space) };
+            let max_width = room(lines.len() == first_line);
             if !line.is_empty() && width + space_width + word_width > max_width {
                 finish(&mut line, &mut lines);
                 width = 0.0;
             }
+            let max_width = room(lines.len() == first_line);
             if word_width <= max_width {
                 if !line.is_empty() {
                     line.push(space);
@@ -156,6 +242,7 @@ pub(super) fn wrap(
             }
             for &character in word {
                 let character_width = advance(character);
+                let max_width = room(lines.len() == first_line);
                 if !line.is_empty() && width + character_width > max_width {
                     finish(&mut line, &mut lines);
                     width = 0.0;
@@ -167,8 +254,29 @@ pub(super) fn wrap(
         if !line.is_empty() {
             finish(&mut line, &mut lines);
         }
+        space(&mut lines[first_line..], layout);
     }
     lines
+}
+
+/// Sets the line and paragraph spacing of one paragraph's lines.
+fn space(lines: &mut [Line], layout: ParagraphFormat) {
+    let count = lines.len();
+    for (index, line) in lines.iter_mut().enumerate() {
+        line.advance = if layout.line < 0.0 {
+            -layout.line * line.size
+        } else if layout.line > 0.0 {
+            layout.line
+        } else {
+            line.size * 1.2
+        };
+        line.before = if index == 0 { layout.before } else { 0.0 };
+        line.after = if index + 1 == count {
+            layout.after
+        } else {
+            0.0
+        };
+    }
 }
 
 fn line_from(characters: &[(char, u32)], paragraph: u32, size: &dyn Fn(u32) -> f64) -> Line {
@@ -185,32 +293,46 @@ fn line_from(characters: &[(char, u32)], paragraph: u32, size: &dyn Fn(u32) -> f
         runs,
         paragraph,
         size: if largest > 0.0 { largest } else { size(0) },
+        left: 0.0,
+        right: 0.0,
+        before: 0.0,
+        advance: 0.0,
+        after: 0.0,
+        bullet: None,
     }
 }
 
 /// Baselines of `lines` in a text block whose content starts at `top` and
-/// stacks downward (y points up), each line 1.2 times its font size high.
+/// stacks downward (y points up), each line its spacing high.
 /// `ascent` places a line's baseline below its top, as a share of its size.
 pub(super) fn baselines(lines: &[Line], top: f64, ascent: f64) -> Vec<f64> {
     let mut y = top;
     lines
         .iter()
         .map(|line| {
+            y -= line.before;
             let baseline = y - ascent * line.size;
-            y -= line.size * 1.2;
+            y -= line.advance + line.after;
             baseline
         })
         .collect()
 }
 
-/// The height of `lines` stacked, each 1.2 times its font size.
+/// The height of `lines` stacked with their spacing.
 pub(super) fn block_height(lines: &[Line]) -> f64 {
-    lines.iter().map(|line| line.size * 1.2).sum()
+    lines
+        .iter()
+        .map(|line| line.before + line.advance + line.after)
+        .sum()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Paragraph, TextMark, baselines, paragraphs, wrap};
+    use super::{Paragraph, ParagraphFormat, TextMark, baselines, paragraphs, wrap};
+
+    fn single(_: u32) -> ParagraphFormat {
+        ParagraphFormat::default()
+    }
 
     #[test]
     fn marks_split_runs_and_paragraphs() {
@@ -226,7 +348,12 @@ mod tests {
         assert_eq!(split[1].row, 2);
         assert_eq!(split[0].characters[0], ('B', 1));
         assert_eq!(split[0].characters[4], (' ', 0));
-        let lines = wrap(&split, 100.0, &|row| if row == 1 { 0.25 } else { 0.125 });
+        let lines = wrap(
+            &split,
+            100.0,
+            &|row| if row == 1 { 0.25 } else { 0.125 },
+            &single,
+        );
         assert_eq!(
             lines[0].runs,
             [("Bold".to_owned(), 1), (" and plain".to_owned(), 0)]
@@ -246,13 +373,71 @@ mod tests {
                 .chars()
                 .map(|character| (character, 0))
                 .collect(),
+            bullet: None,
         }];
-        let lines = wrap(&split, 0.3, &|_| 0.1);
+        let lines = wrap(&split, 0.3, &|_| 0.1, &single);
         assert!(lines.len() > 1);
         let joined: String = lines
             .iter()
             .flat_map(|line| line.runs.iter().map(|(text, _)| text.as_str()))
             .collect();
         assert_eq!(joined, "abcdefghij");
+    }
+
+    #[test]
+    fn indents_narrow_lines_and_spacing_stacks_paragraphs() {
+        let split = paragraphs("aaa aaa aaa aaa\nb", &[(16, TextMark::Paragraph(1))]);
+        let format = |row: u32| {
+            if row == 0 {
+                ParagraphFormat {
+                    first: -0.1,
+                    left: 0.3,
+                    right: 0.2,
+                    line: -2.0,
+                    before: 0.05,
+                    after: 0.25,
+                }
+            } else {
+                ParagraphFormat {
+                    line: 0.4,
+                    ..ParagraphFormat::default()
+                }
+            }
+        };
+        // Each "aaa" is about 0.17 wide at size 0.1: two fit in 1.0 less
+        // the indents only on the first line, where IndFirst gives room back.
+        let lines = wrap(&split, 1.0, &|_| 0.1, &format);
+        assert!(lines.len() >= 3, "{lines:?}");
+        assert!((lines[0].left - 0.2).abs() < 1e-12);
+        assert!((lines[1].left - 0.3).abs() < 1e-12);
+        assert_eq!(lines[0].right, 0.2);
+        assert!((lines[0].advance - 0.2).abs() < 1e-12);
+        let last = lines.len() - 1;
+        assert_eq!(lines[last].advance, 0.4);
+        assert_eq!(lines[0].before, 0.05);
+        assert_eq!(lines[1].before, 0.0);
+        assert_eq!(lines[last - 1].after, 0.25);
+        let ys = baselines(&lines, 0.0, 1.0);
+        assert!((ys[0] + 0.05 + 0.1).abs() < 1e-12);
+        assert!((ys[1] - ys[0] + 0.2).abs() < 1e-12);
+        let gap = ys[last - 1] - ys[last];
+        assert!((gap - (0.2 + 0.25 + 0.1 - 0.1)).abs() < 1e-12, "{gap}");
+
+        // A bullet that fits in a hanging indent stands apart; one that
+        // does not starts the text.
+        let mut split = paragraphs("item", &[]);
+        split[0].bullet = Some("\u{2022}".into());
+        let hanging = |_: u32| ParagraphFormat {
+            first: -0.25,
+            left: 0.25,
+            ..ParagraphFormat::default()
+        };
+        let lines = wrap(&split, 2.0, &|_| 0.1, &hanging);
+        assert_eq!(lines[0].bullet, Some(("\u{2022}".into(), 0, 0.0)));
+        assert_eq!(lines[0].left, 0.25);
+        assert_eq!(lines[0].runs, [("item".to_owned(), 0)]);
+        let lines = wrap(&split, 2.0, &|_| 0.1, &single);
+        assert_eq!(lines[0].bullet, None);
+        assert_eq!(lines[0].runs, [("\u{2022} item".to_owned(), 0)]);
     }
 }
