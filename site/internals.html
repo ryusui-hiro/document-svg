@@ -109,10 +109,10 @@ cargo run --bin docsvg -- reverse /tmp/out/page-0001.svg --output /tmp/page.png<
 python3 scripts/make_samples.py
 python3 scripts/build-site.py
 python3 -m http.server 4173 --directory site</code></pre></div>
-<p>If you changed the SVG writer, compare its output with a build of <code>main</code>: sizes, gzip sizes, time and rendered pixels for every sample and two large generated files. Pages that are meant to look the same should show no differing pixels.</p>
+<p>If you changed the SVG writer, compare its output with a build of <code>main</code>: sizes, gzip sizes, time and rendered pixels for every sample and four generated files (a 200-page PDF, a 10,000-row workbook, a 1,500-shape draw.io page and a draw.io page that repeats five icons 300 times). <code>--pixel-diff</code> renders both sides with resvg and <code>--rsvg-convert</code> also with librsvg, which needs Pillow. Pages that are meant to look the same should show no differing pixels in either; the script exits with 1 when more than 0.1 % of an input&#x27;s rendered pixels differ.</p>
 <div class="code-block"><span class="lang-tag">bash</span><pre><code>cargo build --release --example svg_pixel_diff
 python3 scripts/benchmark-svg-output.py --before ../main/target/release/docsvg --after target/release/docsvg \
-    --pixel-diff target/release/examples/svg_pixel_diff --markdown</code></pre></div>
+    --pixel-diff target/release/examples/svg_pixel_diff --rsvg-convert &quot;$(command -v rsvg-convert)&quot; --markdown</code></pre></div>
 <div class="callout">After <code>cargo package</code>, delete <code>target/package</code> and run <code>cargo clean -p document-svg</code> before the next <code>cargo test</code>, or the tests run against a stale build.</div>
 <h2 id="bindings">Bindings</h2>
 <p>The bindings contain no parsing. A change to options or reports usually needs four edits: <code>ConvertOptions</code> in Rust, the option mapping in <code>bindings/python/src/lib.rs</code> and <code>bindings/node/src/lib.rs</code>, the Node.js type definitions in <code>bindings/node/index.d.ts</code> and the Python wrapper in <code>bindings/python/python/document_svg/__init__.py</code>, and the <a href="reference.html">developer reference</a>, which is generated from <code>content.json</code> by <code>scripts/build-site.py</code>.</p>

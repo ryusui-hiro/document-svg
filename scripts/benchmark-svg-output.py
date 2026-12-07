@@ -7,12 +7,16 @@ Usage:
 
 Every file in samples/source is converted the way scripts/make_samples.py
 converts it, plus three generated inputs: a 200-page text PDF, a 10,000-row
-workbook and a draw.io page of 1,500 styled shapes joined by connectors. For each input the script reports the bytes of the page SVGs, the
-same pages gzip-compressed at level 9, the fastest of --repeats wall times, and,
-when --pixel-diff is given, how far the rendered pages differ: the largest
-difference in any colour channel and the share of pixels that differ by more
-than --tolerance levels (default 8). A writer change that is meant to look the same has to keep both
-at zero. Nothing is downloaded; generated inputs live in a temporary directory.
+workbook, a draw.io page of 1,500 styled shapes joined by connectors and a
+draw.io page that repeats five embedded icons 300 times. For each input the
+script reports the bytes of the page SVGs, the same pages gzip-compressed at
+level 9, the fastest of --repeats wall times, and how far the rendered pages
+differ: --pixel-diff renders with resvg (the svg_pixel_diff example),
+--rsvg-convert with librsvg (needs Pillow). Each reports the largest difference
+in any colour channel and the share of pixels that differ by more than
+--tolerance levels (default 8). A writer change that is meant to look the same
+has to keep both at zero. Nothing is downloaded; generated inputs live in a
+temporary directory.
 """
 import argparse
 import gzip
@@ -23,6 +27,7 @@ import sys
 import tempfile
 import time
 import zipfile
+import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / 'samples' / 'source'
@@ -132,6 +137,42 @@ def dense_drawio(path, columns=30, rows=50):
         f'</diagram></mxfile>', encoding='utf-8')
 
 
+def png(width, height, pixel):
+    """A small RGB PNG, written without an imaging library."""
+    def chunk(kind, data):
+        body = kind + data
+        return len(data).to_bytes(4, 'big') + body + zlib.crc32(body).to_bytes(4, 'big')
+    rows = b''.join(b'\x00' + b''.join(bytes(pixel(x, y)) for x in range(width)) for y in range(height))
+    header = width.to_bytes(4, 'big') + height.to_bytes(4, 'big') + bytes([8, 2, 0, 0, 0])
+    return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', header) + chunk(b'IDAT', zlib.compress(rows, 9))
+            + chunk(b'IEND', b''))
+
+
+def icon_drawio(path, columns=20, rows=15, kinds=5):
+    """One draw.io page that repeats a few embedded icons, as architecture diagrams do."""
+    import base64
+    icons = []
+    for kind in range(kinds):
+        data = png(48, 48, lambda x, y, k=kind: ((x * 5 + k * 40) % 256, (y * 5 + k * 70) % 256,
+                                                   ((x ^ y) * 3 + k * 25) % 256))
+        icons.append(base64.b64encode(data).decode('ascii'))
+    cells = ['<mxCell id="0"/>', '<mxCell id="1" parent="0"/>']
+    for row in range(rows):
+        for column in range(columns):
+            index = row * columns + column
+            cells.append(
+                f'<mxCell id="i{index}" value="Icon {index}" style="shape=image;verticalLabelPosition=bottom;'
+                f'verticalAlign=top;imageAspect=0;image=data:image/png,{icons[index % kinds]};" '
+                f'vertex="1" parent="1"><mxGeometry x="{40 + column * 100}" y="{40 + row * 100}" '
+                f'width="48" height="48" as="geometry"/></mxCell>')
+    width, height = 80 + columns * 100, 80 + rows * 100
+    path.write_text(
+        f'<mxfile host="document-svg" version="1.0"><diagram id="icons" name="Icons">'
+        f'<mxGraphModel dx="{width}" dy="{height}" grid="1" gridSize="10" pageWidth="{width}" '
+        f'pageHeight="{height}" background="#FFFFFF"><root>{"".join(cells)}</root></mxGraphModel>'
+        f'</diagram></mxfile>', encoding='utf-8')
+
+
 def inputs(generated):
     """(label, path, extra arguments) for every input, as make_samples.py runs them."""
     result = []
@@ -146,9 +187,12 @@ def inputs(generated):
     large_pdf(pdf)
     large_xlsx(xlsx)
     dense_drawio(drawio)
+    icons = generated / 'icons.drawio'
+    icon_drawio(icons)
     result.append(('generated 200-page PDF', pdf, []))
     result.append(('generated 10,000-row XLSX', xlsx, []))
     result.append(('generated 1,500-shape draw.io', drawio, []))
+    result.append(('generated 300-icon draw.io', icons, []))
     return result
 
 
@@ -191,11 +235,47 @@ def pixel_difference(tool, before_pages, after_pages, tolerance):
     return {'max': worst, 'share': differing / pixels if pixels else 0.0}
 
 
+def rsvg_difference(tool, before_pages, after_pages, tolerance, directory):
+    """Render both sides with librsvg's rsvg-convert and compare them with Pillow."""
+    try:
+        from PIL import Image, ImageChops
+    except ImportError:
+        return {'error': '--rsvg-convert needs Pillow (pip install pillow)'}
+    if len(before_pages) != len(after_pages):
+        return {'error': f'{len(before_pages)} pages before, {len(after_pages)} after'}
+    directory.mkdir(parents=True, exist_ok=True)
+    worst, differing, pixels = 0, 0, 0
+    for index, (before, after) in enumerate(zip(before_pages, after_pages)):
+        rendered = []
+        for side, page in (('before', before), ('after', after)):
+            target = directory / f'{index}-{side}.png'
+            result = subprocess.run([str(tool), '--background-color', 'white', '-o', str(target), str(page)],
+                                    capture_output=True, text=True)
+            if result.returncode != 0:
+                return {'error': f'rsvg-convert failed on {page.name}: {result.stderr.strip()}'}
+            rendered.append(Image.open(target).convert('RGBA'))
+        if rendered[0].size != rendered[1].size:
+            return {'error': f'{before.name}: {rendered[0].size} before, {rendered[1].size} after'}
+        difference = ImageChops.difference(*rendered)
+        worst = max(worst, max(high for _, high in difference.getextrema()))
+        over = [band.point(lambda value: 255 if value > tolerance else 0) for band in difference.split()]
+        mask = over[0]
+        for band in over[1:]:
+            mask = ImageChops.lighter(mask, band)
+        differing += mask.histogram()[255]
+        pixels += rendered[0].size[0] * rendered[0].size[1]
+        for image in rendered:
+            image.close()
+    return {'max': worst, 'share': differing / pixels if pixels else 0.0}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--before', type=Path, required=True)
     parser.add_argument('--after', type=Path, required=True)
     parser.add_argument('--pixel-diff', type=Path, help='path to the svg_pixel_diff example binary')
+    parser.add_argument('--rsvg-convert', type=Path,
+                        help='also render with librsvg: path to rsvg-convert (needs Pillow)')
     parser.add_argument('--repeats', type=int, default=3)
     parser.add_argument('--markdown', action='store_true', help='print a Markdown table')
     parser.add_argument('--json', type=Path, help='also write the results to this file')
@@ -217,12 +297,14 @@ def main():
             after = convert(arguments.after, source, extra, temporary / f'{index}-after', arguments.repeats)
             pixels = (pixel_difference(arguments.pixel_diff, before['pages'], after['pages'], arguments.tolerance)
                       if arguments.pixel_diff else None)
+            rsvg = (rsvg_difference(arguments.rsvg_convert, before['pages'], after['pages'], arguments.tolerance,
+                                    temporary / f'{index}-rsvg') if arguments.rsvg_convert else None)
             rows.append({
                 'input': label, 'pages': len(after['pages']),
                 'bytes_before': before['bytes'], 'bytes_after': after['bytes'],
                 'gzip_before': before['gzip'], 'gzip_after': after['gzip'],
                 'seconds_before': before['seconds'], 'seconds_after': after['seconds'],
-                'pixels': pixels,
+                'pixels': pixels, 'rsvg': rsvg,
             })
             print(f'{label}: {before["bytes"]} -> {after["bytes"]} bytes', file=sys.stderr)
 
@@ -242,29 +324,32 @@ def main():
     total = {key: sum(row[key] for row in rows)
              for key in ('bytes_before', 'bytes_after', 'gzip_before', 'gzip_after', 'seconds_before', 'seconds_after')}
     if arguments.markdown:
-        print('| Input | Pages | Bytes before → after | Gzip before → after | Time before → after | Pixel difference |')
-        print('|---|---:|---:|---:|---:|---|')
+        print('| Input | Pages | Bytes before → after | Gzip before → after | Time before → after '
+              '| resvg difference | rsvg difference |')
+        print('|---|---:|---:|---:|---:|---|---|')
         for row in rows:
             print(f'| {row["input"]} | {row["pages"]} '
                   f'| {row["bytes_before"]:,} → {row["bytes_after"]:,} ({change(row["bytes_before"], row["bytes_after"])}) '
                   f'| {row["gzip_before"]:,} → {row["gzip_after"]:,} ({change(row["gzip_before"], row["gzip_after"])}) '
                   f'| {row["seconds_before"] * 1000:.0f} → {row["seconds_after"] * 1000:.0f} ms '
-                  f'| {pixel_cell(row["pixels"])} |')
+                  f'| {pixel_cell(row["pixels"])} | {pixel_cell(row["rsvg"])} |')
         print(f'| **Total** | {sum(row["pages"] for row in rows)} '
               f'| {total["bytes_before"]:,} → {total["bytes_after"]:,} ({change(total["bytes_before"], total["bytes_after"])}) '
               f'| {total["gzip_before"]:,} → {total["gzip_after"]:,} ({change(total["gzip_before"], total["gzip_after"])}) '
-              f'| {total["seconds_before"] * 1000:.0f} → {total["seconds_after"] * 1000:.0f} ms | |')
+              f'| {total["seconds_before"] * 1000:.0f} → {total["seconds_after"] * 1000:.0f} ms | | |')
     else:
         for row in rows:
             print(f'{row["input"]:<28} {row["bytes_before"]:>10} {row["bytes_after"]:>10} '
                   f'{change(row["bytes_before"], row["bytes_after"]):>7} gzip {row["gzip_before"]:>9} '
                   f'{row["gzip_after"]:>9} {change(row["gzip_before"], row["gzip_after"]):>7} '
-                  f'{row["seconds_before"] * 1000:7.0f}ms {row["seconds_after"] * 1000:7.0f}ms  {pixel_cell(row["pixels"])}')
+                  f'{row["seconds_before"] * 1000:7.0f}ms {row["seconds_after"] * 1000:7.0f}ms  {pixel_cell(row["pixels"])}  rsvg {pixel_cell(row["rsvg"])}')
         print(f'{"TOTAL":<28} {total["bytes_before"]:>10} {total["bytes_after"]:>10} '
               f'{change(total["bytes_before"], total["bytes_after"]):>7} gzip {total["gzip_before"]:>9} '
               f'{total["gzip_after"]:>9} {change(total["gzip_before"], total["gzip_after"]):>7}')
     failed = [row['input'] for row in rows
-              if row['pixels'] and ('error' in row['pixels'] or row['pixels']['share'] > 0.001)]
+              for check in (row['pixels'], row['rsvg'])
+              if check and ('error' in check or check['share'] > 0.001)]
+    failed = list(dict.fromkeys(failed))
     if failed:
         print(f'pixel gate failed: {", ".join(failed)}', file=sys.stderr)
         return 1

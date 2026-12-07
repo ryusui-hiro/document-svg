@@ -2002,7 +2002,8 @@ fn converts_minimal_pdf() {
     // One position per character, on the run itself.
     assert!(svg.contains(" x=\"0 "), "{svg}");
     assert!(svg.contains(">Hello PDF</tspan>"), "{svg}");
-    assert!(svg.contains("xml:space=\"preserve\""));
+    // A single space between words reads the same without `xml:space`.
+    assert!(!svg.contains("xml:space"), "{svg}");
 }
 
 #[test]
@@ -16935,7 +16936,9 @@ fn converts_eml_cid_inline_png_as_a_safe_html_image() {
     assert!(svg.contains("Before image."));
     assert!(svg.contains("brand logo"));
     assert!(svg.contains("location logo"));
-    assert_eq!(svg.matches("data:image/png;base64,").count(), 2);
+    // The page shows the picture twice; its data is written once.
+    assert_eq!(svg.matches("data:image/png;base64,").count(), 1);
+    assert_eq!(svg.matches("href=\"#docsvg-image-1\"").count(), 2);
     assert!(!svg.contains("example.invalid"));
     assert!(!svg.contains("must not render"));
 }
@@ -17058,7 +17061,9 @@ fn converts_mhtml_html_part_without_fetching_referenced_resources() {
     assert!(svg.contains("Saved page"));
     assert!(svg.contains("Archived heading"));
     assert!(svg.contains("Archived web content."));
-    assert_eq!(svg.matches("data:image/png;base64,").count(), 2);
+    // The page shows the picture twice; its data is written once.
+    assert_eq!(svg.matches("data:image/png;base64,").count(), 1);
+    assert_eq!(svg.matches("href=\"#docsvg-image-1\"").count(), 2);
     assert!(svg.contains("location logo"));
     assert!(svg.contains("case mismatch"));
     assert!(!svg.contains("must not render"));

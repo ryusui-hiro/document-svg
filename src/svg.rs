@@ -68,6 +68,13 @@ pub fn write_page<W: Write>(page: &Page, mut output: W, options: SvgOptions) -> 
         .iter()
         .map(|clip| (clip.id.clone(), clip.parent_id.clone()))
         .collect::<HashMap<_, _>>();
+    let shared_images = shared_images(page);
+    let text_defaults = text_defaults(page, options.precision);
+    let context = PageContext {
+        clip_parents: &clip_parents,
+        images: &shared_images,
+        text: &text_defaults,
+    };
     writeln!(output, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>")?;
     // draw.io stores a diagram's own source in a `content` attribute on the
     // root and reads it back when the SVG is opened as a diagram. Every SVG
@@ -80,13 +87,14 @@ pub fn write_page<W: Write>(page: &Page, mut output: W, options: SvgOptions) -> 
         .unwrap_or_default();
     writeln!(
         output,
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}pt\" height=\"{}pt\" viewBox=\"0 0 {} {}\" data-source-format=\"{}\" data-source-page=\"{}\"{embedded_source}>",
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}pt\" height=\"{}pt\" viewBox=\"0 0 {} {}\" data-source-format=\"{}\" data-source-page=\"{}\"{}{embedded_source}>",
         number(page.width, options.precision),
         number(page.height, options.precision),
         number(page.width, options.precision),
         number(page.height, options.precision),
         escape_attr(&page.source_format),
-        page.number
+        page.number,
+        text_defaults.root_attributes(),
     )?;
     if !page.title.is_empty() {
         writeln!(output, "  <title>{}</title>", escape_text(&page.title))?;
@@ -114,12 +122,14 @@ pub fn write_page<W: Write>(page: &Page, mut output: W, options: SvgOptions) -> 
     )?;
     let mut gradient_use_index = 0usize;
     if !page.clips.is_empty()
+        || !shared_images.is_empty()
         || !page.masks.is_empty()
         || !page.patterns.is_empty()
         || has_gradients(&page.nodes)
         || has_drawingml_effects(&page.nodes)
     {
         writeln!(output, "  <defs>")?;
+        write_shared_images(&mut output, &shared_images, options.precision)?;
         let mut shadow_ids = HashSet::new();
         write_drawingml_effect_definitions(
             &mut output,
@@ -147,7 +157,7 @@ pub fn write_page<W: Write>(page: &Page, mut output: W, options: SvgOptions) -> 
                 pattern,
                 &mut gradient_use_index,
                 options.precision,
-                &clip_parents,
+                &context,
             )?;
         }
         for mask in &page.masks {
@@ -196,7 +206,7 @@ pub fn write_page<W: Write>(page: &Page, mut output: W, options: SvgOptions) -> 
                     &mut gradient_use_index,
                     options.precision,
                     1.0,
-                    &clip_parents,
+                    &context,
                 )?;
             }
             if !mask.transfer_values.is_empty() {
@@ -215,7 +225,7 @@ pub fn write_page<W: Write>(page: &Page, mut output: W, options: SvgOptions) -> 
             &mut gradient_index,
             options.precision,
             1.0,
-            &clip_parents,
+            &context,
         )?;
     }
     writeln!(output, "</svg>")?;
@@ -266,7 +276,7 @@ fn write_tiling_pattern<W: Write>(
     pattern: &TilingPatternDefinition,
     gradient_index: &mut usize,
     precision: usize,
-    clip_parents: &HashMap<String, Option<String>>,
+    context: &PageContext<'_>,
 ) -> Result<()> {
     write!(
         output,
@@ -283,15 +293,7 @@ fn write_tiling_pattern<W: Write>(
     writeln!(output, ">")?;
     let scale = compact::matrix_scale(pattern.transform);
     for node in &pattern.nodes {
-        write_node(
-            output,
-            node,
-            3,
-            gradient_index,
-            precision,
-            scale,
-            clip_parents,
-        )?;
+        write_node(output, node, 3, gradient_index, precision, scale, context)?;
     }
     writeln!(output, "    </pattern>")?;
     Ok(())
@@ -777,7 +779,7 @@ fn write_node<W: Write>(
     gradient_index: &mut usize,
     precision: usize,
     scale: f64,
-    clip_parents: &HashMap<String, Option<String>>,
+    context: &PageContext<'_>,
 ) -> Result<()> {
     let meta = match node {
         Node::Path { meta, .. }
@@ -794,7 +796,7 @@ fn write_node<W: Write>(
         | Node::Image { clip_id, .. }
         | Node::Group { clip_id, .. } => clip_id.as_deref(),
     };
-    let mut parent_clips = parent_clip_chain(node_clip_id, clip_parents);
+    let mut parent_clips = parent_clip_chain(node_clip_id, context.clip_parents);
     // The innermost clip goes on the element itself when that means the same:
     // with no transform of its own the element's user space is the wrapper's,
     // and with no mask or blend wrapper nothing sits between them. One cell of
@@ -910,12 +912,21 @@ fn write_node<W: Write>(
             let glyph_precision =
                 compact::local_precision(precision, scale * compact::matrix_scale(*transform));
             for run in runs {
-                write!(
-                    output,
-                    "<tspan xml:space=\"preserve\" font-family=\"{}\" font-size=\"{}\"",
-                    escape_attr(&run.font_family),
-                    number(run.font_size, precision),
-                )?;
+                let positioned = !run.glyph_x_offsets.is_empty()
+                    && run.text.chars().count() == run.glyph_x_offsets.len()
+                    && run.glyph_x_offsets.iter().all(|value| value.is_finite());
+                let one_list = positioned && positions_fit_one_list(&run.text);
+                write!(output, "<tspan")?;
+                if needs_preserved_space(&run.text, positioned && !one_list) {
+                    write!(output, " xml:space=\"preserve\"")?;
+                }
+                if context.text.font_family != Some(run.font_family.as_str()) {
+                    write!(output, " font-family=\"{}\"", escape_attr(&run.font_family))?;
+                }
+                let font_size = number(run.font_size, precision);
+                if context.text.font_size.as_deref() != Some(font_size.as_str()) {
+                    write!(output, " font-size=\"{font_size}\"")?;
+                }
                 if run.bold {
                     write!(output, " font-weight=\"700\"")?;
                 }
@@ -940,10 +951,7 @@ fn write_node<W: Write>(
                     )?;
                 }
                 write_paint_attributes(output, &run.fill, gradient_index, precision, "fill")?;
-                let positioned = !run.glyph_x_offsets.is_empty()
-                    && run.text.chars().count() == run.glyph_x_offsets.len()
-                    && run.glyph_x_offsets.iter().all(|value| value.is_finite());
-                if positioned && positions_fit_one_list(&run.text) {
+                if one_list {
                     // One `x` per character on the run itself places every
                     // glyph exactly where a `<tspan>` per character did, in a
                     // fraction of the bytes, and keeps the run one piece of
@@ -996,20 +1004,35 @@ fn write_node<W: Write>(
             // pre-2019 renderers doubled the largest part of every page: on
             // image-heavy decks the duplicate was 40-48% of the output.
             write_indent(output, content_depth)?;
-            write!(
-                output,
-                "<image id=\"{}\" href=\"{}\"",
-                escape_attr(id),
-                escape_attr(href),
-            )?;
+            // A picture that appears more than once on the page is written
+            // once in `<defs>`; each copy is a `<use>` that keeps its own id,
+            // position, transform, opacity and data attributes. `x`/`y` on
+            // `<use>` translate after `transform`, as they do on `<image>`.
+            let shared = context.images.id_for(href, *width, *height);
+            if let Some(shared) = shared {
+                write!(
+                    output,
+                    "<use id=\"{}\" href=\"#docsvg-image-{shared}\"",
+                    escape_attr(id)
+                )?;
+            } else {
+                write!(
+                    output,
+                    "<image id=\"{}\" href=\"{}\"",
+                    escape_attr(id),
+                    escape_attr(href),
+                )?;
+            }
             write_unless_default(output, "x", &number(*x, precision), "0")?;
             write_unless_default(output, "y", &number(*y, precision), "0")?;
-            write!(
-                output,
-                " width=\"{}\" height=\"{}\"",
-                number(*width, precision),
-                number(*height, precision),
-            )?;
+            if shared.is_none() {
+                write!(
+                    output,
+                    " width=\"{}\" height=\"{}\"",
+                    number(*width, precision),
+                    number(*height, precision),
+                )?;
+            }
             write_transform(output, *transform, precision)?;
             write_unless_default(
                 output,
@@ -1017,7 +1040,9 @@ fn write_node<W: Write>(
                 &number(opacity.clamp(0.0, 1.0), precision),
                 "1",
             )?;
-            write!(output, " preserveAspectRatio=\"none\"")?;
+            if shared.is_none() {
+                write!(output, " preserveAspectRatio=\"none\"")?;
+            }
             write_common_attributes(output, own_clip, meta, id)?;
             writeln!(output, "/>")?;
         }
@@ -1049,7 +1074,7 @@ fn write_node<W: Write>(
                     gradient_index,
                     precision,
                     child_scale,
-                    clip_parents,
+                    context,
                 )?;
             }
             write_indent(output, content_depth)?;
@@ -1112,6 +1137,196 @@ fn positions_fit_one_list(text: &str) -> bool {
             || (0xFE20..=0xFE2F).contains(&code)
             || (0xFE70..=0xFEFF).contains(&code))
     })
+}
+
+/// What every node on a page may need to look up while it is written.
+struct PageContext<'a> {
+    clip_parents: &'a HashMap<String, Option<String>>,
+    images: &'a SharedImages<'a>,
+    text: &'a TextDefaults<'a>,
+}
+
+/// The font family and size most runs on a page use, written once on the
+/// root `<svg>` and inherited by every run that uses them. A worksheet
+/// repeated a 73-byte font list on each of its cells.
+#[derive(Default)]
+struct TextDefaults<'a> {
+    font_family: Option<&'a str>,
+    font_size: Option<String>,
+}
+
+impl TextDefaults<'_> {
+    fn root_attributes(&self) -> String {
+        let mut attributes = String::new();
+        if let Some(family) = self.font_family {
+            attributes.push_str(&format!(" font-family=\"{}\"", escape_attr(family)));
+        }
+        if let Some(size) = &self.font_size {
+            attributes.push_str(&format!(" font-size=\"{size}\""));
+        }
+        attributes
+    }
+}
+
+fn text_defaults(page: &Page, precision: usize) -> TextDefaults<'_> {
+    fn visit<'a>(
+        nodes: &'a [Node],
+        precision: usize,
+        families: &mut Vec<(&'a str, usize)>,
+        sizes: &mut Vec<(String, usize)>,
+        runs: &mut usize,
+    ) {
+        for node in nodes {
+            match node {
+                Node::Text { runs: text, .. } => {
+                    for run in text {
+                        *runs += 1;
+                        tally(families, run.font_family.as_str());
+                        tally(sizes, number(run.font_size, precision));
+                    }
+                }
+                Node::Group { nodes, .. } => visit(nodes, precision, families, sizes, runs),
+                _ => {}
+            }
+        }
+    }
+    fn tally<T: PartialEq>(counts: &mut Vec<(T, usize)>, value: T) {
+        match counts.iter_mut().find(|(seen, _)| *seen == value) {
+            Some((_, count)) => *count += 1,
+            None => counts.push((value, 1)),
+        }
+    }
+    /// The most common value, the first seen among equals, if writing it once
+    /// is shorter than writing it on every run that uses it.
+    fn most_common<T>(counts: Vec<(T, usize)>) -> Option<T> {
+        let mut best: Option<(T, usize)> = None;
+        for (value, count) in counts {
+            if best.as_ref().is_none_or(|(_, most)| count > *most) {
+                best = Some((value, count));
+            }
+        }
+        best.filter(|(_, count)| *count >= 2)
+            .map(|(value, _)| value)
+    }
+    let mut families = Vec::new();
+    let mut sizes = Vec::new();
+    let mut runs = 0;
+    visit(&page.nodes, precision, &mut families, &mut sizes, &mut runs);
+    for mask in &page.masks {
+        visit(&mask.nodes, precision, &mut families, &mut sizes, &mut runs);
+    }
+    for pattern in &page.patterns {
+        visit(
+            &pattern.nodes,
+            precision,
+            &mut families,
+            &mut sizes,
+            &mut runs,
+        );
+    }
+    // A run with no family would inherit the page's instead of the viewer's
+    // own default, so then every run keeps its own.
+    let family_everywhere = families.iter().all(|(family, _)| !family.is_empty());
+    TextDefaults {
+        font_family: most_common(families).filter(|_| family_everywhere),
+        font_size: most_common(sizes),
+    }
+}
+
+/// Pictures that appear at least twice on a page with the same source and
+/// size, each written once in `<defs>`.
+#[derive(Default)]
+struct SharedImages<'a> {
+    ids: HashMap<ImageKey<'a>, usize>,
+    /// In order of first appearance, so the output is deterministic.
+    order: Vec<ImageKey<'a>>,
+}
+
+/// `(href, width, height)`, the sizes by their bits: two copies share a
+/// definition only when they are drawn at exactly the same size.
+type ImageKey<'a> = (&'a str, u64, u64);
+
+impl SharedImages<'_> {
+    fn is_empty(&self) -> bool {
+        self.order.is_empty()
+    }
+
+    fn id_for(&self, href: &str, width: f64, height: f64) -> Option<usize> {
+        if self.order.is_empty() {
+            return None;
+        }
+        self.ids
+            .get(&(href, width.to_bits(), height.to_bits()))
+            .copied()
+    }
+}
+
+/// A picture shorter than this costs more as a definition plus a reference
+/// than it saves by being written once.
+const SHARED_IMAGE_MIN_HREF: usize = 64;
+
+/// draw.io pages that repeat one icon hundreds of times, and documents that
+/// stamp one logo or bullet picture across a page, otherwise carry the same
+/// data URI once per copy.
+fn shared_images(page: &Page) -> SharedImages<'_> {
+    fn visit<'a>(
+        nodes: &'a [Node],
+        counts: &mut HashMap<ImageKey<'a>, usize>,
+        order: &mut Vec<ImageKey<'a>>,
+    ) {
+        for node in nodes {
+            match node {
+                Node::Image {
+                    href,
+                    width,
+                    height,
+                    ..
+                } if href.len() >= SHARED_IMAGE_MIN_HREF => {
+                    let key = (href.as_str(), width.to_bits(), height.to_bits());
+                    let count = counts.entry(key).or_default();
+                    *count += 1;
+                    if *count == 2 {
+                        order.push(key);
+                    }
+                }
+                Node::Group { nodes, .. } => visit(nodes, counts, order),
+                _ => {}
+            }
+        }
+    }
+    let mut counts = HashMap::new();
+    let mut order = Vec::new();
+    visit(&page.nodes, &mut counts, &mut order);
+    for mask in &page.masks {
+        visit(&mask.nodes, &mut counts, &mut order);
+    }
+    for pattern in &page.patterns {
+        visit(&pattern.nodes, &mut counts, &mut order);
+    }
+    let ids = order
+        .iter()
+        .enumerate()
+        .map(|(index, key)| (*key, index + 1))
+        .collect();
+    SharedImages { ids, order }
+}
+
+fn write_shared_images<W: Write>(
+    output: &mut W,
+    images: &SharedImages<'_>,
+    precision: usize,
+) -> Result<()> {
+    for (index, (href, width, height)) in images.order.iter().enumerate() {
+        writeln!(
+            output,
+            "    <image id=\"docsvg-image-{}\" href=\"{}\" width=\"{}\" height=\"{}\" preserveAspectRatio=\"none\"/>",
+            index + 1,
+            escape_attr(href),
+            number(f64::from_bits(*width), precision),
+            number(f64::from_bits(*height), precision),
+        )?;
+    }
+    Ok(())
 }
 
 fn parent_clip_chain(
@@ -1236,6 +1451,22 @@ fn write_stroke_attributes<W: Write>(
         )?;
     }
     Ok(())
+}
+
+/// Whether a run's text reads differently without `xml:space="preserve"`.
+/// By default a tab or line break becomes a space, spaces next to each other
+/// collapse to one and the text's leading and trailing spaces go. A run with
+/// none of those, and with single spaces only between other characters,
+/// reads the same either way. A run written one `<tspan>` per character keeps
+/// it whenever it has any space, which would otherwise be a span of its own.
+fn needs_preserved_space(text: &str, per_character: bool) -> bool {
+    if per_character {
+        return text.chars().any(char::is_whitespace);
+    }
+    text.starts_with(' ')
+        || text.ends_with(' ')
+        || text.contains("  ")
+        || text.contains(['\t', '\n', '\r'])
 }
 
 fn write_paint_attributes<W: Write>(
@@ -1875,6 +2106,161 @@ mod tests {
                 assert!(svg.contains("</svg>"));
             }
         }
+    }
+
+    #[test]
+    fn a_picture_repeated_on_a_page_is_defined_once_and_used() {
+        let icon = format!("data:image/png;base64,{}", "iVBORw0KGgo".repeat(10));
+        let other = format!("data:image/png;base64,{}", "R0lGODlh".repeat(10));
+        let image = |id: &str, href: &str, x: f64, width: f64| Node::Image {
+            id: id.into(),
+            href: href.into(),
+            x,
+            y: 5.0,
+            width,
+            height: 48.0,
+            transform: [1.0, 0.0, 0.0, 1.0, 0.0, 10.0],
+            opacity: 0.5,
+            clip_id: None,
+            meta: SourceMeta::default(),
+        };
+        let mut page = Page::new(1, 400.0, 100.0, "test");
+        page.nodes.push(image("a", &icon, 0.0, 48.0));
+        page.nodes.push(Node::Group {
+            id: "g".into(),
+            nodes: vec![image("b", &icon, 60.0, 48.0)],
+            transform: IDENTITY,
+            opacity: 1.0,
+            clip_id: None,
+            meta: SourceMeta::default(),
+        });
+        // Same picture at another size, and a picture that appears once,
+        // keep their own `<image>`.
+        page.nodes.push(image("c", &icon, 120.0, 24.0));
+        page.nodes.push(image("d", &other, 180.0, 48.0));
+        let mut output = Vec::new();
+        write_page(&page, &mut output, SvgOptions::default()).unwrap();
+        let svg = String::from_utf8(output).unwrap();
+
+        assert_eq!(svg.matches(icon.as_str()).count(), 2, "{svg}");
+        assert_eq!(svg.matches(other.as_str()).count(), 1, "{svg}");
+        assert!(svg.contains(&format!(
+            "<defs>\n    <image id=\"docsvg-image-1\" href=\"{icon}\" width=\"48\" height=\"48\" preserveAspectRatio=\"none\"/>"
+        )));
+        assert!(svg.contains(
+            "<use id=\"a\" href=\"#docsvg-image-1\" y=\"5\" transform=\"translate(0 10)\" opacity=\"0.5\""
+        ), "{svg}");
+        assert!(
+            svg.contains("<use id=\"b\" href=\"#docsvg-image-1\" x=\"60\" y=\"5\""),
+            "{svg}"
+        );
+        assert!(svg.contains(&format!("<image id=\"c\" href=\"{icon}\" x=\"120\"")));
+        assert!(svg.contains(&format!("<image id=\"d\" href=\"{other}\" x=\"180\"")));
+
+        // A page without repeats has no extra definitions at all.
+        let mut single = Page::new(1, 100.0, 100.0, "test");
+        single.nodes.push(image("a", &icon, 0.0, 48.0));
+        let mut output = Vec::new();
+        write_page(&single, &mut output, SvgOptions::default()).unwrap();
+        let svg = String::from_utf8(output).unwrap();
+        assert!(!svg.contains("<defs>") && !svg.contains("<use"), "{svg}");
+    }
+
+    #[test]
+    fn the_common_font_is_written_once_and_spaces_are_preserved_only_where_they_matter() {
+        let run = |text: &str, family: &str, size: f64| TextRun {
+            text: text.into(),
+            font_family: family.into(),
+            font_size: size,
+            ..TextRun::default()
+        };
+        let text = |id: &str, runs: Vec<TextRun>| Node::Text {
+            id: id.into(),
+            x: 0.0,
+            y: 10.0,
+            runs,
+            anchor: TextAnchor::Start,
+            transform: IDENTITY,
+            opacity: 1.0,
+            stroke: Stroke::default(),
+            clip_id: None,
+            meta: SourceMeta::default(),
+        };
+        let calibri = "Calibri, 'Yu Gothic', sans-serif";
+        let mut page = Page::new(1, 100.0, 50.0, "test");
+        page.nodes
+            .push(text("a", vec![run("Item 1", calibri, 11.0)]));
+        page.nodes
+            .push(text("b", vec![run("1065.57", calibri, 11.0)]));
+        page.nodes
+            .push(text("c", vec![run("  indented", calibri, 14.0)]));
+        page.nodes
+            .push(text("d", vec![run("Title", "Georgia", 11.0)]));
+        page.nodes.push(text(
+            "e",
+            vec![run("a  b", calibri, 11.0), run("tab\there", calibri, 11.0)],
+        ));
+        let mut output = Vec::new();
+        write_page(&page, &mut output, SvgOptions::default()).unwrap();
+        let svg = String::from_utf8(output).unwrap();
+
+        assert!(
+            svg.contains(
+                " font-family=\"Calibri, &apos;Yu Gothic&apos;, sans-serif\" font-size=\"11\">"
+            ),
+            "{svg}"
+        );
+        assert_eq!(svg.matches("Calibri").count(), 1, "{svg}");
+        assert!(
+            svg.contains("><tspan fill=\"#000000\">Item 1</tspan>"),
+            "{svg}"
+        );
+        assert!(
+            svg.contains("><tspan fill=\"#000000\">1065.57</tspan>"),
+            "{svg}"
+        );
+        assert!(
+            svg.contains(
+                "<tspan xml:space=\"preserve\" font-size=\"14\" fill=\"#000000\">  indented</tspan>"
+            ),
+            "{svg}"
+        );
+        assert!(
+            svg.contains("<tspan font-family=\"Georgia\" fill=\"#000000\">Title</tspan>"),
+            "{svg}"
+        );
+        assert!(
+            svg.contains("<tspan xml:space=\"preserve\" fill=\"#000000\">a  b</tspan>"),
+            "{svg}"
+        );
+        assert!(
+            svg.contains("<tspan xml:space=\"preserve\" fill=\"#000000\">tab\there</tspan>"),
+            "{svg}"
+        );
+
+        // A run with no family of its own would take the page's, so then no
+        // family moves to the root.
+        page.nodes.push(text("f", vec![run("x", "", 11.0)]));
+        let mut output = Vec::new();
+        write_page(&page, &mut output, SvgOptions::default()).unwrap();
+        let svg = String::from_utf8(output).unwrap();
+        assert_eq!(svg.matches("Calibri").count(), 5, "{svg}");
+        assert!(
+            svg.contains("<tspan font-family=\"\" fill=\"#000000\">x</tspan>"),
+            "{svg}"
+        );
+    }
+
+    #[test]
+    fn spaces_need_preserving_only_at_the_ends_in_runs_or_as_control_characters() {
+        for plain in ["", "a", "Item 1", "a b c", "日本 語"] {
+            assert!(!needs_preserved_space(plain, false), "{plain:?}");
+        }
+        for spaced in [" a", "a ", "a  b", "a\tb", "a\nb", "a\rb", " "] {
+            assert!(needs_preserved_space(spaced, false), "{spaced:?}");
+        }
+        assert!(needs_preserved_space("a b", true));
+        assert!(!needs_preserved_space("ab", true));
     }
 
     #[test]

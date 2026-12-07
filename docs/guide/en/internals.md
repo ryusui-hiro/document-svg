@@ -145,12 +145,12 @@ python3 scripts/build-site.py
 python3 -m http.server 4173 --directory site
 ```
 
-If you changed the SVG writer, compare its output with a build of `main`: sizes, gzip sizes, time and rendered pixels for every sample and two large generated files. Pages that are meant to look the same should show no differing pixels.
+If you changed the SVG writer, compare its output with a build of `main`: sizes, gzip sizes, time and rendered pixels for every sample and four generated files (a 200-page PDF, a 10,000-row workbook, a 1,500-shape draw.io page and a draw.io page that repeats five icons 300 times). `--pixel-diff` renders both sides with resvg and `--rsvg-convert` also with librsvg, which needs Pillow. Pages that are meant to look the same should show no differing pixels in either; the script exits with 1 when more than 0.1 % of an input's rendered pixels differ.
 
 ```bash
 cargo build --release --example svg_pixel_diff
 python3 scripts/benchmark-svg-output.py --before ../main/target/release/docsvg --after target/release/docsvg \
-    --pixel-diff target/release/examples/svg_pixel_diff --markdown
+    --pixel-diff target/release/examples/svg_pixel_diff --rsvg-convert "$(command -v rsvg-convert)" --markdown
 ```
 
 > After `cargo package`, delete `target/package` and run `cargo clean -p document-svg` before the next `cargo test`, or the tests run against a stale build.

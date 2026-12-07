@@ -1,6 +1,23 @@
 # Changelog
 
 ## Unreleased
+- Repeated pictures and fonts are written once, and the pages render exactly as before in both resvg and librsvg (`rsvg-convert`): every sample and generated page renders pixel for pixel the same, apart from a 1/255 difference in the STEP sample, whose edges come out in a different order from one run to the next with or without this change. Against the previous step:
+
+  | Input | Pages | Bytes, before → now | Gzip, before → now |
+  |---|---:|---:|---:|
+  | 55 samples | 65 | 2,814,002 → 2,704,838 (-3.9 %) | 688,526 → 687,754 (-0.1 %) |
+  | Generated 200-page PDF | 200 | 10,335,196 → 9,898,996 (-4.2 %) | 620,154 → 614,209 (-1.0 %) |
+  | Generated 10,000-row workbook | 50 | 58,413,462 → 45,718,762 (-21.7 %) | 2,416,264 → 2,275,094 (-5.8 %) |
+  | Generated 1,500-shape draw.io page | 1 | 1,954,639 → 1,761,247 (-9.9 %) | 104,758 → 103,407 (-1.3 %) |
+  | Generated draw.io page with 300 icons | 1 | 2,549,420 → 175,484 (-93.1 %) | 1,787,911 → 39,219 (-97.8 %) |
+  | **All** | 317 | 76,066,719 → 60,259,327 (-20.8 %) | 5,617,613 → 3,719,683 (-33.8 %) |
+
+  Conversion takes the same CPU time as before, within the noise of the machine it was measured on.
+  - A picture that appears more than once on a page with the same source and size is written once in `<defs>` as `<image id="docsvg-image-N">`, and each copy is a `<use>` that keeps its own id, position, transform, opacity, clip and `data-*` attributes. A draw.io page that repeats a few icons, or a page that stamps the same logo, carried the whole data URI once per copy. Pages without repeated pictures are unchanged. Code that looks for `<image>` elements should also follow `<use href="#docsvg-image-N">`.
+  - The font family and size that most text on a page uses are written once on the root `<svg>`, and runs that use them inherit them. A worksheet repeated a 73-byte font list on every cell. When some run on the page has no family of its own, every run keeps its family, so that run does not take the page's.
+  - `xml:space="preserve"` is written only on runs whose text would read differently without it: with a leading or trailing space, two spaces in a row, a tab or a line break, or with a space in a run written one `<tspan>` per character.
+  - Tried and left out: sharing glyph outlines that repeat in a page saves 0.01 % of the samples, because text is written as text; leaving out `fill="#000000"`, the initial value, saves about 1 % but hides the colour from code that reads attributes; merging neighbouring paths of the same style loses their ids. Path data is already written with relative offsets wherever they are shorter, and pages are already written through a 64 KiB buffer.
+  - `scripts/benchmark-svg-output.py` also generates a draw.io page that repeats five icons 300 times, and `--rsvg-convert PATH` renders both sides with librsvg as well as resvg and compares them with Pillow.
 - Smaller SVG pages again, rendering the same to within 1/255 of a channel: a clip is written on the element it clips, and a PDF path's y flip moves into its points. Against `main`, with the compaction above:
 
   | Input | Pages | Bytes, main → now | Gzip, main → now | Time |
