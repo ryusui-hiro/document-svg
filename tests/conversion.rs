@@ -11335,6 +11335,46 @@ fn draws_drawio_flowchart_library_shapes_as_draw_io_stencils() {
     assert!(sheet.contains("fill=\"#FFFFFF\""), "{sheet}");
 }
 
+/// A style's entries apply in order, and a named style such as `swimlane`
+/// sets the shape too, so the later of the two wins. A swimlane's shadow falls
+/// from its title bar and border, not from a lane it leaves unfilled.
+#[test]
+fn applies_drawio_named_styles_in_order_and_shades_only_painted_lanes() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("order.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Order"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="lane" value="customers" style="shape=mxgraph.er.entity;swimlane;startSize=30;shadow=1;fillColor=#FFFDFA;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="100" height="100" as="geometry"/></mxCell>
+<mxCell id="round" style="swimlane;shape=ellipse;" vertex="1" parent="1"><mxGeometry x="200" y="0" width="100" height="60" as="geometry"/></mxCell>
+<mxCell id="kite" style="shape=ellipse;rhombus;" vertex="1" parent="1"><mxGeometry x="400" y="0" width="100" height="60" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let role = |id: &str| {
+        let start = svg.find(&format!("id=\"drawio-{id}\"")).unwrap();
+        let tag = &svg[start..start + svg[start..].find('>').unwrap()];
+        tag.split("data-semantic-role=\"")
+            .nth(1)
+            .and_then(|rest| rest.split('"').next())
+            .unwrap()
+            .to_owned()
+    };
+    assert_eq!(role("lane"), "swimlane");
+    assert_eq!(role("round"), "ellipse");
+    assert_eq!(role("kite"), "rhombus");
+    // The title bar casts a filled shadow; the unfilled lane only its border's.
+    assert!(svg.contains("id=\"drawio-lane-shadow-header\""), "{svg}");
+    let start = svg.find("id=\"drawio-lane-shadow\"").unwrap();
+    let shadow = &svg[start..start + svg[start..].find('>').unwrap()];
+    assert!(shadow.contains("fill=\"none\""), "{shadow}");
+}
+
 /// A diagram can be saved with nothing on it. draw.io stands its own "click
 /// here to edit" placeholder on such a page, but that placeholder is not in the
 /// model, so the page is written blank at the size the model declares and the

@@ -760,6 +760,9 @@ impl Style {
 ///
 /// A style string may name one of these instead of spelling its settings out;
 /// the editor ships them in `styles/default.xml` and applies them the same way.
+/// Some name a shape too, and since a style's entries apply in order,
+/// `shape=mxgraph.er.entity;swimlane` is a swimlane while
+/// `swimlane;shape=ellipse` is an ellipse.
 /// Keys are already folded to lower case, the way [`Style::parse`] stores them.
 fn named_style(name: &str) -> Option<&'static [(&'static str, &'static str)]> {
     Some(match name {
@@ -780,22 +783,29 @@ fn named_style(name: &str) -> Option<&'static [(&'static str, &'static str)]> {
             ("imageheight", "42"),
             ("rounded", "1"),
         ],
-        "swimlane" => &[("fontsize", "12"), ("fontstyle", "1"), ("startsize", "23")],
+        "swimlane" => &[
+            ("shape", "swimlane"),
+            ("fontsize", "12"),
+            ("fontstyle", "1"),
+            ("startsize", "23"),
+        ],
         "group" => &[
             ("verticalalign", "top"),
             ("fillcolor", "none"),
             ("strokecolor", "none"),
             ("gradientcolor", "none"),
         ],
-        "ellipse" => &[("perimeter", "ellipsePerimeter")],
-        "rhombus" => &[("perimeter", "rhombusPerimeter")],
-        "triangle" => &[("perimeter", "trianglePerimeter")],
+        "ellipse" => &[("shape", "ellipse"), ("perimeter", "ellipsePerimeter")],
+        "rhombus" => &[("shape", "rhombus"), ("perimeter", "rhombusPerimeter")],
+        "triangle" => &[("shape", "triangle"), ("perimeter", "trianglePerimeter")],
         "line" => &[
+            ("shape", "line"),
             ("strokewidth", "4"),
             ("verticalalign", "top"),
             ("spacingtop", "8"),
         ],
         "image" => &[
+            ("shape", "image"),
             ("verticalalign", "top"),
             ("verticallabelposition", "bottom"),
         ],
@@ -1788,12 +1798,33 @@ fn draw_vertex(
     // `glass=1` lays a white sheen over the top of the shape, fading out.
     let glass = style.flag("glass") && !paths.outline.is_empty();
     if look.shadow && !paths.outline.is_empty() {
-        nodes.push(shadow_node(
+        // draw.io's shadow falls from what is painted, so a swimlane whose
+        // lane has no fill of its own casts one from its title bar and its
+        // border, not from the whole box.
+        let lane_unfilled = name == "swimlane" && style.color("swimlanefillcolor").is_none();
+        let header = if lane_unfilled {
+            swimlane_header_path(drawing, style)
+        } else {
+            None
+        };
+        if let Some(header) = header {
+            nodes.push(shadow_node(
+                &format!("drawio-{}-shadow-header", cell.id),
+                header,
+                &look,
+                transform,
+            ));
+        }
+        let mut shadow = shadow_node(
             &format!("drawio-{}-shadow", cell.id),
             paths.outline.clone(),
             &look,
             transform,
-        ));
+        );
+        if let (true, Node::Path { fill, .. }) = (lane_unfilled, &mut shadow) {
+            *fill = Paint::None;
+        }
+        nodes.push(shadow);
     }
     // A swimlane's fill is its title bar's: the lane below shows what is
     // behind it unless `swimlaneFillColor` fills it.
