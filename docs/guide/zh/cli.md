@@ -107,7 +107,15 @@ cat input.svg | docsvg transform - --output - --minify > out.svg
 
 除输出名称外不带任何选项时，`transform` 只在 SVG 和 SVGZ 之间转换，SVG 本身逐字节保持不变。
 
-`docsvg` 写出的页面本身已经很紧凑，所以 `--minify` 主要去掉的是缩进。路径数据用绘制相同图形的最短命令写出：相对或绝对坐标取较短者，水平和垂直线写成 `H` 和 `V`，不重复相同的命令字母。`stroke-width="1"`、`fill-opacity="1"` 这类默认值属性以及不起作用的 transform 不会写出。一段文字的字形位置合并为一个 `x` 列表。渲染结果相同，文字仍可选中，id、`data-*` 属性、图层和嵌入的 draw.io 源都会保留。`transform` 不会对其他程序生成的 SVG 采用这种写法：其路径数据只会因 `--precision` 和 `--clean-paths` 而改变。
+`docsvg` 写出的页面本身已经很紧凑，所以 `--minify` 主要去掉的是缩进。路径数据用绘制相同图形的最短命令写出：相对或绝对坐标取较短者，水平和垂直线写成 `H` 和 `V`，不重复相同的命令字母。`stroke-width="1"`、`fill-opacity="1"` 这类默认值属性以及不起作用的 transform 不会写出。一段文字的字形位置合并为一个 `x` 列表。渲染结果相同，文字仍可选中，id、`data-*` 属性、图层和嵌入的 draw.io 源都会保留。`transform` 不会对其他程序生成的 SVG 采用这种写法：其路径数据只会因 `--precision` 和 `--clean-paths` 而改变。中间没有其他内容时，裁剪直接放在被裁剪的元素上；PDF 路径的上下翻转写进坐标本身，而不是在每条路径上写 `matrix(1 0 0 -1 …)`。
+
+`--style-classes` 更进一步：每组重复出现的 `fill`、`stroke` 和字体属性合并为一条 `<style>` 规则，元素改用 `class`。
+
+```bash
+docsvg transform sheet.svg --output sheet-small.svg --style-classes
+```
+
+渲染结果相同。适合在未压缩大小重要的场合使用，例如放进提示词的 SVG 或不经 gzip 提供的文件：工作表和图大约缩小五分之一。gzip 之后只对大而重复的页面有帮助（一万行的工作表或密集的图约 6 %）；小页面上 gzip 本来就能找到重复，样式表反而让文件略大。默认关闭。读取 `fill="…"` 属性而不读取 CSS 的工具（包括 `docsvg reverse` 的普通读取）会丢失这些样式。已经带有 `<style>` 元素、`class` 属性或动画的 SVG 保持不变。
 
 ## 在其他工具中使用 {#integrations}
 

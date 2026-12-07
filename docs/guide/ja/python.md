@@ -183,6 +183,7 @@ icon = transform(Path("logo.svg").read_bytes(), monochrome="#111827", responsive
 | `responsive=True` | 固定の幅と高さを外し、SVG がコンテナいっぱいに広がるようにします。 |
 | `clean_paths=True` | 長さ 0 のパスセグメントと重複したクローズを取り除きます。 |
 | `strip_empty_groups=True` | 何も描画しないグループを取り除きます。 |
+| `style_classes=True` | 繰り返し使われる fill・stroke・フォントの属性を `<style>` の規則 1 つずつにまとめます。描画は同じですが、CSS ではなく属性を読むツールではそのスタイルが失われます。 |
 
 ## 例: SVG のページを PowerPoint に戻す {#reverse}
 

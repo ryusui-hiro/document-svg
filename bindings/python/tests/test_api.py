@@ -2935,6 +2935,14 @@ def test_python_transform_api() -> None:
     assert "content-group" in cleaned
     assert 'd="M 0 0 L 10 10 Z"' in cleaned
 
+    cells = '<path d="M0 0h1" fill="#123456" stroke="#000000" stroke-width="0.5"/>' * 4
+    classed = transform(
+        f'<svg xmlns="http://www.w3.org/2000/svg">{cells}</svg>', style_classes=True
+    )
+    assert "<style>.a{fill:#123456;stroke:#000000;stroke-width:0.5px}</style>" in classed
+    assert classed.count('class="a"') == 4
+    assert 'fill="#123456"' not in classed
+
     # 3. Bytes roundtrip
     bytes_in = svg_in.encode("utf-8")
     res3 = transform(bytes_in, minify=True)

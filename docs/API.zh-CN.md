@@ -72,6 +72,7 @@ docsvg formats [QUERY] [--lang en|ja|zh] [--details]
 | `--remove-metadata` | 关闭 | 去掉 <metadata>、<desc> 和 data-* 属性。 |
 | `--clean-paths` | 关闭 | 整理路径数据（去掉零长度线段和重复的闭合）。 |
 | `--strip-empty-groups` | 关闭 | 去掉不绘制任何内容的分组。 |
+| `--style-classes` | 关闭 | 把重复出现的 fill、stroke 和字体属性各合并为一条 <style> 规则。渲染结果相同，但只读取属性而不读取 CSS 的工具会丢失这些样式。 |
 
 - [所有输入和输出格式](https://github.com/ryusui-hiro/document-svg/blob/main/docs/FORMATS.md)
 
@@ -155,6 +156,7 @@ main().catch(console.error)
 | `removeMetadata` | 关闭 | 去掉 <metadata>、<desc> 和 data-* 属性。 |
 | `cleanPaths` | 关闭 | 整理路径数据（去掉零长度线段和重复的闭合）。 |
 | `stripEmptyGroups` | 关闭 | 去掉不绘制任何内容的分组。 |
+| `styleClasses` | 关闭 | 把重复出现的 fill、stroke 和字体属性各合并为一条 <style> 规则。渲染结果相同，但只读取属性而不读取 CSS 的工具会丢失这些样式。 |
 
 ### document-svg/preview-ui（在浏览器中运行，不含原生代码）
 

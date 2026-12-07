@@ -6,12 +6,12 @@ Usage:
       --pixel-diff target/release/examples/svg_pixel_diff [--markdown]
 
 Every file in samples/source is converted the way scripts/make_samples.py
-converts it, plus a generated 40-page text PDF and a generated 3,000-row
-workbook. For each input the script reports the bytes of the page SVGs, the
+converts it, plus three generated inputs: a 200-page text PDF, a 10,000-row
+workbook and a draw.io page of 1,500 styled shapes joined by connectors. For each input the script reports the bytes of the page SVGs, the
 same pages gzip-compressed at level 9, the fastest of --repeats wall times, and,
 when --pixel-diff is given, how far the rendered pages differ: the largest
 difference in any colour channel and the share of pixels that differ by more
-than 8 levels. A writer change that is meant to look the same has to keep both
+than --tolerance levels (default 8). A writer change that is meant to look the same has to keep both
 at zero. Nothing is downloaded; generated inputs live in a temporary directory.
 """
 import argparse
@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / 'samples' / 'source'
 
 
-def large_pdf(path, pages=40, lines=55):
+def large_pdf(path, pages=200, lines=55):
     """A text-heavy PDF: base-14 fonts, rules and filled boxes on every page."""
     objects = []
 
@@ -74,7 +74,7 @@ def large_pdf(path, pages=40, lines=55):
     path.write_bytes(bytes(out))
 
 
-def large_xlsx(path, rows=3000, columns=10):
+def large_xlsx(path, rows=10000, columns=10):
     """A workbook with one long sheet of numbers and repeated labels."""
     labels = ['North', 'South', 'East', 'West', 'Central', 'Online', 'Retail', 'Wholesale']
     shared = labels + [f'Item {index}' for index in range(200)]
@@ -99,6 +99,39 @@ def large_xlsx(path, rows=3000, columns=10):
         archive.writestr('xl/sharedStrings.xml', f'<?xml version="1.0" encoding="UTF-8"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="{len(shared)}" uniqueCount="{len(shared)}">{strings}</sst>')
 
 
+def dense_drawio(path, columns=30, rows=50):
+    """One draw.io page of styled shapes in a grid, each joined to its neighbours."""
+    styles = [
+        'rounded=1;whiteSpace=wrap;html=1;fillColor=#DAE8FC;strokeColor=#6C8EBF;',
+        'ellipse;whiteSpace=wrap;html=1;fillColor=#D5E8D4;strokeColor=#82B366;',
+        'rhombus;whiteSpace=wrap;html=1;fillColor=#FFF2CC;strokeColor=#D6B656;',
+        'rounded=0;whiteSpace=wrap;html=1;fillColor=#F8CECC;strokeColor=#B85450;dashed=1;',
+        'rounded=1;whiteSpace=wrap;html=1;fillColor=#E1D5E7;gradientColor=#FFFFFF;strokeColor=#9673A6;',
+        'shape=cylinder3;whiteSpace=wrap;html=1;size=8;fillColor=#F5F5F5;strokeColor=#666666;',
+        'rounded=1;whiteSpace=wrap;html=1;shadow=1;fillColor=#FFFFFF;strokeColor=#000000;',
+    ]
+    cells = ['<mxCell id="0"/>', '<mxCell id="1" parent="0"/>']
+    for row in range(rows):
+        for column in range(columns):
+            index = row * columns + column
+            cells.append(
+                f'<mxCell id="n{index}" value="Step {index}" style="{styles[index % len(styles)]}" '
+                f'vertex="1" parent="1"><mxGeometry x="{40 + column * 120}" y="{40 + row * 90}" '
+                f'width="80" height="50" as="geometry"/></mxCell>')
+            for target, axis in ((index + 1, column + 1 < columns), (index + columns, row + 1 < rows)):
+                if axis:
+                    cells.append(
+                        f'<mxCell id="e{index}-{target}" style="edgeStyle=orthogonalEdgeStyle;rounded=0;'
+                        f'html=1;endArrow=block;" edge="1" parent="1" source="n{index}" target="n{target}">'
+                        f'<mxGeometry relative="1" as="geometry"/></mxCell>')
+    width, height = 80 + columns * 120, 80 + rows * 90
+    path.write_text(
+        f'<mxfile host="document-svg" version="1.0"><diagram id="dense" name="Dense">'
+        f'<mxGraphModel dx="{width}" dy="{height}" grid="1" gridSize="10" pageWidth="{width}" '
+        f'pageHeight="{height}" background="#FFFFFF"><root>{"".join(cells)}</root></mxGraphModel>'
+        f'</diagram></mxfile>', encoding='utf-8')
+
+
 def inputs(generated):
     """(label, path, extra arguments) for every input, as make_samples.py runs them."""
     result = []
@@ -109,10 +142,13 @@ def inputs(generated):
         result.append((path.name, path, extra))
     pdf = generated / 'large-report.pdf'
     xlsx = generated / 'large-ledger.xlsx'
+    drawio = generated / 'dense.drawio'
     large_pdf(pdf)
     large_xlsx(xlsx)
-    result.append(('generated 40-page PDF', pdf, []))
-    result.append(('generated 3,000-row XLSX', xlsx, []))
+    dense_drawio(drawio)
+    result.append(('generated 200-page PDF', pdf, []))
+    result.append(('generated 10,000-row XLSX', xlsx, []))
+    result.append(('generated 1,500-shape draw.io', drawio, []))
     return result
 
 
@@ -134,10 +170,10 @@ def convert(binary, source, extra, destination, repeats):
     return {'pages': pages, 'bytes': raw, 'gzip': packed, 'seconds': best}
 
 
-def pixel_difference(tool, before_pages, after_pages):
+def pixel_difference(tool, before_pages, after_pages, tolerance):
     if len(before_pages) != len(after_pages):
         return {'error': f'{len(before_pages)} pages before, {len(after_pages)} after'}
-    arguments = [str(tool)]
+    arguments = [str(tool), '--tolerance', str(tolerance)]
     for before, after in zip(before_pages, after_pages):
         arguments += [str(before), str(after)]
     result = subprocess.run(arguments, capture_output=True, text=True)
@@ -163,6 +199,10 @@ def main():
     parser.add_argument('--repeats', type=int, default=3)
     parser.add_argument('--markdown', action='store_true', help='print a Markdown table')
     parser.add_argument('--json', type=Path, help='also write the results to this file')
+    parser.add_argument('--tolerance', type=int, default=8,
+                        help='channel difference a pixel may have and still count as the same')
+    parser.add_argument('--only', action='append', default=[],
+                        help='run only inputs whose label contains this text (repeatable)')
     arguments = parser.parse_args()
 
     rows = []
@@ -171,9 +211,11 @@ def main():
         generated = temporary / 'inputs'
         generated.mkdir()
         for index, (label, source, extra) in enumerate(inputs(generated)):
+            if arguments.only and not any(text in label for text in arguments.only):
+                continue
             before = convert(arguments.before, source, extra, temporary / f'{index}-before', arguments.repeats)
             after = convert(arguments.after, source, extra, temporary / f'{index}-after', arguments.repeats)
-            pixels = (pixel_difference(arguments.pixel_diff, before['pages'], after['pages'])
+            pixels = (pixel_difference(arguments.pixel_diff, before['pages'], after['pages'], arguments.tolerance)
                       if arguments.pixel_diff else None)
             rows.append({
                 'input': label, 'pages': len(after['pages']),

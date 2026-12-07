@@ -1,12 +1,12 @@
 //! Render pairs of SVG files with resvg and report how far their pixels differ.
 //!
 //! ```text
-//! cargo run --release --example svg_pixel_diff -- [--scale N] BEFORE.svg AFTER.svg [BEFORE AFTER ...]
+//! cargo run --release --example svg_pixel_diff -- [--scale N] [--tolerance N] BEFORE.svg AFTER.svg [BEFORE AFTER ...]
 //! ```
 //!
 //! Prints one JSON object per pair: the largest difference in any channel
-//! (0-255), how many pixels differ by more than 8 levels in some channel, and
-//! the total pixel count. `scripts/benchmark-svg-output.py` uses it as the
+//! (0-255), how many pixels differ by more than `--tolerance` levels (default
+//! 8) in some channel, and the total pixel count. `scripts/benchmark-svg-output.py` uses it as the
 //! accuracy gate for writer changes: output that is meant to be smaller but
 //! look the same has to render the same.
 
@@ -14,27 +14,45 @@ use std::path::Path;
 
 use resvg::{tiny_skia, usvg};
 
-const TOLERANCE: u8 = 8;
-
 fn main() {
     let mut arguments = std::env::args().skip(1).collect::<Vec<_>>();
     let mut scale = 2.0f32;
-    if arguments.first().map(String::as_str) == Some("--scale") {
-        scale = arguments
-            .get(1)
-            .and_then(|value| value.parse().ok())
-            .expect("--scale takes a number");
+    let mut tolerance = 8u8;
+    loop {
+        match arguments.first().map(String::as_str) {
+            Some("--scale") => {
+                scale = arguments
+                    .get(1)
+                    .and_then(|value| value.parse().ok())
+                    .expect("--scale takes a number");
+            }
+            Some("--tolerance") => {
+                tolerance = arguments
+                    .get(1)
+                    .and_then(|value| value.parse().ok())
+                    .expect("--tolerance takes a number from 0 to 255");
+            }
+            _ => break,
+        }
         arguments.drain(..2);
     }
     if arguments.is_empty() || arguments.len() % 2 != 0 {
-        eprintln!("usage: svg_pixel_diff [--scale N] BEFORE AFTER [BEFORE AFTER ...]");
+        eprintln!(
+            "usage: svg_pixel_diff [--scale N] [--tolerance N] BEFORE AFTER [BEFORE AFTER ...]"
+        );
         std::process::exit(2);
     }
     let mut options = usvg::Options::default();
     options.fontdb_mut().load_system_fonts();
     let mut failed = false;
     for pair in arguments.chunks(2) {
-        match compare(Path::new(&pair[0]), Path::new(&pair[1]), &options, scale) {
+        match compare(
+            Path::new(&pair[0]),
+            Path::new(&pair[1]),
+            &options,
+            scale,
+            tolerance,
+        ) {
             Ok((max, differing, total)) => println!(
                 "{{\"before\":{:?},\"after\":{:?},\"max_channel_difference\":{max},\"differing_pixels\":{differing},\"pixels\":{total}}}",
                 pair[0], pair[1]
@@ -58,6 +76,7 @@ fn compare(
     after: &Path,
     options: &usvg::Options<'_>,
     scale: f32,
+    tolerance: u8,
 ) -> Result<(u8, usize, usize), String> {
     let before = render(before, options, scale)?;
     let after = render(after, options, scale)?;
@@ -80,7 +99,7 @@ fn compare(
             .max()
             .unwrap_or(0);
         max = max.max(difference);
-        if difference > TOLERANCE {
+        if difference > tolerance {
             differing += 1;
         }
     }

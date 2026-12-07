@@ -1,6 +1,22 @@
 # Changelog
 
 ## Unreleased
+- Smaller SVG pages again, rendering the same to within 1/255 of a channel: a clip is written on the element it clips, and a PDF path's y flip moves into its points. Against `main`, with the compaction above:
+
+  | Input | Pages | Bytes, main → now | Gzip, main → now | Time |
+  |---|---:|---:|---:|---:|
+  | 55 samples | 65 | 3,492,990 → 2,814,002 (-19.4 %) | 708,566 → 688,524 (-2.8 %) | 375 → 367 ms |
+  | Generated 200-page PDF | 200 | 29,288,096 → 10,335,196 (-64.7 %) | 967,396 → 620,154 (-35.9 %) | 161 → 106 ms |
+  | Generated 10,000-row workbook | 50 | 86,718,272 → 58,413,462 (-32.6 %) | 3,198,333 → 2,416,264 (-24.5 %) | 773 → 600 ms |
+  | Generated 1,500-shape draw.io page | 1 | 3,469,029 → 1,954,639 (-43.7 %) | 166,603 → 104,758 (-37.1 %) | 47 → 42 ms |
+  | **All** | 316 | 122,968,387 → 73,517,299 (-40.2 %) | 5,040,898 → 3,829,700 (-24.0 %) | 1356 → 1115 ms |
+
+  Against the previous step alone, a 10,000-row workbook is 7.5 % smaller after gzip and converts 8 % faster, and a 200-page PDF 1.2 % smaller. The samples move little after gzip because the traced lighthouse picture, which these changes do not touch, is most of their bytes.
+  - A clip that is the element's own, on an element with no transform of its own and no mask or blend, is written as `clip-path` on the element instead of a `<g>` around it. Every cell of a worksheet had one such group.
+  - A path whose transform only mirrors and moves it (`matrix(1 0 0 -1 0 792)`, on every PDF path) and that is filled and stroked with flat colours has the transform applied to its points instead. Translations and scales are left as they are: a translation is already short and moving it into the points changed a few anti-aliased pixels in a dense draw.io page for no smaller file, and a scale turned the quarter-pixel integers of traced images into longer decimals.
+  - New opt-in `docsvg transform --style-classes` (`styleClasses` in Node.js, `style_classes` in Python, `TransformOptions::style_classes`) moves each repeated set of fill, stroke and font attributes into one `<style>` rule. Renders identically; about a fifth smaller uncompressed on worksheets and diagrams, about 6 % smaller after gzip on large ones and a little larger after gzip on small pages. Tools that read attributes rather than CSS lose those styles, and an SVG with its own `<style>`, `class` attributes or animation is left unchanged.
+  - Faster: XML escaping writes straight into the output instead of building a string for every value that needs escaping, such as the font family of every worksheet cell (23 % faster on a typical mix of values), and counting a page's size for the report no longer goes through the default `write_all` loop (36 % faster on a 20,000-cell page). Formatting numbers in a stack buffer and appending them once was measured too and was slower than the current writer, so it is not used.
+  - `scripts/benchmark-svg-output.py` now also generates a 200-page PDF, a 10,000-row workbook and a 1,500-shape draw.io page, takes `--tolerance` and `--only`, and `svg_pixel_diff` takes `--tolerance`.
 - Smaller SVG pages, written faster, that look the same. Over the 55 samples and two large generated files the pages are 35.1 % smaller (14.2 % after gzip): a text-heavy 40-page PDF by 64 % (35 % gzipped), converting in 23 ms instead of 34 ms, and a 3,000-row workbook by 29 % (19 %). The writer itself is about four times faster on a heavy page (9 ms against 40 ms), and `--svgz` gains as much, since there is less to compress. Rendered with resvg, every sample is the same as before within 8 levels of any channel, apart from the whitespace fix below. On the generated PDF about 2 pixels in a million change by up to 16 levels, because translations are now rounded to `--precision` like every other number.
   - Path data uses the shortest commands that draw the same thing: absolute or relative per segment, whichever is shorter, `H` and `V` for lines parallel to an axis, implicit repeated commands, and only the separators a reader needs. Relative offsets are measured from the rounded point already written, so rounding does not add up along a path.
   - `--precision` counts decimal places on the page, not inside a scaled group: inside a group drawn at a scale of 100 numbers keep two more places, inside one drawn at 0.01 two fewer, so every point lands as exactly on the page. An identity transform is left out, a translation is written `translate(x y)` and an axis-aligned scale `scale(sx sy)`.

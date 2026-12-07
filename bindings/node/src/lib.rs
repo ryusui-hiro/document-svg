@@ -63,6 +63,8 @@ pub struct TransformOptions {
     pub remove_metadata: Option<bool>,
     pub clean_paths: Option<bool>,
     pub strip_empty_groups: Option<bool>,
+    /// Move repeated presentation attributes into one `<style>` rule each.
+    pub style_classes: Option<bool>,
 }
 
 /// Options for an in-memory SVG preview.
@@ -344,6 +346,7 @@ pub fn transform(svg: String, options: Option<TransformOptions>) -> Result<Strin
         remove_metadata: None,
         clean_paths: None,
         strip_empty_groups: None,
+        style_classes: None,
     });
     let core_options = document_svg::TransformOptions {
         minify: opts.minify.unwrap_or(false),
@@ -353,6 +356,7 @@ pub fn transform(svg: String, options: Option<TransformOptions>) -> Result<Strin
         remove_metadata: opts.remove_metadata.unwrap_or(false),
         clean_paths: opts.clean_paths.unwrap_or(false),
         strip_empty_groups: opts.strip_empty_groups.unwrap_or(false),
+        style_classes: opts.style_classes.unwrap_or(false),
     };
     let res = document_svg::transform_svg(svg.as_bytes(), &core_options).map_err(document_error)?;
     String::from_utf8(res).map_err(|e| {

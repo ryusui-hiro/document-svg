@@ -32,6 +32,7 @@ pub use reader::{
     extract_embedded_source, parse_svg_elements,
 };
 
+#[cfg(test)]
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
@@ -341,6 +342,36 @@ fn write_path_data<W: Write>(output: &mut W, d: &str, precision: usize) -> Resul
         None => write!(output, " d=\"{}\"", escape_attr(d))?,
     }
     Ok(())
+}
+
+/// Path data with the path's own transform applied to it, for a transform
+/// that only mirrors and moves (`matrix(1 0 0 -1 0 792)`, the y flip of every
+/// PDF path): the points keep their size, so the data stays as long while the
+/// attribute goes, and widths and dashes of a stroke stay what they were.
+/// Only flat fills and strokes qualify, since a gradient or pattern is laid
+/// out in the transformed space.
+///
+/// Measured and left alone: a pure translation is already short to write and
+/// gzip gained nothing from moving it into the points, which on a page of
+/// 1,500 shadowed draw.io shapes still flipped 5 anti-aliased pixels in 67
+/// million by up to 8 levels; and a scale turns the quarter-pixel integers of
+/// a traced image into decimals, half again as long.
+fn bake_path_transform(
+    d: &str,
+    transform: Matrix,
+    fill: &Paint,
+    stroke: &Stroke,
+    precision: usize,
+    scale: f64,
+) -> Option<String> {
+    let flat = |paint: &Paint| matches!(paint, Paint::None | Paint::Solid { .. });
+    let mirror = transform[0].abs() == 1.0
+        && transform[3].abs() == 1.0
+        && (transform[0] < 0.0 || transform[3] < 0.0);
+    if !mirror || !flat(fill) || !flat(&stroke.paint) {
+        return None;
+    }
+    compact::baked_path_data(d, transform, compact::local_precision(precision, scale))
 }
 
 /// ` transform="..."`, left out for the identity.
@@ -763,7 +794,21 @@ fn write_node<W: Write>(
         | Node::Image { clip_id, .. }
         | Node::Group { clip_id, .. } => clip_id.as_deref(),
     };
-    let parent_clips = parent_clip_chain(node_clip_id, clip_parents);
+    let mut parent_clips = parent_clip_chain(node_clip_id, clip_parents);
+    // The innermost clip goes on the element itself when that means the same:
+    // with no transform of its own the element's user space is the wrapper's,
+    // and with no mask or blend wrapper nothing sits between them. One cell of
+    // a worksheet then needs no group of its own.
+    let own_transform = match node {
+        Node::Path { transform, .. }
+        | Node::Text { transform, .. }
+        | Node::Image { transform, .. }
+        | Node::Group { transform, .. } => *transform,
+    };
+    let own_clip = (!has_effect_wrapper && compact::writes_as_identity(own_transform, precision))
+        .then(|| parent_clips.pop())
+        .flatten();
+    let own_clip = own_clip.as_deref();
     for (index, parent_clip) in parent_clips.iter().enumerate() {
         write_indent(output, depth + index)?;
         writeln!(
@@ -806,15 +851,22 @@ fn write_node<W: Write>(
         } => {
             write_indent(output, content_depth)?;
             write!(output, "<path id=\"{}\"", escape_attr(id))?;
-            let local_scale = scale * compact::matrix_scale(*transform);
-            write_path_data(output, d, compact::local_precision(precision, local_scale))?;
+            let baked = bake_path_transform(d, *transform, fill, stroke, precision, scale);
+            if let Some(data) = &baked {
+                write!(output, " d=\"{data}\"")?;
+            } else {
+                let local_scale = scale * compact::matrix_scale(*transform);
+                write_path_data(output, d, compact::local_precision(precision, local_scale))?;
+            }
             if fill_rule != "nonzero" {
                 write!(output, " fill-rule=\"{}\"", escape_attr(fill_rule))?;
             }
-            write_transform(output, *transform, precision)?;
+            if baked.is_none() {
+                write_transform(output, *transform, precision)?;
+            }
             write_paint_attributes(output, fill, gradient_index, precision, "fill")?;
             write_stroke_attributes(output, stroke, gradient_index, precision)?;
-            write_common_attributes(output, None, meta, id)?;
+            write_common_attributes(output, own_clip, meta, id)?;
             writeln!(output, "/>")?;
         }
         Node::Text {
@@ -848,7 +900,7 @@ fn write_node<W: Write>(
                 "1",
             )?;
             write_stroke_attributes(output, stroke, gradient_index, precision)?;
-            write_common_attributes(output, None, meta, id)?;
+            write_common_attributes(output, own_clip, meta, id)?;
             // The runs follow each other with nothing between them. Text
             // between `<text>`, its `<tspan>`s and `</text>` is content: with
             // the default `xml:space` a newline and indent collapse to one
@@ -966,7 +1018,7 @@ fn write_node<W: Write>(
                 "1",
             )?;
             write!(output, " preserveAspectRatio=\"none\"")?;
-            write_common_attributes(output, None, meta, id)?;
+            write_common_attributes(output, own_clip, meta, id)?;
             writeln!(output, "/>")?;
         }
         Node::Group {
@@ -986,7 +1038,7 @@ fn write_node<W: Write>(
                 &number(opacity.clamp(0.0, 1.0), precision),
                 "1",
             )?;
-            write_common_attributes(output, None, meta, id)?;
+            write_common_attributes(output, own_clip, meta, id)?;
             writeln!(output, ">")?;
             let child_scale = scale * compact::matrix_scale(*transform);
             for child in nodes {
@@ -1262,14 +1314,67 @@ fn number(value: f64, precision: usize) -> String {
     out
 }
 
-fn escape_text(value: &str) -> Cow<'_, str> {
-    escape_xml(value, false)
+fn escape_text(value: &str) -> Escaped<'_> {
+    Escaped {
+        value,
+        attribute: false,
+    }
 }
 
-fn escape_attr(value: &str) -> Cow<'_, str> {
-    escape_xml(value, true)
+fn escape_attr(value: &str) -> Escaped<'_> {
+    Escaped {
+        value,
+        attribute: true,
+    }
 }
 
+/// A value written with XML escaping straight into the output, so that a
+/// font family such as `Calibri, 'Yu Gothic'`, repeated on every run of a
+/// worksheet, is not copied into a fresh string each time it is escaped.
+/// Writes exactly what [`escape_xml`] returns.
+struct Escaped<'a> {
+    value: &'a str,
+    attribute: bool,
+}
+
+impl std::fmt::Display for Escaped<'_> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let attribute = self.attribute;
+        let needs_escaping = self.value.bytes().any(|byte| {
+            matches!(byte, b'&' | b'<' | b'>' | 0..=8 | 11 | 12 | 14..=31)
+                || (attribute && matches!(byte, b'"' | b'\'' | b'\t' | b'\n' | b'\r'))
+        });
+        if !needs_escaping {
+            return formatter.write_str(self.value);
+        }
+        let mut start = 0;
+        // Every byte that needs escaping is ASCII, so it never falls inside
+        // a multi-byte character and the slices between them stay valid.
+        for (index, byte) in self.value.bytes().enumerate() {
+            let replacement = match byte {
+                b'&' => "&amp;",
+                b'<' => "&lt;",
+                b'>' => "&gt;",
+                b'"' if attribute => "&quot;",
+                b'\'' if attribute => "&apos;",
+                b'\t' if attribute => "&#9;",
+                b'\n' if attribute => "&#10;",
+                b'\r' if attribute => "&#13;",
+                b'\t' | b'\n' | b'\r' => continue,
+                0..=31 => "",
+                _ => continue,
+            };
+            formatter.write_str(&self.value[start..index])?;
+            formatter.write_str(replacement)?;
+            start = index + 1;
+        }
+        formatter.write_str(&self.value[start..])
+    }
+}
+
+/// The escaping rules as a value, kept as the reference the streaming
+/// [`Escaped`] is tested against.
+#[cfg(test)]
 fn escape_xml(value: &str, attribute: bool) -> Cow<'_, str> {
     // In particular, embedded image data and path strings usually need no
     // escaping. Borrow them instead of copying multi-megabyte values once
@@ -1509,16 +1614,36 @@ mod tests {
 
     #[test]
     fn escaping_preserves_xml_rules_and_borrows_plain_values() {
-        assert_eq!(escape_text("日本語<&>\"'\0\t"), "日本語&lt;&amp;&gt;\"'\t");
         assert_eq!(
-            escape_attr("中文<&>\"'\u{b}\n"),
+            escape_xml("日本語<&>\"'\0\t", false),
+            "日本語&lt;&amp;&gt;\"'\t"
+        );
+        assert_eq!(
+            escape_xml("中文<&>\"'\u{b}\n", true),
             "中文&lt;&amp;&gt;&quot;&apos;&#10;"
         );
         assert!(matches!(
-            escape_attr("data:image/png;base64,AAAA"),
+            escape_xml("data:image/png;base64,AAAA", true),
             Cow::Borrowed(_)
         ));
-        assert!(matches!(escape_text("plain 日本語"), Cow::Borrowed(_)));
+        assert!(matches!(
+            escape_xml("plain 日本語", false),
+            Cow::Borrowed(_)
+        ));
+        // The writer's streaming escape writes exactly what `escape_xml` does.
+        for value in [
+            "plain",
+            "日本語<&>\"'\0\t\n\r\u{b}\u{7f}",
+            "Calibri, 'Yu Gothic', sans-serif",
+            "&&<<>>",
+            "",
+            "a\u{1}b\u{1f}c",
+        ] {
+            for attribute in [false, true] {
+                let streamed = Escaped { value, attribute }.to_string();
+                assert_eq!(streamed, escape_xml(value, attribute), "{value:?}");
+            }
+        }
     }
 
     #[test]
@@ -1567,6 +1692,99 @@ mod tests {
         assert_eq!(first, second);
         let svg = String::from_utf8(first).unwrap();
         assert!(svg.contains("A &lt; B &amp; C"));
+    }
+
+    fn path(id: &str, transform: Matrix, clip: Option<&str>, fill: Paint) -> Node {
+        Node::Path {
+            id: id.into(),
+            d: "M 0 10 L 20 10 L 20 30 Z".into(),
+            fill_rule: "nonzero".into(),
+            fill,
+            stroke: Stroke::default(),
+            transform,
+            clip_id: clip.map(Into::into),
+            meta: SourceMeta::default(),
+        }
+    }
+
+    fn solid() -> Paint {
+        Paint::Solid {
+            color: "#112233".into(),
+            opacity: 1.0,
+        }
+    }
+
+    #[test]
+    fn clips_sit_on_the_element_unless_its_own_transform_or_effects_differ() {
+        let mut page = Page::new(1, 100.0, 50.0, "test");
+        page.clips.push(crate::ir::ClipPath {
+            id: "outer".into(),
+            d: "M 0 0 L 50 0 L 50 50 Z".into(),
+            transform: IDENTITY,
+            fill_rule: "nonzero".into(),
+            parent_id: None,
+            additional_paths: Vec::new(),
+        });
+        page.clips.push(crate::ir::ClipPath {
+            id: "inner".into(),
+            parent_id: Some("outer".into()),
+            ..page.clips[0].clone()
+        });
+        page.nodes
+            .push(path("plain", IDENTITY, Some("inner"), solid()));
+        page.nodes.push(path(
+            "moved",
+            [2.0, 0.0, 0.0, 2.0, 5.0, 0.0],
+            Some("outer"),
+            solid(),
+        ));
+        let mut output = Vec::new();
+        write_page(&page, &mut output, SvgOptions::default()).unwrap();
+        let svg = String::from_utf8(output).unwrap();
+        // The parent clip still wraps; the element's own clip is on it.
+        assert!(
+            svg.contains("<g clip-path=\"url(#outer)\">\n    <path id=\"plain\" d=\"M0 10h20v20Z\" fill=\"#112233\" clip-path=\"url(#inner)\"/>"),
+            "{svg}"
+        );
+        // A clip is drawn in the user space of the element it sits on, which
+        // a transform of the element's own would move.
+        assert!(
+            svg.contains("<g clip-path=\"url(#outer)\">\n    <path id=\"moved\""),
+            "{svg}"
+        );
+        assert!(!svg.contains("moved\" d=\"M0 10h20v20Z\" transform=\"matrix(2 0 0 2 5 0)\" fill=\"#112233\" clip-path"));
+    }
+
+    #[test]
+    fn a_mirror_moves_into_flat_path_data_and_nothing_else_does() {
+        let flip = [1.0, 0.0, 0.0, -1.0, 0.0, 50.0];
+        let pattern = Paint::PatternRef {
+            id: "hatch".into(),
+            opacity: 1.0,
+        };
+        let mut page = Page::new(1, 100.0, 50.0, "test");
+        page.nodes.push(path("flipped", flip, None, solid()));
+        page.nodes.push(path("shaded", flip, None, pattern));
+        page.nodes.push(path(
+            "scaled",
+            [2.0, 0.0, 0.0, 2.0, 0.0, 0.0],
+            None,
+            solid(),
+        ));
+        page.nodes
+            .push(path("moved", [1.0, 0.0, 0.0, 1.0, 3.0, 4.0], None, solid()));
+        let mut output = Vec::new();
+        write_page(&page, &mut output, SvgOptions::default()).unwrap();
+        let svg = String::from_utf8(output).unwrap();
+        assert!(
+            svg.contains("<path id=\"flipped\" d=\"M0 40h20V20Z\" fill=\"#112233\"/>"),
+            "{svg}"
+        );
+        assert!(
+            svg.contains("id=\"shaded\" d=\"M0 10h20v20Z\" transform=\"matrix(1 0 0 -1 0 50)\"")
+        );
+        assert!(svg.contains("id=\"scaled\" d=\"M0 10h20v20Z\" transform=\"scale(2)\""));
+        assert!(svg.contains("id=\"moved\" d=\"M0 10h20v20Z\" transform=\"translate(3 4)\""));
     }
 
     #[test]

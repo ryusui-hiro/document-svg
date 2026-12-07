@@ -107,7 +107,15 @@ cat input.svg | docsvg transform - --output - --minify > out.svg
 
 With no option other than the output name, `transform` only switches between SVG and SVGZ and leaves the SVG itself byte for byte the same.
 
-Pages that `docsvg` writes are already compact, so `--minify` mostly removes indentation. Path data is written with the shortest commands that draw the same thing: relative or absolute, whichever is shorter, `H` and `V` for straight lines, and no repeated command letters. Default attributes such as `stroke-width="1"` or `fill-opacity="1"` and transforms that change nothing are left out. The glyph positions of a text run share one `x` list. The pages render the same, text stays selectable, and ids, `data-*` attributes, layers and an embedded draw.io source are kept. `transform` does not apply this to SVG made by other programs: their path data changes only as `--precision` and `--clean-paths` change it.
+Pages that `docsvg` writes are already compact, so `--minify` mostly removes indentation. Path data is written with the shortest commands that draw the same thing: relative or absolute, whichever is shorter, `H` and `V` for straight lines, and no repeated command letters. Default attributes such as `stroke-width="1"` or `fill-opacity="1"` and transforms that change nothing are left out. The glyph positions of a text run share one `x` list. The pages render the same, text stays selectable, and ids, `data-*` attributes, layers and an embedded draw.io source are kept. `transform` does not apply this to SVG made by other programs: their path data changes only as `--precision` and `--clean-paths` change it. A clip sits on the element it clips when nothing lies between them, and a PDF path's y flip is moved into its points instead of a `matrix(1 0 0 -1 …)` on each path.
+
+`--style-classes` goes further: each set of `fill`, `stroke` and font attributes that repeats becomes one `<style>` rule, and the elements get a `class` instead.
+
+```bash
+docsvg transform sheet.svg --output sheet-small.svg --style-classes
+```
+
+The page renders the same. Use it when uncompressed size matters, for example SVG in a prompt or a file served without gzip: worksheets and diagrams shrink by about a fifth. After gzip it helps only large repetitive pages (about 6 % on a 10,000-row worksheet or a dense diagram); on small pages gzip already finds the repetition, and the stylesheet makes the file a little larger. It is off by default. Tools that read `fill="…"` attributes rather than CSS, including the plain `docsvg reverse` reader, lose these styles. An SVG that already has a `<style>` element, `class` attributes or animation is left as it is.
 
 ## Use it from other tools {#integrations}
 

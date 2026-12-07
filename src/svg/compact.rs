@@ -130,6 +130,16 @@ pub(crate) fn matrix_scale(matrix: Matrix) -> f64 {
     (a * a + b * b).sqrt().max((c * c + d * d).sqrt())
 }
 
+/// Whether [`transform`] leaves `matrix` out, without building its spelling.
+pub(crate) fn writes_as_identity(matrix: Matrix, precision: usize) -> bool {
+    let linear_precision = (precision + 3).min(12);
+    let precision = precision.min(12);
+    let [a, b, c, d, e, f] = matrix;
+    [a, b, c, d].map(|value| rounded(value, linear_precision)) == [1.0, 0.0, 0.0, 1.0]
+        && rounded(e, precision) == 0.0
+        && rounded(f, precision) == 0.0
+}
+
 /// `transform` attribute value for `matrix`, or `None` for the identity.
 ///
 /// A pure translation is written as `translate(...)` and a uniform or
@@ -137,6 +147,9 @@ pub(crate) fn matrix_scale(matrix: Matrix) -> f64 {
 /// Translation is written with the writer's precision, the linear part with
 /// three more decimals, as before.
 pub(crate) fn transform(matrix: Matrix, precision: usize) -> Option<String> {
+    if writes_as_identity(matrix, precision) {
+        return None;
+    }
     let linear_precision = (precision + 3).min(12);
     let precision = precision.min(12);
     let [a, b, c, d, e, f] = matrix;
@@ -144,9 +157,6 @@ pub(crate) fn transform(matrix: Matrix, precision: usize) -> Option<String> {
     let (e_rounded, f_rounded) = (rounded(e, precision), rounded(f, precision));
     let mut out = String::with_capacity(48);
     if linear == [1.0, 0.0, 0.0, 1.0] {
-        if e_rounded == 0.0 && f_rounded == 0.0 {
-            return None;
-        }
         out.push_str("translate(");
         push_number(&mut out, e, precision, true);
         if f_rounded != 0.0 {
@@ -540,9 +550,73 @@ pub(crate) fn path_data(d: &str, precision: usize) -> Option<String> {
     }
     let precision = precision.min(12);
     let segments = parse(d)?;
+    let spelled = spell(&segments, precision, d.len());
+    (spelled.len() < d.len()).then_some(spelled)
+}
+
+/// `d` with an axis-aligned `matrix` (no rotation or skew) applied to every
+/// point, in the shortest spelling, so that the element needs no `transform`.
+///
+/// Lines stay lines, curves keep their control points, and an arc keeps its
+/// shape: its radii scale with the axes, and a mirror reverses its rotation
+/// and sweep. An arc that is rotated in its own frame is only exact under a
+/// uniform scale, so under a non-uniform one this returns `None`, as it does
+/// for data it cannot parse in full and for any other matrix.
+pub(crate) fn baked_path_data(d: &str, matrix: Matrix, precision: usize) -> Option<String> {
+    let [a, b, c, dy, e, f] = matrix;
+    if b != 0.0
+        || c != 0.0
+        || a == 0.0
+        || dy == 0.0
+        || !matrix.iter().all(|value| value.is_finite())
+    {
+        return None;
+    }
+    let mut segments = parse(d)?;
+    let uniform = (a.abs() - dy.abs()).abs() <= 1e-12 * a.abs().max(dy.abs());
+    let mirrored = (a < 0.0) != (dy < 0.0);
+    for segment in &mut segments {
+        let values = &mut segment.values;
+        match segment.kind {
+            Kind::Close => {}
+            Kind::Horizontal => values[0] = a * values[0] + e,
+            Kind::Vertical => values[0] = dy * values[0] + f,
+            Kind::Arc => {
+                let rotation = values[2].rem_euclid(180.0);
+                let (rx, ry) = if uniform {
+                    (values[0] * a.abs(), values[1] * a.abs())
+                } else if rotation == 0.0 {
+                    (values[0] * a.abs(), values[1] * dy.abs())
+                } else if rotation == 90.0 {
+                    (values[0] * dy.abs(), values[1] * a.abs())
+                } else {
+                    return None;
+                };
+                values[0] = rx;
+                values[1] = ry;
+                if mirrored {
+                    values[2] = -values[2];
+                    values[4] = 1.0 - values[4];
+                }
+                values[5] = a * values[5] + e;
+                values[6] = dy * values[6] + f;
+            }
+            kind => {
+                for pair in values[..kind.arguments()].chunks_mut(2) {
+                    pair[0] = a * pair[0] + e;
+                    pair[1] = dy * pair[1] + f;
+                }
+            }
+        }
+    }
+    Some(spell(&segments, precision.min(12), d.len()))
+}
+
+/// The shortest spelling of parsed segments at `precision`.
+fn spell(segments: &[Segment], precision: usize, capacity: usize) -> String {
     let tolerance = 0.5 / POW10[precision];
     let mut writer = PathWriter {
-        out: String::with_capacity(d.len()),
+        out: String::with_capacity(capacity),
         last_had_point: false,
         after_letter: false,
         last_letter: None,
@@ -642,7 +716,7 @@ pub(crate) fn path_data(d: &str, precision: usize) -> Option<String> {
             start_y = y;
         }
     }
-    (writer.out.len() < d.len()).then_some(writer.out)
+    writer.out
 }
 
 #[cfg(test)]
@@ -669,6 +743,43 @@ mod tests {
         assert_eq!(number(f64::NAN, 3, true), "0");
         assert_eq!(number(1e300, 2, true).len(), 301);
         assert_eq!(number(792.0, 5, false), "792");
+    }
+
+    #[test]
+    fn baking_a_transform_moves_every_point_and_keeps_arcs_round() {
+        let flip = [1.0, 0.0, 0.0, -1.0, 0.0, 792.0];
+        assert_eq!(
+            baked_path_data("M 36 740 L 576 740 L 576 770 L 36 770 Z", flip, 5).unwrap(),
+            "M36 52h540V22H36Z"
+        );
+        assert_eq!(
+            baked_path_data("M 1 2 C 3 4 5 6 7 8", [2.0, 0.0, 0.0, 3.0, 10.0, 20.0], 5).unwrap(),
+            "M12 26c4 6 8 12 12 18"
+        );
+        // A mirror reverses the sweep and the rotation; radii follow the axes.
+        assert_eq!(
+            baked_path_data("M 0 0 A 10 5 30 0 1 20 0", flip, 5).unwrap(),
+            "M0 792a10 5-30 0 0 20 0"
+        );
+        assert_eq!(
+            baked_path_data("M 0 0 A 10 5 0 1 0 20 0", [2.0, 0.0, 0.0, 3.0, 0.0, 0.0], 5).unwrap(),
+            "M0 0a20 15 0 1 0 40 0"
+        );
+        // An ellipse rotated in its own frame is no ellipse of the same kind
+        // once the axes stretch differently, and a skew moves no point alone.
+        assert_eq!(
+            baked_path_data(
+                "M 0 0 A 10 5 30 0 1 20 0",
+                [2.0, 0.0, 0.0, 3.0, 0.0, 0.0],
+                5
+            ),
+            None
+        );
+        assert_eq!(
+            baked_path_data("M 0 0 L 1 1", [1.0, 0.5, 0.0, 1.0, 0.0, 0.0], 5),
+            None
+        );
+        assert_eq!(baked_path_data("M 0 0 L 1", flip, 5), None);
     }
 
     #[test]

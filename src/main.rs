@@ -155,6 +155,12 @@ struct TransformCli {
     /// Strip empty <g> groups that contain no child rendering elements.
     #[arg(long)]
     strip_empty_groups: bool,
+
+    /// Move repeated presentation attributes (fill, stroke, font-family, ...) into one
+    /// <style> rule each and give elements a class. Renders the same; tools that read
+    /// attributes rather than CSS lose those styles.
+    #[arg(long)]
+    style_classes: bool,
 }
 
 #[derive(Debug, Parser)]
@@ -387,6 +393,7 @@ fn transform(cli: TransformCli) -> anyhow::Result<()> {
         remove_metadata: cli.remove_metadata,
         clean_paths: cli.clean_paths,
         strip_empty_groups: cli.strip_empty_groups,
+        style_classes: cli.style_classes,
     };
     // Going between SVG and SVGZ with no transform asked for is a change of
     // container only: the SVG is checked, then passed through byte for byte.
@@ -396,7 +403,8 @@ fn transform(cli: TransformCli) -> anyhow::Result<()> {
         && options.precision.is_none()
         && !options.remove_metadata
         && !options.clean_paths
-        && !options.strip_empty_groups;
+        && !options.strip_empty_groups
+        && !options.style_classes;
     let repackaged = was_compressed || compress_output;
     let transformed = if unchanged && repackaged {
         document_svg::transform_svg(&bytes, &options).map(|_| bytes)

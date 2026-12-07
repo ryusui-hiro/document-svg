@@ -1151,14 +1151,19 @@ fn maps_an_annotation_appearance_through_its_own_matrix_before_fitting_to_rect()
     let output = temporary.path().join("out");
     convert_path(&input, &output, &ConvertOptions::default()).unwrap();
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
-    // The path's `d` holds the appearance's own local content coordinates
-    // (100,100)-(200,150); the SVG `transform` carries the CTM. Correctly
-    // mapped, that CTM composes to the identity (the appearance's own
-    // Matrix translation cancelled by the BBox-to-Rect mapping) with only
-    // the page's Y-flip left: matrix(1 0 0 -1 0 300). Left doubled, as the
-    // bug did, the appearance's own Matrix translation survives into the
-    // CTM instead of cancelling: matrix(1 0 0 -1 -100 400).
-    assert!(svg.contains("matrix(1 0 0 -1 0 300)"), "{svg}");
+    // The appearance's own local content coordinates are (100,100)-(200,150).
+    // Correctly mapped, the CTM composes to the identity (the appearance's
+    // own Matrix translation cancelled by the BBox-to-Rect mapping) with only
+    // the page's Y-flip left, matrix(1 0 0 -1 0 300), which the writer bakes
+    // into the path: x 100-200, y 150-200. Left doubled, as the bug did, the
+    // appearance's own Matrix translation survives into the CTM instead of
+    // cancelling, matrix(1 0 0 -1 -100 400): x 0-100, y 250-300.
+    let absolute = common::absolute(&svg);
+    assert!(
+        absolute.contains("d=\"M 100 200 L 200 200 L 200 150 L 100 150 Z\""),
+        "{absolute}"
+    );
+    assert!(!absolute.contains("M 0 300"), "{absolute}");
     assert!(!svg.contains("matrix(1 0 0 -1 -100 400)"), "{svg}");
 }
 
