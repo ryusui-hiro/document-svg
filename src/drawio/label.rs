@@ -702,9 +702,10 @@ pub(super) fn html_label(text: &str, base: &TextRun) -> (Vec<TextRun>, Vec<Optio
                 // reference.
                 if terminated && !entity.is_empty() {
                     pending.push_str(&decode_entity(&entity));
+                } else if terminated {
+                    pending.push_str("&;");
                 } else {
-                    pending.push('&');
-                    pending.push_str(&entity);
+                    pending.push_str(&decode_unterminated_entity(&entity));
                 }
             }
             '\n' => {
@@ -863,6 +864,9 @@ pub(super) fn html_attributes(tag: &str) -> Vec<(String, String)> {
 }
 
 pub(super) fn decode_entity(entity: &str) -> String {
+    if let Some(character) = named_entity(entity) {
+        return character.to_string();
+    }
     match entity.to_ascii_lowercase().as_str() {
         "amp" => return "&".into(),
         "lt" => return "<".into(),
@@ -872,18 +876,244 @@ pub(super) fn decode_entity(entity: &str) -> String {
         "nbsp" | "#160" => return "\u{a0}".into(),
         _ => {}
     }
-    if let Some(digits) = entity.strip_prefix('#') {
-        let value = if let Some(hex) = digits
-            .strip_prefix('x')
-            .or_else(|| digits.strip_prefix('X'))
+    if let Some((character, "")) = numeric_entity(entity) {
+        return character.to_string();
+    }
+    // A browser reads the longest legacy name at the start of an unknown one,
+    // so `&copyright;` is `©right;`.
+    match legacy_prefix(entity) {
+        Some((character, rest)) => format!("{character}{rest};"),
+        None => format!("&{entity};"),
+    }
+}
+
+/// A reference with no semicolon, read as a browser reads one: a numeric
+/// reference still counts, and so does one of the HTML 4 Latin-1 names and the
+/// four markup escapes, but no other name. `&copy 2026` is `© 2026`, while
+/// `&rarr next` stays as it is.
+fn decode_unterminated_entity(entity: &str) -> String {
+    if let Some((character, rest)) = numeric_entity(entity) {
+        return format!("{character}{rest}");
+    }
+    match legacy_prefix(entity) {
+        Some((character, rest)) => format!("{character}{rest}"),
+        None => format!("&{entity}"),
+    }
+}
+
+/// `#169` or `#x2192`, with whatever follows the digits.
+fn numeric_entity(entity: &str) -> Option<(char, &str)> {
+    let digits = entity.strip_prefix('#')?;
+    let (radix, digits) = match digits.strip_prefix(['x', 'X']) {
+        Some(hex) => (16, hex),
+        None => (10, digits),
+    };
+    let end = digits
+        .find(|c: char| !c.is_digit(radix))
+        .unwrap_or(digits.len());
+    let value = u32::from_str_radix(&digits[..end], radix).ok()?;
+    Some((char::from_u32(value).unwrap_or('\u{fffd}'), &digits[end..]))
+}
+
+/// The HTML 4 Latin-1 names, U+00A0 to U+00FF in order. A browser accepts
+/// these, and only these and the markup escapes, without a semicolon.
+const LATIN1_ENTITIES: [&str; 96] = [
+    "nbsp", "iexcl", "cent", "pound", "curren", "yen", "brvbar", "sect", "uml", "copy", "ordf",
+    "laquo", "not", "shy", "reg", "macr", "deg", "plusmn", "sup2", "sup3", "acute", "micro",
+    "para", "middot", "cedil", "sup1", "ordm", "raquo", "frac14", "frac12", "frac34", "iquest",
+    "Agrave", "Aacute", "Acirc", "Atilde", "Auml", "Aring", "AElig", "Ccedil", "Egrave", "Eacute",
+    "Ecirc", "Euml", "Igrave", "Iacute", "Icirc", "Iuml", "ETH", "Ntilde", "Ograve", "Oacute",
+    "Ocirc", "Otilde", "Ouml", "times", "Oslash", "Ugrave", "Uacute", "Ucirc", "Uuml", "Yacute",
+    "THORN", "szlig", "agrave", "aacute", "acirc", "atilde", "auml", "aring", "aelig", "ccedil",
+    "egrave", "eacute", "ecirc", "euml", "igrave", "iacute", "icirc", "iuml", "eth", "ntilde",
+    "ograve", "oacute", "ocirc", "otilde", "ouml", "divide", "oslash", "ugrave", "uacute", "ucirc",
+    "uuml", "yacute", "thorn", "yuml",
+];
+
+/// The longest legacy name at the start of `entity`, and what follows it.
+fn legacy_prefix(entity: &str) -> Option<(char, &str)> {
+    let escapes = [
+        ("amp", '&'),
+        ("AMP", '&'),
+        ("lt", '<'),
+        ("LT", '<'),
+        ("gt", '>'),
+        ("GT", '>'),
+        ("quot", '"'),
+        ("QUOT", '"'),
+        ("COPY", '\u{a9}'),
+        ("REG", '\u{ae}'),
+    ];
+    LATIN1_ENTITIES
+        .iter()
+        .enumerate()
+        .filter_map(|(index, name)| {
+            char::from_u32(0xa0 + index as u32).map(|character| (*name, character))
+        })
+        .chain(escapes)
+        .filter(|(name, _)| entity.starts_with(name))
+        .max_by_key(|(name, _)| name.len())
+        .map(|(name, character)| (character, &entity[name.len()..]))
+}
+
+/// The HTML named character references a label is likely to hold, by their
+/// case-sensitive names.
+fn named_entity(name: &str) -> Option<char> {
+    const GREEK_UPPER: [&str; 25] = [
+        "Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta", "Eta", "Theta", "Iota", "Kappa",
+        "Lambda", "Mu", "Nu", "Xi", "Omicron", "Pi", "Rho", "", "Sigma", "Tau", "Upsilon", "Phi",
+        "Chi", "Psi", "Omega",
+    ];
+    const GREEK_LOWER: [&str; 25] = [
+        "alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta", "iota", "kappa",
+        "lambda", "mu", "nu", "xi", "omicron", "pi", "rho", "sigmaf", "sigma", "tau", "upsilon",
+        "phi", "chi", "psi", "omega",
+    ];
+    if let Some(index) = LATIN1_ENTITIES.iter().position(|entity| *entity == name) {
+        return char::from_u32(0xa0 + index as u32);
+    }
+    for (table, start) in [(GREEK_UPPER, 0x391), (GREEK_LOWER, 0x3b1)] {
+        if let Some(index) = table
+            .iter()
+            .position(|entity| !entity.is_empty() && *entity == name)
         {
-            u32::from_str_radix(hex, 16).ok()
-        } else {
-            digits.parse::<u32>().ok()
-        };
-        if let Some(character) = value.and_then(char::from_u32) {
-            return character.to_string();
+            return char::from_u32(start + index as u32);
         }
     }
-    format!("&{entity};")
+    let code = match name {
+        "OElig" => 0x152,
+        "oelig" => 0x153,
+        "Scaron" => 0x160,
+        "scaron" => 0x161,
+        "Yuml" => 0x178,
+        "fnof" => 0x192,
+        "circ" => 0x2c6,
+        "tilde" => 0x2dc,
+        "thetasym" => 0x3d1,
+        "upsih" => 0x3d2,
+        "piv" => 0x3d6,
+        "ensp" => 0x2002,
+        "emsp" => 0x2003,
+        "thinsp" => 0x2009,
+        "zwnj" => 0x200c,
+        "zwj" => 0x200d,
+        "lrm" => 0x200e,
+        "rlm" => 0x200f,
+        "ndash" => 0x2013,
+        "mdash" => 0x2014,
+        "lsquo" => 0x2018,
+        "rsquo" => 0x2019,
+        "sbquo" => 0x201a,
+        "ldquo" => 0x201c,
+        "rdquo" => 0x201d,
+        "bdquo" => 0x201e,
+        "dagger" => 0x2020,
+        "Dagger" => 0x2021,
+        "bull" => 0x2022,
+        "hellip" => 0x2026,
+        "permil" => 0x2030,
+        "prime" => 0x2032,
+        "Prime" => 0x2033,
+        "lsaquo" => 0x2039,
+        "rsaquo" => 0x203a,
+        "oline" => 0x203e,
+        "frasl" => 0x2044,
+        "euro" => 0x20ac,
+        "image" => 0x2111,
+        "weierp" => 0x2118,
+        "real" => 0x211c,
+        "trade" | "TRADE" => 0x2122,
+        "alefsym" => 0x2135,
+        "larr" => 0x2190,
+        "uarr" => 0x2191,
+        "rarr" => 0x2192,
+        "darr" => 0x2193,
+        "harr" => 0x2194,
+        "crarr" => 0x21b5,
+        "lArr" => 0x21d0,
+        "uArr" => 0x21d1,
+        "rArr" => 0x21d2,
+        "dArr" => 0x21d3,
+        "hArr" => 0x21d4,
+        "forall" => 0x2200,
+        "part" => 0x2202,
+        "exist" => 0x2203,
+        "empty" => 0x2205,
+        "nabla" => 0x2207,
+        "isin" => 0x2208,
+        "notin" => 0x2209,
+        "ni" => 0x220b,
+        "prod" => 0x220f,
+        "sum" => 0x2211,
+        "minus" => 0x2212,
+        "lowast" => 0x2217,
+        "radic" => 0x221a,
+        "prop" => 0x221d,
+        "infin" => 0x221e,
+        "ang" => 0x2220,
+        "and" => 0x2227,
+        "or" => 0x2228,
+        "cap" => 0x2229,
+        "cup" => 0x222a,
+        "int" => 0x222b,
+        "there4" => 0x2234,
+        "sim" => 0x223c,
+        "cong" => 0x2245,
+        "asymp" => 0x2248,
+        "ne" => 0x2260,
+        "equiv" => 0x2261,
+        "le" => 0x2264,
+        "ge" => 0x2265,
+        "sub" => 0x2282,
+        "sup" => 0x2283,
+        "nsub" => 0x2284,
+        "sube" => 0x2286,
+        "supe" => 0x2287,
+        "oplus" => 0x2295,
+        "otimes" => 0x2297,
+        "perp" => 0x22a5,
+        "sdot" => 0x22c5,
+        "lceil" => 0x2308,
+        "rceil" => 0x2309,
+        "lfloor" => 0x230a,
+        "rfloor" => 0x230b,
+        "lang" => 0x27e8,
+        "rang" => 0x27e9,
+        "loz" => 0x25ca,
+        "spades" => 0x2660,
+        "clubs" => 0x2663,
+        "hearts" => 0x2665,
+        "diams" => 0x2666,
+        "check" | "checkmark" => 0x2713,
+        "cross" => 0x2717,
+        "starf" => 0x2605,
+        "star" => 0x2606,
+        "percnt" => 0x25,
+        "excl" => 0x21,
+        "num" => 0x23,
+        "dollar" => 0x24,
+        "lpar" => 0x28,
+        "rpar" => 0x29,
+        "ast" => 0x2a,
+        "plus" => 0x2b,
+        "comma" => 0x2c,
+        "period" => 0x2e,
+        "sol" => 0x2f,
+        "colon" => 0x3a,
+        "semi" => 0x3b,
+        "equals" => 0x3d,
+        "quest" => 0x3f,
+        "commat" => 0x40,
+        "lsqb" | "lbrack" => 0x5b,
+        "bsol" => 0x5c,
+        "rsqb" | "rbrack" => 0x5d,
+        "Hat" => 0x5e,
+        "lowbar" => 0x5f,
+        "grave" => 0x60,
+        "lcub" | "lbrace" => 0x7b,
+        "verbar" | "vert" => 0x7c,
+        "rcub" | "rbrace" => 0x7d,
+        _ => return None,
+    };
+    char::from_u32(code)
 }

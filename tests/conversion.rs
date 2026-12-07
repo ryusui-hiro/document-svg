@@ -11424,6 +11424,35 @@ fn draws_drawio_radial_gradients_and_fixed_dashes() {
     assert!(tag("scaled").contains(r#"stroke-dasharray="9 9""#), "{svg}");
 }
 
+/// An html label's character references are read as a browser reads them:
+/// named references decode, a numeric reference or a Latin-1 name still
+/// decodes without its semicolon, and any other name without one stays text.
+#[test]
+fn decodes_drawio_html_label_entities_as_a_browser_does() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("entities.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Entities"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="named" value="A&amp;mdash;B &amp;rarr; C &amp;ne; D&amp;hellip; &amp;euro;5 &amp;Omega;" style="html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="300" height="40" as="geometry"/></mxCell>
+<mxCell id="loose" value="&amp;copy 2026 &amp;#169 &amp;#x2192 x &amp;rarr y" style="html=1;" vertex="1" parent="1"><mxGeometry x="0" y="100" width="300" height="40" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(
+        svg.contains("A\u{2014}B \u{2192} C \u{2260} D\u{2026} \u{20ac}5 \u{3a9}"),
+        "{svg}"
+    );
+    assert!(
+        svg.contains("\u{a9} 2026 \u{a9} \u{2192} x &amp;rarr y"),
+        "{svg}"
+    );
+}
+
 /// draw.io never paints a stroke thinner than 0.1: `strokeWidth=0` leaves a
 /// hairline outline on a shape and on an edge rather than none.
 #[test]
