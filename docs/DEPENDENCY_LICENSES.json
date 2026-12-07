@@ -3356,9 +3356,9 @@
     },
     {
       "name": "serde_json",
-      "version": "1.0.151",
+      "version": "1.0.157",
       "license": "MIT OR Apache-2.0",
-      "source": "https://crates.io/crates/serde_json/1.0.151",
+      "source": "https://crates.io/crates/serde_json/1.0.157",
       "notice_files": [
         {
           "path": "LICENSE-APACHE",
@@ -5743,7 +5743,7 @@
     }
   ],
   "lockfiles": {
-    "Cargo.lock": "fae1ead4861a6d0a8e722aa4163909a718acdfada666d92037c3b703bab1ac6c",
+    "Cargo.lock": "55a1e3ab002abbc4fa14639c338b73520741ec68a1882ea469a8e8644a5cae7f",
     "bindings/node/package-lock.json": "6bd5e83bee140c9d24072ceb1f193bddfaab2087f6fa5a2ad19e6e622bfe74ca"
   }
 }
