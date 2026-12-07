@@ -35,10 +35,42 @@ pub(super) fn base_run(style: &Style) -> TextRun {
     }
 }
 
+/// Advance widths of printable ASCII in Helvetica, in thousandths of an em,
+/// from the font's AFM metrics. Helvetica is draw.io's default label font,
+/// and Arial, which stands in for it on most systems, has the same widths,
+/// so wrapping with these breaks lines where draw.io does.
+const HELVETICA: [u16; 95] = [
+    278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556,
+    556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667,
+    611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667,
+    667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500,
+    222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584,
+];
+
+/// The same for Helvetica Bold.
+const HELVETICA_BOLD: [u16; 95] = [
+    278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556,
+    556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 722, 722, 722, 722, 667,
+    611, 778, 722, 278, 556, 722, 611, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667,
+    667, 611, 278, 278, 278, 469, 556, 333, 556, 611, 556, 611, 556, 333, 611, 611, 278, 278, 556,
+    278, 889, 611, 611, 611, 611, 389, 556, 333, 611, 556, 778, 556, 556, 500, 334, 260, 334, 584,
+];
+
+/// The advance of one character of a label, as a fraction of the font size.
+pub(super) fn advance(character: char, bold: bool) -> f64 {
+    match u32::from(character) {
+        code @ 0x20..=0x7e => {
+            let table = if bold { &HELVETICA_BOLD } else { &HELVETICA };
+            f64::from(table[(code - 0x20) as usize]) / 1000.0
+        }
+        _ => text_advance_factor(character),
+    }
+}
+
 pub(super) fn run_width(run: &TextRun) -> f64 {
     run.text
         .chars()
-        .map(|character| run.font_size * text_advance_factor(character))
+        .map(|character| run.font_size * advance(character, run.bold))
         .sum()
 }
 
@@ -104,7 +136,7 @@ pub(super) fn wrap_runs(runs: &[TextRun], width: f64, wrap: bool) -> Vec<Vec<Tex
                 used = 0.0;
                 continue;
             }
-            let advance = run.font_size * text_advance_factor(character);
+            let advance = run.font_size * advance(character, run.bold);
             if character.is_whitespace() {
                 flush_word(
                     &mut lines,
@@ -117,6 +149,20 @@ pub(super) fn wrap_runs(runs: &[TextRun], width: f64, wrap: bool) -> Vec<Vec<Tex
                 space.push((character, run.clone()));
                 space_width += advance;
             } else {
+                // Chinese, Japanese and Korean text may break between any two
+                // characters, as a browser breaks it, except before closing
+                // punctuation or after an opening bracket.
+                let previous = word.last().map(|(previous, _)| *previous);
+                if wrap && previous.is_some_and(|previous| breaks_between(previous, character)) {
+                    flush_word(
+                        &mut lines,
+                        &mut used,
+                        &mut word,
+                        &mut word_width,
+                        &mut space,
+                        &mut space_width,
+                    );
+                }
                 word.push((character, run.clone()));
                 word_width += advance;
             }
@@ -131,6 +177,35 @@ pub(super) fn wrap_runs(runs: &[TextRun], width: f64, wrap: bool) -> Vec<Vec<Tex
         &mut space_width,
     );
     lines
+}
+
+/// Whether a line may break between two characters with no space between
+/// them: around a Chinese, Japanese or Korean character, unless the second
+/// may not start a line or the first may not end one. Small kana and the
+/// long vowel mark may start a line, as Chromium, which draws draw.io's
+/// labels, allows by default.
+pub(super) fn breaks_between(previous: char, next: char) -> bool {
+    const NO_LINE_START: &str =
+        "、。，．・：；？！）〕］｝〉》」』】〙〗〟ゝゞヽヾ々〻!),.:;?]}%’”";
+    const NO_LINE_END: &str = "（〔［｛〈《「『【〘〖〝([{‘“";
+    (is_cjk(previous) || is_cjk(next))
+        && !NO_LINE_START.contains(next)
+        && !NO_LINE_END.contains(previous)
+}
+
+fn is_cjk(character: char) -> bool {
+    matches!(
+        u32::from(character),
+        0x1100..=0x11ff
+            | 0x2e80..=0x303f
+            | 0x3040..=0x30ff
+            | 0x3100..=0x9fff
+            | 0xac00..=0xd7af
+            | 0xf900..=0xfaff
+            | 0xfe30..=0xfe4f
+            | 0xff00..=0xffef
+            | 0x20000..=0x3ffff
+    )
 }
 
 /// Append characters to a line, merging each stretch that shares a style into
@@ -300,7 +375,8 @@ pub(super) fn draw_label(
     }
     // A clipped label cannot make the page bigger than the shape it sits in.
     if clip.is_none() {
-        extend(bounds, block);
+        // A turned label reaches as far as its turned corners do.
+        extend(bounds, turned_bounds(block, transform));
     }
 }
 
@@ -316,6 +392,9 @@ pub(super) fn html_runs(text: &str, base: &TextRun) -> Vec<TextRun> {
     let mut bold = 0usize;
     let mut italic = 0usize;
     let mut fonts = Vec::<TextRun>::new();
+    // Open lists, innermost last: `None` for a bulleted list, the number of
+    // the next item for a numbered one.
+    let mut lists = Vec::<Option<u32>>::new();
     let mut characters = text.chars().peekable();
     let flush = |pending: &mut String, run: &TextRun, runs: &mut Vec<TextRun>| {
         if pending.is_empty() {
@@ -349,6 +428,30 @@ pub(super) fn html_runs(text: &str, base: &TextRun) -> Vec<TextRun> {
                         if !closing && (!pending.is_empty() || !runs.is_empty()) {
                             pending.push('\n');
                         }
+                        // An item starts with its list's marker, as a browser
+                        // draws it.
+                        if name == "li" && !closing {
+                            match lists.last_mut() {
+                                Some(Some(number)) => {
+                                    pending.push_str(&format!("{number}. "));
+                                    *number = number.saturating_add(1);
+                                }
+                                _ => pending.push_str("\u{2022} "),
+                            }
+                        }
+                    }
+                    "ul" | "ol" => {
+                        if closing {
+                            lists.pop();
+                        } else if lists.len() < 32 {
+                            lists.push((name == "ol").then(|| {
+                                html_attributes(body)
+                                    .into_iter()
+                                    .find(|(key, _)| key == "start")
+                                    .and_then(|(_, value)| value.trim().parse().ok())
+                                    .unwrap_or(1)
+                            }));
+                        }
                     }
                     "b" | "strong" => {
                         flush(&mut pending, &current, &mut runs);
@@ -367,6 +470,25 @@ pub(super) fn html_runs(text: &str, base: &TextRun) -> Vec<TextRun> {
                             italic += 1;
                         }
                         current.italic = base.italic || italic > 0;
+                    }
+                    // Smaller text, raised or lowered, as a browser draws
+                    // `sup` and `sub`.
+                    "sup" | "sub" => {
+                        flush(&mut pending, &current, &mut runs);
+                        if closing {
+                            if let Some(previous) = fonts.pop() {
+                                current = previous;
+                            }
+                        } else {
+                            fonts.push(current.clone());
+                            let size = current.font_size;
+                            current.font_size = size * 0.83;
+                            current.baseline_shift += if name == "sup" {
+                                size * 0.35
+                            } else {
+                                -size * 0.2
+                            };
+                        }
                     }
                     "font" | "span" => {
                         flush(&mut pending, &current, &mut runs);

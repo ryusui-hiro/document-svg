@@ -399,6 +399,18 @@ fn parse_model(xml: &[u8], max_events: usize) -> Result<Model> {
                         target: attribute(start, b"target").unwrap_or_default(),
                         geometry: Geometry::default(),
                     };
+                    if cell.edge {
+                        // draw.io's `defaultEdge` style: edge labels are 11 px
+                        // on a white band that hides the line behind them.
+                        for (key, value) in
+                            [("labelbackgroundcolor", "#FFFFFF"), ("fontsize", "11")]
+                        {
+                            cell.style
+                                .values
+                                .entry(key.to_owned())
+                                .or_insert_with(|| value.to_owned());
+                        }
+                    }
                     if let Some((id, label)) = wrapper.take() {
                         // The wrapper owns the identity and the text; the inner
                         // mxCell only carries geometry and style.
@@ -920,6 +932,7 @@ fn render(model: &Model, number: usize, name: &str, library: &mut stencil::Libra
     let mut warnings = Vec::<String>::new();
     let mut bounds = None::<Rect>;
     let mut clips = Vec::<ClipPath>::new();
+    let mut tables = None::<HashMap<&str, Vec<usize>>>;
     for position in 0..model.cells.len() {
         let cell = &model.cells[position];
         if !scene.is_drawn(position) {
@@ -930,7 +943,16 @@ fn render(model: &Model, number: usize, name: &str, library: &mut stencil::Libra
             if rect.width <= 0.0 || rect.height <= 0.0 {
                 continue;
             }
-            extend(&mut bounds, rect);
+            // A turned shape reaches as far as its turned corners do.
+            let rotation = cell.style.number("rotation", 0.0);
+            extend(
+                &mut bounds,
+                if rotation == 0.0 {
+                    rect
+                } else {
+                    turned_bounds(rect, shape_transform(rect, rotation, false, false))
+                },
+            );
             draw_vertex(
                 cell,
                 rect,
@@ -940,6 +962,14 @@ fn render(model: &Model, number: usize, name: &str, library: &mut stencil::Libra
                 &mut clips,
                 library,
             );
+            if cell
+                .style
+                .get("shape")
+                .is_some_and(|shape| shape.eq_ignore_ascii_case("table"))
+            {
+                let tables = tables.get_or_insert_with(|| children_of(&model.cells));
+                draw_table_lines(cell, rect, tables, &scene, &mut nodes);
+            }
         } else if cell.edge {
             let route = route_edge(&scene, position);
             if route.len() < 2 {
@@ -1060,6 +1090,33 @@ fn render(model: &Model, number: usize, name: &str, library: &mut stencil::Libra
         page.warn(warning);
     }
     page
+}
+
+/// The upright box around a rectangle once `matrix` has moved and turned it.
+fn turned_bounds(rect: Rect, matrix: Matrix) -> Rect {
+    let corners = [
+        (rect.x, rect.y),
+        (rect.right(), rect.y),
+        (rect.right(), rect.bottom()),
+        (rect.x, rect.bottom()),
+    ]
+    .map(|(x, y)| crate::ir::transform_point(matrix, x, y));
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    for (x, y) in corners {
+        x0 = x0.min(x);
+        y0 = y0.min(y);
+        x1 = x1.max(x);
+        y1 = y1.max(y);
+    }
+    if !(x0.is_finite() && y0.is_finite() && x1.is_finite() && y1.is_finite()) {
+        return rect;
+    }
+    Rect {
+        x: x0,
+        y: y0,
+        width: x1 - x0,
+        height: y1 - y0,
+    }
 }
 
 fn extend(bounds: &mut Option<Rect>, rect: Rect) {
@@ -1206,6 +1263,76 @@ fn gradient(rect: Rect, from: &str, to: &str, direction: &str, opacity: f64) -> 
 // ---------------------------------------------------------------------------
 // Vertices
 // ---------------------------------------------------------------------------
+
+/// The vertices each cell holds, in drawing order.
+fn children_of(cells: &[Cell]) -> HashMap<&str, Vec<usize>> {
+    let mut children = HashMap::<&str, Vec<usize>>::new();
+    for (position, cell) in cells.iter().enumerate() {
+        if cell.vertex {
+            children
+                .entry(cell.parent.as_str())
+                .or_default()
+                .push(position);
+        }
+    }
+    children
+}
+
+/// A draw.io table draws the lines between its rows and between its
+/// columns itself, below the title band, unless `rowLines=0` or
+/// `columnLines=0` turns them off. The columns are those of the first row.
+fn draw_table_lines(
+    cell: &Cell,
+    rect: Rect,
+    children: &HashMap<&str, Vec<usize>>,
+    scene: &Scene<'_>,
+    nodes: &mut Vec<Node>,
+) {
+    let style = &cell.style;
+    let rows = children
+        .get(cell.id.as_str())
+        .map_or(&[][..], Vec::as_slice);
+    let Some(&first) = rows.first() else {
+        return;
+    };
+    let start = style.number("startsize", 23.0).clamp(0.0, rect.height);
+    let stroke = appearance(style, rect, "#FFFFFF", "#000000").stroke;
+    if matches!(stroke.paint, Paint::None) {
+        return;
+    }
+    let mut lines = Vec::new();
+    if style.get("rowlines") != Some("0") {
+        for &row in &rows[1..] {
+            let y = scene.rect(row).y;
+            lines.push(line_path((rect.x, y), (rect.right(), y)));
+        }
+    }
+    if style.get("columnlines") != Some("0") {
+        let columns = children
+            .get(scene.cells[first].id.as_str())
+            .map_or(&[][..], Vec::as_slice);
+        for &column in columns.iter().skip(1) {
+            let x = scene.rect(column).x;
+            lines.push(line_path((x, rect.y + start), (x, rect.bottom())));
+        }
+    }
+    for (index, d) in lines.into_iter().enumerate() {
+        nodes.push(Node::Path {
+            id: format!("drawio-{}-table-line-{index}", cell.id),
+            d,
+            fill_rule: "nonzero".into(),
+            fill: Paint::None,
+            stroke: stroke.clone(),
+            transform: shape_transform(rect, 0.0, false, false),
+            clip_id: None,
+            meta: SourceMeta {
+                kind: "drawio-table-line".into(),
+                source_id: cell.id.clone(),
+                ..SourceMeta::default()
+            },
+        });
+    }
+}
 
 fn draw_vertex(
     cell: &Cell,
@@ -1453,7 +1580,32 @@ fn draw_vertex(
         "line" => ("none", "#000000"),
         _ => ("#FFFFFF", "#000000"),
     };
-    let look = appearance(style, drawing, default_fill, default_stroke);
+    // An image shape paints `imageBackground` and `imageBorder` around its
+    // picture, as draw.io does; its fill and stroke colors are not used.
+    let image_style;
+    let style = if name == "image" {
+        let mut own = style.clone();
+        for (from, to) in [
+            ("imagebackground", "fillcolor"),
+            ("imageborder", "strokecolor"),
+        ] {
+            let value = own
+                .values
+                .get(from)
+                .cloned()
+                .unwrap_or_else(|| "none".into());
+            own.values.insert(to.into(), value);
+        }
+        image_style = own;
+        &image_style
+    } else {
+        style
+    };
+    let mut look = appearance(style, drawing, default_fill, default_stroke);
+    if name == "parallelMarker" {
+        // Its bars are solid in the stroke colour.
+        look.fill = look.stroke.paint.clone();
+    }
     let meta = SourceMeta {
         kind: "drawio-shape".into(),
         source_id: cell.id.clone(),
@@ -1470,12 +1622,34 @@ fn draw_vertex(
             transform,
         ));
     }
+    // A swimlane's fill is its title bar's: the lane below shows what is
+    // behind it unless `swimlaneFillColor` fills it.
+    let outline_fill = if name == "swimlane" {
+        if let Some(header) = swimlane_header_path(drawing, style) {
+            nodes.push(Node::Path {
+                id: format!("drawio-{}-header", cell.id),
+                d: header,
+                fill_rule: "nonzero".into(),
+                fill: look.fill.clone(),
+                stroke: Stroke::default(),
+                transform,
+                clip_id: None,
+                meta: SourceMeta {
+                    kind: "drawio-swimlane-header".into(),
+                    ..meta.clone()
+                },
+            });
+        }
+        Paint::None
+    } else {
+        look.fill.clone()
+    };
     if !paths.outline.is_empty() {
         nodes.push(Node::Path {
             id: format!("drawio-{}", cell.id),
             d: paths.outline,
             fill_rule: "nonzero".into(),
-            fill: look.fill.clone(),
+            fill: outline_fill,
             stroke: if paths.stroke_outline {
                 look.stroke.clone()
             } else {
@@ -1497,13 +1671,23 @@ fn draw_vertex(
     if name == "swimlane" {
         draw_swimlane_divider(cell, drawing, &look, transform, nodes);
     }
+    // A lifeline's line below its head is always dashed, as draw.io draws it.
+    let detail_stroke = if name == "umlLifeline" && look.stroke.dash_array.is_empty() {
+        let width = look.stroke.width.max(1.0);
+        Stroke {
+            dash_array: vec![3.0 * width, 3.0 * width],
+            ..look.stroke.clone()
+        }
+    } else {
+        look.stroke.clone()
+    };
     for (index, decoration) in paths.decorations.into_iter().enumerate() {
         nodes.push(Node::Path {
             id: format!("drawio-{}-detail-{index}", cell.id),
             d: decoration,
             fill_rule: "nonzero".into(),
             fill: Paint::None,
-            stroke: look.stroke.clone(),
+            stroke: detail_stroke.clone(),
             transform,
             clip_id: None,
             meta: SourceMeta {
@@ -1539,6 +1723,15 @@ fn draw_vertex(
                 ..rect
             }
         }
+    } else if name == "callout" {
+        // The label sits in the bubble, above the tail.
+        label_bounds(
+            Rect {
+                height: rect.height - style.number("size", 30.0).clamp(0.0, rect.height),
+                ..rect
+            },
+            style,
+        )
     } else {
         label_bounds(rect, style)
     };
@@ -1561,6 +1754,63 @@ fn label_bounds(rect: Rect, style: &Style) -> Rect {
         _ => {}
     }
     box_rect
+}
+
+/// The title bar of a swimlane: `startSize` across its top, or down its
+/// left side when `horizontal=0`, with the shape's rounded corners on the
+/// outer side.
+fn swimlane_header_path(rect: Rect, style: &Style) -> Option<String> {
+    let start = style.number("startsize", 23.0).max(0.0);
+    let vertical = style.get("horizontal") == Some("0");
+    let depth = start.min(if vertical { rect.width } else { rect.height });
+    if depth <= 0.0 || rect.width <= 0.0 || rect.height <= 0.0 {
+        return None;
+    }
+    let radius = if style.flag("rounded") {
+        corner_radius(rect, style)
+            .min(depth)
+            .min(rect.width.min(rect.height) / 2.0)
+    } else {
+        0.0
+    };
+    let (x, y, right, bottom) = (rect.x, rect.y, rect.right(), rect.bottom());
+    Some(if vertical {
+        let edge = x + depth;
+        format!(
+            "M {} {} H {} Q {} {} {} {} V {} Q {} {} {} {} H {} Z",
+            n(edge),
+            n(y),
+            n(x + radius),
+            n(x),
+            n(y),
+            n(x),
+            n(y + radius),
+            n(bottom - radius),
+            n(x),
+            n(bottom),
+            n(x + radius),
+            n(bottom),
+            n(edge)
+        )
+    } else {
+        let edge = y + depth;
+        format!(
+            "M {} {} V {} Q {} {} {} {} H {} Q {} {} {} {} V {} Z",
+            n(x),
+            n(edge),
+            n(y + radius),
+            n(x),
+            n(y),
+            n(x + radius),
+            n(y),
+            n(right - radius),
+            n(right),
+            n(y),
+            n(right),
+            n(y + radius),
+            n(edge)
+        )
+    })
 }
 
 fn draw_swimlane_divider(
