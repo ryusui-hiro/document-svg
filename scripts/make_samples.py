@@ -321,8 +321,9 @@ def build_docx(path: Path) -> None:
             + "</w:tbl>"
         )
 
-    def cell_text(value: str, bold: bool = False, color: str | None = None) -> str:
-        return paragraph(run(value, bold=bold, color=color), after=0)
+    def cell_text(value: str, bold: bool = False, color: str | None = None,
+                  align: str | None = None) -> str:
+        return paragraph(run(value, bold=bold, color=color), after=0, align=align)
 
     # Key facts, as a two-column table with a shaded label column.
     facts = [
@@ -369,20 +370,25 @@ def build_docx(path: Path) -> None:
         ("Hypercare (4 weeks)", "Weeks", "4", "$2,250", "$9,000"),
     ]
     fee_widths = [3400, 1500, 900, 1700, 2138]
+    # Quantities and money are right-aligned, as in any priced schedule.
+    fee_align = [None, None, "right", "right", "right"]
     fee_rows = [
-        "".join(cell(cell_text(value, bold=True, color="FFFFFF"), width, navy)
-                for value, width in zip(("Item", "Basis", "Qty", "Rate", "Amount"), fee_widths))
+        "".join(cell(cell_text(value, bold=True, color="FFFFFF", align=align), width, navy)
+                for value, width, align in zip(("Item", "Basis", "Qty", "Rate", "Amount"),
+                                               fee_widths, fee_align))
     ] + [
-        "".join(cell(cell_text(value), width) for value, width in zip(row, fee_widths))
+        "".join(cell(cell_text(value, align=align), width)
+                for value, width, align in zip(row, fee_widths, fee_align))
         for row in fees
     ] + [
         cell(cell_text("Subtotal", bold=True), sum(fee_widths[:4]), "F2F5F8", span=4)
-        + cell(cell_text("$133,300", bold=True), fee_widths[4], "F2F5F8"),
+        + cell(cell_text("$133,300", bold=True, align="right"), fee_widths[4], "F2F5F8"),
         cell(cell_text("Expenses cap (travel, at cost)"), sum(fee_widths[:4]), span=4)
-        + cell(cell_text("$6,000"), fee_widths[4]),
+        + cell(cell_text("$6,000", align="right"), fee_widths[4]),
         cell(cell_text("Total not to exceed", bold=True, color="FFFFFF"), sum(fee_widths[:4]),
              teal, span=4)
-        + cell(cell_text("$139,300", bold=True, color="FFFFFF"), fee_widths[4], teal),
+        + cell(cell_text("$139,300", bold=True, color="FFFFFF", align="right"), fee_widths[4],
+               teal),
     ]
     fee_table = table(fee_widths, fee_rows)
 
@@ -493,13 +499,12 @@ def build_docx(path: Path) -> None:
         f'<w:ftr {namespaces}><w:p><w:pPr><w:jc w:val="right"/></w:pPr>'
         '<w:r><w:rPr><w:color w:val="5B6B7B"/><w:sz w:val="16"/></w:rPr>'
         "<w:t xml:space='preserve'>Page </w:t></w:r>"
-        # Every field run carries the formatting: docsvg styles the page
-        # number from the field-code runs, not from the cached result run.
-        f'<w:r>{small}<w:fldChar w:fldCharType="begin"/></w:r>'
-        f"<w:r>{small}<w:instrText xml:space='preserve'> PAGE </w:instrText></w:r>"
-        f'<w:r>{small}<w:fldChar w:fldCharType="separate"/></w:r>'
+        # The page number takes the formatting of the field's cached result.
+        '<w:r><w:fldChar w:fldCharType="begin"/></w:r>'
+        "<w:r><w:instrText xml:space='preserve'> PAGE </w:instrText></w:r>"
+        '<w:r><w:fldChar w:fldCharType="separate"/></w:r>'
         f'<w:r>{small}<w:t>1</w:t></w:r>'
-        f'<w:r>{small}<w:fldChar w:fldCharType="end"/></w:r>'
+        '<w:r><w:fldChar w:fldCharType="end"/></w:r>'
         f'<w:r>{small}'
         "<w:t xml:space='preserve'> of 2</w:t></w:r></w:p></w:ftr>"
     )
@@ -594,15 +599,23 @@ def build_pptx(path: Path) -> None:
             f"<a:t>{text}</a:t></a:r>"
         )
 
-    def para(text: str, size: float, color: str, bold: bool = False, align: str = "l") -> str:
+    def spacing(before: float, after: float) -> str:
+        """`<a:spcBef>`/`<a:spcAft>` in points, for the start of an `<a:pPr>`."""
         return (
-            f'<a:p><a:pPr algn="{align}"><a:buNone/></a:pPr>'
+            (f'<a:spcBef><a:spcPts val="{int(before * 100)}"/></a:spcBef>' if before else "")
+            + (f'<a:spcAft><a:spcPts val="{int(after * 100)}"/></a:spcAft>' if after else "")
+        )
+
+    def para(text: str, size: float, color: str, bold: bool = False, align: str = "l",
+             before: float = 0) -> str:
+        return (
+            f'<a:p><a:pPr algn="{align}">{spacing(before, 0)}<a:buNone/></a:pPr>'
             f"{run(text, size, color, bold)}</a:p>"
         )
 
-    def bullet(text: str, size: float = 12) -> str:
+    def bullet(text: str, size: float = 12, after: float = 0) -> str:
         return (
-            '<a:p><a:pPr marL="228600" indent="-228600">'
+            f'<a:p><a:pPr marL="228600" indent="-228600">{spacing(0, after)}'
             f'<a:buClr><a:srgbClr val="{teal}"/></a:buClr><a:buFont typeface="Arial"/>'
             '<a:buChar char="&#8226;"/></a:pPr>'
             f"{run(text, size, ink)}</a:p>"
@@ -644,17 +657,13 @@ def build_pptx(path: Path) -> None:
     # Slide 2: KPI cards, a revenue chart drawn with shapes, takeaways.
     def kpi(index: int, label: str, value: str, delta: str) -> str:
         x = 36 + index * 165
-        # One shape per line: docsvg does not apply paragraph spacing
-        # (spcBef/spcAft), so the gaps are set by position instead.
         return (
             shape(f"KPI {label}", x, 78, 153, 84, mist)
             + shape(f"KPI {label} accent", x, 78, 153, 4, teal)
-            + shape(f"KPI {label} label", x + 12, 92, 133, 14, None,
-                    para(label.upper(), 9, muted, bold=True))
-            + shape(f"KPI {label} value", x + 12, 110, 133, 30, None,
-                    para(value, 24, navy, bold=True))
-            + shape(f"KPI {label} delta", x + 12, 142, 133, 14, None,
-                    para(delta, 10, teal, bold=True))
+            + shape(f"KPI {label} text", x + 12, 92, 133, 66, None,
+                    para(label.upper(), 9, muted, bold=True)
+                    + para(value, 24, navy, bold=True, before=4)
+                    + para(delta, 10, teal, bold=True, before=10))
         )
 
     quarters = [("Q3 FY25", 36.4), ("Q4 FY25", 39.1), ("Q1 FY26", 41.8),
@@ -691,14 +700,14 @@ def build_pptx(path: Path) -> None:
         + shape("Takeaways panel", 400, 184, 284, 192, None, outline="D5DDE5", inset=0)
         + shape("Takeaways title", 414, 194, 260, 20, None,
                 para("Key takeaways", 12, ink, bold=True))
-        + "".join(
-            shape(f"Takeaway {index + 1}", 414, 224 + index * 48, 262, 40, None, bullet(text))
-            for index, text in enumerate([
+        + shape("Takeaways", 414, 224, 262, 140, None, "".join(
+            bullet(text, after=14)
+            for text in [
                 "Enterprise renewals drove 64% of new ARR; net revenue retention reached 118%.",
                 "Gross margin rose 2.1 pts after moving batch jobs to reserved compute.",
                 "Q4 focus: close the EMEA pipeline gap and launch Forecast Studio.",
-            ])
-        )
+            ]
+        ))
         + shape("Footer", 36, 384, 400, 14, None,
                 para("Northwind Analytics  |  Confidential  |  Figures unaudited", 8, muted))
         + shape("Page number", 640, 384, 44, 14, None, para("2", 8, muted, align="r"))
@@ -852,7 +861,7 @@ def build_xlsx(path: Path) -> None:
     TITLE, SUBTITLE, HEAD, HEAD_RIGHT, TEXT, MONEY, PERCENT = 1, 2, 3, 4, 5, 6, 7
     TOTAL_TEXT, TOTAL_MONEY, TOTAL_PERCENT, SECTION, MONTH, COUNT = 8, 9, 10, 11, 12, 13
     TOTAL_COUNT, GRAND_TEXT, GRAND_MONEY, GRAND_PERCENT, GRAND_COUNT, PRICE = 14, 15, 16, 17, 18, 19
-    NOTE = 20
+    NOTE, TEXT_INDENT, NOTE_INDENT = 20, 21, 22
 
     # ---- Sheet 2: Q3 sales by region, product and month ------------------
     regions = [
@@ -977,15 +986,16 @@ def build_xlsx(path: Path) -> None:
     current = 5
 
     def pl_line(label: str, values: list[float], prior: float, kind: str = "line",
-                formula: str | None = None, full_year: float | None = None) -> int:
+                formula: str | None = None, full_year: float | None = None,
+                indent: bool = False) -> int:
         """One statement row; ratio rows pass their full-year value explicitly."""
         nonlocal current
         r = current
         label_style, value_style = {
-            "line": (TEXT, MONEY),
+            "line": (TEXT_INDENT if indent else TEXT, MONEY),
             "total": (TOTAL_TEXT, TOTAL_MONEY),
             "grand": (GRAND_TEXT, GRAND_MONEY),
-            "ratio": (NOTE, PERCENT),
+            "ratio": (NOTE_INDENT if indent else NOTE, PERCENT),
         }[kind]
         cells = text_cell(f"A{r}", label, label_style)
         for index, value in enumerate(values):
@@ -1007,8 +1017,8 @@ def build_xlsx(path: Path) -> None:
         current += 1
 
     section("Revenue")
-    first = pl_line("   Subscription", subscription, 124_100)
-    pl_line("   Professional services", services, 17_500)
+    first = pl_line("Subscription", subscription, 124_100, indent=True)
+    pl_line("Professional services", services, 17_500, indent=True)
     revenue_row = pl_line("Total revenue", revenue, prior_year["revenue"], "total",
                           f"SUM({{c}}{first}:{{c}}{first + 1})")
     current += 1
@@ -1016,14 +1026,14 @@ def build_xlsx(path: Path) -> None:
     gross = [v - c for v, c in zip(revenue, cost)]
     gross_row = pl_line("Gross profit", gross, prior_year["gross"], "total",
                         f"{{c}}{revenue_row}-{{c}}{cost_row}")
-    pl_line("   Gross margin", [g / v for g, v in zip(gross, revenue)],
+    pl_line("Gross margin", [g / v for g, v in zip(gross, revenue)],
             prior_year["gross"] / prior_year["revenue"], "ratio",
-            full_year=sum(gross) / sum(revenue))
+            full_year=sum(gross) / sum(revenue), indent=True)
     current += 1
     section("Operating expenses")
-    opex_first = pl_line("   Sales and marketing", sales_marketing, 46_800)
-    pl_line("   Research and development", research, 33_600)
-    pl_line("   General and administrative", admin, 11_900)
+    opex_first = pl_line("Sales and marketing", sales_marketing, 46_800, indent=True)
+    pl_line("Research and development", research, 33_600, indent=True)
+    pl_line("General and administrative", admin, 11_900, indent=True)
     opex = [a + b + c for a, b, c in zip(sales_marketing, research, admin)]
     opex_row = pl_line("Total operating expenses", opex, prior_year["opex"], "total",
                        f"SUM({{c}}{opex_first}:{{c}}{opex_first + 2})")
@@ -1031,9 +1041,9 @@ def build_xlsx(path: Path) -> None:
     operating = [g - o for g, o in zip(gross, opex)]
     pl_line("Operating income", operating, prior_year["gross"] - prior_year["opex"], "grand",
             f"{{c}}{gross_row}-{{c}}{opex_row}")
-    pl_line("   Operating margin", [o / v for o, v in zip(operating, revenue)],
+    pl_line("Operating margin", [o / v for o, v in zip(operating, revenue)],
             (prior_year["gross"] - prior_year["opex"]) / prior_year["revenue"], "ratio",
-            full_year=sum(operating) / sum(revenue))
+            full_year=sum(operating) / sum(revenue), indent=True)
     current += 1
     pl_rows.append(
         f'<row r="{current}">'
@@ -1043,11 +1053,10 @@ def build_xlsx(path: Path) -> None:
     )
     pl_last_row = current
 
-    # docsvg clips a cell's text at its own border rather than letting it run
-    # into empty neighbours as Excel does, so long labels are merged across.
-    def worksheet(dimension: str, columns: str, rows: list[str], merges: list[str],
+    # Titles, notes and total labels are not merged: like Excel, docsvg lets
+    # text run on into the empty cells beside it.
+    def worksheet(dimension: str, columns: str, rows: list[str],
                   orientation: str, centred: bool = False) -> bytes:
-        merge_xml = "".join(f'<mergeCell ref="{reference}"/>' for reference in merges)
         print_options = '<printOptions horizontalCentered="1"/>' if centred else ""
         return (
             '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
@@ -1057,7 +1066,6 @@ def build_xlsx(path: Path) -> None:
             '<sheetViews><sheetView workbookViewId="0" showGridLines="0"/></sheetViews>'
             f"<cols>{columns}</cols>"
             f"<sheetData>{''.join(rows)}</sheetData>"
-            f'<mergeCells count="{len(merges)}">{merge_xml}</mergeCells>'
             f"{print_options}"
             '<pageMargins left="0.5" right="0.5" top="0.7" bottom="0.7" header="0.3" footer="0.3"/>'
             f'<pageSetup orientation="{orientation}" paperSize="9"/>'
@@ -1071,11 +1079,9 @@ def build_xlsx(path: Path) -> None:
         )
 
     pl_sheet = worksheet(f"A1:G{pl_last_row}", widths(32, 12, 12, 12, 15, 13, 13), pl_rows,
-                         ["A1:G1", "A2:G2", f"A{pl_last_row}:G{pl_last_row}"], "landscape",
-                         centred=True)
-    sales_merges = ["A1:H1", "A2:H2"] + [f"A{r}:D{r}" for r in subtotal_rows + [sales_last_row]]
+                         "landscape", centred=True)
     sales_sheet = worksheet(f"A1:H{sales_last_row}", widths(14, 14.5, 15, 9, 7, 10, 12, 8),
-                            sales_rows, sales_merges, "portrait")
+                            sales_rows, "portrait")
 
     shared_strings = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
@@ -1115,7 +1121,7 @@ def build_xlsx(path: Path) -> None:
         '<border><left/><right/><top/><bottom style="hair"><color rgb="FFD5DDE5"/></bottom><diagonal/></border>'
         "</borders>"
         '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-        '<cellXfs count="21">'
+        '<cellXfs count="23">'
         '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
         '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
         '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
@@ -1141,6 +1147,10 @@ def build_xlsx(path: Path) -> None:
         '<xf numFmtId="3" fontId="3" fillId="4" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"/>'
         '<xf numFmtId="167" fontId="0" fillId="0" borderId="2" xfId="0" applyNumberFormat="1" applyBorder="1"/>'
         '<xf numFmtId="0" fontId="5" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
+        '<xf numFmtId="0" fontId="0" fillId="0" borderId="2" xfId="0" applyBorder="1" '
+        'applyAlignment="1"><alignment indent="1"/></xf>'
+        '<xf numFmtId="0" fontId="5" fillId="0" borderId="2" xfId="0" applyFont="1" '
+        'applyBorder="1" applyAlignment="1"><alignment indent="1"/></xf>'
         "</cellXfs></styleSheet>"
     ).encode()
 

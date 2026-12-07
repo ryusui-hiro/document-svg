@@ -8,7 +8,7 @@ use quick_xml::events::Event;
 
 use crate::convert::{ConvertOptions, PageConsumer};
 use crate::error::{Error, Result};
-use crate::ir::{IDENTITY, Node, Page, Paint, SourceMeta, Stroke, TextAnchor, TextRun};
+use crate::ir::{IDENTITY, LineCap, Node, Page, Paint, SourceMeta, Stroke, TextAnchor, TextRun};
 use crate::ooxml::{
     Relationships, ZipPackage, attribute, color_from_hex, decode_xml_reference, local_name,
     parse_f64, parse_i64, qualified_attribute, sniff_image_mime, text_advance_factor,
@@ -22,6 +22,8 @@ const PAGE_FIELD_MARKER: &str = "\u{e000}DOCSVG_PAGE\u{e001}";
 const PAGE_BREAK_MARKER: &str = "\u{e000}DOCSVG_BREAK\u{e001}";
 const NOTE_FIELD_START: char = '\u{e100}';
 const NOTE_FIELD_END: char = '\u{e101}';
+/// Word's default tab stop interval, half an inch, when settings.xml has none.
+const DEFAULT_TAB_STOP: f64 = 36.0;
 
 pub(crate) fn convert(
     path: &Path,
@@ -77,6 +79,12 @@ fn convert_package<R: Read + Seek>(
         .map(|xml| parse_notes(&xml, "comment", &styles, options.max_xml_events))
         .transpose()?
         .unwrap_or_default();
+    let default_tab = package
+        .read_optional("word/settings.xml")?
+        .map(|xml| parse_default_tab_stop(&xml, options.max_xml_events))
+        .transpose()?
+        .flatten()
+        .unwrap_or(DEFAULT_TAB_STOP);
     let relationships = package.relationships(document_part, options.max_xml_events)?;
     let document_xml = package.read(document_part)?;
     let mut document = parse_document(
@@ -133,9 +141,33 @@ fn convert_package<R: Read + Seek>(
         &footnotes,
         &endnotes,
         &comments,
+        default_tab,
         sink,
         options.max_pages,
     )
+}
+
+/// `<w:defaultTabStop w:val>` from settings.xml, in points.
+fn parse_default_tab_stop(xml: &[u8], max_events: usize) -> Result<Option<f64>> {
+    let mut reader = Reader::from_reader(xml);
+    reader.config_mut().trim_text(true);
+    let mut buffer = Vec::new();
+    for _ in 0..max_events {
+        match reader.read_event_into(&mut buffer)? {
+            Event::Start(start) | Event::Empty(start)
+                if local_name(start.name().as_ref()) == b"defaultTabStop" =>
+            {
+                let points = parse_f64(attribute(&start, b"val"), 0.0) / TWIPS_PER_POINT;
+                return Ok((points >= 1.0).then_some(points.min(1_584.0)));
+            }
+            Event::Eof => return Ok(None),
+            _ => {}
+        }
+        buffer.clear();
+    }
+    Err(Error::LimitExceeded(
+        "DOCX settings.xml event limit exceeded".into(),
+    ))
 }
 
 fn parse_notes(
@@ -354,6 +386,37 @@ struct ParagraphStyle {
     left_indent: Option<f64>,
     right_indent: Option<f64>,
     first_line_indent: Option<f64>,
+    /// Custom tab stops from `<w:tabs>`, sorted by position.
+    tabs: Vec<TabStop>,
+}
+
+/// One `<w:tab>` inside `<w:tabs>`.
+#[derive(Clone, Debug, PartialEq)]
+struct TabStop {
+    /// Points from the start of the text column (the page margin, or a table
+    /// cell's text area), not from the paragraph's own indent.
+    position: f64,
+    kind: TabKind,
+    leader: TabLeader,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TabKind {
+    Left,
+    Center,
+    Right,
+    Decimal,
+    /// `clear` removes an inherited stop at the same position.
+    Clear,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum TabLeader {
+    #[default]
+    None,
+    Dot,
+    Hyphen,
+    Underscore,
 }
 
 impl ParagraphStyle {
@@ -377,6 +440,15 @@ impl ParagraphStyle {
         inherit!(left_indent);
         inherit!(right_indent);
         inherit!(first_line_indent);
+        for stop in &other.tabs {
+            self.tabs
+                .retain(|existing| (existing.position - stop.position).abs() > 0.05);
+            if stop.kind != TabKind::Clear {
+                self.tabs.push(stop.clone());
+            }
+        }
+        self.tabs
+            .sort_by(|left, right| left.position.total_cmp(&right.position));
     }
 }
 
@@ -385,6 +457,8 @@ struct Styles {
     default: ParagraphStyle,
     by_id: HashMap<String, ParagraphStyle>,
     based_on: HashMap<String, String>,
+    /// `<w:tblBorders>` of each table style.
+    table_borders: HashMap<String, TableBorders>,
 }
 
 impl Default for Styles {
@@ -402,6 +476,7 @@ impl Default for Styles {
             },
             by_id: HashMap::new(),
             based_on: HashMap::new(),
+            table_borders: HashMap::new(),
         }
     }
 }
@@ -416,6 +491,7 @@ impl Styles {
         let mut current_id = None::<String>;
         let mut current_based_on = None::<String>;
         let mut current = ParagraphStyle::default();
+        let mut current_borders = TableBorders::default();
         let mut in_defaults = false;
         let mut events = 0usize;
         loop {
@@ -433,10 +509,16 @@ impl Styles {
                         current_id = attribute(&start, b"styleId");
                         current_based_on = None;
                         current = ParagraphStyle::default();
+                        current_borders = TableBorders::default();
                     } else if name == "docDefaults" {
                         in_defaults = true;
                     } else if name == "basedOn" && current_id.is_some() {
                         current_based_on = attribute(&start, b"val");
+                    }
+                    if stack.last().is_some_and(|item| item == "tblBorders")
+                        && !stack.iter().any(|item| item == "tblStylePr")
+                    {
+                        current_borders.apply(&start, &name);
                     }
                     apply_style_property(&start, &name, &stack, &mut current);
                     stack.push(name);
@@ -447,6 +529,13 @@ impl Styles {
                     if name == "basedOn" && current_id.is_some() {
                         current_based_on = attribute(&start, b"val");
                     }
+                    // Only the style's own table properties: a conditional
+                    // `<w:tblStylePr>` (header row, banding) is not modelled.
+                    if stack.last().is_some_and(|item| item == "tblBorders")
+                        && !stack.iter().any(|item| item == "tblStylePr")
+                    {
+                        current_borders.apply(&start, &name);
+                    }
                     apply_style_property(&start, &name, &stack, &mut current);
                 }
                 Event::End(end) => {
@@ -455,6 +544,11 @@ impl Styles {
                             if let Some(id) = current_id.take() {
                                 if let Some(parent) = current_based_on.take() {
                                     styles.based_on.insert(id.clone(), parent);
+                                }
+                                if !current_borders.is_empty() {
+                                    styles
+                                        .table_borders
+                                        .insert(id.clone(), std::mem::take(&mut current_borders));
                                 }
                                 styles.by_id.insert(id, current.clone());
                             }
@@ -475,6 +569,31 @@ impl Styles {
         }
         let _ = in_defaults;
         Ok(styles)
+    }
+
+    /// The borders a table style and the styles it is based on give, or
+    /// `None` when no style of that name exists.
+    fn resolve_table_borders(&self, id: &str) -> Option<TableBorders> {
+        if !self.by_id.contains_key(id) {
+            return None;
+        }
+        let mut chain = Vec::new();
+        let mut current = id;
+        let mut visited = HashSet::new();
+        while visited.insert(current.to_owned()) && chain.len() < 32 {
+            if let Some(borders) = self.table_borders.get(current) {
+                chain.push(borders);
+            }
+            let Some(parent) = self.based_on.get(current) else {
+                break;
+            };
+            current = parent;
+        }
+        let mut result = TableBorders::default();
+        for borders in chain.into_iter().rev() {
+            result.merge(borders);
+        }
+        Some(result)
     }
 
     fn resolve(&self, id: &str) -> ParagraphStyle {
@@ -514,6 +633,9 @@ struct NumberLevel {
     start: usize,
     left_indent: Option<f64>,
     hanging_indent: Option<f64>,
+    /// `<w:suff>`: what follows the number. Word's default is a tab, which
+    /// takes the text to the hanging indent.
+    suffix: &'static str,
 }
 
 impl Default for NumberLevel {
@@ -524,6 +646,7 @@ impl Default for NumberLevel {
             start: 1,
             left_indent: None,
             hanging_indent: None,
+            suffix: "\t",
         }
     }
 }
@@ -582,6 +705,15 @@ impl Numbering {
                                 level.hanging_indent = attribute(&start, b"hanging")
                                     .and_then(|value| value.parse::<f64>().ok())
                                     .map(|value| value / TWIPS_PER_POINT);
+                            }
+                        }
+                        b"suff" => {
+                            if let Some((_, level)) = level.as_mut() {
+                                level.suffix = match attribute(&start, b"val").as_deref() {
+                                    Some("space") => " ",
+                                    Some("nothing") => "",
+                                    _ => "\t",
+                                };
                             }
                         }
                         b"num" => number_id = attribute(&start, b"numId"),
@@ -737,6 +869,43 @@ fn apply_style_property(
                 _ => TextAnchor::Start,
             });
         }
+        "tab" if stack.iter().any(|item| item == "tabs") => {
+            let kind = match attribute(start, b"val").as_deref() {
+                Some("center") => TabKind::Center,
+                Some("right" | "end") => TabKind::Right,
+                Some("decimal") => TabKind::Decimal,
+                Some("clear") => TabKind::Clear,
+                // A bar tab draws a rule rather than stopping text; it is
+                // not drawn, and text does not stop at it.
+                Some("bar") => return,
+                _ => TabKind::Left,
+            };
+            let leader = match attribute(start, b"leader").as_deref() {
+                Some("dot" | "middleDot") => TabLeader::Dot,
+                Some("hyphen") => TabLeader::Hyphen,
+                Some("underscore" | "heavy") => TabLeader::Underscore,
+                _ => TabLeader::None,
+            };
+            let position = parse_i64(attribute(start, b"pos"), 0) as f64 / TWIPS_PER_POINT;
+            style.merge(&ParagraphStyle {
+                tabs: vec![TabStop {
+                    position,
+                    kind,
+                    leader,
+                }],
+                ..ParagraphStyle::default()
+            });
+            // `merge` drops a `clear` stop once it has removed its target, but
+            // a style's own `clear` must still reach the styles it is merged
+            // into later, so keep it in this style's list.
+            if kind == TabKind::Clear {
+                style.tabs.push(TabStop {
+                    position,
+                    kind,
+                    leader,
+                });
+            }
+        }
         "spacing" => {
             style.space_before = attribute(start, b"before")
                 .and_then(|value| value.parse::<f64>().ok())
@@ -831,6 +1000,95 @@ impl Default for FloatingTextBox {
 struct Table {
     rows: Vec<TableRow>,
     grid_widths: Vec<f64>,
+    /// `<w:tblStyle>`.
+    style_id: Option<String>,
+    /// Direct `<w:tblBorders>` while parsing; the resolved borders, style
+    /// included, once the table has ended.
+    borders: TableBorders,
+}
+
+/// One border edge: a colour and a width in points.
+#[derive(Clone, Debug, PartialEq)]
+struct BorderLine {
+    color: String,
+    width: f64,
+}
+
+/// Each edge is `None` when unspecified and `Some(None)` when the document
+/// says there is no line (`w:val="nil"` or `"none"`).
+#[derive(Clone, Debug, Default, PartialEq)]
+struct TableBorders {
+    top: Option<Option<BorderLine>>,
+    left: Option<Option<BorderLine>>,
+    bottom: Option<Option<BorderLine>>,
+    right: Option<Option<BorderLine>>,
+    inside_horizontal: Option<Option<BorderLine>>,
+    inside_vertical: Option<Option<BorderLine>>,
+}
+
+impl TableBorders {
+    fn merge(&mut self, other: &Self) {
+        for (target, source) in [
+            (&mut self.top, &other.top),
+            (&mut self.left, &other.left),
+            (&mut self.bottom, &other.bottom),
+            (&mut self.right, &other.right),
+            (&mut self.inside_horizontal, &other.inside_horizontal),
+            (&mut self.inside_vertical, &other.inside_vertical),
+        ] {
+            if source.is_some() {
+                target.clone_from(source);
+            }
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// The thin grey grid the reader drew before borders were read, kept for
+    /// a table whose named style is not in the package.
+    fn fallback_grid() -> Self {
+        let line = Some(Some(BorderLine {
+            color: "#808080".into(),
+            width: 0.5,
+        }));
+        Self {
+            top: line.clone(),
+            left: line.clone(),
+            bottom: line.clone(),
+            right: line.clone(),
+            inside_horizontal: line.clone(),
+            inside_vertical: line,
+        }
+    }
+
+    /// Records a `<w:top>`, `<w:insideH>` or similar edge element.
+    fn apply(&mut self, start: &quick_xml::events::BytesStart<'_>, name: &str) {
+        let slot = match name {
+            "top" => &mut self.top,
+            "left" | "start" => &mut self.left,
+            "bottom" => &mut self.bottom,
+            "right" | "end" => &mut self.right,
+            "insideH" => &mut self.inside_horizontal,
+            "insideV" => &mut self.inside_vertical,
+            _ => return,
+        };
+        let value = attribute(start, b"val").unwrap_or_default();
+        *slot = Some(if matches!(value.as_str(), "nil" | "none" | "") {
+            None
+        } else {
+            let color = attribute(start, b"color")
+                .filter(|color| !color.eq_ignore_ascii_case("auto"))
+                .map_or_else(
+                    || "#000000".into(),
+                    |color| color_from_hex(&color, "#000000"),
+                );
+            // `sz` is in eighths of a point; Word draws at least a quarter.
+            let width = (parse_f64(attribute(start, b"sz"), 4.0) / 8.0).clamp(0.25, 12.0);
+            Some(BorderLine { color, width })
+        });
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -844,12 +1102,14 @@ struct TableCell {
     width: Option<f64>,
     fill: Option<String>,
     grid_span: usize,
+    /// `<w:tcBorders>`, which win over the table's own borders.
+    borders: TableBorders,
 }
 
 #[derive(Clone, Debug)]
 enum Block {
     Paragraph(Box<Paragraph>),
-    Table(Table),
+    Table(Box<Table>),
 }
 
 #[derive(Clone, Debug)]
@@ -951,6 +1211,9 @@ fn parse_document(
     let mut field_active = false;
     let mut field_separated = false;
     let mut field_instruction = String::new();
+    // A PAGE field's number is placed in the first run of its cached result,
+    // so it takes that run's formatting rather than the field code's.
+    let mut page_field_pending = false;
     let mut text_box = None::<FloatingTextBox>;
     let mut text_box_has_content = false;
     let mut paragraph_context_stack =
@@ -1161,17 +1424,16 @@ fn parse_document(
                         &mut field_active,
                         &mut field_separated,
                         &mut field_instruction,
+                        &mut page_field_pending,
                         &mut run,
                         styles,
                     ),
                     "fldSimple" => {
                         let instruction = attribute(&start, b"instr").unwrap_or_default();
                         if instruction.split_whitespace().any(|item| item == "PAGE") {
-                            run.get_or_insert_with(|| default_text_run(styles))
-                                .text
-                                .push_str(PAGE_FIELD_MARKER);
                             field_active = true;
                             field_separated = true;
+                            page_field_pending = true;
                         }
                     }
                     "footnoteReference" | "endnoteReference" | "commentReference" => {
@@ -1213,6 +1475,10 @@ fn parse_document(
                     {
                         apply_text_box_shape_property(&start, &name, &stack, text_box.as_mut());
                     }
+                    // A tab stop definition, not a tab character.
+                    "tab" if stack.iter().any(|item| item == "tabs") => {
+                        apply_style_property(&start, &name, &stack, &mut direct_paragraph_style);
+                    }
                     "tab" => {
                         run.get_or_insert_with(|| default_text_run(styles))
                             .text
@@ -1224,15 +1490,24 @@ fn parse_document(
                         &mut field_active,
                         &mut field_separated,
                         &mut field_instruction,
+                        &mut page_field_pending,
                         &mut run,
                         styles,
                     ),
                     "fldSimple" => {
                         let instruction = attribute(&start, b"instr").unwrap_or_default();
                         if instruction.split_whitespace().any(|item| item == "PAGE") {
-                            run.get_or_insert_with(|| default_text_run(styles))
-                                .text
-                                .push_str(PAGE_FIELD_MARKER);
+                            // Inside a run the number continues that run;
+                            // between runs it is a run of its own, so the next
+                            // `<w:r>` cannot replace it.
+                            if let Some(run) = run.as_mut() {
+                                run.text.push_str(PAGE_FIELD_MARKER);
+                            } else if let Some(paragraph) = paragraph.as_mut() {
+                                let mut number =
+                                    paragraph_text_run(styles, &style_id, &direct_paragraph_style);
+                                number.text = PAGE_FIELD_MARKER.into();
+                                paragraph.runs.push(number);
+                            }
                         }
                     }
                     "rStyle" => {
@@ -1317,10 +1592,24 @@ fn parse_document(
                             run.get_or_insert_with(|| default_text_run(styles))
                                 .text
                                 .push_str(&text);
+                        } else if std::mem::take(&mut page_field_pending) {
+                            run.get_or_insert_with(|| default_text_run(styles))
+                                .text
+                                .push_str(PAGE_FIELD_MARKER);
                         }
                         text.clear();
                     }
                     b"fldSimple" => {
+                        // A simple field with no cached result still shows
+                        // its number, in the paragraph's formatting.
+                        if std::mem::take(&mut page_field_pending)
+                            && let Some(paragraph) = paragraph.as_mut()
+                        {
+                            let mut number =
+                                paragraph_text_run(styles, &style_id, &direct_paragraph_style);
+                            number.text = PAGE_FIELD_MARKER.into();
+                            paragraph.runs.push(number);
+                        }
                         field_active = false;
                         field_separated = false;
                     }
@@ -1493,8 +1782,18 @@ fn parse_document(
                         }
                     }
                     b"tbl" => {
-                        if let Some(table) = table.take() {
-                            blocks.push(Block::Table(table));
+                        if let Some(mut table) = table.take() {
+                            let direct = std::mem::take(&mut table.borders);
+                            // Word draws no borders for a table with neither a
+                            // style nor its own borders ("Normal Table").
+                            table.borders = match table.style_id.as_deref() {
+                                Some(id) => styles
+                                    .resolve_table_borders(id)
+                                    .unwrap_or_else(TableBorders::fallback_grid),
+                                None => TableBorders::default(),
+                            };
+                            table.borders.merge(&direct);
+                            blocks.push(Block::Table(Box::new(table)));
                         }
                     }
                     b"sectPr" => {
@@ -1693,6 +1992,21 @@ fn apply_document_property(
         }
         "spacing" => apply_style_property(start, name, stack, paragraph_style),
         "ind" => apply_style_property(start, name, stack, paragraph_style),
+        "tblStyle" => {
+            if let Some(table) = table.as_mut() {
+                table.style_id = attribute(start, b"val");
+            }
+        }
+        _ if stack.last().is_some_and(|item| item == "tblBorders") => {
+            if let Some(table) = table.as_mut() {
+                table.borders.apply(start, name);
+            }
+        }
+        _ if stack.last().is_some_and(|item| item == "tcBorders") => {
+            if let Some(cell) = cell.as_mut() {
+                cell.borders.apply(start, name);
+            }
+        }
         "gridCol" => {
             if let Some(table) = table.as_mut() {
                 table
@@ -1819,6 +2133,7 @@ fn apply_field_character(
     active: &mut bool,
     separated: &mut bool,
     instruction: &mut String,
+    page_pending: &mut bool,
     run: &mut Option<TextRun>,
     styles: &Styles,
 ) {
@@ -1829,21 +2144,24 @@ fn apply_field_character(
         Some("begin") => {
             *active = true;
             *separated = false;
+            *page_pending = false;
             instruction.clear();
         }
         Some("separate") => {
-            if *active && instruction.split_whitespace().any(|item| item == "PAGE") {
-                run.get_or_insert_with(|| default_text_run(styles))
-                    .text
-                    .push_str(PAGE_FIELD_MARKER);
-            }
+            // The number goes into the first cached-result text, which
+            // carries the formatting Word shows; see the `t` end handler.
+            *page_pending = *active && instruction.split_whitespace().any(|item| item == "PAGE");
             *separated = true;
         }
         Some("end") => {
             // `separate` is optional: a field Word has never calculated runs
             // begin -> instrText -> end with no cached result. Without this the
-            // page number in such a footer is simply missing.
-            if *active && !*separated && instruction.split_whitespace().any(|item| item == "PAGE") {
+            // page number in such a footer is simply missing. A result that
+            // had no text leaves the number pending too.
+            if *active
+                && (std::mem::take(page_pending)
+                    || !*separated && instruction.split_whitespace().any(|item| item == "PAGE"))
+            {
                 run.get_or_insert_with(|| default_text_run(styles))
                     .text
                     .push_str(PAGE_FIELD_MARKER);
@@ -2011,14 +2329,17 @@ struct Layout<'a> {
     node_counter: usize,
     numbering_counters: HashMap<(String, usize), usize>,
     pending_notes: Vec<NoteReference>,
+    default_tab: f64,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_document(
     document: DocumentModel,
     numbering: &Numbering,
     footnotes: &HashMap<String, Vec<Paragraph>>,
     endnotes: &HashMap<String, Vec<Paragraph>>,
     comments: &HashMap<String, Vec<Paragraph>>,
+    default_tab: f64,
     sink: &mut dyn PageConsumer,
     max_pages: usize,
 ) -> Result<Vec<String>> {
@@ -2044,6 +2365,7 @@ fn render_document(
         node_counter: 0,
         numbering_counters: HashMap::new(),
         pending_notes: Vec::new(),
+        default_tab,
     };
     layout.page.description = "DOCX page approximated with deterministic Rust layout".into();
     layout.add_repeating_stories()?;
@@ -2143,28 +2465,27 @@ impl Layout<'_> {
                             TextAnchor::Middle => self.setup.width / 2.0,
                             TextAnchor::End => self.setup.width - self.setup.margin_right,
                         };
-                        self.node_counter += 1;
-                        self.page.nodes.push(Node::Text {
-                            id: format!(
-                                "docx-{}-{}-{}",
-                                if footer { "footer" } else { "header" },
-                                self.page.number,
-                                self.node_counter
-                            ),
-                            x,
-                            y,
+                        let segments = place_tabbed_line(
                             runs,
+                            x,
                             anchor,
-                            transform: IDENTITY,
-                            opacity: 1.0,
-                            stroke: Stroke::default(),
-                            clip_id: None,
-                            meta: SourceMeta {
-                                kind: if footer { "footer" } else { "header" }.into(),
+                            self.setup.margin_left,
+                            &paragraph.style.tabs,
+                            None,
+                            self.default_tab,
+                        );
+                        let kind = if footer { "footer" } else { "header" };
+                        self.push_line_segments(
+                            segments,
+                            y,
+                            &format!("docx-{kind}-{}", self.page.number),
+                            &SourceMeta {
+                                kind: kind.into(),
                                 semantic_role: "repeating-story".into(),
                                 ..SourceMeta::default()
                             },
-                        });
+                            None,
+                        );
                         y += font_size * 0.15;
                     }
                     for image in &paragraph.images {
@@ -2261,12 +2582,7 @@ impl Layout<'_> {
                     ),
                     fill_rule: "nonzero".into(),
                     fill: cell.fill.as_deref().map_or(Paint::None, Paint::solid),
-                    stroke: Stroke {
-                        paint: Paint::solid("#808080"),
-                        width: 0.5,
-                        miter_limit: 10.0,
-                        ..Stroke::default()
-                    },
+                    stroke: Stroke::default(),
                     transform: IDENTITY,
                     clip_id: None,
                     meta: SourceMeta {
@@ -2281,27 +2597,56 @@ impl Layout<'_> {
                         ..SourceMeta::default()
                     },
                 });
+                let edges = cell_edges(
+                    &table.borders,
+                    &cell.borders,
+                    row_index == 0,
+                    row_index + 1 == table.rows.len(),
+                    column_index == 0,
+                    column_index + span >= widths.len(),
+                );
+                self.push_cell_borders(
+                    edges,
+                    x,
+                    *y,
+                    width,
+                    row_height,
+                    if footer {
+                        "footer-table-border"
+                    } else {
+                        "header-table-border"
+                    },
+                    &format!("R{}C{}", row_index + 1, column_index + 1),
+                );
                 let mut cell_y = *y + 2.0;
                 for paragraph in &cell.paragraphs {
                     let materialized = materialize_page_fields(&paragraph.runs, self.page.number);
+                    let anchor = paragraph.style.alignment.unwrap_or(TextAnchor::Start);
+                    let text_x = match anchor {
+                        TextAnchor::Start => x + 2.0,
+                        TextAnchor::Middle => x + width / 2.0,
+                        TextAnchor::End => x + width - 2.0,
+                    };
                     for runs in wrap_runs(&materialized, (width - 4.0).max(6.0)) {
                         let font_size = runs.iter().map(|run| run.font_size).fold(9.0, f64::max);
                         cell_y += font_size;
                         if cell_y > *y + row_height - 1.0 {
                             break;
                         }
-                        self.node_counter += 1;
-                        self.page.nodes.push(Node::Text {
-                            id: format!("docx-story-table-text-{}", self.node_counter),
-                            x: x + 2.0,
-                            y: cell_y,
+                        let segments = place_tabbed_line(
                             runs,
-                            anchor: TextAnchor::Start,
-                            transform: IDENTITY,
-                            opacity: 1.0,
-                            stroke: Stroke::default(),
-                            clip_id: None,
-                            meta: SourceMeta {
+                            text_x,
+                            anchor,
+                            x + 2.0,
+                            &paragraph.style.tabs,
+                            None,
+                            self.default_tab,
+                        );
+                        self.push_line_segments(
+                            segments,
+                            cell_y,
+                            "docx-story-table-text",
+                            &SourceMeta {
                                 kind: if footer {
                                     "footer-table-text"
                                 } else {
@@ -2311,7 +2656,8 @@ impl Layout<'_> {
                                 semantic_role: "repeating-story-cell".into(),
                                 ..SourceMeta::default()
                             },
-                        });
+                            None,
+                        );
                         cell_y += 1.0;
                     }
                 }
@@ -2319,6 +2665,113 @@ impl Layout<'_> {
                 column_index += span;
             }
             *y += row_height;
+        }
+    }
+
+    fn push_line_segments(
+        &mut self,
+        segments: Vec<LineSegment>,
+        y: f64,
+        id_prefix: &str,
+        meta: &SourceMeta,
+        clip_id: Option<&str>,
+    ) {
+        for segment in segments {
+            if let Some((start, end, leader, paint)) = segment.leader {
+                let (offset, dash_array, line_cap, width) = match leader {
+                    TabLeader::Dot => (0.0, vec![0.01, 2.6], LineCap::Round, 0.9),
+                    TabLeader::Hyphen => (-2.5, vec![3.0, 2.0], LineCap::Butt, 0.6),
+                    _ => (1.5, Vec::new(), LineCap::Butt, 0.6),
+                };
+                self.node_counter += 1;
+                self.page.nodes.push(Node::Path {
+                    id: format!("{id_prefix}-leader-{}", self.node_counter),
+                    d: format!(
+                        "M {} {} H {}",
+                        fmt(start + 1.0),
+                        fmt(y + offset),
+                        fmt(end - 1.0)
+                    ),
+                    fill_rule: "nonzero".into(),
+                    fill: Paint::None,
+                    stroke: Stroke {
+                        paint,
+                        width,
+                        line_cap,
+                        miter_limit: 10.0,
+                        dash_array,
+                        ..Stroke::default()
+                    },
+                    transform: IDENTITY,
+                    clip_id: clip_id.map(str::to_owned),
+                    meta: SourceMeta {
+                        kind: "tab-leader".into(),
+                        ..meta.clone()
+                    },
+                });
+            }
+            if segment.runs.is_empty() {
+                continue;
+            }
+            self.node_counter += 1;
+            self.page.nodes.push(Node::Text {
+                id: format!("{id_prefix}-{}", self.node_counter),
+                x: segment.x,
+                y,
+                runs: segment.runs,
+                anchor: segment.anchor,
+                transform: IDENTITY,
+                opacity: 1.0,
+                stroke: Stroke::default(),
+                clip_id: clip_id.map(str::to_owned),
+                meta: meta.clone(),
+            });
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn push_cell_borders(
+        &mut self,
+        edges: [Option<BorderLine>; 4],
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+        kind: &str,
+        source_id: &str,
+    ) {
+        let paths = [
+            format!("M {} {} H {}", fmt(x), fmt(y), fmt(x + width)),
+            format!("M {} {} V {}", fmt(x + width), fmt(y), fmt(y + height)),
+            format!("M {} {} H {}", fmt(x), fmt(y + height), fmt(x + width)),
+            format!("M {} {} V {}", fmt(x), fmt(y), fmt(y + height)),
+        ];
+        for (edge, d) in edges.into_iter().zip(paths) {
+            let Some(line) = edge else {
+                continue;
+            };
+            self.node_counter += 1;
+            self.page.nodes.push(Node::Path {
+                id: format!("docx-{kind}-{}", self.node_counter),
+                d,
+                fill_rule: "nonzero".into(),
+                fill: Paint::None,
+                stroke: Stroke {
+                    paint: Paint::solid(&line.color),
+                    width: line.width,
+                    line_cap: LineCap::Square,
+                    miter_limit: 10.0,
+                    ..Stroke::default()
+                },
+                transform: IDENTITY,
+                clip_id: None,
+                meta: SourceMeta {
+                    kind: kind.into(),
+                    source_id: source_id.into(),
+                    semantic_role: "cell-border".into(),
+                    ..SourceMeta::default()
+                },
+            });
         }
     }
 
@@ -2404,23 +2857,29 @@ impl Layout<'_> {
                     TextAnchor::Middle => left + available / 2.0,
                     TextAnchor::End => left + available,
                 };
-                self.node_counter += 1;
-                self.page.nodes.push(Node::Text {
-                    id: format!("docx-text-{}", self.node_counter),
-                    x,
-                    y: self.y,
+                // A hanging indent is also a tab stop for the first line,
+                // which is how a list number's tab reaches the text column.
+                let hanging = (first_indent < 0.0).then_some(left);
+                let segments = place_tabbed_line(
                     runs,
+                    x,
                     anchor,
-                    transform: IDENTITY,
-                    opacity: 1.0,
-                    stroke: Stroke::default(),
-                    clip_id: None,
-                    meta: SourceMeta {
+                    self.setup.margin_left,
+                    &style.tabs,
+                    hanging,
+                    self.default_tab,
+                );
+                self.push_line_segments(
+                    segments,
+                    self.y,
+                    "docx-text",
+                    &SourceMeta {
                         kind: "text".into(),
                         semantic_role: "paragraph".into(),
                         ..SourceMeta::default()
                     },
-                });
+                    None,
+                );
                 self.y += line_height - font_size;
                 paragraph_line_index += 1;
             }
@@ -2507,23 +2966,26 @@ impl Layout<'_> {
                     TextAnchor::Middle => x + width / 2.0,
                     TextAnchor::End => x + width - 4.0,
                 };
-                self.node_counter += 1;
-                self.page.nodes.push(Node::Text {
-                    id: format!("docx-text-box-text-{}", self.node_counter),
-                    x: text_x,
-                    y: text_y,
+                let segments = place_tabbed_line(
                     runs,
+                    text_x,
                     anchor,
-                    transform: IDENTITY,
-                    opacity: 1.0,
-                    stroke: Stroke::default(),
-                    clip_id: Some(clip_id.clone()),
-                    meta: SourceMeta {
+                    x + 4.0,
+                    &paragraph.style.tabs,
+                    None,
+                    self.default_tab,
+                );
+                self.push_line_segments(
+                    segments,
+                    text_y,
+                    "docx-text-box-text",
+                    &SourceMeta {
                         kind: "text-box-text".into(),
                         semantic_role: "text-box".into(),
                         ..SourceMeta::default()
                     },
-                });
+                    Some(&clip_id),
+                );
                 text_y += font_size * 0.2;
             }
         }
@@ -2560,7 +3022,11 @@ impl Layout<'_> {
             fill: Paint::solid("#000000"),
             ..TextRun::default()
         });
-        marker_run.text = format!("{marker} ");
+        let suffix = self
+            .numbering
+            .level(&paragraph.numbering_id, paragraph.numbering_level)
+            .map_or("\t", |level| level.suffix);
+        marker_run.text = format!("{marker}{suffix}");
         std::iter::once(marker_run)
             .chain(paragraph.runs.iter().cloned())
             .collect()
@@ -2626,22 +3092,32 @@ impl Layout<'_> {
                 self.node_counter += 1;
                 self.page.nodes.push(Node::Path {
                     id: format!("docx-table-cell-{}", self.node_counter),
+                    // A fill reaches a quarter point into the next cell and
+                    // row, which paint over it, so anti-aliasing leaves no
+                    // light seam between two shaded cells.
                     d: format!(
                         "M {} {} H {} V {} H {} Z",
                         fmt(x),
                         fmt(self.y),
-                        fmt(x + width),
-                        fmt(self.y + row_height),
+                        fmt(x
+                            + width
+                            + if column_index + span < widths.len() {
+                                0.25
+                            } else {
+                                0.0
+                            }),
+                        fmt(self.y
+                            + row_height
+                            + if row_index + 1 < table.rows.len() {
+                                0.25
+                            } else {
+                                0.0
+                            }),
                         fmt(x)
                     ),
                     fill_rule: "nonzero".into(),
                     fill: cell.fill.as_deref().map_or(Paint::None, Paint::solid),
-                    stroke: Stroke {
-                        paint: Paint::solid("#808080"),
-                        width: 0.5,
-                        miter_limit: 10.0,
-                        ..Stroke::default()
-                    },
+                    stroke: Stroke::default(),
                     transform: IDENTITY,
                     clip_id: None,
                     meta: SourceMeta {
@@ -2651,31 +3127,66 @@ impl Layout<'_> {
                         ..SourceMeta::default()
                     },
                 });
+                let edges = cell_edges(
+                    &table.borders,
+                    &cell.borders,
+                    row_index == 0,
+                    row_index + 1 == table.rows.len(),
+                    column_index == 0,
+                    column_index + span >= widths.len(),
+                );
+                self.push_cell_borders(
+                    edges,
+                    x,
+                    self.y,
+                    width,
+                    row_height,
+                    "table-border",
+                    &format!("R{}C{}", row_index + 1, column_index + 1),
+                );
                 let mut cell_y = self.y + 3.0;
                 for paragraph in &cell.paragraphs {
                     let numbered_runs = self.numbered_runs(paragraph);
                     let materialized = self.materialize_fields(&numbered_runs);
-                    let lines = wrap_runs(&materialized, (width - 6.0).max(6.0));
-                    for runs in lines {
+                    let left_indent = paragraph.style.left_indent.unwrap_or(0.0).max(0.0);
+                    let lines = wrap_runs(&materialized, (width - 6.0 - left_indent).max(6.0));
+                    // `w:jc` on a cell paragraph aligns it within the cell.
+                    let anchor = paragraph.style.alignment.unwrap_or(TextAnchor::Start);
+                    for (line_index, runs) in lines.into_iter().enumerate() {
+                        let first_indent = if line_index == 0 {
+                            paragraph.style.first_line_indent.unwrap_or(0.0)
+                        } else {
+                            0.0
+                        };
+                        let text_x = match anchor {
+                            TextAnchor::Start => {
+                                (x + 3.0 + left_indent + first_indent).max(x + 3.0)
+                            }
+                            TextAnchor::Middle => x + width / 2.0,
+                            TextAnchor::End => x + width - 3.0,
+                        };
                         let font = runs.iter().map(|run| run.font_size).fold(10.0, f64::max);
                         cell_y += font;
-                        self.node_counter += 1;
-                        self.page.nodes.push(Node::Text {
-                            id: format!("docx-table-text-{}", self.node_counter),
-                            x: x + 3.0,
-                            y: cell_y,
+                        let segments = place_tabbed_line(
                             runs,
-                            anchor: TextAnchor::Start,
-                            transform: IDENTITY,
-                            opacity: 1.0,
-                            stroke: Stroke::default(),
-                            clip_id: None,
-                            meta: SourceMeta {
+                            text_x,
+                            anchor,
+                            x + 3.0,
+                            &paragraph.style.tabs,
+                            (first_indent < 0.0).then_some(x + 3.0 + left_indent),
+                            self.default_tab,
+                        );
+                        self.push_line_segments(
+                            segments,
+                            cell_y,
+                            "docx-table-text",
+                            &SourceMeta {
                                 kind: "table-text".into(),
                                 semantic_role: "cell".into(),
                                 ..SourceMeta::default()
                             },
-                        });
+                            None,
+                        );
                         cell_y += font * 0.2;
                     }
                 }
@@ -2914,6 +3425,233 @@ fn materialize_note_fields(
         }
     }
     (output, references)
+}
+
+/// One piece of a line between tab characters, placed on the line.
+struct LineSegment {
+    x: f64,
+    anchor: TextAnchor,
+    runs: Vec<TextRun>,
+    /// A tab leader running from `start` to `end` before this piece.
+    leader: Option<(f64, f64, TabLeader, Paint)>,
+}
+
+fn runs_width(runs: &[TextRun]) -> f64 {
+    runs.iter()
+        .flat_map(|run| {
+            run.text
+                .chars()
+                .map(move |character| run.font_size * text_advance_factor(character))
+        })
+        .sum()
+}
+
+fn split_runs_at_tabs(runs: Vec<TextRun>) -> Vec<Vec<TextRun>> {
+    let mut pieces = vec![Vec::new()];
+    for run in runs {
+        let mut parts = run.text.split('\t').peekable();
+        while let Some(part) = parts.next() {
+            if !part.is_empty() {
+                let mut piece = run.clone();
+                part.clone_into(&mut piece.text);
+                pieces.last_mut().expect("piece always exists").push(piece);
+            }
+            if parts.peek().is_some() {
+                pieces.push(Vec::new());
+            }
+        }
+    }
+    pieces
+}
+
+/// The first tab stop after `cursor`: a custom stop, the implicit stop a
+/// hanging indent gives the first line, or the next default stop past the
+/// last custom one. Positions are absolute; `origin` is where `w:pos` and
+/// the default stops are measured from.
+fn next_tab_stop(
+    cursor: f64,
+    origin: f64,
+    stops: &[TabStop],
+    hanging: Option<f64>,
+    default_tab: f64,
+) -> (f64, TabKind, TabLeader) {
+    const EPSILON: f64 = 0.5;
+    let custom = stops.iter().filter(|stop| stop.kind != TabKind::Clear);
+    let mut best = custom
+        .clone()
+        .map(|stop| (origin + stop.position, stop.kind, stop.leader))
+        .filter(|(position, _, _)| *position > cursor + EPSILON)
+        .min_by(|left, right| left.0.total_cmp(&right.0));
+    if let Some(hanging) = hanging
+        && hanging > cursor + EPSILON
+        && best
+            .as_ref()
+            .is_none_or(|(position, _, _)| hanging < *position)
+    {
+        best = Some((hanging, TabKind::Left, TabLeader::None));
+    }
+    if let Some(best) = best {
+        return best;
+    }
+    let last_custom = custom
+        .map(|stop| origin + stop.position)
+        .fold(origin, f64::max);
+    let step = default_tab.max(1.0);
+    let steps = ((cursor.max(last_custom) - origin) / step + EPSILON / step).floor() + 1.0;
+    (origin + steps * step, TabKind::Left, TabLeader::None)
+}
+
+/// Lays out one wrapped line, moving each piece after a tab character to
+/// its tab stop. Only start-aligned lines have tab stops; elsewhere a tab
+/// reads as a space.
+fn place_tabbed_line(
+    runs: Vec<TextRun>,
+    x: f64,
+    anchor: TextAnchor,
+    origin: f64,
+    stops: &[TabStop],
+    hanging: Option<f64>,
+    default_tab: f64,
+) -> Vec<LineSegment> {
+    if !runs.iter().any(|run| run.text.contains('\t')) {
+        return vec![LineSegment {
+            x,
+            anchor,
+            runs,
+            leader: None,
+        }];
+    }
+    if anchor != TextAnchor::Start {
+        let runs = runs
+            .into_iter()
+            .map(|mut run| {
+                run.text = run.text.replace('\t', " ");
+                run
+            })
+            .collect();
+        return vec![LineSegment {
+            x,
+            anchor,
+            runs,
+            leader: None,
+        }];
+    }
+    let mut pieces = split_runs_at_tabs(runs).into_iter();
+    let mut segments = Vec::new();
+    let mut cursor = x;
+    let mut last_fill = Paint::solid("#000000");
+    if let Some(first) = pieces.next()
+        && !first.is_empty()
+    {
+        cursor += runs_width(&first);
+        last_fill = first.last().map_or(last_fill, |run| run.fill.clone());
+        segments.push(LineSegment {
+            x,
+            anchor: TextAnchor::Start,
+            runs: first,
+            leader: None,
+        });
+    }
+    for piece in pieces {
+        let (stop, kind, leader) = next_tab_stop(cursor, origin, stops, hanging, default_tab);
+        let width = runs_width(&piece);
+        // Where the piece ends if the stop can be honoured; a right, centre or
+        // decimal stop the text would overrun falls back to the cursor.
+        let end = match kind {
+            TabKind::Right => stop,
+            TabKind::Center => stop + width / 2.0,
+            TabKind::Decimal => {
+                let text = piece
+                    .iter()
+                    .map(|run| run.text.as_str())
+                    .collect::<String>();
+                let fraction = text.find('.').map_or(0.0, |index| {
+                    let size = piece.first().map_or(11.0, |run| run.font_size);
+                    text[index..]
+                        .chars()
+                        .map(|character| size * text_advance_factor(character))
+                        .sum()
+                });
+                stop + fraction
+            }
+            TabKind::Left | TabKind::Clear => stop + width,
+        };
+        // A stop that is honoured anchors the text there, so the renderer's
+        // own glyph widths decide where it starts; the estimate only places
+        // the leader and the cursor.
+        let (end, x, anchor) = if end - width < cursor {
+            (cursor + width, cursor, TextAnchor::Start)
+        } else {
+            match kind {
+                TabKind::Right | TabKind::Decimal => (end, end, TextAnchor::End),
+                TabKind::Center => (end, stop, TextAnchor::Middle),
+                TabKind::Left | TabKind::Clear => (end, stop, TextAnchor::Start),
+            }
+        };
+        let text_start = end - width;
+        let leader = (leader != TabLeader::None && text_start - cursor > 2.0)
+            .then(|| (cursor, text_start, leader, last_fill.clone()));
+        if let Some(run) = piece.last() {
+            last_fill = run.fill.clone();
+        }
+        if !piece.is_empty() || leader.is_some() {
+            segments.push(LineSegment {
+                x,
+                anchor,
+                runs: piece,
+                leader,
+            });
+        }
+        cursor = end;
+    }
+    segments
+}
+
+/// The edges a table cell draws: its own `tcBorders` first, then the
+/// table's outer edge or inside line depending on where the cell sits.
+fn cell_edges(
+    table: &TableBorders,
+    cell: &TableBorders,
+    first_row: bool,
+    last_row: bool,
+    first_column: bool,
+    last_column: bool,
+) -> [Option<BorderLine>; 4] {
+    let pick = |own: &Option<Option<BorderLine>>,
+                outer: &Option<Option<BorderLine>>,
+                inside: &Option<Option<BorderLine>>,
+                at_edge: bool| {
+        own.clone()
+            .or_else(|| {
+                if at_edge {
+                    outer.clone()
+                } else {
+                    inside.clone()
+                }
+            })
+            .flatten()
+    };
+    [
+        pick(&cell.top, &table.top, &table.inside_horizontal, first_row),
+        pick(
+            &cell.right,
+            &table.right,
+            &table.inside_vertical,
+            last_column,
+        ),
+        pick(
+            &cell.bottom,
+            &table.bottom,
+            &table.inside_horizontal,
+            last_row,
+        ),
+        pick(
+            &cell.left,
+            &table.left,
+            &table.inside_vertical,
+            first_column,
+        ),
+    ]
 }
 
 fn materialize_page_fields(runs: &[TextRun], page_number: usize) -> Vec<TextRun> {
