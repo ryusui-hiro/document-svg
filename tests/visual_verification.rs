@@ -1111,6 +1111,82 @@ end"#;
 }
 
 #[test]
+fn test_visual_rendering_mermaid_pie_class_state_and_er() -> Result<(), Box<dyn std::error::Error>>
+{
+    let temp = tempdir()?;
+    let cases = [
+        (
+            "pie.mmd",
+            "---\ntitle: Pets adopted\n---\npie showData\n  \"Dogs\" : 386\n  \"Cats\" : 85\n",
+            &["Pets adopted", "Dogs [386]", "82%"][..],
+            0usize,
+        ),
+        (
+            "class.mmd",
+            "classDiagram\n  Animal <|-- Duck\n  Duck : +swim()\n",
+            &["Animal", "Duck"][..],
+            2,
+        ),
+        (
+            "state.mmd",
+            "stateDiagram-v2\n  [*] --> Still\n  Still --> [*]\n",
+            &["Still", "\u{25cf}", "\u{25c9}"][..],
+            0,
+        ),
+        (
+            "er.mmd",
+            "erDiagram\n  CUSTOMER ||--o{ ORDER : places\n",
+            &["CUSTOMER", "ORDER", "places (||--o{)"][..],
+            1,
+        ),
+    ];
+    for (name, source, expected, warning_count) in cases {
+        let path = temp.path().join(name);
+        let out = temp.path().join(format!("{name}-out"));
+        fs::write(&path, source)?;
+        let report = convert_path(&path, &out, &ConvertOptions::default())?;
+        assert_eq!(report.page_count, 1, "{name}");
+        assert_eq!(
+            report.pages[0].warnings.len(),
+            warning_count,
+            "{name}: {:?}",
+            report.pages[0].warnings
+        );
+        let svg_bytes = fs::read(out.join("page-0001.svg"))?;
+        let svg = String::from_utf8(svg_bytes.clone())?;
+        for text in expected {
+            assert!(
+                svg.contains(&escape_xml_text(text)),
+                "{name} is missing {text}"
+            );
+        }
+        let pixmap = render_svg_with_resvg(&svg_bytes)?;
+        assert!(
+            pixmap.data().iter().any(|&b| b > 0),
+            "{name} rendered blank"
+        );
+    }
+
+    let gantt = temp.path().join("plan.mmd");
+    fs::write(&gantt, "gantt\n  title Plan\n  Task :a1, 2024-01-01, 3d\n")?;
+    let error = convert_path(
+        &gantt,
+        temp.path().join("gantt-out"),
+        &ConvertOptions::default(),
+    )
+    .expect_err("gantt charts are not drawn")
+    .to_string();
+    assert!(error.contains("'gantt'"), "{error}");
+    Ok(())
+}
+
+fn escape_xml_text(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+#[test]
 fn test_visual_rendering_markdown_task_lists_and_table_alignments()
 -> Result<(), Box<dyn std::error::Error>> {
     let temp = tempdir()?;

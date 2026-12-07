@@ -12,7 +12,7 @@ Diagrams are text or XML underneath, so they convert well: shapes keep their geo
 | BPMN 2.0 | `.bpmn` | Events, activities, gateways, lanes and sequence flows at their diagram coordinates | No |
 | CMMN, DMN | `.cmmn`, `.dmn` | Case plans; decision tables as tables | No |
 | Graphviz | `.dot`, `.gv` | Graphs laid out hierarchically | `.dot` |
-| Mermaid | `.mmd` | Flowcharts and sequence diagrams | `.mmd` |
+| Mermaid | `.mmd` | Flowcharts, sequence, class, state and ER diagrams, pie charts | `.mmd` |
 | PlantUML | `.puml` | Sequence and class diagrams | No |
 | D2, Excalidraw | `.d2`, `.excalidraw` | Shapes and connections | No |
 | Visio | `.vsdx`, `.vsd`, `.vdx` | Shapes, text and straight connectors | No |
@@ -75,7 +75,7 @@ docsvg samples/source/sample.mmd --output out/flowchart
 docsvg samples/source/sample.puml --output out/sequence
 ```
 
-The layout is docsvg's own: a Mermaid flowchart or Graphviz graph shows the same nodes and edges as the official tools, but not necessarily in the same places. Mermaid covers flowcharts and sequence diagrams. Other Mermaid diagram types, such as `pie`, are not drawn as that kind of diagram, and the current version does not warn about it, so check those results by eye.
+The layout is docsvg's own: a Mermaid flowchart or Graphviz graph shows the same nodes and edges as the official tools, but not necessarily in the same places. Mermaid flowcharts, sequence diagrams and pie charts are drawn as such. Class, state and ER diagrams are drawn as boxes and arrows: class members and entity attributes are left out, and every relationship is a plain arrow with its label or cardinality written on it, each with a warning in the report. YAML front matter (`---` … `---`) is read, and its `title` names the page. Other Mermaid types, such as `gantt`, `mindmap` or `gitGraph`, fail with an error that names the type rather than producing a wrong picture.
 
 `reverse` can write `.dot` and `.mmd` from SVG. An SVG that docsvg wrote from a `.dot` or `.mmd` file is restored from its metadata exactly. Other SVGs are read heuristically, by looking for boxes, labels and lines.
 

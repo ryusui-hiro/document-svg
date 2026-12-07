@@ -2,6 +2,7 @@
 
 pub mod d2;
 pub mod excalidraw;
+mod mermaid_kinds;
 pub mod plantuml;
 
 use std::collections::{HashMap, HashSet};
@@ -61,36 +62,59 @@ pub(crate) fn convert(
     let source = String::from_utf8(source_bytes)
         .map_err(|e| Error::InvalidInput(format!("diagram file is not valid UTF-8: {e}")))?;
 
-    let trimmed = source.trim_start();
-    if trimmed.starts_with("sequenceDiagram") {
-        let seq = parse_sequence_diagram(&source)?;
-        let page = layout_and_render_sequence(&seq, options)?;
-        sink.consume(page)?;
-        return Ok(Vec::new());
-    }
-
+    let header = mermaid_kinds::read_header(&source);
     let is_mermaid = path
         .extension()
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| ext.eq_ignore_ascii_case("mmd") || ext.eq_ignore_ascii_case("mermaid"))
-        || trimmed.starts_with("graph")
-        || trimmed.starts_with("flowchart")
-        || trimmed.starts_with("sequenceDiagram")
-        || trimmed.starts_with("classDiagram")
-        || trimmed.starts_with("stateDiagram")
-        || trimmed.starts_with("erDiagram")
-        || trimmed.starts_with("gantt")
-        || trimmed.starts_with("pie")
-        || trimmed.starts_with("mindmap")
-        || trimmed.starts_with("gitGraph");
+        || mermaid_kinds::is_mermaid_kind(&header.kind);
 
-    let graph = if is_mermaid {
-        parse_mermaid(&source)?
-    } else {
-        parse_dot(&source)?
+    if !is_mermaid {
+        let graph = parse_dot(&source)?;
+        let page = layout_and_render_graph(&graph, options)?;
+        sink.consume(page)?;
+        return Ok(Vec::new());
+    }
+
+    mermaid_kinds::reject_unsupported(&header.kind)?;
+    let body = mermaid_kinds::without_front_matter(&source);
+    let mut page = match header.kind.as_str() {
+        "sequenceDiagram" => {
+            let mut seq = parse_sequence_diagram(body)?;
+            seq.raw_source.clone_from(&source);
+            layout_and_render_sequence(&seq, options)?
+        }
+        "pie" => {
+            let chart = mermaid_kinds::parse_pie(&source, &header)?;
+            mermaid_kinds::render_pie(&chart, &source)
+        }
+        "classDiagram" | "classDiagram-v2" => {
+            let parsed = mermaid_kinds::parse_class_diagram(&source, &header);
+            let mut page = layout_and_render_graph(&parsed.graph, options)?;
+            page.warnings.extend(parsed.warnings);
+            page
+        }
+        "erDiagram" => {
+            let parsed = mermaid_kinds::parse_er_diagram(&source, &header);
+            let mut page = layout_and_render_graph(&parsed.graph, options)?;
+            page.warnings.extend(parsed.warnings);
+            page
+        }
+        "stateDiagram" | "stateDiagram-v2" => {
+            let mut graph = parse_mermaid(body)?;
+            graph.raw_source.clone_from(&source);
+            mermaid_kinds::split_state_terminals(&mut graph);
+            layout_and_render_graph(&graph, options)?
+        }
+        _ => {
+            let mut graph = parse_mermaid(body)?;
+            graph.raw_source.clone_from(&source);
+            layout_and_render_graph(&graph, options)?
+        }
     };
-
-    let page = layout_and_render_graph(&graph, options)?;
+    if let Some(title) = header.title {
+        page.title = title;
+    }
     sink.consume(page)?;
     Ok(Vec::new())
 }

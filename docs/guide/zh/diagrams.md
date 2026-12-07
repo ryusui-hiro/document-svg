@@ -12,7 +12,7 @@
 | BPMN 2.0 | `.bpmn` | 事件、活动、网关、泳道和顺序流，位于图表坐标处 | 否 |
 | CMMN、DMN | `.cmmn`、`.dmn` | 案例计划；决策表绘制为表格 | 否 |
 | Graphviz | `.dot`、`.gv` | 按层次布局的图 | `.dot` |
-| Mermaid | `.mmd` | 流程图和时序图 | `.mmd` |
+| Mermaid | `.mmd` | 流程图、时序图、类图、状态图、ER 图、饼图 | `.mmd` |
 | PlantUML | `.puml` | 时序图和类图 | 否 |
 | D2、Excalidraw | `.d2`、`.excalidraw` | 形状和连接 | 否 |
 | Visio | `.vsdx`、`.vsd`、`.vdx` | 形状、文本和直线连接线 | 否 |
@@ -75,7 +75,7 @@ docsvg samples/source/sample.mmd --output out/flowchart
 docsvg samples/source/sample.puml --output out/sequence
 ```
 
-布局由 docsvg 自己计算：Mermaid 流程图或 Graphviz 图显示的节点和边与官方工具相同，但位置不一定相同。Mermaid 支持流程图和时序图。其他 Mermaid 图表类型（例如 `pie`）不会按该类图表绘制，而且当前版本不会对此发出警告，因此请用肉眼检查这些结果。
+布局由 docsvg 自己计算：Mermaid 流程图或 Graphviz 图显示的节点和边与官方工具相同，但位置不一定相同。Mermaid 流程图、时序图和饼图会按各自的类型绘制。类图、状态图和 ER 图绘制为方框和箭头：类成员和实体属性会被省略，所有关系都画成普通箭头，并把标签或基数写在箭头上，省略的内容会在报告中给出警告。会读取 YAML 前置元数据（`---` … `---`），其中的 `title` 用作页面标题。其他类型（例如 `gantt`、`mindmap`、`gitGraph`）会报错并指出类型名称，而不是生成错误的图片。
 
 `reverse` 可以从 SVG 写出 `.dot` 和 `.mmd`。docsvg 从 `.dot` 或 `.mmd` 文件写出的 SVG 会根据其元数据精确还原。其他 SVG 则通过查找方框、标签和线条来启发式地读取。
 
