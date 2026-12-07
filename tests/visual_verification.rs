@@ -1385,7 +1385,7 @@ fn test_visual_rendering_xps_fixed_page_path_and_glyphs() -> Result<(), Box<dyn 
     assert!(svg_text.contains("data-semantic-role=\"xps:path\""));
     assert!(svg_text.contains("data-semantic-role=\"xps:glyphs\""));
     assert!(svg_text.contains("XPS &amp; OXPS"));
-    assert!(svg_text.contains("matrix(0.75 0 0 0.75 5 0)"));
+    assert!(svg_text.contains("matrix(.75 0 0 .75 5 0)"));
     assert!(svg_text.contains("opacity=\"0.5\""));
     assert!(svg_text.contains("data:image/png;base64,"));
     assert!(svg_text.contains("clip-path=\"url(#xps-image-clip-"));
@@ -5415,7 +5415,10 @@ fn test_visual_rendering_open_document_presentation() -> Result<(), Box<dyn std:
         "ODP shapes and text should render visibly"
     );
     let second_page = fs::read(output.join("page-0002.svg"))?;
-    assert!(std::str::from_utf8(&second_page)?.contains("M 28.346 56.693 L 510.236 255.118"));
+    assert!(
+        std::str::from_utf8(&second_page)?
+            .contains(&common::path("M 28.346 56.693 L 510.236 255.118"))
+    );
 
     let package_path = temp.path().join("slides.odp");
     let package_output = temp.path().join("slides_package_out");

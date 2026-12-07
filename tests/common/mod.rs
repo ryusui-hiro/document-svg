@@ -1,3 +1,114 @@
+/// The spelling the SVG writer gives path data that a converter produced as
+/// `d`, with the default precision. Tests about a converter's geometry state
+/// the path as the converter builds it and look for this in the page.
+/// `svg` with every path's data spelled out absolute, one command letter per
+/// segment and single spaces, so a test can look for a segment the way a
+/// converter states it: `L 70 110`, `A 30 30 0 1 0`. Horizontal and vertical
+/// lines are written as `L x y`, since the writer turns any axis-parallel
+/// line into one. Numbers are rounded to five decimals.
+#[allow(dead_code)]
+pub fn absolute(svg: &str) -> String {
+    let mut out = String::with_capacity(svg.len() * 2);
+    let mut rest = svg;
+    while let Some(start) = rest.find(" d=\"") {
+        let (before, after) = rest.split_at(start + 4);
+        out.push_str(before);
+        let end = after.find('"').unwrap_or(after.len());
+        out.push_str(&absolute_path(&after[..end]));
+        rest = &after[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+#[allow(dead_code)]
+fn absolute_path(d: &str) -> String {
+    use document_svg::svg::{PathToken, SvgPathTokenizer};
+    let mut numbers = Vec::new();
+    let mut commands = Vec::new();
+    for token in SvgPathTokenizer::new(d) {
+        match token {
+            PathToken::Command(letter) => commands.push((letter, numbers.len())),
+            PathToken::Number(value) => numbers.push(value),
+            PathToken::Raw(_) => return d.to_owned(),
+        }
+    }
+    let format = |value: f64| {
+        let rounded = (value * 1e5).round() / 1e5;
+        format!("{}", if rounded == 0.0 { 0.0 } else { rounded })
+    };
+    let mut out = Vec::new();
+    let (mut x, mut y, mut start_x, mut start_y) = (0.0, 0.0, 0.0, 0.0);
+    for (index, (letter, first)) in commands.iter().enumerate() {
+        let last = commands.get(index + 1).map_or(numbers.len(), |next| next.1);
+        let arguments = &numbers[*first..last];
+        let relative = letter.is_ascii_lowercase();
+        let upper = letter.to_ascii_uppercase();
+        let width = match upper {
+            'Z' => {
+                out.push("Z".to_owned());
+                x = start_x;
+                y = start_y;
+                continue;
+            }
+            'H' | 'V' => 1,
+            'M' | 'L' | 'T' => 2,
+            'S' | 'Q' => 4,
+            'C' => 6,
+            'A' => 7,
+            _ => return d.to_owned(),
+        };
+        for (repeat, chunk) in arguments.chunks(width).enumerate() {
+            let (dx, dy) = if relative { (x, y) } else { (0.0, 0.0) };
+            let command = if upper == 'M' && repeat > 0 {
+                'L'
+            } else {
+                upper
+            };
+            let mut values = chunk.to_vec();
+            match command {
+                'H' => {
+                    x = values[0] + dx;
+                    out.push(format!("L {} {}", format(x), format(y)));
+                    continue;
+                }
+                'V' => {
+                    y = values[0] + dy;
+                    out.push(format!("L {} {}", format(x), format(y)));
+                    continue;
+                }
+                'A' => {
+                    values[5] += dx;
+                    values[6] += dy;
+                }
+                _ => {
+                    for pair in values.chunks_mut(2) {
+                        pair[0] += dx;
+                        pair[1] += dy;
+                    }
+                }
+            }
+            x = values[values.len() - 2];
+            y = values[values.len() - 1];
+            if command == 'M' {
+                start_x = x;
+                start_y = y;
+            }
+            let spelled = values
+                .iter()
+                .map(|value| format(*value))
+                .collect::<Vec<_>>();
+            out.push(format!("{command} {}", spelled.join(" ")));
+        }
+    }
+    out.join(" ")
+}
+
+#[allow(dead_code)]
+pub fn path(d: &str) -> String {
+    document_svg::svg::compact_path_data(d, 5).unwrap_or_else(|| d.to_owned())
+}
+
 use std::io::{Cursor, Write};
 use std::path::Path;
 

@@ -75,7 +75,7 @@ fn outlines_an_embedded_symbol_font_instead_of_trusting_a_system_symbol_font() {
     assert_eq!(report.page_count, 1);
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     assert!(svg.contains("data-content-kind=\"text-outline\""), "{svg}");
-    assert!(svg.contains("L 0.5 0"), "{svg}");
+    assert!(common::absolute(&svg).contains("L 0.5 0"), "{svg}");
 }
 
 #[test]
@@ -1198,7 +1198,7 @@ fn draws_a_zero_height_filled_rectangle_as_a_hairline() {
     let output = temporary.path().join("out");
     convert_path(&input, &output, &ConvertOptions::default()).unwrap();
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
-    assert!(svg.contains("M 20 50 L 120 50"), "{svg}");
+    assert!(svg.contains(&common::path("M 20 50 L 120 50")), "{svg}");
     assert!(svg.contains("stroke=\"#000000\""), "{svg}");
 }
 
@@ -1436,7 +1436,10 @@ fn outlines_a_type3_glyph_whose_char_proc_contains_an_inline_image() {
         report.pages[0].warnings
     );
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
-    assert!(svg.contains("M 0 0 L 600 0 L 600 700 L 0 700 Z"), "{svg}");
+    assert!(
+        svg.contains(&common::path("M 0 0 L 600 0 L 600 700 L 0 700 Z")),
+        "{svg}"
+    );
 }
 
 #[test]
@@ -1851,7 +1854,7 @@ fn keeps_invisible_text_selectable_instead_of_dropping_it() {
     assert!(svg.contains("Hidden"), "{svg}");
     let hidden = svg.split("aria-label=\"Hidden OCR text\"").next().unwrap();
     let text_tag = hidden.rsplit("<text").next().unwrap();
-    assert!(text_tag.contains("stroke=\"none\""), "{svg}");
+    assert!(!text_tag.contains("stroke="), "{svg}");
     let tspan = svg.split_once("aria-label=\"Hidden OCR text\"").unwrap().1;
     assert!(tspan.contains("fill=\"none\""), "{svg}");
 }
@@ -1908,7 +1911,7 @@ fn converts_embedded_true_type_to_outlines_through_public_api() {
     assert_eq!(report.page_count, 1);
     let svg = fs::read_to_string(first.join("page-0001.svg")).unwrap();
     assert!(svg.contains("data-content-kind=\"text-outline\""), "{svg}");
-    assert!(svg.contains("L 0.5 0"), "{svg}");
+    assert!(common::absolute(&svg).contains("L 0.5 0"), "{svg}");
     convert_path(&input, &second, &options).unwrap();
     assert_eq!(
         svg,
@@ -1991,7 +1994,9 @@ fn converts_minimal_pdf() {
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     assert!(svg.contains("Hello PDF"));
     assert!(svg.contains("data-source-format=\"pdf\""));
-    assert!(svg.contains("<tspan x=\"0\" y=\"0\">H</tspan>"));
+    // One position per character, on the run itself.
+    assert!(svg.contains(" x=\"0 "), "{svg}");
+    assert!(svg.contains(">Hello PDF</tspan>"), "{svg}");
     assert!(svg.contains("xml:space=\"preserve\""));
 }
 
@@ -2149,12 +2154,7 @@ fn restores_pdf_text_state_parameters_across_q_and_q_restore() {
             .contains("stroke=\"#000000\"")
     );
     let body = svg.split("aria-label=\"Body\"").next().unwrap();
-    assert!(
-        body.rsplit("<text")
-            .next()
-            .unwrap()
-            .contains("stroke=\"none\"")
-    );
+    assert!(!body.rsplit("<text").next().unwrap().contains("stroke="));
 }
 
 #[test]
@@ -2199,7 +2199,7 @@ fn converts_pdf_type3_charproc_glyphs() {
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     assert!(svg.contains("data-content-kind=\"type3-text\""));
     assert!(svg.contains("aria-label=\"A\""));
-    assert!(svg.contains("M 1 0 L 300 700 L 600 0 Z"));
+    assert!(svg.contains(&common::path("M 1 0 L 300 700 L 600 0 Z")));
     assert!(svg.contains("fill=\"#FF0000\""));
 }
 
@@ -3134,9 +3134,12 @@ fn converts_pptx_svg_blip_and_common_presets() {
     assert!(svg.contains("data:image/svg+xml;base64,"));
     assert!(svg.contains("data-source-id=\"SVG logo\""));
     assert!(svg.contains("data-source-id=\"Straight connector\""));
-    assert!(svg.contains("d=\"M 10 80 L 110 100\""));
+    assert!(svg.contains(&format!("d=\"{}\"", common::path("M 10 80 L 110 100"))));
     assert!(svg.contains("data-source-id=\"Input output\""));
-    assert!(svg.contains("d=\"M 170 80 L 250 80 L 230 130 L 150 130 Z\""));
+    assert!(svg.contains(&format!(
+        "d=\"{}\"",
+        common::path("M 170 80 L 250 80 L 230 130 L 150 130 Z")
+    )));
 }
 
 #[test]
@@ -3263,12 +3266,18 @@ fn converts_pptx_src_rect_crop_with_rotation_group_and_negative_edges() {
     assert!(svg.contains("<g id=\"pptx-slide-1-1\""));
     assert!(svg.contains("id=\"pptx-slide-1-1-source\""));
     assert!(svg.contains("filter=\"url(#outer-shadow-pptx-slide-1-1)\""));
-    assert!(svg.contains("d=\"M 10 20 H 110 V 100 H 10 Z\""));
+    assert!(svg.contains(&format!(
+        "d=\"{}\"",
+        common::path("M 10 20 H 110 V 100 H 10 Z")
+    )));
     assert!(svg.contains("x=\"45\" y=\"30\" width=\"100\" height=\"50\""));
-    assert!(svg.contains("d=\"M 20 30 H 120 V 80 H 20 Z\""));
+    assert!(svg.contains(&format!(
+        "d=\"{}\"",
+        common::path("M 20 30 H 120 V 80 H 20 Z")
+    )));
     assert!(svg.contains("x=\"300\" y=\"20\" width=\"100\" height=\"80\""));
     assert_eq!(svg.matches("<clipPath id=\"pptx-picture-crop-").count(), 2);
-    assert!(svg.contains("transform=\"matrix(2 0 0 1 0 0)\""));
+    assert!(svg.contains("transform=\"scale(2 1)\""));
 }
 
 #[test]
@@ -3384,12 +3393,12 @@ fn converts_pptx_density_hatch_and_diamond_pattern_fills() {
     );
     assert_eq!(svg.matches("fill=\"url(#pptx-pattern-slide-1-").count(), 8);
     assert!(svg.contains("fill=\"#FF8080\" fill-opacity=\"0.5\""));
-    assert!(svg.contains("fill=\"#00AA00\" fill-opacity=\"1\""));
+    assert!(svg.contains("fill=\"#00AA00\""));
     assert!(svg.contains("data-content-kind=\"drawingml-pattern-cell\""));
     assert!(svg.contains("data-content-kind=\"drawingml-pattern-line\""));
     assert!(svg.contains("stroke-width=\"3\""));
-    assert!(svg.contains("M 0 6 L 6 0 L 12 6 L 6 12 Z"));
-    assert!(svg.contains("transform=\"matrix(2 0 0 1 0 0)\""));
+    assert!(svg.contains(&common::path("M 0 6 L 6 0 L 12 6 L 6 12 Z")));
+    assert!(svg.contains("transform=\"scale(2 1)\""));
 }
 
 #[test]
@@ -3422,13 +3431,13 @@ fn converts_high_frequency_pptx_preset_geometries() {
     assert_eq!(svg.matches("data-content-kind=\"vector\"").count(), 8);
     assert!(svg.contains("data-source-id=\"Right brace\""));
     assert!(svg.contains("data-source-id=\"Left brace\""));
-    assert!(svg.contains("M 160 10 A 50 40 0 0 1 210 50"));
-    assert!(svg.contains("M 230 10 L 255 10 L 255 90 L 330 90"));
-    assert!(svg.contains("M 372 10 L 450 10 L 450 90 L 350 90 Z"));
+    assert!(svg.contains(&common::path("M 160 10 A 50 40 0 0 1 210 50")));
+    assert!(svg.contains(&common::path("M 230 10 L 255 10 L 255 90 L 330 90")));
+    assert!(svg.contains(&common::path("M 372 10 L 450 10 L 450 90 L 350 90 Z")));
     assert!(svg.contains("data-source-id=\"Cylinder\""));
-    assert!(svg.contains("M 620 10 L 660 50 L 620 90 L 580 50 Z"));
-    assert!(svg.contains("M 60 150 L 110 230 L 10 230 Z"));
-    assert!(svg.contains("transform=\"matrix(2 0 0 1 0 0)\""));
+    assert!(svg.contains(&common::path("M 620 10 L 660 50 L 620 90 L 580 50 Z")));
+    assert!(svg.contains(&common::path("M 60 150 L 110 230 L 10 230 Z")));
+    assert!(svg.contains("transform=\"scale(2 1)\""));
 }
 
 #[test]
@@ -3539,7 +3548,7 @@ fn converts_second_batch_pptx_preset_geometries() {
             "missing {preset}"
         );
     }
-    assert!(svg.contains("A 30 30 0 1 0"));
+    assert!(common::absolute(&svg).contains("A 30 30 0 1 0"));
     assert!(svg.contains("data-source-id=\"Preset cube\""));
     assert!(svg.contains("data-source-id=\"Preset donut\""));
     assert!(svg.contains("data-source-id=\"Preset wave\""));
@@ -3574,7 +3583,7 @@ fn converts_pptx_adjustable_wedge_rect_callout() {
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     assert!(svg.contains("data-source-id=\"Adjusted callout\""));
     assert!(svg.contains("data-content-kind=\"vector\""));
-    assert!(svg.contains("L 70 110"));
+    assert!(common::absolute(&svg).contains("L 70 110"));
     assert!(svg.contains("fill=\"#FFFF00\""));
 }
 
@@ -3606,8 +3615,10 @@ fn converts_pptx_custom_geometry_to_editable_svg_path() {
     assert!(report.warnings.is_empty());
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     assert!(svg.contains("data-source-id=\"Custom wave\""));
-    assert!(svg.contains("M 10 110 L 60 10 C 85 10 110 35 110 60 Q 60 110 10 110 Z"));
-    assert!(svg.matches(" A 50 50").count() >= 2);
+    assert!(svg.contains(&common::path(
+        "M 10 110 L 60 10 C 85 10 110 35 110 60 Q 60 110 10 110 Z"
+    )));
+    assert!(common::absolute(&svg).matches(" A 50 50").count() >= 2);
 }
 
 #[test]
@@ -3696,7 +3707,10 @@ fn converts_pptx_native_table_cells_text_and_merges() {
     assert!(svg.contains("Alpha Beta"));
     assert!(svg.contains("Gamma"));
     assert!(svg.contains("Merged body"));
-    assert!(svg.contains("d=\"M 10 60 H 210 V 120 H 10 Z\""));
+    assert!(svg.contains(&format!(
+        "d=\"{}\"",
+        common::path("M 10 60 H 210 V 120 H 10 Z")
+    )));
     assert!(svg.contains("clip-path=\"url(#pptx-table-1-1-clip-2-1)\""));
     assert_eq!(svg.matches("filter=\"url(#drawingml-effects-").count(), 2);
     assert!(svg.contains("stdDeviation=\"0.5\""));
@@ -3732,8 +3746,14 @@ fn recovers_pptx_zero_height_table_rows_from_frame_extent() {
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     assert_eq!(svg.matches("data-content-kind=\"table-cell\"").count(), 4);
-    assert!(svg.contains("d=\"M 10 20 H 110 V 70 H 10 Z\""));
-    assert!(svg.contains("d=\"M 10 70 H 110 V 120 H 10 Z\""));
+    assert!(svg.contains(&format!(
+        "d=\"{}\"",
+        common::path("M 10 20 H 110 V 70 H 10 Z")
+    )));
+    assert!(svg.contains(&format!(
+        "d=\"{}\"",
+        common::path("M 10 70 H 110 V 120 H 10 Z")
+    )));
     assert!(svg.contains(">A</tspan>"));
     assert!(svg.contains(">D</tspan>"));
 }
@@ -3766,7 +3786,10 @@ fn applies_pptx_group_coordinate_transform() {
     assert!(report.warnings.is_empty());
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     assert!(svg.contains("data-source-id=\"Grouped rectangle\""));
-    assert!(svg.contains("d=\"M 10 10 H 30 V 30 H 10 Z\""));
+    assert!(svg.contains(&format!(
+        "d=\"{}\"",
+        common::path("M 10 10 H 30 V 30 H 10 Z")
+    )));
     assert!(svg.contains("transform=\"matrix(2 0 0 1 10 20)\""));
 }
 
@@ -3849,7 +3872,10 @@ fn preserves_pptx_ole_frame_as_static_placeholder_without_preview() {
     assert!(svg.contains("data-content-kind=\"embedded-object-placeholder\""));
     assert!(svg.contains("data-semantic-role=\"embedded-object\""));
     assert!(svg.contains("data-source-id=\"Budget workbook\""));
-    assert!(svg.contains("d=\"M 10 20 H 210 V 120 H 10 Z\""));
+    assert!(svg.contains(&format!(
+        "d=\"{}\"",
+        common::path("M 10 20 H 210 V 120 H 10 Z")
+    )));
     assert!(svg.contains(">Budget workbook</tspan>"));
 }
 
@@ -5639,9 +5665,9 @@ fn repeats_xlsx_print_title_rows_and_columns_on_later_pages() {
     assert!(fourth.contains("Titles!D6"));
     assert!(!fourth.contains("Titles!B1"));
     assert!(!fourth.contains("Titles!B2"));
-    assert!(fourth.contains("transform=\"matrix(1 0 0 1 -48 0)\""));
-    assert!(fourth.contains("transform=\"matrix(1 0 0 1 0 -30)\""));
-    assert!(fourth.contains("transform=\"matrix(1 0 0 1 -48 -30)\""));
+    assert!(fourth.contains("transform=\"translate(-48)\""));
+    assert!(fourth.contains("transform=\"translate(0 -30)\""));
+    assert!(fourth.contains("transform=\"translate(-48 -30)\""));
 }
 
 #[test]
@@ -5749,7 +5775,7 @@ fn fits_xlsx_print_region_to_landscape_paper() {
     assert_eq!(report.page_count, 1);
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     assert!(svg.contains("width=\"841.89pt\" height=\"595.28pt\""));
-    assert!(svg.contains("transform=\"matrix(0.80196875 0 0 0.80196875 36"));
+    assert!(svg.contains("transform=\"matrix(.80196875 0 0 .80196875 36"));
     assert!(svg.contains("Fit!A1"));
 }
 
@@ -5839,7 +5865,7 @@ fn recovers_xlsx_shape_local_geometry_when_cell_anchors_are_zero() {
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     assert!(svg.contains("data-source-id=\"Fallback arrow\""));
     assert!(svg.contains("fill=\"#FF0000\""));
-    assert!(svg.contains("M 10 22.5 H 22 V 20 L 30 25"));
+    assert!(svg.contains(&common::path("M 10 22.5 H 22 V 20 L 30 25")));
     assert!(svg.contains("data-source-id=\"Auto text box\""));
     assert!(svg.contains(">Auto box</tspan>"));
 }
@@ -6735,10 +6761,14 @@ fn advances_standard_font_text_without_a_widths_array() {
         let end = tail.find("</text>").unwrap_or(tail.len());
         tail[..end]
             .match_indices("x=\"")
-            .filter_map(|(index, _)| {
+            .flat_map(|(index, _)| {
+                // One `x` per character, as a list on the run.
                 let rest = &tail[index + 3..];
-                let stop = rest.find('"')?;
-                rest[..stop].parse::<f64>().ok()
+                let stop = rest.find('"').unwrap_or(0);
+                rest[..stop]
+                    .split_whitespace()
+                    .filter_map(|value| value.parse::<f64>().ok())
+                    .collect::<Vec<_>>()
             })
             .collect()
     };
@@ -8983,10 +9013,10 @@ fn draws_a_horizontal_bar_chart_with_its_category_names() {
         .take(3)
         .collect();
     assert!(bars.len() >= 3, "expected two bars: {svg}");
-    let widths: Vec<f64> = svg
+    let widths: Vec<f64> = common::absolute(&svg)
         .split("<path")
         .filter(|chunk| chunk.contains("chart-bar"))
-        .filter_map(|chunk| chunk.split(" H ").nth(1))
+        .filter_map(|chunk| chunk.split(" L ").nth(1))
         .filter_map(|rest| rest.split(' ').next())
         .filter_map(|value| value.parse::<f64>().ok())
         .collect();
@@ -9046,7 +9076,7 @@ fn stacks_a_stacked_bar_chart_instead_of_clustering_it() {
     assert_eq!(report.page_count, 1);
     // Two bars sharing one category slot: the same left edge, stacked so that
     // together they fill the plot height.
-    let lefts: Vec<f64> = svg
+    let lefts: Vec<f64> = common::absolute(&svg)
         .split("<path")
         .filter(|chunk| chunk.contains("chart-bar"))
         .filter_map(|chunk| chunk.split("M ").nth(1))
@@ -9156,20 +9186,20 @@ fn draws_a_pptx_paragraphs_own_bullet_at_its_hanging_indent() {
     );
     // marL is 228600 EMU (18pt) and indent cancels it, so the bullet sits at 0
     // and the text at 18pt.
-    let bullet_x: f64 = svg
-        .split("<text")
-        .find(|chunk| chunk.contains(r#"data-content-kind="bullet""#))
-        .and_then(|chunk| chunk.split("x=\"").nth(1))
-        .and_then(|rest| rest.split('"').next())
-        .and_then(|value| value.parse().ok())
-        .expect("bullet x");
-    let text_x: f64 = svg
-        .split("<text")
-        .find(|chunk| chunk.contains("First item"))
-        .and_then(|chunk| chunk.split("x=\"").nth(1))
-        .and_then(|rest| rest.split('"').next())
-        .and_then(|value| value.parse().ok())
-        .expect("text x");
+    // The writer leaves out `x` when it is 0.
+    let text_x_of = |needle: &str| -> f64 {
+        let chunk = svg
+            .split("<text")
+            .find(|chunk| chunk.contains(needle))
+            .expect(needle);
+        let tag = chunk.split('>').next().unwrap();
+        tag.split(" x=\"")
+            .nth(1)
+            .and_then(|rest| rest.split('"').next())
+            .map_or(0.0, |value| value.parse().unwrap())
+    };
+    let bullet_x = text_x_of(r#"data-content-kind="bullet""#);
+    let text_x = text_x_of("First item");
     assert!(
         bullet_x < 0.01,
         "bullet should hang at the margin: {bullet_x}"
@@ -9210,7 +9240,7 @@ fn draws_curved_connectors_as_curves_not_boxes() {
     assert_eq!(report.page_count, 1);
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     assert!(
-        svg.contains(" C "),
+        common::absolute(&svg).contains(" C "),
         "the connector should be a cubic curve: {svg}"
     );
     assert!(
@@ -9339,7 +9369,7 @@ fn routes_orthogonal_drawio_edges_square_on_to_the_shapes_they_join() {
     // The route leaves the ellipse's right side and enters the rhombus's left
     // side, turning halfway between the two shapes rather than at either one.
     assert!(
-        path.contains(r#"d="M 160 70 L 220 70 L 220 185 L "#),
+        common::absolute(path).contains(r#"d="M 160 70 L 220 70 L 220 185 L "#),
         "{path}"
     );
 }
@@ -9738,7 +9768,10 @@ fn draws_the_container_shapes_a_real_diagram_uses() {
     assert!(!svg.contains("id=\"drawio-point\""), "{svg}");
     // The child is placed relative to the group it sits in: 20 + 10, with the
     // rounded corner the style asks for starting the path 6 further along.
-    assert!(svg.contains(r#"d="M 36 30 H 124 A 6 6"#), "{svg}");
+    assert!(
+        common::absolute(&svg).contains(r#"d="M 36 30 L 124 30 A 6 6"#),
+        "{svg}"
+    );
     // A partial rectangle fills, and strokes only the sides it switches on.
     assert!(svg.contains("#EEEEEE"), "{svg}");
     assert!(svg.contains("id=\"drawio-cell-detail-0\""), "{svg}");
@@ -9853,7 +9886,10 @@ fn draws_a_shape_the_diagram_carries_inline() {
     );
     assert!(svg.contains("#AABBCC"), "{svg}");
     // The shape's 10x10 space is stretched over the whole 60x30 cell.
-    assert!(svg.contains("M 10 10 H 70 V 40 H 10 Z"), "{svg}");
+    assert!(
+        svg.contains(&common::path("M 10 10 H 70 V 40 H 10 Z")),
+        "{svg}"
+    );
 }
 
 #[test]
@@ -9895,7 +9931,10 @@ fn draws_the_glyph_a_cloud_tile_names_in_its_style() {
         svg.contains("data-content-kind=\"drawio-stencil-icon\""),
         "{svg}"
     );
-    assert!(svg.contains("M 15 15 H 85 V 85 H 15 Z"), "{svg}");
+    assert!(
+        svg.contains(&common::path("M 15 15 H 85 V 85 H 15 Z")),
+        "{svg}"
+    );
 }
 
 /// Entity-relationship ends are the notation an ER diagram is read by: a tick
@@ -9953,14 +9992,14 @@ fn draws_bpmn_events_gateways_and_their_symbols() {
     assert!(svg.contains("data-content-kind=\"drawio-bpmn\""), "{svg}");
     // A gateway is a diamond with the symbol in its middle half.
     assert!(
-        svg.contains("M 145 20 L 170 45 L 145 70 L 120 45 Z"),
+        svg.contains(&common::path("M 145 20 L 170 45 L 145 70 L 120 45 Z")),
         "{svg}"
     );
     // An end event's ring is three times the stroke width, and its terminate
     // symbol takes the line colour because the event throws.
     assert!(svg.contains("stroke-width=\"3\""), "{svg}");
     // The activity keeps the corner radius its own style asks for.
-    assert!(svg.contains("A 10 10 0 0 1"), "{svg}");
+    assert!(common::absolute(&svg).contains("A 10 10 0 0 1"), "{svg}");
 }
 
 #[test]
@@ -10031,15 +10070,22 @@ fn draws_the_library_shapes_that_have_no_stencil() {
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     // A quarter ring, drawn from the top round to the right and back.
     assert!(
-        svg.contains("M 60 20 A 40 40 0 0 1 100 60 L 80 60 A 20 20 0 0 0 60 40 Z"),
+        svg.contains(&common::path(
+            "M 60 20 A 40 40 0 0 1 100 60 L 80 60 A 20 20 0 0 0 60 40 Z"
+        )),
         "{svg}"
     );
     // Two by two cells, each two thirds of the box with a gap between them.
     assert_eq!(svg.matches("id=\"drawio-grid\"").count(), 1, "{svg}");
-    assert!(svg.contains("M 140 20 H 160 V 40 H 140 Z"), "{svg}");
+    assert!(
+        svg.contains(&common::path("M 140 20 H 160 V 40 H 140 Z")),
+        "{svg}"
+    );
     // The ribbon keeps its notches.
     assert!(
-        svg.contains("M 220 60 L 240 40 L 220 20 L 360 20 L 380 40 L 360 60 Z"),
+        svg.contains(&common::path(
+            "M 220 60 L 240 40 L 220 20 L 360 20 L 380 40 L 360 60 Z"
+        )),
         "{svg}"
     );
     // The isometric body and its two shaded faces.
@@ -10226,7 +10272,7 @@ fn attaches_connectors_to_the_outline_the_perimeter_names() {
         .unwrap();
     // The triangle points right, so the line starts at its tip, not at the
     // right edge of its bounding box at the centre height.
-    assert!(edge.contains("M 100 50 L"), "{edge}");
+    assert!(common::absolute(&edge).contains("M 100 50 L"), "{edge}");
 }
 
 #[test]
@@ -10314,19 +10360,27 @@ fn draws_the_lean_mapping_shapes_a_value_stream_map_is_made_of() {
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     // The process box wears a band the height of one and a half lines of text.
-    assert!(svg.contains("M 20 20 H 140 V 80 H 20 Z"), "{svg}");
-    assert!(svg.contains("M 20 32 L 140 32"), "{svg}");
+    assert!(
+        svg.contains(&common::path("M 20 20 H 140 V 80 H 20 Z")),
+        "{svg}"
+    );
+    assert!(svg.contains(&common::path("M 20 32 L 140 32")), "{svg}");
     // The data box is open at the top and ruled into five rows.
     assert!(
-        svg.contains("M 20 200 L 20 100 L 120 100 L 120 200"),
+        svg.contains(&common::path("M 20 200 L 20 100 L 120 100 L 120 200")),
         "{svg}"
     );
     for rule in ["M 20 120 L 120 120", "M 20 180 L 120 180"] {
-        assert!(svg.contains(rule), "{rule} missing from {svg}");
+        assert!(
+            svg.contains(&common::path(rule)),
+            "{rule} missing from {svg}"
+        );
     }
     // The push arrow keeps its three stripes.
     assert!(
-        svg.contains("M 160 37 L 235 37 L 235 20 L 260 70 L 235 120 L 235 103 L 160 103 Z"),
+        svg.contains(&common::path(
+            "M 160 37 L 235 37 L 235 20 L 260 70 L 235 120 L 235 103 L 160 103 Z"
+        )),
         "{svg}"
     );
     for stripe in [
@@ -10334,19 +10388,27 @@ fn draws_the_lean_mapping_shapes_a_value_stream_map_is_made_of() {
         "M 184 37 H 196 V 103 H 184 Z",
         "M 208 37 H 220 V 103 H 208 Z",
     ] {
-        assert!(svg.contains(stripe), "{stripe} missing from {svg}");
+        assert!(
+            svg.contains(&common::path(stripe)),
+            "{stripe} missing from {svg}"
+        );
     }
     // The pull arrow is a near-full circle ending in a solid head.
     assert!(
-        svg.contains("M 373.2 27.36 A 48.27 49.59 0 1 0 395.53 81.91"),
+        svg.contains(&common::path(
+            "M 373.2 27.36 A 48.27 49.59 0 1 0 395.53 81.91"
+        )),
         "{svg}"
     );
     assert!(
-        svg.contains("M 390.71 81.91 L 397.94 69.51 L 400 84.38 Z"),
+        svg.contains(&common::path("M 390.71 81.91 L 397.94 69.51 L 400 84.38 Z")),
         "{svg}"
     );
     // A schedule is a plain box, and it keeps its label.
-    assert!(svg.contains("M 300 140 H 400 V 180 H 300 Z"), "{svg}");
+    assert!(
+        svg.contains(&common::path("M 300 140 H 400 V 180 H 300 Z")),
+        "{svg}"
+    );
     assert!(svg.contains("Schedule"), "{svg}");
 }
 
@@ -10378,53 +10440,70 @@ fn draws_the_callouts_and_shaded_shapes_an_infographic_is_built_from() {
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     // A bar with a pointer hanging seven pixels either side of x = 60.
     assert!(
-        svg.contains("M 20 20 L 200 20 L 200 60 L 87 60 L 80 80 L 73 60 L 20 60 Z"),
+        svg.contains(&common::path(
+            "M 20 20 L 200 20 L 200 60 L 87 60 L 80 80 L 73 60 L 20 60 Z"
+        )),
         "{svg}"
     );
     // A speech box, its tail below the body rather than inside it.
     assert!(
-        svg.contains("M 240 70 L 220 70 L 220 20 L 360 20 L 360 70 L 260 70 L 230 90 Z"),
+        svg.contains(&common::path(
+            "M 240 70 L 220 70 L 220 20 L 360 20 L 360 70 L 260 70 L 230 90 Z"
+        )),
         "{svg}"
     );
     // The rounded one turns each corner with an arc of the requested size.
     assert!(
-        svg.contains("M 430 70 L 390 70 A 10 10 0 0 1 380 60 L 380 30 A 10 10 0 0 1 390 20"),
+        svg.contains(&common::path(
+            "M 430 70 L 390 70 A 10 10 0 0 1 380 60 L 380 30 A 10 10 0 0 1 390 20"
+        )),
         "{svg}"
     );
     assert!(
-        svg.contains("A 38 28 0 0 1 420 90 A 18 28 0 0 0 430 70 Z"),
+        common::absolute(&svg).contains("A 38 28 0 0 1 420 90 A 18 28 0 0 0 430 70 Z"),
         "{svg}"
     );
     // The triangle is one face plus a light and a dark side, stroked over.
     assert_eq!(svg.matches("id=\"drawio-tri-part-").count(), 4, "{svg}");
-    assert!(svg.contains("M 20 220 L 70 120 L 120 220 Z"), "{svg}");
-    assert!(svg.contains("M 20 220 L 70 120 L 70 187 Z"), "{svg}");
-    assert!(svg.contains("M 120 220 L 70 187 L 70 120 Z"), "{svg}");
+    assert!(
+        svg.contains(&common::path("M 20 220 L 70 120 L 120 220 Z")),
+        "{svg}"
+    );
+    assert!(
+        svg.contains(&common::path("M 20 220 L 70 120 L 70 187 Z")),
+        "{svg}"
+    );
+    assert!(
+        svg.contains(&common::path("M 120 220 L 70 187 L 70 120 Z")),
+        "{svg}"
+    );
     // The pyramid's ridge sits three tenths of its width above the base.
     assert!(
-        svg.contains("M 140 190 L 190 120 L 240 190 L 190 220 Z"),
+        svg.contains(&common::path("M 140 190 L 190 120 L 240 190 L 190 220 Z")),
         "{svg}"
     );
     // The stepped block is a box with a shallow ridge on top.
     assert!(
-        svg.contains("M 260 130 L 310 120 L 360 130 L 360 180 L 260 180 Z"),
+        svg.contains(&common::path(
+            "M 260 130 L 310 120 L 360 130 L 360 180 L 260 180 Z"
+        )),
         "{svg}"
     );
     // The ribbon banner: notched ends, folded tails, and shading on both ends.
     assert!(
-        svg.contains(
+        svg.contains(&common::path(
             "M 20 275 L 45 275 L 45 260 L 235 260 L 235 275 L 260 275 L 245 307.5 \
              L 260 340 L 205 340 L 205 325 L 75 325 L 75 340 L 20 340 L 35 307.5 Z"
-        ),
+        )),
         "{svg}"
     );
     assert_eq!(svg.matches("id=\"drawio-banner-part-").count(), 5, "{svg}");
     // A single fold is pointed on the left and folded only on the right.
     assert!(
-        svg.contains(
+        svg.contains(&common::path(
             "M 320 260 L 508 260 L 508 275 L 540 275 L 525 307.5 L 540 340 \
              L 478 340 L 478 325 L 320 325 L 300 292.5 Z"
-        ),
+        )),
         "{svg}"
     );
 }
@@ -10479,29 +10558,47 @@ fn draws_the_controls_a_mock_up_is_assembled_from() {
         ),
     ] {
         assert!(
-            svg.contains(&format!("id=\"drawio-{id}\" d=\"{d}\"")),
+            svg.contains(&format!("id=\"drawio-{id}\" d=\"{}\"", common::path(d))),
             "{id} missing from {svg}"
         );
     }
     // A rounded rectangle takes its radius from `rSize`, not from `arcSize`.
-    assert!(svg.contains("M 195 80 H 285 A 15 15 0 0 1 300 95"), "{svg}");
+    assert!(
+        svg.contains(&common::path("M 195 80 H 285 A 15 15 0 0 1 300 95")),
+        "{svg}"
+    );
     // An inset rectangle is rounded by ten, and its plain form by nothing.
-    assert!(svg.contains("M 360 30 H 460 A 10 10 0 0 1 470 40"), "{svg}");
-    assert!(svg.contains("M 345 110 H 475 V 145 H 345 Z"), "{svg}");
+    assert!(
+        svg.contains(&common::path("M 360 30 H 460 A 10 10 0 0 1 470 40")),
+        "{svg}"
+    );
+    assert!(
+        svg.contains(&common::path("M 345 110 H 475 V 145 H 345 Z")),
+        "{svg}"
+    );
     // Three sides of a box, open along the bottom.
     assert!(
-        svg.contains("M 20 160 L 20 120 L 140 120 L 140 160"),
+        svg.contains(&common::path("M 20 160 L 20 120 L 140 120 L 140 160")),
         "{svg}"
     );
     // A checkbox is rounded by three whatever its size, and carries a tick.
-    assert!(svg.contains("M 183 150 H 201 A 3 3 0 0 1 204 153"), "{svg}");
     assert!(
-        svg.contains("d=\"M 199.2 154.8 L 189.6 169.2 L 186 164.4\""),
+        svg.contains(&common::path("M 183 150 H 201 A 3 3 0 0 1 204 153")),
+        "{svg}"
+    );
+    assert!(
+        svg.contains(&format!(
+            "d=\"{}\"",
+            common::path("M 199.2 154.8 L 189.6 169.2 L 186 164.4")
+        )),
         "{svg}"
     );
     // A radio button's dot takes the stroke colour rather than the fill.
     assert!(
-        svg.contains("M 226 162 A 6 6 0 1 0 238 162 A 6 6 0 1 0 226 162 Z\" fill-rule=\"nonzero\" transform=\"matrix(1 0 0 1 0 0)\" fill=\"#0085FC\""),
+        svg.contains(&format!(
+            "{}\" fill=\"#0085FC\"",
+            common::path("M 226 162 A 6 6 0 1 0 238 162 A 6 6 0 1 0 226 162 Z")
+        )),
         "{svg}"
     );
     // An anchor has no outline of its own.
@@ -10532,33 +10629,44 @@ fn draws_the_isometric_faces_the_brace_and_the_pie_slice() {
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     // A rhombus on a thirty degree grid, centred in a box wider than it is.
     assert!(
-        svg.contains("M 20 60 L 80 25.359 L 140 60 L 80 94.641 Z"),
+        svg.contains(&common::path("M 20 60 L 80 25.359 L 140 60 L 80 94.641 Z")),
         "{svg}"
     );
     // A cube: six sides, with a Y drawn over it to divide the three faces.
     assert!(
-        svg.contains("M 220 20 L 270 44.008 L 270 115.992 L 220 140 L 170 115.992 L 170 44.008 Z"),
+        svg.contains(&common::path(
+            "M 220 20 L 270 44.008 L 270 115.992 L 220 140 L 170 115.992 L 170 44.008 Z"
+        )),
         "{svg}"
     );
     assert!(
-        svg.contains("M 170 44.008 L 220 68.016 L 270 44.008"),
+        svg.contains(&common::path("M 170 44.008 L 220 68.016 L 270 44.008")),
         "{svg}"
     );
-    assert!(svg.contains("M 220 68.016 L 220 140"), "{svg}");
+    assert!(
+        svg.contains(&common::path("M 220 68.016 L 220 140")),
+        "{svg}"
+    );
     // A brace is drawn open, so it has strokes but no outline to fill.
     assert!(!svg.contains("id=\"drawio-brace\" "), "{svg}");
     assert!(
-        svg.contains("M 340 20 L 320 20 L 320 80 L 300 80 L 320 80 L 320 140 L 340 140"),
+        svg.contains(&common::path(
+            "M 340 20 L 320 20 L 320 80 L 300 80 L 320 80 L 320 140 L 340 140"
+        )),
         "{svg}"
     );
     // Two thirds of a turn is drawn as two arcs, because one arc of half a
     // turn or more leaves the direction it sweeps in undefined.
     assert!(
-        svg.contains("M 420 70 L 470 70 A 50 50 0 0 1 397.3 114.55 A 50 50 0 0 1 390.611 29.549 Z"),
+        svg.contains(&common::path(
+            "M 420 70 L 470 70 A 50 50 0 0 1 397.3 114.55 A 50 50 0 0 1 390.611 29.549 Z"
+        )),
         "{svg}"
     );
     assert!(
-        svg.contains("M 540 70 L 540 20 A 50 50 0 0 1 590 70 A 50 50 0 0 1 540 120 Z"),
+        svg.contains(&common::path(
+            "M 540 70 L 540 20 A 50 50 0 0 1 590 70 A 50 50 0 0 1 540 120 Z"
+        )),
         "{svg}"
     );
 }
@@ -10593,42 +10701,58 @@ fn draws_the_sysml_activity_and_flow_nodes() {
     // An activity end is a ring with a disc inside it, and the disc takes the
     // stroke colour rather than the fill.
     assert!(
-        svg.contains("M 25 45 A 20 20 0 1 0 65 45 A 20 20 0 1 0 25 45 Z\" fill-rule=\"nonzero\" transform=\"matrix(1 0 0 1 0 0)\" fill=\"#FF0000\""),
+        svg.contains(&format!(
+            "{}\" fill=\"#FF0000\"",
+            common::path("M 25 45 A 20 20 0 1 0 65 45 A 20 20 0 1 0 25 45 Z")
+        )),
         "{svg}"
     );
     // A flow end is the same ring crossed out.
-    assert!(svg.contains("M 97.25 27.25 L 132.75 62.75"), "{svg}");
-    assert!(svg.contains("M 132.75 27.25 L 97.25 62.75"), "{svg}");
+    assert!(
+        svg.contains(&common::path("M 97.25 27.25 L 132.75 62.75")),
+        "{svg}"
+    );
+    assert!(
+        svg.contains(&common::path("M 132.75 27.25 L 97.25 62.75")),
+        "{svg}"
+    );
     // A control operator has a port at each end, an object flow one.
     assert!(
-        svg.contains(
+        svg.contains(&common::path(
             "M 170 35 H 180 V 55 H 170 Z M 190 20 H 290 A 10 10 0 0 1 300 30 V 60 \
              A 10 10 0 0 1 290 70 H 190 A 10 10 0 0 1 180 60 V 30 A 10 10 0 0 1 190 20 Z \
              M 300 35 H 310 V 55 H 300 Z"
-        ),
+        )),
         "{svg}"
     );
     assert!(
-        svg.contains("M 340 35 H 350 V 55 H 340 Z M 360 20 H 450"),
+        svg.contains(&common::path("M 340 35 H 350 V 55 H 340 Z M 360 20 H 450")),
         "{svg}"
     );
     assert!(
-        svg.contains("A 10 10 0 0 1 350 90 Z M 450 105 H 460 V 125 H 450 Z"),
+        common::absolute(&svg)
+            .contains("A 10 10 0 0 1 350 90 Z M 450 105 L 460 105 L 460 125 L 450 125 Z"),
         "{svg}"
     );
     // An item flow carries three ports, spaced a quarter apart down its side.
     assert!(
-        svg.contains(
+        svg.contains(&common::path(
             "M 180 100 H 310 V 220 H 180 Z M 300 120 H 320 V 140 H 300 Z \
              M 300 150 H 320 V 170 H 300 Z M 300 180 H 320 V 200 H 300 Z"
-        ),
+        )),
         "{svg}"
     );
     // A parametric frame carries two ports, but only when it is tall enough.
-    assert!(svg.contains("M 340 175 H 360 V 195 H 340 Z"), "{svg}");
+    assert!(
+        svg.contains(&common::path("M 340 175 H 360 V 195 H 340 Z")),
+        "{svg}"
+    );
     assert!(!svg.contains("id=\"drawio-short-detail-0\""), "{svg}");
     // A port is drawn inset by a twentieth of its box on each side.
-    assert!(svg.contains("M 25 250 H 115 V 290 H 25 Z"), "{svg}");
+    assert!(
+        svg.contains(&common::path("M 25 250 H 115 V 290 H 25 Z")),
+        "{svg}"
+    );
 }
 
 /// The floor-plan shapes that are drawn from their own measurements rather than
@@ -10655,7 +10779,9 @@ fn draws_a_room_its_stairs_and_its_sliding_door() {
     // The inside of the room is wound the other way round, so it reads as a
     // hole in the walls rather than as a second filled box.
     assert!(
-        svg.contains("M 20 160 L 20 20 L 220 20 L 220 160 Z M 30 30 L 30 150 L 210 150 L 210 30 Z"),
+        svg.contains(&common::path(
+            "M 20 160 L 20 20 L 220 20 L 220 160 Z M 30 30 L 30 150 L 210 150 L 210 30 Z"
+        )),
         "{svg}"
     );
     // A tread every twenty five pixels, stopping short of the landing.
@@ -10664,16 +10790,19 @@ fn draws_a_room_its_stairs_and_its_sliding_door() {
         8,
         "{svg}"
     );
-    assert!(svg.contains("M 285 20 L 285 80"), "{svg}");
-    assert!(svg.contains("M 385 20 L 385 80"), "{svg}");
+    assert!(svg.contains(&common::path("M 285 20 L 285 80")), "{svg}");
+    assert!(svg.contains(&common::path("M 385 20 L 385 80")), "{svg}");
     // The landing carries the arrow that says which way the stairs go up.
-    assert!(svg.contains("M 440 20 L 410 50 L 440 80"), "{svg}");
+    assert!(
+        svg.contains(&common::path("M 440 20 L 410 50 L 440 80")),
+        "{svg}"
+    );
     // Two panels that pass each other, between a jamb at either end.
     assert!(
-        svg.contains(
+        svg.contains(&common::path(
             "M 260 120 H 265 V 130 H 260 Z M 415 120 H 420 V 130 H 415 Z \
              M 260 125 H 340 V 130 H 260 Z M 308 120 H 388 V 125 H 308 Z"
-        ),
+        )),
         "{svg}"
     );
 }
@@ -10706,54 +10835,98 @@ fn draws_the_ios_controls_and_the_status_bar_above_them() {
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     // The case is rounded by twenty five, and carries the screen, the earpiece
     // and the home button as outlines over it.
-    assert!(svg.contains("M 45 20 H 155 A 25 25 0 0 1 180 45"), "{svg}");
-    assert!(svg.contains("M 30 68 H 170 V 292 H 30 Z"), "{svg}");
+    assert!(
+        svg.contains(&common::path("M 45 20 H 155 A 25 25 0 0 1 180 45")),
+        "{svg}"
+    );
+    assert!(
+        svg.contains(&common::path("M 30 68 H 170 V 292 H 30 Z")),
+        "{svg}"
+    );
     // The earpiece is a rounded rectangle with oval, not circular, corners.
     assert!(
-        svg.contains("M 83.2 44 H 116.8 A 3.2 3 0 0 1 120 47 V 47 A 3.2 3 0 0 1 116.8 50"),
+        svg.contains(&common::path(
+            "M 83.2 44 H 116.8 A 3.2 3 0 0 1 120 47 V 47 A 3.2 3 0 0 1 116.8 50"
+        )),
         "{svg}"
     );
     // The status bar: five signal dots, then the wifi fan over its own dot.
     assert!(
-        svg.contains("M 225 32 A 1.5 1.5 0 1 0 228 32 A 1.5 1.5 0 1 0 225 32 Z"),
+        svg.contains(&common::path(
+            "M 225 32 A 1.5 1.5 0 1 0 228 32 A 1.5 1.5 0 1 0 225 32 Z"
+        )),
         "{svg}"
     );
-    assert!(svg.contains("M 272 33 A 3.5 3.5 0 0 1 279 33"), "{svg}");
-    assert!(svg.contains("M 270 31 A 6 6 0 0 1 282 31"), "{svg}");
+    assert!(
+        svg.contains(&common::path("M 272 33 A 3.5 3.5 0 0 1 279 33")),
+        "{svg}"
+    );
+    assert!(
+        svg.contains(&common::path("M 270 31 A 6 6 0 0 1 282 31")),
+        "{svg}"
+    );
     // The battery, its charge, and the glyph beside it.
     assert!(
-        svg.contains("M 421 30 L 434 30 L 434 34 L 421 34 Z"),
+        svg.contains(&common::path("M 421 30 L 434 30 L 434 34 L 421 34 Z")),
         "{svg}"
     );
     assert!(
-        svg.contains(
+        svg.contains(&common::path(
             "M 420 29 L 435 29 L 435 31 L 436.5 31 L 436.5 33 L 435 33 L 435 35 L 420 35 Z"
-        ),
+        )),
         "{svg}"
     );
     // Five page dots, the last one the odd one out in the fill colour.
     assert_eq!(svg.matches("id=\"drawio-dots-part-").count(), 5, "{svg}");
     assert!(
-        svg.contains("M 328 68 A 6 6 0 1 0 340 68 A 6 6 0 1 0 328 68 Z\" fill-rule=\"nonzero\" transform=\"matrix(1 0 0 1 0 0)\" fill=\"#FFFFFF\""),
+        svg.contains(&format!(
+            "{}\" fill=\"#FFFFFF\"",
+            common::path("M 328 68 A 6 6 0 1 0 340 68 A 6 6 0 1 0 328 68 Z")
+        )),
         "{svg}"
     );
     // The download bar draws the whole track, then the part already done.
-    assert!(svg.contains("M 220 99 H 420 V 101 H 220 Z"), "{svg}");
-    assert!(svg.contains("M 220 99 H 340 V 101 H 220 Z"), "{svg}");
-    // The slider's track takes `barColor`, and so does its handle's edge.
     assert!(
-        svg.contains("M 220 140 L 420 140\" fill-rule=\"nonzero\" transform=\"matrix(1 0 0 1 0 0)\" fill=\"none\" stroke=\"#BBBBBB\""),
+        svg.contains(&common::path("M 220 99 H 420 V 101 H 220 Z")),
         "{svg}"
     );
-    assert!(svg.contains("M 293 140 A 7 7 0 1 0 307 140"), "{svg}");
+    assert!(
+        svg.contains(&common::path("M 220 99 H 340 V 101 H 220 Z")),
+        "{svg}"
+    );
+    // The slider's track takes `barColor`, and so does its handle's edge.
+    assert!(
+        svg.contains(&format!(
+            "{}\" fill=\"none\" stroke=\"#BBBBBB\"",
+            common::path("M 220 140 L 420 140")
+        )),
+        "{svg}"
+    );
+    assert!(
+        svg.contains(&common::path("M 293 140 A 7 7 0 1 0 307 140")),
+        "{svg}"
+    );
     // A switch is at least twice as wide as it is tall, and its handle sits at
     // whichever end matches its state.
-    assert!(svg.contains("M 251 185 A 14 14 0 1 0 279 185"), "{svg}");
-    assert!(svg.contains("M 300 185 A 15 15 0 1 0 330 185"), "{svg}");
-    // Twenty tiles, each a tenth of its own width clear of the next.
-    assert_eq!(svg.matches("H 252.558 V").count(), 5, "{svg}");
     assert!(
-        svg.contains("M 255.814 220 H 288.372 V 249.63 H 255.814 Z"),
+        svg.contains(&common::path("M 251 185 A 14 14 0 1 0 279 185")),
+        "{svg}"
+    );
+    assert!(
+        svg.contains(&common::path("M 300 185 A 15 15 0 1 0 330 185")),
+        "{svg}"
+    );
+    // Twenty tiles, each a tenth of its own width clear of the next.
+    // Each of those tiles has two corners on that edge.
+    assert_eq!(
+        common::absolute(&svg).matches(" L 252.558 ").count(),
+        10,
+        "{svg}"
+    );
+    assert!(
+        svg.contains(&common::path(
+            "M 255.814 220 H 288.372 V 249.63 H 255.814 Z"
+        )),
         "{svg}"
     );
 }
@@ -10780,25 +10953,31 @@ fn draws_the_lead_time_ladder_the_fifo_lane_and_the_lorry() {
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     // A square wave that turns where each step says, and only where it turns.
     assert!(
-        svg.contains(
+        svg.contains(&common::path(
             "M 20 20 L 80 20 L 80 80 L 160 80 L 160 20 L 240 20 L 240 80 \
              L 320 80 L 320 20 L 400 20 L 400 80"
-        ),
+        )),
         "{svg}"
     );
     // The lane's band, and the three shapes queued along it.
-    assert!(svg.contains("M 20 122 L 180 122"), "{svg}");
+    assert!(svg.contains(&common::path("M 20 122 L 180 122")), "{svg}");
     assert!(
-        svg.contains(
+        svg.contains(&common::path(
             "M 23.2 126 H 64.8 V 166 H 23.2 Z M 76 146 A 20.8 20 0 1 0 117.6 146 \
              A 20.8 20 0 1 0 76 146 Z M 130.4 126 L 176.8 126 L 153.6 166 Z"
-        ),
+        )),
         "{svg}"
     );
     // A body and a cab, on wheels drawn in the stroke colour.
-    assert!(svg.contains("M 220 110 H 292 V 158 H 220 Z"), "{svg}");
     assert!(
-        svg.contains("M 238 164 A 12 6 0 1 0 262 164 A 12 6 0 1 0 238 164 Z\" fill-rule=\"nonzero\" transform=\"matrix(1 0 0 1 0 0)\" fill=\"#000000\""),
+        svg.contains(&common::path("M 220 110 H 292 V 158 H 220 Z")),
+        "{svg}"
+    );
+    assert!(
+        svg.contains(&format!(
+            "{}\" fill=\"#000000\"",
+            common::path("M 238 164 A 12 6 0 1 0 262 164 A 12 6 0 1 0 238 164 Z")
+        )),
         "{svg}"
     );
 }
@@ -10831,36 +11010,54 @@ fn draws_a_polygon_a_style_spells_out_and_the_shapes_beside_it() {
 
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
-    assert!(svg.contains("M 20 30 L 200 30"), "{svg}");
-    assert!(svg.contains("M 30 60 H 150 A 10 10 0 0 1 160 70"), "{svg}");
-    // A chevron button comes to a point on the right.
+    assert!(svg.contains(&common::path("M 20 30 L 200 30")), "{svg}");
     assert!(
-        svg.contains("L 318.6 78.34 A 12.6 4 0 0 1 318.6 81.66"),
+        svg.contains(&common::path("M 30 60 H 150 A 10 10 0 0 1 160 70")),
         "{svg}"
     );
-    assert!(svg.contains("M 364 66 L 352 84 L 347.5 78"), "{svg}");
-    assert!(svg.contains("M 390 60 L 410 80"), "{svg}");
+    // A chevron button comes to a point on the right.
+    assert!(
+        common::absolute(&svg).contains("L 318.6 78.34 A 12.6 4 0 0 1 318.6 81.66"),
+        "{svg}"
+    );
+    assert!(
+        svg.contains(&common::path("M 364 66 L 352 84 L 347.5 78")),
+        "{svg}"
+    );
+    assert!(svg.contains(&common::path("M 390 60 L 410 80")), "{svg}");
     // A drop: straight sides from the point, meeting the circle at a tangent.
     assert!(
-        svg.contains("M 55 130 L 85.955 188.667 A 35 35 0 0 1 90 205"),
+        svg.contains(&common::path(
+            "M 55 130 L 85.955 188.667 A 35 35 0 0 1 90 205"
+        )),
         "{svg}"
     );
     // The triangle's apex sits a fifth of the way along the top.
-    assert!(svg.contains("M 144 220 L 120 130 L 240 220 Z"), "{svg}");
+    assert!(
+        svg.contains(&common::path("M 144 220 L 120 130 L 240 220 Z")),
+        "{svg}"
+    );
     // The polygon's corners are fractions of its own box.
     assert!(
-        svg.contains("M 270 185 L 319 130 L 410 146.5 L 382 240 L 291 229 Z"),
+        svg.contains(&common::path(
+            "M 270 185 L 319 130 L 410 146.5 L 382 240 L 291 229 Z"
+        )),
         "{svg}"
     );
     // A curved side names its control point in a second list, one entry per
     // side, so a straight side has to keep its place in that list.
     assert!(
-        svg.contains("M 440 240 Q 454 152 510 130 L 580 240 Q 510 196 440 240 Z"),
+        svg.contains(&common::path(
+            "M 440 240 Q 454 152 510 130 L 580 240 Q 510 196 440 240 Z"
+        )),
         "{svg}"
     );
     // A polyline is left open, so it has no outline to fill.
     assert!(!svg.contains("id=\"drawio-open\" "), "{svg}");
-    assert!(svg.contains("M 600 240 L 670 130 L 740 240"), "{svg}");
+    assert!(
+        svg.contains(&common::path("M 600 240 L 670 130 L 740 240")),
+        "{svg}"
+    );
 }
 
 /// A diagram can be saved with nothing on it. draw.io stands its own "click
@@ -10938,18 +11135,29 @@ fn draws_archimate_elements_with_the_badge_that_names_their_kind() {
     // The frame takes one of three shapes, and the badge sits fifteen pixels
     // in from its top right corner whatever size the element is.
     assert!(
-        svg.contains("M 20 30 L 30 20 L 150 20 L 160 30 L 160 70 L 150 80 L 30 80 L 20 70 Z"),
+        svg.contains(&common::path(
+            "M 20 30 L 30 20 L 150 20 L 160 30 L 160 70 L 150 80 L 30 80 L 20 70 Z"
+        )),
         "{svg}"
     );
     assert!(
-        svg.contains("M 190 100 H 310 A 10 10 0 0 1 320 110"),
+        svg.contains(&common::path("M 190 100 H 310 A 10 10 0 0 1 320 110")),
         "{svg}"
     );
-    assert!(svg.contains("M 340 100 H 480 V 160 H 340 Z"), "{svg}");
+    assert!(
+        svg.contains(&common::path("M 340 100 H 480 V 160 H 340 Z")),
+        "{svg}"
+    );
     // A goal is three rings, and only its centre takes the stroke colour.
-    assert!(svg.contains("M 140 32.5 A 7.5 7.5 0 1 0 155 32.5"), "{svg}");
     assert!(
-        svg.contains("M 144.5 32.5 A 3 3 0 1 0 150.5 32.5 A 3 3 0 1 0 144.5 32.5 Z\" fill-rule=\"nonzero\" transform=\"matrix(1 0 0 1 0 0)\" fill=\"#FF0000\""),
+        svg.contains(&common::path("M 140 32.5 A 7.5 7.5 0 1 0 155 32.5")),
+        "{svg}"
+    );
+    assert!(
+        svg.contains(&format!(
+            "{}\" fill=\"#FF0000\"",
+            common::path("M 144.5 32.5 A 3 3 0 1 0 150.5 32.5 A 3 3 0 1 0 144.5 32.5 Z")
+        )),
         "{svg}"
     );
     // The badges that say which kind of element each one is.
@@ -10979,16 +11187,24 @@ fn draws_archimate_elements_with_the_badge_that_names_their_kind() {
             "M 290 282.65 A 7.35 7.35 0 1 0 304.7 282.65",
         ),
     ] {
-        assert!(svg.contains(d), "{what} badge missing from {svg}");
+        assert!(
+            svg.contains(&common::path(d)),
+            "{what} badge missing from {svg}"
+        );
     }
     // A figure's arms and legs are stroked, not filled.
     assert!(
-        svg.contains("M 460 200 L 467.5 196.25 L 475 200\" fill-rule=\"nonzero\" transform=\"matrix(1 0 0 1 0 0)\" fill=\"none\""),
+        svg.contains(&format!(
+            "{}\" fill=\"none\"",
+            common::path("M 460 200 L 467.5 196.25 L 475 200")
+        )),
         "{svg}"
     );
     // A service is a rounded bar and carries no badge of its own.
     assert!(
-        svg.contains("M 135 260 A 25 25 0 0 1 135 310 L 45 310 A 25 25 0 0 1 45 260 Z"),
+        svg.contains(&common::path(
+            "M 135 260 A 25 25 0 0 1 135 310 L 45 310 A 25 25 0 0 1 45 260 Z"
+        )),
         "{svg}"
     );
     assert!(!svg.contains("id=\"drawio-offer-part-2\""), "{svg}");
@@ -11024,29 +11240,54 @@ fn draws_the_rack_units_a_cabinet_is_filled_with() {
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     // The numbering column is outside the frame, so the frame starts 24 in,
     // and its height snaps to twelve units of 14.8 plus its two 21-tall rails.
-    assert!(svg.contains("M 44 20 H 200 V 239.6 H 44 Z"), "{svg}");
-    assert!(svg.contains("M 44 20 H 200 V 41 H 44 Z"), "{svg}");
-    assert!(svg.contains("M 44 41 H 53 V 218.6 H 44 Z"), "{svg}");
+    assert!(
+        svg.contains(&common::path("M 44 20 H 200 V 239.6 H 44 Z")),
+        "{svg}"
+    );
+    assert!(
+        svg.contains(&common::path("M 44 20 H 200 V 41 H 44 Z")),
+        "{svg}"
+    );
+    assert!(
+        svg.contains(&common::path("M 44 41 H 53 V 218.6 H 44 Z")),
+        "{svg}"
+    );
     // Four screws hold it in.
-    assert_eq!(svg.matches("A 3 3 0 1 0").count(), 8, "{svg}");
+    assert_eq!(
+        common::absolute(&svg).matches("A 3 3 0 1 0").count(),
+        8,
+        "{svg}"
+    );
     // The plate's mounting ears are shaded rather than a different fill.
     assert!(
-        svg.contains("M 240 20 H 249 V 40 H 240 Z\" fill-rule=\"nonzero\" transform=\"matrix(1 0 0 1 0 0)\" fill=\"#000000\" fill-opacity=\"0.23\""),
+        svg.contains(&format!(
+            "{}\" fill=\"#000000\" fill-opacity=\"0.23\"",
+            common::path("M 240 20 H 249 V 40 H 240 Z")
+        )),
         "{svg}"
     );
     // A bay every thirty three pixels, each drawn as two stacked slots.
-    assert!(svg.contains("M 254 60 H 257 V 67 H 254 Z"), "{svg}");
-    assert!(svg.contains("M 287 60 H 290 V 67 H 287 Z"), "{svg}");
+    assert!(
+        svg.contains(&common::path("M 254 60 H 257 V 67 H 254 Z")),
+        "{svg}"
+    );
+    assert!(
+        svg.contains(&common::path("M 287 60 H 290 V 67 H 287 Z")),
+        "{svg}"
+    );
     assert_eq!(svg.matches("id=\"drawio-duct-detail-").count(), 10, "{svg}");
     // A shelf is the bracket that holds it, so it has no outline to fill.
     assert!(!svg.contains("id=\"drawio-shelf\" "), "{svg}");
     assert!(
-        svg.contains("M 241 100 L 241 123 L 399 123 L 399 101"),
+        svg.contains(&common::path("M 241 100 L 241 123 L 399 123 L 399 101")),
         "{svg}"
     );
     // The patch panel takes its body colour, not the style's fill.
     assert!(
-        svg.contains("M 240 140 H 400 V 164 H 240 Z\" fill-rule=\"nonzero\" transform=\"matrix(1 0 0 1 0 0)\" fill=\"#666666\""),
+        svg.contains(&format!(
+            "{}\" fill=\"#666666\"",
+            common::path("M 240 140 H 400 V 164 H 240 Z")
+        )),
         "{svg}"
     );
 }
@@ -11077,49 +11318,65 @@ fn draws_er_entities_a_c4_person_and_a_browser_window() {
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     // An entity is rounded by ten; a weak one is square with a frame inside.
-    assert!(svg.contains("M 30 20 H 150 A 10 10 0 0 1 160 30"), "{svg}");
-    assert!(svg.contains("M 180 20 H 320 V 70 H 180 Z"), "{svg}");
-    assert!(svg.contains("M 185 25 H 315 V 65 H 185 Z"), "{svg}");
-    // A relationship is a diamond, and a weak one gets a second one inside.
     assert!(
-        svg.contains("M 340 45 L 410 10 L 480 45 L 410 80 Z"),
+        svg.contains(&common::path("M 30 20 H 150 A 10 10 0 0 1 160 30")),
         "{svg}"
     );
     assert!(
-        svg.contains("M 514 45 L 570 17 L 626 45 L 570 73 Z"),
+        svg.contains(&common::path("M 180 20 H 320 V 70 H 180 Z")),
+        "{svg}"
+    );
+    assert!(
+        svg.contains(&common::path("M 185 25 H 315 V 65 H 185 Z")),
+        "{svg}"
+    );
+    // A relationship is a diamond, and a weak one gets a second one inside.
+    assert!(
+        svg.contains(&common::path("M 340 45 L 410 10 L 480 45 L 410 80 Z")),
+        "{svg}"
+    );
+    assert!(
+        svg.contains(&common::path("M 514 45 L 570 17 L 626 45 L 570 73 Z")),
         "{svg}"
     );
     // The person's head is drawn twice, so the shoulders stop at it.
     assert_eq!(
-        svg.matches("M 50 130 A 20 20 0 1 0 90 130 A 20 20 0 1 0 50 130 Z")
+        svg.matches(common::path("M 50 130 A 20 20 0 1 0 90 130 A 20 20 0 1 0 50 130 Z").as_str())
             .count(),
         2,
         "{svg}"
     );
     assert!(
-        svg.contains("M 20 162 A 20 20 0 0 1 40 142 L 100 142"),
+        svg.contains(&common::path("M 20 162 A 20 20 0 0 1 40 142 L 100 142")),
         "{svg}"
     );
     // The browser's close button takes its own colour, and the chrome another.
     assert!(
-        svg.contains("M 675 125 A 10 10 0 1 0 695 125 A 10 10 0 1 0 675 125 Z\" fill-rule=\"nonzero\" transform=\"matrix(1 0 0 1 0 0)\" fill=\"none\" stroke=\"#008CFF\""),
+        svg.contains(&format!(
+            "{}\" fill=\"none\" stroke=\"#008CFF\"",
+            common::path("M 675 125 A 10 10 0 1 0 695 125 A 10 10 0 1 0 675 125 Z")
+        )),
         "{svg}"
     );
     assert!(
-        svg.contains("M 200 150 L 230 150 L 230 125 A 5 5 0 0 1 235 120 L 370 120"),
+        svg.contains(&common::path(
+            "M 200 150 L 230 150 L 230 125 A 5 5 0 0 1 235 120 L 370 120"
+        )),
         "{svg}"
     );
     // Back and forward point opposite ways, and the page icon is drawn twice.
     assert!(
-        svg.contains("M 212 184 L 222 174 L 222 180 L 232 180"),
+        svg.contains(&common::path("M 212 184 L 222 174 L 222 180 L 232 180")),
         "{svg}"
     );
     assert!(
-        svg.contains("M 262 184 L 252 174 L 252 180 L 242 180"),
+        svg.contains(&common::path("M 262 184 L 252 174 L 252 180 L 242 180")),
         "{svg}"
     );
     assert_eq!(
-        svg.matches("L 252 131 L 252 145 L 237 145 Z").count(),
+        common::absolute(&svg)
+            .matches("L 252 131 L 252 145 L 237 145 Z")
+            .count(),
         1,
         "{svg}"
     );
@@ -11156,56 +11413,68 @@ fn draws_the_arrows_states_and_data_objects_left_in_the_tail() {
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     // A head at each end, and a shaft half the height thick.
     assert!(
-        svg.contains(
+        svg.contains(&common::path(
             "M 50 35 L 150 35 L 150 20 L 180 50 L 150 80 L 150 65 L 50 65 L 50 80 L 20 50 L 50 20 Z"
-        ),
+        )),
         "{svg}"
     );
     // A feathered tail with a notch cut into its back.
     assert!(
-        svg.contains("M 200 38 L 330 35 L 320 20 L 360 50 L 320 80 L 330 65 L 200 62 L 220 50 Z"),
+        svg.contains(&common::path(
+            "M 200 38 L 330 35 L 320 20 L 360 50 L 320 80 L 330 65 L 200 62 L 220 50 Z"
+        )),
         "{svg}"
     );
     // A head, then two arcs that carry the shaft back round to it.
     assert!(
-        svg.contains(
+        svg.contains(&common::path(
             "M 468 20 L 500 40 L 468 60 L 468 60 A 88 60 0 0 0 380 120 A 88 100 0 0 1 468 20 Z"
-        ),
+        )),
         "{svg}"
     );
     // The data store is open on its right, and banded thirty in from the left.
     assert!(
-        svg.contains("M 180 150 L 20 150 L 20 110 L 180 110"),
+        svg.contains(&common::path("M 180 150 L 20 150 L 20 110 L 180 110")),
         "{svg}"
     );
-    assert!(svg.contains("M 50 110 L 50 150"), "{svg}");
+    assert!(svg.contains(&common::path("M 50 110 L 50 150")), "{svg}");
     // An accept-event action is notched by three tenths of its own height.
     assert!(
-        svg.contains("M 200 110 L 340 110 L 340 160 L 200 160 L 215 135 Z"),
+        svg.contains(&common::path(
+            "M 200 110 L 340 110 L 340 160 L 200 160 L 215 135 Z"
+        )),
         "{svg}"
     );
     // The rake that marks a call to another behaviour, which a box too small
     // to hold it leaves off.
     assert!(
-        svg.contains("M 150 240 L 150 230 L 170 230 L 170 240"),
+        svg.contains(&common::path("M 150 240 L 150 230 L 170 230 L 170 240")),
         "{svg}"
     );
     assert!(!svg.contains("id=\"drawio-small-detail-0\""), "{svg}");
     // A state carrying a connection point reference is indented ten on the
     // left to leave room for it; a plain one is not.
-    assert!(svg.contains("M 209 180 H 331 A 9 9 0 0 1 340 189"), "{svg}");
-    assert!(svg.contains("M 399 280 H 511 A 9 9 0 0 1 520 289"), "{svg}");
+    assert!(
+        svg.contains(&common::path("M 209 180 H 331 A 9 9 0 0 1 340 189")),
+        "{svg}"
+    );
+    assert!(
+        svg.contains(&common::path("M 399 280 H 511 A 9 9 0 0 1 520 289")),
+        "{svg}"
+    );
     // A data object is a note, with an arrow saying which way the data goes
     // and three bars saying it stands for a collection.
     assert!(
-        svg.contains("M 380 150 L 445 150 L 460 165 L 460 250 L 380 250 Z"),
+        svg.contains(&common::path(
+            "M 380 150 L 445 150 L 460 165 L 460 250 L 380 250 Z"
+        )),
         "{svg}"
     );
     assert!(
-        svg.contains("M 383 156.6 L 390.7 156.6 L 390.7 153 L 397 159 L 390.7 165 L 390.7 161.4 L 383 161.4 Z"),
+        svg.contains(&common::path("M 383 156.6 L 390.7 156.6 L 390.7 153 L 397 159 L 390.7 165 L 390.7 161.4 L 383 161.4 Z")),
         "{svg}"
     );
-    assert!(svg.contains("M 420 238 L 420 250"), "{svg}");
+    assert!(svg.contains(&common::path("M 420 238 L 420 250")), "{svg}");
 }
 
 /// A stencil can defer to the cell it is drawn for: `fill`, `stroke` and
@@ -11595,7 +11864,10 @@ EOF
 
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     // Arc path command from bulge
-    assert!(svg.contains(" A "), "SVG should contain arc command: {svg}");
+    assert!(
+        common::absolute(&svg).contains(" A "),
+        "SVG should contain arc command: {svg}"
+    );
     // Layer for outline and furniture
     assert!(svg.contains("id=\"layer-Outline\""));
     assert!(svg.contains("id=\"layer-Furniture\""));
@@ -11644,7 +11916,7 @@ fn converts_hpgl_file_through_public_api() {
 
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     assert!(svg.contains("id=\"pen-1\""));
-    assert!(svg.contains("M "));
+    assert!(svg.contains(" d=\"M"));
 }
 
 #[test]
@@ -11854,7 +12126,7 @@ M02*
 
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     // Gerber arc uses SVG A command
-    assert!(svg.contains(" A "));
+    assert!(common::absolute(&svg).contains(" A "));
     // Plated hole pad renders hole cutout in background substrate color #143d22
     assert!(svg.contains("#143d22"));
     // Copper color is present
@@ -12363,7 +12635,7 @@ fn converts_xps_and_oxps_fixed_pages_with_bounded_package_parts() {
         assert!(svg.contains("XPS &amp; OXPS"));
         assert!(svg.contains("data:image/png;base64,"));
         assert!(svg.contains("clip-path=\"url(#xps-image-clip-"));
-        assert!(svg.contains("matrix(0.75 0 0 0.75 5 0)"));
+        assert!(svg.contains("matrix(.75 0 0 .75 5 0)"));
         assert!(svg.contains("opacity=\"0.5\""));
     }
 
@@ -16301,7 +16573,7 @@ fn covers_the_full_domain_for_a_radially_symmetric_function_shading() {
         report.pages[0].warnings
     );
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
-    let xs: Vec<f64> = svg
+    let xs: Vec<f64> = common::absolute(&svg)
         .split("<path ")
         .skip(1)
         .filter(|tag| tag.contains("data-content-kind=\"function-shading-cell\""))
@@ -17190,7 +17462,7 @@ fn vectorizes_cmyk_jpeg_instead_of_returning_a_blank_fallback() {
     );
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     assert!(svg.contains("vectorized_path"));
-    assert!(svg.contains("M 0,0"));
+    assert!(svg.contains(&common::path("M 0,0")));
 }
 
 #[test]
@@ -22502,7 +22774,7 @@ fn draws_ac1009_dwg_linetypes_text_justification_and_mesh_polylines() {
     // frame control points are dropped), so its path has exactly one M and
     // two L commands.
     assert!(
-        svg.lines().any(|l| l.contains("<path ")
+        common::absolute(&svg).lines().any(|l| l.contains("<path ")
             && l.matches(" L ").count() == 2
             && l.contains(" d=\"M ")),
         "expected a 3-vertex spline-fit polyline"
@@ -22524,7 +22796,8 @@ fn applies_ac1009_dwg_ocs_extrusion_to_circle_and_polyline() {
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     // The CIRCLE has a (1,1,1)-tilted extrusion, so it must foreshorten
     // into a genuine ellipse (unequal arc radii), not stay a plain circle.
-    let ellipse_path = svg
+    let absolute = common::absolute(&svg);
+    let ellipse_path = absolute
         .lines()
         .find(|l| l.contains(" A "))
         .expect("expected the tilted CIRCLE's elliptical path");

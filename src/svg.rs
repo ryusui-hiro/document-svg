@@ -5,10 +5,24 @@
 //! [`crate::ir::Page`] that it wants to serialize.
 
 pub mod color;
+pub(crate) mod compact;
 pub mod geometry;
 pub mod reader;
 
 pub use color::{ParsedStyle, parse_color, parse_color_hex, parse_style};
+
+/// Path data in its shortest equivalent spelling, the way the writer emits
+/// it: absolute or relative per segment, whichever is shorter, `H`/`V` for
+/// axis-parallel lines, repeated command letters left out and only the
+/// separators a reader needs. Every point stays within half a
+/// `10^-precision` step of where `d` put it.
+///
+/// Returns `None` when `d` cannot be parsed in full, is already written
+/// without spare separators, or would not get shorter; the writer then keeps
+/// `d` exactly as it is.
+pub fn compact_path_data(d: &str, precision: usize) -> Option<String> {
+    compact::path_data(d, precision)
+}
 pub use geometry::{
     Point2D, Transform2D, parse_transform, sample_cubic_bezier, sample_elliptical_arc,
     sample_quad_bezier,
@@ -93,7 +107,7 @@ pub fn write_page<W: Write>(page: &Page, mut output: W, options: SvgOptions) -> 
     }
     writeln!(
         output,
-        "  <rect x=\"0\" y=\"0\" width=\"{}\" height=\"{}\" fill=\"#FFFFFF\" data-role=\"page-background\"/>",
+        "  <rect width=\"{}\" height=\"{}\" fill=\"#FFFFFF\" data-role=\"page-background\"/>",
         number(page.width, options.precision),
         number(page.height, options.precision)
     )?;
@@ -180,6 +194,7 @@ pub fn write_page<W: Write>(page: &Page, mut output: W, options: SvgOptions) -> 
                     3 + usize::from(!mask.transfer_values.is_empty()),
                     &mut gradient_use_index,
                     options.precision,
+                    1.0,
                     &clip_parents,
                 )?;
             }
@@ -198,6 +213,7 @@ pub fn write_page<W: Write>(page: &Page, mut output: W, options: SvgOptions) -> 
             1,
             &mut gradient_index,
             options.precision,
+            1.0,
             &clip_parents,
         )?;
     }
@@ -251,46 +267,100 @@ fn write_tiling_pattern<W: Write>(
     precision: usize,
     clip_parents: &HashMap<String, Option<String>>,
 ) -> Result<()> {
-    writeln!(
+    write!(
         output,
-        "    <pattern id=\"{}\" patternUnits=\"userSpaceOnUse\" patternContentUnits=\"userSpaceOnUse\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" patternTransform=\"{}\">",
+        "    <pattern id=\"{}\" patternUnits=\"userSpaceOnUse\" patternContentUnits=\"userSpaceOnUse\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"",
         escape_attr(&pattern.id),
         number(pattern.x, precision),
         number(pattern.y, precision),
         number(pattern.width.abs().max(1e-9), precision),
         number(pattern.height.abs().max(1e-9), precision),
-        matrix(pattern.transform, precision),
     )?;
+    if let Some(value) = compact::transform(pattern.transform, precision) {
+        write!(output, " patternTransform=\"{value}\"")?;
+    }
+    writeln!(output, ">")?;
+    let scale = compact::matrix_scale(pattern.transform);
     for node in &pattern.nodes {
-        write_node(output, node, 3, gradient_index, precision, clip_parents)?;
+        write_node(
+            output,
+            node,
+            3,
+            gradient_index,
+            precision,
+            scale,
+            clip_parents,
+        )?;
     }
     writeln!(output, "    </pattern>")?;
     Ok(())
 }
 
 fn write_clip<W: Write>(output: &mut W, clip: &ClipPath, precision: usize) -> Result<()> {
-    write!(
-        output,
-        "    <clipPath id=\"{}\" clipPathUnits=\"userSpaceOnUse\">",
-        escape_attr(&clip.id),
-    )?;
-    write!(
-        output,
-        "<path d=\"{}\" transform=\"{}\" clip-rule=\"{}\"/>",
-        escape_attr(&clip.d),
-        matrix(clip.transform, precision),
-        escape_attr(&clip.fill_rule)
-    )?;
+    write!(output, "    <clipPath id=\"{}\">", escape_attr(&clip.id),)?;
+    write_clip_member(output, &clip.d, clip.transform, &clip.fill_rule, precision)?;
     for member in &clip.additional_paths {
-        write!(
+        write_clip_member(
             output,
-            "<path d=\"{}\" transform=\"{}\" clip-rule=\"{}\"/>",
-            escape_attr(&member.d),
-            matrix(member.transform, precision),
-            escape_attr(&member.fill_rule)
+            &member.d,
+            member.transform,
+            &member.fill_rule,
+            precision,
         )?;
     }
     writeln!(output, "</clipPath>")?;
+    Ok(())
+}
+
+fn write_clip_member<W: Write>(
+    output: &mut W,
+    d: &str,
+    transform: Matrix,
+    fill_rule: &str,
+    precision: usize,
+) -> Result<()> {
+    write!(output, "<path")?;
+    write_path_data(
+        output,
+        d,
+        compact::local_precision(precision, compact::matrix_scale(transform)),
+    )?;
+    write_transform(output, transform, precision)?;
+    if fill_rule != "nonzero" {
+        write!(output, " clip-rule=\"{}\"", escape_attr(fill_rule))?;
+    }
+    write!(output, "/>")?;
+    Ok(())
+}
+
+/// ` d="..."` in its shortest equivalent form, or as given when it cannot be
+/// parsed in full.
+fn write_path_data<W: Write>(output: &mut W, d: &str, precision: usize) -> Result<()> {
+    match compact::path_data(d, precision) {
+        Some(compacted) => write!(output, " d=\"{compacted}\"")?,
+        None => write!(output, " d=\"{}\"", escape_attr(d))?,
+    }
+    Ok(())
+}
+
+/// ` transform="..."`, left out for the identity.
+fn write_transform<W: Write>(output: &mut W, transform: Matrix, precision: usize) -> Result<()> {
+    if let Some(value) = compact::transform(transform, precision) {
+        write!(output, " transform=\"{value}\"")?;
+    }
+    Ok(())
+}
+
+/// ` name="value"` unless `value` is the attribute's initial value.
+fn write_unless_default<W: Write>(
+    output: &mut W,
+    name: &str,
+    value: &str,
+    default: &str,
+) -> Result<()> {
+    if value != default {
+        write!(output, " {name}=\"{value}\"")?;
+    }
     Ok(())
 }
 
@@ -619,41 +689,63 @@ fn write_paint_gradient<W: Write>(
         }
         Paint::RadialGradient(gradient) => {
             *gradient_index += 1;
-            writeln!(
-                output,
-                "    <radialGradient id=\"gradient-{}\" gradientUnits=\"userSpaceOnUse\" fx=\"{}\" fy=\"{}\" fr=\"{}\" cx=\"{}\" cy=\"{}\" r=\"{}\" gradientTransform=\"{}\">",
-                gradient_index,
-                number(gradient.fx, precision),
-                number(gradient.fy, precision),
-                number(gradient.fr, precision),
+            let (cx, cy) = (
                 number(gradient.cx, precision),
                 number(gradient.cy, precision),
-                number(gradient.radius, precision),
-                matrix(gradient.transform, precision)
+            );
+            let (fx, fy) = (
+                number(gradient.fx, precision),
+                number(gradient.fy, precision),
+            );
+            write!(
+                output,
+                "    <radialGradient id=\"gradient-{}\" gradientUnits=\"userSpaceOnUse\"",
+                gradient_index,
             )?;
+            // The focus defaults to the centre and its radius to zero.
+            write_unless_default(output, "fx", &fx, &cx)?;
+            write_unless_default(output, "fy", &fy, &cy)?;
+            write_unless_default(output, "fr", &number(gradient.fr, precision), "0")?;
+            write!(
+                output,
+                " cx=\"{cx}\" cy=\"{cy}\" r=\"{}\"",
+                number(gradient.radius, precision)
+            )?;
+            if let Some(value) = compact::transform(gradient.transform, precision) {
+                write!(output, " gradientTransform=\"{value}\"")?;
+            }
+            writeln!(output, ">")?;
             (&gradient.stops, "radialGradient")
         }
         _ => return Ok(()),
     };
     for stop in stops {
-        writeln!(
+        write!(
             output,
-            "      <stop offset=\"{}\" stop-color=\"{}\" stop-opacity=\"{}\"/>",
+            "      <stop offset=\"{}\" stop-color=\"{}\"",
             number(stop.offset.clamp(0.0, 1.0), precision),
             escape_attr(&stop.color),
-            number(stop.opacity.clamp(0.0, 1.0), precision)
         )?;
+        write_unless_default(
+            output,
+            "stop-opacity",
+            &number(stop.opacity.clamp(0.0, 1.0), precision),
+            "1",
+        )?;
+        writeln!(output, "/>")?;
     }
     writeln!(output, "    </{closing_tag}>")?;
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn write_node<W: Write>(
     output: &mut W,
     node: &Node,
     depth: usize,
     gradient_index: &mut usize,
     precision: usize,
+    scale: f64,
     clip_parents: &HashMap<String, Option<String>>,
 ) -> Result<()> {
     let meta = match node {
@@ -673,34 +765,34 @@ fn write_node<W: Write>(
     };
     let parent_clips = parent_clip_chain(node_clip_id, clip_parents);
     for (index, parent_clip) in parent_clips.iter().enumerate() {
-        let indent = "  ".repeat(depth + index);
+        write_indent(output, depth + index)?;
         writeln!(
             output,
-            "{indent}<g clip-path=\"url(#{})\">",
+            "<g clip-path=\"url(#{})\">",
             escape_attr(parent_clip)
         )?;
     }
     let effect_depth = depth + parent_clips.len();
-    let wrapper_indent = "  ".repeat(effect_depth);
     if has_effect_wrapper {
-        write!(output, "{wrapper_indent}<g")?;
+        write_indent(output, effect_depth)?;
+        write!(output, "<g")?;
         if !meta.mask_id.is_empty() {
             write!(output, " mask=\"url(#{})\"", escape_attr(&meta.mask_id))?;
         }
-        let mut styles = Vec::new();
-        if !meta.blend_mode.is_empty() && meta.blend_mode != "normal" {
-            styles.push(format!("mix-blend-mode:{}", escape_attr(&meta.blend_mode)));
-        }
-        if meta.isolation {
-            styles.push("isolation:isolate".into());
-        }
-        if !styles.is_empty() {
-            write!(output, " style=\"{}\"", styles.join(";"))?;
+        let blend = !meta.blend_mode.is_empty() && meta.blend_mode != "normal";
+        if blend || meta.isolation {
+            write!(output, " style=\"")?;
+            if blend {
+                write!(output, "mix-blend-mode:{}", escape_attr(&meta.blend_mode))?;
+            }
+            if meta.isolation {
+                write!(output, "{}isolation:isolate", if blend { ";" } else { "" })?;
+            }
+            write!(output, "\"")?;
         }
         writeln!(output, ">")?;
     }
     let content_depth = effect_depth + usize::from(has_effect_wrapper);
-    let indent = "  ".repeat(content_depth);
     match node {
         Node::Path {
             id,
@@ -712,14 +804,14 @@ fn write_node<W: Write>(
             clip_id: _,
             meta,
         } => {
-            write!(
-                output,
-                "{indent}<path id=\"{}\" d=\"{}\" fill-rule=\"{}\" transform=\"{}\"",
-                escape_attr(id),
-                escape_attr(d),
-                escape_attr(fill_rule),
-                matrix(*transform, precision)
-            )?;
+            write_indent(output, content_depth)?;
+            write!(output, "<path id=\"{}\"", escape_attr(id))?;
+            let local_scale = scale * compact::matrix_scale(*transform);
+            write_path_data(output, d, compact::local_precision(precision, local_scale))?;
+            if fill_rule != "nonzero" {
+                write!(output, " fill-rule=\"{}\"", escape_attr(fill_rule))?;
+            }
+            write_transform(output, *transform, precision)?;
             write_paint_attributes(output, fill, gradient_index, precision, "fill")?;
             write_stroke_attributes(output, stroke, gradient_index, precision)?;
             write_common_attributes(output, None, meta, id)?;
@@ -737,32 +829,48 @@ fn write_node<W: Write>(
             clip_id: _,
             meta,
         } => {
-            write!(
+            let x_value = number(*x, precision);
+            let y_value = number(*y, precision);
+            write_indent(output, content_depth)?;
+            write!(output, "<text id=\"{}\"", escape_attr(id))?;
+            write_unless_default(output, "x", &x_value, "0")?;
+            write_unless_default(output, "y", &y_value, "0")?;
+            match anchor {
+                TextAnchor::Start => {}
+                TextAnchor::Middle => write!(output, " text-anchor=\"middle\"")?,
+                TextAnchor::End => write!(output, " text-anchor=\"end\"")?,
+            }
+            write_transform(output, *transform, precision)?;
+            write_unless_default(
                 output,
-                "{indent}<text id=\"{}\" x=\"{}\" y=\"{}\" text-anchor=\"{}\" transform=\"{}\" opacity=\"{}\"",
-                escape_attr(id),
-                number(*x, precision),
-                number(*y, precision),
-                match anchor {
-                    TextAnchor::Start => "start",
-                    TextAnchor::Middle => "middle",
-                    TextAnchor::End => "end",
-                },
-                matrix(*transform, precision),
-                number(opacity.clamp(0.0, 1.0), precision)
+                "opacity",
+                &number(opacity.clamp(0.0, 1.0), precision),
+                "1",
             )?;
             write_stroke_attributes(output, stroke, gradient_index, precision)?;
             write_common_attributes(output, None, meta, id)?;
             writeln!(output, ">")?;
+            let glyph_precision =
+                compact::local_precision(precision, scale * compact::matrix_scale(*transform));
             for run in runs {
+                write_indent(output, content_depth + 1)?;
                 write!(
                     output,
-                    "{indent}  <tspan xml:space=\"preserve\" font-family=\"{}\" font-size=\"{}\" font-weight=\"{}\" font-style=\"{}\" baseline-shift=\"{}\"",
+                    "<tspan xml:space=\"preserve\" font-family=\"{}\" font-size=\"{}\"",
                     escape_attr(&run.font_family),
                     number(run.font_size, precision),
-                    if run.bold { "700" } else { "400" },
-                    if run.italic { "italic" } else { "normal" },
-                    number(run.baseline_shift, precision)
+                )?;
+                if run.bold {
+                    write!(output, " font-weight=\"700\"")?;
+                }
+                if run.italic {
+                    write!(output, " font-style=\"italic\"")?;
+                }
+                write_unless_default(
+                    output,
+                    "baseline-shift",
+                    &number(run.baseline_shift, precision),
+                    "0",
                 )?;
                 if let Some(target_advance) = run
                     .target_advance
@@ -776,19 +884,36 @@ fn write_node<W: Write>(
                     )?;
                 }
                 write_paint_attributes(output, &run.fill, gradient_index, precision, "fill")?;
-                let characters = run.text.chars().collect::<Vec<_>>();
-                if !characters.is_empty()
-                    && characters.len() == run.glyph_x_offsets.len()
-                    && run.glyph_x_offsets.iter().all(|value| value.is_finite())
-                {
+                let positioned = !run.glyph_x_offsets.is_empty()
+                    && run.text.chars().count() == run.glyph_x_offsets.len()
+                    && run.glyph_x_offsets.iter().all(|value| value.is_finite());
+                if positioned && positions_fit_one_list(&run.text) {
+                    // One `x` per character on the run itself places every
+                    // glyph exactly where a `<tspan>` per character did, in a
+                    // fraction of the bytes, and keeps the run one piece of
+                    // selectable text. The per-character spans set `y="0"`,
+                    // which only matters when the text is not already there.
+                    let mut list = String::with_capacity(run.glyph_x_offsets.len() * 7);
+                    for (index, x) in run.glyph_x_offsets.iter().enumerate() {
+                        if index > 0 {
+                            list.push(' ');
+                        }
+                        compact::push_number(&mut list, *x, glyph_precision, true);
+                    }
+                    write!(output, " x=\"{list}\"")?;
+                    if y_value != "0" {
+                        write!(output, " y=\"0\"")?;
+                    }
+                    writeln!(output, ">{}</tspan>", escape_text(&run.text))?;
+                } else if positioned {
                     write!(output, ">")?;
-                    for (character, x) in characters.iter().zip(&run.glyph_x_offsets) {
+                    for (character, x) in run.text.chars().zip(&run.glyph_x_offsets) {
                         let mut buf = [0u8; 4];
                         let char_str = character.encode_utf8(&mut buf);
                         write!(
                             output,
                             "<tspan x=\"{}\" y=\"0\">{}</tspan>",
-                            number(*x, precision),
+                            number(*x, glyph_precision),
                             escape_text(char_str)
                         )?;
                     }
@@ -797,7 +922,8 @@ fn write_node<W: Write>(
                     writeln!(output, ">{}</tspan>", escape_text(&run.text))?;
                 }
             }
-            writeln!(output, "{indent}</text>")?;
+            write_indent(output, content_depth)?;
+            writeln!(output, "</text>")?;
         }
         Node::Image {
             id,
@@ -814,18 +940,29 @@ fn write_node<W: Write>(
             // Only SVG 2's `href`. Repeating the data URI in `xlink:href` for
             // pre-2019 renderers doubled the largest part of every page: on
             // image-heavy decks the duplicate was 40-48% of the output.
+            write_indent(output, content_depth)?;
             write!(
                 output,
-                "{indent}<image id=\"{}\" href=\"{}\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" transform=\"{}\" opacity=\"{}\" preserveAspectRatio=\"none\"",
+                "<image id=\"{}\" href=\"{}\"",
                 escape_attr(id),
                 escape_attr(href),
-                number(*x, precision),
-                number(*y, precision),
+            )?;
+            write_unless_default(output, "x", &number(*x, precision), "0")?;
+            write_unless_default(output, "y", &number(*y, precision), "0")?;
+            write!(
+                output,
+                " width=\"{}\" height=\"{}\"",
                 number(*width, precision),
                 number(*height, precision),
-                matrix(*transform, precision),
-                number(opacity.clamp(0.0, 1.0), precision)
             )?;
+            write_transform(output, *transform, precision)?;
+            write_unless_default(
+                output,
+                "opacity",
+                &number(opacity.clamp(0.0, 1.0), precision),
+                "1",
+            )?;
+            write!(output, " preserveAspectRatio=\"none\"")?;
             write_common_attributes(output, None, meta, id)?;
             writeln!(output, "/>")?;
         }
@@ -837,15 +974,18 @@ fn write_node<W: Write>(
             clip_id: _,
             meta,
         } => {
-            write!(
+            write_indent(output, content_depth)?;
+            write!(output, "<g id=\"{}\"", escape_attr(id))?;
+            write_transform(output, *transform, precision)?;
+            write_unless_default(
                 output,
-                "{indent}<g id=\"{}\" transform=\"{}\" opacity=\"{}\"",
-                escape_attr(id),
-                matrix(*transform, precision),
-                number(opacity.clamp(0.0, 1.0), precision)
+                "opacity",
+                &number(opacity.clamp(0.0, 1.0), precision),
+                "1",
             )?;
             write_common_attributes(output, None, meta, id)?;
             writeln!(output, ">")?;
+            let child_scale = scale * compact::matrix_scale(*transform);
             for child in nodes {
                 write_node(
                     output,
@@ -853,20 +993,70 @@ fn write_node<W: Write>(
                     content_depth + 1,
                     gradient_index,
                     precision,
+                    child_scale,
                     clip_parents,
                 )?;
             }
-            writeln!(output, "{indent}</g>")?;
+            write_indent(output, content_depth)?;
+            writeln!(output, "</g>")?;
         }
     }
     if has_effect_wrapper {
-        writeln!(output, "{wrapper_indent}</g>")?;
+        write_indent(output, effect_depth)?;
+        writeln!(output, "</g>")?;
     }
     for index in (0..parent_clips.len()).rev() {
-        let indent = "  ".repeat(depth + index);
-        writeln!(output, "{indent}</g>")?;
+        write_indent(output, depth + index)?;
+        writeln!(output, "</g>")?;
     }
     Ok(())
+}
+
+fn write_indent<W: Write>(output: &mut W, depth: usize) -> Result<()> {
+    const SPACES: &[u8; 64] = b"                                                                ";
+    let mut remaining = depth * 2;
+    while remaining > 0 {
+        let chunk = remaining.min(SPACES.len());
+        output.write_all(&SPACES[..chunk])?;
+        remaining -= chunk;
+    }
+    Ok(())
+}
+
+/// Whether a run's glyph positions can go in one `x` list on the run.
+///
+/// An `x` list gives a position to each character, and readers count those
+/// characters the same way for most text. They do not all agree on
+/// characters outside the Basic Multilingual Plane (UTF-16 surrogate pairs)
+/// or on marks that combine with the character before them, so a run that
+/// contains any of those keeps a `<tspan>` per character.
+fn positions_fit_one_list(text: &str) -> bool {
+    text.chars().all(|character| {
+        let code = character as u32;
+        !(code > 0xFFFF
+            || (0x0300..=0x036F).contains(&code)
+            || (0x0483..=0x0489).contains(&code)
+            || (0x0590..=0x08FF).contains(&code)
+            || (0x0900..=0x0DFF).contains(&code)
+            || (0x0E00..=0x0FFF).contains(&code)
+            || (0x1000..=0x109F).contains(&code)
+            || (0x1100..=0x11FF).contains(&code)
+            || (0x1700..=0x18AF).contains(&code)
+            || (0x1A00..=0x1CFF).contains(&code)
+            || (0x1DC0..=0x1DFF).contains(&code)
+            || (0x200B..=0x200F).contains(&code)
+            || (0x202A..=0x202E).contains(&code)
+            || (0x2060..=0x206F).contains(&code)
+            || (0x20D0..=0x20FF).contains(&code)
+            || (0x302A..=0x302F).contains(&code)
+            || (0x3099..=0x309A).contains(&code)
+            || (0xA000..=0xABFF).contains(&code)
+            || (0xD7B0..=0xD7FF).contains(&code)
+            || (0xFB1D..=0xFDFF).contains(&code)
+            || (0xFE00..=0xFE0F).contains(&code)
+            || (0xFE20..=0xFE2F).contains(&code)
+            || (0xFE70..=0xFEFF).contains(&code))
+    })
 }
 
 fn parent_clip_chain(
@@ -946,37 +1136,49 @@ fn write_stroke_attributes<W: Write>(
     gradient_index: &mut usize,
     precision: usize,
 ) -> Result<()> {
+    // `stroke` is `none` unless something sets it, so an unstroked shape
+    // needs no attribute at all.
+    if matches!(stroke.paint, Paint::None) {
+        return Ok(());
+    }
     write_paint_attributes(output, &stroke.paint, gradient_index, precision, "stroke")?;
-    if !matches!(stroke.paint, Paint::None) {
-        write!(
-            output,
-            " stroke-width=\"{}\" stroke-linecap=\"{}\" stroke-linejoin=\"{}\" stroke-miterlimit=\"{}\"",
-            number(stroke.width, precision),
-            match stroke.line_cap {
-                LineCap::Butt => "butt",
-                LineCap::Round => "round",
-                LineCap::Square => "square",
-            },
-            match stroke.line_join {
-                LineJoin::Miter => "miter",
-                LineJoin::Round => "round",
-                LineJoin::Bevel => "bevel",
-            },
-            number(stroke.miter_limit, precision)
-        )?;
-        if !stroke.dash_array.is_empty() {
-            let values = stroke
-                .dash_array
-                .iter()
-                .map(|value| number(*value, precision))
-                .collect::<Vec<_>>()
-                .join(" ");
-            write!(
-                output,
-                " stroke-dasharray=\"{values}\" stroke-dashoffset=\"{}\"",
-                number(stroke.dash_offset, precision)
-            )?;
+    write_unless_default(
+        output,
+        "stroke-width",
+        &number(stroke.width, precision),
+        "1",
+    )?;
+    match stroke.line_cap {
+        LineCap::Butt => {}
+        LineCap::Round => write!(output, " stroke-linecap=\"round\"")?,
+        LineCap::Square => write!(output, " stroke-linecap=\"square\"")?,
+    }
+    match stroke.line_join {
+        LineJoin::Miter => {}
+        LineJoin::Round => write!(output, " stroke-linejoin=\"round\"")?,
+        LineJoin::Bevel => write!(output, " stroke-linejoin=\"bevel\"")?,
+    }
+    write_unless_default(
+        output,
+        "stroke-miterlimit",
+        &number(stroke.miter_limit, precision),
+        "4",
+    )?;
+    if !stroke.dash_array.is_empty() {
+        let mut values = String::with_capacity(stroke.dash_array.len() * 4);
+        for (index, value) in stroke.dash_array.iter().enumerate() {
+            if index > 0 {
+                values.push(' ');
+            }
+            compact::push_number(&mut values, *value, precision, false);
         }
+        write!(output, " stroke-dasharray=\"{values}\"")?;
+        write_unless_default(
+            output,
+            "stroke-dashoffset",
+            &number(stroke.dash_offset, precision),
+            "0",
+        )?;
     }
     Ok(())
 }
@@ -991,25 +1193,31 @@ fn write_paint_attributes<W: Write>(
     match paint {
         Paint::None => write!(output, " {attribute}=\"none\"")?,
         Paint::Solid { color, opacity } => {
-            write!(
-                output,
-                " {attribute}=\"{}\" {attribute}-opacity=\"{}\"",
-                escape_attr(color),
-                number(opacity.clamp(0.0, 1.0), precision)
-            )?;
+            write!(output, " {attribute}=\"{}\"", escape_attr(color))?;
+            write_opacity(output, attribute, *opacity, precision)?;
         }
         Paint::LinearGradient(_) | Paint::RadialGradient(_) => {
             *gradient_index += 1;
             write!(output, " {attribute}=\"url(#gradient-{gradient_index})\"")?;
         }
         Paint::PatternRef { id, opacity } => {
-            write!(
-                output,
-                " {attribute}=\"url(#{})\" {attribute}-opacity=\"{}\"",
-                escape_attr(id),
-                number(opacity.clamp(0.0, 1.0), precision)
-            )?;
+            write!(output, " {attribute}=\"url(#{})\"", escape_attr(id))?;
+            write_opacity(output, attribute, *opacity, precision)?;
         }
+    }
+    Ok(())
+}
+
+/// ` fill-opacity` or ` stroke-opacity`, unless it is fully opaque.
+fn write_opacity<W: Write>(
+    output: &mut W,
+    attribute: &str,
+    opacity: f64,
+    precision: usize,
+) -> Result<()> {
+    let value = number(opacity.clamp(0.0, 1.0), precision);
+    if value != "1" {
+        write!(output, " {attribute}-opacity=\"{value}\"")?;
     }
     Ok(())
 }
@@ -1045,42 +1253,10 @@ fn has_drawingml_effects(nodes: &[Node]) -> bool {
     })
 }
 
-fn matrix(matrix: Matrix, precision: usize) -> String {
-    format!(
-        "matrix({})",
-        matrix
-            .iter()
-            .map(|value| number(*value, precision + 3))
-            .collect::<Vec<_>>()
-            .join(" ")
-    )
-}
-
 fn number(value: f64, precision: usize) -> String {
-    // SvgOptions is public; bound direct callers as well as the CLI.
-    let precision = precision.min(12);
-    if !value.is_finite() || value.abs() < 0.5 * 10f64.powi(-(precision as i32)) {
-        return "0".into();
-    }
-    // Use a stack buffer to avoid heap allocation for the format step.
-    let mut buf = [0u8; 32];
-    let len = {
-        use std::io::Write as _;
-        let mut cursor = std::io::Cursor::new(&mut buf[..]);
-        write!(cursor, "{value:.precision$}").unwrap();
-        cursor.position() as usize
-    };
-    let formatted = std::str::from_utf8(&buf[..len]).unwrap();
-    // With integer precision, trailing zeroes are significant (100 != 1).
-    if precision == 0 {
-        return formatted.to_owned();
-    }
-    let trimmed = formatted.trim_end_matches('0').trim_end_matches('.');
-    if trimmed.is_empty() || trimmed == "-0" {
-        "0".into()
-    } else {
-        trimmed.to_owned()
-    }
+    let mut out = String::with_capacity(12);
+    compact::push_number(&mut out, value, precision, false);
+    out
 }
 
 fn escape_text(value: &str) -> Cow<'_, str> {
