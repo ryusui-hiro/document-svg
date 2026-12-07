@@ -22,6 +22,7 @@ import io
 import json
 import os
 import random
+import re
 import shutil
 import signal
 import struct
@@ -972,9 +973,43 @@ def run_one(binary: Path, path: Path, work: Path, timeout: float, max_rss_mib: i
     elapsed = time.monotonic() - start
     stderr = b"".join(stderr_chunks).decode("utf-8", "replace")
     outcome = classify(code, stderr, outdir, timed_out, oom)
-    shutil.rmtree(outdir, ignore_errors=True)
     message = " ".join(stderr.strip().splitlines()[-3:])[:300] if stderr else ""
+    if CHECK_SVG and outcome in ("ok", "warning"):
+        problem = check_pages(outdir)
+        if problem:
+            outcome, message = problem
+    shutil.rmtree(outdir, ignore_errors=True)
     return str(path), outcome, elapsed, peak // 1024, message
+
+
+CHECK_SVG = False
+NUMERIC_ATTRIBUTE = re.compile(
+    rb'\s(?:x|y|x1|x2|y1|y2|cx|cy|r|rx|ry|fx|fy|width|height|d|points|transform|viewBox|'
+    rb'stroke-width|font-size|opacity|fill-opacity|stroke-opacity|stop-opacity|stroke-dasharray|'
+    rb'stroke-dashoffset|offset|stroke-miterlimit|dx|dy|rotate|letter-spacing|textLength|'
+    rb'gradientTransform|patternTransform)="([^"]*)"')
+NON_FINITE = re.compile(rb"(?i)\b(?:nan|inf|infinity)\b")
+
+
+def check_pages(outdir: Path) -> tuple[str, str] | None:
+    """Flag non-finite numbers in numeric attributes, and pages rsvg-convert rejects."""
+    pages = sorted(outdir.glob("*.svg")) + sorted(outdir.glob("*.svgz"))
+    for page in pages[:20]:
+        data = page.read_bytes()
+        if page.suffix == ".svgz":
+            import gzip
+            data = gzip.decompress(data)
+        for match in NUMERIC_ATTRIBUTE.finditer(data):
+            if NON_FINITE.search(match.group(1)):
+                return "nonfinite", f"{page.name}: {match.group(0)[:160].decode('utf-8', 'replace')}"
+        try:
+            result = subprocess.run(["rsvg-convert", "-w", "96", "-h", "96", "-o", str(outdir / ".check.png"), "-"],
+                                    input=data, capture_output=True, timeout=30)
+        except subprocess.TimeoutExpired:
+            return "svg-slow", f"{page.name}: rsvg-convert took over 30 s"
+        if result.returncode != 0:
+            return "svg-rejected", f"{page.name}: {result.stderr.decode('utf-8', 'replace').strip()[:200]}"
+    return None
 
 
 def main() -> int:
@@ -993,6 +1028,8 @@ def main() -> int:
     run.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
     run.add_argument("--report", type=Path)
     run.add_argument("--filter", default="")
+    run.add_argument("--check-svg", action="store_true",
+                     help="also flag non-finite numbers and pages rsvg-convert rejects")
     args = parser.parse_args()
 
     if args.command == "generate":
@@ -1008,6 +1045,8 @@ def main() -> int:
         print(sum(1 for p in args.out.rglob("*") if p.is_file()), "inputs in", args.out)
         return 0
 
+    global CHECK_SVG
+    CHECK_SVG = args.check_svg
     inputs = sorted(p for p in args.dir.rglob("*") if p.is_file() and args.filter in str(p))
     work = Path(os.environ.get("TMPDIR", "/tmp")) / f"docsvg-malformed-{os.getpid()}"
     work.mkdir(parents=True, exist_ok=True)
@@ -1022,12 +1061,13 @@ def main() -> int:
             if report:
                 report.write(line + "\n")
                 report.flush()
-            if outcome in ("panic", "hang", "oom", "ok-no-svg") or outcome.startswith("signal") or elapsed > 5 or peak > 1024:
+            if outcome in ("panic", "hang", "oom", "ok-no-svg", "nonfinite", "svg-rejected", "svg-slow") \
+                    or outcome.startswith("signal") or elapsed > 5 or peak > 1024:
                 bad.append(line)
                 print(line, flush=True)
     shutil.rmtree(work, ignore_errors=True)
     print(json.dumps(counts, sort_keys=True))
-    return 1 if any(o in counts for o in ("panic", "hang", "oom")) else 0
+    return 1 if any(o in counts for o in ("panic", "hang", "oom", "nonfinite", "svg-rejected", "svg-slow")) else 0
 
 
 if __name__ == "__main__":

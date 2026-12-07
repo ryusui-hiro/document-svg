@@ -327,6 +327,120 @@ impl Page {
             self.warnings.push(warning);
         }
     }
+
+    /// Removes what no SVG renderer can draw, whatever reader produced it:
+    /// a page size that is not a finite positive number, and paths whose
+    /// data carries `inf` or `NaN`. Numeric fields are already written as
+    /// finite numbers; path data is preformatted by each reader, so a
+    /// non-finite coordinate survives into it as text.
+    pub(crate) fn drop_undrawable(&mut self) {
+        let drawable = |length: f64| length.is_finite() && length > 0.0;
+        if !(drawable(self.width) && drawable(self.height)) {
+            self.warn(format!(
+                "page size {} x {} is not drawable; the page is {UNDRAWABLE_PAGE_WIDTH} x {UNDRAWABLE_PAGE_HEIGHT} points instead",
+                self.width, self.height
+            ));
+            self.width = UNDRAWABLE_PAGE_WIDTH;
+            self.height = UNDRAWABLE_PAGE_HEIGHT;
+        }
+        let longest = self.width.max(self.height);
+        if longest > MAX_DRAWABLE_PAGE_POINTS {
+            // Renderers keep lengths in 32-bit floats or fixed point, so a
+            // page this large is refused outright. Scaling the content keeps
+            // every shape; clip paths and masks follow the group transform.
+            let scale = MAX_DRAWABLE_PAGE_POINTS / longest;
+            self.warn(format!(
+                "page is {} x {} points, larger than renderers draw; it is scaled by {scale:e} to fit within {MAX_DRAWABLE_PAGE_POINTS} points",
+                self.width, self.height
+            ));
+            self.width = (self.width * scale).max(1.0);
+            self.height = (self.height * scale).max(1.0);
+            let nodes = std::mem::take(&mut self.nodes);
+            self.nodes.push(Node::Group {
+                id: "docsvg-page-scale".into(),
+                nodes,
+                transform: [scale, 0.0, 0.0, scale, 0.0, 0.0],
+                opacity: 1.0,
+                clip_id: None,
+                meta: SourceMeta::default(),
+            });
+        }
+        let mut dropped = drop_non_finite_paths(&mut self.nodes);
+        for mask in &mut self.masks {
+            dropped += drop_non_finite_paths(&mut mask.nodes);
+        }
+        for pattern in &mut self.patterns {
+            dropped += drop_non_finite_paths(&mut pattern.nodes);
+        }
+        if dropped > 0 {
+            self.warn(format!(
+                "{dropped} path(s) had non-finite coordinates and were omitted"
+            ));
+        }
+        shrink_svg_images(&mut self.nodes);
+    }
+}
+
+/// rsvg draws an embedded SVG picture on a surface of the picture's own
+/// size in user units, before any transform, and refuses one past 32,767.
+const MAX_SVG_IMAGE_EXTENT: f64 = 32_767.0;
+
+/// Gives an oversized SVG picture a smaller box and scales it back up with
+/// its transform: the page looks the same, and the picture is drawn. A
+/// picture with a clip keeps its box, because the clip is in the same user
+/// space and would scale with it.
+fn shrink_svg_images(nodes: &mut [Node]) {
+    for node in nodes {
+        match node {
+            Node::Image {
+                href,
+                x,
+                y,
+                width,
+                height,
+                transform,
+                clip_id: None,
+                ..
+            } if href.starts_with("data:image/svg+xml") => {
+                let longest = width.abs().max(height.abs());
+                if longest.is_finite() && longest > MAX_SVG_IMAGE_EXTENT {
+                    let factor = longest / MAX_SVG_IMAGE_EXTENT;
+                    *x /= factor;
+                    *y /= factor;
+                    *width /= factor;
+                    *height /= factor;
+                    *transform = compose(*transform, [factor, 0.0, 0.0, factor, 0.0, 0.0]);
+                }
+            }
+            Node::Group { nodes, .. } => shrink_svg_images(nodes),
+            _ => {}
+        }
+    }
+}
+
+const UNDRAWABLE_PAGE_WIDTH: f64 = 612.0;
+/// About 3.5 km. Browsers stop laying out near 3.3e7 px, and rsvg refuses a
+/// page past about 1e38 px; 1e7 points is 1.3e7 px.
+const MAX_DRAWABLE_PAGE_POINTS: f64 = 10_000_000.0;
+const UNDRAWABLE_PAGE_HEIGHT: f64 = 792.0;
+
+/// Path data is numbers, separators and command letters; none of the
+/// commands is `n` or `i`, which is how Rust writes `NaN` and `inf`.
+fn has_non_finite_number(d: &str) -> bool {
+    d.bytes()
+        .any(|byte| matches!(byte, b'n' | b'N' | b'i' | b'I'))
+}
+
+fn drop_non_finite_paths(nodes: &mut Vec<Node>) -> usize {
+    let before = nodes.len();
+    nodes.retain(|node| !matches!(node, Node::Path { d, .. } if has_non_finite_number(d)));
+    let mut dropped = before - nodes.len();
+    for node in nodes {
+        if let Node::Group { nodes, .. } = node {
+            dropped += drop_non_finite_paths(nodes);
+        }
+    }
+    dropped
 }
 
 #[must_use]

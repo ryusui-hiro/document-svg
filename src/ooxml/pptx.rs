@@ -4755,7 +4755,7 @@ fn append_shape(
             if let Some(bytes) = package.read_optional(&part)? {
                 if let Some(label) = unsupported_metafile_label(&part) {
                     if bytes.len() <= MAX_METAFILE_BYTES {
-                        match emf_core::converter::convert_to_svg(bytes.as_slice()) {
+                        match crate::metafile::metafile_to_svg(&bytes) {
                             Ok(svg) => {
                                 let mut metafile_meta = meta.clone();
                                 metafile_meta.kind = "converted-metafile-image".into();

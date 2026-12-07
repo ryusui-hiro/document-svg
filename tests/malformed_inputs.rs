@@ -360,3 +360,180 @@ fn xlsx_references_past_the_sheet_grid_and_full_sheet_merges_finish() {
     // the sheet's page count is the limit it reaches, before any rendering.
     expect_error("merge.xlsx", &bytes, "pagination exceeds");
 }
+
+// --- drawable output ---------------------------------------------------------
+//
+// These inputs converted, but into pages no renderer would draw: `inf` and
+// `NaN` in path data, or a page size rsvg and browsers refuse.
+
+/// Converts and returns the report with every page's SVG text.
+fn convert_svgs(name: &str, bytes: &[u8]) -> (ConversionReport, Vec<String>) {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join(name);
+    std::fs::write(&input, bytes).unwrap();
+    let output = directory.path().join("out");
+    let report = convert_path(&input, &output, &ConvertOptions::default())
+        .unwrap_or_else(|error| panic!("{name}: expected a page, got {error}"));
+    assert!(report.page_count > 0, "{name}: no page written");
+    let pages = report
+        .pages
+        .iter()
+        .map(|page| std::fs::read_to_string(output.join(&page.svg)).unwrap())
+        .collect();
+    (report, pages)
+}
+
+fn assert_finite_pages(name: &str, report: &ConversionReport, pages: &[String]) {
+    for (page, svg) in report.pages.iter().zip(pages) {
+        assert!(
+            page.width_points.is_finite()
+                && page.width_points > 0.0
+                && page.height_points.is_finite()
+                && page.height_points > 0.0,
+            "{name}: page size {} x {}",
+            page.width_points,
+            page.height_points
+        );
+        for path in svg.split(" d=\"").skip(1) {
+            let data = &path[..path.find('"').unwrap()];
+            assert!(
+                !data.contains(['n', 'N', 'i', 'I']),
+                "{name}: non-finite path data {data:?}"
+            );
+        }
+    }
+}
+
+const OBJ_TRIANGLES: &str = "v 0 0 0\nv 10 0 0\nv 0 10 0\nv 10 10 5\nf 1 2 3\nf 2 3 4\n";
+
+#[test]
+fn cad_number_that_overflows_is_not_a_coordinate() {
+    // `146e1203` parses to `inf`; one such vertex made the bounding box, and
+    // so every path on the page, infinite.
+    let obj = format!("{OBJ_TRIANGLES}v 146e1203 0 0\nv 0 inf NaN\nf 4 5 6\n");
+    let (report, pages) = convert_svgs("overflow.obj", obj.as_bytes());
+    assert_finite_pages("overflow.obj", &report, &pages);
+
+    let stl = "solid s\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 10 0 1\n\
+               vertex 1e999 10 2\nendloop\nendfacet\nfacet normal 0 0 1\nouter loop\n\
+               vertex 0 0 0\nvertex 10 0 2\nvertex 0 10 1\nendloop\nendfacet\nendsolid s\n";
+    let (report, pages) = convert_svgs("overflow.stl", stl.as_bytes());
+    assert_finite_pages("overflow.stl", &report, &pages);
+}
+
+#[test]
+fn svg_path_with_an_overflowing_number_is_omitted_with_a_warning() {
+    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><path d="M 0 0 L 1e999 10 L 20 0" fill="red"/><rect width="10" height="10"/></svg>"#;
+    let (report, pages) = convert_svgs("overflow.svg", svg);
+    assert_finite_pages("overflow.svg", &report, &pages);
+    assert!(
+        all_warnings(&report)
+            .iter()
+            .any(|warning| warning.contains("non-finite coordinates")),
+        "{:?}",
+        all_warnings(&report)
+    );
+}
+
+#[test]
+fn page_too_large_to_render_is_scaled_down() {
+    // Finite but astronomically large: rsvg refuses a page past about
+    // 1e38 px, browsers far sooner.
+    let obj = format!("{OBJ_TRIANGLES}v 1e95 -1e95 0\nf 1 2 5\n");
+    let (report, pages) = convert_svgs("huge.obj", obj.as_bytes());
+    assert_finite_pages("huge.obj", &report, &pages);
+    let page = &report.pages[0];
+    assert!(
+        page.width_points <= 10_000_000.0 && page.height_points <= 10_000_000.0,
+        "page is {} x {}",
+        page.width_points,
+        page.height_points
+    );
+    assert!(
+        all_warnings(&report)
+            .iter()
+            .any(|warning| warning.contains("scaled by")),
+        "{:?}",
+        all_warnings(&report)
+    );
+}
+
+#[test]
+fn docx_margins_wider_than_the_page_are_clamped() {
+    // 4294967295 twips is 2e8 points: every block landed that far off the
+    // page, where rsvg ran out of memory drawing the picture.
+    let document = br#"<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Hello</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="99999999" w:h="5250"/><w:pgMar w:top="4294967295" w:right="4294967295" w:bottom="4294967295" w:left="-4294967295"/></w:sectPr></w:body></w:document>"#;
+    let bytes = zip(&[
+        (
+            "[Content_Types].xml",
+            br#"<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>"#,
+        ),
+        (
+            "_rels/.rels",
+            br#"<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>"#,
+        ),
+        ("word/document.xml", document),
+    ]);
+    let (report, _) = convert_svgs("margins.docx", &bytes);
+    assert!(
+        all_warnings(&report)
+            .iter()
+            .any(|warning| warning.contains("DOCX page size or margins")),
+        "{:?}",
+        all_warnings(&report)
+    );
+    for page in &report.pages {
+        assert!(page.width_points <= 14_400.0, "{}", page.width_points);
+    }
+}
+
+#[test]
+fn emf_header_bounds_wider_than_i32_are_an_error() {
+    // `right - left` over i32::MIN..i32::MAX overflowed inside emf-core: a
+    // panic in a debug build, and in a release build a 4294967295-point page
+    // past what rsvg draws.
+    let bounds = [i32::MIN, i32::MIN, i32::MAX, i32::MAX];
+    let mut emf = Vec::new();
+    emf.extend(1u32.to_le_bytes());
+    emf.extend(108u32.to_le_bytes());
+    for value in bounds.iter().chain(&bounds) {
+        emf.extend(value.to_le_bytes());
+    }
+    emf.extend(b" EMF");
+    emf.extend(0x10000u32.to_le_bytes());
+    emf.extend(u32::MAX.to_le_bytes());
+    emf.extend(u32::MAX.to_le_bytes());
+    emf.extend(1u16.to_le_bytes());
+    emf.extend(0u16.to_le_bytes());
+    emf.extend([0u8; 12]);
+    for value in [1i32, 1, 1, 1] {
+        emf.extend(value.to_le_bytes());
+    }
+    emf.extend([0u8; 20]);
+    assert_eq!(emf.len(), 108);
+    emf.extend(14u32.to_le_bytes());
+    emf.extend(20u32.to_le_bytes());
+    emf.extend([0u8; 12]);
+    expect_error("huge-bounds.emf", &emf, "wider than 2^31 device units");
+}
+
+#[test]
+fn oversized_svg_picture_is_drawn_through_its_transform() {
+    // rsvg refuses an embedded SVG picture past 32,767 user units, whatever
+    // scales it down; this one is a million tall.
+    let drawio = r#"<mxfile><diagram id="p" name="Page 1"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="2" value="" style="shape=image;imageAspect=0;image=data:image/svg+xml,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3Qgd2lkdGg9IjUiIGhlaWdodD0iNSIvPjwvc3ZnPg==;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="1600" height="1000000" as="geometry"/></mxCell></root></mxGraphModel></diagram></mxfile>"#;
+    let (report, pages) = convert_svgs("tall.drawio", drawio.as_bytes());
+    assert_finite_pages("tall.drawio", &report, &pages);
+    let images: Vec<&str> = pages[0].split("<image ").skip(1).collect();
+    assert!(!images.is_empty(), "no picture written");
+    for image in images {
+        let tag = &image[..image.find('>').unwrap()];
+        for attribute in [" width=\"", " height=\""] {
+            let start = tag.find(attribute).unwrap() + attribute.len();
+            let value: f64 = tag[start..start + tag[start..].find('"').unwrap()]
+                .parse()
+                .unwrap();
+            assert!(value <= 32_767.0, "picture{attribute}{value}");
+        }
+    }
+}

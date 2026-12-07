@@ -4153,7 +4153,8 @@ impl<F> PageConsumer for BytePageSink<'_, F>
 where
     F: FnMut(SvgPage) -> Result<()>,
 {
-    fn consume(&mut self, page: Page) -> Result<()> {
+    fn consume(&mut self, mut page: Page) -> Result<()> {
+        page.drop_undrawable();
         if self.pages_emitted >= self.max_pages {
             return Err(Error::LimitExceeded(format!(
                 "page count exceeds {}",
@@ -4418,7 +4419,8 @@ impl<'a> PageSink<'a> {
 
 #[cfg(not(target_arch = "wasm32"))]
 impl PageConsumer for PageSink<'_> {
-    fn consume(&mut self, page: Page) -> Result<()> {
+    fn consume(&mut self, mut page: Page) -> Result<()> {
+        page.drop_undrawable();
         if self.reports.len() >= self.max_pages {
             return Err(Error::LimitExceeded(format!(
                 "page count exceeds {}",

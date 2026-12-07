@@ -99,8 +99,17 @@ pub fn fmt_coord(v: f64) -> String {
 
 /// Robust float parser for CAD files (STEP, IGES, DXF, G-code, Excellon, STL).
 /// Handles omitted leading zeros (e.g. `.5`, `-.5`, `+.5`).
+///
+/// A literal that overflows (`1e999`) or spells `inf` or `NaN` is not a
+/// coordinate: it is rejected like any other unreadable number, because one
+/// such value turns a whole model's bounding box, and every path on the
+/// page, into `inf`.
 #[must_use]
 pub fn parse_cad_float(s: &str) -> Option<f64> {
+    parse_cad_float_unchecked(s).filter(|value| value.is_finite())
+}
+
+fn parse_cad_float_unchecked(s: &str) -> Option<f64> {
     let trimmed = s.trim();
     if trimmed.is_empty() {
         return None;

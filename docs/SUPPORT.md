@@ -33,6 +33,11 @@ the hostile inputs they were measured against.
 | DICOM RLE Lossless | one fragment per frame; segment count and offsets checked against the fragment | error |
 | DICOM Pixel Data and its fragments | no longer than the file | error |
 | DICOM File Meta elements | value representation must be a standard one | error |
+| CAD numbers (DXF, STEP, IGES, OBJ, STL, PLY, G-code, HPGL, Gerber, Excellon, simulation meshes) | finite: a literal that overflows (`1e999`) or spells `inf` or `NaN` | the number is unreadable, as any other malformed one |
+| Every page, whatever the reader | path data with `inf` or `NaN`; page size finite and positive; at most 10,000,000 points a side | page with a warning: such paths are omitted, an undrawable size becomes 612 x 792 points, and a larger page is scaled down to fit |
+| Embedded SVG pictures (converted EMF and WMF, draw.io images) | 32,767 user units a side, which rsvg will not draw past | the picture's box is shrunk and its transform scales it back, so the page looks the same; a clipped picture is left as it is |
+| EMF headers (standalone, and pictures in PPTX and XLSX) | bounds no wider than 2^31 device units | error, or a placeholder with a warning inside an Office file |
+| DOCX page size and margins | 14,400 points (200 inches) a side; each margin at most half the page | page with a warning; the values are clamped |
 
 ## PDF
 

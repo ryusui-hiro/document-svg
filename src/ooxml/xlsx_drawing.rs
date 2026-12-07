@@ -199,7 +199,7 @@ fn picture_from_bytes(part: &str, bytes: Vec<u8>) -> std::result::Result<LoadedP
                 "picture {part} uses {label} and exceeds the {MAX_METAFILE_BYTES}-byte conversion limit; a placeholder was drawn"
             ));
         }
-        return match emf_core::converter::convert_to_svg(bytes.as_slice()) {
+        return match crate::metafile::metafile_to_svg(&bytes) {
             Ok(svg) => Ok(LoadedPicture {
                 href: format!(
                     "data:image/svg+xml;base64,{}",
