@@ -5,7 +5,6 @@
 //! into the shared bounded Visio page renderer; no macros or external links
 //! are evaluated.
 
-use std::collections::HashMap;
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
@@ -62,7 +61,7 @@ pub(crate) fn convert(
     let mut saw_background = false;
     // Masters and the color table come before the pages in a VDX document.
     let mut library = vsdx::MasterLibrary::default();
-    let mut colors = HashMap::<u32, String>::new();
+    let mut colors = vsdx::DocumentTables::default();
     let mut master: Option<String> = None;
     let mut style_sheet = false;
     let mut master_count = 0usize;
@@ -95,7 +94,7 @@ pub(crate) fn convert(
                         "VDX document exceeds XML nesting limit {MAX_VDX_DEPTH}"
                     )));
                 }
-                if writer.is_none() && name.as_slice() == b"ColorEntry" {
+                if writer.is_none() && matches!(name.as_slice(), b"ColorEntry" | b"FaceName") {
                     vsdx::read_color_entry(&start, &mut colors);
                 }
                 if writer.is_none() && name.as_slice() == b"StyleSheet" {
@@ -149,7 +148,7 @@ pub(crate) fn convert(
                     root_seen = true;
                     root_namespaces = namespace_attributes(&start);
                 }
-                if writer.is_none() && name.as_slice() == b"ColorEntry" {
+                if writer.is_none() && matches!(name.as_slice(), b"ColorEntry" | b"FaceName") {
                     vsdx::read_color_entry(&start, &mut colors);
                 }
                 if let Some(page_writer) = writer.as_mut() {
@@ -288,7 +287,7 @@ pub(crate) fn convert(
 struct PageContext<'a> {
     options: &'a ConvertOptions,
     library: &'a vsdx::MasterLibrary,
-    colors: &'a HashMap<u32, String>,
+    colors: &'a vsdx::DocumentTables,
 }
 
 fn render_vdx_page(

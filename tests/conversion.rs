@@ -16609,6 +16609,7 @@ fn converts_visio_2003_xml_element_cells_masters_and_indexed_colors() {
     let input = temporary.path().join("legacy.vdx");
     fs::write(&input, r##"<?xml version="1.0" encoding="utf-8"?>
 <VisioDocument xmlns="http://schemas.microsoft.com/visio/2003/core" xml:space="preserve">
+<FaceNames><FaceName ID="4" Name="Georgia"/></FaceNames>
 <Colors><ColorEntry IX="24" RGB="#3366CC"/><ColorEntry IX="25" RGB="#FDE68A"/></Colors>
 <StyleSheets>
 <StyleSheet ID="0" NameU="No Style"><Line><LineWeight>0.01</LineWeight><LineColor>0</LineColor></Line><Fill><FillForegnd>1</FillForegnd></Fill><Char IX="0"><Color>0</Color><Size>0.1667</Size></Char></StyleSheet>
@@ -16620,7 +16621,7 @@ fn converts_visio_2003_xml_element_cells_masters_and_indexed_colors() {
 <XForm><PinX F="Width*0.5">1</PinX><PinY>0.5</PinY><Width>2</Width><Height>1</Height><LocPinX F="Width*0.5">1</LocPinX><LocPinY>0.5</LocPinY></XForm>
 <Line><LineWeight>0.02</LineWeight><LineColor>0</LineColor></Line>
 <Fill><FillForegnd>24</FillForegnd><FillPattern>1</FillPattern></Fill>
-<Char IX="0"><Color>1</Color><Size>0.1667</Size></Char>
+<Char IX="0"><Font>4</Font><Color>1</Color><Size>0.1667</Size><Style>1</Style></Char>
 <Geom IX="0"><NoFill>0</NoFill><MoveTo IX="1"><X F="Width*0">0</X><Y>0</Y></MoveTo><LineTo IX="2"><X F="Width*1">2</X><Y>0</Y></LineTo><LineTo IX="3"><X>2</X><Y>1</Y></LineTo><LineTo IX="4"><X>0</X><Y>1</Y></LineTo><LineTo IX="5"><X>0</X><Y>0</Y></LineTo></Geom>
 <Text>Process</Text>
 </Shape></Shapes></Master>
@@ -16655,6 +16656,12 @@ fn converts_visio_2003_xml_element_cells_masters_and_indexed_colors() {
     assert!(svg.contains("#FDE68A") && svg.contains(">In stock?<"));
     assert!(svg.contains("#FF0000"));
     assert!(svg.contains("visio-arrow-3-end"));
+    // The master's text is bold Georgia, a font given by its index in the face name table.
+    assert!(svg.contains("Georgia"), "{svg}");
+    assert!(
+        svg.contains("font-weight=\"bold\"") || svg.contains("font-weight=\"700\""),
+        "{svg}"
+    );
     // The decision takes its outline and text colours from its style sheet.
     assert!(svg.contains("#92400E") && svg.contains("#7C2D12"));
 }

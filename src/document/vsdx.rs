@@ -367,7 +367,7 @@ struct MasterSource {
     relationships: Relationships,
     entries: HashMap<String, String>,
     attempted: HashSet<String>,
-    colors: HashMap<u32, String>,
+    colors: DocumentTables,
 }
 
 impl MasterSource {
@@ -375,7 +375,7 @@ impl MasterSource {
         package: &mut ZipPackage<File>,
         document_rels: &Relationships,
         document_part: &str,
-        colors: &HashMap<u32, String>,
+        colors: &DocumentTables,
         total_xml_bytes: &mut u64,
         options: &ConvertOptions,
     ) -> Result<Option<Self>> {
@@ -442,12 +442,20 @@ impl MasterSource {
     }
 }
 
-/// Reads the `<Colors>` table of a document part, for colors given by index.
-fn read_color_table(xml: &[u8], max_events: usize) -> Result<HashMap<u32, String>> {
+/// The tables of a document that cells refer to by index: colors from
+/// `<Colors>` and font names from `<FaceNames>`.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct DocumentTables {
+    colors: HashMap<u32, String>,
+    fonts: HashMap<u32, String>,
+}
+
+/// Reads the `<Colors>` and `<FaceNames>` tables of a document part.
+fn read_color_table(xml: &[u8], max_events: usize) -> Result<DocumentTables> {
     let mut reader = Reader::from_reader(xml);
     reader.config_mut().trim_text(true);
     let mut buffer = Vec::new();
-    let mut colors = HashMap::new();
+    let mut colors = DocumentTables::default();
     let mut events = 0usize;
     loop {
         events += 1;
@@ -458,7 +466,10 @@ fn read_color_table(xml: &[u8], max_events: usize) -> Result<HashMap<u32, String
         }
         match reader.read_event_into(&mut buffer)? {
             Event::Start(start) | Event::Empty(start)
-                if local_name(start.name().as_ref()) == b"ColorEntry" =>
+                if matches!(
+                    local_name(start.name().as_ref()),
+                    b"ColorEntry" | b"FaceName"
+                ) =>
             {
                 read_color_entry(&start, &mut colors);
             }
@@ -475,11 +486,24 @@ fn read_color_table(xml: &[u8], max_events: usize) -> Result<HashMap<u32, String
     Ok(colors)
 }
 
-/// Reads one `<ColorEntry IX="24" RGB="#3366CC"/>` of a document's color table.
-pub(crate) fn read_color_entry(start: &BytesStart<'_>, colors: &mut HashMap<u32, String>) {
-    if colors.len() >= 65_536 {
+/// Reads one `<ColorEntry IX="24" RGB="#3366CC"/>` or
+/// `<FaceName ID="4" Name="Arial"/>` of a document's tables.
+pub(crate) fn read_color_entry(start: &BytesStart<'_>, tables: &mut DocumentTables) {
+    if tables.colors.len() + tables.fonts.len() >= 65_536 {
         return;
     }
+    if local_name(start.name().as_ref()) == b"FaceName" {
+        if let (Some(id), Some(name)) = (
+            attribute(start, b"ID").and_then(|value| value.parse::<u32>().ok()),
+            attribute(start, b"NameU")
+                .filter(|value| !value.is_empty())
+                .or_else(|| attribute(start, b"Name")),
+        ) {
+            tables.fonts.insert(id, name);
+        }
+        return;
+    }
+    let colors = &mut tables.colors;
     if let (Some(index), Some(rgb)) = (
         attribute(start, b"IX").and_then(|value| value.parse::<u32>().ok()),
         attribute(start, b"RGB"),
@@ -725,7 +749,7 @@ fn push_page_ref(pages: &mut Vec<PageRef>, page: PageRef) -> Result<()> {
 
 #[cfg(test)]
 pub(crate) fn parse_page(xml: &[u8], max_events: usize, part: &str) -> Result<ParsedPage> {
-    parse_page_with_colors(xml, max_events, part, &HashMap::new())
+    parse_page_with_colors(xml, max_events, part, &DocumentTables::default())
 }
 
 /// Parses a page or master. `colors` is the document's color table, used for
@@ -734,7 +758,7 @@ pub(crate) fn parse_page_with_colors(
     xml: &[u8],
     max_events: usize,
     part: &str,
-    colors: &HashMap<u32, String>,
+    colors: &DocumentTables,
 ) -> Result<ParsedPage> {
     parse_shapes(xml, max_events, part, colors, "Shape")
 }
@@ -746,7 +770,7 @@ pub(crate) fn add_style_sheets(
     xml: &[u8],
     max_events: usize,
     part: &str,
-    colors: &HashMap<u32, String>,
+    colors: &DocumentTables,
 ) -> Result<()> {
     let parsed = parse_shapes(xml, max_events, part, colors, "StyleSheet")?;
     for style in parsed.shapes {
@@ -766,7 +790,7 @@ fn parse_shapes(
     xml: &[u8],
     max_events: usize,
     part: &str,
-    colors: &HashMap<u32, String>,
+    colors: &DocumentTables,
     shape_element: &'static str,
 ) -> Result<ParsedPage> {
     let mut reader = Reader::from_reader(xml);
@@ -870,7 +894,7 @@ struct ShapeParser {
     row: Option<GeometryRow>,
     in_text: bool,
     text_bytes: usize,
-    colors: HashMap<u32, String>,
+    colors: DocumentTables,
     pending: Option<PendingCell>,
     element_geometry: bool,
     row_element: Option<String>,
@@ -943,6 +967,21 @@ impl ShapeParser {
         self.in_text && !self.open.is_empty()
     }
 
+    /// Replaces a color or font given by index with the document's entry.
+    fn table_value(&self, name: &str, value: String) -> String {
+        let Ok(index) = value.parse::<u32>() else {
+            return value;
+        };
+        let table = if COLOR_CELLS.contains(&name) {
+            &self.colors.colors
+        } else if name == "Font" {
+            &self.colors.fonts
+        } else {
+            return value;
+        };
+        table.get(&index).cloned().unwrap_or(value)
+    }
+
     fn wants_text(&self) -> bool {
         self.in_text() || self.pending.is_some() || self.in_foreign
     }
@@ -1001,12 +1040,7 @@ impl ShapeParser {
         } else if value.eq_ignore_ascii_case("false") {
             value = "0".into();
         }
-        if COLOR_CELLS.contains(&name.as_str())
-            && let Ok(index) = value.parse::<u32>()
-            && let Some(color) = self.colors.get(&index)
-        {
-            value = color.clone();
-        }
+        value = self.table_value(&name, value);
         match target {
             CellTarget::Row => {
                 if let Some(row) = self.row.as_mut() {
@@ -1194,6 +1228,7 @@ impl ShapeParser {
         let Some(value) = attribute(cell, b"V") else {
             return;
         };
+        let value = self.table_value(&name, value);
         if let Some(section) = self.geometry.as_mut() {
             section
                 .cells
@@ -1995,6 +2030,7 @@ fn render_connector(
     context.text_lines = context.text_lines.saturating_add(lines.len());
     let line_height = font_size * 1.2;
     let center_y = (begin_y + end_y) / 2.0;
+    let (font_family, bold, italic) = character_style(&shape.character_cells);
     let start_offset = (lines.len().saturating_sub(1) as f64) * line_height / 2.0;
     for (line_index, line) in lines.into_iter().enumerate() {
         let baseline = center_y + start_offset - line_index as f64 * line_height - font_size * 0.35;
@@ -2004,8 +2040,10 @@ fn render_connector(
             y: 0.0,
             runs: vec![TextRun {
                 text: line,
-                font_family: VISIO_FONT_FAMILY.into(),
+                font_family: font_family.clone(),
                 font_size,
+                bold,
+                italic,
                 fill: Paint::solid(color.clone()),
                 ..TextRun::default()
             }],
@@ -2025,6 +2063,56 @@ fn render_connector(
 }
 
 const VISIO_FONT_FAMILY: &str = "Arial, 'Hiragino Sans', 'Yu Gothic', sans-serif";
+
+/// The font family, bold and italic of a shape's first character format.
+/// `Style` is a bit field: 1 bold, 2 italic.
+fn character_style(cells: &HashMap<String, String>) -> (String, bool, bool) {
+    let style = cell_number(cells, "Style", 0.0);
+    let style = if style.is_finite() && style >= 0.0 {
+        style as u32
+    } else {
+        0
+    };
+    let family = cells
+        .get("Font")
+        .map(|font| {
+            font.chars()
+                .filter(|character| !matches!(character, '\'' | '"' | ';' | '<' | '>' | '\\'))
+                .collect::<String>()
+        })
+        .map(|font| font.trim().to_owned())
+        .filter(|font| {
+            !font.is_empty()
+                && !font.eq_ignore_ascii_case("Themed")
+                && font.parse::<f64>().is_err()
+                && font.len() <= 64
+        })
+        .map(|font| format!("'{font}', {VISIO_FONT_FAMILY}"))
+        .unwrap_or_else(|| VISIO_FONT_FAMILY.to_owned());
+    (family, style & 1 != 0, style & 2 != 0)
+}
+
+/// Where the first line of a shape's text sits, in the shape's local
+/// coordinates, for the text block's vertical alignment (0 top, 1 middle,
+/// 2 bottom) and margins.
+fn first_text_baseline(
+    cells: &HashMap<String, String>,
+    height: f64,
+    line_count: usize,
+    font_size: f64,
+) -> f64 {
+    let block_height = cell_number(cells, "TxtHeight", height);
+    let block_bottom = cell_number(cells, "TxtPinY", height / 2.0)
+        - cell_number(cells, "TxtLocPinY", block_height / 2.0);
+    let top = block_bottom + block_height - cell_number(cells, "TopMargin", 0.0).max(0.0);
+    let bottom = block_bottom + cell_number(cells, "BottomMargin", 0.0).max(0.0);
+    let lines_span = line_count.saturating_sub(1) as f64 * font_size * 1.2;
+    match cell_number(cells, "VerticalAlign", 1.0) as i32 {
+        0 => top - font_size * 0.85,
+        2 => bottom + font_size * 0.25 + lines_span,
+        _ => (top + bottom) / 2.0 + lines_span / 2.0 - font_size * 0.35,
+    }
+}
 
 fn report_geometry_notes(context: &mut RenderContext<'_>, name: &str, notes: GeometryNotes) {
     if !notes.unsupported.is_empty() {
@@ -2265,18 +2353,20 @@ fn render_shape_text(
     }
     context.text_lines = context.text_lines.saturating_add(lines.len());
     let line_height = font_size * 1.2;
-    let center_y = cell_number(&shape.cells, "TxtPinY", height / 2.0);
-    let start_offset = (lines.len().saturating_sub(1) as f64) * line_height / 2.0;
+    let first_baseline = first_text_baseline(&shape.cells, height, lines.len(), font_size);
+    let (font_family, bold, italic) = character_style(&shape.character_cells);
     for (line_index, line) in lines.into_iter().enumerate() {
-        let local_y = center_y + start_offset - line_index as f64 * line_height - font_size * 0.35;
+        let local_y = first_baseline - line_index as f64 * line_height;
         context.page.nodes.push(Node::Text {
             id: format!("visio-text-{}-{line_index}", safe_id(&shape.id)),
             x: 0.0,
             y: 0.0,
             runs: vec![TextRun {
                 text: line,
-                font_family: VISIO_FONT_FAMILY.into(),
+                font_family: font_family.clone(),
                 font_size,
+                bold,
+                italic,
                 fill: Paint::solid(color.clone()),
                 ..TextRun::default()
             }],
@@ -2532,11 +2622,50 @@ fn fill_paint(cells: &HashMap<String, String>) -> Paint {
     if cell_number(cells, "FillPattern", 1.0) == 0.0 {
         return Paint::None;
     }
-    cells
+    let color = cells
         .get("FillForegnd")
         .and_then(|value| parse_visio_color(value))
-        .map(Paint::solid)
-        .unwrap_or_else(|| Paint::solid("#f3f4f6"))
+        .unwrap_or_else(|| "#f3f4f6".into());
+    Paint::Solid {
+        color,
+        opacity: opacity(cells, "FillForegndTrans"),
+    }
+}
+
+/// `1 - transparency`, from a cell such as `FillForegndTrans` written as a
+/// fraction (0.4) or a percentage (40%).
+fn opacity(cells: &HashMap<String, String>, name: &str) -> f64 {
+    let Some(value) = cells.get(name) else {
+        return 1.0;
+    };
+    let value = value.trim();
+    let transparency = match value.strip_suffix('%') {
+        Some(percent) => percent.trim().parse::<f64>().map(|value| value / 100.0),
+        None => value.parse::<f64>(),
+    };
+    match transparency {
+        Ok(value) if value.is_finite() => (1.0 - value).clamp(0.0, 1.0),
+        _ => 1.0,
+    }
+}
+
+/// Dash patterns for Visio's line patterns, in multiples of the line width.
+fn line_dashes(pattern: f64, width: f64) -> Vec<f64> {
+    let unit = width.max(0.75 / 72.0);
+    let pattern: &[f64] = match pattern as i32 {
+        2 => &[4.0, 3.0],
+        3 => &[1.0, 2.0],
+        4 => &[4.0, 2.0, 1.0, 2.0],
+        5 => &[4.0, 2.0, 1.0, 2.0, 1.0, 2.0],
+        6 => &[4.0, 2.0, 4.0, 2.0, 1.0, 2.0],
+        7 => &[8.0, 3.0],
+        8 => &[8.0, 2.0, 3.0, 2.0],
+        9 => &[6.0, 3.0],
+        10 => &[1.0, 1.0],
+        11..=23 => &[4.0, 3.0],
+        _ => &[],
+    };
+    pattern.iter().map(|value| value * unit).collect()
 }
 
 fn line_stroke(cells: &HashMap<String, String>) -> Stroke {
@@ -2548,16 +2677,26 @@ fn line_stroke(cells: &HashMap<String, String>) -> Stroke {
         .and_then(|value| parse_visio_color(value))
         .unwrap_or_else(|| "#334155".into());
     let width = cell_number(cells, "LineWeight", 0.01);
+    let width = if width.is_finite() && (0.0..=1.0).contains(&width) {
+        width
+    } else {
+        0.01
+    };
     Stroke {
-        paint: Paint::solid(color),
-        width: if width.is_finite() && (0.0..=1.0).contains(&width) {
-            width
-        } else {
-            0.01
+        paint: Paint::Solid {
+            color,
+            opacity: opacity(cells, "LineColorTrans"),
         },
-        line_cap: LineCap::Butt,
-        line_join: LineJoin::Miter,
+        width,
+        // Visio's LineCap: 0 round (the default), 1 square, 2 extended.
+        line_cap: match cell_number(cells, "LineCap", 0.0) as i32 {
+            1 => LineCap::Butt,
+            2 => LineCap::Square,
+            _ => LineCap::Round,
+        },
+        line_join: LineJoin::Round,
         miter_limit: 4.0,
+        dash_array: line_dashes(cell_number(cells, "LinePattern", 1.0), width),
         ..Stroke::default()
     }
 }
@@ -2916,6 +3055,54 @@ mod tests {
         assert!(serialized.contains("#FFFFFF"));
         assert!(serialized.contains("#7C2D12"));
         assert!(serialized.contains("\"anchor\":\"start\""), "{serialized}");
+    }
+
+    #[test]
+    fn character_formats_alignment_dashes_and_transparency_are_read() {
+        let cells = |pairs: &[(&str, &str)]| {
+            pairs
+                .iter()
+                .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+                .collect::<std::collections::HashMap<_, _>>()
+        };
+        let (family, bold, italic) =
+            super::character_style(&cells(&[("Font", "Segoe UI"), ("Style", "3")]));
+        assert!(family.starts_with("'Segoe UI', Arial"), "{family}");
+        assert!(bold && italic);
+        let (family, bold, _) =
+            super::character_style(&cells(&[("Font", "Themed"), ("Style", "0")]));
+        assert_eq!(family, super::VISIO_FONT_FAMILY);
+        assert!(!bold);
+        // A font name cannot break out of the attribute it is written into.
+        let (family, ..) = super::character_style(&cells(&[("Font", "A'); x<y")]));
+        assert!(family.starts_with("'A) xy', "), "{family}");
+
+        let middle = super::first_text_baseline(&cells(&[]), 1.0, 1, 0.1);
+        let top = super::first_text_baseline(&cells(&[("VerticalAlign", "0")]), 1.0, 1, 0.1);
+        let bottom = super::first_text_baseline(&cells(&[("VerticalAlign", "2")]), 1.0, 1, 0.1);
+        assert!((middle - 0.465).abs() < 1e-9, "{middle}");
+        assert!(top > middle && middle > bottom, "{top} {middle} {bottom}");
+
+        assert_eq!(super::line_dashes(2.0, 0.02), vec![0.08, 0.06]);
+        assert!(super::line_dashes(1.0, 0.01).is_empty());
+        let stroke = super::line_stroke(&cells(&[
+            ("LinePattern", "3"),
+            ("LineColorTrans", "25%"),
+            ("LineCap", "2"),
+        ]));
+        assert_eq!(stroke.dash_array.len(), 2);
+        assert_eq!(stroke.line_cap, crate::ir::LineCap::Square);
+        match super::fill_paint(&cells(&[
+            ("FillForegnd", "#336699"),
+            ("FillForegndTrans", "0.4"),
+        ])) {
+            crate::ir::Paint::Solid { opacity, .. } => assert!((opacity - 0.6).abs() < 1e-9),
+            other => panic!("{other:?}"),
+        }
+        match stroke.paint {
+            crate::ir::Paint::Solid { opacity, .. } => assert!((opacity - 0.75).abs() < 1e-9),
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]
