@@ -1,0 +1,80 @@
+# CAD, PCB and 3D
+
+Drawings and models usually need the software that made them before anyone can look at them. docsvg draws a view of them as SVG, so a reviewer, a customer or a web page can see the part, the floor plan or the board without that software. This guide covers what each kind of file becomes and what is left out.
+
+![The sample DXF floor plan converted to SVG, each layer in its own colour](https://ryusui-hiro.github.io/document-svg/assets/samples/dxf/page-0001.svg)
+
+## What each kind of file becomes {#mapping}
+
+| Input | Extensions | View | Back from SVG |
+|---|---|---|---|
+| 2D drawings | `.dxf` (ASCII and binary), `.dwg` | The drawing at its coordinates, one group per layer | `.dxf` (AutoCAD R12) |
+| Solid and surface models | `.step`, `.stp`, `.iges`, `.igs` | Isometric wireframe of the edges and curves | `.step`, `.iges` |
+| Buildings (BIM) | `.ifc`, `.ifcxml`, `.ifczip` | Shaded isometric view of the building elements | No |
+| Meshes and 3D printing | `.stl`, `.obj`, `.ply`, `.3mf`, `.off`, `.gltf` | Shaded isometric view | `.stl`, `.obj`, `.ply`, `.3mf` (extruded) |
+| Printed circuit boards | `.gbr` and Gerber layer extensions, `.drl`, `.kicad_pcb` | Copper, pads, drill holes and outlines from above | Gerber, Excellon |
+| Machining | `.gcode`, `.nc`, `.plt` (HP-GL) | Tool paths and pen moves | G-code, HP-GL |
+| Simulation meshes | `.vtk`, `.msh`, `.su2`, `.inp`, `.bdf` and more | The mesh outline; some formats colour it by a value in the file | `.vtk`, `.msh` |
+| Point clouds | `.e57`, `.las`, `.pcd`, `.pts`, `.xyz` | Points in an isometric view | No |
+
+Try them on the samples:
+
+```bash
+docsvg samples/source/sample.dxf --output out/plan
+docsvg samples/source/sample.step --output out/part
+docsvg samples/source/sample.ifc --output out/building
+docsvg samples/source/sample.gbr --output out/board
+```
+
+## DXF and DWG {#dxf}
+
+DXF is read in full: lines, arcs, circles, polylines, splines, hatches, text with its justification, blocks (`INSERT`) and dimensions, in their layer colours and line types. Frozen and hidden layers are left out.
+
+Each layer becomes its own SVG group, so a web page can show or hide layers with CSS:
+
+```html
+<style>
+  .plan #layer-FURNITURE { display: none; }
+</style>
+<div class="plan"><!-- inline the converted SVG here --></div>
+```
+
+The group's `id` is `layer-` plus the layer name, and `data-semantic-role` holds `cad:layer:` plus the name.
+
+DWG is read for real geometry only in the Release 11/12 (`AC1009`) format: lines, arcs, circles, polylines, solids, text, blocks and dimensions. Other DWG versions get a preview of the file's header information instead of the drawing. Save as DXF from your CAD tool for a full view.
+
+## STEP and IGES {#step}
+
+Models are drawn as an isometric wireframe: the edges of each face, including circles, ellipses, trimmed and composite curves and NURBS. This shows the shape of a part clearly. It is not a shaded or hidden-line rendering, and colours and materials are not shown.
+
+## IFC {#ifc}
+
+IFC building models are drawn as a shaded isometric view of their elements: walls, slabs and other products with tessellated or extruded geometry, placed where the model puts them. The report says what is not shown:
+
+```text
+IFC materials, object properties, units, georeferencing, and project hierarchy are not displayed; mesh geometry is shaded with a neutral preview style
+```
+
+## Meshes {#meshes}
+
+STL, OBJ, PLY, 3MF and other meshes are drawn in an isometric view with simple shading, so a part's form is easy to read. Point-only PLY files keep their colours.
+
+`reverse` can go the other way: SVG outlines are extruded into a printable mesh, which is handy for turning a logo or a sign into an STL:
+
+```bash
+docsvg reverse logo.svg --output logo.stl
+```
+
+The report says `SVG vector contours were extruded into a 3D printable STL triangle mesh`.
+
+## Circuit boards and machining {#pcb}
+
+Gerber (RS-274X) layers are drawn with their apertures and flashes, Excellon files as drill holes, and KiCad boards as tracks, pads, outlines and filled zones. G-code shows the tool path, and HP-GL the pen moves. This makes a quick visual check of a board or a job before it goes to the fabricator or the machine.
+
+## Units and scale {#units}
+
+Drawings are fitted to the page. Units declared in the file are not used for scale, so a 1:1 printout needs the scale worked out from the original. The aim is a view to look at, not a measured drawing.
+
+## What is never done {#safety}
+
+CAD files can reference other files and carry scripts. docsvg reads only the file it is given: external references, linked models, images, libraries and macros are not opened or run. Size limits apply to every file and to every part inside an archive such as `.ifczip` or `.3mf`.

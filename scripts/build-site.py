@@ -616,17 +616,18 @@ GUIDE_GROUPS = [
     ("guides", [("cli", "guide-cli.html"), ("python", "guide-python.html"), ("node", "guide-node.html"),
                 ("rust", "guide-rust.html"), ("web", "guide-web.html"), ("images", "guide-images.html"),
                 ("ai", "guide-ai.html"), ("ci", "guide-ci.html")]),
-    ("concepts", [("concepts", "concepts.html"), ("reports", "reports.html")]),
+    ("formats", [("office", "guide-office.html"), ("diagrams", "guide-diagrams.html"), ("cad", "guide-cad.html")]),
+    ("concepts", [("concepts", "concepts.html"), ("reports", "reports.html"), ("faq", "faq.html")]),
     ("develop", [("internals", "internals.html")]),
 ]
 GUIDE_FILES = {name: filename for _, pages in GUIDE_GROUPS for name, filename in pages}
 # Pages generated from content.json that the guide sidebar also lists.
 GUIDE_REFERENCE_LINKS = ["reference", "formats", "safety", "ai"]
 GUIDE_GROUP_LABELS = {
-    "en": {"start": "Get started", "guides": "How-to guides", "concepts": "Concepts", "develop": "Contributing",
+    "en": {"start": "Get started", "guides": "How-to guides", "formats": "By file type", "concepts": "Concepts", "develop": "Contributing",
            "reference": "Reference"},
-    "ja": {"start": "はじめに", "guides": "使い方ガイド", "concepts": "しくみ", "develop": "開発に参加する", "reference": "リファレンス"},
-    "zh": {"start": "入门", "guides": "使用指南", "concepts": "原理", "develop": "参与开发", "reference": "参考"},
+    "ja": {"start": "はじめに", "guides": "使い方ガイド", "formats": "ファイル別ガイド", "concepts": "しくみ", "develop": "開発に参加する", "reference": "リファレンス"},
+    "zh": {"start": "入门", "guides": "使用指南", "formats": "按文件类型", "concepts": "原理", "develop": "参与开发", "reference": "参考"},
 }
 GUIDE_PAGER_LABEL = {"en": ("Previous", "Next"), "ja": ("前へ", "次へ"), "zh": ("上一页", "下一页")}
 GUIDE_EDIT_LABEL = {"en": "Edit this page on GitHub", "ja": "このページを GitHub で直す", "zh": "在 GitHub 上编辑此页"}

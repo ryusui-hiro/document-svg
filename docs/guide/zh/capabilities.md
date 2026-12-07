@@ -29,6 +29,8 @@ document-svg 读取一个文件，并把它的每一页绘制为一张 SVG 图�
 | 栅格图像 | 8 | `.png`、`.jpg`、`.tif`、`.jp2`、`.dcm`（DICOM）、Netpbm |
 | Windows 图元文件 | 1 | `.emf` |
 
+有三篇指南深入介绍最常用的几组格式：[PDF 与 Office 文档](office.md)、[图表](diagrams.md)以及 [CAD、PCB 与 3D](cad.md)。
+
 运行 `docsvg formats` 可列出全部格式，运行 `docsvg formats pdf --details` 可查看某一种格式的说明。[格式列表](https://ryusui-hiro.github.io/document-svg/formats.html)包含同样的信息，并且可以搜索。
 
 每种格式都有一个评级，说明结果与原文件有多接近：
