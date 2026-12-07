@@ -12965,22 +12965,28 @@ fn synthesized_annotation_appearance(
                         ));
                     }
                     _ => {
+                        // poppler's zigzag: from a sixth of the line height
+                        // down to the bottom edge and back, two units per
+                        // step, until it reaches the end of the line.
                         let length =
                             (bottom_right.0 - bottom_left.0).hypot(bottom_right.1 - bottom_left.1);
-                        let step = (height / 12.0).clamp(1.0, 2.0);
-                        let steps = ((length / step).ceil() as usize).clamp(1, 10_000);
+                        let (dx, dy) = if length > f64::EPSILON {
+                            (
+                                (bottom_right.0 - bottom_left.0) / length,
+                                (bottom_right.1 - bottom_left.1) / length,
+                            )
+                        } else {
+                            (uy, -ux)
+                        };
+                        let step = 2.0_f64.max(length / 10_000.0);
+                        let steps = ((length / step).ceil() as usize).max(1);
+                        let amplitude = height / 6.0;
                         let mut points = Vec::with_capacity(steps * 2 + 2);
                         for index in 0..=steps {
-                            let t = (index as f64 / steps as f64).min(1.0);
-                            let base = (
-                                bottom_left.0 + (bottom_right.0 - bottom_left.0) * t,
-                                bottom_left.1 + (bottom_right.1 - bottom_left.1) * t,
-                            );
-                            let offset = if index % 2 == 0 {
-                                thickness
-                            } else {
-                                thickness + (height / 12.0).clamp(1.0, 2.5)
-                            };
+                            let distance = index as f64 * step;
+                            let base =
+                                (bottom_left.0 + dx * distance, bottom_left.1 + dy * distance);
+                            let offset = if index % 2 == 0 { amplitude } else { 0.0 };
                             let point = along(base, offset);
                             points.extend([point.0, point.1]);
                         }

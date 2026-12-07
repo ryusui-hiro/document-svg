@@ -1784,6 +1784,46 @@ fn draws_the_box_of_free_text_annotations_without_an_appearance() {
     assert!(boxes[0].contains("stroke-width=\"1\""), "{svg}");
 }
 
+/// poppler draws the zigzag of a Squiggly annotation without an appearance
+/// from a sixth of the line height down to the bottom edge of the quad, two
+/// units per step. docsvg drew it 2.5 units tall, one unit above the edge.
+#[test]
+fn draws_squiggly_underlines_as_tall_as_poppler_draws_them() {
+    let svg = convert(&annotation_page(
+        &["/Subtype /Squiggly /Rect [50 180 350 220] /QuadPoints [50 220 350 220 50 180 350 180] /C [1 0 0]"],
+        "",
+    ))
+    .svg;
+    let path = svg
+        .split("<path ")
+        .skip(1)
+        .find(|element| element.contains("stroke=\"#FF0000\""))
+        .unwrap_or_else(|| panic!("{svg}"));
+    let d = path
+        .split(" d=\"")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap();
+    let numbers = d
+        .split(|c: char| c == ' ' || c.is_ascii_alphabetic())
+        .filter_map(|token| token.parse::<f64>().ok())
+        .collect::<Vec<_>>();
+    let (xs, ys): (Vec<f64>, Vec<f64>) = numbers.chunks(2).map(|pair| (pair[0], pair[1])).unzip();
+    assert_eq!(xs.len(), 151, "{d}");
+    assert!(
+        (xs[0] - 50.0).abs() < 1e-6 && (xs[1] - 52.0).abs() < 1e-6,
+        "{d}"
+    );
+    assert!((xs[150] - 350.0).abs() < 1e-6, "{d}");
+    let (low, high) = ys.iter().fold((f64::MAX, f64::MIN), |(low, high), &y| {
+        (low.min(y), high.max(y))
+    });
+    assert!((high - low - 40.0 / 6.0).abs() < 1e-3, "{d}");
+    assert!(path.contains("stroke-width=\"1\""), "{svg}");
+}
+
 /// A subpath that never leaves its point is stroked only with round caps
 /// (ISO 32000-1, 8.5.3.2); with square caps PDF draws nothing, as poppler
 /// does, where SVG draws a square. docsvg passed such subpaths through.
