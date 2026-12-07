@@ -11263,6 +11263,43 @@ fn draws_the_drawio_basic_smiley_and_isometric_cube_as_draw_io_does() {
     }
 }
 
+/// draw.io's older `cylinder` caps itself a fifth of its height deep with
+/// curves rather than arcs, a data store stacks three lids, a `plus` is a box
+/// with a cross in it and a waypoint is a dot in its stroke colour. Each path
+/// here is the one draw.io exports.
+#[test]
+fn draws_drawio_cylinders_data_stores_plus_boxes_and_waypoints() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("core.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Core"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="can" style="shape=cylinder;html=1;" vertex="1" parent="1"><mxGeometry x="660" y="160" width="120" height="80" as="geometry"/></mxCell>
+<mxCell id="store" style="shape=datastore;html=1;" vertex="1" parent="1"><mxGeometry x="1540" y="160" width="120" height="80" as="geometry"/></mxCell>
+<mxCell id="sized" style="shape=cylinder3;size=15;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="160" width="120" height="80" as="geometry"/></mxCell>
+<mxCell id="add" style="shape=plus;strokeWidth=2;html=1;" vertex="1" parent="1"><mxGeometry x="600" y="0" width="40" height="40" as="geometry"/></mxCell>
+<mxCell id="via" style="shape=waypoint;size=10;strokeColor=#ff0000;fillColor=#00ff00;" vertex="1" parent="1"><mxGeometry x="200" y="0" width="40" height="40" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    for part in [
+        r#"id="drawio-can" d="M 660 176 C 660 154.667 780 154.667 780 176 L 780 224 C 780 245.333 660 245.333 660 224 Z""#,
+        r#"id="drawio-can-detail-0" d="M 660 176 C 660 192 780 192 780 176""#,
+        r#"id="drawio-store-detail-0" d="M 1540 170 C 1540 180 1660 180 1660 170 M 1540 175 C 1540 185 1660 185 1660 175 M 1540 180 C 1540 190 1660 190 1660 180""#,
+        // `cylinder3` keeps its `size` and elliptical caps.
+        r#"id="drawio-sized" d="M 0 175 A 60 15 0 0 1 120 175"#,
+        r#"id="drawio-add-detail-0" d="M 620 9 L 620 31 M 609 20 L 631 20""#,
+        r##"id="drawio-via-dot" d="M 215 20 A 5 5 0 1 0 225 20 A 5 5 0 1 0 215 20 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#FF0000""##,
+    ] {
+        assert!(svg.contains(part), "{part}\n{svg}");
+    }
+}
+
 /// The older arrows library is a set of stencils, drawn as draw.io draws them:
 /// a chevron is notched at its tail, and a striped arrow's two stripes are
 /// painted after its body. The paths are draw.io's own at 200 × 60.

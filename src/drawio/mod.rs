@@ -1870,6 +1870,29 @@ fn draw_vertex(
             meta: meta.clone(),
         });
     }
+    // A waypoint is a dot in its stroke colour, `size` across and growing with
+    // the stroke width, however large its box.
+    if name == "waypoint" && matches!(look.stroke.paint, Paint::Solid { .. }) {
+        let radius = style.number("size", 6.0).max(0.0) / 2.0
+            + style.number("strokewidth", 1.0).max(0.0)
+            - 1.0;
+        let (cx, cy) = drawing.center();
+        nodes.push(Node::Path {
+            id: format!("drawio-{}-dot", cell.id),
+            d: ellipse_path(Rect {
+                x: cx - radius,
+                y: cy - radius,
+                width: 2.0 * radius,
+                height: 2.0 * radius,
+            }),
+            fill_rule: "nonzero".into(),
+            fill: look.stroke.paint.clone(),
+            stroke: Stroke::default(),
+            transform,
+            clip_id: None,
+            meta: meta.clone(),
+        });
+    }
     if name == "patternFillRect" {
         let width = style.number("fillstrokewidth", 1.0).max(0.0);
         let color = style

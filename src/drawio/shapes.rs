@@ -171,6 +171,10 @@ pub(super) fn canonical_shape(name: &str) -> Option<&'static str> {
         "trapezoid" | "manual_operation" => "trapezoid",
         "step" | "sequential_data" => "step",
         "process" | "predefined_process" | "subprocess" => "process",
+        // draw.io's own `cylinder` is its older shape, whose caps are a fifth
+        // of its height; `cylinder3` and the rest take `size`.
+        "cylinder" if !library_shape => "mxCylinder",
+        "datastore" if !library_shape => "dataStore",
         "cylinder" | "cylinder2" | "cylinder3" | "datastore" | "database" | "direct_data"
         | "stored_data" => "cylinder",
         "cloud" | "cloud_1" | "cloud_2" => "cloud",
@@ -371,7 +375,9 @@ pub(super) fn canonical_shape(name: &str) -> Option<&'static str> {
         "mxgraph.rackgeneral.container" | "mxgraph.rack.general.1u_rack_unit" => "rackContainer",
         "mxgraph.rackgeneral.horcableduct" => "rackCableDuct",
         "mxgraph.rackgeneral.shelf" => "rackShelf",
-        "plus" => "cross",
+        // draw.io's `plus` is a box with a cross drawn inside it. The basic
+        // library has no shape by that name, so there it is a rectangle.
+        "plus" if !library_shape => "plus",
         "folder" | "umlpackage" | "mxgraph.sysml.package" | "package" => "folder",
         "endstate" => "endState",
         "partialrectangle" => "partialRectangle",
@@ -494,6 +500,77 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
                 n(y + dy)
             );
             Paths::with(outline, vec![lid])
+        }
+        // mxCylinder: caps `min(40, round(h / 5))` deep, curved by control
+        // points a third of that beyond the box, and a lid curve below the top.
+        // A data store is the same with two more lids, half a cap apart, and a
+        // cap of an eighth of the height plus the stroke beyond one.
+        // The cross stops short of the border by a fifth of the shorter side,
+        // and one more unit.
+        "plus" => {
+            let border = (width / 5.0).min(height / 5.0) + 1.0;
+            Paths::with(
+                rectangle_path(rect),
+                vec![format!(
+                    "M {} {} L {} {} M {} {} L {} {}",
+                    n(cx),
+                    n(y + border),
+                    n(cx),
+                    n(bottom - border),
+                    n(x + border),
+                    n(cy),
+                    n(right - border),
+                    n(cy)
+                )],
+            )
+        }
+        "mxCylinder" | "dataStore" => {
+            let dy = if name == "dataStore" {
+                (height / 2.0)
+                    .min((height / 8.0 + 0.5).floor() + style.number("strokewidth", 1.0) - 1.0)
+            } else {
+                40.0f64.min((height / 5.0 + 0.5).floor())
+            };
+            let lid = |top: f64| {
+                format!(
+                    "M {} {} C {} {} {} {} {} {}",
+                    n(x),
+                    n(top + dy),
+                    n(x),
+                    n(top + 2.0 * dy),
+                    n(right),
+                    n(top + 2.0 * dy),
+                    n(right),
+                    n(top + dy)
+                )
+            };
+            let lids = if name == "dataStore" {
+                vec![format!("{} {} {}", lid(y), lid(y + dy / 2.0), lid(y + dy))]
+            } else {
+                vec![lid(y)]
+            };
+            Paths::with(
+                format!(
+                    "M {} {} C {} {} {} {} {} {} L {} {} C {} {} {} {} {} {} Z",
+                    n(x),
+                    n(y + dy),
+                    n(x),
+                    n(y - dy / 3.0),
+                    n(right),
+                    n(y - dy / 3.0),
+                    n(right),
+                    n(y + dy),
+                    n(right),
+                    n(bottom - dy),
+                    n(right),
+                    n(bottom + dy / 3.0),
+                    n(x),
+                    n(bottom + dy / 3.0),
+                    n(x),
+                    n(bottom - dy)
+                ),
+                lids,
+            )
         }
         "cloud" => Paths::new(format!(
             "M {} {} C {} {} {} {} {} {} C {} {} {} {} {} {} C {} {} {} {} {} {} C {} {} {} {} {} {} C {} {} {} {} {} {} C {} {} {} {} {} {} Z",
