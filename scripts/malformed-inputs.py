@@ -18,6 +18,8 @@ and kills it past the cap.
 from __future__ import annotations
 
 import argparse
+import base64
+import gzip
 import io
 import json
 import os
@@ -812,6 +814,337 @@ xyz yaml yml excalidraw kicad_pcb kicad_sch asc ifc
 """.split()
 
 
+
+# --- round 4: diagrams, Visio, SVG input and archive paths ----------------------
+
+
+def drawio_compressed(xml: bytes, url_encode: bool = True) -> str:
+    """draw.io's compressed diagram body: raw deflate, then base64, of the URL-encoded XML."""
+    import urllib.parse
+    data = urllib.parse.quote(xml.decode("utf-8", "replace"), safe="").encode() if url_encode else xml
+    packer = zlib.compressobj(9, zlib.DEFLATED, -15)
+    return base64.b64encode(packer.compress(data) + packer.flush()).decode()
+
+
+def raw_deflate_of_zeros(size: int) -> bytes:
+    packer = zlib.compressobj(9, zlib.DEFLATED, -15)
+    chunk = b"\x00" * (1 << 20)
+    out = []
+    for _ in range(size >> 20):
+        out.append(packer.compress(chunk))
+    out.append(packer.flush())
+    return b"".join(out)
+
+
+MX_HEAD = '<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>'
+MX_TAIL = "</root></mxGraphModel>"
+
+
+def mxfile(*diagrams: str) -> str:
+    return "<mxfile>" + "".join(f'<diagram id="d{i}" name="p{i}">{body}</diagram>' for i, body in enumerate(diagrams)) + "</mxfile>"
+
+
+def vsdx(page: str, masters: str | None = None, extra: list[tuple[str, str | bytes]] | None = None) -> bytes:
+    rel = "http://schemas.microsoft.com/visio/2010/relationships"
+    entries: list[tuple[str, str | bytes]] = [
+        ("[Content_Types].xml", CONTENT_TYPES),
+        ("_rels/.rels", f'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{rel}/document" Target="visio/document.xml"/></Relationships>'),
+        ("visio/document.xml", '<VisioDocument xmlns="http://schemas.microsoft.com/office/visio/2012/main"/>'),
+        ("visio/_rels/document.xml.rels", '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+         f'<Relationship Id="rIdP" Type="{rel}/pages" Target="pages/pages.xml"/>'
+         + (f'<Relationship Id="rIdM" Type="{rel}/masters" Target="masters/masters.xml"/>' if masters else "") + "</Relationships>"),
+        ("visio/pages/pages.xml", '<Pages xmlns="http://schemas.microsoft.com/office/visio/2012/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+         '<Page ID="0" NameU="P"><PageSheet><Cell N="PageWidth" V="8"/><Cell N="PageHeight" V="6"/></PageSheet><Rel r:id="rId1"/></Page></Pages>'),
+        ("visio/pages/_rels/pages.xml.rels", f'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{rel}/page" Target="page1.xml"/></Relationships>'),
+        ("visio/pages/page1.xml", f'<PageContents xmlns="http://schemas.microsoft.com/office/visio/2012/main">{page}</PageContents>'),
+    ]
+    if masters:
+        entries += [
+            ("visio/masters/masters.xml", '<Masters xmlns="http://schemas.microsoft.com/office/visio/2012/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+             '<Master ID="1" NameU="M"><Rel r:id="rId1"/></Master><Master ID="2" NameU="N"><Rel r:id="rId2"/></Master></Masters>'),
+            ("visio/masters/_rels/masters.xml.rels", '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+             f'<Relationship Id="rId1" Type="{rel}/master" Target="master1.xml"/><Relationship Id="rId2" Type="{rel}/master" Target="master1.xml"/></Relationships>'),
+            ("visio/masters/master1.xml", f'<MasterContents xmlns="http://schemas.microsoft.com/office/visio/2012/main">{masters}</MasterContents>'),
+        ]
+    return zip_bytes(entries + (extra or []))
+
+
+def vshape(i: int, inner: str = "", master: str = "", x: str = "1", y: str = "1", w: str = "1", h: str = "1") -> str:
+    attrs = f' Master="{master}"' if master else ""
+    return (f'<Shape ID="{i}" Type="Shape"{attrs}><Cell N="PinX" V="{x}"/><Cell N="PinY" V="{y}"/><Cell N="Width" V="{w}"/>'
+            f'<Cell N="Height" V="{h}"/><Cell N="LocPinX" V="0.5"/><Cell N="LocPinY" V="0.5"/>{inner}</Shape>')
+
+
+def patch_zip_entry(data: bytearray, name: str, method: int, flags: int) -> None:
+    """Set the compression method and flags of one entry, in both its headers."""
+    offset = 0
+    while (offset := data.find(b"PK\x01\x02", offset)) != -1:
+        name_length = struct.unpack_from("<H", data, offset + 28)[0]
+        if data[offset + 46: offset + 46 + name_length] == name.encode():
+            struct.pack_into("<HH", data, offset + 8, flags, method)
+            local = struct.unpack_from("<I", data, offset + 42)[0]
+            struct.pack_into("<HH", data, local + 6, flags, method)
+        offset += 4
+
+
+def round4(out: Path) -> None:
+    # --- draw.io compressed bodies --------------------------------------------
+    cell = '<mxCell id="2" value="x" vertex="1" parent="1"><mxGeometry x="0" y="0" width="80" height="40" as="geometry"/></mxCell>'
+    write(out, "r4/drawio/ok-compressed.drawio", mxfile(drawio_compressed((MX_HEAD + cell + MX_TAIL).encode())))
+    write(out, "r4/drawio/inflate-bomb-1g.drawio", mxfile(base64.b64encode(raw_deflate_of_zeros(1 << 30)).decode()))
+    write(out, "r4/drawio/inflate-bomb-64m-text.drawio", mxfile(drawio_compressed(b"%41" * ((64 << 20) // 3), url_encode=False)))
+    write(out, "r4/drawio/truncated-deflate.drawio", mxfile(drawio_compressed((MX_HEAD + cell * 50 + MX_TAIL).encode())[:-40]))
+    write(out, "r4/drawio/zlib-not-raw.drawio", mxfile(base64.b64encode(zlib.compress(b"<mxGraphModel/>")).decode()))
+    write(out, "r4/drawio/bad-percent.drawio", mxfile(drawio_compressed(b"%zz%4%e3%81%%", url_encode=False)))
+    write(out, "r4/drawio/percent-invalid-utf8.drawio", mxfile(drawio_compressed(b"%ff%fe%c3%28" * 1000, url_encode=False)))
+    write(out, "r4/drawio/inflated-not-utf8.drawio", mxfile(base64.b64encode(zlib.compress(b"\xff\xfe\x00" * 1000)[2:-4]).decode()))
+    write(out, "r4/drawio/base64-whitespace-garbage.drawio", mxfile("A" * 3 + "\n\t =" * 1000 + "====="))
+    write(out, "r4/drawio/base64-huge.drawio", mxfile("QUFB" * (8 << 20)))
+    write(out, "r4/drawio/compressed-nested-compressed.drawio",
+          mxfile(drawio_compressed(mxfile(drawio_compressed((MX_HEAD + cell + MX_TAIL).encode())).encode())))
+    write(out, "r4/drawio/compressed-entities.drawio",
+          mxfile(drawio_compressed((BILLION_LAUGHS_DTD + MX_HEAD + '<mxCell id="2" value="&lol9;" vertex="1" parent="1"/>' + MX_TAIL).encode())))
+    write(out, "r4/drawio/compressed-xxe.drawio",
+          mxfile(drawio_compressed((XXE_DTD + MX_HEAD + '<mxCell id="2" value="&xxe;" vertex="1" parent="1"/>' + MX_TAIL).encode())))
+    write(out, "r4/drawio/compressed-deep.drawio",
+          mxfile(drawio_compressed((MX_HEAD + "<a>" * 100_000 + "</a>" * 100_000 + MX_TAIL).encode(), url_encode=False)))
+    write(out, "r4/drawio/many-compressed-pages.drawio",
+          mxfile(*[drawio_compressed((MX_HEAD + cell + MX_TAIL).encode())] * 3000))
+    # Parent chains and groups.
+    chain = "".join(f'<mxCell id="c{i}" vertex="1" parent="{"1" if i == 0 else f"c{i - 1}"}"><mxGeometry x="1" y="1" width="2" height="2" as="geometry"/></mxCell>'
+                    for i in range(100_000))
+    write(out, "r4/drawio/parent-chain-100k.drawio", mxfile(MX_HEAD + chain + MX_TAIL))
+    cycle = "".join(f'<mxCell id="k{i}" vertex="1" parent="k{(i + 1) % 1000}"><mxGeometry width="2" height="2" as="geometry"/></mxCell>' for i in range(1000))
+    write(out, "r4/drawio/parent-cycle-1000.drawio", mxfile(MX_HEAD + cycle + MX_TAIL))
+    edges = "".join(f'<mxCell id="e{i}" edge="1" parent="1" source="e{(i + 1) % 1000}" target="e{i}"><mxGeometry relative="1" as="geometry"/></mxCell>' for i in range(1000))
+    write(out, "r4/drawio/edges-to-edges-cycle.drawio", mxfile(MX_HEAD + edges + MX_TAIL))
+    points = "".join(f'<mxPoint x="{i}" y="{i % 7}"/>' for i in range(500_000))
+    write(out, "r4/drawio/edge-500k-points.drawio", mxfile(MX_HEAD + f'<mxCell id="e" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><Array as="points">{points}</Array></mxGeometry></mxCell>' + MX_TAIL))
+    write(out, "r4/drawio/style-10mb.drawio", mxfile(MX_HEAD + f'<mxCell id="2" style="{"a=b;" * 2_500_000}" vertex="1" parent="1"><mxGeometry width="9" height="9" as="geometry"/></mxCell>' + MX_TAIL))
+    write(out, "r4/drawio/label-html-deep.drawio", mxfile(MX_HEAD + '<mxCell id="2" value="' + "&lt;div&gt;" * 100_000 + "x" + "&lt;/div&gt;" * 100_000
+                                                         + '" style="html=1;" vertex="1" parent="1"><mxGeometry width="90" height="90" as="geometry"/></mxCell>' + MX_TAIL))
+    write(out, "r4/drawio/stencil-compressed-bomb.drawio", mxfile(MX_HEAD + '<mxCell id="2" style="shape=stencil(' + base64.b64encode(raw_deflate_of_zeros(256 << 20)).decode()
+                                                                 + ');" vertex="1" parent="1"><mxGeometry width="9" height="9" as="geometry"/></mxCell>' + MX_TAIL))
+    write(out, "r4/drawio/image-data-uri-bogus.drawio", mxfile(MX_HEAD + '<mxCell id="2" style="shape=image;image=data:image/png,' + "%" * 100_000
+                                                              + ';" vertex="1" parent="1"><mxGeometry width="9" height="9" as="geometry"/></mxCell>' + MX_TAIL))
+    write(out, "r4/drawio/image-local-file.drawio", mxfile(MX_HEAD + '<mxCell id="2" style="shape=image;image=file:///etc/passwd;" vertex="1" parent="1"><mxGeometry width="9" height="9" as="geometry"/></mxCell>'
+                                                          + '<mxCell id="3" style="shape=image;image=../../../../etc/passwd;" vertex="1" parent="1"><mxGeometry width="9" height="9" as="geometry"/></mxCell>' + MX_TAIL))
+    write(out, "r4/drawio/geometry-extremes.drawio", mxfile(MX_HEAD + "".join(
+        f'<mxCell id="g{i}" vertex="1" parent="1" style="rotation={v};strokeWidth={v};fontSize={v};arcSize={v};"><mxGeometry x="{v}" y="{v}" width="{v}" height="{v}" as="geometry"/></mxCell>'
+        for i, v in enumerate(["1e308", "-1e308", "NaN", "inf", "-0", "1e-320", "99999999999999999999999", ""])) + MX_TAIL))
+    write(out, "r4/drawio/embedded.drawio.svg",
+          '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" content="'
+          + mxfile(base64.b64encode(raw_deflate_of_zeros(1 << 30)).decode()).replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;") + '"/>')
+
+    # --- Visio -----------------------------------------------------------------
+    deep_shapes = '<Shapes>' + "".join(f'<Shape ID="{i}" Type="Group"><Shapes>' for i in range(2, 202)) + vshape(999) + "</Shapes></Shape>" * 200 + "</Shapes>"
+    write(out, "r4/visio/groups-200-deep.vsdx", vsdx(deep_shapes))
+    write(out, "r4/visio/shapes-300k.vsdx", vsdx("<Shapes>" + "".join(vshape(i + 2) for i in range(300_000)) + "</Shapes>"))
+    rows = "".join(f'<Row T="LineTo"><Cell N="X" V="{i % 97}"/><Cell N="Y" V="{i % 89}"/></Row>' for i in range(500_000))
+    write(out, "r4/visio/geometry-500k-rows.vsdx", vsdx("<Shapes>" + vshape(2, f'<Section N="Geometry"><Row T="MoveTo"><Cell N="X" V="0"/><Cell N="Y" V="0"/></Row>{rows}</Section>') + "</Shapes>"))
+    nurbs = '<Row T="NURBSTo"><Cell N="X" V="1"/><Cell N="Y" V="1"/><Cell N="A" V="1"/><Cell N="B" V="1"/><Cell N="C" V="1"/><Cell N="D" V="1"/><Cell N="E" V="NURBS(1000000, 3, 0, 0, ' + ", ".join("0.5, 0.5, 0, 1" for _ in range(20_000)) + ')"/></Row>'
+    write(out, "r4/visio/nurbs-huge.vsdx", vsdx("<Shapes>" + vshape(2, f'<Section N="Geometry"><Row T="MoveTo"><Cell N="X" V="0"/><Cell N="Y" V="0"/></Row>{nurbs}</Section>') + "</Shapes>"))
+    poly = '<Row T="PolylineTo"><Cell N="X" V="1"/><Cell N="Y" V="1"/><Cell N="A" V="POLYLINE(0, 0, ' + ", ".join(f"{i % 9}, {i % 7}" for i in range(500_000)) + ')"/></Row>'
+    write(out, "r4/visio/polyline-500k.vsdx", vsdx("<Shapes>" + vshape(2, f'<Section N="Geometry"><Row T="MoveTo"><Cell N="X" V="0"/><Cell N="Y" V="0"/></Row>{poly}</Section>') + "</Shapes>"))
+    write(out, "r4/visio/extreme-cells.vsdx", vsdx("<Shapes>" + "".join(vshape(i + 2, x=v, y=v, w=v, h=v) for i, v in enumerate(["1e308", "-1e308", "NaN", "INF", "1e-320", "", "=1/0", "THEGUARD(1)"])) + "</Shapes>"))
+    write(out, "r4/visio/master-self-reference.vsdx", vsdx("<Shapes>" + vshape(2, master="1") + vshape(3, master="999") + "</Shapes>",
+                                                        masters="<Shapes>" + vshape(1, master="1") + vshape(5, master="2") + "</Shapes>"))
+    write(out, "r4/visio/master-fan-out.vsdx", vsdx("<Shapes>" + "".join(vshape(i + 2, master="1") for i in range(50_000)) + "</Shapes>",
+                                                 masters="<Shapes>" + "".join(vshape(i + 100, f'<Section N="Geometry"><Row T="MoveTo"><Cell N="X" V="0"/><Cell N="Y" V="0"/></Row><Row T="LineTo"><Cell N="X" V="1"/><Cell N="Y" V="1"/></Row></Section>') for i in range(200)) + "</Shapes>"))
+    write(out, "r4/visio/text-10mb.vsdx", vsdx("<Shapes>" + vshape(2, "<Text>" + "word " * 2_000_000 + "</Text>") + "</Shapes>"))
+    write(out, "r4/visio/text-fields-deep.vsdx", vsdx("<Shapes>" + vshape(2, "<Text>" + "<fld IX='0'>" * 200 + "x" + "</fld>" * 200 + "</Text>") + "</Shapes>"))
+    write(out, "r4/visio/connects-cycle.vsdx", vsdx("<Shapes>" + vshape(2) + vshape(3) + "</Shapes><Connects>" + "".join(
+        f'<Connect FromSheet="{2 + i % 2}" ToSheet="{3 - i % 2}" FromCell="BeginX" ToCell="PinX"/>' for i in range(100_000)) + "</Connects>"))
+    write(out, "r4/visio/rels-escape.vsdx", vsdx("<Shapes/>", extra=[("visio/pages/_rels/pages.xml.rels",
+          '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="x" Target="../../../../../../etc/passwd"/></Relationships>')]))
+    write(out, "r4/visio/image-foreign-bomb.vsdx", vsdx("<Shapes>" + vshape(2, '<ForeignData ForeignType="Bitmap"><Rel r:id="rIdImg" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/></ForeignData>') + "</Shapes>",
+          extra=[("visio/pages/_rels/page1.xml.rels", '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdImg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/a.png"/></Relationships>'),
+                 ("visio/media/a.png", png(2_000_000_000, 2_000_000_000))]))
+    vdx_head = '<?xml version="1.0"?><VisioDocument xmlns="http://schemas.microsoft.com/visio/2003/core"><Pages><Page ID="0"><PageSheet><PageProps><PageWidth>8</PageWidth><PageHeight>6</PageHeight></PageProps></PageSheet>'
+    vdx_tail = "</Page></Pages></VisioDocument>"
+    vdx_shape = lambda i, inner="": f'<Shape ID="{i}"><XForm><PinX>1</PinX><PinY>1</PinY><Width>1</Width><Height>1</Height></XForm>{inner}</Shape>'
+    write(out, "r4/visio/vdx-deep-groups.vdx", vdx_head + "<Shapes>" + "".join(f'<Shape ID="{i}" Type="Group"><Shapes>' for i in range(2, 5002)) + vdx_shape(9) + "</Shapes></Shape>" * 5000 + "</Shapes>" + vdx_tail)
+    write(out, "r4/visio/vdx-200k-shapes.vdx", vdx_head + "<Shapes>" + "".join(vdx_shape(i) for i in range(200_000)) + "</Shapes>" + vdx_tail)
+    write(out, "r4/visio/vdx-geom-rows.vdx", vdx_head + "<Shapes>" + vdx_shape(2, "<Geom><MoveTo IX='1'><X>0</X><Y>0</Y></MoveTo>" + "".join(f"<LineTo IX='{i}'><X>{i % 5}</X><Y>NaN</Y></LineTo>" for i in range(500_000)) + "</Geom>") + "</Shapes>" + vdx_tail)
+    write(out, "r4/visio/vdx-bindata-bomb.vdx", vdx_head + "<Shapes>" + vdx_shape(2, '<ForeignData ForeignType="Bitmap" CompressionType="PNG"><Rel/></ForeignData>') + "</Shapes>" + vdx_tail.replace("</VisioDocument>", '<Windows/><DocumentSettings/></VisioDocument>')
+          .replace("</Pages>", "</Pages><BinData>" + base64.b64encode(png(2_000_000_000, 2_000_000_000)).decode() * 2 + "</BinData>"))
+    write(out, "r4/visio/vdx-entities.vdx", BILLION_LAUGHS_DTD + vdx_head + "<Shapes>" + vdx_shape(2, "<Text>&lol9;</Text>") + "</Shapes>" + vdx_tail)
+
+    # --- BPMN --------------------------------------------------------------------
+    bpmn_ns = 'xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI"'
+    nested = "".join(f'<subProcess id="s{i}">' for i in range(5000)) + '<task id="t"/>' + "</subProcess>" * 5000
+    write(out, "r4/bpmn/subprocess-5000-deep.bpmn", f'<definitions {bpmn_ns}><process id="p">{nested}</process></definitions>')
+    tasks = "".join(f'<task id="t{i}" name="task {i}"/>' for i in range(100_000))
+    flows = "".join(f'<sequenceFlow id="f{i}" sourceRef="t{i}" targetRef="t{(i + 1) % 100_000}"/>' for i in range(100_000))
+    write(out, "r4/bpmn/100k-tasks-cycle-no-di.bpmn", f'<definitions {bpmn_ns}><process id="p">{tasks}{flows}</process></definitions>')
+    shapes = "".join(f'<bpmndi:BPMNShape id="sh{i}" bpmnElement="t{i}"><dc:Bounds x="{i * 120}" y="0" width="100" height="80"/></bpmndi:BPMNShape>' for i in range(100_000))
+    write(out, "r4/bpmn/100k-tasks-di.bpmn", f'<definitions {bpmn_ns}><process id="p">{tasks}</process><bpmndi:BPMNDiagram><bpmndi:BPMNPlane bpmnElement="p">{shapes}</bpmndi:BPMNPlane></bpmndi:BPMNDiagram></definitions>')
+    write(out, "r4/bpmn/dangling-refs.bpmn", f'<definitions {bpmn_ns}><process id="p"><sequenceFlow id="f" sourceRef="nope" targetRef="f"/><boundaryEvent id="b" attachedToRef="b"/>'
+          '<task id="t" default="missing"/><callActivity id="c" calledElement="p"/></process><collaboration><participant id="x" processRef="x"/><messageFlow id="m" sourceRef="m" targetRef="m"/></collaboration></definitions>')
+    write(out, "r4/bpmn/label-1mb.bpmn", f'<definitions {bpmn_ns}><process id="p"><task id="t" name="{"word " * 200_000}"/></process></definitions>')
+    write(out, "r4/bpmn/duplicate-ids.bpmn", f'<definitions {bpmn_ns}><process id="p">' + '<task id="t"/>' * 50_000 + '<sequenceFlow id="t" sourceRef="t" targetRef="t"/></process></definitions>')
+    write(out, "r4/bpmn/laneset-deep.bpmn", f'<definitions {bpmn_ns}><process id="p">' + "<laneSet><lane id='l'><childLaneSet>" * 3000 + "</childLaneSet></lane></laneSet>" * 3000 + "</process></definitions>")
+
+    # --- Graphviz ------------------------------------------------------------------
+    write(out, "r4/dot/html-label-deep.gv", "digraph G { a [label=<" + "<table><tr><td>" * 20_000 + "x" + "</td></tr></table>" * 20_000 + ">]; }")
+    write(out, "r4/dot/html-label-unterminated.gv", "digraph G { a [label=<<b>" + "<" * 100_000 + "]; }")
+    write(out, "r4/dot/record-deep.gv", 'digraph G { a [shape=record label="' + "{a|" * 20_000 + "x" + "}" * 20_000 + '"]; }')
+    write(out, "r4/dot/edge-chain-100k.gv", "digraph G { " + " -> ".join(f"n{i}" for i in range(100_000)) + "; }")
+    write(out, "r4/dot/escapes.gv", 'digraph G { a [label="' + "\\" * 100_001 + '"]; b [label="\\N\\G\\E\\T\\H\\L\\l\\r\\n"]; "\\"" -> "\\\\"; }')
+    write(out, "r4/dot/nul-and-control.gv", "digraph G { a\x00b -> c\x01; d [label=\"\x00\"]; }")
+    write(out, "r4/dot/ports-and-compass.gv", "digraph G { a:p1:ne -> b:::; c:\"\":\"\" -> d:n:s:e:w; " + "x:" * 50_000 + "y; }")
+    write(out, "r4/dot/strict-multi-and-undirected-mix.gv", "strict digraph { a -- b; a -> b; a -> a; subgraph { a } -> subgraph { b }; edge [dir=both arrowhead=" + "dot" * 50_000 + "] }")
+    write(out, "r4/dot/huge-numeric-attrs.gv", 'digraph G { graph [rankdir=LR ratio="1e308" margin="NaN,inf" pad="-1e308" splines=ortho]; node [shape=polygon sides=2147483647 peripheries=1000000 skew=1e308 distortion=NaN]; a; b; a -> b [arrowsize=1e308 labelangle=NaN]; }')
+    write(out, "r4/dot/many-clusters-flat.gv", "digraph G {" + "".join(f"subgraph cluster_{i} {{ n{i}; }}" for i in range(50_000)) + "}")
+    write(out, "r4/dot/comment-unterminated.gv", "digraph G { a /* " + "x" * 1_000_000)
+    write(out, "r4/dot/utf16.gv", "\ufeffdigraph G { a -> b }".encode("utf-16-le"))
+
+    # --- Mermaid ------------------------------------------------------------------
+    write(out, "r4/mmd/sequence-100k.mmd", "sequenceDiagram\n" + "".join(f"A{i % 50}->>A{(i + 1) % 50}: m{i}\n" for i in range(100_000)))
+    write(out, "r4/mmd/sequence-deep-blocks.mmd", "sequenceDiagram\n" + "loop l\n" * 20_000 + "A->>B: x\n" + "end\n" * 20_000)
+    write(out, "r4/mmd/sequence-unbalanced.mmd", "sequenceDiagram\n" + "end\n" * 1000 + "alt a\nopt b\npar c\nA->>B: x\n")
+    write(out, "r4/mmd/class-cycle.mmd", "classDiagram\n" + "".join(f"C{i} <|-- C{(i + 1) % 5000}\n" for i in range(5000)))
+    write(out, "r4/mmd/state-deep.mmd", "stateDiagram-v2\n" + "".join(f"state S{i} {{\n" for i in range(20_000)) + "[*] --> X\n" + "}\n" * 20_000)
+    write(out, "r4/mmd/mindmap-deep-indent.mmd", "mindmap\n" + "".join(" " * i + f"n{i}\n" for i in range(5_000)))
+    write(out, "r4/mmd/pie-extremes.mmd", 'pie\n"a" : 1e308\n"b" : NaN\n"c" : -5\n"d" : 1e308\n"e" : inf\n')
+    write(out, "r4/mmd/gantt-extremes.mmd", "gantt\ndateFormat X\n" + "".join(f"section s{i}\nt{i} :t{i}, {10**18}, {10**18}\n" for i in range(1000)))
+    write(out, "r4/mmd/init-directive-huge.mmd", "%%{init: " + "{\"a\":" * 50_000 + "1" + "}" * 50_000 + "}%%\nflowchart TD\na-->b\n")
+    write(out, "r4/mmd/frontmatter-unterminated.mmd", "---\ntitle: " + "x" * 1_000_000 + "\nflowchart TD\na-->b\n")
+    write(out, "r4/mmd/label-markdown-nesting.mmd", 'flowchart TD\na["`' + "**_" * 30_000 + "x" + "_**" * 30_000 + '`"]-->b\n')
+    write(out, "r4/mmd/er-many.mmd", "erDiagram\n" + "".join(f"E{i} ||--o{{ E{(i * 7) % 3000} : r\n" for i in range(30_000)))
+    write(out, "r4/mmd/gitgraph.mmd", "gitGraph\n" + "".join(f"branch b{i}\ncommit\ncheckout main\nmerge b{i}\n" for i in range(5000)) + "checkout nope\nmerge nope\n")
+    write(out, "r4/mmd/unknown-type.mmd", "zzzDiagram\n" + "a-->b\n" * 100_000)
+    write(out, "r4/mmd/flow-edge-chain.mmd", "flowchart LR\n" + "-->".join(f"n{i}" for i in range(100_000)) + "\n")
+
+    # --- SVG input -------------------------------------------------------------------
+    svg = lambda body, head="": f'{head}<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="100" height="100">{body}</svg>'
+    write(out, "r4/svg/groups-100k.svg", svg("<g>" * 100_000 + '<rect width="1" height="1"/>' + "</g>" * 100_000))
+    write(out, "r4/svg/groups-1m.svg", svg("<g>" * 1_000_000 + "</g>" * 1_000_000))
+    write(out, "r4/svg/nested-svg-10k.svg", svg('<svg viewBox="0 0 0 0" width="0">' * 10_000 + "</svg>" * 10_000))
+    write(out, "r4/svg/tspan-100k.svg", svg("<text>" + "<tspan>" * 100_000 + "x" + "</tspan>" * 100_000 + "</text>"))
+    write(out, "r4/svg/entities.svg", svg("<text>&lol9;</text>", BILLION_LAUGHS_DTD))
+    write(out, "r4/svg/xxe.svg", svg("<text>&xxe;</text>", XXE_DTD))
+    write(out, "r4/svg/parameter-entities.svg", svg("", '<!DOCTYPE s [<!ENTITY % a "<!ENTITY b \'x\'>"> %a;]>'))
+    uses = '<defs><rect id="u0" width="1" height="1"/>' + "".join(f'<g id="u{i}"><use href="#u{i - 1}"/><use href="#u{i - 1}" x="1"/><use href="#u{i - 1}" y="1"/><use href="#u{i - 1}" x="1" y="1"/></g>' for i in range(1, 30)) + '</defs><use href="#u29"/>'
+    write(out, "r4/svg/use-exponential.svg", svg(uses))
+    write(out, "r4/svg/use-cycle.svg", svg('<g id="a"><use href="#b"/></g><g id="b"><use xlink:href="#a"/></g><use href="#a"/><use href="#self" id="self"/>'))
+    write(out, "r4/svg/gradient-href-cycle.svg", svg('<defs><linearGradient id="g1" href="#g2"/><linearGradient id="g2" xlink:href="#g1"/><pattern id="p1" href="#p2"/><pattern id="p2" href="#p1"/></defs><rect width="9" height="9" fill="url(#g1)" stroke="url(#p1)"/>'))
+    write(out, "r4/svg/clip-mask-cycle.svg", svg('<defs><clipPath id="c1" clip-path="url(#c2)"><rect width="9" height="9" clip-path="url(#c1)"/></clipPath><clipPath id="c2" clip-path="url(#c1)"/><mask id="m"><rect width="9" height="9" mask="url(#m)"/></mask></defs><rect width="9" height="9" clip-path="url(#c1)" mask="url(#m)"/>'))
+    write(out, "r4/svg/pattern-self.svg", svg('<defs><pattern id="p" width="1" height="1" patternUnits="userSpaceOnUse"><rect width="1" height="1" fill="url(#p)"/></pattern></defs><rect width="99" height="99" fill="url(#p)"/>'))
+    write(out, "r4/svg/marker-self.svg", svg('<defs><marker id="m" markerWidth="9" markerHeight="9"><path d="M0 0 L9 9" marker-start="url(#m)" marker-end="url(#m)"/></marker></defs><path d="M0 0 L50 50 L99 0" marker-mid="url(#m)"/>'))
+    write(out, "r4/svg/filter-chain.svg", svg('<defs><filter id="f">' + "".join(f'<feGaussianBlur in="r{i}" result="r{i + 1}" stdDeviation="1e308"/>' for i in range(10_000)) + '</filter></defs><rect width="9" height="9" filter="url(#f)"/>'))
+    write(out, "r4/svg/local-and-remote-refs.svg", svg('<image href="file:///etc/passwd" width="9" height="9"/><image href="../../../../etc/passwd" width="9" height="9"/><image href="http://127.0.0.1:9/x.png" width="9" height="9"/>'
+                                                     '<use href="other.svg#x"/><style>@import url(http://127.0.0.1:9/a.css); rect { fill: url(http://127.0.0.1:9/f#x) }</style><feImage href="http://127.0.0.1:9/x"/>'))
+    write(out, "r4/svg/css-huge.svg", svg("<style>" + "".join(f".c{i} rect, #i{i} > g ~ path:not(.x) {{ fill: #{i % 0xffffff:06x} }}\n" for i in range(200_000)) + '</style><rect class="c5" width="9" height="9"/>'))
+    write(out, "r4/svg/path-garbage.svg", svg('<path d="' + "M" * 1_000_000 + '"/><path d="M 0 0 A 1e308 1e308 1e308 1 1 1e308 1e308 A 0 0 0 0 0 0 0 Z"/><path d="M1e400 1e400 L NaN inf"/><polyline points="' + "1," * 1_000_001 + '"/>'))
+    write(out, "r4/svg/transforms-extreme.svg", svg('<g transform="' + "rotate(1e308) skewX(90) scale(1e308) matrix(0 0 0 0 0 0) " * 10_000 + '"><rect width="9" height="9"/></g>'))
+    write(out, "r4/svg/foreign-object-html-deep.svg", svg('<foreignObject width="99" height="99"><div xmlns="http://www.w3.org/1999/xhtml">' + "<div>" * 100_000 + "x" + "</div>" * 100_000 + "</div></foreignObject>"))
+    write(out, "r4/svg/svgz-bomb.svgz", gzip.compress(b"<svg xmlns='http://www.w3.org/2000/svg'>" + b" " * (1 << 30) + b"</svg>", 9))
+    write(out, "r4/svg/utf16-and-bom.svg", "\ufeff".encode("utf-16-be") + svg('<text>é</text>').encode("utf-16-be"))
+    write(out, "r4/svg/encoding-lie.svg", b'<?xml version="1.0" encoding="UTF-16"?>' + svg("<text>\xc3\xa9</text>").encode())
+
+    # --- archives with odd paths -------------------------------------------------------
+    odd_names = [
+        "/etc/passwd", "../../../../tmp/x", "..\\..\\x.xml", "C:\\Windows\\x.xml", "word\\document.xml", "./word/document.xml",
+        "word//document.xml", "word/./document.xml", "word/../word/document.xml", "a" * 65_000, "x\x00.xml", "\u202etxt.xml",
+        "Word/Document.xml", "word/document.xml/", "e\u0301.xml", "\u00e9.xml", "con.xml", "nul", "",
+    ]
+    for ext in ("docx", "xlsx", "pptx", "vsdx", "epub", "cbz", "kmz", "3mf", "xmind", "idml", "hwpx", "aasx", "bcfzip", "omex", "ifczip", "xlsb", "fb2.zip", "zip"):
+        entries: list[tuple[str, str | bytes]] = [(name, b"<x/>") for name in odd_names]
+        write(out, f"r4/archive/odd-names.{ext}", zip_bytes(entries))
+        write(out, f"r4/archive/backslash-parts.{ext}", zip_bytes([("[Content_Types].xml", CONTENT_TYPES), ("_rels\\.rels", ROOT_RELS.format(target="word/document.xml")),
+                                                                  ("word\\document.xml", simple_docx_body("<w:p/>")), ("META-INF\\container.xml", "<container/>")]))
+        # Unsupported compression method (12 = bzip2, 99 = AES) and the encrypted flag.
+        for label, method, flags in (("bzip2", 12, 0), ("aes", 99, 1), ("encrypted", 8, 1), ("method-255", 255, 0)):
+            data = bytearray(zip_bytes([("[Content_Types].xml", CONTENT_TYPES), ("word/document.xml", simple_docx_body("<w:p/>")), ("mimetype", "application/epub+zip")]))
+            offset = 0
+            while (offset := data.find(b"PK\x03\x04", offset)) != -1:
+                struct.pack_into("<HH", data, offset + 6, flags, method)
+                offset += 4
+            offset = 0
+            while (offset := data.find(b"PK\x01\x02", offset)) != -1:
+                struct.pack_into("<HH", data, offset + 8, flags, method)
+                offset += 4
+            write(out, f"r4/archive/{label}.{ext}", bytes(data))
+        # Symlink entries: Unix mode 0o120777 in the external attributes.
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            info = zipfile.ZipInfo("word/document.xml")
+            info.create_system = 3
+            info.external_attr = (0o120777 << 16)
+            archive.writestr(info, "/etc/passwd")
+            archive.writestr("[Content_Types].xml", CONTENT_TYPES)
+        write(out, f"r4/archive/symlink.{ext}", buffer.getvalue())
+        # The same name twice with different content, and a 70,000-entry archive.
+        write(out, f"r4/archive/duplicate-case.{ext}", zip_bytes([("word/document.xml", simple_docx_body("<w:p/>")), ("WORD/DOCUMENT.XML", "<bad"), ("word/document.xml", "<bad")]))
+    write(out, "r4/archive/70k-entries.cbz", zip_bytes([(f"{i:06}.png", b"x") for i in range(70_000)]))
+    write(out, "r4/archive/cbz-nested-zip.cbz", zip_bytes([("a.zip", zip_bytes([("b.png", png(1, 1))])), ("c.cbz", b"PK\x03\x04")]))
+
+    # Odd paths inside packages that are otherwise the repository's valid samples.
+    root = Path(__file__).resolve().parent.parent
+    packages = [root / "samples/source" / name for name in ("sample.docx", "sample.pptx", "sample.xlsx", "sample.ifczip")]
+    packages += sorted(path for path in (root / "tests/fixtures").iterdir()
+                       if path.suffix in {".xlsb", ".epub", ".odp", ".ods", ".odt", ".3dxml", ".aasx", ".bcfzip", ".dwfx", ".hwpx",
+                                          ".idml", ".key", ".kmz", ".numbers", ".omex", ".pages", ".xmind", ".docx", ".pptx", ".xlsx", ".wacz"})
+    traversals = ["../../../../etc/passwd", "/etc/passwd", "file:///etc/passwd", "C:\\Windows\\win.ini", "%2e%2e/%2e%2e/etc/passwd",
+                  "word/../../../x.xml", "\\\\server\\share\\x.xml", "http://127.0.0.1:9/x.xml", "", "#frag", "a" * 70_000]
+    for package in packages:
+        if not package.exists():
+            continue
+        with zipfile.ZipFile(package) as archive:
+            original = [(info.filename, archive.read(info)) for info in archive.infolist()]
+        main = max((entry for entry in original if entry[0].endswith((".xml", ".json", ".bin", ".opf", ".kml", ".ifc"))),
+                   key=lambda entry: len(entry[1]), default=original[0])
+        stem = package.name.replace(".", "-")
+        variants = {"/" + main[0]: main[1], main[0].replace("/", "\\"): b"<bad", "./" + main[0]: b"<bad", main[0].upper(): b"<bad",
+                    "../" + main[0]: b"<bad", main[0] + "/": b"", main[0] + "\x00": b"<bad"}
+        write(out, f"r4/package/{stem}/shadow-before{package.suffix}", zip_bytes(list(variants.items()) + original))
+        write(out, f"r4/package/{stem}/shadow-after{package.suffix}", zip_bytes(original + list(variants.items())))
+        write(out, f"r4/package/{stem}/main-renamed-backslash{package.suffix}",
+              zip_bytes([(name.replace("/", "\\") if name == main[0] else name, data) for name, data in original]))
+        for index, target in enumerate(traversals):
+            mutated = []
+            for name, data in original:
+                if name.endswith(".rels") or name.endswith("container.xml") or name.endswith(".opf") or name.endswith("manifest.xml"):
+                    data = re.sub(rb'(Target|full-path|href|full_path)="[^"]*"', lambda m: m.group(1) + b'="' + target.encode() + b'"', data)
+                mutated.append((name, data))
+            write(out, f"r4/package/{stem}/target-{index}{package.suffix}", zip_bytes(mutated))
+        for label, method, flags in (("method-12", 12, 0), ("method-99", 99, 1), ("encrypted", 8, 1)):
+            data = bytearray(zip_bytes(original))
+            patch_zip_entry(data, main[0], method, flags)
+            write(out, f"r4/package/{stem}/main-{label}{package.suffix}", bytes(data))
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            for name, data in original:
+                info = zipfile.ZipInfo(name)
+                if name == main[0]:
+                    info.create_system = 3
+                    info.external_attr = 0o120777 << 16
+                    data = b"/etc/passwd"
+                archive.writestr(info, data)
+        write(out, f"r4/package/{stem}/main-symlink{package.suffix}", buffer.getvalue())
+
+    # --- seed mutations of the repository's own diagram samples -----------------------
+    rng = random.Random(4)
+    for sample in [root / "samples/source/sample.drawio", root / "samples/source/sample.bpmn", root / "tests/fixtures/sample_bpmn.bpmn",
+                   root / "samples/source/sample.dot", root / "samples/source/sample-architecture.dot", root / "samples/source/sample.mmd",
+                   root / "samples/source/sample-sequence.mmd", root / "samples/source/sample.d2", root / "samples/source/sample.puml",
+                   root / "samples/source/sample.vsd"]:
+        if not sample.exists():
+            continue
+        data = sample.read_bytes()
+        for index, mutant in enumerate(mutate_text(data, rng) * 4 if sample.suffix != ".vsd" else []):
+            write(out, f"r4/seed/{sample.name}/mut-{index}{sample.suffix}", mutant)
+        for index in range(1, 20):
+            write(out, f"r4/seed/{sample.name}/trunc-{index * 5}{sample.suffix}", data[: len(data) * index // 20])
+        for index in range(40):
+            mutant = bytearray(data)
+            for _ in range(rng.randint(1, 8)):
+                position = rng.randrange(len(mutant))
+                mutant[position] = rng.choice([0x00, 0xFF, ord("<"), ord(">"), ord('"'), ord("-"), ord("9"), rng.randrange(256)])
+            write(out, f"r4/seed/{sample.name}/flip-{index}{sample.suffix}", bytes(mutant))
+
+
 def generic(out: Path, rng: random.Random) -> None:
     png_bytes = png(4, 4)
     zip_garbage = zip_bytes([("x.txt", "hello")])
@@ -1019,7 +1352,7 @@ def main() -> int:
     gen.add_argument("out", type=Path)
     gen.add_argument("--seeds", type=Path, nargs="*", default=[])
     gen.add_argument("--seed", type=int, default=1)
-    gen.add_argument("--only", choices=["targeted", "generic", "seeds"], nargs="*")
+    gen.add_argument("--only", choices=["targeted", "generic", "seeds", "round4"], nargs="*")
     run = sub.add_parser("run")
     run.add_argument("dir", type=Path)
     run.add_argument("--bin", type=Path, required=True)
@@ -1034,7 +1367,7 @@ def main() -> int:
 
     if args.command == "generate":
         rng = random.Random(args.seed)
-        only = set(args.only or ["targeted", "generic", "seeds"])
+        only = set(args.only or ["targeted", "generic", "seeds", "round4"])
         args.out.mkdir(parents=True, exist_ok=True)
         if "targeted" in only:
             targeted(args.out)
@@ -1042,6 +1375,8 @@ def main() -> int:
             generic(args.out, rng)
         if "seeds" in only and args.seeds:
             seeds(args.out, args.seeds, rng)
+        if "round4" in only:
+            round4(args.out)
         print(sum(1 for p in args.out.rglob("*") if p.is_file()), "inputs in", args.out)
         return 0
 

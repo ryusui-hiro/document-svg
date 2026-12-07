@@ -41,6 +41,10 @@ the hostile inputs they were measured against.
 | PPTX paragraphs (text boxes and table cells) | 5,000 wrapped lines per paragraph | page with a warning; later lines are omitted |
 | Excalidraw | 200,000 elements and 5,000,000 points over all elements | page with a warning; later elements are omitted (an error if the first element alone has too many points) |
 | DXF block nesting | 16 levels of INSERT inside blocks | page with a warning; deeper block contents are omitted |
+| Diagram labels (DOT, Mermaid, D2, PlantUML, GraphML, GEXF, GML, XGMML, Newick, Nexus) | 1,000 characters per node, edge, title, participant or message label | page with a warning; the label is cut and ends in `…` |
+| VSDX and VDX geometry | 100,000 geometry rows per shape | page with a warning; later rows are omitted |
+| Source embedded in the SVG (`content` attribute: SVG input, diagrams, `--embed-drawio-source`) | 10,000,000 bytes once escaped, the most libxml2 reads in one attribute | page with a warning; the source is not embedded, so `reverse` restores a picture |
+| draw.io compressed diagrams and inline stencils | the deflate stream must reach its end marker | error saying the data is truncated |
 
 `scripts/stress-inputs.py` generates very large and very deep DOCX, PPTX,
 XLSX, DXF, GraphML, Excalidraw and SVG files in size steps and records the

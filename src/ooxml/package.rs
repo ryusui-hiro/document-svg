@@ -65,8 +65,11 @@ impl<R: Read + Seek> ZipPackage<R> {
         self.archive.len()
     }
 
+    /// Whether the archive has an entry of that name, whether or not it can
+    /// be read: an encrypted or oddly compressed part is present, and reading
+    /// it then says why it cannot be used rather than calling it missing.
     pub fn contains(&mut self, name: &str) -> bool {
-        self.archive.by_name(name).is_ok()
+        self.archive.index_for_name(name).is_some()
     }
 
     pub fn read(&mut self, name: &str) -> Result<Vec<u8>> {
@@ -75,7 +78,10 @@ impl<R: Read + Seek> ZipPackage<R> {
 
     pub fn read_limited(&mut self, name: &str, max_bytes: u64) -> Result<Vec<u8>> {
         let limit = self.max_entry_bytes.min(max_bytes);
-        let entry = self.archive.by_name(name)?;
+        let entry = self
+            .archive
+            .by_name(name)
+            .map_err(|error| entry_error(name, error))?;
         if entry.size() > limit {
             return Err(Error::LimitExceeded(format!(
                 "ZIP entry {name} is {} bytes; maximum is {limit} bytes",
@@ -88,7 +94,8 @@ impl<R: Read + Seek> ZipPackage<R> {
         let mut bytes = Vec::with_capacity(capacity.min(8 * 1024 * 1024));
         entry
             .take(limit.saturating_add(1))
-            .read_to_end(&mut bytes)?;
+            .read_to_end(&mut bytes)
+            .map_err(|error| unreadable_entry(name, error))?;
         if bytes.len() as u64 > limit {
             return Err(Error::LimitExceeded(format!(
                 "ZIP entry {name} expanded beyond {limit} bytes"
@@ -116,7 +123,8 @@ impl<R: Read + Seek> ZipPackage<R> {
                 let mut bytes = Vec::new();
                 entry
                     .take(limit.saturating_add(1))
-                    .read_to_end(&mut bytes)?;
+                    .read_to_end(&mut bytes)
+                    .map_err(|error| unreadable_entry(name, error))?;
                 if bytes.len() as u64 > limit {
                     return Err(Error::LimitExceeded(format!(
                         "ZIP entry {name} expanded beyond {limit} bytes"
@@ -126,7 +134,7 @@ impl<R: Read + Seek> ZipPackage<R> {
                 Ok(Some(bytes))
             }
             Err(zip::result::ZipError::FileNotFound) => Ok(None),
-            Err(error) => Err(error.into()),
+            Err(error) => Err(entry_error(name, error)),
         }
     }
 
@@ -156,6 +164,30 @@ impl<R: Read + Seek> ZipPackage<R> {
         let byte_count = xml.len();
         let relationships = Relationships::parse(&xml, "", max_events)?;
         Ok((relationships, byte_count))
+    }
+}
+
+/// Names the entry, because the bare error ("specified file not found in
+/// archive", "Password required to decrypt file") does not say which part
+/// of the package it is about. A caller that can do without a part reads it
+/// with `read_optional`, which returns `None` when it is missing.
+fn entry_error(name: &str, error: zip::result::ZipError) -> Error {
+    match error {
+        zip::result::ZipError::FileNotFound => {
+            Error::InvalidInput(format!("ZIP package has no entry {name}"))
+        }
+        zip::result::ZipError::UnsupportedArchive(message) => {
+            Error::Unsupported(format!("ZIP entry {name} cannot be read: {message}"))
+        }
+        error => Error::InvalidInput(format!("ZIP entry {name} cannot be read: {error}")),
+    }
+}
+
+fn unreadable_entry(name: &str, error: std::io::Error) -> Error {
+    if error.kind() == std::io::ErrorKind::Unsupported {
+        Error::Unsupported(format!("ZIP entry {name} cannot be read: {error}"))
+    } else {
+        Error::InvalidInput(format!("ZIP entry {name} is damaged: {error}"))
     }
 }
 

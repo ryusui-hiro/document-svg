@@ -378,7 +378,37 @@ impl Page {
             ));
         }
         shrink_svg_images(&mut self.nodes);
+        if let Some(source) = &self.embedded_source {
+            let length = escaped_attribute_length(source);
+            if length > MAX_EMBEDDED_SOURCE_BYTES {
+                self.embedded_source = None;
+                self.warn(format!(
+                    "the source document is {length} bytes once escaped, more than the {MAX_EMBEDDED_SOURCE_BYTES} bytes XML parsers such as libxml2 read in one attribute; it is not embedded in the SVG, so a reverse conversion restores a picture rather than the source"
+                ));
+            }
+        }
     }
+}
+
+/// libxml2, which rsvg uses, refuses an attribute value longer than
+/// 10,000,000 bytes unless the caller asks for huge documents, and then
+/// refuses the whole SVG. The embedded source is the one attribute that
+/// grows with the input rather than with what is drawn.
+const MAX_EMBEDDED_SOURCE_BYTES: usize = 10_000_000;
+
+/// The length of `value` as the SVG writer escapes it inside an attribute.
+fn escaped_attribute_length(value: &str) -> usize {
+    value
+        .chars()
+        .map(|character| match character {
+            '&' => 5,
+            '<' | '>' => 4,
+            '"' | '\'' => 6,
+            '\t' | '\n' | '\r' => 5,
+            character if character < ' ' => 0,
+            character => character.len_utf8(),
+        })
+        .sum()
 }
 
 /// rsvg draws an embedded SVG picture on a surface of the picture's own

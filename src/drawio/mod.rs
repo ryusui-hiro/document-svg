@@ -29,7 +29,6 @@ use shapes::*;
 
 use std::collections::HashMap;
 use std::f64::consts::PI;
-use std::io::Read;
 use std::path::Path;
 
 use base64::Engine;
@@ -104,6 +103,7 @@ pub(crate) fn convert(
             options.max_pages
         )));
     }
+    let file_declares_document_type = declares_document_type(&bytes);
     let mut warnings = Vec::new();
     let mut library = stencil::Library::default();
     for (index, diagram) in diagrams.into_iter().enumerate() {
@@ -111,6 +111,11 @@ pub(crate) fn convert(
         let model = parse_model(&xml, options.max_xml_events)?;
         load_stencils(&model, &mut library, options)?;
         let mut page = render(&model, index + 1, &diagram.name, &mut library);
+        if file_declares_document_type || declares_document_type(&xml) {
+            page.warn(
+                "drawio XML declares a document type; its entities are not expanded, so entity references are drawn as written",
+            );
+        }
         if options.embed_drawio_source {
             page.embedded_source = Some(diagram.as_mxfile(&xml));
         }
@@ -150,21 +155,9 @@ impl Diagram {
             .map_err(|error| {
                 Error::InvalidInput(format!("drawio diagram is not valid base64: {error}"))
             })?;
-        let limit = options.max_zip_entry_bytes;
-        let mut inflated = Vec::new();
         // The editor stores the body as a raw DEFLATE stream with no zlib
         // header, so this has to be the headerless decoder.
-        flate2::read::DeflateDecoder::new(packed.as_slice())
-            .take(limit.saturating_add(1))
-            .read_to_end(&mut inflated)
-            .map_err(|error| {
-                Error::InvalidInput(format!("drawio diagram is not deflate data: {error}"))
-            })?;
-        if inflated.len() as u64 > limit {
-            return Err(Error::LimitExceeded(format!(
-                "drawio diagram expands past {limit} bytes"
-            )));
-        }
+        let inflated = inflate_raw(&packed, options.max_zip_entry_bytes, "drawio diagram")?;
         let text = String::from_utf8(inflated).map_err(|error| {
             Error::InvalidInput(format!("drawio diagram is not UTF-8: {error}"))
         })?;
@@ -178,6 +171,63 @@ impl Diagram {
         };
         Ok(decoded.into_bytes())
     }
+}
+
+/// Inflates a raw DEFLATE stream of at most `limit` bytes. Reading through
+/// `DeflateDecoder` returns whatever a truncated stream held, which then
+/// failed as a confusing XML syntax error, so the stream has to reach its
+/// end marker here.
+fn inflate_raw(packed: &[u8], limit: u64, what: &str) -> Result<Vec<u8>> {
+    const CHUNK: usize = 64 * 1024;
+    // One byte past the limit is enough to tell that the stream exceeds it.
+    let ceiling = usize::try_from(limit)
+        .unwrap_or(usize::MAX)
+        .saturating_add(1);
+    let mut inflater = flate2::Decompress::new(false);
+    let mut inflated = Vec::new();
+    loop {
+        if inflated.len() as u64 > limit {
+            return Err(Error::LimitExceeded(format!(
+                "{what} expands past {limit} bytes"
+            )));
+        }
+        if inflated.len() == inflated.capacity() {
+            // Doubling, but never past the ceiling: a bomb otherwise grows
+            // the buffer to twice the limit before it is refused.
+            let room = ceiling.saturating_sub(inflated.len()).max(1);
+            inflated.reserve_exact(inflated.len().max(CHUNK).min(room));
+        }
+        let consumed = usize::try_from(inflater.total_in()).unwrap_or(usize::MAX);
+        let produced = inflater.total_out();
+        let status = inflater
+            .decompress_vec(
+                packed.get(consumed..).unwrap_or_default(),
+                &mut inflated,
+                flate2::FlushDecompress::None,
+            )
+            .map_err(|error| Error::InvalidInput(format!("{what} is not deflate data: {error}")))?;
+        if status == flate2::Status::StreamEnd {
+            break;
+        }
+        if inflater.total_in() == consumed as u64 && inflater.total_out() == produced {
+            return Err(Error::InvalidInput(format!(
+                "{what} is truncated: its compressed data ends before the deflate stream does"
+            )));
+        }
+    }
+    if inflated.len() as u64 > limit {
+        return Err(Error::LimitExceeded(format!(
+            "{what} expands past {limit} bytes"
+        )));
+    }
+    Ok(inflated)
+}
+
+/// Whether the XML declares a document type. The reader does not expand its
+/// entities, so a reference to one is drawn as written.
+fn declares_document_type(xml: &[u8]) -> bool {
+    xml.windows(b"<!DOCTYPE".len())
+        .any(|window| window.eq_ignore_ascii_case(b"<!DOCTYPE"))
 }
 
 /// The diagrams in an `mxfile`, plus the name of the document's root element
@@ -888,21 +938,11 @@ fn decode_inline_stencil(payload: &str, options: &ConvertOptions) -> Result<Vec<
                 "inline drawio stencil is not valid base64: {error}"
             ))
         })?;
-    let limit = options.max_zip_entry_bytes;
-    let mut inflated = Vec::new();
-    flate2::read::DeflateDecoder::new(packed.as_slice())
-        .take(limit.saturating_add(1))
-        .read_to_end(&mut inflated)
-        .map_err(|error| {
-            Error::InvalidInput(format!(
-                "inline drawio stencil is not deflate data: {error}"
-            ))
-        })?;
-    if inflated.len() as u64 > limit {
-        return Err(Error::LimitExceeded(format!(
-            "inline drawio stencil expands past {limit} bytes"
-        )));
-    }
+    let inflated = inflate_raw(
+        &packed,
+        options.max_zip_entry_bytes,
+        "inline drawio stencil",
+    )?;
     let text = String::from_utf8(inflated).map_err(|error| {
         Error::InvalidInput(format!("inline drawio stencil is not UTF-8: {error}"))
     })?;

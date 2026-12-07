@@ -676,3 +676,170 @@ fn dxf_blocks_nested_past_the_recursion_limit_say_so() {
         all_warnings(&report)
     );
 }
+
+// --- round 4: diagrams, Visio, SVG input and archive entries -------------------
+
+#[test]
+fn mermaid_edge_chain_on_one_line_is_linear() {
+    // Each arrow of `a-->b-->c...` searched the rest of the line once per
+    // arrow spelling: 20,000 nodes took 7 s in a release build, and 100,000
+    // did not finish in 30 s.
+    let chain = (0..30_000)
+        .map(|index| format!("n{index}"))
+        .collect::<Vec<_>>()
+        .join("-->");
+    expect_page("chain.mmd", format!("flowchart LR\n{chain}\n").as_bytes());
+}
+
+fn drawio_compressed(xml: &str) -> String {
+    use base64::Engine;
+    let mut encoder =
+        flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder.write_all(xml.as_bytes()).unwrap();
+    base64::engine::general_purpose::STANDARD.encode(encoder.finish().unwrap())
+}
+
+const MX_CELLS: &str = r#"<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="2" value="x" vertex="1" parent="1"><mxGeometry width="80" height="40" as="geometry"/></mxCell></root></mxGraphModel>"#;
+
+#[test]
+fn truncated_compressed_drawio_body_says_so() {
+    // The decoder returned what the truncated stream held, which then failed
+    // as an XML syntax error that said nothing about compression.
+    let mut body = drawio_compressed(&MX_CELLS.repeat(20));
+    body.truncate(body.len() / 2 / 4 * 4);
+    expect_error(
+        "truncated.drawio",
+        format!(r#"<mxfile><diagram id="a">{body}</diagram></mxfile>"#).as_bytes(),
+        "drawio diagram is truncated",
+    );
+}
+
+#[test]
+fn drawio_document_type_is_reported_and_not_expanded() {
+    let model = MX_CELLS.replace(r#"value="x""#, r#"value="&big;""#);
+    let body = drawio_compressed(&format!(
+        r#"<!DOCTYPE m [<!ENTITY big "aaaaaaaaaa">]>{model}"#
+    ));
+    let (report, pages) = convert_svgs(
+        "doctype.drawio",
+        format!(r#"<mxfile><diagram id="a">{body}</diagram></mxfile>"#).as_bytes(),
+    );
+    assert!(
+        all_warnings(&report)
+            .iter()
+            .any(|warning| warning.contains("declares a document type")),
+        "{:?}",
+        all_warnings(&report)
+    );
+    assert!(!pages[0].contains("aaaaaaaaaa"));
+}
+
+#[test]
+fn embedded_source_too_long_for_one_attribute_is_left_out() {
+    // SVG input is embedded in the root element's `content` attribute. Past
+    // 10,000,000 bytes once escaped, libxml2 refuses the attribute and rsvg
+    // the whole page; each `"` here is escaped to six bytes.
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><!--{}--><rect width="5" height="5"/></svg>"#,
+        "\"".repeat(1_700_000)
+    );
+    let (report, pages) = convert_svgs("long-source.svg", svg.as_bytes());
+    assert!(
+        all_warnings(&report)
+            .iter()
+            .any(|warning| warning.contains("it is not embedded in the SVG")),
+        "{:?}",
+        all_warnings(&report)
+    );
+    assert!(!pages[0].contains(" content=\""));
+    assert!(pages[0].contains("<path"));
+}
+
+#[test]
+fn visio_shape_geometry_rows_are_capped() {
+    // 500,000 rows made one path over 10,000,000 bytes, which rsvg refuses.
+    let rows = r#"<Row T="LineTo"><Cell N="X" V="1"/><Cell N="Y" V="1"/></Row>"#.repeat(100_010);
+    let vdx = format!(
+        r#"<?xml version="1.0"?><VisioDocument xmlns="urn:visio"><Pages><Page ID="1" NameU="P"><PageSheet><Cell N="PageWidth" V="4"/><Cell N="PageHeight" V="3"/></PageSheet><Shapes><Shape ID="2" NameU="Long" Type="Shape"><Cell N="PinX" V="2"/><Cell N="PinY" V="1.5"/><Cell N="Width" V="2"/><Cell N="Height" V="1"/><Section N="Geometry"><Row T="MoveTo"><Cell N="X" V="0"/><Cell N="Y" V="0"/></Row>{rows}</Section></Shape></Shapes></Page></Pages></VisioDocument>"#
+    );
+    let report = expect_page("rows.vdx", vdx.as_bytes());
+    assert!(
+        all_warnings(&report)
+            .iter()
+            .any(|warning| warning.contains("more than 100000 geometry rows")),
+        "{:?}",
+        all_warnings(&report)
+    );
+}
+
+/// Sets the compression method and flags of one entry in both its headers.
+fn patch_zip_entry(bytes: &mut [u8], name: &str, method: u16, flags: u16) {
+    let mut offset = 0;
+    while let Some(found) = bytes[offset..]
+        .windows(4)
+        .position(|window| window == b"PK\x01\x02")
+    {
+        let central = offset + found;
+        let name_length = u16::from_le_bytes([bytes[central + 28], bytes[central + 29]]) as usize;
+        if &bytes[central + 46..central + 46 + name_length] == name.as_bytes() {
+            bytes[central + 8..central + 10].copy_from_slice(&flags.to_le_bytes());
+            bytes[central + 10..central + 12].copy_from_slice(&method.to_le_bytes());
+            let local =
+                u32::from_le_bytes(bytes[central + 42..central + 46].try_into().unwrap()) as usize;
+            bytes[local + 6..local + 8].copy_from_slice(&flags.to_le_bytes());
+            bytes[local + 8..local + 10].copy_from_slice(&method.to_le_bytes());
+        }
+        offset = central + 4;
+    }
+}
+
+#[test]
+fn unreadable_package_entry_is_named_rather_than_called_missing() {
+    let document = br#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>x</w:t></w:r></w:p></w:body></w:document>"#;
+    let package = zip(&[
+        (
+            "_rels/.rels",
+            br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>"#,
+        ),
+        ("word/document.xml", document),
+    ]);
+    // bzip2 is not a method the zip crate was built with: the bare error
+    // was "compression method not supported: 12".
+    let mut bzip2 = package.clone();
+    patch_zip_entry(&mut bzip2, "word/document.xml", 12, 0);
+    expect_error(
+        "bzip2.docx",
+        &bzip2,
+        "ZIP entry word/document.xml cannot be read",
+    );
+    // An encrypted entry was reported as "DOCX is missing word/document.xml".
+    let mut encrypted = package;
+    patch_zip_entry(&mut encrypted, "word/document.xml", 8, 1);
+    expect_error(
+        "encrypted.docx",
+        &encrypted,
+        "ZIP entry word/document.xml cannot be read",
+    );
+}
+
+#[test]
+fn missing_package_part_is_named() {
+    // This was "ZIP error: specified file not found in archive", with no
+    // word of which part the package lacks.
+    let package = zip(&[
+        (
+            "_rels/.rels",
+            br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.microsoft.com/visio/2010/relationships/visioDocument" Target="visio/document.xml"/></Relationships>"#,
+        ),
+        ("visio/document.xml", br#"<VisioDocument xmlns="urn:visio"/>"#),
+        (
+            "visio/_rels/document.xml.rels",
+            br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId2" Type="http://schemas.microsoft.com/visio/2010/relationships/pages" Target="pages/pages.xml"/></Relationships>"#,
+        ),
+    ]);
+    expect_error(
+        "no-pages.vsdx",
+        &package,
+        "ZIP package has no entry visio/pages/pages.xml",
+    );
+}

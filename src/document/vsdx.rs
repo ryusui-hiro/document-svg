@@ -25,6 +25,10 @@ const MAX_VSDX_SHAPES_PER_PAGE: usize = 100_000;
 const MAX_VSDX_TEXT_BYTES: usize = 16 * 1024 * 1024;
 const MAX_VSDX_TEXT_LINES: usize = 100_000;
 const MAX_VSDX_DEPTH: usize = 256;
+/// Geometry rows kept for one shape. Each row becomes a few dozen bytes of
+/// path data, and one path past 10,000,000 bytes is an attribute libxml2
+/// (and so rsvg) refuses to read: 500,000 rows made such a page.
+const MAX_VSDX_GEOMETRY_ROWS: usize = 100_000;
 const DEFAULT_PAGE_WIDTH_IN: f64 = 8.5;
 const DEFAULT_PAGE_HEIGHT_IN: f64 = 11.0;
 const MIN_PAGE_IN: f64 = 0.1;
@@ -57,6 +61,7 @@ struct VisioShape {
     cells: HashMap<String, String>,
     character_cells: HashMap<String, String>,
     geometry: Vec<GeometryRow>,
+    geometry_truncated: bool,
     text: String,
     has_nested_shapes: bool,
 }
@@ -567,7 +572,11 @@ pub(crate) fn parse_page(xml: &[u8], max_events: usize, part: &str) -> Result<Pa
                         && !row.deleted
                         && let Some(shape) = active_shape.as_mut()
                     {
-                        shape.geometry.push(row);
+                        if shape.geometry.len() < MAX_VSDX_GEOMETRY_ROWS {
+                            shape.geometry.push(row);
+                        } else {
+                            shape.geometry_truncated = true;
+                        }
                     }
                 } else if name.as_slice() == b"Section" {
                     active_section = None;
@@ -844,6 +853,12 @@ pub(crate) fn render_page(parsed: ParsedPage, number: usize, name: &str, page_id
             ));
             continue;
         };
+        if shape.geometry_truncated {
+            page.warn(format!(
+                "Visio shape '{}' has more than {MAX_VSDX_GEOMETRY_ROWS} geometry rows; the rest were omitted",
+                shape.name
+            ));
+        }
         if geometry_warning {
             page.warn(format!(
                 "Visio shape '{}' uses geometry rows outside the supported MoveTo/LineTo subset; unsupported rows were omitted",
