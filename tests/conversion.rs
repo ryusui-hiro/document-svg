@@ -11214,6 +11214,53 @@ fn draws_a_polygon_a_style_spells_out_and_the_shapes_beside_it() {
     assert!(svg.contains("M 600 240 L 670 130 L 740 240"), "{svg}");
 }
 
+/// draw.io draws its half circle, ring and pointed oval in code, but only
+/// under their `mxgraph.basic.` names: the short names are not registered, so
+/// draw.io itself shows a rectangle for them and they stay placeholders here.
+#[test]
+fn draws_drawio_basic_half_circles_rings_and_pointed_ovals() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("basic.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Basic"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="half" style="shape=mxgraph.basic.half_circle;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="300" width="60" height="200" as="geometry"/></mxCell>
+<mxCell id="ring" style="shape=mxgraph.basic.donut;dx=10;html=1;" vertex="1" parent="1"><mxGeometry x="700" y="0" width="100" height="160" as="geometry"/></mxCell>
+<mxCell id="lens" style="shape=mxgraph.basic.pointed_oval;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="200" height="60" as="geometry"/></mxCell>
+<mxCell id="short" style="shape=donut;html=1;" vertex="1" parent="1"><mxGeometry x="300" y="0" width="60" height="60" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    assert!(
+        report.warnings[0].contains("'donut'"),
+        "{:?}",
+        report.warnings
+    );
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    // Half an ellipse as tall as the box, hanging from its top edge.
+    assert!(
+        svg.contains("M 0 300 A 30 200 0 0 0 30 500 A 30 200 0 0 0 60 300 Z"),
+        "{svg}"
+    );
+    // The hole runs against the outline, so a nonzero fill leaves it empty.
+    assert!(
+        svg.contains(
+            "M 700 80 A 50 80 0 0 1 800 80 A 50 80 0 0 1 700 80 Z \
+             M 710 80 A 40 70 0 0 0 790 80 A 40 70 0 0 0 710 80 Z"
+        ),
+        "{svg}"
+    );
+    // The lens points up and down even in a wide box.
+    assert!(
+        svg.contains("M 100 0 C 0 17.082 0 42.918 100 60 C 200 42.918 200 17.082 100 0 Z"),
+        "{svg}"
+    );
+}
+
 /// A diagram can be saved with nothing on it. draw.io stands its own "click
 /// here to edit" placeholder on such a page, but that placeholder is not in the
 /// model, so the page is written blank at the size the model declares and the

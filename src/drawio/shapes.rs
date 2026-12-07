@@ -11,6 +11,14 @@ use super::*;
 /// last segment where the library is one whose shapes are plain flowchart or
 /// basic geometry; everything else falls through to the caller's placeholder.
 pub(super) fn canonical_shape(name: &str) -> Option<&'static str> {
+    // draw.io draws these basic shapes in code under their library names only;
+    // the short names are not registered and fall back to a rectangle there.
+    match name {
+        "mxgraph.basic.half_circle" => return Some("basicHalfCircle"),
+        "mxgraph.basic.donut" => return Some("basicDonut"),
+        "mxgraph.basic.pointed_oval" => return Some("basicPointedOval"),
+        _ => {}
+    }
     let tail = name.rsplit('.').next().unwrap_or(name);
     let library_shape = name.starts_with("mxgraph.flowchart.")
         || name.starts_with("mxgraph.basic.")
@@ -1900,6 +1908,75 @@ pub(super) fn shape_paths(name: &str, rect: Rect, style: &Style) -> Option<Paths
                     (right, bottom),
                 ])],
             )
+        }
+        // Half an ellipse as tall as the box, hanging from its top edge.
+        "basicHalfCircle" => Paths::new(format!(
+            "M {} {} A {} {} 0 0 0 {} {} A {} {} 0 0 0 {} {} Z",
+            n(x),
+            n(y),
+            n(width / 2.0),
+            n(height),
+            n(cx),
+            n(bottom),
+            n(width / 2.0),
+            n(height),
+            n(right),
+            n(y)
+        )),
+        // A ring: the outline runs clockwise and the hole, inset by `dx`,
+        // against it, so the hole stays unfilled.
+        "basicDonut" => {
+            let dx = style
+                .number("dx", 0.5)
+                .clamp(0.0, (width / 2.0).min(height / 2.0));
+            let (rx, ry) = (width / 2.0, height / 2.0);
+            let (ix, iy) = (rx - dx, ry - dx);
+            Paths::new(format!(
+                "M {} {} A {} {} 0 0 1 {} {} A {} {} 0 0 1 {} {} Z \
+                 M {} {} A {} {} 0 0 0 {} {} A {} {} 0 0 0 {} {} Z",
+                n(x),
+                n(cy),
+                n(rx),
+                n(ry),
+                n(right),
+                n(cy),
+                n(rx),
+                n(ry),
+                n(x),
+                n(cy),
+                n(x + dx),
+                n(cy),
+                n(ix),
+                n(iy),
+                n(right - dx),
+                n(cy),
+                n(ix),
+                n(iy),
+                n(x + dx),
+                n(cy)
+            ))
+        }
+        // A lens pointed at top and bottom, whatever the box's proportions:
+        // two curves whose handles draw.io puts on the box's sides.
+        "basicPointedOval" => {
+            let (upper, lower) = (y + height * 0.2847, y + height * 0.7153);
+            Paths::new(format!(
+                "M {} {} C {} {} {} {} {} {} C {} {} {} {} {} {} Z",
+                n(cx),
+                n(y),
+                n(x),
+                n(upper),
+                n(x),
+                n(lower),
+                n(cx),
+                n(bottom),
+                n(right),
+                n(lower),
+                n(right),
+                n(upper),
+                n(cx),
+                n(y)
+            ))
         }
         "basicArc" => {
             let start = style.number("startangle", 0.25).clamp(0.0, 1.0) * 2.0 * PI;
