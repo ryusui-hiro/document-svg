@@ -19,6 +19,7 @@ mod geometry;
 mod label;
 mod shapes;
 mod stencil;
+mod table;
 
 use artwork::*;
 use bpmn::*;
@@ -26,6 +27,7 @@ use edge::*;
 use geometry::*;
 use label::*;
 use shapes::*;
+use table::*;
 
 use std::collections::HashMap;
 use std::f64::consts::PI;

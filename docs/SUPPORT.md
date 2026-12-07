@@ -285,18 +285,18 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 | `overflow=hidden` | ラベルを図形の枠でクリップします（ページ寸法も広げません）。`fill`／`width`は図形の幅で折り返します |
 | `sketch=1`／`comic=1` | 未対応。手描き風の揺らぎは付かず、通常の直線・曲線で描きます |
 | fill / stroke / dashed / dashPattern / opacity | 対応。`fillOpacity`、`strokeOpacity`、`strokeWidth`を含む |
-| `gradientColor` / `gradientDirection` | 2 stopのlinear gradientとして対応 |
+| `gradientColor` / `gradientDirection` | 2 stopのlinear gradientとして対応。drawioが知らない向き（`left`など）はdrawioと同じくgradientColorの単色で塗ります |
 | `shadow` | mxGraphと同じ、(2, 3)ずらしの灰色コピーとして対応 |
 | `direction` / `rotation` / `flipH` / `flipV` | 図形中心まわりの回転・反転として対応。`direction`のnorth/southはwidth/heightを入れ替え |
 | グループ入れ子の座標 | 親vertexのoriginを最大64段まで累積。`visible="0"`は自身と子孫を非表示 |
-| HTMLラベル | `<br>`、`<div>`/`<p>`、`<b>`/`<i>`、`<font>`のcolor/face/size、`style`のcolor/font-size/font-weight/font-style、文字実体参照に対応。それ以外のタグは除去してテキストを残す |
+| HTMLラベル | `<br>`、`<div>`/`<p>`、`<b>`/`<i>`、`<font>`のcolor/face/size、`style`のcolor/font-size/font-weight/font-style、文字実体参照に対応。`<table>`はブラウザの自動レイアウトと同じく、列幅を最も広いセルに合わせ、`cellpadding`・`border-spacing`・`border-collapse`・`colspan`・`border`の罫線・`width="100%"`/`height:100%`の引き伸ばしで表として描きます（表の外に文字があるラベルや入れ子の表は従来どおり行の並びとして描画）。それ以外のタグは除去してテキストを残す |
 | `whiteSpace=wrap`と`align`/`verticalAlign`/`spacing*` | 文字体系を見た幅推定による単語単位の折り返しとして対応 |
 | `labelPosition` / `verticalLabelPosition` | ラベル枠を図形1つ分ずらす（アイコン下のキャプション）形で対応 |
 | `labelBackgroundColor` / `labelBorderColor` | 対応 |
 | コネクタ（直線・`curved=1`・`orthogonalEdgeStyle`） | 対応。`elbowEdgeStyle`と`entityRelationEdgeStyle`は直交ルートとして扱います |
 | 固定接続点（`exitX`/`exitY`/`exitDx`、`entryX`/`entryY`/`entryDx`） | 対応。辺上の点は進入方向を決める側面として解釈 |
 | 経由点（`Array as="points"`）と`sourcePoint`/`targetPoint` | 対応 |
-| 直交ルーターの一致 | 近似。`mxEdgeStyle.orthBuffer`の10 px分だけ図形から離れてから曲がり、経由点がない場合は辺の中央から出て図形間の中点で折れます。mxGraphのroute pattern表そのものではありません |
+| 直交ルーターの一致 | 近似。`mxEdgeStyle.orthBuffer`の10 px分だけ図形から離れてから曲がります。縦横どちらにも離れた図形同士はdrawioと同じく横に出て上下から入る1回曲がりのL字、片方向だけ離れている場合は図形間の中点で折れるZ字になります。mxGraphのroute pattern表そのものではありません |
 | エッジラベルの位置（`relative`な`x`とoffset） | 経路長に沿った位置として対応 |
 | swimlane | title barとlane本体の分割線、`swimlaneFillColor`、縦向きtitleに対応。lane内の折り畳みは未対応 |
 | 背景色（`mxGraphModel background`） | 対応 |
@@ -305,7 +305,7 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 | mxlibrary（シェイプライブラリ）／その他のXML | 変換対象外。何のファイルかを名指ししてエラーにします |
 | 埋め込み画像（`image=data:`） | PNG/JPEG/GIF/WebPのdata URIに対応。`shape=image`はセル全体、それ以外は`imageWidth`/`imageHeight`/`imageAlign`/`imageVerticalAlign`に従うアイコンとして配置。`;base64`が省略されたdrawio形式も正規化 |
 | URL参照の画像 | 未対応。ローカル変換で外部取得は行わず、警告を出して図形だけ描画 |
-| SVGのdata URI画像 | 未対応。出力SVGへ検査していない別文書を埋め込まないため、警告を出して図形だけ描画 |
+| SVGのdata URI画像 | 対応。base64でも`data:image/svg+xml,%3Csvg…`のpercent-encodingでも読み、埋め込む前にパッケージ内SVGと同じ検査を通します。通らないものは警告を出して図形だけ描画 |
 | `.drawio.png` / `.drawio.svg`の埋め込みメタデータ | 未対応 |
 
 ## CAD / CAM / CAE / Simulation (IFC / KiCad PCB / DXF / DWG / Gerber / HP-GL / G-code / Excellon / STL / glTF / COLLADA / X3D / STEP / OBJ / Abaqus / LS-DYNA / MEDIT / Nastran / SU2 / OpenFOAM / Tecplot / EnSight / PLOT3D / VRML / Gmsh / VTK)

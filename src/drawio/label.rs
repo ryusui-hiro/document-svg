@@ -304,6 +304,21 @@ pub(super) fn draw_label(
     let right = spacing + style.number("spacingright", 0.0);
     let top = spacing + style.number("spacingtop", 0.0);
     let bottom = spacing + style.number("spacingbottom", 0.0);
+    if html
+        && !is_edge
+        && cell.label.to_ascii_lowercase().contains("<table")
+        && draw_table_label(
+            cell,
+            &base,
+            box_rect,
+            (left, right, top, bottom),
+            rotation,
+            nodes,
+            bounds,
+        )
+    {
+        return;
+    }
     // `overflow=hidden` keeps a label inside the shape it belongs to; `fill`
     // and `width` both bind the text to the shape's width.
     let overflow = style.text("overflow", "visible");

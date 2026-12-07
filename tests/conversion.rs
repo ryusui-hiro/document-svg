@@ -23084,3 +23084,41 @@ fn insets_and_wraps_drawio_labels_by_draw_io_spacing() {
     assert!(!svg.contains("linearGradient id=\"drawio-odd"), "{svg}");
     assert!(svg.contains("#7C3AED") || svg.contains("#7c3aed"), "{svg}");
 }
+
+#[test]
+fn lays_out_html_tables_in_drawio_labels_as_tables() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("table.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Table"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="grid" value="&lt;table border=&quot;1&quot; style=&quot;border-collapse:collapse&quot;&gt;&lt;tr&gt;&lt;th&gt;Gate&lt;/th&gt;&lt;th&gt;Result&lt;/th&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;QA&lt;/td&gt;&lt;td&gt;OK&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;" style="text;html=1;overflow=fill;align=left;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="180" height="90" as="geometry"/></mxCell>
+<mxCell id="span" value="&lt;table border=&quot;2&quot; cellpadding=&quot;6&quot;&gt;&lt;tr&gt;&lt;td colspan=&quot;2&quot;&gt;Wide header&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;a&lt;/td&gt;&lt;td&gt;b&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1" parent="1"><mxGeometry x="220" y="0" width="180" height="90" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let attribute = |id: &str, name: &str| {
+        let start = svg
+            .find(&format!("id=\"drawio-{id}\""))
+            .unwrap_or_else(|| panic!("{id}: {svg}"));
+        let tail = &svg[start..];
+        let from = tail.find(&format!(" {name}=\"")).unwrap() + name.len() + 3;
+        tail[from..from + tail[from..].find('"').unwrap()].to_owned()
+    };
+    // Each cell is its own text, in a column as wide as its widest cell:
+    // the second column starts after "Gate" in bold plus a pixel of padding
+    // on each side and the shared rules.
+    assert_eq!(attribute("grid-label-0", "x"), "3");
+    let second: f64 = attribute("grid-label-1", "x").parse().unwrap();
+    assert!((second - 32.68).abs() < 0.05, "{second}");
+    assert!(svg.contains(">QA</tspan>") && svg.contains(">Result</tspan>"));
+    // The rules are drawn, one rectangle per cell.
+    assert_eq!(attribute("grid-label-table", "d").matches('Z').count(), 4);
+    // A separate table has a frame as thick as its border, and its spanning
+    // cell sits centred over the two below it.
+    assert_eq!(attribute("span-label-table-frame", "stroke-width"), "2");
+    assert!(svg.contains(">Wide header</tspan>"), "{svg}");
+}
