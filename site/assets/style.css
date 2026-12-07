@@ -1317,3 +1317,18 @@ table.formats th code { font-size: 1em; text-transform: none; letter-spacing: 0;
   .code-tabs .tab-list { padding: 0 0.3rem; gap: 0; }
   .code-tabs .tab-list button { padding: 0.6rem 0.55rem; }
 }
+
+/* --- changelog page (scripts/build-site.py: changelog_html) --- */
+.guide ul.cl-list { list-style: none; padding: 0; margin: 0.6rem 0 1.6rem; }
+.guide ul.cl-list > li { border-top: 1px solid var(--border); padding: 0.55rem 0; margin: 0; }
+.cl-entry summary { cursor: pointer; list-style-position: outside; margin-left: 1.1rem; }
+.cl-entry summary:hover { color: var(--accent); }
+.cl-entry[open] summary { margin-bottom: 0.4rem; }
+.cl-entry > p, .cl-entry > ul { margin: 0.3rem 0 0.2rem 1.1rem; color: var(--fg-muted); }
+li.cl-entry { padding-left: 1.1rem; }
+.cl-release {
+  display: inline-block; margin-right: 0.35rem; padding: 0 0.45rem; border-radius: 999px;
+  border: 1px solid var(--border); font-size: 0.78rem; font-weight: 600; color: var(--fg-muted);
+  white-space: nowrap; vertical-align: 0.08em;
+}
+table.formats.cl-releases { min-width: 0; }

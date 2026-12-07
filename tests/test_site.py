@@ -3,6 +3,7 @@
 from html.parser import HTMLParser
 import importlib.util
 import json
+import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -463,3 +464,24 @@ def test_module_map_lists_every_entry_of_src_in_every_language():
         text = build.guide_source(lang, "modules").read_text(encoding="utf-8")
         missing = [entry for entry in entries if f"`{entry}`" not in text]
         assert not missing, (lang, missing)
+
+
+def test_module_map_by_format_tables_name_files_that_exist():
+    for lang in LANGS:
+        text = build.guide_source(lang, "modules").read_text(encoding="utf-8")
+        section = text.split("{#by-format}", 1)[1].split("{#pitfalls}", 1)[0]
+        paths = set(re.findall(r"`((?:src|tests|samples|scripts)/[^`<>*]+?)`", section))
+        assert len(paths) > 20, lang
+        missing = sorted(path for path in paths if not (ROOT / path).exists())
+        assert not missing, (lang, missing)
+
+
+def test_changelog_page_lists_every_entry_under_a_format_in_every_language():
+    entries = build.changelog_entries()
+    assert len(entries) > 200
+    placed = sum(len(build.changelog_groups(entry)) for entry in entries)
+    for lang in LANGS:
+        html = (SITE / build.LANG_DIRS[lang] / "changelog.html").read_text(encoding="utf-8")
+        assert html.count('class="cl-entry"') == placed, lang
+        for ident, _ in build.CHANGELOG_GROUPS:
+            assert ident in build.CHANGELOG_LABELS[lang], (lang, ident)

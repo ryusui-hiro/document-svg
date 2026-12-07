@@ -92,6 +92,69 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | An option in Python or Node.js | `bindings/python/src/lib.rs` or `bindings/node/src/lib.rs`, and their type definitions |
 | What `reverse` writes | `src/reverse.rs`, and `src/cad/` for CAD and 3D targets |
 
+## Where to change what, by format {#by-format}
+
+Each table lists the files for one format and the tests that cover them. Run one table's tests with the file and the word in brackets, for example:
+
+```bash
+cargo test --locked --test conversion drawio
+```
+
+### draw.io {#by-format-drawio}
+
+| To change | Look in |
+|---|---|
+| Reading pages, cells and layers | `convert` in `src/drawio/mod.rs` |
+| What a shape draws | `src/drawio/shapes.rs`; BPMN shapes in `src/drawio/bpmn.rs` |
+| Connectors and arrowheads | `src/drawio/edge.rs` |
+| Label text and wrapping | `src/drawio/label.rs` |
+| Shape libraries (`--stencils`) | `src/drawio/stencil.rs` |
+| Tests | `tests/conversion.rs` (`drawio`), `tests/reverse.rs` (`drawio`) |
+| Sample | `samples/source/sample.drawio`, from `build_drawio` in `scripts/make_samples.py` |
+
+### Visio {#by-format-visio}
+
+| To change | Look in |
+|---|---|
+| `.vsdx`, `.vsdm`, `.vstx`, `.vstm` | `src/document/vsdx.rs`: `parse_page` and `render_page` |
+| `.vdx` (Visio XML) | `src/document/vdx.rs`, which draws each page with the same `render_page` |
+| `.vsd` and other binary files | `src/document/legacy_visio.rs`: a summary page; the drawing is not decoded |
+| Which file goes to which reader | the `SourceFormat::Visio` arm in `src/convert.rs` |
+| Tests | `tests/conversion.rs` (`visio`), `tests/visual_verification.rs` (`vsdx`, `vdx`, `visio`) |
+
+### PDF {#by-format-pdf}
+
+| To change | Look in |
+|---|---|
+| Pages, content streams, text, images, annotations | `src/pdf.rs`: `convert` for files, `convert_bytes` for memory |
+| Widths of the 14 standard fonts | `src/pdf_base14.rs` |
+| Fonts made for unit tests | `src/pdf/font_test_data.rs` |
+| Tests | `tests/conversion.rs` (`pdf`), `tests/visual_verification.rs` (`pdf`), `tests/reverse.rs` (`pdf`) |
+| Sample | `samples/source/sample.pdf`, from `build_pdf` in `scripts/make_samples.py` |
+
+### Excel (XLSX) {#by-format-xlsx}
+
+| To change | Look in |
+|---|---|
+| Sheets, cells, print areas, pages | `src/ooxml/xlsx.rs`: `convert` and `convert_bytes` |
+| Charts in a sheet | `src/ooxml/chart.rs` |
+| Opening the ZIP package | `src/ooxml/package.rs` |
+| `.xls` and `.xlsb` | `src/ooxml/xls.rs`, `src/ooxml/xlsb.rs` |
+| Tests | `tests/conversion.rs` (`xlsx`), `tests/reverse.rs` (`xlsx`) |
+| Sample | `samples/source/sample.xlsx`, from `build_xlsx` in `scripts/make_samples.py` |
+
+### reverse {#by-format-reverse}
+
+| To change | Look in |
+|---|---|
+| Which extension writes which format | `ReverseFormat` in `src/reverse.rs` |
+| Reading the SVG pages | `src/svg/reader.rs` |
+| PowerPoint, Word, Excel, PDF | `write_pptx`, `write_docx`, `write_xlsx`, `write_pdf` in `src/reverse.rs` |
+| draw.io, and editable shapes from an embedded source | `write_drawio` in `src/reverse.rs`; `extract_embedded_source` in `src/svg/reader.rs` |
+| Putting the source into a page (`--embed-drawio-source`) | `write_page` in `src/svg.rs` |
+| CAD and 3D files | the `writer` module of each format in `src/cad/`, such as `src/cad/dxf/` |
+| Tests | `tests/reverse.rs`; a word such as `drawio`, `dxf` or `pptx` picks one target |
+
 ## Pitfalls {#pitfalls}
 
 > [!WARNING]

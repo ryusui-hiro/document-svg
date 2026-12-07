@@ -102,7 +102,7 @@ pub enum Node {
 
    文書全体の警告は戻り値で返し、ページの警告は `page.warn` で追加します。そのフォーマットではないファイルには `Error::InvalidInput` を、上限に達したときは `Error::LimitExceeded` を返します。
 2. **判別できるようにする。** `SourceFormat` にバリアントを追加し、`SourceFormat::detect` に拡張子を教えます。拡張子がほかのフォーマットと重なる場合（`.dat`、`.xml`、`.sch`）は、代わりに中身を確かめます。
-3. **振り分ける。** `convert_path` の `match format` に分岐を追加します（ブラウザでも動かしたい場合は、バイト列の経路にも追加します）。
+3. **振り分ける。** `convert_path_into` の `match format` に分岐を追加します。ブラウザでも動かすなら、`convert_bytes` と `detect_in_memory_format` にも追加します。
 4. **一覧に載せる。** `site/assets/data/formats.json` に、拡張子、評価、英語・日本語・中国語の注記を持つエントリを追加し、`docs/FORMATS.md` にも行を追加します。
 5. **サンプルを用意する。** `scripts/make_samples.py` に、小さな合成ファイルを書き出す `build_<name>` 関数を追加し、サイトで表示できるようにします。他人のファイルをサンプルとしてコミットしてはいけません。
 6. **テストする。** `tests/` に、小さな入力を変換して、ページ数、SVG の一部、警告を確かめるテストを追加します。壊れた入力や大きすぎる入力を渡してエラーになることを確かめるテストも追加します。
@@ -131,6 +131,7 @@ cargo test --workspace --locked
 作業中に読み込み処理の出力を手早く見るには、次のようにします。
 
 ```bash
+rm -rf /tmp/out
 cargo run --bin docsvg -- samples/source/sample.bpmn --output /tmp/out
 cargo run --bin docsvg -- reverse /tmp/out/page-0001.svg --output /tmp/page.png
 ```
@@ -154,11 +155,20 @@ python3 -m http.server 4173 --directory site
 4. `bindings/python/python/document_svg/__init__.py` の Python のラッパー。
 5. [開発者向けリファレンス](https://ryusui-hiro.github.io/document-svg/reference.html)。`scripts/build-site.py` が `content.json` から生成します。
 
-ローカルでビルドしてテストするには、次のようにします。
+Node.js は、リポジトリのルートから次のようにビルドしてテストします。
 
 ```bash
-cd bindings/node && npm ci && npm run build && npm test
-cd bindings/python && python3 -m venv .venv && VIRTUAL_ENV=$PWD/.venv .venv/bin/maturin develop && .venv/bin/python -m pytest tests
+(cd bindings/node && npm ci && npm run build && npm test)
+```
+
+Python は、最初の 3 行で `bindings/python/.venv` を 1 回だけ用意します。その後は `maturin develop` と pytest だけで済みます。
+
+```bash
+cd bindings/python
+python3 -m venv .venv
+.venv/bin/pip install "maturin>=1.14,<2" "pytest>=8,<10"
+VIRTUAL_ENV=$PWD/.venv .venv/bin/maturin develop
+.venv/bin/python -m pytest tests
 ```
 
 ## リリース {#releases}

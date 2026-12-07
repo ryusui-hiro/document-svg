@@ -21,6 +21,9 @@ cargo run --bin docsvg -- samples/source/sample.drawio --output out/drawio --emb
 
 第一条写出 `page-0001.svg` 和 `conversion.json`，并给出一条关于重复键的警告。第二条把页面变小一些。第三条把它作为图片放进一张幻灯片。第四条在每个页面中保留图表自身的源数据，因此 `reverse out/drawio --output out/sample.drawio` 会还原出可编辑的形状。
 
+> [!NOTE]
+> docsvg 不会写入已有文件的文件夹。再次运行这些命令前，请先删除 `out/`。
+
 ## 从文件到 SVG 页面 {#forward}
 
 ![正向处理流程：识别输入文件的格式，由一个读取器在明确的上限下读入页面 IR，然后写出为 SVG 文件，或在内存中交给调用方](../../../site/assets/diagrams/pipeline.zh.svg)

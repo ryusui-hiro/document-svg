@@ -92,6 +92,69 @@ src/
 | Python 或 Node.js 中的选项 | `bindings/python/src/lib.rs` 或 `bindings/node/src/lib.rs`，以及它们的类型定义 |
 | `reverse` 写出什么 | `src/reverse.rs`，CAD 和 3D 目标还要看 `src/cad/` |
 
+## 按格式查找修改位置 {#by-format}
+
+每张表列出一种格式的文件和覆盖它们的测试。用文件名和括号中的词运行一张表的测试，例如：
+
+```bash
+cargo test --locked --test conversion drawio
+```
+
+### draw.io {#by-format-drawio}
+
+| 要修改 | 去这里找 |
+|---|---|
+| 读取页面、单元格和图层 | `src/drawio/mod.rs` 中的 `convert` |
+| 形状画成什么 | `src/drawio/shapes.rs`；BPMN 形状在 `src/drawio/bpmn.rs` |
+| 连接线和箭头 | `src/drawio/edge.rs` |
+| 标签文字和换行 | `src/drawio/label.rs` |
+| 形状库（`--stencils`） | `src/drawio/stencil.rs` |
+| 测试 | `tests/conversion.rs`（`drawio`）、`tests/reverse.rs`（`drawio`） |
+| 示例 | `samples/source/sample.drawio`，由 `scripts/make_samples.py` 中的 `build_drawio` 生成 |
+
+### Visio {#by-format-visio}
+
+| 要修改 | 去这里找 |
+|---|---|
+| `.vsdx`、`.vsdm`、`.vstx`、`.vstm` | `src/document/vsdx.rs` 中的 `parse_page` 和 `render_page` |
+| `.vdx`（Visio XML） | `src/document/vdx.rs`，每页用同一个 `render_page` 绘制 |
+| `.vsd` 等二进制文件 | `src/document/legacy_visio.rs`：只生成摘要页，不解码图形本身 |
+| 哪个文件交给哪个读取器 | `src/convert.rs` 中 `SourceFormat::Visio` 的分支 |
+| 测试 | `tests/conversion.rs`（`visio`）、`tests/visual_verification.rs`（`vsdx`、`vdx`、`visio`） |
+
+### PDF {#by-format-pdf}
+
+| 要修改 | 去这里找 |
+|---|---|
+| 页面、内容流、文字、图片、注释 | `src/pdf.rs`：文件用 `convert`，内存数据用 `convert_bytes` |
+| 14 种标准字体的字宽 | `src/pdf_base14.rs` |
+| 单元测试用的字体 | `src/pdf/font_test_data.rs` |
+| 测试 | `tests/conversion.rs`（`pdf`）、`tests/visual_verification.rs`（`pdf`）、`tests/reverse.rs`（`pdf`） |
+| 示例 | `samples/source/sample.pdf`，由 `scripts/make_samples.py` 中的 `build_pdf` 生成 |
+
+### Excel（XLSX） {#by-format-xlsx}
+
+| 要修改 | 去这里找 |
+|---|---|
+| 工作表、单元格、打印区域、分页 | `src/ooxml/xlsx.rs` 中的 `convert` 和 `convert_bytes` |
+| 工作表中的图表 | `src/ooxml/chart.rs` |
+| 打开 ZIP 包 | `src/ooxml/package.rs` |
+| `.xls` 和 `.xlsb` | `src/ooxml/xls.rs`、`src/ooxml/xlsb.rs` |
+| 测试 | `tests/conversion.rs`（`xlsx`）、`tests/reverse.rs`（`xlsx`） |
+| 示例 | `samples/source/sample.xlsx`，由 `scripts/make_samples.py` 中的 `build_xlsx` 生成 |
+
+### reverse {#by-format-reverse}
+
+| 要修改 | 去这里找 |
+|---|---|
+| 哪个扩展名写出哪种格式 | `src/reverse.rs` 中的 `ReverseFormat` |
+| 读取 SVG 页面 | `src/svg/reader.rs` |
+| PowerPoint、Word、Excel、PDF | `src/reverse.rs` 中的 `write_pptx`、`write_docx`、`write_xlsx`、`write_pdf` |
+| draw.io，以及由嵌入的源数据还原可编辑形状 | `src/reverse.rs` 中的 `write_drawio`；`src/svg/reader.rs` 中的 `extract_embedded_source` |
+| 把源数据放进页面（`--embed-drawio-source`） | `src/svg.rs` 中的 `write_page` |
+| CAD 和 3D 文件 | `src/cad/` 中各格式的 `writer` 模块，例如 `src/cad/dxf/` |
+| 测试 | `tests/reverse.rs`；用 `drawio`、`dxf` 或 `pptx` 等词只运行一个目标 |
+
 ## 注意事项 {#pitfalls}
 
 > [!WARNING]

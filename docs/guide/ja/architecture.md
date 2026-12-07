@@ -21,6 +21,9 @@ cargo run --bin docsvg -- samples/source/sample.drawio --output out/drawio --emb
 
 1 つ目は `page-0001.svg` と `conversion.json` を書き出し、キーの重複について警告を 1 つ出します。2 つ目はページを少し小さくします。3 つ目はページを画像としてスライドにまとめます。4 つ目は図のソースを各ページの中に残すので、`reverse out/drawio --output out/sample.drawio` で編集できる図形に戻せます。
 
+> [!NOTE]
+> docsvg は、すでにファイルが入っているフォルダーには書き込みません。もう一度実行するときは、先に `out/` を削除してください。
+
 ## ファイルから SVG ページまで {#forward}
 
 ![順方向の処理の流れ。入力ファイルの形式を判別し、1 つの読み込み処理が明示的な上限のもとでページ IR にし、SVG ファイルとして書き出すか、メモリ上で呼び出し側に渡す](../../../site/assets/diagrams/pipeline.ja.svg)

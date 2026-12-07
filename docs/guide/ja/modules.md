@@ -92,6 +92,69 @@ src/
 | Python や Node.js のオプション | `bindings/python/src/lib.rs` または `bindings/node/src/lib.rs` と、それぞれの型定義 |
 | `reverse` が書き出すもの | `src/reverse.rs`。CAD と 3D の出力は `src/cad/` |
 
+## 形式ごとの変更箇所 {#by-format}
+
+それぞれの表は、1 つの形式のファイルと、それを確かめるテストです。表のテストは、ファイルと括弧の中の語で実行します。
+
+```bash
+cargo test --locked --test conversion drawio
+```
+
+### draw.io {#by-format-drawio}
+
+| 変えたいもの | 見る場所 |
+|---|---|
+| ページ、セル、レイヤーの読み込み | `src/drawio/mod.rs` の `convert` |
+| 図形の描き方 | `src/drawio/shapes.rs`。BPMN の図形は `src/drawio/bpmn.rs` |
+| コネクターと矢印 | `src/drawio/edge.rs` |
+| ラベルの文字と折り返し | `src/drawio/label.rs` |
+| 形状ライブラリ（`--stencils`） | `src/drawio/stencil.rs` |
+| テスト | `tests/conversion.rs`（`drawio`）、`tests/reverse.rs`（`drawio`） |
+| サンプル | `samples/source/sample.drawio`。`scripts/make_samples.py` の `build_drawio` で作ります |
+
+### Visio {#by-format-visio}
+
+| 変えたいもの | 見る場所 |
+|---|---|
+| `.vsdx`、`.vsdm`、`.vstx`、`.vstm` | `src/document/vsdx.rs` の `parse_page` と `render_page` |
+| `.vdx`（Visio XML） | `src/document/vdx.rs`。各ページは同じ `render_page` で描きます |
+| `.vsd` などのバイナリ形式 | `src/document/legacy_visio.rs`。概要のページだけで、図そのものは読みません |
+| どのファイルをどの読み込み処理に渡すか | `src/convert.rs` の `SourceFormat::Visio` の分岐 |
+| テスト | `tests/conversion.rs`（`visio`）、`tests/visual_verification.rs`（`vsdx`、`vdx`、`visio`） |
+
+### PDF {#by-format-pdf}
+
+| 変えたいもの | 見る場所 |
+|---|---|
+| ページ、コンテンツストリーム、文字、画像、注釈 | `src/pdf.rs`。ファイルは `convert`、メモリ上のデータは `convert_bytes` |
+| 標準 14 フォントの文字幅 | `src/pdf_base14.rs` |
+| 単体テスト用のフォント | `src/pdf/font_test_data.rs` |
+| テスト | `tests/conversion.rs`（`pdf`）、`tests/visual_verification.rs`（`pdf`）、`tests/reverse.rs`（`pdf`） |
+| サンプル | `samples/source/sample.pdf`。`scripts/make_samples.py` の `build_pdf` で作ります |
+
+### Excel（XLSX） {#by-format-xlsx}
+
+| 変えたいもの | 見る場所 |
+|---|---|
+| シート、セル、印刷範囲、ページ | `src/ooxml/xlsx.rs` の `convert` と `convert_bytes` |
+| シート上のグラフ | `src/ooxml/chart.rs` |
+| ZIP パッケージを開く処理 | `src/ooxml/package.rs` |
+| `.xls` と `.xlsb` | `src/ooxml/xls.rs`、`src/ooxml/xlsb.rs` |
+| テスト | `tests/conversion.rs`（`xlsx`）、`tests/reverse.rs`（`xlsx`） |
+| サンプル | `samples/source/sample.xlsx`。`scripts/make_samples.py` の `build_xlsx` で作ります |
+
+### reverse {#by-format-reverse}
+
+| 変えたいもの | 見る場所 |
+|---|---|
+| どの拡張子でどの形式を書き出すか | `src/reverse.rs` の `ReverseFormat` |
+| SVG ページの読み込み | `src/svg/reader.rs` |
+| PowerPoint、Word、Excel、PDF | `src/reverse.rs` の `write_pptx`、`write_docx`、`write_xlsx`、`write_pdf` |
+| draw.io と、埋め込まれたソースからの編集できる図形 | `src/reverse.rs` の `write_drawio`。`src/svg/reader.rs` の `extract_embedded_source` |
+| ページにソースを入れる処理（`--embed-drawio-source`） | `src/svg.rs` の `write_page` |
+| CAD と 3D のファイル | `src/cad/` の各形式の `writer` モジュール（例: `src/cad/dxf/`） |
+| テスト | `tests/reverse.rs`。`drawio`、`dxf`、`pptx` などの語で 1 つの出力先だけを実行できます |
+
 ## つまずきやすい点 {#pitfalls}
 
 > [!WARNING]

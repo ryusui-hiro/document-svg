@@ -682,7 +682,7 @@ GUIDE_GROUPS = [
     ("formats", [("office", "guide-office.html"), ("diagrams", "guide-diagrams.html"), ("cad", "guide-cad.html")]),
     ("concepts", [("concepts", "concepts.html"), ("reports", "reports.html"), ("faq", "faq.html")]),
     ("develop", [("internals", "internals.html"), ("architecture", "architecture.html"), ("modules", "modules.html"),
-                 ("contributing-format", "contributing-format.html")]),
+                 ("contributing-format", "contributing-format.html"), ("changelog", "changelog.html")]),
 ]
 GUIDE_FILES = {name: filename for _, pages in GUIDE_GROUPS for name, filename in pages}
 # Pages generated from content.json that the guide sidebar also lists.
@@ -749,6 +749,138 @@ def guide_title(lang, name):
 def guide_lang(lang, name):
     """The language a guide is actually written in: English stands in for a missing translation."""
     return lang if guide_source(lang, name).exists() else "en"
+
+
+# --- changelog page ------------------------------------------------------------
+# changelog.html is docs/guide/<lang>/changelog.md followed by CHANGELOG.md sorted by format. The entries stay
+# in English, as they are written; an entry that names several formats is listed under each, and one that
+# names none under "other".
+CHANGELOG = ROOT / "CHANGELOG.md"
+CHANGELOG_GROUPS = [  # (id, pattern matched against the whole entry)
+    ("pdf", r"\bPDFs?\b|\blopdf\b|\bCID\w*|\bType[01]\b|\bCFF\b|ToUnicode|\bCalGray\b|ShadingType|ASCIIHexDecode"
+            r"|OCProperties|\bOCMD\b|/BBox|/Border|Identity-[HV]|\bAFM\b|\bPFB\b|\bIndexed color space\b|ZapfDingbats"),
+    ("word", r"\bWord\b|\bDOCX\b|\.docx?\b|\bRTF\b"),
+    ("excel", r"\bExcel\b|\bXLSX\b|\.xls[xmb]?\b|\bworkbooks?\b|\bspreadsheets?\b"),
+    ("powerpoint", r"\bPowerPoint\b|\bPPTX\b|\.pptx?\b|\bslide decks?\b|showMasterSp"),
+    ("office", r"\bOffice\b|\bOOXML\b|\bOpenDocument\b|\biWork\b|\bAbiWord\b|DrawingML|<c:|\bcharts?\b"),
+    ("drawio", r"draw\.io|\bdrawio\b|\bmxGraph\b|\bstencils?\b|shape=|\bconnectors?\b|curvedConnector|perimeter="
+               r"|\bswimlane\b|overflow=hidden|glass=1|\bArchiMate\b|\brack units\b|\biOS 7\b|\bUML\b"
+               r"|entity-relationship|\bcloud tile\b|mxgraph|\bshape a library\b"),
+    ("visio", r"\bVisio\b|\bVSDX\b|\.vs[dx]\b|\.vdx\b"),
+    ("diagrams", r"\bMermaid\b|\bGraphviz\b|\bPlantUML\b|\bBPMN\b|\bD2\b|\bExcalidraw\b|\bDOT\b"),
+    ("cad", r"\bCAD\b|\bDXF\b|\bDWG\b|\bDWFx\b|\bSTEP\b|\bIGES\b|\bIFC\b|\bSTL\b|\bG-code\b|\bGerber\b|\bKiCad\b"
+            r"|\bPCB\b|\bmesh(es)?\b|\b3D\b|\bJT\b|\bNastran\b|\b3DXML\b|\bCGNS\b|\bExodus\b|\bOpenDRIVE\b|\bLandXML\b"),
+    ("images", r"\bPNG\b|\bJPE?G\b|\bTIFF\b|\braster\b|\bvectori[sz]\w*|\btrac(e|es|ed|ing)\b|\bJPEG 2000\b"),
+    ("data", r"\bAdd (a )?bounded\b|\bcontent-sniffed\b|\bJSON\b"),
+    ("transform", r"`(docsvg )?transform`|\bdocsvg transform\b|\btransform_svg\b|\bSVGZ\b|--svgz|\bminif\w*"),
+    ("reverse", r"`(docsvg )?reverse`|\bdocsvg reverse\b|\breverse conversions?\b|\bsvg_to_document\b|:reverse`"),
+    ("bindings", r"\bPython\b|\bNode\.js\b|\bnpm\b|\bPyPI\b|\bWebAssembly\b|\bWASM\b|\bbindings?\b|\bcrates\.io\b"),
+    ("integrations", r"\bGitHub\b|\bworkflows?\b|\bCopilot\b|\bplugins?\b|\bpull requests?\b|\bCI\b|ensure-docsvg"
+                     r"|\binstallers?\b|\bcheckout action\b"),
+    ("site", r"\bproject site\b|\bsite's\b|\bformats page\b|\bdeveloper docs\b|\bguides?\b|\bREADMEs?\b|samples/|\bfew-shot\b|\bsamples are\b"
+             r"|\b(PowerPoint, Excel and Word|PDF/PPTX/XLSX/DOCX) samples\b"),
+    ("core", r"\bRust version\b|\blicen[cs]e|\bdependenc|\bmemory\b|\bbuffers?\b|\blimits?\b|\bbounded\b|\bSVG 2\b"
+             r"|\bxlink:href\b|\bSVG attribute|\bfont parser\b|\bmillion pixels\b|<style>"),
+]
+CHANGELOG_LABELS = {
+    "en": {"releases": "Releases", "version": "Release", "date": "Date", "entries": "Entries", "unreleased": "Unreleased",
+           "pdf": "PDF", "word": "Word and RTF", "excel": "Excel", "powerpoint": "PowerPoint", "drawio": "draw.io",
+           "visio": "Visio", "diagrams": "Other diagrams", "cad": "CAD, PCB and 3D", "images": "Images and tracing",
+           "transform": "transform", "reverse": "reverse", "bindings": "Python, Node.js, Rust and WebAssembly",
+           "site": "Site, guides and samples", "office": "Office in general and charts", "data": "Data, XML and other documents", "integrations": "GitHub, CI and installers", "core": "Limits, output and dependencies", "other": "Everything else"},
+    "ja": {"releases": "リリース", "version": "リリース", "date": "日付", "entries": "項目", "unreleased": "未リリース",
+           "pdf": "PDF", "word": "Word と RTF", "excel": "Excel", "powerpoint": "PowerPoint", "drawio": "draw.io",
+           "visio": "Visio", "diagrams": "その他のダイアグラム", "cad": "CAD、PCB、3D", "images": "画像とトレース",
+           "transform": "transform", "reverse": "reverse", "bindings": "Python、Node.js、Rust、WebAssembly",
+           "site": "サイト、ガイド、サンプル", "office": "Office 全般とグラフ", "data": "データ、XML などの文書", "integrations": "GitHub、CI、インストーラー", "core": "制限、出力、依存関係", "other": "その他"},
+    "zh": {"releases": "版本", "version": "版本", "date": "日期", "entries": "条目", "unreleased": "未发布",
+           "pdf": "PDF", "word": "Word 和 RTF", "excel": "Excel", "powerpoint": "PowerPoint", "drawio": "draw.io",
+           "visio": "Visio", "diagrams": "其他图表", "cad": "CAD、PCB 和 3D", "images": "图片和描摹",
+           "transform": "transform", "reverse": "reverse", "bindings": "Python、Node.js、Rust 和 WebAssembly",
+           "site": "网站、指南和示例", "office": "Office 通用与图表", "data": "数据、XML 及其他文档", "integrations": "GitHub、CI 和安装程序", "core": "限制、输出和依赖", "other": "其他"},
+}
+
+
+def changelog_entries():
+    """[(release, date, entry text, [sub-entry texts])] in file order; continuation lines are joined."""
+    release, date, entries = "", "", []
+    for line in CHANGELOG.read_text(encoding="utf-8").splitlines():
+        if line.startswith("## "):
+            head = line[3:].strip()
+            m = re.match(r"(\S+)\s*[-—]\s*(\d{4}-\d{2}-\d{2})", head)
+            release, date = (m.group(1), m.group(2)) if m else (head.split()[0], "")
+        elif line.startswith("- "):
+            entries.append([release, date, line[2:].strip(), []])
+        elif line.startswith("  - ") and entries:
+            entries[-1][3].append(line[4:].strip())
+        elif line.strip() and entries:  # a wrapped line continues the last entry or sub-entry
+            if entries[-1][3]:
+                entries[-1][3][-1] += " " + line.strip()
+            else:
+                entries[-1][2] += " " + line.strip()
+    return [tuple(entry) for entry in entries]
+
+
+CHANGELOG_FALLBACK = ("data", "core")  # only for an entry that names no format of its own
+
+
+def changelog_groups(entry):
+    text = " ".join([entry[2], *entry[3]])
+    found = [ident for ident, pattern in CHANGELOG_GROUPS if re.search(pattern, text)]
+    first = re.split(r"\. (?=[A-Z])", entry[2], maxsplit=1)[0]
+    if "site" in found and re.search(r"\b(guides?|project site|site's|README files?|Examples page|formats page|developer docs)\b",
+                                    first):
+        return ["site"]  # documentation that lists formats is not a change to those formats
+    specific = [ident for ident in found if ident not in CHANGELOG_FALLBACK]
+    if specific:
+        return specific
+    return [ident for ident in found if ident in CHANGELOG_FALLBACK][:1] or ["other"]
+
+
+def changelog_html(md, lang):
+    """The releases table and one section per format, appended to the page's own Markdown."""
+    t = CHANGELOG_LABELS[lang]
+    entries = changelog_entries()
+    out = []
+
+    def heading(ident, title):
+        md.toc.append((2, ident, title))
+        out.append(f'<h2 id="{ident}">{e(title)}</h2>')
+
+    heading("releases", t["releases"])
+    rows, seen = [], []
+    for release, date, *_ in entries:
+        if (release, date) not in seen:
+            seen.append((release, date))
+    for release, date in seen:
+        count = sum(1 for r, d, *_ in entries if (r, d) == (release, date))
+        name = t["unreleased"] if release == "Unreleased" else release
+        rows.append(f'<tr><td data-label="{e(t["version"])}"><b>{e(name)}</b></td>'
+                    f'<td data-label="{e(t["date"])}">{e(date or "—")}</td>'
+                    f'<td data-label="{e(t["entries"])}">{count}</td></tr>')
+    out.append(f'<div class="table-scroll"><table class="formats ref-table cl-releases"><thead><tr><th>{e(t["version"])}</th>'
+               f'<th>{e(t["date"])}</th><th>{e(t["entries"])}</th></tr></thead><tbody>{"".join(rows)}</tbody>'
+               f'</table></div>')
+    for ident in [i for i, _ in CHANGELOG_GROUPS] + ["other"]:
+        items = [entry for entry in entries if ident in changelog_groups(entry)]
+        if not items:
+            continue
+        heading(ident, f'{t[ident]} ({len(items)})')
+        lis = []
+        for release, _, text, subs in items:
+            name = t["unreleased"] if release == "Unreleased" else release
+            tag = f'<span class="cl-release">{e(name)}</span>'
+            cut = next((m for m in re.finditer(r"\. (?=[A-Z`\"(])", text)  # the summary is the first sentence,
+                        if text[:m.start()].count("`") % 2 == 0 and text[:m.start()].count("**") % 2 == 0), None)
+            first, rest = (text[:cut.start() + 1], text[cut.end():]) if cut else (text, "")
+            sub = "".join(f"<li>{md.inline(item)}</li>" for item in subs)
+            more = (f"<p>{md.inline(rest)}</p>" if rest else "") + (f"<ul>{sub}</ul>" if sub else "")
+            if more:
+                lis.append(f'<li><details class="cl-entry"><summary>{tag} {md.inline(first)}</summary>{more}</details></li>')
+            else:
+                lis.append(f'<li class="cl-entry">{tag} {md.inline(first)}</li>')
+        out.append(f'<ul class="cl-list">{"".join(lis)}</ul>')
+    return "".join(out)
 
 
 # --- syntax highlighting -----------------------------------------------------
@@ -1147,6 +1279,8 @@ class GuidePage(Page):
         source = guide_source(self.source_lang, name)
         self.md = Markdown(source.read_text(encoding="utf-8"), self.resolve, self.source_lang)
         self.body = self.md.render()
+        if name == "changelog":
+            self.body += changelog_html(self.md, lang)
         self.source_path = source.relative_to(ROOT).as_posix()
 
     def resolve(self, href):

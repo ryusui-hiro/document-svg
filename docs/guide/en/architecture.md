@@ -21,6 +21,9 @@ cargo run --bin docsvg -- samples/source/sample.drawio --output out/drawio --emb
 
 The first writes `page-0001.svg` and `conversion.json`, with one warning about a duplicate key. The second makes the page a little smaller. The third packs it into a slide as a picture. The fourth keeps the diagram's own source inside each page, so `reverse out/drawio --output out/sample.drawio` gives back editable shapes.
 
+> [!NOTE]
+> docsvg never writes into a folder that already has files in it. To run these commands again, delete `out/` first.
+
 ## From a file to SVG pages {#forward}
 
 ![The forward pipeline: an input file is detected, read by one reader into page IR under explicit limits, then written as SVG files or handed to the caller in memory](../../../site/assets/diagrams/pipeline.en.svg)

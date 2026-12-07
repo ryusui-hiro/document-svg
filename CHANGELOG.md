@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- The changelog can be read on the project site, sorted by format, in English, Japanese and Chinese (the entries stay in English). `changelog.html` lists the releases, then one section per format, such as PDF, Excel, draw.io, Visio, CAD, `transform` and `reverse`; each entry shows its release and first sentence and opens to the rest. `scripts/build-site.py` builds it from `CHANGELOG.md`, and `tests/test_site.py` checks that every entry appears.
+- The module map has a "where to change what" table for draw.io, Visio, PDF, Excel and `reverse`: the source files, the tests with the word that selects them, and the sample. A test checks that every path in these tables exists.
+- Every command in the developer docs was run against the current CLI. The bindings commands now start from the repository root and install maturin and pytest into the new environment; the architecture walkthrough says to delete `out/` before running it again; and the steps for adding a format name `convert_path_into`, `convert_bytes` and `detect_in_memory_format`, where the dispatch actually is.
 - The developer docs now read in order, in English, Japanese and Chinese: Inside document-svg (setting up and checking a change), Architecture, a new Module map, and Contributing a format.
   - Module map lists every top-level entry of `src/`, what it is for and where to start reading it, grouped into entry points, the page model and SVG, readers, and what runs after conversion, with a "where to look when…" table. `tests/test_site.py` fails when an entry of `src/` is missing from it in any language.
   - Architecture follows one file through `convert_path` in eight steps, from the empty-output check and the staging folder to writing `conversion.json` last.
