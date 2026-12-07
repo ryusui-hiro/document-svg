@@ -28,6 +28,29 @@ use crate::pdf_base14::standard_metrics;
 
 const MAX_GRAPHICS_STACK: usize = 256;
 const MAX_FORM_DEPTH: usize = 32;
+/// Work one page may do, counted in content operators across every nested
+/// form, pattern, soft mask and Type3 glyph. Starting a nested content
+/// stream costs `NESTED_CONTENT_COST`, so a fan-out of forms that draw
+/// nothing still uses the budget up instead of running for hours.
+const MAX_PDF_PAGE_OPERATIONS: usize = 10_000_000;
+const NESTED_CONTENT_COST: usize = 64;
+/// Work a whole document may do. The per-page budgets do not stop a file
+/// whose thousands of pages all share one heavy content stream from taking
+/// hours and writing tens of gigabytes of SVG.
+const MAX_PDF_DOCUMENT_OPERATIONS: usize = 100_000_000;
+const MAX_PDF_DOCUMENT_NODES: usize = 10_000_000;
+/// Text bytes one page may show. Each shown glyph adds tens of bytes of SVG,
+/// so a single string of millions of characters would otherwise become a
+/// page file of hundreds of megabytes; a dense page of real text shows a
+/// few tens of thousands.
+const MAX_PDF_PAGE_TEXT_BYTES: usize = 2_000_000;
+
+/// Work counted across one page and every content stream nested in it.
+#[derive(Default)]
+struct PageBudget {
+    operations: Cell<usize>,
+    text_bytes: Cell<usize>,
+}
 const MAX_PAGE_MESH_TRIANGLES: usize = 50_000;
 const MAX_PDF_ANNOTATIONS_PER_PAGE: usize = 10_000;
 const MAX_PDF_PAGE_NODES: usize = 250_000;
@@ -102,6 +125,7 @@ pub(crate) fn convert_bytes(
         .min(usize::MAX / 2);
     let mut warnings = Vec::new();
     warnings.extend(recovery_warning);
+    let mut work = PageWork::default();
     #[cfg(not(target_arch = "wasm32"))]
     if options.jobs > 1 && pages.len() > 1 {
         let pool = rayon::ThreadPoolBuilder::new()
@@ -127,7 +151,8 @@ pub(crate) fn convert_bytes(
                     .collect::<Vec<_>>()
             });
             for page in rendered {
-                let page = page?;
+                let (page, page_work) = page?;
+                work.add(page_work)?;
                 warnings.extend(page.warnings.iter().cloned());
                 sink.consume(page)?;
             }
@@ -135,7 +160,7 @@ pub(crate) fn convert_bytes(
         return Ok(deduplicate(warnings));
     }
     for (page_number, page_id) in pages {
-        let page = render_page(
+        let (page, page_work) = render_page(
             &document,
             page_number as usize,
             page_id,
@@ -143,6 +168,7 @@ pub(crate) fn convert_bytes(
             options.outline_embedded_pdf_text,
             decrypted_in_place,
         )?;
+        work.add(page_work)?;
         warnings.extend(page.warnings.iter().cloned());
         sink.consume(page)?;
     }
@@ -262,7 +288,7 @@ fn render_page(
     content_limit: usize,
     outline_embedded_pdf_text: bool,
     decrypted_in_place: bool,
-) -> Result<Page> {
+) -> Result<(Page, PageWork)> {
     let box_values = inherited_page_array(document, page_id, b"CropBox")
         .or_else(|| inherited_page_array(document, page_id, b"MediaBox"))
         .unwrap_or([0.0, 0.0, 612.0, 792.0]);
@@ -285,7 +311,6 @@ fn render_page(
     let mut page = Page::new(page_number, width, height, "pdf");
     page.description = format!("PDF page {page_number} converted from content operators");
     let content_bytes = page_content_with_limit(document, page_id, content_limit)?;
-    let operations = decode_content_operations(&content_bytes, content_limit, &mut page)?;
     let fonts = build_font_decoders(document, page_id, content_limit, &mut page)?;
     let mut interpreter = Interpreter {
         document,
@@ -312,14 +337,22 @@ fn render_page(
         marked_content_stack: Vec::new(),
         content_limit,
         outline_embedded_pdf_text,
+        nesting: 0,
+        current_depth: 0,
+        budget: Rc::new(PageBudget::default()),
+        unsaved_states: 0,
     };
-    interpreter.interpret(&operations, 0)?;
+    interpreter.interpret_content(&content_bytes, 0)?;
     if !interpreter.stack.is_empty() {
         interpreter
             .page
             .warn("PDF graphics-state stack was not balanced at end of page");
     }
     interpreter.render_annotations()?;
+    let work = PageWork {
+        operations: interpreter.budget.operations.get(),
+        nodes: interpreter.node_counter,
+    };
     isolate_blended_page_content(&mut page);
     // A page that consumed a content stream yet drew nothing is indistinguishable
     // from a genuinely empty page in the SVG, so say which one it was. The most
@@ -342,7 +375,32 @@ fn render_page(
             ));
         }
     }
-    Ok(page)
+    Ok((page, work))
+}
+
+/// How much one rendered page cost, added up across the document.
+#[derive(Clone, Copy, Default)]
+struct PageWork {
+    operations: usize,
+    nodes: usize,
+}
+
+impl PageWork {
+    fn add(&mut self, other: PageWork) -> Result<()> {
+        self.operations = self.operations.saturating_add(other.operations);
+        self.nodes = self.nodes.saturating_add(other.nodes);
+        if self.operations > MAX_PDF_DOCUMENT_OPERATIONS {
+            return Err(Error::LimitExceeded(format!(
+                "PDF needs more than {MAX_PDF_DOCUMENT_OPERATIONS} content operations across its pages"
+            )));
+        }
+        if self.nodes > MAX_PDF_DOCUMENT_NODES {
+            return Err(Error::LimitExceeded(format!(
+                "PDF draws more than {MAX_PDF_DOCUMENT_NODES} elements across its pages"
+            )));
+        }
+        Ok(())
+    }
 }
 
 /// Whether any node, at any depth, uses a blend mode other than Normal.
@@ -385,22 +443,70 @@ fn isolate_blended_page_content(page: &mut Page) {
     });
 }
 
-fn decode_content_operations(
-    data: &[u8],
-    content_limit: usize,
-    page: &mut Page,
-) -> Result<Vec<Operation>> {
-    let mut operations = Vec::new();
-    let mut position = 0usize;
-    while let Some(inline_start) = find_pdf_syntax_token(data, position, b"BI") {
-        if inline_start > position {
-            operations.extend(decode_pdf_content(&data[position..inline_start])?.operations);
+/// Content streams are parsed and drawn in pieces of about this many bytes,
+/// so memory follows the piece rather than the whole stream: lopdf keeps
+/// each parsed operator in roughly fifty times the bytes it took to write.
+const CONTENT_CHUNK_BYTES: usize = 1 << 20;
+
+/// Reads a content stream as a series of operator lists. Each list ends at a
+/// top-level operator, and an inline image is always its own list, so no
+/// operator, array, dictionary, string or image data is split.
+struct ContentChunks<'d> {
+    data: &'d [u8],
+    position: usize,
+    /// Start of the next inline image at or after `position`, once found.
+    next_inline: Option<Option<usize>>,
+    /// Where the list most recently returned began.
+    chunk_start: usize,
+}
+
+impl<'d> ContentChunks<'d> {
+    fn new(data: &'d [u8]) -> Self {
+        Self {
+            data,
+            position: 0,
+            next_inline: None,
+            chunk_start: 0,
         }
+    }
+
+    fn next_chunk(
+        &mut self,
+        content_limit: usize,
+        page: &mut Page,
+    ) -> Option<Result<Vec<Operation>>> {
+        let data = self.data;
+        if self.position >= data.len() {
+            return None;
+        }
+        self.chunk_start = self.position;
+        let next_inline = match self.next_inline {
+            Some(found) if found.is_none_or(|start| start >= self.position) => found,
+            _ => {
+                let found = find_pdf_syntax_token(data, self.position, b"BI");
+                self.next_inline = Some(found);
+                found
+            }
+        };
+        let segment_end = next_inline.unwrap_or(data.len());
+        if self.position < segment_end {
+            let target = self.position.saturating_add(CONTENT_CHUNK_BYTES);
+            let end = if target >= segment_end {
+                segment_end
+            } else {
+                content_split_point(data, self.position, target, segment_end)
+            };
+            let chunk = &data[self.position..end];
+            self.position = end;
+            return Some(decode_pdf_content(chunk).map(|content| content.operations));
+        }
+        let inline_start = self.position;
+        self.next_inline = None;
         let dictionary_start = inline_start + 2;
         let Some(id_position) = find_pdf_syntax_token(data, dictionary_start, b"ID") else {
-            return Err(Error::InvalidInput(
+            return Some(Err(Error::InvalidInput(
                 "PDF inline image has no ID delimiter".into(),
-            ));
+            )));
         };
         let spec = InlineImageSpec::parse(&data[dictionary_start..id_position]);
         let data_start = skip_inline_separator(data, id_position + 2);
@@ -443,37 +549,92 @@ fn decode_content_operations(
             }
         }
         if let Some((stream, next_position)) = decoded {
-            operations.push(Operation::new("BI", vec![Object::Stream(stream)]));
-            position = next_position;
+            self.position = next_position;
+            Some(Ok(vec![Operation::new("BI", vec![Object::Stream(stream)])]))
         } else if let Some(ei_position) = find_pdf_token(data, data_start, b"EI") {
             page.warn(format!(
                 "PDF inline image filter {} could not be recovered",
                 spec.filter.as_deref().unwrap_or("unfiltered")
             ));
-            position = ei_position + 2;
+            self.position = ei_position + 2;
+            Some(Ok(Vec::new()))
         } else {
-            return Err(Error::InvalidInput(
+            Some(Err(Error::InvalidInput(
                 "PDF inline image has no EI delimiter".into(),
-            ));
+            )))
         }
     }
-    if position < data.len() {
-        operations.extend(decode_pdf_content(&data[position..])?.operations);
-    }
-    Ok(operations)
 }
 
-/// Decodes a PDF content stream, first stripping `%` comments ourselves.
-///
-/// A `%` comment that trails a real operator on the same line -- rather
-/// than sitting alone on its own line -- made `lopdf::content::Content`'s
-/// own parser drop every operation in the stream silently, turning an
-/// otherwise ordinary page into a blank one with no warning anywhere: the
-/// content is well past "malformed" by any reasonable definition, it is
-/// just formatted with a trailing `%` per line for visual column
-/// alignment, which the PDF grammar allows (a comment runs to the next
-/// end of line; an empty one is legal). This is `Content::decode`'s only
-/// caller, so every caller of *this* function gets the same robustness.
+/// The end of the first top-level operator at or after `target`, or `end`
+/// if there is none. Strings, comments, arrays and dictionaries are skipped
+/// whole, so the split never falls inside one.
+fn content_split_point(data: &[u8], start: usize, target: usize, end: usize) -> usize {
+    let mut position = start;
+    let mut literal_depth = 0usize;
+    let mut container_depth = 0usize;
+    while position < end {
+        let byte = data[position];
+        if literal_depth > 0 {
+            match byte {
+                b'\\' => position += 1,
+                b'(' => literal_depth += 1,
+                b')' => literal_depth -= 1,
+                _ => {}
+            }
+            position += 1;
+            continue;
+        }
+        match byte {
+            b'%' => {
+                while position < end && !matches!(data[position], b'\r' | b'\n') {
+                    position += 1;
+                }
+            }
+            b'(' => {
+                literal_depth = 1;
+                position += 1;
+            }
+            b'<' if data.get(position + 1) == Some(&b'<') => {
+                container_depth += 1;
+                position += 2;
+            }
+            b'>' if data.get(position + 1) == Some(&b'>') => {
+                container_depth = container_depth.saturating_sub(1);
+                position += 2;
+            }
+            b'<' => {
+                while position < end && data[position] != b'>' {
+                    position += 1;
+                }
+                position += 1;
+            }
+            b'[' => {
+                container_depth += 1;
+                position += 1;
+            }
+            b']' => {
+                container_depth = container_depth.saturating_sub(1);
+                position += 1;
+            }
+            byte if byte.is_ascii_whitespace() || is_pdf_delimiter(byte) => position += 1,
+            _ => {
+                let token_start = position;
+                while position < end && !is_pdf_delimiter(data[position]) {
+                    position += 1;
+                }
+                let token = &data[token_start..position];
+                let operator = (token[0].is_ascii_alphabetic() || matches!(token[0], b'\'' | b'"'))
+                    && !matches!(token, b"true" | b"false" | b"null");
+                if operator && container_depth == 0 && position >= target {
+                    return position;
+                }
+            }
+        }
+    }
+    end
+}
+
 fn decode_pdf_content(data: &[u8]) -> Result<Content> {
     let mut content = Content::decode(&strip_pdf_content_comments(data))?;
     for operation in &mut content.operations {
@@ -2495,15 +2656,27 @@ struct Interpreter<'a, 'page> {
     marked_content_stack: Vec<bool>,
     content_limit: usize,
     outline_embedded_pdf_text: bool,
+    /// Depth of the content stream that started this interpreter, so a
+    /// soft mask, pattern or Type3 glyph nested in a form keeps counting
+    /// towards `MAX_FORM_DEPTH` instead of starting again from zero.
+    nesting: usize,
+    current_depth: usize,
+    budget: Rc<PageBudget>,
+    /// `q` operators past `MAX_GRAPHICS_STACK` that saved nothing.
+    unsaved_states: usize,
 }
 
 impl Interpreter<'_, '_> {
     fn interpret(&mut self, operations: &[Operation], depth: usize) -> Result<()> {
-        if depth > MAX_FORM_DEPTH {
-            return Err(Error::LimitExceeded(format!(
-                "PDF Form XObject recursion exceeds {MAX_FORM_DEPTH}"
-            )));
+        let effective_depth = self.nesting + depth;
+        if effective_depth > MAX_FORM_DEPTH {
+            self.page.warn(format!(
+                "PDF content is nested more than {MAX_FORM_DEPTH} levels deep (forms, patterns, soft masks or Type3 glyphs); the deeper levels were not drawn"
+            ));
+            return Ok(());
         }
+        let previous_depth = std::mem::replace(&mut self.current_depth, effective_depth);
+        let mut result = Ok(());
         for operation in operations {
             if self.node_counter >= MAX_PDF_PAGE_NODES - MAX_PAGE_MESH_TRIANGLES {
                 self.page.warn(
@@ -2511,9 +2684,53 @@ impl Interpreter<'_, '_> {
                 );
                 break;
             }
-            self.operator(operation, depth)?;
+            if !self.charge_operations(1) {
+                break;
+            }
+            result = self.operator(operation, depth);
+            if result.is_err() {
+                break;
+            }
+        }
+        self.current_depth = previous_depth;
+        result
+    }
+
+    /// Parse `content` piece by piece and draw each piece. A piece that
+    /// cannot be parsed ends the stream with a page warning; what came
+    /// before it stays drawn.
+    fn interpret_content(&mut self, content: &[u8], depth: usize) -> Result<()> {
+        let mut chunks = ContentChunks::new(content);
+        while let Some(chunk) = chunks.next_chunk(self.content_limit, self.page) {
+            match chunk {
+                Ok(operations) => self.interpret(&operations, depth)?,
+                Err(error) => {
+                    self.page.warn(format!(
+                        "PDF content stream could not be read from byte {}: {error}; the rest of it was not drawn",
+                        chunks.chunk_start
+                    ));
+                    break;
+                }
+            }
+            if !self.charge_operations(0) {
+                break;
+            }
         }
         Ok(())
+    }
+
+    /// Count `cost` against the page's operator budget. Returns false, after
+    /// warning once, when the budget is spent and drawing should stop.
+    fn charge_operations(&mut self, cost: usize) -> bool {
+        let done = self.budget.operations.get();
+        if done >= MAX_PDF_PAGE_OPERATIONS {
+            self.page.warn(format!(
+                "PDF page needs more than {MAX_PDF_PAGE_OPERATIONS} content operations (including nested forms, patterns and Type3 glyphs); the rest of the page was not drawn"
+            ));
+            return false;
+        }
+        self.budget.operations.set(done.saturating_add(cost));
+        true
     }
 
     fn operator(&mut self, operation: &Operation, depth: usize) -> Result<()> {
@@ -2523,9 +2740,13 @@ impl Interpreter<'_, '_> {
             "EX" => self.compatibility_depth = self.compatibility_depth.saturating_sub(1),
             "q" => {
                 if self.stack.len() >= MAX_GRAPHICS_STACK {
-                    return Err(Error::LimitExceeded(format!(
-                        "PDF graphics-state stack exceeds {MAX_GRAPHICS_STACK}"
-                    )));
+                    // Keep counting so each matching Q undoes one of these
+                    // rather than restoring a state saved further out.
+                    self.unsaved_states = self.unsaved_states.saturating_add(1);
+                    self.page.warn(format!(
+                        "PDF graphics states are nested more than {MAX_GRAPHICS_STACK} deep; the deeper q operators were ignored"
+                    ));
+                    return Ok(());
                 }
                 self.stack.push(SavedGraphicsState {
                     graphics: self.state.clone(),
@@ -2533,7 +2754,9 @@ impl Interpreter<'_, '_> {
                 });
             }
             "Q" => {
-                if let Some(saved) = self.stack.pop() {
+                if self.unsaved_states > 0 {
+                    self.unsaved_states -= 1;
+                } else if let Some(saved) = self.stack.pop() {
                     self.state = saved.graphics;
                     self.text.restore_parameters(saved.text);
                 } else {
@@ -3505,6 +3728,12 @@ impl Interpreter<'_, '_> {
                 .unwrap_or_else(|| Object::Name(b"DeviceGray".to_vec()));
             pattern_state.stroke_color_space = pattern_state.fill_color_space.clone();
         }
+        if !self.charge_operations(NESTED_CONTENT_COST) {
+            if let Some(object_id) = object_id {
+                self.visited_patterns.remove(&object_id);
+            }
+            return None;
+        }
         let content = match stream.decompressed_content_with_limit(self.content_limit) {
             Ok(content) => content,
             Err(error) => {
@@ -3516,18 +3745,6 @@ impl Interpreter<'_, '_> {
                 return None;
             }
         };
-        let decoded =
-            match decode_content_operations(&content, self.content_limit, &mut pattern_page) {
-                Ok(decoded) => decoded,
-                Err(error) => {
-                    if let Some(object_id) = object_id {
-                        self.visited_patterns.remove(&object_id);
-                    }
-                    self.page
-                        .warn(format!("PDF tiling pattern content is invalid: {error}"));
-                    return None;
-                }
-            };
         let mut pattern_interpreter = Interpreter {
             document: self.document,
             page: &mut pattern_page,
@@ -3553,8 +3770,12 @@ impl Interpreter<'_, '_> {
             marked_content_stack: Vec::new(),
             content_limit: self.content_limit,
             outline_embedded_pdf_text: self.outline_embedded_pdf_text,
+            nesting: self.current_depth + 1,
+            current_depth: 0,
+            budget: Rc::clone(&self.budget),
+            unsaved_states: 0,
         };
-        let interpretation = pattern_interpreter.interpret(&decoded, 1);
+        let interpretation = pattern_interpreter.interpret_content(&content, 0);
         self.node_counter = pattern_interpreter.node_counter;
         self.clip_counter = pattern_interpreter.clip_counter;
         self.mask_counter = pattern_interpreter.mask_counter;
@@ -3820,6 +4041,18 @@ impl Interpreter<'_, '_> {
     }
 
     fn show_text(&mut self, bytes: &[u8]) {
+        let shown = self.budget.text_bytes.get();
+        let allowed = MAX_PDF_PAGE_TEXT_BYTES.saturating_sub(shown);
+        if bytes.len() > allowed {
+            self.page.warn(format!(
+                "PDF page shows more than {MAX_PDF_PAGE_TEXT_BYTES} bytes of text; the rest was not drawn"
+            ));
+        }
+        let bytes = &bytes[..bytes.len().min(allowed)];
+        if bytes.is_empty() {
+            return;
+        }
+        self.budget.text_bytes.set(shown + bytes.len());
         let Some((vertical, code_length, widths, default_width)) =
             self.fonts.get(&self.text.font_name).and_then(|decoder| {
                 decoder.vertical.clone().map(|vertical| {
@@ -4171,6 +4404,9 @@ impl Interpreter<'_, '_> {
         let mut x_offset = 0.0;
         let mut glyph_nodes = Vec::new();
         for code in bytes {
+            if font.glyphs.contains_key(code) && !self.charge_operations(NESTED_CONTENT_COST) {
+                break;
+            }
             let Some(stream) = font.glyphs.get(code) else {
                 if !char::from(*code).is_whitespace() {
                     self.page.warn(format!(
@@ -4222,15 +4458,6 @@ impl Interpreter<'_, '_> {
                     continue;
                 }
             };
-            let decoded =
-                match decode_content_operations(&content, self.content_limit, &mut glyph_page) {
-                    Ok(decoded) => decoded,
-                    Err(error) => {
-                        self.page
-                            .warn(format!("PDF Type3 glyph content is invalid: {error}"));
-                        continue;
-                    }
-                };
             let mut initial_state = self.state.clone();
             initial_state.ctm = IDENTITY;
             initial_state.clip_id = None;
@@ -4261,8 +4488,12 @@ impl Interpreter<'_, '_> {
                 marked_content_stack: Vec::new(),
                 content_limit: self.content_limit,
                 outline_embedded_pdf_text: self.outline_embedded_pdf_text,
+                nesting: self.current_depth + 1,
+                current_depth: 0,
+                budget: Rc::clone(&self.budget),
+                unsaved_states: 0,
             };
-            let interpretation = glyph_interpreter.interpret(&decoded, 1);
+            let interpretation = glyph_interpreter.interpret_content(&content, 0);
             self.node_counter = glyph_interpreter.node_counter;
             self.clip_counter = glyph_interpreter.clip_counter;
             self.mask_counter = glyph_interpreter.mask_counter;
@@ -4276,7 +4507,11 @@ impl Interpreter<'_, '_> {
             self.page.masks.append(&mut glyph_page.masks);
             self.page.patterns.append(&mut glyph_page.patterns);
             for warning in glyph_page.warnings {
-                self.page.warn(format!("Type3 glyph: {warning}"));
+                if warning.starts_with("Type3 glyph: ") {
+                    self.page.warn(warning);
+                } else {
+                    self.page.warn(format!("Type3 glyph: {warning}"));
+                }
             }
             let word_spacing = if *code == b' ' {
                 self.text.word_spacing / self.text.font_size.max(1e-12)
@@ -4385,10 +4620,17 @@ impl Interpreter<'_, '_> {
             if let Some(object_id) = object_id
                 && !self.visited_forms.insert(object_id)
             {
-                return Err(Error::InvalidInput(format!(
-                    "cyclic PDF Form XObject at {} {}",
+                self.page.warn(format!(
+                    "PDF Form XObject {} {} draws itself; the repeated drawing was skipped",
                     object_id.0, object_id.1
-                )));
+                ));
+                return Ok(());
+            }
+            if !self.charge_operations(NESTED_CONTENT_COST) {
+                if let Some(object_id) = object_id {
+                    self.visited_forms.remove(&object_id);
+                }
+                return Ok(());
             }
             let previous_state = self.state.clone();
             let previous_content_base_ctm = self.content_base_ctm;
@@ -4439,8 +4681,7 @@ impl Interpreter<'_, '_> {
                 pushed_resources = true;
             }
             let content = stream.decompressed_content_with_limit(self.content_limit)?;
-            let decoded = decode_content_operations(&content, self.content_limit, self.page)?;
-            let interpret_result = self.interpret(&decoded, depth + 1);
+            let interpret_result = self.interpret_content(&content, depth + 1);
             if pushed_resources {
                 self.resources.pop();
             }
@@ -5295,8 +5536,7 @@ impl Interpreter<'_, '_> {
             pushed_resources = true;
         }
         let content = stream.decompressed_content_with_limit(self.content_limit)?;
-        let decoded = decode_content_operations(&content, self.content_limit, self.page)?;
-        let interpret_result = self.interpret(&decoded, 0);
+        let interpret_result = self.interpret_content(&content, 0);
         if pushed_resources {
             self.resources.pop();
         }
@@ -7173,6 +7413,17 @@ impl Interpreter<'_, '_> {
             .get(b"G")
             .map_err(|_| Error::InvalidInput("PDF soft mask dictionary has no /G form".into()))?;
         let (group_id, group_object) = self.document.dereference(group_object)?;
+        if group_id.is_some_and(|id| self.visited_forms.contains(&id)) {
+            self.page.warn(
+                "PDF soft mask is drawn from inside its own mask group; the inner soft mask was ignored",
+            );
+            self.state.mask_id = None;
+            return Ok(());
+        }
+        if !self.charge_operations(NESTED_CONTENT_COST) {
+            self.state.mask_id = None;
+            return Ok(());
+        }
         let group_stream = group_object.as_stream()?.clone();
         if group_stream
             .dict
@@ -7214,7 +7465,6 @@ impl Interpreter<'_, '_> {
             .map(|values| numbers(values, 4))
             .filter(|values| values.len() == 4);
         let content = group_stream.decompressed_content_with_limit(self.content_limit)?;
-        let decoded = decode_content_operations(&content, self.content_limit, self.page)?;
         let mut mask_page = Page::new(
             self.page.number,
             self.page.width,
@@ -7256,11 +7506,15 @@ impl Interpreter<'_, '_> {
             marked_content_stack: Vec::new(),
             content_limit: self.content_limit,
             outline_embedded_pdf_text: self.outline_embedded_pdf_text,
+            nesting: self.current_depth + 1,
+            current_depth: 0,
+            budget: Rc::clone(&self.budget),
+            unsaved_states: 0,
         };
         if let Some(group_id) = group_id {
             mask_interpreter.visited_forms.insert(group_id);
         }
-        mask_interpreter.interpret(&decoded, 1)?;
+        mask_interpreter.interpret_content(&content, 0)?;
         self.node_counter = mask_interpreter.node_counter;
         self.clip_counter = mask_interpreter.clip_counter;
         self.mask_counter = mask_interpreter.mask_counter;
@@ -7501,12 +7755,21 @@ fn build_font_decoders(
     content_limit: usize,
     page: &mut Page,
 ) -> Result<HashMap<Vec<u8>, FontDecoder>> {
+    // Walk the inherited resources ourselves rather than through lopdf's
+    // `get_page_fonts`, which fails the whole document on a /Parent cycle.
+    // The nearest definition of a font name wins.
     let mut result = HashMap::new();
-    for (name, dictionary) in document.get_page_fonts(page_id)? {
-        result.insert(
-            name.clone(),
-            build_font_decoder(document, &name, dictionary, content_limit, page),
-        );
+    let mut seen: Vec<*const Dictionary> = Vec::new();
+    for resources in page_resource_dicts(document, page_id) {
+        if seen.contains(&std::ptr::from_ref(resources)) {
+            continue;
+        }
+        seen.push(std::ptr::from_ref(resources));
+        for (name, decoder) in
+            build_resource_font_decoders(document, Some(resources), content_limit, page)
+        {
+            result.entry(name).or_insert(decoder);
+        }
     }
     Ok(result)
 }
@@ -7604,7 +7867,7 @@ fn build_font_decoder(
         .unwrap_or_default();
     if unicode_map.is_empty()
         && subtype != b"Type0"
-        && let Ok(encoding) = dictionary.get_font_encoding(document)
+        && let Ok(encoding) = dictionary.get_font_encoding_with_limit(document, content_limit)
     {
         for code in 0u8..=u8::MAX {
             if let Ok(value) = encoding.bytes_to_string(&[code])
@@ -11852,13 +12115,22 @@ fn normalize_inline_image(mut stream: Stream) -> Stream {
     stream
 }
 
+/// Largest `/Indexed` colour lookup table read: 256 entries of up to 32
+/// components. A longer stream is a decompression bomb, not a palette.
+const MAX_INDEXED_LOOKUP_BYTES: usize = 256 * 32;
+
 fn object_bytes(object: &Object) -> Option<Vec<u8>> {
     match object {
         Object::String(bytes, _) => Some(bytes.clone()),
-        Object::Stream(stream) => stream
-            .decompressed_content()
-            .ok()
-            .or_else(|| Some(stream.content.clone())),
+        Object::Stream(stream) => {
+            match stream.decompressed_content_with_limit(MAX_INDEXED_LOOKUP_BYTES) {
+                Ok(bytes) => Some(bytes),
+                Err(lopdf::Error::Decompress(lopdf::DecompressError::MemoryLimitExceeded {
+                    ..
+                })) => None,
+                Err(_) => Some(stream.content.clone()),
+            }
+        }
         _ => None,
     }
 }
@@ -12337,7 +12609,28 @@ fn load_document_bytes(
         ..Default::default()
     };
     let error = match Document::load_mem_with_options(bytes, options.clone()) {
-        Ok(document) => return Ok((document, None)),
+        Ok(document) => {
+            // A cross-reference table can parse and still point at the wrong
+            // bytes (offsets shifted by an editor, or zeroed). The file then
+            // loads with its pages or their content missing; rebuild it the
+            // same way as one whose table does not parse at all.
+            if contains_pdf_name(bytes, b"Encrypt") || !pages_are_unreadable(&document) {
+                return Ok((document, None));
+            }
+            let rebuilt = rebuild_cross_references(bytes)
+                .and_then(|rebuilt| Document::load_mem_with_options(&rebuilt, options).ok())
+                .filter(|rebuilt| !pages_are_unreadable(rebuilt));
+            return Ok(match rebuilt {
+                Some(rebuilt) => (
+                    rebuilt,
+                    Some(
+                        "PDF cross-reference table points at objects that are not there; it was rebuilt by scanning the file for indirect objects"
+                            .into(),
+                    ),
+                ),
+                None => (document, None),
+            });
+        }
         Err(error) => error,
     };
     // A damaged file that also claims to be encrypted must not be silently
@@ -12353,6 +12646,31 @@ fn load_document_bytes(
     );
     let document = Document::load_mem_with_options(&rebuilt, options).map_err(|_| error)?;
     Ok((document, Some(warning)))
+}
+
+/// Whether a loaded document has no pages, or a page whose content stream
+/// reference leads nowhere: the signs of a table with wrong offsets.
+fn pages_are_unreadable(document: &Document) -> bool {
+    let pages = document.get_pages();
+    if pages.is_empty() {
+        return true;
+    }
+    pages.values().any(|page_id| {
+        let Ok(page) = document.get_dictionary(*page_id) else {
+            return true;
+        };
+        let references = match page.get(b"Contents") {
+            Ok(Object::Reference(id)) => vec![*id],
+            Ok(Object::Array(items)) => items
+                .iter()
+                .filter_map(|item| item.as_reference().ok())
+                .collect(),
+            _ => Vec::new(),
+        };
+        references
+            .iter()
+            .any(|id| document.get_object(*id).is_err())
+    })
 }
 
 /// Append a conforming cross-reference section describing every indirect
@@ -12521,6 +12839,41 @@ mod font_test_data;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Thousands of pages sharing one heavy content stream each stay inside
+    /// the per-page budgets; the document totals are what stop them.
+    #[test]
+    fn rejects_documents_whose_pages_add_up_past_the_document_budget() {
+        let heavy_page = PageWork {
+            operations: MAX_PDF_PAGE_OPERATIONS,
+            nodes: MAX_PDF_PAGE_NODES,
+        };
+        let mut total = PageWork::default();
+        let mut pages = 0;
+        let error = loop {
+            match total.add(heavy_page) {
+                Ok(()) => pages += 1,
+                Err(error) => break error,
+            }
+            assert!(pages < 1_000, "the document budget never ran out");
+        };
+        assert!(matches!(error, Error::LimitExceeded(_)), "{error}");
+        assert_eq!(
+            pages,
+            (MAX_PDF_DOCUMENT_OPERATIONS / MAX_PDF_PAGE_OPERATIONS)
+                .min(MAX_PDF_DOCUMENT_NODES / MAX_PDF_PAGE_NODES)
+        );
+
+        let mut light = PageWork::default();
+        for _ in 0..10_000 {
+            light
+                .add(PageWork {
+                    operations: 5_000,
+                    nodes: 500,
+                })
+                .unwrap();
+        }
+    }
 
     #[test]
     fn unblends_packed_jpx_matte_samples_at_each_supported_precision() {
