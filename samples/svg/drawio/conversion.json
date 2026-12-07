@@ -5,9 +5,9 @@
   "source_format": "drawio",
   "output_directory": "samples/svg/drawio",
   "elapsed_ms": 0,
-  "input_bytes": 5632,
+  "input_bytes": 5638,
   "page_count": 3,
-  "largest_page_ir_bytes": 16636,
+  "largest_page_ir_bytes": 18428,
   "pages": [
     {
       "number": 1,
@@ -17,7 +17,7 @@
       "node_count": 1,
       "warning_count": 0,
       "warnings": [],
-      "estimated_ir_bytes": 16636
+      "estimated_ir_bytes": 18428
     },
     {
       "number": 2,
@@ -27,7 +27,7 @@
       "node_count": 1,
       "warning_count": 0,
       "warnings": [],
-      "estimated_ir_bytes": 10715
+      "estimated_ir_bytes": 11873
     },
     {
       "number": 3,
