@@ -16660,6 +16660,64 @@ fn converts_visio_2003_xml_element_cells_masters_and_indexed_colors() {
 }
 
 #[test]
+fn draws_visio_pictures_from_package_parts_and_inline_data() {
+    let temporary = TempDir::new().unwrap();
+    let png = base64::engine::general_purpose::STANDARD
+        .decode("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGO4o6YGRwzEcQDsoxKBT+rXhgAAAABJRU5ErkJggg==")
+        .unwrap();
+    let rel = "http://schemas.microsoft.com/visio/2010/relationships/";
+    let input = temporary.path().join("pictures.vsdx");
+    make_zip_bytes(
+        &input,
+        vec![
+            ("_rels/.rels", format!(r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{rel}document" Target="visio/document.xml"/></Relationships>"#).into_bytes()),
+            ("visio/document.xml", br#"<VisioDocument xmlns="http://schemas.microsoft.com/office/visio/2012/main"/>"#.to_vec()),
+            ("visio/_rels/document.xml.rels", format!(r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId2" Type="{rel}pages" Target="pages/pages.xml"/></Relationships>"#).into_bytes()),
+            ("visio/pages/pages.xml", br#"<Pages xmlns="http://schemas.microsoft.com/office/visio/2012/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><Page ID="0" NameU="Photo"><PageSheet><Cell N="PageWidth" V="4"/><Cell N="PageHeight" V="3"/></PageSheet><Rel r:id="rId1"/></Page></Pages>"#.to_vec()),
+            ("visio/pages/_rels/pages.xml.rels", format!(r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{rel}page" Target="page1.xml"/></Relationships>"#).into_bytes()),
+            ("visio/pages/page1.xml", br#"<PageContents xmlns="http://schemas.microsoft.com/office/visio/2012/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><Shapes><Shape ID="1" NameU="Logo" Type="Foreign"><Cell N="PinX" V="1"/><Cell N="PinY" V="1.5"/><Cell N="Width" V="1"/><Cell N="Height" V="1"/><Cell N="ImgWidth" V="1"/><Cell N="ImgHeight" V="1"/><ForeignData ForeignType="Bitmap" CompressionType="PNG"><Rel r:id="rId7"/></ForeignData></Shape><Shape ID="2" NameU="Chart" Type="Foreign"><Cell N="PinX" V="3"/><Cell N="PinY" V="1.5"/><Cell N="Width" V="1"/><Cell N="Height" V="1"/><ForeignData ForeignType="EnhMetaFile"><Rel r:id="rId8"/></ForeignData></Shape></Shapes></PageContents>"#.to_vec()),
+            ("visio/pages/_rels/page1.xml.rels", br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId7" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image1.png"/><Relationship Id="rId8" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image2.emf"/></Relationships>"#.to_vec()),
+            ("visio/media/image1.png", png.clone()),
+            ("visio/media/image2.emf", vec![1, 0, 0, 0, 108, 0, 0, 0]),
+        ],
+    );
+    let output = temporary.path().join("pictures-out");
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(svg.contains("visio-picture-1"), "{svg}");
+    assert!(svg.contains("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGO4o6YGRwzEcQDsoxKBT+rXhgAAAABJRU5ErkJggg=="));
+    let warnings = &report.pages[0].warnings;
+    assert!(
+        warnings
+            .iter()
+            .any(|warning| warning.contains("'Chart'") && warning.contains("EMF")),
+        "{warnings:?}"
+    );
+    assert!(
+        !warnings.iter().any(|warning| warning.contains("'Logo'")),
+        "{warnings:?}"
+    );
+
+    let legacy = temporary.path().join("pictures.vdx");
+    fs::write(
+        &legacy,
+        r#"<VisioDocument xmlns="http://schemas.microsoft.com/visio/2003/core"><Pages><Page ID="0" NameU="Photo"><PageSheet><PageProps><PageWidth>4</PageWidth><PageHeight>3</PageHeight></PageProps></PageSheet><Shapes><Shape ID="1" NameU="Logo" Type="Foreign"><XForm><PinX>2</PinX><PinY>1.5</PinY><Width>2</Width><Height>1</Height></XForm><Foreign><ImgWidth>2</ImgWidth><ImgHeight>1</ImgHeight></Foreign><ForeignData ForeignType="Bitmap" CompressionType="PNG">
+iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGO4o6YGRwzEcQDsoxKBT+rXhgAAAABJRU5ErkJggg==
+</ForeignData></Shape></Shapes></Page></Pages></VisioDocument>"#,
+    )
+    .unwrap();
+    let output = temporary.path().join("legacy-pictures-out");
+    let report = convert_path(&legacy, &output, &ConvertOptions::default()).unwrap();
+    assert!(
+        report.pages[0].warnings.is_empty(),
+        "{:?}",
+        report.pages[0].warnings
+    );
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(svg.contains("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGO4o6YGRwzEcQDsoxKBT+rXhgAAAABJRU5ErkJggg=="), "{svg}");
+}
+
+#[test]
 fn converts_eml_html_alternative_without_fetching_remote_resources_or_attachments() {
     let temporary = TempDir::new().unwrap();
     let input = temporary.path().join("message.eml");

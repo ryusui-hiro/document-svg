@@ -89,7 +89,9 @@ The layout is docsvg's own: a Mermaid flowchart or Graphviz graph shows the same
 - **Curves.** Arcs, elliptical arcs and ellipses keep their exact shape. NURBS curves, splines and polylines are drawn through densely sampled points.
 - **Connectors.** A routed connector follows its route, with its arrowheads at either end. The open arrowhead and the common filled triangles are drawn as such; other arrowhead styles become a filled triangle, with a warning.
 
-Not drawn: theme effects such as shadows and gradients, fill patterns, embedded pictures and background pages. Pictures and background pages are named in the report; the others are left out without a warning, so a pattern fill shows as a solid fill. Visio 2003–2010 XML drawings (`.vdx`) are read the same way, masters, style sheets and the document's color table included. Binary `.vsd` files get a preview of their header information only; save them as `.vsdx` for a full view. Macros are never run.
+- **Pictures.** PNG, JPEG, GIF, BMP and WebP pictures are drawn where the shape places them. EMF and WMF pictures and embedded objects such as Excel sheets are not drawn, and the report names each shape that has one.
+
+Not drawn: theme effects such as shadows and gradients, fill patterns and background pages. Background pages are named in the report; the others are left out without a warning, so a pattern fill shows as a solid fill. Visio 2003–2010 XML drawings (`.vdx`) are read the same way, masters, style sheets and the document's color table included. Binary `.vsd` files get a preview of their header information only; save them as `.vsdx` for a full view. Macros are never run.
 
 ## Diagrams in documentation {#docs}
 

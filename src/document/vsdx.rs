@@ -9,6 +9,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::File;
 use std::path::Path;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 
@@ -16,7 +18,8 @@ use crate::convert::{ConvertOptions, PageConsumer};
 use crate::error::{Error, Result};
 use crate::ir::{LineCap, LineJoin, Node, Page, Paint, SourceMeta, Stroke, TextAnchor, TextRun};
 use crate::ooxml::{
-    Relationships, ZipPackage, attribute, decode_xml_reference, local_name, text_advance_factor,
+    Relationships, ZipPackage, attribute, decode_xml_reference, local_name, sniff_image_mime,
+    text_advance_factor,
 };
 
 mod geometry;
@@ -63,6 +66,108 @@ struct VisioShape {
     text: String,
     has_text: bool,
     children: Vec<VisioShape>,
+    foreign: Option<ForeignImage>,
+}
+
+/// The picture of a foreign (picture or embedded object) shape: a package
+/// relationship in `.vsdx`, base64 text in `.vdx`. `href` is the data URI
+/// once the picture has been read; `problem` says why it could not be.
+#[derive(Clone, Debug, Default)]
+struct ForeignImage {
+    kind: String,
+    relationship: Option<String>,
+    inline: String,
+    href: Option<String>,
+    problem: Option<String>,
+}
+
+const MAX_VSDX_IMAGE_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_VSDX_TOTAL_IMAGE_BYTES: u64 = 128 * 1024 * 1024;
+
+/// Turns picture bytes into a data URI for the formats browsers draw.
+fn image_href(bytes: &[u8]) -> std::result::Result<String, String> {
+    let mime = if bytes.starts_with(b"BM") {
+        Some("image/bmp")
+    } else {
+        sniff_image_mime(bytes)
+    };
+    match mime {
+        Some(mime @ ("image/png" | "image/jpeg" | "image/gif" | "image/webp" | "image/bmp")) => Ok(
+            format!("data:{mime};base64,{}", BASE64_STANDARD.encode(bytes)),
+        ),
+        Some("image/x-emf") => Err("an EMF picture".into()),
+        Some("image/x-wmf") => Err("a WMF picture".into()),
+        _ => Err("a picture or embedded object in a format that is not drawn".into()),
+    }
+}
+
+/// Reads the pictures that the shapes of one part refer to through its
+/// relationships, counting their size against the document's image budget.
+fn attach_package_images(
+    shapes: &mut [VisioShape],
+    package: &mut ZipPackage<File>,
+    part: &str,
+    image_bytes: &mut u64,
+    options: &ConvertOptions,
+) -> Result<()> {
+    fn wants(shapes: &[VisioShape]) -> bool {
+        shapes.iter().any(|shape| {
+            shape
+                .foreign
+                .as_ref()
+                .is_some_and(|foreign| foreign.relationship.is_some())
+                || wants(&shape.children)
+        })
+    }
+    if !wants(shapes) {
+        return Ok(());
+    }
+    let (relationships, _) =
+        package.relationships_with_size(part, options.max_xml_events, MAX_VSDX_PART_BYTES)?;
+    fn attach(
+        shapes: &mut [VisioShape],
+        package: &mut ZipPackage<File>,
+        part: &str,
+        relationships: &Relationships,
+        image_bytes: &mut u64,
+    ) -> Result<()> {
+        for shape in shapes {
+            if let Some(foreign) = shape.foreign.as_mut()
+                && foreign.href.is_none()
+                && let Some(relationship) = foreign.relationship.clone()
+            {
+                let Some(target) = relationships.target(&relationship, part) else {
+                    foreign.problem = Some("a picture whose package part is missing".into());
+                    continue;
+                };
+                if !package.contains(&target) {
+                    foreign.problem = Some("a picture whose package part is missing".into());
+                    continue;
+                }
+                let bytes = package.read_limited(&target, MAX_VSDX_IMAGE_BYTES)?;
+                *image_bytes = image_bytes.saturating_add(bytes.len() as u64);
+                if *image_bytes > MAX_VSDX_TOTAL_IMAGE_BYTES {
+                    foreign.problem = Some(format!(
+                        "a picture past the document's {MAX_VSDX_TOTAL_IMAGE_BYTES}-byte picture limit"
+                    ));
+                    continue;
+                }
+                match image_href(&bytes) {
+                    Ok(href) => foreign.href = Some(href),
+                    Err(problem) => foreign.problem = Some(problem),
+                }
+            }
+            attach(
+                &mut shape.children,
+                package,
+                part,
+                relationships,
+                image_bytes,
+            )?;
+        }
+        Ok(())
+    }
+    attach(shapes, package, part, &relationships, image_bytes)
 }
 
 /// What shapes inherit from outside their page: the masters (stencil
@@ -70,7 +175,6 @@ struct VisioShape {
 #[derive(Debug, Default)]
 pub(crate) struct MasterLibrary {
     masters: HashMap<String, Vec<VisioShape>>,
-    with_foreign_data: HashSet<String>,
     styles: HashMap<String, VisioShape>,
 }
 
@@ -81,7 +185,6 @@ pub(crate) struct ParsedPage {
     has_width: bool,
     has_height: bool,
     shapes: Vec<VisioShape>,
-    has_foreign_data: bool,
 }
 
 pub(crate) fn convert(
@@ -165,6 +268,7 @@ pub(crate) fn convert(
     )?;
     add_xml_bytes(&mut total_xml_bytes, relationship_bytes, options)?;
     let colors = read_color_table(&document_xml, options.max_xml_events)?;
+    let mut image_bytes = 0u64;
     let mut library = MasterLibrary::default();
     add_style_sheets(
         &mut library,
@@ -177,6 +281,7 @@ pub(crate) fn convert(
         &mut package,
         &document_rels,
         &document_part,
+        &colors,
         &mut total_xml_bytes,
         options,
     )?;
@@ -195,6 +300,13 @@ pub(crate) fn convert(
         let xml = read_xml_part(&mut package, &page_part, &mut total_xml_bytes, options)?;
         validate_xml_root(&xml, "PageContents", options.max_xml_events, &page_part)?;
         let mut parsed = parse_page_with_colors(&xml, options.max_xml_events, &page_part, &colors)?;
+        attach_package_images(
+            &mut parsed.shapes,
+            &mut package,
+            &page_part,
+            &mut image_bytes,
+            options,
+        )?;
         if let Some(masters) = masters.as_mut() {
             let mut needed = BTreeSet::new();
             referenced_masters(&parsed.shapes, &mut needed);
@@ -202,7 +314,7 @@ pub(crate) fn convert(
                 &mut package,
                 &mut library,
                 needed,
-                &colors,
+                &mut image_bytes,
                 &mut total_xml_bytes,
                 options,
             )?;
@@ -255,6 +367,7 @@ struct MasterSource {
     relationships: Relationships,
     entries: HashMap<String, String>,
     attempted: HashSet<String>,
+    colors: HashMap<u32, String>,
 }
 
 impl MasterSource {
@@ -262,6 +375,7 @@ impl MasterSource {
         package: &mut ZipPackage<File>,
         document_rels: &Relationships,
         document_part: &str,
+        colors: &HashMap<u32, String>,
         total_xml_bytes: &mut u64,
         options: &ConvertOptions,
     ) -> Result<Option<Self>> {
@@ -290,6 +404,7 @@ impl MasterSource {
             relationships,
             entries,
             attempted: HashSet::new(),
+            colors: colors.clone(),
         }))
     }
 
@@ -298,7 +413,7 @@ impl MasterSource {
         package: &mut ZipPackage<File>,
         library: &mut MasterLibrary,
         needed: BTreeSet<String>,
-        colors: &HashMap<u32, String>,
+        image_bytes: &mut u64,
         total_xml_bytes: &mut u64,
         options: &ConvertOptions,
     ) -> Result<()> {
@@ -318,10 +433,9 @@ impl MasterSource {
             }
             let xml = read_xml_part(package, &target, total_xml_bytes, options)?;
             validate_xml_root(&xml, "MasterContents", options.max_xml_events, &target)?;
-            let parsed = parse_page_with_colors(&xml, options.max_xml_events, &target, colors)?;
-            if parsed.has_foreign_data {
-                library.with_foreign_data.insert(id.clone());
-            }
+            let mut parsed =
+                parse_page_with_colors(&xml, options.max_xml_events, &target, &self.colors)?;
+            attach_package_images(&mut parsed.shapes, package, &target, image_bytes, options)?;
             library.masters.insert(id, parsed.shapes);
         }
         Ok(())
@@ -666,7 +780,6 @@ fn parse_shapes(
         shape_element,
         ..ShapeParser::default()
     };
-    let mut has_foreign_data = false;
 
     loop {
         events += 1;
@@ -679,9 +792,6 @@ fn parse_shapes(
         match event {
             Event::Start(start) => {
                 let name = String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
-                if name == "ForeignData" || name == "Foreign" {
-                    has_foreign_data = true;
-                }
                 parser.start(&name, &start, &stack, &mut page_cells, part)?;
                 stack.push(name);
                 if stack.len() > MAX_VSDX_DEPTH {
@@ -692,9 +802,6 @@ fn parse_shapes(
             }
             Event::Empty(start) => {
                 let name = String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
-                if name == "ForeignData" || name == "Foreign" {
-                    has_foreign_data = true;
-                }
                 parser.start(&name, &start, &stack, &mut page_cells, part)?;
                 parser.end(&name, &mut page_cells);
             }
@@ -742,7 +849,6 @@ fn parse_shapes(
         has_width: page_cells.contains_key("PageWidth"),
         has_height: page_cells.contains_key("PageHeight"),
         shapes: parser.shapes,
-        has_foreign_data,
     })
 }
 
@@ -770,6 +876,8 @@ struct ShapeParser {
     row_element: Option<String>,
     in_char: bool,
     in_para: bool,
+    in_foreign: bool,
+    foreign_bytes: usize,
     /// `Shape`, or `StyleSheet` when reading a document's style sheets.
     shape_element: &'static str,
 }
@@ -802,6 +910,7 @@ const ELEMENT_CELL_GROUPS: &[&str] = &[
     "Misc",
     "Protection",
     "Group",
+    "Foreign",
 ];
 const ELEMENT_ROW_KINDS: &[&str] = &[
     "MoveTo",
@@ -835,7 +944,7 @@ impl ShapeParser {
     }
 
     fn wants_text(&self) -> bool {
-        self.in_text() || self.pending.is_some()
+        self.in_text() || self.pending.is_some() || self.in_foreign
     }
 
     fn element_cell_target(&self, name: &str, stack: &[String]) -> Option<CellTarget> {
@@ -988,6 +1097,26 @@ impl ShapeParser {
                 self.in_para = true;
                 return Ok(());
             }
+            "ForeignData" if parent == Some(self.shape_element) => {
+                if let Some(shape) = self.open.last_mut() {
+                    shape.foreign = Some(ForeignImage {
+                        kind: attribute(start, b"ForeignType").unwrap_or_default(),
+                        ..ForeignImage::default()
+                    });
+                    self.in_foreign = true;
+                }
+                return Ok(());
+            }
+            "Rel" if self.in_foreign => {
+                if let Some(foreign) = self
+                    .open
+                    .last_mut()
+                    .and_then(|shape| shape.foreign.as_mut())
+                {
+                    foreign.relationship = attribute(start, b"id");
+                }
+                return Ok(());
+            }
             _ => {}
         }
         match name {
@@ -1117,6 +1246,29 @@ impl ShapeParser {
                 self.in_para = false;
                 return;
             }
+            "ForeignData" if self.in_foreign => {
+                self.in_foreign = false;
+                if let Some(foreign) = self
+                    .open
+                    .last_mut()
+                    .and_then(|shape| shape.foreign.as_mut())
+                    && !foreign.inline.is_empty()
+                {
+                    let encoded = std::mem::take(&mut foreign.inline)
+                        .split_ascii_whitespace()
+                        .collect::<String>();
+                    match BASE64_STANDARD.decode(encoded) {
+                        Ok(bytes) => match image_href(&bytes) {
+                            Ok(href) => foreign.href = Some(href),
+                            Err(problem) => foreign.problem = Some(problem),
+                        },
+                        Err(_) => {
+                            foreign.problem = Some("picture data that cannot be decoded".into());
+                        }
+                    }
+                }
+                return;
+            }
             _ => {}
         }
         match name {
@@ -1142,6 +1294,7 @@ impl ShapeParser {
                 self.row_element = None;
                 self.in_char = false;
                 self.in_para = false;
+                self.in_foreign = false;
                 if let Some(mut shape) = self.open.pop() {
                     shape.text = shape.text.trim().to_owned();
                     match self.open.last_mut() {
@@ -1155,6 +1308,22 @@ impl ShapeParser {
     }
 
     fn push_text(&mut self, text: &str, part: &str) -> Result<()> {
+        if self.in_foreign {
+            self.foreign_bytes = self.foreign_bytes.saturating_add(text.len());
+            if self.foreign_bytes as u64 > MAX_VSDX_TOTAL_IMAGE_BYTES {
+                return Err(Error::LimitExceeded(format!(
+                    "Visio page {part} picture data exceeds {MAX_VSDX_TOTAL_IMAGE_BYTES} bytes"
+                )));
+            }
+            if let Some(foreign) = self
+                .open
+                .last_mut()
+                .and_then(|shape| shape.foreign.as_mut())
+            {
+                foreign.inline.push_str(text);
+            }
+            return Ok(());
+        }
         self.text_bytes = self.text_bytes.saturating_add(text.len());
         if self.text_bytes > MAX_VSDX_TEXT_BYTES {
             return Err(Error::LimitExceeded(format!(
@@ -1193,9 +1362,6 @@ fn shape_from_start(start: &BytesStart<'_>) -> Result<VisioShape> {
 /// Adds a parsed master to the library, for readers that find masters
 /// inline rather than in package parts.
 pub(crate) fn add_master(library: &mut MasterLibrary, id: String, parsed: ParsedPage) {
-    if parsed.has_foreign_data {
-        library.with_foreign_data.insert(id.clone());
-    }
     library.masters.insert(id, parsed.shapes);
 }
 
@@ -1409,6 +1575,9 @@ fn inherit(mut shape: VisioShape, base: &VisioShape) -> VisioShape {
     if shape.children.is_empty() {
         shape.children = base.children.clone();
     }
+    if shape.foreign.is_none() {
+        shape.foreign.clone_from(&base.foreign);
+    }
     if shape.name.is_empty() {
         shape.name = base.name.clone();
     }
@@ -1521,7 +1690,6 @@ struct RenderContext<'a> {
     page: Page,
     library: &'a MasterLibrary,
     text_lines: usize,
-    foreign_warned: bool,
     inheritance_budget: usize,
 }
 
@@ -1553,14 +1721,10 @@ pub(crate) fn render_page_with_masters(
     if !parsed.has_width || !parsed.has_height {
         page.warn("Visio page dimensions are missing; an 8.5 × 11 inch fallback is used for missing values");
     }
-    if parsed.has_foreign_data {
-        page.warn(FOREIGN_DATA_WARNING);
-    }
     let mut context = RenderContext {
         page,
         library,
         text_lines: 0,
-        foreign_warned: parsed.has_foreign_data,
         inheritance_budget: MAX_VSDX_INHERITED_ITEMS,
     };
     let page_transform = [72.0, 0.0, 0.0, -72.0, 0.0, parsed.height_in * 72.0];
@@ -1569,9 +1733,6 @@ pub(crate) fn render_page_with_masters(
     }
     context.page
 }
-
-const FOREIGN_DATA_WARNING: &str =
-    "Visio foreign objects and embedded picture data are not rendered";
 
 fn render_shape(
     context: &mut RenderContext<'_>,
@@ -1584,15 +1745,6 @@ fn render_shape(
         .master
         .clone()
         .or_else(|| inherited_master.map(str::to_owned));
-    if !context.foreign_warned
-        && shape
-            .master
-            .as_ref()
-            .is_some_and(|master| context.library.with_foreign_data.contains(master))
-    {
-        context.foreign_warned = true;
-        context.warn(FOREIGN_DATA_WARNING.into());
-    }
     let (mut shape, resolution) = resolve_master(
         shape,
         context.library,
@@ -1633,7 +1785,11 @@ fn render_shape(
 
     let mut notes = GeometryNotes::default();
     let mut paths = section_paths(&shape.geometry, width, height, &mut notes);
-    if paths.is_empty() && !is_group {
+    let picture = shape.foreign.take();
+    let has_picture = picture
+        .as_ref()
+        .is_some_and(|picture| picture.href.is_some());
+    if paths.is_empty() && !is_group && !has_picture {
         match fallback_shape_path(&shape.name, width, height) {
             Some(d) => paths.push(SectionPath {
                 d,
@@ -1669,6 +1825,9 @@ fn render_shape(
         &meta,
     );
     push_arrowheads(context, &shape, &paths, &stroke, transform, &meta);
+    if let Some(picture) = picture {
+        push_picture(context, &shape, picture, transform, width, height);
+    }
 
     let total_angle = parent_angle + angle;
     for child in children {
@@ -1691,6 +1850,66 @@ fn render_shape(
             &meta,
         );
     }
+}
+
+/// Places a foreign shape's picture in the rectangle its Img cells give, in
+/// the shape's local coordinates, the right way up.
+fn push_picture(
+    context: &mut RenderContext<'_>,
+    shape: &VisioShape,
+    picture: ForeignImage,
+    transform: [f64; 6],
+    width: f64,
+    height: f64,
+) {
+    let Some(href) = picture.href else {
+        let problem = picture.problem.unwrap_or_else(|| {
+            if picture.kind.is_empty() {
+                "an embedded object".into()
+            } else {
+                format!("an embedded {} object", picture.kind)
+            }
+        });
+        context.warn(format!(
+            "Visio shape '{}' contains {problem}, which is not drawn",
+            shape.name
+        ));
+        return;
+    };
+    let offset_x = cell_number(&shape.cells, "ImgOffsetX", 0.0);
+    let offset_y = cell_number(&shape.cells, "ImgOffsetY", 0.0);
+    let image_width = cell_number(&shape.cells, "ImgWidth", width);
+    let image_height = cell_number(&shape.cells, "ImgHeight", height);
+    if [offset_x, offset_y, image_width, image_height]
+        .iter()
+        .any(|value| !value.is_finite() || value.abs() > MAX_COORD_IN)
+        || image_width <= 0.0
+        || image_height <= 0.0
+    {
+        context.warn(format!(
+            "Visio shape '{}' has a picture with an invalid size or position, which is not drawn",
+            shape.name
+        ));
+        return;
+    }
+    let upright = [1.0, 0.0, 0.0, -1.0, offset_x, offset_y + image_height];
+    context.page.nodes.push(Node::Image {
+        id: format!("visio-picture-{}", safe_id(&shape.id)),
+        href,
+        x: 0.0,
+        y: 0.0,
+        width: image_width,
+        height: image_height,
+        transform: compose(transform, upright),
+        opacity: 1.0,
+        clip_id: None,
+        meta: SourceMeta {
+            kind: "visio-picture".into(),
+            source_id: shape.id.clone(),
+            semantic_role: "office:visio-picture".into(),
+            ..SourceMeta::default()
+        },
+    });
 }
 
 fn render_connector(
@@ -2548,7 +2767,6 @@ mod tests {
                 has_width: true,
                 has_height: true,
                 shapes: vec![shape],
-                has_foreign_data: false,
             },
             1,
             "Main",
