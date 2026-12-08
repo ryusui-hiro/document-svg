@@ -664,6 +664,32 @@ pub(super) fn html_label(text: &str, base: &TextRun) -> (Vec<TextRun>, Vec<Optio
                             };
                         }
                     }
+                    // A heading is a block of its own, bold, at a browser's
+                    // sizes for its level. Its margins are not reproduced.
+                    "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
+                        flush(&mut pending, &current, &mut runs);
+                        if !pending.is_empty() || !runs.is_empty() {
+                            pending.push('\n');
+                            aligns.push(None);
+                            fresh = true;
+                        }
+                        if closing {
+                            if let Some(previous) = fonts.pop() {
+                                current = previous;
+                            }
+                        } else {
+                            fonts.push(current.clone());
+                            current.font_size *= match name.as_str() {
+                                "h1" => 2.0,
+                                "h2" => 1.5,
+                                "h3" => 1.17,
+                                "h4" => 1.0,
+                                "h5" => 0.83,
+                                _ => 0.67,
+                            };
+                            current.bold = true;
+                        }
+                    }
                     // `<small>` and `<big>` are a browser's `smaller` and
                     // `larger`, a step of 1.2 each way; `<code>` and `<tt>`
                     // are in its monospace font.

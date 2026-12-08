@@ -11516,6 +11516,38 @@ fn draws_drawio_double_extended_boxes() {
     assert!(!svg.contains("drawio-single-inner"), "{svg}");
 }
 
+/// A heading in an html label is its own line, bold, at the browser's size for
+/// its level.
+#[test]
+fn draws_drawio_html_label_headings_bold_at_browser_sizes() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("heading.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Heading"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="t" value="&lt;h1&gt;Title&lt;/h1&gt;&lt;p&gt;Body&lt;/p&gt;" style="html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="240" height="120" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let run = |text: &str| {
+        let end = svg.find(&format!(">{text}</tspan>")).unwrap();
+        svg[svg[..end].rfind("<tspan").unwrap()..end].to_owned()
+    };
+    assert!(
+        run("Title").contains(r#"font-size="24" font-weight="700""#),
+        "{svg}"
+    );
+    assert!(
+        run("Body").contains(r#"font-size="12" font-weight="400""#),
+        "{svg}"
+    );
+    assert!(svg.contains("drawio-t-label-1"), "{svg}");
+}
+
 /// `<small>` and `<big>` step the size down and up by 1.2, as a browser does,
 /// and `<code>` is in the monospace font.
 #[test]
