@@ -347,7 +347,7 @@ fn convert_package<R: Read + Seek>(
             &mut pictures,
             options.max_xml_events,
         )?;
-        fit_row_heights(&mut sheet, &styles);
+        fit_row_heights(&mut sheet, &styles)?;
         fill_sparklines(
             &mut sheet,
             &workbook,
@@ -514,16 +514,10 @@ fn wrap_cell_text(text: &str, font_size: f64, width: f64) -> Vec<String> {
 /// does when it opens such a file: wrapped text gets a line per wrapped line
 /// and a large font gets a taller line. Rows are never made shorter than the
 /// default, and merged cells do not count, as in Excel.
-fn fit_row_heights(sheet: &mut Sheet, styles: &Styles) {
-    let merged = sheet
-        .merges
-        .iter()
-        .flat_map(|range| {
-            (range.start_row..=range.end_row).flat_map(move |row| {
-                (range.start_column..=range.end_column).map(move |column| (row, column))
-            })
-        })
-        .collect::<HashSet<_>>();
+fn fit_row_heights(sheet: &mut Sheet, styles: &Styles) -> Result<()> {
+    // Bounded like merged_hidden_cells: listing every position of a merge
+    // such as A1:XFD1048576 would take 17 billion steps.
+    let merged = merged_populated_cells(&sheet.merges, &sheet.cells, true)?;
     let mut needed = HashMap::<usize, f64>::new();
     for ((row, column), cell) in &sheet.cells {
         if cell.value.is_empty()
@@ -555,6 +549,7 @@ fn fit_row_heights(sheet: &mut Sheet, styles: &Styles) {
             sheet.row_heights.insert(row, (height * 4.0).ceil() / 4.0);
         }
     }
+    Ok(())
 }
 
 /// The most cells one chart series is read from when the file carries no
@@ -6367,6 +6362,17 @@ fn merged_hidden_cells(
     ranges: &[MergeRange],
     cells: &BTreeMap<(usize, usize), Cell>,
 ) -> Result<HashSet<(usize, usize)>> {
+    merged_populated_cells(ranges, cells, false)
+}
+
+/// The positions merged ranges cover, without each range's top-left cell
+/// unless `with_start`, walking a range cell by cell only while it is no
+/// larger than the populated cells and otherwise testing those cells.
+fn merged_populated_cells(
+    ranges: &[MergeRange],
+    cells: &BTreeMap<(usize, usize), Cell>,
+    with_start: bool,
+) -> Result<HashSet<(usize, usize)>> {
     // Only populated cells are ever drawn, so only they need marking. Walking
     // every position of A1:XFD1048576 would take 17 billion steps.
     let mut hidden = HashSet::new();
@@ -6382,7 +6388,7 @@ fn merged_hidden_cells(
             )));
         }
         let covers = |row: usize, column: usize| {
-            (row != range.start_row || column != range.start_column)
+            (with_start || row != range.start_row || column != range.start_column)
                 && (range.start_row..=range.end_row).contains(&row)
                 && (range.start_column..=range.end_column).contains(&column)
         };

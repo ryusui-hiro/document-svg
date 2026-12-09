@@ -140,9 +140,10 @@ fn pptx_applies_space_before_after_and_line_spacing() {
         text(&texts, "Two").y,
         text(&texts, "Three").y,
     );
-    // 12 pt lines: 18 pt before "Two", then 6 pt after it and a 150 % line.
-    assert!(close(two - one, 18.0 + 12.0), "{one} {two}");
-    assert!(close(three - two, 6.0 + 18.0), "{two} {three}");
+    // 12 pt text on PowerPoint's single line of 1.2 x the size (14.4 pt):
+    // 18 pt before "Two", then 6 pt after it and a 150 % line (21.6 pt).
+    assert!(close(two - one, 18.0 + 14.4), "{one} {two}");
+    assert!(close(three - two, 6.0 + 21.6), "{two} {three}");
 }
 
 #[test]
