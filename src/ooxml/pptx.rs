@@ -2004,6 +2004,7 @@ fn parse_master_text_styles(
     let mut buffer = Vec::new();
     let mut section = String::new();
     let mut current = None::<(usize, PptxTextStyle)>;
+    let mut stack = Vec::<String>::new();
     let mut events = 0usize;
     loop {
         events += 1;
@@ -2017,15 +2018,19 @@ fn parse_master_text_styles(
                 let name = String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
                 match name.as_str() {
                     "titleStyle" | "bodyStyle" | "otherStyle" => section.clone_from(&name),
-                    _ => apply_master_text_style_event(&start, &name, theme, &mut current),
+                    _ => {
+                        apply_master_text_style_event(&start, &name, &stack, theme, &mut current);
+                    }
                 }
+                stack.push(name);
             }
             Event::Empty(start) => {
                 let name = String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
-                apply_master_text_style_event(&start, &name, theme, &mut current);
+                apply_master_text_style_event(&start, &name, &stack, theme, &mut current);
             }
             Event::End(end) => {
                 let name = String::from_utf8_lossy(local_name(end.name().as_ref())).into_owned();
+                stack.pop();
                 if text_level(&name).is_some()
                     && let Some((level, style)) = current.take()
                 {
@@ -2053,6 +2058,7 @@ fn parse_master_text_styles(
 fn apply_master_text_style_event(
     start: &quick_xml::events::BytesStart<'_>,
     name: &str,
+    stack: &[String],
     theme: &Theme,
     current: &mut Option<(usize, PptxTextStyle)>,
 ) {
@@ -2093,17 +2099,21 @@ fn apply_master_text_style_event(
                 };
             }
         }
-        "srgbClr" => {
-            style.fill = Some(Paint::solid(color_from_hex(
-                &attribute(start, b"val").unwrap_or_default(),
-                "#000000",
-            )));
+        "srgbClr" | "schemeClr" => {
+            let value = attribute(start, b"val").unwrap_or_default();
+            let paint = Paint::solid(if name == "schemeClr" {
+                theme.color(&value)
+            } else {
+                color_from_hex(&value, "#000000")
+            });
+            // A bullet colour must not become the level's text colour.
+            if stack.iter().any(|item| item == "buClr") {
+                style.bullet_color = Some(paint);
+            } else {
+                style.fill = Some(paint);
+            }
         }
-        "schemeClr" => {
-            style.fill = Some(Paint::solid(
-                theme.color(&attribute(start, b"val").unwrap_or_default()),
-            ));
-        }
+        "spcPct" | "spcPts" => style.spacing.apply(start, name, stack),
         "buChar" => style.bullet = attribute(start, b"char").unwrap_or_default(),
         "buNone" => style.bullet.clear(),
         _ => {}
@@ -2297,6 +2307,69 @@ struct Paragraph {
     /// `indent`: the first line's offset from `marL`. Negative for the hanging
     /// indent that puts a bullet to the left of its text.
     indent: Option<f64>,
+    /// `<a:buClr>`: the bullet's own colour. Without it the bullet takes the
+    /// colour of the paragraph's first run, as PowerPoint does.
+    bullet_color: Option<Paint>,
+    /// `<a:spcBef>`, `<a:spcAft>` and `<a:lnSpc>`.
+    spacing: ParagraphSpacing,
+}
+
+/// One `<a:spcPct>` or `<a:spcPts>` value.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum TextSpacing {
+    /// A fraction of the line's font size (`spcPct` 100000 is 1.0).
+    Percent(f64),
+    /// An absolute distance in points (`spcPts` is in hundredths of a point).
+    Points(f64),
+}
+
+impl TextSpacing {
+    fn resolve(self, font_size: f64) -> f64 {
+        match self {
+            Self::Percent(fraction) => font_size * fraction,
+            Self::Points(points) => points,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct ParagraphSpacing {
+    before: Option<TextSpacing>,
+    after: Option<TextSpacing>,
+    line: Option<TextSpacing>,
+}
+
+impl ParagraphSpacing {
+    fn or(self, fallback: Self) -> Self {
+        Self {
+            before: self.before.or(fallback.before),
+            after: self.after.or(fallback.after),
+            line: self.line.or(fallback.line),
+        }
+    }
+
+    /// Records a `spcPct`/`spcPts` element under whichever of `spcBef`,
+    /// `spcAft` or `lnSpc` is open on `stack`.
+    fn apply(&mut self, start: &quick_xml::events::BytesStart<'_>, name: &str, stack: &[String]) {
+        let value = parse_i64(attribute(start, b"val"), 0) as f64;
+        let spacing = match name {
+            "spcPct" => TextSpacing::Percent((value / 100_000.0).clamp(0.0, 10.0)),
+            "spcPts" => TextSpacing::Points((value / 100.0).clamp(0.0, 1_584.0)),
+            _ => return,
+        };
+        let slot = match stack
+            .iter()
+            .rev()
+            .find(|item| matches!(item.as_str(), "spcBef" | "spcAft" | "lnSpc"))
+            .map(String::as_str)
+        {
+            Some("spcBef") => &mut self.before,
+            Some("spcAft") => &mut self.after,
+            Some("lnSpc") => &mut self.line,
+            _ => return,
+        };
+        *slot = Some(spacing);
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -2309,6 +2382,8 @@ struct PptxTextStyle {
     alignment: Option<TextAnchor>,
     margin_left: f64,
     bullet: String,
+    bullet_color: Option<Paint>,
+    spacing: ParagraphSpacing,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -3443,6 +3518,16 @@ fn apply_start(
                 glow.color = theme.color(&attribute(start, b"val").unwrap_or_default());
             }
         }
+        "srgbClr" | "schemeClr" if stack.iter().any(|item| item == "buClr") => {
+            if let Some(paragraph) = current_paragraph {
+                let value = attribute(start, b"val").unwrap_or_default();
+                paragraph.bullet_color = Some(Paint::solid(if name == "schemeClr" {
+                    theme.color(&value)
+                } else {
+                    color_from_hex(&value, "#000000")
+                }));
+            }
+        }
         "srgbClr" => {
             if stack.iter().any(|item| item == "style") {
                 return;
@@ -3603,6 +3688,11 @@ fn apply_start(
         "buNone" if stack.iter().any(|item| item == "pPr") => {
             if let Some(paragraph) = current_paragraph {
                 paragraph.bullet = Some(String::new());
+            }
+        }
+        "spcPct" | "spcPts" if stack.iter().any(|item| item == "pPr") => {
+            if let Some(paragraph) = current_paragraph {
+                paragraph.spacing.apply(start, name, stack);
             }
         }
         "hlinkClick" => {
@@ -4955,6 +5045,24 @@ fn append_shape(
                 .sum::<f64>();
             available_width = available_width.max(natural_width);
         }
+        let spacing = paragraph.spacing.or(style.spacing);
+        let paragraph_font = paragraph
+            .runs
+            .iter()
+            .map(|run| run.font_size)
+            .fold(0.0, f64::max)
+            .max(1.0);
+        // Space before the first paragraph would push the text off its inset,
+        // which PowerPoint does not do either.
+        if !first_text_line && let Some(before) = spacing.before {
+            y += before.resolve(paragraph_font);
+        }
+        let bullet_fill = paragraph
+            .bullet_color
+            .clone()
+            .or_else(|| style.bullet_color.clone())
+            .or_else(|| paragraph.runs.first().map(|run| run.fill.clone()))
+            .unwrap_or_else(|| Paint::solid("#000000"));
         let lines = wrap_pptx_runs(&paragraph.runs, available_width);
         for (line_index, runs) in lines.into_iter().enumerate() {
             let max_font = runs
@@ -4966,7 +5074,8 @@ fn append_shape(
                 first_text_line = false;
                 max_font * 0.8
             } else {
-                max_font
+                // `lnSpc` percentages scale the reader's single-spaced advance.
+                spacing.line.map_or(max_font, |line| line.resolve(max_font))
             };
             let (x, anchor) = match anchor {
                 TextAnchor::Start => (text_x + left_inset + margin_left, TextAnchor::Start),
@@ -4992,14 +5101,16 @@ fn append_shape(
                     y,
                     runs: vec![TextRun {
                         text: bullet.to_owned(),
-                        font_family: style.font_family.clone(),
+                        font_family: if style.font_family.is_empty() {
+                            runs.first()
+                                .map_or_else(String::new, |run| run.font_family.clone())
+                        } else {
+                            style.font_family.clone()
+                        },
                         font_size: max_font,
                         bold: style.bold,
                         italic: style.italic,
-                        fill: style
-                            .fill
-                            .clone()
-                            .unwrap_or_else(|| Paint::solid("#000000")),
+                        fill: bullet_fill.clone(),
                         baseline_shift: 0.0,
                         glyph_x_offsets: Vec::new(),
                         target_advance: None,
@@ -5036,6 +5147,9 @@ fn append_shape(
                     ..text_meta.clone()
                 },
             });
+        }
+        if let Some(after) = spacing.after {
+            y += after.resolve(paragraph_font);
         }
     }
     Ok(())

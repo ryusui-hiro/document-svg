@@ -585,6 +585,8 @@ struct CellStyle {
     number_format_id: u32,
     horizontal: TextAnchor,
     wrap_text: bool,
+    /// `<alignment indent>`: each level is three spaces of the normal font.
+    indent: u32,
 }
 
 impl Default for CellStyle {
@@ -596,6 +598,7 @@ impl Default for CellStyle {
             number_format_id: 0,
             horizontal: TextAnchor::Start,
             wrap_text: false,
+            indent: 0,
         }
     }
 }
@@ -767,30 +770,173 @@ impl Styles {
         if is_excel_datetime_format(format_code) {
             return format_excel_datetime(value, format_code, self.date_1904);
         }
-        let section = format_code.split(';').next().unwrap_or(format_code);
-        let decimals = number_format_decimals(section);
-        if section.contains('%') {
-            return format!("{:.*}%", decimals, value * 100.0);
-        }
-        if section.to_ascii_uppercase().contains("E+")
-            || section.to_ascii_uppercase().contains("E-")
-        {
-            return format!("{value:.*E}", decimals.max(1));
-        }
-        let grouping = section.contains(',');
-        let mut formatted = format_decimal_number(value, decimals, grouping);
-        if let Some(currency) = section
-            .chars()
-            .find(|character| "$¥€£￥".contains(*character))
-        {
-            formatted.insert(0, currency);
-        }
-        let negative_section = format_code.split(';').nth(1).unwrap_or_default();
-        if value < 0.0 && negative_section.contains('(') {
-            formatted = format!("({})", formatted.trim_start_matches('-'));
-        }
-        formatted
+        format_number(value, format_code)
     }
+}
+
+/// Splits a number format into its `;`-separated sections, ignoring any `;`
+/// inside quotes, brackets or after a backslash.
+fn number_format_sections(format_code: &str) -> Vec<&str> {
+    let mut sections = Vec::new();
+    let (mut start, mut quoted, mut bracketed, mut escaped) = (0, false, false, false);
+    for (index, character) in format_code.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match character {
+            '\\' if !quoted => escaped = true,
+            '"' if !bracketed => quoted = !quoted,
+            '[' if !quoted => bracketed = true,
+            ']' if !quoted => bracketed = false,
+            ';' if !quoted && !bracketed => {
+                sections.push(&format_code[start..index]);
+                start = index + 1;
+            }
+            _ => {}
+        }
+    }
+    sections.push(&format_code[start..]);
+    sections
+}
+
+/// One piece of a number-format section.
+enum FormatToken {
+    Literal(String),
+    /// The digit pattern: every `0`, `#`, `?`, `,` and `.` run, joined.
+    Number,
+}
+
+/// Formats `value` with an Excel number format such as
+/// `"$"#,##0;("$"#,##0)`. A negative value uses the second section when
+/// there is one, and that section supplies its own sign or parentheses; with
+/// one section the minus sign goes in front of everything, as in `-$1,200`.
+fn format_number(value: f64, format_code: &str) -> String {
+    let sections = number_format_sections(format_code);
+    let (section, value, sign) = if value < 0.0 && sections.len() >= 2 {
+        (sections[1], -value, "")
+    } else if value == 0.0 && sections.len() >= 3 {
+        (sections[2], 0.0, "")
+    } else if value < 0.0 {
+        (sections[0], -value, "-")
+    } else {
+        (sections[0], value, "")
+    };
+    if section.trim().eq_ignore_ascii_case("general") {
+        return format!("{sign}{value}");
+    }
+    let upper = section.to_ascii_uppercase();
+    if upper.contains("E+") || upper.contains("E-") {
+        return format!("{sign}{value:.*E}", number_format_decimals(section).max(1));
+    }
+    let mut tokens = Vec::new();
+    let mut pattern = String::new();
+    let mut literal = String::new();
+    let mut percent = false;
+    let mut characters = section.chars().peekable();
+    let push_literal = |tokens: &mut Vec<FormatToken>, literal: &mut String| {
+        if !literal.is_empty() {
+            tokens.push(FormatToken::Literal(std::mem::take(literal)));
+        }
+    };
+    while let Some(character) = characters.next() {
+        match character {
+            '"' => {
+                for quoted in characters.by_ref() {
+                    if quoted == '"' {
+                        break;
+                    }
+                    literal.push(quoted);
+                }
+            }
+            '\\' => literal.extend(characters.next()),
+            // `_x` leaves the width of `x` blank; `*x` repeats `x` to fill
+            // the cell. Neither has a fixed width here, so both become a space
+            // and nothing respectively.
+            '_' => {
+                characters.next();
+                literal.push(' ');
+            }
+            '*' => {
+                characters.next();
+            }
+            '[' => {
+                let mut bracket = String::new();
+                for inner in characters.by_ref() {
+                    if inner == ']' {
+                        break;
+                    }
+                    bracket.push(inner);
+                }
+                // `[$€-407]` is a currency symbol and locale; colours and
+                // conditions such as `[Red]` or `[<1000]` print nothing.
+                if let Some(currency) = bracket.strip_prefix('$') {
+                    literal.push_str(currency.split('-').next().unwrap_or_default());
+                }
+            }
+            '0' | '#' | '?' | ',' | '.' => {
+                // A comma only belongs to the digit pattern once it has begun.
+                if character == ',' && pattern.is_empty() {
+                    literal.push(character);
+                    continue;
+                }
+                if pattern.is_empty() || !literal.is_empty() {
+                    push_literal(&mut tokens, &mut literal);
+                    if !tokens
+                        .iter()
+                        .any(|token| matches!(token, FormatToken::Number))
+                    {
+                        tokens.push(FormatToken::Number);
+                    }
+                }
+                pattern.push(character);
+            }
+            '%' => {
+                percent = true;
+                literal.push('%');
+            }
+            '@' => {}
+            _ => literal.push(character),
+        }
+    }
+    push_literal(&mut tokens, &mut literal);
+    let mut scaled = if percent { value * 100.0 } else { value }.abs();
+    let digits = if pattern.is_empty() {
+        String::new()
+    } else {
+        // Commas after the last digit placeholder divide by a thousand each.
+        let trailing_commas = pattern.len() - pattern.trim_end_matches(',').len();
+        let pattern = pattern.trim_end_matches(',');
+        scaled /= 1000f64.powi(trailing_commas as i32);
+        let integer_part = pattern.split('.').next().unwrap_or_default();
+        let grouping = integer_part.contains(',');
+        let minimum_integer_digits = integer_part.chars().filter(|&c| c == '0').count();
+        let mut digits = format_decimal_number(scaled, number_format_decimals(pattern), grouping);
+        if minimum_integer_digits == 0 {
+            if let Some(rest) = digits.strip_prefix("0.") {
+                digits = format!(".{rest}");
+            } else if digits == "0" {
+                digits.clear();
+            }
+        } else {
+            let integer_length = digits.find('.').unwrap_or(digits.len());
+            let padding = minimum_integer_digits.saturating_sub(integer_length);
+            digits.insert_str(0, &"0".repeat(padding));
+        }
+        digits
+    };
+    let mut formatted = String::from(sign);
+    for token in tokens {
+        match token {
+            FormatToken::Literal(text) => formatted.push_str(&text),
+            FormatToken::Number => formatted.push_str(&digits),
+        }
+    }
+    // A lone `-0` from rounding a tiny negative value reads as zero in Excel.
+    if sign == "-" && !formatted.chars().any(|c| c.is_ascii_digit() && c != '0') {
+        formatted.remove(0);
+    }
+    formatted
 }
 
 fn builtin_number_format(id: u32) -> Option<&'static str> {
@@ -1229,6 +1375,7 @@ fn style_event(
                 };
                 style.wrap_text = attribute(start, b"wrapText")
                     .is_some_and(|value| value == "1" || value == "true");
+                style.indent = parse_i64(attribute(start, b"indent"), 0).clamp(0, 250) as u32;
             }
         }
         _ => {}
@@ -1796,6 +1943,14 @@ fn drawing_mime_type(path: &str) -> &'static str {
     }
 }
 
+/// Only the first `<sheetView>` counts: it is the one Excel opens with.
+fn apply_sheet_view(start: &quick_xml::events::BytesStart<'_>, sheet: &mut Sheet) {
+    if sheet.show_grid_lines {
+        sheet.show_grid_lines = !attribute(start, b"showGridLines")
+            .is_some_and(|value| value == "0" || value == "false");
+    }
+}
+
 #[derive(Clone, Debug)]
 struct Sheet {
     name: String,
@@ -1814,6 +1969,8 @@ struct Sheet {
     row_breaks: Vec<usize>,
     column_breaks: Vec<usize>,
     print_setup: PrintSetup,
+    /// `<sheetView showGridLines="0">` turns the sheet's gridlines off.
+    show_grid_lines: bool,
 }
 
 struct SheetGrid {
@@ -1890,6 +2047,7 @@ fn parse_sheet(
         row_breaks: Vec::new(),
         column_breaks: Vec::new(),
         print_setup: PrintSetup::default(),
+        show_grid_lines: true,
     };
     let mut current_cell = None::<Cell>;
     let mut capture = None::<String>;
@@ -1926,11 +2084,34 @@ fn parse_sheet(
                 }
                 b"row" => apply_row(&start, &mut sheet),
                 b"col" => apply_column(&start, &mut sheet),
+                b"sheetView" => apply_sheet_view(&start, &mut sheet),
                 _ => {}
             },
             Event::Empty(start) => match local_name(start.name().as_ref()) {
                 b"row" => apply_row(&start, &mut sheet),
                 b"col" => apply_column(&start, &mut sheet),
+                b"sheetView" => apply_sheet_view(&start, &mut sheet),
+                // `<c r="B4" s="3"/>`: an empty cell that still carries a
+                // fill or borders. An unstyled one draws nothing.
+                b"c" => {
+                    let style_id = parse_i64(attribute(&start, b"s"), 0).max(0) as usize;
+                    if style_id > 0
+                        && let Some((row, column)) =
+                            attribute(&start, b"r").and_then(|value| parse_cell_reference(&value))
+                    {
+                        sheet.max_row = sheet.max_row.max(row);
+                        sheet.max_column = sheet.max_column.max(column);
+                        sheet.cells.insert(
+                            (row, column),
+                            Cell {
+                                row,
+                                column,
+                                style_id,
+                                ..Cell::default()
+                            },
+                        );
+                    }
+                }
                 b"mergeCell" => {
                     if let Some(range) =
                         attribute(&start, b"ref").and_then(|value| parse_merge_range(&value))
@@ -4279,6 +4460,11 @@ impl Sheet {
             .map(|rule| conditional_rule_bounds(rule, &self.cells))
             .collect::<Vec<_>>();
         let hidden_by_merge = merged_hidden_cells(&self.merges);
+        // Cell text is drawn after every cell's fill and borders, so text that
+        // runs into an empty neighbour is not painted over by that neighbour.
+        let mut text_nodes = Vec::new();
+        let normal_font = styles.font(0);
+        let indent_step = 3.0 * normal_font.size * text_advance_factor(' ');
         for ((row, column), cell) in &self.cells {
             let row_in_body = *row >= region.start_row && *row <= region.end_row;
             let column_in_body = *column >= region.start_column && *column <= region.end_column;
@@ -4372,38 +4558,105 @@ impl Sheet {
                 cell_width,
                 cell_height,
             );
+            if (shift_x.abs() > 1e-12 || shift_y.abs() > 1e-12) && page.nodes.len() > node_start {
+                let nodes = page.nodes.split_off(node_start);
+                page.nodes.push(Node::Group {
+                    id: format!("cell-region-{page_number}-{row}-{column}"),
+                    nodes,
+                    transform: [1.0, 0.0, 0.0, 1.0, shift_x, shift_y],
+                    opacity: 1.0,
+                    clip_id: None,
+                    meta: SourceMeta {
+                        kind: "worksheet-cell-region".into(),
+                        source_id: format!("{}!{}", self.name, cell_reference(*row, *column)),
+                        ..SourceMeta::default()
+                    },
+                });
+            }
             if !cell.value.is_empty() {
                 let font = styles.font(style.font_id);
-                let anchor = if style.horizontal == TextAnchor::Start
-                    && cell.raw_value.parse::<f64>().is_ok()
-                {
+                let numeric = cell.raw_value.parse::<f64>().is_ok();
+                let anchor = if style.horizontal == TextAnchor::Start && numeric {
                     TextAnchor::End
                 } else {
                     style.horizontal
                 };
+                let indent = f64::from(style.indent) * indent_step;
                 let text_x = match anchor {
-                    TextAnchor::Start => x + 3.0,
+                    TextAnchor::Start => x + 3.0 + indent,
                     TextAnchor::Middle => x + cell_width / 2.0,
-                    TextAnchor::End => x + cell_width - 3.0,
+                    TextAnchor::End => x + cell_width - 3.0 - indent,
                 };
                 let text_y = y + (cell_height + font.size * 0.72) / 2.0;
+                // Excel lets text run into empty neighbours: rightwards when it
+                // is left-aligned, leftwards when right-aligned, both ways when
+                // centred. Numbers, wrapped text and merged cells stay inside.
+                let (clip_left, clip_right) = if numeric || style.wrap_text || merge.is_some() {
+                    (x, x + cell_width)
+                } else {
+                    let text_width = indent
+                        + 6.0
+                        + cell
+                            .value
+                            .chars()
+                            .map(|character| font.size * text_advance_factor(character))
+                            .sum::<f64>();
+                    let (first_column, last_column) = if column_in_title {
+                        repeated_columns.unwrap_or((*column, *column))
+                    } else {
+                        (region.start_column, region.end_column)
+                    };
+                    let free = |neighbour: usize| {
+                        !hidden_by_merge.contains(&(*row, neighbour))
+                            && !self.merges.iter().any(|range| {
+                                range.start_row <= *row
+                                    && *row <= range.end_row
+                                    && range.start_column <= neighbour
+                                    && neighbour <= range.end_column
+                            })
+                            && self
+                                .cells
+                                .get(&(*row, neighbour))
+                                .is_none_or(|other| other.value.is_empty())
+                    };
+                    let overflow = (text_width - cell_width).max(0.0);
+                    let (left_need, right_need) = match anchor {
+                        TextAnchor::Start => (0.0, overflow),
+                        TextAnchor::End => (overflow, 0.0),
+                        TextAnchor::Middle => (overflow / 2.0, overflow / 2.0),
+                    };
+                    let mut right = x + cell_width;
+                    let mut next = *column + 1;
+                    while right - (x + cell_width) < right_need && next <= last_column && free(next)
+                    {
+                        right = column_positions[next + 1];
+                        next += 1;
+                    }
+                    let mut left = x;
+                    let mut previous = *column;
+                    while x - left < left_need && previous > first_column && free(previous - 1) {
+                        previous -= 1;
+                        left = column_positions[previous];
+                    }
+                    (left, right)
+                };
                 let clip_id = format!("cell-clip-{row}-{column}");
                 page.clips.push(crate::ir::ClipPath {
                     id: clip_id.clone(),
                     d: format!(
                         "M {} {} H {} V {} H {} Z",
-                        fmt(x),
+                        fmt(clip_left),
                         fmt(y),
-                        fmt(x + cell_width),
+                        fmt(clip_right),
                         fmt(y + cell_height),
-                        fmt(x)
+                        fmt(clip_left)
                     ),
                     transform: IDENTITY,
                     fill_rule: "nonzero".into(),
                     parent_id: None,
                     additional_paths: Vec::new(),
                 });
-                page.nodes.push(Node::Text {
+                let text = Node::Text {
                     id: format!("cell-text-{row}-{column}"),
                     x: text_x,
                     y: text_y,
@@ -4432,24 +4685,26 @@ impl Sheet {
                         alt_text: String::new(),
                         ..SourceMeta::default()
                     },
-                });
-            }
-            if (shift_x.abs() > 1e-12 || shift_y.abs() > 1e-12) && page.nodes.len() > node_start {
-                let nodes = page.nodes.split_off(node_start);
-                page.nodes.push(Node::Group {
-                    id: format!("cell-region-{page_number}-{row}-{column}"),
-                    nodes,
-                    transform: [1.0, 0.0, 0.0, 1.0, shift_x, shift_y],
-                    opacity: 1.0,
-                    clip_id: None,
-                    meta: SourceMeta {
-                        kind: "worksheet-cell-region".into(),
-                        source_id: format!("{}!{}", self.name, cell_reference(*row, *column)),
-                        ..SourceMeta::default()
-                    },
+                };
+                text_nodes.push(if shift_x.abs() > 1e-12 || shift_y.abs() > 1e-12 {
+                    Node::Group {
+                        id: format!("cell-text-region-{page_number}-{row}-{column}"),
+                        nodes: vec![text],
+                        transform: [1.0, 0.0, 0.0, 1.0, shift_x, shift_y],
+                        opacity: 1.0,
+                        clip_id: None,
+                        meta: SourceMeta {
+                            kind: "worksheet-cell-region".into(),
+                            source_id: format!("{}!{}", self.name, cell_reference(*row, *column)),
+                            ..SourceMeta::default()
+                        },
+                    }
+                } else {
+                    text
                 });
             }
         }
+        page.nodes.append(&mut text_nodes);
         let grid_color = "#D9D9D9";
         let mut grid_x = Vec::new();
         if let Some((start, end)) = repeated_columns {
@@ -4507,23 +4762,25 @@ impl Sheet {
             miter_limit: 10.0,
             ..Stroke::default()
         };
-        page.nodes.insert(
-            0,
-            Node::Path {
-                id: format!("sheet-grid-{page_number}"),
-                d: format!("{vertical}{horizontal}"),
-                fill_rule: "nonzero".into(),
-                fill: Paint::None,
-                stroke: grid_stroke,
-                transform: IDENTITY,
-                clip_id: None,
-                meta: SourceMeta {
-                    kind: "grid".into(),
-                    source_id: self.name.clone(),
-                    ..SourceMeta::default()
+        if self.show_grid_lines {
+            page.nodes.insert(
+                0,
+                Node::Path {
+                    id: format!("sheet-grid-{page_number}"),
+                    d: format!("{vertical}{horizontal}"),
+                    fill_rule: "nonzero".into(),
+                    fill: Paint::None,
+                    stroke: grid_stroke,
+                    transform: IDENTITY,
+                    clip_id: None,
+                    meta: SourceMeta {
+                        kind: "grid".into(),
+                        source_id: self.name.clone(),
+                        ..SourceMeta::default()
+                    },
                 },
-            },
-        );
+            );
+        }
         for (index, object) in drawing_objects.iter().enumerate() {
             let (from, _, _, _) = drawing_object_geometry(object);
             let (x, y) = drawing_object_position(object)
