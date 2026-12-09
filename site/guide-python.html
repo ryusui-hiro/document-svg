@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Python — document-svg</title>
-<meta name="description" content="The document-svg package gives Python the same converter as the command line. It runs inside your process, needs no server, and releases the GIL while it converts, so other threads keep running. This guide shows the four functions, then complete examples for a batch job, a notebook, a web service an" />
+<meta name="description" content="The document-svg package runs the same converter as the command line inside your Python process." />
 <link rel="canonical" href="https://ryusui-hiro.github.io/document-svg/guide-python.html" />
 <link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/guide-python.html" />
 <link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/guide-python.html" />
@@ -13,7 +13,7 @@
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="document-svg" />
 <meta property="og:title" content="Python — document-svg" />
-<meta property="og:description" content="The document-svg package gives Python the same converter as the command line. It runs inside your process, needs no server, and releases the GIL while it converts, so other threads keep running. This guide shows the four functions, then complete examples for a batch job, a notebook, a web service an" />
+<meta property="og:description" content="The document-svg package runs the same converter as the command line inside your Python process." />
 <meta property="og:url" content="https://ryusui-hiro.github.io/document-svg/guide-python.html" />
 <meta property="og:locale" content="en_US" />
 <meta property="og:image" content="https://ryusui-hiro.github.io/document-svg/assets/og.png" />
@@ -23,6 +23,7 @@
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="google-site-verification" content="sye-NAawOjxnr-8EcugowaQyv_USJT87rgJIHBKPo3w" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='20' fill='%233454d1'/%3E%3Ctext x='50' y='62' font-size='46' text-anchor='middle' fill='white' font-family='sans-serif'%3ES%3C/text%3E%3C/svg%3E" />
+<script>try{var t=localStorage.getItem("docsvg-theme");if(t==="dark"||t==="light")document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="stylesheet" href="assets/style.css" />
 <link rel="alternate" type="text/plain" href="llms.txt" title="llms.txt" />
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "document-svg", "item": "https://ryusui-hiro.github.io/document-svg/"}, {"@type": "ListItem", "position": 2, "name": "Docs", "item": "https://ryusui-hiro.github.io/document-svg/guide-python.html"}]}</script>
@@ -34,142 +35,160 @@
 <div class="topbar-inner">
 <a class="brand plain" href="index.html">document-svg</a>
 <nav class="topnav" aria-label="Home"><a href="use-cases.html">What you can do</a><a href="examples.html">Examples</a><a href="samples.html">Samples</a><a href="docs.html" aria-current="page">Docs</a><a href="formats.html">Formats</a><a href="https://github.com/ryusui-hiro/document-svg" rel="noopener">GitHub</a></nav>
+<div class="top-tools"><button type="button" class="search-open" hidden aria-haspopup="dialog" data-index="assets/search/en.json" data-placeholder="Search the site" data-empty="No page matches “{q}”." data-count="{n} results" data-close="Close" data-shortcut="Press / to search" aria-label="Search" aria-keyshortcuts="/" title="Press / to search"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.75"/><path d="m10.5 10.5 3.75 3.75"/></svg><span class="search-label">Search</span><kbd>/</kbd></button><button type="button" class="theme-toggle" hidden aria-pressed="false" aria-label="Dark mode" title="Dark mode"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path class="moon" d="M13.25 9.6A5.5 5.5 0 0 1 6.4 2.75a5.5 5.5 0 1 0 6.85 6.85z"/><g class="sun"><circle cx="8" cy="8" r="3"/><path d="M8 1.25v1.5M8 13.25v1.5M1.25 8h1.5M13.25 8h1.5M3.2 3.2l1.06 1.06M11.74 11.74l1.06 1.06M3.2 12.8l1.06-1.06M11.74 4.26l1.06-1.06"/></g></svg></button></div>
 <div class="langswitch" role="group" aria-label="Language"><a href="guide-python.html" hreflang="en" lang="en" data-lang="en" aria-current="true">EN</a><a href="ja/guide-python.html" hreflang="ja" lang="ja" data-lang="ja">日本語</a><a href="zh/guide-python.html" hreflang="zh-Hans" lang="zh-Hans" data-lang="zh">中文</a></div>
 </div>
 </header>
-<main id="main" class="wrap page-grid"><details class="sidenav guide-nav" open><summary>On this page</summary><nav aria-label="On this page"><p class="guide-group">Get started</p><ol><li><a href="docs.html">document-svg documentation</a></li><li><a href="capabilities.html">Features at a glance</a></li><li><a href="installation.html">Installation</a></li><li><a href="quickstart.html">Quickstart</a></li></ol><p class="guide-group">How-to guides</p><ol><li><a href="guide-cli.html">Command line</a></li><li><a href="guide-python.html" aria-current="page">Python</a><ol><li><a href="#functions" data-target="functions">The four functions</a></li><li><a href="#preview" data-target="preview">preview(): pages in memory</a></li><li><a href="#convert" data-target="convert">convert(): pages on disk</a></li><li><a href="#options" data-target="options">Options</a></li><li><a href="#batch" data-target="batch">Example: convert a folder in parallel</a></li><li><a href="#jupyter" data-target="jupyter">Example: show pages in Jupyter</a></li><li><a href="#fastapi" data-target="fastapi">Example: an upload preview API with FastAPI</a></li><li><a href="#transform" data-target="transform">Example: tidy an SVG for a website</a></li><li><a href="#reverse" data-target="reverse">Example: SVG pages back to PowerPoint</a></li><li><a href="#errors" data-target="errors">Errors</a></li><li><a href="#performance" data-target="performance">Threads, processes and memory</a></li></ol></li><li><a href="guide-node.html">Node.js</a></li><li><a href="guide-rust.html">Rust</a></li><li><a href="guide-web.html">Showing pages in a web page</a></li><li><a href="guide-images.html">Images to SVG</a></li><li><a href="guide-ai.html">SVG for AI prompts</a></li><li><a href="guide-ci.html">CI and GitHub Actions</a></li></ol><p class="guide-group">By file type</p><ol><li><a href="guide-office.html">PDF and Office documents</a></li><li><a href="guide-diagrams.html">Diagrams</a></li><li><a href="guide-cad.html">CAD, PCB and 3D</a></li></ol><p class="guide-group">Recipes</p><ol><li><a href="recipes.html">Recipes</a></li><li><a href="recipe-fastapi.html">FastAPI upload endpoint</a></li><li><a href="recipe-flask.html">Flask upload endpoint</a></li><li><a href="recipe-node-server.html">Next.js and Express routes</a></li><li><a href="recipe-docker.html">Docker image</a></li><li><a href="recipe-serverless.html">Serverless functions</a></li><li><a href="recipe-queue.html">Background job queue</a></li><li><a href="recipe-static-site.html">Diagrams in a static site</a></li><li><a href="recipe-thumbnails.html">Thumbnails for a document list</a></li></ol><p class="guide-group">Concepts</p><ol><li><a href="concepts.html">How document-svg works</a></li><li><a href="reports.html">Reading conversion reports</a></li><li><a href="faq.html">Frequently asked questions</a></li></ol><p class="guide-group">Contributing</p><ol><li><a href="internals.html">Inside document-svg</a></li></ol><p class="guide-group">Reference</p><ol><li><a href="reference.html">Developer reference</a></li><li><a href="formats.html">Formats</a></li><li><a href="safety.html">Safety &amp; limits</a></li><li><a href="ai.html">For AI agents</a></li></ol></nav></details><article class="page-body guide"><h1>Python</h1><p>The <code>document-svg</code> package gives Python the same converter as the command line. It runs inside your process, needs no server, and releases the GIL while it converts, so other threads keep running. This guide shows the four functions, then complete examples for a batch job, a notebook, a web service and error handling.</p>
-<div class="code-block"><span class="lang-tag">bash</span><pre><code>python -m pip install document-svg</code></pre></div>
+<main id="main" class="wrap page-grid guide-grid"><details class="sidenav guide-nav" open><summary>Docs</summary><nav aria-label="Docs"><p class="guide-group">Get started</p><ol><li><a href="docs.html">document-svg documentation</a></li><li><a href="capabilities.html">Features at a glance</a></li><li><a href="installation.html">Installation</a></li><li><a href="quickstart.html">Quickstart</a></li></ol><p class="guide-group">How-to guides</p><ol><li><a href="guide-cli.html">Command line</a></li><li><a href="guide-python.html" aria-current="page">Python</a></li><li><a href="guide-node.html">Node.js</a></li><li><a href="guide-rust.html">Rust</a></li><li><a href="guide-web.html">Showing pages in a web page</a></li><li><a href="guide-images.html">Images to SVG</a></li><li><a href="guide-ai.html">SVG for AI prompts</a></li><li><a href="guide-ci.html">CI and GitHub Actions</a></li></ol><p class="guide-group">By file type</p><ol><li><a href="guide-office.html">PDF and Office documents</a></li><li><a href="guide-diagrams.html">Diagrams</a></li><li><a href="guide-cad.html">CAD, PCB and 3D</a></li></ol><p class="guide-group">Recipes</p><ol><li><a href="recipes.html">Recipes</a></li><li><a href="recipe-fastapi.html">FastAPI upload endpoint</a></li><li><a href="recipe-flask.html">Flask upload endpoint</a></li><li><a href="recipe-node-server.html">Next.js and Express routes</a></li><li><a href="recipe-docker.html">Docker image</a></li><li><a href="recipe-serverless.html">Serverless functions</a></li><li><a href="recipe-queue.html">Background job queue</a></li><li><a href="recipe-static-site.html">Diagrams in a static site</a></li><li><a href="recipe-thumbnails.html">Thumbnails for a document list</a></li></ol><p class="guide-group">Concepts</p><ol><li><a href="concepts.html">How document-svg works</a></li><li><a href="reports.html">Reading conversion reports</a></li><li><a href="faq.html">Frequently asked questions</a></li></ol><p class="guide-group">Contributing</p><ol><li><a href="internals.html">Inside document-svg</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="modules.html">Module map</a></li><li><a href="contributing-format.html">Contributing a format</a></li><li><a href="changelog.html">Changelog</a></li></ol><p class="guide-group">Reference</p><ol><li><a href="reference.html">Developer reference</a></li><li><a href="formats.html">Formats</a></li><li><a href="safety.html">Safety &amp; limits</a></li><li><a href="ai.html">For AI agents</a></li></ol></nav></details><aside class="page-toc"><details open><summary>On this page</summary><nav aria-label="On this page"><ol><li class="toc-h2"><a href="#before" data-target="before">Before you begin</a></li><li class="toc-h2"><a href="#quick" data-target="quick">Quick example</a></li><li class="toc-h2"><a href="#functions" data-target="functions">The four functions</a></li><li class="toc-h2"><a href="#preview" data-target="preview">preview(): pages in memory</a></li><li class="toc-h2"><a href="#convert" data-target="convert">convert(): pages on disk</a></li><li class="toc-h2"><a href="#options" data-target="options">Options</a></li><li class="toc-h2"><a href="#batch" data-target="batch">Example: convert a folder in parallel</a></li><li class="toc-h2"><a href="#jupyter" data-target="jupyter">Example: show pages in Jupyter</a></li><li class="toc-h2"><a href="#fastapi" data-target="fastapi">Example: an upload preview API with FastAPI</a></li><li class="toc-h2"><a href="#transform" data-target="transform">Example: tidy an SVG for a website</a></li><li class="toc-h2"><a href="#reverse" data-target="reverse">Example: SVG pages back to PowerPoint</a></li><li class="toc-h2"><a href="#errors" data-target="errors">Errors</a></li><li class="toc-h2"><a href="#performance" data-target="performance">Threads, processes and memory</a></li><li class="toc-h2"><a href="#pitfalls" data-target="pitfalls">Pitfalls</a></li><li class="toc-h2"><a href="#related" data-target="related">Related pages</a></li></ol></nav></details></aside><article class="page-body guide"><h1>Python</h1><p class="lead">The <code>document-svg</code> package runs the same converter as the command line inside your Python process.</p>
+<p>It needs no server, and it releases the GIL while it converts, so other threads keep running. This guide shows the four functions, then complete examples for a batch job, a notebook, a web service and error handling.</p>
+<h2 id="before">Before you begin</h2>
+<ul class="bullets"><li>Python 3.10 or newer on Windows, macOS or Linux (x64 or Arm64).</li><li>The package installed in the environment that runs your code. <a href="installation.html#python">Installation</a> covers virtual environments and uv.</li></ul>
+<div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">python</span> <span class="hl-o">-m</span> pip install document-svg</code></pre></div>
+<h2 id="quick">Quick example</h2>
+<div class="code-block"><span class="lang-tag">python</span><pre><code class="language-python"><span class="hl-k">from</span> document_svg <span class="hl-k">import</span> preview
+
+result = <span class="hl-f">preview</span>(<span class="hl-s">&quot;report.pdf&quot;</span>)
+<span class="hl-f">print</span>(result[<span class="hl-s">&quot;page_count&quot;</span>], <span class="hl-s">&quot;pages&quot;</span>)
+svg_text = result[<span class="hl-s">&quot;pages&quot;</span>][<span class="hl-n">0</span>][<span class="hl-s">&quot;svg&quot;</span>]   <span class="hl-c"># the first page, as SVG text</span></code></pre></div>
 <h2 id="functions">The four functions</h2>
-<div class="code-block"><span class="lang-tag">python</span><pre><code>from document_svg import convert, preview, reverse, transform</code></pre></div>
-<div class="table-scroll"><table class="formats ref-table"><thead><tr><th>Function</th><th>What it does</th><th>Returns</th></tr></thead><tbody><tr><td><code>preview(path, **options)</code></td><td>Converts a file and returns every page as SVG text. Writes nothing to disk.</td><td><code>PreviewReport</code> (a dict)</td></tr><tr><td><code>convert(path, folder, **options)</code></td><td>Converts a file and writes <code>page-NNNN.svg</code> and <code>conversion.json</code> to a new or empty folder.</td><td><code>ConversionReport</code> (a dict)</td></tr><tr><td><code>reverse(svg_or_folder, path, *, max_input_bytes=None, max_pages=None)</code></td><td>Packages SVG pages as PPTX, DOCX, XLSX, PDF, draw.io, DXF, PNG and other formats; the extension of <code>path</code> chooses.</td><td><code>ReverseReport</code> (a dict)</td></tr><tr><td><code>transform(svg, **options)</code></td><td>Minifies, rounds, recolours or makes an SVG responsive.</td><td><code>str</code> for <code>str</code> input, <code>bytes</code> for <code>bytes</code> input</td></tr></tbody></table></div>
+<div class="code-block"><span class="lang-tag">python</span><pre><code class="language-python"><span class="hl-k">from</span> document_svg <span class="hl-k">import</span> convert, preview, reverse, transform</code></pre></div>
+<div class="table-scroll"><table class="formats ref-table stack"><thead><tr><th>Function</th><th>What it does</th><th>Returns</th></tr></thead><tbody><tr><td data-label="Function"><code>preview(path, **options)</code></td><td data-label="What it does">Converts a file and returns every page as SVG text. Writes nothing to disk.</td><td data-label="Returns"><code>PreviewReport</code> (a dict)</td></tr><tr><td data-label="Function"><code>convert(path, folder, **options)</code></td><td data-label="What it does">Converts a file and writes <code>page-NNNN.<wbr>svg</code> and <code>conversion.<wbr>json</code> to a new or empty folder.</td><td data-label="Returns"><code>ConversionReport</code> (a dict)</td></tr><tr><td data-label="Function"><code>reverse(svg_<wbr>or_<wbr>folder, path, *, max_<wbr>input_<wbr>bytes=None, max_<wbr>pages=None)</code></td><td data-label="What it does">Packages SVG pages as PPTX, DOCX, XLSX, PDF, draw.io, DXF, PNG and other formats; the extension of <code>path</code> chooses.</td><td data-label="Returns"><code>ReverseReport</code> (a dict)</td></tr><tr><td data-label="Function"><code>transform(svg, **options)</code></td><td data-label="What it does">Minifies, rounds, recolours or makes an SVG responsive.</td><td data-label="Returns"><code>str</code> for <code>str</code> input, <code>bytes</code> for <code>bytes</code> input</td></tr></tbody></table></div>
 <p>Paths can be <code>str</code> or <code>pathlib.Path</code>. Every option is keyword-only. The reports are plain dictionaries with the same fields as <code>conversion.json</code>, typed as <code>TypedDict</code>s, so editors and type checkers know their keys. <code>document_svg.__version__</code> holds the installed version.</p>
 <h2 id="preview">preview(): pages in memory</h2>
-<div class="code-block"><span class="lang-tag">python</span><pre><code>from document_svg import preview
+<div class="code-block"><span class="lang-tag">python</span><pre><code class="language-python"><span class="hl-k">from</span> document_svg <span class="hl-k">import</span> preview
 
-result = preview(&quot;quarterly-report.xlsx&quot;, max_pages=50)
+result = <span class="hl-f">preview</span>(<span class="hl-s">&quot;quarterly-report.xlsx&quot;</span>, max_pages=<span class="hl-n">50</span>)
 
-print(result[&quot;source_format&quot;], result[&quot;page_count&quot;], &quot;pages&quot;)
-for page in result[&quot;pages&quot;]:
-    size = f&#x27;{page[&quot;width_points&quot;]:.0f}×{page[&quot;height_points&quot;]:.0f} pt&#x27;
-    print(page[&quot;number&quot;], size, page[&quot;warnings&quot;])
+<span class="hl-f">print</span>(result[<span class="hl-s">&quot;source_format&quot;</span>], result[<span class="hl-s">&quot;page_count&quot;</span>], <span class="hl-s">&quot;pages&quot;</span>)
+<span class="hl-k">for</span> page <span class="hl-k">in</span> result[<span class="hl-s">&quot;pages&quot;</span>]:
+    size = <span class="hl-s">f&#x27;{page[&quot;width_points&quot;]:.0f}×{page[&quot;height_points&quot;]:.0f} pt&#x27;</span>
+    <span class="hl-f">print</span>(page[<span class="hl-s">&quot;number&quot;</span>], size, page[<span class="hl-s">&quot;warnings&quot;</span>])
 
-svg_text = result[&quot;pages&quot;][0][&quot;svg&quot;]   # complete SVG markup, a str</code></pre></div>
+svg_text = result[<span class="hl-s">&quot;pages&quot;</span>][<span class="hl-n">0</span>][<span class="hl-s">&quot;svg&quot;</span>]   <span class="hl-c"># complete SVG markup, a str</span></code></pre></div>
 <p><code>preview()</code> is the right choice for apps: an API that returns pages, a desktop tool that shows them, a test that checks them. Two extra options bound the memory it may use for the returned SVG: <code>max_svg_bytes</code> for one page (default 64 MiB) and <code>max_total_svg_bytes</code> for all pages (default 256 MiB).</p>
-<p><code>result[&quot;needs_review&quot;]</code> is <code>True</code> when the document or any page has a warning. Use it to flag a result for a person instead of showing it as exact.</p>
+<div class="callout callout-tip" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5.75 12.25h4.5M6.5 14.25h3M8 1.75a4.25 4.25 0 0 0-2.5 7.7c.5.4.75.9.75 1.5v.3h3.5v-.3c0-.6.25-1.1.75-1.5A4.25 4.25 0 0 0 8 1.75z"/></svg><span>Tip</span></p><p><code>result[&quot;needs_review&quot;]</code> is <code>True</code> when the document or any page has a warning. Use it to flag a result for a person instead of showing it as exact.</p></div>
 <h2 id="convert">convert(): pages on disk</h2>
-<div class="code-block"><span class="lang-tag">python</span><pre><code>from pathlib import Path
-from document_svg import convert
+<div class="code-block"><span class="lang-tag">python</span><pre><code class="language-python"><span class="hl-k">from</span> pathlib <span class="hl-k">import</span> Path
+<span class="hl-k">from</span> document_svg <span class="hl-k">import</span> convert
 
-out = Path(&quot;preview/report&quot;)
-report = convert(&quot;report.pdf&quot;, out, jobs=4)
+out = <span class="hl-f">Path</span>(<span class="hl-s">&quot;preview/report&quot;</span>)
+report = <span class="hl-f">convert</span>(<span class="hl-s">&quot;report.pdf&quot;</span>, out, jobs=<span class="hl-n">4</span>)
 
-for page in report[&quot;pages&quot;]:
-    print(out / page[&quot;svg&quot;])          # preview/report/page-0001.svg …</code></pre></div>
+<span class="hl-k">for</span> page <span class="hl-k">in</span> report[<span class="hl-s">&quot;pages&quot;</span>]:
+    <span class="hl-f">print</span>(out / page[<span class="hl-s">&quot;svg&quot;</span>])          <span class="hl-c"># preview/report/page-0001.svg …</span></code></pre></div>
 <ul class="bullets"><li>The folder must be new or empty. Existing files are never overwritten; a non-empty folder raises <code>ValueError</code> before anything is written.</li><li><code>jobs=4</code> converts four PDF pages at once. Other formats are converted page by page, so <code>jobs</code> makes no difference for them.</li><li><code>svgz=True</code> writes <code>page-NNNN.svgz</code> instead: the same SVG, gzip-compressed.</li></ul>
 <h2 id="options">Options</h2>
 <p><code>preview()</code> and <code>convert()</code> take the same options. The defaults are safe for files you did not make.</p>
-<div class="table-scroll"><table class="formats ref-table"><thead><tr><th>Option</th><th>Default</th><th>What it does</th></tr></thead><tbody><tr><td><code>jobs</code></td><td><code>1</code></td><td>PDF pages converted at once.</td></tr><tr><td><code>max_pages</code></td><td><code>10000</code></td><td>Most pages, slides or sheets written.</td></tr><tr><td><code>max_input_bytes</code></td><td>512 MiB</td><td>Largest input file. Lower it for uploads.</td></tr><tr><td><code>max_zip_entry_bytes</code></td><td>128 MiB</td><td>Largest expanded part inside a PDF or a ZIP-based file.</td></tr><tr><td><code>max_xml_events</code></td><td><code>5000000</code></td><td>Most XML parser steps per part.</td></tr><tr><td><code>precision</code></td><td><code>5</code></td><td>Decimal places in coordinates. <code>2</code> gives smaller files.</td></tr><tr><td><code>include_metadata</code></td><td><code>True</code></td><td><code>False</code> leaves the provenance metadata out of each SVG.</td></tr><tr><td><code>outline_embedded_pdf_text</code></td><td><code>False</code></td><td>Draw embedded PDF fonts as outlines.</td></tr><tr><td><code>embed_drawio_source</code></td><td><code>False</code></td><td>Keep the draw.io source in each SVG so it can be edited again.</td></tr><tr><td><code>raster_tones</code></td><td><code>8</code></td><td>Gray levels for traced images, 1–16.</td></tr><tr><td><code>raster_fidelity</code></td><td><code>&quot;standard&quot;</code></td><td><code>&quot;high&quot;</code> traces images more closely in larger files.</td></tr><tr><td><code>stencil_paths</code></td><td><code>None</code></td><td>draw.io shape libraries, as a list of paths.</td></tr><tr><td><code>svgz</code></td><td><code>False</code></td><td><code>convert()</code> only: write gzip-compressed pages.</td></tr></tbody></table></div>
+<div class="table-scroll"><table class="formats ref-table stack"><thead><tr><th>Option</th><th>Default</th><th>What it does</th></tr></thead><tbody><tr><td data-label="Option"><code>jobs</code></td><td data-label="Default"><code>1</code></td><td data-label="What it does">PDF pages converted at once.</td></tr><tr><td data-label="Option"><code>max_<wbr>pages</code></td><td data-label="Default"><code>10000</code></td><td data-label="What it does">Most pages, slides or sheets written.</td></tr><tr><td data-label="Option"><code>max_<wbr>input_<wbr>bytes</code></td><td data-label="Default">512 MiB</td><td data-label="What it does">Largest input file. Lower it for uploads.</td></tr><tr><td data-label="Option"><code>max_<wbr>zip_<wbr>entry_<wbr>bytes</code></td><td data-label="Default">128 MiB</td><td data-label="What it does">Largest expanded part inside a PDF or a ZIP-based file.</td></tr><tr><td data-label="Option"><code>max_<wbr>xml_<wbr>events</code></td><td data-label="Default"><code>5000000</code></td><td data-label="What it does">Most XML parser steps per part.</td></tr><tr><td data-label="Option"><code>precision</code></td><td data-label="Default"><code>5</code></td><td data-label="What it does">Decimal places in coordinates. <code>2</code> gives smaller files.</td></tr><tr><td data-label="Option"><code>include_<wbr>metadata</code></td><td data-label="Default"><code>True</code></td><td data-label="What it does"><code>False</code> leaves the provenance metadata out of each SVG.</td></tr><tr><td data-label="Option"><code>outline_<wbr>embedded_<wbr>pdf_<wbr>text</code></td><td data-label="Default"><code>False</code></td><td data-label="What it does">Draw embedded PDF fonts as outlines.</td></tr><tr><td data-label="Option"><code>embed_<wbr>drawio_<wbr>source</code></td><td data-label="Default"><code>False</code></td><td data-label="What it does">Keep the draw.io source in each SVG so it can be edited again.</td></tr><tr><td data-label="Option"><code>raster_<wbr>tones</code></td><td data-label="Default"><code>8</code></td><td data-label="What it does">Gray levels for traced images, 1–16.</td></tr><tr><td data-label="Option"><code>raster_<wbr>fidelity</code></td><td data-label="Default"><code>&quot;standard&quot;</code></td><td data-label="What it does"><code>&quot;high&quot;</code> traces images more closely in larger files.</td></tr><tr><td data-label="Option"><code>stencil_<wbr>paths</code></td><td data-label="Default"><code>None</code></td><td data-label="What it does">draw.io shape libraries, as a list of paths.</td></tr><tr><td data-label="Option"><code>svgz</code></td><td data-label="Default"><code>False</code></td><td data-label="What it does"><code>convert()</code> only: write gzip-compressed pages.</td></tr></tbody></table></div>
 <h2 id="batch">Example: convert a folder in parallel</h2>
 <p>Because conversion releases the GIL, a thread pool converts several files at once on several cores:</p>
-<div class="code-block"><span class="lang-tag">python</span><pre><code>from concurrent.futures import ThreadPoolExecutor, as_completed
-from pathlib import Path
-from document_svg import convert
+<div class="code-block"><span class="lang-tag">python</span><pre><code class="language-python"><span class="hl-k">from</span> concurrent.futures <span class="hl-k">import</span> ThreadPoolExecutor, as_completed
+<span class="hl-k">from</span> pathlib <span class="hl-k">import</span> Path
+<span class="hl-k">from</span> document_svg <span class="hl-k">import</span> convert
 
-SOURCE = Path(&quot;documents&quot;)
-TARGET = Path(&quot;preview&quot;)
-files = [p for p in SOURCE.rglob(&quot;*&quot;) if p.suffix.lower() in {&quot;.pdf&quot;, &quot;.docx&quot;, &quot;.xlsx&quot;, &quot;.pptx&quot;}]
+SOURCE = <span class="hl-f">Path</span>(<span class="hl-s">&quot;documents&quot;</span>)
+TARGET = <span class="hl-f">Path</span>(<span class="hl-s">&quot;preview&quot;</span>)
+files = [p <span class="hl-k">for</span> p <span class="hl-k">in</span> SOURCE.<span class="hl-f">rglob</span>(<span class="hl-s">&quot;*&quot;</span>) <span class="hl-k">if</span> p.suffix.<span class="hl-f">lower</span>() <span class="hl-k">in</span> {<span class="hl-s">&quot;.pdf&quot;</span>, <span class="hl-s">&quot;.docx&quot;</span>, <span class="hl-s">&quot;.xlsx&quot;</span>, <span class="hl-s">&quot;.pptx&quot;</span>}]
 
-def run(path: Path):
-    # One folder per file, named with its extension (preview/q3/report.pdf/),
-    # so report.pdf and report.docx do not share an output folder.
-    out = TARGET / path.relative_to(SOURCE)
-    return path, convert(path, out)
+<span class="hl-k">def</span> <span class="hl-f">run</span>(path: Path):
+    <span class="hl-c"># One folder per file, named with its extension (preview/q3/report.pdf/),</span>
+    <span class="hl-c"># so report.pdf and report.docx do not share an output folder.</span>
+    out = TARGET / path.<span class="hl-f">relative_to</span>(SOURCE)
+    <span class="hl-k">return</span> path, <span class="hl-f">convert</span>(path, out)
 
-with ThreadPoolExecutor(max_workers=4) as pool:
-    futures = [pool.submit(run, p) for p in files]
-    for future in as_completed(futures):
-        try:
-            path, report = future.result()
-        except (ValueError, OSError, RuntimeError) as error:
-            print(&quot;failed:&quot;, error)
-            continue
-        flagged = [p[&quot;number&quot;] for p in report[&quot;pages&quot;] if p[&quot;warning_count&quot;]]
-        print(f&quot;{path}: {report[&#x27;page_count&#x27;]} pages&quot;, f&quot;check pages {flagged}&quot; if flagged else &quot;&quot;)</code></pre></div>
+<span class="hl-k">with</span> <span class="hl-f">ThreadPoolExecutor</span>(max_workers=<span class="hl-n">4</span>) <span class="hl-k">as</span> pool:
+    futures = [pool.<span class="hl-f">submit</span>(run, p) <span class="hl-k">for</span> p <span class="hl-k">in</span> files]
+    <span class="hl-k">for</span> future <span class="hl-k">in</span> <span class="hl-f">as_completed</span>(futures):
+        <span class="hl-k">try</span>:
+            path, report = future.<span class="hl-f">result</span>()
+        <span class="hl-k">except</span> (ValueError, OSError, RuntimeError) <span class="hl-k">as</span> error:
+            <span class="hl-f">print</span>(<span class="hl-s">&quot;failed:&quot;</span>, error)
+            <span class="hl-k">continue</span>
+        flagged = [p[<span class="hl-s">&quot;number&quot;</span>] <span class="hl-k">for</span> p <span class="hl-k">in</span> report[<span class="hl-s">&quot;pages&quot;</span>] <span class="hl-k">if</span> p[<span class="hl-s">&quot;warning_count&quot;</span>]]
+        <span class="hl-f">print</span>(<span class="hl-s">f&quot;{path}: {report[&#x27;page_count&#x27;]} pages&quot;</span>, <span class="hl-s">f&quot;check pages {flagged}&quot;</span> <span class="hl-k">if</span> flagged <span class="hl-k">else</span> <span class="hl-s">&quot;&quot;</span>)</code></pre></div>
 <h2 id="jupyter">Example: show pages in Jupyter</h2>
-<div class="code-block"><span class="lang-tag">python</span><pre><code>from IPython.display import SVG, display
-from document_svg import preview
+<div class="code-block"><span class="lang-tag">python</span><pre><code class="language-python"><span class="hl-k">from</span> IPython.display <span class="hl-k">import</span> SVG, display
+<span class="hl-k">from</span> document_svg <span class="hl-k">import</span> preview
 
-result = preview(&quot;slides.pptx&quot;, max_pages=5)
-for page in result[&quot;pages&quot;]:
-    display(SVG(page[&quot;svg&quot;]))</code></pre></div>
+result = <span class="hl-f">preview</span>(<span class="hl-s">&quot;slides.pptx&quot;</span>, max_pages=<span class="hl-n">5</span>)
+<span class="hl-k">for</span> page <span class="hl-k">in</span> result[<span class="hl-s">&quot;pages&quot;</span>]:
+    <span class="hl-f">display</span>(<span class="hl-f">SVG</span>(page[<span class="hl-s">&quot;svg&quot;</span>]))</code></pre></div>
 <p>The pages render inline and stay sharp when you zoom. docsvg never writes scripts or external references into its SVG, so the notebook only draws them.</p>
 <h2 id="fastapi">Example: an upload preview API with FastAPI</h2>
 <p><code>preview()</code> reads from a path, so save the upload to a temporary file first. Lower the limits for files from strangers, and run the conversion in a worker thread so the event loop stays free:</p>
-<div class="code-block"><span class="lang-tag">python</span><pre><code>import tempfile
-from pathlib import Path
+<div class="code-block"><span class="lang-tag">python</span><pre><code class="language-python"><span class="hl-k">import</span> tempfile
+<span class="hl-k">from</span> pathlib <span class="hl-k">import</span> Path
 
-from fastapi import FastAPI, HTTPException, UploadFile
-from fastapi.concurrency import run_in_threadpool
-from document_svg import preview
+<span class="hl-k">from</span> fastapi <span class="hl-k">import</span> FastAPI, HTTPException, UploadFile
+<span class="hl-k">from</span> fastapi.concurrency <span class="hl-k">import</span> run_in_threadpool
+<span class="hl-k">from</span> document_svg <span class="hl-k">import</span> preview
 
-app = FastAPI()
-ALLOWED = {&quot;.pdf&quot;, &quot;.docx&quot;, &quot;.xlsx&quot;, &quot;.pptx&quot;}
+app = <span class="hl-f">FastAPI</span>()
+ALLOWED = {<span class="hl-s">&quot;.pdf&quot;</span>, <span class="hl-s">&quot;.docx&quot;</span>, <span class="hl-s">&quot;.xlsx&quot;</span>, <span class="hl-s">&quot;.pptx&quot;</span>}
 
-@app.post(&quot;/preview&quot;)
-async def preview_upload(file: UploadFile):
-    suffix = Path(file.filename or &quot;&quot;).suffix.lower()
-    if suffix not in ALLOWED:
-        raise HTTPException(415, &quot;Upload a PDF, Word, Excel or PowerPoint file.&quot;)
-    with tempfile.TemporaryDirectory() as folder:
-        path = Path(folder) / f&quot;upload{suffix}&quot;
-        path.write_bytes(await file.read())
-        try:
-            result = await run_in_threadpool(
+<span class="hl-m">@app.post</span>(<span class="hl-s">&quot;/preview&quot;</span>)
+<span class="hl-k">async</span> <span class="hl-k">def</span> <span class="hl-f">preview_upload</span>(file: UploadFile):
+    suffix = <span class="hl-f">Path</span>(file.filename <span class="hl-k">or</span> <span class="hl-s">&quot;&quot;</span>).suffix.<span class="hl-f">lower</span>()
+    <span class="hl-k">if</span> suffix <span class="hl-k">not</span> <span class="hl-k">in</span> ALLOWED:
+        <span class="hl-k">raise</span> <span class="hl-f">HTTPException</span>(<span class="hl-n">415</span>, <span class="hl-s">&quot;Upload a PDF, Word, Excel or PowerPoint file.&quot;</span>)
+    <span class="hl-k">with</span> tempfile.<span class="hl-f">TemporaryDirectory</span>() <span class="hl-k">as</span> folder:
+        path = <span class="hl-f">Path</span>(folder) / <span class="hl-s">f&quot;upload{suffix}&quot;</span>
+        path.<span class="hl-f">write_bytes</span>(<span class="hl-k">await</span> file.<span class="hl-f">read</span>())
+        <span class="hl-k">try</span>:
+            result = <span class="hl-k">await</span> <span class="hl-f">run_in_threadpool</span>(
                 preview, path,
-                max_input_bytes=20 * 1024 * 1024,
-                max_pages=50,
-                max_total_svg_bytes=64 * 1024 * 1024,
+                max_input_bytes=<span class="hl-n">20</span> * <span class="hl-n">1024</span> * <span class="hl-n">1024</span>,
+                max_pages=<span class="hl-n">50</span>,
+                max_total_svg_bytes=<span class="hl-n">64</span> * <span class="hl-n">1024</span> * <span class="hl-n">1024</span>,
             )
-        except ValueError as error:          # invalid, unsupported or over a limit
-            raise HTTPException(422, str(error))
-    return {
-        &quot;pages&quot;: [{&quot;number&quot;: p[&quot;number&quot;], &quot;svg&quot;: p[&quot;svg&quot;], &quot;warnings&quot;: p[&quot;warnings&quot;]} for p in result[&quot;pages&quot;]],
-        &quot;needs_review&quot;: result[&quot;needs_review&quot;],
+        <span class="hl-k">except</span> ValueError <span class="hl-k">as</span> error:          <span class="hl-c"># invalid, unsupported or over a limit</span>
+            <span class="hl-k">raise</span> <span class="hl-f">HTTPException</span>(<span class="hl-n">422</span>, <span class="hl-f">str</span>(error))
+    <span class="hl-k">return</span> {
+        <span class="hl-s">&quot;pages&quot;</span>: [{<span class="hl-s">&quot;number&quot;</span>: p[<span class="hl-s">&quot;number&quot;</span>], <span class="hl-s">&quot;svg&quot;</span>: p[<span class="hl-s">&quot;svg&quot;</span>], <span class="hl-s">&quot;warnings&quot;</span>: p[<span class="hl-s">&quot;warnings&quot;</span>]} <span class="hl-k">for</span> p <span class="hl-k">in</span> result[<span class="hl-s">&quot;pages&quot;</span>]],
+        <span class="hl-s">&quot;needs_review&quot;</span>: result[<span class="hl-s">&quot;needs_review&quot;</span>],
     }</code></pre></div>
 <p>On the page, show each <code>svg</code> through an <code>&lt;img&gt;</code> with a Blob URL, as in <a href="guide-web.html">Showing pages in a web page</a>. Do not insert the SVG text into your HTML.</p>
 <h2 id="transform">Example: tidy an SVG for a website</h2>
-<div class="code-block"><span class="lang-tag">python</span><pre><code>from pathlib import Path
-from document_svg import transform
+<div class="code-block"><span class="lang-tag">python</span><pre><code class="language-python"><span class="hl-k">from</span> pathlib <span class="hl-k">import</span> Path
+<span class="hl-k">from</span> document_svg <span class="hl-k">import</span> transform
 
-raw = Path(&quot;preview/report/page-0001.svg&quot;).read_text(encoding=&quot;utf-8&quot;)
-small = transform(raw, minify=True, precision=2, remove_metadata=True)
-Path(&quot;site/report.svg&quot;).write_text(small, encoding=&quot;utf-8&quot;)
+raw = <span class="hl-f">Path</span>(<span class="hl-s">&quot;preview/report/page-0001.svg&quot;</span>).<span class="hl-f">read_text</span>(encoding=<span class="hl-s">&quot;utf-8&quot;</span>)
+small = <span class="hl-f">transform</span>(raw, minify=<span class="hl-n">True</span>, precision=<span class="hl-n">2</span>, remove_metadata=<span class="hl-n">True</span>)
+<span class="hl-f">Path</span>(<span class="hl-s">&quot;site/report.svg&quot;</span>).<span class="hl-f">write_text</span>(small, encoding=<span class="hl-s">&quot;utf-8&quot;</span>)
 
-icon = transform(Path(&quot;logo.svg&quot;).read_bytes(), monochrome=&quot;#111827&quot;, responsive=True)  # bytes in, bytes out</code></pre></div>
-<div class="table-scroll"><table class="formats ref-table"><thead><tr><th>Option</th><th>What it does</th></tr></thead><tbody><tr><td><code>minify=True</code></td><td>Removes comments and extra spaces.</td></tr><tr><td><code>precision=2</code></td><td>Rounds coordinates to 2 decimal places (0–12).</td></tr><tr><td><code>remove_metadata=True</code></td><td>Removes <code>&lt;metadata&gt;</code>, <code>&lt;desc&gt;</code> and <code>data-*</code> attributes.</td></tr><tr><td><code>monochrome=&quot;#111827&quot;</code></td><td>Paints every fill and stroke in one colour.</td></tr><tr><td><code>responsive=True</code></td><td>Drops the fixed width and height so the SVG fills its container.</td></tr><tr><td><code>clean_paths=True</code></td><td>Removes zero-length path segments and duplicate closes.</td></tr><tr><td><code>strip_empty_groups=True</code></td><td>Removes groups that draw nothing.</td></tr></tbody></table></div>
+icon = <span class="hl-f">transform</span>(<span class="hl-f">Path</span>(<span class="hl-s">&quot;logo.svg&quot;</span>).<span class="hl-f">read_bytes</span>(), monochrome=<span class="hl-s">&quot;#111827&quot;</span>, responsive=<span class="hl-n">True</span>)  <span class="hl-c"># bytes in, bytes out</span></code></pre></div>
+<div class="table-scroll"><table class="formats ref-table stack"><thead><tr><th>Option</th><th>What it does</th></tr></thead><tbody><tr><td data-label="Option"><code>minify=True</code></td><td data-label="What it does">Removes comments and extra spaces.</td></tr><tr><td data-label="Option"><code>precision=2</code></td><td data-label="What it does">Rounds coordinates to 2 decimal places (0–12).</td></tr><tr><td data-label="Option"><code>remove_<wbr>metadata=True</code></td><td data-label="What it does">Removes <code>&lt;metadata&gt;</code>, <code>&lt;desc&gt;</code> and <code>data-*</code> attributes.</td></tr><tr><td data-label="Option"><code>monochrome=&quot;#111827&quot;</code></td><td data-label="What it does">Paints every fill and stroke in one colour.</td></tr><tr><td data-label="Option"><code>responsive=True</code></td><td data-label="What it does">Drops the fixed width and height so the SVG fills its container.</td></tr><tr><td data-label="Option"><code>clean_<wbr>paths=True</code></td><td data-label="What it does">Removes zero-length path segments and duplicate closes.</td></tr><tr><td data-label="Option"><code>strip_<wbr>empty_<wbr>groups=True</code></td><td data-label="What it does">Removes groups that draw nothing.</td></tr></tbody></table></div>
 <h2 id="reverse">Example: SVG pages back to PowerPoint</h2>
-<div class="code-block"><span class="lang-tag">python</span><pre><code>from document_svg import convert, reverse
+<div class="code-block"><span class="lang-tag">python</span><pre><code class="language-python"><span class="hl-k">from</span> document_svg <span class="hl-k">import</span> convert, reverse
 
-convert(&quot;contract.pdf&quot;, &quot;work/contract&quot;)
-report = reverse(&quot;work/contract&quot;, &quot;contract-review.pptx&quot;)
-print(report[&quot;output_format&quot;], report[&quot;page_count&quot;], report[&quot;warnings&quot;])</code></pre></div>
+<span class="hl-f">convert</span>(<span class="hl-s">&quot;contract.pdf&quot;</span>, <span class="hl-s">&quot;work/contract&quot;</span>)
+report = <span class="hl-f">reverse</span>(<span class="hl-s">&quot;work/contract&quot;</span>, <span class="hl-s">&quot;contract-review.pptx&quot;</span>)
+<span class="hl-f">print</span>(report[<span class="hl-s">&quot;output_format&quot;</span>], report[<span class="hl-s">&quot;page_count&quot;</span>], report[<span class="hl-s">&quot;warnings&quot;</span>])</code></pre></div>
 <p>Each SVG page becomes one slide holding a vector picture of the page, which reviewers can annotate. The original document structure (paragraphs, tables, formulas) is not rebuilt, and the report says so in its warnings.</p>
 <h2 id="errors">Errors</h2>
-<div class="table-scroll"><table class="formats ref-table"><thead><tr><th>Exception</th><th>When</th><th>Example message</th></tr></thead><tbody><tr><td><code>ValueError</code></td><td>The input is invalid or unsupported, the output folder is not empty, or a safety limit was reached.</td><td><code>safety limit exceeded: input is 54310 bytes; maximum is 10 bytes</code></td></tr><tr><td><code>OSError</code></td><td>A file could not be read or written.</td><td><code>I/O error: No such file or directory (os error 2)</code></td></tr><tr><td><code>RuntimeError</code></td><td>Anything else, such as a damaged PDF, ZIP or XML structure.</td><td></td></tr></tbody></table></div>
-<div class="code-block"><span class="lang-tag">python</span><pre><code>from document_svg import preview
+<div class="table-scroll"><table class="formats ref-table stack"><thead><tr><th>Exception</th><th>When</th><th>Example message</th></tr></thead><tbody><tr><td data-label="Exception"><code>ValueError</code></td><td data-label="When">The input is invalid or unsupported, the output folder is not empty, or a safety limit was reached.</td><td data-label="Example message"><code>safety limit exceeded: input is 54310 bytes; maximum is 10 bytes</code></td></tr><tr><td data-label="Exception"><code>OSError</code></td><td data-label="When">A file could not be read or written.</td><td data-label="Example message"><code>I/<wbr>O error: No such file or directory (os error 2)</code></td></tr><tr><td data-label="Exception"><code>RuntimeError</code></td><td data-label="When">Anything else, such as a damaged PDF, ZIP or XML structure.</td><td data-label="Example message"></td></tr></tbody></table></div>
+<div class="code-block"><span class="lang-tag">python</span><pre><code class="language-python"><span class="hl-k">from</span> document_svg <span class="hl-k">import</span> preview
 
-try:
-    result = preview(path, max_input_bytes=20 * 1024 * 1024)
-except ValueError as error:
-    message = str(error)
-    if message.startswith(&quot;safety limit exceeded&quot;):
-        ...  # tell the user the file is too large
-    else:
-        ...  # not a supported or valid file
-except OSError:
-    ...  # the file disappeared or cannot be read</code></pre></div>
+<span class="hl-k">try</span>:
+    result = <span class="hl-f">preview</span>(path, max_input_bytes=<span class="hl-n">20</span> * <span class="hl-n">1024</span> * <span class="hl-n">1024</span>)
+<span class="hl-k">except</span> ValueError <span class="hl-k">as</span> error:
+    message = <span class="hl-f">str</span>(error)
+    <span class="hl-k">if</span> message.<span class="hl-f">startswith</span>(<span class="hl-s">&quot;safety limit exceeded&quot;</span>):
+        ...  <span class="hl-c"># tell the user the file is too large</span>
+    <span class="hl-k">else</span>:
+        ...  <span class="hl-c"># not a supported or valid file</span>
+<span class="hl-k">except</span> OSError:
+    ...  <span class="hl-c"># the file disappeared or cannot be read</span></code></pre></div>
 <h2 id="performance">Threads, processes and memory</h2>
-<ul class="bullets"><li>One conversion uses one core, plus <code>jobs</code> workers for PDF pages. Several conversions in a thread pool run in parallel.</li><li>Large files are converted page by page, so memory follows the largest page, not the whole file. <code>largest_page_ir_bytes</code> in the report shows that page&#x27;s size.</li><li>For a long-running service, keep <code>max_input_bytes</code>, <code>max_pages</code> and <code>max_total_svg_bytes</code> low enough for your machine, and run conversions in a pool with a fixed size.</li></ul><nav class="guide-pager" aria-label="Previous / Next"><a class="pager-prev plain" href="guide-cli.html"><span>Previous</span><b>Command line</b></a><a class="pager-next plain" href="guide-node.html"><span>Next</span><b>Node.js</b></a></nav><p class="guide-edit"><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/guide/en/python.md" rel="noopener">Edit this page on GitHub</a></p></article></main>
+<ul class="bullets"><li>One conversion uses one core, plus <code>jobs</code> workers for PDF pages. Several conversions in a thread pool run in parallel.</li><li>Large files are converted page by page, so memory follows the largest page, not the whole file. <code>largest_page_ir_bytes</code> in the report shows that page&#x27;s size.</li><li>For a long-running service, keep <code>max_input_bytes</code>, <code>max_pages</code> and <code>max_total_svg_bytes</code> low enough for your machine, and run conversions in a pool with a fixed size.</li></ul>
+<h2 id="pitfalls">Pitfalls</h2>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>Warning</span></p><p><b>The output folder must be new or empty.</b> <code>convert()</code> raises <code>ValueError</code> before it writes anything into a folder that has files in it.</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>Warning</span></p><p><b>The package and the module have different names.</b> You install <code>document-svg</code> and import <code>document_svg</code>. <code>No module named &#x27;document_svg&#x27;</code> means the package is in another environment.</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>Warning</span></p><p><b>Never insert SVG text into your HTML.</b> Show each page through an <code>&lt;img&gt;</code>, with a Blob URL for text from <code>preview()</code>. See <a href="guide-web.html#safety">Showing pages in a web page</a>.</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>Warning</span></p><p><b>Lower the limits for uploads.</b> The defaults suit files you trust. For files from strangers, set <code>max_input_bytes</code>, <code>max_pages</code> and <code>max_total_svg_bytes</code> as in the <a href="#fastapi">FastAPI example</a>.</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>Warning</span></p><p><b><code>jobs</code> only speeds up PDFs.</b> Other formats are converted page by page, so <code>jobs</code> makes no difference for them.</p></div>
+<h2 id="related">Related pages</h2>
+<ul class="bullets"><li><a href="reference.html#python">Reference: Python</a><span class="link-sep">: </span><span class="link-desc">Every function, option and return type.</span></li><li><a href="reports.html">Reading conversion reports</a><span class="link-sep">: </span><span class="link-desc">The fields of the dictionaries <code>convert()</code> and <code>preview()</code> return.</span></li><li><a href="guide-web.html">Showing pages in a web page</a><span class="link-sep">: </span><span class="link-desc">Put the pages on screen safely.</span></li><li><a href="guide-node.html">Node.js</a><span class="link-sep">: </span><span class="link-desc">The same API for JavaScript and TypeScript.</span></li></ul><nav class="guide-pager" aria-label="Previous / Next"><a class="pager-prev plain" href="guide-cli.html" rel="prev"><span>← Previous</span><b>Command line</b></a><a class="pager-next plain" href="guide-node.html" rel="next"><span>Next →</span><b>Node.js</b></a></nav><p class="guide-edit"><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/guide/en/python.md" rel="noopener">Edit this page on GitHub</a></p></article></main>
 <footer id="site-footer" class="wrap">
 <div class="footer-links"><a href="https://github.com/ryusui-hiro/document-svg" rel="noopener">Repository</a><a href="https://github.com/ryusui-hiro/document-svg/releases" rel="noopener">Releases</a><a href="https://github.com/ryusui-hiro/document-svg/tree/main/docs" rel="noopener">Documentation</a><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/SUPPORT.md" rel="noopener">Supported features &amp; limitations</a><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/ARCHITECTURE.md" rel="noopener">Architecture</a></div>
 <p>Free and open source (MIT or Apache-2.0). Runs on your machine: no upload, no network calls, no tracking.</p>

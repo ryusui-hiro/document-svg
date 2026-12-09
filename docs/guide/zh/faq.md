@@ -1,6 +1,8 @@
 # 常见问题
 
-对大家最先会问的问题的简短回答。每个回答都链接到详细说明它的指南。
+对大家最先会问的问题的简短回答。
+
+每个回答都链接到详细说明它的指南。
 
 ## 它需要联网或上传我的文件吗？ {#offline}
 
@@ -57,3 +59,10 @@ WebAssembly 版本可以转换 PDF、Word、Excel 和 PowerPoint。其他格式�
 ## 在哪里报告问题？ {#report}
 
 在 [GitHub](https://github.com/ryusui-hiro/document-svg/issues) 上提交 issue。如果可以分享，请附上文件；如果不能，请附上 `conversion.json` 报告和问题描述。安全问题请按照[安全策略](../../../SECURITY.md)的说明私下报告。
+
+## 相关页面 {#related}
+
+- [安装](installation.md#troubleshooting): 安装失败时怎么办。
+- [document-svg 的工作原理](concepts.md): 忠实度、警告和安全模型。
+- [安全与上限](https://ryusui-hiro.github.io/document-svg/safety.html): 威胁模型和默认上限。
+- [支持](../../../docs/SUPPORT.md): 在哪里提问，以及如何报告问题。

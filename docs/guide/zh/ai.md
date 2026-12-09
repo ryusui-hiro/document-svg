@@ -1,15 +1,16 @@
 # 用于 AI 提示词的 SVG
 
+docsvg 把文件的各个页面转换为 SVG，语言模型可以把它当作文本来阅读和模仿。
+
 SVG 是文本。语言模型可以阅读、引用、比较和编写它。因此 docsvg 成了一座桥梁，连接人们使用的文件（幻灯片、电子表格、CAD 图纸、图表、扫描件）与无法打开这些文件的模型：转换一个文件，其页面就变成模型能理解的文本，包括每个形状的位置、颜色以及其中的文字。
 
 本指南介绍三种用法：把文档交给模型阅读；把转换得到的 SVG 用作**少样本示例**，让模型按你自己的风格绘制新图；以及检查模型写出的内容。
 
-## 为什么 SVG 适合放进提示词 {#why}
+## 开始之前 {#before}
 
-- **文字与布局并存。** 标签保留为文本（`<text>`），每个形状都有坐标。模型仅凭 SVG 就能回答“*Validate order* 之后是哪个方框？”。
-- **多种来源，一种格式。** PowerPoint 幻灯片、draw.io 图表、BPMN 流程和 DXF 平面图都会变成同一类 SVG，因此一种提示词写法适用于所有这些来源。
-- **模型可以模仿的风格。** 颜色、描边宽度、字体、圆角半径和箭头都以属性的形式写出。给模型看两三个示例，它就能精确地重现。图表的图片无法如此精确地传达这些信息。
-- **可检查的输出。** 模型返回的也是 SVG，因此 docsvg 可以解析它、渲染为 PNG，并打包为 PowerPoint 或 draw.io。
+- 已安装 docsvg。参见[安装](installation.md)。
+- 一个用来接收提示词的模型。这些示例适用于任何当前模型。
+- 运行少样本示例需要仓库的检出目录，其中包含 `samples/few-shot/`。
 
 ## 让 SVG 小到适合放进提示词 {#shrink}
 
@@ -28,6 +29,13 @@ docsvg transform out/process/page-0001.svg --output process.svg --minify --preci
 | `--remove-metadata` | 删除 `<metadata>`、`<desc>` 和 `data-*` 属性。 |
 | `--minify` | 删除注释和缩进。 |
 | `--monochrome` | 仅在颜色无关紧要时使用：它让示例更短、更统一。 |
+
+## 为什么 SVG 适合放进提示词 {#why}
+
+- **文字与布局并存。** 标签保留为文本（`<text>`），每个形状都有坐标。模型仅凭 SVG 就能回答“*Validate order* 之后是哪个方框？”。
+- **多种来源，一种格式。** PowerPoint 幻灯片、draw.io 图表、BPMN 流程和 DXF 平面图都会变成同一类 SVG，因此一种提示词写法适用于所有这些来源。
+- **模型可以模仿的风格。** 颜色、描边宽度、字体、圆角半径和箭头都以属性的形式写出。给模型看两三个示例，它就能精确地重现。图表的图片无法如此精确地传达这些信息。
+- **可检查的输出。** 模型返回的也是 SVG，因此 docsvg 可以解析它、渲染为 PNG，并打包为 PowerPoint 或 draw.io。
 
 ## 示例：少样本流程图 {#few-shot}
 
@@ -103,3 +111,24 @@ prompt += "\n\nWhich slide shows the revenue by region, and which region grew mo
 ## 让助手运行 docsvg {#assistants}
 
 Claude Code 和 Codex 插件会教助手自己运行 `docsvg`、读取 `conversion.json`，并说明哪些内容被近似处理。按[安装](installation.md#assistants)中的方法安装它们。它们遵循的规则见 [AI 代理](https://ryusui-hiro.github.io/document-svg/ai.html)页面，面向语言模型的摘要见 [`llms.txt`](https://ryusui-hiro.github.io/document-svg/llms.txt)。
+
+## 注意事项 {#pitfalls}
+
+> [!WARNING]
+> **只通过 `<img>` 展示模型生成的 SVG。** 模型写出的 SVG 不是你自己编写的。参见[原因](web.md#safety)。
+
+> [!WARNING]
+> **使用之前先检查回答。** `docsvg transform` 遇到格式不正确的 SVG 会失败，参见[检查模型写出的内容](#check)。
+
+> [!WARNING]
+> **缩小，但保留 id。** `bpmn-shape-Validate_Order` 这样的 id 告诉模型每个元素是什么。`--remove-metadata` 会保留它们。
+
+> [!WARNING]
+> **长文档放不下。** 对于很长的文档，只发送需要的页面，或只发送文本，而不是发送全部页面。
+
+## 相关页面 {#related}
+
+- [图表](diagrams.md): BPMN、draw.io 和 Mermaid，即少样本示例的来源。
+- [命令行](cli.md#transform): 整理和缩小 SVG 的所有方法。
+- [AI 代理](https://ryusui-hiro.github.io/document-svg/ai.html): Claude Code 和 Codex 插件遵循的规则。
+- [llms.txt](https://ryusui-hiro.github.io/document-svg/llms.txt): 面向语言模型的 document-svg 摘要。

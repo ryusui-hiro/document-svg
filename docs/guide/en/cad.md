@@ -1,8 +1,15 @@
 # CAD, PCB and 3D
 
-Drawings and models usually need the software that made them before anyone can look at them. docsvg draws a view of them as SVG, so a reviewer, a customer or a web page can see the part, the floor plan or the board without that software. This guide covers what each kind of file becomes and what is left out.
+docsvg draws CAD drawings, 3D models, circuit boards and machining files as SVG, so anyone can look at them without the software that made them.
+
+Drawings and models usually need that software before anyone can look at them; with an SVG view, a reviewer, a customer or a web page can see the part, the floor plan or the board. This guide covers what each kind of file becomes and what is left out.
 
 ![The sample DXF floor plan converted to SVG, each layer in its own colour](https://ryusui-hiro.github.io/document-svg/assets/samples/dxf/page-0001.svg)
+
+## Before you begin {#before}
+
+- docsvg or one of the packages installed. See [Installation](installation.md).
+- For the examples, a checkout of the repository, which holds the files in `samples/source/`.
 
 ## What each kind of file becomes {#mapping}
 
@@ -78,3 +85,24 @@ Drawings are fitted to the page. Units declared in the file are not used for sca
 ## What is never done {#safety}
 
 CAD files can reference other files and carry scripts. docsvg reads only the file it is given: external references, linked models, images, libraries and macros are not opened or run. Size limits apply to every file and to every part inside an archive such as `.ifczip` or `.3mf`.
+
+## Pitfalls {#pitfalls}
+
+> [!WARNING]
+> **A view, not a measured drawing.** Drawings are fitted to the page and declared units are not used for scale. See [Units and scale](#units).
+
+> [!WARNING]
+> **Most DWG files show only header information.** Real geometry is read only from Release 11/12 (`AC1009`) DWG. Save as DXF for a full view.
+
+> [!WARNING]
+> **STEP and IGES are wireframes.** Edges and curves are drawn; shading, hidden lines, colours and materials are not.
+
+> [!WARNING]
+> **Referenced files are not opened.** External references, linked models, images, libraries and macros are skipped. See [What is never done](#safety).
+
+## Related pages {#related}
+
+- [Supported formats](https://ryusui-hiro.github.io/document-svg/formats.html): Every CAD, CAM, 3D and simulation format and its rating.
+- [Command line](cli.md#reverse): Write SVG back into DXF, STEP, STL or G-code.
+- [How document-svg works](concepts.md): Why every format becomes the same kind of SVG.
+- [Safety and limits](https://ryusui-hiro.github.io/document-svg/safety.html): The size limits that apply to every file.

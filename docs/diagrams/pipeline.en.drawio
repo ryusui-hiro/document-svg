@@ -1,0 +1,61 @@
+<mxfile host="document-svg" version="1.0">
+  <diagram id="pipeline" name="From a file to SVG pages">
+    <mxGraphModel dx="1020" dy="410" grid="0" pageWidth="1020" pageHeight="410" background="#FFFFFF">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="file" value="&lt;b&gt;Input file&lt;/b&gt;&lt;br&gt;.pdf .pptx .dxf …" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F1F5F9;strokeColor=#64748B;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="20" y="40" width="130" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="detect" value="&lt;b&gt;Detect&lt;/b&gt;&lt;br&gt;SourceFormat::detect" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#3454D1;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="190" y="40" width="160" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="reader" value="&lt;b&gt;Reader&lt;/b&gt;&lt;br&gt;src/&amp;lt;family&amp;gt;/&amp;lt;format&amp;gt;.rs" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#3454D1;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="390" y="40" width="170" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="ir" value="&lt;b&gt;Page IR&lt;/b&gt;&lt;br&gt;ir::Page, Node, warnings" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EDE9FE;strokeColor=#7C4DD6;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="710" y="40" width="160" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="writer" value="&lt;b&gt;SVG writer&lt;/b&gt;&lt;br&gt;PageSink · svg::write_page" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DCFCE7;strokeColor=#1A7F37;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="610" y="190" width="180" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="bytes" value="&lt;b&gt;In memory&lt;/b&gt;&lt;br&gt;BytePageSink · convert_bytes" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DCFCE7;strokeColor=#1A7F37;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="820" y="190" width="180" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="files" value="&lt;b&gt;Files&lt;/b&gt;&lt;br&gt;page-NNNN.svg, conversion.json" style="shape=document;whiteSpace=wrap;html=1;size=0.12;fillColor=#FFFFFF;strokeColor=#64748B;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="610" y="310" width="180" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="callback" value="&lt;b&gt;Your code&lt;/b&gt;&lt;br&gt;preview(), WebAssembly" style="shape=document;whiteSpace=wrap;html=1;size=0.12;fillColor=#FFFFFF;strokeColor=#64748B;fontColor=#0F172A;" vertex="1" parent="1">
+          <mxGeometry x="820" y="310" width="180" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="limits" value="&lt;b&gt;Limits on every read&lt;/b&gt;&lt;br&gt;max_input_bytes · max_zip_entry_bytes · max_xml_events · max_pages" style="rounded=1;whiteSpace=wrap;html=1;dashed=1;fillColor=#FEF3C7;strokeColor=#9A6200;fontColor=#3F2D00;" vertex="1" parent="1">
+          <mxGeometry x="330" y="190" width="210" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="e1" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#334155;fontColor=#334155;" edge="1" parent="1" source="file" target="detect">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#334155;fontColor=#334155;" edge="1" parent="1" source="detect" target="reader">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e3" value="one page at a time" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#334155;fontColor=#334155;" edge="1" parent="1" source="reader" target="ir">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e4" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#334155;fontColor=#334155;" edge="1" parent="1" source="ir" target="writer">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e5" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#334155;fontColor=#334155;" edge="1" parent="1" source="ir" target="bytes">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e6" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#334155;fontColor=#334155;" edge="1" parent="1" source="writer" target="files">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e7" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#334155;fontColor=#334155;" edge="1" parent="1" source="bytes" target="callback">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e8" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#334155;fontColor=#334155;dashed=1;endArrow=open;" edge="1" parent="1" source="limits" target="reader">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

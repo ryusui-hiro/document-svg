@@ -1,15 +1,16 @@
 # AI プロンプト向けの SVG
 
+docsvg はファイルのページを、言語モデルがテキストとして読んで真似できる SVG に変えます。
+
 SVG はテキストです。言語モデルは SVG を読み、引用し、比較し、書けます。そのため docsvg は、人が使うファイル（スライド、スプレッドシート、CAD 図面、図、スキャン画像）と、それらを開けないモデルとの橋渡しになります。ファイルを変換すれば、そのページはモデルが理解できるテキストになります。各図形の位置、色、書かれている文字も含まれます。
 
 このガイドでは 3 つの使い方を紹介します。モデルに文書を読ませる使い方、変換した SVG を **few-shot の例** として使い、モデルに自分たちのスタイルで新しい図を描かせる使い方、モデルが書いたものを確認する使い方です。
 
-## SVG がプロンプトに向いている理由 {#why}
+## 始める前に {#before}
 
-- **テキストとレイアウトが一緒に入っている。** ラベルはテキスト（`<text>`）のまま残り、すべての図形に座標があります。モデルは SVG だけを見て「*Validate order* の次はどのボックスか」に答えられます。
-- **多くの種類の元ファイルが 1 つのフォーマットになる。** PowerPoint のスライド、draw.io の図、BPMN のプロセス、DXF の間取り図が、どれも同じ種類の SVG になります。そのため 1 つのプロンプトの書き方ですべてに対応できます。
-- **モデルが真似できるスタイル。** 色、線の太さ、フォント、角の丸み、矢印の形が属性として書き出されています。2〜3 個の例を見せれば、モデルはそれを正確に再現できます。図の画像では、ここまで正確には伝わりません。
-- **出力を確認できる。** モデルが返すものも SVG なので、docsvg で解析し、PNG に描画し、PowerPoint や draw.io のファイルにまとめられます。
+- docsvg がインストールされていること。[インストール](installation.md)を見てください。
+- プロンプトを送るモデル。例は現在のどのモデルでも動きます。
+- few-shot の例を試すには、`samples/few-shot/` があるリポジトリのチェックアウト。
 
 ## SVG をプロンプトに入る大きさにする {#shrink}
 
@@ -28,6 +29,13 @@ docsvg transform out/process/page-0001.svg --output process.svg --minify --preci
 | `--remove-metadata` | `<metadata>`、`<desc>`、`data-*` 属性を取り除きます。 |
 | `--minify` | コメントとインデントを取り除きます。 |
 | `--monochrome` | 色が重要でないときだけ使います。例が短くなり、見た目もそろいます。 |
+
+## SVG がプロンプトに向いている理由 {#why}
+
+- **テキストとレイアウトが一緒に入っている。** ラベルはテキスト（`<text>`）のまま残り、すべての図形に座標があります。モデルは SVG だけを見て「*Validate order* の次はどのボックスか」に答えられます。
+- **多くの種類の元ファイルが 1 つのフォーマットになる。** PowerPoint のスライド、draw.io の図、BPMN のプロセス、DXF の間取り図が、どれも同じ種類の SVG になります。そのため 1 つのプロンプトの書き方ですべてに対応できます。
+- **モデルが真似できるスタイル。** 色、線の太さ、フォント、角の丸み、矢印の形が属性として書き出されています。2〜3 個の例を見せれば、モデルはそれを正確に再現できます。図の画像では、ここまで正確には伝わりません。
+- **出力を確認できる。** モデルが返すものも SVG なので、docsvg で解析し、PNG に描画し、PowerPoint や draw.io のファイルにまとめられます。
 
 ## 例: few-shot でプロセス図を描かせる {#few-shot}
 
@@ -103,3 +111,24 @@ prompt += "\n\nWhich slide shows the revenue by region, and which region grew mo
 ## アシスタントに docsvg を実行させる {#assistants}
 
 Claude Code と Codex のプラグインを入れると、アシスタントが自分で `docsvg` を実行し、`conversion.json` を読み、何が近似されたかを伝えるようになります。[インストール](installation.md#assistants)のとおりにインストールしてください。プラグインが従うルールは [AI エージェント](https://ryusui-hiro.github.io/document-svg/ai.html)のページにあります。言語モデル向けの要約は [`llms.txt`](https://ryusui-hiro.github.io/document-svg/llms.txt) にあります。
+
+## つまずきやすい点 {#pitfalls}
+
+> [!WARNING]
+> **モデルが書いた SVG は `<img>` を通してだけ表示する。** モデルが書くのは、自分で書いていない SVG です。[理由](web.md#safety)を見てください。
+
+> [!WARNING]
+> **使う前に回答を確認する。** [モデルが書いたものを確認する](#check)のとおり、整形式でない SVG には `docsvg transform` が失敗します。
+
+> [!WARNING]
+> **縮小しても ID は残す。** `bpmn-shape-Validate_Order` のような ID は、各要素が何かをモデルに伝えます。`--remove-metadata` は ID を残します。
+
+> [!WARNING]
+> **長い文書は収まらない。** 長い文書のすべてのページを送るのではなく、必要なページだけ、またはテキストだけを送ってください。
+
+## 関連ページ {#related}
+
+- [ダイアグラム](diagrams.md): few-shot の例の元になった BPMN、draw.io、Mermaid。
+- [コマンドライン](cli.md#transform): SVG を整理し、縮小するすべての方法。
+- [AI エージェント](https://ryusui-hiro.github.io/document-svg/ai.html): Claude Code と Codex のプラグインが従うルール。
+- [llms.txt](https://ryusui-hiro.github.io/document-svg/llms.txt): 言語モデル向けの document-svg の要約。

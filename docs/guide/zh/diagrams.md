@@ -1,8 +1,25 @@
 # 图表
 
-图表的底层是文本或 XML，因此转换效果很好：形状保持其几何形状，标签保持为文本，而且有几种格式可以转回可编辑的图表。本指南介绍 draw.io、BPMN 以及基于文本的图表语言。
+图表文件转换效果很好：形状保持其几何形状，标签保持为文本，而且有几种格式可以转回可编辑的图表。
+
+图表的底层是文本或 XML。本指南介绍 draw.io、BPMN 以及基于文本的图表语言。
 
 ![示例 draw.io 流程图，已转换为 SVG](https://ryusui-hiro.github.io/document-svg/assets/samples/drawio/page-0001.svg)
+
+## 开始之前 {#before}
+
+- 已安装 docsvg 或其中一个包。参见[安装](installation.md)。
+- 要绘制来自形状库的 draw.io 形状，需要该库的模板 XML，且该库须是你有权使用的。
+- 运行示例需要仓库的检出目录，其中包含 `samples/source/` 中的文件。
+
+## 快速示例 {#quick}
+
+```bash
+docsvg samples/source/sample.drawio --output out/flow
+docsvg samples/source/sample.bpmn --output out/process
+```
+
+图表的每一页都会成为输出文件夹中的 `page-NNNN.svg`，旁边还有 `conversion.json`。
 
 ## 支持的图表格式 {#formats}
 
@@ -90,3 +107,27 @@ docsvg samples/source/sample.puml --output out/sequence
 - **保留源文件，发布 SVG。** 在 CI 中转换 `.drawio` 或 `.bpmn` 文件，然后提交或部署 SVG；[CI 与 GitHub Actions](ci.md#sync) 中有一个让二者保持同步的工作流。
 - **让它们更小。** `docsvg transform page-0001.svg --output diagram.svg --minify --precision 1 --remove-metadata` 把 BPMN 示例从 12 KB 缩小到 9 KB。先用 `--no-metadata` 转换还能再省一点。
 - **让它们可以随主题变化。** `--monochrome currentColor` 和 `--responsive` 会生成类似图标的 SVG，跟随页面的文字颜色和宽度。
+
+## 注意事项 {#pitfalls}
+
+> [!WARNING]
+> **库形状需要它的库。** 没有 `--stencils` 时，来自形状库的 draw.io 形状会绘制为带标签的占位方框。参见[形状库](#stencils)。
+
+> [!WARNING]
+> **BPMN 需要图表坐标。** 没有 BPMN DI 部分的 BPMN 文件会被拒绝，因为没有可绘制的布局。
+
+> [!WARNING]
+> **有些 Mermaid 图表不会按其类型绘制。** 只有流程图和时序图会。其他类型（例如 `pie`）不会给出警告，因此请用肉眼检查这些结果。
+
+> [!WARNING]
+> **文本图表使用 docsvg 自己的布局。** Graphviz、Mermaid 和 PlantUML 显示的节点和边与官方工具相同，但位置不一定相同。
+
+> [!WARNING]
+> **只有带源数据的 SVG 才能再次变得可编辑。** `reverse … .drawio` 只会从用 `--embed-drawio-source` 生成的 SVG 恢复形状；其他任何 SVG 都会变成一张图片。
+
+## 相关页面 {#related}
+
+- [CI 与 GitHub Actions](ci.md#sync): 在 CI 中重新绘制图表，并在某个图表过时时失败。
+- [用于 AI 提示词的 SVG](ai.md#few-shot): 把转换后的 BPMN 图表用作少样本示例。
+- [命令行](cli.md#reverse): 把 SVG 写回 draw.io、Graphviz 和其他格式。
+- [支持的格式](https://ryusui-hiro.github.io/document-svg/formats.html): 每种图表格式及其评级。

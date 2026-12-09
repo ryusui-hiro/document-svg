@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Node.js — document-svg</title>
-<meta name="description" content="The document-svg npm package converts files from Node.js, Electron and server-side TypeScript. Conversion runs on a libuv worker thread, so your event loop keeps serving requests while a document is converted. This guide shows the API, then complete examples for an Express upload preview, an Electro" />
+<meta name="description" content="The document-svg npm package converts files from Node.js, Electron and server-side TypeScript without blocking the event loop." />
 <link rel="canonical" href="https://ryusui-hiro.github.io/document-svg/guide-node.html" />
 <link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/guide-node.html" />
 <link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/guide-node.html" />
@@ -13,7 +13,7 @@
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="document-svg" />
 <meta property="og:title" content="Node.js — document-svg" />
-<meta property="og:description" content="The document-svg npm package converts files from Node.js, Electron and server-side TypeScript. Conversion runs on a libuv worker thread, so your event loop keeps serving requests while a document is converted. This guide shows the API, then complete examples for an Express upload preview, an Electro" />
+<meta property="og:description" content="The document-svg npm package converts files from Node.js, Electron and server-side TypeScript without blocking the event loop." />
 <meta property="og:url" content="https://ryusui-hiro.github.io/document-svg/guide-node.html" />
 <meta property="og:locale" content="en_US" />
 <meta property="og:image" content="https://ryusui-hiro.github.io/document-svg/assets/og.png" />
@@ -23,6 +23,7 @@
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="google-site-verification" content="sye-NAawOjxnr-8EcugowaQyv_USJT87rgJIHBKPo3w" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='20' fill='%233454d1'/%3E%3Ctext x='50' y='62' font-size='46' text-anchor='middle' fill='white' font-family='sans-serif'%3ES%3C/text%3E%3C/svg%3E" />
+<script>try{var t=localStorage.getItem("docsvg-theme");if(t==="dark"||t==="light")document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="stylesheet" href="assets/style.css" />
 <link rel="alternate" type="text/plain" href="llms.txt" title="llms.txt" />
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "document-svg", "item": "https://ryusui-hiro.github.io/document-svg/"}, {"@type": "ListItem", "position": 2, "name": "Docs", "item": "https://ryusui-hiro.github.io/document-svg/guide-node.html"}]}</script>
@@ -34,147 +35,166 @@
 <div class="topbar-inner">
 <a class="brand plain" href="index.html">document-svg</a>
 <nav class="topnav" aria-label="Home"><a href="use-cases.html">What you can do</a><a href="examples.html">Examples</a><a href="samples.html">Samples</a><a href="docs.html" aria-current="page">Docs</a><a href="formats.html">Formats</a><a href="https://github.com/ryusui-hiro/document-svg" rel="noopener">GitHub</a></nav>
+<div class="top-tools"><button type="button" class="search-open" hidden aria-haspopup="dialog" data-index="assets/search/en.json" data-placeholder="Search the site" data-empty="No page matches “{q}”." data-count="{n} results" data-close="Close" data-shortcut="Press / to search" aria-label="Search" aria-keyshortcuts="/" title="Press / to search"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.75"/><path d="m10.5 10.5 3.75 3.75"/></svg><span class="search-label">Search</span><kbd>/</kbd></button><button type="button" class="theme-toggle" hidden aria-pressed="false" aria-label="Dark mode" title="Dark mode"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path class="moon" d="M13.25 9.6A5.5 5.5 0 0 1 6.4 2.75a5.5 5.5 0 1 0 6.85 6.85z"/><g class="sun"><circle cx="8" cy="8" r="3"/><path d="M8 1.25v1.5M8 13.25v1.5M1.25 8h1.5M13.25 8h1.5M3.2 3.2l1.06 1.06M11.74 11.74l1.06 1.06M3.2 12.8l1.06-1.06M11.74 4.26l1.06-1.06"/></g></svg></button></div>
 <div class="langswitch" role="group" aria-label="Language"><a href="guide-node.html" hreflang="en" lang="en" data-lang="en" aria-current="true">EN</a><a href="ja/guide-node.html" hreflang="ja" lang="ja" data-lang="ja">日本語</a><a href="zh/guide-node.html" hreflang="zh-Hans" lang="zh-Hans" data-lang="zh">中文</a></div>
 </div>
 </header>
-<main id="main" class="wrap page-grid"><details class="sidenav guide-nav" open><summary>On this page</summary><nav aria-label="On this page"><p class="guide-group">Get started</p><ol><li><a href="docs.html">document-svg documentation</a></li><li><a href="capabilities.html">Features at a glance</a></li><li><a href="installation.html">Installation</a></li><li><a href="quickstart.html">Quickstart</a></li></ol><p class="guide-group">How-to guides</p><ol><li><a href="guide-cli.html">Command line</a></li><li><a href="guide-python.html">Python</a></li><li><a href="guide-node.html" aria-current="page">Node.js</a><ol><li><a href="#api" data-target="api">The API</a></li><li><a href="#preview" data-target="preview">preview()</a></li><li><a href="#options" data-target="options">Options</a></li><li><a href="#express" data-target="express">Example: upload preview with Express</a></li><li><a href="#electron" data-target="electron">Example: Electron</a></li><li><a href="#build" data-target="build">Example: a build script</a></li><li><a href="#errors" data-target="errors">Errors</a></li><li><a href="#platforms" data-target="platforms">Platforms and bundlers</a></li></ol></li><li><a href="guide-rust.html">Rust</a></li><li><a href="guide-web.html">Showing pages in a web page</a></li><li><a href="guide-images.html">Images to SVG</a></li><li><a href="guide-ai.html">SVG for AI prompts</a></li><li><a href="guide-ci.html">CI and GitHub Actions</a></li></ol><p class="guide-group">By file type</p><ol><li><a href="guide-office.html">PDF and Office documents</a></li><li><a href="guide-diagrams.html">Diagrams</a></li><li><a href="guide-cad.html">CAD, PCB and 3D</a></li></ol><p class="guide-group">Recipes</p><ol><li><a href="recipes.html">Recipes</a></li><li><a href="recipe-fastapi.html">FastAPI upload endpoint</a></li><li><a href="recipe-flask.html">Flask upload endpoint</a></li><li><a href="recipe-node-server.html">Next.js and Express routes</a></li><li><a href="recipe-docker.html">Docker image</a></li><li><a href="recipe-serverless.html">Serverless functions</a></li><li><a href="recipe-queue.html">Background job queue</a></li><li><a href="recipe-static-site.html">Diagrams in a static site</a></li><li><a href="recipe-thumbnails.html">Thumbnails for a document list</a></li></ol><p class="guide-group">Concepts</p><ol><li><a href="concepts.html">How document-svg works</a></li><li><a href="reports.html">Reading conversion reports</a></li><li><a href="faq.html">Frequently asked questions</a></li></ol><p class="guide-group">Contributing</p><ol><li><a href="internals.html">Inside document-svg</a></li></ol><p class="guide-group">Reference</p><ol><li><a href="reference.html">Developer reference</a></li><li><a href="formats.html">Formats</a></li><li><a href="safety.html">Safety &amp; limits</a></li><li><a href="ai.html">For AI agents</a></li></ol></nav></details><article class="page-body guide"><h1>Node.js</h1><p>The <code>document-svg</code> npm package converts files from Node.js, Electron and server-side TypeScript. Conversion runs on a libuv worker thread, so your event loop keeps serving requests while a document is converted. This guide shows the API, then complete examples for an Express upload preview, an Electron app and a build script.</p>
-<div class="code-block"><span class="lang-tag">bash</span><pre><code>npm install document-svg</code></pre></div>
+<main id="main" class="wrap page-grid guide-grid"><details class="sidenav guide-nav" open><summary>Docs</summary><nav aria-label="Docs"><p class="guide-group">Get started</p><ol><li><a href="docs.html">document-svg documentation</a></li><li><a href="capabilities.html">Features at a glance</a></li><li><a href="installation.html">Installation</a></li><li><a href="quickstart.html">Quickstart</a></li></ol><p class="guide-group">How-to guides</p><ol><li><a href="guide-cli.html">Command line</a></li><li><a href="guide-python.html">Python</a></li><li><a href="guide-node.html" aria-current="page">Node.js</a></li><li><a href="guide-rust.html">Rust</a></li><li><a href="guide-web.html">Showing pages in a web page</a></li><li><a href="guide-images.html">Images to SVG</a></li><li><a href="guide-ai.html">SVG for AI prompts</a></li><li><a href="guide-ci.html">CI and GitHub Actions</a></li></ol><p class="guide-group">By file type</p><ol><li><a href="guide-office.html">PDF and Office documents</a></li><li><a href="guide-diagrams.html">Diagrams</a></li><li><a href="guide-cad.html">CAD, PCB and 3D</a></li></ol><p class="guide-group">Recipes</p><ol><li><a href="recipes.html">Recipes</a></li><li><a href="recipe-fastapi.html">FastAPI upload endpoint</a></li><li><a href="recipe-flask.html">Flask upload endpoint</a></li><li><a href="recipe-node-server.html">Next.js and Express routes</a></li><li><a href="recipe-docker.html">Docker image</a></li><li><a href="recipe-serverless.html">Serverless functions</a></li><li><a href="recipe-queue.html">Background job queue</a></li><li><a href="recipe-static-site.html">Diagrams in a static site</a></li><li><a href="recipe-thumbnails.html">Thumbnails for a document list</a></li></ol><p class="guide-group">Concepts</p><ol><li><a href="concepts.html">How document-svg works</a></li><li><a href="reports.html">Reading conversion reports</a></li><li><a href="faq.html">Frequently asked questions</a></li></ol><p class="guide-group">Contributing</p><ol><li><a href="internals.html">Inside document-svg</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="modules.html">Module map</a></li><li><a href="contributing-format.html">Contributing a format</a></li><li><a href="changelog.html">Changelog</a></li></ol><p class="guide-group">Reference</p><ol><li><a href="reference.html">Developer reference</a></li><li><a href="formats.html">Formats</a></li><li><a href="safety.html">Safety &amp; limits</a></li><li><a href="ai.html">For AI agents</a></li></ol></nav></details><aside class="page-toc"><details open><summary>On this page</summary><nav aria-label="On this page"><ol><li class="toc-h2"><a href="#before" data-target="before">Before you begin</a></li><li class="toc-h2"><a href="#quick" data-target="quick">Quick example</a></li><li class="toc-h2"><a href="#api" data-target="api">The API</a></li><li class="toc-h2"><a href="#preview" data-target="preview">preview()</a></li><li class="toc-h2"><a href="#options" data-target="options">Options</a></li><li class="toc-h2"><a href="#express" data-target="express">Example: upload preview with Express</a></li><li class="toc-h2"><a href="#electron" data-target="electron">Example: Electron</a></li><li class="toc-h2"><a href="#build" data-target="build">Example: a build script</a></li><li class="toc-h2"><a href="#errors" data-target="errors">Errors</a></li><li class="toc-h2"><a href="#platforms" data-target="platforms">Platforms and bundlers</a></li><li class="toc-h2"><a href="#pitfalls" data-target="pitfalls">Pitfalls</a></li><li class="toc-h2"><a href="#related" data-target="related">Related pages</a></li></ol></nav></details></aside><article class="page-body guide"><h1>Node.js</h1><p class="lead">The <code>document-svg</code> npm package converts files from Node.js, Electron and server-side TypeScript without blocking the event loop.</p>
+<p>Conversion runs on a libuv worker thread, so your event loop keeps serving requests while a document is converted. This guide shows the API, then complete examples for an Express upload preview, an Electron app and a build script.</p>
+<h2 id="before">Before you begin</h2>
+<ul class="bullets"><li>Node.js 18 or newer on Windows, macOS or Linux (x64 or Arm64).</li><li>The package installed with optional dependencies enabled, so npm also installs the native package for your system. See <a href="installation.html#node">Installation</a>.</li></ul>
+<div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">npm</span> install document-svg</code></pre></div>
+<h2 id="quick">Quick example</h2>
+<div class="code-block"><span class="lang-tag">javascript</span><pre><code class="language-javascript"><span class="hl-k">const</span> { preview } = <span class="hl-f">require</span>(<span class="hl-s">&#x27;document-svg&#x27;</span>)
+
+<span class="hl-f">preview</span>(<span class="hl-s">&#x27;report.pdf&#x27;</span>).<span class="hl-f">then</span>((result) =&gt; {
+  console.<span class="hl-f">log</span>(result.pageCount, <span class="hl-s">&#x27;pages&#x27;</span>)
+  <span class="hl-k">const</span> svgText = result.pages[<span class="hl-n">0</span>].svg   <span class="hl-c">// the first page, as SVG text</span>
+})</code></pre></div>
 <h2 id="api">The API</h2>
-<div class="code-block"><span class="lang-tag">javascript</span><pre><code>const { convert, preview, reverse, transform } = require(&#x27;document-svg&#x27;)
-// or, in an ES module or TypeScript:
-import { convert, preview, reverse, transform } from &#x27;document-svg&#x27;</code></pre></div>
-<div class="table-scroll"><table class="formats ref-table"><thead><tr><th>Function</th><th>Returns</th><th>What it does</th></tr></thead><tbody><tr><td><code>preview(file, options?)</code></td><td><code>Promise&lt;PreviewReport&gt;</code></td><td>Every page as SVG text, in memory. Nothing is written to disk.</td></tr><tr><td><code>convert(file, folder, options?)</code></td><td><code>Promise&lt;ConversionReport&gt;</code></td><td>Writes <code>page-NNNN.svg</code> and <code>conversion.json</code> to a new or empty folder.</td></tr><tr><td><code>reverse(svgOrFolder, file, options?)</code></td><td><code>Promise&lt;ReverseReport&gt;</code></td><td>Packages SVG pages as PPTX, DOCX, XLSX, PDF, draw.io, DXF, PNG and more.</td></tr><tr><td><code>transform(svg, options?)</code></td><td><code>string</code></td><td>Tidies an SVG string. Synchronous.</td></tr></tbody></table></div>
+<div class="code-block"><span class="lang-tag">javascript</span><pre><code class="language-javascript"><span class="hl-k">const</span> { convert, preview, reverse, transform } = <span class="hl-f">require</span>(<span class="hl-s">&#x27;document-svg&#x27;</span>)
+<span class="hl-c">// or, in an ES module or TypeScript:</span>
+<span class="hl-k">import</span> { convert, preview, reverse, transform } <span class="hl-k">from</span> <span class="hl-s">&#x27;document-svg&#x27;</span></code></pre></div>
+<div class="table-scroll"><table class="formats ref-table stack"><thead><tr><th>Function</th><th>Returns</th><th>What it does</th></tr></thead><tbody><tr><td data-label="Function"><code>preview(file, options?)</code></td><td data-label="Returns"><code>Promise<wbr>&lt;PreviewReport&gt;</code></td><td data-label="What it does">Every page as SVG text, in memory. Nothing is written to disk.</td></tr><tr><td data-label="Function"><code>convert(file, folder, options?)</code></td><td data-label="Returns"><code>Promise<wbr>&lt;ConversionReport&gt;</code></td><td data-label="What it does">Writes <code>page-NNNN.<wbr>svg</code> and <code>conversion.<wbr>json</code> to a new or empty folder.</td></tr><tr><td data-label="Function"><code>reverse(svgOrFolder, file, options?)</code></td><td data-label="Returns"><code>Promise<wbr>&lt;ReverseReport&gt;</code></td><td data-label="What it does">Packages SVG pages as PPTX, DOCX, XLSX, PDF, draw.io, DXF, PNG and more.</td></tr><tr><td data-label="Function"><code>transform(svg, options?)</code></td><td data-label="Returns"><code>string</code></td><td data-label="What it does">Tidies an SVG string. Synchronous.</td></tr></tbody></table></div>
 <p>The installed version is <code>require(&#x27;document-svg/package.json&#x27;).version</code>.</p>
 <p>A second entry point, <code>document-svg/preview-ui</code>, has browser helpers for showing the pages. It contains no native code, so a bundler can put it in front-end code:</p>
-<div class="table-scroll"><table class="formats ref-table"><thead><tr><th>Function</th><th>What it does</th></tr></thead><tbody><tr><td><code>createSvgPreviewUrl(svg)</code></td><td>Checks the SVG and returns a Blob URL for an <code>&lt;img&gt;</code>.</td></tr><tr><td><code>revokeSvgPreviewUrl(url)</code></td><td>Releases that URL when the image goes away.</td></tr><tr><td><code>createSvgPreviewDataUrl(svg)</code></td><td>A <code>data:</code> URL, for handing a page to another window or process.</td></tr><tr><td><code>copySvgToClipboard(svg)</code></td><td>Copies the image (or its source where images cannot be copied). Call it from a click.</td></tr><tr><td><code>copySvgSourceToClipboard(svg)</code></td><td>Copies the SVG source as text.</td></tr></tbody></table></div>
+<div class="table-scroll"><table class="formats ref-table stack"><thead><tr><th>Function</th><th>What it does</th></tr></thead><tbody><tr><td data-label="Function"><code>createSvgPreviewUrl(svg)</code></td><td data-label="What it does">Checks the SVG and returns a Blob URL for an <code>&lt;img&gt;</code>.</td></tr><tr><td data-label="Function"><code>revokeSvgPreviewUrl(url)</code></td><td data-label="What it does">Releases that URL when the image goes away.</td></tr><tr><td data-label="Function"><code>createSvgPreviewDataUrl(svg)</code></td><td data-label="What it does">A <code>data:</code> URL, for handing a page to another window or process.</td></tr><tr><td data-label="Function"><code>copySvgToClipboard(svg)</code></td><td data-label="What it does">Copies the image (or its source where images cannot be copied). Call it from a click.</td></tr><tr><td data-label="Function"><code>copySvgSourceToClipboard(svg)</code></td><td data-label="What it does">Copies the SVG source as text.</td></tr></tbody></table></div>
 <p>The reports use camelCase: <code>pageCount</code>, <code>sourceFormat</code>, <code>needsReview</code>, <code>pages[].widthPoints</code>. TypeScript types (<code>PreviewReport</code>, <code>ConvertOptions</code> and the rest) come with the package.</p>
 <h2 id="preview">preview()</h2>
-<div class="code-block"><span class="lang-tag">javascript</span><pre><code>const { preview } = require(&#x27;document-svg&#x27;)
+<div class="code-block"><span class="lang-tag">javascript</span><pre><code class="language-javascript"><span class="hl-k">const</span> { preview } = <span class="hl-f">require</span>(<span class="hl-s">&#x27;document-svg&#x27;</span>)
 
-async function main() {
-  const result = await preview(&#x27;proposal.docx&#x27;, { maxPages: 30 })
-  console.log(`${result.sourceFormat}: ${result.pageCount} pages`)
+<span class="hl-k">async</span> <span class="hl-k">function</span> <span class="hl-f">main</span>() {
+  <span class="hl-k">const</span> result = <span class="hl-k">await</span> <span class="hl-f">preview</span>(<span class="hl-s">&#x27;proposal.docx&#x27;</span>, { maxPages: <span class="hl-n">30</span> })
+  console.<span class="hl-f">log</span>(<span class="hl-s">`${result.sourceFormat}: ${result.pageCount} pages`</span>)
 
-  for (const page of result.pages) {
-    console.log(page.number, `${page.widthPoints}×${page.heightPoints} pt`, page.warnings)
+  <span class="hl-k">for</span> (<span class="hl-k">const</span> page <span class="hl-k">of</span> result.pages) {
+    console.<span class="hl-f">log</span>(page.number, <span class="hl-s">`${page.widthPoints}×${page.heightPoints} pt`</span>, page.warnings)
   }
-  if (result.needsReview) {
-    console.warn(&#x27;Approximated:&#x27;, result.warnings)
+  <span class="hl-k">if</span> (result.needsReview) {
+    console.<span class="hl-f">warn</span>(<span class="hl-s">&#x27;Approximated:&#x27;</span>, result.warnings)
   }
 }
 
-main().catch((error) =&gt; {
-  console.error(error.message)
-  process.exitCode = 1
+<span class="hl-f">main</span>().<span class="hl-k">catch</span>((error) =&gt; {
+  console.<span class="hl-f">error</span>(error.message)
+  process.exitCode = <span class="hl-n">1</span>
 })</code></pre></div>
 <h2 id="options">Options</h2>
 <p><code>preview()</code> and <code>convert()</code> take the same options; <code>preview()</code> adds two memory limits for the returned SVG.</p>
-<div class="table-scroll"><table class="formats ref-table"><thead><tr><th>Option</th><th>Default</th><th>What it does</th></tr></thead><tbody><tr><td><code>jobs</code></td><td><code>1</code></td><td>PDF pages converted at once.</td></tr><tr><td><code>maxPages</code></td><td><code>10000</code></td><td>Most pages, slides or sheets.</td></tr><tr><td><code>maxInputBytes</code></td><td>512 MiB</td><td>Largest input file. Lower it for uploads.</td></tr><tr><td><code>maxZipEntryBytes</code></td><td>128 MiB</td><td>Largest expanded part inside a PDF or ZIP-based file.</td></tr><tr><td><code>maxXmlEvents</code></td><td><code>5000000</code></td><td>Most XML parser steps per part.</td></tr><tr><td><code>precision</code></td><td><code>5</code></td><td>Decimal places in coordinates.</td></tr><tr><td><code>includeMetadata</code></td><td><code>true</code></td><td><code>false</code> leaves the provenance metadata out.</td></tr><tr><td><code>outlineEmbeddedPdfText</code></td><td><code>false</code></td><td>Draw embedded PDF fonts as outlines.</td></tr><tr><td><code>embedDrawioSource</code></td><td><code>false</code></td><td>Keep the draw.io source in each SVG.</td></tr><tr><td><code>rasterTones</code></td><td><code>8</code></td><td>Gray levels for traced images, 1–16.</td></tr><tr><td><code>rasterFidelity</code></td><td><code>&#x27;standard&#x27;</code></td><td><code>&#x27;high&#x27;</code> traces images more closely.</td></tr><tr><td><code>stencilPaths</code></td><td>none</td><td>draw.io shape libraries.</td></tr><tr><td><code>svgz</code></td><td><code>false</code></td><td><code>convert()</code> only: gzip-compressed pages.</td></tr><tr><td><code>maxSvgBytes</code></td><td>64 MiB</td><td><code>preview()</code> only: largest SVG for one page.</td></tr><tr><td><code>maxTotalSvgBytes</code></td><td>256 MiB</td><td><code>preview()</code> only: largest total for all pages.</td></tr></tbody></table></div>
+<div class="table-scroll"><table class="formats ref-table stack"><thead><tr><th>Option</th><th>Default</th><th>What it does</th></tr></thead><tbody><tr><td data-label="Option"><code>jobs</code></td><td data-label="Default"><code>1</code></td><td data-label="What it does">PDF pages converted at once.</td></tr><tr><td data-label="Option"><code>maxPages</code></td><td data-label="Default"><code>10000</code></td><td data-label="What it does">Most pages, slides or sheets.</td></tr><tr><td data-label="Option"><code>maxInputBytes</code></td><td data-label="Default">512 MiB</td><td data-label="What it does">Largest input file. Lower it for uploads.</td></tr><tr><td data-label="Option"><code>maxZipEntryBytes</code></td><td data-label="Default">128 MiB</td><td data-label="What it does">Largest expanded part inside a PDF or ZIP-based file.</td></tr><tr><td data-label="Option"><code>maxXmlEvents</code></td><td data-label="Default"><code>5000000</code></td><td data-label="What it does">Most XML parser steps per part.</td></tr><tr><td data-label="Option"><code>precision</code></td><td data-label="Default"><code>5</code></td><td data-label="What it does">Decimal places in coordinates.</td></tr><tr><td data-label="Option"><code>includeMetadata</code></td><td data-label="Default"><code>true</code></td><td data-label="What it does"><code>false</code> leaves the provenance metadata out.</td></tr><tr><td data-label="Option"><code>outlineEmbeddedPdfText</code></td><td data-label="Default"><code>false</code></td><td data-label="What it does">Draw embedded PDF fonts as outlines.</td></tr><tr><td data-label="Option"><code>embedDrawioSource</code></td><td data-label="Default"><code>false</code></td><td data-label="What it does">Keep the draw.io source in each SVG.</td></tr><tr><td data-label="Option"><code>rasterTones</code></td><td data-label="Default"><code>8</code></td><td data-label="What it does">Gray levels for traced images, 1–16.</td></tr><tr><td data-label="Option"><code>rasterFidelity</code></td><td data-label="Default"><code>&#x27;standard&#x27;</code></td><td data-label="What it does"><code>&#x27;high&#x27;</code> traces images more closely.</td></tr><tr><td data-label="Option"><code>stencilPaths</code></td><td data-label="Default">none</td><td data-label="What it does">draw.io shape libraries.</td></tr><tr><td data-label="Option"><code>svgz</code></td><td data-label="Default"><code>false</code></td><td data-label="What it does"><code>convert()</code> only: gzip-compressed pages.</td></tr><tr><td data-label="Option"><code>maxSvgBytes</code></td><td data-label="Default">64 MiB</td><td data-label="What it does"><code>preview()</code> only: largest SVG for one page.</td></tr><tr><td data-label="Option"><code>maxTotalSvgBytes</code></td><td data-label="Default">256 MiB</td><td data-label="What it does"><code>preview()</code> only: largest total for all pages.</td></tr></tbody></table></div>
 <h2 id="express">Example: upload preview with Express</h2>
 <p>The server converts the upload and returns the pages as JSON. The browser shows each page through an <code>&lt;img&gt;</code>.</p>
-<div class="code-block"><span class="lang-tag">javascript</span><pre><code>// server.js
-const express = require(&#x27;express&#x27;)
-const { mkdtemp, writeFile, rm } = require(&#x27;node:fs/promises&#x27;)
-const { tmpdir } = require(&#x27;node:os&#x27;)
-const path = require(&#x27;node:path&#x27;)
-const { preview } = require(&#x27;document-svg&#x27;)
+<div class="code-block"><span class="lang-tag">javascript</span><pre><code class="language-javascript"><span class="hl-c">// server.js</span>
+<span class="hl-k">const</span> express = <span class="hl-f">require</span>(<span class="hl-s">&#x27;express&#x27;</span>)
+<span class="hl-k">const</span> { mkdtemp, writeFile, rm } = <span class="hl-f">require</span>(<span class="hl-s">&#x27;node:fs/promises&#x27;</span>)
+<span class="hl-k">const</span> { tmpdir } = <span class="hl-f">require</span>(<span class="hl-s">&#x27;node:os&#x27;</span>)
+<span class="hl-k">const</span> path = <span class="hl-f">require</span>(<span class="hl-s">&#x27;node:path&#x27;</span>)
+<span class="hl-k">const</span> { preview } = <span class="hl-f">require</span>(<span class="hl-s">&#x27;document-svg&#x27;</span>)
 
-const app = express()
-const ALLOWED = new Set([&#x27;.pdf&#x27;, &#x27;.docx&#x27;, &#x27;.xlsx&#x27;, &#x27;.pptx&#x27;])
+<span class="hl-k">const</span> app = <span class="hl-f">express</span>()
+<span class="hl-k">const</span> ALLOWED = <span class="hl-k">new</span> <span class="hl-f">Set</span>([<span class="hl-s">&#x27;.pdf&#x27;</span>, <span class="hl-s">&#x27;.docx&#x27;</span>, <span class="hl-s">&#x27;.xlsx&#x27;</span>, <span class="hl-s">&#x27;.pptx&#x27;</span>])
 
-app.post(&#x27;/preview/:name&#x27;, express.raw({ type: &#x27;*/*&#x27;, limit: &#x27;20mb&#x27; }), async (req, res) =&gt; {
-  const ext = path.extname(req.params.name).toLowerCase()
-  if (!ALLOWED.has(ext)) return res.status(415).json({ error: &#x27;Upload a PDF, Word, Excel or PowerPoint file.&#x27; })
+app.<span class="hl-f">post</span>(<span class="hl-s">&#x27;/preview/:name&#x27;</span>, express.<span class="hl-f">raw</span>({ type: <span class="hl-s">&#x27;*/*&#x27;</span>, limit: <span class="hl-s">&#x27;20mb&#x27;</span> }), <span class="hl-k">async</span> (req, res) =&gt; {
+  <span class="hl-k">const</span> ext = path.<span class="hl-f">extname</span>(req.params.name).<span class="hl-f">toLowerCase</span>()
+  <span class="hl-k">if</span> (!ALLOWED.<span class="hl-f">has</span>(ext)) <span class="hl-k">return</span> res.<span class="hl-f">status</span>(<span class="hl-n">415</span>).<span class="hl-f">json</span>({ error: <span class="hl-s">&#x27;Upload a PDF, Word, Excel or PowerPoint file.&#x27;</span> })
 
-  const dir = await mkdtemp(path.join(tmpdir(), &#x27;preview-&#x27;))
-  try {
-    const file = path.join(dir, &#x27;upload&#x27; + ext)
-    await writeFile(file, req.body)
-    const result = await preview(file, {
-      maxInputBytes: 20 * 1024 * 1024,
-      maxPages: 50,
-      maxTotalSvgBytes: 64 * 1024 * 1024,
+  <span class="hl-k">const</span> dir = <span class="hl-k">await</span> <span class="hl-f">mkdtemp</span>(path.<span class="hl-f">join</span>(<span class="hl-f">tmpdir</span>(), <span class="hl-s">&#x27;preview-&#x27;</span>))
+  <span class="hl-k">try</span> {
+    <span class="hl-k">const</span> file = path.<span class="hl-f">join</span>(dir, <span class="hl-s">&#x27;upload&#x27;</span> + ext)
+    <span class="hl-k">await</span> <span class="hl-f">writeFile</span>(file, req.body)
+    <span class="hl-k">const</span> result = <span class="hl-k">await</span> <span class="hl-f">preview</span>(file, {
+      maxInputBytes: <span class="hl-n">20</span> * <span class="hl-n">1024</span> * <span class="hl-n">1024</span>,
+      maxPages: <span class="hl-n">50</span>,
+      maxTotalSvgBytes: <span class="hl-n">64</span> * <span class="hl-n">1024</span> * <span class="hl-n">1024</span>,
     })
-    res.json({
+    res.<span class="hl-f">json</span>({
       needsReview: result.needsReview,
-      pages: result.pages.map(({ number, svg, warnings }) =&gt; ({ number, svg, warnings })),
+      pages: result.pages.<span class="hl-f">map</span>(({ number, svg, warnings }) =&gt; ({ number, svg, warnings })),
     })
-  } catch (error) {
-    res.status(422).json({ error: error.message })
-  } finally {
-    await rm(dir, { recursive: true, force: true })
+  } <span class="hl-k">catch</span> (error) {
+    res.<span class="hl-f">status</span>(<span class="hl-n">422</span>).<span class="hl-f">json</span>({ error: error.message })
+  } <span class="hl-k">finally</span> {
+    <span class="hl-k">await</span> <span class="hl-f">rm</span>(dir, { recursive: <span class="hl-n">true</span>, force: <span class="hl-n">true</span> })
   }
 })
 
-app.use(express.static(&#x27;public&#x27;))
-app.listen(3000)</code></pre></div>
-<div class="code-block"><span class="lang-tag">javascript</span><pre><code>// public/app.js (bundled, so the import resolves)
-import { createSvgPreviewUrl, revokeSvgPreviewUrl } from &#x27;document-svg/preview-ui&#x27;
+app.<span class="hl-f">use</span>(express.<span class="hl-f">static</span>(<span class="hl-s">&#x27;public&#x27;</span>))
+app.<span class="hl-f">listen</span>(<span class="hl-n">3000</span>)</code></pre></div>
+<div class="code-block"><span class="lang-tag">javascript</span><pre><code class="language-javascript"><span class="hl-c">// public/app.js (bundled, so the import resolves)</span>
+<span class="hl-k">import</span> { createSvgPreviewUrl, revokeSvgPreviewUrl } <span class="hl-k">from</span> <span class="hl-s">&#x27;document-svg/preview-ui&#x27;</span>
 
-const urls = []
-async function show(file) {
-  urls.splice(0).forEach(revokeSvgPreviewUrl)
-  const res = await fetch(&#x27;/preview/&#x27; + encodeURIComponent(file.name), { method: &#x27;POST&#x27;, body: file })
-  const data = await res.json()
-  if (!res.ok) throw new Error(data.error)
-  pages.replaceChildren(...data.pages.map((page) =&gt; {
-    const img = new Image()
-    img.alt = `Page ${page.number}`
-    img.src = createSvgPreviewUrl(page.svg)
-    urls.push(img.src)
-    return img
+<span class="hl-k">const</span> urls = []
+<span class="hl-k">async</span> <span class="hl-k">function</span> <span class="hl-f">show</span>(file) {
+  urls.<span class="hl-f">splice</span>(<span class="hl-n">0</span>).<span class="hl-f">forEach</span>(revokeSvgPreviewUrl)
+  <span class="hl-k">const</span> res = <span class="hl-k">await</span> <span class="hl-f">fetch</span>(<span class="hl-s">&#x27;/preview/&#x27;</span> + <span class="hl-f">encodeURIComponent</span>(file.name), { method: <span class="hl-s">&#x27;POST&#x27;</span>, body: file })
+  <span class="hl-k">const</span> data = <span class="hl-k">await</span> res.<span class="hl-f">json</span>()
+  <span class="hl-k">if</span> (!res.ok) <span class="hl-k">throw</span> <span class="hl-k">new</span> <span class="hl-f">Error</span>(data.error)
+  pages.<span class="hl-f">replaceChildren</span>(...data.pages.<span class="hl-f">map</span>((page) =&gt; {
+    <span class="hl-k">const</span> img = <span class="hl-k">new</span> <span class="hl-f">Image</span>()
+    img.alt = <span class="hl-s">`Page ${page.number}`</span>
+    img.src = <span class="hl-f">createSvgPreviewUrl</span>(page.svg)
+    urls.<span class="hl-f">push</span>(img.src)
+    <span class="hl-k">return</span> img
   }))
 }</code></pre></div>
 <p>The <code>&lt;img&gt;</code> element draws the SVG but never runs anything inside it, and the Blob URL keeps the page off your HTML. That is why the examples never write SVG text into <code>innerHTML</code>.</p>
 <h2 id="electron">Example: Electron</h2>
 <p>Convert in the main process and send the SVG text to the renderer over IPC:</p>
-<div class="code-block"><span class="lang-tag">javascript</span><pre><code>// main.js
-const { app, BrowserWindow, dialog, ipcMain } = require(&#x27;electron&#x27;)
-const { preview } = require(&#x27;document-svg&#x27;)
+<div class="code-block"><span class="lang-tag">javascript</span><pre><code class="language-javascript"><span class="hl-c">// main.js</span>
+<span class="hl-k">const</span> { app, BrowserWindow, dialog, ipcMain } = <span class="hl-f">require</span>(<span class="hl-s">&#x27;electron&#x27;</span>)
+<span class="hl-k">const</span> { preview } = <span class="hl-f">require</span>(<span class="hl-s">&#x27;document-svg&#x27;</span>)
 
-ipcMain.handle(&#x27;open-document&#x27;, async () =&gt; {
-  const { canceled, filePaths } = await dialog.showOpenDialog({
-    filters: [{ name: &#x27;Documents&#x27;, extensions: [&#x27;pdf&#x27;, &#x27;docx&#x27;, &#x27;xlsx&#x27;, &#x27;pptx&#x27;, &#x27;drawio&#x27;, &#x27;dxf&#x27;] }],
+ipcMain.<span class="hl-f">handle</span>(<span class="hl-s">&#x27;open-document&#x27;</span>, <span class="hl-k">async</span> () =&gt; {
+  <span class="hl-k">const</span> { canceled, filePaths } = <span class="hl-k">await</span> dialog.<span class="hl-f">showOpenDialog</span>({
+    filters: [{ name: <span class="hl-s">&#x27;Documents&#x27;</span>, extensions: [<span class="hl-s">&#x27;pdf&#x27;</span>, <span class="hl-s">&#x27;docx&#x27;</span>, <span class="hl-s">&#x27;xlsx&#x27;</span>, <span class="hl-s">&#x27;pptx&#x27;</span>, <span class="hl-s">&#x27;drawio&#x27;</span>, <span class="hl-s">&#x27;dxf&#x27;</span>] }],
   })
-  if (canceled) return null
-  const result = await preview(filePaths[0], { maxPages: 200 })
-  return { pages: result.pages.map((p) =&gt; p.svg), needsReview: result.needsReview }
+  <span class="hl-k">if</span> (canceled) <span class="hl-k">return</span> <span class="hl-n">null</span>
+  <span class="hl-k">const</span> result = <span class="hl-k">await</span> <span class="hl-f">preview</span>(filePaths[<span class="hl-n">0</span>], { maxPages: <span class="hl-n">200</span> })
+  <span class="hl-k">return</span> { pages: result.pages.<span class="hl-f">map</span>((p) =&gt; p.svg), needsReview: result.needsReview }
 })</code></pre></div>
-<div class="code-block"><span class="lang-tag">javascript</span><pre><code>// preload.js
-const { contextBridge, ipcRenderer } = require(&#x27;electron&#x27;)
-contextBridge.exposeInMainWorld(&#x27;docs&#x27;, { open: () =&gt; ipcRenderer.invoke(&#x27;open-document&#x27;) })</code></pre></div>
-<p>In the renderer, show each SVG with <code>createSvgPreviewUrl()</code> as in the Express example. Keep <code>contextIsolation</code> on and <code>nodeIntegration</code> off; the renderer never needs the native module.</p>
+<div class="code-block"><span class="lang-tag">javascript</span><pre><code class="language-javascript"><span class="hl-c">// preload.js</span>
+<span class="hl-k">const</span> { contextBridge, ipcRenderer } = <span class="hl-f">require</span>(<span class="hl-s">&#x27;electron&#x27;</span>)
+contextBridge.<span class="hl-f">exposeInMainWorld</span>(<span class="hl-s">&#x27;docs&#x27;</span>, { open: () =&gt; ipcRenderer.<span class="hl-f">invoke</span>(<span class="hl-s">&#x27;open-document&#x27;</span>) })</code></pre></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>Warning</span></p><p>In the renderer, show each SVG with <code>createSvgPreviewUrl()</code> as in the Express example. Keep <code>contextIsolation</code> on and <code>nodeIntegration</code> off; the renderer never needs the native module.</p></div>
 <h2 id="build">Example: a build script</h2>
 <p>Convert every document in <code>docs/</code> into SVG for a static site, and fail the build if a page needs review:</p>
-<div class="code-block"><span class="lang-tag">javascript</span><pre><code>// scripts/docs-to-svg.mjs
-import { readdir } from &#x27;node:fs/promises&#x27;
-import path from &#x27;node:path&#x27;
-import { convert } from &#x27;document-svg&#x27;
+<div class="code-block"><span class="lang-tag">javascript</span><pre><code class="language-javascript"><span class="hl-c">// scripts/docs-to-svg.mjs</span>
+<span class="hl-k">import</span> { readdir } <span class="hl-k">from</span> <span class="hl-s">&#x27;node:fs/promises&#x27;</span>
+<span class="hl-k">import</span> path <span class="hl-k">from</span> <span class="hl-s">&#x27;node:path&#x27;</span>
+<span class="hl-k">import</span> { convert } <span class="hl-k">from</span> <span class="hl-s">&#x27;document-svg&#x27;</span>
 
-const files = (await readdir(&#x27;docs&#x27;)).filter((f) =&gt; /\.(pdf|docx|pptx|xlsx|drawio)$/i.test(f))
-let flagged = 0
-for (const name of files) {
-  const out = path.join(&#x27;public/previews&#x27;, path.parse(name).name)
-  const report = await convert(path.join(&#x27;docs&#x27;, name), out, { precision: 3, includeMetadata: false })
-  const pages = report.pages.filter((p) =&gt; p.warningCount &gt; 0).map((p) =&gt; p.number)
-  if (pages.length) {
+<span class="hl-k">const</span> files = (<span class="hl-k">await</span> <span class="hl-f">readdir</span>(<span class="hl-s">&#x27;docs&#x27;</span>)).<span class="hl-f">filter</span>((f) =&gt; /\.(pdf|docx|pptx|xlsx|drawio)$/i.<span class="hl-f">test</span>(f))
+<span class="hl-k">let</span> flagged = <span class="hl-n">0</span>
+<span class="hl-k">for</span> (<span class="hl-k">const</span> name <span class="hl-k">of</span> files) {
+  <span class="hl-k">const</span> out = path.<span class="hl-f">join</span>(<span class="hl-s">&#x27;public/previews&#x27;</span>, path.<span class="hl-f">parse</span>(name).name)
+  <span class="hl-k">const</span> report = <span class="hl-k">await</span> <span class="hl-f">convert</span>(path.<span class="hl-f">join</span>(<span class="hl-s">&#x27;docs&#x27;</span>, name), out, { precision: <span class="hl-n">3</span>, includeMetadata: <span class="hl-n">false</span> })
+  <span class="hl-k">const</span> pages = report.pages.<span class="hl-f">filter</span>((p) =&gt; p.warningCount &gt; <span class="hl-n">0</span>).<span class="hl-f">map</span>((p) =&gt; p.number)
+  <span class="hl-k">if</span> (pages.length) {
     flagged++
-    console.warn(`${name}: check pages ${pages.join(&#x27;, &#x27;)}`)
+    console.<span class="hl-f">warn</span>(<span class="hl-s">`${name}: check pages ${pages.join(&#x27;, &#x27;)}`</span>)
   }
 }
-process.exitCode = flagged ? 1 : 0</code></pre></div>
+process.exitCode = flagged ? <span class="hl-n">1</span> : <span class="hl-n">0</span></code></pre></div>
 <h2 id="errors">Errors</h2>
 <p>Every function rejects (or, for <code>transform()</code>, throws) an <code>Error</code>. Its <code>message</code> starts with the kind of problem:</p>
-<div class="table-scroll"><table class="formats ref-table"><thead><tr><th>Message starts with</th><th>When</th></tr></thead><tbody><tr><td><code>invalid input</code></td><td>The file or an argument is invalid, for example the output folder is not empty.</td></tr><tr><td><code>unsupported input</code></td><td>The format was not recognised or a feature is not supported.</td></tr><tr><td><code>safety limit exceeded</code></td><td>A limit such as <code>maxInputBytes</code> or <code>maxPages</code> was reached.</td></tr><tr><td><code>I/O error</code></td><td>A file could not be read or written.</td></tr></tbody></table></div>
-<div class="code-block"><span class="lang-tag">javascript</span><pre><code>try {
-  await preview(file, { maxInputBytes: 20 * 1024 * 1024 })
-} catch (error) {
-  if (error.message.startsWith(&#x27;safety limit exceeded&#x27;)) return tooLarge()
-  if (error.message.startsWith(&#x27;unsupported input&#x27;)) return notSupported()
-  throw error
+<div class="table-scroll"><table class="formats ref-table stack"><thead><tr><th>Message starts with</th><th>When</th></tr></thead><tbody><tr><td data-label="Message starts with"><code>invalid input</code></td><td data-label="When">The file or an argument is invalid, for example the output folder is not empty.</td></tr><tr><td data-label="Message starts with"><code>unsupported input</code></td><td data-label="When">The format was not recognised or a feature is not supported.</td></tr><tr><td data-label="Message starts with"><code>safety limit exceeded</code></td><td data-label="When">A limit such as <code>maxInputBytes</code> or <code>maxPages</code> was reached.</td></tr><tr><td data-label="Message starts with"><code>I/<wbr>O error</code></td><td data-label="When">A file could not be read or written.</td></tr></tbody></table></div>
+<div class="code-block"><span class="lang-tag">javascript</span><pre><code class="language-javascript"><span class="hl-k">try</span> {
+  <span class="hl-k">await</span> <span class="hl-f">preview</span>(file, { maxInputBytes: <span class="hl-n">20</span> * <span class="hl-n">1024</span> * <span class="hl-n">1024</span> })
+} <span class="hl-k">catch</span> (error) {
+  <span class="hl-k">if</span> (error.message.<span class="hl-f">startsWith</span>(<span class="hl-s">&#x27;safety limit exceeded&#x27;</span>)) <span class="hl-k">return</span> <span class="hl-f">tooLarge</span>()
+  <span class="hl-k">if</span> (error.message.<span class="hl-f">startsWith</span>(<span class="hl-s">&#x27;unsupported input&#x27;</span>)) <span class="hl-k">return</span> <span class="hl-f">notSupported</span>()
+  <span class="hl-k">throw</span> error
 }</code></pre></div>
 <h2 id="platforms">Platforms and bundlers</h2>
-<ul class="bullets"><li>Prebuilt native modules ship for macOS (x64, Arm64), Windows (x64, Arm64) and Linux (x64, Arm64, glibc and musl), so Alpine images work.</li><li>Mark <code>document-svg</code> as external in server bundles (<code>external: [&#x27;document-svg&#x27;]</code> in esbuild, <code>serverExternalPackages</code> in Next.js), so the bundler leaves the native module alone.</li><li><code>document-svg/preview-ui</code> is plain JavaScript and can be bundled for the browser.</li></ul><nav class="guide-pager" aria-label="Previous / Next"><a class="pager-prev plain" href="guide-python.html"><span>Previous</span><b>Python</b></a><a class="pager-next plain" href="guide-rust.html"><span>Next</span><b>Rust</b></a></nav><p class="guide-edit"><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/guide/en/node.md" rel="noopener">Edit this page on GitHub</a></p></article></main>
+<ul class="bullets"><li>Prebuilt native modules ship for macOS (x64, Arm64), Windows (x64, Arm64) and Linux (x64, Arm64, glibc and musl), so Alpine images work.</li><li>Mark <code>document-svg</code> as external in server bundles (<code>external: [&#x27;document-svg&#x27;]</code> in esbuild, <code>serverExternalPackages</code> in Next.js), so the bundler leaves the native module alone.</li><li><code>document-svg/preview-ui</code> is plain JavaScript and can be bundled for the browser.</li></ul>
+<h2 id="pitfalls">Pitfalls</h2>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>Warning</span></p><p><b>Keep optional dependencies.</b> Installing with <code>--no-optional</code> or <code>--omit=optional</code>, or copying <code>node_modules</code> from another system, leaves the native package out: <code>Cannot find module &#x27;document-svg-…&#x27;</code>.</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>Warning</span></p><p><b>Convert in the main process.</b> In Electron, call document-svg from the main process or a utility process, never from a renderer, and unpack the native package from <code>asar</code>. See <a href="#electron">Electron</a>.</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>Warning</span></p><p><b>Keep the package out of server bundles.</b> Mark <code>document-svg</code> as external so the bundler leaves the native module alone. See <a href="#platforms">Platforms and bundlers</a>.</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>Warning</span></p><p><b>Never insert SVG text into your HTML.</b> Show each page through an <code>&lt;img&gt;</code> with <code>createSvgPreviewUrl()</code>. See <a href="guide-web.html#safety">Showing pages in a web page</a>.</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>Warning</span></p><p><b>The output folder must be new or empty.</b> <code>convert()</code> rejects with <code>invalid input</code> before it writes anything into a folder that has files in it.</p></div>
+<h2 id="related">Related pages</h2>
+<ul class="bullets"><li><a href="reference.html#node">Reference: Node.js</a><span class="link-sep">: </span><span class="link-desc">Every function, option and type.</span></li><li><a href="guide-web.html">Showing pages in a web page</a><span class="link-sep">: </span><span class="link-desc">Blob URLs, React and the browser viewer.</span></li><li><a href="reports.html">Reading conversion reports</a><span class="link-sep">: </span><span class="link-desc">What <code>pageCount</code>, <code>needsReview</code> and the warnings mean.</span></li><li><a href="guide-python.html">Python</a><span class="link-sep">: </span><span class="link-desc">The same API for Python.</span></li></ul><nav class="guide-pager" aria-label="Previous / Next"><a class="pager-prev plain" href="guide-python.html" rel="prev"><span>← Previous</span><b>Python</b></a><a class="pager-next plain" href="guide-rust.html" rel="next"><span>Next →</span><b>Rust</b></a></nav><p class="guide-edit"><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/guide/en/node.md" rel="noopener">Edit this page on GitHub</a></p></article></main>
 <footer id="site-footer" class="wrap">
 <div class="footer-links"><a href="https://github.com/ryusui-hiro/document-svg" rel="noopener">Repository</a><a href="https://github.com/ryusui-hiro/document-svg/releases" rel="noopener">Releases</a><a href="https://github.com/ryusui-hiro/document-svg/tree/main/docs" rel="noopener">Documentation</a><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/SUPPORT.md" rel="noopener">Supported features &amp; limitations</a><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/ARCHITECTURE.md" rel="noopener">Architecture</a></div>
 <p>Free and open source (MIT or Apache-2.0). Runs on your machine: no upload, no network calls, no tracking.</p>

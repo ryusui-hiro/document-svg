@@ -1,9 +1,27 @@
 # Node.js
 
-`document-svg` npm 包可以在 Node.js、Electron 和服务端 TypeScript 中转换文件。转换在 libuv 工作线程上运行，因此在转换文档期间，你的事件循环仍可继续处理请求。本指南先介绍 API，然后给出 Express 上传预览、Electron 应用和构建脚本的完整示例。
+`document-svg` npm 包可以在 Node.js、Electron 和服务端 TypeScript 中转换文件，而不会阻塞事件循环。
+
+转换在 libuv 工作线程上运行，因此在转换文档期间，你的事件循环仍可继续处理请求。本指南先介绍 API，然后给出 Express 上传预览、Electron 应用和构建脚本的完整示例。
+
+## 开始之前 {#before}
+
+- Windows、macOS 或 Linux（x64 或 Arm64）上的 Node.js 18 或更高版本。
+- 安装该包时启用可选依赖，使 npm 同时安装适合你系统的原生包。参见[安装](installation.md#node)。
 
 ```bash
 npm install document-svg
+```
+
+## 快速示例 {#quick}
+
+```javascript
+const { preview } = require('document-svg')
+
+preview('report.pdf').then((result) => {
+  console.log(result.pageCount, 'pages')
+  const svgText = result.pages[0].svg   // the first page, as SVG text
+})
 ```
 
 ## API {#api}
@@ -170,7 +188,8 @@ const { contextBridge, ipcRenderer } = require('electron')
 contextBridge.exposeInMainWorld('docs', { open: () => ipcRenderer.invoke('open-document') })
 ```
 
-在渲染进程中，按 Express 示例的方法用 `createSvgPreviewUrl()` 显示每个 SVG。保持 `contextIsolation` 开启、`nodeIntegration` 关闭；渲染进程从不需要原生模块。
+> [!WARNING]
+> 在渲染进程中，按 Express 示例的方法用 `createSvgPreviewUrl()` 显示每个 SVG。保持 `contextIsolation` 开启、`nodeIntegration` 关闭；渲染进程从不需要原生模块。
 
 ## 示例：构建脚本 {#build}
 
@@ -222,3 +241,27 @@ try {
 - 预构建的原生模块覆盖 macOS（x64、Arm64）、Windows（x64、Arm64）和 Linux（x64、Arm64，glibc 和 musl），因此 Alpine 镜像也可以使用。
 - 在服务端打包中把 `document-svg` 标记为外部依赖（esbuild 中为 `external: ['document-svg']`，Next.js 中为 `serverExternalPackages`），使打包工具不处理原生模块。
 - `document-svg/preview-ui` 是纯 JavaScript，可以为浏览器打包。
+
+## 注意事项 {#pitfalls}
+
+> [!WARNING]
+> **保留可选依赖。** 使用 `--no-optional` 或 `--omit=optional` 安装，或者从另一个系统复制 `node_modules`，都会缺少原生包：`Cannot find module 'document-svg-…'`。
+
+> [!WARNING]
+> **在主进程中转换。** 在 Electron 中，请在主进程或 utility 进程中调用 document-svg，绝不要在渲染进程中调用，并把原生包从 `asar` 中解包出来。参见 [Electron](#electron)。
+
+> [!WARNING]
+> **不要把该包打进服务端打包产物。** 把 `document-svg` 标记为外部依赖，使打包工具不处理原生模块。参见[平台与打包工具](#platforms)。
+
+> [!WARNING]
+> **绝不要把 SVG 文本插入 HTML。** 用 `createSvgPreviewUrl()` 通过 `<img>` 显示每一页。参见[在网页中显示页面](web.md#safety)。
+
+> [!WARNING]
+> **输出文件夹必须是新的或空的。** 对于已有文件的文件夹，`convert()` 会在写入任何内容之前以 `invalid input` 拒绝。
+
+## 相关页面 {#related}
+
+- [参考：Node.js](https://ryusui-hiro.github.io/document-svg/reference.html#node): 所有函数、选项和类型。
+- [在网页中显示页面](web.md): Blob URL、React 和浏览器查看器。
+- [阅读转换报告](reports.md): `pageCount`、`needsReview` 和警告的含义。
+- [Python](python.md): Python 中的同一套 API。

@@ -23,6 +23,7 @@
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="google-site-verification" content="sye-NAawOjxnr-8EcugowaQyv_USJT87rgJIHBKPo3w" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='20' fill='%233454d1'/%3E%3Ctext x='50' y='62' font-size='46' text-anchor='middle' fill='white' font-family='sans-serif'%3ES%3C/text%3E%3C/svg%3E" />
+<script>try{var t=localStorage.getItem("docsvg-theme");if(t==="dark"||t==="light")document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="stylesheet" href="../assets/style.css" />
 <link rel="alternate" type="text/plain" href="../llms.txt" title="llms.txt" />
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "document-svg", "item": "https://ryusui-hiro.github.io/document-svg/ja/"}, {"@type": "ListItem", "position": 2, "name": "ドキュメント", "item": "https://ryusui-hiro.github.io/document-svg/ja/recipe-thumbnails.html"}]}</script>
@@ -34,72 +35,73 @@
 <div class="topbar-inner">
 <a class="brand plain" href="index.html">document-svg</a>
 <nav class="topnav" aria-label="ホーム"><a href="use-cases.html">できること</a><a href="examples.html">実践例</a><a href="samples.html">サンプル</a><a href="docs.html" aria-current="page">ドキュメント</a><a href="formats.html">対応形式</a><a href="https://github.com/ryusui-hiro/document-svg" rel="noopener">GitHub</a></nav>
+<div class="top-tools"><button type="button" class="search-open" hidden aria-haspopup="dialog" data-index="../assets/search/ja.json" data-placeholder="サイト内を検索" data-empty="「{q}」に一致するページはありません。" data-count="{n} 件" data-close="閉じる" data-shortcut="/ キーで検索" aria-label="検索" aria-keyshortcuts="/" title="/ キーで検索"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.75"/><path d="m10.5 10.5 3.75 3.75"/></svg><span class="search-label">検索</span><kbd>/</kbd></button><button type="button" class="theme-toggle" hidden aria-pressed="false" aria-label="ダークモード" title="ダークモード"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path class="moon" d="M13.25 9.6A5.5 5.5 0 0 1 6.4 2.75a5.5 5.5 0 1 0 6.85 6.85z"/><g class="sun"><circle cx="8" cy="8" r="3"/><path d="M8 1.25v1.5M8 13.25v1.5M1.25 8h1.5M13.25 8h1.5M3.2 3.2l1.06 1.06M11.74 11.74l1.06 1.06M3.2 12.8l1.06-1.06M11.74 4.26l1.06-1.06"/></g></svg></button></div>
 <div class="langswitch" role="group" aria-label="Language"><a href="../recipe-thumbnails.html" hreflang="en" lang="en" data-lang="en">EN</a><a href="../ja/recipe-thumbnails.html" hreflang="ja" lang="ja" data-lang="ja" aria-current="true">日本語</a><a href="../zh/recipe-thumbnails.html" hreflang="zh-Hans" lang="zh-Hans" data-lang="zh">中文</a></div>
 </div>
 </header>
-<main id="main" class="wrap page-grid"><details class="sidenav guide-nav" open><summary>このページの目次</summary><nav aria-label="このページの目次"><p class="guide-group">はじめに</p><ol><li><a href="docs.html">document-svg ドキュメント</a></li><li><a href="capabilities.html">機能の一覧</a></li><li><a href="installation.html">インストール</a></li><li><a href="quickstart.html">クイックスタート</a></li></ol><p class="guide-group">使い方ガイド</p><ol><li><a href="guide-cli.html">コマンドライン</a></li><li><a href="guide-python.html">Python</a></li><li><a href="guide-node.html">Node.js</a></li><li><a href="guide-rust.html">Rust</a></li><li><a href="guide-web.html">Web ページにページを表示する</a></li><li><a href="guide-images.html">画像を SVG に</a></li><li><a href="guide-ai.html">AI プロンプト向けの SVG</a></li><li><a href="guide-ci.html">CI と GitHub Actions</a></li></ol><p class="guide-group">ファイル別ガイド</p><ol><li><a href="guide-office.html">PDF と Office 文書</a></li><li><a href="guide-diagrams.html">ダイアグラム</a></li><li><a href="guide-cad.html">CAD、PCB、3D</a></li></ol><p class="guide-group">レシピ</p><ol><li><a href="recipes.html">レシピ</a></li><li><a href="recipe-fastapi.html">FastAPI のアップロード API</a></li><li><a href="recipe-flask.html">Flask のアップロード API</a></li><li><a href="recipe-node-server.html">Next.js と Express のルート</a></li><li><a href="recipe-docker.html">Docker イメージ</a></li><li><a href="recipe-serverless.html">サーバーレス関数</a></li><li><a href="recipe-queue.html">バックグラウンドのジョブキュー</a></li><li><a href="recipe-static-site.html">静的サイトのダイアグラム</a></li><li><a href="recipe-thumbnails.html" aria-current="page">文書一覧のサムネイル</a><ol><li><a href="#code" data-target="code">スクリプト</a></li><li><a href="#output" data-target="output">得られるもの</a></li><li><a href="#layout" data-target="layout">一覧をレイアウトする</a></li><li><a href="#pitfalls" data-target="pitfalls">落とし穴</a></li></ol></li></ol><p class="guide-group">しくみ</p><ol><li><a href="concepts.html">document-svg の仕組み</a></li><li><a href="reports.html">変換レポートの読み方</a></li><li><a href="faq.html">よくある質問</a></li></ol><p class="guide-group">開発に参加する</p><ol><li><a href="internals.html">document-svg の内部</a></li></ol><p class="guide-group">リファレンス</p><ol><li><a href="reference.html">開発者リファレンス</a></li><li><a href="formats.html">対応形式</a></li><li><a href="safety.html">安全性と限界</a></li><li><a href="ai.html">AIエージェント向け</a></li></ol></nav></details><article class="page-body guide"><h1>文書一覧のサムネイル</h1><p>文書の一覧やグリッドは、それぞれの最初のページの画像があると見栄えがよくなります。このレシピでは、そのサムネイルを SVG として、それぞれが画面上で占めるサイズと一緒に作ります。そのため、画像が 1 枚も読み込まれないうちに一覧をレイアウトでき、画像が届く間にレイアウトがずれることもありません。</p>
+<main id="main" class="wrap page-grid guide-grid"><details class="sidenav guide-nav" open><summary>ドキュメント</summary><nav aria-label="ドキュメント"><p class="guide-group">はじめに</p><ol><li><a href="docs.html">document-svg ドキュメント</a></li><li><a href="capabilities.html">機能の一覧</a></li><li><a href="installation.html">インストール</a></li><li><a href="quickstart.html">クイックスタート</a></li></ol><p class="guide-group">使い方ガイド</p><ol><li><a href="guide-cli.html">コマンドライン</a></li><li><a href="guide-python.html">Python</a></li><li><a href="guide-node.html">Node.js</a></li><li><a href="guide-rust.html">Rust</a></li><li><a href="guide-web.html">Web ページにページを表示する</a></li><li><a href="guide-images.html">画像を SVG に</a></li><li><a href="guide-ai.html">AI プロンプト向けの SVG</a></li><li><a href="guide-ci.html">CI と GitHub Actions</a></li></ol><p class="guide-group">ファイル別ガイド</p><ol><li><a href="guide-office.html">PDF と Office 文書</a></li><li><a href="guide-diagrams.html">ダイアグラム</a></li><li><a href="guide-cad.html">CAD、PCB、3D</a></li></ol><p class="guide-group">レシピ</p><ol><li><a href="recipes.html">レシピ</a></li><li><a href="recipe-fastapi.html">FastAPI のアップロード API</a></li><li><a href="recipe-flask.html">Flask のアップロード API</a></li><li><a href="recipe-node-server.html">Next.js と Express のルート</a></li><li><a href="recipe-docker.html">Docker イメージ</a></li><li><a href="recipe-serverless.html">サーバーレス関数</a></li><li><a href="recipe-queue.html">バックグラウンドのジョブキュー</a></li><li><a href="recipe-static-site.html">静的サイトのダイアグラム</a></li><li><a href="recipe-thumbnails.html" aria-current="page">文書一覧のサムネイル</a></li></ol><p class="guide-group">しくみ</p><ol><li><a href="concepts.html">document-svg の仕組み</a></li><li><a href="reports.html">変換レポートの読み方</a></li><li><a href="faq.html">よくある質問</a></li></ol><p class="guide-group">開発に参加する</p><ol><li><a href="internals.html">document-svg の内部</a></li><li><a href="architecture.html">アーキテクチャ</a></li><li><a href="modules.html">モジュールの地図</a></li><li><a href="contributing-format.html">フォーマットを追加する</a></li><li><a href="changelog.html">変更履歴</a></li></ol><p class="guide-group">リファレンス</p><ol><li><a href="reference.html">開発者リファレンス</a></li><li><a href="formats.html">対応形式</a></li><li><a href="safety.html">安全性と限界</a></li><li><a href="ai.html">AIエージェント向け</a></li></ol></nav></details><aside class="page-toc"><details open><summary>このページの内容</summary><nav aria-label="このページの内容"><ol><li class="toc-h2"><a href="#code" data-target="code">スクリプト</a></li><li class="toc-h2"><a href="#output" data-target="output">得られるもの</a></li><li class="toc-h2"><a href="#layout" data-target="layout">一覧をレイアウトする</a></li><li class="toc-h2"><a href="#pitfalls" data-target="pitfalls">落とし穴</a></li></ol></nav></details></aside><article class="page-body guide"><h1>文書一覧のサムネイル</h1><p class="lead">文書の一覧やグリッドは、それぞれの最初のページの画像があると見栄えがよくなります。このレシピでは、そのサムネイルを SVG として、それぞれが画面上で占めるサイズと一緒に作ります。そのため、画像が 1 枚も読み込まれないうちに一覧をレイアウトでき、画像が届く間にレイアウトがずれることもありません。</p>
 <h2 id="code">スクリプト</h2>
-<div class="code-block"><span class="lang-tag">bash</span><pre><code>python -m pip install document-svg</code></pre></div>
-<div class="code-block"><span class="lang-tag">python</span><pre><code># thumbnails.py — first-page thumbnails and their sizes for a document list
-import json
-from pathlib import Path
+<div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">python</span> <span class="hl-o">-m</span> pip install document-svg</code></pre></div>
+<div class="code-block"><span class="lang-tag">python</span><pre><code class="language-python"><span class="hl-c"># thumbnails.py — first-page thumbnails and their sizes for a document list</span>
+<span class="hl-k">import</span> json
+<span class="hl-k">from</span> pathlib <span class="hl-k">import</span> Path
 
-from document_svg import preview, transform
+<span class="hl-k">from</span> document_svg <span class="hl-k">import</span> preview, transform
 
-THUMB_WIDTH = 160    # CSS pixels in the list
+THUMB_WIDTH = <span class="hl-n">160</span>    <span class="hl-c"># CSS pixels in the list</span>
 
 
-def thumbnail(path: Path) -&gt; dict:
-    # max_pages is a ceiling, not &quot;first N pages&quot;: a longer document is rejected,
-    # so set it to the longest document you accept and keep page 1.
-    result = preview(path, max_pages=500, max_total_svg_bytes=128 * 1024 * 1024, jobs=4)
-    first = result[&quot;pages&quot;][0]
-    svg = transform(first[&quot;svg&quot;], minify=True, precision=1, remove_metadata=True)
-    return {
-        &quot;svg&quot;: svg,
-        &quot;width&quot;: THUMB_WIDTH,
-        &quot;height&quot;: round(THUMB_WIDTH * first[&quot;height_points&quot;] / first[&quot;width_points&quot;]),
-        &quot;pages&quot;: result[&quot;page_count&quot;],
-        &quot;version&quot;: result[&quot;version&quot;],
+<span class="hl-k">def</span> <span class="hl-f">thumbnail</span>(path: Path) -&gt; dict:
+    <span class="hl-c"># max_pages is a ceiling, not &quot;first N pages&quot;: a longer document is rejected,</span>
+    <span class="hl-c"># so set it to the longest document you accept and keep page 1.</span>
+    result = <span class="hl-f">preview</span>(path, max_pages=<span class="hl-n">500</span>, max_total_svg_bytes=<span class="hl-n">128</span> * <span class="hl-n">1024</span> * <span class="hl-n">1024</span>, jobs=<span class="hl-n">4</span>)
+    first = result[<span class="hl-s">&quot;pages&quot;</span>][<span class="hl-n">0</span>]
+    svg = <span class="hl-f">transform</span>(first[<span class="hl-s">&quot;svg&quot;</span>], minify=<span class="hl-n">True</span>, precision=<span class="hl-n">1</span>, remove_metadata=<span class="hl-n">True</span>)
+    <span class="hl-k">return</span> {
+        <span class="hl-s">&quot;svg&quot;</span>: svg,
+        <span class="hl-s">&quot;width&quot;</span>: THUMB_WIDTH,
+        <span class="hl-s">&quot;height&quot;</span>: <span class="hl-f">round</span>(THUMB_WIDTH * first[<span class="hl-s">&quot;height_points&quot;</span>] / first[<span class="hl-s">&quot;width_points&quot;</span>]),
+        <span class="hl-s">&quot;pages&quot;</span>: result[<span class="hl-s">&quot;page_count&quot;</span>],
+        <span class="hl-s">&quot;version&quot;</span>: result[<span class="hl-s">&quot;version&quot;</span>],
     }
 
 
-out = Path(&quot;thumbs&quot;)
-out.mkdir(exist_ok=True)
+out = <span class="hl-f">Path</span>(<span class="hl-s">&quot;thumbs&quot;</span>)
+out.<span class="hl-f">mkdir</span>(exist_ok=<span class="hl-n">True</span>)
 index = {}
-for path in sorted(Path(&quot;documents&quot;).iterdir()):
-    thumb = thumbnail(path)
-    (out / f&quot;{path.name}.svg&quot;).write_text(thumb.pop(&quot;svg&quot;), encoding=&quot;utf-8&quot;)
+<span class="hl-k">for</span> path <span class="hl-k">in</span> <span class="hl-f">sorted</span>(<span class="hl-f">Path</span>(<span class="hl-s">&quot;documents&quot;</span>).<span class="hl-f">iterdir</span>()):
+    thumb = <span class="hl-f">thumbnail</span>(path)
+    (out / <span class="hl-s">f&quot;{path.name}.svg&quot;</span>).<span class="hl-f">write_text</span>(thumb.<span class="hl-f">pop</span>(<span class="hl-s">&quot;svg&quot;</span>), encoding=<span class="hl-s">&quot;utf-8&quot;</span>)
     index[path.name] = thumb
-(out / &quot;index.json&quot;).write_text(json.dumps(index, indent=2), encoding=&quot;utf-8&quot;)
-print(json.dumps(index, indent=2))</code></pre></div>
+(out / <span class="hl-s">&quot;index.json&quot;</span>).<span class="hl-f">write_text</span>(json.<span class="hl-f">dumps</span>(index, indent=<span class="hl-n">2</span>), encoding=<span class="hl-s">&quot;utf-8&quot;</span>)
+<span class="hl-f">print</span>(json.<span class="hl-f">dumps</span>(index, indent=<span class="hl-n">2</span>))</code></pre></div>
 <ul class="bullets"><li><code>width_points</code> と <code>height_points</code> は、最初のページのサイズをポイントで表したものです。ここで意味があるのはその比率だけです。比率を使えば、160 ピクセルの固定の幅から、縦向きのページ、横向きのシート、16:9 のスライドそれぞれに合う高さが求まります。</li><li><code>transform()</code> はサムネイルを小さくします。空白をなくし、座標を小数点以下 1 桁にし、メタデータを取り除きます。サムネイルにそれ以上は要りません。</li><li><code>version</code> を残しておくので、document-svg をアップグレードしたときにサムネイルを作り直せます。</li></ul>
 <h2 id="output">得られるもの</h2>
 <p>Word ファイル、US Letter の PDF、スライドのデッキ、横向きのブックが入ったフォルダでは、<code>thumbs/index.json</code> は次のようになります。</p>
-<div class="code-block"><span class="lang-tag">json</span><pre><code>{
-  &quot;sample.docx&quot;: {&quot;width&quot;: 160, &quot;height&quot;: 226, &quot;pages&quot;: 2, &quot;version&quot;: &quot;2.1.0&quot;},
-  &quot;sample.pdf&quot;:  {&quot;width&quot;: 160, &quot;height&quot;: 207, &quot;pages&quot;: 2, &quot;version&quot;: &quot;2.1.0&quot;},
-  &quot;sample.pptx&quot;: {&quot;width&quot;: 160, &quot;height&quot;: 90,  &quot;pages&quot;: 2, &quot;version&quot;: &quot;2.1.0&quot;},
-  &quot;sample.xlsx&quot;: {&quot;width&quot;: 160, &quot;height&quot;: 113, &quot;pages&quot;: 4, &quot;version&quot;: &quot;2.1.0&quot;}
+<div class="code-block"><span class="lang-tag">json</span><pre><code class="language-json">{
+  <span class="hl-p">&quot;sample.docx&quot;</span>: {<span class="hl-p">&quot;width&quot;</span>: <span class="hl-n">160</span>, <span class="hl-p">&quot;height&quot;</span>: <span class="hl-n">226</span>, <span class="hl-p">&quot;pages&quot;</span>: <span class="hl-n">2</span>, <span class="hl-p">&quot;version&quot;</span>: <span class="hl-s">&quot;2.1.0&quot;</span>},
+  <span class="hl-p">&quot;sample.pdf&quot;</span>:  {<span class="hl-p">&quot;width&quot;</span>: <span class="hl-n">160</span>, <span class="hl-p">&quot;height&quot;</span>: <span class="hl-n">207</span>, <span class="hl-p">&quot;pages&quot;</span>: <span class="hl-n">2</span>, <span class="hl-p">&quot;version&quot;</span>: <span class="hl-s">&quot;2.1.0&quot;</span>},
+  <span class="hl-p">&quot;sample.pptx&quot;</span>: {<span class="hl-p">&quot;width&quot;</span>: <span class="hl-n">160</span>, <span class="hl-p">&quot;height&quot;</span>: <span class="hl-n">90</span>,  <span class="hl-p">&quot;pages&quot;</span>: <span class="hl-n">2</span>, <span class="hl-p">&quot;version&quot;</span>: <span class="hl-s">&quot;2.1.0&quot;</span>},
+  <span class="hl-p">&quot;sample.xlsx&quot;</span>: {<span class="hl-p">&quot;width&quot;</span>: <span class="hl-n">160</span>, <span class="hl-p">&quot;height&quot;</span>: <span class="hl-n">113</span>, <span class="hl-p">&quot;pages&quot;</span>: <span class="hl-n">4</span>, <span class="hl-p">&quot;version&quot;</span>: <span class="hl-s">&quot;2.1.0&quot;</span>}
 }</code></pre></div>
 <p><code>transform()</code> によって、最初のページは 30.9、13.7、4.3、97.5 KB から 25.2、12.2、3.5、78.6 KB になりました。</p>
 <h2 id="layout">一覧をレイアウトする</h2>
 <p>すべての <code>&lt;img&gt;</code> に <code>width</code> と <code>height</code> を指定します。ブラウザはその場所をすぐに確保し、<code>viewBox</code> を持つ SVG はそれを埋めるように拡大縮小されます。</p>
-<div class="code-block"><span class="lang-tag">html</span><pre><code>&lt;!-- list.html, a Jinja template; thumbs is the dict from index.json --&gt;
-&lt;ul class=&quot;documents&quot;&gt;
+<div class="code-block"><span class="lang-tag">html</span><pre><code class="language-html"><span class="hl-c">&lt;!-- list.html, a Jinja template; thumbs is the dict from index.json --&gt;</span>
+<span class="hl-t">&lt;ul</span> <span class="hl-p">class</span>=<span class="hl-s">&quot;documents&quot;</span><span class="hl-t">&gt;</span>
   {% for name, thumb in thumbs.items() %}
-  &lt;li&gt;
-    &lt;img src=&quot;/thumbs/{{ name }}.svg&quot; width=&quot;{{ thumb.width }}&quot; height=&quot;{{ thumb.height }}&quot;
-         alt=&quot;&quot; loading=&quot;lazy&quot; decoding=&quot;async&quot;&gt;
-    &lt;span&gt;{{ name }} · {{ thumb.pages }} pages&lt;/span&gt;
-  &lt;/li&gt;
+  <span class="hl-t">&lt;li</span><span class="hl-t">&gt;</span>
+    <span class="hl-t">&lt;img</span> <span class="hl-p">src</span>=<span class="hl-s">&quot;/thumbs/{{ name }}.svg&quot;</span> <span class="hl-p">width</span>=<span class="hl-s">&quot;{{ thumb.width }}&quot;</span> <span class="hl-p">height</span>=<span class="hl-s">&quot;{{ thumb.height }}&quot;</span>
+         <span class="hl-p">alt</span>=<span class="hl-s">&quot;&quot;</span> <span class="hl-p">loading</span>=<span class="hl-s">&quot;lazy&quot;</span> <span class="hl-p">decoding</span>=<span class="hl-s">&quot;async&quot;</span><span class="hl-t">&gt;</span>
+    <span class="hl-t">&lt;span</span><span class="hl-t">&gt;</span>{{ name }} · {{ thumb.pages }} pages<span class="hl-t">&lt;/span</span><span class="hl-t">&gt;</span>
+  <span class="hl-t">&lt;/li</span><span class="hl-t">&gt;</span>
   {% endfor %}
-&lt;/ul&gt;</code></pre></div>
+<span class="hl-t">&lt;/ul</span><span class="hl-t">&gt;</span></code></pre></div>
 <p>同じ大きさのセルが並ぶグリッドでは、代わりに画像を固定サイズの箱に入れ、その中に収まるようにします。</p>
-<div class="code-block"><span class="lang-tag">css</span><pre><code>.documents img { width: 160px; height: 226px; object-fit: contain; background: #f4f4f5; }</code></pre></div>
+<div class="code-block"><span class="lang-tag">css</span><pre><code class="language-css">.documents img { width: 160px; height: 226px; object-fit: contain; background: #f4f4f5; }</code></pre></div>
 <p>React などのフレームワークでも、同じ数値を渡します。<code>&lt;img src={url} width={thumb.width} height={thumb.height} alt=&quot;&quot; loading=&quot;lazy&quot; /&gt;</code> のようにします。SVG のテキストが URL ではなく API から届く場合は、<a href="guide-web.html#server">Web ページにページを表示する</a>のように Blob URL を通して表示してください。</p>
 <h2 id="pitfalls">落とし穴</h2>
-<ul class="bullets"><li><b><code>max_pages=1</code> は「最初のページだけ」という意味ではありません。</b> これは安全のための上限で、それより多くのページを持つ文書は <code>safety limit exceeded: PDF contains 2 pages; maximum is 1</code> で失敗します。受け付ける最も長い文書に合わせて設定し、<code>pages[0]</code> を使ってください。</li><li><b>文書全体が変換されます。</b> 1 ページ目だけを変換するオプションはないので、300 ページの PDF のサムネイルには、まるごと 1 回分の変換がかかります。サムネイルは文書が届いたときに一度だけ作り、保存しておいてください。すでに<a href="recipe-queue.html">ジョブキュー</a>で文書を変換している場合は、もう一度変換する代わりに、その <code>page-0001.svg</code> と、その <code>conversion.json</code> にあるページのサイズを使ってください。</li><li><b>ポイントはピクセルではありません。</b> 1 ポイントは 1/72 インチ、CSS の 1 ピクセルは 1/96 インチなので、幅 612 ポイントのページは、原寸で幅 816 ピクセルになります。数値そのものではなく、上のように比率を使ってください。</li><li><b>細かいページは細かいままです。</b> サムネイルの SVG にもページのすべての線が残るので、密な表計算のページは数十 KB のままです。決まったサイズの小さなファイルが必要なら、<code>reverse(svg_path, &quot;thumb.png&quot;)</code> で PNG を描画してください。ページは 96 ピクセル/インチの原寸で描画されるので（横向きの A4 のページなら 1123 × 794）、そのあと画像ライブラリで PNG を縮小してください。</li><li><b><code>loading=&quot;lazy&quot;</code> を使ってください。</b> そうすると、100 件の文書の一覧でも、画面に見えているサムネイルだけを取得します。</li></ul><nav class="guide-pager" aria-label="前へ / 次へ"><a class="pager-prev plain" href="recipe-static-site.html"><span>前へ</span><b>静的サイトのダイアグラム</b></a><a class="pager-next plain" href="concepts.html"><span>次へ</span><b>document-svg の仕組み</b></a></nav><p class="guide-edit"><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/guide/ja/recipe-thumbnails.md" rel="noopener">このページを GitHub で直す</a></p></article></main>
+<ul class="bullets"><li><b><code>max_pages=1</code> は「最初のページだけ」という意味ではありません。</b> これは安全のための上限で、それより多くのページを持つ文書は <code>safety limit exceeded: PDF contains 2 pages; maximum is 1</code> で失敗します。受け付ける最も長い文書に合わせて設定し、<code>pages[0]</code> を使ってください。</li><li><b>文書全体が変換されます。</b> 1 ページ目だけを変換するオプションはないので、300 ページの PDF のサムネイルには、まるごと 1 回分の変換がかかります。サムネイルは文書が届いたときに一度だけ作り、保存しておいてください。すでに<a href="recipe-queue.html">ジョブキュー</a>で文書を変換している場合は、もう一度変換する代わりに、その <code>page-0001.svg</code> と、その <code>conversion.json</code> にあるページのサイズを使ってください。</li><li><b>ポイントはピクセルではありません。</b> 1 ポイントは 1/72 インチ、CSS の 1 ピクセルは 1/96 インチなので、幅 612 ポイントのページは、原寸で幅 816 ピクセルになります。数値そのものではなく、上のように比率を使ってください。</li><li><b>細かいページは細かいままです。</b> サムネイルの SVG にもページのすべての線が残るので、密な表計算のページは数十 KB のままです。決まったサイズの小さなファイルが必要なら、<code>reverse(svg_path, &quot;thumb.png&quot;)</code> で PNG を描画してください。ページは 96 ピクセル/インチの原寸で描画されるので（横向きの A4 のページなら 1123 × 794）、そのあと画像ライブラリで PNG を縮小してください。</li><li><b><code>loading=&quot;lazy&quot;</code> を使ってください。</b> そうすると、100 件の文書の一覧でも、画面に見えているサムネイルだけを取得します。</li></ul><nav class="guide-pager" aria-label="前へ / 次へ"><a class="pager-prev plain" href="recipe-static-site.html" rel="prev"><span>← 前へ</span><b>静的サイトのダイアグラム</b></a><a class="pager-next plain" href="concepts.html" rel="next"><span>次へ →</span><b>document-svg の仕組み</b></a></nav><p class="guide-edit"><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/guide/ja/recipe-thumbnails.md" rel="noopener">このページを GitHub で直す</a></p></article></main>
 <footer id="site-footer" class="wrap">
 <div class="footer-links"><a href="https://github.com/ryusui-hiro/document-svg" rel="noopener">リポジトリ</a><a href="https://github.com/ryusui-hiro/document-svg/releases" rel="noopener">リリース</a><a href="https://github.com/ryusui-hiro/document-svg/tree/main/docs" rel="noopener">ドキュメント</a><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/SUPPORT.md" rel="noopener">対応機能と制限</a><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/ARCHITECTURE.md" rel="noopener">内部構成</a></div>
 <p>無料のオープンソースです（MIT または Apache-2.0）。手元のマシンで動き、アップロードも通信も、利用状況の送信もしません。</p>

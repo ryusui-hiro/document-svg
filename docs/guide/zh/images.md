@@ -1,23 +1,38 @@
 # 图像转 SVG
 
-docsvg 把 PNG、JPEG、BMP、GIF、WebP 和 TIFF 图像重新绘制为 SVG 路径。它把图像分成几个灰度级，并用平滑曲线描摹每一级的轮廓。结果在任意缩放下都保持清晰，可以重新着色、作为形状编辑，而且对于线稿通常比原图更小。颜色不会保留。
+docsvg 把 PNG、JPEG、BMP、GIF、WebP 和 TIFF 图像重新绘制为 SVG 路径，在任意缩放下都保持清晰。
+
+它把图像分成几个灰度级，并用平滑曲线描摹每一级的轮廓。结果可以重新着色、作为形状编辑，而且对于线稿通常比原图更小。颜色不会保留。
 
 ![一张由 Codex 生成的插图，描摹为 8 个灰度级](https://ryusui-hiro.github.io/document-svg/assets/samples/raster-tones/page-0001.svg)
 
+## 开始之前 {#before}
+
+- 已安装 docsvg 或其中一个包。参见[安装](installation.md)。
+- 一个图像文件。标志、扫描件和线稿的描摹效果最好。
+
 ## 描摹图像 {#trace}
+
+<!-- tabs -->
+### 命令行
 
 ```bash
 docsvg sketch.png --output out/sketch
 ```
+
+### Python
 
 ```python
 from document_svg import convert
 convert("sketch.png", "out/sketch", raster_tones=4)
 ```
 
+### Node.js
+
 ```javascript
 await convert('sketch.png', 'out/sketch', { rasterTones: 4 })
 ```
+<!-- /tabs -->
 
 黑白图像（只有两种颜色）会逐像素描摹为精确的矩形。其他所有图像都经过下面介绍的色调描摹器处理。
 
@@ -77,3 +92,24 @@ Rust 函数 `vectorize::vectorize_tones_with_options` 无需文件即可描摹�
 - 轮廓是平滑曲线，而不是像素台阶，因此放大后边缘依然整洁。在 standard 精度下，非常细的噪点和半色调网点可能被合并或去掉。
 - 彩色照片输出为灰度。对于必须完全一致的彩色图片，请保留原图；SVG 可以用 `<image>` 嵌入它。
 - 转换报告把图层和路径计为节点。超出矢量预算的描摹会退回到更少的级数，并在警告中说明。
+
+## 注意事项 {#pitfalls}
+
+> [!WARNING]
+> **颜色不会保留。** 彩色照片输出为灰度。当颜色很重要时，请保留原图；SVG 可以用 `<image>` 嵌入它。
+
+> [!WARNING]
+> **级数越多，文件越大。** 每一级是一个叠放的图层。首先减少级数或使用 `--svgz`，如[让文件更小](#size)所述。
+
+> [!WARNING]
+> **细节可能被合并或去掉。** 在 standard 精度下，非常细的噪点和半色调网点可能消失。要保留它们，请使用 `--raster-fidelity high`。
+
+> [!WARNING]
+> **描摹可能退回到更少的级数。** 超出矢量预算的描摹会使用更少的级数，并在警告中说明。
+
+## 相关页面 {#related}
+
+- [命令行](cli.md#transform): 为描摹得到的 SVG 重新着色、缩小和压缩。
+- [Rust](rust.md#vectorize): 描摹已在内存中的灰度像素。
+- [阅读转换报告](reports.md): 退回和其他警告出现在哪里。
+- [示例](https://ryusui-hiro.github.io/document-svg/samples.html): 描摹图像与其他所有格式并列展示。

@@ -1,8 +1,25 @@
 # Diagrams
 
-Diagrams are text or XML underneath, so they convert well: shapes keep their geometry, labels stay text, and several formats can go back to an editable diagram. This guide covers draw.io, BPMN and the text-based diagram languages.
+Diagram files convert well: shapes keep their geometry, labels stay text, and several formats can go back to an editable diagram.
+
+Diagrams are text or XML underneath. This guide covers draw.io, BPMN and the text-based diagram languages.
 
 ![The sample draw.io flowchart converted to SVG](https://ryusui-hiro.github.io/document-svg/assets/samples/drawio/page-0001.svg)
+
+## Before you begin {#before}
+
+- docsvg or one of the packages installed. See [Installation](installation.md).
+- For draw.io shapes from a library, the library's stencil XML, from a library you are licensed to use.
+- For the examples, a checkout of the repository, which holds the files in `samples/source/`.
+
+## Quick example {#quick}
+
+```bash
+docsvg samples/source/sample.drawio --output out/flow
+docsvg samples/source/sample.bpmn --output out/process
+```
+
+Each page of the diagram becomes `page-NNNN.svg` in the output folder, with `conversion.json` beside it.
 
 ## Supported diagram formats {#formats}
 
@@ -90,3 +107,27 @@ Some ways diagrams and docsvg fit together:
 - **Keep the source, publish the SVG.** Convert `.drawio` or `.bpmn` files in CI and commit or deploy the SVGs; the [CI guide](ci.md#sync) has a workflow that keeps them in step.
 - **Make them small.** `docsvg transform page-0001.svg --output diagram.svg --minify --precision 1 --remove-metadata` takes the BPMN sample from 12 KB to 9 KB. Converting with `--no-metadata` first saves a little more.
 - **Make them themeable.** `--monochrome currentColor` and `--responsive` give an icon-like SVG that follows the page's text colour and width.
+
+## Pitfalls {#pitfalls}
+
+> [!WARNING]
+> **Library shapes need their library.** Without `--stencils`, a draw.io shape from a library is drawn as a labelled placeholder rectangle. See [Shape libraries](#stencils).
+
+> [!WARNING]
+> **BPMN needs diagram coordinates.** A BPMN file without a BPMN DI section is rejected, because there is no layout to draw.
+
+> [!WARNING]
+> **Some Mermaid diagrams are not drawn as such.** Only flowcharts and sequence diagrams are. Other types, such as `pie`, get no warning, so check those results by eye.
+
+> [!WARNING]
+> **Text diagrams use docsvg's own layout.** Graphviz, Mermaid and PlantUML show the same nodes and edges as the official tools, not necessarily in the same places.
+
+> [!WARNING]
+> **Only an SVG with its source becomes editable again.** `reverse … .drawio` restores shapes only from an SVG made with `--embed-drawio-source`; any other SVG becomes a picture.
+
+## Related pages {#related}
+
+- [CI and GitHub Actions](ci.md#sync): Redraw diagrams in CI and fail when one is out of date.
+- [SVG for AI prompts](ai.md#few-shot): Converted BPMN diagrams as few-shot examples.
+- [Command line](cli.md#reverse): Write SVG back into draw.io, Graphviz and other formats.
+- [Supported formats](https://ryusui-hiro.github.io/document-svg/formats.html): Every diagram format and its rating.

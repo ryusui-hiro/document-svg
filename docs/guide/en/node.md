@@ -1,9 +1,27 @@
 # Node.js
 
-The `document-svg` npm package converts files from Node.js, Electron and server-side TypeScript. Conversion runs on a libuv worker thread, so your event loop keeps serving requests while a document is converted. This guide shows the API, then complete examples for an Express upload preview, an Electron app and a build script.
+The `document-svg` npm package converts files from Node.js, Electron and server-side TypeScript without blocking the event loop.
+
+Conversion runs on a libuv worker thread, so your event loop keeps serving requests while a document is converted. This guide shows the API, then complete examples for an Express upload preview, an Electron app and a build script.
+
+## Before you begin {#before}
+
+- Node.js 18 or newer on Windows, macOS or Linux (x64 or Arm64).
+- The package installed with optional dependencies enabled, so npm also installs the native package for your system. See [Installation](installation.md#node).
 
 ```bash
 npm install document-svg
+```
+
+## Quick example {#quick}
+
+```javascript
+const { preview } = require('document-svg')
+
+preview('report.pdf').then((result) => {
+  console.log(result.pageCount, 'pages')
+  const svgText = result.pages[0].svg   // the first page, as SVG text
+})
 ```
 
 ## The API {#api}
@@ -170,7 +188,8 @@ const { contextBridge, ipcRenderer } = require('electron')
 contextBridge.exposeInMainWorld('docs', { open: () => ipcRenderer.invoke('open-document') })
 ```
 
-In the renderer, show each SVG with `createSvgPreviewUrl()` as in the Express example. Keep `contextIsolation` on and `nodeIntegration` off; the renderer never needs the native module.
+> [!WARNING]
+> In the renderer, show each SVG with `createSvgPreviewUrl()` as in the Express example. Keep `contextIsolation` on and `nodeIntegration` off; the renderer never needs the native module.
 
 ## Example: a build script {#build}
 
@@ -222,3 +241,27 @@ try {
 - Prebuilt native modules ship for macOS (x64, Arm64), Windows (x64, Arm64) and Linux (x64, Arm64, glibc and musl), so Alpine images work.
 - Mark `document-svg` as external in server bundles (`external: ['document-svg']` in esbuild, `serverExternalPackages` in Next.js), so the bundler leaves the native module alone.
 - `document-svg/preview-ui` is plain JavaScript and can be bundled for the browser.
+
+## Pitfalls {#pitfalls}
+
+> [!WARNING]
+> **Keep optional dependencies.** Installing with `--no-optional` or `--omit=optional`, or copying `node_modules` from another system, leaves the native package out: `Cannot find module 'document-svg-…'`.
+
+> [!WARNING]
+> **Convert in the main process.** In Electron, call document-svg from the main process or a utility process, never from a renderer, and unpack the native package from `asar`. See [Electron](#electron).
+
+> [!WARNING]
+> **Keep the package out of server bundles.** Mark `document-svg` as external so the bundler leaves the native module alone. See [Platforms and bundlers](#platforms).
+
+> [!WARNING]
+> **Never insert SVG text into your HTML.** Show each page through an `<img>` with `createSvgPreviewUrl()`. See [Showing pages in a web page](web.md#safety).
+
+> [!WARNING]
+> **The output folder must be new or empty.** `convert()` rejects with `invalid input` before it writes anything into a folder that has files in it.
+
+## Related pages {#related}
+
+- [Reference: Node.js](https://ryusui-hiro.github.io/document-svg/reference.html#node): Every function, option and type.
+- [Showing pages in a web page](web.md): Blob URLs, React and the browser viewer.
+- [Reading conversion reports](reports.md): What `pageCount`, `needsReview` and the warnings mean.
+- [Python](python.md): The same API for Python.

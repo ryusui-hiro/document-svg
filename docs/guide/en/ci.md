@@ -1,6 +1,14 @@
 # CI and GitHub Actions
 
-Documents in a repository are hard to review: a pull request that changes `pricing.pptx` shows only "binary file changed". document-svg turns such changes into pages a reviewer can look at, and gives any CI job a `docsvg` command it can trust. This guide covers both.
+document-svg turns the documents a pull request changes into pages a reviewer can look at, and gives any CI job a `docsvg` command it can trust.
+
+Documents in a repository are hard to review: a pull request that changes `pricing.pptx` shows only "binary file changed". This guide covers both.
+
+## Before you begin {#before}
+
+- A GitHub repository with Actions enabled, or any CI system that runs a shell.
+- For pull request comments, a workflow with `pull-requests: write` permission.
+
 
 ## Install docsvg in a workflow {#setup}
 
@@ -30,6 +38,7 @@ jobs:
 
 The action's outputs are `docsvg-path` and `version`.
 
+> [!TIP]
 > For a workflow you depend on, pin the action to a commit instead of `@main`, as with any third-party action.
 
 ## Preview the documents a pull request changes {#preview}
@@ -112,3 +121,24 @@ jobs:
 ## Other CI systems {#other}
 
 Anywhere a shell runs, download the release for the runner, check `SHA256SUMS` and unpack it, as in [Installation](installation.md#cli-release). In a Python or Node.js pipeline, `pip install document-svg` or `npm install document-svg` is enough: both include the converter and need no network at run time.
+
+## Pitfalls {#pitfalls}
+
+> [!WARNING]
+> **`latest` changes under you.** Pin `version` to a release such as `2.1.0` when output must not change unnoticed, and pin the action to a commit.
+
+> [!WARNING]
+> **Committed SVGs need `--no-metadata`.** Without it, the source path and converter version are stored in each SVG, so a diagram changes when only the version did. See [Keep diagrams in sync](#sync).
+
+> [!WARNING]
+> **Comments need permission.** The `document-preview` workflow posts its report only with `pull-requests: write`.
+
+> [!WARNING]
+> **Large pull requests are capped.** `max-documents` (default 20) limits how many changed documents one run converts.
+
+## Related pages {#related}
+
+- [Installation](installation.md#cli-release): Download and check a release on any CI system.
+- [Reading conversion reports](reports.md#acting): Decide in a script which pages need a person.
+- [Diagrams](diagrams.md#docs): Keep diagram sources and publish the SVGs.
+- [Command line](cli.md): Every command a job can run.

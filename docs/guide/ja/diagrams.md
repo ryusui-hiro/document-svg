@@ -1,8 +1,25 @@
 # ダイアグラム
 
-図の中身はテキストか XML なので、変換に向いています。図形は形を保ち、ラベルはテキストのまま残り、いくつかのフォーマットは編集できる図に戻せます。このガイドでは、draw.io、BPMN、テキストで書く図の言語を扱います。
+図のファイルは変換に向いています。図形は形を保ち、ラベルはテキストのまま残り、いくつかのフォーマットは編集できる図に戻せます。
+
+図の中身はテキストか XML です。このガイドでは、draw.io、BPMN、テキストで書く図の言語を扱います。
 
 ![サンプルの draw.io フローチャートを SVG に変換したもの](https://ryusui-hiro.github.io/document-svg/assets/samples/drawio/page-0001.svg)
+
+## 始める前に {#before}
+
+- docsvg か、いずれかのパッケージがインストールされていること。[インストール](installation.md)を見てください。
+- ライブラリの draw.io の図形を描画するには、使用許諾を得ているライブラリのステンシル XML。
+- 例を試すには、`samples/source/` のファイルがあるリポジトリのチェックアウト。
+
+## 簡単な例 {#quick}
+
+```bash
+docsvg samples/source/sample.drawio --output out/flow
+docsvg samples/source/sample.bpmn --output out/process
+```
+
+図の各ページは出力フォルダの `page-NNNN.svg` になり、その横に `conversion.json` が置かれます。
 
 ## 対応する図のフォーマット {#formats}
 
@@ -90,3 +107,27 @@ docsvg samples/source/sample.puml --output out/sequence
 - **ソースを残し、SVG を公開する。** `.drawio` や `.bpmn` のファイルを CI で変換し、SVG をコミットするかデプロイします。両者を合わせておくワークフローは [CI と GitHub Actions](ci.md#sync) にあります。
 - **小さくする。** `docsvg transform page-0001.svg --output diagram.svg --minify --precision 1 --remove-metadata` で、BPMN のサンプルは 12 KB から 9 KB になります。先に `--no-metadata` を付けて変換すると、もう少し小さくなります。
 - **テーマに合わせて色を変えられるようにする。** `--monochrome currentColor` と `--responsive` を付けると、アイコンのように、ページの文字色と幅に合わせて変わる SVG になります。
+
+## つまずきやすい点 {#pitfalls}
+
+> [!WARNING]
+> **ライブラリの図形にはそのライブラリが必要。** `--stencils` を付けないと、ライブラリの draw.io の図形はラベル付きの四角形のプレースホルダーとして描画されます。[図形ライブラリ](#stencils)を見てください。
+
+> [!WARNING]
+> **BPMN には図の座標が必要。** BPMN DI の部分がない BPMN ファイルは、描画するレイアウトがないので拒否します。
+
+> [!WARNING]
+> **Mermaid の図には、その種類の図として描画されないものがある。** 描画できるのはフローチャートとシーケンス図だけです。`pie` などほかの種類では警告が出ないので、結果を目で確認してください。
+
+> [!WARNING]
+> **テキストで書く図は docsvg 独自のレイアウトになる。** Graphviz、Mermaid、PlantUML は公式のツールと同じノードとエッジを表示しますが、同じ位置になるとは限りません。
+
+> [!WARNING]
+> **編集できる図に戻るのは、ソースを持つ SVG だけ。** `reverse … .drawio` が図形を復元するのは、`--embed-drawio-source` を付けて作った SVG だけです。それ以外の SVG は画像になります。
+
+## 関連ページ {#related}
+
+- [CI と GitHub Actions](ci.md#sync): CI で図を描き直し、古い図があれば失敗させます。
+- [AI プロンプト向けの SVG](ai.md#few-shot): 変換した BPMN の図を few-shot の例として使います。
+- [コマンドライン](cli.md#reverse): SVG を draw.io、Graphviz などのフォーマットに書き戻します。
+- [対応フォーマット](https://ryusui-hiro.github.io/document-svg/formats.html): すべての図のフォーマットとその評価。

@@ -2,7 +2,8 @@
 
 document-svg turns documents, diagrams, drawings and images into SVG, one file per page, on your own machine. You can call it from a terminal, from Python, from Node.js, from Rust, inside a browser, from a CI job or from an AI assistant. This documentation shows how to install it for each of those, how to do common jobs with it, and how it works, so that you can tell what to expect from a conversion.
 
-New here? [Features at a glance](capabilities.md) shows in one page what goes in and what comes out. Then read [Installation](installation.md) and the [Quickstart](quickstart.md); both take about five minutes.
+> [!TIP]
+> New here? [Features at a glance](capabilities.md) shows in one page what goes in and what comes out. Then read [Installation](installation.md) and the [Quickstart](quickstart.md); both take about five minutes.
 
 :::cards
 - [Features at a glance](capabilities.md): Every kind of file it reads, what comes out, the way back to Office and CAD, and what it does not do.

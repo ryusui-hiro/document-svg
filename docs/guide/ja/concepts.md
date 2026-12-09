@@ -2,6 +2,19 @@
 
 このページでは、変換中に何が起きるかを説明します。これを知っておくと、何が正確に保たれ、何が近似され、何がまったく試みられないかを事前に予測できます。
 
+## 始める前に {#before}
+
+- このページを読むだけなら、インストールは不要です。手を動かしながら読むには、docsvg と、`samples/source/` があるリポジトリのチェックアウトが必要です。
+
+## 1 つのファイルで確かめる {#quick}
+
+```bash
+docsvg samples/source/sample.docx --output out/sow
+jq '{source_format, page_count, pages: [.pages[] | {number, warnings}]}' out/sow/conversion.json
+```
+
+レポートには、判別されたフォーマット、ページ数、ページごとに何が近似されたかが書かれています。以下の節では、それぞれがどこから来るのかを説明します。
+
 ## ファイルからページへ {#pipeline}
 
 どの変換も、同じ 4 つのステップを通ります。
@@ -58,3 +71,24 @@
 - **出力はクリーン。** SVG にスクリプト、イベントハンドラー、外部参照は含まれません。それでも、他人から届いた SVG は、[Web ページにページを表示する](web.md#safety)で説明しているとおり `<img>` を通して表示してください。
 
 document-svg が保証できないことと、脆弱性の報告方法: [安全性と上限](https://ryusui-hiro.github.io/document-svg/safety.html)
+
+## つまずきやすい点 {#pitfalls}
+
+> [!WARNING]
+> **警告のリストが空でも保証にはならない。** docsvg が把握している近似がないという意味です。フォントや描画エンジンは、元のアプリケーションと違うままです。
+
+> [!WARNING]
+> **評価はファイルではなくフォーマットについてのもの。** A と評価されたフォーマットのファイルでも、近似される機能を使っていることがあります。その場合は警告として表れます。
+
+> [!WARNING]
+> **`reverse` は構造を再構築しない。** draw.io と、CAD、CAM、3D のフォーマットを除き、ページはベクター画像になります。[reverse で書き戻す](#reverse)を見てください。
+
+> [!WARNING]
+> **クリーンな出力でも `<img>` で表示する。** 他人から届いた SVG は、[Web ページにページを表示する](web.md#safety)で説明しているとおり `<img>` を通して表示してください。
+
+## 関連ページ {#related}
+
+- [変換レポートの読み方](reports.md): レポートのすべてのフィールドと、それに応じた処理の方法。
+- [対応フォーマット](https://ryusui-hiro.github.io/document-svg/formats.html): すべてのフォーマットの評価。
+- [安全性と上限](https://ryusui-hiro.github.io/document-svg/safety.html): document-svg が保証できないこと。
+- [document-svg の内部](internals.md): 同じ処理の流れを、コードで説明します。

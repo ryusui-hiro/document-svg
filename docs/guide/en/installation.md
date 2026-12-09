@@ -1,8 +1,10 @@
 # Installation
 
-Install document-svg for the place you will call it from. You need only one of the packages below; each contains the whole converter. No package needs Rust to be installed, except building from source and the Rust crate itself.
+Install document-svg for the place you will call it from; each package contains the whole converter.
 
-## Before you begin {#requirements}
+You need only one of the packages below. No package needs Rust to be installed, except building from source and the Rust crate itself.
+
+## Before you begin {#before}
 
 | Package | Needs | Tested on |
 |---|---|---|
@@ -12,6 +14,38 @@ Install document-svg for the place you will call it from. You need only one of t
 | Rust crate | Rust 1.89 or newer (stable) | Any platform Rust supports |
 
 Nothing else is required: there are no system libraries, fonts, Office installations or browsers to install, and document-svg never downloads anything at run time.
+
+## Quick install {#quick}
+
+Pick the place you will call it from. The sections below explain each one, how to check it and what to do when it fails.
+
+<!-- tabs -->
+### Python
+
+```bash
+python -m pip install document-svg
+```
+
+### Node.js
+
+```bash
+npm install document-svg
+```
+
+### Rust
+
+```bash
+cargo add document-svg
+```
+
+### Command line
+
+```bash
+cargo install document-svg --locked
+```
+
+Without Rust, download a ready-made file instead, as in [Download a ready-made file](#cli-release).
+<!-- /tabs -->
 
 ## Where the packages are published {#packages}
 
@@ -122,7 +156,8 @@ node -e "const d = require('document-svg'); console.log(Object.keys(d))"
 
 ### Electron {#electron}
 
-Call document-svg from Electron's main process (or a utility process), never from a renderer. The native module is built for Node's ABI-stable N-API, so it needs no `electron-rebuild`. If you package with `asar`, unpack the native package: for example, in electron-builder set `asarUnpack: ["**/node_modules/document-svg-*/**"]`.
+> [!WARNING]
+> Call document-svg from Electron's main process (or a utility process), never from a renderer. The native module is built for Node's ABI-stable N-API, so it needs no `electron-rebuild`. If you package with `asar`, unpack the native package: for example, in electron-builder set `asarUnpack: ["**/node_modules/document-svg-*/**"]`.
 
 ## Rust {#rust}
 
@@ -215,3 +250,27 @@ Read the [changelog](https://github.com/ryusui-hiro/document-svg/blob/main/CHANG
 | `No module named 'document_svg'` | The package is installed in another environment. Activate the right one, or run `python -m pip install document-svg` with the same `python` you use to run your code. |
 | pip tries to build from source and fails | Your Python or platform has no ready-made wheel (for example Python 3.9, or an old Linux with glibc older than 2.28). Use Python 3.10 or newer on a supported system. |
 | `Cannot find module 'document-svg-…'` in Node.js | The native package for your system was not installed, often because optional dependencies were left out or `node_modules` was copied from another system. Delete `node_modules` and run `npm install` on the target system. |
+
+## Pitfalls {#pitfalls}
+
+> [!WARNING]
+> **Keep npm's optional dependencies.** The native package for your system is one of them. Without it Node.js fails with `Cannot find module 'document-svg-…'`.
+
+> [!WARNING]
+> **The Python package and module names differ.** Install `document-svg`, import `document_svg`.
+
+> [!WARNING]
+> **`cargo add` does not install the command.** Only `cargo install document-svg --locked` builds `docsvg`.
+
+> [!WARNING]
+> **Check a download before you run it.** Compare it with `SHA256SUMS`, and only then remove the macOS quarantine flag.
+
+> [!WARNING]
+> **`main` is not a release.** It passes every test but can change between releases. Use a release for anything you depend on.
+
+## Related pages {#related}
+
+- [Quickstart](quickstart.md): Convert your first file in five minutes.
+- [Command line](cli.md): The everyday commands and options.
+- [Frequently asked questions](faq.md#version): How to tell which version you have.
+- [Reference](https://ryusui-hiro.github.io/document-svg/reference.html): Every function, option and default.

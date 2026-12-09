@@ -1,6 +1,15 @@
 # Web ページにページを表示する
 
-document-svg が書き出すページは普通の SVG 画像なので、どのブラウザでも表示できます。このガイドでは、ページを画面に表示する 3 つの方法と、他人から届いた文書を安全に表示する方法を説明します。
+document-svg が書き出すページは普通の SVG 画像なので、どのブラウザでも表示できます。
+
+このガイドでは、ページを画面に表示する 3 つの方法と、他人から届いた文書を安全に表示する方法を説明します。
+
+## 始める前に {#before}
+
+- 表示するページ、または変換に使うパッケージ（[コマンド](cli.md)、[Python](python.md)、[Node.js](node.md)）。
+- ブラウザ向けのビルドを使う場合だけ: [ブラウザ内で WebAssembly を使う](#wasm)のとおり、`wasm32-unknown-unknown` ターゲットと `wasm-bindgen-cli` を入れた Rust。
+
+ファイルを変換する場所を選びます。
 
 | ファイルを変換する場所 | フォーマット | 使う場面 |
 |---|---|---|
@@ -89,3 +98,24 @@ SVG にはスクリプトやリンクを含められます。document-svg がそ
 4. 警告を表示します。`needsReview` が true のときは、プレビューが正確ではないことを読み手に伝えてください。
 
 脅威モデルの詳細: [安全性と上限](https://ryusui-hiro.github.io/document-svg/safety.html)
+
+## つまずきやすい点 {#pitfalls}
+
+> [!WARNING]
+> **SVG のテキストをページに入れない。** `innerHTML`、`dangerouslySetInnerHTML`、`v-html` は、差し替えられたページに含まれるものを何でも実行してしまいます。[安全対策](#safety)のとおり `<img>` を使ってください。
+
+> [!WARNING]
+> **ブラウザ向けのビルドは `file://` では動かない。** ブラウザがそこではモジュールワーカーと WebAssembly をブロックします。ファイルは HTTP で配信してください。
+
+> [!WARNING]
+> **Content-Security-Policy で WebAssembly を許可する必要がある。** スクリプトに `'wasm-unsafe-eval'`、ワーカーに `'self'` を許可してください。そうしないとビューアが起動できません。
+
+> [!WARNING]
+> **ブラウザでの上限は低い。** 1 ファイルあたり 64 MiB（最大 256 MiB）、1,000 ページです。それより大きなファイルはサーバーで変換してください。
+
+## 関連ページ {#related}
+
+- [Node.js](node.md#express): Express でのアップロードプレビュー。
+- [Python](python.md#fastapi): FastAPI でのアップロードのプレビュー API。
+- [安全性と上限](https://ryusui-hiro.github.io/document-svg/safety.html): 脅威モデルと、document-svg が保証できないこと。
+- [ビューアのデモ](https://ryusui-hiro.github.io/document-svg/viewer/): このサイトで動いているブラウザ向けのビルド。

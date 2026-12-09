@@ -1,12 +1,20 @@
 # Rust
 
-`document-svg` crate 就是转换器本身；命令、Python 包和 npm 包都是它之上的一层薄封装。当你需要在 Rust 程序内部进行转换、而不启动子进程时，请使用这个 crate。
+`document-svg` crate 就是转换器本身，用于在 Rust 程序内部进行转换，而不启动子进程。
+
+命令、Python 包和 npm 包都是它之上的一层薄封装。完整的 API 文档位于 [docs.rs](https://docs.rs/document-svg)。
+
+## 开始之前 {#before}
+
+- Rust 1.89 或更高版本（stable）。
+- 在 `Cargo.toml` 中加入该 crate：
 
 ```bash
 cargo add document-svg
 ```
 
-公开 API 包括 crate 根（下面的函数、它们的选项和报告类型，以及 `Error`），以及 `ir`、`svg`、`svgz` 和 `vectorize` 模块。其他模块包含各格式的读取器，可能在不同版本之间变化。完整的 API 文档位于 [docs.rs](https://docs.rs/document-svg)。
+> [!IMPORTANT]
+> 公开 API 包括 crate 根（下面的函数、它们的选项和报告类型，以及 `Error`），以及 `ir`、`svg`、`svgz` 和 `vectorize` 模块。其他模块包含各格式的读取器，可能在不同版本之间变化。
 
 ## 把文件转换到文件夹 {#convert-path}
 
@@ -78,7 +86,8 @@ fn pages_of(name: &str, bytes: &[u8]) -> document_svg::Result<Vec<String>> {
 | `svgz` | `false` | 仅限 `convert_path`：gzip 压缩的页面。 |
 | `stencil_paths` | 空 | draw.io 形状库。 |
 
-请始终以 `..` 从 `ConvertOptions::default()` 开始，这样以后版本中新增的字段会保持其默认值。
+> [!TIP]
+> 请始终以 `..` 从 `ConvertOptions::default()` 开始，这样以后版本中新增的字段会保持其默认值。
 
 ## 把 SVG 写回其他格式 {#reverse}
 
@@ -157,3 +166,24 @@ match convert_path(input, output, &options) {
 ## 为 WebAssembly 构建 {#wasm}
 
 `convert_bytes` 可以编译到 `wasm32-unknown-unknown`；仓库中位于 `bindings/wasm` 的浏览器查看器就是这样构建的。在该环境下，PDF 页面并行（`jobs`）不起作用。
+
+## 注意事项 {#pitfalls}
+
+> [!WARNING]
+> **只使用公开 API。** 除 crate 根、`ir`、`svg`、`svgz` 和 `vectorize` 之外的模块，可能在任何版本中变化。
+
+> [!WARNING]
+> **`cargo add` 不会安装命令。** `docsvg` 程序由 `cargo install document-svg --locked` 构建；添加 crate 只会添加库。
+
+> [!WARNING]
+> **输出文件夹必须是新的或空的。** 对于已有文件的文件夹，`convert_path` 会在写入任何内容之前返回 `Error::InvalidInput`。
+
+> [!WARNING]
+> **`jobs` 在 WebAssembly 中不起作用。** PDF 页面并行在 `wasm32-unknown-unknown` 上没有效果。参见[为 WebAssembly 构建](#wasm)。
+
+## 相关页面 {#related}
+
+- [docs.rs](https://docs.rs/document-svg): 完整的 API 文档。
+- [参考：Rust](https://ryusui-hiro.github.io/document-svg/reference.html#rust): 在一页中列出函数、选项和错误。
+- [图像转 SVG](images.md): 描摹器的阈值、分块和准确度测量。
+- [document-svg 内部结构](internals.md): 页面模型，以及如何编写读取器。

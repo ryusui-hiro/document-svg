@@ -1,11 +1,19 @@
 # Quickstart
 
-This page converts one file, looks at what came out, and shows the pages in a web page. It assumes you have [installed](installation.md) one of the packages. Any PDF, Word, Excel or PowerPoint file works; the examples use a slide deck called `slides.pptx`.
+Convert one file, look at what came out, and show the pages in a web page, in about five minutes.
+
+Any PDF, Word, Excel or PowerPoint file works; the examples use a slide deck called `slides.pptx`.
+
+## Before you begin {#before}
+
+- One of the packages [installed](installation.md): the command, Python, Node.js or Rust.
+- A document to try, such as `slides.pptx`.
 
 ## Convert a file {#convert}
 
 Pick the tab you installed. Each example does the same thing: convert `slides.pptx` and write the pages to the folder `out/slides`.
 
+<!-- tabs -->
 ### Command line
 
 ```bash
@@ -46,6 +54,7 @@ fn main() -> document_svg::Result<()> {
     Ok(())
 }
 ```
+<!-- /tabs -->
 
 ## Look at the result {#result}
 
@@ -97,6 +106,9 @@ An empty `warnings` list means document-svg knows of nothing it had to approxima
 
 In an app you usually want the SVG text, not files. `preview()` returns every page in memory and leaves nothing on disk:
 
+<!-- tabs -->
+### Python
+
 ```python
 from document_svg import preview
 
@@ -106,6 +118,8 @@ if result["needs_review"]:
     print("Some content was approximated:", result["warnings"])
 ```
 
+### Node.js
+
 ```javascript
 const { preview } = require('document-svg')
 
@@ -113,6 +127,7 @@ const result = await preview('slides.pptx')
 const firstPage = result.pages[0].svg
 if (result.needsReview) console.warn('Some content was approximated', result.warnings)
 ```
+<!-- /tabs -->
 
 `needs_review` (`needsReview` in Node.js) is true when the document or any page has a warning, so an app can mark that page for a person to check.
 
@@ -137,11 +152,20 @@ revokeSvgPreviewUrl(url)
 
 [Showing pages in a web page](web.md) covers servers, Electron and converting inside the browser.
 
-## Next steps {#next}
+## Pitfalls {#pitfalls}
 
-:::cards
+> [!WARNING]
+> **The output folder must be new or empty.** Converting into a folder that has files in it fails before anything is written.
+
+> [!WARNING]
+> **No warnings does not mean pixel-perfect.** An empty `warnings` list means document-svg knows of nothing it had to approximate. See [Concepts](concepts.md#warnings).
+
+> [!WARNING]
+> **Show SVG text through an `<img>`.** Never insert it into your HTML. Turn it into a Blob URL, as in [Show the pages in a web page](#show).
+
+## Related pages {#related}
+
 - [Command line](cli.md): Convert folders of files, use the options, tidy and compress SVGs.
 - [Python](python.md): Batch jobs, notebooks, web services and error handling.
 - [Node.js](node.md): Upload previews in Express and Electron, with TypeScript.
 - [Concepts](concepts.md): What a conversion keeps, what it approximates, and why.
-:::

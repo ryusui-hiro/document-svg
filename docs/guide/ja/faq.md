@@ -1,6 +1,8 @@
 # よくある質問
 
-最初によく聞かれる質問に短く答えます。詳しい説明は、それぞれのリンク先のガイドにあります。
+最初によく聞かれる質問に短く答えます。
+
+詳しい説明は、それぞれのリンク先のガイドにあります。
 
 ## インターネットが必要ですか？ファイルはアップロードされますか？ {#offline}
 
@@ -57,3 +59,10 @@ WebAssembly 版で変換できるのは、PDF、Word、Excel、PowerPoint です
 ## 問題はどこに報告すればよいですか？ {#report}
 
 [GitHub](https://github.com/ryusui-hiro/document-svg/issues) で issue を作成してください。共有できるならファイルを添付してください。共有できない場合は、`conversion.json` レポートと説明を添えてください。セキュリティ上の問題は、[セキュリティポリシー](../../../SECURITY.md)に従って非公開で報告してください。
+
+## 関連ページ {#related}
+
+- [インストール](installation.md#troubleshooting): インストールに失敗したときの対処。
+- [document-svg の仕組み](concepts.md): 忠実度、警告、安全性のモデル。
+- [安全性と上限](https://ryusui-hiro.github.io/document-svg/safety.html): 脅威モデルとデフォルトの上限。
+- [サポート](../../../docs/SUPPORT.md): 質問する場所と、問題の報告方法。

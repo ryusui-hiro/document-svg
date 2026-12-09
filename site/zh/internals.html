@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>document-svg 内部结构 — document-svg</title>
-<meta name="description" content="本页面向参与开发 document-svg 本身的人：修复读取器、添加格式或修改 SVG 写出器。它说明一个文件如何变成 SVG、各个部分位于仓库的哪里，以及如何像 CI 那样检查一次改动。请先阅读 document-svg 的工作原理了解基本思路；本页讲的是代码。" />
+<meta name="description" content="本页面向参与开发 document-svg 本身的人：修复读取器、添加格式或修改 SVG 写出器。" />
 <link rel="canonical" href="https://ryusui-hiro.github.io/document-svg/zh/internals.html" />
 <link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/internals.html" />
 <link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/internals.html" />
@@ -13,7 +13,7 @@
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="document-svg" />
 <meta property="og:title" content="document-svg 内部结构 — document-svg" />
-<meta property="og:description" content="本页面向参与开发 document-svg 本身的人：修复读取器、添加格式或修改 SVG 写出器。它说明一个文件如何变成 SVG、各个部分位于仓库的哪里，以及如何像 CI 那样检查一次改动。请先阅读 document-svg 的工作原理了解基本思路；本页讲的是代码。" />
+<meta property="og:description" content="本页面向参与开发 document-svg 本身的人：修复读取器、添加格式或修改 SVG 写出器。" />
 <meta property="og:url" content="https://ryusui-hiro.github.io/document-svg/zh/internals.html" />
 <meta property="og:locale" content="zh_CN" />
 <meta property="og:image" content="https://ryusui-hiro.github.io/document-svg/assets/og.png" />
@@ -23,6 +23,7 @@
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="google-site-verification" content="sye-NAawOjxnr-8EcugowaQyv_USJT87rgJIHBKPo3w" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='20' fill='%233454d1'/%3E%3Ctext x='50' y='62' font-size='46' text-anchor='middle' fill='white' font-family='sans-serif'%3ES%3C/text%3E%3C/svg%3E" />
+<script>try{var t=localStorage.getItem("docsvg-theme");if(t==="dark"||t==="light")document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="stylesheet" href="../assets/style.css" />
 <link rel="alternate" type="text/plain" href="../llms.txt" title="llms.txt" />
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "document-svg", "item": "https://ryusui-hiro.github.io/document-svg/zh/"}, {"@type": "ListItem", "position": 2, "name": "文档", "item": "https://ryusui-hiro.github.io/document-svg/zh/internals.html"}]}</script>
@@ -34,12 +35,17 @@
 <div class="topbar-inner">
 <a class="brand plain" href="index.html">document-svg</a>
 <nav class="topnav" aria-label="首页"><a href="use-cases.html">能做什么</a><a href="examples.html">实践示例</a><a href="samples.html">示例</a><a href="docs.html" aria-current="page">文档</a><a href="formats.html">支持格式</a><a href="https://github.com/ryusui-hiro/document-svg" rel="noopener">GitHub</a></nav>
+<div class="top-tools"><button type="button" class="search-open" hidden aria-haspopup="dialog" data-index="../assets/search/zh.json" data-placeholder="搜索本站" data-empty="没有与“{q}”匹配的页面。" data-count="{n} 条结果" data-close="关闭" data-shortcut="按 / 键搜索" aria-label="搜索" aria-keyshortcuts="/" title="按 / 键搜索"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.75"/><path d="m10.5 10.5 3.75 3.75"/></svg><span class="search-label">搜索</span><kbd>/</kbd></button><button type="button" class="theme-toggle" hidden aria-pressed="false" aria-label="深色模式" title="深色模式"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path class="moon" d="M13.25 9.6A5.5 5.5 0 0 1 6.4 2.75a5.5 5.5 0 1 0 6.85 6.85z"/><g class="sun"><circle cx="8" cy="8" r="3"/><path d="M8 1.25v1.5M8 13.25v1.5M1.25 8h1.5M13.25 8h1.5M3.2 3.2l1.06 1.06M11.74 11.74l1.06 1.06M3.2 12.8l1.06-1.06M11.74 4.26l1.06-1.06"/></g></svg></button></div>
 <div class="langswitch" role="group" aria-label="Language"><a href="../internals.html" hreflang="en" lang="en" data-lang="en">EN</a><a href="../ja/internals.html" hreflang="ja" lang="ja" data-lang="ja">日本語</a><a href="../zh/internals.html" hreflang="zh-Hans" lang="zh-Hans" data-lang="zh" aria-current="true">中文</a></div>
 </div>
 </header>
-<main id="main" class="wrap page-grid"><details class="sidenav guide-nav" open><summary>本页目录</summary><nav aria-label="本页目录"><p class="guide-group">入门</p><ol><li><a href="docs.html">document-svg 文档</a></li><li><a href="capabilities.html">功能一览</a></li><li><a href="installation.html">安装</a></li><li><a href="quickstart.html">快速入门</a></li></ol><p class="guide-group">使用指南</p><ol><li><a href="guide-cli.html">命令行</a></li><li><a href="guide-python.html">Python</a></li><li><a href="guide-node.html">Node.js</a></li><li><a href="guide-rust.html">Rust</a></li><li><a href="guide-web.html">在网页中显示页面</a></li><li><a href="guide-images.html">图像转 SVG</a></li><li><a href="guide-ai.html">用于 AI 提示词的 SVG</a></li><li><a href="guide-ci.html">CI 与 GitHub Actions</a></li></ol><p class="guide-group">按文件类型</p><ol><li><a href="guide-office.html">PDF 与 Office 文档</a></li><li><a href="guide-diagrams.html">图表</a></li><li><a href="guide-cad.html">CAD、PCB 与 3D</a></li></ol><p class="guide-group">集成示例</p><ol><li><a href="recipes.html">集成示例</a></li><li><a href="recipe-fastapi.html">FastAPI 上传端点</a></li><li><a href="recipe-flask.html">Flask 上传端点</a></li><li><a href="recipe-node-server.html">Next.js 与 Express 路由</a></li><li><a href="recipe-docker.html">Docker 镜像</a></li><li><a href="recipe-serverless.html">无服务器函数</a></li><li><a href="recipe-queue.html">后台任务队列</a></li><li><a href="recipe-static-site.html">静态网站中的图表</a></li><li><a href="recipe-thumbnails.html">文档列表的缩略图</a></li></ol><p class="guide-group">原理</p><ol><li><a href="concepts.html">document-svg 的工作原理</a></li><li><a href="reports.html">阅读转换报告</a></li><li><a href="faq.html">常见问题</a></li></ol><p class="guide-group">参与开发</p><ol><li><a href="internals.html" aria-current="page">document-svg 内部结构</a><ol><li><a href="#pipeline" data-target="pipeline">一个文件的处理路径</a></li><li><a href="#map" data-target="map">仓库地图</a></li><li><a href="#ir" data-target="ir">页面模型</a></li><li><a href="#new-format" data-target="new-format">添加格式</a></li><li><a href="#reader-rules" data-target="reader-rules">读取器的规则</a></li><li><a href="#checks" data-target="checks">检查改动</a></li><li><a href="#bindings" data-target="bindings">绑定</a></li><li><a href="#releases" data-target="releases">发布</a></li></ol></li></ol><p class="guide-group">参考</p><ol><li><a href="reference.html">开发者参考</a></li><li><a href="formats.html">支持格式</a></li><li><a href="safety.html">安全与局限</a></li><li><a href="ai.html">面向 AI 智能体</a></li></ol></nav></details><article class="page-body guide"><h1>document-svg 内部结构</h1><p>本页面向参与开发 document-svg 本身的人：修复读取器、添加格式或修改 SVG 写出器。它说明一个文件如何变成 SVG、各个部分位于仓库的哪里，以及如何像 CI 那样检查一次改动。请先阅读 <a href="concepts.html">document-svg 的工作原理</a>了解基本思路；本页讲的是代码。</p>
+<main id="main" class="wrap page-grid guide-grid"><details class="sidenav guide-nav" open><summary>文档</summary><nav aria-label="文档"><p class="guide-group">入门</p><ol><li><a href="docs.html">document-svg 文档</a></li><li><a href="capabilities.html">功能一览</a></li><li><a href="installation.html">安装</a></li><li><a href="quickstart.html">快速入门</a></li></ol><p class="guide-group">使用指南</p><ol><li><a href="guide-cli.html">命令行</a></li><li><a href="guide-python.html">Python</a></li><li><a href="guide-node.html">Node.js</a></li><li><a href="guide-rust.html">Rust</a></li><li><a href="guide-web.html">在网页中显示页面</a></li><li><a href="guide-images.html">图像转 SVG</a></li><li><a href="guide-ai.html">用于 AI 提示词的 SVG</a></li><li><a href="guide-ci.html">CI 与 GitHub Actions</a></li></ol><p class="guide-group">按文件类型</p><ol><li><a href="guide-office.html">PDF 与 Office 文档</a></li><li><a href="guide-diagrams.html">图表</a></li><li><a href="guide-cad.html">CAD、PCB 与 3D</a></li></ol><p class="guide-group">集成示例</p><ol><li><a href="recipes.html">集成示例</a></li><li><a href="recipe-fastapi.html">FastAPI 上传端点</a></li><li><a href="recipe-flask.html">Flask 上传端点</a></li><li><a href="recipe-node-server.html">Next.js 与 Express 路由</a></li><li><a href="recipe-docker.html">Docker 镜像</a></li><li><a href="recipe-serverless.html">无服务器函数</a></li><li><a href="recipe-queue.html">后台任务队列</a></li><li><a href="recipe-static-site.html">静态网站中的图表</a></li><li><a href="recipe-thumbnails.html">文档列表的缩略图</a></li></ol><p class="guide-group">原理</p><ol><li><a href="concepts.html">document-svg 的工作原理</a></li><li><a href="reports.html">阅读转换报告</a></li><li><a href="faq.html">常见问题</a></li></ol><p class="guide-group">参与开发</p><ol><li><a href="internals.html" aria-current="page">document-svg 内部结构</a></li><li><a href="architecture.html">架构</a></li><li><a href="modules.html">模块地图</a></li><li><a href="contributing-format.html">添加一种格式</a></li><li><a href="changelog.html">更新日志</a></li></ol><p class="guide-group">参考</p><ol><li><a href="reference.html">开发者参考</a></li><li><a href="formats.html">支持格式</a></li><li><a href="safety.html">安全与局限</a></li><li><a href="ai.html">面向 AI 智能体</a></li></ol></nav></details><aside class="page-toc"><details open><summary>本页内容</summary><nav aria-label="本页内容"><ol><li class="toc-h2"><a href="#before" data-target="before">开始之前</a></li><li class="toc-h2"><a href="#pipeline" data-target="pipeline">一个文件的处理路径</a></li><li class="toc-h2"><a href="#map" data-target="map">仓库地图</a></li><li class="toc-h2"><a href="#ir" data-target="ir">页面模型</a></li><li class="toc-h2"><a href="#new-format" data-target="new-format">添加格式</a></li><li class="toc-h2"><a href="#reader-rules" data-target="reader-rules">读取器的规则</a></li><li class="toc-h2"><a href="#checks" data-target="checks">检查改动</a></li><li class="toc-h2"><a href="#bindings" data-target="bindings">绑定</a></li><li class="toc-h2"><a href="#releases" data-target="releases">发布</a></li><li class="toc-h2"><a href="#pitfalls" data-target="pitfalls">注意事项</a></li><li class="toc-h2"><a href="#related" data-target="related">相关页面</a></li></ol></nav></details></aside><article class="page-body guide"><h1>document-svg 内部结构</h1><p class="lead">本页面向参与开发 document-svg 本身的人：修复读取器、添加格式或修改 SVG 写出器。</p>
+<p>它说明一个文件如何变成 SVG、各个部分位于仓库的哪里，以及如何像 CI 那样检查一次改动。</p>
+<div class="callout callout-tip" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5.75 12.25h4.5M6.5 14.25h3M8 1.75a4.25 4.25 0 0 0-2.5 7.7c.5.4.75.9.75 1.5v.3h3.5v-.3c0-.6.25-1.1.75-1.5A4.25 4.25 0 0 0 8 1.75z"/></svg><span>提示</span></p><p><b>开发者文档的阅读顺序：</b> 本页介绍环境准备和改动检查；<a href="architecture.html">架构</a>说明一次转换如何流转；<a href="modules.html">模块地图</a>说明各个部分位于哪里；<a href="contributing-format.html">添加一种格式</a>说明如何添加读取器。</p></div>
+<h2 id="before">开始之前</h2>
+<ul class="bullets"><li>仓库的克隆、Rust 1.89 或更高版本（stable），以及用于网站和示例脚本的 Python 3。</li><li>先阅读 <a href="concepts.html">document-svg 的工作原理</a>了解基本思路；本页讲的是代码。</li><li>仅对于 <code>./scripts/check-local.sh --all</code>：还需要 <code>wasm32-unknown-unknown</code> 目标、Node.js，以及 maturin 和 pytest。</li></ul>
 <h2 id="pipeline">一个文件的处理路径</h2>
-<div class="code-block"><span class="lang-tag">text</span><pre><code>input file
+<div class="code-block"><span class="lang-tag">text</span><pre><code class="language-text">input file
   │  SourceFormat::detect           file name first, then the contents
   ▼
 reader (src/&lt;family&gt;/&lt;format&gt;.rs)   bounded parse, nothing executed or fetched
@@ -51,72 +57,87 @@ PageConsumer
   │  svg::write_page(&amp;Page, writer, SvgOptions)
   ▼
 page-0001.svg … + conversion.json</code></pre></div>
+<p><a href="architecture.html">架构</a>用图画出了同样的路径，还包括经由 <code>transform</code> 和 <code>reverse</code> 的回程。</p>
 <p>有三个特性在各处都成立，值得保持：</p>
 <ul class="bullets"><li><b>流式处理。</b> 读取器每绘制好一页就立即交出。写出器把它序列化后随即释放，因此内存占用取决于最大的页面，而不是整个文档。</li><li><b>有上限。</b> 每次读取都有大小上限（<code>max_input_bytes</code>、<code>max_zip_entry_bytes</code>、<code>max_xml_events</code>、<code>max_pages</code> 以及各格式自己的上限）。超出上限会得到 <code>Error::LimitExceeded</code>，而不会崩溃或进行巨大的内存分配。</li><li><b>惰性。</b> 读取器从不运行宏或脚本、跟随链接、加载外部实体或获取 URL。无法绘制的内容会成为页面上的一条警告。</li></ul>
 <h2 id="map">仓库地图</h2>
-<div class="table-scroll"><table class="formats ref-table"><thead><tr><th>路径</th><th>内容</th></tr></thead><tbody><tr><td><code>src/convert.rs</code></td><td><code>ConvertOptions</code>、<code>SourceFormat::detect</code>、从格式到读取器的分发、<code>PageSink</code>、<code>convert_path</code>、<code>convert_bytes</code>、<code>read_limited_file</code></td></tr><tr><td><code>src/ir.rs</code></td><td>所有读取器生成的页面模型：<code>Page</code>、<code>Node</code>、<code>Paint</code>、<code>Stroke</code>、<code>ClipPath</code>、<code>MaskDefinition</code></td></tr><tr><td><code>src/svg.rs</code>、<code>src/svg/</code></td><td><code>write_page</code> 和 <code>SvgOptions</code>：把 IR 转为 SVG 文本；以及 <code>reverse</code> 使用的 SVG 读取器</td></tr><tr><td><code>src/pdf.rs</code>、<code>src/pdf/</code></td><td>PDF 读取器（内容流、字体、图像、注释）</td></tr><tr><td><code>src/ooxml/</code></td><td>PPTX、XLSX、DOCX 以及旧版二进制 Office 读取器</td></tr><tr><td><code>src/document/</code></td><td>约 200 种较小的文档和数据格式（BPMN、TOML、Jupyter、基因组学等）</td></tr><tr><td><code>src/diagram/</code>、<code>src/drawio/</code></td><td>图布局和 draw.io</td></tr><tr><td><code>src/cad/</code></td><td>DXF、DWG、STEP、IGES、IFC、Gerber、G-code、网格和仿真格式</td></tr><tr><td><code>src/geospatial/</code>、<code>src/chart/</code>、<code>src/table/</code>、<code>src/math/</code></td><td>GIS、图表、共用的分页表格渲染器、数学</td></tr><tr><td><code>src/vectorize/</code></td><td>栅格描摹（<code>vectorize_tones_with_options</code>）</td></tr><tr><td><code>src/reverse.rs</code></td><td><code>svg_to_document</code>：把 SVG 页面转为 Office、CAD、图像和代码</td></tr><tr><td><code>src/transform/</code></td><td><code>transform_svg</code>：压缩、舍入、重新着色</td></tr><tr><td><code>src/main.rs</code></td><td><code>docsvg</code> 命令行</td></tr><tr><td><code>bindings/python</code>、<code>bindings/node</code>、<code>bindings/wasm</code></td><td>很薄的绑定层。它们转换选项、报告和错误，并调用同样的 Rust 函数。</td></tr><tr><td><code>site/assets/data/formats.json</code></td><td>格式列表。<code>docsvg formats</code> 在构建时读取它，网站也用它渲染页面，因此格式有变化时请编辑它。</td></tr><tr><td><code>scripts/make_samples.py</code></td><td>生成 <code>samples/</code> 中的每个文件并转换它们</td></tr><tr><td><code>scripts/build-site.py</code></td><td>根据 <code>content.json</code>、<code>formats.json</code> 和 <code>docs/guide/</code> 构建网站</td></tr><tr><td><code>tests/</code></td><td>Rust 集成测试（<code>*.rs</code>），以及针对脚本、网站和发布的 Python 检查（<code>test_*.py</code>）</td></tr></tbody></table></div>
+<p><a href="modules.html">模块地图</a>列出 <code>src/</code> 的每一个条目、它的用途以及从哪里开始阅读。大多数改动会涉及以下四处：</p>
+<ul class="bullets"><li><code>src/convert.rs</code>：选项、格式识别、从格式到读取器的分发，以及输出文件夹。</li><li><code>src/&lt;family&gt;/&lt;format&gt;.rs</code>：每种格式一个读取器。</li><li><code>src/svg.rs</code>：每个页面都要经过的 SVG 写出器。</li><li><code>site/assets/data/formats.json</code>：<code>docsvg formats</code>、网站和测试都读取的格式列表。</li></ul>
 <p><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/ARCHITECTURE.md" rel="noopener">docs/ARCHITECTURE.md</a> 按格式逐一说明每个读取器的上限以及它省略的内容。</p>
 <h2 id="ir">页面模型</h2>
 <p>读取器唯一的工作就是构建 <code>Page</code> 值：</p>
-<div class="code-block"><span class="lang-tag">rust</span><pre><code>pub struct Page {
-    pub number: usize,
-    pub width: f64,                 // points
-    pub height: f64,                // points
-    pub source_format: String,
-    pub title: String,
-    pub description: String,
-    pub embedded_source: Option&lt;String&gt;,  // kept for an editable round trip (draw.io)
-    pub nodes: Vec&lt;Node&gt;,
-    pub clips: Vec&lt;ClipPath&gt;,
-    pub masks: Vec&lt;MaskDefinition&gt;,
-    // … patterns, warnings
+<div class="code-block"><span class="lang-tag">rust</span><pre><code class="language-rust"><span class="hl-k">pub</span> <span class="hl-k">struct</span> <span class="hl-t">Page</span> {
+    <span class="hl-k">pub</span> number: usize,
+    <span class="hl-k">pub</span> width: f64,                 <span class="hl-c">// points</span>
+    <span class="hl-k">pub</span> height: f64,                <span class="hl-c">// points</span>
+    <span class="hl-k">pub</span> source_format: <span class="hl-t">String</span>,
+    <span class="hl-k">pub</span> title: <span class="hl-t">String</span>,
+    <span class="hl-k">pub</span> description: <span class="hl-t">String</span>,
+    <span class="hl-k">pub</span> embedded_source: <span class="hl-t">Option</span>&lt;<span class="hl-t">String</span>&gt;,  <span class="hl-c">// kept for an editable round trip (draw.io)</span>
+    <span class="hl-k">pub</span> nodes: <span class="hl-t">Vec</span>&lt;<span class="hl-t">Node</span>&gt;,
+    <span class="hl-k">pub</span> clips: <span class="hl-t">Vec</span>&lt;<span class="hl-t">ClipPath</span>&gt;,
+    <span class="hl-k">pub</span> masks: <span class="hl-t">Vec</span>&lt;<span class="hl-t">MaskDefinition</span>&gt;,
+    <span class="hl-c">// … patterns, warnings</span>
 }
 
-pub enum Node {
-    Path  { id, d, fill_rule, fill: Paint, stroke: Stroke, transform, clip_id, meta },
-    Text  { id, x, y, runs: Vec&lt;TextRun&gt;, anchor, transform, opacity, stroke, clip_id, meta },
-    Image { id, href, x, y, width, height, transform, opacity, clip_id, meta },
-    Group { id, nodes: Vec&lt;Node&gt;, transform, opacity, clip_id, meta },
+<span class="hl-k">pub</span> <span class="hl-k">enum</span> <span class="hl-t">Node</span> {
+    <span class="hl-t">Path</span>  { id, d, fill_rule, fill: <span class="hl-t">Paint</span>, stroke: <span class="hl-t">Stroke</span>, transform, clip_id, meta },
+    <span class="hl-t">Text</span>  { id, x, y, runs: <span class="hl-t">Vec</span>&lt;<span class="hl-t">TextRun</span>&gt;, anchor, transform, opacity, stroke, clip_id, meta },
+    <span class="hl-t">Image</span> { id, href, x, y, width, height, transform, opacity, clip_id, meta },
+    <span class="hl-t">Group</span> { id, nodes: <span class="hl-t">Vec</span>&lt;<span class="hl-t">Node</span>&gt;, transform, opacity, clip_id, meta },
 }</code></pre></div>
 <ul class="bullets"><li>坐标单位是点（1/72 英寸）。<code>transform</code> 是与 SVG 相同的六个数的仿射矩阵。</li><li><code>d</code> 是页面坐标系下的 SVG 路径数据。</li><li><code>Text</code> 在 <code>TextRun</code> 中保存真实文本，以及字体、字号、字重和颜色。PDF 文本还可以带上每个字形的 x 位置，使选中区域对齐。</li><li><code>Image.href</code> 是一个 data URI。读取器在嵌入图像之前会检查其大小和像素数。</li><li><code>page.warn(&quot;…&quot;)</code> 在页面上记录一条警告，它最终会出现在报告中。</li></ul>
 <h2 id="new-format">添加格式</h2>
-<p>大多数新格式都很小。Java <code>.properties</code> 读取器 <code>src/document/properties.rs</code> 是一个适合照着写的例子。</p>
-<ol class="bullets"><li><b>编写读取器。</b> 添加 <code>src/&lt;family&gt;/&lt;name&gt;.rs</code>，入口函数类似这样：</li></ol>
-<div class="code-block"><span class="lang-tag">rust</span><pre><code>   pub(crate) fn convert(
-       path: &amp;Path,
-       options: &amp;ConvertOptions,
-       sink: &amp;mut dyn PageConsumer,
-   ) -&gt; Result&lt;Vec&lt;String&gt;&gt; {
-       let bytes = read_limited_file(path, options.max_input_bytes.min(MAX_BYTES), &quot;Example input&quot;)?;
-       // parse with explicit limits, build Page values, call sink.consume(page) for each
-       Ok(warnings)
-   }</code></pre></div>
-<p>文档级警告作为返回值返回；页面级警告用 <code>page.warn</code> 添加。文件不是该格式时返回 <code>Error::InvalidInput</code>，达到上限时返回 <code>Error::LimitExceeded</code>。</p>
-<ol class="bullets"><li><b>检测它。</b> 添加一个 <code>SourceFormat</code> 变体，并让 <code>SourceFormat::detect</code> 识别该扩展名。如果该扩展名与其他格式共用（<code>.dat</code>、<code>.xml</code>、<code>.sch</code>），请改为检查文件内容。</li><li><b>分发它。</b> 在 <code>convert_path</code> 的 <code>match format</code> 中添加分支（如果它应在浏览器中可用，也要添加到字节路径中）。</li><li><b>登记它。</b> 在 <code>site/assets/data/formats.json</code> 中添加一个条目，写明扩展名、评级以及英文、日文和中文说明，并在 <code>docs/FORMATS.md</code> 中添加一行。</li><li><b>提供示例。</b> 在 <code>scripts/make_samples.py</code> 中添加一个 <code>build_&lt;name&gt;</code> 函数，写出一个小的合成文件，让网站可以展示它。不要把别人的文件作为示例提交。</li><li><b>测试它。</b> 在 <code>tests/</code> 中添加一个测试，转换一个很小的输入，并检查页数、SVG 的一部分以及警告。再添加一个测试，输入损坏或超大的文件并预期得到错误。</li></ol>
+<p>大多数新格式都很小。Java <code>.properties</code> 读取器 <code>src/document/properties.rs</code> 是一个适合照着写的例子。<a href="contributing-format.html">添加一种格式</a>逐行讲解了它。</p>
+<ol class="bullets"><li><p><b>编写读取器。</b> 添加 <code>src/&lt;family&gt;/&lt;name&gt;.rs</code>，入口函数类似这样：</p>
+<div class="code-block"><span class="lang-tag">rust</span><pre><code class="language-rust"><span class="hl-k">pub</span>(<span class="hl-k">crate</span>) <span class="hl-k">fn</span> <span class="hl-f">convert</span>(
+    path: &amp;<span class="hl-t">Path</span>,
+    options: &amp;<span class="hl-t">ConvertOptions</span>,
+    sink: &amp;<span class="hl-k">mut</span> <span class="hl-k">dyn</span> <span class="hl-t">PageConsumer</span>,
+) -&gt; <span class="hl-t">Result</span>&lt;<span class="hl-t">Vec</span>&lt;<span class="hl-t">String</span>&gt;&gt; {
+    <span class="hl-k">let</span> bytes = <span class="hl-f">read_limited_file</span>(path, options.max_input_bytes.<span class="hl-f">min</span>(MAX_BYTES), <span class="hl-s">&quot;Example input&quot;</span>)?;
+    <span class="hl-c">// parse with explicit limits, build Page values, call sink.consume(page) for each</span>
+    <span class="hl-f">Ok</span>(warnings)
+}</code></pre></div>
+<p>文档级警告作为返回值返回；页面级警告用 <code>page.warn</code> 添加。文件不是该格式时返回 <code>Error::InvalidInput</code>，达到上限时返回 <code>Error::LimitExceeded</code>。</p></li><li><b>检测它。</b> 添加一个 <code>SourceFormat</code> 变体，并让 <code>SourceFormat::detect</code> 识别该扩展名。如果该扩展名与其他格式共用（<code>.dat</code>、<code>.xml</code>、<code>.sch</code>），请改为检查文件内容。</li><li><b>分发它。</b> 在 <code>convert_path_into</code> 的 <code>match format</code> 中添加分支。如果要在浏览器中使用，还要添加到 <code>convert_bytes</code> 和 <code>detect_in_memory_format</code>。</li><li><b>登记它。</b> 在 <code>site/assets/data/formats.json</code> 中添加一个条目，写明扩展名、评级以及英文、日文和中文说明，并在 <code>docs/FORMATS.md</code> 中添加一行。</li><li><b>提供示例。</b> 在 <code>scripts/make_samples.py</code> 中添加一个 <code>build_&lt;name&gt;</code> 函数，写出一个小的合成文件，让网站可以展示它。不要把别人的文件作为示例提交。</li><li><b>测试它。</b> 在 <code>tests/</code> 中添加一个测试，转换一个很小的输入，并检查页数、SVG 的一部分以及警告。再添加一个测试，输入损坏或超大的文件并预期得到错误。</li></ol>
 <h2 id="reader-rules">读取器的规则</h2>
 <ul class="bullets"><li>通过 <code>read_limited_file</code> 或有上限的读取器读取；不要对输入使用 <code>std::fs::read</code>。</li><li>解析 XML 时禁用 DTD；不要解析外部实体。</li><li>用 <code>max_zip_entry_bytes</code> 逐个打开 ZIP 部件；不要解压到磁盘。</li><li>限制递归深度、条目数和输出大小，并在警告中说明截掉了什么。</li><li>保持输出确定：SVG 中不能有哈希表的迭代顺序、时间戳或随机 ID。</li><li>宁可给出警告和不完整的页面，也不要让整个文档失败。只有在没有任何有用内容可绘制时才失败。</li></ul>
 <h2 id="checks">检查改动</h2>
 <p>CI 中运行同样的检查（<code>.github/workflows/publication-check.yml</code>）。推送之前请先运行它们：</p>
-<div class="code-block"><span class="lang-tag">bash</span><pre><code>cargo fmt --all -- --check
-cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo test --workspace --locked</code></pre></div>
+<div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">cargo</span> fmt <span class="hl-o">--all</span> -- <span class="hl-o">--check</span>
+<span class="hl-f">cargo</span> clippy <span class="hl-o">--workspace</span> <span class="hl-o">--all-targets</span> <span class="hl-o">--locked</span> -- <span class="hl-o">-D</span> warnings
+<span class="hl-f">cargo</span> test <span class="hl-o">--workspace</span> <span class="hl-o">--locked</span></code></pre></div>
 <p><code>./scripts/check-local.sh</code> 运行上述检查以及网站、示例和发布检查。<code>./scripts/check-local.sh --all</code> 还会构建并测试 WebAssembly 以及 Node.js 和 Python 绑定。它需要 <code>wasm32-unknown-unknown</code>、在 <code>bindings/node</code> 中执行过 <code>npm ci</code>，以及装有 maturin 和 pytest 的 <code>bindings/python/.venv</code>。</p>
 <p>开发时想快速查看某个读取器的输出：</p>
-<div class="code-block"><span class="lang-tag">bash</span><pre><code>cargo run --bin docsvg -- samples/source/sample.bpmn --output /tmp/out
-cargo run --bin docsvg -- reverse /tmp/out/page-0001.svg --output /tmp/page.png</code></pre></div>
+<div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">rm</span> <span class="hl-o">-rf</span> /tmp/out
+<span class="hl-f">cargo</span> run <span class="hl-o">--bin</span> docsvg -- samples/source/sample.bpmn <span class="hl-o">--output</span> /tmp/out
+<span class="hl-f">cargo</span> run <span class="hl-o">--bin</span> docsvg -- reverse /tmp/out/page-0001.svg <span class="hl-o">--output</span> /tmp/page.png</code></pre></div>
 <p>如果你改变了某个示例的外观，请重新生成示例和网站，然后两者都看一遍：</p>
-<div class="code-block"><span class="lang-tag">bash</span><pre><code>cargo build --release
-python3 scripts/make_samples.py
-python3 scripts/build-site.py
-python3 -m http.server 4173 --directory site</code></pre></div>
-<div class="callout">执行 <code>cargo package</code> 之后，在下一次 <code>cargo test</code> 之前请删除 <code>target/package</code> 并运行 <code>cargo clean -p document-svg</code>，否则测试会针对过时的构建运行。</div>
+<div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">cargo</span> build <span class="hl-o">--release</span>
+<span class="hl-f">python3</span> scripts/make_samples.py
+<span class="hl-f">python3</span> scripts/build-site.py
+<span class="hl-f">python3</span> <span class="hl-o">-m</span> http.server 4173 <span class="hl-o">--directory</span> site</code></pre></div>
 <h2 id="bindings">绑定</h2>
-<p>绑定中不包含任何解析逻辑。修改选项或报告通常需要改四处：Rust 中的 <code>ConvertOptions</code>；<code>bindings/python/src/lib.rs</code> 和 <code>bindings/node/src/lib.rs</code> 中的选项映射；<code>bindings/node/index.d.ts</code> 中的 Node.js 类型定义和 <code>bindings/python/python/document_svg/__init__.py</code> 中的 Python 封装；以及<a href="reference.html">开发者参考</a>，它由 <code>scripts/build-site.py</code> 根据 <code>content.json</code> 生成。</p>
-<p>在本地构建并测试它们：</p>
-<div class="code-block"><span class="lang-tag">bash</span><pre><code>cd bindings/node &amp;&amp; npm ci &amp;&amp; npm run build &amp;&amp; npm test
-cd bindings/python &amp;&amp; python3 -m venv .venv &amp;&amp; VIRTUAL_ENV=$PWD/.venv .venv/bin/maturin develop &amp;&amp; .venv/bin/python -m pytest tests</code></pre></div>
+<p>绑定中不包含任何解析逻辑。修改选项或报告通常要改动五处：</p>
+<ol class="bullets"><li><code>src/convert.rs</code> 中的 <code>ConvertOptions</code>。</li><li><code>bindings/python/src/lib.rs</code> 和 <code>bindings/node/src/lib.rs</code> 中的选项映射。</li><li><code>bindings/node/index.d.ts</code> 中的 Node.js 类型定义。</li><li><code>bindings/python/python/document_svg/__init__.py</code> 中的 Python 封装。</li><li><a href="reference.html">开发者参考</a>，它由 <code>scripts/build-site.py</code> 根据 <code>content.json</code> 生成。</li></ol>
+<p>在仓库根目录下构建并测试 Node.js：</p>
+<div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash">(<span class="hl-f">cd</span> bindings/node &amp;&amp;<span class="hl-f"> npm</span> ci &amp;&amp;<span class="hl-f"> npm</span> run build &amp;&amp;<span class="hl-f"> npm</span> test)</code></pre></div>
+<p>Python 的前三行只需运行一次，用来创建 <code>bindings/python/.venv</code>；之后只需 <code>maturin develop</code> 和 pytest：</p>
+<div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">cd</span> bindings/python
+<span class="hl-f">python3</span> <span class="hl-o">-m</span> venv .venv
+<span class="hl-f">.venv/bin/pip</span> install <span class="hl-s">&quot;maturin&gt;=1.14,&lt;2&quot;</span> <span class="hl-s">&quot;pytest&gt;=8,&lt;10&quot;</span>
+<span class="hl-f">VIRTUAL_ENV</span>=<span class="hl-v">$PWD</span>/.venv .venv/bin/maturin develop
+<span class="hl-f">.venv/bin/python</span> <span class="hl-o">-m</span> pytest tests</code></pre></div>
 <h2 id="releases">发布</h2>
-<p>发布版本由 <code>.github/workflows/build-release.yml</code> 为八个目标平台构建，并由 <code>publish-*.yml</code> 工作流发布到 GitHub Releases、npm、PyPI 和 crates.io。<a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/PUBLISHING.md" rel="noopener">docs/PUBLISHING.md</a> 列出了具体步骤以及在各个注册表上需要检查的内容。每次发布都会在 <code>CHANGELOG.md</code> 中添加一条记录，说明对用户而言有哪些变化；凡是测量过的改动，都附上数字。</p><nav class="guide-pager" aria-label="上一页 / 下一页"><a class="pager-prev plain" href="faq.html"><span>上一页</span><b>常见问题</b></a><span></span></nav><p class="guide-edit"><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/guide/zh/internals.md" rel="noopener">在 GitHub 上编辑此页</a></p></article></main>
+<p>发布版本由 <code>.github/workflows/build-release.yml</code> 为八个目标平台构建，并由 <code>publish-*.yml</code> 工作流发布到 GitHub Releases、npm、PyPI 和 crates.io。<a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/PUBLISHING.md" rel="noopener">docs/PUBLISHING.md</a> 列出了具体步骤以及在各个注册表上需要检查的内容。每次发布都会在 <code>CHANGELOG.md</code> 中添加一条记录，说明对用户而言有哪些变化；凡是测量过的改动，都附上数字。</p>
+<h2 id="pitfalls">注意事项</h2>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>警告</span></p><p><b><code>cargo package</code> 会留下过时的构建。</b> 执行它之后，在下一次 <code>cargo test</code> 之前请删除 <code>target/package</code> 并运行 <code>cargo clean -p document-svg</code>，否则测试会针对过时的构建运行。</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>警告</span></p><p><b>Python 测试需要先构建模块。</b> 在 pytest 之前运行 <code>maturin develop</code>。<code>No module named &#x27;document_svg&#x27;</code> 表示模块尚未构建，而不是绑定有问题。</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>警告</span></p><p><b>读取输入时一定要有上限。</b> 使用 <code>read_limited_file</code> 或有上限的读取器，绝不要使用 <code>std::fs::read</code>。参见<a href="#reader-rules">读取器的规则</a>。</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>警告</span></p><p><b>保持输出确定。</b> SVG 中不能有哈希表的迭代顺序、时间戳或随机 ID，否则页面就难以进行差异比较。</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>警告</span></p><p><b>不要把别人的文件作为示例提交。</b> 请改为在 <code>scripts/make_samples.py</code> 中写出一个小的合成文件。</p></div>
+<h2 id="related">相关页面</h2>
+<ul class="bullets"><li><a href="architecture.html">架构</a><span class="link-sep">: </span><span class="link-desc">用图展示处理流程和回程。</span></li><li><a href="modules.html">模块地图</a><span class="link-sep">: </span><span class="link-desc"><code>src/</code> 的每一个条目，以及从哪里开始阅读。</span></li><li><a href="contributing-format.html">添加一种格式</a><span class="link-sep">: </span><span class="link-desc">一步步讲解一个真实的读取器，以及它执行的上限。</span></li><li><a href="concepts.html">document-svg 的工作原理</a><span class="link-sep">: </span><span class="link-desc">处理流程背后的思路。</span></li><li><a href="reference.html">参考</a><span class="link-sep">: </span><span class="link-desc">绑定所公开的公共 API。</span></li><li><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/ARCHITECTURE.md" rel="noopener">架构说明</a><span class="link-sep">: </span><span class="link-desc">更深入地介绍仓库的设计。</span></li><li><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/PUBLISHING.md" rel="noopener">发布</a><span class="link-sep">: </span><span class="link-desc">一个版本如何发布到每个注册表。</span></li></ul><nav class="guide-pager" aria-label="上一页 / 下一页"><a class="pager-prev plain" href="faq.html" rel="prev"><span>← 上一页</span><b>常见问题</b></a><a class="pager-next plain" href="architecture.html" rel="next"><span>下一页 →</span><b>架构</b></a></nav><p class="guide-edit"><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/guide/zh/internals.md" rel="noopener">在 GitHub 上编辑此页</a></p></article></main>
 <footer id="site-footer" class="wrap">
 <div class="footer-links"><a href="https://github.com/ryusui-hiro/document-svg" rel="noopener">代码仓库</a><a href="https://github.com/ryusui-hiro/document-svg/releases" rel="noopener">发布版本</a><a href="https://github.com/ryusui-hiro/document-svg/tree/main/docs" rel="noopener">文档</a><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/SUPPORT.md" rel="noopener">支持的功能与限制</a><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/ARCHITECTURE.md" rel="noopener">内部架构</a></div>
 <p>免费开源（MIT 或 Apache-2.0）。在你自己的机器上运行：不上传、不联网、不收集使用数据。</p>

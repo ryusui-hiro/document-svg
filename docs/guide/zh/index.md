@@ -2,7 +2,8 @@
 
 document-svg 在你自己的机器上把文档、图表、绘图和图像转换为 SVG，每页一个文件。你可以在终端、Python、Node.js、Rust、浏览器、CI 任务或 AI 助手中调用它。本文档说明如何在上述每种环境中安装它、如何用它完成常见任务，以及它的工作原理，以便你了解一次转换会得到什么结果。
 
-第一次使用？[功能一览](capabilities.md)用一页说明输入什么、输出什么。然后阅读[安装](installation.md)和[快速入门](quickstart.md)；两者各需大约五分钟。
+> [!TIP]
+> 第一次使用？[功能一览](capabilities.md)用一页说明输入什么、输出什么。然后阅读[安装](installation.md)和[快速入门](quickstart.md)；两者各需大约五分钟。
 
 :::cards
 - [功能一览](capabilities.md): 它能读取的所有文件类型、输出什么、如何写回 Office 和 CAD，以及它不做什么。

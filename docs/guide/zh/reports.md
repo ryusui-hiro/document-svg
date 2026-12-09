@@ -1,21 +1,22 @@
 # 阅读转换报告
 
-每次转换都会在页面之外返回一份报告。它告诉你的程序共有多少页、每页有多大，以及哪些内容无法精确再现。本页介绍报告的字段，并说明如何根据它们采取行动。
+每次转换都会返回一份报告，告诉你的程序共有多少页、每页有多大，以及哪些内容无法精确再现。
 
-## 报告从哪里来 {#where}
+本页介绍报告的字段，并说明如何根据它们采取行动。
 
-| 接口 | 报告 |
-|---|---|
-| 命令行 | 输出文件夹中的 `conversion.json`，或使用 `--json` 时的标准输出 |
-| Python | `convert()` 和 `preview()` 返回的 `dict` |
-| Node.js | `convert()` 和 `preview()` 解析得到的对象 |
-| Rust | `convert_path` 返回的 `ConversionReport`，`convert_bytes` 返回的 `ByteConversionReport` |
+## 开始之前 {#before}
 
-各处的字段都相同。Python 直接使用下面的名称；Node.js 使用驼峰命名（`pageCount`、`widthPoints`）。
+- 一次可供查看的转换，来自任意一篇[指南](cli.md)。示例使用仓库检出目录中的示例工作簿。
 
 ## 示例 {#example}
 
-下面是一个含 4 个工作表的工作簿的报告，已删减：
+这条命令转换示例工作簿，它含 3 个工作表、打印为 5 页：
+
+```bash
+docsvg samples/source/sample.xlsx --output out/workbook
+```
+
+`out/workbook/conversion.json` 中的报告与下面这份类似。下面这份是 `scripts/make_samples.py` 写入 `samples/svg/xlsx/` 的报告，已删减：
 
 ```json
 {
@@ -25,8 +26,8 @@
   "source_format": "xlsx",
   "output_directory": "samples/svg/xlsx",
   "elapsed_ms": 41,
-  "input_bytes": 10997,
-  "page_count": 4,
+  "input_bytes": 14426,
+  "page_count": 5,
   "largest_page_ir_bytes": 801924,
   "pages": [
     {
@@ -43,6 +44,17 @@
   "warnings": []
 }
 ```
+
+## 报告从哪里来 {#where}
+
+| 接口 | 报告 |
+|---|---|
+| 命令行 | 输出文件夹中的 `conversion.json`，或使用 `--json` 时的标准输出 |
+| Python | `convert()` 和 `preview()` 返回的 `dict` |
+| Node.js | `convert()` 和 `preview()` 解析得到的对象 |
+| Rust | `convert_path` 返回的 `ConversionReport`，`convert_bytes` 返回的 `ByteConversionReport` |
+
+各处的字段都相同。Python 直接使用下面的名称；Node.js 使用驼峰命名（`pageCount`、`widthPoints`）。
 
 ## 文档字段 {#document}
 
@@ -111,3 +123,24 @@ jq -e '[.pages[].warning_count] | add == 0' report.json || echo "pages need revi
 - 把 `conversion.json` 保存在页面旁边。它很小，能告诉以后的读者是哪个版本生成了这些页面，以及缺少了什么。
 - 复用缓存之前先比较 `version`。新版本可能把页面画得更好，也可能对新的问题发出警告。
 - `elapsed_ms` 每次运行都会变化。如果你把报告提交到 Git 并希望差异稳定，请去掉这个字段。
+
+## 注意事项 {#pitfalls}
+
+> [!WARNING]
+> **不要根据警告文本进行匹配。** 措辞可能在不同版本之间变化。请用计数来判断，把句子展示给人看。
+
+> [!WARNING]
+> **错误不是警告。** 无法生成可用页面的转换会以错误失败，并且不写出报告。参见[警告的含义](#warnings)。
+
+> [!WARNING]
+> **`needs_review` 只存在于 `preview()` 中。** 在 `conversion.json` 和 `convert()` 的结果中，请改为统计 `warning_count` 和 `warnings`。
+
+> [!WARNING]
+> **`elapsed_ms` 每次运行都会变化。** 在你提交的报告中去掉它，否则每次转换都会显示为一次改动。
+
+## 相关页面 {#related}
+
+- [document-svg 的工作原理](concepts.md#warnings): 警告从何而来。
+- [命令行](cli.md#json): 在 shell 脚本中读取报告。
+- [Python](python.md#errors): 转换失败时抛出的异常。
+- [CI 与 GitHub Actions](ci.md#gate): 有近似处理时让构建失败。

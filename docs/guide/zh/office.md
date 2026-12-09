@@ -1,8 +1,15 @@
 # PDF 与 Office 文档
 
-PDF、Word、Excel 和 PowerPoint 文件是大多数人最先转换的文件。本指南说明每种文件会变成什么、哪些选项值得关注，以及对旧格式能期待什么，以便你告诉用户他们将看到什么。
+PDF、Word、Excel 和 PowerPoint 文件的每一页、每张幻灯片或工作表打印出的每一页都会变成一个 SVG。
+
+它们是大多数人最先转换的文件。本指南说明每种文件会变成什么、哪些选项值得关注，以及对旧格式能期待什么，以便你告诉用户他们将看到什么。
 
 ![示例季度回顾演示文稿的第 2 张幻灯片，已转换为 SVG](https://ryusui-hiro.github.io/document-svg/assets/samples/pptx/page-0002.svg)
+
+## 开始之前 {#before}
+
+- 已安装 docsvg 或其中一个包。参见[安装](installation.md)。
+- 运行示例需要仓库的检出目录，其中包含 `samples/source/` 中的文件。
 
 ## 每种格式会变成什么 {#mapping}
 
@@ -88,3 +95,30 @@ SVG 记录文档使用的字体名称，例如 Arial 或 Yu Gothic，由显示�
 ## 检查结果 {#checking}
 
 报告中的每一页都有一个 `warnings` 列表。Office 文件通常很少产生警告；即使有，也多是某种图表类型无法绘制，或某种图像格式不受支持之类的情况。关于如何标记这些页面以供审阅，请参见[阅读转换报告](reports.md)。
+
+## 注意事项 {#pitfalls}
+
+> [!WARNING]
+> **公式不会重新计算。** Excel 单元格显示的是 Excel 随文件保存的值。
+
+> [!WARNING]
+> **受密码保护的文件会被拒绝。** 需要密码才能打开的 PDF，以及加密的 `.doc` 或 `.ppt`，都会以错误失败。
+
+> [!WARNING]
+> **扫描的 PDF 没有文本层。** docsvg 不运行 OCR，因此无法搜索页面中的图像。
+
+> [!WARNING]
+> **Word 的换行可能不同。** docsvg 自行排版各行，因此某一行或某一页的断开位置可能与 Word 不同。
+
+> [!WARNING]
+> **`.doc` 和 `.ppt` 只得到文本。** 格式、图像和幻灯片版式会被省略。要得到忠实的结果，请把文件另存为当前格式。
+
+> [!WARNING]
+> **缺少字体会改变文本的宽度。** 当文档的字体未安装时，查看器会选择一种相似的字体。参见[字体](#fonts)。
+
+## 相关页面 {#related}
+
+- [阅读转换报告](reports.md): 标记带警告的页面以供审阅。
+- [document-svg 的工作原理](concepts.md#tiers): A、B、C 评级的含义。
+- [支持的格式](https://ryusui-hiro.github.io/document-svg/formats.html): 每种格式及其评级，可搜索。
+- [常见问题](faq.md#fonts): 为什么文本看起来可能略有不同。

@@ -23,6 +23,7 @@
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="google-site-verification" content="sye-NAawOjxnr-8EcugowaQyv_USJT87rgJIHBKPo3w" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='20' fill='%233454d1'/%3E%3Ctext x='50' y='62' font-size='46' text-anchor='middle' fill='white' font-family='sans-serif'%3ES%3C/text%3E%3C/svg%3E" />
+<script>try{var t=localStorage.getItem("docsvg-theme");if(t==="dark"||t==="light")document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="stylesheet" href="assets/style.css" />
 <link rel="alternate" type="text/plain" href="llms.txt" title="llms.txt" />
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "document-svg", "item": "https://ryusui-hiro.github.io/document-svg/"}, {"@type": "ListItem", "position": 2, "name": "Docs", "item": "https://ryusui-hiro.github.io/document-svg/recipe-flask.html"}]}</script>
@@ -34,62 +35,63 @@
 <div class="topbar-inner">
 <a class="brand plain" href="index.html">document-svg</a>
 <nav class="topnav" aria-label="Home"><a href="use-cases.html">What you can do</a><a href="examples.html">Examples</a><a href="samples.html">Samples</a><a href="docs.html" aria-current="page">Docs</a><a href="formats.html">Formats</a><a href="https://github.com/ryusui-hiro/document-svg" rel="noopener">GitHub</a></nav>
+<div class="top-tools"><button type="button" class="search-open" hidden aria-haspopup="dialog" data-index="assets/search/en.json" data-placeholder="Search the site" data-empty="No page matches “{q}”." data-count="{n} results" data-close="Close" data-shortcut="Press / to search" aria-label="Search" aria-keyshortcuts="/" title="Press / to search"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.75"/><path d="m10.5 10.5 3.75 3.75"/></svg><span class="search-label">Search</span><kbd>/</kbd></button><button type="button" class="theme-toggle" hidden aria-pressed="false" aria-label="Dark mode" title="Dark mode"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path class="moon" d="M13.25 9.6A5.5 5.5 0 0 1 6.4 2.75a5.5 5.5 0 1 0 6.85 6.85z"/><g class="sun"><circle cx="8" cy="8" r="3"/><path d="M8 1.25v1.5M8 13.25v1.5M1.25 8h1.5M13.25 8h1.5M3.2 3.2l1.06 1.06M11.74 11.74l1.06 1.06M3.2 12.8l1.06-1.06M11.74 4.26l1.06-1.06"/></g></svg></button></div>
 <div class="langswitch" role="group" aria-label="Language"><a href="recipe-flask.html" hreflang="en" lang="en" data-lang="en" aria-current="true">EN</a><a href="ja/recipe-flask.html" hreflang="ja" lang="ja" data-lang="ja">日本語</a><a href="zh/recipe-flask.html" hreflang="zh-Hans" lang="zh-Hans" data-lang="zh">中文</a></div>
 </div>
 </header>
-<main id="main" class="wrap page-grid"><details class="sidenav guide-nav" open><summary>On this page</summary><nav aria-label="On this page"><p class="guide-group">Get started</p><ol><li><a href="docs.html">document-svg documentation</a></li><li><a href="capabilities.html">Features at a glance</a></li><li><a href="installation.html">Installation</a></li><li><a href="quickstart.html">Quickstart</a></li></ol><p class="guide-group">How-to guides</p><ol><li><a href="guide-cli.html">Command line</a></li><li><a href="guide-python.html">Python</a></li><li><a href="guide-node.html">Node.js</a></li><li><a href="guide-rust.html">Rust</a></li><li><a href="guide-web.html">Showing pages in a web page</a></li><li><a href="guide-images.html">Images to SVG</a></li><li><a href="guide-ai.html">SVG for AI prompts</a></li><li><a href="guide-ci.html">CI and GitHub Actions</a></li></ol><p class="guide-group">By file type</p><ol><li><a href="guide-office.html">PDF and Office documents</a></li><li><a href="guide-diagrams.html">Diagrams</a></li><li><a href="guide-cad.html">CAD, PCB and 3D</a></li></ol><p class="guide-group">Recipes</p><ol><li><a href="recipes.html">Recipes</a></li><li><a href="recipe-fastapi.html">FastAPI upload endpoint</a></li><li><a href="recipe-flask.html" aria-current="page">Flask upload endpoint</a><ol><li><a href="#install" data-target="install">Install</a></li><li><a href="#code" data-target="code">The endpoint</a></li><li><a href="#run" data-target="run">Run it</a></li><li><a href="#production" data-target="production">In production</a></li><li><a href="#django" data-target="django">Django</a></li><li><a href="#pitfalls" data-target="pitfalls">Pitfalls</a></li></ol></li><li><a href="recipe-node-server.html">Next.js and Express routes</a></li><li><a href="recipe-docker.html">Docker image</a></li><li><a href="recipe-serverless.html">Serverless functions</a></li><li><a href="recipe-queue.html">Background job queue</a></li><li><a href="recipe-static-site.html">Diagrams in a static site</a></li><li><a href="recipe-thumbnails.html">Thumbnails for a document list</a></li></ol><p class="guide-group">Concepts</p><ol><li><a href="concepts.html">How document-svg works</a></li><li><a href="reports.html">Reading conversion reports</a></li><li><a href="faq.html">Frequently asked questions</a></li></ol><p class="guide-group">Contributing</p><ol><li><a href="internals.html">Inside document-svg</a></li></ol><p class="guide-group">Reference</p><ol><li><a href="reference.html">Developer reference</a></li><li><a href="formats.html">Formats</a></li><li><a href="safety.html">Safety &amp; limits</a></li><li><a href="ai.html">For AI agents</a></li></ol></nav></details><article class="page-body guide"><h1>Flask upload endpoint</h1><p>The <a href="recipe-fastapi.html">FastAPI recipe</a> in Flask, for an app that already runs on a WSGI server. Flask handles each request in its own thread, and document-svg releases the GIL while it converts, so the endpoint can call <code>preview()</code> directly.</p>
+<main id="main" class="wrap page-grid guide-grid"><details class="sidenav guide-nav" open><summary>Docs</summary><nav aria-label="Docs"><p class="guide-group">Get started</p><ol><li><a href="docs.html">document-svg documentation</a></li><li><a href="capabilities.html">Features at a glance</a></li><li><a href="installation.html">Installation</a></li><li><a href="quickstart.html">Quickstart</a></li></ol><p class="guide-group">How-to guides</p><ol><li><a href="guide-cli.html">Command line</a></li><li><a href="guide-python.html">Python</a></li><li><a href="guide-node.html">Node.js</a></li><li><a href="guide-rust.html">Rust</a></li><li><a href="guide-web.html">Showing pages in a web page</a></li><li><a href="guide-images.html">Images to SVG</a></li><li><a href="guide-ai.html">SVG for AI prompts</a></li><li><a href="guide-ci.html">CI and GitHub Actions</a></li></ol><p class="guide-group">By file type</p><ol><li><a href="guide-office.html">PDF and Office documents</a></li><li><a href="guide-diagrams.html">Diagrams</a></li><li><a href="guide-cad.html">CAD, PCB and 3D</a></li></ol><p class="guide-group">Recipes</p><ol><li><a href="recipes.html">Recipes</a></li><li><a href="recipe-fastapi.html">FastAPI upload endpoint</a></li><li><a href="recipe-flask.html" aria-current="page">Flask upload endpoint</a></li><li><a href="recipe-node-server.html">Next.js and Express routes</a></li><li><a href="recipe-docker.html">Docker image</a></li><li><a href="recipe-serverless.html">Serverless functions</a></li><li><a href="recipe-queue.html">Background job queue</a></li><li><a href="recipe-static-site.html">Diagrams in a static site</a></li><li><a href="recipe-thumbnails.html">Thumbnails for a document list</a></li></ol><p class="guide-group">Concepts</p><ol><li><a href="concepts.html">How document-svg works</a></li><li><a href="reports.html">Reading conversion reports</a></li><li><a href="faq.html">Frequently asked questions</a></li></ol><p class="guide-group">Contributing</p><ol><li><a href="internals.html">Inside document-svg</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="modules.html">Module map</a></li><li><a href="contributing-format.html">Contributing a format</a></li><li><a href="changelog.html">Changelog</a></li></ol><p class="guide-group">Reference</p><ol><li><a href="reference.html">Developer reference</a></li><li><a href="formats.html">Formats</a></li><li><a href="safety.html">Safety &amp; limits</a></li><li><a href="ai.html">For AI agents</a></li></ol></nav></details><aside class="page-toc"><details open><summary>On this page</summary><nav aria-label="On this page"><ol><li class="toc-h2"><a href="#install" data-target="install">Install</a></li><li class="toc-h2"><a href="#code" data-target="code">The endpoint</a></li><li class="toc-h2"><a href="#run" data-target="run">Run it</a></li><li class="toc-h2"><a href="#production" data-target="production">In production</a></li><li class="toc-h2"><a href="#django" data-target="django">Django</a></li><li class="toc-h2"><a href="#pitfalls" data-target="pitfalls">Pitfalls</a></li></ol></nav></details></aside><article class="page-body guide"><h1>Flask upload endpoint</h1><p class="lead">The <a href="recipe-fastapi.html">FastAPI recipe</a> in Flask, for an app that already runs on a WSGI server. Flask handles each request in its own thread, and document-svg releases the GIL while it converts, so the endpoint can call <code>preview()</code> directly.</p>
 <h2 id="install">Install</h2>
-<div class="code-block"><span class="lang-tag">bash</span><pre><code>python -m pip install document-svg flask</code></pre></div>
+<div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">python</span> <span class="hl-o">-m</span> pip install document-svg flask</code></pre></div>
 <h2 id="code">The endpoint</h2>
-<div class="code-block"><span class="lang-tag">python</span><pre><code># app.py
-import tempfile
-from pathlib import Path
+<div class="code-block"><span class="lang-tag">python</span><pre><code class="language-python"><span class="hl-c"># app.py</span>
+<span class="hl-k">import</span> tempfile
+<span class="hl-k">from</span> pathlib <span class="hl-k">import</span> Path
 
-from flask import Flask, jsonify, request
-from document_svg import preview
+<span class="hl-k">from</span> flask <span class="hl-k">import</span> Flask, jsonify, request
+<span class="hl-k">from</span> document_svg <span class="hl-k">import</span> preview
 
-app = Flask(__name__)
-app.config[&quot;MAX_CONTENT_LENGTH&quot;] = 20 * 1024 * 1024   # Flask answers 413 above this
-ALLOWED = {&quot;.pdf&quot;, &quot;.docx&quot;, &quot;.xlsx&quot;, &quot;.pptx&quot;}
+app = <span class="hl-f">Flask</span>(__name__)
+app.config[<span class="hl-s">&quot;MAX_CONTENT_LENGTH&quot;</span>] = <span class="hl-n">20</span> * <span class="hl-n">1024</span> * <span class="hl-n">1024</span>   <span class="hl-c"># Flask answers 413 above this</span>
+ALLOWED = {<span class="hl-s">&quot;.pdf&quot;</span>, <span class="hl-s">&quot;.docx&quot;</span>, <span class="hl-s">&quot;.xlsx&quot;</span>, <span class="hl-s">&quot;.pptx&quot;</span>}
 
 
-@app.post(&quot;/preview&quot;)
-def preview_upload():
-    upload = request.files.get(&quot;file&quot;)
-    suffix = Path(upload.filename or &quot;&quot;).suffix.lower() if upload else &quot;&quot;
-    if suffix not in ALLOWED:
-        return jsonify(error=&quot;Upload a PDF, Word, Excel or PowerPoint file.&quot;), 415
+<span class="hl-m">@app.post</span>(<span class="hl-s">&quot;/preview&quot;</span>)
+<span class="hl-k">def</span> <span class="hl-f">preview_upload</span>():
+    upload = request.files.<span class="hl-f">get</span>(<span class="hl-s">&quot;file&quot;</span>)
+    suffix = <span class="hl-f">Path</span>(upload.filename <span class="hl-k">or</span> <span class="hl-s">&quot;&quot;</span>).suffix.<span class="hl-f">lower</span>() <span class="hl-k">if</span> upload <span class="hl-k">else</span> <span class="hl-s">&quot;&quot;</span>
+    <span class="hl-k">if</span> suffix <span class="hl-k">not</span> <span class="hl-k">in</span> ALLOWED:
+        <span class="hl-k">return</span> <span class="hl-f">jsonify</span>(error=<span class="hl-s">&quot;Upload a PDF, Word, Excel or PowerPoint file.&quot;</span>), <span class="hl-n">415</span>
 
-    with tempfile.TemporaryDirectory() as folder:
-        path = Path(folder) / f&quot;upload{suffix}&quot;
-        upload.save(path)
-        try:
-            result = preview(path, max_input_bytes=app.config[&quot;MAX_CONTENT_LENGTH&quot;],
-                             max_pages=50, max_total_svg_bytes=64 * 1024 * 1024)
-        except ValueError as error:
-            status = 413 if str(error).startswith(&quot;safety limit exceeded&quot;) else 422
-            return jsonify(error=str(error)), status
-        except RuntimeError as error:
-            return jsonify(error=str(error)), 422
+    <span class="hl-k">with</span> tempfile.<span class="hl-f">TemporaryDirectory</span>() <span class="hl-k">as</span> folder:
+        path = <span class="hl-f">Path</span>(folder) / <span class="hl-s">f&quot;upload{suffix}&quot;</span>
+        upload.<span class="hl-f">save</span>(path)
+        <span class="hl-k">try</span>:
+            result = <span class="hl-f">preview</span>(path, max_input_bytes=app.config[<span class="hl-s">&quot;MAX_CONTENT_LENGTH&quot;</span>],
+                             max_pages=<span class="hl-n">50</span>, max_total_svg_bytes=<span class="hl-n">64</span> * <span class="hl-n">1024</span> * <span class="hl-n">1024</span>)
+        <span class="hl-k">except</span> ValueError <span class="hl-k">as</span> error:
+            status = <span class="hl-n">413</span> <span class="hl-k">if</span> <span class="hl-f">str</span>(error).<span class="hl-f">startswith</span>(<span class="hl-s">&quot;safety limit exceeded&quot;</span>) <span class="hl-k">else</span> <span class="hl-n">422</span>
+            <span class="hl-k">return</span> <span class="hl-f">jsonify</span>(error=<span class="hl-f">str</span>(error)), status
+        <span class="hl-k">except</span> RuntimeError <span class="hl-k">as</span> error:
+            <span class="hl-k">return</span> <span class="hl-f">jsonify</span>(error=<span class="hl-f">str</span>(error)), <span class="hl-n">422</span>
 
-    return jsonify(
-        needs_review=result[&quot;needs_review&quot;],
-        pages=[{&quot;number&quot;: p[&quot;number&quot;], &quot;svg&quot;: p[&quot;svg&quot;], &quot;warnings&quot;: p[&quot;warnings&quot;]} for p in result[&quot;pages&quot;]],
+    <span class="hl-k">return</span> <span class="hl-f">jsonify</span>(
+        needs_review=result[<span class="hl-s">&quot;needs_review&quot;</span>],
+        pages=[{<span class="hl-s">&quot;number&quot;</span>: p[<span class="hl-s">&quot;number&quot;</span>], <span class="hl-s">&quot;svg&quot;</span>: p[<span class="hl-s">&quot;svg&quot;</span>], <span class="hl-s">&quot;warnings&quot;</span>: p[<span class="hl-s">&quot;warnings&quot;</span>]} <span class="hl-k">for</span> p <span class="hl-k">in</span> result[<span class="hl-s">&quot;pages&quot;</span>]],
     )</code></pre></div>
 <p><code>MAX_CONTENT_LENGTH</code> makes Flask answer 413 as soon as the view reads a larger request, before anything is saved. The same number serves as <code>max_input_bytes</code>.</p>
 <h2 id="run">Run it</h2>
-<div class="code-block"><span class="lang-tag">bash</span><pre><code>flask --app app run --port 8000
-curl -F file=@report.pdf http://localhost:8000/preview</code></pre></div>
+<div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">flask</span> <span class="hl-o">--app</span> app run <span class="hl-o">--port</span> 8000
+<span class="hl-f">curl</span> <span class="hl-o">-F</span> file=@report.pdf http://localhost:8000/preview</code></pre></div>
 <p>For a two-page PDF the response is <code>{&quot;needs_review&quot;: false, &quot;pages&quot;: [{&quot;number&quot;: 1, &quot;svg&quot;: &quot;&lt;?xml …&quot;, &quot;warnings&quot;: []}, {&quot;number&quot;: 2, …}]}</code>. A damaged PDF gives 422 with <code>{&quot;error&quot;: &quot;PDF error: couldn&#x27;t parse input: invalid file header&quot;}</code>, and a 25 MB upload gives Flask&#x27;s own 413 page.</p>
 <h2 id="production">In production</h2>
 <p>Run it with a fixed number of threads, which is then the most conversions at once:</p>
-<div class="code-block"><span class="lang-tag">bash</span><pre><code>python -m pip install gunicorn
-gunicorn --workers 2 --threads 4 app:app</code></pre></div>
+<div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">python</span> <span class="hl-o">-m</span> pip install gunicorn
+<span class="hl-f">gunicorn</span> <span class="hl-o">--workers</span> 2 <span class="hl-o">--threads</span> 4 app:app</code></pre></div>
 <p>Two processes with four threads each convert up to eight files at once. Size that to your cores and memory, as the <a href="recipe-fastapi.html#pitfalls">FastAPI recipe</a> explains.</p>
 <h2 id="django">Django</h2>
 <p>The same view works in Django with <code>request.FILES[&quot;file&quot;]</code>: write its <code>chunks()</code> to the temporary file, call <code>preview()</code> and return a <code>JsonResponse</code>. Django keeps uploads above <code>FILE_UPLOAD_MAX_MEMORY_SIZE</code> in a temporary file but sets no upper limit on file size, so check <code>upload.size</code> yourself and pass the same number as <code>max_input_bytes</code>.</p>
 <h2 id="pitfalls">Pitfalls</h2>
-<ul class="bullets"><li><b>The development server is not for production.</b> <code>flask run</code> is fine for trying the endpoint; use gunicorn, uWSGI or Waitress behind a proxy.</li><li><b>Without <code>MAX_CONTENT_LENGTH</code> there is no limit.</b> Flask then accepts an upload of any size and stores it before your view runs.</li><li><b>Gevent and eventlet workers do not help.</b> A conversion is native code, not I/O a green thread can yield on. Use threads.</li></ul><nav class="guide-pager" aria-label="Previous / Next"><a class="pager-prev plain" href="recipe-fastapi.html"><span>Previous</span><b>FastAPI upload endpoint</b></a><a class="pager-next plain" href="recipe-node-server.html"><span>Next</span><b>Next.js and Express routes</b></a></nav><p class="guide-edit"><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/guide/en/recipe-flask.md" rel="noopener">Edit this page on GitHub</a></p></article></main>
+<ul class="bullets"><li><b>The development server is not for production.</b> <code>flask run</code> is fine for trying the endpoint; use gunicorn, uWSGI or Waitress behind a proxy.</li><li><b>Without <code>MAX_CONTENT_LENGTH</code> there is no limit.</b> Flask then accepts an upload of any size and stores it before your view runs.</li><li><b>Gevent and eventlet workers do not help.</b> A conversion is native code, not I/O a green thread can yield on. Use threads.</li></ul><nav class="guide-pager" aria-label="Previous / Next"><a class="pager-prev plain" href="recipe-fastapi.html" rel="prev"><span>← Previous</span><b>FastAPI upload endpoint</b></a><a class="pager-next plain" href="recipe-node-server.html" rel="next"><span>Next →</span><b>Next.js and Express routes</b></a></nav><p class="guide-edit"><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/guide/en/recipe-flask.md" rel="noopener">Edit this page on GitHub</a></p></article></main>
 <footer id="site-footer" class="wrap">
 <div class="footer-links"><a href="https://github.com/ryusui-hiro/document-svg" rel="noopener">Repository</a><a href="https://github.com/ryusui-hiro/document-svg/releases" rel="noopener">Releases</a><a href="https://github.com/ryusui-hiro/document-svg/tree/main/docs" rel="noopener">Documentation</a><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/SUPPORT.md" rel="noopener">Supported features &amp; limitations</a><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/ARCHITECTURE.md" rel="noopener">Architecture</a></div>
 <p>Free and open source (MIT or Apache-2.0). Runs on your machine: no upload, no network calls, no tracking.</p>

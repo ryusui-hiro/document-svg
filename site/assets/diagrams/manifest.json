@@ -1,0 +1,36 @@
+{
+  "generator": "scripts/make-diagrams.py",
+  "docsvg": "docsvg 2.1.0",
+  "diagrams": {
+    "pipeline.en": {
+      "source": "docs/diagrams/pipeline.en.drawio",
+      "source_sha256": "68ddf3db1594d7bddb2d081e1d1e5f55fc8b2e0a3ac64153b0f99307135f075c",
+      "svg_sha256": "05ed185d6a46590c86b1eea5c78dae4bbb68850fc6160a20489a8c723a0475b5"
+    },
+    "pipeline.ja": {
+      "source": "docs/diagrams/pipeline.ja.drawio",
+      "source_sha256": "1e270a98d10109eda7894c3051182f9eeca14971e30c3951b6f0693c53b913ee",
+      "svg_sha256": "01966c57fa28fb468794f19df702b5eb5500c07df0f59b43663ca8b20561b479"
+    },
+    "pipeline.zh": {
+      "source": "docs/diagrams/pipeline.zh.drawio",
+      "source_sha256": "951e9e8b5b54fa932976e85f18f70662d95d398f4eed5f3200c2b72a33c1dfe3",
+      "svg_sha256": "ef451de8089dcf4c60445e493fa3ba6dd8863037be44c2692f391b2e292693cb"
+    },
+    "after.en": {
+      "source": "docs/diagrams/after.en.drawio",
+      "source_sha256": "39e38504a7e7d304b22d8e7d84af0f0b558d5ffcc78a7f120b87776b9b76d18e",
+      "svg_sha256": "f17070f9dddc06e4cc92d117a010c5ae80fd17847b0b957377347dc8b1993950"
+    },
+    "after.ja": {
+      "source": "docs/diagrams/after.ja.drawio",
+      "source_sha256": "cf4b52e7246cabb5cb609eb1291df9509de64d66956b1bf96cddce29a786a673",
+      "svg_sha256": "44294f8e10707d8ad0e74f42d0e7103b4ee4951bff74928a51df0b7c36d02ff8"
+    },
+    "after.zh": {
+      "source": "docs/diagrams/after.zh.drawio",
+      "source_sha256": "e5ac22ecc31e3a67199eafc285f01721719322b6f06c66cf9667dcf00f60c435",
+      "svg_sha256": "2bec88d999a0d6f42d52b53a99689b6bd9b368bd93682385be7ff95090c4f6bd"
+    }
+  }
+}

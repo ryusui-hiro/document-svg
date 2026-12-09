@@ -160,17 +160,20 @@
             {
               "title": "1. Install",
               "text": "Pick the one you call it from. Each contains the whole converter; no Rust needed.",
-              "code": "python -m pip install document-svg\nnpm install document-svg\ncargo install document-svg --locked"
+              "code": "python -m pip install document-svg\nnpm install document-svg\ncargo install document-svg --locked",
+              "lang": "bash"
             },
             {
               "title": "2. Convert",
               "text": "One SVG per page, plus a report of anything that could not be drawn exactly.",
-              "code": "docsvg slides.pptx --output out/slides"
+              "code": "docsvg slides.pptx --output out/slides",
+              "lang": "bash"
             },
             {
               "title": "3. Use the pages",
               "text": "Open them in a browser, put them in a web page, a wiki or a pull request, or hand them to an AI model.",
-              "code": "out/slides/\n├── page-0001.svg\n├── page-0002.svg\n└── conversion.json"
+              "code": "out/slides/\n├── page-0001.svg\n├── page-0002.svg\n└── conversion.json",
+              "lang": "text"
             }
           ],
           "more": "Installation, step by step"
@@ -383,7 +386,16 @@
         "colForward": "To SVG",
         "colReverse": "From SVG",
         "colNotes": "What you get",
-        "reverseOnly": "Only formats you can write back to"
+        "reverseOnly": "Only formats you can write back to",
+        "categoryLabel": "Field",
+        "allCategories": "All",
+        "matrixTitle": "Support at a glance",
+        "matrixDescription": "How many formats each field has, how closely they are drawn, and how many can be written back. Pick a row to see only that field.",
+        "colCategory": "Field",
+        "colCount": "Formats",
+        "colTiers": "To SVG (A / B / C)",
+        "colReverseCount": "From SVG",
+        "total": "All fields"
       },
       "samples": {
         "meta": {
@@ -414,22 +426,26 @@
               {
                 "title": "From the command line",
                 "text": "For converting files in a terminal or a CI job. If you have Rust, install with cargo. If not, download the file for your system from the Releases page.",
-                "code": "cargo install document-svg --locked"
+                "code": "cargo install document-svg --locked",
+                "lang": "bash"
               },
               {
                 "title": "Node.js / TypeScript",
                 "text": "For converting inside a web or Electron app. Type definitions are included.",
-                "code": "npm install document-svg"
+                "code": "npm install document-svg",
+                "lang": "bash"
               },
               {
                 "title": "Python",
                 "text": "For converting inside scripts and data pipelines. Python 3.10 or newer.",
-                "code": "python -m pip install document-svg"
+                "code": "python -m pip install document-svg",
+                "lang": "bash"
               },
               {
                 "title": "Rust",
                 "text": "For building it into a Rust program.",
-                "code": "cargo add document-svg"
+                "code": "cargo add document-svg",
+                "lang": "bash"
               }
             ],
             "links": [
@@ -474,7 +490,8 @@
               "The record lists, as warnings, anything that could not be reproduced exactly.",
               "Finishing without an error is not the same as perfect. If there are warnings, have a person look at the pages.",
               "Even with no warnings, the pages are not guaranteed to match Office pixel for pixel. Text, for example, uses the fonts available where the SVG is viewed."
-            ]
+            ],
+            "lang": "text"
           },
           {
             "id": "show",
@@ -764,7 +781,8 @@
                 "href": "https://github.com/ryusui-hiro/document-svg/blob/main/docs/FORMATS.md",
                 "label": "Every input and output format"
               }
-            ]
+            ],
+            "lang": "bash"
           },
           {
             "id": "output",
@@ -818,7 +836,8 @@
                   0
                 ]
               }
-            ]
+            ],
+            "lang": "text"
           },
           {
             "id": "node",
@@ -1047,7 +1066,8 @@
                 "href": "https://www.npmjs.com/package/document-svg",
                 "label": "npm package page"
               }
-            ]
+            ],
+            "lang": "js"
           },
           {
             "id": "python",
@@ -1199,7 +1219,8 @@
                 "href": "https://pypi.org/project/document-svg/",
                 "label": "PyPI package page"
               }
-            ]
+            ],
+            "lang": "python"
           },
           {
             "id": "rust",
@@ -1369,7 +1390,8 @@
                 "href": "https://crates.io/crates/document-svg",
                 "label": "crates.io page"
               }
-            ]
+            ],
+            "lang": "rust"
           },
           {
             "id": "frontend",
@@ -1424,7 +1446,8 @@
                 "href": "https://github.com/ryusui-hiro/document-svg/blob/main/bindings/wasm/README.md",
                 "label": "How to build and host the viewer"
               }
-            ]
+            ],
+            "lang": "html"
           },
           {
             "id": "limits",
@@ -1583,12 +1606,14 @@
               {
                 "title": "Claude Code",
                 "text": "Add the marketplace and install the plugin. You get commands to convert, write back, tidy up SVG, make PNG previews and check the setup.",
-                "code": "/plugin marketplace add ryusui-hiro/document-svg\n/plugin install document-svg@document-svg"
+                "code": "/plugin marketplace add ryusui-hiro/document-svg\n/plugin install document-svg@document-svg",
+                "lang": "text"
               },
               {
                 "title": "Codex",
                 "text": "Run the installer from a local checkout, then start a new task. The same skill becomes available.",
-                "code": "./scripts/install-codex-plugin.sh"
+                "code": "./scripts/install-codex-plugin.sh",
+                "lang": "bash"
               },
               {
                 "title": "GitHub Copilot",
@@ -1947,17 +1972,20 @@
             {
               "title": "1. インストール",
               "text": "呼び出す場所に合わせて1つだけ選びます。どれにも変換器が丸ごと入っていて、Rust は要りません。",
-              "code": "python -m pip install document-svg\nnpm install document-svg\ncargo install document-svg --locked"
+              "code": "python -m pip install document-svg\nnpm install document-svg\ncargo install document-svg --locked",
+              "lang": "bash"
             },
             {
               "title": "2. 変換",
               "text": "1ページ1枚の SVG と、正確に描けなかった部分を書いたレポートができます。",
-              "code": "docsvg slides.pptx --output out/slides"
+              "code": "docsvg slides.pptx --output out/slides",
+              "lang": "bash"
             },
             {
               "title": "3. ページを使う",
               "text": "ブラウザで開く、Webページや Wiki、プルリクエストに載せる、生成AIに渡す、のどれにも使えます。",
-              "code": "out/slides/\n├── page-0001.svg\n├── page-0002.svg\n└── conversion.json"
+              "code": "out/slides/\n├── page-0001.svg\n├── page-0002.svg\n└── conversion.json",
+              "lang": "text"
             }
           ],
           "more": "インストールの手順を詳しく見る"
@@ -2170,7 +2198,16 @@
         "colForward": "SVGへ",
         "colReverse": "SVGから",
         "colNotes": "どう表示されるか",
-        "reverseOnly": "SVGから戻せる形式だけ表示"
+        "reverseOnly": "SVGから戻せる形式だけ表示",
+        "categoryLabel": "分野",
+        "allCategories": "すべて",
+        "matrixTitle": "対応状況の早見表",
+        "matrixDescription": "分野ごとの形式の数、元との一致度、SVG から書き戻せる形式の数です。行を選ぶと、その分野だけを表示します。",
+        "colCategory": "分野",
+        "colCount": "形式",
+        "colTiers": "SVGへ（A / B / C）",
+        "colReverseCount": "SVGから",
+        "total": "すべての分野"
       },
       "samples": {
         "meta": {
@@ -2201,22 +2238,26 @@
               {
                 "title": "コマンドで使う",
                 "text": "ターミナルやCIでファイルを変換したいとき。Rust があれば cargo で入ります。なければ、リリースページから自分のOS用のファイルをダウンロードできます。",
-                "code": "cargo install document-svg --locked"
+                "code": "cargo install document-svg --locked",
+                "lang": "bash"
               },
               {
                 "title": "Node.js / TypeScript",
                 "text": "WebアプリやElectronアプリの中で変換したいとき。型定義も入っています。",
-                "code": "npm install document-svg"
+                "code": "npm install document-svg",
+                "lang": "bash"
               },
               {
                 "title": "Python",
                 "text": "スクリプトやデータ処理の中で変換したいとき。Python 3.10 以降で使えます。",
-                "code": "python -m pip install document-svg"
+                "code": "python -m pip install document-svg",
+                "lang": "bash"
               },
               {
                 "title": "Rust",
                 "text": "Rust のプログラムに組み込みたいとき。",
-                "code": "cargo add document-svg"
+                "code": "cargo add document-svg",
+                "lang": "bash"
               }
             ],
             "links": [
@@ -2261,7 +2302,8 @@
               "記録には、そのまま再現できなかった部分が「警告」として書かれます。",
               "エラーなく終わっても、完璧とは限りません。警告があれば、人の目でページを確かめてください。",
               "警告がなくても、Office で開いたときと1ピクセル単位で同じとは限りません。たとえば文字は、SVGを表示する環境にあるフォントで描かれます。"
-            ]
+            ],
+            "lang": "text"
           },
           {
             "id": "show",
@@ -2551,7 +2593,8 @@
                 "href": "https://github.com/ryusui-hiro/document-svg/blob/main/docs/FORMATS.md",
                 "label": "すべての入出力形式"
               }
-            ]
+            ],
+            "lang": "bash"
           },
           {
             "id": "output",
@@ -2605,7 +2648,8 @@
                   0
                 ]
               }
-            ]
+            ],
+            "lang": "text"
           },
           {
             "id": "node",
@@ -2834,7 +2878,8 @@
                 "href": "https://www.npmjs.com/package/document-svg",
                 "label": "npm のパッケージページ"
               }
-            ]
+            ],
+            "lang": "js"
           },
           {
             "id": "python",
@@ -2986,7 +3031,8 @@
                 "href": "https://pypi.org/project/document-svg/",
                 "label": "PyPI のパッケージページ"
               }
-            ]
+            ],
+            "lang": "python"
           },
           {
             "id": "rust",
@@ -3156,7 +3202,8 @@
                 "href": "https://crates.io/crates/document-svg",
                 "label": "crates.io のページ"
               }
-            ]
+            ],
+            "lang": "rust"
           },
           {
             "id": "frontend",
@@ -3211,7 +3258,8 @@
                 "href": "https://github.com/ryusui-hiro/document-svg/blob/main/bindings/wasm/README.md",
                 "label": "ビューアのビルドと配置の方法"
               }
-            ]
+            ],
+            "lang": "html"
           },
           {
             "id": "limits",
@@ -3370,12 +3418,14 @@
               {
                 "title": "Claude Code",
                 "text": "マーケットプレイスを追加してプラグインを入れます。変換、書き戻し、SVGの整形、PNGのプレビュー作成、セットアップの確認、の5つのコマンドが使えるようになります。",
-                "code": "/plugin marketplace add ryusui-hiro/document-svg\n/plugin install document-svg@document-svg"
+                "code": "/plugin marketplace add ryusui-hiro/document-svg\n/plugin install document-svg@document-svg",
+                "lang": "text"
               },
               {
                 "title": "Codex",
                 "text": "リポジトリを手元に置いてインストーラーを実行し、新しいタスクを始めます。同じスキルが使えるようになります。",
-                "code": "./scripts/install-codex-plugin.sh"
+                "code": "./scripts/install-codex-plugin.sh",
+                "lang": "bash"
               },
               {
                 "title": "GitHub Copilot",
@@ -3734,17 +3784,20 @@
             {
               "title": "1. 安装",
               "text": "按调用的位置选一个即可。每个包都包含完整的转换器，不需要 Rust。",
-              "code": "python -m pip install document-svg\nnpm install document-svg\ncargo install document-svg --locked"
+              "code": "python -m pip install document-svg\nnpm install document-svg\ncargo install document-svg --locked",
+              "lang": "bash"
             },
             {
               "title": "2. 转换",
               "text": "每页一个 SVG，并附带一份报告，列出无法精确绘制的部分。",
-              "code": "docsvg slides.pptx --output out/slides"
+              "code": "docsvg slides.pptx --output out/slides",
+              "lang": "bash"
             },
             {
               "title": "3. 使用页面",
               "text": "在浏览器中打开，放进网页、Wiki 或拉取请求，或交给 AI 模型。",
-              "code": "out/slides/\n├── page-0001.svg\n├── page-0002.svg\n└── conversion.json"
+              "code": "out/slides/\n├── page-0001.svg\n├── page-0002.svg\n└── conversion.json",
+              "lang": "text"
             }
           ],
           "more": "详细的安装步骤"
@@ -3957,7 +4010,16 @@
         "colForward": "转成 SVG",
         "colReverse": "从 SVG 转回",
         "colNotes": "显示效果",
-        "reverseOnly": "只显示可从 SVG 转回的格式"
+        "reverseOnly": "只显示可从 SVG 转回的格式",
+        "categoryLabel": "领域",
+        "allCategories": "全部",
+        "matrixTitle": "支持情况一览",
+        "matrixDescription": "每个领域有多少格式、还原程度如何，以及有多少格式可以从 SVG 写回。选择一行即可只显示该领域。",
+        "colCategory": "领域",
+        "colCount": "格式",
+        "colTiers": "转为 SVG（A / B / C）",
+        "colReverseCount": "从 SVG 写回",
+        "total": "全部领域"
       },
       "samples": {
         "meta": {
@@ -3988,22 +4050,26 @@
               {
                 "title": "命令行",
                 "text": "想在终端或 CI 里转换文件时使用。装了 Rust 就用 cargo 安装；没有的话，可以从发布页面下载适合你系统的文件。",
-                "code": "cargo install document-svg --locked"
+                "code": "cargo install document-svg --locked",
+                "lang": "bash"
               },
               {
                 "title": "Node.js / TypeScript",
                 "text": "想在网页应用或 Electron 应用里转换时使用。自带类型定义。",
-                "code": "npm install document-svg"
+                "code": "npm install document-svg",
+                "lang": "bash"
               },
               {
                 "title": "Python",
                 "text": "想在脚本或数据处理中转换时使用。需要 Python 3.10 或更高版本。",
-                "code": "python -m pip install document-svg"
+                "code": "python -m pip install document-svg",
+                "lang": "bash"
               },
               {
                 "title": "Rust",
                 "text": "想集成到 Rust 程序里时使用。",
-                "code": "cargo add document-svg"
+                "code": "cargo add document-svg",
+                "lang": "bash"
               }
             ],
             "links": [
@@ -4048,7 +4114,8 @@
               "没能原样还原的地方，会以“警告”的形式写进记录。",
               "没有报错不代表完美。有警告时，请由人来检查页面。",
               "即使没有警告，也不保证和用 Office 打开时逐像素一致。比如文字会使用显示 SVG 的环境中已有的字体。"
-            ]
+            ],
+            "lang": "text"
           },
           {
             "id": "show",
@@ -4338,7 +4405,8 @@
                 "href": "https://github.com/ryusui-hiro/document-svg/blob/main/docs/FORMATS.md",
                 "label": "所有输入和输出格式"
               }
-            ]
+            ],
+            "lang": "bash"
           },
           {
             "id": "output",
@@ -4392,7 +4460,8 @@
                   0
                 ]
               }
-            ]
+            ],
+            "lang": "text"
           },
           {
             "id": "node",
@@ -4621,7 +4690,8 @@
                 "href": "https://www.npmjs.com/package/document-svg",
                 "label": "npm 软件包页面"
               }
-            ]
+            ],
+            "lang": "js"
           },
           {
             "id": "python",
@@ -4773,7 +4843,8 @@
                 "href": "https://pypi.org/project/document-svg/",
                 "label": "PyPI 软件包页面"
               }
-            ]
+            ],
+            "lang": "python"
           },
           {
             "id": "rust",
@@ -4943,7 +5014,8 @@
                 "href": "https://crates.io/crates/document-svg",
                 "label": "crates.io 页面"
               }
-            ]
+            ],
+            "lang": "rust"
           },
           {
             "id": "frontend",
@@ -4998,7 +5070,8 @@
                 "href": "https://github.com/ryusui-hiro/document-svg/blob/main/bindings/wasm/README.md",
                 "label": "如何构建和部署查看器"
               }
-            ]
+            ],
+            "lang": "html"
           },
           {
             "id": "limits",
@@ -5157,12 +5230,14 @@
               {
                 "title": "Claude Code",
                 "text": "添加插件市场并安装插件后，就能使用转换、写回、整理 SVG、生成 PNG 预览、检查安装这五个命令。",
-                "code": "/plugin marketplace add ryusui-hiro/document-svg\n/plugin install document-svg@document-svg"
+                "code": "/plugin marketplace add ryusui-hiro/document-svg\n/plugin install document-svg@document-svg",
+                "lang": "text"
               },
               {
                 "title": "Codex",
                 "text": "在本地仓库中运行安装脚本，然后开始一个新任务，就能使用同样的技能。",
-                "code": "./scripts/install-codex-plugin.sh"
+                "code": "./scripts/install-codex-plugin.sh",
+                "lang": "bash"
               },
               {
                 "title": "GitHub Copilot",
