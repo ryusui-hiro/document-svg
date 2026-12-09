@@ -7,6 +7,9 @@ use std::fs::{self, File};
 use std::io::Write;
 use std::path::Path;
 
+#[allow(dead_code)]
+mod common;
+
 use document_svg::{ConvertOptions, convert_path};
 use tempfile::TempDir;
 use zip::ZipWriter;
@@ -70,8 +73,9 @@ fn texts(svg: &str) -> Vec<Text> {
             spans = &spans[close..];
         }
         found.push(Text {
-            x: attribute(head, "x").unwrap().parse().unwrap(),
-            y: attribute(head, "y").unwrap().parse().unwrap(),
+            // The writer leaves out a coordinate of 0, the SVG default.
+            x: attribute(head, "x").map_or(0.0, |x| x.parse().unwrap()),
+            y: attribute(head, "y").map_or(0.0, |y| y.parse().unwrap()),
             anchor: attribute(head, "text-anchor").unwrap_or_default(),
             content,
             fill,
@@ -195,12 +199,12 @@ const PLAIN_STYLES: &str = r#"<styleSheet><fonts count="1"><font><sz val="10"/><
 fn clip_span(svg: &str, id: &str) -> (f64, f64) {
     let start = svg.find(&format!("id=\"{id}\"")).unwrap();
     let element = &svg[start..start + svg[start..].find("/>").unwrap()];
-    let d = attribute(&format!(" {element}"), "d").unwrap();
+    let d = attribute(&common::absolute(&format!(" {element}")), "d").unwrap();
     let numbers = d
         .split_whitespace()
         .filter_map(|token| token.parse::<f64>().ok())
         .collect::<Vec<_>>();
-    // "M x y H right V bottom H x Z"
+    // "M x y L right y L right bottom L x bottom Z"
     (numbers[0], numbers[2])
 }
 
@@ -358,9 +362,10 @@ fn borders(svg: &str) -> Vec<(String, String, String)> {
         .map(|element| {
             let element = format!(" {element}");
             (
-                attribute(&element, "d").unwrap(),
+                attribute(&common::absolute(&element), "d").unwrap(),
                 attribute(&element, "stroke").unwrap(),
-                attribute(&element, "stroke-width").unwrap(),
+                // A width of 1, the SVG default, is not written.
+                attribute(&element, "stroke-width").unwrap_or_else(|| "1".into()),
             )
         })
         .collect()
@@ -385,7 +390,14 @@ fn docx_table_draws_its_own_borders_and_cell_overrides() {
     let borders = borders(&svg);
     // Two cells, each with a top and a bottom edge; no verticals at all.
     assert_eq!(borders.len(), 4, "{borders:#?}");
-    assert!(borders.iter().all(|(d, _, _)| d.contains(" H ")));
+    // Every border is horizontal: "M x1 y L x2 y".
+    assert!(borders.iter().all(|(d, _, _)| {
+        let numbers = d
+            .split_whitespace()
+            .filter_map(|token| token.parse::<f64>().ok())
+            .collect::<Vec<_>>();
+        numbers.len() == 4 && numbers[1] == numbers[3] && numbers[0] != numbers[2]
+    }));
     assert_eq!(
         borders
             .iter()

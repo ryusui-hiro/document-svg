@@ -10,6 +10,9 @@ use std::io::Write;
 use std::path::Path;
 use std::sync::OnceLock;
 
+#[allow(dead_code)]
+mod common;
+
 use document_svg::{ConversionReport, ConvertOptions, convert_path};
 use tempfile::TempDir;
 use zip::ZipWriter;
@@ -71,6 +74,25 @@ fn element<'a>(svg: &'a str, id: &str) -> &'a str {
     let start = svg[..at].rfind('<').unwrap();
     let end = at + svg[at..].find('>').unwrap();
     &svg[start..=end]
+}
+
+/// The picture of the element for `id`: the element itself, or for a
+/// `<use>` of a picture written once in `<defs>`, that `<image>` (which
+/// carries the data and size) with the `<use>` tag's position.
+fn picture(svg: &str, id: &str) -> String {
+    let element = element(svg, id);
+    let Some(reference) = element
+        .strip_prefix("<use ")
+        .and_then(|_| element.split(" href=\"#").nth(1))
+        .and_then(|rest| rest.split('"').next())
+    else {
+        return element.to_owned();
+    };
+    let start = svg
+        .find(&format!("<image id=\"{reference}\""))
+        .unwrap_or_else(|| panic!("no definition {reference}"));
+    let end = start + svg[start..].find('>').unwrap();
+    format!("{element} {}", &svg[start..=end])
 }
 
 fn attribute(element: &str, name: &str) -> String {
@@ -173,7 +195,8 @@ fn renders_hidden_sheets_and_says_they_are_hidden() {
 fn places_pictures_by_their_one_two_cell_and_absolute_anchors() {
     let pictures = page("Pictures (1/2)");
     // Column A is 20 characters (105 pt) wide; rows are 15 pt.
-    let png = element(pictures, "PNG picture");
+    let png = picture(pictures, "PNG picture");
+    let png = png.as_str();
     assert!(png.contains("data:image/png;base64,"));
     assert_eq!(
         (
@@ -185,14 +208,16 @@ fn places_pictures_by_their_one_two_cell_and_absolute_anchors() {
         (105.0, 20.0, 80.0, 60.0)
     );
     assert_eq!(attribute(png, "aria-label"), "Quadrant PNG");
-    let jpeg = element(pictures, "JPEG picture");
+    let jpeg = picture(pictures, "JPEG picture");
+    let jpeg = jpeg.as_str();
     assert!(jpeg.contains("data:image/jpeg;base64,"));
     // B9:D14, two columns by five rows.
     assert_eq!(
         (number(jpeg, "width"), number(jpeg, "height")),
         (96.0, 75.0)
     );
-    let gif = element(pictures, "GIF picture");
+    let gif = picture(pictures, "GIF picture");
+    let gif = gif.as_str();
     assert!(gif.contains("data:image/gif;base64,"));
     assert_eq!((number(gif, "x"), number(gif, "y")), (400.0, 30.0));
 }
@@ -207,14 +232,13 @@ fn crops_pictures_with_src_rect() {
         (number(cropped, "x"), number(cropped, "width")),
         (81.0, 96.0)
     );
-    let at = pictures.find("data-source-id=\"Cropped picture\"").unwrap();
-    let wrapper = &pictures[pictures[..at].rfind("<g clip-path=").unwrap()..at];
-    let clip_id = &wrapper["<g clip-path=\"url(#".len()..wrapper.find(")\"").unwrap()];
+    let clip = attribute(cropped, "clip-path");
+    let clip_id = &clip["url(#".len()..clip.len() - 1];
     let definition = &pictures[pictures
         .find(&format!("<clipPath id=\"{clip_id}\""))
         .unwrap()..];
     assert!(
-        definition[..200].contains("M 105 230 H 153 V 290 H 105 Z"),
+        common::absolute(&definition[..200]).contains("M 105 230 L 153 230 L 153 290 L 105 290 Z"),
         "{}",
         &definition[..200]
     );
@@ -263,10 +287,13 @@ fn draws_groups_with_their_members_scaled_into_the_anchor() {
     let ellipse = element(summary, "Group ellipse");
     let square = element(summary, "Group square");
     assert_eq!(
-        attribute(ellipse, "d"),
+        attribute(&common::absolute(ellipse), "d"),
         "M 355.5 50 A 36 30 0 1 0 427.5 50 A 36 30 0 1 0 355.5 50 Z"
     );
-    assert_eq!(attribute(square, "d"), "M 427.5 20 H 499.5 V 80 H 427.5 Z");
+    assert_eq!(
+        attribute(&common::absolute(square), "d"),
+        "M 427.5 20 L 499.5 20 L 499.5 80 L 427.5 80 Z"
+    );
 }
 
 #[test]
@@ -285,8 +312,20 @@ fn draws_connectors_with_their_flip_and_arrowhead() {
     let summary = page("Summary");
     let connector = element(summary, "Arrow connector");
     assert_eq!(attribute(connector, "stroke"), "#C00000");
-    assert!(attribute(connector, "transform").starts_with("matrix(1 0 0 -1 "));
-    assert!(summary.contains("data-content-kind=\"drawing-arrowhead\""));
+    // Flipped vertically: unflipped it would run from (355.5, 110) down to
+    // (499.5, 155); the flip is written into the coordinates.
+    assert_eq!(
+        attribute(&common::absolute(connector), "d"),
+        "M 355.5 155 L 499.5 110"
+    );
+    let head = summary
+        .find("data-content-kind=\"drawing-arrowhead\" data-source-id=\"Arrow connector\"")
+        .map(|at| &summary[summary[..at].rfind("<path").unwrap()..at])
+        .expect("arrowhead");
+    assert!(
+        common::absolute(head).contains("d=\"M 499.5 110 L "),
+        "{head}"
+    );
 }
 
 #[test]
