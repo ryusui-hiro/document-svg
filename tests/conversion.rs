@@ -9786,7 +9786,11 @@ fn draws_the_container_shapes_a_real_diagram_uses() {
         .nth(1)
         .and_then(|rest| rest.split('>').next())
         .unwrap();
-    assert!(group.contains("fill=\"none\" stroke=\"none\""), "{group}");
+    // An unstroked shape is written with no stroke attribute at all.
+    assert!(
+        group.contains("fill=\"none\"") && !group.contains(" stroke"),
+        "{group}"
+    );
     assert!(
         common::absolute(&svg).contains("M 400 20 L 500 20 L 500 80 L 400 80 Z")
             && svg.contains("#DC2626"),
@@ -23573,7 +23577,7 @@ fn draws_drawio_swimlane_title_bars_stick_figures_and_bare_image_shapes() {
     );
 
     convert_path(&input, &output, &ConvertOptions::default()).unwrap();
-    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let svg = common::absolute(&fs::read_to_string(output.join("page-0001.svg")).unwrap());
     let element = |id: &str| {
         let start = svg
             .find(&format!("id=\"{id}\""))
@@ -23665,7 +23669,7 @@ fn draws_drawio_analysis_stereotypes_markers_and_sized_outlines() {
     let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
 
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
-    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let svg = common::absolute(&fs::read_to_string(output.join("page-0001.svg")).unwrap());
     let d = |id: &str| {
         let start = svg
             .find(&format!("id=\"drawio-{id}\""))
@@ -23756,7 +23760,13 @@ fn lines_up_paragraphs_with_their_own_text_align_inside_the_label() {
     // The block is centred in the box and as wide as its widest line; the
     // left-aligned paragraphs start at its left edge, and the one without a
     // `text-align` of its own keeps the shape's centred alignment.
-    assert!(text(0).contains("text-anchor=\"start\""), "{}", text(0));
+    // `start` is the default anchor, so the writer leaves it out, and nothing
+    // around the label sets another one to inherit.
+    assert!(
+        !text(0).contains("text-anchor")
+            && !svg[..svg.find("<text").unwrap()].contains("text-anchor"),
+        "{svg}"
+    );
     assert_eq!(
         text(0).split("x=\"").nth(1).unwrap().split('"').next(),
         text(1).split("x=\"").nth(1).unwrap().split('"').next()
@@ -23807,7 +23817,7 @@ fn resolves_drawio_colour_keywords_and_draws_label_rules() {
     );
 
     convert_path(&input, &output, &ConvertOptions::default()).unwrap();
-    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let svg = common::absolute(&fs::read_to_string(output.join("page-0001.svg")).unwrap());
     let element = |id: &str| {
         let start = svg
             .find(&format!("id=\"{id}\""))
@@ -23857,7 +23867,7 @@ fn hops_over_earlier_connectors_and_hides_what_a_collapsed_container_holds() {
     );
 
     convert_path(&input, &output, &ConvertOptions::default()).unwrap();
-    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let svg = common::absolute(&fs::read_to_string(output.join("page-0001.svg")).unwrap());
     let d = |id: &str| {
         let start = svg.find(&format!("id=\"drawio-{id}\"")).unwrap();
         let tail = &svg[start..];
@@ -23889,7 +23899,7 @@ fn meets_a_slanted_side_where_the_line_crosses_it() {
     );
 
     convert_path(&input, &output, &ConvertOptions::default()).unwrap();
-    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let svg = common::absolute(&fs::read_to_string(output.join("page-0001.svg")).unwrap());
     let edge = svg
         .lines()
         .find(|line| line.contains(r#"id="drawio-e""#))
@@ -23918,7 +23928,7 @@ fn draws_the_drawio_basic_smiley_and_isometric_cube_as_draw_io_does() {
     let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
 
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
-    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let svg = common::absolute(&fs::read_to_string(output.join("page-0001.svg")).unwrap());
     // The 98-unit stencil stretched to 200 × 60: its mouth is twice and its
     // eyes six times as thick as a line at the smaller scale, 60 / 98.
     for part in [
@@ -23966,7 +23976,7 @@ fn draws_drawio_core_shapes_with_draw_io_proportions() {
     let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
 
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
-    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let svg = common::absolute(&fs::read_to_string(output.join("page-0001.svg")).unwrap());
     for part in [
         r#"id="drawio-can" d="M 660 176 C 660 154.667 780 154.667 780 176 L 780 224 C 780 245.333 660 245.333 660 224 Z""#,
         r#"id="drawio-can-detail-0" d="M 660 176 C 660 192 780 192 780 176""#,
@@ -23974,10 +23984,10 @@ fn draws_drawio_core_shapes_with_draw_io_proportions() {
         // `cylinder3` keeps its `size` and elliptical caps.
         r#"id="drawio-sized" d="M 0 175 A 60 15 0 0 1 120 175"#,
         r#"id="drawio-add-detail-0" d="M 620 9 L 620 31 M 609 20 L 631 20""#,
-        r##"id="drawio-via-dot" d="M 215 20 A 5 5 0 1 0 225 20 A 5 5 0 1 0 215 20 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#FF0000""##,
+        r##"id="drawio-via-dot" d="M 215 20 A 5 5 0 1 0 225 20 A 5 5 0 1 0 215 20 Z" fill="#FF0000""##,
         // An end state fills a disc four units inside its unfilled ring.
-        r##"id="drawio-end" d="M 404 315 A 11 11 0 1 0 426 315 A 11 11 0 1 0 404 315 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#000000""##,
-        r##"id="drawio-end-detail-0" d="M 400 315 A 15 15 0 1 0 430 315 A 15 15 0 1 0 400 315 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none""##,
+        r##"id="drawio-end" d="M 404 315 A 11 11 0 1 0 426 315 A 11 11 0 1 0 404 315 Z" fill="#000000""##,
+        r##"id="drawio-end-detail-0" d="M 400 315 A 15 15 0 1 0 430 315 A 15 15 0 1 0 400 315 Z" fill="none""##,
         // A double ellipse's ring is three units plus the stroke wide.
         r#"id="drawio-ring-detail-0" d="M 806 340 A 54 34 0 1 0 914 340"#,
         r#"id="drawio-wait" d="M 1000 300 L 1080 300 Q 1120 300 1120 340 Q 1120 380 1080 380 L 1000 380 Z""#,
@@ -24017,7 +24027,7 @@ fn rounds_drawio_point_shapes_and_keeps_their_proportions() {
     let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
 
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
-    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let svg = common::absolute(&fs::read_to_string(output.join("page-0001.svg")).unwrap());
     for part in [
         r#"id="drawio-decide" d="M 40 15 L 70.637 3.511 Q 80 0 89.363 3.511 L 150.637 26.489 Q 160 30 150.637 33.511 L 89.363 56.489 Q 80 60 70.637 56.489 L 9.363 33.511 Q 0 30 9.363 26.489 Z""#,
         r#"id="drawio-prep" d="M 260 15 L 272 6 Q 280 0 290 0 L 350 0 Q 360 0 368 6 L 392 24 Q 400 30 392 36 L 368 54 Q 360 60 350 60 L 290 60 Q 280 60 272 54 L 248 36 Q 240 30 248 24 Z""#,
@@ -24051,10 +24061,10 @@ fn draws_drawio_double_block_base_dash_and_many_optional_ends() {
     let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
 
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
-    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let svg = common::absolute(&fs::read_to_string(output.join("page-0001.svg")).unwrap());
     for part in [
         r#"id="drawio-two" d="M 480 430 L 624.882 430""#,
-        r#"id="drawio-two-end-0" d="M 638.882 430 L 631.882 433.5 L 631.882 426.5 Z M 631.882 430 L 624.882 433.5 L 624.882 426.5 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none""#,
+        r#"id="drawio-two-end-0" d="M 638.882 430 L 631.882 433.5 L 631.882 426.5 Z M 631.882 430 L 624.882 433.5 L 624.882 426.5 Z" fill="none""#,
         r#"id="drawio-bar" d="M 0 350 L 160 350""#,
         r#"id="drawio-bar-end-0" d="M 160 354 L 160 346""#,
         r#"id="drawio-many" d="M 240 350 L 384.5 350""#,
@@ -24142,7 +24152,7 @@ fn draws_the_drawio_flowchart_transfer_stencil() {
     let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
 
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
-    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let svg = common::absolute(&fs::read_to_string(output.join("page-0001.svg")).unwrap());
     assert!(
         svg.contains("M 0 17.143 L 121.026 17.143 L 121.026 0 L 200 30 L 121.026 60"),
         "{svg}"
@@ -24174,13 +24184,16 @@ fn draws_drawio_double_extended_boxes() {
 
     convert_path(&input, &output, &ConvertOptions::default()).unwrap();
 
-    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let svg = common::absolute(&fs::read_to_string(output.join("page-0001.svg")).unwrap());
     let tag = |id: &str| {
         let start = svg.find(&format!("id=\"drawio-{id}\"")).unwrap();
         svg[start..start + svg[start..].find('>').unwrap()].to_owned()
     };
     let inner = tag("square-inner");
-    assert!(inner.contains(r#"d="M 2 2 H 118 V 78 H 2 Z""#), "{inner}");
+    assert!(
+        inner.contains(r#"d="M 2 2 L 118 2 L 118 78 L 2 78 Z""#),
+        "{inner}"
+    );
     assert!(
         inner.contains(r##"fill="#DAE8FC""##) && inner.contains(r##"stroke="#6C8EBF""##),
         "{inner}"
@@ -24214,8 +24227,9 @@ fn draws_drawio_html_label_headings_bold_at_browser_sizes() {
         run("Title").contains(r#"font-size="24" font-weight="700""#),
         "{svg}"
     );
+    // The body's weight is the default 400, which the writer leaves out.
     assert!(
-        run("Body").contains(r#"font-size="12" font-weight="400""#),
+        run("Body").contains(r#"font-size="12""#) && !run("Body").contains("font-weight"),
         "{svg}"
     );
     assert!(svg.contains("drawio-t-label-1"), "{svg}");
@@ -24245,7 +24259,20 @@ fn sizes_drawio_html_small_big_and_code_text_as_a_browser_does() {
     assert!(run("small").contains(r#"font-size="10""#), "{svg}");
     assert!(run("big").contains(r#"font-size="14.4""#), "{svg}");
     assert!(run("code").contains(r#"font-family="monospace""#), "{svg}");
-    assert!(run(" B").contains(r#"font-size="12""#), "{svg}");
+    // The plain run is back at 12 px: the page's most common size, written once
+    // on the root `<svg>` and inherited, since neither the run nor its
+    // `<text>` sets a size of its own.
+    let root = &svg[svg.find("<svg ").unwrap()..];
+    assert!(
+        root[..root.find('>').unwrap()].contains(r#"font-size="12""#)
+            && !run(" B").contains("font-size")
+            && !svg[svg.find("<text ").unwrap()..]
+                .split('>')
+                .next()
+                .unwrap()
+                .contains("font-size"),
+        "{svg}"
+    );
 }
 
 /// A link in an html label is in the browser's link blue, unless its own style
@@ -24265,18 +24292,9 @@ fn colours_drawio_html_label_links_in_link_blue() {
     convert_path(&input, &output, &ConvertOptions::default()).unwrap();
 
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
-    assert!(
-        svg.contains(r##"fill="#0000EE" fill-opacity="1">Quote"##),
-        "{svg}"
-    );
-    assert!(
-        svg.contains(r##"fill="#000000" fill-opacity="1"> after "##),
-        "{svg}"
-    );
-    assert!(
-        svg.contains(r##"fill="#FF0000" fill-opacity="1">Red"##),
-        "{svg}"
-    );
+    assert!(svg.contains(r##"<tspan fill="#0000EE">Quote"##), "{svg}");
+    assert!(svg.contains(r##"fill="#000000"> after "##), "{svg}");
+    assert!(svg.contains(r##"<tspan fill="#FF0000">Red"##), "{svg}");
 }
 
 /// A browser writes colours back into an html label as `rgb(…)`, and a style
@@ -24296,14 +24314,14 @@ fn reads_rgb_colours_in_drawio_styles_and_html_labels() {
     convert_path(&input, &output, &ConvertOptions::default()).unwrap();
 
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
-    assert!(
-        svg.contains(r##"fill="#B91C1C" fill-opacity="1">Urgent"##),
-        "{svg}"
-    );
+    assert!(svg.contains(r##"fill="#B91C1C">Urgent"##), "{svg}");
     let start = svg.find(r#"id="drawio-span""#).unwrap();
     let shape = &svg[start..start + svg[start..].find('>').unwrap()];
     assert!(shape.contains(r##"fill="#0000FF""##), "{shape}");
-    assert!(shape.contains(r#"stroke="none""#), "{shape}");
+    // An unstroked shape is written with no stroke attribute at all, and
+    // nothing around it sets one to inherit.
+    assert!(!shape.contains(" stroke"), "{shape}");
+    assert!(!svg.contains(" stroke=\"#"), "{svg}");
 }
 
 /// An html label's character references are read as a browser reads them:
@@ -24380,7 +24398,7 @@ fn draws_drawio_label_borders_without_a_background() {
 
     convert_path(&input, &output, &ConvertOptions::default()).unwrap();
 
-    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let svg = common::absolute(&fs::read_to_string(output.join("page-0001.svg")).unwrap());
     let tag = |id: &str| {
         let start = svg
             .find(&format!("id=\"drawio-{id}-label-background\""))
@@ -24390,7 +24408,23 @@ fn draws_drawio_label_borders_without_a_background() {
     let border = tag("border");
     assert!(border.contains(r#"fill="none""#), "{border}");
     assert!(border.contains(r##"stroke="#FF0000""##), "{border}");
-    assert!(border.contains("V 38.2"), "{border}");
+    // A vertical side down to y = 38.2 (`V 38.2`): two points in a row that
+    // share their x, the second at 38.2.
+    let points: Vec<Vec<&str>> = border
+        .split(" d=\"")
+        .nth(1)
+        .and_then(|rest| rest.split('"').next())
+        .unwrap()
+        .split(['M', 'L', 'Z'])
+        .map(|point| point.split_whitespace().collect::<Vec<_>>())
+        .filter(|point| point.len() == 2)
+        .collect();
+    assert!(
+        points
+            .windows(2)
+            .any(|pair| pair[0][0] == pair[1][0] && pair[1][1] == "38.2"),
+        "{border}"
+    );
     let both = tag("both");
     assert!(both.contains(r##"fill="#FFFF00""##), "{both}");
     assert!(both.contains(r##"stroke="#FF0000""##), "{both}");
@@ -24415,12 +24449,12 @@ fn draws_the_drawio_arrows_library_stencils() {
     let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
 
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
-    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let svg = common::absolute(&fs::read_to_string(output.join("page-0001.svg")).unwrap());
     for part in [
         r#"id="drawio-chev" d="M 3262.5 230 L 3200 200 L 3337.5 200 L 3400 230 L 3337.5 260 L 3200 260 Z""#,
         r#"id="drawio-stripe" d="M 7449.23 217.143 L 7521.026 217.143 L 7521.026 200 L 7600 230 L 7521.026 260 L 7521.026 242.857 L 7449.23 242.857 Z""#,
-        r#"id="drawio-stripe-part-0" d="M 7416.41 217.143 H 7441.026 V 242.857 H 7416.41 Z""#,
-        r#"id="drawio-stripe-part-1" d="M 7400 217.143 H 7408.206 V 242.857 H 7400 Z""#,
+        r#"id="drawio-stripe-part-0" d="M 7416.41 217.143 L 7441.026 217.143 L 7441.026 242.857 L 7416.41 242.857 Z""#,
+        r#"id="drawio-stripe-part-1" d="M 7400 217.143 L 7408.206 217.143 L 7408.206 242.857 L 7400 242.857 Z""#,
     ] {
         assert!(svg.contains(part), "{part}\n{svg}");
     }
@@ -24443,11 +24477,11 @@ fn hatches_drawio_pattern_filled_rectangles_under_their_border() {
     let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
 
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
-    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let svg = common::absolute(&fs::read_to_string(output.join("page-0001.svg")).unwrap());
     // Diagonals 20 × 1.41 apart, mirrored for `diagRev`, as draw.io draws them.
     assert!(
         svg.contains(
-            r##"id="drawio-diag-pattern-0" d="M 100 0 L 100 0 M 100 28.2 L 71.8 0 M 100 56.4 L 43.6 0 M 75.4 60 L 15.4 0 M 47.2 60 L 0 12.8 M 19 60 L 0 41" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#CCCCCC""##
+            r##"id="drawio-diag-pattern-0" d="M 100 0 L 100 0 M 100 28.2 L 71.8 0 M 100 56.4 L 43.6 0 M 75.4 60 L 15.4 0 M 47.2 60 L 0 12.8 M 19 60 L 0 41" fill="none" stroke="#CCCCCC""##
         ),
         "{svg}"
     );
@@ -24456,7 +24490,7 @@ fn hatches_drawio_pattern_filled_rectangles_under_their_border() {
         "{svg}"
     );
     assert!(
-        svg.contains(r##"stroke="#DDDDDD" stroke-opacity="1" stroke-width="0.2""##),
+        svg.contains(r##"stroke="#DDDDDD" stroke-width="0.2""##),
         "{svg}"
     );
     // The border goes over the hatching, which runs along its edges.
@@ -24495,22 +24529,22 @@ fn draws_unregistered_bare_drawio_shape_names_as_rectangles() {
         "{:?}",
         report.warnings
     );
-    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let svg = common::absolute(&fs::read_to_string(output.join("page-0001.svg")).unwrap());
     for rectangle in [
-        r#"id="drawio-end" d="M 0 0 H 200 V 100 H 0 Z""#,
-        r#"id="drawio-slice" d="M 300 0 H 400 V 100 H 300 Z""#,
-        r#"id="drawio-lower" d="M 0 200 H 100 V 400 H 0 Z""#,
+        r#"id="drawio-end" d="M 0 0 L 200 0 L 200 100 L 0 100 Z""#,
+        r#"id="drawio-slice" d="M 300 0 L 400 0 L 400 100 L 300 100 Z""#,
+        r#"id="drawio-lower" d="M 0 200 L 100 200 L 100 400 L 0 400 Z""#,
     ] {
         assert!(svg.contains(rectangle), "{rectangle}\n{svg}");
     }
     // The registered spelling and the library name still draw their shapes.
     assert!(
-        !svg.contains(r#"id="drawio-life" d="M 300 200 H 400 V 400"#),
+        !svg.contains(r#"id="drawio-life" d="M 300 200 L 400 200 L 400 400"#),
         "{svg}"
     );
     assert!(svg.contains("drawio-life-detail-0"), "{svg}");
     assert!(
-        !svg.contains(r#"id="drawio-flow" d="M 500 0 H 700"#),
+        !svg.contains(r#"id="drawio-flow" d="M 500 0 L 700 0"#),
         "{svg}"
     );
 }
@@ -24538,7 +24572,7 @@ fn draws_drawio_basic_half_circles_rings_and_pointed_ovals() {
         "{:?}",
         report.warnings
     );
-    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let svg = common::absolute(&fs::read_to_string(output.join("page-0001.svg")).unwrap());
     // Half an ellipse as tall as the box, hanging from its top edge.
     assert!(
         svg.contains("M 0 300 A 30 200 0 0 0 30 500 A 30 200 0 0 0 60 300 Z"),
@@ -24584,7 +24618,7 @@ fn draws_drawio_flowchart_library_shapes_as_draw_io_stencils() {
     let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
 
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
-    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let svg = common::absolute(&fs::read_to_string(output.join("page-0001.svg")).unwrap());
     assert!(
         svg.contains(
             "d=\"M 42.857 0 L 97.143 0 C 120.812 0 140 22.386 140 50 C 140 77.614 120.812 100 \
@@ -24594,7 +24628,7 @@ fn draws_drawio_flowchart_library_shapes_as_draw_io_stencils() {
     );
     // A process is a box with corners rounded by its shorter side, and no bars.
     assert!(
-        svg.contains("d=\"M 203.6 0 H 396.4 A 3.6 3.6 0 0 1 400 3.6"),
+        svg.contains("d=\"M 203.6 0 L 396.4 0 A 3.6 3.6 0 0 1 400 3.6"),
         "{svg}"
     );
     assert!(!svg.contains("drawio-step-detail"), "{svg}");
@@ -24666,7 +24700,7 @@ fn applies_drawio_named_styles_in_order_and_shades_only_painted_lanes() {
     assert!(shadow.contains("fill=\"none\""), "{shadow}");
     // draw.io's shadow is black at a quarter strength, 2 across and 3 down.
     assert!(
-        shadow.contains("transform=\"matrix(1 0 0 1 2 3)\"")
+        shadow.contains("transform=\"translate(2 3)\"")
             && shadow.contains("stroke=\"#000000\" stroke-opacity=\"0.25\""),
         "{shadow}"
     );
@@ -24693,7 +24727,7 @@ fn draws_drawio_basic_stencils_as_draw_io_draws_them() {
     let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
 
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
-    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let svg = common::absolute(&fs::read_to_string(output.join("page-0001.svg")).unwrap());
     assert!(
         svg.contains("id=\"drawio-love\" d=\"M 49.995 100 C"),
         "{svg}"
@@ -24730,7 +24764,7 @@ fn sizes_drawio_basic_corners_and_borders_from_dx() {
     let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
 
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
-    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let svg = common::absolute(&fs::read_to_string(output.join("page-0001.svg")).unwrap());
     assert!(
         svg.contains("d=\"M 20 0 L 180 0 L 200 20 L 200 80 L 180 100 L 20 100 L 0 80 L 0 20 Z\""),
         "{svg}"
@@ -24790,7 +24824,7 @@ fn draws_drawio_block_arrows_from_their_settings() {
     let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
 
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
-    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let svg = common::absolute(&fs::read_to_string(output.join("page-0001.svg")).unwrap());
     for expected in [
         "M 110 70 L 180 70 L 180 60 L 200 80 L 180 100 L 180 90 L 110 90 L 110 140 L 120 140 \
          L 100 160 L 80 140 L 90 140 L 90 90 L 20 90 L 20 100 L 0 80 L 20 60 L 20 70 L 90 70 \
@@ -24853,7 +24887,7 @@ fn routes_and_ends_drawio_connectors_as_drawio_shows_them() {
         "{:?}",
         report.pages[0].warnings
     );
-    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let svg = common::absolute(&fs::read_to_string(output.join("page-0001.svg")).unwrap());
     let d = |id: &str| {
         let start = svg
             .find(&format!("id=\"drawio-{id}\""))
@@ -25019,7 +25053,7 @@ fn routes_drawio_orthogonal_waypoints_as_draw_io_segment_connector() {
     );
 
     convert_path(&input, &output, &ConvertOptions::default()).unwrap();
-    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let svg = common::absolute(&fs::read_to_string(output.join("page-0001.svg")).unwrap());
     let d = |id: &str| {
         let start = svg.find(&format!("id=\"drawio-{id}\"")).unwrap();
         let tail = &svg[start..];
