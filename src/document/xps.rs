@@ -864,14 +864,14 @@ fn load_xps_images(
             continue;
         }
         let image_part = resolve_part_target(page_part, &source)?;
+        if !archive.contains(&image_part) {
+            warnings.push(format!(
+                "XPS ImageBrush part '{image_part}' is missing and was omitted"
+            ));
+            continue;
+        }
         let bytes = match read_xps_part(archive, &image_part, options, total_bytes) {
             Ok(bytes) => bytes,
-            Err(Error::Zip(zip::result::ZipError::FileNotFound)) => {
-                warnings.push(format!(
-                    "XPS ImageBrush part '{image_part}' is missing and was omitted"
-                ));
-                continue;
-            }
             Err(Error::LimitExceeded(message)) => return Err(Error::LimitExceeded(message)),
             Err(error) => {
                 warnings.push(format!(

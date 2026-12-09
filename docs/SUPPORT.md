@@ -14,6 +14,45 @@ NativeのZIPベース形式（OOXML、OpenDocument、EPUB、XPSなどのパッ�
 partを展開する前にcentral directoryが100,000エントリを超えていれば拒否します。
 個別partの展開上限と各形式の累積入力上限も引き続き適用します。
 
+## Fixed bounds for malformed input
+
+These limits are not options: they stop inputs whose cost grows with nesting
+or multiplication rather than with file size. Each ends in a clean error or,
+where noted, a page with a warning. `scripts/malformed-inputs.py` generates
+the hostile inputs they were measured against.
+
+| Input | Bound | Outcome past it |
+|---|---|---|
+| XML parts of a ZIP package (DOCX, XLSX, PPTX, ODF, EPUB, XPS, VSDX, 3D XML, iWork, WACZ) | 256 levels of element nesting per `.xml`, `.rels` or `.vml` part | error naming the part |
+| HTML, XHTML and EPUB chapters | 512 levels of element nesting | error |
+| Standalone LaTeX math (`.tex` without a document preamble) | 256 KiB | error |
+| DXF block references | 1,000,000 entities drawn from blocks, over every INSERT and nesting level | page with a warning; later block contents are omitted |
+| XLSX cell and range references | row 1,048,576 and column XFD (16,384), as in Excel | the reference is ignored |
+| XLSX merged ranges | 50,000,000 cell checks to find the cells merges cover | error |
+| XLSX page count | `--max-pages`, counted before the first page is rendered | error |
+| DICOM RLE Lossless | one fragment per frame; segment count and offsets checked against the fragment | error |
+| DICOM Pixel Data and its fragments | no longer than the file | error |
+| DICOM File Meta elements | value representation must be a standard one | error |
+| CAD numbers (DXF, STEP, IGES, OBJ, STL, PLY, G-code, HPGL, Gerber, Excellon, simulation meshes) | finite: a literal that overflows (`1e999`) or spells `inf` or `NaN` | the number is unreadable, as any other malformed one |
+| Every page, whatever the reader | path data with `inf` or `NaN`; page size finite and positive; at most 10,000,000 points a side | page with a warning: such paths are omitted, an undrawable size becomes 612 x 792 points, and a larger page is scaled down to fit |
+| Embedded SVG pictures (converted EMF and WMF, draw.io images) | 32,767 user units a side, which rsvg will not draw past | the picture's box is shrunk and its transform scales it back, so the page looks the same; a clipped picture is left as it is |
+| EMF headers (standalone, and pictures in PPTX and XLSX) | bounds no wider than 2^31 device units | error, or a placeholder with a warning inside an Office file |
+| DOCX page size and margins | 14,400 points (200 inches) a side; each margin at most half the page | page with a warning; the values are clamped |
+| PPTX paragraphs (text boxes and table cells) | 5,000 wrapped lines per paragraph | page with a warning; later lines are omitted |
+| Excalidraw | 200,000 elements and 5,000,000 points over all elements | page with a warning; later elements are omitted (an error if the first element alone has too many points) |
+| DXF block nesting | 16 levels of INSERT inside blocks | page with a warning; deeper block contents are omitted |
+| Diagram labels (DOT, Mermaid, D2, PlantUML, GraphML, GEXF, GML, XGMML, Newick, Nexus) | 1,000 characters per node, edge, title, participant or message label | page with a warning; the label is cut and ends in `…` |
+| VSDX and VDX geometry | 100,000 geometry rows per shape | page with a warning; later rows are omitted |
+| Source embedded in the SVG (`content` attribute: SVG input, diagrams, `--embed-drawio-source`) | 10,000,000 bytes once escaped, the most libxml2 reads in one attribute | page with a warning; the source is not embedded, so `reverse` restores a picture |
+| Every picture, whatever the reader | width and height finite and at least 1e-5 units | page without a warning: the picture could not be seen, and an SVG picture of no size makes rsvg refuse the page |
+| draw.io label font size (`fontSize`, and `font-size` in label HTML) | 1 to 10,000 points | page without a warning; a larger size is drawn at 10,000 points and a non-finite one at the default 12 |
+| draw.io compressed diagrams and inline stencils | the deflate stream must reach its end marker | error saying the data is truncated |
+
+`scripts/stress-inputs.py` generates very large and very deep DOCX, PPTX,
+XLSX, DXF, GraphML, Excalidraw and SVG files in size steps and records the
+time and peak memory of each conversion, so a reader whose cost grows faster
+than its input shows up as a step that grows faster than the last.
+
 ## PDF
 
 | FDF form data (`.fdf`; content sniffing) | Adobe Forms Data Format field dictionaries are parsed with the PDF object grammar after signature normalization. Fully-qualified field names, types, safe values, password masking, choice-option counts and action/attachment counts render as bounded rows. JavaScript, submit/launch actions, file specifications, embedded files and external URLs are omitted or redacted; no form submission or PDF page rendering runs. Limits: 64 MiB input, 500,000 objects, depth 64, 100,000 fields, 2 MiB/value and 32 MiB total values. Source: [Adobe FDF reference](https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/pdfreference1.2.pdf)

@@ -359,6 +359,41 @@ struct PageSetup {
     margin_left: f64,
 }
 
+/// Word stops at 22 inches a side; this leaves room for any real page while
+/// keeping a hostile `pgSz` from making a page no renderer will allocate.
+const MAX_PAGE_POINTS: f64 = 14_400.0;
+
+impl PageSetup {
+    /// Keeps the page drawable and its margins on it. Returns whether
+    /// anything had to change.
+    fn bound(&mut self) -> bool {
+        let before = [
+            self.width,
+            self.height,
+            self.margin_top,
+            self.margin_right,
+            self.margin_bottom,
+            self.margin_left,
+        ];
+        self.width = self.width.clamp(1.0, MAX_PAGE_POINTS);
+        self.height = self.height.clamp(1.0, MAX_PAGE_POINTS);
+        let (half_width, half_height) = (self.width / 2.0, self.height / 2.0);
+        self.margin_left = self.margin_left.clamp(-half_width, half_width);
+        self.margin_right = self.margin_right.clamp(-half_width, half_width);
+        self.margin_top = self.margin_top.clamp(-half_height, half_height);
+        self.margin_bottom = self.margin_bottom.clamp(-half_height, half_height);
+        before
+            != [
+                self.width,
+                self.height,
+                self.margin_top,
+                self.margin_right,
+                self.margin_bottom,
+                self.margin_left,
+            ]
+    }
+}
+
 impl Default for PageSetup {
     fn default() -> Self {
         Self {
@@ -1830,6 +1865,16 @@ fn parse_document(
             page.clone(),
             StoryReferences::default(),
         );
+    }
+    let mut clamped = false;
+    for section in &mut section_ranges {
+        clamped |= section.setup.bound();
+    }
+    clamped |= page.bound();
+    if clamped {
+        warnings.push(format!(
+            "DOCX page size or margins are outside the drawable range; pages are kept within {MAX_PAGE_POINTS} points and margins within half the page"
+        ));
     }
     let initial_page = section_ranges
         .first()
@@ -3755,6 +3800,13 @@ fn wrap_runs(runs: &[TextRun], width: f64) -> Vec<Vec<TextRun>> {
     let mut word = Vec::<DocxStyledCharacter>::new();
     let mut word_width = 0.0;
     for run in runs {
+        // Every character carries its run's style. Cloned with its text, a
+        // run of n characters cost n copies of n bytes: a 100,000-character
+        // word took gigabytes.
+        let style = TextRun {
+            text: String::new(),
+            ..run.clone()
+        };
         for character in run.text.chars() {
             if character == '\n' {
                 place_docx_word(
@@ -3774,7 +3826,7 @@ fn wrap_runs(runs: &[TextRun], width: f64) -> Vec<Vec<TextRun>> {
             }
             let styled = DocxStyledCharacter {
                 character,
-                run: run.clone(),
+                run: style.clone(),
                 width: run.font_size * text_advance_factor(character),
             };
             if character.is_whitespace() {

@@ -40,6 +40,10 @@ const MAX_VSDX_SHAPES_PER_PAGE: usize = 100_000;
 const MAX_VSDX_TEXT_BYTES: usize = 16 * 1024 * 1024;
 const MAX_VSDX_TEXT_LINES: usize = 100_000;
 const MAX_VSDX_DEPTH: usize = 256;
+/// Geometry rows kept for one shape. Each row becomes a few dozen bytes of
+/// path data, and one path past 10,000,000 bytes is an attribute libxml2
+/// (and so rsvg) refuses to read: 500,000 rows made such a page.
+const MAX_VSDX_GEOMETRY_ROWS: usize = 100_000;
 const DEFAULT_PAGE_WIDTH_IN: f64 = 8.5;
 const DEFAULT_PAGE_HEIGHT_IN: f64 = 11.0;
 const MIN_PAGE_IN: f64 = 0.1;
@@ -70,6 +74,9 @@ pub(crate) struct VisioShape {
     cells: HashMap<String, String>,
     character_cells: HashMap<String, String>,
     geometry: Vec<GeometrySection>,
+    /// Geometry rows read for this shape, kept or not.
+    geometry_rows: usize,
+    geometry_truncated: bool,
     text: String,
     /// Where the text switches to another Character or Paragraph row, as
     /// byte offsets into `text`.
@@ -1688,6 +1695,22 @@ impl ShapeParser {
         }
     }
 
+    /// Adds a row to the open geometry section, up to
+    /// `MAX_VSDX_GEOMETRY_ROWS` rows for the shape.
+    fn push_geometry_row(&mut self, row: GeometryRow) {
+        let Some(section) = self.geometry.as_mut() else {
+            return;
+        };
+        if let Some(shape) = self.open.last_mut() {
+            shape.geometry_rows += 1;
+            if shape.geometry_rows > MAX_VSDX_GEOMETRY_ROWS {
+                shape.geometry_truncated = true;
+                return;
+            }
+        }
+        section.rows.push(row);
+    }
+
     fn end(&mut self, name: &str, page_cells: &mut HashMap<String, String>) {
         if self
             .pending
@@ -1700,8 +1723,8 @@ impl ShapeParser {
         }
         if self.row_element.as_deref() == Some(name) {
             self.row_element = None;
-            if let (Some(row), Some(section)) = (self.row.take(), self.geometry.as_mut()) {
-                section.rows.push(row);
+            if let Some(row) = self.row.take() {
+                self.push_geometry_row(row);
             }
             return;
         }
@@ -1755,8 +1778,8 @@ impl ShapeParser {
         match name {
             "Text" => self.in_text = false,
             "Row" => {
-                if let (Some(row), Some(section)) = (self.row.take(), self.geometry.as_mut()) {
-                    section.rows.push(row);
+                if let Some(row) = self.row.take() {
+                    self.push_geometry_row(row);
                 }
                 self.gradient_row = None;
                 self.char_row.clear();
@@ -2316,6 +2339,12 @@ fn render_shape(
     inherited_master: Option<&str>,
 ) {
     let mut shape = shape;
+    if shape.geometry_truncated {
+        context.warn(format!(
+            "Visio shape '{}' has more than {MAX_VSDX_GEOMETRY_ROWS} geometry rows; the rest were omitted",
+            shape.name
+        ));
+    }
     if let Some(master) = shape.master.clone()
         && context.master_chain.contains(&master)
     {

@@ -830,6 +830,16 @@ fn wrap_label(label: &str, max_chars: usize, max_lines: usize) -> Vec<String> {
     if !current.is_empty() && lines.len() < max_lines {
         lines.push(current);
     }
+    // A word longer than the line is cut: it overflowed the shape anyway,
+    // and one unbroken line of thousands of characters takes renderers
+    // tens of seconds to lay out.
+    for line in &mut lines {
+        if let Some((cut, _)) = line.char_indices().nth(max_chars.max(1)) {
+            line.truncate(cut);
+            line.pop();
+            line.push('\u{2026}');
+        }
+    }
     if lines.is_empty() {
         vec![label.chars().take(max_chars).collect()]
     } else {

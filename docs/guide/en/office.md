@@ -17,7 +17,7 @@ They are what most people convert first. This guide explains what each one becom
 |---|---|---|---|
 | `.pdf` | Page | A | Vector content, text, images, annotations and form fields as they appear |
 | `.pptx`, `.potx`, `.ppsx` | Slide | A | Shapes, text boxes, pictures, tables and charts |
-| `.xlsx`, `.xlsm`, `.xltx` | Printed page of each sheet | A | Cell text, fills, borders, number formats, merged cells, repeated print titles |
+| `.xlsx`, `.xlsm`, `.xltx` | Printed page of each sheet | A | Cell text, fills, borders, number formats, merged cells, repeated print titles, pictures, charts, headers and footers |
 | `.docx`, `.dotx` | Page | A | Paragraph styles, lists, tables, images, headers and footers |
 | `.odt`, `.ods`, `.odp` | Page, sheet or slide | A | OpenDocument; layout is approximated |
 | `.rtf` | Page | A | Text and basic formatting, flowed onto pages |
@@ -29,7 +29,7 @@ Try it on the samples, which are realistic documents from a fictional company:
 
 ```bash
 docsvg samples/source/sample.pptx --output out/deck        # 2 slides
-docsvg samples/source/sample.xlsx --output out/workbook    # 4 printed pages
+docsvg samples/source/sample.xlsx --output out/workbook    # 3 sheets, 5 printed pages
 docsvg samples/source/sample.docx --output out/sow         # 2 pages
 ```
 
@@ -68,9 +68,19 @@ for slide in deck["pages"]:
 
 A workbook becomes the pages you would get by printing it. Each sheet is split into pages, and rows marked as print titles repeat at the top of every page. Cell values are shown with their number formats (currency, percentages, dates), along with fills, borders, fonts and merged cells.
 
-- Formulas are not recalculated. The value Excel saved with the file is shown.
-- A very large sheet can produce many pages. `--max-pages` caps the count and fails the conversion beyond it, so a huge export cannot fill your disk.
-- Charts, pictures and comments on a sheet may be simplified or left out, with a warning.
+Every sheet is converted, in workbook order, each with its own paper size, orientation, margins and scaling.
+
+- **Formulas** are not recalculated. The value Excel saved with the file is shown, including formulas that read other sheets.
+- **Hidden sheets** (hidden and "very hidden") are converted too, because their content is still in the file. Excel would not print them, so each such page carries a warning that names the sheet.
+- **Chart sheets** become one page with the chart filling the printable area, as Excel prints them.
+- **Pictures** in PNG, JPEG, GIF, SVG, EMF and WMF are drawn where their anchor puts them, with cropping, rotation and flips applied. An SVG picture is preferred to the PNG copy Excel stores beside it. EMF and WMF are converted to SVG; one that cannot be converted becomes a labelled placeholder with a warning.
+- **Shapes, text boxes, groups and connectors** are drawn with their fills, outlines, theme colours, text and arrowheads.
+- **Charts** are drawn from the data cached in the file. Newer chart types (waterfall, treemap, sunburst and the like) are shown as the fallback picture Excel saves for older readers, with a warning. SmartArt is not drawn and is named in a warning.
+- **Headers and footers** print text, page numbers (`&P`, `&N`), the sheet and file names, and header pictures, when the sheet has a page setup. The print date and time (`&D`, `&T`) and the file path (`&Z`) depend on when and where the file is printed, so they are left empty with a warning.
+- **Pictures in cells** (Excel 365's "Place in Cell") are drawn inside their cells. A picture from `IMAGE()` lives on the web; docsvg does not fetch it, so the cell stays empty and a warning gives the address.
+- **Sheet backgrounds** are tiled behind the cells. Excel shows a background on screen but does not print it, so this is the one place where the result differs from a printout on purpose.
+- **Comments and notes** are not drawn. Excel does not print them by default either.
+- **Very large sheets** can produce many pages. `--max-pages` caps the count and fails the conversion beyond it, so a huge export cannot fill your disk.
 
 ## Word {#docx}
 

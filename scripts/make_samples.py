@@ -831,11 +831,33 @@ def build_pptx(path: Path) -> None:
 # --------------------------------------------------------------------------
 
 
+def northwind_logo(width: int = 192, height: int = 56) -> bytes:
+    """The fictional company's mark: three rising teal bars on navy."""
+
+    navy, teal, mist = (11, 37, 69), (19, 128, 122), (242, 245, 248)
+    bars = [(14, 34, 0.45), (40, 60, 0.7), (66, 86, 0.95)]
+
+    def pixel(x: int, y: int) -> tuple[int, int, int]:
+        for left, right, share in bars:
+            if left <= x < right and y >= height - 8 - int((height - 16) * share) and y < height - 8:
+                return teal
+        if 100 <= x < width - 12 and 20 <= y < 26:
+            return mist
+        if 100 <= x < width - 40 and 32 <= y < 37:
+            return mist
+        return navy
+
+    return png_bytes(width, height, pixel)
+
+
 def build_xlsx(path: Path) -> None:
-    """Write a fictional company's FY2026 workbook: an income statement and Q3 sales.
+    """Write a fictional company's FY2026 workbook: an income statement, Q3 sales
+    and a Q3 summary.
 
     The income statement fits on one page; the sales sheet runs to several,
-    with its header row repeated through `_xlnm.Print_Titles`.
+    with its header row repeated through `_xlnm.Print_Titles`. The summary
+    sheet reads its figures from the sales sheet, carries the company logo as
+    an embedded picture and a bar chart, and prints a footer.
     """
 
     strings: list[str] = []
@@ -1056,7 +1078,7 @@ def build_xlsx(path: Path) -> None:
     # Titles, notes and total labels are not merged: like Excel, docsvg lets
     # text run on into the empty cells beside it.
     def worksheet(dimension: str, columns: str, rows: list[str],
-                  orientation: str, centred: bool = False) -> bytes:
+                  orientation: str, centred: bool = False, extra: str = "") -> bytes:
         print_options = '<printOptions horizontalCentered="1"/>' if centred else ""
         return (
             '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
@@ -1069,7 +1091,7 @@ def build_xlsx(path: Path) -> None:
             f"{print_options}"
             '<pageMargins left="0.5" right="0.5" top="0.7" bottom="0.7" header="0.3" footer="0.3"/>'
             f'<pageSetup orientation="{orientation}" paperSize="9"/>'
-            "</worksheet>"
+            f"{extra}</worksheet>"
         ).encode()
 
     def widths(*values: float) -> str:
@@ -1082,6 +1104,103 @@ def build_xlsx(path: Path) -> None:
                          "landscape", centred=True)
     sales_sheet = worksheet(f"A1:H{sales_last_row}", widths(14, 14.5, 15, 9, 7, 10, 12, 8),
                             sales_rows, "portrait")
+
+    # ---- Sheet 3: Q3 summary, read from the sales sheet --------------------
+    summary_rows = [
+        '<row r="1" ht="30" customHeight="1">'
+        + text_cell("A1", "Q3 FY2026 summary", TITLE) + "</row>",
+        '<row r="2">' + text_cell("A2", "Subscription revenue by region, from the Q3 sales sheet. USD.",
+                                  SUBTITLE) + "</row>",
+        '<row r="4" ht="20" customHeight="1">'
+        + text_cell("A4", "Region", HEAD) + text_cell("B4", "Revenue", HEAD_RIGHT)
+        + text_cell("C4", "Share", HEAD_RIGHT) + "</row>",
+    ]
+    first_region_row = 5
+    total_row = first_region_row + len(regions)
+    for offset, ((region, _), subtotal) in enumerate(zip(regions, subtotal_rows)):
+        r = first_region_row + offset
+        region_revenue = region_totals[region][0]
+        summary_rows.append(
+            f'<row r="{r}">'
+            + text_cell(f"A{r}", region, TEXT)
+            + number_cell(f"B{r}", region_revenue, MONEY, f"'Q3 sales'!G{subtotal}")
+            + number_cell(f"C{r}", region_revenue / total_revenue, PERCENT, f"B{r}/B${total_row}")
+            + "</row>"
+        )
+    summary_rows.append(
+        f'<row r="{total_row}">'
+        + text_cell(f"A{total_row}", "Total", TOTAL_TEXT)
+        + number_cell(f"B{total_row}", total_revenue, TOTAL_MONEY,
+                      f"SUM(B{first_region_row}:B{total_row - 1})")
+        + number_cell(f"C{total_row}", 1, TOTAL_PERCENT, f"SUM(C{first_region_row}:C{total_row - 1})")
+        + "</row>"
+    )
+    note_row = total_row + 2
+    summary_rows.append(
+        f'<row r="{note_row}">'
+        + text_cell(f"A{note_row}", "The chart and the table share the same cells; the logo is an "
+                    "embedded picture.", NOTE)
+        + "</row>"
+    )
+    footer = ("<headerFooter><oddFooter>&amp;L&amp;8Northwind Analytics  |  Management accounts"
+              "&amp;R&amp;8Page &amp;P of &amp;N</oddFooter></headerFooter>")
+    summary_sheet = worksheet(f"A1:E{note_row}", widths(24, 16, 10, 14, 14), summary_rows,
+                              "portrait", extra=footer + '<drawing r:id="rId1"/>')
+
+    def emu(points: float) -> int:
+        return round(points * 12700)
+
+    def anchor_marker(tag: str, column_index: int, row_index: int) -> str:
+        return (f"<xdr:{tag}><xdr:col>{column_index}</xdr:col><xdr:colOff>0</xdr:colOff>"
+                f"<xdr:row>{row_index}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:{tag}>")
+
+    drawing_ns = "http://schemas.openxmlformats.org/drawingml/2006"
+    summary_drawing = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        f'<xdr:wsDr xmlns:xdr="{drawing_ns}/spreadsheetDrawing" xmlns:a="{drawing_ns}/main" '
+        f'xmlns:r="{R}">'
+        # The logo: 144 x 42 pt from the top of column D.
+        '<xdr:oneCellAnchor>' + anchor_marker("from", 3, 0)
+        + f'<xdr:ext cx="{emu(144)}" cy="{emu(42)}"/>'
+        '<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="2" name="Northwind logo" descr="Northwind Analytics logo"/>'
+        '<xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>'
+        '<xdr:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>'
+        '<xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic>'
+        "<xdr:clientData/></xdr:oneCellAnchor>"
+        # The chart under the table, A13:E33.
+        '<xdr:twoCellAnchor>' + anchor_marker("from", 0, note_row + 1)
+        + anchor_marker("to", 5, note_row + 21)
+        + '<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="3" name="Revenue by region"/>'
+        '<xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr>'
+        '<xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic>'
+        f'<a:graphicData uri="{drawing_ns}/chart"><c:chart xmlns:c="{drawing_ns}/chart" r:id="rId2"/>'
+        "</a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>"
+        "</xdr:wsDr>"
+    ).encode()
+    region_names = "".join(f'<c:pt idx="{index}"><c:v>{name}</c:v></c:pt>'
+                           for index, (name, _) in enumerate(regions))
+    region_values = "".join(f'<c:pt idx="{index}"><c:v>{round(region_totals[name][0])}</c:v></c:pt>'
+                            for index, (name, _) in enumerate(regions))
+    last_region_row = total_row - 1
+    summary_chart = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        f'<c:chartSpace xmlns:c="{drawing_ns}/chart" xmlns:a="{drawing_ns}/main" xmlns:r="{R}">'
+        "<c:chart><c:title><c:tx><c:rich><a:bodyPr/><a:p><a:r><a:t>Q3 revenue by region (USD)</a:t>"
+        '</a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title><c:autoTitleDeleted val="0"/>'
+        '<c:plotArea><c:barChart><c:barDir val="bar"/><c:grouping val="clustered"/>'
+        '<c:varyColors val="0"/><c:ser><c:idx val="0"/><c:order val="0"/><c:tx><c:v>Revenue</c:v></c:tx>'
+        f"<c:cat><c:strRef><c:f>'Q3 summary'!$A${first_region_row}:$A${last_region_row}</c:f>"
+        f'<c:strCache><c:ptCount val="{len(regions)}"/>{region_names}</c:strCache></c:strRef></c:cat>'
+        f"<c:val><c:numRef><c:f>'Q3 summary'!$B${first_region_row}:$B${last_region_row}</c:f>"
+        f'<c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="{len(regions)}"/>'
+        f"{region_values}</c:numCache></c:numRef></c:val></c:ser>"
+        '<c:axId val="1"/><c:axId val="2"/></c:barChart>'
+        '<c:catAx><c:axId val="1"/><c:scaling><c:orientation val="maxMin"/></c:scaling>'
+        '<c:delete val="0"/><c:axPos val="l"/><c:crossAx val="2"/></c:catAx>'
+        '<c:valAx><c:axId val="2"/><c:scaling><c:orientation val="minMax"/></c:scaling>'
+        '<c:delete val="0"/><c:axPos val="b"/><c:majorGridlines/><c:crossAx val="1"/></c:valAx>'
+        '</c:plotArea><c:plotVisOnly val="1"/></c:chart></c:chartSpace>'
+    ).encode()
 
     shared_strings = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
@@ -1159,7 +1278,8 @@ def build_xlsx(path: Path) -> None:
         '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
         f'xmlns:r="{R}"><sheets>'
         '<sheet name="Income statement" sheetId="1" r:id="rId1"/>'
-        '<sheet name="Q3 sales" sheetId="2" r:id="rId4"/></sheets>'
+        '<sheet name="Q3 sales" sheetId="2" r:id="rId4"/>'
+        '<sheet name="Q3 summary" sheetId="3" r:id="rId5"/></sheets>'
         '<definedNames><definedName name="_xlnm.Print_Titles" localSheetId="1">'
         "'Q3 sales'!$4:$4</definedName></definedNames></workbook>"
     ).encode()
@@ -1169,11 +1289,17 @@ def build_xlsx(path: Path) -> None:
         path,
         {
             "[Content_Types].xml": content_types(
-                {"rels": "application/vnd.openxmlformats-package.relationships+xml"},
+                {"rels": "application/vnd.openxmlformats-package.relationships+xml",
+                 "png": "image/png"},
                 {
                     "/xl/workbook.xml": f"{sheet_kinds}.sheet.main+xml",
                     "/xl/worksheets/sheet1.xml": f"{sheet_kinds}.worksheet+xml",
                     "/xl/worksheets/sheet2.xml": f"{sheet_kinds}.worksheet+xml",
+                    "/xl/worksheets/sheet3.xml": f"{sheet_kinds}.worksheet+xml",
+                    "/xl/drawings/drawing1.xml":
+                        "application/vnd.openxmlformats-officedocument.drawing+xml",
+                    "/xl/charts/chart1.xml":
+                        "application/vnd.openxmlformats-officedocument.drawingml.chart+xml",
                     "/xl/sharedStrings.xml": f"{sheet_kinds}.sharedStrings+xml",
                     "/xl/styles.xml": f"{sheet_kinds}.styles+xml",
                 },
@@ -1185,9 +1311,19 @@ def build_xlsx(path: Path) -> None:
                 ("rId2", f"{R}/sharedStrings", "sharedStrings.xml"),
                 ("rId3", f"{R}/styles", "styles.xml"),
                 ("rId4", f"{R}/worksheet", "worksheets/sheet2.xml"),
+                ("rId5", f"{R}/worksheet", "worksheets/sheet3.xml"),
             ),
             "xl/worksheets/sheet1.xml": pl_sheet,
             "xl/worksheets/sheet2.xml": sales_sheet,
+            "xl/worksheets/sheet3.xml": summary_sheet,
+            "xl/worksheets/_rels/sheet3.xml.rels": relationships(
+                ("rId1", f"{R}/drawing", "../drawings/drawing1.xml")),
+            "xl/drawings/drawing1.xml": summary_drawing,
+            "xl/drawings/_rels/drawing1.xml.rels": relationships(
+                ("rId1", f"{R}/image", "../media/image1.png"),
+                ("rId2", f"{R}/chart", "../charts/chart1.xml")),
+            "xl/charts/chart1.xml": summary_chart,
+            "xl/media/image1.png": northwind_logo(),
             "xl/sharedStrings.xml": shared_strings,
             "xl/styles.xml": styles,
         },

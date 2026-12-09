@@ -60,14 +60,19 @@ pub(super) fn n(value: f64) -> String {
     }
     let rounded = (value * 1000.0).round() / 1000.0;
     // Use stack buffer instead of format!
+    // A value past 1e31 prints more digits than the buffer holds.
     let mut buf = [0u8; 32];
-    let len = {
+    let written = {
         use std::io::Write as _;
         let mut cursor = std::io::Cursor::new(&mut buf[..]);
-        write!(cursor, "{rounded}").unwrap();
-        cursor.position() as usize
+        write!(cursor, "{rounded}")
+            .ok()
+            .map(|()| cursor.position() as usize)
     };
-    let text = std::str::from_utf8(&buf[..len]).unwrap();
+    let Some(len) = written else {
+        return format!("{rounded}");
+    };
+    let text = std::str::from_utf8(&buf[..len]).unwrap_or("0");
     if text == "-0" {
         "0".into()
     } else {

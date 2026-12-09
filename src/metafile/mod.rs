@@ -20,7 +20,7 @@ pub(crate) fn convert(
 ) -> Result<Vec<String>> {
     let bytes = read_limited_file(path, options.max_input_bytes, "metafile")?;
 
-    let svg_bytes = emf_core::converter::convert_to_svg(bytes.as_slice())
+    let svg_bytes = metafile_to_svg(&bytes)
         .map_err(|e| Error::InvalidInput(format!("failed to convert metafile to SVG: {e}")))?;
 
     let (width, height) = std::str::from_utf8(&svg_bytes)
@@ -49,6 +49,42 @@ pub(crate) fn convert(
 
     sink.consume(page)?;
     Ok(Vec::new())
+}
+
+/// Converts an EMF or WMF picture with `emf-core`, for every reader that
+/// embeds one. The crate does unchecked arithmetic on header fields, which
+/// panics in a debug build and wraps in a release build; header bounds are
+/// checked here so both refuse the same files, and any other panic in it is
+/// a malformed metafile, reported like any other.
+pub(crate) fn metafile_to_svg(bytes: &[u8]) -> std::result::Result<Vec<u8>, String> {
+    check_emf_bounds(bytes)?;
+    std::panic::catch_unwind(|| emf_core::converter::convert_to_svg(bytes))
+        .map_err(|_| "the metafile converter rejected a malformed record".to_string())?
+        .map_err(|error| error.to_string())
+}
+
+/// An EMF header (record type 1, ` EMF` at byte 40) gives its bounds as four
+/// `i32` at byte 8; the converter takes `right - left` and `bottom - top`.
+fn check_emf_bounds(bytes: &[u8]) -> std::result::Result<(), String> {
+    let read = |offset: usize| {
+        bytes
+            .get(offset..offset + 4)
+            .map(|value| i32::from_le_bytes([value[0], value[1], value[2], value[3]]))
+    };
+    if read(0) != Some(1) || bytes.get(40..44) != Some(b" EMF") {
+        return Ok(());
+    }
+    let (Some(left), Some(top), Some(right), Some(bottom)) =
+        (read(8), read(12), read(16), read(20))
+    else {
+        return Ok(());
+    };
+    if right.checked_sub(left).is_none() || bottom.checked_sub(top).is_none() {
+        return Err(format!(
+            "EMF header bounds ({left}, {top}) to ({right}, {bottom}) are wider than 2^31 device units"
+        ));
+    }
+    Ok(())
 }
 
 fn parse_svg_dimensions(svg: &str) -> Option<(f64, f64)> {

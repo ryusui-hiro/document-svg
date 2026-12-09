@@ -23,7 +23,7 @@ The [`few-shot/`](few-shot/) folder shows converted diagrams used as worked exam
 |---|---|---|
 | PDF | [`source/sample.pdf`](source/sample.pdf) | [`svg/pdf/`](svg/pdf/) — 2 pages |
 | PPTX | [`source/sample.pptx`](source/sample.pptx) | [`svg/pptx/`](svg/pptx/) — 2 pages |
-| XLSX | [`source/sample.xlsx`](source/sample.xlsx) | [`svg/xlsx/`](svg/xlsx/) — 4 pages |
+| XLSX | [`source/sample.xlsx`](source/sample.xlsx) | [`svg/xlsx/`](svg/xlsx/) — 5 pages (3 sheets) |
 | DOCX | [`source/sample.docx`](source/sample.docx) | [`svg/docx/`](svg/docx/) — 2 pages |
 | Microsoft Project XML | [`source/sample.project.xml`](source/sample.project.xml) | [`svg/xml/`](svg/xml/) — 1 page |
 | draw.io | [`source/sample.drawio`](source/sample.drawio) | [`svg/drawio/`](svg/drawio/) — 3 pages |

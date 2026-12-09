@@ -1,0 +1,40 @@
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location(
+    'xlsx_fixture_generator', ROOT / 'scripts/generate-xlsx-workbook-fixture.py'
+)
+generator = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(generator)
+
+
+class XlsxFixtureGenerationTests(unittest.TestCase):
+    def test_workbook_fixture_is_reproduced_byte_for_byte(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / 'book.xlsx'
+            generator.write(output)
+            fixture = (ROOT / 'tests/fixtures/xlsx_workbook_fidelity.xlsx').read_bytes()
+            self.assertEqual(output.read_bytes(), fixture)
+        manifest = json.loads((ROOT / 'tests/fixtures/xlsx_workbook.provenance.json').read_text())
+        self.assertEqual(
+            manifest['sha256']['tests/fixtures/xlsx_workbook_fidelity.xlsx'],
+            hashlib.sha256(fixture).hexdigest(),
+        )
+
+    def test_generated_pictures_carry_their_real_signatures(self):
+        package = generator.build()
+        self.assertTrue(package['xl/media/image1.png'].startswith(b'\x89PNG\r\n\x1a\n'))
+        self.assertTrue(package['xl/media/image2.jpeg'].startswith(b'\xff\xd8'))
+        self.assertTrue(package['xl/media/image2.jpeg'].endswith(b'\xff\xd9'))
+        self.assertTrue(package['xl/media/image3.gif'].startswith(b'GIF89a'))
+        self.assertEqual(package['xl/media/image4.emf'][40:44], b' EMF')
+        self.assertTrue(package['xl/media/image5.wmf'].startswith(b'\xd7\xcd\xc6\x9a'))
+
+
+if __name__ == '__main__':
+    unittest.main()

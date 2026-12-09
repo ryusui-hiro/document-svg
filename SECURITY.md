@@ -4,7 +4,7 @@ Only the latest release receives security fixes.
 
 Report vulnerabilities privately through [GitHub's vulnerability reporting](https://github.com/ryusui-hiro/document-svg/security/advisories/new) (the Security tab → Report a vulnerability). Do not post confidential documents, credentials, or exploit details in public issues.
 
-Treat document input as untrusted. Use conversion limits and process isolation for public upload services. Conversion warnings require review; they do not certify security or visual fidelity.
+Treat document input as untrusted. Use conversion limits and process isolation for public upload services. Besides the limits callers set, some readers have fixed bounds on nesting and expansion, listed in [docs/SUPPORT.md](docs/SUPPORT.md#fixed-bounds-for-malformed-input). Conversion warnings require review; they do not certify security or visual fidelity.
 
 Changes require maintainer review. Packages are published only by workflows a maintainer starts by hand from `main`, in protected environments, with short-lived OIDC credentials from npm, PyPI and crates.io; no long-lived registry token is stored in the repository. Repository-side protections are configured on GitHub; CODEOWNERS alone does not enforce them (see [docs/REPOSITORY_SECURITY.md](docs/REPOSITORY_SECURITY.md)).
 

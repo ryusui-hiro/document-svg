@@ -22,7 +22,7 @@ pub(super) fn base_run(style: &Style) -> TextRun {
     TextRun {
         text: String::new(),
         font_family: font_family(style),
-        font_size: style.number("fontsize", DEFAULT_FONT_SIZE).max(1.0),
+        font_size: label_font_size(style.number("fontsize", DEFAULT_FONT_SIZE)),
         bold: bits & 1 != 0,
         italic: bits & 2 != 0,
         fill: Paint::Solid {
@@ -32,6 +32,22 @@ pub(super) fn base_run(style: &Style) -> TextRun {
             opacity,
         },
         ..TextRun::default()
+    }
+}
+
+/// The largest label font size drawn, in points: far past any real label,
+/// and small enough for a renderer. A run of 18,700 characters at the
+/// coordinate limit of 1,000,000 took rsvg over a minute to draw; at this
+/// size it takes a few seconds.
+const MAX_LABEL_FONT_SIZE: f64 = 10_000.0;
+
+/// A font size from the style or from a label's HTML, which may say `inf`
+/// or `1e400px`: an infinite size reached the page as `font-size="0"`.
+pub(super) fn label_font_size(size: f64) -> f64 {
+    if size.is_finite() {
+        size.clamp(1.0, MAX_LABEL_FONT_SIZE)
+    } else {
+        DEFAULT_FONT_SIZE
     }
 }
 
@@ -837,7 +853,7 @@ pub(super) fn apply_inline_style(tag: &str, run: &mut TextRun) {
                             if let Ok(size) = setting.trim_end_matches("px").trim().parse::<f64>()
                                 && size > 0.0
                             {
-                                run.font_size = size;
+                                run.font_size = label_font_size(size);
                             }
                         }
                         "font-weight" => {

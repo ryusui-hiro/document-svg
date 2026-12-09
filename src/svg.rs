@@ -1062,15 +1062,24 @@ fn number(value: f64, precision: usize) -> String {
     if !value.is_finite() || value.abs() < 0.5 * 10f64.powi(-(precision as i32)) {
         return "0".into();
     }
-    // Use a stack buffer to avoid heap allocation for the format step.
+    // Use a stack buffer to avoid heap allocation for the format step. A
+    // huge finite value (1e300 has 301 integer digits) does not fit in it.
     let mut buf = [0u8; 32];
-    let len = {
+    let written = {
         use std::io::Write as _;
         let mut cursor = std::io::Cursor::new(&mut buf[..]);
-        write!(cursor, "{value:.precision$}").unwrap();
-        cursor.position() as usize
+        write!(cursor, "{value:.precision$}")
+            .ok()
+            .map(|()| cursor.position() as usize)
     };
-    let formatted = std::str::from_utf8(&buf[..len]).unwrap();
+    let heap;
+    let formatted = match written {
+        Some(len) => std::str::from_utf8(&buf[..len]).unwrap_or("0"),
+        None => {
+            heap = format!("{value:.precision$}");
+            heap.as_str()
+        }
+    };
     // With integer precision, trailing zeroes are significant (100 != 1).
     if precision == 0 {
         return formatted.to_owned();

@@ -119,6 +119,102 @@ pub(crate) fn convert(
     Ok(Vec::new())
 }
 
+/// Longest label drawn, in characters. Each label is one unbroken line of
+/// text, and renderers lay one out in time that grows faster than its
+/// length: rsvg takes 2 s over 5,000 characters and 19 s over 10,000. An
+/// unterminated comment or HTML label in DOT made a label of a million.
+const MAX_DIAGRAM_LABEL_CHARS: usize = 1_000;
+
+fn is_long_label(label: &str) -> bool {
+    label.chars().nth(MAX_DIAGRAM_LABEL_CHARS).is_some()
+}
+
+fn graph_has_long_label(graph: &DiagramGraph) -> bool {
+    graph.nodes.iter().any(|node| is_long_label(&node.label))
+        || graph
+            .edges
+            .iter()
+            .filter_map(|edge| edge.label.as_deref())
+            .any(is_long_label)
+        || graph.title.as_deref().is_some_and(is_long_label)
+}
+
+fn sequence_has_long_label(seq: &SequenceDiagram) -> bool {
+    seq.participants.iter().any(|id| is_long_label(id))
+        || seq
+            .participant_info
+            .iter()
+            .any(|participant| is_long_label(&participant.label))
+        || seq
+            .messages
+            .iter()
+            .any(|message| is_long_label(&message.text))
+}
+
+fn shorten_label(label: &mut String) -> bool {
+    match label.char_indices().nth(MAX_DIAGRAM_LABEL_CHARS) {
+        Some((cut, _)) => {
+            label.truncate(cut);
+            label.push('\u{2026}');
+            true
+        }
+        None => false,
+    }
+}
+
+fn shorten_graph_labels(graph: &mut DiagramGraph) -> usize {
+    let mut shortened = 0;
+    let labels = graph
+        .nodes
+        .iter_mut()
+        .map(|node| &mut node.label)
+        .chain(
+            graph
+                .edges
+                .iter_mut()
+                .filter_map(|edge| edge.label.as_mut()),
+        )
+        .chain(graph.title.as_mut());
+    for label in labels {
+        shortened += usize::from(shorten_label(label));
+    }
+    shortened
+}
+
+fn shorten_sequence_labels(seq: &mut SequenceDiagram) -> usize {
+    if seq.participant_info.is_empty() && seq.participants.iter().any(|id| is_long_label(id)) {
+        // Without declarations the id is the label, and messages refer to
+        // participants by id, so the label is split off before shortening.
+        seq.participant_info = seq
+            .participants
+            .iter()
+            .map(|id| SequenceParticipant {
+                id: id.clone(),
+                label: id.clone(),
+                is_actor: false,
+            })
+            .collect();
+    }
+    let mut shortened = 0;
+    let labels = seq
+        .participant_info
+        .iter_mut()
+        .map(|participant| &mut participant.label)
+        .chain(seq.messages.iter_mut().map(|message| &mut message.text));
+    for label in labels {
+        shortened += usize::from(shorten_label(label));
+    }
+    shortened
+}
+
+fn warn_shortened_labels(page: &mut Page, shortened: usize) {
+    if shortened > 0 {
+        page.warn(format!(
+            "{shortened} diagram label(s) longer than {MAX_DIAGRAM_LABEL_CHARS} characters were shortened to that length"
+        ));
+    }
+}
+
 /// Parses Graphviz DOT syntax subset
 pub fn parse_dot(source: &str) -> Result<DiagramGraph> {
     let mut graph = DiagramGraph {
@@ -264,10 +360,9 @@ pub fn parse_mermaid(source: &str) -> Result<DiagramGraph> {
 
         let mut current_segment = line;
         let mut had_arrow = false;
+        let mut arrows = MermaidArrows::new(line);
 
-        while let Some((arrow_pos, arrow_len, is_bidirectional)) =
-            find_mermaid_arrow(current_segment)
-        {
+        while let Some((arrow_pos, arrow_len, is_bidirectional)) = arrows.find(current_segment) {
             had_arrow = true;
             let left_part = current_segment[..arrow_pos].trim();
             let remainder = current_segment[arrow_pos + arrow_len..].trim();
@@ -304,7 +399,7 @@ pub fn parse_mermaid(source: &str) -> Result<DiagramGraph> {
             // If there is another arrow in post_label_part, the target node of this segment
             // is the part before that next arrow, and current_segment continues from post_label_part.
             let (actual_right, right_label, next_segment) =
-                if let Some((next_pos, _, _)) = find_mermaid_arrow(post_label_part) {
+                if let Some((next_pos, _, _)) = arrows.find(post_label_part) {
                     let target_node = post_label_part[..next_pos].trim();
                     (target_node, None, post_label_part)
                 } else if let Some(colon_pos) = post_label_part.find(':') {
@@ -378,30 +473,91 @@ pub fn parse_mermaid(source: &str) -> Result<DiagramGraph> {
     Ok(graph)
 }
 
-fn find_mermaid_arrow(s: &str) -> Option<(usize, usize, bool)> {
-    if let Some(idx) = s.find("<-->") {
-        Some((idx, 4, true))
-    } else if let Some(idx) = s.find("-.->") {
-        Some((idx, 4, false))
-    } else if let Some(idx) = s.find("<|--") {
-        Some((idx, 4, true))
-    } else if let Some(idx) = s.find("--|>") {
-        Some((idx, 4, false))
-    } else if let Some(idx) = s.find("*--") {
-        Some((idx, 3, false))
-    } else if let Some(idx) = s.find("--*") {
-        Some((idx, 3, false))
-    } else if let Some(idx) = s.find("o--") {
-        Some((idx, 3, false))
-    } else if let Some(idx) = s.find("--o") {
-        Some((idx, 3, false))
-    } else if let Some(idx) = s.find("==>") {
-        Some((idx, 3, false))
-    } else if let Some(idx) = s.find("-->") {
-        Some((idx, 3, false))
-    } else {
-        s.find("---").map(|idx| (idx, 3, false))
+/// Arrow spellings in the order they are tried: the first spelling found
+/// anywhere in the rest of the line wins, whatever its position. The flag
+/// marks the bidirectional ones.
+const MERMAID_ARROWS: [(&str, bool); 11] = [
+    ("<-->", true),
+    ("-.->", false),
+    ("<|--", true),
+    ("--|>", false),
+    ("*--", false),
+    ("--*", false),
+    ("o--", false),
+    ("--o", false),
+    ("==>", false),
+    ("-->", false),
+    ("---", false),
+];
+
+/// Where each arrow spelling occurs in one line, so that finding the next
+/// arrow of a chain does not search the rest of the line again. A line of
+/// `a-->b-->c...` with n nodes took O(n^2) searches before: 20,000 nodes
+/// took 7 s, and 100,000 did not finish in 30 s.
+struct MermaidArrows<'a> {
+    line: &'a str,
+    positions: Vec<Vec<usize>>,
+    cursors: [usize; MERMAID_ARROWS.len()],
+}
+
+impl<'a> MermaidArrows<'a> {
+    fn new(line: &'a str) -> Self {
+        let bytes = line.as_bytes();
+        let positions = MERMAID_ARROWS
+            .iter()
+            .map(|(arrow, _)| {
+                // Overlapping starts, as `str::find` on a later suffix would
+                // see them: `----` holds `---` at 0 and at 1.
+                bytes
+                    .windows(arrow.len())
+                    .enumerate()
+                    .filter(|(_, window)| *window == arrow.as_bytes())
+                    .map(|(index, _)| index)
+                    .collect()
+            })
+            .collect();
+        Self {
+            line,
+            positions,
+            cursors: [0; MERMAID_ARROWS.len()],
+        }
     }
+
+    /// The same answer as searching `segment` for each spelling in turn.
+    /// `segment` is a suffix of the line, and later calls never start
+    /// earlier in the line than earlier ones.
+    fn find(&mut self, segment: &str) -> Option<(usize, usize, bool)> {
+        let start = (segment.as_ptr() as usize).wrapping_sub(self.line.as_ptr() as usize);
+        if start > self.line.len() || start + segment.len() > self.line.len() {
+            return find_mermaid_arrow(segment);
+        }
+        let end = start + segment.len();
+        for (index, (arrow, bidirectional)) in MERMAID_ARROWS.iter().enumerate() {
+            let positions = &self.positions[index];
+            let cursor = &mut self.cursors[index];
+            while positions
+                .get(*cursor)
+                .is_some_and(|position| *position < start)
+            {
+                *cursor += 1;
+            }
+            if let Some(position) = positions
+                .get(*cursor)
+                .copied()
+                .filter(|position| position + arrow.len() <= end)
+            {
+                return Some((position - start, arrow.len(), *bidirectional));
+            }
+        }
+        None
+    }
+}
+
+fn find_mermaid_arrow(s: &str) -> Option<(usize, usize, bool)> {
+    MERMAID_ARROWS.iter().find_map(|(arrow, bidirectional)| {
+        s.find(arrow)
+            .map(|index| (index, arrow.len(), *bidirectional))
+    })
 }
 
 fn parse_mermaid_node_token(token: &str) -> (String, String, NodeShape) {
@@ -530,7 +686,13 @@ fn tokenize(source: &str) -> Vec<String> {
                 s.push(ch);
                 chars.next();
             }
-            if !s.is_empty() {
+            if s.is_empty() {
+                // A lone `-` or `/` (as in `-1` or `a/b`) starts no other
+                // token; take it as one so the scan always moves forward.
+                if let Some(ch) = chars.next() {
+                    tokens.push(ch.to_string());
+                }
+            } else {
                 tokens.push(s);
             }
         }
@@ -565,7 +727,23 @@ fn parse_attributes(tokens: &[String], start: usize) -> (HashMap<String, String>
 }
 
 /// Computes a hierarchical DAG layout (layered placement) and renders into a Page IR.
-pub fn layout_and_render_graph(graph: &DiagramGraph, _options: &ConvertOptions) -> Result<Page> {
+/// Lays out and draws a graph, shortening any label too long to draw.
+pub fn layout_and_render_graph(graph: &DiagramGraph, options: &ConvertOptions) -> Result<Page> {
+    let mut bounded;
+    let mut shortened = 0;
+    let graph = if graph_has_long_label(graph) {
+        bounded = graph.clone();
+        shortened = shorten_graph_labels(&mut bounded);
+        &bounded
+    } else {
+        graph
+    };
+    let mut page = layout_and_render_whole_graph(graph, options)?;
+    warn_shortened_labels(&mut page, shortened);
+    Ok(page)
+}
+
+fn layout_and_render_whole_graph(graph: &DiagramGraph, _options: &ConvertOptions) -> Result<Page> {
     let node_indices: HashMap<String, usize> = graph
         .nodes
         .iter()
@@ -1158,7 +1336,24 @@ pub fn parse_sequence_diagram(source: &str) -> Result<SequenceDiagram> {
     })
 }
 
-pub fn layout_and_render_sequence(
+/// Lays out and draws a sequence diagram, shortening any label too long to
+/// draw.
+pub fn layout_and_render_sequence(seq: &SequenceDiagram, options: &ConvertOptions) -> Result<Page> {
+    let mut bounded;
+    let mut shortened = 0;
+    let seq = if sequence_has_long_label(seq) {
+        bounded = seq.clone();
+        shortened = shorten_sequence_labels(&mut bounded);
+        &bounded
+    } else {
+        seq
+    };
+    let mut page = layout_and_render_whole_sequence(seq, options)?;
+    warn_shortened_labels(&mut page, shortened);
+    Ok(page)
+}
+
+fn layout_and_render_whole_sequence(
     seq: &SequenceDiagram,
     _options: &ConvertOptions,
 ) -> Result<Page> {
@@ -1551,4 +1746,32 @@ pub fn layout_and_render_sequence(
     }
 
     Ok(page)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MermaidArrows, find_mermaid_arrow};
+
+    #[test]
+    fn arrow_index_answers_as_searching_each_remainder() {
+        for line in [
+            "a --> b -.-> c <--> d ==> e",
+            "foo-->bar---baz",
+            "a ---- b <|-- c --|> d *-- e --* f o-- g --o h",
+            "x-->",
+            "-->-->",
+            "no arrows here",
+            "é --> ü <--> 字",
+        ] {
+            let mut arrows = MermaidArrows::new(line);
+            for (start, _) in line.char_indices() {
+                let segment = &line[start..];
+                assert_eq!(
+                    arrows.find(segment),
+                    find_mermaid_arrow(segment),
+                    "{line:?} from {start}"
+                );
+            }
+        }
+    }
 }
