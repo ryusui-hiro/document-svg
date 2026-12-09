@@ -237,482 +237,482 @@
     <path id="cell-border-21-6-3" d="M 435.75 329 H 504" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F21"/>
     <path id="cell-border-21-7-3" d="M 504 329 H 572.25" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D5DDE5" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G21"/>
     <g clip-path="url(#cell-clip-1-1)">
-      <text id="cell-text-1-1" x="3" y="17.4" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A1" data-semantic-role="cell">
+      <text id="cell-text-1-1" x="3" y="19.65" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A1" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="15" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">Northwind Analytics  |  FY2026 income statement</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-2-1)">
-      <text id="cell-text-2-1" x="3" y="34.74" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A2" data-semantic-role="cell">
+      <text id="cell-text-2-1" x="3" y="36.39" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A2" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="9" font-weight="400" font-style="italic" baseline-shift="0" fill="#5B6B7B" fill-opacity="1">Management accounts, unaudited. Q4 is the October forecast.</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-4-1)">
-      <text id="cell-text-4-1" x="3" y="67.6" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A4" data-semantic-role="cell">
+      <text id="cell-text-4-1" x="3" y="71.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A4" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">USD thousands</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-4-2)">
-      <text id="cell-text-4-2" x="228" y="67.6" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!B4" data-semantic-role="cell">
+      <text id="cell-text-4-2" x="228" y="71.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!B4" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">Q1 FY26</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-4-3)">
-      <text id="cell-text-4-3" x="291" y="67.6" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!C4" data-semantic-role="cell">
+      <text id="cell-text-4-3" x="291" y="71.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!C4" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">Q2 FY26</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-4-4)">
-      <text id="cell-text-4-4" x="354" y="67.6" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!D4" data-semantic-role="cell">
+      <text id="cell-text-4-4" x="354" y="71.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!D4" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">Q3 FY26</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-4-5)">
-      <text id="cell-text-4-5" x="432.75" y="67.6" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!E4" data-semantic-role="cell">
+      <text id="cell-text-4-5" x="432.75" y="71.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!E4" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">Q4 FY26 (fcst)</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-4-6)">
-      <text id="cell-text-4-6" x="501" y="67.6" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!F4" data-semantic-role="cell">
+      <text id="cell-text-4-6" x="501" y="71.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!F4" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">FY2026</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-4-7)">
-      <text id="cell-text-4-7" x="569.25" y="67.6" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!G4" data-semantic-role="cell">
+      <text id="cell-text-4-7" x="569.25" y="71.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!G4" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">FY2025</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-5-1)">
-      <text id="cell-text-5-1" x="3" y="85.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A5" data-semantic-role="cell">
+      <text id="cell-text-5-1" x="3" y="86.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A5" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">Revenue</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-6-1)">
-      <text id="cell-text-6-1" x="11.4" y="100.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A6" data-semantic-role="cell">
+      <text id="cell-text-6-1" x="11.4" y="101.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A6" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Subscription</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-6-2)">
-      <text id="cell-text-6-2" x="228" y="100.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!B6" data-semantic-role="cell">
+      <text id="cell-text-6-2" x="228" y="101.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!B6" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$36,310</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-6-3)">
-      <text id="cell-text-6-3" x="291" y="100.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!C6" data-semantic-role="cell">
+      <text id="cell-text-6-3" x="291" y="101.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!C6" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$37,220</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-6-4)">
-      <text id="cell-text-6-4" x="354" y="100.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!D6" data-semantic-role="cell">
+      <text id="cell-text-6-4" x="354" y="101.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!D6" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$42,397</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-6-5)">
-      <text id="cell-text-6-5" x="432.75" y="100.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!E6" data-semantic-role="cell">
+      <text id="cell-text-6-5" x="432.75" y="101.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!E6" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$44,900</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-6-6)">
-      <text id="cell-text-6-6" x="501" y="100.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!F6" data-semantic-role="cell">
+      <text id="cell-text-6-6" x="501" y="101.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!F6" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$160,827</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-6-7)">
-      <text id="cell-text-6-7" x="569.25" y="100.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!G6" data-semantic-role="cell">
+      <text id="cell-text-6-7" x="569.25" y="101.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!G6" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$124,100</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-7-1)">
-      <text id="cell-text-7-1" x="11.4" y="115.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A7" data-semantic-role="cell">
+      <text id="cell-text-7-1" x="11.4" y="116.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A7" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Professional services</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-7-2)">
-      <text id="cell-text-7-2" x="228" y="115.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!B7" data-semantic-role="cell">
+      <text id="cell-text-7-2" x="228" y="116.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!B7" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$5,490</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-7-3)">
-      <text id="cell-text-7-3" x="291" y="115.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!C7" data-semantic-role="cell">
+      <text id="cell-text-7-3" x="291" y="116.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!C7" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$5,780</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-7-4)">
-      <text id="cell-text-7-4" x="354" y="115.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!D7" data-semantic-role="cell">
+      <text id="cell-text-7-4" x="354" y="116.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!D7" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$5,803</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-7-5)">
-      <text id="cell-text-7-5" x="432.75" y="115.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!E7" data-semantic-role="cell">
+      <text id="cell-text-7-5" x="432.75" y="116.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!E7" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$6,600</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-7-6)">
-      <text id="cell-text-7-6" x="501" y="115.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!F7" data-semantic-role="cell">
+      <text id="cell-text-7-6" x="501" y="116.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!F7" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$23,673</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-7-7)">
-      <text id="cell-text-7-7" x="569.25" y="115.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!G7" data-semantic-role="cell">
+      <text id="cell-text-7-7" x="569.25" y="116.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!G7" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$17,500</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-8-1)">
-      <text id="cell-text-8-1" x="3" y="130.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A8" data-semantic-role="cell">
+      <text id="cell-text-8-1" x="3" y="131.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A8" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">Total revenue</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-8-2)">
-      <text id="cell-text-8-2" x="228" y="130.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!B8" data-semantic-role="cell">
+      <text id="cell-text-8-2" x="228" y="131.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!B8" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">$41,800</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-8-3)">
-      <text id="cell-text-8-3" x="291" y="130.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!C8" data-semantic-role="cell">
+      <text id="cell-text-8-3" x="291" y="131.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!C8" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">$43,000</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-8-4)">
-      <text id="cell-text-8-4" x="354" y="130.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!D8" data-semantic-role="cell">
+      <text id="cell-text-8-4" x="354" y="131.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!D8" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">$48,200</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-8-5)">
-      <text id="cell-text-8-5" x="432.75" y="130.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!E8" data-semantic-role="cell">
+      <text id="cell-text-8-5" x="432.75" y="131.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!E8" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">$51,500</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-8-6)">
-      <text id="cell-text-8-6" x="501" y="130.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!F8" data-semantic-role="cell">
+      <text id="cell-text-8-6" x="501" y="131.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!F8" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">$184,500</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-8-7)">
-      <text id="cell-text-8-7" x="569.25" y="130.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!G8" data-semantic-role="cell">
+      <text id="cell-text-8-7" x="569.25" y="131.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!G8" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">$141,600</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-10-1)">
-      <text id="cell-text-10-1" x="3" y="160.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A10" data-semantic-role="cell">
+      <text id="cell-text-10-1" x="3" y="161.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A10" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Cost of revenue</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-10-2)">
-      <text id="cell-text-10-2" x="228" y="160.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!B10" data-semantic-role="cell">
+      <text id="cell-text-10-2" x="228" y="161.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!B10" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$12,833</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-10-3)">
-      <text id="cell-text-10-3" x="291" y="160.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!C10" data-semantic-role="cell">
+      <text id="cell-text-10-3" x="291" y="161.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!C10" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$12,986</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-10-4)">
-      <text id="cell-text-10-4" x="354" y="160.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!D10" data-semantic-role="cell">
+      <text id="cell-text-10-4" x="354" y="161.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!D10" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$13,785</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-10-5)">
-      <text id="cell-text-10-5" x="432.75" y="160.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!E10" data-semantic-role="cell">
+      <text id="cell-text-10-5" x="432.75" y="161.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!E10" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$14,626</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-10-6)">
-      <text id="cell-text-10-6" x="501" y="160.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!F10" data-semantic-role="cell">
+      <text id="cell-text-10-6" x="501" y="161.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!F10" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$54,230</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-10-7)">
-      <text id="cell-text-10-7" x="569.25" y="160.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!G10" data-semantic-role="cell">
+      <text id="cell-text-10-7" x="569.25" y="161.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!G10" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$44,700</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-11-1)">
-      <text id="cell-text-11-1" x="3" y="175.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A11" data-semantic-role="cell">
+      <text id="cell-text-11-1" x="3" y="176.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A11" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">Gross profit</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-11-2)">
-      <text id="cell-text-11-2" x="228" y="175.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!B11" data-semantic-role="cell">
+      <text id="cell-text-11-2" x="228" y="176.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!B11" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">$28,967</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-11-3)">
-      <text id="cell-text-11-3" x="291" y="175.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!C11" data-semantic-role="cell">
+      <text id="cell-text-11-3" x="291" y="176.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!C11" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">$30,014</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-11-4)">
-      <text id="cell-text-11-4" x="354" y="175.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!D11" data-semantic-role="cell">
+      <text id="cell-text-11-4" x="354" y="176.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!D11" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">$34,415</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-11-5)">
-      <text id="cell-text-11-5" x="432.75" y="175.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!E11" data-semantic-role="cell">
+      <text id="cell-text-11-5" x="432.75" y="176.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!E11" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">$36,874</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-11-6)">
-      <text id="cell-text-11-6" x="501" y="175.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!F11" data-semantic-role="cell">
+      <text id="cell-text-11-6" x="501" y="176.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!F11" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">$130,270</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-11-7)">
-      <text id="cell-text-11-7" x="569.25" y="175.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!G11" data-semantic-role="cell">
+      <text id="cell-text-11-7" x="569.25" y="176.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!G11" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">$96,900</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-12-1)">
-      <text id="cell-text-12-1" x="11.4" y="189.74" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A12" data-semantic-role="cell">
+      <text id="cell-text-12-1" x="11.4" y="191.39" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A12" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="9" font-weight="400" font-style="normal" baseline-shift="0" fill="#5B6B7B" fill-opacity="1">Gross margin</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-12-2)">
-      <text id="cell-text-12-2" x="228" y="190.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!B12" data-semantic-role="cell">
+      <text id="cell-text-12-2" x="228" y="191.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!B12" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">69.3%</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-12-3)">
-      <text id="cell-text-12-3" x="291" y="190.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!C12" data-semantic-role="cell">
+      <text id="cell-text-12-3" x="291" y="191.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!C12" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">69.8%</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-12-4)">
-      <text id="cell-text-12-4" x="354" y="190.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!D12" data-semantic-role="cell">
+      <text id="cell-text-12-4" x="354" y="191.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!D12" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">71.4%</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-12-5)">
-      <text id="cell-text-12-5" x="432.75" y="190.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!E12" data-semantic-role="cell">
+      <text id="cell-text-12-5" x="432.75" y="191.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!E12" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">71.6%</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-12-6)">
-      <text id="cell-text-12-6" x="501" y="190.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!F12" data-semantic-role="cell">
+      <text id="cell-text-12-6" x="501" y="191.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!F12" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">70.6%</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-12-7)">
-      <text id="cell-text-12-7" x="569.25" y="190.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!G12" data-semantic-role="cell">
+      <text id="cell-text-12-7" x="569.25" y="191.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!G12" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">68.4%</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-14-1)">
-      <text id="cell-text-14-1" x="3" y="220.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A14" data-semantic-role="cell">
+      <text id="cell-text-14-1" x="3" y="221.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A14" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">Operating expenses</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-15-1)">
-      <text id="cell-text-15-1" x="11.4" y="235.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A15" data-semantic-role="cell">
+      <text id="cell-text-15-1" x="11.4" y="236.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A15" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Sales and marketing</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-15-2)">
-      <text id="cell-text-15-2" x="228" y="235.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!B15" data-semantic-role="cell">
+      <text id="cell-text-15-2" x="228" y="236.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!B15" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$12,420</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-15-3)">
-      <text id="cell-text-15-3" x="291" y="235.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!C15" data-semantic-role="cell">
+      <text id="cell-text-15-3" x="291" y="236.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!C15" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$12,960</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-15-4)">
-      <text id="cell-text-15-4" x="354" y="235.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!D15" data-semantic-role="cell">
+      <text id="cell-text-15-4" x="354" y="236.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!D15" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$13,480</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-15-5)">
-      <text id="cell-text-15-5" x="432.75" y="235.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!E15" data-semantic-role="cell">
+      <text id="cell-text-15-5" x="432.75" y="236.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!E15" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$14,100</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-15-6)">
-      <text id="cell-text-15-6" x="501" y="235.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!F15" data-semantic-role="cell">
+      <text id="cell-text-15-6" x="501" y="236.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!F15" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$52,960</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-15-7)">
-      <text id="cell-text-15-7" x="569.25" y="235.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!G15" data-semantic-role="cell">
+      <text id="cell-text-15-7" x="569.25" y="236.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!G15" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$46,800</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-16-1)">
-      <text id="cell-text-16-1" x="11.4" y="250.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A16" data-semantic-role="cell">
+      <text id="cell-text-16-1" x="11.4" y="251.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A16" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Research and development</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-16-2)">
-      <text id="cell-text-16-2" x="228" y="250.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!B16" data-semantic-role="cell">
+      <text id="cell-text-16-2" x="228" y="251.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!B16" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$8,910</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-16-3)">
-      <text id="cell-text-16-3" x="291" y="250.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!C16" data-semantic-role="cell">
+      <text id="cell-text-16-3" x="291" y="251.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!C16" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$9,150</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-16-4)">
-      <text id="cell-text-16-4" x="354" y="250.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!D16" data-semantic-role="cell">
+      <text id="cell-text-16-4" x="354" y="251.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!D16" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$9,620</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-16-5)">
-      <text id="cell-text-16-5" x="432.75" y="250.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!E16" data-semantic-role="cell">
+      <text id="cell-text-16-5" x="432.75" y="251.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!E16" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$10,050</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-16-6)">
-      <text id="cell-text-16-6" x="501" y="250.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!F16" data-semantic-role="cell">
+      <text id="cell-text-16-6" x="501" y="251.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!F16" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$37,730</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-16-7)">
-      <text id="cell-text-16-7" x="569.25" y="250.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!G16" data-semantic-role="cell">
+      <text id="cell-text-16-7" x="569.25" y="251.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!G16" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$33,600</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-17-1)">
-      <text id="cell-text-17-1" x="11.4" y="265.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A17" data-semantic-role="cell">
+      <text id="cell-text-17-1" x="11.4" y="266.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A17" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">General and administrative</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-17-2)">
-      <text id="cell-text-17-2" x="228" y="265.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!B17" data-semantic-role="cell">
+      <text id="cell-text-17-2" x="228" y="266.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!B17" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$3,870</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-17-3)">
-      <text id="cell-text-17-3" x="291" y="265.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!C17" data-semantic-role="cell">
+      <text id="cell-text-17-3" x="291" y="266.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!C17" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$3,910</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-17-4)">
-      <text id="cell-text-17-4" x="354" y="265.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!D17" data-semantic-role="cell">
+      <text id="cell-text-17-4" x="354" y="266.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!D17" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$4,020</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-17-5)">
-      <text id="cell-text-17-5" x="432.75" y="265.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!E17" data-semantic-role="cell">
+      <text id="cell-text-17-5" x="432.75" y="266.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!E17" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$4,150</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-17-6)">
-      <text id="cell-text-17-6" x="501" y="265.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!F17" data-semantic-role="cell">
+      <text id="cell-text-17-6" x="501" y="266.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!F17" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$15,950</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-17-7)">
-      <text id="cell-text-17-7" x="569.25" y="265.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!G17" data-semantic-role="cell">
+      <text id="cell-text-17-7" x="569.25" y="266.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!G17" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$11,900</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-18-1)">
-      <text id="cell-text-18-1" x="3" y="280.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A18" data-semantic-role="cell">
+      <text id="cell-text-18-1" x="3" y="281.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A18" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">Total operating expenses</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-18-2)">
-      <text id="cell-text-18-2" x="228" y="280.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!B18" data-semantic-role="cell">
+      <text id="cell-text-18-2" x="228" y="281.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!B18" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">$25,200</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-18-3)">
-      <text id="cell-text-18-3" x="291" y="280.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!C18" data-semantic-role="cell">
+      <text id="cell-text-18-3" x="291" y="281.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!C18" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">$26,020</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-18-4)">
-      <text id="cell-text-18-4" x="354" y="280.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!D18" data-semantic-role="cell">
+      <text id="cell-text-18-4" x="354" y="281.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!D18" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">$27,120</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-18-5)">
-      <text id="cell-text-18-5" x="432.75" y="280.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!E18" data-semantic-role="cell">
+      <text id="cell-text-18-5" x="432.75" y="281.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!E18" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">$28,300</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-18-6)">
-      <text id="cell-text-18-6" x="501" y="280.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!F18" data-semantic-role="cell">
+      <text id="cell-text-18-6" x="501" y="281.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!F18" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">$106,640</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-18-7)">
-      <text id="cell-text-18-7" x="569.25" y="280.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!G18" data-semantic-role="cell">
+      <text id="cell-text-18-7" x="569.25" y="281.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!G18" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">$92,300</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-20-1)">
-      <text id="cell-text-20-1" x="3" y="310.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A20" data-semantic-role="cell">
+      <text id="cell-text-20-1" x="3" y="311.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A20" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">Operating income</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-20-2)">
-      <text id="cell-text-20-2" x="228" y="310.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!B20" data-semantic-role="cell">
+      <text id="cell-text-20-2" x="228" y="311.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!B20" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">$3,767</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-20-3)">
-      <text id="cell-text-20-3" x="291" y="310.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!C20" data-semantic-role="cell">
+      <text id="cell-text-20-3" x="291" y="311.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!C20" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">$3,994</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-20-4)">
-      <text id="cell-text-20-4" x="354" y="310.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!D20" data-semantic-role="cell">
+      <text id="cell-text-20-4" x="354" y="311.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!D20" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">$7,295</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-20-5)">
-      <text id="cell-text-20-5" x="432.75" y="310.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!E20" data-semantic-role="cell">
+      <text id="cell-text-20-5" x="432.75" y="311.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!E20" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">$8,574</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-20-6)">
-      <text id="cell-text-20-6" x="501" y="310.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!F20" data-semantic-role="cell">
+      <text id="cell-text-20-6" x="501" y="311.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!F20" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">$23,630</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-20-7)">
-      <text id="cell-text-20-7" x="569.25" y="310.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!G20" data-semantic-role="cell">
+      <text id="cell-text-20-7" x="569.25" y="311.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!G20" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">$4,600</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-21-1)">
-      <text id="cell-text-21-1" x="11.4" y="324.74" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A21" data-semantic-role="cell">
+      <text id="cell-text-21-1" x="11.4" y="326.39" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A21" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="9" font-weight="400" font-style="normal" baseline-shift="0" fill="#5B6B7B" fill-opacity="1">Operating margin</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-21-2)">
-      <text id="cell-text-21-2" x="228" y="325.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!B21" data-semantic-role="cell">
+      <text id="cell-text-21-2" x="228" y="326.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!B21" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">9.0%</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-21-3)">
-      <text id="cell-text-21-3" x="291" y="325.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!C21" data-semantic-role="cell">
+      <text id="cell-text-21-3" x="291" y="326.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!C21" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">9.3%</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-21-4)">
-      <text id="cell-text-21-4" x="354" y="325.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!D21" data-semantic-role="cell">
+      <text id="cell-text-21-4" x="354" y="326.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!D21" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">15.1%</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-21-5)">
-      <text id="cell-text-21-5" x="432.75" y="325.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!E21" data-semantic-role="cell">
+      <text id="cell-text-21-5" x="432.75" y="326.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!E21" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">16.6%</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-21-6)">
-      <text id="cell-text-21-6" x="501" y="325.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!F21" data-semantic-role="cell">
+      <text id="cell-text-21-6" x="501" y="326.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!F21" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">12.8%</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-21-7)">
-      <text id="cell-text-21-7" x="569.25" y="325.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!G21" data-semantic-role="cell">
+      <text id="cell-text-21-7" x="569.25" y="326.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!G21" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">3.2%</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-23-1)">
-      <text id="cell-text-23-1" x="3" y="354.74" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A23" data-semantic-role="cell">
+      <text id="cell-text-23-1" x="3" y="356.39" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Income statement!A23" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="9" font-weight="400" font-style="normal" baseline-shift="0" fill="#5B6B7B" fill-opacity="1">Q3 subscription revenue ties to the Q3 sales sheet. FY2025 figures are audited.</tspan>
       </text>
     </g>

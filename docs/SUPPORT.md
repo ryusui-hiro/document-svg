@@ -145,7 +145,7 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 | custom geometry | guide式、move/line/quad/cubic/arc/closeをeditable SVG pathへ変換。未解釈式だけbounding box＋警告 |
 | solid/gradient alpha | fill、stroke、text、gradient stopで対応 |
 | preset pattern fill | `pct5`、`pct90`、`narHorz`、`narVert`、`wdUpDiag`、`wdDnDiag`、`dkUpDiag`、`openDmnd`を前景/背景色・alpha付きcompact vector tileへ変換 |
-| cached bar / line / pie / doughnut / area / XY scatter chart | 簡易native SVG previewとして対応。カテゴリと疎なpoint indexを保持し、負値はzero axisをまたいで表示。areaはfill、doughnutはhole、XY scatterは数値x/yとmarker/line styleを反映。chartにlegendがある場合は右側へ最大16項目を配置。bubble、その他のchart type、combo chartは未対応placeholder。軸目盛り・ラベル、legendの指定位置、data labels、chart styling、3D効果は再現しない。仕様: [ECMA-376 Part 1](https://dev.ecma-international.org/publications-and-standards/standards/ecma-376/) |
+| cached bar / line / pie / doughnut / area / XY scatter chart | 簡易native SVG previewとして対応。カテゴリと疎なpoint indexを保持し、負値はzero axisをまたいで表示。areaはfill、doughnutはhole、XY scatterは数値x/yとmarker/line styleを反映。chartにlegendがある場合は`c:legendPos`どおり右（既定）・右上・左へ最大16項目、上・下へは折り返した行で配置。値軸はExcelの自動目盛り（0起点、5%の余白、1・2・5刻み）または`c:min`/`c:max`で目盛りラベル・`majorGridlines`・軸タイトル・`numFmt`（%、桁区切り）を描き、横棒は第1項目を下に置く（`maxMin`で反転）。bar・line・areaの組み合わせ（combo chart）は同じ項目軸に重ね、別の値軸を使うgroupは右側の第2軸で描く。lineは`crossBetween`どおり項目の中央（`between`、既定）または端（`midCat`）に置き、`c:smooth`は曲線、markerを描く。`c:dLbls`の値・パーセント・項目名・系列名のdata label、系列の`spPr`の色（srgbClr、accent1–6）に対応。bubble、pieとの組み合わせ、その他のchart typeは未対応placeholder。個別のlegend entry削除、個別のdLbl書式、chart styling、3D効果は再現しない。仕様: [ECMA-376 Part 1](https://dev.ecma-international.org/publications-and-standards/standards/ecma-376/) |
 | native table | column/row実寸、cell fill、run書式、alignment、clip、gridSpan/rowSpan、header/band fallbackをeditable SVGへ変換。row/column metricが0ならframe extentと有効metric平均から有限復元 |
 | outer shadow / glow / effectRef | shape、picture、shape text、table textのdirect `outerShdw`/`glow`と、1-based theme `effectRef`を色・color transform・alpha・radius/distance/direction付きbounded SVG filterへ変換。idx 0とempty/direct clearを保持し、併用時は1 filterへ合成。`a14:hiddenEffects`は可視化しない |
 | SmartArt cached diagramDrawing | frame/data/drawing relationship、shape/text/image、txXfrm rotation、theme color transformを解決して対応 |
@@ -159,20 +159,27 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 | 項目 | 状態 |
 |---|---|
 | workbook / sheet order | 対応 |
+| hidden / veryHidden sheet | Excelの印刷と同じく出力しない（warningでsheet名を報告）。全sheetが非表示のときは全sheetを出力し、各pageにwarning。`.xls`/`.xlsb`は未対応で従来どおり出力 |
 | shared string / inline string / cached formula value | 対応 |
 | row height / column width / hidden rows-columns | 対応 |
 | merged cells | 対応 |
 | font / fill / borders / alignment | 対応 |
-| general numeric alignment / number format | percent、桁区切り、通貨、科学表記、日付・時刻・経過時間、1900/1904 date systemに対応 |
+| general numeric alignment / number format | percent、桁区切り、通貨、科学表記、日付・時刻・経過時間、1900/1904 date systemに対応。sectionの`[Red]`等の色名と`[Color1]`–`[Color56]`で値を着色（組み込み38/40を含む） |
+| rich text / shrink to fit | 共有文字列・inline文字列の`<r><rPr>`（太字、斜体、色rgb、サイズ、フォント名）を1行のセルではrunごとに描画。折り返し・回転のあるrich textはセルのフォントで描く。`shrinkToFit`は列幅に収まらない1行を縮小フォントで描き、隣のセルへはみ出さない |
 | cell text clipping | 対応 |
+| wrap text / vertical alignment | `wrapText`のセルは単語境界（長い単語は文字単位）で列幅・結合範囲幅に折り返し、`vertical` top/center/bottom（既定bottom）で配置。`ht`を持たない行は折り返し行数や大きいフォントに合わせて高さを広げる（Excelがファイルを開くときと同じ。結合セルは対象外） |
+| text rotation / vertical text | `textRotation` 1–90は反時計回り、91–180は時計回り（値−90度）にセル中心の配置どおり回転し、セル範囲でclip。255は1文字ずつ縦に積む。`ht`を持たない行は回転後の高さ・縦積みの高さに合わせて広げる |
 | formula value | 保存済みcached valueを優先。欠落時はNumber/Text/Blank、文字列比較、current/cross-sheet参照、単一cell definedName、算術・範囲、SUM/AVERAGE/MIN/MAX/COUNT/COUNTA、COUNTIF(S)、SUMIF(S)、AVERAGEIF(S)、exact VLOOKUP、IF/ROUND/ABS等をbounded fallback評価 |
-| conditional formatting | DXF font/fill、cellIs、expression（AND/OR/range比較/COUNTIF/CONCAT等）、containsText、contains/notContainsBlanks、2/3色scale、data barに対応。expression結果はsheet単位cache。standard fallbackがあるx14 extLstは重複解析しない |
-| Drawing oneCell/twoCell/absolute image | hidden互換objectを除外し、anchor直下extだけを解決して対応 |
-| Drawing basic shape / text box / horizontal-vertical line | markerが逆転/同一点ならshape-local xfrm off/extへfallback。0寸法auto-fit text boxはscript-aware自然寸法で復元 |
-| cached bar / line / pie / doughnut / area / XY scatter chart | 簡易native SVG previewとして対応。カテゴリと疎なpoint indexを保持し、負値はzero axisをまたいで表示。areaはfill、doughnutはhole、XY scatterは数値x/yとmarker/line styleを反映。chartにlegendがある場合は右側へ最大16項目を配置。bubble、その他のchart type、combo chartは未対応placeholder。軸目盛り・ラベル、legendの指定位置、data labels、chart styling、3D効果は再現しない。仕様: [ECMA-376 Part 1](https://dev.ecma-international.org/publications-and-standards/standards/ecma-376/) |
+| conditional formatting | DXF font/fill、cellIs、expression（AND/OR/range比較/COUNTIF/CONCAT等）、containsText、contains/notContainsBlanks、2/3色scale、data bar（Excel 2007形式のみのbarは左端から伸びるgradientで最短10%、負値も同じ向き。`x14:id`で対応づく`x14:dataBar`があれば`minLength`/`maxLength`、`gradient="0"`の単色、`axisPosition`の軸（点線）と`negativeFillColor`を反映）、iconSet（3/4/5Arrows・Gray、TrafficLights、Signs、Symbols、Flags、Stars、Triangles、Rating、Quarters、Boxes等をvectorで描画。`showValue="0"`、`reverse`、`gte`を反映）に対応。expression結果はsheet単位cache。standard fallbackがあるx14 extLstは重複解析しない |
+| sparkline | x14 `sparklineGroups`のline、column、stackedを対象セルに描画。series/negative/axis/markers/first/last/high/lowの色（rgbまたはtheme+tint）、`lineWeight`、`displayEmptyCellsAs`、`manualMin`/`manualMax`と個別・group共通の軸範囲を反映し、参照先は別シートでもよい。対象セルが空でもページ範囲に含める |
+| Drawing oneCell/twoCell/absolute image | hidden互換objectを除外し、anchor直下extだけを解決して対応。oneCell/absolute anchorの終端は列幅・行高から求めてページ範囲に含め、ページ区切りをまたぐobjectは区切りでclip |
+| Drawing basic shape / text box / horizontal-vertical line | markerが逆転/同一点ならshape-local xfrm off/extへfallback。`a:gradFill`は`a:lin`の角度のlinear、`a:path`のradial gradientとして描く。pictureの`spPr`の`a:ln`は枠線として描く。pictureの`a:blip`の`alphaModFix`（透明度）、`grayscl`、`duotone`、`lum`（明るさ・コントラスト）、`clrChange`はopacityとSVG filterで描く（`biLevel`等は未対応）。0寸法auto-fit text boxはscript-aware自然寸法で復元 |
+| cached bar / line / pie / doughnut / area / XY scatter chart | 簡易native SVG previewとして対応。カテゴリと疎なpoint indexを保持し、負値はzero axisをまたいで表示。areaはfill、doughnutはhole、XY scatterは数値x/yとmarker/line styleを反映。chartにlegendがある場合は`c:legendPos`どおり右（既定）・右上・左へ最大16項目、上・下へは折り返した行で配置。`c:numCache`/`c:strCache`を持たないseries（openpyxl等が書く）は`c:f`の参照先セルから値・カテゴリ・系列名を読み、`plotVisOnly`（既定on）では同じsheetの非表示行・列を除外する。値軸はExcelの自動目盛り（0起点、5%の余白、1・2・5刻み）または`c:min`/`c:max`で目盛りラベル・`majorGridlines`・軸タイトル・`numFmt`（%、桁区切り）を描き、横棒は第1項目を下に置く（`maxMin`で反転）。bar・line・areaの組み合わせ（combo chart）は同じ項目軸に重ね、別の値軸を使うgroupは右側の第2軸で描く。lineは`crossBetween`どおり項目の中央（`between`、既定）または端（`midCat`）に置き、`c:smooth`は曲線、markerを描く。`c:dLbls`の値・パーセント・項目名・系列名のdata label、系列の`spPr`の色（srgbClr、accent1–6）に対応。bubble、pieとの組み合わせ、その他のchart typeは未対応placeholder。個別のlegend entry削除、個別のdLbl書式、chart styling、3D効果は再現しない。仕様: [ECMA-376 Part 1](https://dev.ecma-international.org/publications-and-standards/standards/ecma-376/) |
+| chart sheet | 1 pageとしてchartを印刷範囲いっぱいに描画。chart上のshape・pictureはchart frameの座標で同じ比率に配置。extentが0のchart（openpyxl等）は印刷範囲いっぱいに描き、他のobjectは自身の寸法を保つ |
 | print area / manual page breaks | `_xlnm.Print_Area`とrow/column breakをregion分割し、1 sheetから複数SVG pageを生成 |
-| pageSetup / fit-to-page | Letter/Legal/A3/A4/A5等、portrait/landscape、margin、scale、fitToWidth/Height、中央配置に対応 |
+| pageSetup / fit-to-page | Letter/Legal/A3/A4/A5等、portrait/landscape、margin、scale、中央配置に対応。`fitToPage`では`fitToWidth`/`fitToHeight`（既定1、0は必要なだけ）のページ数に収まるまで縮小し（拡大はしない）、0の方向は縮小後の倍率でページ分割を続ける |
 | print titles | `_xlnm.Print_Titles`の反復行・反復列をmanual break後の各SVG pageへ再配置 |
+| cell comments / notes | `pageSetup cellComments="atEnd"`のsheetは、Excelと同じく最後のページの後に「Cell:」「Comment:」（作成者と本文）をsheet順に並べたページを追加する。既定（印刷しない）と`asDisplayed`のnote表示は描かない |
 | large sheet auto tile | print area/pageSetupがないsheetを16,384ptまたは2,000 grid-cell単位へ自動分割。prefix座標を共有しPage IRをbounded化 |
 
 ## Excel Binary and Legacy XLS

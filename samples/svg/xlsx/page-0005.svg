@@ -26,6 +26,7 @@
     <clipPath id="cell-clip-9-2" clipPathUnits="userSpaceOnUse"><path d="M 126 140 H 210 V 155 H 126 Z" transform="matrix(1 0 0 1 0 0)" clip-rule="nonzero"/></clipPath>
     <clipPath id="cell-clip-9-3" clipPathUnits="userSpaceOnUse"><path d="M 210 140 H 262.5 V 155 H 210 Z" transform="matrix(1 0 0 1 0 0)" clip-rule="nonzero"/></clipPath>
     <clipPath id="cell-clip-11-1" clipPathUnits="userSpaceOnUse"><path d="M 0 170 H 336 V 185 H 0 Z" transform="matrix(1 0 0 1 0 0)" clip-rule="nonzero"/></clipPath>
+    <clipPath id="sheet-drawings-5" clipPathUnits="userSpaceOnUse"><path d="M -100000 -100000 H 100457.5 V 100515 H -100000 Z" transform="matrix(1 0 0 1 0 0)" clip-rule="nonzero"/></clipPath>
   </defs>
   <g id="sheet-region-5" transform="matrix(1 0 0 1 36 50.4)" opacity="1" data-content-kind="worksheet-region" data-source-id="Q3 summary!A1:F33">
     <path id="cell-fill-4-1" d="M 0 60 H 126 V 80 H 0 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#0B2545" fill-opacity="1" stroke="none" data-content-kind="cell"/>
@@ -53,131 +54,163 @@
     <path id="cell-border-9-3-2" d="M 210 140 H 262.5" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C9"/>
     <path id="cell-border-9-3-3" d="M 210 155 H 262.5" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#9DB4CC" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C9"/>
     <g clip-path="url(#cell-clip-1-1)">
-      <text id="cell-text-1-1" x="3" y="20.4" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Q3 summary!A1" data-semantic-role="cell">
+      <text id="cell-text-1-1" x="3" y="25.65" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Q3 summary!A1" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="15" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">Q3 FY2026 summary</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-2-1)">
-      <text id="cell-text-2-1" x="3" y="40.74" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Q3 summary!A2" data-semantic-role="cell">
+      <text id="cell-text-2-1" x="3" y="42.39" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Q3 summary!A2" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="9" font-weight="400" font-style="italic" baseline-shift="0" fill="#5B6B7B" fill-opacity="1">Subscription revenue by region, from the Q3 sales sheet. USD.</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-4-1)">
-      <text id="cell-text-4-1" x="3" y="73.6" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Q3 summary!A4" data-semantic-role="cell">
+      <text id="cell-text-4-1" x="3" y="77.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Q3 summary!A4" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">Region</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-4-2)">
-      <text id="cell-text-4-2" x="207" y="73.6" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Q3 summary!B4" data-semantic-role="cell">
+      <text id="cell-text-4-2" x="207" y="77.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Q3 summary!B4" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">Revenue</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-4-3)">
-      <text id="cell-text-4-3" x="259.5" y="73.6" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Q3 summary!C4" data-semantic-role="cell">
+      <text id="cell-text-4-3" x="259.5" y="77.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Q3 summary!C4" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">Share</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-5-1)">
-      <text id="cell-text-5-1" x="3" y="91.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Q3 summary!A5" data-semantic-role="cell">
+      <text id="cell-text-5-1" x="3" y="92.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Q3 summary!A5" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">North America</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-5-2)">
-      <text id="cell-text-5-2" x="207" y="91.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Q3 summary!B5" data-semantic-role="cell">
+      <text id="cell-text-5-2" x="207" y="92.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Q3 summary!B5" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$15,075,005</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-5-3)">
-      <text id="cell-text-5-3" x="259.5" y="91.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Q3 summary!C5" data-semantic-role="cell">
+      <text id="cell-text-5-3" x="259.5" y="92.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Q3 summary!C5" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">35.6%</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-6-1)">
-      <text id="cell-text-6-1" x="3" y="106.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Q3 summary!A6" data-semantic-role="cell">
+      <text id="cell-text-6-1" x="3" y="107.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Q3 summary!A6" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">EMEA</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-6-2)">
-      <text id="cell-text-6-2" x="207" y="106.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Q3 summary!B6" data-semantic-role="cell">
+      <text id="cell-text-6-2" x="207" y="107.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Q3 summary!B6" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$13,587,495</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-6-3)">
-      <text id="cell-text-6-3" x="259.5" y="106.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Q3 summary!C6" data-semantic-role="cell">
+      <text id="cell-text-6-3" x="259.5" y="107.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Q3 summary!C6" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">32.0%</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-7-1)">
-      <text id="cell-text-7-1" x="3" y="121.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Q3 summary!A7" data-semantic-role="cell">
+      <text id="cell-text-7-1" x="3" y="122.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Q3 summary!A7" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">APAC</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-7-2)">
-      <text id="cell-text-7-2" x="207" y="121.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Q3 summary!B7" data-semantic-role="cell">
+      <text id="cell-text-7-2" x="207" y="122.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Q3 summary!B7" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$9,502,840</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-7-3)">
-      <text id="cell-text-7-3" x="259.5" y="121.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Q3 summary!C7" data-semantic-role="cell">
+      <text id="cell-text-7-3" x="259.5" y="122.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Q3 summary!C7" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">22.4%</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-8-1)">
-      <text id="cell-text-8-1" x="3" y="136.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Q3 summary!A8" data-semantic-role="cell">
+      <text id="cell-text-8-1" x="3" y="137.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Q3 summary!A8" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Latin America</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-8-2)">
-      <text id="cell-text-8-2" x="207" y="136.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Q3 summary!B8" data-semantic-role="cell">
+      <text id="cell-text-8-2" x="207" y="137.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Q3 summary!B8" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$4,231,705</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-8-3)">
-      <text id="cell-text-8-3" x="259.5" y="136.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Q3 summary!C8" data-semantic-role="cell">
+      <text id="cell-text-8-3" x="259.5" y="137.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Q3 summary!C8" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">10.0%</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-9-1)">
-      <text id="cell-text-9-1" x="3" y="151.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Q3 summary!A9" data-semantic-role="cell">
+      <text id="cell-text-9-1" x="3" y="152.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Q3 summary!A9" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">Total</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-9-2)">
-      <text id="cell-text-9-2" x="207" y="151.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Q3 summary!B9" data-semantic-role="cell">
+      <text id="cell-text-9-2" x="207" y="152.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Q3 summary!B9" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">$42,397,045</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-9-3)">
-      <text id="cell-text-9-3" x="259.5" y="151.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Q3 summary!C9" data-semantic-role="cell">
+      <text id="cell-text-9-3" x="259.5" y="152.1" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Q3 summary!C9" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">100.0%</tspan>
       </text>
     </g>
     <g clip-path="url(#cell-clip-11-1)">
-      <text id="cell-text-11-1" x="3" y="180.74" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Q3 summary!A11" data-semantic-role="cell">
+      <text id="cell-text-11-1" x="3" y="182.39" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="cell-text" data-source-id="Q3 summary!A11" data-semantic-role="cell">
         <tspan xml:space="preserve" font-family="Arial" font-size="9" font-weight="400" font-style="normal" baseline-shift="0" fill="#5B6B7B" fill-opacity="1">The chart and the table share the same cells; the logo is an embedded picture.</tspan>
       </text>
     </g>
-    <image id="drawing-image-5-1" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMAAAAA4CAIAAAAkf2AkAAAAxUlEQVR42u3XsQ2AMAxFwfSUzJBRshQVM0eKRMkOEYJgn/QmsK/5ZatNmq44gQASQAJIAEkACSABJICkJID285gOAoAAAggggAACCCABBBBAAAEEEEAACSCAYgJ69uXvAOrjShVAAAEEEEAAAQQQQAABBNC3gAQQQAABBBBAGQGt/HKAAAIIoOiA/j65AQIIIIAAAggggAACyAqzwgACCCCAABJAAAEEEEAAAQSQAAIIIIAAAgggCSABJIAEkASQABJACtENQ2UTqyXw3xgAAAAASUVORK5CYII=" x="262.5" y="0" width="144" height="42" transform="matrix(1 0 0 1 0 0)" opacity="1" preserveAspectRatio="none" data-content-kind="drawing-image" data-source-id="Northwind logo" aria-label="Northwind Analytics logo"/>
-    <text id="drawing-chart-5-2-title" x="204.75" y="216" text-anchor="middle" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="chart-title">
-      <tspan xml:space="preserve" font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="12" font-weight="400" font-style="normal" baseline-shift="0" fill="#000000" fill-opacity="1">Q3 revenue by region (USD)</tspan>
-    </text>
-    <path id="drawing-chart-5-2-axes" d="M 36 224 V 472 H 397.5" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#666666" stroke-opacity="1" stroke-width="0.75" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="chart-axis"/>
-    <path id="drawing-chart-5-2-bar-0-0" d="M 36 231.75 H 397.5 V 273.6 H 36 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#4472C4" fill-opacity="1" stroke="none" data-content-kind="chart-bar"/>
-    <path id="drawing-chart-5-2-bar-0-1" d="M 36 293.75 H 361.8294 V 335.6 H 36 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#4472C4" fill-opacity="1" stroke="none" data-content-kind="chart-bar"/>
-    <path id="drawing-chart-5-2-bar-0-2" d="M 36 355.75 H 263.879 V 397.6 H 36 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#4472C4" fill-opacity="1" stroke="none" data-content-kind="chart-bar"/>
-    <path id="drawing-chart-5-2-bar-0-3" d="M 36 417.75 H 137.4767 V 459.6 H 36 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#4472C4" fill-opacity="1" stroke="none" data-content-kind="chart-bar"/>
-    <text id="drawing-chart-5-2-category-0" x="32" y="258" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="chart-category-label">
-      <tspan xml:space="preserve" font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="8" font-weight="400" font-style="normal" baseline-shift="0" fill="#000000" fill-opacity="1">North America</tspan>
-    </text>
-    <text id="drawing-chart-5-2-category-1" x="32" y="320" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="chart-category-label">
-      <tspan xml:space="preserve" font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="8" font-weight="400" font-style="normal" baseline-shift="0" fill="#000000" fill-opacity="1">EMEA</tspan>
-    </text>
-    <text id="drawing-chart-5-2-category-2" x="32" y="382" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="chart-category-label">
-      <tspan xml:space="preserve" font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="8" font-weight="400" font-style="normal" baseline-shift="0" fill="#000000" fill-opacity="1">APAC</tspan>
-    </text>
-    <text id="drawing-chart-5-2-category-3" x="32" y="444" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="chart-category-label">
-      <tspan xml:space="preserve" font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="8" font-weight="400" font-style="normal" baseline-shift="0" fill="#000000" fill-opacity="1">Latin America</tspan>
-    </text>
+    <g clip-path="url(#sheet-drawings-5)">
+      <g id="sheet-drawings-group-5" transform="matrix(1 0 0 1 0 0)" opacity="1" data-content-kind="worksheet-drawings" data-source-id="Q3 summary!A1:F33">
+        <image id="drawing-image-5-1" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMAAAAA4CAIAAAAkf2AkAAAAxUlEQVR42u3XsQ2AMAxFwfSUzJBRshQVM0eKRMkOEYJgn/QmsK/5ZatNmq44gQASQAJIAEkACSABJICkJID285gOAoAAAggggAACCCABBBBAAAEEEEAACSCAYgJ69uXvAOrjShVAAAEEEEAAAQQQQAABBNC3gAQQQAABBBBAGQGt/HKAAAIIoOiA/j65AQIIIIAAAggggAACyAqzwgACCCCAABJAAAEEEEAAAQSQAAIIIIAAAgggCSABJIAEkASQABJACtENQ2UTqyXw3xgAAAAASUVORK5CYII=" x="262.5" y="0" width="144" height="42" transform="matrix(1 0 0 1 0 0)" opacity="1" preserveAspectRatio="none" data-content-kind="drawing-image" data-source-id="Northwind logo" aria-label="Northwind Analytics logo"/>
+        <text id="drawing-chart-5-2-title" x="204.75" y="216" text-anchor="middle" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="chart-title">
+          <tspan xml:space="preserve" font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="12" font-weight="400" font-style="normal" baseline-shift="0" fill="#000000" fill-opacity="1">Q3 revenue by region (USD)</tspan>
+        </text>
+        <path id="drawing-chart-5-2-gridlines" d="M 67.2 228 V 484 M 109.2375 228 V 484 M 151.275 228 V 484 M 193.3125 228 V 484 M 235.35 228 V 484 M 277.3875 228 V 484 M 319.425 228 V 484 M 361.4625 228 V 484 M 403.5 228 V 484" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#D9D9D9" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="chart-gridline"/>
+        <path id="drawing-chart-5-2-bar-0-0" d="M 67.2 236 H 384.0578 V 279.2 H 67.2 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#4472C4" fill-opacity="1" stroke="none" data-content-kind="chart-bar"/>
+        <path id="drawing-chart-5-2-bar-0-1" d="M 67.2 300 H 352.7922 V 343.2 H 67.2 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#4472C4" fill-opacity="1" stroke="none" data-content-kind="chart-bar"/>
+        <path id="drawing-chart-5-2-bar-0-2" d="M 67.2 364 H 266.9378 V 407.2 H 67.2 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#4472C4" fill-opacity="1" stroke="none" data-content-kind="chart-bar"/>
+        <path id="drawing-chart-5-2-bar-0-3" d="M 67.2 428 H 156.1451 V 471.2 H 67.2 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#4472C4" fill-opacity="1" stroke="none" data-content-kind="chart-bar"/>
+        <text id="drawing-chart-5-2-category-0" x="63.2" y="263" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="chart-category-label">
+          <tspan xml:space="preserve" font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="8" font-weight="400" font-style="normal" baseline-shift="0" fill="#000000" fill-opacity="1">North America</tspan>
+        </text>
+        <text id="drawing-chart-5-2-category-1" x="63.2" y="327" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="chart-category-label">
+          <tspan xml:space="preserve" font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="8" font-weight="400" font-style="normal" baseline-shift="0" fill="#000000" fill-opacity="1">EMEA</tspan>
+        </text>
+        <text id="drawing-chart-5-2-category-2" x="63.2" y="391" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="chart-category-label">
+          <tspan xml:space="preserve" font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="8" font-weight="400" font-style="normal" baseline-shift="0" fill="#000000" fill-opacity="1">APAC</tspan>
+        </text>
+        <text id="drawing-chart-5-2-category-3" x="63.2" y="455" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="chart-category-label">
+          <tspan xml:space="preserve" font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="8" font-weight="400" font-style="normal" baseline-shift="0" fill="#000000" fill-opacity="1">Latin America</tspan>
+        </text>
+        <path id="drawing-chart-5-2-axes" d="M 67.2 484 H 403.5 M 67.2 228 V 484" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#666666" stroke-opacity="1" stroke-width="0.75" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="chart-axis"/>
+        <text id="drawing-chart-5-2-value-tick-0" x="67.2" y="494" text-anchor="middle" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="chart-value-label">
+          <tspan xml:space="preserve" font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="7" font-weight="400" font-style="normal" baseline-shift="0" fill="#000000" fill-opacity="1">0</tspan>
+        </text>
+        <text id="drawing-chart-5-2-value-tick-1" x="109.2375" y="494" text-anchor="middle" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="chart-value-label">
+          <tspan xml:space="preserve" font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="7" font-weight="400" font-style="normal" baseline-shift="0" fill="#000000" fill-opacity="1">2000000</tspan>
+        </text>
+        <text id="drawing-chart-5-2-value-tick-2" x="151.275" y="494" text-anchor="middle" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="chart-value-label">
+          <tspan xml:space="preserve" font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="7" font-weight="400" font-style="normal" baseline-shift="0" fill="#000000" fill-opacity="1">4000000</tspan>
+        </text>
+        <text id="drawing-chart-5-2-value-tick-3" x="193.3125" y="494" text-anchor="middle" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="chart-value-label">
+          <tspan xml:space="preserve" font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="7" font-weight="400" font-style="normal" baseline-shift="0" fill="#000000" fill-opacity="1">6000000</tspan>
+        </text>
+        <text id="drawing-chart-5-2-value-tick-4" x="235.35" y="494" text-anchor="middle" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="chart-value-label">
+          <tspan xml:space="preserve" font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="7" font-weight="400" font-style="normal" baseline-shift="0" fill="#000000" fill-opacity="1">8000000</tspan>
+        </text>
+        <text id="drawing-chart-5-2-value-tick-5" x="277.3875" y="494" text-anchor="middle" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="chart-value-label">
+          <tspan xml:space="preserve" font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="7" font-weight="400" font-style="normal" baseline-shift="0" fill="#000000" fill-opacity="1">10000000</tspan>
+        </text>
+        <text id="drawing-chart-5-2-value-tick-6" x="319.425" y="494" text-anchor="middle" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="chart-value-label">
+          <tspan xml:space="preserve" font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="7" font-weight="400" font-style="normal" baseline-shift="0" fill="#000000" fill-opacity="1">12000000</tspan>
+        </text>
+        <text id="drawing-chart-5-2-value-tick-7" x="361.4625" y="494" text-anchor="middle" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="chart-value-label">
+          <tspan xml:space="preserve" font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="7" font-weight="400" font-style="normal" baseline-shift="0" fill="#000000" fill-opacity="1">14000000</tspan>
+        </text>
+        <text id="drawing-chart-5-2-value-tick-8" x="403.5" y="494" text-anchor="middle" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="chart-value-label">
+          <tspan xml:space="preserve" font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="7" font-weight="400" font-style="normal" baseline-shift="0" fill="#000000" fill-opacity="1">16000000</tspan>
+        </text>
+      </g>
+    </g>
   </g>
   <text id="page-footer-5-LF-1-1" x="36" y="818.29" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="page-footer" data-source-id="Q3 summary!LF">
     <tspan xml:space="preserve" font-family="Arial" font-size="8" font-weight="400" font-style="normal" baseline-shift="0" fill="#000000" fill-opacity="1">Northwind Analytics  |  Management accounts</tspan>

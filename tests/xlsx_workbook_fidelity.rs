@@ -88,7 +88,7 @@ fn number(element: &str, name: &str) -> f64 {
 }
 
 #[test]
-fn renders_every_sheet_in_workbook_order() {
+fn renders_every_visible_sheet_in_workbook_order() {
     let converted = workbook();
     let titles = converted
         .pages
@@ -105,8 +105,6 @@ fn renders_every_sheet_in_workbook_order() {
             "Pictures (1/2)",
             "Pictures (2/2)",
             "Revenue",
-            "Hidden",
-            "Archive",
             "Gallery"
         ]
     );
@@ -121,7 +119,7 @@ fn each_sheet_keeps_its_own_print_setup() {
         .map(|page| (page.width_points.round(), page.height_points.round()))
         .collect::<Vec<_>>();
     // A4 landscape, Letter portrait (two pages), the chart sheet's Letter
-    // landscape, two sheets with no paper size (Letter), A4 portrait.
+    // landscape, A4 portrait.
     assert_eq!(
         sizes,
         [
@@ -129,8 +127,6 @@ fn each_sheet_keeps_its_own_print_setup() {
             (612.0, 792.0),
             (612.0, 792.0),
             (792.0, 612.0),
-            (612.0, 792.0),
-            (612.0, 792.0),
             (595.0, 842.0)
         ]
     );
@@ -152,16 +148,18 @@ fn shows_cached_values_of_formulas_that_read_other_sheets() {
 }
 
 #[test]
-fn renders_hidden_sheets_and_says_they_are_hidden() {
-    assert!(page("Hidden").contains(">Hidden rate<"));
-    assert!(page("Archive").contains(">Archived total<"));
-    assert!(page_warnings("Hidden").iter().any(|warning| warning
-        == "worksheet Hidden is hidden in the workbook; Excel does not print it, but it was rendered"));
-    assert!(
-        page_warnings("Archive")
-            .iter()
-            .any(|warning| warning.contains("veryHidden"))
-    );
+fn leaves_hidden_sheets_out_as_excel_prints_and_says_so() {
+    let converted = workbook();
+    assert!(converted.pages.iter().all(
+        |svg| !svg.contains("<title>Hidden</title>") && !svg.contains("<title>Archive</title>")
+    ));
+    let warnings = &converted.report.warnings;
+    assert!(warnings.iter().any(|warning| warning
+        == "worksheet Hidden is hidden in the workbook and was not printed, as in Excel"));
+    assert!(warnings.iter().any(|warning| warning
+        == "worksheet Archive is veryHidden in the workbook and was not printed, as in Excel"));
+    // Formulas on the printed sheets still read the hidden ones' values.
+    assert!(page("Summary").contains(">0.25<"));
     assert!(
         page_warnings("Summary")
             .iter()

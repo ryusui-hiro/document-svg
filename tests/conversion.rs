@@ -5401,7 +5401,8 @@ fn renders_xlsx_conditional_formats() {
             .count(),
         3
     );
-    assert!(svg.contains("fill=\"#638EC6\" fill-opacity=\"0.65\""));
+    // A bar with no matching x14:dataBar is an Excel 2007 gradient bar.
+    assert!(svg.contains("stop-color=\"#638EC6\""));
 }
 
 #[test]
