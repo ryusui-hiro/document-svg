@@ -94,7 +94,7 @@
 <p>ブラウザ版は、WebAssembly を使って PDF、Word、Excel、PowerPoint を Web ページの中で変換します。パッケージとしては公開していません。リポジトリからビルドし、サイトと一緒にファイルを配信します。<a href="guide-web.html#wasm">Web ページにページを表示する</a>を参照してください。</p>
 <h2 id="assistants">AI アシスタント</h2>
 <div class="table-scroll"><table class="formats ref-table stack"><thead><tr><th>アシスタント</th><th>インストール</th></tr></thead><tbody><tr><td data-label="アシスタント">Claude Code</td><td data-label="インストール"><code>/<wbr>plugin marketplace add ryusui-hiro/<wbr>document-svg</code> を実行し、続けて <code>/<wbr>plugin install document-svg@document-svg</code></td></tr><tr><td data-label="アシスタント">Codex</td><td data-label="インストール">リポジトリのチェックアウトで <code>./<wbr>scripts/<wbr>install-codex-plugin.<wbr>sh</code> を実行し、新しいタスクを開始</td></tr><tr><td data-label="アシスタント">GitHub Copilot coding agent</td><td data-label="インストール">Copilot のセットアップ手順で <code>setup-docsvg</code> アクションを使う（<a href="guide-ci.html#copilot">CI と GitHub Actions</a>）</td></tr><tr><td data-label="アシスタント">GitHub CLI</td><td data-label="インストール"><code>./<wbr>scripts/<wbr>install-gh-extension.<wbr>sh</code> を実行し、続けて <code>gh docsvg convert report.<wbr>pdf --output preview/<wbr>report</code></td></tr></tbody></table></div>
-<p>インストーラーは、Rust がインストールされていなければリリース版をダウンロードして使い、そのチェックサムを検証します。</p>
+<p>インストーラーは、Rust がインストールされていなければリリース版をダウンロードして使い、そのチェックサムを検証します。Claude Code のプラグインをマーケットプレイスから入れた場合、<code>docsvg</code> 本体は入りません。<code>/document-svg:setup</code> で確認してください。プラグインには Python 3 も必要です。</p>
 <h2 id="source">ソースからインストールする</h2>
 <p>まだリリースされていない変更を使いたいときや、document-svg 自体を開発するときは、ソースからビルドします。</p>
 <div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">git</span> clone https://github.com/ryusui-hiro/document-svg.git

@@ -1,22 +1,48 @@
 # Codex / Claude Code installation
 
-Both integrations are included in the same repository and use the local `docsvg` CLI. They require Rust/Cargo plus the corresponding host CLI. PNG previews also require Python 3 and `rsvg-convert`.
+Both integrations ship in this repository and run the local `docsvg` CLI. They need Python 3 (the wrappers find `docsvg` with a Python script) and the host CLI. PNG previews also need `rsvg-convert` (librsvg). Rust is optional: without cargo the installers download a checksum-verified release build.
 
 Run from a trusted repository checkout:
 
 | Host | Install | Activate |
 |---|---|---|
-| Codex | `./scripts/install-codex-plugin.sh` | Start a new task |
+| Codex | `./scripts/install-codex-plugin.sh` | Start a new task, then invoke `$document-svg` |
 | Claude Code | `./scripts/install-claude-plugin.sh` | Restart Claude Code |
 
-Example prompts:
+Claude Code can also add the plugin without a checkout, with `/plugin marketplace add ryusui-hiro/document-svg` and `/plugin install document-svg@document-svg`. That installs the plugin but not `docsvg`: run `/document-svg:setup` to check for the CLI and choose how to install it.
+
+## Using it
+
+Ask in plain words; the skill picks the operation:
 
 ```text
 Use document-svg to preview report.docx as SVG pages and report conversion warnings.
+Convert network.drawio to SVG with the stencil library in shapes/, and keep it editable in draw.io.
 document-svgを使ってslides.pptxをSVGプレビューにして、警告も確認して。
 使用document-svg将report.pdf转换为逐页SVG预览，并检查转换警告。
 ```
 
-Codex supports `$document-svg`; Claude Code supports `/document-svg:document-svg`.
+Claude Code also has commands. Arguments are separated by spaces; quote a path that contains one.
 
-The installers build the CLI locally. Registering only the marketplace does not install the native converter. A copied plugin can use an installed `docsvg` on PATH or an explicit `DOCUMENT_SVG_REPO` checkout. Installation is a user action; opening the repository does not trigger it.
+| Command | What it does |
+|---|---|
+| `/document-svg:convert INPUT [OUTPUT_DIR] [options]` | File to `page-NNNN.svg` plus `conversion.json`, and a report of every warning. Options such as `--stencils lib.xml`, `--embed-drawio-source` and `--raster-tones 4` are passed through. |
+| `/document-svg:preview SVG_OR_DIR [PREVIEW_DIR] [WIDTH]` | PNG previews to view inline |
+| `/document-svg:transform SVG_OR_DIR [OUTPUT] [options]` | Minify, clean, recolour, make responsive or compress one file or a whole page directory |
+| `/document-svg:reverse SVG_OR_DIR OUTPUT.ext` | Package pages into PPTX, DOCX, XLSX, PDF, draw.io, CAD, HTML, PNG, WebP and more |
+| `/document-svg:formats QUERY` | Whether a format is supported, and how faithfully |
+| `/document-svg:setup` | Check for `docsvg` and show the ways to install it |
+
+## What the results keep
+
+- Conversion warnings are part of the result. A draw.io or Visio library shape (AWS, Azure, Cisco and so on) is a labelled placeholder rectangle unless you pass that library's stencil file with `--stencils`; the repository bundles none.
+- `reverse` to PPTX, DOCX or XLSX embeds each page as a picture. Text, tables, cells, formulas and charts are not rebuilt. PDF output is one raster image per page. Only `.drawio` brings back editable shapes, and only for SVG converted with `--embed-drawio-source` or exported from draw.io with its diagram.
+- New cloud or business architecture diagrams are drawn with the Python tools in `authoring/`, which need the repository checkout; see [Cloud architecture](CLOUD_ARCHITECTURE.md) and [Business architecture](BUSINESS_ARCHITECTURE.md).
+
+## Troubleshooting
+
+- **Exit code 69, "docsvg is unavailable".** No CLI was found. `/document-svg:setup` (Claude Code) or the printed options list the choices; nothing is installed until you pick one.
+- **"marketplace 'document-svg' already points to ..." (exit 73).** The marketplace was added from another checkout. Remove it (`codex plugin marketplace remove document-svg` or `claude plugin marketplace remove document-svg`) and run the installer again.
+- **A command keeps asking for permission to run its script.** Update to this version: earlier commands did not allow the quoted script path Claude Code uses when the plugin folder's path contains a space.
+
+Installation is a user action; opening the repository does not trigger it.

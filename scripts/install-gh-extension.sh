@@ -29,9 +29,14 @@ else
   ln -s "$repo_root" "$staged_repo"
 fi
 
-if gh extension list | awk '$1 == "gh" && $2 == "docsvg" { found = 1 } END { exit !found }'; then
+# "gh extension list" needs "gh auth login"; installing a local extension does
+# not. Install directly and recognise gh's "already installed" refusal.
+if install_log=$(CDPATH= cd -- "$staged_repo" && gh extension install . 2>&1); then
+  [[ -z "$install_log" ]] || echo "$install_log"
+elif grep -q 'already an installed extension' <<<"$install_log"; then
   echo "The gh docsvg command is already installed; leaving the existing extension in place."
 else
-  (CDPATH= cd -- "$staged_repo" && gh extension install .)
+  echo "$install_log" >&2
+  exit 1
 fi
 echo "Installed the GitHub CLI extension. Run: gh docsvg --help"

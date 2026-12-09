@@ -180,7 +180,7 @@ cargo add document-svg
 | GitHub Copilot coding agent | 在 Copilot 设置步骤中使用 `setup-docsvg` action（[CI 与 GitHub Actions](ci.md#copilot)） |
 | GitHub CLI | `./scripts/install-gh-extension.sh`，然后 `gh docsvg convert report.pdf --output preview/report` |
 
-未安装 Rust 时，安装脚本会使用发布版下载，并校验其校验和。
+未安装 Rust 时，安装脚本会使用发布版下载，并校验其校验和。从插件市场安装 Claude Code 插件不会安装 `docsvg` 本身，请运行 `/document-svg:setup` 检查。插件还需要 Python 3。
 
 ## 从源码安装 {#source}
 

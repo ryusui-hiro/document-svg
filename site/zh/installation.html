@@ -94,7 +94,7 @@
 <p>浏览器版本使用 WebAssembly 在网页内转换 PDF、Word、Excel 和 PowerPoint。它不作为包发布：你需要从仓库构建它，并随网站一起提供这些文件。参见<a href="guide-web.html#wasm">在网页中显示页面</a>。</p>
 <h2 id="assistants">AI 助手</h2>
 <div class="table-scroll"><table class="formats ref-table stack"><thead><tr><th>助手</th><th>安装</th></tr></thead><tbody><tr><td data-label="助手">Claude Code</td><td data-label="安装"><code>/<wbr>plugin marketplace add ryusui-hiro/<wbr>document-svg</code>，然后 <code>/<wbr>plugin install document-svg@document-svg</code></td></tr><tr><td data-label="助手">Codex</td><td data-label="安装">在仓库的检出目录中运行 <code>./<wbr>scripts/<wbr>install-codex-plugin.<wbr>sh</code>，然后开始一个新任务</td></tr><tr><td data-label="助手">GitHub Copilot coding agent</td><td data-label="安装">在 Copilot 设置步骤中使用 <code>setup-docsvg</code> action（<a href="guide-ci.html#copilot">CI 与 GitHub Actions</a>）</td></tr><tr><td data-label="助手">GitHub CLI</td><td data-label="安装"><code>./<wbr>scripts/<wbr>install-gh-extension.<wbr>sh</code>，然后 <code>gh docsvg convert report.<wbr>pdf --output preview/<wbr>report</code></td></tr></tbody></table></div>
-<p>未安装 Rust 时，安装脚本会使用发布版下载，并校验其校验和。</p>
+<p>未安装 Rust 时，安装脚本会使用发布版下载，并校验其校验和。从插件市场安装 Claude Code 插件不会安装 <code>docsvg</code> 本身，请运行 <code>/document-svg:setup</code> 检查。插件还需要 Python 3。</p>
 <h2 id="source">从源码安装</h2>
 <p>当你需要尚未发布的改动，或要开发 document-svg 本身时，从源码构建。</p>
 <div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">git</span> clone https://github.com/ryusui-hiro/document-svg.git

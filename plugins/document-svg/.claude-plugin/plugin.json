@@ -3,10 +3,12 @@
   "name": "document-svg",
   "displayName": "Document SVG",
   "version": "2.1.0",
-  "description": "Convert 60+ document, diagram, CAD, 3D, mesh, chart, geospatial, math, and data formats to SVG pages, transform SVG, and package SVG into Office, draw.io, HTML, or WebP.",
+  "description": "Convert PDF, Office, diagram, CAD/3D, mesh, chart, data, math and raster files into per-page SVG with the local docsvg CLI, transform SVG, and package SVG pages into Office, PDF, draw.io, CAD, HTML, PNG or WebP. Office output embeds the pages as pictures and does not rebuild the original document.",
   "author": {
     "name": "document-svg contributors"
   },
+  "homepage": "https://ryusui-hiro.github.io/document-svg/",
+  "repository": "https://github.com/ryusui-hiro/document-svg",
   "license": "MIT OR Apache-2.0",
   "keywords": [
     "svg",
@@ -14,7 +16,9 @@
     "office",
     "cad",
     "diagram",
+    "drawio",
     "conversion",
-    "transform"
+    "transform",
+    "vectorize"
   ]
 }

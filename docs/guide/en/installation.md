@@ -180,7 +180,7 @@ The browser build converts PDF, Word, Excel and PowerPoint inside a web page wit
 | GitHub Copilot coding agent | The `setup-docsvg` action in your Copilot setup steps ([CI and GitHub Actions](ci.md#copilot)) |
 | GitHub CLI | `./scripts/install-gh-extension.sh`, then `gh docsvg convert report.pdf --output preview/report` |
 
-The installers use the release download when Rust is not installed and check its checksum.
+The installers use the release download when Rust is not installed and check its checksum. Installing the Claude Code plugin from the marketplace does not install `docsvg` itself; run `/document-svg:setup` to check for it. The plugins also need Python 3.
 
 ## Install from source {#source}
 
