@@ -149,6 +149,86 @@ pub(super) fn polygon_path(points: &[(f64, f64)]) -> String {
     path
 }
 
+/// A closed outline through `points`, with its corners rounded when the style
+/// says `rounded=1`, as draw.io rounds the corners of a shape drawn from
+/// points: each corner is cut back by half of `arcSize` (default 20), or half
+/// of either side if shorter, and the cut is bridged by a quadratic curve
+/// through the corner.
+pub(super) fn corner_path(style: &Style, points: &[(f64, f64)]) -> String {
+    corner_path_except(style, points, &[])
+}
+
+/// The same, leaving the corners at the indices in `sharp` unrounded, as
+/// draw.io leaves a callout's tail.
+pub(super) fn corner_path_except(style: &Style, points: &[(f64, f64)], sharp: &[usize]) -> String {
+    if !style.flag("rounded") || points.len() < 3 {
+        return polygon_path(points);
+    }
+    let arc = style.number("arcsize", 20.0).max(0.0) / 2.0;
+    let last = points[points.len() - 1];
+    let first = points[0];
+    let mut path = format!(
+        "M {} {}",
+        n(last.0 + (first.0 - last.0) / 2.0),
+        n(last.1 + (first.1 - last.1) / 2.0)
+    );
+    let mut from = (
+        last.0 + (first.0 - last.0) / 2.0,
+        last.1 + (first.1 - last.1) / 2.0,
+    );
+    let count = points.len();
+    let mut index = 0;
+    while index < count {
+        let corner = points[index];
+        let (dx, dy) = (from.0 - corner.0, from.1 - corner.1);
+        if (dx == 0.0 && dy == 0.0) || sharp.contains(&index) {
+            path.push_str(&format!(" L {} {}", n(corner.0), n(corner.1)));
+            from = corner;
+            index += 1;
+            continue;
+        }
+        let distance = (dx * dx + dy * dy).sqrt();
+        let cut = arc.min(distance / 2.0) / distance;
+        path.push_str(&format!(
+            " L {} {}",
+            n(corner.0 + dx * cut),
+            n(corner.1 + dy * cut)
+        ));
+        // The next point that does not sit on this corner; past the last
+        // corner, the midpoint the outline started from.
+        let mut next = if index + 1 < count {
+            points[index + 1]
+        } else {
+            (
+                last.0 + (first.0 - last.0) / 2.0,
+                last.1 + (first.1 - last.1) / 2.0,
+            )
+        };
+        while index + 1 < count - 1
+            && (next.0 - corner.0).round() == 0.0
+            && (next.1 - corner.1).round() == 0.0
+        {
+            index += 1;
+            next = points[index + 1];
+        }
+        let (dx, dy) = (next.0 - corner.0, next.1 - corner.1);
+        let distance = (dx * dx + dy * dy).sqrt().max(1.0);
+        let cut = arc.min(distance / 2.0) / distance;
+        let to = (corner.0 + dx * cut, corner.1 + dy * cut);
+        path.push_str(&format!(
+            " Q {} {} {} {}",
+            n(corner.0),
+            n(corner.1),
+            n(to.0),
+            n(to.1)
+        ));
+        from = to;
+        index += 1;
+    }
+    path.push_str(" Z");
+    path
+}
+
 pub(super) fn polyline_path(points: &[(f64, f64)]) -> String {
     let mut path = String::new();
     for (index, (x, y)) in points.iter().enumerate() {
@@ -173,6 +253,10 @@ pub(super) struct Paths {
     /// draws only some of its sides fills the whole outline and strokes those
     /// sides as decorations instead.
     pub(super) stroke_outline: bool,
+    /// Further parts painted after the outline, in order: stencils such as a
+    /// multi-document's sheets or a sun's rays. A filled part takes the shape's
+    /// fill and stroke; the others only its stroke.
+    pub(super) layers: Vec<(String, bool)>,
 }
 
 impl Paths {
@@ -181,6 +265,7 @@ impl Paths {
             outline,
             decorations: Vec::new(),
             stroke_outline: true,
+            layers: Vec::new(),
         }
     }
 
@@ -189,6 +274,7 @@ impl Paths {
             outline,
             decorations,
             stroke_outline: true,
+            layers: Vec::new(),
         }
     }
 
@@ -197,6 +283,7 @@ impl Paths {
             outline,
             decorations,
             stroke_outline: false,
+            layers: Vec::new(),
         }
     }
 }

@@ -1206,10 +1206,16 @@ def build_drawio(path: Path) -> None:
     form too, but a sample is more useful as XML anyone can open and diff.
     """
 
+    def attribute(text: str) -> str:
+        # A label is HTML, so `<br>` and the like must be escaped to sit in an
+        # XML attribute; draw.io's own parser stops at a bare `<` there.
+        return (text.replace("&", "&amp;").replace("<", "&lt;")
+                .replace(">", "&gt;").replace('"', "&quot;"))
+
     def cell(identity: str, label: str, style: str, x: int, y: int,
              width: int, height: int, parent: str = "1") -> str:
         return (
-            f'        <mxCell id="{identity}" value="{label}" style="{style}" '
+            f'        <mxCell id="{identity}" value="{attribute(label)}" style="{style}" '
             f'vertex="1" parent="{parent}">\n'
             f'          <mxGeometry x="{x}" y="{y}" width="{width}" '
             f'height="{height}" as="geometry"/>\n'
@@ -1218,7 +1224,7 @@ def build_drawio(path: Path) -> None:
 
     def edge(identity: str, label: str, style: str, source: str, target: str) -> str:
         return (
-            f'        <mxCell id="{identity}" value="{label}" style="{style}" '
+            f'        <mxCell id="{identity}" value="{attribute(label)}" style="{style}" '
             f'edge="1" parent="1" source="{source}" target="{target}">\n'
             '          <mxGeometry relative="1" as="geometry"/>\n'
             "        </mxCell>"

@@ -9344,10 +9344,11 @@ fn routes_orthogonal_drawio_edges_square_on_to_the_shapes_they_join() {
         .lines()
         .find(|line| line.contains(r#"id="drawio-edge""#))
         .unwrap_or_default();
-    // The route leaves the ellipse's right side and enters the rhombus's left
-    // side, turning halfway between the two shapes rather than at either one.
+    // The shapes are apart on both axes, so, as in draw.io, the route leaves
+    // the ellipse's right side and turns once, down into the top of the
+    // rhombus, stopping short of it by the classic arrowhead and its mitre.
     assert!(
-        path.contains(r#"d="M 160 70 L 220 70 L 220 185 L "#),
+        path.contains(r#"d="M 160 70 L 350 70 L 350 133.632""#),
         "{path}"
     );
 }
@@ -9731,6 +9732,7 @@ fn draws_the_container_shapes_a_real_diagram_uses() {
         &input,
         r##"<mxfile><diagram name="Containers"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
 <mxCell id="grp" style="group" vertex="1" connectable="0" parent="1"><mxGeometry x="20" y="20" width="200" height="100" as="geometry"/></mxCell>
+<mxCell id="framed" style="group;strokeColor=#DC2626;dashed=1;" vertex="1" connectable="0" parent="1"><mxGeometry x="400" y="20" width="100" height="60" as="geometry"/></mxCell>
 <mxCell id="inner" value="In group" style="rounded=1;html=1;" vertex="1" parent="grp"><mxGeometry x="10" y="10" width="100" height="40" as="geometry"/></mxCell>
 <mxCell id="cell" value="Cell" style="shape=partialRectangle;top=0;left=0;html=1;fillColor=#EEEEEE;" vertex="1" parent="1"><mxGeometry x="20" y="160" width="120" height="40" as="geometry"/></mxCell>
 <mxCell id="point" style="shape=waypoint;" vertex="1" parent="1"><mxGeometry x="300" y="160" width="20" height="20" as="geometry"/></mxCell>
@@ -9741,8 +9743,19 @@ fn draws_the_container_shapes_a_real_diagram_uses() {
 
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
-    // A group and a waypoint position things without drawing anything.
-    assert!(!svg.contains("id=\"drawio-grp\""), "{svg}");
+    // `group` is a named style with no fill and no stroke rather than a
+    // shape, so a group shows nothing until its style gives it a stroke.
+    let group = svg
+        .split("<path id=\"drawio-grp\"")
+        .nth(1)
+        .and_then(|rest| rest.split('>').next())
+        .unwrap();
+    assert!(group.contains("fill=\"none\" stroke=\"none\""), "{group}");
+    assert!(
+        svg.contains("M 400 20 H 500 V 80 H 400 Z") && svg.contains("#DC2626"),
+        "{svg}"
+    );
+    // A waypoint positions things without drawing anything.
     assert!(!svg.contains("id=\"drawio-point\""), "{svg}");
     // The child is placed relative to the group it sits in: 20 + 10, with the
     // rounded corner the style asks for starting the path 6 further along.
@@ -23250,4 +23263,1491 @@ fn draws_visio_arrowhead_families_rings_squares_and_crow_feet() {
     assert!(svg.contains("id=\"visio-arrow-7-end-1\""), "{svg}");
     // A large filled circle (42) takes the line colour as its fill.
     assert!(!element("visio-arrow-8-end").contains("#FFFFFF"));
+}
+
+#[test]
+fn draws_drawio_swimlane_title_bars_stick_figures_and_bare_image_shapes() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("lanes.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile host="test"><diagram id="p1" name="Lanes"><mxGraphModel><root>
+<mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="lane" value="Lane" style="swimlane;startSize=30;fillColor=#DAE8FC;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="200" height="120" as="geometry"/></mxCell>
+<mxCell id="who" value="User" style="shape=umlActor;verticalLabelPosition=bottom;fillColor=#FFE6CC;" vertex="1" parent="1"><mxGeometry x="260" y="0" width="30" height="60" as="geometry"/></mxCell>
+<mxCell id="pic" value="No picture" style="shape=image;fillColor=#CCCCCC;strokeColor=#000000;" vertex="1" parent="1"><mxGeometry x="340" y="0" width="60" height="60" as="geometry"/></mxCell>
+<mxCell id="say" value="Hi" style="shape=callout;whiteSpace=wrap;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="200" width="100" height="70" as="geometry"/></mxCell>
+<mxCell id="life" value="" style="shape=umlLifeline;html=1;" vertex="1" parent="1"><mxGeometry x="120" y="200" width="80" height="120" as="geometry"/></mxCell>
+<mxCell id="list" value="&lt;ol&gt;&lt;li&gt;One&lt;/li&gt;&lt;li&gt;Two&lt;/li&gt;&lt;/ol&gt;&lt;ul&gt;&lt;li&gt;Dot&lt;/li&gt;&lt;/ul&gt;" style="text;html=1;" vertex="1" parent="1"><mxGeometry x="220" y="200" width="100" height="60" as="geometry"/></mxCell>
+<mxCell id="tb" value="Table" style="shape=table;startSize=30;container=1;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="340" width="180" height="90" as="geometry"/></mxCell>
+<mxCell id="row1" value="" style="shape=tableRow;horizontal=0;startSize=0;swimlaneHead=0;swimlaneBody=0;fillColor=none;html=1;" vertex="1" parent="tb"><mxGeometry y="30" width="180" height="30" as="geometry"/></mxCell>
+<mxCell id="c11" value="PK" style="shape=partialRectangle;fillColor=none;top=0;left=0;bottom=0;right=0;html=1;" vertex="1" parent="row1"><mxGeometry width="30" height="30" as="geometry"/></mxCell>
+<mxCell id="c12" value="id" style="shape=partialRectangle;fillColor=none;top=0;left=0;bottom=0;right=0;html=1;" vertex="1" parent="row1"><mxGeometry x="30" width="150" height="30" as="geometry"/></mxCell>
+<mxCell id="row2" value="" style="shape=tableRow;horizontal=0;startSize=0;swimlaneHead=0;swimlaneBody=0;fillColor=none;html=1;" vertex="1" parent="tb"><mxGeometry y="60" width="180" height="30" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let element = |id: &str| {
+        let start = svg
+            .find(&format!("id=\"{id}\""))
+            .unwrap_or_else(|| panic!("{id} missing: {svg}"));
+        let open = svg[..start].rfind('<').unwrap();
+        svg[open..open + svg[open..].find('>').unwrap()].to_owned()
+    };
+    // The swimlane's fill is its title bar's; the lane below stays clear.
+    assert!(element("drawio-lane-header").contains("#DAE8FC"), "{svg}");
+    assert!(element("drawio-lane").contains("fill=\"none\""), "{svg}");
+    // A UML actor is a filled head with lines for the body, arms and legs,
+    // not the rounded silhouette of the plain actor shape.
+    assert!(element("drawio-who").contains("#FFE6CC"), "{svg}");
+    for detail in 0..3 {
+        assert!(
+            svg.contains(&format!("id=\"drawio-who-detail-{detail}\"")),
+            "{svg}"
+        );
+    }
+    // An image shape without a picture draws its label and nothing else.
+    assert!(!svg.contains("#CCCCCC"), "{svg}");
+    assert!(svg.contains(">No picture</tspan>"), "{svg}");
+    // A callout's tail is 30 px deep and 20 px wide, its left side at the
+    // middle, and its label sits in the bubble above it.
+    assert!(
+        element("drawio-say")
+            .contains("d=\"M 0 200 L 100 200 L 100 240 L 70 240 L 50 270 L 50 240 L 0 240 Z\""),
+        "{svg}"
+    );
+    // A lifeline's line is dashed.
+    assert!(
+        element("drawio-life-detail-0").contains("stroke-dasharray"),
+        "{svg}"
+    );
+    // List items carry their markers.
+    for marker in [
+        ">1. One</tspan>",
+        ">2. Two</tspan>",
+        ">\u{2022} Dot</tspan>",
+    ] {
+        assert!(svg.contains(marker), "{marker}: {svg}");
+    }
+    // A table draws the line between its rows and the one between its columns.
+    assert!(
+        element("drawio-tb-table-line-0").contains("d=\"M 0 400 L 180 400\""),
+        "{svg}"
+    );
+    assert!(
+        element("drawio-tb-table-line-1").contains("d=\"M 30 370 L 30 430\""),
+        "{svg}"
+    );
+}
+
+#[test]
+fn draws_drawio_analysis_stereotypes_markers_and_sized_outlines() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("shapes.drawio");
+    let output = temporary.path().join("out");
+    let shapes = [
+        ("boundary", "shape=umlBoundary"),
+        ("entity", "shape=umlEntity"),
+        ("control", "shape=umlControl"),
+        ("sort", "shape=sortShape"),
+        ("lined", "shape=lineEllipse"),
+        ("bars", "shape=parallelMarker;strokeColor=#336699"),
+        ("tee", "shape=tee"),
+        ("flex", "shape=flexArrow"),
+        ("hex", "shape=hexagon;size=0.1"),
+        ("step", "shape=step;fixedSize=1;size=15"),
+        ("cross", "shape=cross;size=0.2"),
+    ];
+    let cells = shapes
+        .iter()
+        .enumerate()
+        .map(|(index, (id, style))| {
+            format!(
+                r#"<mxCell id="{id}" value="" style="{style};html=1;" vertex="1" parent="1"><mxGeometry x="{}" y="0" width="100" height="60" as="geometry"/></mxCell>"#,
+                index * 120
+            )
+        })
+        .collect::<String>();
+    drawio_file(
+        &input,
+        &format!(
+            r#"<mxfile><diagram name="Shapes"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>{cells}</root></mxGraphModel></diagram></mxfile>"#
+        ),
+    );
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let d = |id: &str| {
+        let start = svg
+            .find(&format!("id=\"drawio-{id}\""))
+            .unwrap_or_else(|| panic!("{id} missing: {svg}"));
+        let tail = &svg[start..];
+        let from = tail.find(" d=\"").unwrap() + 4;
+        tail[from..from + tail[from..].find('"').unwrap()].to_owned()
+    };
+    for id in ["boundary", "control", "sort", "lined"] {
+        assert!(
+            svg.contains(&format!("id=\"drawio-{id}-detail-0\"")),
+            "{id}: {svg}"
+        );
+    }
+    assert!(svg.contains("id=\"drawio-entity-detail-0\""), "{svg}");
+    // The marker's bars are a fifth of the width each, solid in its stroke colour.
+    assert_eq!(d("bars").matches('M').count(), 3, "{svg}");
+    let bars = svg.find("id=\"drawio-bars\"").unwrap();
+    assert!(svg[bars..bars + 400].contains("fill=\"#336699\""), "{svg}");
+    assert!(
+        d("tee").contains("L 780 20 L 780 60 L 760 60 L 760 20"),
+        "{}",
+        d("tee")
+    );
+    // A connector shape on a vertex leaves only its label.
+    assert!(!svg.contains("id=\"drawio-flex\""), "{svg}");
+    // `size` reaches in a tenth of the hexagon's width; `fixedSize` makes the
+    // step's notch 15 px; a cross's bars are a fifth of its shorter side thick.
+    assert!(d("hex").starts_with("M 970 0 L 1050 0"), "{}", d("hex"));
+    assert!(d("step").contains("L 1165 0 L 1180 30"), "{}", d("step"));
+    assert!(
+        d("cross").starts_with("M 1244 0 L 1256 0"),
+        "{}",
+        d("cross")
+    );
+}
+
+#[test]
+fn wraps_japanese_labels_and_fits_turned_ones_on_the_page() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("text.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Text"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="ja" value="日本語のラベルが折り返す例です。" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="100" height="50" as="geometry"/></mxCell>
+<mxCell id="up" value="Rotated text" style="text;html=1;rotation=-90;" vertex="1" parent="1"><mxGeometry x="200" y="30" width="80" height="20" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    // Eight 12 px characters fit in the 96 px the box leaves, so the label
+    // breaks between characters, and the full stop stays with the word before.
+    assert!(svg.contains(">日本語のラベルが</tspan>"), "{svg}");
+    assert!(svg.contains(">折り返す例です。</tspan>"), "{svg}");
+    // Turned upright, the 80 px label runs from y = 0 to 80, so the page,
+    // with its 10 px margins, is at least 90 px (67.5 pt) tall rather than
+    // the 70 px the unturned box would give.
+    assert!(
+        report.pages[0].height_points >= 67.5,
+        "{:?}",
+        report.pages[0]
+    );
+}
+
+#[test]
+fn lines_up_paragraphs_with_their_own_text_align_inside_the_label() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("align.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Align"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="box" value="&lt;div style=&quot;text-align: left;&quot;&gt;Title&lt;/div&gt;&lt;div style=&quot;text-align: left;&quot;&gt;- a longer point&lt;/div&gt;&lt;div&gt;middle&lt;/div&gt;" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="160" height="80" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let text = |index: usize| {
+        let start = svg
+            .find(&format!("id=\"drawio-box-label-{index}\""))
+            .unwrap();
+        svg[start..start + svg[start..].find('>').unwrap()].to_owned()
+    };
+    // The block is centred in the box and as wide as its widest line; the
+    // left-aligned paragraphs start at its left edge, and the one without a
+    // `text-align` of its own keeps the shape's centred alignment.
+    assert!(text(0).contains("text-anchor=\"start\""), "{}", text(0));
+    assert_eq!(
+        text(0).split("x=\"").nth(1).unwrap().split('"').next(),
+        text(1).split("x=\"").nth(1).unwrap().split('"').next()
+    );
+    assert!(
+        text(2).contains("x=\"80\"") && text(2).contains("text-anchor=\"middle\""),
+        "{}",
+        text(2)
+    );
+}
+
+/// draw.io's own parser stops at the first `<` inside an attribute value, so
+/// a sample with a bare `<br>` in a label opens in the editor as one shape.
+#[test]
+fn the_drawio_sample_opens_in_strict_xml_parsers() {
+    let text = fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("samples/source/sample.drawio"),
+    )
+    .unwrap();
+    let (mut in_tag, mut quote) = (false, None::<char>);
+    for (line, content) in text.lines().enumerate() {
+        for character in content.chars() {
+            match (in_tag, quote, character) {
+                (false, _, '<') => in_tag = true,
+                (true, None, '>') => in_tag = false,
+                (true, None, '"' | '\'') => quote = Some(character),
+                (true, Some(open), _) if character == open => quote = None,
+                (true, Some(_), '<') => panic!("bare '<' in an attribute on line {}", line + 1),
+                _ => {}
+            }
+        }
+    }
+}
+
+#[test]
+fn resolves_drawio_colour_keywords_and_draws_label_rules() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("keywords.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Keywords"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="plain" value="" style="rounded=0;html=1;fillColor=default;strokeColor=default;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="100" height="40" as="geometry"/></mxCell>
+<mxCell id="lane" value="Lane" style="swimlane;html=1;strokeColor=#FF0000;swimlaneFillColor=default;" vertex="1" parent="1"><mxGeometry x="120" y="0" width="160" height="90" as="geometry"/></mxCell>
+<mxCell id="child" value="" style="rounded=0;html=1;strokeColor=inherit;" vertex="1" parent="lane"><mxGeometry x="20" y="35" width="120" height="40" as="geometry"/></mxCell>
+<mxCell id="class" value="&lt;p&gt;&lt;b&gt;Class&lt;/b&gt;&lt;/p&gt;&lt;hr size=&quot;1&quot;/&gt;&lt;p&gt;+ field&lt;/p&gt;" style="verticalAlign=top;align=left;overflow=fill;html=1;" vertex="1" parent="1"><mxGeometry x="300" y="0" width="160" height="90" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let element = |id: &str| {
+        let start = svg
+            .find(&format!("id=\"{id}\""))
+            .unwrap_or_else(|| panic!("{id} missing: {svg}"));
+        let open = svg[..start].rfind('<').unwrap();
+        svg[open..open + svg[open..].find('>').unwrap()].to_owned()
+    };
+    // `default` is the theme's colour: a white box with a black border.
+    let plain = element("drawio-plain");
+    assert!(
+        plain.contains("fill=\"#FFFFFF\"") && plain.contains("stroke=\"#000000\""),
+        "{plain}"
+    );
+    // `inherit` takes the colour of the cell the shape sits in, and a lane
+    // body set to `default` is white.
+    assert!(
+        element("drawio-child").contains("stroke=\"#FF0000\""),
+        "{svg}"
+    );
+    assert!(
+        element("drawio-lane-lane").contains("fill=\"#FFFFFF\""),
+        "{svg}"
+    );
+    // An `<hr>` is a grey rule across the label, between its paragraphs.
+    let rule = element("drawio-class-label-rule-1");
+    assert!(
+        rule.contains("d=\"M 300 ") && rule.contains("stroke=\"#808080\""),
+        "{rule}"
+    );
+    assert!(svg.contains(">+ field</tspan>"), "{svg}");
+}
+
+#[test]
+fn hops_over_earlier_connectors_and_hides_what_a_collapsed_container_holds() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("jumps.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Jumps"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="down" style="endArrow=none;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="50" y="0" as="sourcePoint"/><mxPoint x="50" y="100" as="targetPoint"/></mxGeometry></mxCell>
+<mxCell id="arc" style="endArrow=none;html=1;jumpStyle=arc;jumpSize=12;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="0" y="30" as="sourcePoint"/><mxPoint x="100" y="30" as="targetPoint"/></mxGeometry></mxCell>
+<mxCell id="gap" style="endArrow=none;html=1;jumpStyle=gap;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="0" y="70" as="sourcePoint"/><mxPoint x="100" y="70" as="targetPoint"/></mxGeometry></mxCell>
+<mxCell id="box" value="Box" style="swimlane;html=1;" vertex="1" collapsed="1" parent="1"><mxGeometry x="150" y="0" width="120" height="100" as="geometry"/></mxCell>
+<mxCell id="inner" value="Inner" style="rounded=0;html=1;" vertex="1" parent="box"><mxGeometry x="20" y="40" width="80" height="40" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let d = |id: &str| {
+        let start = svg.find(&format!("id=\"drawio-{id}\"")).unwrap();
+        let tail = &svg[start..];
+        let from = tail.find(" d=\"").unwrap() + 4;
+        tail[from..from + tail[from..].find('"').unwrap()].to_owned()
+    };
+    // The later lines cross the earlier one at x = 50: one hops over it in a
+    // half circle 12 px across, the other leaves a 6 px break.
+    assert_eq!(d("arc"), "M 0 30 L 44 30 A 6 6 0 0 1 56 30 L 100 30");
+    assert_eq!(d("gap"), "M 0 70 L 47 70 M 53 70 L 100 70");
+    // The line drawn first has nothing to hop over.
+    assert_eq!(d("down"), "M 50 0 L 50 100");
+    assert!(svg.contains(">Box</tspan>"), "{svg}");
+    assert!(!svg.contains(">Inner</tspan>"), "{svg}");
+}
+
+#[test]
+fn meets_a_slanted_side_where_the_line_crosses_it() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("slant.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Slant"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="from" style="rounded=0;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="40" height="40" as="geometry"/></mxCell>
+<mxCell id="to" style="shape=parallelogram;perimeter=parallelogramPerimeter;html=1;" vertex="1" parent="1"><mxGeometry x="200" y="0" width="100" height="40" as="geometry"/></mxCell>
+<mxCell id="e" style="html=1;endArrow=none;" edge="1" parent="1" source="from" target="to"><mxGeometry relative="1" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let edge = svg
+        .lines()
+        .find(|line| line.contains(r#"id="drawio-e""#))
+        .unwrap();
+    // The parallelogram's left side runs from (200, 40) up to (220, 0), so a
+    // line at half its height meets it at x = 210, not at the box's edge.
+    assert!(edge.contains("M 40 20 L 210 20"), "{edge}");
+}
+
+/// draw.io draws its half circle, ring and pointed oval in code, but only
+/// under their `mxgraph.basic.` names: the short names are not registered, so
+/// draw.io itself shows a rectangle for them and they stay placeholders here.
+#[test]
+fn draws_the_drawio_basic_smiley_and_isometric_cube_as_draw_io_does() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("smiley.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Smiley"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="face" value="Hi" style="shape=mxgraph.basic.smiley;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="900" width="200" height="60" as="geometry"/></mxCell>
+<mxCell id="iso" style="shape=mxgraph.basic.isocube;isoAngle=15;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="200" height="100" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    // The 98-unit stencil stretched to 200 × 60: its mouth is twice and its
+    // eyes six times as thick as a line at the smaller scale, 60 / 98.
+    for part in [
+        r#"d="M 0 930 A 100 30 0 1 0 200 930 A 100 30 0 1 0 0 930 Z""#,
+        r#"d="M 22.449 933.061 C 22.449 942.19 57.163 949.592 100 949.592 C 142.837 949.592 177.551 942.19 177.551 933.061""#,
+        r#"d="M 32.653 931.224 L 12.245 934.898""#,
+        r#"d="M 48.98 921.429 A 6.122 4.898 0 1 0 61.224 921.429 A 6.122 4.898 0 1 0 48.98 921.429 Z""#,
+        r#"stroke-width="1.22449""#,
+        r#"stroke-width="3.67347""#,
+        ">Hi<",
+        // The library's isometric cube is draw.io's isoCube2.
+        r#"id="drawio-iso" d="M 100 0 L 200 48.016 L 200 51.984 L 100 100 L 0 51.984 L 0 48.016 Z""#,
+    ] {
+        assert!(svg.contains(part), "{part}\n{svg}");
+    }
+}
+
+/// draw.io's older `cylinder` caps itself a fifth of its height deep with
+/// curves rather than arcs, a data store stacks three lids, a `plus` is a box
+/// with a cross in it and a waypoint is a dot in its stroke colour; notes,
+/// end states, delays and off-page connectors keep draw.io's proportions.
+/// Each path here is the one draw.io exports.
+#[test]
+fn draws_drawio_core_shapes_with_draw_io_proportions() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("core.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Core"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="can" style="shape=cylinder;html=1;" vertex="1" parent="1"><mxGeometry x="660" y="160" width="120" height="80" as="geometry"/></mxCell>
+<mxCell id="store" style="shape=datastore;html=1;" vertex="1" parent="1"><mxGeometry x="1540" y="160" width="120" height="80" as="geometry"/></mxCell>
+<mxCell id="sized" style="shape=cylinder3;size=15;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="160" width="120" height="80" as="geometry"/></mxCell>
+<mxCell id="add" style="shape=plus;strokeWidth=2;html=1;" vertex="1" parent="1"><mxGeometry x="600" y="0" width="40" height="40" as="geometry"/></mxCell>
+<mxCell id="via" style="shape=waypoint;size=10;strokeColor=#ff0000;fillColor=#00ff00;" vertex="1" parent="1"><mxGeometry x="200" y="0" width="40" height="40" as="geometry"/></mxCell>
+<mxCell id="end" style="shape=endState;fillColor=#000000;strokeColor=#ff0000;html=1;" vertex="1" parent="1"><mxGeometry x="400" y="300" width="30" height="30" as="geometry"/></mxCell>
+<mxCell id="ring" style="shape=doubleEllipse;strokeWidth=3;html=1;" vertex="1" parent="1"><mxGeometry x="800" y="300" width="120" height="80" as="geometry"/></mxCell>
+<mxCell id="wait" style="shape=delay;html=1;" vertex="1" parent="1"><mxGeometry x="1000" y="300" width="120" height="80" as="geometry"/></mxCell>
+<mxCell id="memo" style="shape=note;html=1;" vertex="1" parent="1"><mxGeometry x="1200" y="300" width="120" height="80" as="geometry"/></mxCell>
+<mxCell id="page" style="shape=offPageConnector;html=1;" vertex="1" parent="1"><mxGeometry x="1400" y="300" width="120" height="80" as="geometry"/></mxCell>
+<mxCell id="edge" value="only text" style="shape=connector;html=1;" vertex="1" parent="1"><mxGeometry x="1600" y="300" width="120" height="80" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    for part in [
+        r#"id="drawio-can" d="M 660 176 C 660 154.667 780 154.667 780 176 L 780 224 C 780 245.333 660 245.333 660 224 Z""#,
+        r#"id="drawio-can-detail-0" d="M 660 176 C 660 192 780 192 780 176""#,
+        r#"id="drawio-store-detail-0" d="M 1540 170 C 1540 180 1660 180 1660 170 M 1540 175 C 1540 185 1660 185 1660 175 M 1540 180 C 1540 190 1660 190 1660 180""#,
+        // `cylinder3` keeps its `size` and elliptical caps.
+        r#"id="drawio-sized" d="M 0 175 A 60 15 0 0 1 120 175"#,
+        r#"id="drawio-add-detail-0" d="M 620 9 L 620 31 M 609 20 L 631 20""#,
+        r##"id="drawio-via-dot" d="M 215 20 A 5 5 0 1 0 225 20 A 5 5 0 1 0 215 20 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#FF0000""##,
+        // An end state fills a disc four units inside its unfilled ring.
+        r##"id="drawio-end" d="M 404 315 A 11 11 0 1 0 426 315 A 11 11 0 1 0 404 315 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#000000""##,
+        r##"id="drawio-end-detail-0" d="M 400 315 A 15 15 0 1 0 430 315 A 15 15 0 1 0 400 315 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none""##,
+        // A double ellipse's ring is three units plus the stroke wide.
+        r#"id="drawio-ring-detail-0" d="M 806 340 A 54 34 0 1 0 914 340"#,
+        r#"id="drawio-wait" d="M 1000 300 L 1080 300 Q 1120 300 1120 340 Q 1120 380 1080 380 L 1000 380 Z""#,
+        r#"id="drawio-memo" d="M 1200 300 L 1290 300 L 1320 330 L 1320 380 L 1200 380 Z""#,
+        r#"id="drawio-page" d="M 1400 300 L 1520 300 L 1520 350 L 1460 380 L 1400 350 Z""#,
+        ">only text<",
+    ] {
+        assert!(svg.contains(part), "{part}\n{svg}");
+    }
+    // draw.io's `connector` is a connector shape: on a vertex only its label shows.
+    assert!(!svg.contains(r#"id="drawio-edge" d="#), "{svg}");
+}
+
+/// `rounded=1` on a shape draw.io builds from points cuts each corner back by
+/// half of `arcSize` and bridges it with a curve through the corner; a callout
+/// keeps its tail's tip sharp. A cube shows its front face at the bottom
+/// right, a display's end is two curves half its height deep and a loop
+/// limit's corners are cut `size` across and four fifths of that down. Each
+/// path is the one draw.io exports.
+#[test]
+fn rounds_drawio_point_shapes_and_keeps_their_proportions() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("rounded.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Rounded"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="decide" style="shape=rhombus;rounded=1;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="160" height="60" as="geometry"/></mxCell>
+<mxCell id="prep" style="shape=hexagon;rounded=1;html=1;" vertex="1" parent="1"><mxGeometry x="240" y="0" width="160" height="60" as="geometry"/></mxCell>
+<mxCell id="say" style="shape=callout;rounded=1;html=1;" vertex="1" parent="1"><mxGeometry x="1200" y="120" width="160" height="60" as="geometry"/></mxCell>
+<mxCell id="box" style="shape=cube;html=1;" vertex="1" parent="1"><mxGeometry x="480" y="360" width="160" height="60" as="geometry"/></mxCell>
+<mxCell id="screen" style="shape=display;html=1;" vertex="1" parent="1"><mxGeometry x="500" y="600" width="100" height="200" as="geometry"/></mxCell>
+<mxCell id="loop" style="shape=loopLimit;size=30;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="400" width="160" height="60" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    for part in [
+        r#"id="drawio-decide" d="M 40 15 L 70.637 3.511 Q 80 0 89.363 3.511 L 150.637 26.489 Q 160 30 150.637 33.511 L 89.363 56.489 Q 80 60 70.637 56.489 L 9.363 33.511 Q 0 30 9.363 26.489 Z""#,
+        r#"id="drawio-prep" d="M 260 15 L 272 6 Q 280 0 290 0 L 350 0 Q 360 0 368 6 L 392 24 Q 400 30 392 36 L 368 54 Q 360 60 350 60 L 290 60 Q 280 60 272 54 L 248 36 Q 240 30 248 24 Z""#,
+        r#"L 1310 150 Q 1300 150 1294.453 158.321 L 1280 180 L 1280 160 Q 1280 150 1270 150"#,
+        r#"id="drawio-box" d="M 480 360 L 620 360 L 640 380 L 640 420 L 500 420 L 480 400 Z""#,
+        r#"id="drawio-box-detail-0" d="M 500 420 L 500 380 L 480 360""#,
+        r#"id="drawio-screen" d="M 500 700 L 500 600 L 500 600 Q 600 600 600 700 Q 600 800 500 800 L 500 800 Z""#,
+        r#"id="drawio-loop" d="M 30 400 L 130 400 L 160 424 L 160 460 L 0 460 L 0 424 Z""#,
+    ] {
+        assert!(svg.contains(part), "{part}\n{svg}");
+    }
+}
+
+/// A double block is two blocks nose to tail, a base dash a bar across the
+/// end of the line and many-optional a crow's foot with a filled ring behind
+/// it. The paths are the ones draw.io exports.
+#[test]
+fn draws_drawio_double_block_base_dash_and_many_optional_ends() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("ends.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Ends"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="two" style="endArrow=doubleBlock;endFill=0;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="480" y="430" as="sourcePoint"/><mxPoint x="640" y="430" as="targetPoint"/></mxGeometry></mxCell>
+<mxCell id="bar" style="endArrow=baseDash;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="0" y="350" as="sourcePoint"/><mxPoint x="160" y="350" as="targetPoint"/></mxGeometry></mxCell>
+<mxCell id="many" style="endArrow=manyOptional;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="240" y="350" as="sourcePoint"/><mxPoint x="400" y="350" as="targetPoint"/></mxGeometry></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    for part in [
+        r#"id="drawio-two" d="M 480 430 L 624.882 430""#,
+        r#"id="drawio-two-end-0" d="M 638.882 430 L 631.882 433.5 L 631.882 426.5 Z M 631.882 430 L 624.882 433.5 L 624.882 426.5 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none""#,
+        r#"id="drawio-bar" d="M 0 350 L 160 350""#,
+        r#"id="drawio-bar-end-0" d="M 160 354 L 160 346""#,
+        r#"id="drawio-many" d="M 240 350 L 384.5 350""#,
+        r#"id="drawio-many-end-0" d="M 385 350 A 3 3 0 1 0 391 350 A 3 3 0 1 0 385 350 Z""#,
+        r#"id="drawio-many-end-1" d="M 400 350 L 392 350 M 400 346 L 392 350 L 400 354""#,
+    ] {
+        assert!(svg.contains(part), "{part}\n{svg}");
+    }
+}
+
+/// A radial gradient runs from the fill colour at the centre to the gradient
+/// colour at the edges, stretched with the box, and `fixDash=1` keeps a dash
+/// pattern at its own size on a thick line.
+#[test]
+fn draws_drawio_radial_gradients_and_fixed_dashes() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("paint.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Paint"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="glow" style="gradientColor=#0000ff;fillColor=#ffffff;gradientDirection=radial;html=1;" vertex="1" parent="1"><mxGeometry x="720" y="120" width="160" height="60" as="geometry"/></mxCell>
+<mxCell id="fixed" style="dashed=1;fixDash=1;strokeWidth=3;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="160" height="60" as="geometry"/></mxCell>
+<mxCell id="scaled" style="dashed=1;strokeWidth=3;html=1;" vertex="1" parent="1"><mxGeometry x="240" y="0" width="160" height="60" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(
+        svg.contains(r#"cx="0" cy="0" r="1" gradientTransform="matrix(80 0 0 30 800 150)""#),
+        "{svg}"
+    );
+    let tag = |id: &str| {
+        let start = svg.find(&format!("id=\"drawio-{id}\"")).unwrap();
+        svg[start..start + svg[start..].find('>').unwrap()].to_owned()
+    };
+    assert!(tag("fixed").contains(r#"stroke-dasharray="3 3""#), "{svg}");
+    assert!(tag("scaled").contains(r#"stroke-dasharray="9 9""#), "{svg}");
+}
+
+/// draw.io draws a connector whose arrowhead name it does not know as a bare
+/// line, and the warning says the conversion matches it.
+#[test]
+fn draws_unknown_drawio_arrowheads_as_bare_lines() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("arrowheads.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Arrowheads"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="line" style="endArrow=openBlock;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="0" y="0" as="sourcePoint"/><mxPoint x="200" y="0" as="targetPoint"/></mxGeometry></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    assert_eq!(
+        report.warnings,
+        vec!["drawio arrowhead 'openBlock' is not one draw.io knows; draw.io draws the connector without an arrowhead, and so does this conversion".to_owned()]
+    );
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(svg.contains(r#"id="drawio-line""#), "{svg}");
+    assert!(!svg.contains("drawio-line-end-"), "{svg}");
+}
+
+/// The flowchart library's transfer is a block arrow, and its off-page
+/// reference and database are stencils with their own proportions, drawn from
+/// draw.io's own stencils at 200 × 60.
+#[test]
+fn draws_the_drawio_flowchart_transfer_stencil() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("transfer.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Transfer"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="transfer" style="shape=mxgraph.flowchart.transfer;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="200" height="60" as="geometry"/></mxCell>
+<mxCell id="offpage" style="shape=mxgraph.flowchart.off-page_reference;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="100" width="200" height="60" as="geometry"/></mxCell>
+<mxCell id="database" style="shape=mxgraph.flowchart.database;html=1;" vertex="1" parent="1"><mxGeometry x="300" y="0" width="200" height="60" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(
+        svg.contains("M 0 17.143 L 121.026 17.143 L 121.026 0 L 200 30 L 121.026 60"),
+        "{svg}"
+    );
+    // draw.io's flowchart off-page reference points halfway down, and its
+    // database's lids are a sixth of its height, whatever its size.
+    assert!(
+        svg.contains("M 0 100 L 200 100 L 200 130 L 100 160 L 0 130 Z"),
+        "{svg}"
+    );
+    assert!(svg.contains("M 300 50 L 300 10"), "{svg}");
+}
+
+/// `shape=ext;double=1` is a box inside a box, two units in, both filled and
+/// outlined; a rounded one takes its corner from its own, smaller size.
+#[test]
+fn draws_drawio_double_extended_boxes() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("double.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Double"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="square" style="shape=ext;double=1;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="120" height="80" as="geometry"/></mxCell>
+<mxCell id="round" style="shape=ext;double=1;rounded=1;html=1;" vertex="1" parent="1"><mxGeometry x="200" y="0" width="120" height="80" as="geometry"/></mxCell>
+<mxCell id="single" style="shape=ext;html=1;" vertex="1" parent="1"><mxGeometry x="400" y="0" width="120" height="80" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let tag = |id: &str| {
+        let start = svg.find(&format!("id=\"drawio-{id}\"")).unwrap();
+        svg[start..start + svg[start..].find('>').unwrap()].to_owned()
+    };
+    let inner = tag("square-inner");
+    assert!(inner.contains(r#"d="M 2 2 H 118 V 78 H 2 Z""#), "{inner}");
+    assert!(
+        inner.contains(r##"fill="#DAE8FC""##) && inner.contains(r##"stroke="#6C8EBF""##),
+        "{inner}"
+    );
+    assert!(tag("round-inner").contains("A 11.4 11.4"), "{svg}");
+    assert!(!svg.contains("drawio-single-inner"), "{svg}");
+}
+
+/// A heading in an html label is its own line, bold, at the browser's size for
+/// its level.
+#[test]
+fn draws_drawio_html_label_headings_bold_at_browser_sizes() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("heading.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Heading"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="t" value="&lt;h1&gt;Title&lt;/h1&gt;&lt;p&gt;Body&lt;/p&gt;" style="html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="240" height="120" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let run = |text: &str| {
+        let end = svg.find(&format!(">{text}</tspan>")).unwrap();
+        svg[svg[..end].rfind("<tspan").unwrap()..end].to_owned()
+    };
+    assert!(
+        run("Title").contains(r#"font-size="24" font-weight="700""#),
+        "{svg}"
+    );
+    assert!(
+        run("Body").contains(r#"font-size="12" font-weight="400""#),
+        "{svg}"
+    );
+    assert!(svg.contains("drawio-t-label-1"), "{svg}");
+}
+
+/// `<small>` and `<big>` step the size down and up by 1.2, as a browser does,
+/// and `<code>` is in the monospace font.
+#[test]
+fn sizes_drawio_html_small_big_and_code_text_as_a_browser_does() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("sizes.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Sizes"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="t" value="A &lt;small&gt;small&lt;/small&gt; &lt;big&gt;big&lt;/big&gt; &lt;code&gt;code&lt;/code&gt; B" style="html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="240" height="60" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let run = |text: &str| {
+        let end = svg.find(&format!(">{text}</tspan>")).unwrap();
+        svg[svg[..end].rfind("<tspan").unwrap()..end].to_owned()
+    };
+    assert!(run("small").contains(r#"font-size="10""#), "{svg}");
+    assert!(run("big").contains(r#"font-size="14.4""#), "{svg}");
+    assert!(run("code").contains(r#"font-family="monospace""#), "{svg}");
+    assert!(run(" B").contains(r#"font-size="12""#), "{svg}");
+}
+
+/// A link in an html label is in the browser's link blue, unless its own style
+/// colours it, and the text after it goes back to the label's colour.
+#[test]
+fn colours_drawio_html_label_links_in_link_blue() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("link.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Link"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="link" value="&lt;a href=&quot;https://example.com&quot;&gt;Quote&lt;/a&gt; after &lt;a href=&quot;#&quot; style=&quot;color: #ff0000&quot;&gt;Red&lt;/a&gt;" style="html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="200" height="40" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(
+        svg.contains(r##"fill="#0000EE" fill-opacity="1">Quote"##),
+        "{svg}"
+    );
+    assert!(
+        svg.contains(r##"fill="#000000" fill-opacity="1"> after "##),
+        "{svg}"
+    );
+    assert!(
+        svg.contains(r##"fill="#FF0000" fill-opacity="1">Red"##),
+        "{svg}"
+    );
+}
+
+/// A browser writes colours back into an html label as `rgb(…)`, and a style
+/// may hold one too: both are read, and a fully transparent `rgba` is no paint.
+#[test]
+fn reads_rgb_colours_in_drawio_styles_and_html_labels() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("rgb.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Rgb"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="span" value="&lt;span style=&quot;color: rgb(185, 28, 28);&quot;&gt;Urgent&lt;/span&gt;" style="html=1;fillColor=rgba(0, 0, 255, 0.5);strokeColor=rgba(0,0,0,0);" vertex="1" parent="1"><mxGeometry x="0" y="0" width="160" height="40" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(
+        svg.contains(r##"fill="#B91C1C" fill-opacity="1">Urgent"##),
+        "{svg}"
+    );
+    let start = svg.find(r#"id="drawio-span""#).unwrap();
+    let shape = &svg[start..start + svg[start..].find('>').unwrap()];
+    assert!(shape.contains(r##"fill="#0000FF""##), "{shape}");
+    assert!(shape.contains(r#"stroke="none""#), "{shape}");
+}
+
+/// An html label's character references are read as a browser reads them:
+/// named references decode, a numeric reference or a Latin-1 name still
+/// decodes without its semicolon, and any other name without one stays text.
+#[test]
+fn decodes_drawio_html_label_entities_as_a_browser_does() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("entities.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Entities"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="named" value="A&amp;mdash;B &amp;rarr; C &amp;ne; D&amp;hellip; &amp;euro;5 &amp;Omega;" style="html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="300" height="40" as="geometry"/></mxCell>
+<mxCell id="loose" value="&amp;copy 2026 &amp;#169 &amp;#x2192 x &amp;rarr y" style="html=1;" vertex="1" parent="1"><mxGeometry x="0" y="100" width="300" height="40" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(
+        svg.contains("A\u{2014}B \u{2192} C \u{2260} D\u{2026} \u{20ac}5 \u{3a9}"),
+        "{svg}"
+    );
+    assert!(
+        svg.contains("\u{a9} 2026 \u{a9} \u{2192} x &amp;rarr y"),
+        "{svg}"
+    );
+}
+
+/// draw.io never paints a stroke thinner than 0.1: `strokeWidth=0` leaves a
+/// hairline outline on a shape and on an edge rather than none.
+#[test]
+fn draws_zero_width_drawio_strokes_as_hairlines() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("hairline.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Hairline"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="zero" style="strokeWidth=0;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="80" height="40" as="geometry"/></mxCell>
+<mxCell id="thin" style="strokeWidth=0.3;html=1;" vertex="1" parent="1"><mxGeometry x="100" y="0" width="80" height="40" as="geometry"/></mxCell>
+<mxCell id="line" style="strokeWidth=0;endArrow=none;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="0" y="100" as="sourcePoint"/><mxPoint x="200" y="100" as="targetPoint"/></mxGeometry></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let tag = |id: &str| {
+        let start = svg.find(&format!("id=\"drawio-{id}\"")).unwrap();
+        svg[start..start + svg[start..].find('>').unwrap()].to_owned()
+    };
+    assert!(tag("zero").contains(r#"stroke-width="0.1""#), "{svg}");
+    assert!(tag("thin").contains(r#"stroke-width="0.3""#), "{svg}");
+    assert!(tag("line").contains(r#"stroke-width="0.1""#), "{svg}");
+}
+
+/// A label box is drawn for a border alone as well as for a background, and it
+/// hugs the text with a single pixel of room, as draw.io's label block does.
+#[test]
+fn draws_drawio_label_borders_without_a_background() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("labels.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Labels"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="border" value="Label Text" style="labelBorderColor=#ff0000;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="160" height="60" as="geometry"/></mxCell>
+<mxCell id="both" value="Label Text" style="labelBorderColor=#ff0000;labelBackgroundColor=#ffff00;html=1;" vertex="1" parent="1"><mxGeometry x="240" y="0" width="160" height="60" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let tag = |id: &str| {
+        let start = svg
+            .find(&format!("id=\"drawio-{id}-label-background\""))
+            .unwrap();
+        svg[start..start + svg[start..].find('>').unwrap()].to_owned()
+    };
+    let border = tag("border");
+    assert!(border.contains(r#"fill="none""#), "{border}");
+    assert!(border.contains(r##"stroke="#FF0000""##), "{border}");
+    assert!(border.contains("V 38.2"), "{border}");
+    let both = tag("both");
+    assert!(both.contains(r##"fill="#FFFF00""##), "{both}");
+    assert!(both.contains(r##"stroke="#FF0000""##), "{both}");
+}
+
+/// The older arrows library is a set of stencils, drawn as draw.io draws them:
+/// a chevron is notched at its tail, and a striped arrow's two stripes are
+/// painted after its body. The paths are draw.io's own at 200 × 60.
+#[test]
+fn draws_the_drawio_arrows_library_stencils() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("arrows.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Arrows"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="chev" style="shape=mxgraph.arrows.chevron_arrow;html=1;" vertex="1" parent="1"><mxGeometry x="3200" y="200" width="200" height="60" as="geometry"/></mxCell>
+<mxCell id="stripe" style="shape=mxgraph.arrows.striped_arrow;html=1;" vertex="1" parent="1"><mxGeometry x="7400" y="200" width="200" height="60" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    for part in [
+        r#"id="drawio-chev" d="M 3262.5 230 L 3200 200 L 3337.5 200 L 3400 230 L 3337.5 260 L 3200 260 Z""#,
+        r#"id="drawio-stripe" d="M 7449.23 217.143 L 7521.026 217.143 L 7521.026 200 L 7600 230 L 7521.026 260 L 7521.026 242.857 L 7449.23 242.857 Z""#,
+        r#"id="drawio-stripe-part-0" d="M 7416.41 217.143 H 7441.026 V 242.857 H 7416.41 Z""#,
+        r#"id="drawio-stripe-part-1" d="M 7400 217.143 H 7408.206 V 242.857 H 7400 Z""#,
+    ] {
+        assert!(svg.contains(part), "{part}\n{svg}");
+    }
+}
+
+#[test]
+fn hatches_drawio_pattern_filled_rectangles_under_their_border() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("pattern.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Pattern"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="diag" style="shape=mxgraph.basic.patternFillRect;fillStyle=diagRev;step=20;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="100" height="60" as="geometry"/></mxCell>
+<mxCell id="grid" style="shape=mxgraph.basic.patternFillRect;fillStyle=grid;step=20;fillStrokeWidth=0.2;fillStrokeColor=#dddddd;strokeColor=#6c8ebf;html=1;" vertex="1" parent="1"><mxGeometry x="200" y="0" width="100" height="60" as="geometry"/></mxCell>
+<mxCell id="bare" style="shape=mxgraph.basic.patternFillRect;html=1;" vertex="1" parent="1"><mxGeometry x="400" y="0" width="100" height="60" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    // Diagonals 20 × 1.41 apart, mirrored for `diagRev`, as draw.io draws them.
+    assert!(
+        svg.contains(
+            r##"id="drawio-diag-pattern-0" d="M 100 0 L 100 0 M 100 28.2 L 71.8 0 M 100 56.4 L 43.6 0 M 75.4 60 L 15.4 0 M 47.2 60 L 0 12.8 M 19 60 L 0 41" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#CCCCCC""##
+        ),
+        "{svg}"
+    );
+    assert!(
+        svg.contains(r#"id="drawio-grid-pattern-1" d="M 200 0 L 300 0 M 200 20 L 300 20 M 200 40 L 300 40 M 200 60 L 300 60""#),
+        "{svg}"
+    );
+    assert!(
+        svg.contains(r##"stroke="#DDDDDD" stroke-opacity="1" stroke-width="0.2""##),
+        "{svg}"
+    );
+    // The border goes over the hatching, which runs along its edges.
+    let hatching = svg.find(r#"id="drawio-grid-pattern-1""#).unwrap();
+    let border = svg.find(r#"id="drawio-grid-detail-0""#).unwrap();
+    assert!(hatching < border, "{svg}");
+    // Without a fill style there is nothing to hatch.
+    assert!(!svg.contains("drawio-bare-pattern"), "{svg}");
+}
+
+#[test]
+fn draws_unregistered_bare_drawio_shape_names_as_rectangles() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("bare.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Bare"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="end" style="shape=terminator;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="200" height="100" as="geometry"/></mxCell>
+<mxCell id="slice" style="shape=pie;html=1;" vertex="1" parent="1"><mxGeometry x="300" y="0" width="100" height="100" as="geometry"/></mxCell>
+<mxCell id="lower" style="shape=umllifeline;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="200" width="100" height="200" as="geometry"/></mxCell>
+<mxCell id="life" style="shape=umlLifeline;html=1;" vertex="1" parent="1"><mxGeometry x="300" y="200" width="100" height="200" as="geometry"/></mxCell>
+<mxCell id="flow" style="shape=mxgraph.flowchart.terminator;html=1;" vertex="1" parent="1"><mxGeometry x="500" y="0" width="200" height="100" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    // draw.io matches shape names exactly and draws its rectangle for a name it
+    // has not registered: a stencil's short name, or one spelt in lower case.
+    assert_eq!(report.warnings.len(), 3, "{:?}", report.warnings);
+    // draw.io draws an unknown name as a plain rectangle itself, so the
+    // warning says the rectangle matches rather than calling it a stand-in.
+    assert!(
+        report.warnings.contains(&"drawio shape 'terminator' is not a shape draw.io knows; draw.io draws it as a plain rectangle, and so does this conversion".to_owned()),
+        "{:?}",
+        report.warnings
+    );
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    for rectangle in [
+        r#"id="drawio-end" d="M 0 0 H 200 V 100 H 0 Z""#,
+        r#"id="drawio-slice" d="M 300 0 H 400 V 100 H 300 Z""#,
+        r#"id="drawio-lower" d="M 0 200 H 100 V 400 H 0 Z""#,
+    ] {
+        assert!(svg.contains(rectangle), "{rectangle}\n{svg}");
+    }
+    // The registered spelling and the library name still draw their shapes.
+    assert!(
+        !svg.contains(r#"id="drawio-life" d="M 300 200 H 400 V 400"#),
+        "{svg}"
+    );
+    assert!(svg.contains("drawio-life-detail-0"), "{svg}");
+    assert!(
+        !svg.contains(r#"id="drawio-flow" d="M 500 0 H 700"#),
+        "{svg}"
+    );
+}
+
+#[test]
+fn draws_drawio_basic_half_circles_rings_and_pointed_ovals() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("basic.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Basic"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="half" style="shape=mxgraph.basic.half_circle;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="300" width="60" height="200" as="geometry"/></mxCell>
+<mxCell id="ring" style="shape=mxgraph.basic.donut;dx=10;html=1;" vertex="1" parent="1"><mxGeometry x="700" y="0" width="100" height="160" as="geometry"/></mxCell>
+<mxCell id="lens" style="shape=mxgraph.basic.pointed_oval;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="200" height="60" as="geometry"/></mxCell>
+<mxCell id="short" style="shape=donut;html=1;" vertex="1" parent="1"><mxGeometry x="300" y="0" width="60" height="60" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    assert!(
+        report.warnings[0].contains("'donut'"),
+        "{:?}",
+        report.warnings
+    );
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    // Half an ellipse as tall as the box, hanging from its top edge.
+    assert!(
+        svg.contains("M 0 300 A 30 200 0 0 0 30 500 A 30 200 0 0 0 60 300 Z"),
+        "{svg}"
+    );
+    // The hole runs against the outline, so a nonzero fill leaves it empty.
+    assert!(
+        svg.contains(
+            "M 700 80 A 50 80 0 0 1 800 80 A 50 80 0 0 1 700 80 Z \
+             M 710 80 A 40 70 0 0 0 790 80 A 40 70 0 0 0 710 80 Z"
+        ),
+        "{svg}"
+    );
+    // The lens points up and down even in a wide box.
+    assert!(
+        svg.contains("M 100 0 C 0 17.082 0 42.918 100 60 C 200 42.918 200 17.082 100 0 Z"),
+        "{svg}"
+    );
+}
+
+/// The flowchart library's shapes are stencils in draw.io, and several are
+/// not the core shape their name matches: a terminator is a stadium, a process
+/// has no side bars, a manual operation narrows downward, an `or` crosses its
+/// circle diagonally and a multi-document stacks three filled sheets. The core
+/// `process` shape keeps its bars.
+#[test]
+fn draws_drawio_flowchart_library_shapes_as_draw_io_stencils() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("flow.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Flow"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="end" style="shape=mxgraph.flowchart.terminator;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="140" height="100" as="geometry"/></mxCell>
+<mxCell id="step" style="shape=mxgraph.flowchart.process;html=1;" vertex="1" parent="1"><mxGeometry x="200" y="0" width="200" height="60" as="geometry"/></mxCell>
+<mxCell id="hand" style="shape=mxgraph.flowchart.manual_operation;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="200" width="140" height="100" as="geometry"/></mxCell>
+<mxCell id="join" style="shape=mxgraph.flowchart.or;html=1;" vertex="1" parent="1"><mxGeometry x="200" y="200" width="100" height="100" as="geometry"/></mxCell>
+<mxCell id="docs" style="shape=mxgraph.flowchart.multi-document;html=1;" vertex="1" parent="1"><mxGeometry x="400" y="200" width="100" height="100" as="geometry"/></mxCell>
+<mxCell id="core" style="shape=process;html=1;" vertex="1" parent="1"><mxGeometry x="600" y="0" width="100" height="60" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(
+        svg.contains(
+            "d=\"M 42.857 0 L 97.143 0 C 120.812 0 140 22.386 140 50 C 140 77.614 120.812 100 \
+             97.143 100 L 42.857 100"
+        ),
+        "{svg}"
+    );
+    // A process is a box with corners rounded by its shorter side, and no bars.
+    assert!(
+        svg.contains("d=\"M 203.6 0 H 396.4 A 3.6 3.6 0 0 1 400 3.6"),
+        "{svg}"
+    );
+    assert!(!svg.contains("drawio-step-detail"), "{svg}");
+    assert!(
+        svg.contains("id=\"drawio-core-detail-1\" d=\"M 690 0 L 690 60\""),
+        "{svg}"
+    );
+    // A manual operation is wide at the top.
+    assert!(svg.contains("L 132.348 200.067"), "{svg}");
+    assert!(
+        svg.contains("d=\"M 214.286 285.714 L 285.714 214.286\""),
+        "{svg}"
+    );
+    assert!(
+        svg.contains("d=\"M 214.286 214.286 L 285.714 285.714\""),
+        "{svg}"
+    );
+    // The sheet at the back is painted first, and the ones in front of it are
+    // filled like it.
+    let back = svg.find("id=\"drawio-docs\"").unwrap();
+    let middle = svg.find("id=\"drawio-docs-part-0\"").unwrap();
+    let front = svg.find("id=\"drawio-docs-part-1\"").unwrap();
+    assert!(back < middle && middle < front, "{svg}");
+    assert!(
+        svg[back..].starts_with("id=\"drawio-docs\" d=\"M 411.364 208.295"),
+        "{svg}"
+    );
+    let sheet = &svg[front..front + svg[front..].find('>').unwrap()];
+    assert!(sheet.contains("fill=\"#FFFFFF\""), "{sheet}");
+}
+
+/// A style's entries apply in order, and a named style such as `swimlane`
+/// sets the shape too, so the later of the two wins. A swimlane's shadow falls
+/// from its title bar and border, not from a lane it leaves unfilled.
+#[test]
+fn applies_drawio_named_styles_in_order_and_shades_only_painted_lanes() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("order.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Order"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="lane" value="customers" style="shape=mxgraph.er.entity;swimlane;startSize=30;shadow=1;fillColor=#FFFDFA;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="100" height="100" as="geometry"/></mxCell>
+<mxCell id="round" style="swimlane;shape=ellipse;" vertex="1" parent="1"><mxGeometry x="200" y="0" width="100" height="60" as="geometry"/></mxCell>
+<mxCell id="kite" style="shape=ellipse;rhombus;" vertex="1" parent="1"><mxGeometry x="400" y="0" width="100" height="60" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let role = |id: &str| {
+        let start = svg.find(&format!("id=\"drawio-{id}\"")).unwrap();
+        let tag = &svg[start..start + svg[start..].find('>').unwrap()];
+        tag.split("data-semantic-role=\"")
+            .nth(1)
+            .and_then(|rest| rest.split('"').next())
+            .unwrap()
+            .to_owned()
+    };
+    assert_eq!(role("lane"), "swimlane");
+    assert_eq!(role("round"), "ellipse");
+    assert_eq!(role("kite"), "rhombus");
+    // The title bar casts a filled shadow; the unfilled lane only its border's.
+    assert!(svg.contains("id=\"drawio-lane-shadow-header\""), "{svg}");
+    let start = svg.find("id=\"drawio-lane-shadow\"").unwrap();
+    let shadow = &svg[start..start + svg[start..].find('>').unwrap()];
+    assert!(shadow.contains("fill=\"none\""), "{shadow}");
+    // draw.io's shadow is black at a quarter strength, 2 across and 3 down.
+    assert!(
+        shadow.contains("transform=\"matrix(1 0 0 1 2 3)\"")
+            && shadow.contains("stroke=\"#000000\" stroke-opacity=\"0.25\""),
+        "{shadow}"
+    );
+}
+
+/// The basic library's stencils with no settings of their own are drawn from
+/// draw.io's own geometry: a heart comes to its point at the bottom centre and
+/// a sun's eight rays are filled like its disc. A smiley draws its features with
+/// line widths of their own and has a test of its own.
+#[test]
+fn draws_drawio_basic_stencils_as_draw_io_draws_them() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("basic.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Basic"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="love" style="shape=mxgraph.basic.heart;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="100" height="100" as="geometry"/></mxCell>
+<mxCell id="sun" style="shape=mxgraph.basic.sun;html=1;fillColor=#FFE599;" vertex="1" parent="1"><mxGeometry x="200" y="0" width="100" height="100" as="geometry"/></mxCell>
+<mxCell id="face" style="shape=mxgraph.basic.smiley;html=1;" vertex="1" parent="1"><mxGeometry x="400" y="0" width="100" height="100" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(
+        svg.contains("id=\"drawio-love\" d=\"M 49.995 100 C"),
+        "{svg}"
+    );
+    assert!(
+        svg.contains("id=\"drawio-sun-part-0\" d=\"M 244.737 15.263 L 250 0 L 255.263 15.263 Z\""),
+        "{svg}"
+    );
+    let ray = svg.find("id=\"drawio-sun-part-7\"").unwrap();
+    let ray = &svg[ray..ray + svg[ray..].find('>').unwrap()];
+    assert!(ray.contains("fill=\"#FFE599\""), "{ray}");
+}
+
+/// The basic library's cut and rounded boxes size their corners from `dx`:
+/// twice it, measured against draw.io, while a frame's border and a cross's
+/// half-arm are `dx` itself. Each path here is the one draw.io exports.
+#[test]
+fn sizes_drawio_basic_corners_and_borders_from_dx() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("basic.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Basic"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="oct" style="shape=mxgraph.basic.octagon2;dx=10;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="200" height="100" as="geometry"/></mxCell>
+<mxCell id="tag" style="shape=mxgraph.basic.plaque;dx=10;html=1;" vertex="1" parent="1"><mxGeometry x="300" y="0" width="200" height="100" as="geometry"/></mxCell>
+<mxCell id="border" style="shape=mxgraph.basic.frame;dx=10;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="200" width="200" height="100" as="geometry"/></mxCell>
+<mxCell id="plus" style="shape=mxgraph.basic.cross2;dx=30;html=1;" vertex="1" parent="1"><mxGeometry x="300" y="200" width="200" height="100" as="geometry"/></mxCell>
+<mxCell id="sea" style="shape=mxgraph.basic.wave2;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="400" width="200" height="100" as="geometry"/></mxCell>
+<mxCell id="peak" style="shape=mxgraph.basic.cone2;dy=0.6;html=1;" vertex="1" parent="1"><mxGeometry x="300" y="400" width="200" height="100" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(
+        svg.contains("d=\"M 20 0 L 180 0 L 200 20 L 200 80 L 180 100 L 20 100 L 0 80 L 0 20 Z\""),
+        "{svg}"
+    );
+    // A wave swings `dy` of half its height; a cone's rim starts `dy` down.
+    assert!(
+        svg.contains("d=\"M 0 425 Q 33.333 380 66.667 425 Q 100 470 133.333 425"),
+        "{svg}"
+    );
+    assert!(
+        svg.contains("d=\"M 400 400 L 500 460 A 100 40 0 0 1 400 500 A 100 40 0 0 1 300 460 Z\""),
+        "{svg}"
+    );
+    // A plaque's corners curve inward.
+    assert!(
+        svg.contains("d=\"M 480 0 A 20 20 0 0 0 500 20 L 500 80"),
+        "{svg}"
+    );
+    assert!(
+        svg.contains(
+            "M 200 200 L 200 300 L 0 300 L 0 200 Z M 10 210 L 10 290 L 190 290 L 190 210 Z"
+        ),
+        "{svg}"
+    );
+    assert!(
+        svg.contains("d=\"M 430 200 L 430 220 L 500 220 L 500 280 L 430 280 L 430 300"),
+        "{svg}"
+    );
+}
+
+/// The arrows library's block arrows take their shaft, heads and callout box
+/// from `dy`, `dx`, `arrowHead` and `notch`. Each path here is the one draw.io
+/// itself exports for the same cell.
+#[test]
+fn draws_drawio_block_arrows_from_their_settings() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("arrows.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Arrows"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="four" style="shape=mxgraph.arrows2.quadArrow;dy=10;dx=20;notch=24;arrowHead=10;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="200" height="160" as="geometry"/></mxCell>
+<mxCell id="say" style="shape=mxgraph.arrows2.calloutArrow;dy=10;dx=20;notch=60;arrowHead=10;html=1;" vertex="1" parent="1"><mxGeometry x="300" y="0" width="200" height="160" as="geometry"/></mxCell>
+<mxCell id="barb" style="shape=mxgraph.arrows2.sharpArrow;dy1=0.4;dx1=30;dx2=10;notch=15;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="200" width="200" height="160" as="geometry"/></mxCell>
+<mxCell id="stripes" style="shape=mxgraph.arrows2.stripedArrow;dy=0.6;dx=40;notch=25;html=1;" vertex="1" parent="1"><mxGeometry x="300" y="200" width="200" height="160" as="geometry"/></mxCell>
+<mxCell id="bend" style="shape=mxgraph.arrows2.bendArrow;dy=10;dx=30;notch=20;arrowHead=50;rounded=1;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="400" width="200" height="160" as="geometry"/></mxCell>
+<mxCell id="tail" style="shape=mxgraph.arrows2.tailedNotchedArrow;dy1=5;dx1=30;notch=10;arrowHead=40;dx2=40;dy2=20;html=1;" vertex="1" parent="1"><mxGeometry x="300" y="400" width="200" height="160" as="geometry"/></mxCell>
+<mxCell id="three" style="shape=mxgraph.arrows2.triadArrow;dy=5;dx=30;arrowHead=20;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="600" width="200" height="160" as="geometry"/></mxCell>
+<mxCell id="elbow" style="shape=mxgraph.arrows2.bendDoubleArrow;dy=10;dx=20;arrowHead=40;rounded=0;html=1;" vertex="1" parent="1"><mxGeometry x="300" y="600" width="200" height="160" as="geometry"/></mxCell>
+<mxCell id="split" style="shape=mxgraph.arrows2.calloutDouble90Arrow;dy1=5;dx1=30;dx2=50;dy2=40;arrowHead=20;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="800" width="200" height="160" as="geometry"/></mxCell>
+<mxCell id="notched" style="shape=mxgraph.arrows2.arrow;dy=0.2;dx=30;notch=20;html=1;" vertex="1" parent="1"><mxGeometry x="300" y="800" width="200" height="100" as="geometry"/></mxCell>
+<mxCell id="plain" style="shape=singleArrow;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="1000" width="200" height="100" as="geometry"/></mxCell>
+<mxCell id="both" style="shape=doubleArrow;html=1;" vertex="1" parent="1"><mxGeometry x="300" y="1000" width="200" height="100" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    for expected in [
+        "M 110 70 L 180 70 L 180 60 L 200 80 L 180 100 L 180 90 L 110 90 L 110 140 L 120 140 \
+         L 100 160 L 80 140 L 90 140 L 90 90 L 20 90 L 20 100 L 0 80 L 20 60 L 20 70 L 90 70 \
+         L 90 20 L 80 20 L 100 0 L 120 20 L 110 20 Z",
+        "M 300 0 L 360 0 L 360 70 L 480 70 L 480 60 L 500 80 L 480 100 L 480 90 L 360 90 \
+         L 360 160 L 300 160 Z",
+        "M 0 232 L 170 232 L 166 200 L 190 200 L 200 280 L 190 360 L 166 360 L 170 328 L 0 328 \
+         L 15 280 Z",
+        "M 325 248 L 460 248 L 460 200 L 500 280 L 460 360 L 460 312 L 325 312 Z \
+         M 300 312 L 304 312 L 304 248 L 300 248 Z M 308 312 L 320 312 L 320 248 L 308 248 Z",
+        // A rounded bend turns on the shaft's width outside and a tenth of
+        // it inside; draw.io writes the same corners as curves.
+        "M 170 400 L 200 425 L 170 450 L 170 435 L 22 435 A 2 2 0 0 0 20 437 L 20 560 \
+         L 10 540 L 0 560 L 0 435 A 20 20 0 0 1 20 415 L 170 415 Z",
+        "M 300 460 L 340 460 L 347.5 475 L 470 475 L 470 435 L 500 480 L 470 525 L 470 485 \
+         L 347.5 485 L 340 500 L 300 500 L 310 480 Z",
+        "M 105 745 L 170 745 L 170 740 L 200 750 L 170 760 L 170 755 L 30 755 L 30 760 \
+         L 0 750 L 30 740 L 30 745 L 95 745 L 95 630 L 90 630 L 100 600 L 110 630 L 105 630 Z",
+        "M 480 600 L 500 620 L 480 640 L 480 630 L 330 630 L 330 740 L 340 740 L 320 760 \
+         L 300 740 L 310 740 L 310 610 L 480 610 Z",
+        "M 0 800 L 50 800 L 50 815 L 170 815 L 170 795 L 200 820 L 170 845 L 170 825 L 50 825 \
+         L 50 840 L 30 840 L 30 930 L 50 930 L 25 960 L 0 930 L 20 930 L 20 840 L 0 840 Z",
+        // The arrows library's arrow cuts its tail in by `notch`; draw.io's own
+        // arrows default to a head a fifth of the width on a shaft 0.3 thick.
+        "M 300 810 L 470 810 L 470 800 L 500 850 L 470 900 L 470 890 L 300 890 L 320 850 Z",
+        "M 0 1035 L 160 1035 L 160 1000 L 200 1050 L 160 1100 L 160 1065 L 0 1065 Z",
+        "M 300 1050 L 340 1000 L 340 1035 L 460 1035 L 460 1000 L 500 1050 L 460 1100 \
+         L 460 1065 L 340 1065 L 340 1100 Z",
+    ] {
+        assert!(
+            svg.contains(&format!("d=\"{expected}\"")),
+            "{expected}\n{svg}"
+        );
+    }
+}
+
+#[test]
+fn routes_and_ends_drawio_connectors_as_drawio_shows_them() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("ends.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Ends"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="a" style="html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="100" height="60" as="geometry"/></mxCell>
+<mxCell id="b" style="html=1;" vertex="1" parent="1"><mxGeometry x="240" y="100" width="100" height="60" as="geometry"/></mxCell>
+<mxCell id="ab" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="a" target="b"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="gone" value="Gone" style="html=1;" vertex="1" parent="1" visible="0"><mxGeometry x="0" y="300" width="100" height="60" as="geometry"/></mxCell>
+<mxCell id="from-gone" style="html=1;" edge="1" parent="1" source="gone" target="b"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="box" value="Box" style="swimlane;html=1;" vertex="1" collapsed="1" parent="1"><mxGeometry x="400" y="0" width="120" height="100" as="geometry"/></mxCell>
+<mxCell id="inner" style="html=1;" vertex="1" parent="box"><mxGeometry x="20" y="40" width="80" height="40" as="geometry"/></mxCell>
+<mxCell id="to-inner" style="html=1;endArrow=oval;" edge="1" parent="1" source="b" target="inner"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="picture" style="shape=image;html=1;image=data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='10'%20height='10'%3E%3Crect%20width='10'%20height='10'%20fill='%23e0f2fe'/%3E%3C/svg%3E;" vertex="1" parent="1"><mxGeometry x="0" y="200" width="40" height="40" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    assert!(
+        report.pages[0].warnings.is_empty(),
+        "{:?}",
+        report.pages[0].warnings
+    );
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let d = |id: &str| {
+        let start = svg
+            .find(&format!("id=\"drawio-{id}\""))
+            .unwrap_or_else(|| panic!("{id}: {svg}"));
+        let tail = &svg[start..];
+        let from = tail.find(" d=\"").unwrap() + 4;
+        tail[from..from + tail[from..].find('"').unwrap()].to_owned()
+    };
+    // Apart on both axes, the shapes are joined by one corner, rounded as
+    // draw.io rounds connectors unless told `rounded=0`, and the line stops
+    // where the classic head's mitred tip, 1.118 strokes back, needs it to.
+    assert_eq!(d("ab"), "M 100 30 L 280 30 Q 290 30 290 40 L 290 93.632");
+    assert_eq!(
+        d("ab-end-0"),
+        "M 290 98.882 L 286.5 91.882 L 290 93.632 L 293.5 91.882 Z"
+    );
+    // A connector from a hidden shape is not drawn at all.
+    assert!(!svg.contains("drawio-from-gone"), "{svg}");
+    // One into a collapsed container ends at the container, whose oval end
+    // sits on its outline.
+    assert!(d("to-inner-end-0").contains("A 3 3 "), "{svg}");
+    // A picture written as percent-encoded SVG markup is embedded.
+    assert!(
+        svg.contains("<image id=\"drawio-picture-image\" href=\"data:image/svg+xml;base64,"),
+        "{svg}"
+    );
+}
+
+#[test]
+fn reads_drawio_bodies_kept_in_cdata_or_as_escaped_text() {
+    let temporary = TempDir::new().unwrap();
+    let model = r##"<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="n" value="Body" style="html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="80" height="40" as="geometry"/></mxCell></root></mxGraphModel>"##;
+    let escaped = model
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;");
+    for (name, body) in [
+        ("cdata", format!("<![CDATA[\n{model}\n]]>")),
+        ("escaped", escaped),
+    ] {
+        let input = temporary.path().join(format!("{name}.drawio"));
+        let output = temporary.path().join(name);
+        drawio_file(
+            &input,
+            &format!(r##"<mxfile><diagram name="P">{body}</diagram></mxfile>"##),
+        );
+        convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+        let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+        assert!(svg.contains(">Body</tspan>"), "{name}: {svg}");
+    }
+}
+
+#[test]
+fn insets_and_wraps_drawio_labels_by_draw_io_spacing() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("spacing.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Spacing"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="plain" value="Ab" style="align=left;verticalAlign=top;html=0;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="100" height="40" as="geometry"/></mxCell>
+<mxCell id="two" value="Ab" style="align=left;verticalAlign=top;html=0;spacing=2;" vertex="1" parent="1"><mxGeometry x="0" y="100" width="100" height="40" as="geometry"/></mxCell>
+<mxCell id="wide" value="Ab" style="align=left;verticalAlign=top;html=0;spacing=10;spacingLeft=5;" vertex="1" parent="1"><mxGeometry x="0" y="200" width="100" height="40" as="geometry"/></mxCell>
+<mxCell id="wrap" value="Fixed width wraps this long draw.io text on multiple visual lines" style="text;html=1;whiteSpace=wrap;fontSize=18;spacing=2;" vertex="1" parent="1"><mxGeometry x="0" y="300" width="150" height="72" as="geometry"/></mxCell>
+<mxCell id="odd" style="fillColor=#dcfce7;gradientColor=#7c3aed;gradientDirection=left;" vertex="1" parent="1"><mxGeometry x="200" y="0" width="40" height="40" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let text_x = |id: &str| {
+        let start = svg.find(&format!("id=\"drawio-{id}-label-0\"")).unwrap();
+        let tail = &svg[start..];
+        let x = tail.find(" x=\"").unwrap() + 4;
+        tail[x..x + tail[x..].find('"').unwrap()].to_owned()
+    };
+    // `spacing` replaces the default inset of 2; the side spacings add to it.
+    assert_eq!(text_x("plain"), "2");
+    assert_eq!(text_x("two"), "2");
+    // A top-aligned plain-text label has its baseline where draw.io's SVG
+    // export puts it: 2 px spacing, 5 px of draw.io's own, then a font size
+    // less one pixel.
+    assert!(
+        svg.contains(r#"id="drawio-plain-label-0" x="2" y="18""#),
+        "{svg}"
+    );
+    assert_eq!(text_x("wide"), "15");
+    // 150 px less draw.io's wrap insets leaves room for "Fixed width wraps"
+    // at 18 px, so the label takes four lines, as in draw.io.
+    assert!(svg.contains(">Fixed width wraps</tspan>"), "{svg}");
+    assert!(svg.contains("drawio-wrap-label-3"), "{svg}");
+    assert!(!svg.contains("drawio-wrap-label-4"), "{svg}");
+    // A gradient direction draw.io does not know paints the gradient colour.
+    assert!(!svg.contains("linearGradient id=\"drawio-odd"), "{svg}");
+    assert!(svg.contains("#7C3AED") || svg.contains("#7c3aed"), "{svg}");
+}
+
+#[test]
+fn lays_out_html_tables_in_drawio_labels_as_tables() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("table.drawio");
+    let output = temporary.path().join("out");
+    drawio_file(
+        &input,
+        r##"<mxfile><diagram name="Table"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="grid" value="&lt;table border=&quot;1&quot; style=&quot;border-collapse:collapse&quot;&gt;&lt;tr&gt;&lt;th&gt;Gate&lt;/th&gt;&lt;th&gt;Result&lt;/th&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;QA&lt;/td&gt;&lt;td&gt;OK&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;" style="text;html=1;overflow=fill;align=left;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="180" height="90" as="geometry"/></mxCell>
+<mxCell id="span" value="&lt;table border=&quot;2&quot; cellpadding=&quot;6&quot;&gt;&lt;tr&gt;&lt;td colspan=&quot;2&quot;&gt;Wide header&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;a&lt;/td&gt;&lt;td&gt;b&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1" parent="1"><mxGeometry x="220" y="0" width="180" height="90" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>"##,
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let attribute = |id: &str, name: &str| {
+        let start = svg
+            .find(&format!("id=\"drawio-{id}\""))
+            .unwrap_or_else(|| panic!("{id}: {svg}"));
+        let tail = &svg[start..];
+        let from = tail.find(&format!(" {name}=\"")).unwrap() + name.len() + 3;
+        tail[from..from + tail[from..].find('"').unwrap()].to_owned()
+    };
+    // Each cell is its own text, in a column as wide as its widest cell:
+    // the second column starts after "Gate" in bold plus a pixel of padding
+    // on each side and the shared rules.
+    assert_eq!(attribute("grid-label-0", "x"), "3");
+    let second: f64 = attribute("grid-label-1", "x").parse().unwrap();
+    assert!((second - 32.68).abs() < 0.05, "{second}");
+    assert!(svg.contains(">QA</tspan>") && svg.contains(">Result</tspan>"));
+    // The rules are drawn, one rectangle per cell.
+    assert_eq!(attribute("grid-label-table", "d").matches('Z').count(), 4);
+    // A separate table has a frame as thick as its border, and its spanning
+    // cell sits centred over the two below it.
+    assert_eq!(attribute("span-label-table-frame", "stroke-width"), "2");
+    assert!(svg.contains(">Wide header</tspan>"), "{svg}");
+}
+
+#[test]
+fn routes_drawio_orthogonal_waypoints_as_draw_io_segment_connector() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("segments.drawio");
+    let output = temporary.path().join("out");
+    let pair = |index: usize, x: f64, points: &[(f64, f64)]| {
+        let points: String = points
+            .iter()
+            .map(|(px, py)| format!(r#"<mxPoint x="{}" y="{py}"/>"#, x + px))
+            .collect();
+        format!(
+            r#"<mxCell id="s{index}" style="rounded=0;html=1;" vertex="1" parent="1"><mxGeometry x="{x}" y="0" width="100" height="60" as="geometry"/></mxCell><mxCell id="t{index}" style="rounded=0;html=1;" vertex="1" parent="1"><mxGeometry x="{}" y="100" width="100" height="60" as="geometry"/></mxCell><mxCell id="e{index}" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=none;" edge="1" parent="1" source="s{index}" target="t{index}"><mxGeometry relative="1" as="geometry"><Array as="points">{points}</Array></mxGeometry></mxCell>"#,
+            x + 240.0
+        )
+    };
+    let cells = [
+        pair(0, 0.0, &[(170.0, 200.0)]),
+        pair(1, 1000.0, &[(300.0, 30.0), (300.0, 150.0)]),
+        pair(2, 2000.0, &[(400.0, -60.0), (450.0, 90.0)]),
+    ]
+    .concat();
+    drawio_file(
+        &input,
+        &format!(
+            r#"<mxfile><diagram name="Segments"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>{cells}</root></mxGraphModel></diagram></mxfile>"#
+        ),
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let d = |id: &str| {
+        let start = svg.find(&format!("id=\"drawio-{id}\"")).unwrap();
+        let tail = &svg[start..];
+        let from = tail.find(" d=\"").unwrap() + 4;
+        tail[from..from + tail[from..].find('"').unwrap()].to_owned()
+    };
+    // The routes draw.io's desktop app exports for the same diagram: each
+    // waypoint fixes one segment, and the segments alternate direction.
+    assert_eq!(d("e0"), "M 50 60 L 50 200 L 170 200 L 170 130 L 240 130");
+    assert_eq!(d("e1"), "M 1100 30 L 1300 30 L 1300 100");
+    assert_eq!(
+        d("e2"),
+        "M 2050 0 L 2050 -60 L 2400 -60 L 2400 90 L 2290 90 L 2290 100"
+    );
 }

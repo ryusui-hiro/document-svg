@@ -7,7 +7,7 @@
         <mxCell id="intake" value="Upload document" style="ellipse;whiteSpace=wrap;html=1;fillColor=#D5E8D4;strokeColor=#82B366;" vertex="1" parent="1">
           <mxGeometry x="40" y="40" width="160" height="60" as="geometry"/>
         </mxCell>
-        <mxCell id="check" value="Supported<br>format?" style="rhombus;whiteSpace=wrap;html=1;fillColor=#FFF2CC;strokeColor=#D6B656;" vertex="1" parent="1">
+        <mxCell id="check" value="Supported&lt;br&gt;format?" style="rhombus;whiteSpace=wrap;html=1;fillColor=#FFF2CC;strokeColor=#D6B656;" vertex="1" parent="1">
           <mxGeometry x="60" y="150" width="120" height="90" as="geometry"/>
         </mxCell>
         <mxCell id="convert" value="Convert to SVG pages" style="rounded=1;whiteSpace=wrap;html=1;shadow=1;" vertex="1" parent="1">
