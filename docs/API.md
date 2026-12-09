@@ -72,6 +72,7 @@ docsvg formats [QUERY] [--lang en|ja|zh] [--details]
 | `--remove-metadata` | off | Remove <metadata>, <desc> and data-* attributes. |
 | `--clean-paths` | off | Tidy path data (drop zero-length segments and duplicate closes). |
 | `--strip-empty-groups` | off | Remove groups that draw nothing. |
+| `--style-classes` | off | Move repeated fill, stroke and font attributes into one <style> rule each. Renders the same; tools that read attributes rather than CSS lose those styles. |
 
 - [Every input and output format](https://github.com/ryusui-hiro/document-svg/blob/main/docs/FORMATS.md)
 
@@ -155,6 +156,7 @@ main().catch(console.error)
 | `removeMetadata` | off | Remove <metadata>, <desc> and data-* attributes. |
 | `cleanPaths` | off | Tidy path data (drop zero-length segments and duplicate closes). |
 | `stripEmptyGroups` | off | Remove groups that draw nothing. |
+| `styleClasses` | off | Move repeated fill, stroke and font attributes into one <style> rule each. Renders the same; tools that read attributes rather than CSS lose those styles. |
 
 ### document-svg/preview-ui (runs in the browser; no native code)
 

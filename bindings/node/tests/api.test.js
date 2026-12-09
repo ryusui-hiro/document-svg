@@ -1444,7 +1444,10 @@ test('previews CID images in a safe EML HTML alternative', async () => {
 
   assert.equal(report.sourceFormat, 'eml')
   assert.equal(report.pageCount, 1)
-  assert.equal(report.pages[0].svg.match(/data:image\/png;base64,/g)?.length, 2)
+  // The message shows one picture twice: its data is written once and each
+  // copy refers to it.
+  assert.equal(report.pages[0].svg.match(/data:image\/png;base64,/g)?.length, 1)
+  assert.equal(report.pages[0].svg.match(/href="#docsvg-image-1"/g)?.length, 2)
   assert.match(report.pages[0].svg, /brand logo/)
   assert.match(report.pages[0].svg, /location logo/)
   assert.doesNotMatch(report.pages[0].svg, /example\.invalid|must not render/)
@@ -2629,6 +2632,11 @@ test('transforms and optimizes SVG via Node.js API', async () => {
   assert.ok(!cleaned.includes('nested-empty'))
   assert.ok(cleaned.includes('content-group'))
   assert.ok(cleaned.includes('d="M 0 0 L 10 10 Z"'))
+  const cells = '<path d="M0 0h1" fill="#123456" stroke="#000000" stroke-width="0.5"/>'.repeat(4)
+  const classed = transform(`<svg xmlns="http://www.w3.org/2000/svg">${cells}</svg>`, { styleClasses: true })
+  assert.ok(classed.includes('<style>.a{fill:#123456;stroke:#000000;stroke-width:0.5px}</style>'), classed)
+  assert.equal(classed.split('class="a"').length - 1, 4)
+  assert.ok(!classed.includes('fill="#123456"'))
   assert.throws(() => transform('<html/>'), /input root is not an SVG element/)
   assert.throws(() => transform('<svg/><svg/>'), /more than one root element/)
 })

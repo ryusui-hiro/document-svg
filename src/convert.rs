@@ -4476,6 +4476,13 @@ impl Write for ByteCounter {
         Ok(bytes.len())
     }
 
+    // serde_json writes a page a few bytes at a time; the default
+    // `write_all` loop around `write` was half the cost of counting.
+    #[inline]
+    fn write_all(&mut self, bytes: &[u8]) -> std::io::Result<()> {
+        self.write(bytes).map(|_| ())
+    }
+
     fn flush(&mut self) -> std::io::Result<()> {
         Ok(())
     }

@@ -145,6 +145,14 @@ python3 scripts/build-site.py
 python3 -m http.server 4173 --directory site
 ```
 
+SVG の書き出し処理を変えたときは、`main` のビルドと出力を比べてください。すべてのサンプルと、生成する 4 つのファイル（200 ページの PDF、10,000 行のブック、1,500 図形の draw.io ページ、5 種類のアイコンを 300 回繰り返す draw.io ページ）について、サイズ、gzip 後のサイズ、時間、描画したピクセルの差が出ます。`--pixel-diff` は両方を resvg で、`--rsvg-convert` は librsvg でも描画します（Pillow が必要です）。見た目を変えないはずの変更なら、どちらでも差のあるピクセルは 0 のはずです。ある入力の描画ピクセルの 0.1 % を超えて差があると、スクリプトは 1 で終了します。
+
+```bash
+cargo build --release --example svg_pixel_diff
+python3 scripts/benchmark-svg-output.py --before ../main/target/release/docsvg --after target/release/docsvg \
+    --pixel-diff target/release/examples/svg_pixel_diff --rsvg-convert "$(command -v rsvg-convert)" --markdown
+```
+
 ## バインディング {#bindings}
 
 バインディングには解析の処理が入っていません。オプションやレポートを変えるときは、たいてい 5 か所を直します。

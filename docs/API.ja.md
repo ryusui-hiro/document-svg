@@ -72,6 +72,7 @@ docsvg formats [QUERY] [--lang en|ja|zh] [--details]
 | `--remove-metadata` | オフ | <metadata>、<desc>、data-* 属性を取り除きます。 |
 | `--clean-paths` | オフ | パスのデータを整理します（長さ0の線分や重複した閉じを除く）。 |
 | `--strip-empty-groups` | オフ | 何も描かないグループを取り除きます。 |
+| `--style-classes` | オフ | 繰り返し使われる fill・stroke・フォントの属性を <style> の規則 1 つずつにまとめます。描画は同じですが、CSS ではなく属性を読むツールではそのスタイルが失われます。 |
 
 - [すべての入出力形式](https://github.com/ryusui-hiro/document-svg/blob/main/docs/FORMATS.md)
 
@@ -155,6 +156,7 @@ main().catch(console.error)
 | `removeMetadata` | オフ | <metadata>、<desc>、data-* 属性を取り除きます。 |
 | `cleanPaths` | オフ | パスのデータを整理します（長さ0の線分や重複した閉じを除く）。 |
 | `stripEmptyGroups` | オフ | 何も描かないグループを取り除きます。 |
+| `styleClasses` | オフ | 繰り返し使われる fill・stroke・フォントの属性を <style> の規則 1 つずつにまとめます。描画は同じですが、CSS ではなく属性を読むツールではそのスタイルが失われます。 |
 
 ### document-svg/preview-ui（ブラウザで動きます。ネイティブコードなし）
 

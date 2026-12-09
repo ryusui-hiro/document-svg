@@ -201,6 +201,7 @@ icon = transform(Path("logo.svg").read_bytes(), monochrome="#111827", responsive
 | `responsive=True` | Drops the fixed width and height so the SVG fills its container. |
 | `clean_paths=True` | Removes zero-length path segments and duplicate closes. |
 | `strip_empty_groups=True` | Removes groups that draw nothing. |
+| `style_classes=True` | Moves repeated fill, stroke and font attributes into one `<style>` rule each. Renders the same; tools that read attributes rather than CSS lose those styles. |
 
 ## Example: SVG pages back to PowerPoint {#reverse}
 

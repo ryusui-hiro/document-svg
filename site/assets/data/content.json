@@ -769,6 +769,11 @@
                     "--strip-empty-groups",
                     "off",
                     "Remove groups that draw nothing."
+                  ],
+                  [
+                    "--style-classes",
+                    "off",
+                    "Move repeated fill, stroke and font attributes into one <style> rule each. Renders the same; tools that read attributes rather than CSS lose those styles."
                   ]
                 ],
                 "codeColumns": [
@@ -1008,6 +1013,11 @@
                     "stripEmptyGroups",
                     "off",
                     "Remove groups that draw nothing."
+                  ],
+                  [
+                    "styleClasses",
+                    "off",
+                    "Move repeated fill, stroke and font attributes into one <style> rule each. Renders the same; tools that read attributes rather than CSS lose those styles."
                   ]
                 ],
                 "codeColumns": [
@@ -2581,6 +2591,11 @@
                     "--strip-empty-groups",
                     "オフ",
                     "何も描かないグループを取り除きます。"
+                  ],
+                  [
+                    "--style-classes",
+                    "オフ",
+                    "繰り返し使われる fill・stroke・フォントの属性を <style> の規則 1 つずつにまとめます。描画は同じですが、CSS ではなく属性を読むツールではそのスタイルが失われます。"
                   ]
                 ],
                 "codeColumns": [
@@ -2820,6 +2835,11 @@
                     "stripEmptyGroups",
                     "オフ",
                     "何も描かないグループを取り除きます。"
+                  ],
+                  [
+                    "styleClasses",
+                    "オフ",
+                    "繰り返し使われる fill・stroke・フォントの属性を <style> の規則 1 つずつにまとめます。描画は同じですが、CSS ではなく属性を読むツールではそのスタイルが失われます。"
                   ]
                 ],
                 "codeColumns": [
@@ -4393,6 +4413,11 @@
                     "--strip-empty-groups",
                     "关闭",
                     "去掉不绘制任何内容的分组。"
+                  ],
+                  [
+                    "--style-classes",
+                    "关闭",
+                    "把重复出现的 fill、stroke 和字体属性各合并为一条 <style> 规则。渲染结果相同，但只读取属性而不读取 CSS 的工具会丢失这些样式。"
                   ]
                 ],
                 "codeColumns": [
@@ -4632,6 +4657,11 @@
                     "stripEmptyGroups",
                     "关闭",
                     "去掉不绘制任何内容的分组。"
+                  ],
+                  [
+                    "styleClasses",
+                    "关闭",
+                    "把重复出现的 fill、stroke 和字体属性各合并为一条 <style> 规则。渲染结果相同，但只读取属性而不读取 CSS 的工具会丢失这些样式。"
                   ]
                 ],
                 "codeColumns": [

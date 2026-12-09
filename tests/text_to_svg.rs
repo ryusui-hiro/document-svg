@@ -1,6 +1,9 @@
 use std::fs;
 use tempfile::tempdir;
 
+#[allow(dead_code)]
+mod common;
+
 use document_svg::{ConvertOptions, ReverseOptions, SourceFormat, convert_path, svg_to_document};
 
 #[test]
@@ -1316,7 +1319,7 @@ END-ISO-10303-21;
     assert!(svg.contains("<svg"));
     assert!(svg.contains("id=\"step-edges\""));
     // Closed circular edge should be sampled into 32 polygonal wireframe segments
-    assert!(svg.contains("M "));
+    assert!(svg.contains(" d=\"M"));
     Ok(())
 }
 
@@ -1509,9 +1512,17 @@ M02
     let svg = fs::read_to_string(out_dir.join("page-0001.svg"))?;
 
     // Full 360-degree circle must generate two consecutive 180-degree arcs to be visible in SVG
+    let svg = common::absolute(&svg);
     assert!(svg.contains(" A "));
-    // Major arc (> 180 deg) must set large-arc-flag to 1
-    assert!(svg.contains(" 0 1 0 ") || svg.contains(" 0 1 1 "));
+    // The full circle is two half-circle arcs from the start point back to
+    // it, and the second move adds a quarter arc: three arcs in all. (This
+    // used to look for a large-arc flag, which no arc here has; it passed
+    // only because the identity `matrix(1 0 0 1 0 0)` contains " 0 1 0 ".)
+    assert!(
+        svg.contains("A 150 150 0 0 0 1125 225 A 150 150 0 0 0 825 225"),
+        "{svg}"
+    );
+    assert_eq!(svg.matches(" A ").count(), 3, "{svg}");
     Ok(())
 }
 
@@ -1785,9 +1796,11 @@ fn test_mermaid_sequence_diagram_actor_autonumber_and_self_loops()
     assert!(svg.contains("2: Validate Token"));
     assert!(svg.contains("3: Return Success"));
     // Check actor stick figure head arc
-    assert!(svg.contains("a 6.5 6.5 0 1 0 13 0"));
-    // Check self-loopback path (contains right turn h 36.0 and down v 22.0)
-    assert!(svg.contains("h 36.0 v 22.0"));
+    assert!(svg.contains(&common::path(
+        "M 93.5,39.0 a 6.5 6.5 0 1 0 13 0 a 6.5 6.5 0 1 0 -13 0 Z"
+    )));
+    // Check self-loopback path (a right turn of 36, down 22, then back)
+    assert!(svg.contains(&common::path("M 260.0,188.0 h 36.0 v 22.0 L 262.0,210.0")));
 
     Ok(())
 }

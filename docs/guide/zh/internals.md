@@ -145,6 +145,14 @@ python3 scripts/build-site.py
 python3 -m http.server 4173 --directory site
 ```
 
+如果修改了 SVG 写出部分，请与 `main` 的构建比较输出：对每个样例和四个生成的文件（200 页的 PDF、10,000 行的工作簿、1,500 个图形的 draw.io 页面，以及把 5 个图标重复 300 次的 draw.io 页面）给出大小、gzip 后大小、耗时和渲染像素差异。`--pixel-diff` 用 resvg 渲染两侧，`--rsvg-convert` 再用 librsvg 渲染（需要 Pillow）。本应外观不变的修改，两者都不应出现差异像素；某个输入超过 0.1 % 的渲染像素不同时，脚本以 1 退出。
+
+```bash
+cargo build --release --example svg_pixel_diff
+python3 scripts/benchmark-svg-output.py --before ../main/target/release/docsvg --after target/release/docsvg \
+    --pixel-diff target/release/examples/svg_pixel_diff --rsvg-convert "$(command -v rsvg-convert)" --markdown
+```
+
 ## 绑定 {#bindings}
 
 绑定中不包含任何解析逻辑。修改选项或报告通常要改动五处：

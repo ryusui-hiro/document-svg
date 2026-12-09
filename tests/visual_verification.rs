@@ -1461,7 +1461,7 @@ fn test_visual_rendering_xps_fixed_page_path_and_glyphs() -> Result<(), Box<dyn 
     assert!(svg_text.contains("data-semantic-role=\"xps:path\""));
     assert!(svg_text.contains("data-semantic-role=\"xps:glyphs\""));
     assert!(svg_text.contains("XPS &amp; OXPS"));
-    assert!(svg_text.contains("matrix(0.75 0 0 0.75 5 0)"));
+    assert!(svg_text.contains("matrix(.75 0 0 .75 5 0)"));
     assert!(svg_text.contains("opacity=\"0.5\""));
     assert!(svg_text.contains("data:image/png;base64,"));
     assert!(svg_text.contains("clip-path=\"url(#xps-image-clip-"));
@@ -4487,7 +4487,9 @@ fn test_visual_rendering_eml_cid_inline_image() -> Result<(), Box<dyn std::error
     assert_eq!(report.page_count, 1);
     let svg = fs::read(output.join("page-0001.svg"))?;
     let svg_text = std::str::from_utf8(&svg)?;
-    assert_eq!(svg_text.matches("data:image/png;base64,").count(), 2);
+    // The page shows the picture twice; its data is written once.
+    assert_eq!(svg_text.matches("data:image/png;base64,").count(), 1);
+    assert_eq!(svg_text.matches("href=\"#docsvg-image-1\"").count(), 2);
     assert!(!svg_text.contains("example.invalid"));
     let pixmap = render_svg_with_resvg(&svg)?;
     let red_pixels = pixmap
@@ -4579,7 +4581,9 @@ fn test_visual_rendering_mhtml_saved_web_page() -> Result<(), Box<dyn std::error
     );
     assert!(!svg_text.contains("Wrong decoy root"));
     assert!(svg_text.contains("Local archived text is visible."));
-    assert_eq!(svg_text.matches("data:image/png;base64,").count(), 2);
+    // The page shows the picture twice; its data is written once.
+    assert_eq!(svg_text.matches("data:image/png;base64,").count(), 1);
+    assert_eq!(svg_text.matches("href=\"#docsvg-image-1\"").count(), 2);
     let pixmap = render_svg_with_resvg(&svg)?;
     let non_white_pixels = pixmap
         .data()
@@ -5491,7 +5495,10 @@ fn test_visual_rendering_open_document_presentation() -> Result<(), Box<dyn std:
         "ODP shapes and text should render visibly"
     );
     let second_page = fs::read(output.join("page-0002.svg"))?;
-    assert!(std::str::from_utf8(&second_page)?.contains("M 28.346 56.693 L 510.236 255.118"));
+    assert!(
+        std::str::from_utf8(&second_page)?
+            .contains(&common::path("M 28.346 56.693 L 510.236 255.118"))
+    );
 
     let package_path = temp.path().join("slides.odp");
     let package_output = temp.path().join("slides_package_out");

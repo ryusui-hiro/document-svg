@@ -158,4 +158,6 @@ export interface TransformOptions {
   removeMetadata?: boolean
   cleanPaths?: boolean
   stripEmptyGroups?: boolean
+  /** Move repeated presentation attributes into one `<style>` rule each. */
+  styleClasses?: boolean
 }

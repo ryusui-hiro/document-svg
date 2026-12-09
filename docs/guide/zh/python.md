@@ -201,6 +201,7 @@ icon = transform(Path("logo.svg").read_bytes(), monochrome="#111827", responsive
 | `responsive=True` | 去掉固定的宽度和高度，使 SVG 填满其容器。 |
 | `clean_paths=True` | 删除长度为零的路径段和重复的闭合。 |
 | `strip_empty_groups=True` | 删除不绘制任何内容的组。 |
+| `style_classes=True` | 把重复出现的 fill、stroke 和字体属性各合并为一条 `<style>` 规则。渲染结果相同，但只读取属性而不读取 CSS 的工具会丢失这些样式。 |
 
 ## 示例：把 SVG 页面写回 PowerPoint {#reverse}
 

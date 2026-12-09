@@ -190,6 +190,7 @@ def transform(
     remove_metadata: bool = False,
     clean_paths: bool = False,
     strip_empty_groups: bool = False,
+    style_classes: bool = False,
 ) -> str | bytes:
     """Transform, minify, recolor, scale, or sanitize an SVG document.
 
@@ -208,6 +209,7 @@ def transform(
         remove_metadata=remove_metadata,
         clean_paths=clean_paths,
         strip_empty_groups=strip_empty_groups,
+        style_classes=style_classes,
     )
     if is_str:
         return bytes(transformed_bytes).decode("utf-8")

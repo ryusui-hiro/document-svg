@@ -305,7 +305,8 @@ fn preview_json(
     precision=None,
     remove_metadata=false,
     clean_paths=false,
-    strip_empty_groups=false
+    strip_empty_groups=false,
+    style_classes=false
 ))]
 #[allow(clippy::too_many_arguments)]
 fn transform_svg_py(
@@ -318,6 +319,7 @@ fn transform_svg_py(
     remove_metadata: bool,
     clean_paths: bool,
     strip_empty_groups: bool,
+    style_classes: bool,
 ) -> PyResult<Vec<u8>> {
     let options = document_svg::TransformOptions {
         minify,
@@ -327,6 +329,7 @@ fn transform_svg_py(
         remove_metadata,
         clean_paths,
         strip_empty_groups,
+        style_classes,
     };
     py.detach(|| document_svg::transform_svg(&svg_bytes, &options))
         .map_err(document_error_to_python)
