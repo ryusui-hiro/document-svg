@@ -15,6 +15,7 @@ use crate::ir::{
     TextAnchor, TextRun, TilingPatternDefinition, compose,
 };
 use crate::ooxml::chart::{parse_chart, render_chart};
+use crate::ooxml::line_end::{LineEnd, end_shapes};
 use crate::ooxml::{
     Relationships, ZipPackage, attribute, color_from_hex, decode_xml_reference, local_name,
     parse_i64, qualified_attribute, sniff_image_mime, text_advance_factor,
@@ -451,6 +452,11 @@ struct PptxTableCell {
     vertical_merge: bool,
     text_outer_shadow: Option<OuterShadow>,
     text_glow: Option<GlowEffect>,
+    /// The cell's own left border (`a:lnL`): its width in points and its
+    /// paint, `Paint::None` for `a:noFill`. Without one the cell gets the
+    /// default border.
+    border_width: Option<f64>,
+    border_paint: Option<Paint>,
 }
 
 impl Default for PptxTableCell {
@@ -469,6 +475,8 @@ impl Default for PptxTableCell {
             vertical_merge: false,
             text_outer_shadow: None,
             text_glow: None,
+            border_width: None,
+            border_paint: None,
         }
     }
 }
@@ -520,7 +528,16 @@ fn parse_pptx_table_frames(
                             cells: Vec::new(),
                         });
                     }
-                    "tc" if row.is_some() => cell = Some(PptxTableCell::default()),
+                    "tc" if row.is_some() => {
+                        // DrawingML puts spans and merges on `a:tc` itself.
+                        cell = Some(PptxTableCell {
+                            grid_span: parse_i64(attribute(&start, b"gridSpan"), 1).max(1) as usize,
+                            row_span: parse_i64(attribute(&start, b"rowSpan"), 1).max(1) as usize,
+                            horizontal_merge: drawingml_toggle(attribute(&start, b"hMerge")),
+                            vertical_merge: drawingml_toggle(attribute(&start, b"vMerge")),
+                            ..PptxTableCell::default()
+                        });
+                    }
                     "p" if cell.is_some() && stack.iter().any(|item| item == "txBody") => {
                         paragraph = Some(Paragraph::default());
                     }
@@ -726,6 +743,51 @@ fn apply_pptx_table_event(
         "bodyPr" => {
             if let Some(cell) = cell {
                 cell.vertical_anchor = attribute(start, b"anchor");
+            }
+        }
+        "lnL" if stack.iter().any(|item| item == "tcPr") => {
+            if let Some(cell) = cell {
+                cell.border_width =
+                    Some(parse_i64(attribute(start, b"w"), 12_700).max(0) as f64 / EMU_PER_POINT);
+            }
+        }
+        "srgbClr" | "schemeClr" | "noFill"
+            if stack.iter().any(|item| item == "tcPr")
+                && stack
+                    .last()
+                    .is_some_and(|item| item == "lnL" || item == "solidFill")
+                && stack.iter().any(|item| item == "lnL") =>
+        {
+            if let Some(cell) = cell {
+                cell.border_paint = Some(match name {
+                    "noFill" => Paint::None,
+                    "schemeClr" => {
+                        Paint::solid(theme.color(&attribute(start, b"val").unwrap_or_default()))
+                    }
+                    _ => Paint::solid(color_from_hex(
+                        &attribute(start, b"val").unwrap_or_default(),
+                        "#000000",
+                    )),
+                });
+            }
+        }
+        // DrawingML gives a cell's insets and anchor as attributes of
+        // `a:tcPr`, in EMU; the elements above are kept for older files.
+        "tcPr" => {
+            if let Some(cell) = cell {
+                for (key, margin) in [
+                    (&b"marL"[..], &mut cell.margin_left),
+                    (b"marR", &mut cell.margin_right),
+                    (b"marT", &mut cell.margin_top),
+                    (b"marB", &mut cell.margin_bottom),
+                ] {
+                    if let Some(value) = attribute(start, key) {
+                        *margin = parse_i64(Some(value), 0).max(0) as f64 / EMU_PER_POINT;
+                    }
+                }
+                if let Some(anchor) = attribute(start, b"anchor") {
+                    cell.vertical_anchor = Some(anchor);
+                }
             }
         }
         "pPr" => {
@@ -976,7 +1038,7 @@ fn table_cell_lines(
             if runs.is_empty() {
                 continue;
             }
-            let font_size = runs.iter().map(|run| run.font_size).fold(10.0, f64::max);
+            let font_size = runs.iter().map(|run| run.font_size).fold(1.0, f64::max);
             lines.push((runs, anchor, font_size * 1.15));
         }
     }
@@ -1147,8 +1209,11 @@ fn render_pptx_table(
                 fill_rule: "nonzero".into(),
                 fill,
                 stroke: Stroke {
-                    paint: Paint::solid(border_color),
-                    width: 0.75,
+                    paint: cell
+                        .border_paint
+                        .clone()
+                        .unwrap_or_else(|| Paint::solid(border_color)),
+                    width: cell.border_width.unwrap_or(0.75),
                     miter_limit: 10.0,
                     ..Stroke::default()
                 },
@@ -1189,7 +1254,7 @@ fn render_pptx_table(
                 _ => y + cell.margin_top,
             };
             for (line_index, (runs, anchor, line_height)) in lines.into_iter().enumerate() {
-                let font_size = runs.iter().map(|run| run.font_size).fold(10.0, f64::max);
+                let font_size = runs.iter().map(|run| run.font_size).fold(1.0, f64::max);
                 text_y += font_size;
                 let text_x = match anchor {
                     TextAnchor::Start => x + cell.margin_left,
@@ -2204,6 +2269,9 @@ struct Shape {
     pattern_fill: Option<DrawingPatternFill>,
     image_effects: Vec<ImageColorEffect>,
     duotone_color_index: usize,
+    /// The line's `a:headEnd` and `a:tailEnd`.
+    head_end: Option<LineEnd>,
+    tail_end: Option<LineEnd>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -2341,21 +2409,30 @@ struct Paragraph {
     bullet_color: Option<Paint>,
     /// `<a:spcBef>`, `<a:spcAft>` and `<a:lnSpc>`.
     spacing: ParagraphSpacing,
+    /// `<a:endParaRPr sz>`: the size an empty paragraph's line is set in.
+    end_font_size: Option<f64>,
 }
+
+/// Where a single-spaced line's baseline sits below its top, and how tall
+/// the line is, as fractions of the font size. These are the metrics
+/// LibreOffice lays PowerPoint text out with.
+const PPTX_LINE_ASCENT: f64 = 1.0;
+const PPTX_LINE_HEIGHT: f64 = 1.2;
 
 /// One `<a:spcPct>` or `<a:spcPts>` value.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum TextSpacing {
-    /// A fraction of the line's font size (`spcPct` 100000 is 1.0).
+    /// A share of single line spacing (`spcPct` 100000 is 1.0).
     Percent(f64),
     /// An absolute distance in points (`spcPts` is in hundredths of a point).
     Points(f64),
 }
 
 impl TextSpacing {
-    fn resolve(self, font_size: f64) -> f64 {
+    /// The height this spacing gives a line set in `size` points.
+    fn line_height(self, size: f64) -> f64 {
         match self {
-            Self::Percent(fraction) => font_size * fraction,
+            Self::Percent(share) => size * PPTX_LINE_HEIGHT * share,
             Self::Points(points) => points,
         }
     }
@@ -3246,6 +3323,43 @@ fn apply_start(
                     parse_i64(attribute(start, b"w"), 12_700) as f64 / EMU_PER_POINT;
             }
         }
+        "custDash" if stack.iter().any(|item| item == "ln") => {
+            if let Some(shape) = shape.as_deref_mut() {
+                shape.stroke.dash_array.clear();
+            }
+        }
+        // Dash and gap lengths in thousandths of a percent of the line width.
+        "ds" if stack.iter().any(|item| item == "custDash") => {
+            if let Some(shape) = shape.as_deref_mut() {
+                let width = shape.stroke.width.max(0.25);
+                for key in [&b"d"[..], b"sp"] {
+                    let value = parse_i64(attribute(start, key), 100_000).max(1) as f64;
+                    shape.stroke.dash_array.push(value / 100_000.0 * width);
+                }
+            }
+        }
+        "headEnd" | "tailEnd"
+            if stack.iter().any(|item| item == "ln")
+                && !stack.iter().any(|item| {
+                    matches!(
+                        item.as_str(),
+                        "rPr" | "defRPr" | "endParaRPr" | "style" | "tcPr"
+                    )
+                }) =>
+        {
+            if let Some(shape) = shape.as_deref_mut() {
+                let end = LineEnd::read(
+                    attribute(start, b"type"),
+                    attribute(start, b"w"),
+                    attribute(start, b"len"),
+                );
+                if name == "headEnd" {
+                    shape.head_end = end;
+                } else {
+                    shape.tail_end = end;
+                }
+            }
+        }
         "prstDash" => {
             if let Some(shape) = shape.as_deref_mut() {
                 let width = shape.stroke.width.max(0.25);
@@ -3722,6 +3836,14 @@ fn apply_start(
         "spcPct" | "spcPts" if stack.iter().any(|item| item == "pPr") => {
             if let Some(paragraph) = current_paragraph {
                 paragraph.spacing.apply(start, name, stack);
+            }
+        }
+        "endParaRPr" => {
+            if let Some(paragraph) = current_paragraph
+                && let Some(size) = attribute(start, b"sz").and_then(|v| v.parse::<f64>().ok())
+                && size.is_finite()
+            {
+                paragraph.end_font_size = Some((size / 100.0).clamp(1.0, 4_000.0));
             }
         }
         "hlinkClick" => {
@@ -4976,6 +5098,12 @@ fn append_shape(
                 shape.name, shape.preset
             ));
         }
+        let ends = end_shapes(
+            &path_data,
+            &shape.stroke,
+            shape.head_end.as_ref(),
+            shape.tail_end.as_ref(),
+        );
         page.nodes.push(Node::Path {
             id: shape.id.clone(),
             d: path_data,
@@ -4986,17 +5114,19 @@ fn append_shape(
             clip_id: None,
             meta: meta.clone(),
         });
+        for (index, end) in ends.into_iter().enumerate() {
+            page.nodes.push(Node::Path {
+                id: format!("{}-end-{}", shape.id, index + 1),
+                d: end.d,
+                fill_rule: "nonzero".into(),
+                fill: end.fill,
+                stroke: end.stroke,
+                transform,
+                clip_id: None,
+                meta: meta.clone(),
+            });
+        }
     }
-    let first_level = shape
-        .paragraphs
-        .first()
-        .map_or(0, |paragraph| paragraph.level);
-    let first_style = text_styles.style(&shape.placeholder_key, first_level);
-    let estimated_first_font = if first_style.font_size > 0.0 {
-        first_style.font_size
-    } else {
-        12.0
-    };
     let text_x = shape.text_x.unwrap_or(shape.x);
     let text_y = shape.text_y.unwrap_or(shape.y);
     let text_width = shape.text_width.unwrap_or(shape.width).max(1.0);
@@ -5013,32 +5143,45 @@ fn append_shape(
     let right_inset = shape.text_margin_right.unwrap_or(5.0);
     let top_inset = shape.text_margin_top.unwrap_or(6.0);
     let bottom_inset = shape.text_margin_bottom.unwrap_or(3.6);
-    let mut y = match shape.vertical_anchor.as_str() {
-        "ctr" => {
-            text_y + top_inset + (text_height - top_inset - bottom_inset) / 2.0
-                - estimated_first_font * 0.45
-        }
-        "b" => text_y + text_height - bottom_inset - estimated_first_font * 1.2,
-        _ => text_y + top_inset,
-    };
-    let mut first_text_line = true;
-    let mut text_node_index = 0usize;
-    let mut text_meta = meta.clone();
-    text_meta.outer_shadow.clone_from(&shape.text_outer_shadow);
-    text_meta.glow.clone_from(&shape.text_glow);
+    // First lay every line out from the top of the text, then move the
+    // block to where the body's vertical anchor puts it.
+    struct LaidOutParagraph {
+        index: usize,
+        anchor: TextAnchor,
+        margin_left: f64,
+        indent: f64,
+        bullet: String,
+        bullet_fill: Paint,
+        style: PptxTextStyle,
+        lines: Vec<(Vec<TextRun>, f64, f64)>,
+    }
+    let mut laid_out = Vec::<LaidOutParagraph>::new();
+    let mut block_height = 0.0f64;
     for (paragraph_index, mut paragraph) in shape.paragraphs.drain(..).enumerate() {
+        let style = text_styles.style(&shape.placeholder_key, paragraph.level);
+        let paragraph_spacing = paragraph.spacing.or(style.spacing);
+        let line_spacing = paragraph_spacing.line;
+        let style_size = if style.font_size > 0.0 {
+            style.font_size
+        } else {
+            12.0
+        };
+        let spacing = |value: Option<TextSpacing>, size: f64| {
+            value.map_or(0.0, |spacing| spacing.line_height(size))
+        };
         if paragraph.runs.is_empty() {
-            y += 14.0;
+            let size = paragraph.end_font_size.unwrap_or(style_size).max(1.0);
+            if paragraph_index > 0 {
+                block_height += spacing(paragraph_spacing.before, size);
+            }
+            block_height +=
+                line_spacing.map_or(size * PPTX_LINE_HEIGHT, |spacing| spacing.line_height(size));
+            block_height += spacing(paragraph_spacing.after, size);
             continue;
         }
-        let style = text_styles.style(&shape.placeholder_key, paragraph.level);
         for run in &mut paragraph.runs {
             if run.font_size <= 0.0 {
-                run.font_size = if style.font_size > 0.0 {
-                    style.font_size
-                } else {
-                    12.0
-                };
+                run.font_size = style_size;
             }
             if run.font_family.is_empty() {
                 run.font_family = if style.font_family.is_empty() {
@@ -5074,45 +5217,80 @@ fn append_shape(
                 .sum::<f64>();
             available_width = available_width.max(natural_width);
         }
-        let spacing = paragraph.spacing.or(style.spacing);
-        let paragraph_font = paragraph
-            .runs
-            .iter()
-            .map(|run| run.font_size)
-            .fold(0.0, f64::max)
-            .max(1.0);
-        // Space before the first paragraph would push the text off its inset,
-        // which PowerPoint does not do either.
-        if !first_text_line && let Some(before) = spacing.before {
-            y += before.resolve(paragraph_font);
-        }
         let bullet_fill = paragraph
             .bullet_color
             .clone()
             .or_else(|| style.bullet_color.clone())
             .or_else(|| paragraph.runs.first().map(|run| run.fill.clone()))
             .unwrap_or_else(|| Paint::solid("#000000"));
-        let mut lines = wrap_pptx_runs(&paragraph.runs, available_width);
-        if lines.len() > MAX_PPTX_PARAGRAPH_LINES {
-            lines.truncate(MAX_PPTX_PARAGRAPH_LINES);
+        let mut wrapped = wrap_pptx_runs(&paragraph.runs, available_width);
+        if wrapped.len() > MAX_PPTX_PARAGRAPH_LINES {
+            wrapped.truncate(MAX_PPTX_PARAGRAPH_LINES);
             page.warn(format!(
                 "PPTX shape {} has a paragraph that wraps to more than {MAX_PPTX_PARAGRAPH_LINES} lines; the rest is omitted",
                 shape.id
             ));
         }
-        for (line_index, runs) in lines.into_iter().enumerate() {
+        let mut lines = Vec::new();
+        for (line_index, runs) in wrapped.into_iter().enumerate() {
             let max_font = runs
                 .iter()
                 .map(|run| run.font_size)
                 .fold(0.0, f64::max)
-                .max(12.0);
-            y += if first_text_line {
-                first_text_line = false;
-                max_font * 0.8
-            } else {
-                // `lnSpc` percentages scale the reader's single-spaced advance.
-                spacing.line.map_or(max_font, |line| line.resolve(max_font))
-            };
+                .max(1.0);
+            // Space before the first paragraph would push the text off its
+            // inset, which PowerPoint does not do either.
+            if line_index == 0 && paragraph_index > 0 {
+                block_height += spacing(paragraph_spacing.before, max_font);
+            }
+            let line_height = line_spacing.map_or(max_font * PPTX_LINE_HEIGHT, |spacing| {
+                spacing.line_height(max_font)
+            });
+            // The room a line spacing adds or takes away comes off the top
+            // of the line; the descent below the baseline stays.
+            let ascent = line_height - max_font * (PPTX_LINE_HEIGHT - PPTX_LINE_ASCENT);
+            lines.push((runs, block_height + ascent, max_font));
+            block_height += line_height;
+        }
+        let last_size = lines.last().map_or(style_size, |line| line.2);
+        block_height += spacing(paragraph_spacing.after, last_size);
+        laid_out.push(LaidOutParagraph {
+            index: paragraph_index,
+            anchor,
+            margin_left,
+            indent: paragraph.indent.unwrap_or(0.0),
+            bullet: paragraph
+                .bullet
+                .clone()
+                .unwrap_or_else(|| style.bullet.clone()),
+            bullet_fill,
+            style,
+            lines,
+        });
+    }
+    let room = text_height - top_inset - bottom_inset;
+    let top = match shape.vertical_anchor.as_str() {
+        "ctr" => text_y + top_inset + (room - block_height) / 2.0,
+        "b" => text_y + text_height - bottom_inset - block_height,
+        _ => text_y + top_inset,
+    };
+    let mut text_node_index = 0usize;
+    let mut text_meta = meta.clone();
+    text_meta.outer_shadow.clone_from(&shape.text_outer_shadow);
+    text_meta.glow.clone_from(&shape.text_glow);
+    for paragraph in laid_out {
+        let LaidOutParagraph {
+            index: paragraph_index,
+            anchor,
+            margin_left,
+            indent,
+            bullet,
+            bullet_fill,
+            style,
+            lines,
+        } = paragraph;
+        for (line_index, (runs, baseline, max_font)) in lines.into_iter().enumerate() {
+            let y = top + baseline;
             let (x, anchor) = match anchor {
                 TextAnchor::Start => (text_x + left_inset + margin_left, TextAnchor::Start),
                 TextAnchor::Middle => (text_x + text_width / 2.0, TextAnchor::Middle),
@@ -5121,7 +5299,6 @@ fn append_shape(
                     TextAnchor::End,
                 ),
             };
-            let bullet = paragraph.bullet.as_deref().unwrap_or(&style.bullet);
             if line_index == 0 && !bullet.is_empty() && anchor == TextAnchor::Start {
                 text_node_index += 1;
                 page.nodes.push(Node::Text {
@@ -5131,12 +5308,10 @@ fn append_shape(
                         paragraph_index + 1,
                         text_node_index
                     ),
-                    x: text_x
-                        + left_inset
-                        + (margin_left + paragraph.indent.unwrap_or(0.0)).max(0.0),
+                    x: text_x + left_inset + (margin_left + indent).max(0.0),
                     y,
                     runs: vec![TextRun {
-                        text: bullet.to_owned(),
+                        text: bullet.clone(),
                         font_family: if style.font_family.is_empty() {
                             runs.first()
                                 .map_or_else(String::new, |run| run.font_family.clone())
@@ -5183,9 +5358,6 @@ fn append_shape(
                     ..text_meta.clone()
                 },
             });
-        }
-        if let Some(after) = spacing.after {
-            y += after.resolve(paragraph_font);
         }
     }
     Ok(())

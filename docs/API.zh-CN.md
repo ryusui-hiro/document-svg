@@ -58,6 +58,7 @@ docsvg formats [QUERY] [--lang en|ja|zh] [--details]
 | `-o, --output FILE` | 必填 | 要创建的文件。扩展名决定格式：.pptx、.docx、.xlsx、.pdf、.drawio、.dxf、.gcode、.stl、.html、.webp 等。 |
 | `--max-input-mib N` | 512 MiB | 输入 SVG 的总大小上限。 |
 | `--max-pages N` | 10,000 | 读取的 SVG 页数上限。 |
+| `--editable` | 关 | 把 PPTX、DOCX、XLSX 或 draw.io 输出重建为形状、文本框、段落、单元格和连接线，而不是每页一张图片。无法重建的内容保留为图片，报告会列出它们和原因。位置和字体是近似的，原应用的样式、版式和公式不会恢复。 |
 | `--json` | 关闭 | 将完整反向转换报告以 JSON 写入标准输出。 |
 
 ### 整理：docsvg transform
@@ -122,7 +123,7 @@ main().catch(console.error)
 |---|---|---|
 | `preview(file, options?)` | `Promise<PreviewReport>` | 在内存中拿到每一页的 SVG 文本，磁盘上不留任何东西。 |
 | `convert(file, folder, options?)` | `Promise<ConversionReport>` | 把页面和 conversion.json 写到文件夹。 |
-| `reverse(svgOrFolder, file, options?)` | `Promise<ReverseReport>` | 把 SVG 页面打包成其他类型的文件。选项：maxInputBytes、maxPages。 |
+| `reverse(svgOrFolder, file, options?)` | `Promise<ReverseReport>` | 把 SVG 页面打包成其他类型的文件。选项：maxInputBytes、maxPages、editable（把 PPTX、DOCX、XLSX 或 draw.io 重建为可编辑对象；报告中的 editable 说明重建了什么）。 |
 | `transform(svg, options?)` | `string` | 整理 SVG 字符串（同步执行）。 |
 
 ### preview() 和 convert() 的选项
@@ -191,7 +192,7 @@ small = transform(first_page_svg, minify=True)
 |---|---|---|
 | `preview(path, **options)` | `dict` | 在内存中拿到每一页的 SVG 文本，还可以指定 max_svg_bytes 和 max_total_svg_bytes。 |
 | `convert(path, folder, **options)` | `dict` | 把页面和 conversion.json 写到文件夹。 |
-| `reverse(svg_or_folder, path, *, max_input_bytes=None, max_pages=None)` | `dict` | 把 SVG 页面打包成其他类型的文件。 |
+| `reverse(svg_or_folder, path, *, max_input_bytes=None, max_pages=None, editable=None)` | `dict` | 把 SVG 页面打包成其他类型的文件。editable=True 会把 PPTX、DOCX、XLSX 或 draw.io 重建为可编辑对象；报告中的 "editable" 说明重建了什么。 |
 | `transform(svg, **options)` | `str \| bytes` | 整理 SVG。传入 str 返回 str，传入 bytes 返回 bytes。 |
 
 ### preview() 和 convert() 的选项（仅限关键字参数）
@@ -241,7 +242,7 @@ fn main() -> Result<(), document_svg::Error> {
 |---|---|---|
 | `convert_path(input, folder, &ConvertOptions)` | `Result<ConversionReport>` | 转换文件并写出页面和 conversion.json。 |
 | `convert_bytes(name, &bytes, &ConvertOptions, ByteConvertLimits, on_page)` | `Result<ByteConversionReport>` | 不用临时文件，直接在内存中转换；每完成一页就把 SvgPage 交给 on_page。也可用于 wasm32。 |
-| `svg_to_document(input, output, &ReverseOptions)` | `Result<ReverseReport>` | 把 SVG 页面打包成其他类型的文件（即命令行的 reverse）。 |
+| `svg_to_document(input, output, &ReverseOptions)` | `Result<ReverseReport>` | 把 SVG 页面打包成其他类型的文件（即命令行的 reverse）。设置 ReverseOptions { editable: true, .. } 可把 PPTX、DOCX、XLSX 或 draw.io 重建为可编辑对象；ReverseReport::editable 说明重建了什么。 |
 | `transform_svg(&bytes, &TransformOptions)` | `Result<Vec<u8>>` | 整理 SVG（即命令行的 transform）。 |
 | `svgz::compress(&svg) / svgz::decompress(&svgz, max_bytes)` | `Result<Vec<u8>>` | 把 SVG 压缩为 SVGZ，并逐字节还原；解压大小有上限。 |
 | `vectorize::vectorize_tones_with_options(width, height, &gray, &ToneTraceOptions)` | `Result<ToneTrace>` | 把已有的灰度像素描摹成平滑轮廓。可通过选项自行指定分层边界、只描摹大图中的一块（瓦片）并与相邻瓦片无缝衔接、让所有 path 使用同一坐标网格，并返回轮廓与原图的吻合程度（ToneTrace::accuracy）。 |

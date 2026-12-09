@@ -215,6 +215,17 @@ print(report["output_format"], report["page_count"], report["warnings"])
 
 每个 SVG 页面变成一张幻灯片，其中是该页面的矢量图片，审阅者可以在上面添加批注。原文档的结构（段落、表格、公式）不会重建，报告会在警告中说明这一点。
 
+如果想要可编辑的形状和文本框，请传入 `editable=True`（仅限 PPTX、DOCX、XLSX 和 draw.io）。报告中会多出 `editable` 项：
+
+```python
+report = reverse("work/contract", "contract-editable.pptx", editable=True)
+summary = report["editable"]
+print(summary["shapes"], summary["text_boxes"], summary["element_pictures"])
+print(summary["picture_reasons"])  # what stayed a picture, and why
+```
+
+位置和字体是近似的，原来的样式和版式仍然不会恢复。参见[可编辑的形状和文字](cli.md#reverse-editable)。
+
 ## 错误 {#errors}
 
 | 异常 | 何时抛出 | 消息示例 |

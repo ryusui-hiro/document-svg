@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fs;
 
 use document_svg::{
@@ -52,6 +53,10 @@ pub struct ConvertOptions {
 pub struct ReverseOptions {
     pub max_input_bytes: Option<f64>,
     pub max_pages: Option<f64>,
+    /// Rebuild PPTX, DOCX, XLSX or draw.io output as editable shapes, text,
+    /// paragraphs and cells instead of one picture per page (default false).
+    /// What could not be rebuilt stays a picture and is listed in the report.
+    pub editable: Option<bool>,
 }
 
 #[napi(object)]
@@ -132,6 +137,62 @@ pub struct ReverseReport {
     pub page_count: f64,
     pub input_bytes: f64,
     pub warnings: Vec<String>,
+    /// Present when `editable` was set: what was rebuilt and what stayed a picture.
+    pub editable: Option<EditableSummary>,
+}
+
+/// What editable reconstruction rebuilt, and what stayed a picture.
+#[napi(object, object_from_js = false)]
+pub struct EditableSummary {
+    pub pages_rebuilt: f64,
+    pub pages_kept_as_pictures: f64,
+    pub shapes: f64,
+    pub connectors: f64,
+    pub text_boxes: f64,
+    pub paragraphs: f64,
+    pub cells: f64,
+    /// Native tables rebuilt from rectangles that tile a grid.
+    pub tables: f64,
+    pub images: f64,
+    pub groups: f64,
+    pub element_pictures: f64,
+    /// Pages whose vector art stayed one picture behind their editable text.
+    pub background_pictures: f64,
+    /// Pages, numbered from 1, on which something stayed a picture.
+    pub pages_with_pictures: Vec<f64>,
+    pub picture_reasons: HashMap<String, f64>,
+    pub approximations: HashMap<String, f64>,
+}
+
+impl From<document_svg::EditableSummary> for EditableSummary {
+    fn from(summary: document_svg::EditableSummary) -> Self {
+        let counts = |map: std::collections::BTreeMap<String, usize>| {
+            map.into_iter()
+                .map(|(key, count)| (key, count as f64))
+                .collect()
+        };
+        Self {
+            pages_rebuilt: summary.pages_rebuilt as f64,
+            pages_kept_as_pictures: summary.pages_kept_as_pictures as f64,
+            shapes: summary.shapes as f64,
+            connectors: summary.connectors as f64,
+            text_boxes: summary.text_boxes as f64,
+            paragraphs: summary.paragraphs as f64,
+            cells: summary.cells as f64,
+            tables: summary.tables as f64,
+            images: summary.images as f64,
+            groups: summary.groups as f64,
+            element_pictures: summary.element_pictures as f64,
+            background_pictures: summary.background_pictures as f64,
+            pages_with_pictures: summary
+                .pages_with_pictures
+                .iter()
+                .map(|page| *page as f64)
+                .collect(),
+            picture_reasons: counts(summary.picture_reasons),
+            approximations: counts(summary.approximations),
+        }
+    }
 }
 
 #[napi(object, object_from_js = false)]
@@ -426,6 +487,9 @@ impl TryFrom<ReverseOptions> for CoreReverseOptions {
         if let Some(number) = value.max_pages {
             options.max_pages = number_to_usize("maxPages", number)?;
         }
+        if let Some(editable) = value.editable {
+            options.editable = editable;
+        }
         Ok(options)
     }
 }
@@ -574,6 +638,7 @@ impl From<CoreReverseReport> for ReverseReport {
             page_count: report.page_count as f64,
             input_bytes: report.input_bytes as f64,
             warnings: report.warnings,
+            editable: report.editable.map(Into::into),
         }
     }
 }

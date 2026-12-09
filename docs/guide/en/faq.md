@@ -30,7 +30,7 @@ Show it with `<img src="page-0001.svg">`, or as a CSS background. In those forms
 
 ## Can I edit the SVG and turn it back into the original format? {#edit-back}
 
-Partly. `docsvg reverse` packages SVG pages into PowerPoint, Word, Excel, PDF and other formats, but an Office page goes back as a picture, not as editable text and cells. draw.io diagrams made with `--embed-drawio-source` come back as editable shapes, and CAD, machining and 3D formats receive the SVG's geometry. See [Writing back with reverse](concepts.md#reverse).
+Partly. `docsvg reverse` packages SVG pages into PowerPoint, Word, Excel, PDF and other formats. By default an Office page goes back as a picture, not as editable text and cells; with `--editable` it is rebuilt from the drawing as shapes, text boxes, paragraphs and cells, which is close to the page but not the original file: styles, layouts and formulas are not recovered. draw.io diagrams made with `--embed-drawio-source` come back as editable shapes, and CAD, machining and 3D formats receive the SVG's geometry. See [Writing back with reverse](concepts.md#reverse).
 
 ## How faithful is a conversion? {#fidelity}
 

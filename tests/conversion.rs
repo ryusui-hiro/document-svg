@@ -25051,3 +25051,263 @@ fn skips_an_undecodable_jbig2_image_without_failing_the_document() {
         report.warnings
     );
 }
+
+/// DrawingML puts a cell's spans and merges on `a:tc` and its insets and
+/// anchor on `a:tcPr`, as attributes in EMU; a cell's own border is in
+/// `a:lnL`. The reader read only element forms, drew every border dark at
+/// 0.75 pt, and laid text out as if no font were smaller than 10 pt.
+#[test]
+fn reads_pptx_table_spans_insets_and_borders_from_their_drawingml_attributes() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("attributes.pptx");
+    let output = temporary.path().join("out");
+    let cell = |attributes: &str, text: &str, border: &str| {
+        format!(
+            r#"<a:tc{attributes}><a:txBody><a:bodyPr/><a:p><a:r><a:rPr sz="700"/><a:t>{text}</a:t></a:r></a:p></a:txBody><a:tcPr marL="25400" marR="25400" marT="12700" marB="0" anchor="t">{border}<a:noFill/></a:tcPr></a:tc>"#
+        )
+    };
+    let grey = r#"<a:lnL w="6350"><a:solidFill><a:srgbClr val="808080"/></a:solidFill></a:lnL>"#;
+    let none = r#"<a:lnL><a:noFill/></a:lnL>"#;
+    let slide = format!(
+        r#"<p:sld xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree><p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="1" name="Spec"/></p:nvGraphicFramePr><p:xfrm><a:off x="0" y="0"/><a:ext cx="2540000" cy="254000"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr/><a:tblGrid><a:gridCol w="1270000"/><a:gridCol w="1270000"/></a:tblGrid><a:tr h="127000">{}{}</a:tr><a:tr h="127000">{}{}</a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame></p:spTree></p:cSld></p:sld>"#,
+        cell(r#" gridSpan="2""#, "Spanning", grey),
+        cell(r#" hMerge="1""#, "", grey),
+        cell("", "Left", none),
+        cell("", "Right", grey),
+    );
+    make_zip(
+        &input,
+        &[
+            (
+                "ppt/presentation.xml",
+                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="2540000" cy="254000"/></p:presentation>"#,
+            ),
+            (
+                "ppt/_rels/presentation.xml.rels",
+                r#"<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/></Relationships>"#,
+            ),
+            ("ppt/slides/slide1.xml", &slide),
+        ],
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert_eq!(svg.matches("data-content-kind=\"table-cell\"").count(), 3);
+    // The spanning cell is the width of both columns; rows stay 10 pt high.
+    assert!(svg.contains("d=\"M0 0h200v10H0Z\""), "{svg}");
+    assert!(svg.contains("d=\"M0 10h100v10H0Z\""), "{svg}");
+    // Text starts at the cell's own insets: 2 pt in, 1 pt + 7 pt down.
+    assert!(svg.contains(r#"x="2" y="8""#), "{svg}");
+    assert!(svg.contains(r#"x="2" y="18""#), "{svg}");
+    // Borders are the cells' own: grey and thin, or none.
+    assert_eq!(svg.matches(r##"stroke="#808080""##).count(), 2, "{svg}");
+    assert!(svg.contains(r#"stroke-width="0.5""#));
+    assert!(!svg.contains("#1F2937"));
+}
+
+/// The `x`, `y` and opening tag of the `<text>` whose span reads `content`.
+fn text_origin(svg: &str, content: &str) -> (f64, f64, String) {
+    let needle = format!(">{content}</tspan>");
+    let end = svg
+        .find(&needle)
+        .unwrap_or_else(|| panic!("{content} missing: {svg}"));
+    let start = svg[..end].rfind("<text ").unwrap();
+    let tag = &svg[start..svg[start..].find('>').unwrap() + start];
+    // The writer leaves out a coordinate of 0, SVG's default.
+    let number = |name: &str| {
+        let key = format!(" {name}=\"");
+        let Some(at) = tag.find(&key).map(|at| at + key.len()) else {
+            return 0.0;
+        };
+        tag[at..at + tag[at..].find('"').unwrap()]
+            .parse::<f64>()
+            .unwrap()
+    };
+    (number("x"), number("y"), tag.to_owned())
+}
+
+#[test]
+fn lays_out_docx_exact_line_spacing_and_tab_stops() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("spacing.docx");
+    let output = temporary.path().join("out");
+    make_zip(
+        &input,
+        &[(
+            "word/document.xml",
+            r#"<w:document xmlns:w="w"><w:body><w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="480" w:lineRule="exact"/></w:pPr><w:r><w:rPr><w:sz w:val="20"/></w:rPr><w:t>Exact</w:t></w:r></w:p><w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="2880"/><w:tab w:val="right" w:pos="7200"/></w:tabs><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="exact"/></w:pPr><w:r><w:rPr><w:sz w:val="20"/></w:rPr><w:tab/></w:r><w:r><w:rPr><w:sz w:val="20"/></w:rPr><w:t>Label</w:t></w:r><w:r><w:rPr><w:sz w:val="20"/></w:rPr><w:tab/></w:r><w:r><w:rPr><w:sz w:val="20"/></w:rPr><w:t>99</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>"#,
+        )],
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    // An exact 24 pt line set in 10 pt: the baseline sits the descent above
+    // the line's foot, at any font size, with no 11 pt floor.
+    let (x, y, _) = text_origin(&svg, "Exact");
+    assert!((x - 72.0).abs() < 0.01, "{svg}");
+    assert!((y - (72.0 + 24.0 - 10.0 * 0.212)).abs() < 0.05, "{y}");
+    // A leading tab moves the text to the first stop; the next tab to the
+    // right-aligned stop, which ends the text there. The stop definitions
+    // themselves add no tab characters.
+    let (x, label_y, _) = text_origin(&svg, "Label");
+    assert!((x - (72.0 + 144.0)).abs() < 0.01, "{x}");
+    let (x, value_y, tag) = text_origin(&svg, "99");
+    assert!((x - (72.0 + 360.0)).abs() < 0.01, "{x}");
+    assert!(tag.contains("text-anchor=\"end\""), "{tag}");
+    assert!((label_y - value_y).abs() < 0.01);
+    assert!(
+        (label_y - (96.0 + 12.0 - 10.0 * 0.212)).abs() < 0.05,
+        "{label_y}"
+    );
+}
+
+#[test]
+fn lays_out_pptx_text_with_line_spacing_and_vertical_anchors() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("spacing.pptx");
+    let output = temporary.path().join("out");
+    let body = |anchor: &str| {
+        format!(
+            r#"<a:bodyPr wrap="square" anchor="{anchor}" lIns="0" tIns="0" rIns="0" bIns="0"/>"#
+        )
+    };
+    let slide = format!(
+        r#"<p:sld xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree><p:sp><p:nvSpPr><p:cNvPr id="1" name="Top"/></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="2540000" cy="1270000"/></a:xfrm><a:prstGeom prst="rect"/></p:spPr><p:txBody>{top}<a:p><a:r><a:rPr sz="2000"/><a:t>First</a:t></a:r></a:p><a:p><a:pPr><a:lnSpc><a:spcPct val="150000"/></a:lnSpc><a:spcBef><a:spcPts val="1200"/></a:spcBef></a:pPr><a:r><a:rPr sz="1000"/><a:t>Second</a:t></a:r></a:p></p:txBody></p:sp><p:sp><p:nvSpPr><p:cNvPr id="2" name="Middle"/></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="1270000"/><a:ext cx="2540000" cy="1270000"/></a:xfrm><a:prstGeom prst="rect"/></p:spPr><p:txBody>{middle}<a:p><a:r><a:rPr sz="1000"/><a:t>Centred</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>"#,
+        top = body("t"),
+        middle = body("ctr"),
+    );
+    make_zip(
+        &input,
+        &[
+            (
+                "ppt/presentation.xml",
+                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+            ),
+            (
+                "ppt/_rels/presentation.xml.rels",
+                r#"<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/></Relationships>"#,
+            ),
+            ("ppt/slides/slide1.xml", slide.as_str()),
+        ],
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    // A single-spaced line is 1.2 em tall with its baseline 1 em down.
+    let (_, first, _) = text_origin(&svg, "First");
+    assert!((first - 20.0).abs() < 0.05, "{first}");
+    // 24 pt for the first line, 12 pt before the second, and a 150 % line of
+    // 10 pt text whose extra room goes above the text: 36 + 18 - 2.
+    let (_, second, _) = text_origin(&svg, "Second");
+    assert!((second - 52.0).abs() < 0.05, "{second}");
+    // A 12 pt line centred in a 100 pt box that starts at 100 pt.
+    let (_, centred, _) = text_origin(&svg, "Centred");
+    assert!((centred - (100.0 + 44.0 + 10.0)).abs() < 0.05, "{centred}");
+}
+
+#[test]
+fn reads_xlsx_custom_paper_styled_empty_cells_and_drawing_text() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("page.xlsx");
+    let output = temporary.path().join("out");
+    // Two 7-pixel columns (5.25 pt) and two 15 pt rows on custom paper the
+    // size of the grid, no margins, fit to one page.
+    make_zip(
+        &input,
+        &[
+            (
+                "xl/workbook.xml",
+                r#"<workbook xmlns:r="r"><sheets><sheet name="Page" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm.Print_Area" localSheetId="0">'Page'!$A$1:$B$2</definedName></definedNames></workbook>"#,
+            ),
+            (
+                "xl/_rels/workbook.xml.rels",
+                r#"<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#,
+            ),
+            (
+                "xl/styles.xml",
+                r#"<styleSheet><fonts count="1"><font><sz val="10"/><name val="Arial"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF123456"/></patternFill></fill></fills><borders count="1"><border/></borders><cellXfs count="3"><xf/><xf fillId="2"/><xf><alignment horizontal="left"/></xf></cellXfs></styleSheet>"#,
+            ),
+            (
+                "xl/worksheets/sheet1.xml",
+                r#"<worksheet xmlns:r="r"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><cols><col min="1" max="2" width="1" customWidth="1"/></cols><sheetData><row r="1"><c r="A1" s="1"/></row><row r="2"><c r="B2" s="2"><v>42</v></c></row></sheetData><pageMargins left="0" right="0" top="0" bottom="0" header="0" footer="0"/><pageSetup paperSize="1" paperWidth="10.5pt" paperHeight="30pt" fitToWidth="1" fitToHeight="1"/><drawing r:id="rId1"/></worksheet>"#,
+            ),
+            (
+                "xl/worksheets/_rels/sheet1.xml.rels",
+                r#"<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/></Relationships>"#,
+            ),
+            (
+                "xl/drawings/drawing1.xml",
+                r#"<xdr:wsDr xmlns:xdr="x" xmlns:a="a"><xdr:twoCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id="2" name="Label"/></xdr:nvSpPr><xdr:spPr><a:xfrm flipH="1"><a:off x="0" y="0"/><a:ext cx="66675" cy="190500"/></a:xfrm><a:custGeom><a:pathLst><a:path w="100" h="100" fill="none"><a:moveTo><a:pt x="0" y="0"/></a:moveTo><a:lnTo><a:pt x="100" y="50"/></a:lnTo></a:path></a:pathLst></a:custGeom><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill><a:ln w="12700"><a:solidFill><a:srgbClr val="00FF00"><a:alpha val="50000"/></a:srgbClr></a:solidFill></a:ln><a:effectLst><a:outerShdw><a:srgbClr val="0000FF"/></a:outerShdw></a:effectLst></xdr:spPr><xdr:txBody><a:bodyPr/><a:p><a:pPr algn="ctr"/><a:r><a:rPr sz="800" b="1"/><a:t>A &amp; B</a:t></a:r></a:p></xdr:txBody></xdr:sp><xdr:clientData/></xdr:twoCellAnchor></xdr:wsDr>"#,
+            ),
+        ],
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    // The page is the custom paper, 10.5 by 30 points, at full scale.
+    assert!(svg.contains(r#"viewBox="0 0 10.5 30""#), "{svg}");
+    assert!(!svg.contains("sheet-region"), "{svg}");
+    // A self-closing cell keeps its fill.
+    assert!(
+        svg.contains(r##"id="cell-fill-1-1""##) && svg.contains("#123456"),
+        "{svg}"
+    );
+    // A number aligned left on purpose stays on the left.
+    let (x, _, tag) = text_origin(&svg, "42");
+    assert!((x - (5.25 + 3.0)).abs() < 0.01, "{x}");
+    // Start is SVG's default anchor, which the writer leaves out.
+    assert!(!tag.contains("text-anchor"), "{tag}");
+    // Drawing text keeps its spaces, alignment and weight; the outline is
+    // the flipped custom path, unfilled, with the stroke's alpha and not
+    // the shadow's colour.
+    let (x, _, tag) = text_origin(&svg, "A &amp; B");
+    assert!((x - 5.25 / 2.0).abs() < 0.01, "{x}");
+    assert!(tag.contains(r#"text-anchor="middle""#), "{tag}");
+    let label = &svg[..svg.find(">A &amp; B</tspan>").unwrap()];
+    assert!(label[label.rfind("<tspan").unwrap()..].contains(r#"font-weight="700""#));
+    let shape = &svg[svg.find(r#"id="drawing-shape-1-1""#).unwrap()..];
+    let shape = &shape[..shape.find("/>").unwrap()];
+    assert!(shape.contains(r#"d="M5.25 0 0 7.5""#), "{shape}");
+    assert!(shape.contains(r#"fill="none""#), "{shape}");
+    assert!(shape.contains(r#"stroke-opacity="0.5""#), "{shape}");
+    assert!(!svg.contains("#0000FF"), "{svg}");
+}
+
+#[test]
+fn places_docx_framed_paragraphs_at_their_frame() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("frames.docx");
+    let output = temporary.path().join("out");
+    let paragraph = |frame: &str, text: &str| {
+        format!(
+            r#"<w:p><w:pPr>{frame}<w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="exact"/></w:pPr><w:r><w:rPr><w:sz w:val="20"/></w:rPr><w:t>{text}</w:t></w:r></w:p>"#
+        )
+    };
+    let document = format!(
+        r#"<w:document xmlns:w="w"><w:body>{}{}{}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>"#,
+        paragraph("", "Flow"),
+        paragraph(
+            r#"<w:framePr w:w="2000" w:x="4000" w:y="1000" w:hAnchor="page" w:vAnchor="page" w:wrap="through"/>"#,
+            "Framed"
+        ),
+        paragraph("", "Next"),
+    );
+    make_zip(&input, &[("word/document.xml", document.as_str())]);
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    // The frame's top is 50 pt down the page, 200 pt in.
+    let (x, y, _) = text_origin(&svg, "Framed");
+    assert!((x - 200.0).abs() < 0.01, "{x}");
+    assert!((y - (50.0 + 12.0 - 10.0 * 0.212)).abs() < 0.05, "{y}");
+    // The flow carries on below the first paragraph as if the frame were
+    // not there.
+    let (_, flow, _) = text_origin(&svg, "Flow");
+    let (_, next, _) = text_origin(&svg, "Next");
+    assert!((next - flow - 12.0).abs() < 0.01, "{flow} {next}");
+}

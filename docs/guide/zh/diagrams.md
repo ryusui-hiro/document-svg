@@ -67,7 +67,7 @@ docsvg samples/source/sample.drawio --output out/flow --embed-drawio-source
 docsvg reverse out/flow --output flow-again.drawio
 ```
 
-`reverse` 会报告它做了什么，例如 `3 page(s) were restored from the diagram source the SVG carries; they are editable shapes again`。没有嵌入源数据的 SVG 则会变成图表中的一张图片，报告也会说明这一点。
+`reverse` 会报告它做了什么，例如 `3 page(s) were restored from the diagram source the SVG carries; they are editable shapes again`。没有嵌入源数据的 SVG 则会变成图表中的一张图片，报告也会说明这一点。加上 `--editable` 后，这样的页面会根据所画内容重建为 draw.io 形状、标签和连接线；原来的形状类型和样式无从得知，因此之后需要整理（[详情](cli.md#reverse-editable)）。
 
 当图表以 SVG 形式保存在 Git 仓库或 wiki 中时，这很有用：每个人都能看到图像，需要修改的人则在 draw.io 中打开同一个文件。
 

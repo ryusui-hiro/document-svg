@@ -98,7 +98,19 @@ let report = svg_to_document("out/report", "report-review.pptx", &ReverseOptions
 println!("{} pages as {}", report.page_count, report.output_format);
 ```
 
-`docsvg reverse` と同じく、出力ファイルの拡張子でフォーマットが決まります。
+`docsvg reverse` と同じく、出力ファイルの拡張子でフォーマットが決まります。`editable` を設定すると、PPTX、DOCX、XLSX、draw.io の出力を編集できるオブジェクトとして組み立て直します（[対象の範囲](cli.md#reverse-editable)）。
+
+```rust
+use document_svg::{svg_to_document, ReverseOptions};
+
+let options = ReverseOptions { editable: true, ..ReverseOptions::default() };
+let report = svg_to_document("out/report", "report-editable.docx", &options)?;
+if let Some(summary) = &report.editable {
+    println!("{} paragraphs, {} kept as pictures", summary.paragraphs, summary.element_pictures);
+}
+```
+
+`ConvertOptions` と同じく、`ReverseOptions` も `..ReverseOptions::default()` で作ると、のちのバージョンで増えるフィールドが既定値のままになります。
 
 ## SVG を整理する {#transform}
 

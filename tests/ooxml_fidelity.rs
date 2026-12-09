@@ -449,8 +449,9 @@ fn docx_aligns_table_cell_paragraphs_with_jc() {
     let texts = texts(&svg);
     let amount = text(&texts, "$18,500");
     assert_eq!(amount.anchor, "end");
-    // The two equal grid columns share the 468 pt text width.
-    assert!(close(amount.x, 72.0 + 234.0 - 3.0), "{}", amount.x);
+    // The two equal grid columns share the 468 pt text width; Word insets
+    // cell text by its default 0.075 in (5.4 pt) cell margin.
+    assert!(close(amount.x, 72.0 + 234.0 - 5.4), "{}", amount.x);
     let quantity = text(&texts, "Qty");
     assert_eq!(quantity.anchor, "middle");
     assert!(close(quantity.x, 72.0 + 234.0 + 117.0), "{}", quantity.x);

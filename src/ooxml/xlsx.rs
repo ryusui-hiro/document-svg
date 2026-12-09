@@ -1385,6 +1385,9 @@ struct CellStyle {
     border_id: usize,
     number_format_id: u32,
     horizontal: TextAnchor,
+    /// Whether the style names its horizontal alignment; under the general
+    /// alignment numbers sit on the right.
+    horizontal_set: bool,
     wrap_text: bool,
     vertical: VerticalAlignment,
     /// `<alignment textRotation>`: 1 to 90 turn the text counter-clockwise,
@@ -1415,6 +1418,7 @@ impl Default for CellStyle {
             border_id: 0,
             number_format_id: 0,
             horizontal: TextAnchor::Start,
+            horizontal_set: false,
             wrap_text: false,
             vertical: VerticalAlignment::Bottom,
             rotation: 0,
@@ -2251,7 +2255,11 @@ fn style_event(
         }
         "alignment" if in_cell_xfs => {
             if let Some(style) = cell_style.as_mut() {
-                style.horizontal = match attribute(start, b"horizontal").as_deref() {
+                let horizontal = attribute(start, b"horizontal");
+                style.horizontal_set = horizontal
+                    .as_deref()
+                    .is_some_and(|value| value != "general");
+                style.horizontal = match horizontal.as_deref() {
                     Some("center" | "centerContinuous") => TextAnchor::Middle,
                     Some("right") => TextAnchor::End,
                     _ => TextAnchor::Start,
@@ -4207,6 +4215,14 @@ fn parse_print_setup(xml: &[u8], max_events: usize) -> Result<PrintSetup> {
                     setup.enabled = true;
                     let paper_size = parse_i64(attribute(&start, b"paperSize"), 1).max(1) as u32;
                     (setup.paper_width, setup.paper_height) = excel_paper_size(paper_size);
+                    // A custom paper size, which Excel writes as a measure
+                    // with its unit, wins over the paper code.
+                    if let (Some(width), Some(height)) = (
+                        attribute(&start, b"paperWidth").and_then(|value| measure_points(&value)),
+                        attribute(&start, b"paperHeight").and_then(|value| measure_points(&value)),
+                    ) {
+                        (setup.paper_width, setup.paper_height) = (width, height);
+                    }
                     landscape = attribute(&start, b"orientation").as_deref() == Some("landscape");
                     setup.fit_to_width = attribute(&start, b"fitToWidth")
                         .map(|value| parse_i64(Some(value), 1).max(0) as usize);
@@ -4256,6 +4272,23 @@ fn parse_print_setup(xml: &[u8], max_events: usize) -> Result<PrintSetup> {
         std::mem::swap(&mut setup.paper_width, &mut setup.paper_height);
     }
     Ok(setup)
+}
+
+/// A positive universal measure, such as `210mm` or `8.5in`, in points.
+fn measure_points(value: &str) -> Option<f64> {
+    let value = value.trim();
+    let split = value.find(|character: char| character.is_ascii_alphabetic())?;
+    let number = value[..split].trim().parse::<f64>().ok()?;
+    let points = number
+        * match &value[split..] {
+            "mm" => 72.0 / 25.4,
+            "cm" => 72.0 / 2.54,
+            "in" => 72.0,
+            "pt" => 1.0,
+            "pc" | "pi" => 12.0,
+            _ => return None,
+        };
+    (points.is_finite() && points > 0.0).then_some(points)
 }
 
 fn excel_paper_size(paper_size: u32) -> (f64, f64) {
@@ -5482,11 +5515,14 @@ impl Sheet {
                 // Shrinking to fit scales a rich run's own size the same way.
                 let font_scale = font.size / cell_font_size;
                 let numeric = cell.raw_value.parse::<f64>().is_ok();
-                let anchor = if style.horizontal == TextAnchor::Start && numeric {
-                    TextAnchor::End
-                } else {
-                    style.horizontal
-                };
+                // Under the general alignment numbers sit on the right; an
+                // explicit left alignment keeps them left.
+                let anchor =
+                    if style.horizontal == TextAnchor::Start && !style.horizontal_set && numeric {
+                        TextAnchor::End
+                    } else {
+                        style.horizontal
+                    };
                 let text_x = match anchor {
                     TextAnchor::Start => x + 3.0 + indent + icon_width,
                     TextAnchor::Middle => x + cell_width / 2.0,
@@ -5800,31 +5836,41 @@ impl Sheet {
                 fmt(width)
             ));
         }
+        // A sheet that hides its grid keeps the grid's path unstroked, as
+        // `hidden-grid` rather than `grid`: it draws nothing but still
+        // records the columns and rows, which `reverse` reads back.
         let grid_stroke = Stroke {
-            paint: Paint::solid(grid_color),
+            paint: if self.show_grid_lines {
+                Paint::solid(grid_color)
+            } else {
+                Paint::None
+            },
             width: 0.5,
             miter_limit: 10.0,
             ..Stroke::default()
         };
-        if self.show_grid_lines {
-            page.nodes.insert(
-                0,
-                Node::Path {
-                    id: format!("sheet-grid-{page_number}"),
-                    d: format!("{vertical}{horizontal}"),
-                    fill_rule: "nonzero".into(),
-                    fill: Paint::None,
-                    stroke: grid_stroke,
-                    transform: IDENTITY,
-                    clip_id: None,
-                    meta: SourceMeta {
-                        kind: "grid".into(),
-                        source_id: self.name.clone(),
-                        ..SourceMeta::default()
-                    },
+        page.nodes.insert(
+            0,
+            Node::Path {
+                id: format!("sheet-grid-{page_number}"),
+                d: format!("{vertical}{horizontal}"),
+                fill_rule: "nonzero".into(),
+                fill: Paint::None,
+                stroke: grid_stroke,
+                transform: IDENTITY,
+                clip_id: None,
+                meta: SourceMeta {
+                    kind: if self.show_grid_lines {
+                        "grid"
+                    } else {
+                        "hidden-grid"
+                    }
+                    .into(),
+                    source_id: self.name.clone(),
+                    ..SourceMeta::default()
                 },
-            );
-        }
+            },
+        );
         if let Some(background) = &self.background {
             if let Some((pixel_width, pixel_height)) = background.pixels {
                 // A background tiles from A1 at the picture's 96-dpi size.

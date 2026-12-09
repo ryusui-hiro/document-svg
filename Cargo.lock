@@ -670,6 +670,7 @@ dependencies = [
  "serde_json",
  "skrifa",
  "stet-fonts",
+ "svgtypes",
  "tempfile",
  "tiff",
  "toml",

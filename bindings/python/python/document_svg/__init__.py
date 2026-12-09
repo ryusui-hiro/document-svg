@@ -34,7 +34,27 @@ class ConversionReport(TypedDict):
     warnings: list[str]
 
 
-class ReverseReport(TypedDict):
+class EditableSummary(TypedDict):
+    """What ``reverse(..., editable=True)`` rebuilt, and what stayed a picture."""
+
+    pages_rebuilt: int
+    pages_kept_as_pictures: int
+    shapes: int
+    connectors: int
+    text_boxes: int
+    paragraphs: int
+    cells: int
+    tables: int
+    images: int
+    groups: int
+    element_pictures: int
+    background_pictures: int
+    pages_with_pictures: list[int]
+    picture_reasons: dict[str, int]
+    approximations: dict[str, int]
+
+
+class _ReverseReportFields(TypedDict):
     converter: str
     version: str
     source: str
@@ -43,6 +63,10 @@ class ReverseReport(TypedDict):
     page_count: int
     input_bytes: int
     warnings: list[str]
+
+
+class ReverseReport(_ReverseReportFields, total=False):
+    editable: EditableSummary
 
 
 class PreviewPage(TypedDict):
@@ -122,10 +146,14 @@ def reverse(
     *,
     max_input_bytes: int | None = None,
     max_pages: int | None = None,
+    editable: bool | None = None,
 ) -> ReverseReport:
     """Package one SVG or a directory of SVG pages as Office, draw.io, CAD/CAM/3D, code, or image formats.
 
-    SVG pages remain vector drawings. Original application semantic structures are not reconstructed.
+    By default SVG pages remain vector drawings, one picture per page. With ``editable=True``,
+    PPTX, DOCX, XLSX and draw.io output is rebuilt as shapes, text, paragraphs and cells where
+    the drawing allows; anything else stays a picture, and the report's ``editable`` entry and
+    warnings say which. Original application semantic structures are not reconstructed either way.
     """
 
     report = _reverse_json(
@@ -133,6 +161,7 @@ def reverse(
         output_path,
         max_input_bytes=max_input_bytes,
         max_pages=max_pages,
+        editable=editable,
     )
     return json.loads(report)
 
@@ -219,6 +248,7 @@ def transform(
 __all__ = [
     "__version__",
     "ConversionReport",
+    "EditableSummary",
     "PageReport",
     "PreviewPage",
     "PreviewReport",

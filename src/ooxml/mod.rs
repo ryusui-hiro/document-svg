@@ -1,5 +1,6 @@
 pub(crate) mod chart;
 pub(crate) mod docx;
+mod line_end;
 mod package;
 pub(crate) mod pptx;
 pub(crate) mod xls;

@@ -19,7 +19,7 @@ src/
 ├── cad/  geospatial/  metafile/               CAD, CAM, 3D, simulation, GIS, EMF and WMF
 ├── chart/  table/  math/  qr/                 shared renderers: charts, tables, formulas, codes
 ├── vectorize/  jpeg2000.rs  local_resource.rs raster tracing and shared helpers
-└── transform/  reverse.rs  code/              after conversion: tidy, go back, generate code
+└── transform/  reverse/  code/                after conversion: tidy, go back, generate code
 ```
 
 各読み込み処理は、そのファミリーのフォルダーにあり、`convert` 関数を 1 つ公開します。この関数は[フォーマットを追加する](contributing-format.md#entry)で順にたどっています。
@@ -67,7 +67,7 @@ src/
 | パス | 役割 |
 |---|---|
 | `src/transform/` | `transform_svg`。縮小、数値の丸め、色の変更、レスポンシブ化。`docsvg transform` は `src/svgz.rs` を通して SVGZ の読み書きもします |
-| `src/reverse.rs` | `svg_to_document`。SVG のページを Office、PDF、draw.io、画像にします。`src/cad/` を通して CAD と 3D のファイルにもします |
+| `src/reverse/` | `svg_to_document`。SVG のページを Office、PDF、draw.io、画像にします。`src/cad/` を通して CAD と 3D のファイルにもします。`scene.rs` は `--editable` のために SVG を図形、テキスト、画像に読み分け、`pptx.rs`、`docx.rs`、`xlsx.rs`、`drawio_shapes.rs` がそれを書き出します |
 | `src/code/` | SVG を React（JSX または TSX）、Vue、Svelte、HTML のコードや、データ URI にします |
 
 ## src/ の外 {#outside}
@@ -90,7 +90,7 @@ src/
 | 上限のデフォルト値 | `src/convert.rs` の `ConvertOptions`。読み込み処理ごとの上限は、その `MAX_*` 定数 |
 | コマンドラインのオプション | `src/main.rs`。そのあと `content.json` の開発者向けリファレンス |
 | Python や Node.js のオプション | `bindings/python/src/lib.rs` または `bindings/node/src/lib.rs` と、それぞれの型定義 |
-| `reverse` が書き出すもの | `src/reverse.rs`。CAD と 3D の出力は `src/cad/` |
+| `reverse` が書き出すもの | `src/reverse/mod.rs`。CAD と 3D の出力は `src/cad/` |
 
 ## 形式ごとの変更箇所 {#by-format}
 
@@ -147,13 +147,13 @@ cargo test --locked --test conversion drawio
 
 | 変えたいもの | 見る場所 |
 |---|---|
-| どの拡張子でどの形式を書き出すか | `src/reverse.rs` の `ReverseFormat` |
+| どの拡張子でどの形式を書き出すか | `src/reverse/mod.rs` の `ReverseFormat` |
 | SVG ページの読み込み | `src/svg/reader.rs` |
-| PowerPoint、Word、Excel、PDF | `src/reverse.rs` の `write_pptx`、`write_docx`、`write_xlsx`、`write_pdf` |
-| draw.io と、埋め込まれたソースからの編集できる図形 | `src/reverse.rs` の `write_drawio`。`src/svg/reader.rs` の `extract_embedded_source` |
+| PowerPoint、Word、Excel、PDF | `src/reverse/mod.rs` の `write_pptx`、`write_docx`、`write_xlsx`、`write_pdf` |
+| draw.io と、埋め込まれたソースからの編集できる図形 | `src/reverse/mod.rs` の `write_drawio`。`src/svg/reader.rs` の `extract_embedded_source` |
 | ページにソースを入れる処理（`--embed-drawio-source`） | `src/svg.rs` の `write_page` |
 | CAD と 3D のファイル | `src/cad/` の各形式の `writer` モジュール（例: `src/cad/dxf/`） |
-| テスト | `tests/reverse.rs`。`drawio`、`dxf`、`pptx` などの語で 1 つの出力先だけを実行できます |
+| テスト | `tests/reverse.rs`。`drawio`、`dxf`、`pptx` などの語で 1 つの出力先だけを実行できます。`--editable` は `tests/reverse_editable.rs` と `tests/reverse_roundtrip.rs` |
 
 ## つまずきやすい点 {#pitfalls}
 

@@ -19,7 +19,7 @@ src/
 ├── cad/  geospatial/  metafile/               CAD, CAM, 3D, simulation, GIS, EMF and WMF
 ├── chart/  table/  math/  qr/                 shared renderers: charts, tables, formulas, codes
 ├── vectorize/  jpeg2000.rs  local_resource.rs raster tracing and shared helpers
-└── transform/  reverse.rs  code/              after conversion: tidy, go back, generate code
+└── transform/  reverse/  code/                after conversion: tidy, go back, generate code
 ```
 
 每个读取器位于其所属格式族的文件夹中，并公开一个 `convert` 函数，[添加一种格式](contributing-format.md#entry)逐步讲解了它。
@@ -67,7 +67,7 @@ src/
 | 路径 | 用途 |
 |---|---|
 | `src/transform/` | `transform_svg`：压缩、舍入数字、重新着色、使其自适应；`docsvg transform` 还通过 `src/svgz.rs` 读写 SVGZ |
-| `src/reverse.rs` | `svg_to_document`：把 SVG 页面转为 Office、PDF、draw.io、图像，以及经由 `src/cad/` 转为 CAD 和 3D 文件 |
+| `src/reverse/` | `svg_to_document`：把 SVG 页面转为 Office、PDF、draw.io、图像，以及经由 `src/cad/` 转为 CAD 和 3D 文件；`scene.rs` 为 `--editable` 把 SVG 读成形状、文字和图片，`pptx.rs`、`docx.rs`、`xlsx.rs` 和 `drawio_shapes.rs` 负责写出 |
 | `src/code/` | 把 SVG 转为 React（JSX 或 TSX）、Vue、Svelte 和 HTML 代码，或一个 data URI |
 
 ## src/ 之外 {#outside}
@@ -90,7 +90,7 @@ src/
 | 某个上限的默认值 | `src/convert.rs` 中的 `ConvertOptions`；读取器自己的上限见其 `MAX_*` 常量 |
 | 命令行选项 | `src/main.rs`，然后是 `content.json` 中的开发者参考 |
 | Python 或 Node.js 中的选项 | `bindings/python/src/lib.rs` 或 `bindings/node/src/lib.rs`，以及它们的类型定义 |
-| `reverse` 写出什么 | `src/reverse.rs`，CAD 和 3D 目标还要看 `src/cad/` |
+| `reverse` 写出什么 | `src/reverse/mod.rs`，CAD 和 3D 目标还要看 `src/cad/` |
 
 ## 按格式查找修改位置 {#by-format}
 
@@ -147,13 +147,13 @@ cargo test --locked --test conversion drawio
 
 | 要修改 | 去这里找 |
 |---|---|
-| 哪个扩展名写出哪种格式 | `src/reverse.rs` 中的 `ReverseFormat` |
+| 哪个扩展名写出哪种格式 | `src/reverse/mod.rs` 中的 `ReverseFormat` |
 | 读取 SVG 页面 | `src/svg/reader.rs` |
-| PowerPoint、Word、Excel、PDF | `src/reverse.rs` 中的 `write_pptx`、`write_docx`、`write_xlsx`、`write_pdf` |
-| draw.io，以及由嵌入的源数据还原可编辑形状 | `src/reverse.rs` 中的 `write_drawio`；`src/svg/reader.rs` 中的 `extract_embedded_source` |
+| PowerPoint、Word、Excel、PDF | `src/reverse/mod.rs` 中的 `write_pptx`、`write_docx`、`write_xlsx`、`write_pdf` |
+| draw.io，以及由嵌入的源数据还原可编辑形状 | `src/reverse/mod.rs` 中的 `write_drawio`；`src/svg/reader.rs` 中的 `extract_embedded_source` |
 | 把源数据放进页面（`--embed-drawio-source`） | `src/svg.rs` 中的 `write_page` |
 | CAD 和 3D 文件 | `src/cad/` 中各格式的 `writer` 模块，例如 `src/cad/dxf/` |
-| 测试 | `tests/reverse.rs`；用 `drawio`、`dxf` 或 `pptx` 等词只运行一个目标 |
+| 测试 | `tests/reverse.rs`；用 `drawio`、`dxf` 或 `pptx` 等词只运行一个目标。`--editable` 由 `tests/reverse_editable.rs` 和 `tests/reverse_roundtrip.rs` 覆盖 |
 
 ## 注意事项 {#pitfalls}
 

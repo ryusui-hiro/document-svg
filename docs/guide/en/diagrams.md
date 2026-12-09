@@ -67,7 +67,7 @@ docsvg samples/source/sample.drawio --output out/flow --embed-drawio-source
 docsvg reverse out/flow --output flow-again.drawio
 ```
 
-`reverse` reports what it did, for example `3 page(s) were restored from the diagram source the SVG carries; they are editable shapes again`. An SVG without the embedded source becomes a picture inside the diagram instead, and the report says that too.
+`reverse` reports what it did, for example `3 page(s) were restored from the diagram source the SVG carries; they are editable shapes again`. An SVG without the embedded source becomes a picture inside the diagram instead, and the report says that too. Add `--editable` to rebuild such a page as draw.io shapes, labels and connectors read from the drawing; the original shape types and styles are not known, so expect to tidy it ([details](cli.md#reverse-editable)).
 
 This is useful when diagrams live in a Git repository or a wiki as SVG: everyone sees the image, and whoever needs to change it opens the same file in draw.io.
 

@@ -58,6 +58,7 @@ docsvg formats [QUERY] [--lang en|ja|zh] [--details]
 | `-o, --output FILE` | required | The file to create. Its extension picks the format: .pptx, .docx, .xlsx, .pdf, .drawio, .dxf, .gcode, .stl, .html, .webp and more. |
 | `--max-input-mib N` | 512 MiB | Largest total SVG input. |
 | `--max-pages N` | 10,000 | Most SVG pages read. |
+| `--editable` | off | Rebuild PPTX, DOCX, XLSX or draw.io output as shapes, text boxes, paragraphs, cells and connectors instead of one picture per page. Whatever cannot be rebuilt stays a picture, and the report lists it with the reason. Positions and fonts are approximate; the source application's styles, layouts and formulas are not recovered. |
 | `--json` | off | Write the complete reverse report as JSON to standard output. |
 
 ### Tidy up: docsvg transform
@@ -122,7 +123,7 @@ main().catch(console.error)
 |---|---|---|
 | `preview(file, options?)` | `Promise<PreviewReport>` | Every page as SVG text, in memory. Nothing is left on disk. |
 | `convert(file, folder, options?)` | `Promise<ConversionReport>` | Write pages and conversion.json to a folder. |
-| `reverse(svgOrFolder, file, options?)` | `Promise<ReverseReport>` | Package SVG pages as another file type. Options: maxInputBytes, maxPages. |
+| `reverse(svgOrFolder, file, options?)` | `Promise<ReverseReport>` | Package SVG pages as another file type. Options: maxInputBytes, maxPages, editable (rebuild PPTX, DOCX, XLSX or draw.io as editable objects; the report's editable entry says what was rebuilt). |
 | `transform(svg, options?)` | `string` | Tidy an SVG string; runs synchronously. |
 
 ### Options for preview() and convert()
@@ -191,7 +192,7 @@ small = transform(first_page_svg, minify=True)
 |---|---|---|
 | `preview(path, **options)` | `dict` | Every page as SVG text, in memory. Accepts max_svg_bytes and max_total_svg_bytes as well. |
 | `convert(path, folder, **options)` | `dict` | Write pages and conversion.json to a folder. |
-| `reverse(svg_or_folder, path, *, max_input_bytes=None, max_pages=None)` | `dict` | Package SVG pages as another file type. |
+| `reverse(svg_or_folder, path, *, max_input_bytes=None, max_pages=None, editable=None)` | `dict` | Package SVG pages as another file type. editable=True rebuilds PPTX, DOCX, XLSX or draw.io as editable objects; the report's "editable" entry says what was rebuilt. |
 | `transform(svg, **options)` | `str \| bytes` | Tidy an SVG. Returns str for str input and bytes for bytes input. |
 
 ### Options for preview() and convert() (keyword-only)
@@ -241,7 +242,7 @@ fn main() -> Result<(), document_svg::Error> {
 |---|---|---|
 | `convert_path(input, folder, &ConvertOptions)` | `Result<ConversionReport>` | Convert a file and write pages and conversion.json. |
 | `convert_bytes(name, &bytes, &ConvertOptions, ByteConvertLimits, on_page)` | `Result<ByteConversionReport>` | Convert from memory without temporary files; on_page receives each SvgPage as soon as it is ready. Also works on wasm32. |
-| `svg_to_document(input, output, &ReverseOptions)` | `Result<ReverseReport>` | Package SVG pages as another file type (the CLI's reverse). |
+| `svg_to_document(input, output, &ReverseOptions)` | `Result<ReverseReport>` | Package SVG pages as another file type (the CLI's reverse). Set ReverseOptions { editable: true, .. } to rebuild PPTX, DOCX, XLSX or draw.io as editable objects; ReverseReport::editable says what was rebuilt. |
 | `transform_svg(&bytes, &TransformOptions)` | `Result<Vec<u8>>` | Tidy an SVG (the CLI's transform). |
 | `svgz::compress(&svg) / svgz::decompress(&svgz, max_bytes)` | `Result<Vec<u8>>` | Compress an SVG to SVGZ and expand it again, byte for byte; the expansion is bounded. |
 | `vectorize::vectorize_tones_with_options(width, height, &gray, &ToneTraceOptions)` | `Result<ToneTrace>` | Trace grayscale pixels you already have into smooth outlines. Options choose the band boundaries yourself, trace one tile of a larger image so neighbouring tiles meet without a seam, write every path on one grid, and report how closely the outlines follow the image (ToneTrace::accuracy). |

@@ -92,7 +92,15 @@
 
 <span class="hl-k">let</span> report = <span class="hl-f">svg_to_document</span>(<span class="hl-s">&quot;out/report&quot;</span>, <span class="hl-s">&quot;report-review.pptx&quot;</span>, &amp;<span class="hl-t">ReverseOptions</span>::<span class="hl-f">default</span>())?;
 <span class="hl-f">println!</span>(<span class="hl-s">&quot;{} pages as {}&quot;</span>, report.page_count, report.output_format);</code></pre></div>
-<p>与 <code>docsvg reverse</code> 一样，输出扩展名决定格式。</p>
+<p>与 <code>docsvg reverse</code> 一样，输出扩展名决定格式。设置 <code>editable</code> 可把 PPTX、DOCX、XLSX 或 draw.io 输出重建为可编辑对象（<a href="guide-cli.html#reverse-editable">涵盖范围</a>）：</p>
+<div class="code-block"><span class="lang-tag">rust</span><pre><code class="language-rust"><span class="hl-k">use</span> document_svg::{svg_to_document, <span class="hl-t">ReverseOptions</span>};
+
+<span class="hl-k">let</span> options = <span class="hl-t">ReverseOptions</span> { editable: <span class="hl-n">true</span>, ..<span class="hl-t">ReverseOptions</span>::<span class="hl-f">default</span>() };
+<span class="hl-k">let</span> report = <span class="hl-f">svg_to_document</span>(<span class="hl-s">&quot;out/report&quot;</span>, <span class="hl-s">&quot;report-editable.docx&quot;</span>, &amp;options)?;
+<span class="hl-k">if</span> <span class="hl-k">let</span> <span class="hl-f">Some</span>(summary) = &amp;report.editable {
+    <span class="hl-f">println!</span>(<span class="hl-s">&quot;{} paragraphs, {} kept as pictures&quot;</span>, summary.paragraphs, summary.element_pictures);
+}</code></pre></div>
+<p>与 <code>ConvertOptions</code> 一样，用 <code>..ReverseOptions::default()</code> 构造 <code>ReverseOptions</code>，以后新增的字段就会保持默认值。</p>
 <h2 id="transform">整理 SVG</h2>
 <div class="code-block"><span class="lang-tag">rust</span><pre><code class="language-rust"><span class="hl-k">use</span> document_svg::{transform_svg, <span class="hl-t">TransformOptions</span>};
 

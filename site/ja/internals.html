@@ -117,6 +117,10 @@ page-0001.svg … + conversion.json</code></pre></div>
 <span class="hl-f">python3</span> scripts/make_samples.py
 <span class="hl-f">python3</span> scripts/build-site.py
 <span class="hl-f">python3</span> <span class="hl-o">-m</span> http.server 4173 <span class="hl-o">--directory</span> site</code></pre></div>
+<p>SVG の書き出し処理を変えたときは、<code>main</code> のビルドと出力を比べてください。すべてのサンプルと、生成する 4 つのファイル（200 ページの PDF、10,000 行のブック、1,500 図形の draw.io ページ、5 種類のアイコンを 300 回繰り返す draw.io ページ）について、サイズ、gzip 後のサイズ、時間、描画したピクセルの差が出ます。<code>--pixel-diff</code> は両方を resvg で、<code>--rsvg-convert</code> は librsvg でも描画します（Pillow が必要です）。見た目を変えないはずの変更なら、どちらでも差のあるピクセルは 0 のはずです。ある入力の描画ピクセルの 0.1 % を超えて差があると、スクリプトは 1 で終了します。</p>
+<div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">cargo</span> build <span class="hl-o">--release</span> <span class="hl-o">--example</span> svg_pixel_diff
+<span class="hl-f">python3</span> scripts/benchmark-svg-output.py <span class="hl-o">--before</span> ../main/target/release/docsvg <span class="hl-o">--after</span> target/release/docsvg \
+    <span class="hl-o">--pixel-diff</span> target/release/examples/svg_pixel_diff <span class="hl-o">--rsvg-convert</span> <span class="hl-s">&quot;$(command -v rsvg-convert)&quot;</span> <span class="hl-o">--markdown</span></code></pre></div>
 <h2 id="bindings">バインディング</h2>
 <p>バインディングには解析の処理が入っていません。オプションやレポートを変えるときは、たいてい 5 か所を直します。</p>
 <ol class="bullets"><li><code>src/convert.rs</code> の <code>ConvertOptions</code>。</li><li><code>bindings/python/src/lib.rs</code> と <code>bindings/node/src/lib.rs</code> のオプションの対応付け。</li><li><code>bindings/node/index.d.ts</code> の Node.js の型定義。</li><li><code>bindings/python/python/document_svg/__init__.py</code> の Python のラッパー。</li><li><a href="reference.html">開発者向けリファレンス</a>。<code>scripts/build-site.py</code> が <code>content.json</code> から生成します。</li></ol>

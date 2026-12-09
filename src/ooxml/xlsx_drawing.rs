@@ -19,8 +19,8 @@ use quick_xml::events::{BytesStart, Event};
 
 use crate::error::{Error, Result};
 use crate::ir::{
-    ClipPath, GradientStop, IDENTITY, ImageColorEffect, LinearGradient, Matrix, Node, Page, Paint,
-    RadialGradient, SourceMeta, Stroke, TextAnchor, TextRun,
+    ClipPath, GradientStop, IDENTITY, ImageColorEffect, LineCap, LinearGradient, Matrix, Node,
+    Page, Paint, RadialGradient, SourceMeta, Stroke, TextAnchor, TextRun,
 };
 use crate::ooxml::chart::{ChartData, parse_chart, render_chart};
 use crate::ooxml::pptx::transformed_drawingml_color;
@@ -32,6 +32,11 @@ use crate::ooxml::{
 const EMU_PER_POINT: f64 = 12_700.0;
 const MAX_METAFILE_BYTES: usize = 12 * 1024 * 1024;
 pub(super) const DEFAULT_SHAPE_FONT: &str = "Arial, 'Hiragino Sans', 'Yu Gothic', sans-serif";
+/// Points of one shape's `custGeom` outline. A drawing part is already
+/// bounded by its event limit; this keeps one shape's path string bounded too.
+const MAX_CUSTOM_GEOMETRY_POINTS: usize = 100_000;
+/// Dash and gap lengths of one `custDash`.
+const MAX_DASH_STOPS: usize = 64;
 
 /// A cell corner plus an offset in points, as `<xdr:from>` and `<xdr:to>` give it.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -292,12 +297,21 @@ pub(super) fn pixel_size(bytes: &[u8]) -> Option<(u32, u32)> {
     None
 }
 
+/// One drawing command of a `custGeom` path, its points as fractions of the
+/// shape's box.
+pub(super) type GeometryCommand = (char, Vec<(f64, f64)>);
+
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct ShapeContent {
     pub preset: String,
+    /// A `custGeom` outline, drawn in place of the preset when present.
+    pub custom: Vec<GeometryCommand>,
+    /// The `roundRect` corner adjustment, in 100000ths of the shorter side.
+    pub adjust: Option<f64>,
     pub fill: Paint,
     pub stroke: Stroke,
-    pub lines: Vec<(String, TextAnchor)>,
+    /// Each paragraph's runs, each in its own style, and its alignment.
+    pub lines: Vec<(Vec<TextRun>, TextAnchor)>,
     pub vertical: TextAnchor,
     pub font_family: String,
     pub font_size: f64,
@@ -395,6 +409,8 @@ enum ColorTarget {
     Fill,
     Stroke,
     Text,
+    /// The `a:rPr` of one text run.
+    RunText,
     StyleFill,
     StyleStroke,
     StyleText,
@@ -437,9 +453,19 @@ struct ObjectBuilder {
     style_fill: Option<Paint>,
     style_stroke: Option<Paint>,
     style_text: Option<Paint>,
-    lines: Vec<(String, TextAnchor)>,
-    paragraph: String,
+    lines: Vec<(Vec<ShapeRun>, TextAnchor)>,
+    paragraph: Vec<ShapeRun>,
     paragraph_alignment: TextAnchor,
+    /// A `custGeom` outline, and the size of the path being read.
+    custom: Vec<GeometryCommand>,
+    custom_points: usize,
+    path_size: (f64, f64),
+    /// A `custGeom` path drawn without its fill.
+    unfilled: bool,
+    /// `<a:gd fmla="val n">` of the preset geometry.
+    adjust: Option<f64>,
+    dash: Vec<f64>,
+    line_cap: LineCap,
     vertical: TextAnchor,
     insets: [f64; 4],
     font_family: Option<String>,
@@ -483,8 +509,15 @@ impl ObjectBuilder {
             style_stroke: None,
             style_text: None,
             lines: Vec::new(),
-            paragraph: String::new(),
+            paragraph: Vec::new(),
             paragraph_alignment: TextAnchor::Start,
+            custom: Vec::new(),
+            custom_points: 0,
+            path_size: (1.0, 1.0),
+            unfilled: false,
+            adjust: None,
+            dash: Vec::new(),
+            line_cap: LineCap::Butt,
             vertical: TextAnchor::Start,
             insets: [7.2, 3.6, 7.2, 3.6],
             font_family: None,
@@ -505,12 +538,40 @@ impl ObjectBuilder {
     }
 
     fn has_text(&self) -> bool {
-        self.lines.iter().any(|(line, _)| !line.trim().is_empty())
+        self.lines
+            .iter()
+            .any(|(line, _)| line.iter().any(|run| !run.text.trim().is_empty()))
+    }
+
+    /// The run text goes into: the paragraph's last run, begun if need be.
+    fn text_run(&mut self) -> &mut ShapeRun {
+        if self.paragraph.is_empty() {
+            self.paragraph.push(ShapeRun::default());
+        }
+        self.paragraph.last_mut().expect("a run")
+    }
+
+    fn end_paragraph(&mut self) {
+        let mut line = std::mem::take(&mut self.paragraph);
+        line.retain(|run| !run.text.is_empty());
+        self.lines.push((line, self.paragraph_alignment));
     }
 
     fn font_size(&self) -> f64 {
         self.font_size.unwrap_or(11.0)
     }
+}
+
+/// A text run as read: its text, and whatever its own `a:rPr` sets. What it
+/// leaves unset comes from the shape.
+#[derive(Clone, Debug, Default)]
+struct ShapeRun {
+    text: String,
+    font_size: Option<f64>,
+    bold: Option<bool>,
+    italic: Option<bool>,
+    font_family: Option<String>,
+    fill: Option<Paint>,
 }
 
 #[derive(Default)]
@@ -695,7 +756,7 @@ pub(super) fn parse_drawing(
                 if marker_field.is_some() {
                     marker_text.push_str(value.trim());
                 } else if in_text && let Some(object) = object.as_mut() {
-                    object.paragraph.push_str(&value);
+                    object.text_run().text.push_str(&value);
                 }
             }
             Event::GeneralRef(reference) if active => {
@@ -703,7 +764,7 @@ pub(super) fn parse_drawing(
                 if marker_field.is_some() {
                     marker_text.push_str(&value);
                 } else if in_text && let Some(object) = object.as_mut() {
-                    object.paragraph.push_str(&value);
+                    object.text_run().text.push_str(&value);
                 }
             }
             Event::End(end) => {
@@ -875,10 +936,69 @@ fn handle_start(
         "custGeom" if parent == "spPr" && object.preset.is_empty() => {
             object.preset = "rect".into();
         }
+        "gd" if stack.iter().any(|item| item == "prstGeom") => {
+            if let Some(value) = attribute(start, b"fmla")
+                .and_then(|formula| formula.strip_prefix("val ").map(str::to_owned))
+                .and_then(|value| value.trim().parse::<f64>().ok())
+                .filter(|value| value.is_finite())
+            {
+                object.adjust = Some(value);
+            }
+        }
+        "path" if parent == "pathLst" => {
+            object.path_size = (
+                parse_f64(attribute(start, b"w"), 1.0).max(1.0),
+                parse_f64(attribute(start, b"h"), 1.0).max(1.0),
+            );
+            if attribute(start, b"fill").as_deref() == Some("none") {
+                object.unfilled = true;
+            }
+        }
+        "moveTo" | "lnTo" | "cubicBezTo" | "quadBezTo" | "close"
+            if stack.iter().any(|item| item == "custGeom")
+                && object.custom_points < MAX_CUSTOM_GEOMETRY_POINTS =>
+        {
+            let command = match name {
+                "moveTo" => 'M',
+                "lnTo" => 'L',
+                "cubicBezTo" => 'C',
+                "quadBezTo" => 'Q',
+                _ => 'Z',
+            };
+            object.custom.push((command, Vec::new()));
+        }
+        "pt" if stack.iter().any(|item| item == "custGeom")
+            && object.custom_points < MAX_CUSTOM_GEOMETRY_POINTS =>
+        {
+            let (width, height) = object.path_size;
+            let coordinate = |key: &[u8], size: f64| {
+                let value = parse_f64(attribute(start, key), 0.0) / size;
+                if value.is_finite() { value } else { 0.0 }
+            };
+            let point = (coordinate(b"x", width), coordinate(b"y", height));
+            if let Some((_, points)) = object.custom.last_mut() {
+                points.push(point);
+                object.custom_points += 1;
+            }
+        }
         "ln" if parent == "spPr" => {
             if let Some(width) = attribute(start, b"w") {
                 object.stroke_width =
                     Some(parse_i64(Some(width), 9_525).max(0) as f64 / EMU_PER_POINT);
+            }
+            object.line_cap = match attribute(start, b"cap").as_deref() {
+                Some("rnd") => LineCap::Round,
+                Some("sq") => LineCap::Square,
+                _ => LineCap::Butt,
+            };
+        }
+        "custDash" if parent == "ln" => object.dash.clear(),
+        // Dash and gap lengths in 100000ths of the line width.
+        "ds" if parent == "custDash" && object.dash.len() < MAX_DASH_STOPS => {
+            let width = object.stroke_width.unwrap_or(0.75).max(0.1);
+            for key in [b"d".as_slice(), b"sp".as_slice()] {
+                let share = parse_f64(attribute(start, key), 100_000.0).clamp(0.0, 1e7);
+                object.dash.push(share / 100_000.0 * width);
             }
         }
         "headEnd" | "tailEnd" if parent == "ln" => {
@@ -993,20 +1113,39 @@ fn handle_start(
             object.paragraph.clear();
             object.paragraph_alignment = TextAnchor::Start;
         }
-        "rPr" | "defRPr" | "endParaRPr" => {
-            if name != "endParaRPr" || object.font_size.is_none() {
-                if object.font_size.is_none()
-                    && let Some(size) = attribute(start, b"sz")
-                {
-                    object.font_size = Some(size.parse::<f64>().unwrap_or(1_100.0) / 100.0);
+        "r" | "fld" if parent == "p" => object.paragraph.push(ShapeRun::default()),
+        "rPr" if matches!(parent, "r" | "fld") => {
+            let run = object.text_run();
+            if let Some(size) = attribute(start, b"sz")
+                .and_then(|value| value.parse::<f64>().ok())
+                .filter(|value| value.is_finite())
+            {
+                run.font_size = Some((size / 100.0).clamp(1.0, 4_000.0));
+            }
+            run.bold = attribute(start, b"b").map(|value| value == "1" || value == "true");
+            run.italic = attribute(start, b"i").map(|value| value == "1" || value == "true");
+            // The shape's own defaults are what its first run sets, as
+            // before runs were read one by one.
+            apply_default_run_properties(object, start, name);
+        }
+        "rPr" | "defRPr" | "endParaRPr" => apply_default_run_properties(object, start, name),
+        "latin" | "ea"
+            if parent == "rPr"
+                && matches!(
+                    stack.iter().rev().nth(1).map(String::as_str),
+                    Some("r" | "fld")
+                ) =>
+        {
+            if let Some(typeface) = attribute(start, b"typeface")
+                && !typeface.is_empty()
+                && !typeface.starts_with('+')
+            {
+                let run = object.text_run();
+                if run.font_family.is_none() {
+                    run.font_family = Some(typeface.clone());
                 }
-                if object.bold.is_none() && name == "rPr" {
-                    object.bold =
-                        attribute(start, b"b").map(|value| value == "1" || value == "true");
-                }
-                if object.italic.is_none() && name == "rPr" {
-                    object.italic =
-                        attribute(start, b"i").map(|value| value == "1" || value == "true");
+                if object.font_family.is_none() {
+                    object.font_family = Some(typeface);
                 }
             }
         }
@@ -1020,10 +1159,7 @@ fn handle_start(
             }
         }
         "t" if parent == "r" || parent == "fld" => *in_text = true,
-        "br" if parent == "p" => {
-            let line = std::mem::take(&mut object.paragraph);
-            object.lines.push((line, object.paragraph_alignment));
-        }
+        "br" if parent == "p" => object.end_paragraph(),
         "blip" => {
             object.picture_relationship = attribute(start, b"embed")
                 .or_else(|| attribute(start, b"link"))
@@ -1076,6 +1212,24 @@ fn handle_start(
     }
 }
 
+/// The shape-wide text defaults: the first size, weight and slant its run
+/// or paragraph properties name.
+fn apply_default_run_properties(object: &mut ObjectBuilder, start: &BytesStart<'_>, name: &str) {
+    if name != "endParaRPr" || object.font_size.is_none() {
+        if object.font_size.is_none()
+            && let Some(size) = attribute(start, b"sz")
+        {
+            object.font_size = Some(size.parse::<f64>().unwrap_or(1_100.0) / 100.0);
+        }
+        if object.bold.is_none() && name == "rPr" {
+            object.bold = attribute(start, b"b").map(|value| value == "1" || value == "true");
+        }
+        if object.italic.is_none() && name == "rPr" {
+            object.italic = attribute(start, b"i").map(|value| value == "1" || value == "true");
+        }
+    }
+}
+
 fn read_xfrm_attributes(start: &BytesStart<'_>, transform: &mut Transform) {
     transform.rotation = parse_f64(attribute(start, b"rot"), 0.0) / 60_000.0;
     transform.flip_horizontal = flag(start, b"flipH");
@@ -1125,7 +1279,19 @@ fn color_target(stack: &[String]) -> Option<ColorTarget> {
         return None;
     }
     if has("rPr") || has("defRPr") || has("endParaRPr") {
-        return (!has("ln")).then_some(ColorTarget::Text);
+        if has("ln") {
+            return None;
+        }
+        let in_run = stack
+            .iter()
+            .position(|item| item == "rPr")
+            .and_then(|index| index.checked_sub(1))
+            .is_some_and(|index| matches!(stack[index].as_str(), "r" | "fld"));
+        return Some(if in_run {
+            ColorTarget::RunText
+        } else {
+            ColorTarget::Text
+        });
     }
     if has("spPr") {
         if has("ln") {
@@ -1220,6 +1386,7 @@ fn commit_color(object: &mut ObjectBuilder, pending: PendingColor) {
         ColorTarget::Fill => object.fill = Some(paint),
         ColorTarget::Stroke => object.stroke_paint = Some(paint),
         ColorTarget::Text => object.text_fill = Some(paint),
+        ColorTarget::RunText => object.text_run().fill = Some(paint),
         ColorTarget::StyleFill => {
             if object.style_fill.is_none() {
                 object.style_fill = Some(paint);
@@ -1349,8 +1516,7 @@ fn handle_end(
         }
         "p" if stack.last().is_some_and(|item| item == "txBody") => {
             if let Some(object) = object.as_mut() {
-                let line = std::mem::take(&mut object.paragraph);
-                object.lines.push((line, object.paragraph_alignment));
+                object.end_paragraph();
             }
         }
         "sp" | "cxnSp" | "pic" | "graphicFrame" => {
@@ -1440,8 +1606,7 @@ fn finish_object(
         return Ok(());
     }
     if !finished.paragraph.is_empty() {
-        let line = std::mem::take(&mut finished.paragraph);
-        finished.lines.push((line, finished.paragraph_alignment));
+        finished.end_paragraph();
     }
     while finished
         .lines
@@ -1461,8 +1626,13 @@ fn finish_object(
                 .lines
                 .iter()
                 .map(|(line, _)| {
-                    line.chars()
-                        .map(|character| size * text_advance_factor(character))
+                    line.iter()
+                        .flat_map(|run| {
+                            let size = run.font_size.unwrap_or(size);
+                            run.text
+                                .chars()
+                                .map(move |character| size * text_advance_factor(character))
+                        })
                         .sum::<f64>()
                 })
                 .fold(0.0, f64::max)
@@ -1594,30 +1764,60 @@ fn finish_object(
                 .stroke_paint
                 .or(finished.style_stroke)
                 .unwrap_or(Paint::None);
+            let font_family = finished
+                .font_family
+                .unwrap_or_else(|| DEFAULT_SHAPE_FONT.into());
+            let font_size = finished.font_size.unwrap_or(11.0);
+            let text_fill = finished
+                .text_fill
+                .or(finished.style_text)
+                .unwrap_or_else(|| Paint::solid("#000000"));
+            // Each run keeps what its own properties set; the rest is the
+            // shape's.
+            let lines = finished
+                .lines
+                .into_iter()
+                .map(|(runs, alignment)| {
+                    let runs = runs
+                        .into_iter()
+                        .map(|run| TextRun {
+                            text: run.text,
+                            font_family: run.font_family.unwrap_or_else(|| font_family.clone()),
+                            font_size: run.font_size.unwrap_or(font_size),
+                            bold: run.bold.unwrap_or(false),
+                            italic: run.italic.unwrap_or(false),
+                            fill: run.fill.unwrap_or_else(|| text_fill.clone()),
+                            baseline_shift: 0.0,
+                            glyph_x_offsets: Vec::new(),
+                            target_advance: None,
+                        })
+                        .collect();
+                    (runs, alignment)
+                })
+                .collect();
             DrawingContent::Shape(Box::new(ShapeContent {
                 preset: if finished.preset.is_empty() {
                     "rect".into()
                 } else {
                     finished.preset
                 },
-                fill,
+                custom: finished.custom,
+                adjust: finished.adjust,
+                fill: if finished.unfilled { Paint::None } else { fill },
                 stroke: Stroke {
                     paint: stroke_paint,
                     width: finished.stroke_width.unwrap_or(0.75),
+                    line_cap: finished.line_cap,
+                    dash_array: finished.dash,
                     miter_limit: 10.0,
                     ..Stroke::default()
                 },
-                font_family: finished
-                    .font_family
-                    .unwrap_or_else(|| DEFAULT_SHAPE_FONT.into()),
-                font_size: finished.font_size.unwrap_or(11.0),
+                font_family,
+                font_size,
                 bold: finished.bold.unwrap_or(false),
                 italic: finished.italic.unwrap_or(false),
-                text_fill: finished
-                    .text_fill
-                    .or(finished.style_text)
-                    .unwrap_or_else(|| Paint::solid("#000000")),
-                lines: finished.lines,
+                text_fill,
+                lines,
                 vertical: finished.vertical,
                 insets: finished.insets,
                 arrows: finished.arrows,
@@ -2136,7 +2336,7 @@ pub(super) fn render_object(
         DrawingContent::Shape(shape) => {
             nodes.push(Node::Path {
                 id: id.into(),
-                d: shape_path(&shape.preset, x, y, width, height),
+                d: shape_outline(shape, x, y, width, height),
                 fill_rule: "nonzero".into(),
                 fill: place_paint(&shape.fill, x, y, width, height),
                 stroke: shape.stroke.clone(),
@@ -2200,8 +2400,8 @@ pub(super) fn render_object(
                 TextAnchor::Middle => inner_top + (inner_height - text_height) / 2.0,
                 TextAnchor::End => inner_top + inner_height - text_height,
             };
-            for (line_index, (line, alignment)) in shape.lines.iter().enumerate() {
-                if line.is_empty() {
+            for (line_index, (runs, alignment)) in shape.lines.iter().enumerate() {
+                if runs.is_empty() {
                     continue;
                 }
                 let text_x = match alignment {
@@ -2215,17 +2415,7 @@ pub(super) fn render_object(
                     id: format!("{}-text-{}", id, line_index + 1),
                     x: text_x,
                     y: top + line_index as f64 * line_height + shape.font_size,
-                    runs: vec![TextRun {
-                        text: line.clone(),
-                        font_family: shape.font_family.clone(),
-                        font_size: shape.font_size,
-                        bold: shape.bold,
-                        italic: shape.italic,
-                        fill: shape.text_fill.clone(),
-                        baseline_shift: 0.0,
-                        glyph_x_offsets: Vec::new(),
-                        target_advance: None,
-                    }],
+                    runs: runs.clone(),
                     anchor: *alignment,
                     transform: IDENTITY,
                     opacity: 1.0,
@@ -2258,6 +2448,57 @@ pub(super) fn render_object(
         }];
     }
     nodes
+}
+
+/// A shape's outline: its custom geometry, a rounded rectangle with its own
+/// corner adjustment, or its preset. Flips are the caller's transform.
+fn shape_outline(shape: &ShapeContent, x: f64, y: f64, width: f64, height: f64) -> String {
+    if !shape.custom.is_empty() {
+        let mut path = String::new();
+        for (command, points) in &shape.custom {
+            if *command != 'Z' && points.is_empty() {
+                continue;
+            }
+            if !path.is_empty() {
+                path.push(' ');
+            }
+            path.push(*command);
+            for (u, v) in points {
+                path.push_str(&format!(" {} {}", fmt(x + u * width), fmt(y + v * height)));
+            }
+        }
+        if !path.is_empty() {
+            return path;
+        }
+    }
+    if shape.preset == "roundRect"
+        && let Some(adjust) = shape.adjust
+    {
+        let radius = width.min(height) * adjust.clamp(0.0, 50_000.0) / 100_000.0;
+        return rounded_rectangle_path(x, y, width, height, radius);
+    }
+    shape_path(&shape.preset, x, y, width, height)
+}
+
+fn rounded_rectangle_path(x: f64, y: f64, width: f64, height: f64, radius: f64) -> String {
+    format!(
+        "M {} {} H {} A {r} {r} 0 0 1 {} {} V {} A {r} {r} 0 0 1 {} {} H {} A {r} {r} 0 0 1 {} {} V {} A {r} {r} 0 0 1 {} {} Z",
+        fmt(x + radius),
+        fmt(y),
+        fmt(x + width - radius),
+        fmt(x + width),
+        fmt(y + radius),
+        fmt(y + height - radius),
+        fmt(x + width - radius),
+        fmt(y + height),
+        fmt(x + radius),
+        fmt(x),
+        fmt(y + height - radius),
+        fmt(y + radius),
+        fmt(x + radius),
+        fmt(y),
+        r = fmt(radius),
+    )
 }
 
 pub(super) fn shape_path(preset: &str, x: f64, y: f64, width: f64, height: f64) -> String {

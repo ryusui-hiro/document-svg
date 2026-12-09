@@ -134,15 +134,19 @@ fn convert_json(
 
 #[pyfunction]
 #[pyo3(name = "_reverse_json")]
-#[pyo3(signature = (input_path, output_path, *, max_input_bytes=None, max_pages=None))]
+#[pyo3(signature = (input_path, output_path, *, max_input_bytes=None, max_pages=None, editable=None))]
 fn reverse_json(
     py: Python<'_>,
     input_path: PathBuf,
     output_path: PathBuf,
     max_input_bytes: Option<u64>,
     max_pages: Option<usize>,
+    editable: Option<bool>,
 ) -> PyResult<String> {
     let mut options = ReverseOptions::default();
+    if let Some(value) = editable {
+        options.editable = value;
+    }
     if let Some(value) = max_input_bytes {
         options.max_input_bytes = value;
     }

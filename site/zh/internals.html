@@ -117,6 +117,10 @@ page-0001.svg … + conversion.json</code></pre></div>
 <span class="hl-f">python3</span> scripts/make_samples.py
 <span class="hl-f">python3</span> scripts/build-site.py
 <span class="hl-f">python3</span> <span class="hl-o">-m</span> http.server 4173 <span class="hl-o">--directory</span> site</code></pre></div>
+<p>如果修改了 SVG 写出部分，请与 <code>main</code> 的构建比较输出：对每个样例和四个生成的文件（200 页的 PDF、10,000 行的工作簿、1,500 个图形的 draw.io 页面，以及把 5 个图标重复 300 次的 draw.io 页面）给出大小、gzip 后大小、耗时和渲染像素差异。<code>--pixel-diff</code> 用 resvg 渲染两侧，<code>--rsvg-convert</code> 再用 librsvg 渲染（需要 Pillow）。本应外观不变的修改，两者都不应出现差异像素；某个输入超过 0.1 % 的渲染像素不同时，脚本以 1 退出。</p>
+<div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">cargo</span> build <span class="hl-o">--release</span> <span class="hl-o">--example</span> svg_pixel_diff
+<span class="hl-f">python3</span> scripts/benchmark-svg-output.py <span class="hl-o">--before</span> ../main/target/release/docsvg <span class="hl-o">--after</span> target/release/docsvg \
+    <span class="hl-o">--pixel-diff</span> target/release/examples/svg_pixel_diff <span class="hl-o">--rsvg-convert</span> <span class="hl-s">&quot;$(command -v rsvg-convert)&quot;</span> <span class="hl-o">--markdown</span></code></pre></div>
 <h2 id="bindings">绑定</h2>
 <p>绑定中不包含任何解析逻辑。修改选项或报告通常要改动五处：</p>
 <ol class="bullets"><li><code>src/convert.rs</code> 中的 <code>ConvertOptions</code>。</li><li><code>bindings/python/src/lib.rs</code> 和 <code>bindings/node/src/lib.rs</code> 中的选项映射。</li><li><code>bindings/node/index.d.ts</code> 中的 Node.js 类型定义。</li><li><code>bindings/python/python/document_svg/__init__.py</code> 中的 Python 封装。</li><li><a href="reference.html">开发者参考</a>，它由 <code>scripts/build-site.py</code> 根据 <code>content.json</code> 生成。</li></ol>

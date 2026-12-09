@@ -58,6 +58,7 @@ docsvg formats [QUERY] [--lang en|ja|zh] [--details]
 | `-o, --output FILE` | 必須 | 作るファイル。拡張子で形式が決まります（.pptx、.docx、.xlsx、.pdf、.drawio、.dxf、.gcode、.stl、.html、.webp など）。 |
 | `--max-input-mib N` | 512 MiB | 入力SVGの合計の大きさの上限。 |
 | `--max-pages N` | 10,000 | 読むSVGページ数の上限。 |
+| `--editable` | オフ | PPTX・DOCX・XLSX・draw.io の出力を、ページ1枚の画像ではなく、図形・テキストボックス・段落・セル・コネクタとして組み立て直します。組み立て直せないものは画像のまま残り、レポートに理由とともに載ります。位置とフォントは近似で、元のアプリのスタイル・レイアウト・数式は戻りません。 |
 | `--json` | オフ | 書き戻しレポート全体を JSON として標準出力へ書きます。 |
 
 ### 整形：docsvg transform
@@ -122,7 +123,7 @@ main().catch(console.error)
 |---|---|---|
 | `preview(file, options?)` | `Promise<PreviewReport>` | 全ページをSVGの文字列でメモリ上に受け取ります。ディスクには何も残りません。 |
 | `convert(file, folder, options?)` | `Promise<ConversionReport>` | ページと conversion.json をフォルダに書き出します。 |
-| `reverse(svgOrFolder, file, options?)` | `Promise<ReverseReport>` | SVGのページを別の形式のファイルにまとめます。オプション：maxInputBytes、maxPages。 |
+| `reverse(svgOrFolder, file, options?)` | `Promise<ReverseReport>` | SVGのページを別の形式のファイルにまとめます。オプション：maxInputBytes、maxPages、editable（PPTX・DOCX・XLSX・draw.io を編集できるオブジェクトとして組み立て直す。何を組み立て直したかはレポートの editable に載る）。 |
 | `transform(svg, options?)` | `string` | SVGの文字列を整えます（同期処理）。 |
 
 ### preview() と convert() のオプション
@@ -191,7 +192,7 @@ small = transform(first_page_svg, minify=True)
 |---|---|---|
 | `preview(path, **options)` | `dict` | 全ページをSVGの文字列でメモリ上に受け取ります。max_svg_bytes と max_total_svg_bytes も指定できます。 |
 | `convert(path, folder, **options)` | `dict` | ページと conversion.json をフォルダに書き出します。 |
-| `reverse(svg_or_folder, path, *, max_input_bytes=None, max_pages=None)` | `dict` | SVGのページを別の形式のファイルにまとめます。 |
+| `reverse(svg_or_folder, path, *, max_input_bytes=None, max_pages=None, editable=None)` | `dict` | SVGのページを別の形式のファイルにまとめます。editable=True で PPTX・DOCX・XLSX・draw.io を編集できるオブジェクトとして組み立て直します。何を組み立て直したかはレポートの "editable" に載ります。 |
 | `transform(svg, **options)` | `str \| bytes` | SVGを整えます。str を渡せば str、bytes を渡せば bytes が戻ります。 |
 
 ### preview() と convert() のオプション（キーワード引数）
@@ -241,7 +242,7 @@ fn main() -> Result<(), document_svg::Error> {
 |---|---|---|
 | `convert_path(input, folder, &ConvertOptions)` | `Result<ConversionReport>` | ファイルを変換し、ページと conversion.json を書き出します。 |
 | `convert_bytes(name, &bytes, &ConvertOptions, ByteConvertLimits, on_page)` | `Result<ByteConversionReport>` | 一時ファイルを使わずにメモリ上で変換します。できたページから順に SvgPage が on_page に渡されます。wasm32 でも動きます。 |
-| `svg_to_document(input, output, &ReverseOptions)` | `Result<ReverseReport>` | SVGのページを別の形式のファイルにまとめます（コマンドの reverse と同じ）。 |
+| `svg_to_document(input, output, &ReverseOptions)` | `Result<ReverseReport>` | SVGのページを別の形式のファイルにまとめます（コマンドの reverse と同じ）。ReverseOptions { editable: true, .. } で PPTX・DOCX・XLSX・draw.io を編集できるオブジェクトとして組み立て直し、ReverseReport::editable に何を組み立て直したかが入ります。 |
 | `transform_svg(&bytes, &TransformOptions)` | `Result<Vec<u8>>` | SVGを整えます（コマンドの transform と同じ）。 |
 | `svgz::compress(&svg) / svgz::decompress(&svgz, max_bytes)` | `Result<Vec<u8>>` | SVGをSVGZに圧縮し、1バイトも変えずに元に戻します。展開サイズには上限を付けます。 |
 | `vectorize::vectorize_tones_with_options(width, height, &gray, &ToneTraceOptions)` | `Result<ToneTrace>` | 手元のグレースケール画素を、なめらかな輪郭に変換します。オプションで、段の境を自分で決める、大きな画像の一部 (タイル) だけを変換して隣のタイルと継ぎ目なくつなぐ、すべての path を同じ座標の刻みで書く、輪郭が画像にどれだけ合っているかを返す (ToneTrace::accuracy)、ができます。 |

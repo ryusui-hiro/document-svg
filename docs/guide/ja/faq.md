@@ -30,7 +30,7 @@ SVG には文書が使うフォントの名前を書き、ビューアは手元�
 
 ## SVG を編集して元のフォーマットに戻せますか？ {#edit-back}
 
-一部はできます。`docsvg reverse` は SVG のページを PowerPoint、Word、Excel、PDF などのフォーマットにまとめます。ただし Office のページは画像として戻り、編集できるテキストやセルにはなりません。`--embed-drawio-source` を付けて作った draw.io の図は、編集できる図形として戻ります。CAD、加工、3D のフォーマットには SVG の図形が渡されます。[reverse で書き戻す](concepts.md#reverse)を見てください。
+一部はできます。`docsvg reverse` は SVG のページを PowerPoint、Word、Excel、PDF などのフォーマットにまとめます。既定では Office のページは画像として戻り、編集できるテキストやセルにはなりません。`--editable` を付けると、描かれた絵から図形、テキストボックス、段落、セルとして組み立て直します。見た目はページに近くなりますが元のファイルそのものではなく、スタイル、レイアウト、数式は戻りません。`--embed-drawio-source` を付けて作った draw.io の図は、編集できる図形として戻ります。CAD、加工、3D のフォーマットには SVG の図形が渡されます。[reverse で書き戻す](concepts.md#reverse)を見てください。
 
 ## 変換はどこまで忠実ですか？ {#fidelity}
 

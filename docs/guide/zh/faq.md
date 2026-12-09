@@ -30,7 +30,7 @@ SVG 记录文档使用的字体名称，查看器用它拥有的字体绘制文�
 
 ## 可以编辑 SVG 再把它转回原来的格式吗？ {#edit-back}
 
-部分可以。`docsvg reverse` 把 SVG 页面打包为 PowerPoint、Word、Excel、PDF 及其他格式，但 Office 页面会作为图片转回，而不是可编辑的文本和单元格。用 `--embed-drawio-source` 生成的 draw.io 图表会恢复为可编辑的形状，CAD、加工和 3D 格式则会接收 SVG 的几何图形。参见[用 reverse 写回](concepts.md#reverse)。
+部分可以。`docsvg reverse` 把 SVG 页面打包为 PowerPoint、Word、Excel、PDF 及其他格式。默认情况下 Office 页面会作为图片转回，而不是可编辑的文本和单元格；加上 `--editable` 后，会根据所画内容重建为形状、文本框、段落和单元格，外观接近原页面，但不是原文件：样式、版式和公式不会恢复。用 `--embed-drawio-source` 生成的 draw.io 图表会恢复为可编辑的形状，CAD、加工和 3D 格式则会接收 SVG 的几何图形。参见[用 reverse 写回](concepts.md#reverse)。
 
 ## 转换结果有多忠实？ {#fidelity}
 

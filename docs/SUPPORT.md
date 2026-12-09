@@ -141,12 +141,14 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 | solid / linear-radial gradient / line / dash / rotation | 対応 |
 | nested group transform | off/ext/chOff/chExt、rotation、flipをaffine合成してshape/image/textへ適用 |
 | paragraphs / runs / bold / italic / alignment / bullet / wrap | 空白区切りwordを保持し、cell/shape幅を超える長語は文字単位に分割 |
+| line spacing / spacing before-after / vertical anchor | LibreOfficeと同じ行の寸法で配置。1行の高さは1.2 em、最初のbaselineは行の上端から1 em。`lnSpc`の`spcPct`/`spcPts`、`spcBef`/`spcAft`をparagraphとmasterのlevel styleから読み、増減分は行の上側に入れる。`ctr`/`b`のanchorはtext block全体の高さで位置を決める。sample deckのtextはLibreOfficeの配置と0.1 pt以内で一致 |
 | embedded raster / SVG image / EMF・WMF / crop / color effect | `blip`とOffice SVG extensionの`svgBlip` relationshipを解決してdata URI化。EMF・WMFは12MiB上限内でSVGへ変換し、失敗時だけ警告付きplaceholderへfallback。`srcRect`の正・負cropを画像座標＋回転/group対応clipへ変換。duotone、grayscale、brightness/contrast、exact color-change transparencyをordered SVG filter化し、通常raster画像byteは再encodeしない |
 | custom geometry | guide式、move/line/quad/cubic/arc/closeをeditable SVG pathへ変換。未解釈式だけbounding box＋警告 |
+| line ends / custom dash | `a:ln`の`a:headEnd`／`a:tailEnd`（`triangle`、`stealth`、`arrow`、`oval`、`diamond`と`w`/`len`の`sm`=線幅の2倍、`med`=3倍、`lg`=5倍）を線の端に線の色で描く。`arrow`は開いた「V」の線。閉じた形と`none`には描かない。`a:custDash`の`a:ds`（`d`/`sp`は線幅の1/1000 %）を破線にする |
 | solid/gradient alpha | fill、stroke、text、gradient stopで対応 |
 | preset pattern fill | `pct5`、`pct90`、`narHorz`、`narVert`、`wdUpDiag`、`wdDnDiag`、`dkUpDiag`、`openDmnd`を前景/背景色・alpha付きcompact vector tileへ変換 |
 | cached bar / line / pie / doughnut / area / XY scatter chart | 簡易native SVG previewとして対応。カテゴリと疎なpoint indexを保持し、負値はzero axisをまたいで表示。areaはfill、doughnutはhole、XY scatterは数値x/yとmarker/line styleを反映。chartにlegendがある場合は`c:legendPos`どおり右（既定）・右上・左へ最大16項目、上・下へは折り返した行で配置。値軸はExcelの自動目盛り（0起点、5%の余白、1・2・5刻み）または`c:min`/`c:max`で目盛りラベル・`majorGridlines`・軸タイトル・`numFmt`（%、桁区切り）を描き、横棒は第1項目を下に置く（`maxMin`で反転）。bar・line・areaの組み合わせ（combo chart）は同じ項目軸に重ね、別の値軸を使うgroupは右側の第2軸で描く。lineは`crossBetween`どおり項目の中央（`between`、既定）または端（`midCat`）に置き、`c:smooth`は曲線、markerを描く。`c:dLbls`の値・パーセント・項目名・系列名のdata label、系列の`spPr`の色（srgbClr、accent1–6）に対応。bubble、pieとの組み合わせ、その他のchart typeは未対応placeholder。個別のlegend entry削除、個別のdLbl書式、chart styling、3D効果は再現しない。仕様: [ECMA-376 Part 1](https://dev.ecma-international.org/publications-and-standards/standards/ecma-376/) |
-| native table | column/row実寸、cell fill、run書式、alignment、clip、gridSpan/rowSpan、header/band fallbackをeditable SVGへ変換。row/column metricが0ならframe extentと有効metric平均から有限復元 |
+| native table | column/row実寸、cell fill、run書式、alignment、clip、gridSpan/rowSpan、header/band fallbackをeditable SVGへ変換。結合（`gridSpan`/`rowSpan`/`hMerge`/`vMerge`）は`a:tc`の属性、余白と縦位置は`a:tcPr`の`marL`/`marR`/`marT`/`marB`/`anchor`属性からも読む。セル自身の`a:lnL`の色と太さ（`noFill`なら線なし）で枠を描き、指定がなければ既定の濃い0.75 ptの線。10 pt未満の文字も実寸で行送りする。row/column metricが0ならframe extentと有効metric平均から有限復元 |
 | outer shadow / glow / effectRef | shape、picture、shape text、table textのdirect `outerShdw`/`glow`と、1-based theme `effectRef`を色・color transform・alpha・radius/distance/direction付きbounded SVG filterへ変換。idx 0とempty/direct clearを保持し、併用時は1 filterへ合成。`a14:hiddenEffects`は可視化しない |
 | SmartArt cached diagramDrawing | frame/data/drawing relationship、shape/text/image、txXfrm rotation、theme color transformを解決して対応 |
 | embedded video / audio | poster画像を静的SVG imageとして保持。poster欠落時はplaceholderを描画し、再生不可を警告 |
@@ -174,13 +176,16 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 | sparkline | x14 `sparklineGroups`のline、column、stackedを対象セルに描画。series/negative/axis/markers/first/last/high/lowの色（rgbまたはtheme+tint）、`lineWeight`、`displayEmptyCellsAs`、`manualMin`/`manualMax`と個別・group共通の軸範囲を反映し、参照先は別シートでもよい。対象セルが空でもページ範囲に含める |
 | Drawing oneCell/twoCell/absolute image | hidden互換objectを除外し、anchor直下extだけを解決して対応。oneCell/absolute anchorの終端は列幅・行高から求めてページ範囲に含め、ページ区切りをまたぐobjectは区切りでclip |
 | Drawing basic shape / text box / horizontal-vertical line | markerが逆転/同一点ならshape-local xfrm off/extへfallback。`a:gradFill`は`a:lin`の角度のlinear、`a:path`のradial gradientとして描く。pictureの`spPr`の`a:ln`は枠線として描く。pictureの`a:blip`の`alphaModFix`（透明度）、`grayscl`、`duotone`、`lum`（明るさ・コントラスト）、`clrChange`はopacityとSVG filterで描く（`biLevel`等は未対応）。0寸法auto-fit text boxはscript-aware自然寸法で復元 |
+| Drawing geometry / text style / SVG picture | `custGeom`のpath（moveTo/lnTo/cubicBezTo/quadBezTo/close）、`prstGeom`の調整値、`xfrm`のflipH/flipV/rot、塗りと線の`alpha`、`custDash`、線端、段落の`algn`、runごとのfont・色・太字・斜体、`svgBlip`（SVGを優先）に対応。`effectLst`内の色は塗りに使わない |
 | cached bar / line / pie / doughnut / area / XY scatter chart | 簡易native SVG previewとして対応。カテゴリと疎なpoint indexを保持し、負値はzero axisをまたいで表示。areaはfill、doughnutはhole、XY scatterは数値x/yとmarker/line styleを反映。chartにlegendがある場合は`c:legendPos`どおり右（既定）・右上・左へ最大16項目、上・下へは折り返した行で配置。`c:numCache`/`c:strCache`を持たないseries（openpyxl等が書く）は`c:f`の参照先セルから値・カテゴリ・系列名を読み、`plotVisOnly`（既定on）では同じsheetの非表示行・列を除外する。値軸はExcelの自動目盛り（0起点、5%の余白、1・2・5刻み）または`c:min`/`c:max`で目盛りラベル・`majorGridlines`・軸タイトル・`numFmt`（%、桁区切り）を描き、横棒は第1項目を下に置く（`maxMin`で反転）。bar・line・areaの組み合わせ（combo chart）は同じ項目軸に重ね、別の値軸を使うgroupは右側の第2軸で描く。lineは`crossBetween`どおり項目の中央（`between`、既定）または端（`midCat`）に置き、`c:smooth`は曲線、markerを描く。`c:dLbls`の値・パーセント・項目名・系列名のdata label、系列の`spPr`の色（srgbClr、accent1–6）に対応。bubble、pieとの組み合わせ、その他のchart typeは未対応placeholder。個別のlegend entry削除、個別のdLbl書式、chart styling、3D効果は再現しない。仕様: [ECMA-376 Part 1](https://dev.ecma-international.org/publications-and-standards/standards/ecma-376/) |
 | chart sheet | 1 pageとしてchartを印刷範囲いっぱいに描画。chart上のshape・pictureはchart frameの座標で同じ比率に配置。extentが0のchart（openpyxl等）は印刷範囲いっぱいに描き、他のobjectは自身の寸法を保つ |
 | print area / manual page breaks | `_xlnm.Print_Area`とrow/column breakをregion分割し、1 sheetから複数SVG pageを生成 |
-| pageSetup / fit-to-page | Letter/Legal/A3/A4/A5等、portrait/landscape、margin、scale、中央配置に対応。`fitToPage`では`fitToWidth`/`fitToHeight`（既定1、0は必要なだけ）のページ数に収まるまで縮小し（拡大はしない）、0の方向は縮小後の倍率でページ分割を続ける |
+| pageSetup / fit-to-page | Letter/Legal/A3/A4/A5等、`paperWidth`/`paperHeight`（mm/cm/in/pt/pc）、portrait/landscape、margin、scale、中央配置に対応。`fitToPage`では`fitToWidth`/`fitToHeight`（既定1、0は必要なだけ）のページ数に収まるまで縮小し（拡大はしない）、0の方向は縮小後の倍率でページ分割を続ける |
+| empty styled cell | 値のない`<c s="…"/>`も塗り・罫線を描く |
 | print titles | `_xlnm.Print_Titles`の反復行・反復列をmanual break後の各SVG pageへ再配置 |
 | cell comments / notes | `pageSetup cellComments="atEnd"`のsheetは、Excelと同じく最後のページの後に「Cell:」「Comment:」（作成者と本文）をsheet順に並べたページを追加する。既定（印刷しない）と`asDisplayed`のnote表示は描かない |
 | large sheet auto tile | print area/pageSetupがないsheetを16,384ptまたは2,000 grid-cell単位へ自動分割。prefix座標を共有しPage IRをbounded化 |
+| `showGridLines="0"` | `sheetView`の`showGridLines="0"`／`false`なら目盛線を描かない。列と行の境界を残すため目盛線のpathは線なし（`stroke="none"`）の`data-content-kind="hidden-grid"`で書き、`reverse --editable`はそこから列幅・行高を読む |
 
 ## Excel Binary and Legacy XLS
 
@@ -217,13 +222,15 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 | mixed Japanese/Latin wrapping | 空白区切りwordを保持し、幅を超える長語だけ文字分割。ascii/hAnsiを先頭、eastAsiaをfallbackにしたfont stackを使用 |
 | superscript / subscript | font縮小とbaseline shiftとして対応 |
 | explicit and automatic page breaks | `pageBreakBefore`、段落途中の`w:br type="page"`、flow overflowに対応。break後のPAGE fieldも新page番号で評価 |
-| table grid / cell fill / cell text | 対応 |
+| paragraph line spacing / tab stops | `w:spacing`の`lineRule`（`auto`/`exact`/`atLeast`）と`w:tabs`（left/center/right/decimal、既定は36 pt間隔）に対応。1行の高さはArial・Times系で1.15 em（Calibriは1.22 em）、`auto`の倍率分は文字の下、`exact`/`atLeast`の増分は上に入れる（LibreOfficeの配置で確認）。tab stopの定義自体はtextに`\t`を加えない |
+| table grid / cell fill / cell text | 対応。Wordの既定セル余白（左右108 twip、上下0）とcell段落の行間・段落前後の間隔から行の高さを決め、表の後に余分な間隔を入れない。sample文書の1ページ目はLibreOfficeの配置と1 pt以内で一致 |
 | inline image | 対応 |
 | header / footer | section別default/first/even storyを選択・継承し、paragraph、image、tableを各pageへ繰返し対応 |
 | PAGE field | 生成ページ番号をmaterialize |
-| floating image（page/margin/paragraph offset） | 対応 |
+| floating image（page/margin/paragraph offset） | 対応。anchor画像は本文幅に縮めず`wp:extent`の大きさのまま。`svgBlip`があればSVGを優先 |
 | numbering.xml list | multi-level decimal、letter、Roman、bullet、lvlText、indentに対応 |
-| DrawingML / VML text box | anchorはpage/margin/paragraph offset、inlineはflow heightと改ページへ反映。fill/stroke、clipped text、box内imageに対応 |
+| DrawingML / VML text box | anchorはpage/margin/paragraph offset、inlineはflow heightと改ページへ反映。fill/stroke、clipped text、box内imageに対応。`bodyPr`の`lIns`/`tIns`/`rIns`と段落の行間を反映し、`behindDoc`の画像はテキストボックスより先（背面）に描く |
+| framed paragraph (`w:framePr`) | frameの`x`/`y`/`w`とpage/margin基準で、本文の流れとは別に配置 |
 | arbitrary floating shape / wrap polygon | 未対応 |
 | footnote / endnote | text referenceをsuperscript化し、本文領域を予約してseparator付きページ下部noteとして対応。note内Drawingは未対応 |
 | comment | commentReferenceをsuperscript化し、comments.xml textをページnoteとして対応 |
@@ -639,10 +646,12 @@ DXF、G-code、Gerber、HP-GL、Excellon、STL、OBJ、PLY、3MF、STEP、IGES�
 
 | 出力 | 対応 | 契約 |
 |---|---|---|
-| PPTX | 対応 | SVG 1件をスライド1枚のベクター画像として格納し、`mc:AlternateContent`へPNG fallbackを併設 |
-| DOCX | 対応 | SVG 1件をページ1枚のベクター画像として格納し、`svgBlip`の基底PNG fallbackを併設 |
-| XLSX | 対応 | SVG 1件をシート1枚のベクター画像として格納し、`svgBlip`の基底PNG fallbackを併設 |
-| drawio | 対応 | 図面のsourceを持つSVGは`<diagram>`をそのまま復元し、編集可能な図形に戻す。持たないSVGはpage 1枚＝`shape=image`のSVG data URI 1件として格納 |
+| PPTX | 対応 | SVG 1件をスライド1枚のベクター画像として格納し、`mc:AlternateContent`へPNG fallbackを併設。`--editable`では図形・テキストボックス・画像・グループに組み立て直す。すき間なく格子に並んだ四角形（各セルの直後にそのテキスト。docsvgがWordの表を描く形）は、塗り・枠線・テキスト・余白・セル結合付きの1つのネイティブの表（`a:tbl`）にする。Figma/Inkscape/`feDropShadow`のドロップシャドウは図形の`outerShdw`、Figmaの画像塗り（`objectBoundingBox`の`<pattern>`に画像1枚）は四角形・角丸・楕円に切り抜いた`p:pic`（`srcRect`、枠線付き）。それ以外のフィルター、マスク、ブレンドモード、繰り返しパターン、四角形でないクリップ、`textPath`は要素ごとの画像として残し、理由をレポートに記載 |
+| DOCX | 対応 | SVG 1件をページ1枚のベクター画像として格納し、`svgBlip`の基底PNG fallbackを併設。`--editable`ではまっすぐなテキストを段落に、埋め込み画像と画像塗りをトリミング・形・枠線・影付きのアンカー画像にし、線や塗りなどのベクター部分はページごとの背面画像1枚のまま。ほかのテキストの横にあって流れに乗せられないテキストは、ページ上の位置に置いた`wps`テキストボックスにする |
+| XLSX | 対応 | SVG 1件をシート1枚のベクター画像として格納し、`svgBlip`の基底PNG fallbackを併設。`--editable`では docsvg が `.xlsx` から描いたワークシートのページをセルに戻し、用紙サイズ・向き・余白・拡大縮小・水平中央揃え・印刷タイトル行をページ上の配置から読み戻す（中央揃えのシートの左右余白は元の値ではない）。ヘッダー/フッター、印刷範囲、数式は戻らない。ワークシート以外のページは、絵に合わせた列幅・行高のセル格子にし、テキストをセル（必要なら結合）、塗りだけの四角形をセルの塗り、水平・垂直の線を罫線にし、残りの図形・線・画像と、それに重なる・回転した・複数スタイルのテキストをセルに固定した図形・画像・テキストボックスにする。用紙はページの大きさ（`paperWidth`/`paperHeight`）で1ページに収め、ページ全体を印刷範囲にする。数式・名前付きスタイル・元の表構造は再構成しない。Excelの上限（1行409 pt、1列255文字＝1785 px）を超える間隔は、必要な数の行・列に均等に分けてページの大きさを保つ。絵から作ったシートはExcelの目盛線を隠し（`showGridLines="0"`）、ワークシートから戻したシートは元の表示・非表示を引き継ぐ |
+| `--editable`のレポート | 共通 | `editable`に組み立て直した図形・接続線・テキストボックス・段落・表・セル・画像・グループの数、画像のまま残った要素とページの数と理由、Wordの背面画像になったページ数（`background_pictures`）を載せる。画像のまま残ったものがなければ警告でそう明記する。ページ全体を置くだけのグループは、PPTXでもdraw.ioでもグループにしない |
+| `--editable`の線端 | PPTX・drawio | SVGの`marker`は形と大きさで読み分ける。三角は塗りの矢印（PPTX `triangle`、draw.io `block`）、塗りなしの「V」は開いた矢印（`arrow`／`open`）、円・楕円は`oval`、4頂点で中心に据えたものは`diamond`。大きさは線幅の倍数で、PPTXは2.5未満を`sm`、4未満を`med`、それ以上を`lg`、draw.ioは`endSize`/`startSize`に実寸。曲線を含むなど形が読めない`marker`は三角で書き、レポートに明記する。破線は両方で破線のまま |
+| drawio | 対応 | 図面のsourceを持つSVGは`<diagram>`をそのまま復元し、編集可能な図形に戻す。持たないSVGはpage 1枚＝`shape=image`のSVG data URI 1件として格納。`--editable`では図形・ラベル・接続線に組み立て直し、ドロップシャドウは`shadow=1`と色・不透明度・ずれ・ぼかし、トリミングや角丸・楕円の画像は切り抜いたPNGの画像セルにする。draw.ioが図形の直前に描く平らな影のコピーは`shadow=1`、`Q`で角を丸めた経路は角をwaypointにした`rounded=1`、開いた「V」の矢じりは`endArrow=open`、複数の`<text>`に分かれたラベルの行は1つのラベル、ページ全面の背景は`background`属性にし、セルとしては書かない。同じ図形の輪郭から輪郭へ引いた線は接続線にしない。3次ベジェ曲線（1本でも、Graphvizのように複数をつないだものでも）は`curved=1`の接続線にし、draw.ioが描く曲線（waypointを制御点とし、隣り合うwaypointの中点を結ぶ2次曲線）が元の曲線から0.75 px以内に収まる最少のwaypointを解いて書く。絵のグループはdraw.ioの`group`セルにし、メンバーをグループからの相対座標で置く。ページ全体を置くだけのグループ（背景の上にそれ1つだけ）はグループにしない |
 | DXF | 対応 | SVGのベクター形状（`<path>`, `<line>`, `<circle>`, `<rect>`）とテキスト、レイヤー構造（`<g id="layer-...">`）から、AutoCAD Release 12（AC1009）形式のCAD図面エンティティを生成 |
 | G-code (.gcode / .nc) | 対応 | SVGのベクター線分・矩形・円・パスから、CNC加工用の標準G-code（G21, G90, G00 移動, M03 スピンドルON, G01 切削送り, M05/M02 終了）を生成 |
 | Gerber RS-274X (.gbr) | 対応 | SVGの円・パッド・線分トレース・塗りつぶし矩形/ポリゴンから、基板製造用の標準Extended Gerber RS-274X（D10 トレース, D11.. パッドフラッシュ, G36/G37 ポリゴン）を生成 |

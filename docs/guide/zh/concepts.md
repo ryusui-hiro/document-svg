@@ -60,7 +60,9 @@ jq '{source_format, page_count, pages: [.pages[] | {number, warnings}]}' out/sow
 
 ## 用 reverse 写回 {#reverse}
 
-`reverse` 把 SVG 页面打包为另一种格式。它不会重建原应用程序的结构：页面会变成幻灯片或文档中的一张矢量图片，而不是可编辑的段落、单元格或幻灯片版式。例外是 draw.io（用 `--embed-drawio-source` 生成的 SVG 会恢复为可编辑的形状），以及 CAD、CAM 和 3D 格式，它们会以线条和形状的形式接收 SVG 的几何图形。
+`reverse` 把 SVG 页面打包为另一种格式。它不会重建原应用程序的结构：默认情况下，页面会变成幻灯片或文档中的一张矢量图片，而不是可编辑的段落、单元格或幻灯片版式。例外是 draw.io（用 `--embed-drawio-source` 生成的 SVG 会恢复为可编辑的形状），以及 CAD、CAM 和 3D 格式，它们会以线条和形状的形式接收 SVG 的几何图形。
+
+加上 `--editable` 后，PowerPoint、Word、Excel 和 draw.io 输出会根据页面所画的内容重建为可编辑的形状、文本框、段落、单元格和连接线。这仍然是对所画内容的读取，而不是对原文件的读取，因此样式、版式和公式不会恢复，位置和字体是近似的，无法重建的内容保留为图片并在报告中列出。参见[可编辑的形状和文字](cli.md#reverse-editable)。
 
 ## 安全模型 {#safety}
 

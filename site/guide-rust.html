@@ -92,7 +92,15 @@
 
 <span class="hl-k">let</span> report = <span class="hl-f">svg_to_document</span>(<span class="hl-s">&quot;out/report&quot;</span>, <span class="hl-s">&quot;report-review.pptx&quot;</span>, &amp;<span class="hl-t">ReverseOptions</span>::<span class="hl-f">default</span>())?;
 <span class="hl-f">println!</span>(<span class="hl-s">&quot;{} pages as {}&quot;</span>, report.page_count, report.output_format);</code></pre></div>
-<p>The output extension chooses the format, as with <code>docsvg reverse</code>.</p>
+<p>The output extension chooses the format, as with <code>docsvg reverse</code>. Set <code>editable</code> to rebuild PPTX, DOCX, XLSX or draw.io output as editable objects (<a href="guide-cli.html#reverse-editable">what that covers</a>):</p>
+<div class="code-block"><span class="lang-tag">rust</span><pre><code class="language-rust"><span class="hl-k">use</span> document_svg::{svg_to_document, <span class="hl-t">ReverseOptions</span>};
+
+<span class="hl-k">let</span> options = <span class="hl-t">ReverseOptions</span> { editable: <span class="hl-n">true</span>, ..<span class="hl-t">ReverseOptions</span>::<span class="hl-f">default</span>() };
+<span class="hl-k">let</span> report = <span class="hl-f">svg_to_document</span>(<span class="hl-s">&quot;out/report&quot;</span>, <span class="hl-s">&quot;report-editable.docx&quot;</span>, &amp;options)?;
+<span class="hl-k">if</span> <span class="hl-k">let</span> <span class="hl-f">Some</span>(summary) = &amp;report.editable {
+    <span class="hl-f">println!</span>(<span class="hl-s">&quot;{} paragraphs, {} kept as pictures&quot;</span>, summary.paragraphs, summary.element_pictures);
+}</code></pre></div>
+<p>As with <code>ConvertOptions</code>, build <code>ReverseOptions</code> with <code>..ReverseOptions::default()</code> so later fields keep their defaults.</p>
 <h2 id="transform">Tidy an SVG</h2>
 <div class="code-block"><span class="lang-tag">rust</span><pre><code class="language-rust"><span class="hl-k">use</span> document_svg::{transform_svg, <span class="hl-t">TransformOptions</span>};
 

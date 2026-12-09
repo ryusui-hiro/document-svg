@@ -54,7 +54,7 @@
 <h2 id="safe-to-show">在我的网站上显示这些 SVG 安全吗？</h2>
 <p>用 <code>&lt;img src=&quot;page-0001.svg&quot;&gt;</code> 或 CSS 背景来显示。以这些方式显示时，浏览器不会运行 SVG 中的任何脚本，也不会从中获取任何内容。docsvg 不会在输出中写入脚本或外部链接，但最好仍然避免内联来自他人上传文件的 SVG。参见<a href="guide-web.html#safety">文件来自他人时的安全</a>。</p>
 <h2 id="edit-back">可以编辑 SVG 再把它转回原来的格式吗？</h2>
-<p>部分可以。<code>docsvg reverse</code> 把 SVG 页面打包为 PowerPoint、Word、Excel、PDF 及其他格式，但 Office 页面会作为图片转回，而不是可编辑的文本和单元格。用 <code>--embed-drawio-source</code> 生成的 draw.io 图表会恢复为可编辑的形状，CAD、加工和 3D 格式则会接收 SVG 的几何图形。参见<a href="concepts.html#reverse">用 reverse 写回</a>。</p>
+<p>部分可以。<code>docsvg reverse</code> 把 SVG 页面打包为 PowerPoint、Word、Excel、PDF 及其他格式。默认情况下 Office 页面会作为图片转回，而不是可编辑的文本和单元格；加上 <code>--editable</code> 后，会根据所画内容重建为形状、文本框、段落和单元格，外观接近原页面，但不是原文件：样式、版式和公式不会恢复。用 <code>--embed-drawio-source</code> 生成的 draw.io 图表会恢复为可编辑的形状，CAD、加工和 3D 格式则会接收 SVG 的几何图形。参见<a href="concepts.html#reverse">用 reverse 写回</a>。</p>
 <h2 id="fidelity">转换结果有多忠实？</h2>
 <p>每种格式都有一个评级。A 级格式根据其自身的矢量内容绘制。B 级格式（例如栅格图像和科学网格数据）经过描摹或渲染。C 级格式根据文件描述的内容重建，例如旧 <code>.doc</code> 文件的文本。<a href="formats.html">格式列表</a>显示每种格式的评级，<a href="concepts.html#tiers">结果有多忠实？</a>解释了这些评级。</p>
 <h2 id="warnings">为什么有些页面被标记为需要审阅？</h2>

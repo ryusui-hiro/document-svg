@@ -73,7 +73,7 @@ out/
 | データ | `.csv`, `.md`, `.html`, `.tex`、グラフの JSON |
 | 画像とコード | `.png`, `.jpg`, `.webp`, `.gif`, `.bmp`、React、Vue、Svelte、データ URI |
 
-Office のファイルでは、各ページが 1 枚のベクター画像になります。元のテキストボックス、表、数式は組み立て直しません。`--embed-drawio-source` を付けて変換した draw.io の図は、編集できる図形として戻ります。
+Office のファイルでは、各ページが 1 枚のベクター画像になります。元のテキストボックス、表、数式は組み立て直しません。`--embed-drawio-source` を付けて変換した draw.io の図は、編集できる図形として戻ります。`--editable` を付けると、PowerPoint、Word、Excel、draw.io の出力を、描かれた絵から図形、テキスト、段落、セル、コネクタとして組み立て直し、画像のまま残ったものを一覧にします（[詳しく](cli.md#reverse-editable)）。
 
 ## SVG を整える {#transform}
 

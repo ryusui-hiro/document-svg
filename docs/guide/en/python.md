@@ -215,6 +215,17 @@ print(report["output_format"], report["page_count"], report["warnings"])
 
 Each SVG page becomes one slide holding a vector picture of the page, which reviewers can annotate. The original document structure (paragraphs, tables, formulas) is not rebuilt, and the report says so in its warnings.
 
+To get shapes and text boxes that can be edited instead, pass `editable=True` (PPTX, DOCX, XLSX and draw.io only). The report then has an `editable` entry:
+
+```python
+report = reverse("work/contract", "contract-editable.pptx", editable=True)
+summary = report["editable"]
+print(summary["shapes"], summary["text_boxes"], summary["element_pictures"])
+print(summary["picture_reasons"])  # what stayed a picture, and why
+```
+
+Positions and fonts are approximate, and the original styles and layouts are still not recovered. See [Editable shapes and text](cli.md#reverse-editable).
+
 ## Errors {#errors}
 
 | Exception | When | Example message |

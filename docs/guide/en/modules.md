@@ -19,7 +19,7 @@ src/
 ├── cad/  geospatial/  metafile/               CAD, CAM, 3D, simulation, GIS, EMF and WMF
 ├── chart/  table/  math/  qr/                 shared renderers: charts, tables, formulas, codes
 ├── vectorize/  jpeg2000.rs  local_resource.rs raster tracing and shared helpers
-└── transform/  reverse.rs  code/              after conversion: tidy, go back, generate code
+└── transform/  reverse/  code/                after conversion: tidy, go back, generate code
 ```
 
 Each reader lives in the folder of its family and exposes one `convert` function that [Contributing a format](contributing-format.md#entry) walks through.
@@ -67,7 +67,7 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | Path | What it is for |
 |---|---|
 | `src/transform/` | `transform_svg`: minify, round numbers, recolour, make responsive; `docsvg transform` also reads and writes SVGZ through `src/svgz.rs` |
-| `src/reverse.rs` | `svg_to_document`: SVG pages into Office, PDF, draw.io, images and, through `src/cad/`, CAD and 3D files |
+| `src/reverse/` | `svg_to_document`: SVG pages into Office, PDF, draw.io, images and, through `src/cad/`, CAD and 3D files; `scene.rs` reads an SVG into shapes, text and pictures for `--editable`, and `pptx.rs`, `docx.rs`, `xlsx.rs` and `drawio_shapes.rs` write them |
 | `src/code/` | SVG into React (JSX or TSX), Vue, Svelte and HTML code, or a data URI |
 
 ## Outside src/ {#outside}
@@ -90,7 +90,7 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | A limit's default | `ConvertOptions` in `src/convert.rs`; the reader's `MAX_*` constants for its own caps |
 | A command-line option | `src/main.rs`, then the developer reference in `content.json` |
 | An option in Python or Node.js | `bindings/python/src/lib.rs` or `bindings/node/src/lib.rs`, and their type definitions |
-| What `reverse` writes | `src/reverse.rs`, and `src/cad/` for CAD and 3D targets |
+| What `reverse` writes | `src/reverse/mod.rs`, and `src/cad/` for CAD and 3D targets |
 
 ## Where to change what, by format {#by-format}
 
@@ -147,13 +147,13 @@ cargo test --locked --test conversion drawio
 
 | To change | Look in |
 |---|---|
-| Which extension writes which format | `ReverseFormat` in `src/reverse.rs` |
+| Which extension writes which format | `ReverseFormat` in `src/reverse/mod.rs` |
 | Reading the SVG pages | `src/svg/reader.rs` |
-| PowerPoint, Word, Excel, PDF | `write_pptx`, `write_docx`, `write_xlsx`, `write_pdf` in `src/reverse.rs` |
-| draw.io, and editable shapes from an embedded source | `write_drawio` in `src/reverse.rs`; `extract_embedded_source` in `src/svg/reader.rs` |
+| PowerPoint, Word, Excel, PDF | `write_pptx`, `write_docx`, `write_xlsx`, `write_pdf` in `src/reverse/mod.rs` |
+| draw.io, and editable shapes from an embedded source | `write_drawio` in `src/reverse/mod.rs`; `extract_embedded_source` in `src/svg/reader.rs` |
 | Putting the source into a page (`--embed-drawio-source`) | `write_page` in `src/svg.rs` |
 | CAD and 3D files | the `writer` module of each format in `src/cad/`, such as `src/cad/dxf/` |
-| Tests | `tests/reverse.rs`; a word such as `drawio`, `dxf` or `pptx` picks one target |
+| Tests | `tests/reverse.rs`; a word such as `drawio`, `dxf` or `pptx` picks one target. `tests/reverse_editable.rs` and `tests/reverse_roundtrip.rs` cover `--editable` |
 
 ## Pitfalls {#pitfalls}
 

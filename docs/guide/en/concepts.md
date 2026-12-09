@@ -60,7 +60,9 @@ Text is written as SVG `<text>`, so it can be selected, searched and read by scr
 
 ## Writing back with reverse {#reverse}
 
-`reverse` packages SVG pages into another format. It does not reconstruct the original application's structure: a page becomes a vector picture on a slide or in a document, not editable paragraphs, cells or slide layouts. The exceptions are draw.io (an SVG made with `--embed-drawio-source` is restored as editable shapes) and the CAD, CAM and 3D formats, which receive the SVG's geometry as lines and shapes.
+`reverse` packages SVG pages into another format. It does not reconstruct the original application's structure: by default a page becomes a vector picture on a slide or in a document, not editable paragraphs, cells or slide layouts. The exceptions are draw.io (an SVG made with `--embed-drawio-source` is restored as editable shapes) and the CAD, CAM and 3D formats, which receive the SVG's geometry as lines and shapes.
+
+With `--editable`, PowerPoint, Word, Excel and draw.io output is rebuilt from what the page draws: shapes, text boxes, paragraphs, cells and connectors that can be edited. That is still a reading of the drawing, not of the original file, so styles, layouts and formulas are not recovered, positions and fonts are approximate, and whatever cannot be rebuilt stays a picture and is listed in the report. See [Editable shapes and text](cli.md#reverse-editable).
 
 ## Safety model {#safety}
 

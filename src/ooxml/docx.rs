@@ -407,6 +407,69 @@ impl Default for PageSetup {
     }
 }
 
+/// `<w:spacing w:line w:lineRule>`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum LineSpacing {
+    /// `auto`: a multiple of the font's single line height.
+    Multiple(f64),
+    /// `exact`: every line is this many points tall.
+    Exact(f64),
+    /// `atLeast`: single spacing, but never less than this many points.
+    AtLeast(f64),
+}
+
+/// A font's single line height, and how far below a line's top its
+/// baseline sits, as fractions of the font size: the metrics Word and
+/// LibreOffice lay lines out with. Arial, Helvetica, Times and their
+/// metric-compatible stand-ins share one set; Calibri's is taller.
+fn single_line(family: &str) -> (f64, f64) {
+    let family = family.to_ascii_lowercase();
+    if family.contains("calibri") || family.contains("carlito") {
+        (1.22, 0.952)
+    } else {
+        (1.15, 0.905)
+    }
+}
+
+/// How tall a line set in `size` points of `family` is under `spacing`, and
+/// how far below the line's top its baseline sits. A multiple adds its room
+/// below the text; an exact or minimum height adds it above.
+fn line_metrics(spacing: LineSpacing, size: f64, family: &str) -> (f64, f64) {
+    let (single, ascent) = single_line(family);
+    let natural = size * single;
+    match spacing {
+        LineSpacing::Multiple(multiple) => (natural * multiple, size * ascent),
+        LineSpacing::AtLeast(minimum) => {
+            let height = natural.max(minimum);
+            (height, size * ascent + (height - natural))
+        }
+        LineSpacing::Exact(height) => (height, height - size * EXACT_LINE_DESCENT),
+    }
+}
+
+/// The size and face a line's height comes from: its largest run.
+fn line_font(runs: &[TextRun]) -> (f64, &str) {
+    runs.iter().fold((0.0f64, ""), |(size, family), run| {
+        if run.font_size > size {
+            (run.font_size, run.font_family.as_str())
+        } else {
+            (size, family)
+        }
+    })
+}
+
+/// Word's default left and right cell margin, 108 twips. Cells have no top
+/// or bottom margin unless the table sets one.
+const CELL_MARGIN: f64 = 5.4;
+/// The border the reader draws between rows, which a row's height includes.
+const CELL_BORDER: f64 = 0.5;
+
+/// Where the baseline sits above the bottom of an exactly spaced line, in
+/// ems: Word ends the line box at the font's descent.
+const EXACT_LINE_DESCENT: f64 = 0.212;
+/// Word's own limit on tab stops in one paragraph.
+const MAX_TAB_STOPS: usize = 64;
+
 #[derive(Clone, Debug, Default)]
 struct ParagraphStyle {
     font_family: Option<String>,
@@ -417,12 +480,25 @@ struct ParagraphStyle {
     alignment: Option<TextAnchor>,
     space_before: Option<f64>,
     space_after: Option<f64>,
-    line_spacing: Option<f64>,
+    line_spacing: Option<LineSpacing>,
     left_indent: Option<f64>,
     right_indent: Option<f64>,
     first_line_indent: Option<f64>,
     /// Custom tab stops from `<w:tabs>`, sorted by position.
     tabs: Vec<TabStop>,
+    /// `<w:framePr>`: the paragraph sits in a frame at its own place.
+    frame: Option<Frame>,
+}
+
+/// Where a framed paragraph sits, in points, and what the position is
+/// measured from.
+#[derive(Clone, Debug, PartialEq)]
+struct Frame {
+    x: f64,
+    y: f64,
+    width: f64,
+    horizontal: String,
+    vertical: String,
 }
 
 /// One `<w:tab>` inside `<w:tabs>`.
@@ -475,6 +551,7 @@ impl ParagraphStyle {
         inherit!(left_indent);
         inherit!(right_indent);
         inherit!(first_line_indent);
+        inherit!(frame);
         for stop in &other.tabs {
             self.tabs
                 .retain(|existing| (existing.position - stop.position).abs() > 0.05);
@@ -506,7 +583,7 @@ impl Default for Styles {
                 font_size: Some(11.0),
                 color: Some("#000000".into()),
                 space_after: Some(8.0),
-                line_spacing: Some(1.2),
+                line_spacing: Some(LineSpacing::Multiple(1.0)),
                 ..ParagraphStyle::default()
             },
             by_id: HashMap::new(),
@@ -905,6 +982,11 @@ fn apply_style_property(
             });
         }
         "tab" if stack.iter().any(|item| item == "tabs") => {
+            // Word keeps at most 64 stops a paragraph; a hostile list of
+            // thousands would make every merge below quadratic.
+            if style.tabs.len() >= MAX_TAB_STOPS {
+                return;
+            }
             let kind = match attribute(start, b"val").as_deref() {
                 Some("center") => TabKind::Center,
                 Some("right" | "end") => TabKind::Right,
@@ -948,9 +1030,30 @@ fn apply_style_property(
             style.space_after = attribute(start, b"after")
                 .and_then(|value| value.parse::<f64>().ok())
                 .map(|value| value / TWIPS_PER_POINT);
+            let rule = attribute(start, b"lineRule");
             style.line_spacing = attribute(start, b"line")
                 .and_then(|value| value.parse::<f64>().ok())
-                .map(|value| (value / 240.0).max(0.8));
+                .filter(|value| value.is_finite())
+                .map(|value| match rule.as_deref() {
+                    Some("exact") => LineSpacing::Exact((value / TWIPS_PER_POINT).max(1.0)),
+                    Some("atLeast") => LineSpacing::AtLeast((value / TWIPS_PER_POINT).max(0.0)),
+                    _ => LineSpacing::Multiple((value / 240.0).max(0.8)),
+                });
+        }
+        "framePr" => {
+            let twips = |key: &[u8]| {
+                attribute(start, key)
+                    .and_then(|value| value.parse::<f64>().ok())
+                    .filter(|value| value.is_finite())
+                    .map_or(0.0, |value| value / TWIPS_PER_POINT)
+            };
+            style.frame = Some(Frame {
+                x: twips(b"x"),
+                y: twips(b"y"),
+                width: twips(b"w"),
+                horizontal: attribute(start, b"hAnchor").unwrap_or_else(|| "text".into()),
+                vertical: attribute(start, b"vAnchor").unwrap_or_else(|| "text".into()),
+            });
         }
         "ind" => {
             style.left_indent = attribute(start, b"left")
@@ -983,6 +1086,8 @@ struct Paragraph {
 #[derive(Clone, Debug)]
 struct InlineImage {
     href: String,
+    /// `behindDoc`: drawn under the text and the other drawings.
+    behind: bool,
     width: f64,
     height: f64,
     alt_text: String,
@@ -1006,6 +1111,8 @@ struct FloatingTextBox {
     stroke: Stroke,
     alt_text: String,
     floating: bool,
+    /// The left, top and right insets its `bodyPr` names, in points.
+    insets: Option<[f64; 3]>,
 }
 
 impl Default for FloatingTextBox {
@@ -1027,6 +1134,7 @@ impl Default for FloatingTextBox {
             },
             alt_text: String::new(),
             floating: true,
+            insets: None,
         }
     }
 }
@@ -1237,6 +1345,7 @@ fn parse_document(
     let mut image_height = 0.0;
     let mut image_alt_text = String::new();
     let mut image_floating = false;
+    let mut image_behind = false;
     let mut image_x = 0.0;
     let mut image_y = 0.0;
     let mut image_horizontal_relative = String::new();
@@ -1353,7 +1462,11 @@ fn parse_document(
                             "(",
                         );
                     }
-                    "anchor" => image_floating = true,
+                    "anchor" => {
+                        image_floating = true;
+                        image_behind = attribute(&start, b"behindDoc")
+                            .is_some_and(|value| value == "1" || value == "true");
+                    }
                     "inline" => image_floating = false,
                     "positionH" => {
                         image_horizontal_relative =
@@ -1365,6 +1478,9 @@ fn parse_document(
                     }
                     "wsp" => {
                         text_box.get_or_insert_with(FloatingTextBox::default);
+                    }
+                    "bodyPr" if stack.iter().any(|item| item == "wsp") => {
+                        apply_text_box_insets(&start, text_box.as_mut(), paragraph.as_mut());
                     }
                     "shape" if stack.iter().any(|item| item == "pict") => {
                         let mut builder = text_box.take().unwrap_or_default();
@@ -1503,6 +1619,9 @@ fn parse_document(
                     continue;
                 }
                 match name.as_str() {
+                    "bodyPr" if stack.iter().any(|item| item == "wsp") => {
+                        apply_text_box_insets(&start, text_box.as_mut(), paragraph.as_mut());
+                    }
                     "srgbClr" | "noFill" | "ln"
                         if text_box.is_some()
                             && stack.iter().any(|item| item == "spPr")
@@ -1687,6 +1806,7 @@ fn parse_document(
                                         .images
                                         .push(InlineImage {
                                             href,
+                                            behind: image_behind,
                                             width: image_width.max(1.0),
                                             height: image_height.max(1.0),
                                             alt_text: image_alt_text.clone(),
@@ -1718,6 +1838,7 @@ fn parse_document(
                         image_height = 0.0;
                         image_alt_text.clear();
                         image_floating = false;
+                        image_behind = false;
                         image_x = 0.0;
                         image_y = 0.0;
                         image_horizontal_relative.clear();
@@ -2036,7 +2157,10 @@ fn apply_document_property(
             });
         }
         "spacing" => apply_style_property(start, name, stack, paragraph_style),
-        "ind" => apply_style_property(start, name, stack, paragraph_style),
+        "ind" | "framePr" => apply_style_property(start, name, stack, paragraph_style),
+        "tab" if stack.iter().any(|item| item == "tabs") => {
+            apply_style_property(start, name, stack, paragraph_style);
+        }
         "tblStyle" => {
             if let Some(table) = table.as_mut() {
                 table.style_id = attribute(start, b"val");
@@ -2077,7 +2201,13 @@ fn apply_document_property(
                 cell.fill = Some(color_from_hex(&fill, "#FFFFFF"));
             }
         }
-        "blip" => *image_relationship_id = attribute(start, b"embed").unwrap_or_default(),
+        // An SVG picture's vector original (`asvg:svgBlip`, inside the
+        // blip) wins over its PNG stand-in, as in Word.
+        "blip" | "svgBlip" => {
+            if let Some(value) = attribute(start, b"embed").filter(|value| !value.is_empty()) {
+                *image_relationship_id = value;
+            }
+        }
         "extent" => {
             *image_width = parse_f64(attribute(start, b"cx"), 0.0) / EMU_PER_POINT;
             *image_height = parse_f64(attribute(start, b"cy"), 0.0) / EMU_PER_POINT;
@@ -2280,6 +2410,40 @@ fn apply_text_box_shape_property(
             text_box.stroke.width = parse_f64(attribute(start, b"w"), 9_525.0) / EMU_PER_POINT;
         }
         _ => {}
+    }
+}
+
+/// A text box's insets from its `bodyPr`, which follows its content, so the
+/// box may already sit in its paragraph.
+fn apply_text_box_insets(
+    start: &quick_xml::events::BytesStart<'_>,
+    text_box: Option<&mut FloatingTextBox>,
+    paragraph: Option<&mut Paragraph>,
+) {
+    let inset = |key: &[u8], default: f64| {
+        attribute(start, key)
+            .and_then(|value| value.parse::<f64>().ok())
+            .filter(|value| value.is_finite())
+            .map_or(default, |value| value.max(0.0) / EMU_PER_POINT)
+    };
+    if [b"lIns".as_slice(), b"tIns", b"rIns"]
+        .iter()
+        .all(|key| attribute(start, key).is_none())
+    {
+        return;
+    }
+    // Word's defaults: 0.1 in either side, 0.05 in at the top.
+    let insets = [
+        inset(b"lIns", 7.2),
+        inset(b"tIns", 3.6),
+        inset(b"rIns", 7.2),
+    ];
+    let target = match text_box {
+        Some(text_box) => Some(text_box),
+        None => paragraph.and_then(|paragraph| paragraph.text_boxes.last_mut()),
+    };
+    if let Some(text_box) = target {
+        text_box.insets = Some(insets);
     }
 }
 
@@ -2603,7 +2767,7 @@ impl Layout<'_> {
             vec![available / column_count as f64; column_count]
         };
         for (row_index, row) in table.rows.iter().enumerate() {
-            let row_height = table_row_height(row, &widths).max(16.0);
+            let row_height = table_row_height(row, &widths);
             let mut x = self.setup.margin_left;
             let mut column_index = 0usize;
             for cell in &row.cells {
@@ -2663,33 +2827,41 @@ impl Layout<'_> {
                     },
                     &format!("R{}C{}", row_index + 1, column_index + 1),
                 );
-                let mut cell_y = *y + 2.0;
+                let mut cell_y = *y + CELL_BORDER / 2.0;
                 for paragraph in &cell.paragraphs {
                     let materialized = materialize_page_fields(&paragraph.runs, self.page.number);
                     let anchor = paragraph.style.alignment.unwrap_or(TextAnchor::Start);
                     let text_x = match anchor {
-                        TextAnchor::Start => x + 2.0,
+                        TextAnchor::Start => x + CELL_MARGIN,
                         TextAnchor::Middle => x + width / 2.0,
-                        TextAnchor::End => x + width - 2.0,
+                        TextAnchor::End => x + width - CELL_MARGIN,
                     };
-                    for runs in wrap_runs(&materialized, (width - 4.0).max(6.0)) {
-                        let font_size = runs.iter().map(|run| run.font_size).fold(9.0, f64::max);
-                        cell_y += font_size;
-                        if cell_y > *y + row_height - 1.0 {
-                            break;
+                    let spacing = paragraph
+                        .style
+                        .line_spacing
+                        .unwrap_or(LineSpacing::Multiple(1.0));
+                    cell_y += paragraph.style.space_before.unwrap_or(0.0);
+                    for runs in wrap_runs(&materialized, (width - 2.0 * CELL_MARGIN).max(6.0)) {
+                        if runs.is_empty() {
+                            continue;
                         }
+                        let (font_size, family) = line_font(&runs);
+                        let (line_height, ascent) =
+                            line_metrics(spacing, font_size.max(1.0), family);
+                        let baseline = cell_y + ascent;
+                        cell_y += line_height;
                         let segments = place_tabbed_line(
                             runs,
                             text_x,
                             anchor,
-                            x + 2.0,
+                            x + CELL_MARGIN,
                             &paragraph.style.tabs,
                             None,
                             self.default_tab,
                         );
                         self.push_line_segments(
                             segments,
-                            cell_y,
+                            baseline,
                             "docx-story-table-text",
                             &SourceMeta {
                                 kind: if footer {
@@ -2703,8 +2875,8 @@ impl Layout<'_> {
                             },
                             None,
                         );
-                        cell_y += 1.0;
                     }
+                    cell_y += paragraph.style.space_after.unwrap_or(0.0);
                 }
                 x += width;
                 column_index += span;
@@ -2825,10 +2997,51 @@ impl Layout<'_> {
             self.flush_page(true)?;
         }
         let style = &paragraph.style;
+        // A framed paragraph is laid out at its frame and leaves the flow
+        // where it was.
+        let frame = style.frame.as_ref().map(|frame| {
+            let x = match frame.horizontal.as_str() {
+                "page" => frame.x,
+                _ => self.setup.margin_left + frame.x,
+            };
+            let y = match frame.vertical.as_str() {
+                "page" => frame.y,
+                "margin" => self.setup.margin_top + frame.y,
+                _ => self.y + frame.y,
+            };
+            let width = if frame.width > 0.0 {
+                frame.width
+            } else {
+                self.setup.width - self.setup.margin_right - x
+            };
+            (x, y, width)
+        });
+        let flow_y = self.y;
+        if let Some((_, y, _)) = frame {
+            self.y = y;
+        }
         self.y += style.space_before.unwrap_or(0.0);
-        let left = self.setup.margin_left + style.left_indent.unwrap_or(0.0);
-        let right = self.setup.margin_right + style.right_indent.unwrap_or(0.0);
-        let available = (self.setup.width - left - right).max(12.0);
+        let (left, available) = match frame {
+            Some((x, _, width)) => (
+                x + style.left_indent.unwrap_or(0.0),
+                (width - style.left_indent.unwrap_or(0.0) - style.right_indent.unwrap_or(0.0))
+                    .max(12.0),
+            ),
+            None => {
+                let left = self.setup.margin_left + style.left_indent.unwrap_or(0.0);
+                let right = self.setup.margin_right + style.right_indent.unwrap_or(0.0);
+                (left, (self.setup.width - left - right).max(12.0))
+            }
+        };
+        // Pictures behind the text come first, then text boxes, then the
+        // other pictures, as Word stacks them.
+        for image in paragraph
+            .images
+            .iter()
+            .filter(|image| image.floating && image.behind)
+        {
+            self.place_image(image, left, available)?;
+        }
         for text_box in &paragraph.text_boxes {
             if !text_box.floating && self.y + text_box.height > self.bottom() {
                 self.flush_page(true)?;
@@ -2838,45 +3051,15 @@ impl Layout<'_> {
                 self.y += text_box.height + 4.0;
             }
         }
-        for image in &paragraph.images {
-            if !image.floating && self.y + image.height > self.bottom() {
-                self.flush_page(true)?;
-            }
-            let displayed_width = image.width.min(available);
-            let displayed_height = image.height * (displayed_width / image.width.max(1.0));
-            let (image_x, image_y) = if image.floating {
-                floating_image_position(image, &self.setup, self.y)
-            } else {
-                (left, self.y)
-            };
-            self.node_counter += 1;
-            self.page.nodes.push(Node::Image {
-                id: format!("docx-image-{}", self.node_counter),
-                href: image.href.clone(),
-                x: image_x,
-                y: image_y,
-                width: displayed_width,
-                height: displayed_height,
-                transform: IDENTITY,
-                opacity: 1.0,
-                clip_id: None,
-                meta: SourceMeta {
-                    kind: if image.floating {
-                        "floating-image"
-                    } else {
-                        "image"
-                    }
-                    .into(),
-                    alt_text: image.alt_text.clone(),
-                    ..SourceMeta::default()
-                },
-            });
-            if !image.floating {
-                self.y += displayed_height + 4.0;
-            }
+        for image in paragraph
+            .images
+            .iter()
+            .filter(|image| !(image.floating && image.behind))
+        {
+            self.place_image(image, left, available)?;
         }
         let numbered_runs = self.numbered_runs(paragraph);
-        let line_spacing = style.line_spacing.unwrap_or(1.2);
+        let line_spacing = style.line_spacing.unwrap_or(LineSpacing::Multiple(1.0));
         let page_segments = split_runs_on_page_breaks(&numbered_runs);
         let mut paragraph_line_index = 0usize;
         for (segment_index, segment) in page_segments.iter().enumerate() {
@@ -2885,12 +3068,14 @@ impl Layout<'_> {
                 if runs.is_empty() {
                     continue;
                 }
-                let font_size = runs.iter().map(|run| run.font_size).fold(11.0, f64::max);
-                let line_height = font_size * line_spacing;
-                if self.y + line_height > self.bottom() {
+                let (font_size, family) = line_font(&runs);
+                // How tall the line is, and how far below its top the
+                // baseline sits.
+                let (line_height, ascent) = line_metrics(line_spacing, font_size.max(1.0), family);
+                if frame.is_none() && self.y + line_height > self.bottom() {
                     self.flush_page(true)?;
                 }
-                self.y += font_size;
+                let baseline = self.y + ascent;
                 let anchor = style.alignment.unwrap_or(TextAnchor::Start);
                 let first_indent = if paragraph_line_index == 0 {
                     style.first_line_indent.unwrap_or(0.0)
@@ -2916,7 +3101,7 @@ impl Layout<'_> {
                 );
                 self.push_line_segments(
                     segments,
-                    self.y,
+                    baseline,
                     "docx-text",
                     &SourceMeta {
                         kind: "text".into(),
@@ -2925,14 +3110,63 @@ impl Layout<'_> {
                     },
                     None,
                 );
-                self.y += line_height - font_size;
+                self.y += line_height;
                 paragraph_line_index += 1;
             }
             if segment_index + 1 < page_segments.len() {
                 self.flush_page(true)?;
             }
         }
+        if frame.is_some() {
+            self.y = flow_y;
+            return Ok(());
+        }
         self.y += style.space_after.unwrap_or(8.0);
+        Ok(())
+    }
+
+    fn place_image(&mut self, image: &InlineImage, left: f64, available: f64) -> Result<()> {
+        if !image.floating && self.y + image.height > self.bottom() {
+            self.flush_page(true)?;
+        }
+        // An anchored picture keeps its own extent; only one in the
+        // text flow is narrowed to the column.
+        let displayed_width = if image.floating {
+            image.width
+        } else {
+            image.width.min(available)
+        };
+        let displayed_height = image.height * (displayed_width / image.width.max(1.0));
+        let (image_x, image_y) = if image.floating {
+            floating_image_position(image, &self.setup, self.y)
+        } else {
+            (left, self.y)
+        };
+        self.node_counter += 1;
+        self.page.nodes.push(Node::Image {
+            id: format!("docx-image-{}", self.node_counter),
+            href: image.href.clone(),
+            x: image_x,
+            y: image_y,
+            width: displayed_width,
+            height: displayed_height,
+            transform: IDENTITY,
+            opacity: 1.0,
+            clip_id: None,
+            meta: SourceMeta {
+                kind: if image.floating {
+                    "floating-image"
+                } else {
+                    "image"
+                }
+                .into(),
+                alt_text: image.alt_text.clone(),
+                ..SourceMeta::default()
+            },
+        });
+        if !image.floating {
+            self.y += displayed_height + 4.0;
+        }
         Ok(())
     }
 
@@ -2976,7 +3210,9 @@ impl Layout<'_> {
                 ..SourceMeta::default()
             },
         });
-        let mut text_y = y + 4.0;
+        // Without insets of its own, the box keeps 4 points all round.
+        let [inset_left, inset_top, inset_right] = text_box.insets.unwrap_or([4.0; 3]);
+        let mut text_y = y + inset_top;
         for paragraph in &text_box.paragraphs {
             for image in &paragraph.images {
                 let image_width = image.width.min((width - 8.0).max(1.0));
@@ -3002,20 +3238,34 @@ impl Layout<'_> {
             }
             let numbered = self.numbered_runs(paragraph);
             let materialized = self.materialize_fields(&numbered);
-            for runs in wrap_runs(&materialized, (width - 8.0).max(6.0)) {
-                let font_size = runs.iter().map(|run| run.font_size).fold(11.0, f64::max);
-                text_y += font_size;
+            let spacing = paragraph.style.line_spacing;
+            for runs in wrap_runs(&materialized, (width - inset_left - inset_right).max(6.0)) {
+                // A paragraph that names its line spacing is laid out as in
+                // the body; otherwise one line per font size, as before.
+                let advance = match spacing {
+                    Some(spacing) => {
+                        let (size, family) = line_font(&runs);
+                        let (height, ascent) = line_metrics(spacing, size.max(1.0), family);
+                        text_y += ascent;
+                        height - ascent
+                    }
+                    None => {
+                        let size = runs.iter().map(|run| run.font_size).fold(11.0, f64::max);
+                        text_y += size;
+                        size * 0.2
+                    }
+                };
                 let anchor = paragraph.style.alignment.unwrap_or(TextAnchor::Start);
                 let text_x = match anchor {
-                    TextAnchor::Start => x + 4.0,
-                    TextAnchor::Middle => x + width / 2.0,
-                    TextAnchor::End => x + width - 4.0,
+                    TextAnchor::Start => x + inset_left,
+                    TextAnchor::Middle => x + inset_left + (width - inset_left - inset_right) / 2.0,
+                    TextAnchor::End => x + width - inset_right,
                 };
                 let segments = place_tabbed_line(
                     runs,
                     text_x,
                     anchor,
-                    x + 4.0,
+                    x + inset_left,
                     &paragraph.style.tabs,
                     None,
                     self.default_tab,
@@ -3031,7 +3281,7 @@ impl Layout<'_> {
                     },
                     Some(&clip_id),
                 );
-                text_y += font_size * 0.2;
+                text_y += advance;
             }
         }
         // Clip to the frame or to the overflow, whichever is taller, and never
@@ -3120,7 +3370,7 @@ impl Layout<'_> {
             vec![available / column_count as f64; column_count]
         };
         for (row_index, row) in table.rows.iter().enumerate() {
-            let row_height = table_row_height(row, &widths).max(20.0);
+            let row_height = table_row_height(row, &widths);
             if self.y + row_height > self.bottom() {
                 self.flush_page(true)?;
             }
@@ -3189,15 +3439,26 @@ impl Layout<'_> {
                     "table-border",
                     &format!("R{}C{}", row_index + 1, column_index + 1),
                 );
-                let mut cell_y = self.y + 3.0;
+                let mut cell_y = self.y + CELL_BORDER / 2.0;
                 for paragraph in &cell.paragraphs {
                     let numbered_runs = self.numbered_runs(paragraph);
                     let materialized = self.materialize_fields(&numbered_runs);
+                    let spacing = paragraph
+                        .style
+                        .line_spacing
+                        .unwrap_or(LineSpacing::Multiple(1.0));
+                    cell_y += paragraph.style.space_before.unwrap_or(0.0);
                     let left_indent = paragraph.style.left_indent.unwrap_or(0.0).max(0.0);
-                    let lines = wrap_runs(&materialized, (width - 6.0 - left_indent).max(6.0));
+                    let lines = wrap_runs(
+                        &materialized,
+                        (width - 2.0 * CELL_MARGIN - left_indent).max(6.0),
+                    );
                     // `w:jc` on a cell paragraph aligns it within the cell.
                     let anchor = paragraph.style.alignment.unwrap_or(TextAnchor::Start);
                     for (line_index, runs) in lines.into_iter().enumerate() {
+                        if runs.is_empty() {
+                            continue;
+                        }
                         let first_indent = if line_index == 0 {
                             paragraph.style.first_line_indent.unwrap_or(0.0)
                         } else {
@@ -3205,25 +3466,27 @@ impl Layout<'_> {
                         };
                         let text_x = match anchor {
                             TextAnchor::Start => {
-                                (x + 3.0 + left_indent + first_indent).max(x + 3.0)
+                                (x + CELL_MARGIN + left_indent + first_indent).max(x + CELL_MARGIN)
                             }
                             TextAnchor::Middle => x + width / 2.0,
-                            TextAnchor::End => x + width - 3.0,
+                            TextAnchor::End => x + width - CELL_MARGIN,
                         };
-                        let font = runs.iter().map(|run| run.font_size).fold(10.0, f64::max);
-                        cell_y += font;
+                        let (font, family) = line_font(&runs);
+                        let (line_height, ascent) = line_metrics(spacing, font.max(1.0), family);
+                        let baseline = cell_y + ascent;
+                        cell_y += line_height;
                         let segments = place_tabbed_line(
                             runs,
                             text_x,
                             anchor,
-                            x + 3.0,
+                            x + CELL_MARGIN,
                             &paragraph.style.tabs,
-                            (first_indent < 0.0).then_some(x + 3.0 + left_indent),
+                            (first_indent < 0.0).then_some(x + CELL_MARGIN + left_indent),
                             self.default_tab,
                         );
                         self.push_line_segments(
                             segments,
-                            cell_y,
+                            baseline,
                             "docx-table-text",
                             &SourceMeta {
                                 kind: "table-text".into(),
@@ -3232,15 +3495,16 @@ impl Layout<'_> {
                             },
                             None,
                         );
-                        cell_y += font * 0.2;
                     }
+                    cell_y += paragraph.style.space_after.unwrap_or(0.0);
                 }
                 x += width;
                 column_index += span;
             }
             self.y += row_height;
         }
-        self.y += 8.0;
+        // The paragraph after a table starts at its bottom border; its own
+        // spacing before is the only gap.
         Ok(())
     }
 
@@ -3799,6 +4063,9 @@ fn wrap_runs(runs: &[TextRun], width: f64) -> Vec<Vec<TextRun>> {
     let mut pending_space_width = 0.0;
     let mut word = Vec::<DocxStyledCharacter>::new();
     let mut word_width = 0.0;
+    // Tabs that open a paragraph or follow a line break move the text to a
+    // tab stop, so they are kept rather than trimmed like leading spaces.
+    let mut line_opening = true;
     for run in runs {
         // Every character carries its run's style. Cloned with its text, a
         // run of n characters cost n copies of n bytes: a 100,000-character
@@ -3808,6 +4075,20 @@ fn wrap_runs(runs: &[TextRun], width: f64) -> Vec<Vec<TextRun>> {
             ..run.clone()
         };
         for character in run.text.chars() {
+            if character == '\t' && line_opening && word.is_empty() && pending_space.is_empty() {
+                let mut run = run.clone();
+                run.text = String::new();
+                append_docx_character(
+                    &mut lines,
+                    DocxStyledCharacter {
+                        character,
+                        run,
+                        width: 0.0,
+                    },
+                );
+                continue;
+            }
+            line_opening = false;
             if character == '\n' {
                 place_docx_word(
                     &mut lines,
@@ -3822,6 +4103,7 @@ fn wrap_runs(runs: &[TextRun], width: f64) -> Vec<Vec<TextRun>> {
                 pending_space_width = 0.0;
                 lines.push(Vec::new());
                 line_width = 0.0;
+                line_opening = true;
                 continue;
             }
             let styled = DocxStyledCharacter {
@@ -3948,19 +4230,32 @@ fn table_row_height(row: &TableRow, widths: &[f64]) -> f64 {
                 widths[column_index..column_index + span].iter().sum()
             };
             column_index = column_index.saturating_add(span);
-            let width = width.max(6.0) - 6.0;
+            let width = (width - 2.0 * CELL_MARGIN).max(6.0);
             cell.paragraphs
                 .iter()
                 .map(|paragraph| {
-                    wrap_runs(&paragraph.runs, width)
+                    let spacing = paragraph
+                        .style
+                        .line_spacing
+                        .unwrap_or(LineSpacing::Multiple(1.0));
+                    // Body cells wrap inside the paragraph's left indent.
+                    let indent = paragraph.style.left_indent.unwrap_or(0.0).max(0.0);
+                    let lines = wrap_runs(&paragraph.runs, (width - indent).max(6.0))
                         .into_iter()
-                        .map(|runs| runs.iter().map(|run| run.font_size).fold(10.0, f64::max) * 1.2)
-                        .sum::<f64>()
+                        .filter(|runs| !runs.is_empty())
+                        .map(|runs| {
+                            let (font, family) = line_font(&runs);
+                            line_metrics(spacing, font.max(1.0), family).0
+                        })
+                        .sum::<f64>();
+                    paragraph.style.space_before.unwrap_or(0.0)
+                        + lines
+                        + paragraph.style.space_after.unwrap_or(0.0)
                 })
                 .sum::<f64>()
-                + 6.0
+                + CELL_BORDER
         })
-        .fold(20.0, f64::max)
+        .fold(CELL_BORDER + 1.0, f64::max)
 }
 
 fn mime_type(path: &str) -> &'static str {
