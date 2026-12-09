@@ -10,6 +10,7 @@ document-svg 在你自己的机器上把文档、图表、绘图和图像转换�
 - [快速入门](quickstart.md): 转换第一个文件，阅读报告，并在网页中显示页面。
 - [操作指南](cli.md): 每篇针对一项任务的实用指南：批量转换、Web 应用、notebook、CI、图像、AI 提示词。
 - [按文件类型分类的指南](office.md): PDF 与 Office 文件、图表，以及 CAD、PCB 和 3D 文件各自会变成什么，以及哪些选项对它们重要。
+- [集成示例](recipes.md): 可直接复制的集成代码：FastAPI、Flask、Next.js 与 Express 路由、Docker、AWS Lambda 与 Cloud Run、任务队列、静态站点构建和缩略图。
 - [概念](concepts.md): 转换过程中发生了什么、各种警告的含义，以及 document-svg 不作保证的内容。
 - [阅读转换报告](reports.md): `conversion.json` 的每个字段、警告的含义，以及如何在代码中据此处理。
 - [常见问题](faq.md): 关于隐私、许可、字体、扫描件、安全性、上限和线程的简短回答。
@@ -29,6 +30,7 @@ document-svg 在你自己的机器上把文档、图表、绘图和图像转换�
 | 预览拉取请求中改动的文档 | [CI 与 GitHub Actions](ci.md) |
 | 把图片、扫描件或 AI 生成的图像转换为平滑的轮廓 | [图像转 SVG](images.md) |
 | 把文档和图表以 AI 模型可读、可模仿的文本形式提供给它 | [用于 AI 提示词的 SVG](ai.md) |
+| 在实际应用中加入上传预览、任务队列或文档构建 | [集成示例](recipes.md) |
 | 了解 PDF、Word、Excel 或 PowerPoint 文件转换后的样子 | [PDF 与 Office 文档](office.md) |
 | 发布 draw.io、BPMN 或 Mermaid 图表，并保持其可编辑 | [图表](diagrams.md) |
 | 无需 CAD 软件即可显示 DXF 图纸、STEP 零件、IFC 建筑或电路板 | [CAD、PCB 与 3D](cad.md) |

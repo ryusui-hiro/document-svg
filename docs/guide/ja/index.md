@@ -10,6 +10,7 @@ document-svg は、文書、図、図面、画像を SVG に変換します。1 
 - [クイックスタート](quickstart.md): 最初のファイルを変換し、レポートを読み、ページを Web ページに表示します。
 - [ハウツーガイド](cli.md): 1 つの作業ごとの実践ガイドです。一括変換、Web アプリ、ノートブック、CI、画像、AI プロンプトを扱います。
 - [ファイル別ガイド](office.md): PDF と Office のファイル、図、CAD・PCB・3D のファイルがそれぞれ何になるか、どのオプションが効くかを説明します。
+- [レシピ](recipes.md): そのまま使える組み込み例です。FastAPI、Flask、Next.js と Express のルート、Docker、AWS Lambda と Cloud Run、ジョブキュー、静的サイトのビルド、サムネイルを扱います。
 - [コンセプト](concepts.md): 変換中に何が起きるか、警告が何を意味するか、document-svg が保証しないことは何かを説明します。
 - [変換レポートの読み方](reports.md): `conversion.json` のすべてのフィールド、警告の意味、コードで警告に応じて処理する方法を説明します。
 - [よくある質問](faq.md): プライバシー、ライセンス、フォント、スキャン画像、安全性、上限、スレッドについて短く答えます。
@@ -29,6 +30,7 @@ document-svg は、文書、図、図面、画像を SVG に変換します。1 
 | プルリクエストで変更された文書をプレビューする | [CI と GitHub Actions](ci.md) |
 | 写真、スキャン画像、AI が生成した画像を滑らかな輪郭線にする | [画像を SVG に](images.md) |
 | 文書や図を、AI モデルが読んで真似できるテキストとして渡す | [AI プロンプト向けの SVG](ai.md) |
+| 実際のアプリにアップロードのプレビュー、ジョブキュー、ドキュメントのビルドを組み込む | [レシピ](recipes.md) |
 | PDF、Word、Excel、PowerPoint のファイルがどう表示されるかを知る | [PDF と Office 文書](office.md) |
 | draw.io、BPMN、Mermaid の図を公開し、編集できる状態を保つ | [ダイアグラム](diagrams.md) |
 | DXF の図面、STEP の部品、IFC の建物、基板を CAD ソフトなしで表示する | [CAD、PCB、3D](cad.md) |

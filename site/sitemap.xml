@@ -505,6 +505,195 @@
     <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/guide-cad.html"/>
   </url>
   <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/recipes.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/recipes.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/recipes.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/recipes.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/recipes.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/ja/recipes.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/recipes.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/recipes.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/recipes.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/recipes.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/zh/recipes.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/recipes.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/recipes.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/recipes.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/recipes.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/recipe-fastapi.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/recipe-fastapi.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/recipe-fastapi.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/recipe-fastapi.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/recipe-fastapi.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/ja/recipe-fastapi.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/recipe-fastapi.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/recipe-fastapi.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/recipe-fastapi.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/recipe-fastapi.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/zh/recipe-fastapi.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/recipe-fastapi.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/recipe-fastapi.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/recipe-fastapi.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/recipe-fastapi.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/recipe-flask.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/recipe-flask.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/recipe-flask.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/recipe-flask.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/recipe-flask.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/ja/recipe-flask.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/recipe-flask.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/recipe-flask.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/recipe-flask.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/recipe-flask.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/zh/recipe-flask.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/recipe-flask.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/recipe-flask.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/recipe-flask.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/recipe-flask.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/recipe-node-server.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/recipe-node-server.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/recipe-node-server.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/recipe-node-server.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/recipe-node-server.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/ja/recipe-node-server.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/recipe-node-server.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/recipe-node-server.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/recipe-node-server.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/recipe-node-server.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/zh/recipe-node-server.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/recipe-node-server.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/recipe-node-server.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/recipe-node-server.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/recipe-node-server.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/recipe-docker.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/recipe-docker.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/recipe-docker.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/recipe-docker.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/recipe-docker.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/ja/recipe-docker.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/recipe-docker.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/recipe-docker.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/recipe-docker.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/recipe-docker.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/zh/recipe-docker.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/recipe-docker.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/recipe-docker.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/recipe-docker.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/recipe-docker.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/recipe-serverless.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/recipe-serverless.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/recipe-serverless.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/recipe-serverless.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/recipe-serverless.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/ja/recipe-serverless.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/recipe-serverless.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/recipe-serverless.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/recipe-serverless.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/recipe-serverless.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/zh/recipe-serverless.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/recipe-serverless.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/recipe-serverless.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/recipe-serverless.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/recipe-serverless.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/recipe-queue.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/recipe-queue.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/recipe-queue.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/recipe-queue.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/recipe-queue.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/ja/recipe-queue.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/recipe-queue.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/recipe-queue.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/recipe-queue.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/recipe-queue.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/zh/recipe-queue.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/recipe-queue.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/recipe-queue.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/recipe-queue.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/recipe-queue.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/recipe-static-site.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/recipe-static-site.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/recipe-static-site.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/recipe-static-site.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/recipe-static-site.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/ja/recipe-static-site.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/recipe-static-site.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/recipe-static-site.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/recipe-static-site.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/recipe-static-site.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/zh/recipe-static-site.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/recipe-static-site.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/recipe-static-site.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/recipe-static-site.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/recipe-static-site.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/recipe-thumbnails.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/recipe-thumbnails.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/recipe-thumbnails.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/recipe-thumbnails.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/recipe-thumbnails.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/ja/recipe-thumbnails.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/recipe-thumbnails.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/recipe-thumbnails.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/recipe-thumbnails.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/recipe-thumbnails.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/zh/recipe-thumbnails.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/recipe-thumbnails.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/recipe-thumbnails.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/recipe-thumbnails.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/recipe-thumbnails.html"/>
+  </url>
+  <url>
     <loc>https://ryusui-hiro.github.io/document-svg/concepts.html</loc>
     <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/concepts.html"/>
     <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/concepts.html"/>
