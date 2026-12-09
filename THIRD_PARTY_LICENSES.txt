@@ -5130,6 +5130,7 @@ THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR I
 
 fdeflate 0.3.7 — LICENSE-APACHE
 hayro-ccitt 0.3.0 — LICENSE-APACHE
+hayro-jbig2 0.3.0 — LICENSE-APACHE
 image 0.25.10 — LICENSE-APACHE
 image-webp 0.2.5 — LICENSE-APACHE
 miniz_oxide 0.8.9 — LICENSE-APACHE.md
@@ -6688,6 +6689,7 @@ DEALINGS IN THE SOFTWARE.
 ========================================================================
 
 hayro-ccitt 0.3.0 — LICENSE-MIT
+hayro-jbig2 0.3.0 — LICENSE-MIT
 Text SHA-256: c945f59ea69b7c9eff45a54d9ebd9294524291399393d7bf86800507e4af7bfe
 
 Copyright (c) The Hayro Authors

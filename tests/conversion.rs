@@ -2205,7 +2205,12 @@ fn converts_pdf_type3_charproc_glyphs() {
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     assert!(svg.contains("data-content-kind=\"type3-text\""));
     assert!(svg.contains("aria-label=\"A\""));
-    assert!(svg.contains(&common::path("M 1 0 L 300 700 L 600 0 Z")));
+    // The glyph program is `d1 0 0 m 300 700 l 600 0 l h f`. This used to
+    // read `M 1 0`, the stray `1` of a `d1` the parser had split in two.
+    assert!(
+        svg.contains(&common::path("M 0 0 L 300 700 L 600 0 Z")),
+        "{svg}"
+    );
     assert!(svg.contains("fill=\"#FF0000\""));
 }
 
@@ -2474,45 +2479,6 @@ fn rejects_pdf_image_dimension_bombs_before_allocation() {
 }
 
 #[test]
-fn skips_pdf_images_with_invalid_packed_samples_and_reports_warning() {
-    let temporary = TempDir::new().unwrap();
-    let input = temporary.path().join("invalid-packed-image.pdf");
-    let output = temporary.path().join("out");
-    let mut document = Document::with_version("1.7");
-    let image_id = document.add_object(Stream::new(
-        dictionary! {
-            "Type" => "XObject",
-            "Subtype" => "Image",
-            "Width" => 2,
-            "Height" => 2,
-            "ColorSpace" => "DeviceRGB",
-            "BitsPerComponent" => 8,
-        },
-        vec![0],
-    ));
-    let resources_id = document.add_object(dictionary! {
-        "XObject" => dictionary! { "Broken" => Object::Reference(image_id) },
-    });
-    let content = Content {
-        operations: vec![Operation::new("Do", vec![Object::Name(b"Broken".to_vec())])],
-    };
-    save_single_page_pdf(&mut document, &input, resources_id, content);
-
-    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
-
-    assert_eq!(report.page_count, 1);
-    assert!(
-        report
-            .warnings
-            .iter()
-            .any(|warning| warning.contains("invalid packed samples and was skipped")),
-        "{:?}",
-        report.warnings
-    );
-    assert!(output.join("page-0001.svg").exists());
-}
-
-#[test]
 fn converts_pdf_axial_shading_to_svg_gradient() {
     let temporary = TempDir::new().unwrap();
     let input = temporary.path().join("shading.pdf");
@@ -2708,8 +2674,15 @@ fn positions_a_tiling_pattern_at_its_own_nonzero_bbox_origin() {
 
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    // The tile starts at the BBox corner. It is written as a tile at the
+    // origin, moved there by its patternTransform, with the content moved
+    // back by the same amount: browsers place pattern content relative to
+    // the tile's x/y (SVG 1.1 13.3) and librsvg does not, and a tile at the
+    // origin reads the same in both.
     assert!(
-        svg.contains("<pattern id=\"pdf-pattern-") && svg.contains("x=\"20\" y=\"30\""),
+        svg.contains("<pattern id=\"pdf-pattern-")
+            && svg.contains("x=\"0\" y=\"0\" width=\"10\" height=\"10\" patternTransform=\"matrix(1 0 0 1 20 30)\"")
+            && svg.contains("transform=\"matrix(1 0 0 1 -20 -30)\""),
         "{svg}"
     );
 }
@@ -8230,56 +8203,6 @@ fn accepts_grayscale_images_that_would_exceed_the_rgba_budget() {
     assert_eq!(report.page_count, 1);
     assert_eq!(report.pages[0].node_count, 1, "{:?}", report.warnings);
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
-}
-
-/// JBIG2 is common in scanned manuals and has no decoder here. Naming the
-/// filter beats relaying the decoder's "missing feature" text, and skipping
-/// one image beats discarding the other 35 pages.
-#[test]
-fn skips_jbig2_images_by_name_without_failing_the_document() {
-    let temporary = TempDir::new().unwrap();
-    let input = temporary.path().join("jbig2.pdf");
-    let output = temporary.path().join("out");
-    let mut document = Document::with_version("1.7");
-    let image_id = document.add_object(Stream::new(
-        dictionary! {
-            "Type" => "XObject",
-            "Subtype" => "Image",
-            "Width" => 16,
-            "Height" => 16,
-            "ColorSpace" => "DeviceGray",
-            "BitsPerComponent" => 1,
-            "Filter" => "JBIG2Decode",
-        },
-        vec![0u8; 32],
-    ));
-    let resources_id = document.add_object(dictionary! {
-        "XObject" => dictionary! { "Scan" => Object::Reference(image_id) },
-    });
-    let content = Content {
-        operations: vec![
-            Operation::new("q", vec![]),
-            Operation::new("0 0 1 rg", vec![]),
-            Operation::new("re", vec![0.into(), 0.into(), 10.into(), 10.into()]),
-            Operation::new("f", vec![]),
-            Operation::new("Do", vec![Object::Name(b"Scan".to_vec())]),
-            Operation::new("Q", vec![]),
-        ],
-    };
-    save_single_page_pdf(&mut document, &input, resources_id, content);
-
-    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
-
-    assert_eq!(report.page_count, 1);
-    assert!(
-        report
-            .warnings
-            .iter()
-            .any(|warning| warning
-                .contains("uses the unsupported JBIG2Decode filter and was skipped")),
-        "{:?}",
-        report.warnings
-    );
 }
 
 /// A page that consumed real content operators but drew nothing looks exactly
@@ -25033,5 +24956,97 @@ fn routes_drawio_orthogonal_waypoints_as_draw_io_segment_connector() {
     assert_eq!(
         d("e2"),
         "M 2050 0 L 2050 -60 L 2400 -60 L 2400 90 L 2290 90 L 2290 100"
+    );
+}
+
+/// Data cut short is padded as poppler pads it, so what is there is
+/// drawn; the image used to be skipped.
+#[test]
+fn pads_pdf_images_whose_data_is_cut_short_and_reports_warning() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("invalid-packed-image.pdf");
+    let output = temporary.path().join("out");
+    let mut document = Document::with_version("1.7");
+    let image_id = document.add_object(Stream::new(
+        dictionary! {
+            "Type" => "XObject",
+            "Subtype" => "Image",
+            "Width" => 2,
+            "Height" => 2,
+            "ColorSpace" => "DeviceRGB",
+            "BitsPerComponent" => 8,
+        },
+        vec![0],
+    ));
+    let resources_id = document.add_object(dictionary! {
+        "XObject" => dictionary! { "Broken" => Object::Reference(image_id) },
+    });
+    let content = Content {
+        operations: vec![Operation::new("Do", vec![Object::Name(b"Broken".to_vec())])],
+    };
+    save_single_page_pdf(&mut document, &input, resources_id, content);
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    assert_eq!(report.page_count, 1);
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("has less data than its size needs")),
+        "{:?}",
+        report.warnings
+    );
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(svg.contains("<image "), "{svg}");
+}
+
+/// JBIG2 is common in scanned manuals. A stream that does not decode is
+/// named in a warning, and skipping one image beats discarding the other
+/// 35 pages.
+#[test]
+fn skips_an_undecodable_jbig2_image_without_failing_the_document() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("jbig2.pdf");
+    let output = temporary.path().join("out");
+    let mut document = Document::with_version("1.7");
+    let image_id = document.add_object(Stream::new(
+        dictionary! {
+            "Type" => "XObject",
+            "Subtype" => "Image",
+            "Width" => 16,
+            "Height" => 16,
+            "ColorSpace" => "DeviceGray",
+            "BitsPerComponent" => 1,
+            "Filter" => "JBIG2Decode",
+        },
+        vec![0u8; 32],
+    ));
+    let resources_id = document.add_object(dictionary! {
+        "XObject" => dictionary! { "Scan" => Object::Reference(image_id) },
+    });
+    let content = Content {
+        operations: vec![
+            Operation::new("q", vec![]),
+            Operation::new("0 0 1 rg", vec![]),
+            Operation::new("re", vec![0.into(), 0.into(), 10.into(), 10.into()]),
+            Operation::new("f", vec![]),
+            Operation::new("Do", vec![Object::Name(b"Scan".to_vec())]),
+            Operation::new("Q", vec![]),
+        ],
+    };
+    save_single_page_pdf(&mut document, &input, resources_id, content);
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    assert_eq!(report.page_count, 1);
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|warning| warning
+                .contains("PDF JBIG2 image Scan could not be decoded and was skipped")),
+        "{:?}",
+        report.warnings
     );
 }
