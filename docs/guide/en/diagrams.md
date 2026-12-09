@@ -32,7 +32,8 @@ Each page of the diagram becomes `page-NNNN.svg` in the output folder, with `con
 | Mermaid | `.mmd` | Flowcharts, sequence, class, state and ER diagrams, pie charts | `.mmd` |
 | PlantUML | `.puml` | Sequence and class diagrams | No |
 | D2, Excalidraw | `.d2`, `.excalidraw` | Shapes and connections | No |
-| Visio | `.vsdx`, `.vsd`, `.vdx` | Shapes, text and straight connectors | No |
+| Visio | `.vsdx`, `.vdx` | Shapes from masters, groups, curves, routed connectors with arrowheads, text | No |
+| Visio binary | `.vsd` | The file's header information only | No |
 | Graph files | `.graphml`, `.gexf`, `.gml` | Nodes and edges | No |
 
 ## draw.io {#drawio}
@@ -98,7 +99,21 @@ The layout is docsvg's own: a Mermaid flowchart or Graphviz graph shows the same
 
 ## Visio {#visio}
 
-`.vsdx` drawings are read page by page: shape geometry and styles from the ShapeSheet, common named shapes, text and straight connectors. Master shapes, groups, arrowheads and curved routing are approximated or left out, with warnings. Macros are never run.
+`.vsdx` drawings are read page by page from the ShapeSheet:
+
+- **Masters and styles.** A shape placed from a stencil takes the cells, geometry and text it does not set itself from its master, as Visio does. Line, fill and text settings still unset come from the shape's style sheets. A shape whose master is missing from the file is drawn from its own cells only, and the report names it.
+- **Groups.** Members are drawn inside their group, moved and rotated with it.
+- **Scaled drawings.** A page with a drawing scale, such as a floor plan at 1/4 in = 1 ft, is drawn at its paper size, with line weights, arrowheads and text at their sizes on paper.
+- **Curves.** Arcs, elliptical arcs and ellipses keep their exact shape. NURBS curves, splines and polylines are drawn through densely sampled points.
+- **Connectors.** A routed connector follows its route, with its arrowheads at either end. Visio's arrowhead styles are drawn by family: open and filled triangles in their three proportions, hollow ones filled white, circles, rings, squares, diamonds, ticks and the ER notation's bars, crow's feet and rings. The few styles Visio defines only as duplicates (7, 8 and 19) become a filled triangle, with a warning.
+
+- **Lines and text.** Dashed and dotted line patterns, line caps, rounded corners and the transparency of lines and fills are drawn. Text keeps its font, size, color, bold and italic, word by word where the text changes format, and each paragraph is aligned left, centred or right as set, with its indents, line spacing, space before and after, and bullet. Vertical text (East Asian `TextDirection`) reads down in columns from right to left, with CJK characters upright, punctuation in its vertical form and Latin runs turned; Japanese and Chinese lines break between characters but not before closing punctuation or after opening brackets. The text sits at the top, middle or bottom of its text block, turned by the text block's own angle, over the text background color when one is set. A connector's label is placed at its text position, or halfway along it when the file gives none.
+- **Layers.** Shapes whose layers are all hidden are left out, as in Visio; a shape on at least one visible layer, or on none, is drawn. The print setting of a layer is not used.
+- **Background pages.** A page's background page, and that page's own background, are drawn behind it, the farthest one first. Background pages are not output as pages of their own.
+- **Gradients and shadows.** Linear and radial gradient fills are drawn with their color stops, turning with the shape or staying fixed on the page as set. Rectangular and path gradients are drawn as radial ones from the same point. Drop shadows are drawn under the shape in their color and transparency, at the page's or the shape's own offset; a shadow with a blur is blurred, and a glow is drawn around the shape. Oblique and patterned shadows are drawn as plain offset ones. The fill patterns of older drawings are drawn too: patterns 2–24 as line hatches and 25–40 as gradients between the background and foreground colors, as LibreOffice draws them.
+- **Pictures.** PNG, JPEG, GIF, BMP and WebP pictures are drawn where the shape places them. EMF and WMF pictures are converted to SVG and drawn there too, as in PowerPoint files. An embedded object such as an Excel sheet is drawn as the preview picture it keeps, which is what Visio shows until the object is opened; the object itself is never read or run. Objects without a preview, and metafiles that cannot be converted, are not drawn, and the report names each shape that has one.
+
+Not drawn: theme effects such as bevels, reflections and soft edges. They are left out without a warning. Hatch patterns are drawn with even lines, so they look close to, but not exactly like, Visio's pixel patterns. Visio 2003–2010 XML drawings (`.vdx`) are read the same way, masters, style sheets and the document's color table included. Binary `.vsd` files get a preview of their header information only; save them as `.vsdx` for a full view. Macros are never run.
 
 ## Diagrams in documentation {#docs}
 

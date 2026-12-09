@@ -16511,6 +16511,142 @@ fn converts_visio_open_xml_pages_and_sniffs_extensionless_packages() {
 }
 
 #[test]
+fn converts_visio_masters_groups_routed_connectors_arrowheads_and_curves() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("masters.vsdx");
+    let package_entries = [
+        (
+            "_rels/.rels",
+            r##"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.microsoft.com/visio/2010/relationships/document" Target="visio/document.xml"/></Relationships>"##,
+        ),
+        (
+            "visio/document.xml",
+            r##"<VisioDocument xmlns="http://schemas.microsoft.com/office/visio/2012/main"/>"##,
+        ),
+        (
+            "visio/_rels/document.xml.rels",
+            r##"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.microsoft.com/visio/2010/relationships/masters" Target="masters/masters.xml"/><Relationship Id="rId2" Type="http://schemas.microsoft.com/visio/2010/relationships/pages" Target="pages/pages.xml"/></Relationships>"##,
+        ),
+        (
+            "visio/masters/masters.xml",
+            r##"<Masters xmlns="http://schemas.microsoft.com/office/visio/2012/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><Master ID="1" NameU="Rounded process"><Rel r:id="rId1"/></Master><Master ID="2" NameU="Dynamic connector"><Rel r:id="rId2"/></Master></Masters>"##,
+        ),
+        (
+            "visio/masters/_rels/masters.xml.rels",
+            r##"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.microsoft.com/visio/2010/relationships/master" Target="master1.xml"/><Relationship Id="rId2" Type="http://schemas.microsoft.com/visio/2010/relationships/master" Target="master2.xml"/></Relationships>"##,
+        ),
+        (
+            "visio/masters/master1.xml",
+            r##"<MasterContents xmlns="http://schemas.microsoft.com/office/visio/2012/main"><Shapes><Shape ID="5" NameU="Rounded process" Type="Shape"><Cell N="PinX" V="1"/><Cell N="PinY" V="0.5"/><Cell N="Width" V="2"/><Cell N="Height" V="1"/><Cell N="FillForegnd" V="#3366CC"/><Cell N="LineColor" V="#1E3A8A"/><Cell N="LineWeight" V="0.02"/><Section N="Character"><Row IX="0"><Cell N="Color" V="#FFFFFF"/><Cell N="Size" V="0.1667"/></Row></Section><Section N="Geometry" IX="0"><Row T="MoveTo" IX="1"><Cell N="X" V="0.2"/><Cell N="Y" V="0"/></Row><Row T="LineTo" IX="2"><Cell N="X" V="1.8"/><Cell N="Y" V="0"/></Row><Row T="ArcTo" IX="3"><Cell N="X" V="2"/><Cell N="Y" V="0.2"/><Cell N="A" V="0.0586"/></Row><Row T="LineTo" IX="4"><Cell N="X" V="2"/><Cell N="Y" V="0.8"/></Row><Row T="ArcTo" IX="5"><Cell N="X" V="1.8"/><Cell N="Y" V="1"/><Cell N="A" V="0.0586"/></Row><Row T="LineTo" IX="6"><Cell N="X" V="0.2"/><Cell N="Y" V="1"/></Row><Row T="ArcTo" IX="7"><Cell N="X" V="0"/><Cell N="Y" V="0.8"/><Cell N="A" V="0.0586"/></Row><Row T="LineTo" IX="8"><Cell N="X" V="0"/><Cell N="Y" V="0.2"/></Row><Row T="ArcTo" IX="9"><Cell N="X" V="0.2"/><Cell N="Y" V="0"/><Cell N="A" V="0.0586"/></Row></Section><Text>Step</Text></Shape></Shapes></MasterContents>"##,
+        ),
+        (
+            "visio/masters/master2.xml",
+            r##"<MasterContents xmlns="http://schemas.microsoft.com/office/visio/2012/main"><Shapes><Shape ID="5" NameU="Dynamic connector" Type="Shape"><Cell N="LineColor" V="#AA0000"/><Cell N="LineWeight" V="0.01389"/><Cell N="EndArrow" V="4"/><Cell N="EndArrowSize" V="2"/></Shape></Shapes></MasterContents>"##,
+        ),
+        (
+            "visio/pages/pages.xml",
+            r##"<Pages xmlns="http://schemas.microsoft.com/office/visio/2012/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><Page ID="0" NameU="Flow"><PageSheet><Cell N="PageWidth" V="8"/><Cell N="PageHeight" V="4"/></PageSheet><Rel r:id="rId1"/></Page></Pages>"##,
+        ),
+        (
+            "visio/pages/_rels/pages.xml.rels",
+            r##"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.microsoft.com/visio/2010/relationships/page" Target="page1.xml"/></Relationships>"##,
+        ),
+        (
+            "visio/pages/page1.xml",
+            r##"<PageContents xmlns="http://schemas.microsoft.com/office/visio/2012/main"><Shapes><Shape ID="1" NameU="Rounded process" Master="1"><Cell N="PinX" V="1.5"/><Cell N="PinY" V="2.5"/><Text>Review</Text></Shape><Shape ID="2" NameU="Group" Type="Group"><Cell N="PinX" V="5.5"/><Cell N="PinY" V="2.5"/><Cell N="Width" V="3"/><Cell N="Height" V="1.2"/><Shapes><Shape ID="3" NameU="Check" Type="Shape"><Cell N="PinX" V="0.75"/><Cell N="PinY" V="0.6"/><Cell N="Width" V="1.5"/><Cell N="Height" V="1.2"/><Cell N="FillForegnd" V="#FDE68A"/><Section N="Geometry" IX="0"><Row T="RelMoveTo" IX="1"><Cell N="X" V="0.5"/><Cell N="Y" V="0"/></Row><Row T="RelLineTo" IX="2"><Cell N="X" V="1"/><Cell N="Y" V="0.5"/></Row><Row T="RelLineTo" IX="3"><Cell N="X" V="0.5"/><Cell N="Y" V="1"/></Row><Row T="RelLineTo" IX="4"><Cell N="X" V="0"/><Cell N="Y" V="0.5"/></Row><Row T="RelLineTo" IX="5"><Cell N="X" V="0.5"/><Cell N="Y" V="0"/></Row></Section><Text>OK?</Text></Shape><Shape ID="4" NameU="Done" Type="Shape"><Cell N="PinX" V="2.4"/><Cell N="PinY" V="0.6"/><Cell N="Width" V="1.2"/><Cell N="Height" V="0.8"/><Cell N="FillForegnd" V="#BBF7D0"/><Section N="Geometry" IX="0"><Row T="Ellipse" IX="1"><Cell N="X" V="0.6"/><Cell N="Y" V="0.4"/><Cell N="A" V="1.2"/><Cell N="B" V="0.4"/><Cell N="C" V="0.6"/><Cell N="D" V="0.8"/></Row></Section><Text>Done</Text></Shape></Shapes></Shape><Shape ID="6" NameU="Dynamic connector" Master="2"><Cell N="BeginX" V="2.5"/><Cell N="BeginY" V="2.5"/><Cell N="EndX" V="4"/><Cell N="EndY" V="2.5"/><Cell N="PinX" V="3.25"/><Cell N="PinY" V="2"/><Cell N="Width" V="1.5"/><Cell N="Height" V="1"/><Cell N="LocPinX" V="0.75"/><Cell N="LocPinY" V="0.5"/><Section N="Geometry" IX="0"><Cell N="NoFill" V="1"/><Row T="MoveTo" IX="1"><Cell N="X" V="0"/><Cell N="Y" V="1"/></Row><Row T="LineTo" IX="2"><Cell N="X" V="0.5"/><Cell N="Y" V="1"/></Row><Row T="LineTo" IX="3"><Cell N="X" V="0.5"/><Cell N="Y" V="0"/></Row><Row T="LineTo" IX="4"><Cell N="X" V="1"/><Cell N="Y" V="0"/></Row><Row T="LineTo" IX="5"><Cell N="X" V="1"/><Cell N="Y" V="1"/></Row><Row T="LineTo" IX="6"><Cell N="X" V="1.5"/><Cell N="Y" V="1"/></Row></Section></Shape><Shape ID="8" NameU="Wave" Type="Shape"><Cell N="PinX" V="2"/><Cell N="PinY" V="0.9"/><Cell N="Width" V="3"/><Cell N="Height" V="1"/><Cell N="LineColor" V="#7C3AED"/><Cell N="LineWeight" V="0.02"/><Cell N="BeginArrow" V="1"/><Section N="Geometry" IX="0"><Cell N="NoFill" V="1"/><Row T="MoveTo" IX="1"><Cell N="X" V="0"/><Cell N="Y" V="0"/></Row><Row T="NURBSTo" IX="2"><Cell N="X" V="3"/><Cell N="Y" V="0"/><Cell N="A" V="1"/><Cell N="B" V="1"/><Cell N="C" V="0"/><Cell N="D" V="1"/><Cell N="E" V="NURBS(1, 3, 0, 0, 0.333, 1, 0, 1, 0.667, -0.2, 0, 1)"/></Row></Section></Shape><Shape ID="7" NameU="Server" Master="99"><Cell N="PinX" V="6.5"/><Cell N="PinY" V="0.8"/><Cell N="Width" V="1"/><Cell N="Height" V="0.6"/></Shape></Shapes></PageContents>"##,
+        ),
+    ];
+    make_zip(&input, &package_entries);
+
+    let output = temporary.path().join("masters-out");
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    assert_eq!(report.source_format, SourceFormat::Visio);
+    let warnings = &report.pages[0].warnings;
+    // Only the shape whose master is missing from the file is reported.
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].contains("'Server'"), "{warnings:?}");
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    // The instance takes its fill, outline and arcs from the master, and keeps its own text.
+    assert!(svg.contains("#3366CC"), "{svg}");
+    assert!(svg.contains("#1E3A8A"));
+    assert!(svg.contains(">Review<"));
+    assert!(!svg.contains(">Step<"));
+    // Both members of the group are drawn.
+    assert!(svg.contains("visio-shape-3") && svg.contains("visio-shape-4"));
+    assert!(svg.contains(">OK?<") && svg.contains(">Done<"));
+    // The connector keeps its route and colour from the master, with an arrowhead at its end.
+    assert!(svg.contains("visio-arrow-6-end"));
+    assert!(svg.contains("#AA0000"));
+    // The NURBS line has an open arrowhead at its start.
+    assert!(svg.contains("visio-arrow-8-begin"));
+}
+
+fn visio_package(path: &Path, page: &str, master: Option<&str>) {
+    let rel = "http://schemas.microsoft.com/visio/2010/relationships/";
+    let mut entries = vec![
+        ("_rels/.rels".to_owned(), format!(r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{rel}document" Target="visio/document.xml"/></Relationships>"#)),
+        ("visio/document.xml".to_owned(), r#"<VisioDocument xmlns="http://schemas.microsoft.com/office/visio/2012/main"/>"#.to_owned()),
+        ("visio/_rels/document.xml.rels".to_owned(), format!(r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{rel}masters" Target="masters/masters.xml"/><Relationship Id="rId2" Type="{rel}pages" Target="pages/pages.xml"/></Relationships>"#)),
+        ("visio/pages/pages.xml".to_owned(), r#"<Pages xmlns="http://schemas.microsoft.com/office/visio/2012/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><Page ID="0" NameU="Main"><PageSheet><Cell N="PageWidth" V="4"/><Cell N="PageHeight" V="4"/></PageSheet><Rel r:id="rId1"/></Page></Pages>"#.to_owned()),
+        ("visio/pages/_rels/pages.xml.rels".to_owned(), format!(r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{rel}page" Target="page1.xml"/></Relationships>"#)),
+        ("visio/pages/page1.xml".to_owned(), format!(r#"<PageContents xmlns="http://schemas.microsoft.com/office/visio/2012/main"><Shapes>{page}</Shapes></PageContents>"#)),
+    ];
+    if let Some(master) = master {
+        entries.push(("visio/masters/masters.xml".to_owned(), r#"<Masters xmlns="http://schemas.microsoft.com/office/visio/2012/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><Master ID="1" NameU="Loop"><Rel r:id="rId1"/></Master></Masters>"#.to_owned()));
+        entries.push(("visio/masters/_rels/masters.xml.rels".to_owned(), format!(r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{rel}master" Target="master1.xml"/></Relationships>"#)));
+        entries.push(("visio/masters/master1.xml".to_owned(), format!(r#"<MasterContents xmlns="http://schemas.microsoft.com/office/visio/2012/main"><Shapes>{master}</Shapes></MasterContents>"#)));
+    }
+    let borrowed = entries
+        .iter()
+        .map(|(name, content)| (name.as_str(), content.as_str()))
+        .collect::<Vec<_>>();
+    make_zip(path, &borrowed);
+}
+
+#[test]
+fn visio_masters_that_contain_themselves_and_deep_groups_do_not_recurse_without_end() {
+    let temporary = TempDir::new().unwrap();
+    // A master whose group contains an instance of the same master.
+    let input = temporary.path().join("loop.vsdx");
+    visio_package(
+        &input,
+        r#"<Shape ID="1" NameU="Outer" Master="1"><Cell N="PinX" V="2"/><Cell N="PinY" V="2"/></Shape>"#,
+        Some(
+            r#"<Shape ID="5" NameU="Loop" Type="Group"><Cell N="PinX" V="1"/><Cell N="PinY" V="1"/><Cell N="Width" V="2"/><Cell N="Height" V="2"/><Shapes><Shape ID="6" NameU="Again" Master="1"><Cell N="PinX" V="1"/><Cell N="PinY" V="1"/><Cell N="Width" V="1"/><Cell N="Height" V="1"/></Shape></Shapes></Shape>"#,
+        ),
+    );
+    let report = convert_path(
+        &input,
+        temporary.path().join("loop-out"),
+        &ConvertOptions::default(),
+    )
+    .unwrap();
+    assert!(
+        report.pages[0]
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("instance of itself")),
+        "{:?}",
+        report.pages[0].warnings
+    );
+
+    // Groups nested as deep as the XML nesting limit allows, on a test thread's small stack.
+    let mut nested = r#"<Shape ID="9999" NameU="Leaf"><Cell N="PinX" V="0.5"/><Cell N="PinY" V="0.5"/><Cell N="Width" V="1"/><Cell N="Height" V="1"/></Shape>"#.to_owned();
+    for level in 0..124 {
+        nested = format!(
+            r#"<Shape ID="{}" NameU="G{level}" Type="Group"><Cell N="PinX" V="0.5"/><Cell N="PinY" V="0.5"/><Cell N="Width" V="1"/><Cell N="Height" V="1"/><Shapes>{nested}</Shapes></Shape>"#,
+            level + 100
+        );
+    }
+    let input = temporary.path().join("deep.vsdx");
+    visio_package(&input, &nested, None);
+    let output = temporary.path().join("deep-out");
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(svg.contains("visio-shape-9999"));
+}
+
+#[test]
 fn converts_legacy_visio_xml_pages_and_sniffs_extensionless_files() {
     let temporary = TempDir::new().unwrap();
     let input = temporary.path().join("flow.vdx");
@@ -16538,6 +16674,199 @@ fn converts_legacy_visio_xml_pages_and_sniffs_extensionless_files() {
         SourceFormat::detect(&extensionless).unwrap(),
         SourceFormat::Visio
     );
+}
+
+#[test]
+fn converts_visio_2003_xml_element_cells_masters_and_indexed_colors() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("legacy.vdx");
+    fs::write(&input, r##"<?xml version="1.0" encoding="utf-8"?>
+<VisioDocument xmlns="http://schemas.microsoft.com/visio/2003/core" xml:space="preserve">
+<FaceNames><FaceName ID="4" Name="Georgia"/></FaceNames>
+<Colors><ColorEntry IX="24" RGB="#3366CC"/><ColorEntry IX="25" RGB="#FDE68A"/></Colors>
+<StyleSheets>
+<StyleSheet ID="0" NameU="No Style"><Line><LineWeight>0.01</LineWeight><LineColor>0</LineColor></Line><Fill><FillForegnd>1</FillForegnd></Fill><Char IX="0"><Color>0</Color><Size>0.1667</Size></Char></StyleSheet>
+<StyleSheet ID="3" NameU="Decision" LineStyle="0" FillStyle="0" TextStyle="0"><Line><LineColor>#92400E</LineColor></Line><Char IX="0"><Color>#7C2D12</Color></Char></StyleSheet>
+</StyleSheets>
+<Masters>
+<Master ID="2" NameU="Process"><PageSheet><PageProps><PageWidth>2</PageWidth></PageProps></PageSheet><Shapes>
+<Shape ID="5" NameU="Process" Type="Shape">
+<XForm><PinX F="Width*0.5">1</PinX><PinY>0.5</PinY><Width>2</Width><Height>1</Height><LocPinX F="Width*0.5">1</LocPinX><LocPinY>0.5</LocPinY></XForm>
+<Line><LineWeight>0.02</LineWeight><LineColor>0</LineColor></Line>
+<Fill><FillForegnd>24</FillForegnd><FillPattern>1</FillPattern></Fill>
+<Char IX="0"><Font>4</Font><Color>1</Color><Size>0.1667</Size><Style>1</Style></Char>
+<Geom IX="0"><NoFill>0</NoFill><MoveTo IX="1"><X F="Width*0">0</X><Y>0</Y></MoveTo><LineTo IX="2"><X F="Width*1">2</X><Y>0</Y></LineTo><LineTo IX="3"><X>2</X><Y>1</Y></LineTo><LineTo IX="4"><X>0</X><Y>1</Y></LineTo><LineTo IX="5"><X>0</X><Y>0</Y></LineTo></Geom>
+<Text>Process</Text>
+</Shape></Shapes></Master>
+</Masters>
+<Pages>
+<Page ID="0" NameU="Legacy">
+<PageSheet><PageProps><PageWidth Unit="IN">6</PageWidth><PageHeight Unit="IN">3</PageHeight></PageProps></PageSheet>
+<Shapes>
+<Shape ID="1" NameU="Process" Master="2"><XForm><PinX>1.5</PinX><PinY>1.5</PinY><Width>2</Width><Height>1</Height></XForm><Text>Order received</Text></Shape>
+<Shape ID="2" NameU="Decision" Type="Shape" LineStyle="3" FillStyle="3" TextStyle="3"><XForm><PinX>4.5</PinX><PinY>1.5</PinY><Width>1.6</Width><Height>1.2</Height></XForm><Fill><FillForegnd>25</FillForegnd></Fill>
+<Geom IX="0"><MoveTo IX="1"><X>0.8</X><Y>0</Y></MoveTo><LineTo IX="2"><X>1.6</X><Y>0.6</Y></LineTo><LineTo IX="3"><X>0.8</X><Y>1.2</Y></LineTo><LineTo IX="4"><X>0</X><Y>0.6</Y></LineTo><LineTo IX="5"><X>0.8</X><Y>0</Y></LineTo></Geom><Text>In stock?</Text></Shape>
+<Shape ID="3" NameU="Dynamic connector" Type="Shape"><XForm1D><BeginX>2.5</BeginX><BeginY>1.5</BeginY><EndX>3.7</EndX><EndY>1.5</EndY></XForm1D><Line><LineColor>2</LineColor><EndArrow>4</EndArrow></Line></Shape>
+</Shapes></Page>
+</Pages>
+</VisioDocument>
+"##).unwrap();
+    let output = temporary.path().join("legacy-out");
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    assert_eq!(report.source_format, SourceFormat::Visio);
+    assert!(
+        report.pages[0].warnings.is_empty(),
+        "{:?}",
+        report.pages[0].warnings
+    );
+    assert_eq!(report.pages[0].width_points, 432.0);
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    // The instance takes its geometry, fill (color table entry 24) and white text from its master.
+    assert!(svg.contains("#3366CC"), "{svg}");
+    assert!(svg.contains(">Order received<"));
+    assert!(svg.contains("#FFFFFF"));
+    // Element-style geometry, a color by table index, and a connector in standard red with an arrowhead.
+    assert!(svg.contains("#FDE68A") && svg.contains(">In stock?<"));
+    assert!(svg.contains("#FF0000"));
+    assert!(svg.contains("visio-arrow-3-end"));
+    // The master's text is bold Georgia, a font given by its index in the face name table.
+    assert!(svg.contains("Georgia"), "{svg}");
+    assert!(
+        svg.contains("font-weight=\"bold\"") || svg.contains("font-weight=\"700\""),
+        "{svg}"
+    );
+    // The decision takes its outline and text colours from its style sheet.
+    assert!(svg.contains("#92400E") && svg.contains("#7C2D12"));
+}
+
+/// An embedded OLE object, as Visio stores one, whose presentation stream
+/// holds the EMF of a red rectangle.
+fn embedded_object_with_emf_preview() -> Vec<u8> {
+    use std::io::Write as _;
+    let emf = red_rectangle_emf();
+    let mut presentation = Vec::new();
+    for word in [0xFFFF_FFFFu32, 14, 4, 1, 0xFFFF_FFFF, 2, 0, 200, 100] {
+        presentation.extend_from_slice(&word.to_le_bytes());
+    }
+    presentation.extend_from_slice(&(emf.len() as u32).to_le_bytes());
+    presentation.extend_from_slice(&emf);
+    let mut file = cfb::CompoundFile::create(std::io::Cursor::new(Vec::new())).unwrap();
+    file.create_stream("\u{1}Ole")
+        .unwrap()
+        .write_all(&[1, 0, 0, 2])
+        .unwrap();
+    file.create_stream("\u{2}OlePres000")
+        .unwrap()
+        .write_all(&presentation)
+        .unwrap();
+    file.flush().unwrap();
+    file.into_inner().into_inner()
+}
+
+/// An EMF of a red rectangle: header, solid brush, rectangle, end of file.
+fn red_rectangle_emf() -> Vec<u8> {
+    let words = |values: &[i32]| {
+        values
+            .iter()
+            .flat_map(|value| value.to_le_bytes())
+            .collect::<Vec<u8>>()
+    };
+    let records = [
+        words(&[39, 24, 1, 0, 0x0000_00FF, 0]),
+        words(&[37, 12, 1]),
+        words(&[43, 24, 10, 10, 190, 90]),
+        words(&[14, 20, 0, 16, 20]),
+    ]
+    .concat();
+    let total = 88 + records.len() as i32;
+    let mut header = words(&[1, 88, 0, 0, 200, 100, 0, 0, 5292, 2646]);
+    header.extend(words(&[0x464D_4520, 0x10000, total, 5]));
+    header.extend([2, 0, 0, 0]);
+    header.extend(words(&[0, 0, 0, 1024, 768, 270, 203]));
+    assert_eq!(header.len(), 88);
+    [header, records].concat()
+}
+
+#[test]
+fn draws_visio_pictures_from_package_parts_and_inline_data() {
+    let temporary = TempDir::new().unwrap();
+    let png = base64::engine::general_purpose::STANDARD
+        .decode("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGO4o6YGRwzEcQDsoxKBT+rXhgAAAABJRU5ErkJggg==")
+        .unwrap();
+    let rel = "http://schemas.microsoft.com/visio/2010/relationships/";
+    let input = temporary.path().join("pictures.vsdx");
+    make_zip_bytes(
+        &input,
+        vec![
+            ("_rels/.rels", format!(r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{rel}document" Target="visio/document.xml"/></Relationships>"#).into_bytes()),
+            ("visio/document.xml", br#"<VisioDocument xmlns="http://schemas.microsoft.com/office/visio/2012/main"/>"#.to_vec()),
+            ("visio/_rels/document.xml.rels", format!(r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId2" Type="{rel}pages" Target="pages/pages.xml"/></Relationships>"#).into_bytes()),
+            ("visio/pages/pages.xml", br#"<Pages xmlns="http://schemas.microsoft.com/office/visio/2012/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><Page ID="0" NameU="Photo"><PageSheet><Cell N="PageWidth" V="4"/><Cell N="PageHeight" V="3"/></PageSheet><Rel r:id="rId1"/></Page></Pages>"#.to_vec()),
+            ("visio/pages/_rels/pages.xml.rels", format!(r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{rel}page" Target="page1.xml"/></Relationships>"#).into_bytes()),
+            ("visio/pages/page1.xml", br#"<PageContents xmlns="http://schemas.microsoft.com/office/visio/2012/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><Shapes><Shape ID="1" NameU="Logo" Type="Foreign"><Cell N="PinX" V="1"/><Cell N="PinY" V="1.5"/><Cell N="Width" V="1"/><Cell N="Height" V="1"/><Cell N="ImgWidth" V="1"/><Cell N="ImgHeight" V="1"/><ForeignData ForeignType="Bitmap" CompressionType="PNG"><Rel r:id="rId7"/></ForeignData></Shape><Shape ID="2" NameU="Chart" Type="Foreign"><Cell N="PinX" V="3"/><Cell N="PinY" V="1.5"/><Cell N="Width" V="1"/><Cell N="Height" V="1"/><ForeignData ForeignType="EnhMetaFile"><Rel r:id="rId8"/></ForeignData></Shape><Shape ID="3" NameU="Drawing" Type="Foreign"><Cell N="PinX" V="2"/><Cell N="PinY" V="0.5"/><Cell N="Width" V="2"/><Cell N="Height" V="1"/><ForeignData ForeignType="EnhMetaFile"><Rel r:id="rId9"/></ForeignData></Shape><Shape ID="4" NameU="Sheet" Type="Foreign"><Cell N="PinX" V="3.5"/><Cell N="PinY" V="2.5"/><Cell N="Width" V="1"/><Cell N="Height" V="0.5"/><ForeignData ForeignType="Object" ObjectType="256"><Rel r:id="rId10"/></ForeignData></Shape></Shapes></PageContents>"#.to_vec()),
+            ("visio/pages/_rels/page1.xml.rels", br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId7" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image1.png"/><Relationship Id="rId8" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image2.emf"/><Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image3.emf"/><Relationship Id="rId10" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject" Target="../embeddings/oleObject1.bin"/></Relationships>"#.to_vec()),
+            ("visio/media/image1.png", png.clone()),
+            ("visio/media/image2.emf", vec![1, 0, 0, 0, 108, 0, 0, 0]),
+            ("visio/media/image3.emf", red_rectangle_emf()),
+            ("visio/embeddings/oleObject1.bin", embedded_object_with_emf_preview()),
+        ],
+    );
+    let output = temporary.path().join("pictures-out");
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(svg.contains("visio-picture-1"), "{svg}");
+    assert!(svg.contains("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGO4o6YGRwzEcQDsoxKBT+rXhgAAAABJRU5ErkJggg=="));
+    let warnings = &report.pages[0].warnings;
+    assert!(
+        warnings
+            .iter()
+            .any(|warning| warning.contains("'Chart'") && warning.contains("EMF")),
+        "{warnings:?}"
+    );
+    assert!(
+        !warnings
+            .iter()
+            .any(|warning| ["'Logo'", "'Drawing'", "'Sheet'"]
+                .iter()
+                .any(|name| warning.contains(name))),
+        "{warnings:?}"
+    );
+    // The EMF picture and the embedded object's EMF preview are drawn as
+    // SVG: red rectangles.
+    let embedded = svg
+        .split("data:image/svg+xml;base64,")
+        .skip(1)
+        .map(|rest| {
+            let data = rest.split('"').next().unwrap();
+            let data = base64::engine::general_purpose::STANDARD
+                .decode(data)
+                .unwrap();
+            String::from_utf8_lossy(&data).into_owned()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(embedded.len(), 2, "{svg}");
+    assert!(
+        embedded.iter().all(|svg| svg.contains("#FF0000")),
+        "{embedded:?}"
+    );
+
+    let legacy = temporary.path().join("pictures.vdx");
+    fs::write(
+        &legacy,
+        r#"<VisioDocument xmlns="http://schemas.microsoft.com/visio/2003/core"><Pages><Page ID="0" NameU="Photo"><PageSheet><PageProps><PageWidth>4</PageWidth><PageHeight>3</PageHeight></PageProps></PageSheet><Shapes><Shape ID="1" NameU="Logo" Type="Foreign"><XForm><PinX>2</PinX><PinY>1.5</PinY><Width>2</Width><Height>1</Height></XForm><Foreign><ImgWidth>2</ImgWidth><ImgHeight>1</ImgHeight></Foreign><ForeignData ForeignType="Bitmap" CompressionType="PNG">
+iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGO4o6YGRwzEcQDsoxKBT+rXhgAAAABJRU5ErkJggg==
+</ForeignData></Shape></Shapes></Page></Pages></VisioDocument>"#,
+    )
+    .unwrap();
+    let output = temporary.path().join("legacy-pictures-out");
+    let report = convert_path(&legacy, &output, &ConvertOptions::default()).unwrap();
+    assert!(
+        report.pages[0].warnings.is_empty(),
+        "{:?}",
+        report.pages[0].warnings
+    );
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(svg.contains("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGO4o6YGRwzEcQDsoxKBT+rXhgAAAABJRU5ErkJggg=="), "{svg}");
 }
 
 #[test]
@@ -22615,4 +22944,310 @@ fn converts_3dxml_manifest_and_product_structure_without_decoding_reps() {
         SourceFormat::detect(&extensionless).unwrap(),
         SourceFormat::ThreeDXml
     );
+}
+
+#[test]
+fn draws_visio_background_pages_behind_the_pages_that_use_them() {
+    let temporary = TempDir::new().unwrap();
+    let rel = "http://schemas.microsoft.com/visio/2010/relationships/";
+    let ns = "http://schemas.microsoft.com/office/visio/2012/main";
+    let rect = |id: u32, x: f64, color: &str| {
+        format!(
+            r##"<Shape ID="{id}" NameU="Box" Type="Shape"><Cell N="PinX" V="{x}"/><Cell N="PinY" V="1"/><Cell N="Width" V="1"/><Cell N="Height" V="1"/><Cell N="FillForegnd" V="{color}"/><Section N="Geometry" IX="0"><Row T="MoveTo" IX="1"><Cell N="X" V="0"/><Cell N="Y" V="0"/></Row><Row T="LineTo" IX="2"><Cell N="X" V="1"/><Cell N="Y" V="0"/></Row><Row T="LineTo" IX="3"><Cell N="X" V="1"/><Cell N="Y" V="1"/></Row><Row T="LineTo" IX="4"><Cell N="X" V="0"/><Cell N="Y" V="0"/></Row></Section></Shape>"##
+        )
+    };
+    let page = |shapes: String| {
+        format!(r#"<PageContents xmlns="{ns}"><Shapes>{shapes}</Shapes></PageContents>"#)
+    };
+    // Page "Main" uses background "Frame", whose own background is "Paper";
+    // page "Other" names a background the file does not have.
+    let entries = vec![
+        (
+            "_rels/.rels".to_owned(),
+            format!(
+                r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{rel}document" Target="visio/document.xml"/></Relationships>"#
+            ),
+        ),
+        (
+            "visio/document.xml".to_owned(),
+            format!(r#"<VisioDocument xmlns="{ns}"/>"#),
+        ),
+        (
+            "visio/_rels/document.xml.rels".to_owned(),
+            format!(
+                r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId2" Type="{rel}pages" Target="pages/pages.xml"/></Relationships>"#
+            ),
+        ),
+        (
+            "visio/pages/pages.xml".to_owned(),
+            format!(
+                r#"<Pages xmlns="{ns}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><Page ID="0" NameU="Main" BackPage="4"><PageSheet><Cell N="PageWidth" V="4"/><Cell N="PageHeight" V="2"/></PageSheet><Rel r:id="rId1"/></Page><Page ID="1" NameU="Other" BackPage="9"><Rel r:id="rId2"/></Page><Page ID="4" NameU="Frame" IsBackground="1" BackPage="5"><Rel r:id="rId3"/></Page><Page ID="5" NameU="Paper" IsBackground="1"><Rel r:id="rId4"/></Page></Pages>"#
+            ),
+        ),
+        (
+            "visio/pages/_rels/pages.xml.rels".to_owned(),
+            format!(
+                r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{rel}page" Target="page1.xml"/><Relationship Id="rId2" Type="{rel}page" Target="page2.xml"/><Relationship Id="rId3" Type="{rel}page" Target="page3.xml"/><Relationship Id="rId4" Type="{rel}page" Target="page4.xml"/></Relationships>"#
+            ),
+        ),
+        (
+            "visio/pages/page1.xml".to_owned(),
+            page(rect(1, 3.0, "#FF0000")),
+        ),
+        (
+            "visio/pages/page2.xml".to_owned(),
+            page(rect(1, 1.0, "#00FF00")),
+        ),
+        (
+            "visio/pages/page3.xml".to_owned(),
+            page(rect(1, 2.0, "#0000FF")),
+        ),
+        (
+            "visio/pages/page4.xml".to_owned(),
+            page(rect(1, 1.0, "#FFFF00")),
+        ),
+    ];
+    let borrowed = entries
+        .iter()
+        .map(|(name, content)| (name.as_str(), content.as_str()))
+        .collect::<Vec<_>>();
+    let input = temporary.path().join("backgrounds.vsdx");
+    make_zip(&input, &borrowed);
+    let output = temporary.path().join("backgrounds-out");
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    assert_eq!(report.pages.len(), 2);
+    assert!(
+        report.pages[0].warnings.is_empty(),
+        "{:?}",
+        report.pages[0].warnings
+    );
+    let main = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let paper = main
+        .find("visio-shape-bg1-1")
+        .expect("the background's background is drawn");
+    let frame = main
+        .find("visio-shape-bg0-1")
+        .expect("the background is drawn");
+    let own = main
+        .find("\"visio-shape-1\"")
+        .expect("the page's own shape is drawn");
+    assert!(paper < frame && frame < own, "{main}");
+    assert!(
+        report.pages[1]
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("(ID 9)")),
+        "{:?}",
+        report.pages[1].warnings
+    );
+
+    // In .vdx, background pages come after the pages that use them.
+    let vdx = temporary.path().join("backgrounds.vdx");
+    let shape = |color: &str| {
+        format!(
+            r##"<Shape ID="1" NameU="Box" Type="Shape"><XForm><PinX>1</PinX><PinY>1</PinY><Width>1</Width><Height>1</Height></XForm><Fill><FillForegnd>{color}</FillForegnd></Fill><Geom IX="0"><MoveTo IX="1"><X>0</X><Y>0</Y></MoveTo><LineTo IX="2"><X>1</X><Y>0</Y></LineTo><LineTo IX="3"><X>1</X><Y>1</Y></LineTo><LineTo IX="4"><X>0</X><Y>0</Y></LineTo></Geom></Shape>"##
+        )
+    };
+    fs::write(
+        &vdx,
+        format!(
+            r#"<?xml version="1.0" encoding="utf-8"?>
+<VisioDocument xmlns="http://schemas.microsoft.com/visio/2003/core"><Pages>
+<Page ID="0" NameU="First"><Shapes>{}</Shapes></Page>
+<Page ID="1" NameU="Second" BackPage="2"><Shapes>{}</Shapes></Page>
+<Page ID="3" NameU="Third"><Shapes>{}</Shapes></Page>
+<Page ID="2" NameU="Back" Background="1" IsBackground="1"><Shapes>{}</Shapes></Page>
+</Pages></VisioDocument>"#,
+            shape("#111111"),
+            shape("#222222"),
+            shape("#333333"),
+            shape("#444444")
+        ),
+    )
+    .unwrap();
+    let output = temporary.path().join("vdx-out");
+    let report = convert_path(&vdx, &output, &ConvertOptions::default()).unwrap();
+    let titles: Vec<_> = (1..=3)
+        .map(|number| fs::read_to_string(output.join(format!("page-000{number}.svg"))).unwrap())
+        .collect();
+    assert_eq!(report.pages.len(), 3);
+    assert!(titles[0].contains("#111111") && !titles[0].contains("#444444"));
+    let second = &titles[1];
+    assert!(
+        second.find("#444444").unwrap() < second.find("#222222").unwrap(),
+        "{second}"
+    );
+    assert!(titles[2].contains("#333333") && !titles[2].contains("#444444"));
+}
+
+#[test]
+fn visio_shapes_on_hidden_layers_are_not_drawn() {
+    let temporary = TempDir::new().unwrap();
+    let rel = "http://schemas.microsoft.com/visio/2010/relationships/";
+    let ns = "http://schemas.microsoft.com/office/visio/2012/main";
+    let rect = |id: u32, color: &str, layers: Option<&str>| {
+        let member = layers.map_or_else(String::new, |layers| {
+            format!(
+                r#"<Section N="LayerMem"><Row><Cell N="LayerMember" V="{layers}"/></Row></Section>"#
+            )
+        });
+        format!(
+            r##"<Shape ID="{id}" Type="Shape"><Cell N="PinX" V="1"/><Cell N="PinY" V="1"/><Cell N="Width" V="1"/><Cell N="Height" V="1"/><Cell N="FillForegnd" V="{color}"/>{member}<Section N="Geometry" IX="0"><Row T="MoveTo" IX="1"><Cell N="X" V="0"/><Cell N="Y" V="0"/></Row><Row T="LineTo" IX="2"><Cell N="X" V="1"/><Cell N="Y" V="0"/></Row><Row T="LineTo" IX="3"><Cell N="X" V="0"/><Cell N="Y" V="0"/></Row></Section></Shape>"##
+        )
+    };
+    let page = |shapes: String| {
+        format!(r#"<PageContents xmlns="{ns}"><Shapes>{shapes}</Shapes></PageContents>"#)
+    };
+    let layers = |hidden: u32| {
+        format!(
+            r#"<Section N="Layer"><Row IX="0"><Cell N="Name" V="Base"/><Cell N="Visible" V="{}"/></Row><Row IX="1"><Cell N="Name" V="Notes"/><Cell N="Visible" V="{}"/></Row></Section>"#,
+            u32::from(hidden != 0),
+            u32::from(hidden != 1)
+        )
+    };
+    let main = [
+        rect(1, "#AA0001", Some("1")),
+        rect(2, "#AA0002", Some("0;1")),
+        rect(3, "#AA0003", None),
+        format!(r#"<Shape ID="4" Type="Group"><Cell N="PinX" V="2"/><Cell N="PinY" V="2"/><Cell N="Width" V="1"/><Cell N="Height" V="1"/><Section N="LayerMem"><Row><Cell N="LayerMember" V="1"/></Row></Section><Shapes>{}</Shapes></Shape>"#, rect(5, "#AA0005", None)),
+    ]
+    .concat();
+    // The background hides its own layer 0; its layer 1 stays visible even
+    // though the page in front hides a layer with that number.
+    let background = [rect(1, "#BB0001", Some("0")), rect(2, "#BB0002", Some("1"))].concat();
+    let entries = [
+        (
+            "_rels/.rels".to_owned(),
+            format!(
+                r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{rel}document" Target="visio/document.xml"/></Relationships>"#
+            ),
+        ),
+        (
+            "visio/document.xml".to_owned(),
+            format!(r#"<VisioDocument xmlns="{ns}"/>"#),
+        ),
+        (
+            "visio/_rels/document.xml.rels".to_owned(),
+            format!(
+                r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId2" Type="{rel}pages" Target="pages/pages.xml"/></Relationships>"#
+            ),
+        ),
+        (
+            "visio/pages/pages.xml".to_owned(),
+            format!(
+                r#"<Pages xmlns="{ns}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><Page ID="0" NameU="Main" BackPage="1"><PageSheet><Cell N="PageWidth" V="4"/><Cell N="PageHeight" V="4"/>{}</PageSheet><Rel r:id="rId1"/></Page><Page ID="1" NameU="Back" IsBackground="1"><PageSheet>{}</PageSheet><Rel r:id="rId2"/></Page></Pages>"#,
+                layers(1),
+                layers(0)
+            ),
+        ),
+        (
+            "visio/pages/_rels/pages.xml.rels".to_owned(),
+            format!(
+                r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{rel}page" Target="page1.xml"/><Relationship Id="rId2" Type="{rel}page" Target="page2.xml"/></Relationships>"#
+            ),
+        ),
+        ("visio/pages/page1.xml".to_owned(), page(main)),
+        ("visio/pages/page2.xml".to_owned(), page(background)),
+    ];
+    let borrowed = entries
+        .iter()
+        .map(|(name, content)| (name.as_str(), content.as_str()))
+        .collect::<Vec<_>>();
+    let input = temporary.path().join("layers.vsdx");
+    make_zip(&input, &borrowed);
+    let output = temporary.path().join("layers-out");
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    let svg = fs::read_to_string(output.join("page-0001.svg"))
+        .unwrap()
+        .to_ascii_uppercase();
+    for drawn in ["#AA0002", "#AA0003", "#BB0002"] {
+        assert!(svg.contains(drawn), "{drawn} missing");
+    }
+    for hidden in ["#AA0001", "#AA0005", "#BB0001"] {
+        assert!(!svg.contains(hidden), "{hidden} drawn");
+    }
+
+    // .vdx writes the same as elements.
+    let vdx = temporary.path().join("layers.vdx");
+    let shape = |id: u32, color: &str, member: &str| {
+        format!(
+            r#"<Shape ID="{id}" Type="Shape"><XForm><PinX>1</PinX><PinY>1</PinY><Width>1</Width><Height>1</Height></XForm><Fill><FillForegnd>{color}</FillForegnd></Fill><LayerMem><LayerMember>{member}</LayerMember></LayerMem><Geom IX="0"><MoveTo IX="1"><X>0</X><Y>0</Y></MoveTo><LineTo IX="2"><X>1</X><Y>0</Y></LineTo><LineTo IX="3"><X>0</X><Y>0</Y></LineTo></Geom></Shape>"#
+        )
+    };
+    fs::write(&vdx, format!(r#"<?xml version="1.0" encoding="utf-8"?>
+<VisioDocument xmlns="http://schemas.microsoft.com/visio/2003/core"><Pages><Page ID="0" NameU="Main"><PageSheet><PageProps><PageWidth>3</PageWidth><PageHeight>3</PageHeight></PageProps><Layer IX="0"><Name>Hidden</Name><Visible>0</Visible></Layer><Layer IX="1"><Name>Shown</Name><Visible>1</Visible></Layer></PageSheet><Shapes>{}{}</Shapes></Page></Pages></VisioDocument>"#, shape(1, "#CC0001", "0"), shape(2, "#CC0002", "1"))).unwrap();
+    let output = temporary.path().join("vdx-layers");
+    convert_path(&vdx, &output, &ConvertOptions::default()).unwrap();
+    let svg = fs::read_to_string(output.join("page-0001.svg"))
+        .unwrap()
+        .to_ascii_uppercase();
+    assert!(svg.contains("#CC0002") && !svg.contains("#CC0001"), "{svg}");
+}
+
+#[test]
+fn draws_visio_arrowhead_families_rings_squares_and_crow_feet() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("arrows.vdx");
+    let connector = |id: u32, kind: u32, y: f64| {
+        format!(
+            r#"<Shape ID="{id}" NameU="A{kind}" Type="Shape"><XForm1D><BeginX>0.5</BeginX><BeginY>{y}</BeginY><EndX>2.5</EndX><EndY>{y}</EndY></XForm1D><Line><LineWeight>0.01</LineWeight><LineColor>#123456</LineColor><EndArrow>{kind}</EndArrow><EndArrowSize>2</EndArrowSize></Line><Geom IX="0"><MoveTo IX="1"><X>0</X><Y>0</Y></MoveTo><LineTo IX="2"><X>2</X><Y>0</Y></LineTo></Geom></Shape>"#
+        )
+    };
+    let shapes: String = [
+        (1, 1),
+        (2, 14),
+        (3, 20),
+        (4, 21),
+        (5, 22),
+        (6, 27),
+        (7, 29),
+        (8, 42),
+    ]
+    .iter()
+    .map(|&(id, kind)| connector(id, kind, 0.5 * id as f64))
+    .collect();
+    fs::write(
+        &input,
+        format!(
+            r#"<?xml version="1.0" encoding="utf-8"?><VisioDocument xmlns="http://schemas.microsoft.com/visio/2003/core"><Pages><Page ID="0" NameU="Arrows"><PageSheet><PageProps><PageWidth>3</PageWidth><PageHeight>5</PageHeight></PageProps></PageSheet><Shapes>{shapes}</Shapes></Page></Pages></VisioDocument>"#
+        ),
+    )
+    .unwrap();
+    let output = temporary.path().join("arrows-out");
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    // Every one of these styles has a drawing of its own, so none falls back with a warning.
+    assert!(
+        report.pages[0].warnings.is_empty(),
+        "{:?}",
+        report.pages[0].warnings
+    );
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let element = |id: &str| {
+        let start = svg
+            .find(&format!("id=\"{id}\""))
+            .unwrap_or_else(|| panic!("{id} missing: {svg}"));
+        let open = svg[..start].rfind('<').unwrap();
+        let close = start + svg[start..].find('>').unwrap();
+        svg[open..=close].to_string()
+    };
+    // An open arrowhead is two strokes with no fill.
+    assert!(element("visio-arrow-1-end").contains("fill=\"none\""));
+    // Hollow triangles, rings and squares are filled white and outlined in the line colour.
+    for id in [
+        "visio-arrow-2-end",
+        "visio-arrow-3-end",
+        "visio-arrow-4-end",
+        "visio-arrow-5-end",
+    ] {
+        let arrow = element(id);
+        assert!(
+            arrow.contains("#FFFFFF") && arrow.contains("#123456"),
+            "{arrow}"
+        );
+    }
+    // A crow's foot (27) is three strokes; zero-or-many (29) adds a ring as a second part.
+    assert!(element("visio-arrow-6-end").contains("fill=\"none\""));
+    assert!(svg.contains("id=\"visio-arrow-7-end-1\""), "{svg}");
+    // A large filled circle (42) takes the line colour as its fill.
+    assert!(!element("visio-arrow-8-end").contains("#FFFFFF"));
 }
