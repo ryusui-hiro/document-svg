@@ -9,6 +9,9 @@ use std::fs::{self, File};
 use std::io::Write;
 use std::path::Path;
 
+#[allow(dead_code)]
+mod common;
+
 use document_svg::{ConvertOptions, convert_path};
 use tempfile::TempDir;
 use zip::ZipWriter;
@@ -152,6 +155,11 @@ fn text_of(svg: &str, id: &str) -> String {
     text
 }
 
+/// The path data of `element`, spelled out absolute: `M x y L x y ... Z`.
+fn path_data(element: &str) -> String {
+    attribute(&common::absolute(element), "d").to_owned()
+}
+
 fn numbers(d: &str) -> Vec<f64> {
     d.split(' ').filter_map(|part| part.parse().ok()).collect()
 }
@@ -205,7 +213,7 @@ fn a_combination_chart_draws_its_line_on_the_secondary_axis() {
     let primary = ticks(svg, &format!("{PREFIX}-value-tick"), "y");
     assert_eq!(primary.first().unwrap().0, 0.0);
     assert!(primary.last().unwrap().0 > 115.0);
-    let bar = numbers(attribute(element(svg, &format!("{PREFIX}-bar-0-2")), "d"));
+    let bar = numbers(&path_data(element(svg, &format!("{PREFIX}-bar-0-2"))));
     assert!(
         (bar[1] - (position_of(&primary, 115.0) - 2.45)).abs() < 0.01,
         "{bar:?} {primary:?}"
@@ -213,15 +221,15 @@ fn a_combination_chart_draws_its_line_on_the_secondary_axis() {
     // The line is measured on the right axis, in percent.
     let secondary = ticks(svg, &format!("{PREFIX}-value2-tick"), "y");
     assert!(text_of(svg, &format!("{PREFIX}-value2-tick-1")).ends_with('%'));
-    let line = numbers(attribute(element(svg, &format!("{PREFIX}-g2-line-0")), "d"));
+    let line = numbers(&path_data(element(svg, &format!("{PREFIX}-g2-line-0"))));
     let margin_top = position_of(&secondary, 31.0);
     assert!(
         (line[1] - (margin_top - 2.45)).abs() < 0.01,
         "{line:?} {secondary:?}"
     );
     // Line points sit over the middle of each bar's category.
-    let bar_0 = numbers(attribute(element(svg, &format!("{PREFIX}-bar-0-0")), "d"));
-    let slot = numbers(attribute(element(svg, &format!("{PREFIX}-bar-0-1")), "d"))[0] - bar_0[0];
+    let bar_0 = numbers(&path_data(element(svg, &format!("{PREFIX}-bar-0-0"))));
+    let slot = numbers(&path_data(element(svg, &format!("{PREFIX}-bar-0-1"))))[0] - bar_0[0];
     assert!((line[0] - (bar_0[0] - slot * 0.125 + slot / 2.0)).abs() < 0.01);
     // Gridlines come from the primary axis only; the legend lists both series
     // in their colours.
@@ -247,7 +255,7 @@ fn horizontal_bars_list_the_first_category_at_the_bottom_with_their_labels() {
         ),
     );
     let svg = &chart_pages(&chart)[0];
-    let top = |id: String| numbers(attribute(element(svg, &id), "d"))[1];
+    let top = |id: String| numbers(&path_data(element(svg, &id)))[1];
     assert!(top(format!("{PREFIX}-bar-0-0")) > top(format!("{PREFIX}-bar-0-3")));
     let january = number(element(svg, &format!("{PREFIX}-category-0")), "y");
     let april = number(element(svg, &format!("{PREFIX}-category-3")), "y");
@@ -257,7 +265,7 @@ fn horizontal_bars_list_the_first_category_at_the_bottom_with_their_labels() {
     assert_eq!(attribute(bar, "fill"), "#2E75B6");
     let label = element(svg, &format!("{PREFIX}-label-0-2"));
     assert_eq!(text_of(svg, &format!("{PREFIX}-label-0-2")), "115");
-    assert!(number(label, "x") > numbers(attribute(bar, "d"))[2]);
+    assert!(number(label, "x") > numbers(&path_data(bar))[2]);
     // The value axis is along the bottom, starting at zero.
     let axis = ticks(svg, &format!("{PREFIX}-value-tick"), "x");
     assert_eq!(axis[0].0, 0.0);
@@ -285,11 +293,11 @@ fn pie_labels_show_percentages_and_smoothed_lines_are_curves() {
         ),
     );
     let svg = &chart_pages(&line)[0];
-    let d = attribute(element(svg, &format!("{PREFIX}-line-0")), "d");
+    let d = &path_data(element(svg, &format!("{PREFIX}-line-0")));
     assert_eq!(d.matches(" C ").count(), 3, "{d}");
     assert!(svg.contains(&format!("id=\"{PREFIX}-line-point-0-3\"")));
     // `midCat` puts the first point on the value axis itself.
-    let axis = numbers(attribute(element(svg, &format!("{PREFIX}-axes")), "d"));
+    let axis = numbers(&path_data(element(svg, &format!("{PREFIX}-axes"))));
     assert!((numbers(d)[0] - axis[0]).abs() < 0.01);
 }
 
@@ -377,7 +385,7 @@ fn the_business_fixture_prints_its_outline_comments_charts_and_drawings() {
     let charts = &pages[3];
     assert!(charts.contains("id=\"drawing-chart-4-2-g2-line-0\""));
     assert_eq!(text_of(charts, "drawing-chart-4-2-value2-tick-0"), "0%");
-    assert!(attribute(element(charts, "drawing-chart-4-1-scatter-line-0"), "d").contains(" C "));
+    assert!(path_data(element(charts, "drawing-chart-4-1-scatter-line-0")).contains(" C "));
     assert_eq!(text_of(charts, "drawing-chart-4-3-label-0-2"), "105");
     assert_eq!(text_of(charts, "drawing-chart-4-4-slice-label-4"), "32%");
     assert!(!charts.contains("not supported"));
@@ -393,9 +401,9 @@ fn the_business_fixture_prints_its_outline_comments_charts_and_drawings() {
         "{x} {y}"
     );
     assert!((x + width - 192.0).abs() < 0.01 && (y + height - 120.0).abs() < 0.01);
-    let header = numbers(attribute(element(drawings, "drawing-shape-8-2"), "d"));
+    let header = numbers(&path_data(element(drawings, "drawing-shape-8-2")));
     assert!((header[1] - 30.0).abs() < 0.01);
-    let ellipse = numbers(attribute(element(drawings, "drawing-shape-8-4"), "d"));
+    let ellipse = numbers(&path_data(element(drawings, "drawing-shape-8-4")));
     // `M left cy A rx ry ...`: 260 child units in, 220 wide.
     assert!(
         (ellipse[0] - (240.0 + 260.0 * 192.0 / 480.0)).abs() < 0.01,

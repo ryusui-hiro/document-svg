@@ -8,6 +8,9 @@ use std::fs::{self, File};
 use std::io::Write;
 use std::path::Path;
 
+#[allow(dead_code)]
+mod common;
+
 use document_svg::{ConversionReport, ConvertOptions, convert_path};
 use tempfile::TempDir;
 use zip::ZipWriter;
@@ -169,7 +172,7 @@ fn reads_a_chart_without_cached_values_from_its_cells() {
     assert_eq!(text_of(svg, "drawing-chart-1-1-category-1"), "South");
     assert_eq!(text_of(svg, "drawing-chart-1-1-legend-label-0"), "Revenue");
     let bar = |index: usize| {
-        let tag = element(svg, &format!("drawing-chart-1-1-bar-0-{index}"));
+        let tag = common::absolute(element(svg, &format!("drawing-chart-1-1-bar-0-{index}")));
         let d = tag
             .split(" d=\"")
             .nth(1)
@@ -177,11 +180,14 @@ fn reads_a_chart_without_cached_values_from_its_cells() {
             .split('"')
             .next()
             .unwrap();
-        // "M x y H x V y Z": the bar's height is between the two ys.
-        let parts = d.split_whitespace().collect::<Vec<_>>();
-        let top = parts[2].parse::<f64>().unwrap();
-        let vertical = parts.iter().position(|part| *part == "V").unwrap();
-        let bottom = parts[vertical + 1].parse::<f64>().unwrap();
+        // "M x top L x2 top L x2 bottom L x bottom Z": the bar's height is
+        // between the two ys.
+        let numbers = d
+            .split_whitespace()
+            .filter_map(|part| part.parse::<f64>().ok())
+            .collect::<Vec<_>>();
+        assert_eq!(numbers.len(), 8, "{d}");
+        let (top, bottom) = (numbers[1], numbers[5]);
         (bottom - top).abs()
     };
     let (north, south) = (bar(0), bar(1));
@@ -234,8 +240,15 @@ fn region_scale(svg: &str) -> f64 {
     let tag = element(svg, "sheet-region-1")
         .replace("sheet-region-1", "")
         .to_string();
-    let matrix = tag.split("matrix(").nth(1).unwrap();
-    matrix.split_whitespace().next().unwrap().parse().unwrap()
+    // The writer spells an unscaled region `translate(x y)` rather than
+    // `matrix(1 0 0 1 x y)`.
+    match tag.split("matrix(").nth(1) {
+        Some(matrix) => matrix.split_whitespace().next().unwrap().parse().unwrap(),
+        None => {
+            assert!(tag.contains(" transform=\"translate("), "{tag}");
+            1.0
+        }
+    }
 }
 
 #[test]
@@ -329,15 +342,11 @@ fn a_one_cell_anchored_shape_below_the_data_extends_the_page_and_is_clipped_at_b
         .parse::<f64>()
         .unwrap();
     assert!(height >= 29.0 * 15.0 + 288.0, "page height {height}");
-    // Drawings sit in one group clipped to the page's cells.
-    let clipped = svg
-        .split("<g clip-path=\"url(#sheet-drawings-1)\">")
-        .nth(1)
-        .expect("a clipped drawing group");
+    // Drawings sit in one group clipped to the page's cells; the clip is on
+    // the group itself.
     assert!(
-        clipped
-            .trim_start()
-            .starts_with("<g id=\"sheet-drawings-group-1\"")
+        element(svg, "sheet-drawings-group-1").contains(" clip-path=\"url(#sheet-drawings-1)\""),
+        "a clipped drawing group"
     );
 }
 

@@ -10,6 +10,9 @@ use flate2::Compression;
 use flate2::write::ZlibEncoder;
 use tempfile::TempDir;
 
+#[allow(dead_code)]
+mod common;
+
 /// Objects numbered from 1 in the order added. Object 1 is reserved for the
 /// catalog, 2 for the page tree and 3 for the single page.
 struct Pdf {
@@ -848,6 +851,35 @@ fn reads_page_boxes_whose_entries_are_references() {
     );
 }
 
+/// `d`, an absolute `M`/`L`/`Z` path spelled as `common::absolute` spells
+/// it, with `matrix` applied to its points: what the writer writes for a
+/// path whose own transform only mirrors and moves.
+fn transformed(path: &str, [a, b, c, d, e, f]: [f64; 6]) -> String {
+    let tokens = path.split_whitespace().collect::<Vec<_>>();
+    let mut out = Vec::new();
+    let mut index = 0;
+    while index < tokens.len() {
+        match tokens[index] {
+            "Z" => {
+                out.push("Z".to_owned());
+                index += 1;
+            }
+            command @ ("M" | "L") => {
+                let x: f64 = tokens[index + 1].parse().unwrap();
+                let y: f64 = tokens[index + 2].parse().unwrap();
+                out.push(format!(
+                    "{command} {} {}",
+                    a * x + c * y + e,
+                    b * x + d * y + f
+                ));
+                index += 3;
+            }
+            other => panic!("{other} in {path}"),
+        }
+    }
+    out.join(" ")
+}
+
 /// An operator given more operands than it takes uses the last ones, and
 /// one given too few, or one of the wrong type, is skipped, as poppler and
 /// pdf.js read content. docsvg read the first operands and filled missing
@@ -874,21 +906,27 @@ fn reads_operators_with_the_wrong_number_of_operands_as_viewers_do() {
                     .unwrap_or_default()
                     .to_owned()
             };
-            (attribute("d"), attribute("fill"), attribute("transform"))
+            let d = common::absolute(&format!(" d=\"{}\"", attribute("d")));
+            let d = d[" d=\"".len()..d.len() - 1].to_owned();
+            (d, attribute("fill"), attribute("transform"))
         })
         .collect::<Vec<_>>();
+    // Both paths are drawn through matrix(1 0 0 -1 20 170), the page flip
+    // after `cm`, which the writer applies to their points instead of
+    // writing it as a transform.
+    let matrix = [1.0, 0.0, 0.0, -1.0, 20.0, 170.0];
     assert_eq!(
         fills,
         [
             (
-                "M 0 0 L 10 0 L 10 10 L 0 10 Z".to_owned(),
+                transformed("M 0 0 L 10 0 L 10 10 L 0 10 Z", matrix),
                 "#0000FF".to_owned(),
-                "matrix(1 0 0 -1 20 170)".to_owned()
+                String::new()
             ),
             (
-                "M 40 0 L 50 0 L 50 10 L 40 10 Z".to_owned(),
+                transformed("M 40 0 L 50 0 L 50 10 L 40 10 Z", matrix),
                 "#00FF00".to_owned(),
-                "matrix(1 0 0 -1 20 170)".to_owned()
+                String::new()
             ),
         ],
         "{svg}"

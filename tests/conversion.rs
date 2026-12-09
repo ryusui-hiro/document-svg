@@ -2678,11 +2678,14 @@ fn positions_a_tiling_pattern_at_its_own_nonzero_bbox_origin() {
     // origin, moved there by its patternTransform, with the content moved
     // back by the same amount: browsers place pattern content relative to
     // the tile's x/y (SVG 1.1 13.3) and librsvg does not, and a tile at the
-    // origin reads the same in both.
+    // origin reads the same in both. The writer spells the translations
+    // `matrix(1 0 0 1 20 30)` and `matrix(1 0 0 1 -20 -30)` as `translate`.
     assert!(
         svg.contains("<pattern id=\"pdf-pattern-")
-            && svg.contains("x=\"0\" y=\"0\" width=\"10\" height=\"10\" patternTransform=\"matrix(1 0 0 1 20 30)\"")
-            && svg.contains("transform=\"matrix(1 0 0 1 -20 -30)\""),
+            && svg.contains(
+                "x=\"0\" y=\"0\" width=\"10\" height=\"10\" patternTransform=\"translate(20 30)\""
+            )
+            && svg.contains("transform=\"translate(-20 -30)\""),
         "{svg}"
     );
 }

@@ -9,6 +9,9 @@ use std::fs::{self, File};
 use std::io::Write;
 use std::path::Path;
 
+#[allow(dead_code)]
+mod common;
+
 use document_svg::{ConvertOptions, convert_path};
 use tempfile::TempDir;
 use zip::ZipWriter;
@@ -78,9 +81,15 @@ fn numbers(d: &str) -> Vec<f64> {
     d.split(' ').filter_map(|part| part.parse().ok()).collect()
 }
 
-/// The `(left, right)` of a rectangle path `M x y H x V y H x Z`.
+/// The numbers of an element's path data spelled out absolute,
+/// `M x y L x y ...`, in order.
+fn path_numbers(element: &str) -> Vec<f64> {
+    numbers(attribute(&common::absolute(element), "d"))
+}
+
+/// The `(left, right)` of a rectangle path `M x y L x y L x y L x y Z`.
 fn horizontal_extent(svg: &str, id: &str) -> (f64, f64) {
-    let values = numbers(attribute(element(svg, id), "d"));
+    let values = path_numbers(element(svg, id));
     (values[0], values[2])
 }
 
@@ -176,7 +185,7 @@ fn excel_2010_data_bars_put_negative_values_left_of_an_axis() {
     // Both meet at the axis in the middle of the cell.
     assert!((negative_right - positive_left).abs() < 1e-6);
     assert!(((negative_right - negative_left) - (positive_right - positive_left)).abs() < 1e-6);
-    let axis = numbers(attribute(element(svg, "cell-data-bar-axis-1-1"), "d"));
+    let axis = path_numbers(element(svg, "cell-data-bar-axis-1-1"));
     assert!((axis[0] - positive_left).abs() < 1e-6);
 }
 
@@ -232,7 +241,7 @@ fn shrink_to_fit_draws_a_long_line_smaller_inside_its_cell() {
     // A shrunk line stays inside its own cell instead of running on.
     let at = svg.find("id=\"cell-clip-1-1\"").unwrap();
     let clip = &svg[at..at + svg[at..].find("</clipPath>").unwrap()];
-    assert!(clip.contains("M 0 0 H 52.5 "), "{clip}");
+    assert!(common::absolute(clip).contains("M 0 0 L 52.5 0 "), "{clip}");
 }
 
 #[test]
@@ -267,7 +276,11 @@ fn rich_text_cells_keep_each_runs_font() {
     let shared_runs = tspans(svg, "cell-text-1-1");
     assert_eq!(shared_runs.len(), 2);
     assert!(shared_runs[0].ends_with(">Status: "));
-    assert_eq!(attribute(shared_runs[0], "font-weight"), "400");
+    // Regular weight: 400 is the SVG default and is not written, and no
+    // ancestor sets another weight.
+    assert!(!shared_runs[0].contains(" font-weight="));
+    assert!(!element(svg, "cell-text-1-1").contains(" font-weight="));
+    assert!(!svg[..svg.find("<text").unwrap()].contains(" font-weight="));
     assert_eq!(attribute(shared_runs[1], "font-weight"), "700");
     assert_eq!(attribute(shared_runs[1], "fill"), "#00B050");
     let inline_runs = tspans(svg, "cell-text-1-2");

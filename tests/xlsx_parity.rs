@@ -7,6 +7,9 @@ use std::fs::{self, File};
 use std::io::Write;
 use std::path::Path;
 
+#[allow(dead_code)]
+mod common;
+
 use document_svg::{ConvertOptions, convert_path};
 use tempfile::TempDir;
 use zip::ZipWriter;
@@ -97,6 +100,15 @@ fn number(element: &str, name: &str) -> f64 {
 }
 
 /// The text of every `<tspan>` in an element's subtree, joined.
+/// The numbers of an element's path data spelled out absolute,
+/// `M x y L x y ... Z`, in order.
+fn path_numbers(element: &str) -> Vec<f64> {
+    attribute(&common::absolute(element), "d")
+        .split(' ')
+        .filter_map(|part| part.parse().ok())
+        .collect()
+}
+
 fn text_of(svg: &str, id: &str) -> String {
     let marker = format!("id=\"{id}\"");
     let at = svg.find(&marker).unwrap();
@@ -180,7 +192,8 @@ fn draws_line_and_column_sparklines_from_this_sheet_and_another() {
     let svg = &pages[0];
     // The line runs through four points, and the highest one is picked out
     // in the high-point colour over the markers' black.
-    let line = attribute(element(svg, "sparkline-1-1-1-line"), "d");
+    let line = common::absolute(element(svg, "sparkline-1-1-1-line"));
+    let line = attribute(&line, "d");
     assert_eq!(line.matches(" L ").count(), 3, "{line}");
     assert_eq!(
         attribute(element(svg, "sparkline-1-1-1-marker-3"), "fill"),
@@ -192,30 +205,23 @@ fn draws_line_and_column_sparklines_from_this_sheet_and_another() {
     );
     // The column sparkline reads its values from the Data sheet; the negative
     // one is red and hangs below the zero line the positive ones stand on.
-    let positive = attribute(element(svg, "sparkline-1-2-1-bar-0"), "d").to_string();
+    let positive = path_numbers(element(svg, "sparkline-1-2-1-bar-0"));
     let negative_bar = element(svg, "sparkline-1-2-1-bar-1");
     assert_eq!(attribute(negative_bar, "fill"), "#D00000");
     assert_eq!(
         attribute(element(svg, "sparkline-1-2-1-bar-2"), "fill"),
         "#376092"
     );
-    let bottom = |d: &str| -> f64 {
-        d.split(" V ")
-            .nth(1)
-            .unwrap()
-            .split(' ')
-            .next()
-            .unwrap()
-            .parse()
-            .unwrap()
-    };
-    let top = |d: &str| -> f64 { d.split(' ').nth(2).unwrap().parse().unwrap() };
-    let negative = attribute(negative_bar, "d");
+    // "M x top L right top L right bottom L x bottom Z".
+    let bottom = |d: &[f64]| d[5];
+    let top = |d: &[f64]| d[1];
+    let negative = path_numbers(negative_bar);
     assert!(
-        (bottom(&positive) - top(negative)).abs() < 0.01,
-        "{positive} / {negative}"
+        (bottom(&positive) - top(&negative)).abs() < 0.01,
+        "{positive:?} / {negative:?}"
     );
     // Both sparklines sit in column E: past the four data columns.
+    // `line` is spelled out absolute: "M x y L ...".
     let x = |d: &str| -> f64 { d.split(' ').nth(1).unwrap().parse().unwrap() };
     assert!(x(line) > 4.0 * 40.0, "{line}");
 }
@@ -232,16 +238,28 @@ fn rotates_and_stacks_cell_text_and_grows_the_row_to_hold_it() {
     // 90 turns the text a quarter counter-clockwise, 45 an eighth, and 180
     // (Excel's -90) a quarter clockwise.
     let transform = |id: &str| attribute(element(svg, id), "transform").to_string();
-    assert!(
-        transform("cell-text-1-1").starts_with("matrix(0 -1 1 0 "),
+    // The linear part `a b c d` of a `matrix(a b c d e f)`; the writer may
+    // leave out a number's leading zero (`.70710678`).
+    let rotation = |id: &str| -> Vec<f64> {
+        let transform = transform(id);
+        transform
+            .strip_prefix("matrix(")
+            .unwrap_or_else(|| panic!("{id}: {transform}"))
+            .split(' ')
+            .take(4)
+            .map(|value| value.parse().unwrap())
+            .collect()
+    };
+    assert_eq!(
+        rotation("cell-text-1-1"),
+        [0.0, -1.0, 1.0, 0.0],
         "{}",
         transform("cell-text-1-1")
     );
-    assert!(
-        transform("cell-text-1-3")
-            .starts_with("matrix(0.70710678 -0.70710678 0.70710678 0.70710678 ")
-    );
-    assert!(transform("cell-text-1-4").starts_with("matrix(0 1 -1 0 "));
+    // cos 45° and sin 45°, written to eight decimals: 0.70710678.
+    let eighth = (std::f64::consts::FRAC_1_SQRT_2 * 1e8).round() / 1e8;
+    assert_eq!(rotation("cell-text-1-3"), [eighth, -eighth, eighth, eighth]);
+    assert_eq!(rotation("cell-text-1-4"), [0.0, 1.0, -1.0, 0.0]);
     assert_eq!(text_of(svg, "cell-text-1-1"), "Vertical text");
     // 255 stacks the letters one above another, unrotated.
     let letters = [
@@ -253,7 +271,11 @@ fn rotates_and_stacks_cell_text_and_grows_the_row_to_hold_it() {
     .map(|id| text_of(svg, id));
     assert_eq!(letters.concat(), "Tall");
     assert!(!svg.contains("id=\"cell-text-1-2-5\""));
-    assert_eq!(transform("cell-text-1-2"), "matrix(1 0 0 1 0 0)");
+    // Unrotated: the identity transform is not written, and the text sits
+    // directly on the page, under no transformed group.
+    assert!(!element(svg, "cell-text-1-2").contains(" transform="));
+    let at = svg.find("id=\"cell-text-1-2\"").unwrap();
+    assert!(!svg[..at].contains("<g transform") && !svg[..at].contains("<g id=\"sheet-region"));
     let first = number(element(svg, "cell-text-1-2"), "y");
     let last = number(element(svg, "cell-text-1-2-4"), "y");
     assert!(
@@ -322,12 +344,12 @@ fn chart_sheet_pages(drawing: String) -> Vec<String> {
     )
 }
 
-/// The `[x, y, width, height]` of a rectangle path written as
-/// `M x y H right V bottom H x Z`.
-fn path_rectangle(d: &str) -> [f64; 4] {
-    let parts = d.split(' ').collect::<Vec<_>>();
-    let value = |index: usize| -> f64 { parts[index].parse().unwrap() };
-    let (x, y, right, bottom) = (value(1), value(2), value(4), value(6));
+/// The `[x, y, width, height]` of the rectangle path of `element`, drawn
+/// as `M x y L right y L right bottom L x bottom Z`.
+fn path_rectangle(element: &str) -> [f64; 4] {
+    let numbers = path_numbers(element);
+    assert_eq!(numbers.len(), 8, "{element}");
+    let (x, y, right, bottom) = (numbers[0], numbers[1], numbers[2], numbers[5]);
     [x, y, right - x, bottom - y]
 }
 
@@ -342,13 +364,14 @@ fn a_chart_sheet_chart_with_no_extent_fills_the_page_and_its_shapes_keep_their_s
     let svg = &pages[1];
     // A new chart sheet prints landscape on Letter with 0.7 by 0.75 inch
     // margins: the note keeps its own size from the printable corner.
-    let note = path_rectangle(attribute(element(svg, "chart-sheet-2-2"), "d"));
+    let note = path_rectangle(element(svg, "chart-sheet-2-2"));
     for (actual, expected) in note.iter().zip([100.4, 84.0, 200.0, 40.0]) {
         assert!((actual - expected).abs() < 0.01, "note at {note:?}");
     }
     // The chart spans the printable width rather than a dot in the corner.
-    let axes = attribute(element(svg, "chart-sheet-2-1-axes"), "d");
-    let right: f64 = axes.rsplit(' ').next().unwrap().parse().unwrap();
+    // The x of the axes' last point: "M x y L x y M x y L right y".
+    let axes = path_numbers(element(svg, "chart-sheet-2-1-axes"));
+    let right = axes[axes.len() - 2];
     assert!(right > 600.0, "axes end at {right}");
     assert!(svg.contains("id=\"chart-sheet-2-1-bar-0-3\""));
     assert!(!svg.contains("has no chart to draw"));
@@ -364,7 +387,7 @@ fn a_chart_sheet_scales_its_shapes_with_the_charts_frame() {
     let svg = &pages[1];
     let printable = [50.4, 54.0, 792.0 - 100.8, 612.0 - 108.0];
     let (scale_x, scale_y) = (printable[2] / 400.0, printable[3] / 300.0);
-    let note = path_rectangle(attribute(element(svg, "chart-sheet-2-2"), "d"));
+    let note = path_rectangle(element(svg, "chart-sheet-2-2"));
     let expected = [
         printable[0] + 200.0 * scale_x,
         printable[1] + 150.0 * scale_y,

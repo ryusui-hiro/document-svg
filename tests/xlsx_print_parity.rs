@@ -7,6 +7,9 @@
 use std::fs::{self, File};
 use std::io::Write;
 
+#[allow(dead_code)]
+mod common;
+
 use document_svg::{ConversionReport, ConvertOptions, convert_path};
 use tempfile::TempDir;
 use zip::ZipWriter;
@@ -113,6 +116,31 @@ fn numbers(d: &str) -> Vec<f64> {
     d.split(' ').filter_map(|part| part.parse().ok()).collect()
 }
 
+/// The numbers of an element's path data spelled out absolute,
+/// `M x y L x y ...`, in order.
+fn path_numbers(element: &str) -> Vec<f64> {
+    numbers(attribute(&common::absolute(element), "d"))
+}
+
+/// The picture of the element for `id`: the element itself, or for a
+/// `<use>` of a picture written once in `<defs>`, the `<use>` tag followed
+/// by that `<image>` tag.
+fn picture(svg: &str, id: &str) -> String {
+    let element = element(svg, id);
+    let Some(reference) = element
+        .strip_prefix("<use ")
+        .and_then(|_| element.split(" href=\"#").nth(1))
+        .and_then(|rest| rest.split('"').next())
+    else {
+        return element.to_owned();
+    };
+    let start = svg
+        .find(&format!("<image id=\"{reference}\""))
+        .unwrap_or_else(|| panic!("no definition {reference}"));
+    let end = start + svg[start..].find('>').unwrap();
+    format!("{element} {}", &svg[start..=end])
+}
+
 #[test]
 fn hidden_and_very_hidden_sheets_are_not_printed() {
     let (report, pages) = convert(
@@ -209,8 +237,11 @@ fn pictures_keep_their_transparency_and_recolouring() {
         r#"<a:lum bright="40000" contrast="-20000"/>"#,
         r#"<a:clrChange><a:clrFrom><a:srgbClr val="FF0000"/></a:clrFrom><a:clrTo><a:srgbClr val="FF0000"><a:alpha val="0"/></a:srgbClr></a:clrTo></a:clrChange>"#,
     ]);
-    let plain = element(&svg, "drawing-image-1-1");
-    assert_eq!(attribute(plain, "opacity"), "1");
+    // Fully opaque: an opacity of 1 is the SVG default and is not written,
+    // on the picture or on the drawings group around it.
+    let plain = picture(&svg, "drawing-image-1-1");
+    assert!(!plain.contains(" opacity="), "{plain}");
+    assert!(!element(&svg, "sheet-drawings-group-1").contains(" opacity="));
     assert!(!plain.contains("filter="));
     assert_eq!(
         attribute(element(&svg, "drawing-image-1-2"), "opacity"),
@@ -269,17 +300,18 @@ fn legend_chart(position: &str) -> String {
 
 /// The top-left corner of a legend swatch.
 fn swatch(svg: &str, index: usize) -> (f64, f64) {
-    let values = numbers(attribute(
-        element(svg, &format!("drawing-chart-1-1-legend-swatch-{index}")),
-        "d",
+    let values = path_numbers(element(
+        svg,
+        &format!("drawing-chart-1-1-legend-swatch-{index}"),
     ));
     (values[0], values[1])
 }
 
-/// The value axis, `M left top V bottom`: (left, top, bottom).
+/// The value axis, `M left top L left bottom`: (left, top, bottom).
 fn plot_box(svg: &str) -> (f64, f64, f64) {
-    let values = numbers(attribute(element(svg, "drawing-chart-1-1-axes"), "d"));
-    (values[0], values[1], values[2])
+    let values = path_numbers(element(svg, "drawing-chart-1-1-axes"));
+    assert_eq!(values[0], values[2], "{values:?}");
+    (values[0], values[1], values[3])
 }
 
 #[test]

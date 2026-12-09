@@ -10,6 +10,33 @@ use tempfile::TempDir;
 #[path = "../src/pdf/font_test_data.rs"]
 mod font_test_data;
 
+#[allow(dead_code)]
+mod common;
+
+/// `d`, an absolute path spelled as `common::absolute` spells it (`M`, `L`
+/// and `C` only), mirrored top to bottom on a 200-point page: the PDF
+/// coordinates a test states, in the SVG page coordinates the writer uses
+/// when it applies a path's own `matrix(1 0 0 -1 0 200)` to its points.
+fn flip_y(d: &str) -> String {
+    let mut ordinate = false;
+    d.split_whitespace()
+        .map(|token| match token.parse::<f64>() {
+            Ok(value) => {
+                let value = if ordinate { 200.0 - value } else { value };
+                ordinate = !ordinate;
+                let rounded = (value * 1e5).round() / 1e5;
+                format!("{}", if rounded == 0.0 { 0.0 } else { rounded })
+            }
+            Err(_) => {
+                assert!(matches!(token, "M" | "L" | "C" | "Z"), "{token} in {d}");
+                ordinate = false;
+                token.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// A minimal PDF writer: objects are numbered from 1 in the order added.
 struct PdfBuilder {
     objects: Vec<Vec<u8>>,
@@ -302,11 +329,22 @@ fn first_png(svg: &str) -> image::DynamicImage {
 }
 
 /// The `e f` translation of every `transform="matrix(...)"` attribute on
-/// elements whose id starts with `prefix`, in document order.
+/// elements whose id starts with `prefix`, in document order. The writer
+/// spells `matrix(1 0 0 1 e f)` as `translate(e f)`.
 fn translations(svg: &str, prefix: &str) -> Vec<(f64, f64)> {
     svg.split(&format!("id=\"{prefix}"))
         .skip(1)
         .filter_map(|element| {
+            let element = element.split('>').next()?;
+            if let Some(translate) = element.split("transform=\"translate(").nth(1) {
+                let values = translate
+                    .split(')')
+                    .next()?
+                    .split_whitespace()
+                    .filter_map(|value| value.parse::<f64>().ok())
+                    .collect::<Vec<_>>();
+                return (values.len() == 2).then(|| (values[0], values[1]));
+            }
             let matrix = element
                 .split("transform=\"matrix(")
                 .nth(1)?
@@ -341,12 +379,13 @@ fn parses_type3_glyph_metric_operators_d0_and_d1() {
     let converted = convert(&bytes);
     assert!(converted.warnings.is_empty(), "{:?}", converted.warnings);
     let svg = &converted.svg;
+    let absolute = common::absolute(svg);
     assert!(
-        svg.contains("d=\"M 0 0 L 450 0 L 450 450 L 0 450 Z\""),
+        absolute.contains("d=\"M 0 0 L 450 0 L 450 450 L 0 450 Z\""),
         "{svg}"
     );
     assert!(
-        svg.contains("d=\"M 0 0 L 250 0 L 250 250 L 0 250 Z\""),
+        absolute.contains("d=\"M 0 0 L 250 0 L 250 250 L 0 250 Z\""),
         "{svg}"
     );
     assert!(svg.contains("fill=\"#FF0000\""), "{svg}");
@@ -505,7 +544,9 @@ fn draws_free_text_fallback_upright() {
         .split("id=\"pdf-freetext-")
         .nth(1)
         .expect("a FreeText text node");
-    assert!(text.contains("transform=\"matrix(1 0 0 1 "), "{text}");
+    // `matrix(1 0 0 1 e f)`, which the writer spells `translate(e f)`.
+    let tag = text.split('>').next().unwrap();
+    assert!(tag.contains(" transform=\"translate("), "{text}");
 }
 
 /// Blend modes composite against a transparent page in PDF viewers. The
@@ -821,7 +862,10 @@ fn clips_a_mesh_shading_to_its_bbox() {
         .svg
         .split("<clipPath id=\"")
         .skip(1)
-        .find(|clip| clip.contains("d=\"M 50 50 H 150 V 150 H 50 Z\""))
+        .find(|clip| {
+            common::absolute(clip.split("</clipPath>").next().unwrap())
+                .contains(" d=\"M 50 50 L 150 50 L 150 150 L 50 150 Z\"")
+        })
         .and_then(|clip| clip.split('"').next())
         .expect("a clip for the shading's BBox");
     let triangles = mesh_fills(&converted.svg).len();
@@ -843,24 +887,36 @@ fn clips_a_mesh_shading_to_its_bbox() {
 }
 
 /// The `x`, `y` and `patternTransform` translation of the first pattern.
+/// The writer leaves out an `x` or `y` of 0, the SVG default, and spells
+/// `matrix(1 0 0 1 e f)` as `translate(e f)`.
 fn first_pattern_tile(svg: &str) -> (String, String, (f64, f64)) {
     let pattern = svg.split("<pattern ").nth(1).expect("a pattern");
+    let pattern = pattern.split('>').next().unwrap();
     let attribute = |name: &str| {
         pattern
             .split(&format!(" {name}=\""))
             .nth(1)
             .and_then(|rest| rest.split('"').next())
-            .unwrap()
-            .to_owned()
+            .map(str::to_owned)
     };
-    let transform = attribute("patternTransform");
+    let transform = attribute("patternTransform").unwrap();
     let values = transform
         .trim_start_matches("matrix(")
+        .trim_start_matches("translate(")
         .trim_end_matches(')')
         .split_whitespace()
         .map(|value| value.parse::<f64>().unwrap())
         .collect::<Vec<_>>();
-    (attribute("x"), attribute("y"), (values[4], values[5]))
+    let translation = match *values.as_slice() {
+        [_, _, _, _, e, f] => (e, f),
+        [e, f] if transform.starts_with("translate(") => (e, f),
+        _ => panic!("{transform}"),
+    };
+    (
+        attribute("x").unwrap_or_else(|| "0".into()),
+        attribute("y").unwrap_or_else(|| "0".into()),
+        translation,
+    )
 }
 
 /// SVG draws a pattern's content relative to its tile's x/y corner, as
@@ -948,8 +1004,17 @@ fn shows_the_crop_box_within_the_media_box() {
     );
     // The square at (60, 60)-(80, 80) lands 10 pt from the left edge and
     // 80 pt from the top of a page that starts at (50, 40).
+    // The path's own transform, matrix(1 0 0 -1 -50 160), is written into
+    // its points: (60, 60)-(80, 80) becomes (10, 100)-(30, 80).
+    let square = reversed
+        .split("<path ")
+        .nth(1)
+        .and_then(|rest| rest.split("/>").next())
+        .unwrap_or_else(|| panic!("{reversed}"));
+    assert!(!square.contains("transform="), "{reversed}");
     assert!(
-        reversed.contains("transform=\"matrix(1 0 0 -1 -50 160)\""),
+        common::absolute(&format!(" {square}"))
+            .contains(" d=\"M 10 100 L 30 100 L 30 80 L 10 80 Z\""),
         "{reversed}"
     );
 
@@ -1007,7 +1072,10 @@ fn paints_the_soft_mask_backdrop_across_the_whole_page() {
             .split("/>")
             .next()
             .unwrap();
-        assert!(backdrop.contains("d=\"M 0 0 H 200 V 200 H 0 Z\""), "{mask}");
+        assert!(
+            common::absolute(backdrop).contains(" d=\"M 0 0 L 200 0 L 200 200 L 0 200 Z\""),
+            "{mask}"
+        );
         // The backdrop sits outside the BBox clip.
         let clip_at = mask.find("clip-path=").expect("a BBox clip");
         assert!(
@@ -1163,6 +1231,63 @@ fn draws_nothing_for_an_appearance_with_an_empty_bbox() {
     assert!(!svg.contains("#FF0000"), "{svg}");
 }
 
+/// The matrix that takes the red appearance's `0 0 40 20 re` to the page,
+/// read from its path element: the path's `transform` (identity if none)
+/// applied to its points. The writer applies a mirroring transform to the
+/// points themselves, so the matrix is read off the rectangle's corners
+/// (0, 0), (40, 0) and (0, 20) rather than from the attribute alone.
+fn appearance_matrix(path: &str) -> Vec<f64> {
+    let transform = path
+        .split(" transform=\"")
+        .nth(1)
+        .and_then(|rest| rest.split('"').next())
+        .map_or([1.0, 0.0, 0.0, 1.0, 0.0, 0.0], |transform| {
+            let (name, values) = transform.trim_end_matches(')').split_once('(').unwrap();
+            let values = values
+                .split_whitespace()
+                .map(|value| value.parse::<f64>().unwrap())
+                .collect::<Vec<_>>();
+            match (name, values.as_slice()) {
+                ("matrix", &[a, b, c, d, e, f]) => [a, b, c, d, e, f],
+                ("translate", &[e, f]) => [1.0, 0.0, 0.0, 1.0, e, f],
+                _ => panic!("{path}"),
+            }
+        });
+    let absolute = common::absolute(&format!(" {path}"));
+    let d = absolute
+        .split(" d=\"")
+        .nth(1)
+        .and_then(|rest| rest.split('"').next())
+        .unwrap();
+    // "M x0 y0 L x1 y1 L x2 y2 L x3 y3 Z"
+    let numbers = d
+        .split_whitespace()
+        .filter_map(|token| token.parse::<f64>().ok())
+        .collect::<Vec<_>>();
+    assert_eq!(numbers.len(), 8, "{path}");
+    let [a, b, c, d, e, f] = transform;
+    let page = |x: f64, y: f64| (a * x + c * y + e, b * x + d * y + f);
+    let origin = page(numbers[0], numbers[1]);
+    let x_end = page(numbers[2], numbers[3]);
+    let y_end = page(numbers[6], numbers[7]);
+    // The far corner (40, 20) closes the parallelogram, so the corners are
+    // in `re` order.
+    let far = page(numbers[4], numbers[5]);
+    assert!(
+        (far.0 - (x_end.0 + y_end.0 - origin.0)).abs() < 1e-6
+            && (far.1 - (x_end.1 + y_end.1 - origin.1)).abs() < 1e-6,
+        "{path}"
+    );
+    vec![
+        (x_end.0 - origin.0) / 40.0,
+        (x_end.1 - origin.1) / 40.0,
+        (y_end.0 - origin.0) / 20.0,
+        (y_end.1 - origin.1) / 20.0,
+        origin.0,
+        origin.1,
+    ]
+}
+
 /// A NoRotate (16) annotation stays upright on a rotated page, turned
 /// about the upper-left corner of its rectangle, as viewers show it. It
 /// used to rotate with the page.
@@ -1181,14 +1306,11 @@ fn keeps_no_rotate_annotations_upright_on_rotated_pages() {
             .split("<path")
             .find(|element| element.contains("#FF0000"))
             .unwrap_or_else(|| panic!("{svg}"))
+            .split("/>")
+            .next()
+            .unwrap()
             .to_owned();
-        path.split("transform=\"matrix(")
-            .nth(1)
-            .and_then(|rest| rest.split(')').next())
-            .unwrap_or_else(|| panic!("{path}"))
-            .split_whitespace()
-            .map(|value| value.parse::<f64>().unwrap())
-            .collect::<Vec<_>>()
+        appearance_matrix(&path)
     };
     // The page is turned a quarter turn: the rotating annotation's matrix
     // has no x-scale, the upright one has no shear.
@@ -1318,8 +1440,15 @@ fn fills_translucent_shape_annotations_inside_their_border() {
     ))
     .svg;
     // The border runs from 15 to 105; the interior starts at its inner edge.
+    // The paths carry the page's y flip, matrix(1 0 0 -1 0 200), which
+    // the writer applies to their points: the PDF coordinates below are
+    // mirrored by `flip_y`, and no transform is left on the page.
+    assert!(!svg.contains("transform="), "{svg}");
     assert!(
-        svg.contains("d=\"M 20 20 L 100 20 L 100 100 L 20 100 Z\""),
+        common::absolute(&svg).contains(&format!(
+            "d=\"{}\"",
+            flip_y("M 20 20 L 100 20 L 100 100 L 20 100 Z")
+        )),
         "{svg}"
     );
 }
@@ -1333,9 +1462,14 @@ fn draws_leader_lines_of_line_annotations() {
         "",
     ))
     .svg;
-    assert!(svg.contains("M 20 80 L 180 80"), "{svg}");
-    assert!(svg.contains("M 20 50 L 20 85"), "{svg}");
-    assert!(svg.contains("M 180 50 L 180 85"), "{svg}");
+    // The paths carry the page's y flip, matrix(1 0 0 -1 0 200), which
+    // the writer applies to their points: the PDF coordinates below are
+    // mirrored by `flip_y`, and no transform is left on the page.
+    assert!(!svg.contains("transform="), "{svg}");
+    let absolute = common::absolute(&svg);
+    assert!(absolute.contains(&flip_y("M 20 80 L 180 80")), "{svg}");
+    assert!(absolute.contains(&flip_y("M 20 50 L 20 85")), "{svg}");
+    assert!(absolute.contains(&flip_y("M 180 50 L 180 85")), "{svg}");
 }
 
 /// A Type3 glyph described with d1 is a shape in the colour of the text:
@@ -1738,20 +1872,31 @@ fn draws_line_endings_as_poppler_sizes_and_places_them() {
         "",
     ));
     let svg = &converted.svg;
+    // The paths carry the page's y flip, matrix(1 0 0 -1 0 200), which
+    // the writer applies to their points: the PDF coordinates below are
+    // mirrored by `flip_y`, and no transform is left on the page.
+    assert!(!svg.contains("transform="), "{svg}");
+    let absolute = common::absolute(svg);
     for expected in [
         // The line, cut back by the 24-point arrow and circle.
-        "d=\"M 44 100 L 156 100\"",
+        format!("d=\"{}\"", flip_y("M 44 100 L 156 100")),
         // The arrow: 24 long, 24 tan 30° to each side.
-        "d=\"M 44 86.14359 L 20 100 L 44 113.85641",
+        format!("d=\"{}", flip_y("M 44 86.14359 L 20 100 L 44 113.85641")),
         // The circle: 24 across, from 156 to the end point at 180.
-        "d=\"M 180 100 C 180 106.62742 174.62743 112 168 112",
+        format!(
+            "d=\"{}",
+            flip_y("M 180 100 C 180 106.62742 174.62743 112 168 112")
+        ),
         // The PolyLine, cut back by its 12-point square but not by the
         // open arrow, and the arrow's point at the first vertex.
-        "d=\"M 20 20 L 100 60 L 169.26688 25.36656\"",
-        "L 20 20 L 27.63474 31.56334\"",
-        "d=\"M 182.68327 25.36656 L 171.95016 30.73313 L 166.58359 20 L 177.31673 14.63344",
+        format!("d=\"{}\"", flip_y("M 20 20 L 100 60 L 169.26688 25.36656")),
+        format!("{}\"", flip_y("L 20 20 L 27.63474 31.56334")),
+        format!(
+            "d=\"{}",
+            flip_y("M 182.68327 25.36656 L 171.95016 30.73313 L 166.58359 20 L 177.31673 14.63344")
+        ),
     ] {
-        assert!(svg.contains(expected), "{expected}: {svg}");
+        assert!(absolute.contains(&expected), "{expected}: {svg}");
     }
 }
 
@@ -1775,13 +1920,23 @@ fn draws_the_box_of_free_text_annotations_without_an_appearance() {
         .filter(|element| element.contains("data-content-kind"))
         .collect::<Vec<_>>();
     assert_eq!(boxes.len(), 1, "{svg}");
+    let border = boxes[0].split("/>").next().unwrap();
+    // The paths carry the page's y flip, matrix(1 0 0 -1 0 200), which
+    // the writer applies to their points: the PDF coordinates below are
+    // mirrored by `flip_y`, and no transform is left on the page.
+    assert!(!border.contains("transform="), "{svg}");
     assert!(
-        boxes[0].contains("d=\"M 20.5 140.5 L 179.5 140.5 L 179.5 189.5 L 20.5 189.5"),
+        common::absolute(&format!(" {border}")).contains(&format!(
+            "d=\"{}",
+            flip_y("M 20.5 140.5 L 179.5 140.5 L 179.5 189.5 L 20.5 189.5")
+        )),
         "{svg}"
     );
     assert!(boxes[0].contains("fill=\"#FFFF00\""), "{svg}");
     assert!(boxes[0].contains("stroke=\"#FF0000\""), "{svg}");
-    assert!(boxes[0].contains("stroke-width=\"1\""), "{svg}");
+    // A width of 1 is the SVG default and is not written; the path sits
+    // on the root, which sets no stroke width.
+    assert!(!svg.contains("stroke-width"), "{svg}");
 }
 
 /// poppler draws the zigzag of a Squiggly annotation without an appearance
@@ -1799,7 +1954,11 @@ fn draws_squiggly_underlines_as_tall_as_poppler_draws_them() {
         .skip(1)
         .find(|element| element.contains("stroke=\"#FF0000\""))
         .unwrap_or_else(|| panic!("{svg}"));
-    let d = path
+    let path = path.split("/>").next().unwrap();
+    // Spelled out absolute; the zigzag's x positions and height do not
+    // depend on the page's y flip, which the writer applies to the points.
+    let absolute = common::absolute(&format!(" {path}"));
+    let d = absolute
         .split(" d=\"")
         .nth(1)
         .unwrap()
@@ -1821,7 +1980,9 @@ fn draws_squiggly_underlines_as_tall_as_poppler_draws_them() {
         (low.min(y), high.max(y))
     });
     assert!((high - low - 40.0 / 6.0).abs() < 1e-3, "{d}");
-    assert!(path.contains("stroke-width=\"1\""), "{svg}");
+    // A width of 1 is the SVG default and is not written; the path sits
+    // on the root, which sets no stroke width.
+    assert!(!svg.contains("stroke-width"), "{svg}");
 }
 
 /// A subpath that never leaves its point is stroked only with round caps
@@ -1841,11 +2002,21 @@ fn strokes_no_square_caps_on_subpaths_that_never_move() {
         .split("<path ")
         .skip(1)
         .filter_map(|element| {
-            element
+            let element = element.split("/>").next()?;
+            assert!(!element.contains("transform="), "{svg}");
+            common::absolute(&format!(" {element}"))
                 .split(" d=\"")
                 .nth(1)
                 .and_then(|rest| rest.split('"').next())
+                .map(str::to_owned)
         })
         .collect::<Vec<_>>();
-    assert_eq!(paths, ["M 60 30 L 90 30", "M 150 150 L 150 150"], "{svg}");
+    // The paths carry the page's y flip, matrix(1 0 0 -1 0 200), which
+    // the writer applies to their points: the PDF coordinates below are
+    // mirrored by `flip_y`, and no transform is left on the page.
+    assert_eq!(
+        paths,
+        [flip_y("M 60 30 L 90 30"), flip_y("M 150 150 L 150 150")],
+        "{svg}"
+    );
 }
