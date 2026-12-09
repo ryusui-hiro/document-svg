@@ -6,7 +6,7 @@ import json
 from os import PathLike
 from typing import TypedDict
 
-from ._native import _convert_json, _preview_json, _reverse_json, _transform_svg
+from ._native import __version__, _convert_json, _preview_json, _reverse_json, _transform_svg
 
 
 class PageReport(TypedDict):
@@ -215,6 +215,7 @@ def transform(
 
 
 __all__ = [
+    "__version__",
     "ConversionReport",
     "PageReport",
     "PreviewPage",

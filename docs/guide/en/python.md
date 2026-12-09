@@ -19,7 +19,7 @@ from document_svg import convert, preview, reverse, transform
 | `reverse(svg_or_folder, path, *, max_input_bytes=None, max_pages=None)` | Packages SVG pages as PPTX, DOCX, XLSX, PDF, draw.io, DXF, PNG and other formats; the extension of `path` chooses. | `ReverseReport` (a dict) |
 | `transform(svg, **options)` | Minifies, rounds, recolours or makes an SVG responsive. | `str` for `str` input, `bytes` for `bytes` input |
 
-Paths can be `str` or `pathlib.Path`. Every option is keyword-only. The reports are plain dictionaries with the same fields as `conversion.json`, typed as `TypedDict`s, so editors and type checkers know their keys.
+Paths can be `str` or `pathlib.Path`. Every option is keyword-only. The reports are plain dictionaries with the same fields as `conversion.json`, typed as `TypedDict`s, so editors and type checkers know their keys. `document_svg.__version__` holds the installed version.
 
 ## preview(): pages in memory {#preview}
 

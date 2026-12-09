@@ -19,7 +19,7 @@ from document_svg import convert, preview, reverse, transform
 | `reverse(svg_or_folder, path, *, max_input_bytes=None, max_pages=None)` | 把 SVG 页面打包为 PPTX、DOCX、XLSX、PDF、draw.io、DXF、PNG 及其他格式；由 `path` 的扩展名决定。 | `ReverseReport`（一个 dict） |
 | `transform(svg, **options)` | 压缩、舍入、重新着色 SVG，或使其自适应尺寸。 | 输入为 `str` 时返回 `str`，输入为 `bytes` 时返回 `bytes` |
 
-路径可以是 `str` 或 `pathlib.Path`。所有选项都只能以关键字参数传入。报告是普通字典，字段与 `conversion.json` 相同，并定义为 `TypedDict`，因此编辑器和类型检查器知道它们的键。
+路径可以是 `str` 或 `pathlib.Path`。所有选项都只能以关键字参数传入。报告是普通字典，字段与 `conversion.json` 相同，并定义为 `TypedDict`，因此编辑器和类型检查器知道它们的键。`document_svg.__version__` 是已安装的版本。
 
 ## preview()：内存中的页面 {#preview}
 

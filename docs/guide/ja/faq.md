@@ -52,7 +52,7 @@ WebAssembly 版で変換できるのは、PDF、Word、Excel、PowerPoint です
 
 ## 使っているバージョンはどう確かめますか？ {#version}
 
-`docsvg --version` を実行してください。Python や Node.js からは、レポートの `version` フィールドを読みます。これはそのレポートを書いたバージョンです。各リリースの変更内容は [CHANGELOG](../../../CHANGELOG.md) にあります。
+`docsvg --version` を実行してください。Python では `document_svg.__version__` が、インストールされているバージョンです。Node.js では `require('document-svg/package.json').version` で読めます。どのレポートにも `version` フィールドがあり、そのレポートを書いたバージョンが入っています。キャッシュしたページと一緒に保存するのはこちらです。各リリースの変更内容は [CHANGELOG](../../../CHANGELOG.md) にあります。
 
 ## 問題はどこに報告すればよいですか？ {#report}
 

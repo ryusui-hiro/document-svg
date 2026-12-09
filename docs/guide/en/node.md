@@ -21,6 +21,8 @@ import { convert, preview, reverse, transform } from 'document-svg'
 | `reverse(svgOrFolder, file, options?)` | `Promise<ReverseReport>` | Packages SVG pages as PPTX, DOCX, XLSX, PDF, draw.io, DXF, PNG and more. |
 | `transform(svg, options?)` | `string` | Tidies an SVG string. Synchronous. |
 
+The installed version is `require('document-svg/package.json').version`.
+
 A second entry point, `document-svg/preview-ui`, has browser helpers for showing the pages. It contains no native code, so a bundler can put it in front-end code:
 
 | Function | What it does |

@@ -361,5 +361,6 @@ fn document_svg_python(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(reverse_json, module)?)?;
     module.add_function(wrap_pyfunction!(preview_json, module)?)?;
     module.add_function(wrap_pyfunction!(transform_svg_py, module)?)?;
+    module.add("__version__", env!("CARGO_PKG_VERSION"))?;
     Ok(())
 }

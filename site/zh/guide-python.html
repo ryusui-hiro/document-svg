@@ -42,7 +42,7 @@
 <h2 id="functions">四个函数</h2>
 <div class="code-block"><span class="lang-tag">python</span><pre><code>from document_svg import convert, preview, reverse, transform</code></pre></div>
 <div class="table-scroll"><table class="formats ref-table"><thead><tr><th>函数</th><th>作用</th><th>返回值</th></tr></thead><tbody><tr><td><code>preview(path, **options)</code></td><td>转换一个文件，并以 SVG 文本返回所有页面。不向磁盘写入任何内容。</td><td><code>PreviewReport</code>（一个 dict）</td></tr><tr><td><code>convert(path, folder, **options)</code></td><td>转换一个文件，并把 <code>page-NNNN.svg</code> 和 <code>conversion.json</code> 写入一个新的或空的文件夹。</td><td><code>ConversionReport</code>（一个 dict）</td></tr><tr><td><code>reverse(svg_or_folder, path, *, max_input_bytes=None, max_pages=None)</code></td><td>把 SVG 页面打包为 PPTX、DOCX、XLSX、PDF、draw.io、DXF、PNG 及其他格式；由 <code>path</code> 的扩展名决定。</td><td><code>ReverseReport</code>（一个 dict）</td></tr><tr><td><code>transform(svg, **options)</code></td><td>压缩、舍入、重新着色 SVG，或使其自适应尺寸。</td><td>输入为 <code>str</code> 时返回 <code>str</code>，输入为 <code>bytes</code> 时返回 <code>bytes</code></td></tr></tbody></table></div>
-<p>路径可以是 <code>str</code> 或 <code>pathlib.Path</code>。所有选项都只能以关键字参数传入。报告是普通字典，字段与 <code>conversion.json</code> 相同，并定义为 <code>TypedDict</code>，因此编辑器和类型检查器知道它们的键。</p>
+<p>路径可以是 <code>str</code> 或 <code>pathlib.Path</code>。所有选项都只能以关键字参数传入。报告是普通字典，字段与 <code>conversion.json</code> 相同，并定义为 <code>TypedDict</code>，因此编辑器和类型检查器知道它们的键。<code>document_svg.__version__</code> 是已安装的版本。</p>
 <h2 id="preview">preview()：内存中的页面</h2>
 <div class="code-block"><span class="lang-tag">python</span><pre><code>from document_svg import preview
 

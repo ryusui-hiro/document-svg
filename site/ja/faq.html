@@ -63,7 +63,7 @@
 <h2 id="browser">ブラウザ版ではどのフォーマットを使えますか？</h2>
 <p>WebAssembly 版で変換できるのは、PDF、Word、Excel、PowerPoint です。ほかのフォーマットには、コマンドライン、Python、Node.js、Rust のいずれかが必要です。<a href="guide-web.html#wasm">ブラウザ内で WebAssembly を使う</a>を見てください。</p>
 <h2 id="version">使っているバージョンはどう確かめますか？</h2>
-<p><code>docsvg --version</code> を実行してください。Python や Node.js からは、レポートの <code>version</code> フィールドを読みます。これはそのレポートを書いたバージョンです。各リリースの変更内容は <a href="https://github.com/ryusui-hiro/document-svg/blob/main/CHANGELOG.md" rel="noopener">CHANGELOG</a> にあります。</p>
+<p><code>docsvg --version</code> を実行してください。Python では <code>document_svg.__version__</code> が、インストールされているバージョンです。Node.js では <code>require(&#x27;document-svg/package.json&#x27;).version</code> で読めます。どのレポートにも <code>version</code> フィールドがあり、そのレポートを書いたバージョンが入っています。キャッシュしたページと一緒に保存するのはこちらです。各リリースの変更内容は <a href="https://github.com/ryusui-hiro/document-svg/blob/main/CHANGELOG.md" rel="noopener">CHANGELOG</a> にあります。</p>
 <h2 id="report">問題はどこに報告すればよいですか？</h2>
 <p><a href="https://github.com/ryusui-hiro/document-svg/issues" rel="noopener">GitHub</a> で issue を作成してください。共有できるならファイルを添付してください。共有できない場合は、<code>conversion.json</code> レポートと説明を添えてください。セキュリティ上の問題は、<a href="https://github.com/ryusui-hiro/document-svg/blob/main/SECURITY.md" rel="noopener">セキュリティポリシー</a>に従って非公開で報告してください。</p><nav class="guide-pager" aria-label="前へ / 次へ"><a class="pager-prev plain" href="reports.html"><span>前へ</span><b>変換レポートの読み方</b></a><a class="pager-next plain" href="internals.html"><span>次へ</span><b>document-svg の内部</b></a></nav><p class="guide-edit"><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/guide/ja/faq.md" rel="noopener">このページを GitHub で直す</a></p></article></main>
 <footer id="site-footer" class="wrap">

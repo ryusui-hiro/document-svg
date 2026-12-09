@@ -198,6 +198,18 @@ function minimalJapaneseRtf() {
   return String.raw`{\rtf1\ansi\ansicpg932\uc1 \'82\'a0\par}`
 }
 
+test('the package version is readable and matches the report version', async () => {
+  const temporary = await mkdtemp(path.join(os.tmpdir(), 'document-svg-node-'))
+  const input = path.join(temporary, 'input.pdf')
+  await writeFile(input, minimalPdf())
+
+  const { version } = require('document-svg/package.json')
+  const report = await preview(input, { jobs: 1 })
+
+  assert.match(version, /^\d+\.\d+\.\d+/)
+  assert.equal(report.version, version)
+})
+
 test('converts a PDF and returns the JavaScript report shape', async () => {
   const temporary = await mkdtemp(path.join(os.tmpdir(), 'document-svg-node-'))
   const input = path.join(temporary, 'input.pdf')
