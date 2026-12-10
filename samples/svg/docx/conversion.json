@@ -5,29 +5,29 @@
   "source_format": "docx",
   "output_directory": "samples/svg/docx",
   "elapsed_ms": 0,
-  "input_bytes": 5639,
+  "input_bytes": 5665,
   "page_count": 2,
-  "largest_page_ir_bytes": 77533,
+  "largest_page_ir_bytes": 189439,
   "pages": [
     {
       "number": 1,
       "svg": "page-0001.svg",
       "width_points": 595.3,
       "height_points": 841.9,
-      "node_count": 80,
+      "node_count": 205,
       "warning_count": 0,
       "warnings": [],
-      "estimated_ir_bytes": 53873
+      "estimated_ir_bytes": 122471
     },
     {
       "number": 2,
       "svg": "page-0002.svg",
       "width_points": 595.3,
       "height_points": 841.9,
-      "node_count": 121,
+      "node_count": 324,
       "warning_count": 0,
       "warnings": [],
-      "estimated_ir_bytes": 77533
+      "estimated_ir_bytes": 189439
     }
   ],
   "warnings": []

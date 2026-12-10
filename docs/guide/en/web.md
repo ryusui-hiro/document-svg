@@ -1,6 +1,15 @@
 # Showing pages in a web page
 
-The pages document-svg writes are ordinary SVG images, so every browser shows them. This guide covers the three ways to get them onto a screen, and how to do it safely when the documents come from other people.
+The pages document-svg writes are ordinary SVG images, so every browser can show them.
+
+This guide covers the three ways to get them onto a screen, and how to do it safely when the documents come from other people.
+
+## Before you begin {#before}
+
+- Pages to show, or a package to convert with: the [command](cli.md), [Python](python.md) or [Node.js](node.md).
+- For the browser build only: Rust with the `wasm32-unknown-unknown` target and `wasm-bindgen-cli`, as in [In the browser](#wasm).
+
+Choose where the file is converted:
 
 | Where the file is converted | Formats | Use it when |
 |---|---|---|
@@ -89,3 +98,24 @@ An SVG can contain scripts and links. document-svg never writes them, but the ru
 4. Show the warnings. When `needsReview` is true, tell the reader the preview is not exact.
 
 More on the threat model: [Safety and limits](https://ryusui-hiro.github.io/document-svg/safety.html).
+
+## Pitfalls {#pitfalls}
+
+> [!WARNING]
+> **Never put SVG text into the page.** `innerHTML`, `dangerouslySetInnerHTML` and `v-html` would run anything a swapped page contains. Use `<img>`, as in [Safety](#safety).
+
+> [!WARNING]
+> **The browser build does not work from `file://`.** Browsers block module workers and WebAssembly there; serve the files over HTTP.
+
+> [!WARNING]
+> **A Content-Security-Policy must allow WebAssembly.** Allow `'wasm-unsafe-eval'` for scripts and `'self'` for workers, or the viewer cannot start.
+
+> [!WARNING]
+> **The browser limits are lower.** 64 MiB per file (at most 256 MiB) and 1,000 pages. Convert larger files on a server.
+
+## Related pages {#related}
+
+- [Node.js](node.md#express): An upload preview with Express.
+- [Python](python.md#fastapi): An upload preview API with FastAPI.
+- [Safety and limits](https://ryusui-hiro.github.io/document-svg/safety.html): The threat model and what document-svg cannot promise.
+- [The viewer demo](https://ryusui-hiro.github.io/document-svg/viewer/): The browser build, running on this site.

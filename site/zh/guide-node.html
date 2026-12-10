@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Node.js — document-svg</title>
-<meta name="description" content="document-svg npm 包可以在 Node.js、Electron 和服务端 TypeScript 中转换文件。转换在 libuv 工作线程上运行，因此在转换文档期间，你的事件循环仍可继续处理请求。本指南先介绍 API，然后给出 Express 上传预览、Electron 应用和构建脚本的完整示例。" />
+<meta name="description" content="document-svg npm 包可以在 Node.js、Electron 和服务端 TypeScript 中转换文件，而不会阻塞事件循环。" />
 <link rel="canonical" href="https://ryusui-hiro.github.io/document-svg/zh/guide-node.html" />
 <link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/guide-node.html" />
 <link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/guide-node.html" />
@@ -13,7 +13,7 @@
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="document-svg" />
 <meta property="og:title" content="Node.js — document-svg" />
-<meta property="og:description" content="document-svg npm 包可以在 Node.js、Electron 和服务端 TypeScript 中转换文件。转换在 libuv 工作线程上运行，因此在转换文档期间，你的事件循环仍可继续处理请求。本指南先介绍 API，然后给出 Express 上传预览、Electron 应用和构建脚本的完整示例。" />
+<meta property="og:description" content="document-svg npm 包可以在 Node.js、Electron 和服务端 TypeScript 中转换文件，而不会阻塞事件循环。" />
 <meta property="og:url" content="https://ryusui-hiro.github.io/document-svg/zh/guide-node.html" />
 <meta property="og:locale" content="zh_CN" />
 <meta property="og:image" content="https://ryusui-hiro.github.io/document-svg/assets/og.png" />
@@ -23,6 +23,7 @@
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="google-site-verification" content="sye-NAawOjxnr-8EcugowaQyv_USJT87rgJIHBKPo3w" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='20' fill='%233454d1'/%3E%3Ctext x='50' y='62' font-size='46' text-anchor='middle' fill='white' font-family='sans-serif'%3ES%3C/text%3E%3C/svg%3E" />
+<script>try{var t=localStorage.getItem("docsvg-theme");if(t==="dark"||t==="light")document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="stylesheet" href="../assets/style.css" />
 <link rel="alternate" type="text/plain" href="../llms.txt" title="llms.txt" />
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "document-svg", "item": "https://ryusui-hiro.github.io/document-svg/zh/"}, {"@type": "ListItem", "position": 2, "name": "文档", "item": "https://ryusui-hiro.github.io/document-svg/zh/guide-node.html"}]}</script>
@@ -34,146 +35,166 @@
 <div class="topbar-inner">
 <a class="brand plain" href="index.html">document-svg</a>
 <nav class="topnav" aria-label="首页"><a href="use-cases.html">能做什么</a><a href="examples.html">实践示例</a><a href="samples.html">示例</a><a href="docs.html" aria-current="page">文档</a><a href="formats.html">支持格式</a><a href="https://github.com/ryusui-hiro/document-svg" rel="noopener">GitHub</a></nav>
+<div class="top-tools"><button type="button" class="search-open" hidden aria-haspopup="dialog" data-index="../assets/search/zh.json" data-placeholder="搜索本站" data-empty="没有与“{q}”匹配的页面。" data-count="{n} 条结果" data-close="关闭" data-shortcut="按 / 键搜索" aria-label="搜索" aria-keyshortcuts="/" title="按 / 键搜索"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.75"/><path d="m10.5 10.5 3.75 3.75"/></svg><span class="search-label">搜索</span><kbd>/</kbd></button><button type="button" class="theme-toggle" hidden aria-pressed="false" aria-label="深色模式" title="深色模式"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path class="moon" d="M13.25 9.6A5.5 5.5 0 0 1 6.4 2.75a5.5 5.5 0 1 0 6.85 6.85z"/><g class="sun"><circle cx="8" cy="8" r="3"/><path d="M8 1.25v1.5M8 13.25v1.5M1.25 8h1.5M13.25 8h1.5M3.2 3.2l1.06 1.06M11.74 11.74l1.06 1.06M3.2 12.8l1.06-1.06M11.74 4.26l1.06-1.06"/></g></svg></button></div>
 <div class="langswitch" role="group" aria-label="Language"><a href="../guide-node.html" hreflang="en" lang="en" data-lang="en">EN</a><a href="../ja/guide-node.html" hreflang="ja" lang="ja" data-lang="ja">日本語</a><a href="../zh/guide-node.html" hreflang="zh-Hans" lang="zh-Hans" data-lang="zh" aria-current="true">中文</a></div>
 </div>
 </header>
-<main id="main" class="wrap page-grid"><details class="sidenav guide-nav" open><summary>本页目录</summary><nav aria-label="本页目录"><p class="guide-group">入门</p><ol><li><a href="docs.html">document-svg 文档</a></li><li><a href="capabilities.html">功能一览</a></li><li><a href="installation.html">安装</a></li><li><a href="quickstart.html">快速入门</a></li></ol><p class="guide-group">使用指南</p><ol><li><a href="guide-cli.html">命令行</a></li><li><a href="guide-python.html">Python</a></li><li><a href="guide-node.html" aria-current="page">Node.js</a><ol><li><a href="#api" data-target="api">API</a></li><li><a href="#preview" data-target="preview">preview()</a></li><li><a href="#options" data-target="options">选项</a></li><li><a href="#express" data-target="express">示例：用 Express 实现上传预览</a></li><li><a href="#electron" data-target="electron">示例：Electron</a></li><li><a href="#build" data-target="build">示例：构建脚本</a></li><li><a href="#errors" data-target="errors">错误</a></li><li><a href="#platforms" data-target="platforms">平台与打包工具</a></li></ol></li><li><a href="guide-rust.html">Rust</a></li><li><a href="guide-web.html">在网页中显示页面</a></li><li><a href="guide-images.html">图像转 SVG</a></li><li><a href="guide-ai.html">用于 AI 提示词的 SVG</a></li><li><a href="guide-ci.html">CI 与 GitHub Actions</a></li></ol><p class="guide-group">原理</p><ol><li><a href="concepts.html">document-svg 的工作原理</a></li><li><a href="reports.html">阅读转换报告</a></li></ol><p class="guide-group">参与开发</p><ol><li><a href="internals.html">document-svg 内部结构</a></li></ol><p class="guide-group">参考</p><ol><li><a href="reference.html">开发者参考</a></li><li><a href="formats.html">支持格式</a></li><li><a href="safety.html">安全与局限</a></li><li><a href="ai.html">面向 AI 智能体</a></li></ol></nav></details><article class="page-body guide"><h1>Node.js</h1><p><code>document-svg</code> npm 包可以在 Node.js、Electron 和服务端 TypeScript 中转换文件。转换在 libuv 工作线程上运行，因此在转换文档期间，你的事件循环仍可继续处理请求。本指南先介绍 API，然后给出 Express 上传预览、Electron 应用和构建脚本的完整示例。</p>
-<div class="code-block"><span class="lang-tag">bash</span><pre><code>npm install document-svg</code></pre></div>
+<main id="main" class="wrap page-grid guide-grid"><details class="sidenav guide-nav" open><summary>文档</summary><nav aria-label="文档"><p class="guide-group">入门</p><ol><li><a href="docs.html">document-svg 文档</a></li><li><a href="capabilities.html">功能一览</a></li><li><a href="installation.html">安装</a></li><li><a href="quickstart.html">快速入门</a></li></ol><p class="guide-group">使用指南</p><ol><li><a href="guide-cli.html">命令行</a></li><li><a href="guide-python.html">Python</a></li><li><a href="guide-node.html" aria-current="page">Node.js</a></li><li><a href="guide-rust.html">Rust</a></li><li><a href="guide-web.html">在网页中显示页面</a></li><li><a href="guide-images.html">图像转 SVG</a></li><li><a href="guide-ai.html">用于 AI 提示词的 SVG</a></li><li><a href="guide-ci.html">CI 与 GitHub Actions</a></li></ol><p class="guide-group">按文件类型</p><ol><li><a href="guide-office.html">PDF 与 Office 文档</a></li><li><a href="guide-diagrams.html">图表</a></li><li><a href="guide-cad.html">CAD、PCB 与 3D</a></li></ol><p class="guide-group">集成示例</p><ol><li><a href="recipes.html">集成示例</a></li><li><a href="recipe-fastapi.html">FastAPI 上传端点</a></li><li><a href="recipe-flask.html">Flask 上传端点</a></li><li><a href="recipe-node-server.html">Next.js 与 Express 路由</a></li><li><a href="recipe-docker.html">Docker 镜像</a></li><li><a href="recipe-serverless.html">无服务器函数</a></li><li><a href="recipe-queue.html">后台任务队列</a></li><li><a href="recipe-static-site.html">静态网站中的图表</a></li><li><a href="recipe-thumbnails.html">文档列表的缩略图</a></li></ol><p class="guide-group">原理</p><ol><li><a href="concepts.html">document-svg 的工作原理</a></li><li><a href="reports.html">阅读转换报告</a></li><li><a href="faq.html">常见问题</a></li></ol><p class="guide-group">参与开发</p><ol><li><a href="internals.html">document-svg 内部结构</a></li><li><a href="architecture.html">架构</a></li><li><a href="modules.html">模块地图</a></li><li><a href="contributing-format.html">添加一种格式</a></li><li><a href="changelog.html">更新日志</a></li></ol><p class="guide-group">参考</p><ol><li><a href="reference.html">开发者参考</a></li><li><a href="formats.html">支持格式</a></li><li><a href="safety.html">安全与局限</a></li><li><a href="ai.html">面向 AI 智能体</a></li></ol></nav></details><aside class="page-toc"><details open><summary>本页内容</summary><nav aria-label="本页内容"><ol><li class="toc-h2"><a href="#before" data-target="before">开始之前</a></li><li class="toc-h2"><a href="#quick" data-target="quick">快速示例</a></li><li class="toc-h2"><a href="#api" data-target="api">API</a></li><li class="toc-h2"><a href="#preview" data-target="preview">preview()</a></li><li class="toc-h2"><a href="#options" data-target="options">选项</a></li><li class="toc-h2"><a href="#express" data-target="express">示例：用 Express 实现上传预览</a></li><li class="toc-h2"><a href="#electron" data-target="electron">示例：Electron</a></li><li class="toc-h2"><a href="#build" data-target="build">示例：构建脚本</a></li><li class="toc-h2"><a href="#errors" data-target="errors">错误</a></li><li class="toc-h2"><a href="#platforms" data-target="platforms">平台与打包工具</a></li><li class="toc-h2"><a href="#pitfalls" data-target="pitfalls">注意事项</a></li><li class="toc-h2"><a href="#related" data-target="related">相关页面</a></li></ol></nav></details></aside><article class="page-body guide"><h1>Node.js</h1><p class="lead"><code>document-svg</code> npm 包可以在 Node.js、Electron 和服务端 TypeScript 中转换文件，而不会阻塞事件循环。</p>
+<p>转换在 libuv 工作线程上运行，因此在转换文档期间，你的事件循环仍可继续处理请求。本指南先介绍 API，然后给出 Express 上传预览、Electron 应用和构建脚本的完整示例。</p>
+<h2 id="before">开始之前</h2>
+<ul class="bullets"><li>Windows、macOS 或 Linux（x64 或 Arm64）上的 Node.js 18 或更高版本。</li><li>安装该包时启用可选依赖，使 npm 同时安装适合你系统的原生包。参见<a href="installation.html#node">安装</a>。</li></ul>
+<div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">npm</span> install document-svg</code></pre></div>
+<h2 id="quick">快速示例</h2>
+<div class="code-block"><span class="lang-tag">javascript</span><pre><code class="language-javascript"><span class="hl-k">const</span> { preview } = <span class="hl-f">require</span>(<span class="hl-s">&#x27;document-svg&#x27;</span>)
+
+<span class="hl-f">preview</span>(<span class="hl-s">&#x27;report.pdf&#x27;</span>).<span class="hl-f">then</span>((result) =&gt; {
+  console.<span class="hl-f">log</span>(result.pageCount, <span class="hl-s">&#x27;pages&#x27;</span>)
+  <span class="hl-k">const</span> svgText = result.pages[<span class="hl-n">0</span>].svg   <span class="hl-c">// the first page, as SVG text</span>
+})</code></pre></div>
 <h2 id="api">API</h2>
-<div class="code-block"><span class="lang-tag">javascript</span><pre><code>const { convert, preview, reverse, transform } = require(&#x27;document-svg&#x27;)
-// or, in an ES module or TypeScript:
-import { convert, preview, reverse, transform } from &#x27;document-svg&#x27;</code></pre></div>
-<div class="table-scroll"><table class="formats ref-table"><thead><tr><th>函数</th><th>返回值</th><th>作用</th></tr></thead><tbody><tr><td><code>preview(file, options?)</code></td><td><code>Promise&lt;PreviewReport&gt;</code></td><td>在内存中以 SVG 文本返回所有页面。不向磁盘写入任何内容。</td></tr><tr><td><code>convert(file, folder, options?)</code></td><td><code>Promise&lt;ConversionReport&gt;</code></td><td>把 <code>page-NNNN.svg</code> 和 <code>conversion.json</code> 写入一个新的或空的文件夹。</td></tr><tr><td><code>reverse(svgOrFolder, file, options?)</code></td><td><code>Promise&lt;ReverseReport&gt;</code></td><td>把 SVG 页面打包为 PPTX、DOCX、XLSX、PDF、draw.io、DXF、PNG 等格式。</td></tr><tr><td><code>transform(svg, options?)</code></td><td><code>string</code></td><td>整理一个 SVG 字符串。同步执行。</td></tr></tbody></table></div>
+<div class="code-block"><span class="lang-tag">javascript</span><pre><code class="language-javascript"><span class="hl-k">const</span> { convert, preview, reverse, transform } = <span class="hl-f">require</span>(<span class="hl-s">&#x27;document-svg&#x27;</span>)
+<span class="hl-c">// or, in an ES module or TypeScript:</span>
+<span class="hl-k">import</span> { convert, preview, reverse, transform } <span class="hl-k">from</span> <span class="hl-s">&#x27;document-svg&#x27;</span></code></pre></div>
+<div class="table-scroll"><table class="formats ref-table stack"><thead><tr><th>函数</th><th>返回值</th><th>作用</th></tr></thead><tbody><tr><td data-label="函数"><code>preview(file, options?)</code></td><td data-label="返回值"><code>Promise<wbr>&lt;PreviewReport&gt;</code></td><td data-label="作用">在内存中以 SVG 文本返回所有页面。不向磁盘写入任何内容。</td></tr><tr><td data-label="函数"><code>convert(file, folder, options?)</code></td><td data-label="返回值"><code>Promise<wbr>&lt;ConversionReport&gt;</code></td><td data-label="作用">把 <code>page-NNNN.<wbr>svg</code> 和 <code>conversion.<wbr>json</code> 写入一个新的或空的文件夹。</td></tr><tr><td data-label="函数"><code>reverse(svgOrFolder, file, options?)</code></td><td data-label="返回值"><code>Promise<wbr>&lt;ReverseReport&gt;</code></td><td data-label="作用">把 SVG 页面打包为 PPTX、DOCX、XLSX、PDF、draw.io、DXF、PNG 等格式。</td></tr><tr><td data-label="函数"><code>transform(svg, options?)</code></td><td data-label="返回值"><code>string</code></td><td data-label="作用">整理一个 SVG 字符串。同步执行。</td></tr></tbody></table></div>
+<p>已安装的版本可以用 <code>require(&#x27;document-svg/package.json&#x27;).version</code> 读取。</p>
 <p>第二个入口 <code>document-svg/preview-ui</code> 提供用于显示页面的浏览器辅助函数。它不含原生代码，因此打包工具可以把它放进前端代码：</p>
-<div class="table-scroll"><table class="formats ref-table"><thead><tr><th>函数</th><th>作用</th></tr></thead><tbody><tr><td><code>createSvgPreviewUrl(svg)</code></td><td>检查 SVG，并返回一个供 <code>&lt;img&gt;</code> 使用的 Blob URL。</td></tr><tr><td><code>revokeSvgPreviewUrl(url)</code></td><td>在图像移除时释放该 URL。</td></tr><tr><td><code>createSvgPreviewDataUrl(svg)</code></td><td>一个 <code>data:</code> URL，用于把页面交给另一个窗口或进程。</td></tr><tr><td><code>copySvgToClipboard(svg)</code></td><td>复制图像（在无法复制图像的环境中复制其源码）。请在点击事件中调用。</td></tr><tr><td><code>copySvgSourceToClipboard(svg)</code></td><td>以文本形式复制 SVG 源码。</td></tr></tbody></table></div>
+<div class="table-scroll"><table class="formats ref-table stack"><thead><tr><th>函数</th><th>作用</th></tr></thead><tbody><tr><td data-label="函数"><code>createSvgPreviewUrl(svg)</code></td><td data-label="作用">检查 SVG，并返回一个供 <code>&lt;img&gt;</code> 使用的 Blob URL。</td></tr><tr><td data-label="函数"><code>revokeSvgPreviewUrl(url)</code></td><td data-label="作用">在图像移除时释放该 URL。</td></tr><tr><td data-label="函数"><code>createSvgPreviewDataUrl(svg)</code></td><td data-label="作用">一个 <code>data:</code> URL，用于把页面交给另一个窗口或进程。</td></tr><tr><td data-label="函数"><code>copySvgToClipboard(svg)</code></td><td data-label="作用">复制图像（在无法复制图像的环境中复制其源码）。请在点击事件中调用。</td></tr><tr><td data-label="函数"><code>copySvgSourceToClipboard(svg)</code></td><td data-label="作用">以文本形式复制 SVG 源码。</td></tr></tbody></table></div>
 <p>报告使用 camelCase：<code>pageCount</code>、<code>sourceFormat</code>、<code>needsReview</code>、<code>pages[].widthPoints</code>。TypeScript 类型（<code>PreviewReport</code>、<code>ConvertOptions</code> 等）随包提供。</p>
 <h2 id="preview">preview()</h2>
-<div class="code-block"><span class="lang-tag">javascript</span><pre><code>const { preview } = require(&#x27;document-svg&#x27;)
+<div class="code-block"><span class="lang-tag">javascript</span><pre><code class="language-javascript"><span class="hl-k">const</span> { preview } = <span class="hl-f">require</span>(<span class="hl-s">&#x27;document-svg&#x27;</span>)
 
-async function main() {
-  const result = await preview(&#x27;proposal.docx&#x27;, { maxPages: 30 })
-  console.log(`${result.sourceFormat}: ${result.pageCount} pages`)
+<span class="hl-k">async</span> <span class="hl-k">function</span> <span class="hl-f">main</span>() {
+  <span class="hl-k">const</span> result = <span class="hl-k">await</span> <span class="hl-f">preview</span>(<span class="hl-s">&#x27;proposal.docx&#x27;</span>, { maxPages: <span class="hl-n">30</span> })
+  console.<span class="hl-f">log</span>(<span class="hl-s">`${result.sourceFormat}: ${result.pageCount} pages`</span>)
 
-  for (const page of result.pages) {
-    console.log(page.number, `${page.widthPoints}×${page.heightPoints} pt`, page.warnings)
+  <span class="hl-k">for</span> (<span class="hl-k">const</span> page <span class="hl-k">of</span> result.pages) {
+    console.<span class="hl-f">log</span>(page.number, <span class="hl-s">`${page.widthPoints}×${page.heightPoints} pt`</span>, page.warnings)
   }
-  if (result.needsReview) {
-    console.warn(&#x27;Approximated:&#x27;, result.warnings)
+  <span class="hl-k">if</span> (result.needsReview) {
+    console.<span class="hl-f">warn</span>(<span class="hl-s">&#x27;Approximated:&#x27;</span>, result.warnings)
   }
 }
 
-main().catch((error) =&gt; {
-  console.error(error.message)
-  process.exitCode = 1
+<span class="hl-f">main</span>().<span class="hl-k">catch</span>((error) =&gt; {
+  console.<span class="hl-f">error</span>(error.message)
+  process.exitCode = <span class="hl-n">1</span>
 })</code></pre></div>
 <h2 id="options">选项</h2>
 <p><code>preview()</code> 和 <code>convert()</code> 接受相同的选项；<code>preview()</code> 另外有两个针对返回 SVG 的内存上限。</p>
-<div class="table-scroll"><table class="formats ref-table"><thead><tr><th>选项</th><th>默认值</th><th>作用</th></tr></thead><tbody><tr><td><code>jobs</code></td><td><code>1</code></td><td>同时转换的 PDF 页数。</td></tr><tr><td><code>maxPages</code></td><td><code>10000</code></td><td>最多的页面、幻灯片或工作表数。</td></tr><tr><td><code>maxInputBytes</code></td><td>512 MiB</td><td>最大输入文件大小。处理上传文件时请调低。</td></tr><tr><td><code>maxZipEntryBytes</code></td><td>128 MiB</td><td>PDF 或基于 ZIP 的文件中单个部件解压后的最大大小。</td></tr><tr><td><code>maxXmlEvents</code></td><td><code>5000000</code></td><td>每个部件最多的 XML 解析步数。</td></tr><tr><td><code>precision</code></td><td><code>5</code></td><td>坐标的小数位数。</td></tr><tr><td><code>includeMetadata</code></td><td><code>true</code></td><td><code>false</code> 会省略来源元数据。</td></tr><tr><td><code>outlineEmbeddedPdfText</code></td><td><code>false</code></td><td>把 PDF 嵌入字体绘制为轮廓。</td></tr><tr><td><code>embedDrawioSource</code></td><td><code>false</code></td><td>在每个 SVG 中保留 draw.io 源数据。</td></tr><tr><td><code>rasterTones</code></td><td><code>8</code></td><td>描摹图像时的灰度级数，1–16。</td></tr><tr><td><code>rasterFidelity</code></td><td><code>&#x27;standard&#x27;</code></td><td><code>&#x27;high&#x27;</code> 更贴近地描摹图像。</td></tr><tr><td><code>stencilPaths</code></td><td>无</td><td>draw.io 形状库。</td></tr><tr><td><code>svgz</code></td><td><code>false</code></td><td>仅限 <code>convert()</code>：gzip 压缩的页面。</td></tr><tr><td><code>maxSvgBytes</code></td><td>64 MiB</td><td>仅限 <code>preview()</code>：单个页面 SVG 的最大大小。</td></tr><tr><td><code>maxTotalSvgBytes</code></td><td>256 MiB</td><td>仅限 <code>preview()</code>：所有页面合计的最大大小。</td></tr></tbody></table></div>
+<div class="table-scroll"><table class="formats ref-table stack"><thead><tr><th>选项</th><th>默认值</th><th>作用</th></tr></thead><tbody><tr><td data-label="选项"><code>jobs</code></td><td data-label="默认值"><code>1</code></td><td data-label="作用">同时转换的 PDF 页数。</td></tr><tr><td data-label="选项"><code>maxPages</code></td><td data-label="默认值"><code>10000</code></td><td data-label="作用">最多的页面、幻灯片或工作表数。</td></tr><tr><td data-label="选项"><code>maxInputBytes</code></td><td data-label="默认值">512 MiB</td><td data-label="作用">最大输入文件大小。处理上传文件时请调低。</td></tr><tr><td data-label="选项"><code>maxZipEntryBytes</code></td><td data-label="默认值">128 MiB</td><td data-label="作用">PDF 或基于 ZIP 的文件中单个部件解压后的最大大小。</td></tr><tr><td data-label="选项"><code>maxXmlEvents</code></td><td data-label="默认值"><code>5000000</code></td><td data-label="作用">每个部件最多的 XML 解析步数。</td></tr><tr><td data-label="选项"><code>precision</code></td><td data-label="默认值"><code>5</code></td><td data-label="作用">坐标的小数位数。</td></tr><tr><td data-label="选项"><code>includeMetadata</code></td><td data-label="默认值"><code>true</code></td><td data-label="作用"><code>false</code> 会省略来源元数据。</td></tr><tr><td data-label="选项"><code>outlineEmbeddedPdfText</code></td><td data-label="默认值"><code>false</code></td><td data-label="作用">把 PDF 嵌入字体绘制为轮廓。</td></tr><tr><td data-label="选项"><code>embedDrawioSource</code></td><td data-label="默认值"><code>false</code></td><td data-label="作用">在每个 SVG 中保留 draw.io 源数据。</td></tr><tr><td data-label="选项"><code>rasterTones</code></td><td data-label="默认值"><code>8</code></td><td data-label="作用">描摹图像时的灰度级数，1–16。</td></tr><tr><td data-label="选项"><code>rasterFidelity</code></td><td data-label="默认值"><code>&#x27;standard&#x27;</code></td><td data-label="作用"><code>&#x27;high&#x27;</code> 更贴近地描摹图像。</td></tr><tr><td data-label="选项"><code>stencilPaths</code></td><td data-label="默认值">无</td><td data-label="作用">draw.io 形状库。</td></tr><tr><td data-label="选项"><code>svgz</code></td><td data-label="默认值"><code>false</code></td><td data-label="作用">仅限 <code>convert()</code>：gzip 压缩的页面。</td></tr><tr><td data-label="选项"><code>maxSvgBytes</code></td><td data-label="默认值">64 MiB</td><td data-label="作用">仅限 <code>preview()</code>：单个页面 SVG 的最大大小。</td></tr><tr><td data-label="选项"><code>maxTotalSvgBytes</code></td><td data-label="默认值">256 MiB</td><td data-label="作用">仅限 <code>preview()</code>：所有页面合计的最大大小。</td></tr></tbody></table></div>
 <h2 id="express">示例：用 Express 实现上传预览</h2>
 <p>服务器转换上传的文件，并以 JSON 返回页面。浏览器通过 <code>&lt;img&gt;</code> 显示每个页面。</p>
-<div class="code-block"><span class="lang-tag">javascript</span><pre><code>// server.js
-const express = require(&#x27;express&#x27;)
-const { mkdtemp, writeFile, rm } = require(&#x27;node:fs/promises&#x27;)
-const { tmpdir } = require(&#x27;node:os&#x27;)
-const path = require(&#x27;node:path&#x27;)
-const { preview } = require(&#x27;document-svg&#x27;)
+<div class="code-block"><span class="lang-tag">javascript</span><pre><code class="language-javascript"><span class="hl-c">// server.js</span>
+<span class="hl-k">const</span> express = <span class="hl-f">require</span>(<span class="hl-s">&#x27;express&#x27;</span>)
+<span class="hl-k">const</span> { mkdtemp, writeFile, rm } = <span class="hl-f">require</span>(<span class="hl-s">&#x27;node:fs/promises&#x27;</span>)
+<span class="hl-k">const</span> { tmpdir } = <span class="hl-f">require</span>(<span class="hl-s">&#x27;node:os&#x27;</span>)
+<span class="hl-k">const</span> path = <span class="hl-f">require</span>(<span class="hl-s">&#x27;node:path&#x27;</span>)
+<span class="hl-k">const</span> { preview } = <span class="hl-f">require</span>(<span class="hl-s">&#x27;document-svg&#x27;</span>)
 
-const app = express()
-const ALLOWED = new Set([&#x27;.pdf&#x27;, &#x27;.docx&#x27;, &#x27;.xlsx&#x27;, &#x27;.pptx&#x27;])
+<span class="hl-k">const</span> app = <span class="hl-f">express</span>()
+<span class="hl-k">const</span> ALLOWED = <span class="hl-k">new</span> <span class="hl-f">Set</span>([<span class="hl-s">&#x27;.pdf&#x27;</span>, <span class="hl-s">&#x27;.docx&#x27;</span>, <span class="hl-s">&#x27;.xlsx&#x27;</span>, <span class="hl-s">&#x27;.pptx&#x27;</span>])
 
-app.post(&#x27;/preview/:name&#x27;, express.raw({ type: &#x27;*/*&#x27;, limit: &#x27;20mb&#x27; }), async (req, res) =&gt; {
-  const ext = path.extname(req.params.name).toLowerCase()
-  if (!ALLOWED.has(ext)) return res.status(415).json({ error: &#x27;Upload a PDF, Word, Excel or PowerPoint file.&#x27; })
+app.<span class="hl-f">post</span>(<span class="hl-s">&#x27;/preview/:name&#x27;</span>, express.<span class="hl-f">raw</span>({ type: <span class="hl-s">&#x27;*/*&#x27;</span>, limit: <span class="hl-s">&#x27;20mb&#x27;</span> }), <span class="hl-k">async</span> (req, res) =&gt; {
+  <span class="hl-k">const</span> ext = path.<span class="hl-f">extname</span>(req.params.name).<span class="hl-f">toLowerCase</span>()
+  <span class="hl-k">if</span> (!ALLOWED.<span class="hl-f">has</span>(ext)) <span class="hl-k">return</span> res.<span class="hl-f">status</span>(<span class="hl-n">415</span>).<span class="hl-f">json</span>({ error: <span class="hl-s">&#x27;Upload a PDF, Word, Excel or PowerPoint file.&#x27;</span> })
 
-  const dir = await mkdtemp(path.join(tmpdir(), &#x27;preview-&#x27;))
-  try {
-    const file = path.join(dir, &#x27;upload&#x27; + ext)
-    await writeFile(file, req.body)
-    const result = await preview(file, {
-      maxInputBytes: 20 * 1024 * 1024,
-      maxPages: 50,
-      maxTotalSvgBytes: 64 * 1024 * 1024,
+  <span class="hl-k">const</span> dir = <span class="hl-k">await</span> <span class="hl-f">mkdtemp</span>(path.<span class="hl-f">join</span>(<span class="hl-f">tmpdir</span>(), <span class="hl-s">&#x27;preview-&#x27;</span>))
+  <span class="hl-k">try</span> {
+    <span class="hl-k">const</span> file = path.<span class="hl-f">join</span>(dir, <span class="hl-s">&#x27;upload&#x27;</span> + ext)
+    <span class="hl-k">await</span> <span class="hl-f">writeFile</span>(file, req.body)
+    <span class="hl-k">const</span> result = <span class="hl-k">await</span> <span class="hl-f">preview</span>(file, {
+      maxInputBytes: <span class="hl-n">20</span> * <span class="hl-n">1024</span> * <span class="hl-n">1024</span>,
+      maxPages: <span class="hl-n">50</span>,
+      maxTotalSvgBytes: <span class="hl-n">64</span> * <span class="hl-n">1024</span> * <span class="hl-n">1024</span>,
     })
-    res.json({
+    res.<span class="hl-f">json</span>({
       needsReview: result.needsReview,
-      pages: result.pages.map(({ number, svg, warnings }) =&gt; ({ number, svg, warnings })),
+      pages: result.pages.<span class="hl-f">map</span>(({ number, svg, warnings }) =&gt; ({ number, svg, warnings })),
     })
-  } catch (error) {
-    res.status(422).json({ error: error.message })
-  } finally {
-    await rm(dir, { recursive: true, force: true })
+  } <span class="hl-k">catch</span> (error) {
+    res.<span class="hl-f">status</span>(<span class="hl-n">422</span>).<span class="hl-f">json</span>({ error: error.message })
+  } <span class="hl-k">finally</span> {
+    <span class="hl-k">await</span> <span class="hl-f">rm</span>(dir, { recursive: <span class="hl-n">true</span>, force: <span class="hl-n">true</span> })
   }
 })
 
-app.use(express.static(&#x27;public&#x27;))
-app.listen(3000)</code></pre></div>
-<div class="code-block"><span class="lang-tag">javascript</span><pre><code>// public/app.js (bundled, so the import resolves)
-import { createSvgPreviewUrl, revokeSvgPreviewUrl } from &#x27;document-svg/preview-ui&#x27;
+app.<span class="hl-f">use</span>(express.<span class="hl-f">static</span>(<span class="hl-s">&#x27;public&#x27;</span>))
+app.<span class="hl-f">listen</span>(<span class="hl-n">3000</span>)</code></pre></div>
+<div class="code-block"><span class="lang-tag">javascript</span><pre><code class="language-javascript"><span class="hl-c">// public/app.js (bundled, so the import resolves)</span>
+<span class="hl-k">import</span> { createSvgPreviewUrl, revokeSvgPreviewUrl } <span class="hl-k">from</span> <span class="hl-s">&#x27;document-svg/preview-ui&#x27;</span>
 
-const urls = []
-async function show(file) {
-  urls.splice(0).forEach(revokeSvgPreviewUrl)
-  const res = await fetch(&#x27;/preview/&#x27; + encodeURIComponent(file.name), { method: &#x27;POST&#x27;, body: file })
-  const data = await res.json()
-  if (!res.ok) throw new Error(data.error)
-  pages.replaceChildren(...data.pages.map((page) =&gt; {
-    const img = new Image()
-    img.alt = `Page ${page.number}`
-    img.src = createSvgPreviewUrl(page.svg)
-    urls.push(img.src)
-    return img
+<span class="hl-k">const</span> urls = []
+<span class="hl-k">async</span> <span class="hl-k">function</span> <span class="hl-f">show</span>(file) {
+  urls.<span class="hl-f">splice</span>(<span class="hl-n">0</span>).<span class="hl-f">forEach</span>(revokeSvgPreviewUrl)
+  <span class="hl-k">const</span> res = <span class="hl-k">await</span> <span class="hl-f">fetch</span>(<span class="hl-s">&#x27;/preview/&#x27;</span> + <span class="hl-f">encodeURIComponent</span>(file.name), { method: <span class="hl-s">&#x27;POST&#x27;</span>, body: file })
+  <span class="hl-k">const</span> data = <span class="hl-k">await</span> res.<span class="hl-f">json</span>()
+  <span class="hl-k">if</span> (!res.ok) <span class="hl-k">throw</span> <span class="hl-k">new</span> <span class="hl-f">Error</span>(data.error)
+  pages.<span class="hl-f">replaceChildren</span>(...data.pages.<span class="hl-f">map</span>((page) =&gt; {
+    <span class="hl-k">const</span> img = <span class="hl-k">new</span> <span class="hl-f">Image</span>()
+    img.alt = <span class="hl-s">`Page ${page.number}`</span>
+    img.src = <span class="hl-f">createSvgPreviewUrl</span>(page.svg)
+    urls.<span class="hl-f">push</span>(img.src)
+    <span class="hl-k">return</span> img
   }))
 }</code></pre></div>
 <p><code>&lt;img&gt;</code> 元素会绘制 SVG，但从不运行其中的任何内容；Blob URL 让页面内容不进入你的 HTML。因此这些示例从不把 SVG 文本写入 <code>innerHTML</code>。</p>
 <h2 id="electron">示例：Electron</h2>
 <p>在主进程中转换，并通过 IPC 把 SVG 文本发送给渲染进程：</p>
-<div class="code-block"><span class="lang-tag">javascript</span><pre><code>// main.js
-const { app, BrowserWindow, dialog, ipcMain } = require(&#x27;electron&#x27;)
-const { preview } = require(&#x27;document-svg&#x27;)
+<div class="code-block"><span class="lang-tag">javascript</span><pre><code class="language-javascript"><span class="hl-c">// main.js</span>
+<span class="hl-k">const</span> { app, BrowserWindow, dialog, ipcMain } = <span class="hl-f">require</span>(<span class="hl-s">&#x27;electron&#x27;</span>)
+<span class="hl-k">const</span> { preview } = <span class="hl-f">require</span>(<span class="hl-s">&#x27;document-svg&#x27;</span>)
 
-ipcMain.handle(&#x27;open-document&#x27;, async () =&gt; {
-  const { canceled, filePaths } = await dialog.showOpenDialog({
-    filters: [{ name: &#x27;Documents&#x27;, extensions: [&#x27;pdf&#x27;, &#x27;docx&#x27;, &#x27;xlsx&#x27;, &#x27;pptx&#x27;, &#x27;drawio&#x27;, &#x27;dxf&#x27;] }],
+ipcMain.<span class="hl-f">handle</span>(<span class="hl-s">&#x27;open-document&#x27;</span>, <span class="hl-k">async</span> () =&gt; {
+  <span class="hl-k">const</span> { canceled, filePaths } = <span class="hl-k">await</span> dialog.<span class="hl-f">showOpenDialog</span>({
+    filters: [{ name: <span class="hl-s">&#x27;Documents&#x27;</span>, extensions: [<span class="hl-s">&#x27;pdf&#x27;</span>, <span class="hl-s">&#x27;docx&#x27;</span>, <span class="hl-s">&#x27;xlsx&#x27;</span>, <span class="hl-s">&#x27;pptx&#x27;</span>, <span class="hl-s">&#x27;drawio&#x27;</span>, <span class="hl-s">&#x27;dxf&#x27;</span>] }],
   })
-  if (canceled) return null
-  const result = await preview(filePaths[0], { maxPages: 200 })
-  return { pages: result.pages.map((p) =&gt; p.svg), needsReview: result.needsReview }
+  <span class="hl-k">if</span> (canceled) <span class="hl-k">return</span> <span class="hl-n">null</span>
+  <span class="hl-k">const</span> result = <span class="hl-k">await</span> <span class="hl-f">preview</span>(filePaths[<span class="hl-n">0</span>], { maxPages: <span class="hl-n">200</span> })
+  <span class="hl-k">return</span> { pages: result.pages.<span class="hl-f">map</span>((p) =&gt; p.svg), needsReview: result.needsReview }
 })</code></pre></div>
-<div class="code-block"><span class="lang-tag">javascript</span><pre><code>// preload.js
-const { contextBridge, ipcRenderer } = require(&#x27;electron&#x27;)
-contextBridge.exposeInMainWorld(&#x27;docs&#x27;, { open: () =&gt; ipcRenderer.invoke(&#x27;open-document&#x27;) })</code></pre></div>
-<p>在渲染进程中，按 Express 示例的方法用 <code>createSvgPreviewUrl()</code> 显示每个 SVG。保持 <code>contextIsolation</code> 开启、<code>nodeIntegration</code> 关闭；渲染进程从不需要原生模块。</p>
+<div class="code-block"><span class="lang-tag">javascript</span><pre><code class="language-javascript"><span class="hl-c">// preload.js</span>
+<span class="hl-k">const</span> { contextBridge, ipcRenderer } = <span class="hl-f">require</span>(<span class="hl-s">&#x27;electron&#x27;</span>)
+contextBridge.<span class="hl-f">exposeInMainWorld</span>(<span class="hl-s">&#x27;docs&#x27;</span>, { open: () =&gt; ipcRenderer.<span class="hl-f">invoke</span>(<span class="hl-s">&#x27;open-document&#x27;</span>) })</code></pre></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>警告</span></p><p>在渲染进程中，按 Express 示例的方法用 <code>createSvgPreviewUrl()</code> 显示每个 SVG。保持 <code>contextIsolation</code> 开启、<code>nodeIntegration</code> 关闭；渲染进程从不需要原生模块。</p></div>
 <h2 id="build">示例：构建脚本</h2>
 <p>把 <code>docs/</code> 中的每个文档转换为静态网站使用的 SVG，如果有页面需要检查，则让构建失败：</p>
-<div class="code-block"><span class="lang-tag">javascript</span><pre><code>// scripts/docs-to-svg.mjs
-import { readdir } from &#x27;node:fs/promises&#x27;
-import path from &#x27;node:path&#x27;
-import { convert } from &#x27;document-svg&#x27;
+<div class="code-block"><span class="lang-tag">javascript</span><pre><code class="language-javascript"><span class="hl-c">// scripts/docs-to-svg.mjs</span>
+<span class="hl-k">import</span> { readdir } <span class="hl-k">from</span> <span class="hl-s">&#x27;node:fs/promises&#x27;</span>
+<span class="hl-k">import</span> path <span class="hl-k">from</span> <span class="hl-s">&#x27;node:path&#x27;</span>
+<span class="hl-k">import</span> { convert } <span class="hl-k">from</span> <span class="hl-s">&#x27;document-svg&#x27;</span>
 
-const files = (await readdir(&#x27;docs&#x27;)).filter((f) =&gt; /\.(pdf|docx|pptx|xlsx|drawio)$/i.test(f))
-let flagged = 0
-for (const name of files) {
-  const out = path.join(&#x27;public/previews&#x27;, path.parse(name).name)
-  const report = await convert(path.join(&#x27;docs&#x27;, name), out, { precision: 3, includeMetadata: false })
-  const pages = report.pages.filter((p) =&gt; p.warningCount &gt; 0).map((p) =&gt; p.number)
-  if (pages.length) {
+<span class="hl-k">const</span> files = (<span class="hl-k">await</span> <span class="hl-f">readdir</span>(<span class="hl-s">&#x27;docs&#x27;</span>)).<span class="hl-f">filter</span>((f) =&gt; /\.(pdf|docx|pptx|xlsx|drawio)$/i.<span class="hl-f">test</span>(f))
+<span class="hl-k">let</span> flagged = <span class="hl-n">0</span>
+<span class="hl-k">for</span> (<span class="hl-k">const</span> name <span class="hl-k">of</span> files) {
+  <span class="hl-k">const</span> out = path.<span class="hl-f">join</span>(<span class="hl-s">&#x27;public/previews&#x27;</span>, path.<span class="hl-f">parse</span>(name).name)
+  <span class="hl-k">const</span> report = <span class="hl-k">await</span> <span class="hl-f">convert</span>(path.<span class="hl-f">join</span>(<span class="hl-s">&#x27;docs&#x27;</span>, name), out, { precision: <span class="hl-n">3</span>, includeMetadata: <span class="hl-n">false</span> })
+  <span class="hl-k">const</span> pages = report.pages.<span class="hl-f">filter</span>((p) =&gt; p.warningCount &gt; <span class="hl-n">0</span>).<span class="hl-f">map</span>((p) =&gt; p.number)
+  <span class="hl-k">if</span> (pages.length) {
     flagged++
-    console.warn(`${name}: check pages ${pages.join(&#x27;, &#x27;)}`)
+    console.<span class="hl-f">warn</span>(<span class="hl-s">`${name}: check pages ${pages.join(&#x27;, &#x27;)}`</span>)
   }
 }
-process.exitCode = flagged ? 1 : 0</code></pre></div>
+process.exitCode = flagged ? <span class="hl-n">1</span> : <span class="hl-n">0</span></code></pre></div>
 <h2 id="errors">错误</h2>
 <p>每个函数都会以 <code>Error</code> 拒绝（对于 <code>transform()</code> 则是抛出）。其 <code>message</code> 以问题类型开头：</p>
-<div class="table-scroll"><table class="formats ref-table"><thead><tr><th>消息开头</th><th>何时出现</th></tr></thead><tbody><tr><td><code>invalid input</code></td><td>文件或参数无效，例如输出文件夹非空。</td></tr><tr><td><code>unsupported input</code></td><td>无法识别该格式，或不支持某项功能。</td></tr><tr><td><code>safety limit exceeded</code></td><td>达到了 <code>maxInputBytes</code> 或 <code>maxPages</code> 等上限。</td></tr><tr><td><code>I/O error</code></td><td>无法读取或写入某个文件。</td></tr></tbody></table></div>
-<div class="code-block"><span class="lang-tag">javascript</span><pre><code>try {
-  await preview(file, { maxInputBytes: 20 * 1024 * 1024 })
-} catch (error) {
-  if (error.message.startsWith(&#x27;safety limit exceeded&#x27;)) return tooLarge()
-  if (error.message.startsWith(&#x27;unsupported input&#x27;)) return notSupported()
-  throw error
+<div class="table-scroll"><table class="formats ref-table stack"><thead><tr><th>消息开头</th><th>何时出现</th></tr></thead><tbody><tr><td data-label="消息开头"><code>invalid input</code></td><td data-label="何时出现">文件或参数无效，例如输出文件夹非空。</td></tr><tr><td data-label="消息开头"><code>unsupported input</code></td><td data-label="何时出现">无法识别该格式，或不支持某项功能。</td></tr><tr><td data-label="消息开头"><code>safety limit exceeded</code></td><td data-label="何时出现">达到了 <code>maxInputBytes</code> 或 <code>maxPages</code> 等上限。</td></tr><tr><td data-label="消息开头"><code>I/<wbr>O error</code></td><td data-label="何时出现">无法读取或写入某个文件。</td></tr></tbody></table></div>
+<div class="code-block"><span class="lang-tag">javascript</span><pre><code class="language-javascript"><span class="hl-k">try</span> {
+  <span class="hl-k">await</span> <span class="hl-f">preview</span>(file, { maxInputBytes: <span class="hl-n">20</span> * <span class="hl-n">1024</span> * <span class="hl-n">1024</span> })
+} <span class="hl-k">catch</span> (error) {
+  <span class="hl-k">if</span> (error.message.<span class="hl-f">startsWith</span>(<span class="hl-s">&#x27;safety limit exceeded&#x27;</span>)) <span class="hl-k">return</span> <span class="hl-f">tooLarge</span>()
+  <span class="hl-k">if</span> (error.message.<span class="hl-f">startsWith</span>(<span class="hl-s">&#x27;unsupported input&#x27;</span>)) <span class="hl-k">return</span> <span class="hl-f">notSupported</span>()
+  <span class="hl-k">throw</span> error
 }</code></pre></div>
 <h2 id="platforms">平台与打包工具</h2>
-<ul class="bullets"><li>预构建的原生模块覆盖 macOS（x64、Arm64）、Windows（x64、Arm64）和 Linux（x64、Arm64，glibc 和 musl），因此 Alpine 镜像也可以使用。</li><li>在服务端打包中把 <code>document-svg</code> 标记为外部依赖（esbuild 中为 <code>external: [&#x27;document-svg&#x27;]</code>，Next.js 中为 <code>serverExternalPackages</code>），使打包工具不处理原生模块。</li><li><code>document-svg/preview-ui</code> 是纯 JavaScript，可以为浏览器打包。</li></ul><nav class="guide-pager" aria-label="上一页 / 下一页"><a class="pager-prev plain" href="guide-python.html"><span>上一页</span><b>Python</b></a><a class="pager-next plain" href="guide-rust.html"><span>下一页</span><b>Rust</b></a></nav><p class="guide-edit"><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/guide/zh/node.md" rel="noopener">在 GitHub 上编辑此页</a></p></article></main>
+<ul class="bullets"><li>预构建的原生模块覆盖 macOS（x64、Arm64）、Windows（x64、Arm64）和 Linux（x64、Arm64，glibc 和 musl），因此 Alpine 镜像也可以使用。</li><li>在服务端打包中把 <code>document-svg</code> 标记为外部依赖（esbuild 中为 <code>external: [&#x27;document-svg&#x27;]</code>，Next.js 中为 <code>serverExternalPackages</code>），使打包工具不处理原生模块。</li><li><code>document-svg/preview-ui</code> 是纯 JavaScript，可以为浏览器打包。</li></ul>
+<h2 id="pitfalls">注意事项</h2>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>警告</span></p><p><b>保留可选依赖。</b> 使用 <code>--no-optional</code> 或 <code>--omit=optional</code> 安装，或者从另一个系统复制 <code>node_modules</code>，都会缺少原生包：<code>Cannot find module &#x27;document-svg-…&#x27;</code>。</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>警告</span></p><p><b>在主进程中转换。</b> 在 Electron 中，请在主进程或 utility 进程中调用 document-svg，绝不要在渲染进程中调用，并把原生包从 <code>asar</code> 中解包出来。参见 <a href="#electron">Electron</a>。</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>警告</span></p><p><b>不要把该包打进服务端打包产物。</b> 把 <code>document-svg</code> 标记为外部依赖，使打包工具不处理原生模块。参见<a href="#platforms">平台与打包工具</a>。</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>警告</span></p><p><b>绝不要把 SVG 文本插入 HTML。</b> 用 <code>createSvgPreviewUrl()</code> 通过 <code>&lt;img&gt;</code> 显示每一页。参见<a href="guide-web.html#safety">在网页中显示页面</a>。</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>警告</span></p><p><b>输出文件夹必须是新的或空的。</b> 对于已有文件的文件夹，<code>convert()</code> 会在写入任何内容之前以 <code>invalid input</code> 拒绝。</p></div>
+<h2 id="related">相关页面</h2>
+<ul class="bullets"><li><a href="reference.html#node">参考：Node.js</a><span class="link-sep">: </span><span class="link-desc">所有函数、选项和类型。</span></li><li><a href="guide-web.html">在网页中显示页面</a><span class="link-sep">: </span><span class="link-desc">Blob URL、React 和浏览器查看器。</span></li><li><a href="reports.html">阅读转换报告</a><span class="link-sep">: </span><span class="link-desc"><code>pageCount</code>、<code>needsReview</code> 和警告的含义。</span></li><li><a href="guide-python.html">Python</a><span class="link-sep">: </span><span class="link-desc">Python 中的同一套 API。</span></li></ul><nav class="guide-pager" aria-label="上一页 / 下一页"><a class="pager-prev plain" href="guide-python.html" rel="prev"><span>← 上一页</span><b>Python</b></a><a class="pager-next plain" href="guide-rust.html" rel="next"><span>下一页 →</span><b>Rust</b></a></nav><p class="guide-edit"><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/guide/zh/node.md" rel="noopener">在 GitHub 上编辑此页</a></p></article></main>
 <footer id="site-footer" class="wrap">
 <div class="footer-links"><a href="https://github.com/ryusui-hiro/document-svg" rel="noopener">代码仓库</a><a href="https://github.com/ryusui-hiro/document-svg/releases" rel="noopener">发布版本</a><a href="https://github.com/ryusui-hiro/document-svg/tree/main/docs" rel="noopener">文档</a><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/SUPPORT.md" rel="noopener">支持的功能与限制</a><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/ARCHITECTURE.md" rel="noopener">内部架构</a></div>
 <p>免费开源（MIT 或 Apache-2.0）。在你自己的机器上运行：不上传、不联网、不收集使用数据。</p>

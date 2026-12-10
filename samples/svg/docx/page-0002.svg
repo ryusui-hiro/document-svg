@@ -1,262 +1,329 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="595.3pt" height="841.9pt" viewBox="0 0 595.3 841.9" data-source-format="docx" data-source-page="2">
-  <metadata id="docsvg-metadata">{"page":2,"nodes":121,"warnings":[]}</metadata>
-  <rect x="0" y="0" width="595.3" height="841.9" fill="#FFFFFF" data-role="page-background"/>
-  <text id="docx-header-2-81" x="538.6" y="20" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="header" data-semantic-role="repeating-story">
-    <tspan xml:space="preserve" font-family="Arial" font-size="8" font-weight="400" font-style="normal" baseline-shift="0" fill="#5B6B7B" fill-opacity="1">Northwind Analytics  |  Statement of Work NWA-SOW-2026-118  |  Confidential</tspan>
-  </text>
-  <text id="docx-footer-2-82" x="538.6" y="805.2" text-anchor="end" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="footer" data-semantic-role="repeating-story">
-    <tspan xml:space="preserve" font-family="Arial" font-size="8" font-weight="400" font-style="normal" baseline-shift="0" fill="#5B6B7B" fill-opacity="1">Page 2 of 2</tspan>
-  </text>
-  <text id="docx-text-83" x="56.7" y="90.7" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
-    <tspan xml:space="preserve" font-family="Arial" font-size="13" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">4. Fees</tspan>
-  </text>
-  <text id="docx-text-84" x="56.7" y="108" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Fees are in US dollars, exclude sales tax, and are invoiced monthly in arrears against time recorded or, for</tspan>
-  </text>
-  <text id="docx-text-85" x="56.7" y="120.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">fixed fees, on acceptance of the milestone.</tspan>
-  </text>
-  <path id="docx-table-cell-86" d="M 56.7 129.2 H 226.7 V 149.2 H 56.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#0B2545" fill-opacity="1" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R1C1" data-semantic-role="cell"/>
-  <text id="docx-table-text-87" x="59.7" y="142.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">Item</tspan>
-  </text>
-  <path id="docx-table-cell-88" d="M 226.7 129.2 H 301.7 V 149.2 H 226.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#0B2545" fill-opacity="1" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R1C2" data-semantic-role="cell"/>
-  <text id="docx-table-text-89" x="229.7" y="142.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">Basis</tspan>
-  </text>
-  <path id="docx-table-cell-90" d="M 301.7 129.2 H 346.7 V 149.2 H 301.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#0B2545" fill-opacity="1" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R1C3" data-semantic-role="cell"/>
-  <text id="docx-table-text-91" x="304.7" y="142.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">Qty</tspan>
-  </text>
-  <path id="docx-table-cell-92" d="M 346.7 129.2 H 431.7 V 149.2 H 346.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#0B2545" fill-opacity="1" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R1C4" data-semantic-role="cell"/>
-  <text id="docx-table-text-93" x="349.7" y="142.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">Rate</tspan>
-  </text>
-  <path id="docx-table-cell-94" d="M 431.7 129.2 H 538.6 V 149.2 H 431.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#0B2545" fill-opacity="1" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R1C5" data-semantic-role="cell"/>
-  <text id="docx-table-text-95" x="434.7" y="142.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">Amount</tspan>
-  </text>
-  <path id="docx-table-cell-96" d="M 56.7 149.2 H 226.7 V 169.2 H 56.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R2C1" data-semantic-role="cell"/>
-  <text id="docx-table-text-97" x="59.7" y="162.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Discovery and data audit</tspan>
-  </text>
-  <path id="docx-table-cell-98" d="M 226.7 149.2 H 301.7 V 169.2 H 226.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R2C2" data-semantic-role="cell"/>
-  <text id="docx-table-text-99" x="229.7" y="162.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Fixed fee</tspan>
-  </text>
-  <path id="docx-table-cell-100" d="M 301.7 149.2 H 346.7 V 169.2 H 301.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R2C3" data-semantic-role="cell"/>
-  <text id="docx-table-text-101" x="304.7" y="162.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">1</tspan>
-  </text>
-  <path id="docx-table-cell-102" d="M 346.7 149.2 H 431.7 V 169.2 H 346.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R2C4" data-semantic-role="cell"/>
-  <text id="docx-table-text-103" x="349.7" y="162.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$18,500</tspan>
-  </text>
-  <path id="docx-table-cell-104" d="M 431.7 149.2 H 538.6 V 169.2 H 431.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R2C5" data-semantic-role="cell"/>
-  <text id="docx-table-text-105" x="434.7" y="162.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$18,500</tspan>
-  </text>
-  <path id="docx-table-cell-106" d="M 56.7 169.2 H 226.7 V 189.2 H 56.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R3C1" data-semantic-role="cell"/>
-  <text id="docx-table-text-107" x="59.7" y="182.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Data pipeline engineering</tspan>
-  </text>
-  <path id="docx-table-cell-108" d="M 226.7 169.2 H 301.7 V 189.2 H 226.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R3C2" data-semantic-role="cell"/>
-  <text id="docx-table-text-109" x="229.7" y="182.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Days</tspan>
-  </text>
-  <path id="docx-table-cell-110" d="M 301.7 169.2 H 346.7 V 189.2 H 301.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R3C3" data-semantic-role="cell"/>
-  <text id="docx-table-text-111" x="304.7" y="182.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">24</tspan>
-  </text>
-  <path id="docx-table-cell-112" d="M 346.7 169.2 H 431.7 V 189.2 H 346.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R3C4" data-semantic-role="cell"/>
-  <text id="docx-table-text-113" x="349.7" y="182.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$1,450</tspan>
-  </text>
-  <path id="docx-table-cell-114" d="M 431.7 169.2 H 538.6 V 189.2 H 431.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R3C5" data-semantic-role="cell"/>
-  <text id="docx-table-text-115" x="434.7" y="182.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$34,800</tspan>
-  </text>
-  <path id="docx-table-cell-116" d="M 56.7 189.2 H 226.7 V 209.2 H 56.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R4C1" data-semantic-role="cell"/>
-  <text id="docx-table-text-117" x="59.7" y="202.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Forecast model build</tspan>
-  </text>
-  <path id="docx-table-cell-118" d="M 226.7 189.2 H 301.7 V 209.2 H 226.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R4C2" data-semantic-role="cell"/>
-  <text id="docx-table-text-119" x="229.7" y="202.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Days</tspan>
-  </text>
-  <path id="docx-table-cell-120" d="M 301.7 189.2 H 346.7 V 209.2 H 301.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R4C3" data-semantic-role="cell"/>
-  <text id="docx-table-text-121" x="304.7" y="202.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">30</tspan>
-  </text>
-  <path id="docx-table-cell-122" d="M 346.7 189.2 H 431.7 V 209.2 H 346.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R4C4" data-semantic-role="cell"/>
-  <text id="docx-table-text-123" x="349.7" y="202.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$1,600</tspan>
-  </text>
-  <path id="docx-table-cell-124" d="M 431.7 189.2 H 538.6 V 209.2 H 431.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R4C5" data-semantic-role="cell"/>
-  <text id="docx-table-text-125" x="434.7" y="202.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$48,000</tspan>
-  </text>
-  <path id="docx-table-cell-126" d="M 56.7 209.2 H 226.7 V 229.2 H 56.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R5C1" data-semantic-role="cell"/>
-  <text id="docx-table-text-127" x="59.7" y="222.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Dashboard configuration</tspan>
-  </text>
-  <path id="docx-table-cell-128" d="M 226.7 209.2 H 301.7 V 229.2 H 226.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R5C2" data-semantic-role="cell"/>
-  <text id="docx-table-text-129" x="229.7" y="222.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Days</tspan>
-  </text>
-  <path id="docx-table-cell-130" d="M 301.7 209.2 H 346.7 V 229.2 H 301.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R5C3" data-semantic-role="cell"/>
-  <text id="docx-table-text-131" x="304.7" y="222.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">12</tspan>
-  </text>
-  <path id="docx-table-cell-132" d="M 346.7 209.2 H 431.7 V 229.2 H 346.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R5C4" data-semantic-role="cell"/>
-  <text id="docx-table-text-133" x="349.7" y="222.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$1,350</tspan>
-  </text>
-  <path id="docx-table-cell-134" d="M 431.7 209.2 H 538.6 V 229.2 H 431.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R5C5" data-semantic-role="cell"/>
-  <text id="docx-table-text-135" x="434.7" y="222.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$16,200</tspan>
-  </text>
-  <path id="docx-table-cell-136" d="M 56.7 229.2 H 226.7 V 249.2 H 56.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R6C1" data-semantic-role="cell"/>
-  <text id="docx-table-text-137" x="59.7" y="242.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Training and handover</tspan>
-  </text>
-  <path id="docx-table-cell-138" d="M 226.7 229.2 H 301.7 V 249.2 H 226.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R6C2" data-semantic-role="cell"/>
-  <text id="docx-table-text-139" x="229.7" y="242.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Fixed fee</tspan>
-  </text>
-  <path id="docx-table-cell-140" d="M 301.7 229.2 H 346.7 V 249.2 H 301.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R6C3" data-semantic-role="cell"/>
-  <text id="docx-table-text-141" x="304.7" y="242.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">1</tspan>
-  </text>
-  <path id="docx-table-cell-142" d="M 346.7 229.2 H 431.7 V 249.2 H 346.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R6C4" data-semantic-role="cell"/>
-  <text id="docx-table-text-143" x="349.7" y="242.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$6,800</tspan>
-  </text>
-  <path id="docx-table-cell-144" d="M 431.7 229.2 H 538.6 V 249.2 H 431.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R6C5" data-semantic-role="cell"/>
-  <text id="docx-table-text-145" x="434.7" y="242.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$6,800</tspan>
-  </text>
-  <path id="docx-table-cell-146" d="M 56.7 249.2 H 226.7 V 269.2 H 56.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R7C1" data-semantic-role="cell"/>
-  <text id="docx-table-text-147" x="59.7" y="262.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Hypercare (4 weeks)</tspan>
-  </text>
-  <path id="docx-table-cell-148" d="M 226.7 249.2 H 301.7 V 269.2 H 226.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R7C2" data-semantic-role="cell"/>
-  <text id="docx-table-text-149" x="229.7" y="262.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Weeks</tspan>
-  </text>
-  <path id="docx-table-cell-150" d="M 301.7 249.2 H 346.7 V 269.2 H 301.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R7C3" data-semantic-role="cell"/>
-  <text id="docx-table-text-151" x="304.7" y="262.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">4</tspan>
-  </text>
-  <path id="docx-table-cell-152" d="M 346.7 249.2 H 431.7 V 269.2 H 346.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R7C4" data-semantic-role="cell"/>
-  <text id="docx-table-text-153" x="349.7" y="262.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$2,250</tspan>
-  </text>
-  <path id="docx-table-cell-154" d="M 431.7 249.2 H 538.6 V 269.2 H 431.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R7C5" data-semantic-role="cell"/>
-  <text id="docx-table-text-155" x="434.7" y="262.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$9,000</tspan>
-  </text>
-  <path id="docx-table-cell-156" d="M 56.7 269.2 H 431.7 V 289.2 H 56.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R8C1" data-semantic-role="cell"/>
-  <text id="docx-table-text-157" x="59.7" y="282.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Subtotal</tspan>
-  </text>
-  <path id="docx-table-cell-158" d="M 431.7 269.2 H 538.6 V 289.2 H 431.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R8C5" data-semantic-role="cell"/>
-  <text id="docx-table-text-159" x="434.7" y="282.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$133,300</tspan>
-  </text>
-  <path id="docx-table-cell-160" d="M 56.7 289.2 H 431.7 V 309.2 H 56.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R9C1" data-semantic-role="cell"/>
-  <text id="docx-table-text-161" x="59.7" y="302.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Expenses cap (travel, at cost)</tspan>
-  </text>
-  <path id="docx-table-cell-162" d="M 431.7 289.2 H 538.6 V 309.2 H 431.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R9C5" data-semantic-role="cell"/>
-  <text id="docx-table-text-163" x="434.7" y="302.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">$6,000</tspan>
-  </text>
-  <path id="docx-table-cell-164" d="M 56.7 309.2 H 431.7 V 329.2 H 56.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#13807A" fill-opacity="1" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R10C1" data-semantic-role="cell"/>
-  <text id="docx-table-text-165" x="59.7" y="322.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">Total not to exceed</tspan>
-  </text>
-  <path id="docx-table-cell-166" d="M 431.7 309.2 H 538.6 V 329.2 H 431.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#13807A" fill-opacity="1" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R10C5" data-semantic-role="cell"/>
-  <text id="docx-table-text-167" x="434.7" y="322.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#FFFFFF" fill-opacity="1">$139,300</tspan>
-  </text>
-  <text id="docx-text-168" x="56.7" y="365.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
-    <tspan xml:space="preserve" font-family="Arial" font-size="13" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">5. Payment terms</tspan>
-  </text>
-  <text id="docx-text-169" x="56.7" y="382.5" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Invoices are payable within 30 days of receipt. Each milestone is accepted when the client confirms its</tspan>
-  </text>
-  <text id="docx-text-170" x="56.7" y="394.6" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">acceptance criterion in writing, or 10 business days after delivery if no defect has been reported. Changes</tspan>
-  </text>
-  <text id="docx-text-171" x="56.7" y="406.7" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">to scope follow the change-request procedure in section 9 of the Master Services Agreement.</tspan>
-  </text>
-  <text id="docx-text-172" x="56.7" y="441.8" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
-    <tspan xml:space="preserve" font-family="Arial" font-size="13" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">6. Assumptions</tspan>
-  </text>
-  <text id="docx-text-173" x="70.9" y="459.1" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">• Client provides read access to the warehouse and carrier systems by week 1.</tspan>
-  </text>
-  <text id="docx-text-174" x="70.9" y="474.2" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">• A named product owner is available for at least four hours each week.</tspan>
-  </text>
-  <text id="docx-text-175" x="70.9" y="489.3" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">• Historical shipment data covers at least 36 months.</tspan>
-  </text>
-  <text id="docx-text-176" x="56.7" y="524.4" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
-    <tspan xml:space="preserve" font-family="Arial" font-size="13" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">7. Acceptance</tspan>
-  </text>
-  <text id="docx-text-177" x="56.7" y="541.7" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="text" data-semantic-role="paragraph">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Signed by the authorised representatives of both parties.</tspan>
-  </text>
-  <path id="docx-table-cell-178" d="M 56.7 550.8 H 297.65 V 570.8 H 56.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R1C1" data-semantic-role="cell"/>
-  <text id="docx-table-text-179" x="59.7" y="563.8" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">For Northwind Analytics Ltd.</tspan>
-  </text>
-  <path id="docx-table-cell-180" d="M 297.65 550.8 H 538.6 V 570.8 H 297.65 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="#F2F5F8" fill-opacity="1" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R1C2" data-semantic-role="cell"/>
-  <text id="docx-table-text-181" x="300.65" y="563.8" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="700" font-style="normal" baseline-shift="0" fill="#0B2545" fill-opacity="1">For Harbor &amp; Pine Logistics, Inc.</tspan>
-  </text>
-  <path id="docx-table-cell-182" d="M 56.7 570.8 H 297.65 V 612.8 H 56.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R2C1" data-semantic-role="cell"/>
-  <text id="docx-table-text-183" x="59.7" y="583.8" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="8" font-weight="400" font-style="normal" baseline-shift="0" fill="#5B6B7B" fill-opacity="1">Signature</tspan>
-  </text>
-  <text id="docx-table-text-184" x="59.7" y="595.8" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-  </text>
-  <text id="docx-table-text-185" x="59.7" y="607.8" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-  </text>
-  <path id="docx-table-cell-186" d="M 297.65 570.8 H 538.6 V 612.8 H 297.65 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R2C2" data-semantic-role="cell"/>
-  <text id="docx-table-text-187" x="300.65" y="583.8" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="8" font-weight="400" font-style="normal" baseline-shift="0" fill="#5B6B7B" fill-opacity="1">Signature</tspan>
-  </text>
-  <text id="docx-table-text-188" x="300.65" y="595.8" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-  </text>
-  <text id="docx-table-text-189" x="300.65" y="607.8" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-  </text>
-  <path id="docx-table-cell-190" d="M 56.7 612.8 H 297.65 V 632.8 H 56.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R3C1" data-semantic-role="cell"/>
-  <text id="docx-table-text-191" x="59.7" y="625.8" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Name: Maya Okafor</tspan>
-  </text>
-  <path id="docx-table-cell-192" d="M 297.65 612.8 H 538.6 V 632.8 H 297.65 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R3C2" data-semantic-role="cell"/>
-  <text id="docx-table-text-193" x="300.65" y="625.8" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Name: Daniel Reyes</tspan>
-  </text>
-  <path id="docx-table-cell-194" d="M 56.7 632.8 H 297.65 V 652.8 H 56.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R4C1" data-semantic-role="cell"/>
-  <text id="docx-table-text-195" x="59.7" y="645.8" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Title: VP, Revenue Operations</tspan>
-  </text>
-  <path id="docx-table-cell-196" d="M 297.65 632.8 H 538.6 V 652.8 H 297.65 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R4C2" data-semantic-role="cell"/>
-  <text id="docx-table-text-197" x="300.65" y="645.8" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Title: Director of Supply Chain Planning</tspan>
-  </text>
-  <path id="docx-table-cell-198" d="M 56.7 652.8 H 297.65 V 672.8 H 56.7 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R5C1" data-semantic-role="cell"/>
-  <text id="docx-table-text-199" x="59.7" y="665.8" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Date:</tspan>
-  </text>
-  <path id="docx-table-cell-200" d="M 297.65 652.8 H 538.6 V 672.8 H 297.65 Z" fill-rule="nonzero" transform="matrix(1 0 0 1 0 0)" fill="none" stroke="#808080" stroke-opacity="1" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10" data-content-kind="table-cell" data-source-id="R5C2" data-semantic-role="cell"/>
-  <text id="docx-table-text-201" x="300.65" y="665.8" text-anchor="start" transform="matrix(1 0 0 1 0 0)" opacity="1" stroke="none" data-content-kind="table-text" data-semantic-role="cell">
-    <tspan xml:space="preserve" font-family="Arial" font-size="10" font-weight="400" font-style="normal" baseline-shift="0" fill="#1F2933" fill-opacity="1">Date:</tspan>
-  </text>
+<svg xmlns="http://www.w3.org/2000/svg" width="595.3pt" height="841.9pt" viewBox="0 0 595.3 841.9" data-source-format="docx" data-source-page="2" font-family="Arial" font-size="10">
+  <metadata id="docsvg-metadata">{"page":2,"nodes":324,"warnings":[]}</metadata>
+  <rect width="595.3" height="841.9" fill="#FFFFFF" data-role="page-background"/>
+  <text id="docx-header-2-206" x="538.6" y="20" text-anchor="end" data-content-kind="header" data-semantic-role="repeating-story"><tspan xml:space="preserve" font-size="8" fill="#5B6B7B">Northwind Analytics  |  Statement of Work NWA-SOW-2026-118  |  Confidential</tspan></text>
+  <text id="docx-footer-2-207" x="538.6" y="805.2" text-anchor="end" data-content-kind="footer" data-semantic-role="repeating-story"><tspan font-size="8" fill="#5B6B7B">Page 2 of 2</tspan></text>
+  <text id="docx-text-208" x="56.7" y="89.465" data-content-kind="text" data-semantic-role="paragraph"><tspan font-size="13" font-weight="700" fill="#0B2545">4. Fees</tspan></text>
+  <text id="docx-text-209" x="56.7" y="108.195" data-content-kind="text" data-semantic-role="paragraph"><tspan fill="#1F2933">Fees are in US dollars, exclude sales tax, and are invoiced monthly in arrears against time recorded or, for</tspan></text>
+  <text id="docx-text-210" x="56.7" y="120.845" data-content-kind="text" data-semantic-role="paragraph"><tspan fill="#1F2933">fixed fees, on acceptance of the milestone.</tspan></text>
+  <path id="docx-table-cell-211" d="M56.7 132.445h170.25v13.4H56.7Z" fill="#0B2545" data-content-kind="table-cell" data-source-id="R1C1" data-semantic-role="cell"/>
+  <path id="docx-table-border-212" d="M56.7 132.445h170" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R1C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-213" d="M226.7 132.445v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R1C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-214" d="M56.7 145.595h170" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R1C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-215" d="M56.7 132.445v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R1C1" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-216" x="62.1" y="141.745" data-content-kind="table-text" data-semantic-role="cell"><tspan font-weight="700" fill="#FFFFFF">Item</tspan></text>
+  <path id="docx-table-cell-217" d="M226.7 132.445h75.25v13.4H226.7Z" fill="#0B2545" data-content-kind="table-cell" data-source-id="R1C2" data-semantic-role="cell"/>
+  <path id="docx-table-border-218" d="M226.7 132.445h75" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R1C2" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-219" d="M301.7 132.445v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R1C2" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-220" d="M226.7 145.595h75" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R1C2" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-221" d="M226.7 132.445v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R1C2" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-222" x="232.1" y="141.745" data-content-kind="table-text" data-semantic-role="cell"><tspan font-weight="700" fill="#FFFFFF">Basis</tspan></text>
+  <path id="docx-table-cell-223" d="M301.7 132.445h45.25v13.4H301.7Z" fill="#0B2545" data-content-kind="table-cell" data-source-id="R1C3" data-semantic-role="cell"/>
+  <path id="docx-table-border-224" d="M301.7 132.445h45" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R1C3" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-225" d="M346.7 132.445v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R1C3" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-226" d="M301.7 145.595h45" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R1C3" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-227" d="M301.7 132.445v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R1C3" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-228" x="341.3" y="141.745" text-anchor="end" data-content-kind="table-text" data-semantic-role="cell"><tspan font-weight="700" fill="#FFFFFF">Qty</tspan></text>
+  <path id="docx-table-cell-229" d="M346.7 132.445h85.25v13.4H346.7Z" fill="#0B2545" data-content-kind="table-cell" data-source-id="R1C4" data-semantic-role="cell"/>
+  <path id="docx-table-border-230" d="M346.7 132.445h85" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R1C4" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-231" d="M431.7 132.445v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R1C4" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-232" d="M346.7 145.595h85" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R1C4" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-233" d="M346.7 132.445v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R1C4" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-234" x="426.3" y="141.745" text-anchor="end" data-content-kind="table-text" data-semantic-role="cell"><tspan font-weight="700" fill="#FFFFFF">Rate</tspan></text>
+  <path id="docx-table-cell-235" d="M431.7 132.445h106.9v13.4H431.7Z" fill="#0B2545" data-content-kind="table-cell" data-source-id="R1C5" data-semantic-role="cell"/>
+  <path id="docx-table-border-236" d="M431.7 132.445h106.9" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R1C5" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-237" d="M538.6 132.445v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R1C5" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-238" d="M431.7 145.595h106.9" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R1C5" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-239" d="M431.7 132.445v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R1C5" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-240" x="533.2" y="141.745" text-anchor="end" data-content-kind="table-text" data-semantic-role="cell"><tspan font-weight="700" fill="#FFFFFF">Amount</tspan></text>
+  <path id="docx-table-cell-241" d="M56.7 145.595h170.25v13.4H56.7Z" fill="none" data-content-kind="table-cell" data-source-id="R2C1" data-semantic-role="cell"/>
+  <path id="docx-table-border-242" d="M56.7 145.595h170" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R2C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-243" d="M226.7 145.595v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R2C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-244" d="M56.7 158.745h170" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R2C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-245" d="M56.7 145.595v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R2C1" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-246" x="62.1" y="154.895" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">Discovery and data audit</tspan></text>
+  <path id="docx-table-cell-247" d="M226.7 145.595h75.25v13.4H226.7Z" fill="none" data-content-kind="table-cell" data-source-id="R2C2" data-semantic-role="cell"/>
+  <path id="docx-table-border-248" d="M226.7 145.595h75" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R2C2" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-249" d="M301.7 145.595v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R2C2" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-250" d="M226.7 158.745h75" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R2C2" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-251" d="M226.7 145.595v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R2C2" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-252" x="232.1" y="154.895" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">Fixed fee</tspan></text>
+  <path id="docx-table-cell-253" d="M301.7 145.595h45.25v13.4H301.7Z" fill="none" data-content-kind="table-cell" data-source-id="R2C3" data-semantic-role="cell"/>
+  <path id="docx-table-border-254" d="M301.7 145.595h45" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R2C3" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-255" d="M346.7 145.595v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R2C3" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-256" d="M301.7 158.745h45" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R2C3" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-257" d="M301.7 145.595v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R2C3" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-258" x="341.3" y="154.895" text-anchor="end" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">1</tspan></text>
+  <path id="docx-table-cell-259" d="M346.7 145.595h85.25v13.4H346.7Z" fill="none" data-content-kind="table-cell" data-source-id="R2C4" data-semantic-role="cell"/>
+  <path id="docx-table-border-260" d="M346.7 145.595h85" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R2C4" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-261" d="M431.7 145.595v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R2C4" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-262" d="M346.7 158.745h85" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R2C4" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-263" d="M346.7 145.595v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R2C4" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-264" x="426.3" y="154.895" text-anchor="end" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">$18,500</tspan></text>
+  <path id="docx-table-cell-265" d="M431.7 145.595h106.9v13.4H431.7Z" fill="none" data-content-kind="table-cell" data-source-id="R2C5" data-semantic-role="cell"/>
+  <path id="docx-table-border-266" d="M431.7 145.595h106.9" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R2C5" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-267" d="M538.6 145.595v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R2C5" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-268" d="M431.7 158.745h106.9" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R2C5" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-269" d="M431.7 145.595v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R2C5" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-270" x="533.2" y="154.895" text-anchor="end" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">$18,500</tspan></text>
+  <path id="docx-table-cell-271" d="M56.7 158.745h170.25v13.4H56.7Z" fill="none" data-content-kind="table-cell" data-source-id="R3C1" data-semantic-role="cell"/>
+  <path id="docx-table-border-272" d="M56.7 158.745h170" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R3C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-273" d="M226.7 158.745v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R3C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-274" d="M56.7 171.895h170" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R3C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-275" d="M56.7 158.745v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R3C1" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-276" x="62.1" y="168.045" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">Data pipeline engineering</tspan></text>
+  <path id="docx-table-cell-277" d="M226.7 158.745h75.25v13.4H226.7Z" fill="none" data-content-kind="table-cell" data-source-id="R3C2" data-semantic-role="cell"/>
+  <path id="docx-table-border-278" d="M226.7 158.745h75" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R3C2" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-279" d="M301.7 158.745v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R3C2" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-280" d="M226.7 171.895h75" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R3C2" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-281" d="M226.7 158.745v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R3C2" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-282" x="232.1" y="168.045" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">Days</tspan></text>
+  <path id="docx-table-cell-283" d="M301.7 158.745h45.25v13.4H301.7Z" fill="none" data-content-kind="table-cell" data-source-id="R3C3" data-semantic-role="cell"/>
+  <path id="docx-table-border-284" d="M301.7 158.745h45" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R3C3" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-285" d="M346.7 158.745v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R3C3" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-286" d="M301.7 171.895h45" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R3C3" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-287" d="M301.7 158.745v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R3C3" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-288" x="341.3" y="168.045" text-anchor="end" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">24</tspan></text>
+  <path id="docx-table-cell-289" d="M346.7 158.745h85.25v13.4H346.7Z" fill="none" data-content-kind="table-cell" data-source-id="R3C4" data-semantic-role="cell"/>
+  <path id="docx-table-border-290" d="M346.7 158.745h85" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R3C4" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-291" d="M431.7 158.745v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R3C4" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-292" d="M346.7 171.895h85" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R3C4" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-293" d="M346.7 158.745v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R3C4" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-294" x="426.3" y="168.045" text-anchor="end" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">$1,450</tspan></text>
+  <path id="docx-table-cell-295" d="M431.7 158.745h106.9v13.4H431.7Z" fill="none" data-content-kind="table-cell" data-source-id="R3C5" data-semantic-role="cell"/>
+  <path id="docx-table-border-296" d="M431.7 158.745h106.9" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R3C5" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-297" d="M538.6 158.745v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R3C5" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-298" d="M431.7 171.895h106.9" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R3C5" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-299" d="M431.7 158.745v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R3C5" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-300" x="533.2" y="168.045" text-anchor="end" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">$34,800</tspan></text>
+  <path id="docx-table-cell-301" d="M56.7 171.895h170.25v13.4H56.7Z" fill="none" data-content-kind="table-cell" data-source-id="R4C1" data-semantic-role="cell"/>
+  <path id="docx-table-border-302" d="M56.7 171.895h170" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R4C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-303" d="M226.7 171.895v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R4C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-304" d="M56.7 185.045h170" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R4C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-305" d="M56.7 171.895v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R4C1" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-306" x="62.1" y="181.195" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">Forecast model build</tspan></text>
+  <path id="docx-table-cell-307" d="M226.7 171.895h75.25v13.4H226.7Z" fill="none" data-content-kind="table-cell" data-source-id="R4C2" data-semantic-role="cell"/>
+  <path id="docx-table-border-308" d="M226.7 171.895h75" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R4C2" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-309" d="M301.7 171.895v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R4C2" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-310" d="M226.7 185.045h75" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R4C2" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-311" d="M226.7 171.895v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R4C2" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-312" x="232.1" y="181.195" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">Days</tspan></text>
+  <path id="docx-table-cell-313" d="M301.7 171.895h45.25v13.4H301.7Z" fill="none" data-content-kind="table-cell" data-source-id="R4C3" data-semantic-role="cell"/>
+  <path id="docx-table-border-314" d="M301.7 171.895h45" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R4C3" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-315" d="M346.7 171.895v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R4C3" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-316" d="M301.7 185.045h45" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R4C3" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-317" d="M301.7 171.895v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R4C3" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-318" x="341.3" y="181.195" text-anchor="end" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">30</tspan></text>
+  <path id="docx-table-cell-319" d="M346.7 171.895h85.25v13.4H346.7Z" fill="none" data-content-kind="table-cell" data-source-id="R4C4" data-semantic-role="cell"/>
+  <path id="docx-table-border-320" d="M346.7 171.895h85" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R4C4" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-321" d="M431.7 171.895v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R4C4" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-322" d="M346.7 185.045h85" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R4C4" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-323" d="M346.7 171.895v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R4C4" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-324" x="426.3" y="181.195" text-anchor="end" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">$1,600</tspan></text>
+  <path id="docx-table-cell-325" d="M431.7 171.895h106.9v13.4H431.7Z" fill="none" data-content-kind="table-cell" data-source-id="R4C5" data-semantic-role="cell"/>
+  <path id="docx-table-border-326" d="M431.7 171.895h106.9" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R4C5" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-327" d="M538.6 171.895v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R4C5" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-328" d="M431.7 185.045h106.9" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R4C5" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-329" d="M431.7 171.895v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R4C5" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-330" x="533.2" y="181.195" text-anchor="end" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">$48,000</tspan></text>
+  <path id="docx-table-cell-331" d="M56.7 185.045h170.25v13.4H56.7Z" fill="none" data-content-kind="table-cell" data-source-id="R5C1" data-semantic-role="cell"/>
+  <path id="docx-table-border-332" d="M56.7 185.045h170" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R5C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-333" d="M226.7 185.045v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R5C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-334" d="M56.7 198.195h170" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R5C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-335" d="M56.7 185.045v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R5C1" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-336" x="62.1" y="194.345" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">Dashboard configuration</tspan></text>
+  <path id="docx-table-cell-337" d="M226.7 185.045h75.25v13.4H226.7Z" fill="none" data-content-kind="table-cell" data-source-id="R5C2" data-semantic-role="cell"/>
+  <path id="docx-table-border-338" d="M226.7 185.045h75" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R5C2" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-339" d="M301.7 185.045v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R5C2" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-340" d="M226.7 198.195h75" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R5C2" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-341" d="M226.7 185.045v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R5C2" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-342" x="232.1" y="194.345" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">Days</tspan></text>
+  <path id="docx-table-cell-343" d="M301.7 185.045h45.25v13.4H301.7Z" fill="none" data-content-kind="table-cell" data-source-id="R5C3" data-semantic-role="cell"/>
+  <path id="docx-table-border-344" d="M301.7 185.045h45" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R5C3" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-345" d="M346.7 185.045v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R5C3" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-346" d="M301.7 198.195h45" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R5C3" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-347" d="M301.7 185.045v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R5C3" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-348" x="341.3" y="194.345" text-anchor="end" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">12</tspan></text>
+  <path id="docx-table-cell-349" d="M346.7 185.045h85.25v13.4H346.7Z" fill="none" data-content-kind="table-cell" data-source-id="R5C4" data-semantic-role="cell"/>
+  <path id="docx-table-border-350" d="M346.7 185.045h85" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R5C4" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-351" d="M431.7 185.045v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R5C4" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-352" d="M346.7 198.195h85" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R5C4" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-353" d="M346.7 185.045v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R5C4" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-354" x="426.3" y="194.345" text-anchor="end" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">$1,350</tspan></text>
+  <path id="docx-table-cell-355" d="M431.7 185.045h106.9v13.4H431.7Z" fill="none" data-content-kind="table-cell" data-source-id="R5C5" data-semantic-role="cell"/>
+  <path id="docx-table-border-356" d="M431.7 185.045h106.9" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R5C5" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-357" d="M538.6 185.045v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R5C5" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-358" d="M431.7 198.195h106.9" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R5C5" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-359" d="M431.7 185.045v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R5C5" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-360" x="533.2" y="194.345" text-anchor="end" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">$16,200</tspan></text>
+  <path id="docx-table-cell-361" d="M56.7 198.195h170.25v13.4H56.7Z" fill="none" data-content-kind="table-cell" data-source-id="R6C1" data-semantic-role="cell"/>
+  <path id="docx-table-border-362" d="M56.7 198.195h170" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R6C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-363" d="M226.7 198.195v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R6C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-364" d="M56.7 211.345h170" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R6C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-365" d="M56.7 198.195v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R6C1" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-366" x="62.1" y="207.495" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">Training and handover</tspan></text>
+  <path id="docx-table-cell-367" d="M226.7 198.195h75.25v13.4H226.7Z" fill="none" data-content-kind="table-cell" data-source-id="R6C2" data-semantic-role="cell"/>
+  <path id="docx-table-border-368" d="M226.7 198.195h75" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R6C2" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-369" d="M301.7 198.195v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R6C2" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-370" d="M226.7 211.345h75" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R6C2" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-371" d="M226.7 198.195v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R6C2" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-372" x="232.1" y="207.495" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">Fixed fee</tspan></text>
+  <path id="docx-table-cell-373" d="M301.7 198.195h45.25v13.4H301.7Z" fill="none" data-content-kind="table-cell" data-source-id="R6C3" data-semantic-role="cell"/>
+  <path id="docx-table-border-374" d="M301.7 198.195h45" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R6C3" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-375" d="M346.7 198.195v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R6C3" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-376" d="M301.7 211.345h45" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R6C3" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-377" d="M301.7 198.195v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R6C3" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-378" x="341.3" y="207.495" text-anchor="end" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">1</tspan></text>
+  <path id="docx-table-cell-379" d="M346.7 198.195h85.25v13.4H346.7Z" fill="none" data-content-kind="table-cell" data-source-id="R6C4" data-semantic-role="cell"/>
+  <path id="docx-table-border-380" d="M346.7 198.195h85" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R6C4" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-381" d="M431.7 198.195v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R6C4" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-382" d="M346.7 211.345h85" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R6C4" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-383" d="M346.7 198.195v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R6C4" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-384" x="426.3" y="207.495" text-anchor="end" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">$6,800</tspan></text>
+  <path id="docx-table-cell-385" d="M431.7 198.195h106.9v13.4H431.7Z" fill="none" data-content-kind="table-cell" data-source-id="R6C5" data-semantic-role="cell"/>
+  <path id="docx-table-border-386" d="M431.7 198.195h106.9" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R6C5" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-387" d="M538.6 198.195v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R6C5" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-388" d="M431.7 211.345h106.9" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R6C5" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-389" d="M431.7 198.195v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R6C5" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-390" x="533.2" y="207.495" text-anchor="end" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">$6,800</tspan></text>
+  <path id="docx-table-cell-391" d="M56.7 211.345h170.25v13.4H56.7Z" fill="none" data-content-kind="table-cell" data-source-id="R7C1" data-semantic-role="cell"/>
+  <path id="docx-table-border-392" d="M56.7 211.345h170" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R7C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-393" d="M226.7 211.345v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R7C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-394" d="M56.7 224.495h170" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R7C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-395" d="M56.7 211.345v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R7C1" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-396" x="62.1" y="220.645" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">Hypercare (4 weeks)</tspan></text>
+  <path id="docx-table-cell-397" d="M226.7 211.345h75.25v13.4H226.7Z" fill="none" data-content-kind="table-cell" data-source-id="R7C2" data-semantic-role="cell"/>
+  <path id="docx-table-border-398" d="M226.7 211.345h75" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R7C2" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-399" d="M301.7 211.345v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R7C2" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-400" d="M226.7 224.495h75" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R7C2" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-401" d="M226.7 211.345v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R7C2" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-402" x="232.1" y="220.645" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">Weeks</tspan></text>
+  <path id="docx-table-cell-403" d="M301.7 211.345h45.25v13.4H301.7Z" fill="none" data-content-kind="table-cell" data-source-id="R7C3" data-semantic-role="cell"/>
+  <path id="docx-table-border-404" d="M301.7 211.345h45" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R7C3" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-405" d="M346.7 211.345v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R7C3" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-406" d="M301.7 224.495h45" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R7C3" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-407" d="M301.7 211.345v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R7C3" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-408" x="341.3" y="220.645" text-anchor="end" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">4</tspan></text>
+  <path id="docx-table-cell-409" d="M346.7 211.345h85.25v13.4H346.7Z" fill="none" data-content-kind="table-cell" data-source-id="R7C4" data-semantic-role="cell"/>
+  <path id="docx-table-border-410" d="M346.7 211.345h85" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R7C4" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-411" d="M431.7 211.345v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R7C4" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-412" d="M346.7 224.495h85" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R7C4" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-413" d="M346.7 211.345v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R7C4" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-414" x="426.3" y="220.645" text-anchor="end" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">$2,250</tspan></text>
+  <path id="docx-table-cell-415" d="M431.7 211.345h106.9v13.4H431.7Z" fill="none" data-content-kind="table-cell" data-source-id="R7C5" data-semantic-role="cell"/>
+  <path id="docx-table-border-416" d="M431.7 211.345h106.9" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R7C5" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-417" d="M538.6 211.345v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R7C5" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-418" d="M431.7 224.495h106.9" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R7C5" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-419" d="M431.7 211.345v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R7C5" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-420" x="533.2" y="220.645" text-anchor="end" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">$9,000</tspan></text>
+  <path id="docx-table-cell-421" d="M56.7 224.495h375.25v13.4H56.7Z" fill="#F2F5F8" data-content-kind="table-cell" data-source-id="R8C1" data-semantic-role="cell"/>
+  <path id="docx-table-border-422" d="M56.7 224.495h375" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R8C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-423" d="M431.7 224.495v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R8C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-424" d="M56.7 237.645h375" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R8C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-425" d="M56.7 224.495v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R8C1" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-426" x="62.1" y="233.795" data-content-kind="table-text" data-semantic-role="cell"><tspan font-weight="700" fill="#1F2933">Subtotal</tspan></text>
+  <path id="docx-table-cell-427" d="M431.7 224.495h106.9v13.4H431.7Z" fill="#F2F5F8" data-content-kind="table-cell" data-source-id="R8C5" data-semantic-role="cell"/>
+  <path id="docx-table-border-428" d="M431.7 224.495h106.9" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R8C5" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-429" d="M538.6 224.495v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R8C5" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-430" d="M431.7 237.645h106.9" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R8C5" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-431" d="M431.7 224.495v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R8C5" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-432" x="533.2" y="233.795" text-anchor="end" data-content-kind="table-text" data-semantic-role="cell"><tspan font-weight="700" fill="#1F2933">$133,300</tspan></text>
+  <path id="docx-table-cell-433" d="M56.7 237.645h375.25v13.4H56.7Z" fill="none" data-content-kind="table-cell" data-source-id="R9C1" data-semantic-role="cell"/>
+  <path id="docx-table-border-434" d="M56.7 237.645h375" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R9C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-435" d="M431.7 237.645v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R9C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-436" d="M56.7 250.795h375" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R9C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-437" d="M56.7 237.645v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R9C1" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-438" x="62.1" y="246.945" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">Expenses cap (travel, at cost)</tspan></text>
+  <path id="docx-table-cell-439" d="M431.7 237.645h106.9v13.4H431.7Z" fill="none" data-content-kind="table-cell" data-source-id="R9C5" data-semantic-role="cell"/>
+  <path id="docx-table-border-440" d="M431.7 237.645h106.9" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R9C5" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-441" d="M538.6 237.645v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R9C5" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-442" d="M431.7 250.795h106.9" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R9C5" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-443" d="M431.7 237.645v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R9C5" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-444" x="533.2" y="246.945" text-anchor="end" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">$6,000</tspan></text>
+  <path id="docx-table-cell-445" d="M56.7 250.795h375.25v13.15H56.7Z" fill="#13807A" data-content-kind="table-cell" data-source-id="R10C1" data-semantic-role="cell"/>
+  <path id="docx-table-border-446" d="M56.7 250.795h375" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R10C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-447" d="M431.7 250.795v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R10C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-448" d="M56.7 263.945h375" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R10C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-449" d="M56.7 250.795v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R10C1" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-450" x="62.1" y="260.095" data-content-kind="table-text" data-semantic-role="cell"><tspan font-weight="700" fill="#FFFFFF">Total not to exceed</tspan></text>
+  <path id="docx-table-cell-451" d="M431.7 250.795h106.9v13.15H431.7Z" fill="#13807A" data-content-kind="table-cell" data-source-id="R10C5" data-semantic-role="cell"/>
+  <path id="docx-table-border-452" d="M431.7 250.795h106.9" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R10C5" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-453" d="M538.6 250.795v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R10C5" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-454" d="M431.7 263.945h106.9" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R10C5" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-455" d="M431.7 250.795v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R10C5" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-456" x="533.2" y="260.095" text-anchor="end" data-content-kind="table-text" data-semantic-role="cell"><tspan font-weight="700" fill="#FFFFFF">$139,300</tspan></text>
+  <text id="docx-text-457" x="56.7" y="290.71" data-content-kind="text" data-semantic-role="paragraph"><tspan font-size="13" font-weight="700" fill="#0B2545">5. Payment terms</tspan></text>
+  <text id="docx-text-458" x="56.7" y="309.44" data-content-kind="text" data-semantic-role="paragraph"><tspan fill="#1F2933">Invoices are payable within 30 days of receipt. Each milestone is accepted when the client confirms its</tspan></text>
+  <text id="docx-text-459" x="56.7" y="322.09" data-content-kind="text" data-semantic-role="paragraph"><tspan fill="#1F2933">acceptance criterion in writing, or 10 business days after delivery if no defect has been reported. Changes</tspan></text>
+  <text id="docx-text-460" x="56.7" y="334.74" data-content-kind="text" data-semantic-role="paragraph"><tspan fill="#1F2933">to scope follow the change-request procedure in section 9 of the Master Services Agreement.</tspan></text>
+  <text id="docx-text-461" x="56.7" y="371.105" data-content-kind="text" data-semantic-role="paragraph"><tspan font-size="13" font-weight="700" fill="#0B2545">6. Assumptions</tspan></text>
+  <text id="docx-text-462" x="70.9" y="389.835" data-content-kind="text" data-semantic-role="paragraph"><tspan fill="#1F2933">•</tspan></text>
+  <text id="docx-text-463" x="85.05" y="389.835" data-content-kind="text" data-semantic-role="paragraph"><tspan fill="#1F2933">Client provides read access to the warehouse and carrier systems by week 1.</tspan></text>
+  <text id="docx-text-464" x="70.9" y="405.485" data-content-kind="text" data-semantic-role="paragraph"><tspan fill="#1F2933">•</tspan></text>
+  <text id="docx-text-465" x="85.05" y="405.485" data-content-kind="text" data-semantic-role="paragraph"><tspan fill="#1F2933">A named product owner is available for at least four hours each week.</tspan></text>
+  <text id="docx-text-466" x="70.9" y="421.135" data-content-kind="text" data-semantic-role="paragraph"><tspan fill="#1F2933">•</tspan></text>
+  <text id="docx-text-467" x="85.05" y="421.135" data-content-kind="text" data-semantic-role="paragraph"><tspan fill="#1F2933">Historical shipment data covers at least 36 months.</tspan></text>
+  <text id="docx-text-468" x="56.7" y="457.5" data-content-kind="text" data-semantic-role="paragraph"><tspan font-size="13" font-weight="700" fill="#0B2545">7. Acceptance</tspan></text>
+  <text id="docx-text-469" x="56.7" y="476.23" data-content-kind="text" data-semantic-role="paragraph"><tspan fill="#1F2933">Signed by the authorised representatives of both parties.</tspan></text>
+  <path id="docx-table-cell-470" d="M56.7 487.83h241.2v13.4H56.7Z" fill="#F2F5F8" data-content-kind="table-cell" data-source-id="R1C1" data-semantic-role="cell"/>
+  <path id="docx-table-border-471" d="M56.7 487.83h240.95" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R1C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-472" d="M297.65 487.83v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R1C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-473" d="M56.7 500.98h240.95" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R1C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-474" d="M56.7 487.83v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R1C1" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-475" x="62.1" y="497.13" data-content-kind="table-text" data-semantic-role="cell"><tspan font-weight="700" fill="#0B2545">For Northwind Analytics Ltd.</tspan></text>
+  <path id="docx-table-cell-476" d="M297.65 487.83H538.6v13.4H297.65Z" fill="#F2F5F8" data-content-kind="table-cell" data-source-id="R1C2" data-semantic-role="cell"/>
+  <path id="docx-table-border-477" d="M297.65 487.83H538.6" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R1C2" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-478" d="M538.6 487.83v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R1C2" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-479" d="M297.65 500.98H538.6" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R1C2" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-480" d="M297.65 487.83v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R1C2" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-481" x="303.05" y="497.13" data-content-kind="table-text" data-semantic-role="cell"><tspan font-weight="700" fill="#0B2545">For Harbor &amp; Pine Logistics, Inc.</tspan></text>
+  <path id="docx-table-cell-482" d="M56.7 500.98h241.2v10.87H56.7Z" fill="none" data-content-kind="table-cell" data-source-id="R2C1" data-semantic-role="cell"/>
+  <path id="docx-table-border-483" d="M56.7 500.98h240.95" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R2C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-484" d="M297.65 500.98v10.62" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R2C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-485" d="M56.7 511.6h240.95" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R2C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-486" d="M56.7 500.98v10.62" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R2C1" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-487" x="62.1" y="508.47" data-content-kind="table-text" data-semantic-role="cell"><tspan font-size="8" fill="#5B6B7B">Signature</tspan></text>
+  <path id="docx-table-cell-488" d="M297.65 500.98H538.6v10.87H297.65Z" fill="none" data-content-kind="table-cell" data-source-id="R2C2" data-semantic-role="cell"/>
+  <path id="docx-table-border-489" d="M297.65 500.98H538.6" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R2C2" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-490" d="M538.6 500.98v10.62" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R2C2" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-491" d="M297.65 511.6H538.6" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R2C2" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-492" d="M297.65 500.98v10.62" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R2C2" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-493" x="303.05" y="508.47" data-content-kind="table-text" data-semantic-role="cell"><tspan font-size="8" fill="#5B6B7B">Signature</tspan></text>
+  <path id="docx-table-cell-494" d="M56.7 511.6h241.2V525H56.7Z" fill="none" data-content-kind="table-cell" data-source-id="R3C1" data-semantic-role="cell"/>
+  <path id="docx-table-border-495" d="M56.7 511.6h240.95" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R3C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-496" d="M297.65 511.6v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R3C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-497" d="M56.7 524.75h240.95" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R3C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-498" d="M56.7 511.6v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R3C1" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-499" x="62.1" y="520.9" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">Name: Maya Okafor</tspan></text>
+  <path id="docx-table-cell-500" d="M297.65 511.6H538.6V525H297.65Z" fill="none" data-content-kind="table-cell" data-source-id="R3C2" data-semantic-role="cell"/>
+  <path id="docx-table-border-501" d="M297.65 511.6H538.6" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R3C2" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-502" d="M538.6 511.6v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R3C2" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-503" d="M297.65 524.75H538.6" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R3C2" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-504" d="M297.65 511.6v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R3C2" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-505" x="303.05" y="520.9" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">Name: Daniel Reyes</tspan></text>
+  <path id="docx-table-cell-506" d="M56.7 524.75h241.2v13.4H56.7Z" fill="none" data-content-kind="table-cell" data-source-id="R4C1" data-semantic-role="cell"/>
+  <path id="docx-table-border-507" d="M56.7 524.75h240.95" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R4C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-508" d="M297.65 524.75v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R4C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-509" d="M56.7 537.9h240.95" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R4C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-510" d="M56.7 524.75v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R4C1" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-511" x="62.1" y="534.05" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">Title: VP, Revenue Operations</tspan></text>
+  <path id="docx-table-cell-512" d="M297.65 524.75H538.6v13.4H297.65Z" fill="none" data-content-kind="table-cell" data-source-id="R4C2" data-semantic-role="cell"/>
+  <path id="docx-table-border-513" d="M297.65 524.75H538.6" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R4C2" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-514" d="M538.6 524.75v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R4C2" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-515" d="M297.65 537.9H538.6" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R4C2" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-516" d="M297.65 524.75v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R4C2" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-517" x="303.05" y="534.05" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">Title: Director of Supply Chain Planning</tspan></text>
+  <path id="docx-table-cell-518" d="M56.7 537.9h241.2v13.15H56.7Z" fill="none" data-content-kind="table-cell" data-source-id="R5C1" data-semantic-role="cell"/>
+  <path id="docx-table-border-519" d="M56.7 537.9h240.95" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R5C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-520" d="M297.65 537.9v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R5C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-521" d="M56.7 551.05h240.95" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R5C1" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-522" d="M56.7 537.9v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R5C1" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-523" x="62.1" y="547.2" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">Date:</tspan></text>
+  <path id="docx-table-cell-524" d="M297.65 537.9H538.6v13.15H297.65Z" fill="none" data-content-kind="table-cell" data-source-id="R5C2" data-semantic-role="cell"/>
+  <path id="docx-table-border-525" d="M297.65 537.9H538.6" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R5C2" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-526" d="M538.6 537.9v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R5C2" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-527" d="M297.65 551.05H538.6" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R5C2" data-semantic-role="cell-border"/>
+  <path id="docx-table-border-528" d="M297.65 537.9v13.15" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-linecap="square" stroke-miterlimit="10" data-content-kind="table-border" data-source-id="R5C2" data-semantic-role="cell-border"/>
+  <text id="docx-table-text-529" x="303.05" y="547.2" data-content-kind="table-text" data-semantic-role="cell"><tspan fill="#1F2933">Date:</tspan></text>
 </svg>

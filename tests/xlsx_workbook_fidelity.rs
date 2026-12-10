@@ -1,0 +1,516 @@
+//! Every sheet of an XLSX workbook, with its pictures.
+//!
+//! `tests/fixtures/xlsx_workbook_fidelity.xlsx` is written by
+//! `scripts/generate-xlsx-workbook-fixture.py`; its docstring lists what
+//! each sheet holds. Each test below checks one behaviour on the converted
+//! pages, so a failure names the case that regressed.
+
+use std::fs::{self, File};
+use std::io::Write;
+use std::path::Path;
+use std::sync::OnceLock;
+
+#[allow(dead_code)]
+mod common;
+
+use document_svg::{ConversionReport, ConvertOptions, convert_path};
+use tempfile::TempDir;
+use zip::ZipWriter;
+use zip::write::SimpleFileOptions;
+
+const FIXTURE: &str = "tests/fixtures/xlsx_workbook_fidelity.xlsx";
+
+struct Converted {
+    report: ConversionReport,
+    pages: Vec<String>,
+    _directory: TempDir,
+}
+
+fn workbook() -> &'static Converted {
+    static CONVERTED: OnceLock<Converted> = OnceLock::new();
+    CONVERTED.get_or_init(|| {
+        let directory = TempDir::new().unwrap();
+        let output = directory.path().join("out");
+        let report = convert_path(FIXTURE, &output, &ConvertOptions::default()).unwrap();
+        let pages = report
+            .pages
+            .iter()
+            .map(|page| fs::read_to_string(output.join(&page.svg)).unwrap())
+            .collect();
+        Converted {
+            report,
+            pages,
+            _directory: directory,
+        }
+    })
+}
+
+/// The page whose `<title>` is `title`.
+fn page(title: &str) -> &'static str {
+    let converted = workbook();
+    converted
+        .pages
+        .iter()
+        .find(|svg| svg.contains(&format!("<title>{title}</title>")))
+        .unwrap_or_else(|| panic!("no page titled {title}"))
+}
+
+fn page_warnings(title: &str) -> &'static [String] {
+    let converted = workbook();
+    let index = converted
+        .pages
+        .iter()
+        .position(|svg| svg.contains(&format!("<title>{title}</title>")))
+        .unwrap();
+    &converted.report.pages[index].warnings
+}
+
+/// The opening tag of the element carrying `data-source-id="{id}"`.
+fn element<'a>(svg: &'a str, id: &str) -> &'a str {
+    let needle = format!("data-source-id=\"{id}\"");
+    let at = svg
+        .find(&needle)
+        .unwrap_or_else(|| panic!("no element {id}"));
+    let start = svg[..at].rfind('<').unwrap();
+    let end = at + svg[at..].find('>').unwrap();
+    &svg[start..=end]
+}
+
+/// The picture of the element for `id`: the element itself, or for a
+/// `<use>` of a picture written once in `<defs>`, that `<image>` (which
+/// carries the data and size) with the `<use>` tag's position.
+fn picture(svg: &str, id: &str) -> String {
+    let element = element(svg, id);
+    let Some(reference) = element
+        .strip_prefix("<use ")
+        .and_then(|_| element.split(" href=\"#").nth(1))
+        .and_then(|rest| rest.split('"').next())
+    else {
+        return element.to_owned();
+    };
+    let start = svg
+        .find(&format!("<image id=\"{reference}\""))
+        .unwrap_or_else(|| panic!("no definition {reference}"));
+    let end = start + svg[start..].find('>').unwrap();
+    format!("{element} {}", &svg[start..=end])
+}
+
+fn attribute(element: &str, name: &str) -> String {
+    let needle = format!(" {name}=\"");
+    let start = element
+        .find(&needle)
+        .unwrap_or_else(|| panic!("no {name} on {element}"))
+        + needle.len();
+    let end = element[start..].find('"').unwrap() + start;
+    element[start..end].to_owned()
+}
+
+fn number(element: &str, name: &str) -> f64 {
+    attribute(element, name).parse().unwrap()
+}
+
+#[test]
+fn renders_every_visible_sheet_in_workbook_order() {
+    let converted = workbook();
+    let titles = converted
+        .pages
+        .iter()
+        .map(|svg| {
+            let start = svg.find("<title>").unwrap() + "<title>".len();
+            svg[start..start + svg[start..].find("</title>").unwrap()].to_owned()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        titles,
+        [
+            "Summary",
+            "Pictures (1/2)",
+            "Pictures (2/2)",
+            "Revenue",
+            "Gallery"
+        ]
+    );
+}
+
+#[test]
+fn each_sheet_keeps_its_own_print_setup() {
+    let sizes = workbook()
+        .report
+        .pages
+        .iter()
+        .map(|page| (page.width_points.round(), page.height_points.round()))
+        .collect::<Vec<_>>();
+    // A4 landscape, Letter portrait (two pages), the chart sheet's Letter
+    // landscape, A4 portrait.
+    assert_eq!(
+        sizes,
+        [
+            (842.0, 595.0),
+            (612.0, 792.0),
+            (612.0, 792.0),
+            (792.0, 612.0),
+            (595.0, 842.0)
+        ]
+    );
+}
+
+#[test]
+fn shows_cached_values_of_formulas_that_read_other_sheets() {
+    let summary = page("Summary");
+    for value in [">350<", ">0.25<", ">1200<", ">87.5<"] {
+        assert!(summary.contains(value), "{value} missing");
+    }
+    assert!(
+        !workbook()
+            .report
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("could not be evaluated"))
+    );
+}
+
+#[test]
+fn leaves_hidden_sheets_out_as_excel_prints_and_says_so() {
+    let converted = workbook();
+    assert!(converted.pages.iter().all(
+        |svg| !svg.contains("<title>Hidden</title>") && !svg.contains("<title>Archive</title>")
+    ));
+    let warnings = &converted.report.warnings;
+    assert!(warnings.iter().any(|warning| warning
+        == "worksheet Hidden is hidden in the workbook and was not printed, as in Excel"));
+    assert!(warnings.iter().any(|warning| warning
+        == "worksheet Archive is veryHidden in the workbook and was not printed, as in Excel"));
+    // Formulas on the printed sheets still read the hidden ones' values.
+    assert!(page("Summary").contains(">0.25<"));
+    assert!(
+        page_warnings("Summary")
+            .iter()
+            .all(|warning| !warning.contains("hidden"))
+    );
+}
+
+#[test]
+fn places_pictures_by_their_one_two_cell_and_absolute_anchors() {
+    let pictures = page("Pictures (1/2)");
+    // Column A is 20 characters (105 pt) wide; rows are 15 pt.
+    let png = picture(pictures, "PNG picture");
+    let png = png.as_str();
+    assert!(png.contains("data:image/png;base64,"));
+    assert_eq!(
+        (
+            number(png, "x"),
+            number(png, "y"),
+            number(png, "width"),
+            number(png, "height")
+        ),
+        (105.0, 20.0, 80.0, 60.0)
+    );
+    assert_eq!(attribute(png, "aria-label"), "Quadrant PNG");
+    let jpeg = picture(pictures, "JPEG picture");
+    let jpeg = jpeg.as_str();
+    assert!(jpeg.contains("data:image/jpeg;base64,"));
+    // B9:D14, two columns by five rows.
+    assert_eq!(
+        (number(jpeg, "width"), number(jpeg, "height")),
+        (96.0, 75.0)
+    );
+    let gif = picture(pictures, "GIF picture");
+    let gif = gif.as_str();
+    assert!(gif.contains("data:image/gif;base64,"));
+    assert_eq!((number(gif, "x"), number(gif, "y")), (400.0, 30.0));
+}
+
+#[test]
+fn crops_pictures_with_src_rect() {
+    let pictures = page("Pictures (1/2)");
+    let cropped = element(pictures, "Cropped picture");
+    // A quarter is cut from each side: the picture is drawn twice as wide
+    // and clipped back to the 48 pt anchor.
+    assert_eq!(
+        (number(cropped, "x"), number(cropped, "width")),
+        (81.0, 96.0)
+    );
+    let clip = attribute(cropped, "clip-path");
+    let clip_id = &clip["url(#".len()..clip.len() - 1];
+    let definition = &pictures[pictures
+        .find(&format!("<clipPath id=\"{clip_id}\""))
+        .unwrap()..];
+    assert!(
+        common::absolute(&definition[..200]).contains("M 105 230 L 153 230 L 153 290 L 105 290 Z"),
+        "{}",
+        &definition[..200]
+    );
+}
+
+#[test]
+fn rotates_and_flips_pictures() {
+    let pictures = page("Pictures (1/2)");
+    let rotation = pictures
+        .find("data-content-kind=\"drawing-rotation\" data-source-id=\"Rotated picture\"")
+        .map(|at| &pictures[pictures[..at].rfind("<g").unwrap()..at])
+        .expect("rotated picture group");
+    assert!(rotation.contains("matrix(0 1 -1 0 510 220)"), "{rotation}");
+    let flipped = element(pictures, "Flipped picture");
+    assert_eq!(attribute(flipped, "transform"), "matrix(-1 0 0 1 578 0)");
+}
+
+#[test]
+fn converts_metafiles_and_prefers_the_svg_of_an_svg_picture() {
+    let pictures = page("Pictures (1/2)");
+    for name in ["EMF picture", "WMF picture"] {
+        let image = element(pictures, name);
+        assert_eq!(
+            attribute(image, "data-content-kind"),
+            "converted-metafile-image"
+        );
+        assert!(image.contains("data:image/svg+xml;base64,"), "{name}");
+    }
+    let svg = element(pictures, "SVG picture");
+    assert!(svg.contains("data:image/svg+xml;base64,"));
+    assert_eq!(attribute(svg, "data-content-kind"), "drawing-image");
+}
+
+#[test]
+fn draws_a_worksheet_chart_across_page_breaks() {
+    assert!(page("Pictures (1/2)").contains(">Revenue by region<"));
+    assert!(page("Pictures (2/2)").contains(">West<"));
+}
+
+#[test]
+fn draws_groups_with_their_members_scaled_into_the_anchor() {
+    let summary = page("Summary");
+    // The group was resized to half its children's extent; its anchor
+    // spans G2:J6, x 355.5 to 499.5 (column A is 115.5 pt, the rest 48) and
+    // y 20 to 80. Each member takes its half.
+    let ellipse = element(summary, "Group ellipse");
+    let square = element(summary, "Group square");
+    assert_eq!(
+        attribute(&common::absolute(ellipse), "d"),
+        "M 355.5 50 A 36 30 0 1 0 427.5 50 A 36 30 0 1 0 355.5 50 Z"
+    );
+    assert_eq!(
+        attribute(&common::absolute(square), "d"),
+        "M 427.5 20 L 499.5 20 L 499.5 80 L 427.5 80 Z"
+    );
+}
+
+#[test]
+fn applies_the_default_shape_style_excel_writes() {
+    let summary = page("Summary");
+    let shape = element(summary, "Default shape");
+    assert_eq!(attribute(shape, "fill"), "#4472C4");
+    assert_eq!(attribute(shape, "stroke"), "#223962");
+    let label = summary.find(">Default</tspan>").unwrap();
+    let text = &summary[summary[..label].rfind("<text").unwrap()..label];
+    assert!(text.contains("fill=\"#FFFFFF\""), "{text}");
+}
+
+#[test]
+fn draws_connectors_with_their_flip_and_arrowhead() {
+    let summary = page("Summary");
+    let connector = element(summary, "Arrow connector");
+    assert_eq!(attribute(connector, "stroke"), "#C00000");
+    // Flipped vertically: unflipped it would run from (355.5, 110) down to
+    // (499.5, 155); the flip is written into the coordinates.
+    assert_eq!(
+        attribute(&common::absolute(connector), "d"),
+        "M 355.5 155 L 499.5 110"
+    );
+    let head = summary
+        .find("data-content-kind=\"drawing-arrowhead\" data-source-id=\"Arrow connector\"")
+        .map(|at| &summary[summary[..at].rfind("<path").unwrap()..at])
+        .expect("arrowhead");
+    assert!(
+        common::absolute(head).contains("d=\"M 499.5 110 L "),
+        "{head}"
+    );
+}
+
+#[test]
+fn draws_the_fallback_of_an_excel_2016_chart_and_says_so() {
+    let summary = page("Summary");
+    assert!(
+        summary.contains("This chart isn&apos;t available")
+            || summary.contains("This chart isn't available")
+    );
+    assert!(page_warnings("Summary").iter().any(|warning| warning
+        == "chart Waterfall chart uses an Excel 2016 chart type (chartex), which is not rendered; its fallback was drawn instead"));
+}
+
+#[test]
+fn draws_text_boxes() {
+    let summary = page("Summary");
+    assert!(summary.contains(">Figures in USD thousands.</tspan>"));
+    assert!(summary.contains(">Hidden sheets feed B4:B6.</tspan>"));
+}
+
+#[test]
+fn draws_the_header_with_its_picture_and_page_number() {
+    let summary = page("Summary");
+    assert!(summary.contains(">Quarterly summary</tspan>"));
+    assert!(summary.contains(">Page 1</tspan>"));
+    let picture = &summary[summary
+        .find("data-content-kind=\"page-header-image\"")
+        .unwrap()
+        - 400..];
+    let picture = &picture[picture.find("<image").unwrap()..];
+    // 48 x 24 pt at the left margin, 0.3 in from the top.
+    assert!(
+        picture.contains("x=\"36\" y=\"21.6\" width=\"48\" height=\"24\""),
+        "{}",
+        &picture[..300]
+    );
+}
+
+#[test]
+fn tiles_the_sheet_background_from_a1() {
+    let summary = page("Summary");
+    assert!(summary.contains("<pattern id=\"sheet-background-1\""));
+    assert!(summary.contains("fill=\"url(#sheet-background-1)\""));
+}
+
+#[test]
+fn prints_a_chart_sheet_as_a_full_page_chart_without_a_grid() {
+    let chart = page("Revenue");
+    assert!(chart.contains(">Quarterly revenue<"));
+    assert!(!chart.contains("data-content-kind=\"grid\""));
+    assert!(!chart.contains("cell-text"));
+}
+
+#[test]
+fn draws_pictures_placed_in_cells() {
+    let gallery = page("Gallery");
+    let first = element(gallery, "Gallery!B2");
+    assert_eq!(attribute(first, "data-content-kind"), "cell-picture");
+    assert_eq!(attribute(first, "aria-label"), "Placed quadrant picture");
+    // B2 is 87 x 60 pt; the 80 x 60 px picture fits its height, centred.
+    assert_eq!(
+        (number(first, "width"), number(first, "height")),
+        (77.33333, 58.0)
+    );
+    let second = element(gallery, "Gallery!B3");
+    assert_eq!(number(second, "width"), number(second, "height"));
+    assert!(!gallery.contains("#VALUE!"));
+    assert!(page_warnings("Gallery").iter().any(|warning| warning
+        == "cell Gallery!B4 shows the web picture https://example.com/logo.png (IMAGE()), which was not fetched"));
+}
+
+// ------------------------------------------------- small synthetic cases
+
+fn make_zip(path: &Path, entries: &[(&str, &[u8])]) {
+    let mut zip = ZipWriter::new(File::create(path).unwrap());
+    for (name, content) in entries {
+        zip.start_file(*name, SimpleFileOptions::default()).unwrap();
+        zip.write_all(content).unwrap();
+    }
+    zip.finish().unwrap();
+}
+
+fn convert_single_sheet(sheet: &str, extra: &[(&str, &[u8])]) -> (String, Vec<String>) {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("book.xlsx");
+    let mut entries: Vec<(&str, &[u8])> = vec![
+        (
+            "xl/workbook.xml",
+            br#"<workbook xmlns:r="r"><sheets><sheet name="Data" sheetId="1" r:id="rId1"/></sheets></workbook>"#,
+        ),
+        (
+            "xl/_rels/workbook.xml.rels",
+            br#"<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#,
+        ),
+        ("xl/worksheets/sheet1.xml", sheet.as_bytes()),
+    ];
+    entries.extend_from_slice(extra);
+    make_zip(&input, &entries);
+    let output = temporary.path().join("out");
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    (
+        fs::read_to_string(output.join("page-0001.svg")).unwrap(),
+        report.warnings,
+    )
+}
+
+#[test]
+fn shows_error_values_with_one_hash() {
+    let (svg, _) = convert_single_sheet(
+        r#"<worksheet><sheetData><row r="1"><c r="A1" t="e"><f>1/0</f><v>#DIV/0!</v></c><c r="B1" t="e"><v>N/A</v></c></row></sheetData></worksheet>"#,
+        &[],
+    );
+    assert!(svg.contains(">#DIV/0!</tspan>"));
+    assert!(!svg.contains("##DIV/0!"));
+    assert!(svg.contains(">#N/A</tspan>"));
+}
+
+#[test]
+fn warns_about_a_metafile_it_cannot_convert_and_draws_a_placeholder() {
+    let (svg, warnings) = convert_single_sheet(
+        r#"<worksheet xmlns:r="r"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>x</t></is></c></row></sheetData><drawing r:id="rId1"/></worksheet>"#,
+        &[
+            (
+                "xl/worksheets/_rels/sheet1.xml.rels",
+                br#"<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/></Relationships>"#,
+            ),
+            (
+                "xl/drawings/drawing1.xml",
+                br#"<xdr:wsDr xmlns:xdr="xdr" xmlns:a="a" xmlns:r="r"><xdr:oneCellAnchor><xdr:from><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="635000" cy="381000"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="2" name="Logo"/><xdr:cNvPicPr/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId1"/></xdr:blipFill><xdr:spPr/></xdr:pic><xdr:clientData/></xdr:oneCellAnchor></xdr:wsDr>"#,
+            ),
+            (
+                "xl/drawings/_rels/drawing1.xml.rels",
+                br#"<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image1.emf"/></Relationships>"#,
+            ),
+            ("xl/media/image1.emf", b"not a metafile"),
+        ],
+    );
+    assert!(svg.contains("data-content-kind=\"unsupported-image-placeholder\""));
+    assert!(svg.contains(">Logo (not rendered)</tspan>"));
+    assert!(!svg.contains("data:image/x-emf"));
+    assert!(
+        warnings.iter().any(|warning| warning
+            .starts_with("picture xl/media/image1.emf uses EMF but conversion failed")),
+        "{warnings:?}"
+    );
+}
+
+#[test]
+fn warns_about_smart_art_it_does_not_draw() {
+    let (_, warnings) = convert_single_sheet(
+        r#"<worksheet xmlns:r="r"><sheetData/><drawing r:id="rId1"/></worksheet>"#,
+        &[
+            (
+                "xl/worksheets/_rels/sheet1.xml.rels",
+                br#"<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/></Relationships>"#,
+            ),
+            (
+                "xl/drawings/drawing1.xml",
+                br#"<xdr:wsDr xmlns:xdr="xdr" xmlns:a="a" xmlns:r="r"><xdr:twoCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>3</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>5</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:graphicFrame><xdr:nvGraphicFramePr><xdr:cNvPr id="2" name="Process"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/diagram"/></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor></xdr:wsDr>"#,
+            ),
+        ],
+    );
+    assert!(warnings.iter().any(|warning| warning
+        == "SmartArt graphic Process (http://schemas.openxmlformats.org/drawingml/2006/diagram) is not rendered"));
+}
+
+#[test]
+fn warns_when_a_header_has_no_page_to_sit_on() {
+    let (svg, warnings) = convert_single_sheet(
+        r#"<worksheet><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData><headerFooter><oddHeader>&amp;CReport</oddHeader></headerFooter></worksheet>"#,
+        &[],
+    );
+    assert!(!svg.contains(">Report<"));
+    assert!(warnings.iter().any(|warning| warning
+        == "header and footer of Data were not drawn: the sheet has no page setup to place them on"));
+}
+
+#[test]
+fn numbers_pages_from_first_page_number_and_warns_about_the_date() {
+    let (svg, warnings) = convert_single_sheet(
+        r#"<worksheet><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData><pageMargins left="0.5" right="0.5" top="1" bottom="1" header="0.5" footer="0.5"/><pageSetup paperSize="9" firstPageNumber="7" useFirstPageNumber="1"/><headerFooter><oddFooter>&amp;LPrinted &amp;D&amp;RPage &amp;P of &amp;N</oddFooter></headerFooter></worksheet>"#,
+        &[],
+    );
+    assert!(svg.contains(">Page 7 of 1</tspan>"));
+    assert!(svg.contains(">Printed </tspan>"));
+    assert!(
+        warnings.iter().any(|warning| warning
+            == "header/footer field &D (print date) of worksheet Data was left empty")
+    );
+}

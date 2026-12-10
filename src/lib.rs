@@ -55,6 +55,6 @@ pub use reverse::ReverseFormat as OpenXmlFormat;
 #[cfg(not(target_arch = "wasm32"))]
 pub use reverse::svg_to_document as svg_to_openxml;
 #[cfg(not(target_arch = "wasm32"))]
-pub use reverse::{ReverseFormat, ReverseOptions, ReverseReport, svg_to_document};
+pub use reverse::{EditableSummary, ReverseFormat, ReverseOptions, ReverseReport, svg_to_document};
 pub use transform::{TransformOptions, transform_svg};
 pub use vectorize::RasterFidelity;

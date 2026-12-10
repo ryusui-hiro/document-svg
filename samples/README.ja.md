@@ -19,7 +19,7 @@ docsvg samples/source/sample.pptx --output out/slides
 |---|---|---|
 | PDF | [`source/sample.pdf`](source/sample.pdf) | [`svg/pdf/`](svg/pdf/) — 2ページ |
 | PPTX | [`source/sample.pptx`](source/sample.pptx) | [`svg/pptx/`](svg/pptx/) — 2ページ |
-| XLSX | [`source/sample.xlsx`](source/sample.xlsx) | [`svg/xlsx/`](svg/xlsx/) — 4ページ |
+| XLSX | [`source/sample.xlsx`](source/sample.xlsx) | [`svg/xlsx/`](svg/xlsx/) — 5ページ（3 シート） |
 | DOCX | [`source/sample.docx`](source/sample.docx) | [`svg/docx/`](svg/docx/) — 2ページ |
 | Microsoft Project XML | [`source/sample.project.xml`](source/sample.project.xml) | [`svg/xml/`](svg/xml/) — 1ページ |
 | drawio | [`source/sample.drawio`](source/sample.drawio) | [`svg/drawio/`](svg/drawio/) — 3ページ |

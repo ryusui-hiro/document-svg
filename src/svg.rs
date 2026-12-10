@@ -5,10 +5,24 @@
 //! [`crate::ir::Page`] that it wants to serialize.
 
 pub mod color;
+pub(crate) mod compact;
 pub mod geometry;
 pub mod reader;
 
 pub use color::{ParsedStyle, parse_color, parse_color_hex, parse_style};
+
+/// Path data in its shortest equivalent spelling, the way the writer emits
+/// it: absolute or relative per segment, whichever is shorter, `H`/`V` for
+/// axis-parallel lines, repeated command letters left out and only the
+/// separators a reader needs. Every point stays within half a
+/// `10^-precision` step of where `d` put it.
+///
+/// Returns `None` when `d` cannot be parsed in full, is already written
+/// without spare separators, or would not get shorter; the writer then keeps
+/// `d` exactly as it is.
+pub fn compact_path_data(d: &str, precision: usize) -> Option<String> {
+    compact::path_data(d, precision)
+}
 pub use geometry::{
     Point2D, Transform2D, parse_transform, sample_cubic_bezier, sample_elliptical_arc,
     sample_quad_bezier,
@@ -18,6 +32,7 @@ pub use reader::{
     extract_embedded_source, parse_svg_elements,
 };
 
+#[cfg(test)]
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
@@ -53,6 +68,13 @@ pub fn write_page<W: Write>(page: &Page, mut output: W, options: SvgOptions) -> 
         .iter()
         .map(|clip| (clip.id.clone(), clip.parent_id.clone()))
         .collect::<HashMap<_, _>>();
+    let shared_images = shared_images(page);
+    let text_defaults = text_defaults(page, options.precision);
+    let context = PageContext {
+        clip_parents: &clip_parents,
+        images: &shared_images,
+        text: &text_defaults,
+    };
     writeln!(output, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>")?;
     // draw.io stores a diagram's own source in a `content` attribute on the
     // root and reads it back when the SVG is opened as a diagram. Every SVG
@@ -65,13 +87,14 @@ pub fn write_page<W: Write>(page: &Page, mut output: W, options: SvgOptions) -> 
         .unwrap_or_default();
     writeln!(
         output,
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}pt\" height=\"{}pt\" viewBox=\"0 0 {} {}\" data-source-format=\"{}\" data-source-page=\"{}\"{embedded_source}>",
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}pt\" height=\"{}pt\" viewBox=\"0 0 {} {}\" data-source-format=\"{}\" data-source-page=\"{}\"{}{embedded_source}>",
         number(page.width, options.precision),
         number(page.height, options.precision),
         number(page.width, options.precision),
         number(page.height, options.precision),
         escape_attr(&page.source_format),
-        page.number
+        page.number,
+        text_defaults.root_attributes(),
     )?;
     if !page.title.is_empty() {
         writeln!(output, "  <title>{}</title>", escape_text(&page.title))?;
@@ -93,18 +116,20 @@ pub fn write_page<W: Write>(page: &Page, mut output: W, options: SvgOptions) -> 
     }
     writeln!(
         output,
-        "  <rect x=\"0\" y=\"0\" width=\"{}\" height=\"{}\" fill=\"#FFFFFF\" data-role=\"page-background\"/>",
+        "  <rect width=\"{}\" height=\"{}\" fill=\"#FFFFFF\" data-role=\"page-background\"/>",
         number(page.width, options.precision),
         number(page.height, options.precision)
     )?;
     let mut gradient_use_index = 0usize;
     if !page.clips.is_empty()
+        || !shared_images.is_empty()
         || !page.masks.is_empty()
         || !page.patterns.is_empty()
         || has_gradients(&page.nodes)
         || has_drawingml_effects(&page.nodes)
     {
         writeln!(output, "  <defs>")?;
+        write_shared_images(&mut output, &shared_images, options.precision)?;
         let mut shadow_ids = HashSet::new();
         write_drawingml_effect_definitions(
             &mut output,
@@ -132,7 +157,7 @@ pub fn write_page<W: Write>(page: &Page, mut output: W, options: SvgOptions) -> 
                 pattern,
                 &mut gradient_use_index,
                 options.precision,
-                &clip_parents,
+                &context,
             )?;
         }
         for mask in &page.masks {
@@ -180,7 +205,8 @@ pub fn write_page<W: Write>(page: &Page, mut output: W, options: SvgOptions) -> 
                     3 + usize::from(!mask.transfer_values.is_empty()),
                     &mut gradient_use_index,
                     options.precision,
-                    &clip_parents,
+                    1.0,
+                    &context,
                 )?;
             }
             if !mask.transfer_values.is_empty() {
@@ -198,7 +224,8 @@ pub fn write_page<W: Write>(page: &Page, mut output: W, options: SvgOptions) -> 
             1,
             &mut gradient_index,
             options.precision,
-            &clip_parents,
+            1.0,
+            &context,
         )?;
     }
     writeln!(output, "</svg>")?;
@@ -249,48 +276,124 @@ fn write_tiling_pattern<W: Write>(
     pattern: &TilingPatternDefinition,
     gradient_index: &mut usize,
     precision: usize,
-    clip_parents: &HashMap<String, Option<String>>,
+    context: &PageContext<'_>,
 ) -> Result<()> {
-    writeln!(
+    write!(
         output,
-        "    <pattern id=\"{}\" patternUnits=\"userSpaceOnUse\" patternContentUnits=\"userSpaceOnUse\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" patternTransform=\"{}\">",
+        "    <pattern id=\"{}\" patternUnits=\"userSpaceOnUse\" patternContentUnits=\"userSpaceOnUse\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"",
         escape_attr(&pattern.id),
         number(pattern.x, precision),
         number(pattern.y, precision),
         number(pattern.width.abs().max(1e-9), precision),
         number(pattern.height.abs().max(1e-9), precision),
-        matrix(pattern.transform, precision),
     )?;
+    if let Some(value) = compact::transform(pattern.transform, precision) {
+        write!(output, " patternTransform=\"{value}\"")?;
+    }
+    writeln!(output, ">")?;
+    let scale = compact::matrix_scale(pattern.transform);
     for node in &pattern.nodes {
-        write_node(output, node, 3, gradient_index, precision, clip_parents)?;
+        write_node(output, node, 3, gradient_index, precision, scale, context)?;
     }
     writeln!(output, "    </pattern>")?;
     Ok(())
 }
 
 fn write_clip<W: Write>(output: &mut W, clip: &ClipPath, precision: usize) -> Result<()> {
-    write!(
-        output,
-        "    <clipPath id=\"{}\" clipPathUnits=\"userSpaceOnUse\">",
-        escape_attr(&clip.id),
-    )?;
-    write!(
-        output,
-        "<path d=\"{}\" transform=\"{}\" clip-rule=\"{}\"/>",
-        escape_attr(&clip.d),
-        matrix(clip.transform, precision),
-        escape_attr(&clip.fill_rule)
-    )?;
+    write!(output, "    <clipPath id=\"{}\">", escape_attr(&clip.id),)?;
+    write_clip_member(output, &clip.d, clip.transform, &clip.fill_rule, precision)?;
     for member in &clip.additional_paths {
-        write!(
+        write_clip_member(
             output,
-            "<path d=\"{}\" transform=\"{}\" clip-rule=\"{}\"/>",
-            escape_attr(&member.d),
-            matrix(member.transform, precision),
-            escape_attr(&member.fill_rule)
+            &member.d,
+            member.transform,
+            &member.fill_rule,
+            precision,
         )?;
     }
     writeln!(output, "</clipPath>")?;
+    Ok(())
+}
+
+fn write_clip_member<W: Write>(
+    output: &mut W,
+    d: &str,
+    transform: Matrix,
+    fill_rule: &str,
+    precision: usize,
+) -> Result<()> {
+    write!(output, "<path")?;
+    write_path_data(
+        output,
+        d,
+        compact::local_precision(precision, compact::matrix_scale(transform)),
+    )?;
+    write_transform(output, transform, precision)?;
+    if fill_rule != "nonzero" {
+        write!(output, " clip-rule=\"{}\"", escape_attr(fill_rule))?;
+    }
+    write!(output, "/>")?;
+    Ok(())
+}
+
+/// ` d="..."` in its shortest equivalent form, or as given when it cannot be
+/// parsed in full.
+fn write_path_data<W: Write>(output: &mut W, d: &str, precision: usize) -> Result<()> {
+    match compact::path_data(d, precision) {
+        Some(compacted) => write!(output, " d=\"{compacted}\"")?,
+        None => write!(output, " d=\"{}\"", escape_attr(d))?,
+    }
+    Ok(())
+}
+
+/// Path data with the path's own transform applied to it, for a transform
+/// that only mirrors and moves (`matrix(1 0 0 -1 0 792)`, the y flip of every
+/// PDF path): the points keep their size, so the data stays as long while the
+/// attribute goes, and widths and dashes of a stroke stay what they were.
+/// Only flat fills and strokes qualify, since a gradient or pattern is laid
+/// out in the transformed space.
+///
+/// Measured and left alone: a pure translation is already short to write and
+/// gzip gained nothing from moving it into the points, which on a page of
+/// 1,500 shadowed draw.io shapes still flipped 5 anti-aliased pixels in 67
+/// million by up to 8 levels; and a scale turns the quarter-pixel integers of
+/// a traced image into decimals, half again as long.
+fn bake_path_transform(
+    d: &str,
+    transform: Matrix,
+    fill: &Paint,
+    stroke: &Stroke,
+    precision: usize,
+    scale: f64,
+) -> Option<String> {
+    let flat = |paint: &Paint| matches!(paint, Paint::None | Paint::Solid { .. });
+    let mirror = transform[0].abs() == 1.0
+        && transform[3].abs() == 1.0
+        && (transform[0] < 0.0 || transform[3] < 0.0);
+    if !mirror || !flat(fill) || !flat(&stroke.paint) {
+        return None;
+    }
+    compact::baked_path_data(d, transform, compact::local_precision(precision, scale))
+}
+
+/// ` transform="..."`, left out for the identity.
+fn write_transform<W: Write>(output: &mut W, transform: Matrix, precision: usize) -> Result<()> {
+    if let Some(value) = compact::transform(transform, precision) {
+        write!(output, " transform=\"{value}\"")?;
+    }
+    Ok(())
+}
+
+/// ` name="value"` unless `value` is the attribute's initial value.
+fn write_unless_default<W: Write>(
+    output: &mut W,
+    name: &str,
+    value: &str,
+    default: &str,
+) -> Result<()> {
+    if value != default {
+        write!(output, " {name}=\"{value}\"")?;
+    }
     Ok(())
 }
 
@@ -619,42 +722,64 @@ fn write_paint_gradient<W: Write>(
         }
         Paint::RadialGradient(gradient) => {
             *gradient_index += 1;
-            writeln!(
-                output,
-                "    <radialGradient id=\"gradient-{}\" gradientUnits=\"userSpaceOnUse\" fx=\"{}\" fy=\"{}\" fr=\"{}\" cx=\"{}\" cy=\"{}\" r=\"{}\" gradientTransform=\"{}\">",
-                gradient_index,
-                number(gradient.fx, precision),
-                number(gradient.fy, precision),
-                number(gradient.fr, precision),
+            let (cx, cy) = (
                 number(gradient.cx, precision),
                 number(gradient.cy, precision),
-                number(gradient.radius, precision),
-                matrix(gradient.transform, precision)
+            );
+            let (fx, fy) = (
+                number(gradient.fx, precision),
+                number(gradient.fy, precision),
+            );
+            write!(
+                output,
+                "    <radialGradient id=\"gradient-{}\" gradientUnits=\"userSpaceOnUse\"",
+                gradient_index,
             )?;
+            // The focus defaults to the centre and its radius to zero.
+            write_unless_default(output, "fx", &fx, &cx)?;
+            write_unless_default(output, "fy", &fy, &cy)?;
+            write_unless_default(output, "fr", &number(gradient.fr, precision), "0")?;
+            write!(
+                output,
+                " cx=\"{cx}\" cy=\"{cy}\" r=\"{}\"",
+                number(gradient.radius, precision)
+            )?;
+            if let Some(value) = compact::transform(gradient.transform, precision) {
+                write!(output, " gradientTransform=\"{value}\"")?;
+            }
+            writeln!(output, ">")?;
             (&gradient.stops, "radialGradient")
         }
         _ => return Ok(()),
     };
     for stop in stops {
-        writeln!(
+        write!(
             output,
-            "      <stop offset=\"{}\" stop-color=\"{}\" stop-opacity=\"{}\"/>",
+            "      <stop offset=\"{}\" stop-color=\"{}\"",
             number(stop.offset.clamp(0.0, 1.0), precision),
             escape_attr(&stop.color),
-            number(stop.opacity.clamp(0.0, 1.0), precision)
         )?;
+        write_unless_default(
+            output,
+            "stop-opacity",
+            &number(stop.opacity.clamp(0.0, 1.0), precision),
+            "1",
+        )?;
+        writeln!(output, "/>")?;
     }
     writeln!(output, "    </{closing_tag}>")?;
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn write_node<W: Write>(
     output: &mut W,
     node: &Node,
     depth: usize,
     gradient_index: &mut usize,
     precision: usize,
-    clip_parents: &HashMap<String, Option<String>>,
+    scale: f64,
+    context: &PageContext<'_>,
 ) -> Result<()> {
     let meta = match node {
         Node::Path { meta, .. }
@@ -671,36 +796,50 @@ fn write_node<W: Write>(
         | Node::Image { clip_id, .. }
         | Node::Group { clip_id, .. } => clip_id.as_deref(),
     };
-    let parent_clips = parent_clip_chain(node_clip_id, clip_parents);
+    let mut parent_clips = parent_clip_chain(node_clip_id, context.clip_parents);
+    // The innermost clip goes on the element itself when that means the same:
+    // with no transform of its own the element's user space is the wrapper's,
+    // and with no mask or blend wrapper nothing sits between them. One cell of
+    // a worksheet then needs no group of its own.
+    let own_transform = match node {
+        Node::Path { transform, .. }
+        | Node::Text { transform, .. }
+        | Node::Image { transform, .. }
+        | Node::Group { transform, .. } => *transform,
+    };
+    let own_clip = (!has_effect_wrapper && compact::writes_as_identity(own_transform, precision))
+        .then(|| parent_clips.pop())
+        .flatten();
+    let own_clip = own_clip.as_deref();
     for (index, parent_clip) in parent_clips.iter().enumerate() {
-        let indent = "  ".repeat(depth + index);
+        write_indent(output, depth + index)?;
         writeln!(
             output,
-            "{indent}<g clip-path=\"url(#{})\">",
+            "<g clip-path=\"url(#{})\">",
             escape_attr(parent_clip)
         )?;
     }
     let effect_depth = depth + parent_clips.len();
-    let wrapper_indent = "  ".repeat(effect_depth);
     if has_effect_wrapper {
-        write!(output, "{wrapper_indent}<g")?;
+        write_indent(output, effect_depth)?;
+        write!(output, "<g")?;
         if !meta.mask_id.is_empty() {
             write!(output, " mask=\"url(#{})\"", escape_attr(&meta.mask_id))?;
         }
-        let mut styles = Vec::new();
-        if !meta.blend_mode.is_empty() && meta.blend_mode != "normal" {
-            styles.push(format!("mix-blend-mode:{}", escape_attr(&meta.blend_mode)));
-        }
-        if meta.isolation {
-            styles.push("isolation:isolate".into());
-        }
-        if !styles.is_empty() {
-            write!(output, " style=\"{}\"", styles.join(";"))?;
+        let blend = !meta.blend_mode.is_empty() && meta.blend_mode != "normal";
+        if blend || meta.isolation {
+            write!(output, " style=\"")?;
+            if blend {
+                write!(output, "mix-blend-mode:{}", escape_attr(&meta.blend_mode))?;
+            }
+            if meta.isolation {
+                write!(output, "{}isolation:isolate", if blend { ";" } else { "" })?;
+            }
+            write!(output, "\"")?;
         }
         writeln!(output, ">")?;
     }
     let content_depth = effect_depth + usize::from(has_effect_wrapper);
-    let indent = "  ".repeat(content_depth);
     match node {
         Node::Path {
             id,
@@ -712,17 +851,24 @@ fn write_node<W: Write>(
             clip_id: _,
             meta,
         } => {
-            write!(
-                output,
-                "{indent}<path id=\"{}\" d=\"{}\" fill-rule=\"{}\" transform=\"{}\"",
-                escape_attr(id),
-                escape_attr(d),
-                escape_attr(fill_rule),
-                matrix(*transform, precision)
-            )?;
+            write_indent(output, content_depth)?;
+            write!(output, "<path id=\"{}\"", escape_attr(id))?;
+            let baked = bake_path_transform(d, *transform, fill, stroke, precision, scale);
+            if let Some(data) = &baked {
+                write!(output, " d=\"{data}\"")?;
+            } else {
+                let local_scale = scale * compact::matrix_scale(*transform);
+                write_path_data(output, d, compact::local_precision(precision, local_scale))?;
+            }
+            if fill_rule != "nonzero" {
+                write!(output, " fill-rule=\"{}\"", escape_attr(fill_rule))?;
+            }
+            if baked.is_none() {
+                write_transform(output, *transform, precision)?;
+            }
             write_paint_attributes(output, fill, gradient_index, precision, "fill")?;
             write_stroke_attributes(output, stroke, gradient_index, precision)?;
-            write_common_attributes(output, None, meta, id)?;
+            write_common_attributes(output, own_clip, meta, id)?;
             writeln!(output, "/>")?;
         }
         Node::Text {
@@ -737,32 +883,61 @@ fn write_node<W: Write>(
             clip_id: _,
             meta,
         } => {
-            write!(
+            let x_value = number(*x, precision);
+            let y_value = number(*y, precision);
+            write_indent(output, content_depth)?;
+            write!(output, "<text id=\"{}\"", escape_attr(id))?;
+            write_unless_default(output, "x", &x_value, "0")?;
+            write_unless_default(output, "y", &y_value, "0")?;
+            match anchor {
+                TextAnchor::Start => {}
+                TextAnchor::Middle => write!(output, " text-anchor=\"middle\"")?,
+                TextAnchor::End => write!(output, " text-anchor=\"end\"")?,
+            }
+            write_transform(output, *transform, precision)?;
+            write_unless_default(
                 output,
-                "{indent}<text id=\"{}\" x=\"{}\" y=\"{}\" text-anchor=\"{}\" transform=\"{}\" opacity=\"{}\"",
-                escape_attr(id),
-                number(*x, precision),
-                number(*y, precision),
-                match anchor {
-                    TextAnchor::Start => "start",
-                    TextAnchor::Middle => "middle",
-                    TextAnchor::End => "end",
-                },
-                matrix(*transform, precision),
-                number(opacity.clamp(0.0, 1.0), precision)
+                "opacity",
+                &number(opacity.clamp(0.0, 1.0), precision),
+                "1",
             )?;
             write_stroke_attributes(output, stroke, gradient_index, precision)?;
-            write_common_attributes(output, None, meta, id)?;
-            writeln!(output, ">")?;
+            write_common_attributes(output, own_clip, meta, id)?;
+            // The runs follow each other with nothing between them. Text
+            // between `<text>`, its `<tspan>`s and `</text>` is content: with
+            // the default `xml:space` a newline and indent collapse to one
+            // visible space, which doubled the space at every boundary between
+            // runs and moved middle- and end-anchored text by half a space.
+            write!(output, ">")?;
+            let glyph_precision =
+                compact::local_precision(precision, scale * compact::matrix_scale(*transform));
             for run in runs {
-                write!(
+                let positioned = !run.glyph_x_offsets.is_empty()
+                    && run.text.chars().count() == run.glyph_x_offsets.len()
+                    && run.glyph_x_offsets.iter().all(|value| value.is_finite());
+                let one_list = positioned && positions_fit_one_list(&run.text);
+                write!(output, "<tspan")?;
+                if needs_preserved_space(&run.text, positioned && !one_list) {
+                    write!(output, " xml:space=\"preserve\"")?;
+                }
+                if context.text.font_family != Some(run.font_family.as_str()) {
+                    write!(output, " font-family=\"{}\"", escape_attr(&run.font_family))?;
+                }
+                let font_size = number(run.font_size, precision);
+                if context.text.font_size.as_deref() != Some(font_size.as_str()) {
+                    write!(output, " font-size=\"{font_size}\"")?;
+                }
+                if run.bold {
+                    write!(output, " font-weight=\"700\"")?;
+                }
+                if run.italic {
+                    write!(output, " font-style=\"italic\"")?;
+                }
+                write_unless_default(
                     output,
-                    "{indent}  <tspan xml:space=\"preserve\" font-family=\"{}\" font-size=\"{}\" font-weight=\"{}\" font-style=\"{}\" baseline-shift=\"{}\"",
-                    escape_attr(&run.font_family),
-                    number(run.font_size, precision),
-                    if run.bold { "700" } else { "400" },
-                    if run.italic { "italic" } else { "normal" },
-                    number(run.baseline_shift, precision)
+                    "baseline-shift",
+                    &number(run.baseline_shift, precision),
+                    "0",
                 )?;
                 if let Some(target_advance) = run
                     .target_advance
@@ -776,28 +951,42 @@ fn write_node<W: Write>(
                     )?;
                 }
                 write_paint_attributes(output, &run.fill, gradient_index, precision, "fill")?;
-                let characters = run.text.chars().collect::<Vec<_>>();
-                if !characters.is_empty()
-                    && characters.len() == run.glyph_x_offsets.len()
-                    && run.glyph_x_offsets.iter().all(|value| value.is_finite())
-                {
+                if one_list {
+                    // One `x` per character on the run itself places every
+                    // glyph exactly where a `<tspan>` per character did, in a
+                    // fraction of the bytes, and keeps the run one piece of
+                    // selectable text. The per-character spans set `y="0"`,
+                    // which only matters when the text is not already there.
+                    let mut list = String::with_capacity(run.glyph_x_offsets.len() * 7);
+                    for (index, x) in run.glyph_x_offsets.iter().enumerate() {
+                        if index > 0 {
+                            list.push(' ');
+                        }
+                        compact::push_number(&mut list, *x, glyph_precision, true);
+                    }
+                    write!(output, " x=\"{list}\"")?;
+                    if y_value != "0" {
+                        write!(output, " y=\"0\"")?;
+                    }
+                    write!(output, ">{}</tspan>", escape_text(&run.text))?;
+                } else if positioned {
                     write!(output, ">")?;
-                    for (character, x) in characters.iter().zip(&run.glyph_x_offsets) {
+                    for (character, x) in run.text.chars().zip(&run.glyph_x_offsets) {
                         let mut buf = [0u8; 4];
                         let char_str = character.encode_utf8(&mut buf);
                         write!(
                             output,
                             "<tspan x=\"{}\" y=\"0\">{}</tspan>",
-                            number(*x, precision),
+                            number(*x, glyph_precision),
                             escape_text(char_str)
                         )?;
                     }
-                    writeln!(output, "</tspan>")?;
+                    write!(output, "</tspan>")?;
                 } else {
-                    writeln!(output, ">{}</tspan>", escape_text(&run.text))?;
+                    write!(output, ">{}</tspan>", escape_text(&run.text))?;
                 }
             }
-            writeln!(output, "{indent}</text>")?;
+            writeln!(output, "</text>")?;
         }
         Node::Image {
             id,
@@ -814,19 +1003,47 @@ fn write_node<W: Write>(
             // Only SVG 2's `href`. Repeating the data URI in `xlink:href` for
             // pre-2019 renderers doubled the largest part of every page: on
             // image-heavy decks the duplicate was 40-48% of the output.
-            write!(
+            write_indent(output, content_depth)?;
+            // A picture that appears more than once on the page is written
+            // once in `<defs>`; each copy is a `<use>` that keeps its own id,
+            // position, transform, opacity and data attributes. `x`/`y` on
+            // `<use>` translate after `transform`, as they do on `<image>`.
+            let shared = context.images.id_for(href, *width, *height);
+            if let Some(shared) = shared {
+                write!(
+                    output,
+                    "<use id=\"{}\" href=\"#docsvg-image-{shared}\"",
+                    escape_attr(id)
+                )?;
+            } else {
+                write!(
+                    output,
+                    "<image id=\"{}\" href=\"{}\"",
+                    escape_attr(id),
+                    escape_attr(href),
+                )?;
+            }
+            write_unless_default(output, "x", &number(*x, precision), "0")?;
+            write_unless_default(output, "y", &number(*y, precision), "0")?;
+            if shared.is_none() {
+                write!(
+                    output,
+                    " width=\"{}\" height=\"{}\"",
+                    number(*width, precision),
+                    number(*height, precision),
+                )?;
+            }
+            write_transform(output, *transform, precision)?;
+            write_unless_default(
                 output,
-                "{indent}<image id=\"{}\" href=\"{}\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" transform=\"{}\" opacity=\"{}\" preserveAspectRatio=\"none\"",
-                escape_attr(id),
-                escape_attr(href),
-                number(*x, precision),
-                number(*y, precision),
-                number(*width, precision),
-                number(*height, precision),
-                matrix(*transform, precision),
-                number(opacity.clamp(0.0, 1.0), precision)
+                "opacity",
+                &number(opacity.clamp(0.0, 1.0), precision),
+                "1",
             )?;
-            write_common_attributes(output, None, meta, id)?;
+            if shared.is_none() {
+                write!(output, " preserveAspectRatio=\"none\"")?;
+            }
+            write_common_attributes(output, own_clip, meta, id)?;
             writeln!(output, "/>")?;
         }
         Node::Group {
@@ -837,15 +1054,18 @@ fn write_node<W: Write>(
             clip_id: _,
             meta,
         } => {
-            write!(
+            write_indent(output, content_depth)?;
+            write!(output, "<g id=\"{}\"", escape_attr(id))?;
+            write_transform(output, *transform, precision)?;
+            write_unless_default(
                 output,
-                "{indent}<g id=\"{}\" transform=\"{}\" opacity=\"{}\"",
-                escape_attr(id),
-                matrix(*transform, precision),
-                number(opacity.clamp(0.0, 1.0), precision)
+                "opacity",
+                &number(opacity.clamp(0.0, 1.0), precision),
+                "1",
             )?;
-            write_common_attributes(output, None, meta, id)?;
+            write_common_attributes(output, own_clip, meta, id)?;
             writeln!(output, ">")?;
+            let child_scale = scale * compact::matrix_scale(*transform);
             for child in nodes {
                 write_node(
                     output,
@@ -853,18 +1073,258 @@ fn write_node<W: Write>(
                     content_depth + 1,
                     gradient_index,
                     precision,
-                    clip_parents,
+                    child_scale,
+                    context,
                 )?;
             }
-            writeln!(output, "{indent}</g>")?;
+            write_indent(output, content_depth)?;
+            writeln!(output, "</g>")?;
         }
     }
     if has_effect_wrapper {
-        writeln!(output, "{wrapper_indent}</g>")?;
+        write_indent(output, effect_depth)?;
+        writeln!(output, "</g>")?;
     }
     for index in (0..parent_clips.len()).rev() {
-        let indent = "  ".repeat(depth + index);
-        writeln!(output, "{indent}</g>")?;
+        write_indent(output, depth + index)?;
+        writeln!(output, "</g>")?;
+    }
+    Ok(())
+}
+
+fn write_indent<W: Write>(output: &mut W, depth: usize) -> Result<()> {
+    const SPACES: &[u8; 64] = b"                                                                ";
+    let mut remaining = depth * 2;
+    while remaining > 0 {
+        let chunk = remaining.min(SPACES.len());
+        output.write_all(&SPACES[..chunk])?;
+        remaining -= chunk;
+    }
+    Ok(())
+}
+
+/// Whether a run's glyph positions can go in one `x` list on the run.
+///
+/// An `x` list gives a position to each character, and readers count those
+/// characters the same way for most text. They do not all agree on
+/// characters outside the Basic Multilingual Plane (UTF-16 surrogate pairs)
+/// or on marks that combine with the character before them, so a run that
+/// contains any of those keeps a `<tspan>` per character.
+fn positions_fit_one_list(text: &str) -> bool {
+    text.chars().all(|character| {
+        let code = character as u32;
+        !(code > 0xFFFF
+            || (0x0300..=0x036F).contains(&code)
+            || (0x0483..=0x0489).contains(&code)
+            || (0x0590..=0x08FF).contains(&code)
+            || (0x0900..=0x0DFF).contains(&code)
+            || (0x0E00..=0x0FFF).contains(&code)
+            || (0x1000..=0x109F).contains(&code)
+            || (0x1100..=0x11FF).contains(&code)
+            || (0x1700..=0x18AF).contains(&code)
+            || (0x1A00..=0x1CFF).contains(&code)
+            || (0x1DC0..=0x1DFF).contains(&code)
+            || (0x200B..=0x200F).contains(&code)
+            || (0x202A..=0x202E).contains(&code)
+            || (0x2060..=0x206F).contains(&code)
+            || (0x20D0..=0x20FF).contains(&code)
+            || (0x302A..=0x302F).contains(&code)
+            || (0x3099..=0x309A).contains(&code)
+            || (0xA000..=0xABFF).contains(&code)
+            || (0xD7B0..=0xD7FF).contains(&code)
+            || (0xFB1D..=0xFDFF).contains(&code)
+            || (0xFE00..=0xFE0F).contains(&code)
+            || (0xFE20..=0xFE2F).contains(&code)
+            || (0xFE70..=0xFEFF).contains(&code))
+    })
+}
+
+/// What every node on a page may need to look up while it is written.
+struct PageContext<'a> {
+    clip_parents: &'a HashMap<String, Option<String>>,
+    images: &'a SharedImages<'a>,
+    text: &'a TextDefaults<'a>,
+}
+
+/// The font family and size most runs on a page use, written once on the
+/// root `<svg>` and inherited by every run that uses them. A worksheet
+/// repeated a 73-byte font list on each of its cells.
+#[derive(Default)]
+struct TextDefaults<'a> {
+    font_family: Option<&'a str>,
+    font_size: Option<String>,
+}
+
+impl TextDefaults<'_> {
+    fn root_attributes(&self) -> String {
+        let mut attributes = String::new();
+        if let Some(family) = self.font_family {
+            attributes.push_str(&format!(" font-family=\"{}\"", escape_attr(family)));
+        }
+        if let Some(size) = &self.font_size {
+            attributes.push_str(&format!(" font-size=\"{size}\""));
+        }
+        attributes
+    }
+}
+
+fn text_defaults(page: &Page, precision: usize) -> TextDefaults<'_> {
+    fn visit<'a>(
+        nodes: &'a [Node],
+        precision: usize,
+        families: &mut Vec<(&'a str, usize)>,
+        sizes: &mut Vec<(String, usize)>,
+        runs: &mut usize,
+    ) {
+        for node in nodes {
+            match node {
+                Node::Text { runs: text, .. } => {
+                    for run in text {
+                        *runs += 1;
+                        tally(families, run.font_family.as_str());
+                        tally(sizes, number(run.font_size, precision));
+                    }
+                }
+                Node::Group { nodes, .. } => visit(nodes, precision, families, sizes, runs),
+                _ => {}
+            }
+        }
+    }
+    fn tally<T: PartialEq>(counts: &mut Vec<(T, usize)>, value: T) {
+        match counts.iter_mut().find(|(seen, _)| *seen == value) {
+            Some((_, count)) => *count += 1,
+            None => counts.push((value, 1)),
+        }
+    }
+    /// The most common value, the first seen among equals, if writing it once
+    /// is shorter than writing it on every run that uses it.
+    fn most_common<T>(counts: Vec<(T, usize)>) -> Option<T> {
+        let mut best: Option<(T, usize)> = None;
+        for (value, count) in counts {
+            if best.as_ref().is_none_or(|(_, most)| count > *most) {
+                best = Some((value, count));
+            }
+        }
+        best.filter(|(_, count)| *count >= 2)
+            .map(|(value, _)| value)
+    }
+    let mut families = Vec::new();
+    let mut sizes = Vec::new();
+    let mut runs = 0;
+    visit(&page.nodes, precision, &mut families, &mut sizes, &mut runs);
+    for mask in &page.masks {
+        visit(&mask.nodes, precision, &mut families, &mut sizes, &mut runs);
+    }
+    for pattern in &page.patterns {
+        visit(
+            &pattern.nodes,
+            precision,
+            &mut families,
+            &mut sizes,
+            &mut runs,
+        );
+    }
+    // A run with no family would inherit the page's instead of the viewer's
+    // own default, so then every run keeps its own.
+    let family_everywhere = families.iter().all(|(family, _)| !family.is_empty());
+    TextDefaults {
+        font_family: most_common(families).filter(|_| family_everywhere),
+        font_size: most_common(sizes),
+    }
+}
+
+/// Pictures that appear at least twice on a page with the same source and
+/// size, each written once in `<defs>`.
+#[derive(Default)]
+struct SharedImages<'a> {
+    ids: HashMap<ImageKey<'a>, usize>,
+    /// In order of first appearance, so the output is deterministic.
+    order: Vec<ImageKey<'a>>,
+}
+
+/// `(href, width, height)`, the sizes by their bits: two copies share a
+/// definition only when they are drawn at exactly the same size.
+type ImageKey<'a> = (&'a str, u64, u64);
+
+impl SharedImages<'_> {
+    fn is_empty(&self) -> bool {
+        self.order.is_empty()
+    }
+
+    fn id_for(&self, href: &str, width: f64, height: f64) -> Option<usize> {
+        if self.order.is_empty() {
+            return None;
+        }
+        self.ids
+            .get(&(href, width.to_bits(), height.to_bits()))
+            .copied()
+    }
+}
+
+/// A picture shorter than this costs more as a definition plus a reference
+/// than it saves by being written once.
+const SHARED_IMAGE_MIN_HREF: usize = 64;
+
+/// draw.io pages that repeat one icon hundreds of times, and documents that
+/// stamp one logo or bullet picture across a page, otherwise carry the same
+/// data URI once per copy.
+fn shared_images(page: &Page) -> SharedImages<'_> {
+    fn visit<'a>(
+        nodes: &'a [Node],
+        counts: &mut HashMap<ImageKey<'a>, usize>,
+        order: &mut Vec<ImageKey<'a>>,
+    ) {
+        for node in nodes {
+            match node {
+                Node::Image {
+                    href,
+                    width,
+                    height,
+                    ..
+                } if href.len() >= SHARED_IMAGE_MIN_HREF => {
+                    let key = (href.as_str(), width.to_bits(), height.to_bits());
+                    let count = counts.entry(key).or_default();
+                    *count += 1;
+                    if *count == 2 {
+                        order.push(key);
+                    }
+                }
+                Node::Group { nodes, .. } => visit(nodes, counts, order),
+                _ => {}
+            }
+        }
+    }
+    let mut counts = HashMap::new();
+    let mut order = Vec::new();
+    visit(&page.nodes, &mut counts, &mut order);
+    for mask in &page.masks {
+        visit(&mask.nodes, &mut counts, &mut order);
+    }
+    for pattern in &page.patterns {
+        visit(&pattern.nodes, &mut counts, &mut order);
+    }
+    let ids = order
+        .iter()
+        .enumerate()
+        .map(|(index, key)| (*key, index + 1))
+        .collect();
+    SharedImages { ids, order }
+}
+
+fn write_shared_images<W: Write>(
+    output: &mut W,
+    images: &SharedImages<'_>,
+    precision: usize,
+) -> Result<()> {
+    for (index, (href, width, height)) in images.order.iter().enumerate() {
+        writeln!(
+            output,
+            "    <image id=\"docsvg-image-{}\" href=\"{}\" width=\"{}\" height=\"{}\" preserveAspectRatio=\"none\"/>",
+            index + 1,
+            escape_attr(href),
+            number(f64::from_bits(*width), precision),
+            number(f64::from_bits(*height), precision),
+        )?;
     }
     Ok(())
 }
@@ -946,39 +1406,67 @@ fn write_stroke_attributes<W: Write>(
     gradient_index: &mut usize,
     precision: usize,
 ) -> Result<()> {
+    // `stroke` is `none` unless something sets it, so an unstroked shape
+    // needs no attribute at all.
+    if matches!(stroke.paint, Paint::None) {
+        return Ok(());
+    }
     write_paint_attributes(output, &stroke.paint, gradient_index, precision, "stroke")?;
-    if !matches!(stroke.paint, Paint::None) {
-        write!(
-            output,
-            " stroke-width=\"{}\" stroke-linecap=\"{}\" stroke-linejoin=\"{}\" stroke-miterlimit=\"{}\"",
-            number(stroke.width, precision),
-            match stroke.line_cap {
-                LineCap::Butt => "butt",
-                LineCap::Round => "round",
-                LineCap::Square => "square",
-            },
-            match stroke.line_join {
-                LineJoin::Miter => "miter",
-                LineJoin::Round => "round",
-                LineJoin::Bevel => "bevel",
-            },
-            number(stroke.miter_limit, precision)
-        )?;
-        if !stroke.dash_array.is_empty() {
-            let values = stroke
-                .dash_array
-                .iter()
-                .map(|value| number(*value, precision))
-                .collect::<Vec<_>>()
-                .join(" ");
-            write!(
-                output,
-                " stroke-dasharray=\"{values}\" stroke-dashoffset=\"{}\"",
-                number(stroke.dash_offset, precision)
-            )?;
+    write_unless_default(
+        output,
+        "stroke-width",
+        &number(stroke.width, precision),
+        "1",
+    )?;
+    match stroke.line_cap {
+        LineCap::Butt => {}
+        LineCap::Round => write!(output, " stroke-linecap=\"round\"")?,
+        LineCap::Square => write!(output, " stroke-linecap=\"square\"")?,
+    }
+    match stroke.line_join {
+        LineJoin::Miter => {}
+        LineJoin::Round => write!(output, " stroke-linejoin=\"round\"")?,
+        LineJoin::Bevel => write!(output, " stroke-linejoin=\"bevel\"")?,
+    }
+    write_unless_default(
+        output,
+        "stroke-miterlimit",
+        &number(stroke.miter_limit, precision),
+        "4",
+    )?;
+    if !stroke.dash_array.is_empty() {
+        let mut values = String::with_capacity(stroke.dash_array.len() * 4);
+        for (index, value) in stroke.dash_array.iter().enumerate() {
+            if index > 0 {
+                values.push(' ');
+            }
+            compact::push_number(&mut values, *value, precision, false);
         }
+        write!(output, " stroke-dasharray=\"{values}\"")?;
+        write_unless_default(
+            output,
+            "stroke-dashoffset",
+            &number(stroke.dash_offset, precision),
+            "0",
+        )?;
     }
     Ok(())
+}
+
+/// Whether a run's text reads differently without `xml:space="preserve"`.
+/// By default a tab or line break becomes a space, spaces next to each other
+/// collapse to one and the text's leading and trailing spaces go. A run with
+/// none of those, and with single spaces only between other characters,
+/// reads the same either way. A run written one `<tspan>` per character keeps
+/// it whenever it has any space, which would otherwise be a span of its own.
+fn needs_preserved_space(text: &str, per_character: bool) -> bool {
+    if per_character {
+        return text.chars().any(char::is_whitespace);
+    }
+    text.starts_with(' ')
+        || text.ends_with(' ')
+        || text.contains("  ")
+        || text.contains(['\t', '\n', '\r'])
 }
 
 fn write_paint_attributes<W: Write>(
@@ -991,25 +1479,31 @@ fn write_paint_attributes<W: Write>(
     match paint {
         Paint::None => write!(output, " {attribute}=\"none\"")?,
         Paint::Solid { color, opacity } => {
-            write!(
-                output,
-                " {attribute}=\"{}\" {attribute}-opacity=\"{}\"",
-                escape_attr(color),
-                number(opacity.clamp(0.0, 1.0), precision)
-            )?;
+            write!(output, " {attribute}=\"{}\"", escape_attr(color))?;
+            write_opacity(output, attribute, *opacity, precision)?;
         }
         Paint::LinearGradient(_) | Paint::RadialGradient(_) => {
             *gradient_index += 1;
             write!(output, " {attribute}=\"url(#gradient-{gradient_index})\"")?;
         }
         Paint::PatternRef { id, opacity } => {
-            write!(
-                output,
-                " {attribute}=\"url(#{})\" {attribute}-opacity=\"{}\"",
-                escape_attr(id),
-                number(opacity.clamp(0.0, 1.0), precision)
-            )?;
+            write!(output, " {attribute}=\"url(#{})\"", escape_attr(id))?;
+            write_opacity(output, attribute, *opacity, precision)?;
         }
+    }
+    Ok(())
+}
+
+/// ` fill-opacity` or ` stroke-opacity`, unless it is fully opaque.
+fn write_opacity<W: Write>(
+    output: &mut W,
+    attribute: &str,
+    opacity: f64,
+    precision: usize,
+) -> Result<()> {
+    let value = number(opacity.clamp(0.0, 1.0), precision);
+    if value != "1" {
+        write!(output, " {attribute}-opacity=\"{value}\"")?;
     }
     Ok(())
 }
@@ -1045,52 +1539,73 @@ fn has_drawingml_effects(nodes: &[Node]) -> bool {
     })
 }
 
-fn matrix(matrix: Matrix, precision: usize) -> String {
-    format!(
-        "matrix({})",
-        matrix
-            .iter()
-            .map(|value| number(*value, precision + 3))
-            .collect::<Vec<_>>()
-            .join(" ")
-    )
-}
-
 fn number(value: f64, precision: usize) -> String {
-    // SvgOptions is public; bound direct callers as well as the CLI.
-    let precision = precision.min(12);
-    if !value.is_finite() || value.abs() < 0.5 * 10f64.powi(-(precision as i32)) {
-        return "0".into();
-    }
-    // Use a stack buffer to avoid heap allocation for the format step.
-    let mut buf = [0u8; 32];
-    let len = {
-        use std::io::Write as _;
-        let mut cursor = std::io::Cursor::new(&mut buf[..]);
-        write!(cursor, "{value:.precision$}").unwrap();
-        cursor.position() as usize
-    };
-    let formatted = std::str::from_utf8(&buf[..len]).unwrap();
-    // With integer precision, trailing zeroes are significant (100 != 1).
-    if precision == 0 {
-        return formatted.to_owned();
-    }
-    let trimmed = formatted.trim_end_matches('0').trim_end_matches('.');
-    if trimmed.is_empty() || trimmed == "-0" {
-        "0".into()
-    } else {
-        trimmed.to_owned()
+    let mut out = String::with_capacity(12);
+    compact::push_number(&mut out, value, precision, false);
+    out
+}
+
+fn escape_text(value: &str) -> Escaped<'_> {
+    Escaped {
+        value,
+        attribute: false,
     }
 }
 
-fn escape_text(value: &str) -> Cow<'_, str> {
-    escape_xml(value, false)
+fn escape_attr(value: &str) -> Escaped<'_> {
+    Escaped {
+        value,
+        attribute: true,
+    }
 }
 
-fn escape_attr(value: &str) -> Cow<'_, str> {
-    escape_xml(value, true)
+/// A value written with XML escaping straight into the output, so that a
+/// font family such as `Calibri, 'Yu Gothic'`, repeated on every run of a
+/// worksheet, is not copied into a fresh string each time it is escaped.
+/// Writes exactly what [`escape_xml`] returns.
+struct Escaped<'a> {
+    value: &'a str,
+    attribute: bool,
 }
 
+impl std::fmt::Display for Escaped<'_> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let attribute = self.attribute;
+        let needs_escaping = self.value.bytes().any(|byte| {
+            matches!(byte, b'&' | b'<' | b'>' | 0..=8 | 11 | 12 | 14..=31)
+                || (attribute && matches!(byte, b'"' | b'\'' | b'\t' | b'\n' | b'\r'))
+        });
+        if !needs_escaping {
+            return formatter.write_str(self.value);
+        }
+        let mut start = 0;
+        // Every byte that needs escaping is ASCII, so it never falls inside
+        // a multi-byte character and the slices between them stay valid.
+        for (index, byte) in self.value.bytes().enumerate() {
+            let replacement = match byte {
+                b'&' => "&amp;",
+                b'<' => "&lt;",
+                b'>' => "&gt;",
+                b'"' if attribute => "&quot;",
+                b'\'' if attribute => "&apos;",
+                b'\t' if attribute => "&#9;",
+                b'\n' if attribute => "&#10;",
+                b'\r' if attribute => "&#13;",
+                b'\t' | b'\n' | b'\r' => continue,
+                0..=31 => "",
+                _ => continue,
+            };
+            formatter.write_str(&self.value[start..index])?;
+            formatter.write_str(replacement)?;
+            start = index + 1;
+        }
+        formatter.write_str(&self.value[start..])
+    }
+}
+
+/// The escaping rules as a value, kept as the reference the streaming
+/// [`Escaped`] is tested against.
+#[cfg(test)]
 fn escape_xml(value: &str, attribute: bool) -> Cow<'_, str> {
     // In particular, embedded image data and path strings usually need no
     // escaping. Borrow them instead of copying multi-megabyte values once
@@ -1330,16 +1845,36 @@ mod tests {
 
     #[test]
     fn escaping_preserves_xml_rules_and_borrows_plain_values() {
-        assert_eq!(escape_text("日本語<&>\"'\0\t"), "日本語&lt;&amp;&gt;\"'\t");
         assert_eq!(
-            escape_attr("中文<&>\"'\u{b}\n"),
+            escape_xml("日本語<&>\"'\0\t", false),
+            "日本語&lt;&amp;&gt;\"'\t"
+        );
+        assert_eq!(
+            escape_xml("中文<&>\"'\u{b}\n", true),
             "中文&lt;&amp;&gt;&quot;&apos;&#10;"
         );
         assert!(matches!(
-            escape_attr("data:image/png;base64,AAAA"),
+            escape_xml("data:image/png;base64,AAAA", true),
             Cow::Borrowed(_)
         ));
-        assert!(matches!(escape_text("plain 日本語"), Cow::Borrowed(_)));
+        assert!(matches!(
+            escape_xml("plain 日本語", false),
+            Cow::Borrowed(_)
+        ));
+        // The writer's streaming escape writes exactly what `escape_xml` does.
+        for value in [
+            "plain",
+            "日本語<&>\"'\0\t\n\r\u{b}\u{7f}",
+            "Calibri, 'Yu Gothic', sans-serif",
+            "&&<<>>",
+            "",
+            "a\u{1}b\u{1f}c",
+        ] {
+            for attribute in [false, true] {
+                let streamed = Escaped { value, attribute }.to_string();
+                assert_eq!(streamed, escape_xml(value, attribute), "{value:?}");
+            }
+        }
     }
 
     #[test]
@@ -1388,5 +1923,485 @@ mod tests {
         assert_eq!(first, second);
         let svg = String::from_utf8(first).unwrap();
         assert!(svg.contains("A &lt; B &amp; C"));
+    }
+
+    fn path(id: &str, transform: Matrix, clip: Option<&str>, fill: Paint) -> Node {
+        Node::Path {
+            id: id.into(),
+            d: "M 0 10 L 20 10 L 20 30 Z".into(),
+            fill_rule: "nonzero".into(),
+            fill,
+            stroke: Stroke::default(),
+            transform,
+            clip_id: clip.map(Into::into),
+            meta: SourceMeta::default(),
+        }
+    }
+
+    fn solid() -> Paint {
+        Paint::Solid {
+            color: "#112233".into(),
+            opacity: 1.0,
+        }
+    }
+
+    #[test]
+    fn clips_sit_on_the_element_unless_its_own_transform_or_effects_differ() {
+        let mut page = Page::new(1, 100.0, 50.0, "test");
+        page.clips.push(crate::ir::ClipPath {
+            id: "outer".into(),
+            d: "M 0 0 L 50 0 L 50 50 Z".into(),
+            transform: IDENTITY,
+            fill_rule: "nonzero".into(),
+            parent_id: None,
+            additional_paths: Vec::new(),
+        });
+        page.clips.push(crate::ir::ClipPath {
+            id: "inner".into(),
+            parent_id: Some("outer".into()),
+            ..page.clips[0].clone()
+        });
+        page.nodes
+            .push(path("plain", IDENTITY, Some("inner"), solid()));
+        page.nodes.push(path(
+            "moved",
+            [2.0, 0.0, 0.0, 2.0, 5.0, 0.0],
+            Some("outer"),
+            solid(),
+        ));
+        let mut output = Vec::new();
+        write_page(&page, &mut output, SvgOptions::default()).unwrap();
+        let svg = String::from_utf8(output).unwrap();
+        // The parent clip still wraps; the element's own clip is on it.
+        assert!(
+            svg.contains("<g clip-path=\"url(#outer)\">\n    <path id=\"plain\" d=\"M0 10h20v20Z\" fill=\"#112233\" clip-path=\"url(#inner)\"/>"),
+            "{svg}"
+        );
+        // A clip is drawn in the user space of the element it sits on, which
+        // a transform of the element's own would move.
+        assert!(
+            svg.contains("<g clip-path=\"url(#outer)\">\n    <path id=\"moved\""),
+            "{svg}"
+        );
+        assert!(!svg.contains("moved\" d=\"M0 10h20v20Z\" transform=\"matrix(2 0 0 2 5 0)\" fill=\"#112233\" clip-path"));
+    }
+
+    #[test]
+    fn a_mirror_moves_into_flat_path_data_and_nothing_else_does() {
+        let flip = [1.0, 0.0, 0.0, -1.0, 0.0, 50.0];
+        let pattern = Paint::PatternRef {
+            id: "hatch".into(),
+            opacity: 1.0,
+        };
+        let mut page = Page::new(1, 100.0, 50.0, "test");
+        page.nodes.push(path("flipped", flip, None, solid()));
+        page.nodes.push(path("shaded", flip, None, pattern));
+        page.nodes.push(path(
+            "scaled",
+            [2.0, 0.0, 0.0, 2.0, 0.0, 0.0],
+            None,
+            solid(),
+        ));
+        page.nodes
+            .push(path("moved", [1.0, 0.0, 0.0, 1.0, 3.0, 4.0], None, solid()));
+        let mut output = Vec::new();
+        write_page(&page, &mut output, SvgOptions::default()).unwrap();
+        let svg = String::from_utf8(output).unwrap();
+        assert!(
+            svg.contains("<path id=\"flipped\" d=\"M0 40h20V20Z\" fill=\"#112233\"/>"),
+            "{svg}"
+        );
+        assert!(
+            svg.contains("id=\"shaded\" d=\"M0 10h20v20Z\" transform=\"matrix(1 0 0 -1 0 50)\"")
+        );
+        assert!(svg.contains("id=\"scaled\" d=\"M0 10h20v20Z\" transform=\"scale(2)\""));
+        assert!(svg.contains("id=\"moved\" d=\"M0 10h20v20Z\" transform=\"translate(3 4)\""));
+    }
+
+    #[test]
+    fn huge_finite_coordinates_are_written_without_panicking() {
+        // A reader that lets a coordinate such as 3.4e38 through used to
+        // crash the whole conversion: numbers were formatted into a 32-byte
+        // stack buffer. Every value must now come out as a well-formed page.
+        for value in [1e30f64, -3.4e38, 1e300] {
+            for precision in 0..=12 {
+                let paint = Paint::Solid {
+                    color: "#112233".into(),
+                    opacity: 1.0,
+                };
+                let mut page = Page::new(1, value.abs(), value.abs(), "test");
+                page.nodes.push(Node::Group {
+                    id: "g".into(),
+                    nodes: vec![Node::Path {
+                        id: "p".into(),
+                        d: format!("M 0 0 L {value} {value} L 1 {value} Z"),
+                        fill_rule: "nonzero".into(),
+                        fill: paint.clone(),
+                        stroke: Stroke {
+                            paint: paint.clone(),
+                            width: value.abs(),
+                            dash_array: vec![value.abs(), 1.0],
+                            dash_offset: value,
+                            ..Stroke::default()
+                        },
+                        transform: [1.0, 0.0, 0.0, -1.0, value, value],
+                        clip_id: None,
+                        meta: SourceMeta::default(),
+                    }],
+                    transform: [value, 0.0, 0.0, value, value, -value],
+                    opacity: 1.0,
+                    clip_id: None,
+                    meta: SourceMeta::default(),
+                });
+                page.nodes.push(Node::Text {
+                    id: "t".into(),
+                    x: value,
+                    y: -value,
+                    runs: vec![TextRun {
+                        text: "ab".into(),
+                        font_size: value.abs(),
+                        baseline_shift: value,
+                        glyph_x_offsets: vec![value, -value],
+                        fill: paint.clone(),
+                        ..TextRun::default()
+                    }],
+                    anchor: TextAnchor::Start,
+                    transform: [value, 0.0, 0.0, value, 0.0, 0.0],
+                    opacity: 1.0,
+                    stroke: Stroke::default(),
+                    clip_id: None,
+                    meta: SourceMeta::default(),
+                });
+                page.nodes.push(Node::Image {
+                    id: "i".into(),
+                    href: "data:image/png;base64,AAAA".into(),
+                    x: value,
+                    y: value,
+                    width: value.abs(),
+                    height: value.abs(),
+                    transform: IDENTITY,
+                    opacity: 1.0,
+                    clip_id: None,
+                    meta: SourceMeta::default(),
+                });
+                let mut output = Vec::new();
+                write_page(
+                    &page,
+                    &mut output,
+                    SvgOptions {
+                        precision,
+                        ..SvgOptions::default()
+                    },
+                )
+                .unwrap_or_else(|error| panic!("{value} at {precision}: {error}"));
+                let svg = String::from_utf8(output).unwrap();
+                let mut reader = quick_xml::Reader::from_str(&svg);
+                loop {
+                    match reader.read_event() {
+                        Ok(quick_xml::events::Event::Eof) => break,
+                        Ok(_) => {}
+                        Err(error) => panic!("{value} at {precision}: {error}\n{svg}"),
+                    }
+                }
+                assert!(svg.contains("</svg>"));
+            }
+        }
+    }
+
+    #[test]
+    fn a_picture_repeated_on_a_page_is_defined_once_and_used() {
+        let icon = format!("data:image/png;base64,{}", "iVBORw0KGgo".repeat(10));
+        let other = format!("data:image/png;base64,{}", "R0lGODlh".repeat(10));
+        let image = |id: &str, href: &str, x: f64, width: f64| Node::Image {
+            id: id.into(),
+            href: href.into(),
+            x,
+            y: 5.0,
+            width,
+            height: 48.0,
+            transform: [1.0, 0.0, 0.0, 1.0, 0.0, 10.0],
+            opacity: 0.5,
+            clip_id: None,
+            meta: SourceMeta::default(),
+        };
+        let mut page = Page::new(1, 400.0, 100.0, "test");
+        page.nodes.push(image("a", &icon, 0.0, 48.0));
+        page.nodes.push(Node::Group {
+            id: "g".into(),
+            nodes: vec![image("b", &icon, 60.0, 48.0)],
+            transform: IDENTITY,
+            opacity: 1.0,
+            clip_id: None,
+            meta: SourceMeta::default(),
+        });
+        // Same picture at another size, and a picture that appears once,
+        // keep their own `<image>`.
+        page.nodes.push(image("c", &icon, 120.0, 24.0));
+        page.nodes.push(image("d", &other, 180.0, 48.0));
+        let mut output = Vec::new();
+        write_page(&page, &mut output, SvgOptions::default()).unwrap();
+        let svg = String::from_utf8(output).unwrap();
+
+        assert_eq!(svg.matches(icon.as_str()).count(), 2, "{svg}");
+        assert_eq!(svg.matches(other.as_str()).count(), 1, "{svg}");
+        assert!(svg.contains(&format!(
+            "<defs>\n    <image id=\"docsvg-image-1\" href=\"{icon}\" width=\"48\" height=\"48\" preserveAspectRatio=\"none\"/>"
+        )));
+        assert!(svg.contains(
+            "<use id=\"a\" href=\"#docsvg-image-1\" y=\"5\" transform=\"translate(0 10)\" opacity=\"0.5\""
+        ), "{svg}");
+        assert!(
+            svg.contains("<use id=\"b\" href=\"#docsvg-image-1\" x=\"60\" y=\"5\""),
+            "{svg}"
+        );
+        assert!(svg.contains(&format!("<image id=\"c\" href=\"{icon}\" x=\"120\"")));
+        assert!(svg.contains(&format!("<image id=\"d\" href=\"{other}\" x=\"180\"")));
+
+        // A page without repeats has no extra definitions at all.
+        let mut single = Page::new(1, 100.0, 100.0, "test");
+        single.nodes.push(image("a", &icon, 0.0, 48.0));
+        let mut output = Vec::new();
+        write_page(&single, &mut output, SvgOptions::default()).unwrap();
+        let svg = String::from_utf8(output).unwrap();
+        assert!(!svg.contains("<defs>") && !svg.contains("<use"), "{svg}");
+    }
+
+    #[test]
+    fn the_common_font_is_written_once_and_spaces_are_preserved_only_where_they_matter() {
+        let run = |text: &str, family: &str, size: f64| TextRun {
+            text: text.into(),
+            font_family: family.into(),
+            font_size: size,
+            ..TextRun::default()
+        };
+        let text = |id: &str, runs: Vec<TextRun>| Node::Text {
+            id: id.into(),
+            x: 0.0,
+            y: 10.0,
+            runs,
+            anchor: TextAnchor::Start,
+            transform: IDENTITY,
+            opacity: 1.0,
+            stroke: Stroke::default(),
+            clip_id: None,
+            meta: SourceMeta::default(),
+        };
+        let calibri = "Calibri, 'Yu Gothic', sans-serif";
+        let mut page = Page::new(1, 100.0, 50.0, "test");
+        page.nodes
+            .push(text("a", vec![run("Item 1", calibri, 11.0)]));
+        page.nodes
+            .push(text("b", vec![run("1065.57", calibri, 11.0)]));
+        page.nodes
+            .push(text("c", vec![run("  indented", calibri, 14.0)]));
+        page.nodes
+            .push(text("d", vec![run("Title", "Georgia", 11.0)]));
+        page.nodes.push(text(
+            "e",
+            vec![run("a  b", calibri, 11.0), run("tab\there", calibri, 11.0)],
+        ));
+        let mut output = Vec::new();
+        write_page(&page, &mut output, SvgOptions::default()).unwrap();
+        let svg = String::from_utf8(output).unwrap();
+
+        assert!(
+            svg.contains(
+                " font-family=\"Calibri, &apos;Yu Gothic&apos;, sans-serif\" font-size=\"11\">"
+            ),
+            "{svg}"
+        );
+        assert_eq!(svg.matches("Calibri").count(), 1, "{svg}");
+        assert!(
+            svg.contains("><tspan fill=\"#000000\">Item 1</tspan>"),
+            "{svg}"
+        );
+        assert!(
+            svg.contains("><tspan fill=\"#000000\">1065.57</tspan>"),
+            "{svg}"
+        );
+        assert!(
+            svg.contains(
+                "<tspan xml:space=\"preserve\" font-size=\"14\" fill=\"#000000\">  indented</tspan>"
+            ),
+            "{svg}"
+        );
+        assert!(
+            svg.contains("<tspan font-family=\"Georgia\" fill=\"#000000\">Title</tspan>"),
+            "{svg}"
+        );
+        assert!(
+            svg.contains("<tspan xml:space=\"preserve\" fill=\"#000000\">a  b</tspan>"),
+            "{svg}"
+        );
+        assert!(
+            svg.contains("<tspan xml:space=\"preserve\" fill=\"#000000\">tab\there</tspan>"),
+            "{svg}"
+        );
+
+        // A run with no family of its own would take the page's, so then no
+        // family moves to the root.
+        page.nodes.push(text("f", vec![run("x", "", 11.0)]));
+        let mut output = Vec::new();
+        write_page(&page, &mut output, SvgOptions::default()).unwrap();
+        let svg = String::from_utf8(output).unwrap();
+        assert_eq!(svg.matches("Calibri").count(), 5, "{svg}");
+        assert!(
+            svg.contains("<tspan font-family=\"\" fill=\"#000000\">x</tspan>"),
+            "{svg}"
+        );
+    }
+
+    #[test]
+    fn spaces_need_preserving_only_at_the_ends_in_runs_or_as_control_characters() {
+        for plain in ["", "a", "Item 1", "a b c", "日本 語"] {
+            assert!(!needs_preserved_space(plain, false), "{plain:?}");
+        }
+        for spaced in [" a", "a ", "a  b", "a\tb", "a\nb", "a\rb", " "] {
+            assert!(needs_preserved_space(spaced, false), "{spaced:?}");
+        }
+        assert!(needs_preserved_space("a b", true));
+        assert!(!needs_preserved_space("ab", true));
+    }
+
+    #[test]
+    fn runs_of_one_text_carry_no_whitespace_between_them() {
+        let mut page = Page::new(1, 100.0, 50.0, "test");
+        let run = |text: &str| TextRun {
+            text: text.into(),
+            ..TextRun::default()
+        };
+        page.nodes.push(Node::Text {
+            id: "t1".into(),
+            x: 50.0,
+            y: 20.0,
+            runs: vec![run("a"), run(" b"), run(" c")],
+            anchor: TextAnchor::Middle,
+            transform: IDENTITY,
+            opacity: 1.0,
+            stroke: Stroke::default(),
+            clip_id: None,
+            meta: SourceMeta::default(),
+        });
+        let mut output = Vec::new();
+        write_page(&page, &mut output, SvgOptions::default()).unwrap();
+        let svg = String::from_utf8(output).unwrap();
+        let start = svg.find("<text ").unwrap();
+        let end = svg[start..].find("</text>").unwrap() + start;
+        let inner = &svg[svg[start..].find('>').unwrap() + start + 1..end];
+        assert!(inner.starts_with("<tspan "), "{inner:?}");
+        assert!(inner.ends_with("</tspan>"), "{inner:?}");
+        assert_eq!(inner.matches("</tspan><tspan ").count(), 2, "{inner:?}");
+        // The character data of the element, tags removed, is exactly the
+        // runs' text: one space at each boundary, none before or after.
+        let mut content = String::new();
+        let mut in_tag = false;
+        for character in inner.chars() {
+            match character {
+                '<' => in_tag = true,
+                '>' => in_tag = false,
+                _ if !in_tag => content.push(character),
+                _ => {}
+            }
+        }
+        assert_eq!(content, "a b c");
+    }
+}
+
+#[cfg(test)]
+mod writer_benchmark {
+    use super::*;
+    use crate::ir::{IDENTITY, Node, Page, SourceMeta, TextRun};
+
+    /// A page as heavy as a dense PDF or worksheet: text runs with a position
+    /// per glyph, stroked and filled paths in converter spelling, and groups.
+    fn heavy_page() -> Page {
+        let mut page = Page::new(1, 612.0, 792.0, "pdf");
+        for index in 0..4000 {
+            let y = 20.0 + (index % 60) as f64 * 12.4;
+            let text = format!(
+                "Line {index}: quarterly figure {} units, variance",
+                index * 13
+            );
+            let offsets = (0..text.chars().count())
+                .map(|glyph| glyph as f64 * 5.2817 + 0.0001 * index as f64)
+                .collect();
+            page.nodes.push(Node::Text {
+                id: format!("pdf-text-1-{index}"),
+                x: 0.0,
+                y: 0.0,
+                runs: vec![TextRun {
+                    text,
+                    font_size: 9.5,
+                    glyph_x_offsets: offsets,
+                    ..TextRun::default()
+                }],
+                anchor: TextAnchor::Start,
+                transform: [1.0, 0.0, 0.0, 1.0, 40.0, y],
+                opacity: 1.0,
+                stroke: Stroke::default(),
+                clip_id: None,
+                meta: SourceMeta {
+                    kind: "text".into(),
+                    source_id: "page:1:font:F1".into(),
+                    semantic_role: "text".into(),
+                    ..SourceMeta::default()
+                },
+            });
+        }
+        let mut group = Vec::new();
+        for index in 0..8000 {
+            let x = (index % 40) as f64 * 15.25;
+            let y = (index / 40) as f64 * 3.5;
+            group.push(Node::Path {
+                id: format!("cell-border-{index}"),
+                d: format!(
+                    "M {x} {y} L {} {y} L {} {} L {x} {} Z",
+                    x + 15.25,
+                    x + 15.25,
+                    y + 3.5,
+                    y + 3.5
+                ),
+                fill_rule: "nonzero".into(),
+                fill: Paint::solid("#F4F4F4"),
+                stroke: Stroke {
+                    paint: Paint::solid("#D5DDE5"),
+                    width: 0.5,
+                    miter_limit: 10.0,
+                    ..Stroke::default()
+                },
+                transform: IDENTITY,
+                clip_id: None,
+                meta: SourceMeta {
+                    kind: "cell-border".into(),
+                    source_id: format!("A{index}"),
+                    ..SourceMeta::default()
+                },
+            });
+        }
+        page.nodes.push(Node::Group {
+            id: "grid".into(),
+            nodes: group,
+            transform: [1.0, 0.0, 0.0, 1.0, 0.0, -30.0],
+            opacity: 1.0,
+            clip_id: None,
+            meta: SourceMeta::default(),
+        });
+        page
+    }
+
+    #[test]
+    #[ignore = "benchmark: cargo test --release --lib writer_benchmark -- --ignored --nocapture"]
+    fn time_the_writer_on_a_heavy_page() {
+        let page = heavy_page();
+        let mut best = f64::INFINITY;
+        let mut bytes = 0;
+        for _ in 0..7 {
+            let mut output = Vec::with_capacity(8 << 20);
+            let started = std::time::Instant::now();
+            write_page(&page, &mut output, SvgOptions::default()).unwrap();
+            best = best.min(started.elapsed().as_secs_f64());
+            bytes = output.len();
+        }
+        println!("writer: {:.2} ms for {bytes} bytes", best * 1000.0);
     }
 }

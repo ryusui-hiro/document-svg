@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Rust — document-svg</title>
-<meta name="description" content="document-svg crate 就是转换器本身；命令、Python 包和 npm 包都是它之上的一层薄封装。当你需要在 Rust 程序内部进行转换、而不启动子进程时，请使用这个 crate。" />
+<meta name="description" content="document-svg crate 就是转换器本身，用于在 Rust 程序内部进行转换，而不启动子进程。" />
 <link rel="canonical" href="https://ryusui-hiro.github.io/document-svg/zh/guide-rust.html" />
 <link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/guide-rust.html" />
 <link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/guide-rust.html" />
@@ -13,7 +13,7 @@
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="document-svg" />
 <meta property="og:title" content="Rust — document-svg" />
-<meta property="og:description" content="document-svg crate 就是转换器本身；命令、Python 包和 npm 包都是它之上的一层薄封装。当你需要在 Rust 程序内部进行转换、而不启动子进程时，请使用这个 crate。" />
+<meta property="og:description" content="document-svg crate 就是转换器本身，用于在 Rust 程序内部进行转换，而不启动子进程。" />
 <meta property="og:url" content="https://ryusui-hiro.github.io/document-svg/zh/guide-rust.html" />
 <meta property="og:locale" content="zh_CN" />
 <meta property="og:image" content="https://ryusui-hiro.github.io/document-svg/assets/og.png" />
@@ -23,6 +23,7 @@
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="google-site-verification" content="sye-NAawOjxnr-8EcugowaQyv_USJT87rgJIHBKPo3w" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='20' fill='%233454d1'/%3E%3Ctext x='50' y='62' font-size='46' text-anchor='middle' fill='white' font-family='sans-serif'%3ES%3C/text%3E%3C/svg%3E" />
+<script>try{var t=localStorage.getItem("docsvg-theme");if(t==="dark"||t==="light")document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="stylesheet" href="../assets/style.css" />
 <link rel="alternate" type="text/plain" href="../llms.txt" title="llms.txt" />
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "document-svg", "item": "https://ryusui-hiro.github.io/document-svg/zh/"}, {"@type": "ListItem", "position": 2, "name": "文档", "item": "https://ryusui-hiro.github.io/document-svg/zh/guide-rust.html"}]}</script>
@@ -34,100 +35,119 @@
 <div class="topbar-inner">
 <a class="brand plain" href="index.html">document-svg</a>
 <nav class="topnav" aria-label="首页"><a href="use-cases.html">能做什么</a><a href="examples.html">实践示例</a><a href="samples.html">示例</a><a href="docs.html" aria-current="page">文档</a><a href="formats.html">支持格式</a><a href="https://github.com/ryusui-hiro/document-svg" rel="noopener">GitHub</a></nav>
+<div class="top-tools"><button type="button" class="search-open" hidden aria-haspopup="dialog" data-index="../assets/search/zh.json" data-placeholder="搜索本站" data-empty="没有与“{q}”匹配的页面。" data-count="{n} 条结果" data-close="关闭" data-shortcut="按 / 键搜索" aria-label="搜索" aria-keyshortcuts="/" title="按 / 键搜索"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.75"/><path d="m10.5 10.5 3.75 3.75"/></svg><span class="search-label">搜索</span><kbd>/</kbd></button><button type="button" class="theme-toggle" hidden aria-pressed="false" aria-label="深色模式" title="深色模式"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path class="moon" d="M13.25 9.6A5.5 5.5 0 0 1 6.4 2.75a5.5 5.5 0 1 0 6.85 6.85z"/><g class="sun"><circle cx="8" cy="8" r="3"/><path d="M8 1.25v1.5M8 13.25v1.5M1.25 8h1.5M13.25 8h1.5M3.2 3.2l1.06 1.06M11.74 11.74l1.06 1.06M3.2 12.8l1.06-1.06M11.74 4.26l1.06-1.06"/></g></svg></button></div>
 <div class="langswitch" role="group" aria-label="Language"><a href="../guide-rust.html" hreflang="en" lang="en" data-lang="en">EN</a><a href="../ja/guide-rust.html" hreflang="ja" lang="ja" data-lang="ja">日本語</a><a href="../zh/guide-rust.html" hreflang="zh-Hans" lang="zh-Hans" data-lang="zh" aria-current="true">中文</a></div>
 </div>
 </header>
-<main id="main" class="wrap page-grid"><details class="sidenav guide-nav" open><summary>本页目录</summary><nav aria-label="本页目录"><p class="guide-group">入门</p><ol><li><a href="docs.html">document-svg 文档</a></li><li><a href="capabilities.html">功能一览</a></li><li><a href="installation.html">安装</a></li><li><a href="quickstart.html">快速入门</a></li></ol><p class="guide-group">使用指南</p><ol><li><a href="guide-cli.html">命令行</a></li><li><a href="guide-python.html">Python</a></li><li><a href="guide-node.html">Node.js</a></li><li><a href="guide-rust.html" aria-current="page">Rust</a><ol><li><a href="#convert-path" data-target="convert-path">把文件转换到文件夹</a></li><li><a href="#convert-bytes" data-target="convert-bytes">从内存转换</a></li><li><a href="#options" data-target="options">ConvertOptions</a></li><li><a href="#reverse" data-target="reverse">把 SVG 写回其他格式</a></li><li><a href="#transform" data-target="transform">整理 SVG</a></li><li><a href="#svgz" data-target="svgz">SVGZ</a></li><li><a href="#vectorize" data-target="vectorize">描摹已有的灰度像素</a></li><li><a href="#errors" data-target="errors">错误</a></li><li><a href="#wasm" data-target="wasm">为 WebAssembly 构建</a></li></ol></li><li><a href="guide-web.html">在网页中显示页面</a></li><li><a href="guide-images.html">图像转 SVG</a></li><li><a href="guide-ai.html">用于 AI 提示词的 SVG</a></li><li><a href="guide-ci.html">CI 与 GitHub Actions</a></li></ol><p class="guide-group">原理</p><ol><li><a href="concepts.html">document-svg 的工作原理</a></li><li><a href="reports.html">阅读转换报告</a></li></ol><p class="guide-group">参与开发</p><ol><li><a href="internals.html">document-svg 内部结构</a></li></ol><p class="guide-group">参考</p><ol><li><a href="reference.html">开发者参考</a></li><li><a href="formats.html">支持格式</a></li><li><a href="safety.html">安全与局限</a></li><li><a href="ai.html">面向 AI 智能体</a></li></ol></nav></details><article class="page-body guide"><h1>Rust</h1><p><code>document-svg</code> crate 就是转换器本身；命令、Python 包和 npm 包都是它之上的一层薄封装。当你需要在 Rust 程序内部进行转换、而不启动子进程时，请使用这个 crate。</p>
-<div class="code-block"><span class="lang-tag">bash</span><pre><code>cargo add document-svg</code></pre></div>
-<p>公开 API 包括 crate 根（下面的函数、它们的选项和报告类型，以及 <code>Error</code>），以及 <code>ir</code>、<code>svg</code>、<code>svgz</code> 和 <code>vectorize</code> 模块。其他模块包含各格式的读取器，可能在不同版本之间变化。完整的 API 文档位于 <a href="https://docs.rs/document-svg" rel="noopener">docs.rs</a>。</p>
+<main id="main" class="wrap page-grid guide-grid"><details class="sidenav guide-nav" open><summary>文档</summary><nav aria-label="文档"><p class="guide-group">入门</p><ol><li><a href="docs.html">document-svg 文档</a></li><li><a href="capabilities.html">功能一览</a></li><li><a href="installation.html">安装</a></li><li><a href="quickstart.html">快速入门</a></li></ol><p class="guide-group">使用指南</p><ol><li><a href="guide-cli.html">命令行</a></li><li><a href="guide-python.html">Python</a></li><li><a href="guide-node.html">Node.js</a></li><li><a href="guide-rust.html" aria-current="page">Rust</a></li><li><a href="guide-web.html">在网页中显示页面</a></li><li><a href="guide-images.html">图像转 SVG</a></li><li><a href="guide-ai.html">用于 AI 提示词的 SVG</a></li><li><a href="guide-ci.html">CI 与 GitHub Actions</a></li></ol><p class="guide-group">按文件类型</p><ol><li><a href="guide-office.html">PDF 与 Office 文档</a></li><li><a href="guide-diagrams.html">图表</a></li><li><a href="guide-cad.html">CAD、PCB 与 3D</a></li></ol><p class="guide-group">集成示例</p><ol><li><a href="recipes.html">集成示例</a></li><li><a href="recipe-fastapi.html">FastAPI 上传端点</a></li><li><a href="recipe-flask.html">Flask 上传端点</a></li><li><a href="recipe-node-server.html">Next.js 与 Express 路由</a></li><li><a href="recipe-docker.html">Docker 镜像</a></li><li><a href="recipe-serverless.html">无服务器函数</a></li><li><a href="recipe-queue.html">后台任务队列</a></li><li><a href="recipe-static-site.html">静态网站中的图表</a></li><li><a href="recipe-thumbnails.html">文档列表的缩略图</a></li></ol><p class="guide-group">原理</p><ol><li><a href="concepts.html">document-svg 的工作原理</a></li><li><a href="reports.html">阅读转换报告</a></li><li><a href="faq.html">常见问题</a></li></ol><p class="guide-group">参与开发</p><ol><li><a href="internals.html">document-svg 内部结构</a></li><li><a href="architecture.html">架构</a></li><li><a href="modules.html">模块地图</a></li><li><a href="contributing-format.html">添加一种格式</a></li><li><a href="changelog.html">更新日志</a></li></ol><p class="guide-group">参考</p><ol><li><a href="reference.html">开发者参考</a></li><li><a href="formats.html">支持格式</a></li><li><a href="safety.html">安全与局限</a></li><li><a href="ai.html">面向 AI 智能体</a></li></ol></nav></details><aside class="page-toc"><details open><summary>本页内容</summary><nav aria-label="本页内容"><ol><li class="toc-h2"><a href="#before" data-target="before">开始之前</a></li><li class="toc-h2"><a href="#convert-path" data-target="convert-path">把文件转换到文件夹</a></li><li class="toc-h2"><a href="#convert-bytes" data-target="convert-bytes">从内存转换</a></li><li class="toc-h2"><a href="#options" data-target="options">ConvertOptions</a></li><li class="toc-h2"><a href="#reverse" data-target="reverse">把 SVG 写回其他格式</a></li><li class="toc-h2"><a href="#transform" data-target="transform">整理 SVG</a></li><li class="toc-h2"><a href="#svgz" data-target="svgz">SVGZ</a></li><li class="toc-h2"><a href="#vectorize" data-target="vectorize">描摹已有的灰度像素</a></li><li class="toc-h2"><a href="#errors" data-target="errors">错误</a></li><li class="toc-h2"><a href="#wasm" data-target="wasm">为 WebAssembly 构建</a></li><li class="toc-h2"><a href="#pitfalls" data-target="pitfalls">注意事项</a></li><li class="toc-h2"><a href="#related" data-target="related">相关页面</a></li></ol></nav></details></aside><article class="page-body guide"><h1>Rust</h1><p class="lead"><code>document-svg</code> crate 就是转换器本身，用于在 Rust 程序内部进行转换，而不启动子进程。</p>
+<p>命令、Python 包和 npm 包都是它之上的一层薄封装。完整的 API 文档位于 <a href="https://docs.rs/document-svg" rel="noopener">docs.rs</a>。</p>
+<h2 id="before">开始之前</h2>
+<ul class="bullets"><li>Rust 1.89 或更高版本（stable）。</li><li>在 <code>Cargo.toml</code> 中加入该 crate：</li></ul>
+<div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">cargo</span> add document-svg</code></pre></div>
+<div class="callout callout-important" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.25 2.75h11.5v8.5H8.5l-3.25 2.5v-2.5h-3z"/><path d="M8 4.75v3M8 9.5v.01"/></svg><span>重要</span></p><p>公开 API 包括 crate 根（下面的函数、它们的选项和报告类型，以及 <code>Error</code>），以及 <code>ir</code>、<code>svg</code>、<code>svgz</code> 和 <code>vectorize</code> 模块。其他模块包含各格式的读取器，可能在不同版本之间变化。</p></div>
 <h2 id="convert-path">把文件转换到文件夹</h2>
-<div class="code-block"><span class="lang-tag">rust</span><pre><code>use document_svg::{convert_path, ConvertOptions};
+<div class="code-block"><span class="lang-tag">rust</span><pre><code class="language-rust"><span class="hl-k">use</span> document_svg::{convert_path, <span class="hl-t">ConvertOptions</span>};
 
-fn main() -&gt; document_svg::Result&lt;()&gt; {
-    let options = ConvertOptions {
-        jobs: 4,
-        max_pages: 200,
-        ..ConvertOptions::default()
+<span class="hl-k">fn</span> <span class="hl-f">main</span>() -&gt; document_svg::<span class="hl-t">Result</span>&lt;()&gt; {
+    <span class="hl-k">let</span> options = <span class="hl-t">ConvertOptions</span> {
+        jobs: <span class="hl-n">4</span>,
+        max_pages: <span class="hl-n">200</span>,
+        ..<span class="hl-t">ConvertOptions</span>::<span class="hl-f">default</span>()
     };
-    let report = convert_path(&quot;report.pdf&quot;, &quot;out/report&quot;, &amp;options)?;
+    <span class="hl-k">let</span> report = <span class="hl-f">convert_path</span>(<span class="hl-s">&quot;report.pdf&quot;</span>, <span class="hl-s">&quot;out/report&quot;</span>, &amp;options)?;
 
-    println!(&quot;{}: {} pages&quot;, report.source_format, report.page_count);
-    for page in &amp;report.pages {
-        if !page.warnings.is_empty() {
-            println!(&quot;page {}: {:?}&quot;, page.number, page.warnings);
+    <span class="hl-f">println!</span>(<span class="hl-s">&quot;{}: {} pages&quot;</span>, report.source_format, report.page_count);
+    <span class="hl-k">for</span> page <span class="hl-k">in</span> &amp;report.pages {
+        <span class="hl-k">if</span> !page.warnings.<span class="hl-f">is_empty</span>() {
+            <span class="hl-f">println!</span>(<span class="hl-s">&quot;page {}: {:?}&quot;</span>, page.number, page.warnings);
         }
     }
-    Ok(())
+    <span class="hl-f">Ok</span>(())
 }</code></pre></div>
 <p><code>convert_path</code> 把 <code>page-NNNN.svg</code> 和 <code>conversion.json</code> 写入一个新的或空的文件夹，并以 <code>ConversionReport</code> 返回同样的报告，该类型实现了 <code>serde::Serialize</code>。</p>
 <h2 id="convert-bytes">从内存转换</h2>
 <p><code>convert_bytes</code> 读取已在内存中的文档，每绘制完一页就交给你。整个过程不接触磁盘，适合服务器和 WebAssembly：</p>
-<div class="code-block"><span class="lang-tag">rust</span><pre><code>use document_svg::{convert_bytes, ByteConvertLimits, ConvertOptions};
+<div class="code-block"><span class="lang-tag">rust</span><pre><code class="language-rust"><span class="hl-k">use</span> document_svg::{convert_bytes, <span class="hl-t">ByteConvertLimits</span>, <span class="hl-t">ConvertOptions</span>};
 
-fn pages_of(name: &amp;str, bytes: &amp;[u8]) -&gt; document_svg::Result&lt;Vec&lt;String&gt;&gt; {
-    let options = ConvertOptions {
-        max_input_bytes: 20 * 1024 * 1024,
-        max_pages: 50,
-        ..ConvertOptions::default()
+<span class="hl-k">fn</span> <span class="hl-f">pages_of</span>(name: &amp;str, bytes: &amp;[u8]) -&gt; document_svg::<span class="hl-t">Result</span>&lt;<span class="hl-t">Vec</span>&lt;<span class="hl-t">String</span>&gt;&gt; {
+    <span class="hl-k">let</span> options = <span class="hl-t">ConvertOptions</span> {
+        max_input_bytes: <span class="hl-n">20</span> * <span class="hl-n">1024</span> * <span class="hl-n">1024</span>,
+        max_pages: <span class="hl-n">50</span>,
+        ..<span class="hl-t">ConvertOptions</span>::<span class="hl-f">default</span>()
     };
-    let mut pages = Vec::new();
-    let report = convert_bytes(name, bytes, &amp;options, ByteConvertLimits::default(), |page| {
-        pages.push(page.svg);
-        Ok(())
+    <span class="hl-k">let</span> <span class="hl-k">mut</span> pages = <span class="hl-t">Vec</span>::<span class="hl-f">new</span>();
+    <span class="hl-k">let</span> report = <span class="hl-f">convert_bytes</span>(name, bytes, &amp;options, <span class="hl-t">ByteConvertLimits</span>::<span class="hl-f">default</span>(), |page| {
+        pages.<span class="hl-f">push</span>(page.svg);
+        <span class="hl-f">Ok</span>(())
     })?;
-    eprintln!(&quot;{} pages, {} warnings&quot;, report.page_count, report.warnings.len());
-    Ok(pages)
+    <span class="hl-f">eprintln!</span>(<span class="hl-s">&quot;{} pages, {} warnings&quot;</span>, report.page_count, report.warnings.<span class="hl-f">len</span>());
+    <span class="hl-f">Ok</span>(pages)
 }</code></pre></div>
 <ul class="bullets"><li><code>name</code> 只用于根据扩展名选择格式，与使用路径时相同。</li><li>回调接收一个 <code>SvgPage</code>，包含 <code>number</code>、<code>svg</code>、<code>width_points</code>、<code>height_points</code> 和 <code>warnings</code>。在回调中返回错误即可提前停止转换。</li><li><code>ByteConvertLimits</code> 限制保存在内存中的 SVG：<code>max_page_svg_bytes</code>（64 MiB）、<code>max_total_svg_bytes</code>（256 MiB），以及为搜索提取的文本。</li></ul>
 <h2 id="options">ConvertOptions</h2>
-<div class="table-scroll"><table class="formats ref-table"><thead><tr><th>字段</th><th>默认值</th><th>作用</th></tr></thead><tbody><tr><td><code>jobs</code></td><td><code>1</code></td><td>同时转换的 PDF 页数。</td></tr><tr><td><code>max_input_bytes</code></td><td>512 MiB</td><td>最大输入大小。</td></tr><tr><td><code>max_zip_entry_bytes</code></td><td>128 MiB</td><td>PDF 或基于 ZIP 的文件中单个部件解压后的最大大小。</td></tr><tr><td><code>max_pages</code></td><td><code>10_000</code></td><td>最多的页面、幻灯片或工作表数。</td></tr><tr><td><code>max_xml_events</code></td><td><code>5_000_000</code></td><td>每个部件最多的 XML 解析步数。</td></tr><tr><td><code>include_metadata</code></td><td><code>true</code></td><td>在每个 SVG 中写入来源元数据。</td></tr><tr><td><code>precision</code></td><td><code>5</code></td><td>坐标的小数位数。</td></tr><tr><td><code>outline_embedded_pdf_text</code></td><td><code>false</code></td><td>把 PDF 嵌入字体绘制为轮廓。</td></tr><tr><td><code>embed_drawio_source</code></td><td><code>false</code></td><td>在每个 SVG 中保留 draw.io 源数据。</td></tr><tr><td><code>raster_tones</code></td><td><code>8</code></td><td>描摹图像时的灰度级数。</td></tr><tr><td><code>raster_fidelity</code></td><td><code>RasterFidelity::Standard</code></td><td><code>RasterFidelity::High</code> 描摹得更贴近。</td></tr><tr><td><code>svgz</code></td><td><code>false</code></td><td>仅限 <code>convert_path</code>：gzip 压缩的页面。</td></tr><tr><td><code>stencil_paths</code></td><td>空</td><td>draw.io 形状库。</td></tr></tbody></table></div>
-<p>请始终以 <code>..</code> 从 <code>ConvertOptions::default()</code> 开始，这样以后版本中新增的字段会保持其默认值。</p>
+<div class="table-scroll"><table class="formats ref-table stack"><thead><tr><th>字段</th><th>默认值</th><th>作用</th></tr></thead><tbody><tr><td data-label="字段"><code>jobs</code></td><td data-label="默认值"><code>1</code></td><td data-label="作用">同时转换的 PDF 页数。</td></tr><tr><td data-label="字段"><code>max_<wbr>input_<wbr>bytes</code></td><td data-label="默认值">512 MiB</td><td data-label="作用">最大输入大小。</td></tr><tr><td data-label="字段"><code>max_<wbr>zip_<wbr>entry_<wbr>bytes</code></td><td data-label="默认值">128 MiB</td><td data-label="作用">PDF 或基于 ZIP 的文件中单个部件解压后的最大大小。</td></tr><tr><td data-label="字段"><code>max_<wbr>pages</code></td><td data-label="默认值"><code>10_<wbr>000</code></td><td data-label="作用">最多的页面、幻灯片或工作表数。</td></tr><tr><td data-label="字段"><code>max_<wbr>xml_<wbr>events</code></td><td data-label="默认值"><code>5_<wbr>000_<wbr>000</code></td><td data-label="作用">每个部件最多的 XML 解析步数。</td></tr><tr><td data-label="字段"><code>include_<wbr>metadata</code></td><td data-label="默认值"><code>true</code></td><td data-label="作用">在每个 SVG 中写入来源元数据。</td></tr><tr><td data-label="字段"><code>precision</code></td><td data-label="默认值"><code>5</code></td><td data-label="作用">坐标的小数位数。</td></tr><tr><td data-label="字段"><code>outline_<wbr>embedded_<wbr>pdf_<wbr>text</code></td><td data-label="默认值"><code>false</code></td><td data-label="作用">把 PDF 嵌入字体绘制为轮廓。</td></tr><tr><td data-label="字段"><code>embed_<wbr>drawio_<wbr>source</code></td><td data-label="默认值"><code>false</code></td><td data-label="作用">在每个 SVG 中保留 draw.io 源数据。</td></tr><tr><td data-label="字段"><code>raster_<wbr>tones</code></td><td data-label="默认值"><code>8</code></td><td data-label="作用">描摹图像时的灰度级数。</td></tr><tr><td data-label="字段"><code>raster_<wbr>fidelity</code></td><td data-label="默认值"><code>RasterFidelity::<wbr>Standard</code></td><td data-label="作用"><code>RasterFidelity::<wbr>High</code> 描摹得更贴近。</td></tr><tr><td data-label="字段"><code>svgz</code></td><td data-label="默认值"><code>false</code></td><td data-label="作用">仅限 <code>convert_<wbr>path</code>：gzip 压缩的页面。</td></tr><tr><td data-label="字段"><code>stencil_<wbr>paths</code></td><td data-label="默认值">空</td><td data-label="作用">draw.io 形状库。</td></tr></tbody></table></div>
+<div class="callout callout-tip" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5.75 12.25h4.5M6.5 14.25h3M8 1.75a4.25 4.25 0 0 0-2.5 7.7c.5.4.75.9.75 1.5v.3h3.5v-.3c0-.6.25-1.1.75-1.5A4.25 4.25 0 0 0 8 1.75z"/></svg><span>提示</span></p><p>请始终以 <code>..</code> 从 <code>ConvertOptions::default()</code> 开始，这样以后版本中新增的字段会保持其默认值。</p></div>
 <h2 id="reverse">把 SVG 写回其他格式</h2>
-<div class="code-block"><span class="lang-tag">rust</span><pre><code>use document_svg::{svg_to_document, ReverseOptions};
+<div class="code-block"><span class="lang-tag">rust</span><pre><code class="language-rust"><span class="hl-k">use</span> document_svg::{svg_to_document, <span class="hl-t">ReverseOptions</span>};
 
-let report = svg_to_document(&quot;out/report&quot;, &quot;report-review.pptx&quot;, &amp;ReverseOptions::default())?;
-println!(&quot;{} pages as {}&quot;, report.page_count, report.output_format);</code></pre></div>
-<p>与 <code>docsvg reverse</code> 一样，输出扩展名决定格式。</p>
+<span class="hl-k">let</span> report = <span class="hl-f">svg_to_document</span>(<span class="hl-s">&quot;out/report&quot;</span>, <span class="hl-s">&quot;report-review.pptx&quot;</span>, &amp;<span class="hl-t">ReverseOptions</span>::<span class="hl-f">default</span>())?;
+<span class="hl-f">println!</span>(<span class="hl-s">&quot;{} pages as {}&quot;</span>, report.page_count, report.output_format);</code></pre></div>
+<p>与 <code>docsvg reverse</code> 一样，输出扩展名决定格式。设置 <code>editable</code> 可把 PPTX、DOCX、XLSX 或 draw.io 输出重建为可编辑对象（<a href="guide-cli.html#reverse-editable">涵盖范围</a>）：</p>
+<div class="code-block"><span class="lang-tag">rust</span><pre><code class="language-rust"><span class="hl-k">use</span> document_svg::{svg_to_document, <span class="hl-t">ReverseOptions</span>};
+
+<span class="hl-k">let</span> options = <span class="hl-t">ReverseOptions</span> { editable: <span class="hl-n">true</span>, ..<span class="hl-t">ReverseOptions</span>::<span class="hl-f">default</span>() };
+<span class="hl-k">let</span> report = <span class="hl-f">svg_to_document</span>(<span class="hl-s">&quot;out/report&quot;</span>, <span class="hl-s">&quot;report-editable.docx&quot;</span>, &amp;options)?;
+<span class="hl-k">if</span> <span class="hl-k">let</span> <span class="hl-f">Some</span>(summary) = &amp;report.editable {
+    <span class="hl-f">println!</span>(<span class="hl-s">&quot;{} paragraphs, {} kept as pictures&quot;</span>, summary.paragraphs, summary.element_pictures);
+}</code></pre></div>
+<p>与 <code>ConvertOptions</code> 一样，用 <code>..ReverseOptions::default()</code> 构造 <code>ReverseOptions</code>，以后新增的字段就会保持默认值。</p>
 <h2 id="transform">整理 SVG</h2>
-<div class="code-block"><span class="lang-tag">rust</span><pre><code>use document_svg::{transform_svg, TransformOptions};
+<div class="code-block"><span class="lang-tag">rust</span><pre><code class="language-rust"><span class="hl-k">use</span> document_svg::{transform_svg, <span class="hl-t">TransformOptions</span>};
 
-let svg = std::fs::read(&quot;out/report/page-0001.svg&quot;)?;
-let options = TransformOptions { minify: true, precision: Some(2), ..TransformOptions::default() };
-let small: Vec&lt;u8&gt; = transform_svg(&amp;svg, &amp;options)?;</code></pre></div>
+<span class="hl-k">let</span> svg = std::fs::<span class="hl-f">read</span>(<span class="hl-s">&quot;out/report/page-0001.svg&quot;</span>)?;
+<span class="hl-k">let</span> options = <span class="hl-t">TransformOptions</span> { minify: <span class="hl-n">true</span>, precision: <span class="hl-f">Some</span>(<span class="hl-n">2</span>), ..<span class="hl-t">TransformOptions</span>::<span class="hl-f">default</span>() };
+<span class="hl-k">let</span> small: <span class="hl-t">Vec</span>&lt;u8&gt; = <span class="hl-f">transform_svg</span>(&amp;svg, &amp;options)?;</code></pre></div>
 <h2 id="svgz">SVGZ</h2>
-<div class="code-block"><span class="lang-tag">rust</span><pre><code>use document_svg::svgz;
+<div class="code-block"><span class="lang-tag">rust</span><pre><code class="language-rust"><span class="hl-k">use</span> document_svg::svgz;
 
-let packed = svgz::compress(&amp;svg)?;                         // gzip, deterministic output
-let unpacked = svgz::decompress(&amp;packed, 64 * 1024 * 1024)?; // bounded expansion
-assert_eq!(unpacked, svg);</code></pre></div>
+<span class="hl-k">let</span> packed = svgz::<span class="hl-f">compress</span>(&amp;svg)?;                         <span class="hl-c">// gzip, deterministic output</span>
+<span class="hl-k">let</span> unpacked = svgz::<span class="hl-f">decompress</span>(&amp;packed, <span class="hl-n">64</span> * <span class="hl-n">1024</span> * <span class="hl-n">1024</span>)?; <span class="hl-c">// bounded expansion</span>
+<span class="hl-f">assert_eq!</span>(unpacked, svg);</code></pre></div>
 <h2 id="vectorize">描摹已有的灰度像素</h2>
 <p>如果你的程序已经持有一张图像（来自相机、渲染器或模型），可以直接描摹，无需先写出 PNG：</p>
-<div class="code-block"><span class="lang-tag">rust</span><pre><code>use document_svg::svg::{write_page, SvgOptions};
-use document_svg::vectorize::{vectorize_tones_with_options, ToneTraceOptions};
+<div class="code-block"><span class="lang-tag">rust</span><pre><code class="language-rust"><span class="hl-k">use</span> document_svg::svg::{write_page, <span class="hl-t">SvgOptions</span>};
+<span class="hl-k">use</span> document_svg::vectorize::{vectorize_tones_with_options, <span class="hl-t">ToneTraceOptions</span>};
 
-fn trace(width: usize, height: usize, gray: &amp;[u8]) -&gt; document_svg::Result&lt;String&gt; {
-    let mut options = ToneTraceOptions::new(4);   // four gray levels
-    options.measure_accuracy = true;
-    let trace = vectorize_tones_with_options(width, height, gray, &amp;options)?;
-    if let Some(accuracy) = &amp;trace.accuracy {
-        eprintln!(&quot;pixels in the wrong band: {:.2}%&quot;, accuracy.mismatch * 100.0);
+<span class="hl-k">fn</span> <span class="hl-f">trace</span>(width: usize, height: usize, gray: &amp;[u8]) -&gt; document_svg::<span class="hl-t">Result</span>&lt;<span class="hl-t">String</span>&gt; {
+    <span class="hl-k">let</span> <span class="hl-k">mut</span> options = <span class="hl-t">ToneTraceOptions</span>::<span class="hl-f">new</span>(<span class="hl-n">4</span>);   <span class="hl-c">// four gray levels</span>
+    options.measure_accuracy = <span class="hl-n">true</span>;
+    <span class="hl-k">let</span> trace = <span class="hl-f">vectorize_tones_with_options</span>(width, height, gray, &amp;options)?;
+    <span class="hl-k">if</span> <span class="hl-k">let</span> <span class="hl-f">Some</span>(accuracy) = &amp;trace.accuracy {
+        <span class="hl-f">eprintln!</span>(<span class="hl-s">&quot;pixels in the wrong band: {:.2}%&quot;</span>, accuracy.mismatch * <span class="hl-n">100.0</span>);
     }
-    let mut svg = Vec::new();
-    write_page(&amp;trace.page, &amp;mut svg, SvgOptions::default())?;
-    Ok(String::from_utf8(svg).expect(&quot;SVG is UTF-8&quot;))
+    <span class="hl-k">let</span> <span class="hl-k">mut</span> svg = <span class="hl-t">Vec</span>::<span class="hl-f">new</span>();
+    <span class="hl-f">write_page</span>(&amp;trace.page, &amp;<span class="hl-k">mut</span> svg, <span class="hl-t">SvgOptions</span>::<span class="hl-f">default</span>())?;
+    <span class="hl-f">Ok</span>(<span class="hl-t">String</span>::<span class="hl-f">from_utf8</span>(svg).<span class="hl-f">expect</span>(<span class="hl-s">&quot;SVG is UTF-8&quot;</span>))
 }</code></pre></div>
 <p><code>gray</code> 中每个像素占一个字节，按行排列（0 为黑色）。<a href="guide-images.html#tiles">图像转 SVG</a> 说明了阈值和分块。</p>
 <h2 id="errors">错误</h2>
 <p>每个函数都返回 <code>document_svg::Result&lt;T&gt;</code>。<code>Error</code> 的各个变体告诉你下一步该做什么：</p>
-<div class="table-scroll"><table class="formats ref-table"><thead><tr><th>变体</th><th>含义</th></tr></thead><tbody><tr><td><code>InvalidInput</code></td><td>输入或参数无效，例如输出文件夹非空。</td></tr><tr><td><code>Unsupported</code></td><td>无法识别该格式，或不支持某项功能。</td></tr><tr><td><code>LimitExceeded</code></td><td>达到了某个安全上限。</td></tr><tr><td><code>Io</code>、<code>Pdf</code>、<code>Xml</code>、<code>Zip</code>、<code>Json</code></td><td>在对应层读取或解析失败。</td></tr></tbody></table></div>
-<div class="code-block"><span class="lang-tag">rust</span><pre><code>match convert_path(input, output, &amp;options) {
-    Ok(report) =&gt; println!(&quot;{} pages&quot;, report.page_count),
-    Err(document_svg::Error::LimitExceeded(why)) =&gt; eprintln!(&quot;too large: {why}&quot;),
-    Err(document_svg::Error::Unsupported(why)) =&gt; eprintln!(&quot;not supported: {why}&quot;),
-    Err(error) =&gt; return Err(error.into()),
+<div class="table-scroll"><table class="formats ref-table stack"><thead><tr><th>变体</th><th>含义</th></tr></thead><tbody><tr><td data-label="变体"><code>InvalidInput</code></td><td data-label="含义">输入或参数无效，例如输出文件夹非空。</td></tr><tr><td data-label="变体"><code>Unsupported</code></td><td data-label="含义">无法识别该格式，或不支持某项功能。</td></tr><tr><td data-label="变体"><code>LimitExceeded</code></td><td data-label="含义">达到了某个安全上限。</td></tr><tr><td data-label="变体"><code>Io</code>、<code>Pdf</code>、<code>Xml</code>、<code>Zip</code>、<code>Json</code></td><td data-label="含义">在对应层读取或解析失败。</td></tr></tbody></table></div>
+<div class="code-block"><span class="lang-tag">rust</span><pre><code class="language-rust"><span class="hl-k">match</span> <span class="hl-f">convert_path</span>(input, output, &amp;options) {
+    <span class="hl-f">Ok</span>(report) =&gt; <span class="hl-f">println!</span>(<span class="hl-s">&quot;{} pages&quot;</span>, report.page_count),
+    <span class="hl-f">Err</span>(document_svg::<span class="hl-t">Error</span>::<span class="hl-f">LimitExceeded</span>(why)) =&gt; <span class="hl-f">eprintln!</span>(<span class="hl-s">&quot;too large: {why}&quot;</span>),
+    <span class="hl-f">Err</span>(document_svg::<span class="hl-t">Error</span>::<span class="hl-f">Unsupported</span>(why)) =&gt; <span class="hl-f">eprintln!</span>(<span class="hl-s">&quot;not supported: {why}&quot;</span>),
+    <span class="hl-f">Err</span>(error) =&gt; <span class="hl-k">return</span> <span class="hl-f">Err</span>(error.<span class="hl-f">into</span>()),
 }</code></pre></div>
 <h2 id="wasm">为 WebAssembly 构建</h2>
-<p><code>convert_bytes</code> 可以编译到 <code>wasm32-unknown-unknown</code>；仓库中位于 <code>bindings/wasm</code> 的浏览器查看器就是这样构建的。在该环境下，PDF 页面并行（<code>jobs</code>）不起作用。</p><nav class="guide-pager" aria-label="上一页 / 下一页"><a class="pager-prev plain" href="guide-node.html"><span>上一页</span><b>Node.js</b></a><a class="pager-next plain" href="guide-web.html"><span>下一页</span><b>在网页中显示页面</b></a></nav><p class="guide-edit"><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/guide/zh/rust.md" rel="noopener">在 GitHub 上编辑此页</a></p></article></main>
+<p><code>convert_bytes</code> 可以编译到 <code>wasm32-unknown-unknown</code>；仓库中位于 <code>bindings/wasm</code> 的浏览器查看器就是这样构建的。在该环境下，PDF 页面并行（<code>jobs</code>）不起作用。</p>
+<h2 id="pitfalls">注意事项</h2>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>警告</span></p><p><b>只使用公开 API。</b> 除 crate 根、<code>ir</code>、<code>svg</code>、<code>svgz</code> 和 <code>vectorize</code> 之外的模块，可能在任何版本中变化。</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>警告</span></p><p><b><code>cargo add</code> 不会安装命令。</b> <code>docsvg</code> 程序由 <code>cargo install document-svg --locked</code> 构建；添加 crate 只会添加库。</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>警告</span></p><p><b>输出文件夹必须是新的或空的。</b> 对于已有文件的文件夹，<code>convert_path</code> 会在写入任何内容之前返回 <code>Error::InvalidInput</code>。</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>警告</span></p><p><b><code>jobs</code> 在 WebAssembly 中不起作用。</b> PDF 页面并行在 <code>wasm32-unknown-unknown</code> 上没有效果。参见<a href="#wasm">为 WebAssembly 构建</a>。</p></div>
+<h2 id="related">相关页面</h2>
+<ul class="bullets"><li><a href="https://docs.rs/document-svg" rel="noopener">docs.rs</a><span class="link-sep">: </span><span class="link-desc">完整的 API 文档。</span></li><li><a href="reference.html#rust">参考：Rust</a><span class="link-sep">: </span><span class="link-desc">在一页中列出函数、选项和错误。</span></li><li><a href="guide-images.html">图像转 SVG</a><span class="link-sep">: </span><span class="link-desc">描摹器的阈值、分块和准确度测量。</span></li><li><a href="internals.html">document-svg 内部结构</a><span class="link-sep">: </span><span class="link-desc">页面模型，以及如何编写读取器。</span></li></ul><nav class="guide-pager" aria-label="上一页 / 下一页"><a class="pager-prev plain" href="guide-node.html" rel="prev"><span>← 上一页</span><b>Node.js</b></a><a class="pager-next plain" href="guide-web.html" rel="next"><span>下一页 →</span><b>在网页中显示页面</b></a></nav><p class="guide-edit"><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/guide/zh/rust.md" rel="noopener">在 GitHub 上编辑此页</a></p></article></main>
 <footer id="site-footer" class="wrap">
 <div class="footer-links"><a href="https://github.com/ryusui-hiro/document-svg" rel="noopener">代码仓库</a><a href="https://github.com/ryusui-hiro/document-svg/releases" rel="noopener">发布版本</a><a href="https://github.com/ryusui-hiro/document-svg/tree/main/docs" rel="noopener">文档</a><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/SUPPORT.md" rel="noopener">支持的功能与限制</a><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/ARCHITECTURE.md" rel="noopener">内部架构</a></div>
 <p>免费开源（MIT 或 Apache-2.0）。在你自己的机器上运行：不上传、不联网、不收集使用数据。</p>

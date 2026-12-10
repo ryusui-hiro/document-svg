@@ -1,0 +1,108 @@
+# CAD、PCB 与 3D
+
+docsvg 把 CAD 图纸、3D 模型、电路板和加工文件绘制为 SVG，因此任何人无需创建它们的软件即可查看。
+
+图纸和模型通常需要那些软件才能查看；有了 SVG 视图，审阅者、客户或网页就能看到零件、平面图或电路板。本指南介绍每种文件会变成什么，以及哪些内容会被省略。
+
+![示例 DXF 平面图，已转换为 SVG，每个图层保留各自的颜色](https://ryusui-hiro.github.io/document-svg/assets/samples/dxf/page-0001.svg)
+
+## 开始之前 {#before}
+
+- 已安装 docsvg 或其中一个包。参见[安装](installation.md)。
+- 运行示例需要仓库的检出目录，其中包含 `samples/source/` 中的文件。
+
+## 每种文件会变成什么 {#mapping}
+
+| 输入 | 扩展名 | 视图 | 从 SVG 转回 |
+|---|---|---|---|
+| 2D 图纸 | `.dxf`（ASCII 和二进制）、`.dwg` | 按坐标绘制的图纸，每个图层一个组 | `.dxf`（AutoCAD R12） |
+| 实体和曲面模型 | `.step`、`.stp`、`.iges`、`.igs` | 边和曲线的等轴测线框图 | `.step`、`.iges` |
+| 建筑（BIM） | `.ifc`、`.ifcxml`、`.ifczip` | 建筑构件的着色等轴测视图 | 否 |
+| 网格和 3D 打印 | `.stl`、`.obj`、`.ply`、`.3mf`、`.off`、`.gltf` | 着色等轴测视图 | `.stl`、`.obj`、`.ply`、`.3mf`（拉伸） |
+| 印制电路板 | `.gbr` 及 Gerber 各层扩展名、`.drl`、`.kicad_pcb` | 从上方看的铜箔、焊盘、钻孔和外形 | Gerber、Excellon |
+| 加工 | `.gcode`、`.nc`、`.plt`（HP-GL） | 刀具路径和笔的移动 | G-code、HP-GL |
+| 仿真网格 | `.vtk`、`.msh`、`.su2`、`.inp`、`.bdf` 等 | 网格轮廓；部分格式会按文件中的某个值着色 | `.vtk`、`.msh` |
+| 点云 | `.e57`、`.las`、`.pcd`、`.pts`、`.xyz` | 等轴测视图中的点 | 否 |
+
+可以用示例文件试一试：
+
+```bash
+docsvg samples/source/sample.dxf --output out/plan
+docsvg samples/source/sample.step --output out/part
+docsvg samples/source/sample.ifc --output out/building
+docsvg samples/source/sample.gbr --output out/board
+```
+
+## DXF 和 DWG {#dxf}
+
+DXF 会被完整读取：直线、圆弧、圆、多段线、样条曲线、填充图案、带对齐方式的文本、块（`INSERT`）和尺寸标注，使用各自图层的颜色和线型。冻结和隐藏的图层会被省略。
+
+每个图层都会成为一个独立的 SVG 组，因此网页可以用 CSS 显示或隐藏图层：
+
+```html
+<style>
+  .plan #layer-FURNITURE { display: none; }
+</style>
+<div class="plan"><!-- inline the converted SVG here --></div>
+```
+
+组的 `id` 是 `layer-` 加上图层名，`data-semantic-role` 则是 `cad:layer:` 加上图层名。
+
+只有 Release 11/12（`AC1009`）格式的 DWG 会读取真实的几何图形：直线、圆弧、圆、多段线、实体、文本、块和尺寸标注。其他版本的 DWG 只会得到文件头信息的预览，而不是图纸本身。要查看完整内容，请在 CAD 工具中另存为 DXF。
+
+## STEP 和 IGES {#step}
+
+模型绘制为等轴测线框图：每个面的边，包括圆、椭圆、裁剪曲线、组合曲线和 NURBS。这能清楚地显示零件的形状。它不是着色或消隐渲染，也不显示颜色和材质。
+
+## IFC {#ifc}
+
+IFC 建筑模型绘制为其构件的着色等轴测视图：带有三角化或拉伸几何的墙、楼板和其他构件，放在模型指定的位置。报告会说明哪些内容没有显示：
+
+```text
+IFC materials, object properties, units, georeferencing, and project hierarchy are not displayed; mesh geometry is shaded with a neutral preview style
+```
+
+## 网格 {#meshes}
+
+STL、OBJ、PLY、3MF 和其他网格以带简单着色的等轴测视图绘制，因此零件的形态一目了然。只有点的 PLY 文件会保留其颜色。
+
+`reverse` 可以反向转换：把 SVG 轮廓拉伸成可打印的网格，便于把标志或标牌变成 STL：
+
+```bash
+docsvg reverse logo.svg --output logo.stl
+```
+
+报告会显示 `SVG vector contours were extruded into a 3D printable STL triangle mesh`。
+
+## 电路板和加工 {#pcb}
+
+Gerber（RS-274X）图层按其光圈和闪光绘制，Excellon 文件绘制为钻孔，KiCad 电路板绘制为走线、焊盘、外形和填充区域。G-code 显示刀具路径，HP-GL 显示笔的移动。这样就能在电路板或加工任务交给制造商或机床之前快速目视检查。
+
+## 单位与比例 {#units}
+
+图纸会缩放到适合页面的大小。文件中声明的单位不用于确定比例，因此要按 1:1 打印，需要根据原文件计算比例。目标是一个用于查看的视图，而不是可测量的图纸。
+
+## 从不做的事 {#safety}
+
+CAD 文件可能引用其他文件，也可能带有脚本。docsvg 只读取传给它的那个文件：外部参照、链接的模型、图像、库和宏都不会被打开或运行。大小上限适用于每个文件，以及 `.ifczip` 或 `.3mf` 等归档中的每个部分。
+
+## 注意事项 {#pitfalls}
+
+> [!WARNING]
+> **是视图，不是可测量的图纸。** 图纸会缩放到适合页面的大小，文件中声明的单位不用于确定比例。参见[单位与比例](#units)。
+
+> [!WARNING]
+> **大多数 DWG 文件只显示文件头信息。** 只有 Release 11/12（`AC1009`）格式的 DWG 会读取真实的几何图形。要查看完整内容，请另存为 DXF。
+
+> [!WARNING]
+> **STEP 和 IGES 是线框图。** 会绘制边和曲线；不绘制着色、消隐线、颜色和材质。
+
+> [!WARNING]
+> **不会打开被引用的文件。** 外部参照、链接的模型、图像、库和宏都会被跳过。参见[从不做的事](#safety)。
+
+## 相关页面 {#related}
+
+- [支持的格式](https://ryusui-hiro.github.io/document-svg/formats.html): 每种 CAD、CAM、3D 和仿真格式及其评级。
+- [命令行](cli.md#reverse): 把 SVG 写回 DXF、STEP、STL 或 G-code。
+- [document-svg 的工作原理](concepts.md): 为什么每种格式都会变成同一类 SVG。
+- [安全与上限](https://ryusui-hiro.github.io/document-svg/safety.html): 适用于每个文件的大小上限。

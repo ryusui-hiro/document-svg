@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Rust — document-svg</title>
-<meta name="description" content="document-svg クレートは変換器そのものです。コマンド、Python パッケージ、npm パッケージは、その上に載った薄い層です。プロセスを起動せずに Rust プログラムの中で変換したいときは、クレートを使います。" />
+<meta name="description" content="document-svg クレートは変換器そのもので、プロセスを起動せずに Rust プログラムの中で変換するために使います。" />
 <link rel="canonical" href="https://ryusui-hiro.github.io/document-svg/ja/guide-rust.html" />
 <link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/guide-rust.html" />
 <link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/guide-rust.html" />
@@ -13,7 +13,7 @@
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="document-svg" />
 <meta property="og:title" content="Rust — document-svg" />
-<meta property="og:description" content="document-svg クレートは変換器そのものです。コマンド、Python パッケージ、npm パッケージは、その上に載った薄い層です。プロセスを起動せずに Rust プログラムの中で変換したいときは、クレートを使います。" />
+<meta property="og:description" content="document-svg クレートは変換器そのもので、プロセスを起動せずに Rust プログラムの中で変換するために使います。" />
 <meta property="og:url" content="https://ryusui-hiro.github.io/document-svg/ja/guide-rust.html" />
 <meta property="og:locale" content="ja_JP" />
 <meta property="og:image" content="https://ryusui-hiro.github.io/document-svg/assets/og.png" />
@@ -23,6 +23,7 @@
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="google-site-verification" content="sye-NAawOjxnr-8EcugowaQyv_USJT87rgJIHBKPo3w" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='20' fill='%233454d1'/%3E%3Ctext x='50' y='62' font-size='46' text-anchor='middle' fill='white' font-family='sans-serif'%3ES%3C/text%3E%3C/svg%3E" />
+<script>try{var t=localStorage.getItem("docsvg-theme");if(t==="dark"||t==="light")document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="stylesheet" href="../assets/style.css" />
 <link rel="alternate" type="text/plain" href="../llms.txt" title="llms.txt" />
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "document-svg", "item": "https://ryusui-hiro.github.io/document-svg/ja/"}, {"@type": "ListItem", "position": 2, "name": "ドキュメント", "item": "https://ryusui-hiro.github.io/document-svg/ja/guide-rust.html"}]}</script>
@@ -34,100 +35,119 @@
 <div class="topbar-inner">
 <a class="brand plain" href="index.html">document-svg</a>
 <nav class="topnav" aria-label="ホーム"><a href="use-cases.html">できること</a><a href="examples.html">実践例</a><a href="samples.html">サンプル</a><a href="docs.html" aria-current="page">ドキュメント</a><a href="formats.html">対応形式</a><a href="https://github.com/ryusui-hiro/document-svg" rel="noopener">GitHub</a></nav>
+<div class="top-tools"><button type="button" class="search-open" hidden aria-haspopup="dialog" data-index="../assets/search/ja.json" data-placeholder="サイト内を検索" data-empty="「{q}」に一致するページはありません。" data-count="{n} 件" data-close="閉じる" data-shortcut="/ キーで検索" aria-label="検索" aria-keyshortcuts="/" title="/ キーで検索"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.75"/><path d="m10.5 10.5 3.75 3.75"/></svg><span class="search-label">検索</span><kbd>/</kbd></button><button type="button" class="theme-toggle" hidden aria-pressed="false" aria-label="ダークモード" title="ダークモード"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path class="moon" d="M13.25 9.6A5.5 5.5 0 0 1 6.4 2.75a5.5 5.5 0 1 0 6.85 6.85z"/><g class="sun"><circle cx="8" cy="8" r="3"/><path d="M8 1.25v1.5M8 13.25v1.5M1.25 8h1.5M13.25 8h1.5M3.2 3.2l1.06 1.06M11.74 11.74l1.06 1.06M3.2 12.8l1.06-1.06M11.74 4.26l1.06-1.06"/></g></svg></button></div>
 <div class="langswitch" role="group" aria-label="Language"><a href="../guide-rust.html" hreflang="en" lang="en" data-lang="en">EN</a><a href="../ja/guide-rust.html" hreflang="ja" lang="ja" data-lang="ja" aria-current="true">日本語</a><a href="../zh/guide-rust.html" hreflang="zh-Hans" lang="zh-Hans" data-lang="zh">中文</a></div>
 </div>
 </header>
-<main id="main" class="wrap page-grid"><details class="sidenav guide-nav" open><summary>このページの目次</summary><nav aria-label="このページの目次"><p class="guide-group">はじめに</p><ol><li><a href="docs.html">document-svg ドキュメント</a></li><li><a href="capabilities.html">機能の一覧</a></li><li><a href="installation.html">インストール</a></li><li><a href="quickstart.html">クイックスタート</a></li></ol><p class="guide-group">使い方ガイド</p><ol><li><a href="guide-cli.html">コマンドライン</a></li><li><a href="guide-python.html">Python</a></li><li><a href="guide-node.html">Node.js</a></li><li><a href="guide-rust.html" aria-current="page">Rust</a><ol><li><a href="#convert-path" data-target="convert-path">ファイルをフォルダに変換する</a></li><li><a href="#convert-bytes" data-target="convert-bytes">メモリ上のデータから変換する</a></li><li><a href="#options" data-target="options">ConvertOptions</a></li><li><a href="#reverse" data-target="reverse">SVG を別のフォーマットに書き戻す</a></li><li><a href="#transform" data-target="transform">SVG を整理する</a></li><li><a href="#svgz" data-target="svgz">SVGZ</a></li><li><a href="#vectorize" data-target="vectorize">手元にあるグレースケールのピクセルをトレースする</a></li><li><a href="#errors" data-target="errors">エラー</a></li><li><a href="#wasm" data-target="wasm">WebAssembly 向けにビルドする</a></li></ol></li><li><a href="guide-web.html">Web ページにページを表示する</a></li><li><a href="guide-images.html">画像を SVG に</a></li><li><a href="guide-ai.html">AI プロンプト向けの SVG</a></li><li><a href="guide-ci.html">CI と GitHub Actions</a></li></ol><p class="guide-group">しくみ</p><ol><li><a href="concepts.html">document-svg の仕組み</a></li><li><a href="reports.html">変換レポートの読み方</a></li></ol><p class="guide-group">開発に参加する</p><ol><li><a href="internals.html">document-svg の内部</a></li></ol><p class="guide-group">リファレンス</p><ol><li><a href="reference.html">開発者リファレンス</a></li><li><a href="formats.html">対応形式</a></li><li><a href="safety.html">安全性と限界</a></li><li><a href="ai.html">AIエージェント向け</a></li></ol></nav></details><article class="page-body guide"><h1>Rust</h1><p><code>document-svg</code> クレートは変換器そのものです。コマンド、Python パッケージ、npm パッケージは、その上に載った薄い層です。プロセスを起動せずに Rust プログラムの中で変換したいときは、クレートを使います。</p>
-<div class="code-block"><span class="lang-tag">bash</span><pre><code>cargo add document-svg</code></pre></div>
-<p>公開 API は、クレートのルート（下で紹介する関数、そのオプションとレポートの型、<code>Error</code>）と、<code>ir</code>、<code>svg</code>、<code>svgz</code>、<code>vectorize</code> の各モジュールです。それ以外のモジュールにはフォーマットごとの読み込み処理が入っていて、リリースの間で変わることがあります。API ドキュメントの全体は <a href="https://docs.rs/document-svg" rel="noopener">docs.rs</a> にあります。</p>
+<main id="main" class="wrap page-grid guide-grid"><details class="sidenav guide-nav" open><summary>ドキュメント</summary><nav aria-label="ドキュメント"><p class="guide-group">はじめに</p><ol><li><a href="docs.html">document-svg ドキュメント</a></li><li><a href="capabilities.html">機能の一覧</a></li><li><a href="installation.html">インストール</a></li><li><a href="quickstart.html">クイックスタート</a></li></ol><p class="guide-group">使い方ガイド</p><ol><li><a href="guide-cli.html">コマンドライン</a></li><li><a href="guide-python.html">Python</a></li><li><a href="guide-node.html">Node.js</a></li><li><a href="guide-rust.html" aria-current="page">Rust</a></li><li><a href="guide-web.html">Web ページにページを表示する</a></li><li><a href="guide-images.html">画像を SVG に</a></li><li><a href="guide-ai.html">AI プロンプト向けの SVG</a></li><li><a href="guide-ci.html">CI と GitHub Actions</a></li></ol><p class="guide-group">ファイル別ガイド</p><ol><li><a href="guide-office.html">PDF と Office 文書</a></li><li><a href="guide-diagrams.html">ダイアグラム</a></li><li><a href="guide-cad.html">CAD、PCB、3D</a></li></ol><p class="guide-group">レシピ</p><ol><li><a href="recipes.html">レシピ</a></li><li><a href="recipe-fastapi.html">FastAPI のアップロード API</a></li><li><a href="recipe-flask.html">Flask のアップロード API</a></li><li><a href="recipe-node-server.html">Next.js と Express のルート</a></li><li><a href="recipe-docker.html">Docker イメージ</a></li><li><a href="recipe-serverless.html">サーバーレス関数</a></li><li><a href="recipe-queue.html">バックグラウンドのジョブキュー</a></li><li><a href="recipe-static-site.html">静的サイトのダイアグラム</a></li><li><a href="recipe-thumbnails.html">文書一覧のサムネイル</a></li></ol><p class="guide-group">しくみ</p><ol><li><a href="concepts.html">document-svg の仕組み</a></li><li><a href="reports.html">変換レポートの読み方</a></li><li><a href="faq.html">よくある質問</a></li></ol><p class="guide-group">開発に参加する</p><ol><li><a href="internals.html">document-svg の内部</a></li><li><a href="architecture.html">アーキテクチャ</a></li><li><a href="modules.html">モジュールの地図</a></li><li><a href="contributing-format.html">フォーマットを追加する</a></li><li><a href="changelog.html">変更履歴</a></li></ol><p class="guide-group">リファレンス</p><ol><li><a href="reference.html">開発者リファレンス</a></li><li><a href="formats.html">対応形式</a></li><li><a href="safety.html">安全性と限界</a></li><li><a href="ai.html">AIエージェント向け</a></li></ol></nav></details><aside class="page-toc"><details open><summary>このページの内容</summary><nav aria-label="このページの内容"><ol><li class="toc-h2"><a href="#before" data-target="before">始める前に</a></li><li class="toc-h2"><a href="#convert-path" data-target="convert-path">ファイルをフォルダに変換する</a></li><li class="toc-h2"><a href="#convert-bytes" data-target="convert-bytes">メモリ上のデータから変換する</a></li><li class="toc-h2"><a href="#options" data-target="options">ConvertOptions</a></li><li class="toc-h2"><a href="#reverse" data-target="reverse">SVG を別のフォーマットに書き戻す</a></li><li class="toc-h2"><a href="#transform" data-target="transform">SVG を整理する</a></li><li class="toc-h2"><a href="#svgz" data-target="svgz">SVGZ</a></li><li class="toc-h2"><a href="#vectorize" data-target="vectorize">手元にあるグレースケールのピクセルをトレースする</a></li><li class="toc-h2"><a href="#errors" data-target="errors">エラー</a></li><li class="toc-h2"><a href="#wasm" data-target="wasm">WebAssembly 向けにビルドする</a></li><li class="toc-h2"><a href="#pitfalls" data-target="pitfalls">つまずきやすい点</a></li><li class="toc-h2"><a href="#related" data-target="related">関連ページ</a></li></ol></nav></details></aside><article class="page-body guide"><h1>Rust</h1><p class="lead"><code>document-svg</code> クレートは変換器そのもので、プロセスを起動せずに Rust プログラムの中で変換するために使います。</p>
+<p>コマンド、Python パッケージ、npm パッケージは、その上に載った薄い層です。API ドキュメントの全体は <a href="https://docs.rs/document-svg" rel="noopener">docs.rs</a> にあります。</p>
+<h2 id="before">始める前に</h2>
+<ul class="bullets"><li>Rust 1.89 以降（stable）。</li><li><code>Cargo.toml</code> にクレートを追加します。</li></ul>
+<div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">cargo</span> add document-svg</code></pre></div>
+<div class="callout callout-important" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.25 2.75h11.5v8.5H8.5l-3.25 2.5v-2.5h-3z"/><path d="M8 4.75v3M8 9.5v.01"/></svg><span>重要</span></p><p>公開 API は、クレートのルート（下で紹介する関数、そのオプションとレポートの型、<code>Error</code>）と、<code>ir</code>、<code>svg</code>、<code>svgz</code>、<code>vectorize</code> の各モジュールです。それ以外のモジュールにはフォーマットごとの読み込み処理が入っていて、リリースの間で変わることがあります。</p></div>
 <h2 id="convert-path">ファイルをフォルダに変換する</h2>
-<div class="code-block"><span class="lang-tag">rust</span><pre><code>use document_svg::{convert_path, ConvertOptions};
+<div class="code-block"><span class="lang-tag">rust</span><pre><code class="language-rust"><span class="hl-k">use</span> document_svg::{convert_path, <span class="hl-t">ConvertOptions</span>};
 
-fn main() -&gt; document_svg::Result&lt;()&gt; {
-    let options = ConvertOptions {
-        jobs: 4,
-        max_pages: 200,
-        ..ConvertOptions::default()
+<span class="hl-k">fn</span> <span class="hl-f">main</span>() -&gt; document_svg::<span class="hl-t">Result</span>&lt;()&gt; {
+    <span class="hl-k">let</span> options = <span class="hl-t">ConvertOptions</span> {
+        jobs: <span class="hl-n">4</span>,
+        max_pages: <span class="hl-n">200</span>,
+        ..<span class="hl-t">ConvertOptions</span>::<span class="hl-f">default</span>()
     };
-    let report = convert_path(&quot;report.pdf&quot;, &quot;out/report&quot;, &amp;options)?;
+    <span class="hl-k">let</span> report = <span class="hl-f">convert_path</span>(<span class="hl-s">&quot;report.pdf&quot;</span>, <span class="hl-s">&quot;out/report&quot;</span>, &amp;options)?;
 
-    println!(&quot;{}: {} pages&quot;, report.source_format, report.page_count);
-    for page in &amp;report.pages {
-        if !page.warnings.is_empty() {
-            println!(&quot;page {}: {:?}&quot;, page.number, page.warnings);
+    <span class="hl-f">println!</span>(<span class="hl-s">&quot;{}: {} pages&quot;</span>, report.source_format, report.page_count);
+    <span class="hl-k">for</span> page <span class="hl-k">in</span> &amp;report.pages {
+        <span class="hl-k">if</span> !page.warnings.<span class="hl-f">is_empty</span>() {
+            <span class="hl-f">println!</span>(<span class="hl-s">&quot;page {}: {:?}&quot;</span>, page.number, page.warnings);
         }
     }
-    Ok(())
+    <span class="hl-f">Ok</span>(())
 }</code></pre></div>
 <p><code>convert_path</code> は、新しいフォルダか空のフォルダに <code>page-NNNN.svg</code> と <code>conversion.json</code> を書き出し、同じレポートを <code>ConversionReport</code> として返します。<code>ConversionReport</code> は <code>serde::Serialize</code> を実装しています。</p>
 <h2 id="convert-bytes">メモリ上のデータから変換する</h2>
 <p><code>convert_bytes</code> は、すでにメモリ上にある文書を読み込み、各ページを描画し終えた時点で順に渡します。ディスクには一切触れないので、サーバーや WebAssembly に向いています。</p>
-<div class="code-block"><span class="lang-tag">rust</span><pre><code>use document_svg::{convert_bytes, ByteConvertLimits, ConvertOptions};
+<div class="code-block"><span class="lang-tag">rust</span><pre><code class="language-rust"><span class="hl-k">use</span> document_svg::{convert_bytes, <span class="hl-t">ByteConvertLimits</span>, <span class="hl-t">ConvertOptions</span>};
 
-fn pages_of(name: &amp;str, bytes: &amp;[u8]) -&gt; document_svg::Result&lt;Vec&lt;String&gt;&gt; {
-    let options = ConvertOptions {
-        max_input_bytes: 20 * 1024 * 1024,
-        max_pages: 50,
-        ..ConvertOptions::default()
+<span class="hl-k">fn</span> <span class="hl-f">pages_of</span>(name: &amp;str, bytes: &amp;[u8]) -&gt; document_svg::<span class="hl-t">Result</span>&lt;<span class="hl-t">Vec</span>&lt;<span class="hl-t">String</span>&gt;&gt; {
+    <span class="hl-k">let</span> options = <span class="hl-t">ConvertOptions</span> {
+        max_input_bytes: <span class="hl-n">20</span> * <span class="hl-n">1024</span> * <span class="hl-n">1024</span>,
+        max_pages: <span class="hl-n">50</span>,
+        ..<span class="hl-t">ConvertOptions</span>::<span class="hl-f">default</span>()
     };
-    let mut pages = Vec::new();
-    let report = convert_bytes(name, bytes, &amp;options, ByteConvertLimits::default(), |page| {
-        pages.push(page.svg);
-        Ok(())
+    <span class="hl-k">let</span> <span class="hl-k">mut</span> pages = <span class="hl-t">Vec</span>::<span class="hl-f">new</span>();
+    <span class="hl-k">let</span> report = <span class="hl-f">convert_bytes</span>(name, bytes, &amp;options, <span class="hl-t">ByteConvertLimits</span>::<span class="hl-f">default</span>(), |page| {
+        pages.<span class="hl-f">push</span>(page.svg);
+        <span class="hl-f">Ok</span>(())
     })?;
-    eprintln!(&quot;{} pages, {} warnings&quot;, report.page_count, report.warnings.len());
-    Ok(pages)
+    <span class="hl-f">eprintln!</span>(<span class="hl-s">&quot;{} pages, {} warnings&quot;</span>, report.page_count, report.warnings.<span class="hl-f">len</span>());
+    <span class="hl-f">Ok</span>(pages)
 }</code></pre></div>
 <ul class="bullets"><li><code>name</code> は、パスの場合と同じく、拡張子からフォーマットを決めるためだけに使います。</li><li>コールバックは、<code>number</code>、<code>svg</code>、<code>width_points</code>、<code>height_points</code>、<code>warnings</code> を持つ <code>SvgPage</code> を受け取ります。コールバックからエラーを返すと、変換を途中で止められます。</li><li><code>ByteConvertLimits</code> は、メモリ上に保持する SVG の上限を決めます。<code>max_page_svg_bytes</code>（64 MiB）、<code>max_total_svg_bytes</code>（256 MiB）、検索用に抽出するテキストの上限です。</li></ul>
 <h2 id="options">ConvertOptions</h2>
-<div class="table-scroll"><table class="formats ref-table"><thead><tr><th>フィールド</th><th>デフォルト</th><th>何をするか</th></tr></thead><tbody><tr><td><code>jobs</code></td><td><code>1</code></td><td>同時に変換する PDF のページ数です。</td></tr><tr><td><code>max_input_bytes</code></td><td>512 MiB</td><td>入力の最大サイズです。</td></tr><tr><td><code>max_zip_entry_bytes</code></td><td>128 MiB</td><td>PDF や ZIP ベースのファイルの中で、展開後の 1 パートの最大サイズです。</td></tr><tr><td><code>max_pages</code></td><td><code>10_000</code></td><td>ページ、スライド、シートの最大数です。</td></tr><tr><td><code>max_xml_events</code></td><td><code>5_000_000</code></td><td>1 パートあたりの XML パーサーの最大ステップ数です。</td></tr><tr><td><code>include_metadata</code></td><td><code>true</code></td><td>各 SVG に来歴のメタデータを入れます。</td></tr><tr><td><code>precision</code></td><td><code>5</code></td><td>座標の小数点以下の桁数です。</td></tr><tr><td><code>outline_embedded_pdf_text</code></td><td><code>false</code></td><td>PDF の埋め込みフォントをアウトラインとして描画します。</td></tr><tr><td><code>embed_drawio_source</code></td><td><code>false</code></td><td>各 SVG に draw.io のソースを残します。</td></tr><tr><td><code>raster_tones</code></td><td><code>8</code></td><td>画像をトレースするときの階調数です。</td></tr><tr><td><code>raster_fidelity</code></td><td><code>RasterFidelity::Standard</code></td><td><code>RasterFidelity::High</code> にすると、より忠実にトレースします。</td></tr><tr><td><code>svgz</code></td><td><code>false</code></td><td><code>convert_path</code> のみ。gzip で圧縮したページを書き出します。</td></tr><tr><td><code>stencil_paths</code></td><td>空</td><td>draw.io の図形ライブラリです。</td></tr></tbody></table></div>
-<p>必ず <code>ConvertOptions::default()</code> と <code>..</code> から始めてください。こうしておくと、今後のリリースで追加されるフィールドはデフォルト値のままになります。</p>
+<div class="table-scroll"><table class="formats ref-table stack"><thead><tr><th>フィールド</th><th>デフォルト</th><th>何をするか</th></tr></thead><tbody><tr><td data-label="フィールド"><code>jobs</code></td><td data-label="デフォルト"><code>1</code></td><td data-label="何をするか">同時に変換する PDF のページ数です。</td></tr><tr><td data-label="フィールド"><code>max_<wbr>input_<wbr>bytes</code></td><td data-label="デフォルト">512 MiB</td><td data-label="何をするか">入力の最大サイズです。</td></tr><tr><td data-label="フィールド"><code>max_<wbr>zip_<wbr>entry_<wbr>bytes</code></td><td data-label="デフォルト">128 MiB</td><td data-label="何をするか">PDF や ZIP ベースのファイルの中で、展開後の 1 パートの最大サイズです。</td></tr><tr><td data-label="フィールド"><code>max_<wbr>pages</code></td><td data-label="デフォルト"><code>10_<wbr>000</code></td><td data-label="何をするか">ページ、スライド、シートの最大数です。</td></tr><tr><td data-label="フィールド"><code>max_<wbr>xml_<wbr>events</code></td><td data-label="デフォルト"><code>5_<wbr>000_<wbr>000</code></td><td data-label="何をするか">1 パートあたりの XML パーサーの最大ステップ数です。</td></tr><tr><td data-label="フィールド"><code>include_<wbr>metadata</code></td><td data-label="デフォルト"><code>true</code></td><td data-label="何をするか">各 SVG に来歴のメタデータを入れます。</td></tr><tr><td data-label="フィールド"><code>precision</code></td><td data-label="デフォルト"><code>5</code></td><td data-label="何をするか">座標の小数点以下の桁数です。</td></tr><tr><td data-label="フィールド"><code>outline_<wbr>embedded_<wbr>pdf_<wbr>text</code></td><td data-label="デフォルト"><code>false</code></td><td data-label="何をするか">PDF の埋め込みフォントをアウトラインとして描画します。</td></tr><tr><td data-label="フィールド"><code>embed_<wbr>drawio_<wbr>source</code></td><td data-label="デフォルト"><code>false</code></td><td data-label="何をするか">各 SVG に draw.io のソースを残します。</td></tr><tr><td data-label="フィールド"><code>raster_<wbr>tones</code></td><td data-label="デフォルト"><code>8</code></td><td data-label="何をするか">画像をトレースするときの階調数です。</td></tr><tr><td data-label="フィールド"><code>raster_<wbr>fidelity</code></td><td data-label="デフォルト"><code>RasterFidelity::<wbr>Standard</code></td><td data-label="何をするか"><code>RasterFidelity::<wbr>High</code> にすると、より忠実にトレースします。</td></tr><tr><td data-label="フィールド"><code>svgz</code></td><td data-label="デフォルト"><code>false</code></td><td data-label="何をするか"><code>convert_<wbr>path</code> のみ。gzip で圧縮したページを書き出します。</td></tr><tr><td data-label="フィールド"><code>stencil_<wbr>paths</code></td><td data-label="デフォルト">空</td><td data-label="何をするか">draw.io の図形ライブラリです。</td></tr></tbody></table></div>
+<div class="callout callout-tip" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5.75 12.25h4.5M6.5 14.25h3M8 1.75a4.25 4.25 0 0 0-2.5 7.7c.5.4.75.9.75 1.5v.3h3.5v-.3c0-.6.25-1.1.75-1.5A4.25 4.25 0 0 0 8 1.75z"/></svg><span>ヒント</span></p><p>必ず <code>ConvertOptions::default()</code> と <code>..</code> から始めてください。こうしておくと、今後のリリースで追加されるフィールドはデフォルト値のままになります。</p></div>
 <h2 id="reverse">SVG を別のフォーマットに書き戻す</h2>
-<div class="code-block"><span class="lang-tag">rust</span><pre><code>use document_svg::{svg_to_document, ReverseOptions};
+<div class="code-block"><span class="lang-tag">rust</span><pre><code class="language-rust"><span class="hl-k">use</span> document_svg::{svg_to_document, <span class="hl-t">ReverseOptions</span>};
 
-let report = svg_to_document(&quot;out/report&quot;, &quot;report-review.pptx&quot;, &amp;ReverseOptions::default())?;
-println!(&quot;{} pages as {}&quot;, report.page_count, report.output_format);</code></pre></div>
-<p><code>docsvg reverse</code> と同じく、出力ファイルの拡張子でフォーマットが決まります。</p>
+<span class="hl-k">let</span> report = <span class="hl-f">svg_to_document</span>(<span class="hl-s">&quot;out/report&quot;</span>, <span class="hl-s">&quot;report-review.pptx&quot;</span>, &amp;<span class="hl-t">ReverseOptions</span>::<span class="hl-f">default</span>())?;
+<span class="hl-f">println!</span>(<span class="hl-s">&quot;{} pages as {}&quot;</span>, report.page_count, report.output_format);</code></pre></div>
+<p><code>docsvg reverse</code> と同じく、出力ファイルの拡張子でフォーマットが決まります。<code>editable</code> を設定すると、PPTX、DOCX、XLSX、draw.io の出力を編集できるオブジェクトとして組み立て直します（<a href="guide-cli.html#reverse-editable">対象の範囲</a>）。</p>
+<div class="code-block"><span class="lang-tag">rust</span><pre><code class="language-rust"><span class="hl-k">use</span> document_svg::{svg_to_document, <span class="hl-t">ReverseOptions</span>};
+
+<span class="hl-k">let</span> options = <span class="hl-t">ReverseOptions</span> { editable: <span class="hl-n">true</span>, ..<span class="hl-t">ReverseOptions</span>::<span class="hl-f">default</span>() };
+<span class="hl-k">let</span> report = <span class="hl-f">svg_to_document</span>(<span class="hl-s">&quot;out/report&quot;</span>, <span class="hl-s">&quot;report-editable.docx&quot;</span>, &amp;options)?;
+<span class="hl-k">if</span> <span class="hl-k">let</span> <span class="hl-f">Some</span>(summary) = &amp;report.editable {
+    <span class="hl-f">println!</span>(<span class="hl-s">&quot;{} paragraphs, {} kept as pictures&quot;</span>, summary.paragraphs, summary.element_pictures);
+}</code></pre></div>
+<p><code>ConvertOptions</code> と同じく、<code>ReverseOptions</code> も <code>..ReverseOptions::default()</code> で作ると、のちのバージョンで増えるフィールドが既定値のままになります。</p>
 <h2 id="transform">SVG を整理する</h2>
-<div class="code-block"><span class="lang-tag">rust</span><pre><code>use document_svg::{transform_svg, TransformOptions};
+<div class="code-block"><span class="lang-tag">rust</span><pre><code class="language-rust"><span class="hl-k">use</span> document_svg::{transform_svg, <span class="hl-t">TransformOptions</span>};
 
-let svg = std::fs::read(&quot;out/report/page-0001.svg&quot;)?;
-let options = TransformOptions { minify: true, precision: Some(2), ..TransformOptions::default() };
-let small: Vec&lt;u8&gt; = transform_svg(&amp;svg, &amp;options)?;</code></pre></div>
+<span class="hl-k">let</span> svg = std::fs::<span class="hl-f">read</span>(<span class="hl-s">&quot;out/report/page-0001.svg&quot;</span>)?;
+<span class="hl-k">let</span> options = <span class="hl-t">TransformOptions</span> { minify: <span class="hl-n">true</span>, precision: <span class="hl-f">Some</span>(<span class="hl-n">2</span>), ..<span class="hl-t">TransformOptions</span>::<span class="hl-f">default</span>() };
+<span class="hl-k">let</span> small: <span class="hl-t">Vec</span>&lt;u8&gt; = <span class="hl-f">transform_svg</span>(&amp;svg, &amp;options)?;</code></pre></div>
 <h2 id="svgz">SVGZ</h2>
-<div class="code-block"><span class="lang-tag">rust</span><pre><code>use document_svg::svgz;
+<div class="code-block"><span class="lang-tag">rust</span><pre><code class="language-rust"><span class="hl-k">use</span> document_svg::svgz;
 
-let packed = svgz::compress(&amp;svg)?;                         // gzip, deterministic output
-let unpacked = svgz::decompress(&amp;packed, 64 * 1024 * 1024)?; // bounded expansion
-assert_eq!(unpacked, svg);</code></pre></div>
+<span class="hl-k">let</span> packed = svgz::<span class="hl-f">compress</span>(&amp;svg)?;                         <span class="hl-c">// gzip, deterministic output</span>
+<span class="hl-k">let</span> unpacked = svgz::<span class="hl-f">decompress</span>(&amp;packed, <span class="hl-n">64</span> * <span class="hl-n">1024</span> * <span class="hl-n">1024</span>)?; <span class="hl-c">// bounded expansion</span>
+<span class="hl-f">assert_eq!</span>(unpacked, svg);</code></pre></div>
 <h2 id="vectorize">手元にあるグレースケールのピクセルをトレースする</h2>
 <p>プログラムがすでに画像を持っている場合（カメラ、レンダラー、モデルから得たものなど）は、PNG を書き出さずにそのままトレースできます。</p>
-<div class="code-block"><span class="lang-tag">rust</span><pre><code>use document_svg::svg::{write_page, SvgOptions};
-use document_svg::vectorize::{vectorize_tones_with_options, ToneTraceOptions};
+<div class="code-block"><span class="lang-tag">rust</span><pre><code class="language-rust"><span class="hl-k">use</span> document_svg::svg::{write_page, <span class="hl-t">SvgOptions</span>};
+<span class="hl-k">use</span> document_svg::vectorize::{vectorize_tones_with_options, <span class="hl-t">ToneTraceOptions</span>};
 
-fn trace(width: usize, height: usize, gray: &amp;[u8]) -&gt; document_svg::Result&lt;String&gt; {
-    let mut options = ToneTraceOptions::new(4);   // four gray levels
-    options.measure_accuracy = true;
-    let trace = vectorize_tones_with_options(width, height, gray, &amp;options)?;
-    if let Some(accuracy) = &amp;trace.accuracy {
-        eprintln!(&quot;pixels in the wrong band: {:.2}%&quot;, accuracy.mismatch * 100.0);
+<span class="hl-k">fn</span> <span class="hl-f">trace</span>(width: usize, height: usize, gray: &amp;[u8]) -&gt; document_svg::<span class="hl-t">Result</span>&lt;<span class="hl-t">String</span>&gt; {
+    <span class="hl-k">let</span> <span class="hl-k">mut</span> options = <span class="hl-t">ToneTraceOptions</span>::<span class="hl-f">new</span>(<span class="hl-n">4</span>);   <span class="hl-c">// four gray levels</span>
+    options.measure_accuracy = <span class="hl-n">true</span>;
+    <span class="hl-k">let</span> trace = <span class="hl-f">vectorize_tones_with_options</span>(width, height, gray, &amp;options)?;
+    <span class="hl-k">if</span> <span class="hl-k">let</span> <span class="hl-f">Some</span>(accuracy) = &amp;trace.accuracy {
+        <span class="hl-f">eprintln!</span>(<span class="hl-s">&quot;pixels in the wrong band: {:.2}%&quot;</span>, accuracy.mismatch * <span class="hl-n">100.0</span>);
     }
-    let mut svg = Vec::new();
-    write_page(&amp;trace.page, &amp;mut svg, SvgOptions::default())?;
-    Ok(String::from_utf8(svg).expect(&quot;SVG is UTF-8&quot;))
+    <span class="hl-k">let</span> <span class="hl-k">mut</span> svg = <span class="hl-t">Vec</span>::<span class="hl-f">new</span>();
+    <span class="hl-f">write_page</span>(&amp;trace.page, &amp;<span class="hl-k">mut</span> svg, <span class="hl-t">SvgOptions</span>::<span class="hl-f">default</span>())?;
+    <span class="hl-f">Ok</span>(<span class="hl-t">String</span>::<span class="hl-f">from_utf8</span>(svg).<span class="hl-f">expect</span>(<span class="hl-s">&quot;SVG is UTF-8&quot;</span>))
 }</code></pre></div>
 <p><code>gray</code> は 1 ピクセルを 1 バイトとし、行ごとに並べたものです（0 が黒）。しきい値とタイルについては<a href="guide-images.html#tiles">画像を SVG に</a>で説明しています。</p>
 <h2 id="errors">エラー</h2>
 <p>どの関数も <code>document_svg::Result&lt;T&gt;</code> を返します。<code>Error</code> のバリアントを見れば、次に何をすべきかがわかります。</p>
-<div class="table-scroll"><table class="formats ref-table"><thead><tr><th>バリアント</th><th>意味</th></tr></thead><tbody><tr><td><code>InvalidInput</code></td><td>入力または引数が不正です。出力フォルダが空でない場合などです。</td></tr><tr><td><code>Unsupported</code></td><td>フォーマットを判別できないか、機能に対応していません。</td></tr><tr><td><code>LimitExceeded</code></td><td>安全のための上限に達しました。</td></tr><tr><td><code>Io</code>、<code>Pdf</code>、<code>Xml</code>、<code>Zip</code>、<code>Json</code></td><td>その層での読み込みまたは解析に失敗しました。</td></tr></tbody></table></div>
-<div class="code-block"><span class="lang-tag">rust</span><pre><code>match convert_path(input, output, &amp;options) {
-    Ok(report) =&gt; println!(&quot;{} pages&quot;, report.page_count),
-    Err(document_svg::Error::LimitExceeded(why)) =&gt; eprintln!(&quot;too large: {why}&quot;),
-    Err(document_svg::Error::Unsupported(why)) =&gt; eprintln!(&quot;not supported: {why}&quot;),
-    Err(error) =&gt; return Err(error.into()),
+<div class="table-scroll"><table class="formats ref-table stack"><thead><tr><th>バリアント</th><th>意味</th></tr></thead><tbody><tr><td data-label="バリアント"><code>InvalidInput</code></td><td data-label="意味">入力または引数が不正です。出力フォルダが空でない場合などです。</td></tr><tr><td data-label="バリアント"><code>Unsupported</code></td><td data-label="意味">フォーマットを判別できないか、機能に対応していません。</td></tr><tr><td data-label="バリアント"><code>LimitExceeded</code></td><td data-label="意味">安全のための上限に達しました。</td></tr><tr><td data-label="バリアント"><code>Io</code>、<code>Pdf</code>、<code>Xml</code>、<code>Zip</code>、<code>Json</code></td><td data-label="意味">その層での読み込みまたは解析に失敗しました。</td></tr></tbody></table></div>
+<div class="code-block"><span class="lang-tag">rust</span><pre><code class="language-rust"><span class="hl-k">match</span> <span class="hl-f">convert_path</span>(input, output, &amp;options) {
+    <span class="hl-f">Ok</span>(report) =&gt; <span class="hl-f">println!</span>(<span class="hl-s">&quot;{} pages&quot;</span>, report.page_count),
+    <span class="hl-f">Err</span>(document_svg::<span class="hl-t">Error</span>::<span class="hl-f">LimitExceeded</span>(why)) =&gt; <span class="hl-f">eprintln!</span>(<span class="hl-s">&quot;too large: {why}&quot;</span>),
+    <span class="hl-f">Err</span>(document_svg::<span class="hl-t">Error</span>::<span class="hl-f">Unsupported</span>(why)) =&gt; <span class="hl-f">eprintln!</span>(<span class="hl-s">&quot;not supported: {why}&quot;</span>),
+    <span class="hl-f">Err</span>(error) =&gt; <span class="hl-k">return</span> <span class="hl-f">Err</span>(error.<span class="hl-f">into</span>()),
 }</code></pre></div>
 <h2 id="wasm">WebAssembly 向けにビルドする</h2>
-<p><code>convert_bytes</code> は <code>wasm32-unknown-unknown</code> 向けにコンパイルできます。リポジトリの <code>bindings/wasm</code> にあるブラウザビューアは、この方法でビルドしています。WebAssembly では PDF ページの並列化（<code>jobs</code>）は効果がありません。</p><nav class="guide-pager" aria-label="前へ / 次へ"><a class="pager-prev plain" href="guide-node.html"><span>前へ</span><b>Node.js</b></a><a class="pager-next plain" href="guide-web.html"><span>次へ</span><b>Web ページにページを表示する</b></a></nav><p class="guide-edit"><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/guide/ja/rust.md" rel="noopener">このページを GitHub で直す</a></p></article></main>
+<p><code>convert_bytes</code> は <code>wasm32-unknown-unknown</code> 向けにコンパイルできます。リポジトリの <code>bindings/wasm</code> にあるブラウザビューアは、この方法でビルドしています。WebAssembly では PDF ページの並列化（<code>jobs</code>）は効果がありません。</p>
+<h2 id="pitfalls">つまずきやすい点</h2>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>注意</span></p><p><b>公開 API だけを使う。</b> クレートのルート、<code>ir</code>、<code>svg</code>、<code>svgz</code>、<code>vectorize</code> 以外のモジュールは、どのリリースでも変わることがあります。</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>注意</span></p><p><b><code>cargo add</code> ではコマンドはインストールされない。</b> <code>docsvg</code> プログラムは <code>cargo install document-svg --locked</code> でビルドします。クレートを追加しても、追加されるのはライブラリだけです。</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>注意</span></p><p><b>出力フォルダは新しいものか空のものにする。</b> ファイルが入っているフォルダに対しては、<code>convert_path</code> は何も書き込む前に <code>Error::InvalidInput</code> を返します。</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>注意</span></p><p><b>WebAssembly では <code>jobs</code> は何もしない。</b> <code>wasm32-unknown-unknown</code> では PDF ページの並列化は効果がありません。<a href="#wasm">WebAssembly 向けにビルドする</a>を見てください。</p></div>
+<h2 id="related">関連ページ</h2>
+<ul class="bullets"><li><a href="https://docs.rs/document-svg" rel="noopener">docs.rs</a><span class="link-sep">: </span><span class="link-desc">API ドキュメントの全体。</span></li><li><a href="reference.html#rust">リファレンス: Rust</a><span class="link-sep">: </span><span class="link-desc">関数、オプション、エラーを 1 ページにまとめています。</span></li><li><a href="guide-images.html">画像を SVG に</a><span class="link-sep">: </span><span class="link-desc">トレーサーのしきい値、タイル、精度の測定。</span></li><li><a href="internals.html">document-svg の内部</a><span class="link-sep">: </span><span class="link-desc">ページモデルと、読み込み処理の書き方。</span></li></ul><nav class="guide-pager" aria-label="前へ / 次へ"><a class="pager-prev plain" href="guide-node.html" rel="prev"><span>← 前へ</span><b>Node.js</b></a><a class="pager-next plain" href="guide-web.html" rel="next"><span>次へ →</span><b>Web ページにページを表示する</b></a></nav><p class="guide-edit"><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/guide/ja/rust.md" rel="noopener">このページを GitHub で直す</a></p></article></main>
 <footer id="site-footer" class="wrap">
 <div class="footer-links"><a href="https://github.com/ryusui-hiro/document-svg" rel="noopener">リポジトリ</a><a href="https://github.com/ryusui-hiro/document-svg/releases" rel="noopener">リリース</a><a href="https://github.com/ryusui-hiro/document-svg/tree/main/docs" rel="noopener">ドキュメント</a><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/SUPPORT.md" rel="noopener">対応機能と制限</a><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/ARCHITECTURE.md" rel="noopener">内部構成</a></div>
 <p>無料のオープンソースです（MIT または Apache-2.0）。手元のマシンで動き、アップロードも通信も、利用状況の送信もしません。</p>

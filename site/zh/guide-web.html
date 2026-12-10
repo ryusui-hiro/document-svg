@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>在网页中显示页面 — document-svg</title>
-<meta name="description" content="document-svg 写出的页面是普通的 SVG 图像，所有浏览器都能显示。本指南介绍把它们显示到屏幕上的三种方式，以及在文档来自他人时如何安全地做到这一点。" />
+<meta name="description" content="document-svg 写出的页面是普通的 SVG 图像，所有浏览器都能显示。" />
 <link rel="canonical" href="https://ryusui-hiro.github.io/document-svg/zh/guide-web.html" />
 <link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/guide-web.html" />
 <link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/guide-web.html" />
@@ -13,7 +13,7 @@
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="document-svg" />
 <meta property="og:title" content="在网页中显示页面 — document-svg" />
-<meta property="og:description" content="document-svg 写出的页面是普通的 SVG 图像，所有浏览器都能显示。本指南介绍把它们显示到屏幕上的三种方式，以及在文档来自他人时如何安全地做到这一点。" />
+<meta property="og:description" content="document-svg 写出的页面是普通的 SVG 图像，所有浏览器都能显示。" />
 <meta property="og:url" content="https://ryusui-hiro.github.io/document-svg/zh/guide-web.html" />
 <meta property="og:locale" content="zh_CN" />
 <meta property="og:image" content="https://ryusui-hiro.github.io/document-svg/assets/og.png" />
@@ -23,6 +23,7 @@
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="google-site-verification" content="sye-NAawOjxnr-8EcugowaQyv_USJT87rgJIHBKPo3w" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='20' fill='%233454d1'/%3E%3Ctext x='50' y='62' font-size='46' text-anchor='middle' fill='white' font-family='sans-serif'%3ES%3C/text%3E%3C/svg%3E" />
+<script>try{var t=localStorage.getItem("docsvg-theme");if(t==="dark"||t==="light")document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="stylesheet" href="../assets/style.css" />
 <link rel="alternate" type="text/plain" href="../llms.txt" title="llms.txt" />
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "document-svg", "item": "https://ryusui-hiro.github.io/document-svg/zh/"}, {"@type": "ListItem", "position": 2, "name": "文档", "item": "https://ryusui-hiro.github.io/document-svg/zh/guide-web.html"}]}</script>
@@ -34,57 +35,69 @@
 <div class="topbar-inner">
 <a class="brand plain" href="index.html">document-svg</a>
 <nav class="topnav" aria-label="首页"><a href="use-cases.html">能做什么</a><a href="examples.html">实践示例</a><a href="samples.html">示例</a><a href="docs.html" aria-current="page">文档</a><a href="formats.html">支持格式</a><a href="https://github.com/ryusui-hiro/document-svg" rel="noopener">GitHub</a></nav>
+<div class="top-tools"><button type="button" class="search-open" hidden aria-haspopup="dialog" data-index="../assets/search/zh.json" data-placeholder="搜索本站" data-empty="没有与“{q}”匹配的页面。" data-count="{n} 条结果" data-close="关闭" data-shortcut="按 / 键搜索" aria-label="搜索" aria-keyshortcuts="/" title="按 / 键搜索"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.75"/><path d="m10.5 10.5 3.75 3.75"/></svg><span class="search-label">搜索</span><kbd>/</kbd></button><button type="button" class="theme-toggle" hidden aria-pressed="false" aria-label="深色模式" title="深色模式"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path class="moon" d="M13.25 9.6A5.5 5.5 0 0 1 6.4 2.75a5.5 5.5 0 1 0 6.85 6.85z"/><g class="sun"><circle cx="8" cy="8" r="3"/><path d="M8 1.25v1.5M8 13.25v1.5M1.25 8h1.5M13.25 8h1.5M3.2 3.2l1.06 1.06M11.74 11.74l1.06 1.06M3.2 12.8l1.06-1.06M11.74 4.26l1.06-1.06"/></g></svg></button></div>
 <div class="langswitch" role="group" aria-label="Language"><a href="../guide-web.html" hreflang="en" lang="en" data-lang="en">EN</a><a href="../ja/guide-web.html" hreflang="ja" lang="ja" data-lang="ja">日本語</a><a href="../zh/guide-web.html" hreflang="zh-Hans" lang="zh-Hans" data-lang="zh" aria-current="true">中文</a></div>
 </div>
 </header>
-<main id="main" class="wrap page-grid"><details class="sidenav guide-nav" open><summary>本页目录</summary><nav aria-label="本页目录"><p class="guide-group">入门</p><ol><li><a href="docs.html">document-svg 文档</a></li><li><a href="capabilities.html">功能一览</a></li><li><a href="installation.html">安装</a></li><li><a href="quickstart.html">快速入门</a></li></ol><p class="guide-group">使用指南</p><ol><li><a href="guide-cli.html">命令行</a></li><li><a href="guide-python.html">Python</a></li><li><a href="guide-node.html">Node.js</a></li><li><a href="guide-rust.html">Rust</a></li><li><a href="guide-web.html" aria-current="page">在网页中显示页面</a><ol><li><a href="#static" data-target="static">静态文件</a></li><li><a href="#server" data-target="server">从你的服务器</a></li><li><a href="#wasm" data-target="wasm">在浏览器中使用 WebAssembly</a></li><li><a href="#safety" data-target="safety">文件来自他人时的安全</a></li></ol></li><li><a href="guide-images.html">图像转 SVG</a></li><li><a href="guide-ai.html">用于 AI 提示词的 SVG</a></li><li><a href="guide-ci.html">CI 与 GitHub Actions</a></li></ol><p class="guide-group">原理</p><ol><li><a href="concepts.html">document-svg 的工作原理</a></li><li><a href="reports.html">阅读转换报告</a></li></ol><p class="guide-group">参与开发</p><ol><li><a href="internals.html">document-svg 内部结构</a></li></ol><p class="guide-group">参考</p><ol><li><a href="reference.html">开发者参考</a></li><li><a href="formats.html">支持格式</a></li><li><a href="safety.html">安全与局限</a></li><li><a href="ai.html">面向 AI 智能体</a></li></ol></nav></details><article class="page-body guide"><h1>在网页中显示页面</h1><p>document-svg 写出的页面是普通的 SVG 图像，所有浏览器都能显示。本指南介绍把它们显示到屏幕上的三种方式，以及在文档来自他人时如何安全地做到这一点。</p>
-<div class="table-scroll"><table class="formats ref-table"><thead><tr><th>文件在哪里转换</th><th>格式</th><th>适用场景</th></tr></thead><tbody><tr><td>预先由命令或构建脚本转换</td><td>全部</td><td>文档事先已知：文档网站、wiki、README。</td></tr><tr><td>在你的服务器上或 Electron 主进程中</td><td>全部</td><td>用户向你的应用上传文件。</td></tr><tr><td>在浏览器中，使用 WebAssembly</td><td>PDF、Word、Excel、PowerPoint</td><td>文件不得离开用户的设备，或你没有服务器。</td></tr></tbody></table></div>
+<main id="main" class="wrap page-grid guide-grid"><details class="sidenav guide-nav" open><summary>文档</summary><nav aria-label="文档"><p class="guide-group">入门</p><ol><li><a href="docs.html">document-svg 文档</a></li><li><a href="capabilities.html">功能一览</a></li><li><a href="installation.html">安装</a></li><li><a href="quickstart.html">快速入门</a></li></ol><p class="guide-group">使用指南</p><ol><li><a href="guide-cli.html">命令行</a></li><li><a href="guide-python.html">Python</a></li><li><a href="guide-node.html">Node.js</a></li><li><a href="guide-rust.html">Rust</a></li><li><a href="guide-web.html" aria-current="page">在网页中显示页面</a></li><li><a href="guide-images.html">图像转 SVG</a></li><li><a href="guide-ai.html">用于 AI 提示词的 SVG</a></li><li><a href="guide-ci.html">CI 与 GitHub Actions</a></li></ol><p class="guide-group">按文件类型</p><ol><li><a href="guide-office.html">PDF 与 Office 文档</a></li><li><a href="guide-diagrams.html">图表</a></li><li><a href="guide-cad.html">CAD、PCB 与 3D</a></li></ol><p class="guide-group">集成示例</p><ol><li><a href="recipes.html">集成示例</a></li><li><a href="recipe-fastapi.html">FastAPI 上传端点</a></li><li><a href="recipe-flask.html">Flask 上传端点</a></li><li><a href="recipe-node-server.html">Next.js 与 Express 路由</a></li><li><a href="recipe-docker.html">Docker 镜像</a></li><li><a href="recipe-serverless.html">无服务器函数</a></li><li><a href="recipe-queue.html">后台任务队列</a></li><li><a href="recipe-static-site.html">静态网站中的图表</a></li><li><a href="recipe-thumbnails.html">文档列表的缩略图</a></li></ol><p class="guide-group">原理</p><ol><li><a href="concepts.html">document-svg 的工作原理</a></li><li><a href="reports.html">阅读转换报告</a></li><li><a href="faq.html">常见问题</a></li></ol><p class="guide-group">参与开发</p><ol><li><a href="internals.html">document-svg 内部结构</a></li><li><a href="architecture.html">架构</a></li><li><a href="modules.html">模块地图</a></li><li><a href="contributing-format.html">添加一种格式</a></li><li><a href="changelog.html">更新日志</a></li></ol><p class="guide-group">参考</p><ol><li><a href="reference.html">开发者参考</a></li><li><a href="formats.html">支持格式</a></li><li><a href="safety.html">安全与局限</a></li><li><a href="ai.html">面向 AI 智能体</a></li></ol></nav></details><aside class="page-toc"><details open><summary>本页内容</summary><nav aria-label="本页内容"><ol><li class="toc-h2"><a href="#before" data-target="before">开始之前</a></li><li class="toc-h2"><a href="#static" data-target="static">静态文件</a></li><li class="toc-h2"><a href="#server" data-target="server">从你的服务器</a></li><li class="toc-h2"><a href="#wasm" data-target="wasm">在浏览器中使用 WebAssembly</a></li><li class="toc-h2"><a href="#safety" data-target="safety">文件来自他人时的安全</a></li><li class="toc-h2"><a href="#pitfalls" data-target="pitfalls">注意事项</a></li><li class="toc-h2"><a href="#related" data-target="related">相关页面</a></li></ol></nav></details></aside><article class="page-body guide"><h1>在网页中显示页面</h1><p class="lead">document-svg 写出的页面是普通的 SVG 图像，所有浏览器都能显示。</p>
+<p>本指南介绍把它们显示到屏幕上的三种方式，以及在文档来自他人时如何安全地做到这一点。</p>
+<h2 id="before">开始之前</h2>
+<ul class="bullets"><li>要显示的页面，或用来转换的包：<a href="guide-cli.html">命令</a>、<a href="guide-python.html">Python</a> 或 <a href="guide-node.html">Node.js</a>。</li><li>仅对于浏览器版本：带有 <code>wasm32-unknown-unknown</code> 目标和 <code>wasm-bindgen-cli</code> 的 Rust，参见<a href="#wasm">在浏览器中使用 WebAssembly</a>。</li></ul>
+<p>选择在哪里转换文件：</p>
+<div class="table-scroll"><table class="formats ref-table stack"><thead><tr><th>文件在哪里转换</th><th>格式</th><th>适用场景</th></tr></thead><tbody><tr><td data-label="文件在哪里转换">预先由命令或构建脚本转换</td><td data-label="格式">全部</td><td data-label="适用场景">文档事先已知：文档网站、wiki、README。</td></tr><tr><td data-label="文件在哪里转换">在你的服务器上或 Electron 主进程中</td><td data-label="格式">全部</td><td data-label="适用场景">用户向你的应用上传文件。</td></tr><tr><td data-label="文件在哪里转换">在浏览器中，使用 WebAssembly</td><td data-label="格式">PDF、Word、Excel、PowerPoint</td><td data-label="适用场景">文件不得离开用户的设备，或你没有服务器。</td></tr></tbody></table></div>
 <h2 id="static">静态文件</h2>
 <p>转换一次，然后像链接任何图像一样链接这些页面：</p>
-<div class="code-block"><span class="lang-tag">bash</span><pre><code>docsvg handbook.pdf --output public/handbook</code></pre></div>
-<div class="code-block"><span class="lang-tag">html</span><pre><code>&lt;figure&gt;
-  &lt;img src=&quot;/handbook/page-0001.svg&quot; alt=&quot;Handbook, page 1&quot; width=&quot;595&quot; height=&quot;842&quot; loading=&quot;lazy&quot;&gt;
-  &lt;figcaption&gt;Page 1 of the employee handbook&lt;/figcaption&gt;
-&lt;/figure&gt;</code></pre></div>
+<div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">docsvg</span> handbook.pdf <span class="hl-o">--output</span> public/handbook</code></pre></div>
+<div class="code-block"><span class="lang-tag">html</span><pre><code class="language-html"><span class="hl-t">&lt;figure</span><span class="hl-t">&gt;</span>
+  <span class="hl-t">&lt;img</span> <span class="hl-p">src</span>=<span class="hl-s">&quot;/handbook/page-0001.svg&quot;</span> <span class="hl-p">alt</span>=<span class="hl-s">&quot;Handbook, page 1&quot;</span> <span class="hl-p">width</span>=<span class="hl-s">&quot;595&quot;</span> <span class="hl-p">height</span>=<span class="hl-s">&quot;842&quot;</span> <span class="hl-p">loading</span>=<span class="hl-s">&quot;lazy&quot;</span><span class="hl-t">&gt;</span>
+  <span class="hl-t">&lt;figcaption</span><span class="hl-t">&gt;</span>Page 1 of the employee handbook<span class="hl-t">&lt;/figcaption</span><span class="hl-t">&gt;</span>
+<span class="hl-t">&lt;/figure</span><span class="hl-t">&gt;</span></code></pre></div>
 <p>根据 <code>conversion.json</code> 中的 <code>width_points</code> 和 <code>height_points</code> 设置 <code>width</code> 和 <code>height</code>，可以避免页面加载时布局跳动。在 Markdown（GitHub、GitLab、大多数 wiki）中，<code>![Page 1](handbook/page-0001.svg)</code> 也可以使用。</p>
 <h2 id="server">从你的服务器</h2>
 <p>用 <a href="guide-node.html#express">Node.js</a> 或 <a href="guide-python.html#fastapi">Python</a> 转换，把 SVG 文本发送到页面，再用 Blob URL 显示：</p>
-<div class="code-block"><span class="lang-tag">javascript</span><pre><code>import { createSvgPreviewUrl, revokeSvgPreviewUrl } from &#x27;document-svg/preview-ui&#x27;
+<div class="code-block"><span class="lang-tag">javascript</span><pre><code class="language-javascript"><span class="hl-k">import</span> { createSvgPreviewUrl, revokeSvgPreviewUrl } <span class="hl-k">from</span> <span class="hl-s">&#x27;document-svg/preview-ui&#x27;</span>
 
-function showPage(container, svgText, label) {
-  const img = new Image()
+<span class="hl-k">function</span> <span class="hl-f">showPage</span>(container, svgText, label) {
+  <span class="hl-k">const</span> img = <span class="hl-k">new</span> <span class="hl-f">Image</span>()
   img.alt = label
-  img.src = createSvgPreviewUrl(svgText)   // checks the SVG first
-  img.addEventListener(&#x27;load&#x27;, () =&gt; img.decode?.(), { once: true })
-  container.append(img)
-  return () =&gt; { img.remove(); revokeSvgPreviewUrl(img.src) }
+  img.src = <span class="hl-f">createSvgPreviewUrl</span>(svgText)   <span class="hl-c">// checks the SVG first</span>
+  img.<span class="hl-f">addEventListener</span>(<span class="hl-s">&#x27;load&#x27;</span>, () =&gt; img.decode?.(), { once: <span class="hl-n">true</span> })
+  container.<span class="hl-f">append</span>(img)
+  <span class="hl-k">return</span> () =&gt; { img.<span class="hl-f">remove</span>(); <span class="hl-f">revokeSvgPreviewUrl</span>(img.src) }
 }</code></pre></div>
 <p>在 React 中，npm 包的示例 <a href="https://github.com/ryusui-hiro/document-svg/blob/main/bindings/node/examples/SvgPreview.tsx" rel="noopener"><code>SvgPreview.tsx</code></a> 把同样的调用封装成了一个组件。</p>
 <h2 id="wasm">在浏览器中使用 WebAssembly</h2>
 <p>浏览器版本在用户的设备上、在 Web Worker 内转换 PDF、Word、Excel 和 PowerPoint。不上传任何内容。可以试用：<a href="../viewer/">查看器演示</a>。</p>
 <p>它从仓库构建，并随你的网站一起提供：</p>
-<div class="code-block"><span class="lang-tag">bash</span><pre><code>rustup target add wasm32-unknown-unknown
-cargo install wasm-bindgen-cli --version 0.2.128 --locked
-cd bindings/wasm
-npm run build:wasm          # writes bindings/wasm/web/pkg/</code></pre></div>
+<div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">rustup</span> target add wasm32-unknown-unknown
+<span class="hl-f">cargo</span> install wasm-bindgen-cli <span class="hl-o">--version</span> 0.2.128 <span class="hl-o">--locked</span>
+<span class="hl-f">cd</span> bindings/wasm
+<span class="hl-f">npm</span> run build:wasm          <span class="hl-c"># writes bindings/wasm/web/pkg/</span></code></pre></div>
 <p>把 <code>bindings/wasm/web/</code> 复制到你的网站，然后使用 <code>&lt;docsvg-viewer&gt;</code> 元素：</p>
-<div class="code-block"><span class="lang-tag">html</span><pre><code>&lt;script type=&quot;module&quot; src=&quot;/docsvg/docsvg-viewer.js&quot;&gt;&lt;/script&gt;
-&lt;input type=&quot;file&quot; id=&quot;file&quot; accept=&quot;.pdf,.docx,.xlsx,.pptx&quot;&gt;
-&lt;docsvg-viewer thumbnails&gt;&lt;/docsvg-viewer&gt;
+<div class="code-block"><span class="lang-tag">html</span><pre><code class="language-html"><span class="hl-t">&lt;script</span> <span class="hl-p">type</span>=<span class="hl-s">&quot;module&quot;</span> <span class="hl-p">src</span>=<span class="hl-s">&quot;/docsvg/docsvg-viewer.js&quot;</span><span class="hl-t">&gt;</span><span class="hl-t">&lt;/script</span><span class="hl-t">&gt;</span>
+<span class="hl-t">&lt;input</span> <span class="hl-p">type</span>=<span class="hl-s">&quot;file&quot;</span> <span class="hl-p">id</span>=<span class="hl-s">&quot;file&quot;</span> <span class="hl-p">accept</span>=<span class="hl-s">&quot;.pdf,.docx,.xlsx,.pptx&quot;</span><span class="hl-t">&gt;</span>
+<span class="hl-t">&lt;docsvg-viewer</span> thumbnails<span class="hl-t">&gt;</span><span class="hl-t">&lt;/docsvg-viewer</span><span class="hl-t">&gt;</span>
 
-&lt;script type=&quot;module&quot;&gt;
-  const viewer = document.querySelector(&#x27;docsvg-viewer&#x27;)
+<span class="hl-t">&lt;script</span> <span class="hl-p">type</span>=<span class="hl-s">&quot;module&quot;</span><span class="hl-t">&gt;</span>
+  const viewer = document.querySelector(<span class="hl-s">&#x27;docsvg-viewer&#x27;</span>)
   viewer.options = { maxPages: 200 }
-  document.getElementById(&#x27;file&#x27;).addEventListener(&#x27;change&#x27;, (event) =&gt; {
+  document.getElementById(<span class="hl-s">&#x27;file&#x27;</span>).addEventListener(<span class="hl-s">&#x27;change&#x27;</span>, (event) =<span class="hl-t">&gt;</span> {
     viewer.openFile(event.target.files[0])
   })
-&lt;/script&gt;</code></pre></div>
+<span class="hl-t">&lt;/script</span><span class="hl-t">&gt;</span></code></pre></div>
 <p>该元素提供页面缩略图、缩放、适合宽度或适合页面、旋转、全屏、键盘导航（方向键、<code>+</code>、<code>-</code>、<code>f</code>、<code>r</code>）以及下载当前页面。它也接受拖放到其上的文件。</p>
 <ul class="bullets"><li>请通过 HTTP 提供这些文件。用 <code>file://</code> 打开无法工作，因为浏览器会在该环境下阻止模块 worker 和 WebAssembly。</li><li>如果使用 Content-Security-Policy，请为脚本允许 <code>&#x27;wasm-unsafe-eval&#x27;</code>，为 worker 允许 <code>&#x27;self&#x27;</code>。</li><li>浏览器中的上限比其他环境低：每个文件 64 MiB（最多 256 MiB），1,000 页。</li></ul>
 <h2 id="safety">文件来自他人时的安全</h2>
 <p>SVG 可以包含脚本和链接。document-svg 从不写入它们，但即使页面在传输途中被替换为恶意页面，下面的规则也能保证你的安全：</p>
 <ol class="bullets"><li>用 <code>&lt;img&gt;</code>（或在其中使用 Blob URL）显示页面。图像从不运行脚本，也不加载任何内容。绝不要把 SVG 文本放进 <code>innerHTML</code>、<code>dangerouslySetInnerHTML</code> 或 <code>v-html</code>。</li><li>以 <code>image/svg+xml</code> 提供已存储的页面，并带上 <code>Content-Security-Policy: default-src &#x27;none&#x27;; style-src &#x27;unsafe-inline&#x27;</code> 和 <code>X-Content-Type-Options: nosniff</code>，最好使用单独的域名。</li><li>为上传文件调低输入上限（<code>maxInputBytes</code>、<code>maxPages</code>、<code>maxTotalSvgBytes</code>），并在固定大小的 worker 池中转换。</li><li>显示警告。当 <code>needsReview</code> 为 true 时，告诉读者该预览并不精确。</li></ol>
-<p>关于威胁模型的更多内容：<a href="safety.html">安全与上限</a>。</p><nav class="guide-pager" aria-label="上一页 / 下一页"><a class="pager-prev plain" href="guide-rust.html"><span>上一页</span><b>Rust</b></a><a class="pager-next plain" href="guide-images.html"><span>下一页</span><b>图像转 SVG</b></a></nav><p class="guide-edit"><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/guide/zh/web.md" rel="noopener">在 GitHub 上编辑此页</a></p></article></main>
+<p>关于威胁模型的更多内容：<a href="safety.html">安全与上限</a>。</p>
+<h2 id="pitfalls">注意事项</h2>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>警告</span></p><p><b>绝不要把 SVG 文本放进页面。</b> <code>innerHTML</code>、<code>dangerouslySetInnerHTML</code> 和 <code>v-html</code> 会运行被替换的页面中包含的任何内容。请使用 <code>&lt;img&gt;</code>，参见<a href="#safety">文件来自他人时的安全</a>。</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>警告</span></p><p><b>浏览器版本无法通过 <code>file://</code> 使用。</b> 浏览器会在该环境下阻止模块 worker 和 WebAssembly；请通过 HTTP 提供这些文件。</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>警告</span></p><p><b>Content-Security-Policy 必须允许 WebAssembly。</b> 为脚本允许 <code>&#x27;wasm-unsafe-eval&#x27;</code>，为 worker 允许 <code>&#x27;self&#x27;</code>，否则查看器无法启动。</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>警告</span></p><p><b>浏览器中的上限更低。</b> 每个文件 64 MiB（最多 256 MiB），1,000 页。更大的文件请在服务器上转换。</p></div>
+<h2 id="related">相关页面</h2>
+<ul class="bullets"><li><a href="guide-node.html#express">Node.js</a><span class="link-sep">: </span><span class="link-desc">用 Express 实现上传预览。</span></li><li><a href="guide-python.html#fastapi">Python</a><span class="link-sep">: </span><span class="link-desc">用 FastAPI 实现上传预览 API。</span></li><li><a href="safety.html">安全与上限</a><span class="link-sep">: </span><span class="link-desc">威胁模型，以及 document-svg 无法保证的内容。</span></li><li><a href="../viewer/">查看器演示</a><span class="link-sep">: </span><span class="link-desc">在本站运行的浏览器版本。</span></li></ul><nav class="guide-pager" aria-label="上一页 / 下一页"><a class="pager-prev plain" href="guide-rust.html" rel="prev"><span>← 上一页</span><b>Rust</b></a><a class="pager-next plain" href="guide-images.html" rel="next"><span>下一页 →</span><b>图像转 SVG</b></a></nav><p class="guide-edit"><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/guide/zh/web.md" rel="noopener">在 GitHub 上编辑此页</a></p></article></main>
 <footer id="site-footer" class="wrap">
 <div class="footer-links"><a href="https://github.com/ryusui-hiro/document-svg" rel="noopener">代码仓库</a><a href="https://github.com/ryusui-hiro/document-svg/releases" rel="noopener">发布版本</a><a href="https://github.com/ryusui-hiro/document-svg/tree/main/docs" rel="noopener">文档</a><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/SUPPORT.md" rel="noopener">支持的功能与限制</a><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/ARCHITECTURE.md" rel="noopener">内部架构</a></div>
 <p>免费开源（MIT 或 Apache-2.0）。在你自己的机器上运行：不上传、不联网、不收集使用数据。</p>

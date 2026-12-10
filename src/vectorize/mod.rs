@@ -444,6 +444,11 @@ impl<'a> PnmCursor<'a> {
 
     fn line(&mut self, context: &str) -> Result<&'a str> {
         let start = self.position;
+        if start >= self.bytes.len() {
+            return Err(Error::InvalidInput(format!(
+                "Netpbm {context} ends before its terminator"
+            )));
+        }
         let end = self.bytes[start..]
             .iter()
             .position(|byte| *byte == b'\n')

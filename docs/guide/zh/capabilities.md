@@ -1,6 +1,8 @@
 # 功能一览
 
-document-svg 读取一个文件，并把它的每一页绘制为一张 SVG 图像。本页列出它接受什么输入、产生什么输出，以及你可以用它构建什么，让你在几分钟内判断它是否适合你的任务。
+document-svg 读取一个文件，并把它的每一页绘制为一张 SVG 图像。
+
+本页列出它接受什么输入、产生什么输出，以及你可以用它构建什么，让你在几分钟内判断它是否适合你的任务。
 
 ## 概览 {#glance}
 
@@ -28,6 +30,8 @@ document-svg 读取一个文件，并把它的每一页绘制为一张 SVG 图�
 | 数据与数学 | 131 | `.csv`、`.yaml`、`.toml`、`.ipynb`、`.sqlite`、`.geojson`、`.gpkg`、`.vcf`、`.fasta`、`.tex`、MathML |
 | 栅格图像 | 8 | `.png`、`.jpg`、`.tif`、`.jp2`、`.dcm`（DICOM）、Netpbm |
 | Windows 图元文件 | 1 | `.emf` |
+
+有三篇指南深入介绍最常用的几组格式：[PDF 与 Office 文档](office.md)、[图表](diagrams.md)以及 [CAD、PCB 与 3D](cad.md)。
 
 运行 `docsvg formats` 可列出全部格式，运行 `docsvg formats pdf --details` 可查看某一种格式的说明。[格式列表](https://ryusui-hiro.github.io/document-svg/formats.html)包含同样的信息，并且可以搜索。
 
@@ -69,7 +73,7 @@ out/
 | 数据 | `.csv`、`.md`、`.html`、`.tex`、图表 JSON |
 | 图像与代码 | `.png`、`.jpg`、`.webp`、`.gif`、`.bmp`、React、Vue、Svelte、data URI |
 
-Office 文件中的每一页都是一张矢量图片；原来的文本框、表格和公式不会被重建。用 `--embed-drawio-source` 转换的 draw.io 图表会恢复为可编辑的形状。
+Office 文件中的每一页都是一张矢量图片；原来的文本框、表格和公式不会被重建。用 `--embed-drawio-source` 转换的 draw.io 图表会恢复为可编辑的形状。`--editable` 会根据所画内容把 PowerPoint、Word、Excel 和 draw.io 输出重建为形状、文字、段落、单元格和连接线，并列出保留为图片的内容（[详情](cli.md#reverse-editable)）。
 
 ## 整理 SVG {#transform}
 
@@ -109,3 +113,10 @@ PNG、JPEG、TIFF 等图像会被描摹为带有多个灰度级的平滑轮廓�
 - 它不编辑文档，写回时也不重建 Office 结构。
 - 布局遵循文件自身的几何图形，但并非每项功能都做到像素级一致。报告会说明哪里不同。
 - 大小和页数上限会在超大或损坏的文件耗尽内存之前将其拦下：默认输入 512 MiB、每个解压后的部件 128 MiB、10,000 页。参见[安全与上限](https://ryusui-hiro.github.io/document-svg/safety.html)。
+
+## 相关页面 {#related}
+
+- [安装](installation.md): 根据你要调用它的环境安装对应的包。
+- [快速入门](quickstart.md): 用五分钟转换第一个文件。
+- [支持的格式](https://ryusui-hiro.github.io/document-svg/formats.html): 每种格式及其评级，可搜索。
+- [document-svg 的工作原理](concepts.md): 一次转换会保留什么、近似处理什么。

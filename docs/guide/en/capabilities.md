@@ -1,6 +1,8 @@
 # Features at a glance
 
-document-svg reads a file and draws each of its pages as an SVG image. This page lists what goes in, what comes out, and what you can build with it, so you can tell in a few minutes whether it fits your job.
+document-svg reads a file and draws each of its pages as an SVG image.
+
+This page lists what goes in, what comes out, and what you can build with it, so you can tell in a few minutes whether it fits your job.
 
 ## At a glance {#glance}
 
@@ -28,6 +30,8 @@ Everything runs on your machine or your own server. Nothing is uploaded and no a
 | Data and math | 131 | `.csv`, `.yaml`, `.toml`, `.ipynb`, `.sqlite`, `.geojson`, `.gpkg`, `.vcf`, `.fasta`, `.tex`, MathML |
 | Raster images | 8 | `.png`, `.jpg`, `.tif`, `.jp2`, `.dcm` (DICOM), Netpbm |
 | Windows metafile | 1 | `.emf` |
+
+Three guides go into the groups people use most: [PDF and Office documents](office.md), [Diagrams](diagrams.md) and [CAD, PCB and 3D](cad.md).
 
 Run `docsvg formats` to list them all, or `docsvg formats pdf --details` for the notes on one format. The [format list](https://ryusui-hiro.github.io/document-svg/formats.html) has the same information with search.
 
@@ -69,7 +73,7 @@ out/
 | Data | `.csv`, `.md`, `.html`, `.tex`, chart JSON |
 | Images and code | `.png`, `.jpg`, `.webp`, `.gif`, `.bmp`, React, Vue, Svelte, data URI |
 
-Office files get each page as a vector picture; the original text boxes, tables and formulas are not rebuilt. A draw.io diagram converted with `--embed-drawio-source` comes back as editable shapes.
+Office files get each page as a vector picture; the original text boxes, tables and formulas are not rebuilt. A draw.io diagram converted with `--embed-drawio-source` comes back as editable shapes. `--editable` rebuilds PowerPoint, Word, Excel and draw.io output from the drawing as shapes, text, paragraphs, cells and connectors, and lists what stayed a picture ([details](cli.md#reverse-editable)).
 
 ## Tidying SVG {#transform}
 
@@ -109,3 +113,10 @@ PNG, JPEG, TIFF and other images are traced into smooth outlines with several gr
 - It does not edit documents or rebuild Office structure on the way back.
 - Layout follows the file's own geometry but is not pixel-perfect for every feature. The report says where it differs.
 - Size and page limits stop a huge or broken file before it exhausts memory: 512 MiB input, 128 MiB per expanded part and 10,000 pages by default. See [Safety and limits](https://ryusui-hiro.github.io/document-svg/safety.html).
+
+## Related pages {#related}
+
+- [Installation](installation.md): Install the package for the place you will call it from.
+- [Quickstart](quickstart.md): Convert your first file in five minutes.
+- [Supported formats](https://ryusui-hiro.github.io/document-svg/formats.html): Every format and its rating, with search.
+- [How document-svg works](concepts.md): What a conversion keeps and what it approximates.

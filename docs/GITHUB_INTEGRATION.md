@@ -96,10 +96,13 @@ Copilot can then run `docsvg <input> --output <directory>` while it works.
 gh docsvg --help
 gh docsvg convert report.pdf --output preview/report
 gh docsvg reverse preview/report --output rebuilt.pptx
+gh docsvg formats vsdx --details
 ```
 
 The installer makes the CLI available, then registers this checkout as a local
-`gh` extension.
+`gh` extension. It does not need `gh auth login`: a rerun recognises the
+existing extension from `gh extension install`'s own refusal instead of
+calling `gh extension list`, which requires a login.
 
 **`gh extension install ryusui-hiro/document-svg` does not work, and cannot be
 made to work from this repository.** The GitHub CLI requires an extension's
@@ -121,7 +124,9 @@ capability without the GitHub CLI.
 
 Both installers build `docsvg` from the checkout when cargo is available and
 otherwise install a checksum-verified release build, so neither requires a Rust
-toolchain.
+toolchain. Both need Python 3, which every wrapper uses to find the CLI. Run
+again, they reuse the marketplace they registered, and they stop with exit 73
+when a marketplace named `document-svg` already points to another checkout.
 
 Claude Code users can add the marketplace without cloning:
 
@@ -130,19 +135,40 @@ Claude Code users can add the marketplace without cloning:
 /plugin install document-svg@document-svg
 ```
 
-The plugin provides the `document-svg` skill plus five commands:
+That installs the plugin but not `docsvg`; `/document-svg:setup` checks for it
+and lists the ways to install it.
+
+The plugin provides the `document-svg` skill plus six commands:
 
 | Command | Purpose |
 |---|---|
-| `/document-svg:convert` | Convert documents, diagrams, CAD, 3D, mesh, charts, data to SVG pages |
-| `/document-svg:reverse` | Package SVG pages into PPTX, DOCX, XLSX, draw.io, HTML viewer, or WebP |
-| `/document-svg:transform` | Transform SVG pages (minify, format, scale, remove metadata) |
+| `/document-svg:convert` | Convert a document, diagram, CAD/3D, mesh, chart, data or raster file to SVG pages; passes `--stencils`, `--embed-drawio-source`, `--raster-tones` and other options through |
+| `/document-svg:reverse` | Package SVG pages into PPTX, DOCX, XLSX, PDF, draw.io, CAD/CAM/3D, HTML, PNG, WebP or UI code |
+| `/document-svg:transform` | Minify, clean, recolour, make responsive or compress one SVG or a page directory |
 | `/document-svg:preview` | Render SVG pages to deterministic PNG previews |
+| `/document-svg:formats` | Look up whether a format is supported and how faithfully |
 | `/document-svg:setup` | Check the docsvg installation and show install options |
+
+The commands read `$ARGUMENTS` rather than `$1`/`$2`: Claude Code numbers
+positional arguments from `$0`, so `$1` is the second argument. Their
+`allowed-tools` rules list each script path twice, plain and with a leading
+quote, because a plugin loaded from a folder whose path contains a space is run
+as `"<path>/script.sh" ...`, which the plain rule does not match.
 
 Codex loads the same skill through
 [`.agents/plugins/marketplace.json`](../.agents/plugins/marketplace.json);
 slash commands are a Claude Code feature.
+
+The skill's `SKILL.md` stays short because it is loaded whenever the skill is
+used. It says which operation fits a request and what each result keeps;
+per-format limits come from `docsvg formats QUERY --details`, with
+`references/format-limits.md` as the fallback for older builds.
+
+`tests/test_plugin_integration.py` checks the manifests, the skill and command
+files, the wrappers (against a stand-in `docsvg`) and the installers (against
+stand-in `codex`, `claude`, `gh` and `cargo` commands with a temporary `HOME`).
+`claude plugin validate --strict plugins/document-svg` checks the Claude Code
+manifest and commands.
 
 ### Finding the CLI
 
@@ -150,7 +176,7 @@ Every wrapper resolves `docsvg` through
 `plugins/document-svg/skills/document-svg/scripts/ensure-docsvg.sh`, in this
 order:
 
-1. `DOCSVG_BIN`
+1. `DOCSVG_BIN` (a value that is not an executable file is reported, then skipped)
 2. `docsvg` on `PATH`
 3. `~/.cargo/bin/docsvg`
 4. the release cache (`~/.cache/document-svg/bin`, or `DOCSVG_CACHE_DIR`)

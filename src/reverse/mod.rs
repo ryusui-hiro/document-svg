@@ -1,11 +1,26 @@
 //! Package SVG pages as vector images in PPTX, DOCX, XLSX or draw.io files.
 //!
-//! This preserves the rendered SVG, not the source document's semantic
-//! structure. The one exception is a draw.io output built from SVG pages that
-//! still carry their diagram source in the `content` attribute draw.io writes:
-//! those are restored as the editable diagrams they came from.
+//! By default this preserves the rendered SVG, not the source document's
+//! semantic structure. A draw.io output built from SVG pages that still carry
+//! their diagram source in the `content` attribute draw.io writes is restored
+//! as the editable diagrams they came from.
+//!
+//! With [`ReverseOptions::editable`] the PPTX, DOCX, XLSX and draw.io writers
+//! rebuild what they can as objects the target application edits: shapes,
+//! text boxes, paragraphs, cells and pictures. What they cannot rebuild stays a
+//! picture, and the report counts both, because the result is a reconstruction
+//! from the drawing, not the document the drawing was made from.
+
+mod docx;
+mod drawingml;
+mod drawio_shapes;
+mod pptx;
+pub(crate) mod scene;
+mod table;
+mod xlsx;
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::fmt::{Display, Formatter};
 use std::fs;
 use std::io::{BufWriter, Cursor, Write};
@@ -34,6 +49,15 @@ const FALLBACK_DPI: f64 = 96.0;
 const MAX_FALLBACK_DIMENSION: f64 = 4_096.0;
 const MAX_FALLBACK_PIXELS: f64 = 16_777_216.0;
 const MAX_NESTED_SVG_DEPTH: usize = 4;
+/// Elements nested deeper than this are refused before any parser recurses
+/// into them: a renderer that walks the tree recursively would otherwise run
+/// out of stack on a hostile file, which aborts the process.
+const MAX_SVG_ELEMENT_DEPTH: usize = 256;
+/// PowerPoint's slide size limits, 1 to 56 inches.
+const PPTX_MIN_PAGE_POINTS: f64 = 72.0;
+const PPTX_MAX_PAGE_POINTS: f64 = 4_032.0;
+/// Word's largest page, 22 inches.
+const DOCX_MAX_PAGE_POINTS: f64 = 1_584.0;
 const MAX_RESIDENT_FALLBACK_PNG_BYTES: usize = 8 * 1024 * 1024;
 const GENERIC_REVERSE_WARNING: &str =
     "SVG pages are embedded as vector images; original document semantics are not reconstructed";
@@ -225,6 +249,11 @@ impl Display for ReverseFormat {
 pub struct ReverseOptions {
     pub max_input_bytes: u64,
     pub max_pages: usize,
+    /// Rebuild PPTX, DOCX, XLSX and draw.io output as objects the target
+    /// application edits — shapes, text boxes, paragraphs, cells — instead of
+    /// one picture per page. Elements that cannot be rebuilt stay pictures;
+    /// [`ReverseReport::editable`] counts both. Other output formats refuse it.
+    pub editable: bool,
 }
 
 impl Default for ReverseOptions {
@@ -232,6 +261,66 @@ impl Default for ReverseOptions {
         Self {
             max_input_bytes: 512 * 1024 * 1024,
             max_pages: 10_000,
+            editable: false,
+        }
+    }
+}
+
+/// What an editable reconstruction rebuilt and what stayed a picture.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct EditableSummary {
+    /// Pages rebuilt as editable objects.
+    pub pages_rebuilt: usize,
+    /// Pages kept whole as one picture, with nothing on them editable.
+    pub pages_kept_as_pictures: usize,
+    pub shapes: usize,
+    pub connectors: usize,
+    pub text_boxes: usize,
+    pub paragraphs: usize,
+    pub cells: usize,
+    /// Native tables, rebuilt from rectangles that tile a grid; their cells
+    /// are counted in `cells`.
+    pub tables: usize,
+    pub images: usize,
+    pub groups: usize,
+    /// Single elements kept as pictures inside otherwise rebuilt pages.
+    pub element_pictures: usize,
+    /// Pages whose lines, fills and other vector art stayed one picture
+    /// behind their editable text, as Word output keeps them.
+    pub background_pictures: usize,
+    /// The pages, numbered from 1, on which something stayed a picture: the
+    /// whole page, an element of it, or the vector art behind its text. Every
+    /// other rebuilt page is editable throughout.
+    pub pages_with_pictures: Vec<usize>,
+    /// Why elements or pages stayed pictures, with how many each time.
+    pub picture_reasons: BTreeMap<String, usize>,
+    /// Approximations and skipped content, with how many each time.
+    pub approximations: BTreeMap<String, usize>,
+}
+
+impl EditableSummary {
+    /// Everything counted so far that stayed a picture.
+    pub(crate) fn pictures(&self) -> usize {
+        self.element_pictures + self.pages_kept_as_pictures + self.background_pictures
+    }
+
+    /// Records page `number` as holding pictures if anything became one
+    /// since `before`, which `pictures` gave when the page was started.
+    pub(crate) fn mark_page(&mut self, number: usize, before: usize) {
+        if self.pictures() > before && !self.pages_with_pictures.contains(&number) {
+            self.pages_with_pictures.push(number);
+        }
+    }
+
+    pub(crate) fn add_scene_notes(&mut self, scene: &scene::Scene) {
+        for (reason, count) in &scene.picture_reasons {
+            *self
+                .picture_reasons
+                .entry((*reason).to_owned())
+                .or_default() += count;
+        }
+        for (note, count) in &scene.notes {
+            *self.approximations.entry((*note).to_owned()).or_default() += count;
         }
     }
 }
@@ -246,6 +335,9 @@ pub struct ReverseReport {
     pub page_count: usize,
     pub input_bytes: u64,
     pub warnings: Vec<String>,
+    /// Present only for an editable reconstruction.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub editable: Option<EditableSummary>,
 }
 
 #[derive(Debug)]
@@ -310,6 +402,16 @@ pub fn svg_to_document(
         return Err(Error::InvalidInput("max_pages must be at least 1".into()));
     }
     let format = ReverseFormat::detect(output)?;
+    if options.editable
+        && !matches!(
+            format,
+            ReverseFormat::Pptx | ReverseFormat::Docx | ReverseFormat::Xlsx | ReverseFormat::Drawio
+        )
+    {
+        return Err(Error::InvalidInput(format!(
+            "editable reconstruction applies to PPTX, DOCX, XLSX and draw.io output, not {format}"
+        )));
+    }
     let paths = collect_svg_paths(input, options.max_pages)?;
     if format.requires_single_page() && paths.len() != 1 {
         return Err(Error::InvalidInput(format!(
@@ -329,6 +431,7 @@ pub fn svg_to_document(
     let mut input_bytes = 0u64;
     let mut resident_fallback_png_bytes = 0usize;
     let mut render_options = None;
+    let mut scaled_pages = 0usize;
     for path in paths {
         let bytes = read_svg_page_with_budget(&path, &mut input_bytes, options.max_input_bytes)?;
         let diagrams = if format == ReverseFormat::Drawio {
@@ -344,18 +447,13 @@ pub fn svg_to_document(
         if diagrams.is_empty() {
             validate_svg_document(&bytes, 0)?;
         }
-        let (width_points, height_points) = svg_dimensions(&bytes)?;
+        let (natural_width, natural_height) = svg_dimensions(&bytes)?;
+        let (width_points, height_points) = fit_page_limits(format, natural_width, natural_height);
+        if (width_points, height_points) != (natural_width, natural_height) {
+            scaled_pages += 1;
+        }
         let rendered_png = if format.needs_raster_fallback() && format != ReverseFormat::Webp {
-            let render_options = render_options.get_or_insert_with(|| {
-                let mut options = resvg::usvg::Options::default();
-                let db = SYSTEM_FONTDB.get_or_init(|| {
-                    let mut db = resvg::usvg::fontdb::Database::new();
-                    db.load_system_fonts();
-                    db
-                });
-                *options.fontdb_mut() = db.clone();
-                options
-            });
+            let render_options = render_options.get_or_insert_with(system_render_options);
             render_svg_fallback(&bytes, width_points, height_points, render_options)?
         } else {
             Vec::new()
@@ -367,16 +465,7 @@ pub fn svg_to_document(
             MAX_RESIDENT_FALLBACK_PNG_BYTES,
         )?;
         let fallback_webp = if format == ReverseFormat::Webp {
-            let render_options = render_options.get_or_insert_with(|| {
-                let mut options = resvg::usvg::Options::default();
-                let db = SYSTEM_FONTDB.get_or_init(|| {
-                    let mut db = resvg::usvg::fontdb::Database::new();
-                    db.load_system_fonts();
-                    db
-                });
-                *options.fontdb_mut() = db.clone();
-                options
-            });
+            let render_options = render_options.get_or_insert_with(system_render_options);
             render_svg_webp(&bytes, width_points, height_points, render_options)?
         } else {
             Vec::new()
@@ -404,9 +493,19 @@ pub fn svg_to_document(
         .iter()
         .filter(|page| !page.diagrams.is_empty())
         .count();
+    let mut editable = options.editable.then(EditableSummary::default);
+    if editable.is_some() {
+        render_options.get_or_insert_with(system_render_options);
+    }
     if format == ReverseFormat::Drawio {
         let mut writer = BufWriter::new(temporary.as_file_mut());
-        writer.write_all(write_drawio(&pages).as_bytes())?;
+        let document = match (&mut editable, &render_options) {
+            (Some(summary), Some(render)) => {
+                drawio_shapes::write_editable(&pages, render, summary)?
+            }
+            _ => write_drawio(&pages),
+        };
+        writer.write_all(document.as_bytes())?;
         writer.flush()?;
     } else if format == ReverseFormat::Dxf {
         let mut writer = BufWriter::new(temporary.as_file_mut());
@@ -641,39 +740,51 @@ pub fn svg_to_document(
     } else {
         let writer = BufWriter::new(temporary.as_file_mut());
         let mut package = Package::new(writer);
-        match format {
-            ReverseFormat::Pptx => write_pptx(&mut package, &pages)?,
-            ReverseFormat::Docx => write_docx(&mut package, &pages)?,
-            ReverseFormat::Xlsx => write_xlsx(&mut package, &pages)?,
-            ReverseFormat::Drawio
-            | ReverseFormat::Dxf
-            | ReverseFormat::Dot
-            | ReverseFormat::Mermaid
-            | ReverseFormat::Markdown
-            | ReverseFormat::Csv
-            | ReverseFormat::Tex
-            | ReverseFormat::Jsx
-            | ReverseFormat::Tsx
-            | ReverseFormat::Vue
-            | ReverseFormat::DataUri
-            | ReverseFormat::Png
-            | ReverseFormat::Pdf
-            | ReverseFormat::Html
-            | ReverseFormat::Webp
-            | ReverseFormat::Gcode
-            | ReverseFormat::Gerber
-            | ReverseFormat::Hpgl
-            | ReverseFormat::Excellon
-            | ReverseFormat::Stl
-            | ReverseFormat::Obj
-            | ReverseFormat::Ply
-            | ReverseFormat::Step
-            | ReverseFormat::Gmsh
-            | ReverseFormat::Vtk
-            | ReverseFormat::ThreeMf
-            | ReverseFormat::Iges
-            | ReverseFormat::Svelte
-            | ReverseFormat::PathData => {
+        match (format, &mut editable, &render_options) {
+            (ReverseFormat::Pptx, Some(summary), Some(render)) => {
+                pptx::write_editable(&mut package, &pages, render, summary)?;
+            }
+            (ReverseFormat::Docx, Some(summary), Some(render)) => {
+                docx::write_editable(&mut package, &pages, render, summary)?;
+            }
+            (ReverseFormat::Xlsx, Some(summary), Some(render)) => {
+                xlsx::write_editable(&mut package, &pages, render, summary)?;
+            }
+            (ReverseFormat::Pptx, ..) => write_pptx(&mut package, &pages)?,
+            (ReverseFormat::Docx, ..) => write_docx(&mut package, &pages)?,
+            (ReverseFormat::Xlsx, ..) => write_xlsx(&mut package, &pages)?,
+            (
+                ReverseFormat::Drawio
+                | ReverseFormat::Dxf
+                | ReverseFormat::Dot
+                | ReverseFormat::Mermaid
+                | ReverseFormat::Markdown
+                | ReverseFormat::Csv
+                | ReverseFormat::Tex
+                | ReverseFormat::Jsx
+                | ReverseFormat::Tsx
+                | ReverseFormat::Vue
+                | ReverseFormat::DataUri
+                | ReverseFormat::Png
+                | ReverseFormat::Pdf
+                | ReverseFormat::Html
+                | ReverseFormat::Webp
+                | ReverseFormat::Gcode
+                | ReverseFormat::Gerber
+                | ReverseFormat::Hpgl
+                | ReverseFormat::Excellon
+                | ReverseFormat::Stl
+                | ReverseFormat::Obj
+                | ReverseFormat::Ply
+                | ReverseFormat::Step
+                | ReverseFormat::Gmsh
+                | ReverseFormat::Vtk
+                | ReverseFormat::ThreeMf
+                | ReverseFormat::Iges
+                | ReverseFormat::Svelte
+                | ReverseFormat::PathData,
+                ..,
+            ) => {
                 unreachable!("non-package formats are written directly")
             }
         }
@@ -683,7 +794,8 @@ pub fn svg_to_document(
         .persist_noclobber(output)
         .map_err(|error| error.error)?;
 
-    let warnings = match (format, restored, pages.len()) {
+    let mut warnings = match (format, restored, pages.len()) {
+        _ if editable.is_some() => Vec::new(),
         (ReverseFormat::Drawio, restored, total) if restored == total => vec![format!(
             "{restored} page(s) were restored from the diagram source the SVG carries; they are editable shapes again"
         )],
@@ -782,6 +894,14 @@ pub fn svg_to_document(
         ],
         _ => vec![GENERIC_REVERSE_WARNING.into()],
     };
+    if let Some(summary) = &editable {
+        warnings.extend(editable_warnings(format, summary, restored));
+    }
+    if scaled_pages > 0 {
+        warnings.push(format!(
+            "{scaled_pages} page(s) were scaled to fit the largest or smallest page {format} allows"
+        ));
+    }
     Ok(ReverseReport {
         converter: "document-svg",
         version: env!("CARGO_PKG_VERSION"),
@@ -791,7 +911,150 @@ pub fn svg_to_document(
         page_count: pages.len(),
         input_bytes,
         warnings,
+        editable,
     })
+}
+
+fn system_render_options() -> resvg::usvg::Options<'static> {
+    let mut options = resvg::usvg::Options::default();
+    let db = SYSTEM_FONTDB.get_or_init(|| {
+        let mut db = resvg::usvg::fontdb::Database::new();
+        db.load_system_fonts();
+        db
+    });
+    *options.fontdb_mut() = db.clone();
+    options
+}
+
+/// The page size a format can hold, scaled uniformly where it can be and
+/// clamped where it cannot; the picture is fitted into the result.
+fn fit_page_limits(format: ReverseFormat, width: f64, height: f64) -> (f64, f64) {
+    let (minimum, maximum) = match format {
+        ReverseFormat::Pptx => (PPTX_MIN_PAGE_POINTS, PPTX_MAX_PAGE_POINTS),
+        ReverseFormat::Docx => (1.0, DOCX_MAX_PAGE_POINTS),
+        _ => return (width, height),
+    };
+    let larger = width.max(height);
+    let smaller = width.min(height);
+    let mut scale = 1.0f64;
+    if larger > maximum {
+        scale = maximum / larger;
+    } else if smaller < minimum {
+        scale = (minimum / smaller).min(maximum / larger);
+    }
+    (
+        (width * scale).clamp(minimum, maximum),
+        (height * scale).clamp(minimum, maximum),
+    )
+}
+
+/// The report lines for an editable reconstruction: what became editable,
+/// what stayed a picture and why, and what was approximated.
+fn editable_warnings(
+    format: ReverseFormat,
+    summary: &EditableSummary,
+    restored: usize,
+) -> Vec<String> {
+    let mut warnings = Vec::new();
+    let mut parts = Vec::new();
+    for (count, singular, plural) in [
+        (summary.shapes, "shape", "shapes"),
+        (summary.connectors, "connector", "connectors"),
+        (summary.text_boxes, "text box", "text boxes"),
+        (summary.paragraphs, "paragraph", "paragraphs"),
+        (summary.tables, "table", "tables"),
+        (summary.cells, "cell", "cells"),
+        (summary.images, "image", "images"),
+        (summary.groups, "group", "groups"),
+    ] {
+        if count > 0 {
+            parts.push(format!(
+                "{count} {}",
+                if count == 1 { singular } else { plural }
+            ));
+        }
+    }
+    let label = match format {
+        ReverseFormat::Drawio => "draw.io".to_owned(),
+        other => other.to_string(),
+    };
+    if summary.pages_rebuilt == 0 {
+        warnings.push(format!(
+            "editable reconstruction rebuilt no page as {label} objects; nothing in this output is editable beyond what the lines below name"
+        ));
+    } else {
+        let rebuilt = if parts.is_empty() {
+            "no shapes or text".to_owned()
+        } else {
+            parts.join(", ")
+        };
+        warnings.push(format!(
+            "editable reconstruction rebuilt {rebuilt} on {} page(s) as {label} objects; this is rebuilt from the drawing, so the source application's semantics (styles, layouts, tables as the source defined them, charts, formulas) are not reconstructed and positions, fonts and line breaks are approximate",
+            summary.pages_rebuilt
+        ));
+    }
+    if restored > 0 {
+        warnings.push(format!(
+            "{restored} page(s) were restored from the diagram source the SVG carries; they are editable shapes again"
+        ));
+    }
+    if summary.element_pictures > 0 || summary.pages_kept_as_pictures > 0 {
+        let reasons = summary
+            .picture_reasons
+            .iter()
+            .map(|(reason, count)| format!("{reason} ({count})"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let mut kept = Vec::new();
+        if summary.element_pictures > 0 {
+            kept.push(format!("{} element(s)", summary.element_pictures));
+        }
+        if summary.pages_kept_as_pictures > 0 {
+            kept.push(format!("{} whole page(s)", summary.pages_kept_as_pictures));
+        }
+        warnings.push(format!(
+            "{} stayed pictures and are not editable: {reasons}",
+            kept.join(" and ")
+        ));
+    }
+    if summary.background_pictures > 0 {
+        warnings.push(format!(
+            "the lines, fills and other vector art of {} page(s) stayed one picture behind the editable text of that page and are not editable",
+            summary.background_pictures
+        ));
+    }
+    // Pages restored from a diagram source the SVG carries are numbered
+    // among the others, so they count in the total.
+    let pages = summary.pages_rebuilt + summary.pages_kept_as_pictures + restored;
+    // Named only when some pages are clean: on every page, as Word's page
+    // drawings are, the lines above already say it.
+    if pages > 1
+        && !summary.pages_with_pictures.is_empty()
+        && summary.pages_with_pictures.len() < pages
+    {
+        let numbers = summary
+            .pages_with_pictures
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(", ");
+        warnings.push(format!(
+            "pictures that are not editable are on page(s) {numbers} of {pages}; every other page is editable throughout"
+        ));
+    }
+    if summary.pages_rebuilt > 0
+        && summary.element_pictures == 0
+        && summary.pages_kept_as_pictures == 0
+        && summary.background_pictures == 0
+    {
+        warnings.push(format!(
+            "nothing stayed a picture: everything drawn on the rebuilt pages is an editable {label} object"
+        ));
+    }
+    for (note, count) in &summary.approximations {
+        warnings.push(format!("{note} ({count})"));
+    }
+    warnings
 }
 
 fn write_multipage_direct_output(
@@ -865,6 +1128,7 @@ fn write_multipage_direct_output(
             }
             .into(),
         ],
+        editable: None,
     })
 }
 
@@ -1113,6 +1377,11 @@ pub(crate) fn validate_svg_document(bytes: &[u8], depth: usize) -> Result<()> {
                     style_depth = Some(element_depth + 1);
                 }
                 element_depth += 1;
+                if element_depth > MAX_SVG_ELEMENT_DEPTH {
+                    return Err(Error::LimitExceeded(format!(
+                        "SVG elements are nested more than {MAX_SVG_ELEMENT_DEPTH} levels deep"
+                    )));
+                }
             }
             Event::Empty(start) => {
                 if root_closed {
@@ -1470,7 +1739,66 @@ fn write_common_properties<W: Write + std::io::Seek>(package: &mut Package<W>) -
     Ok(())
 }
 
+/// One slide's part, relationships and media, ready to be stored.
+struct SlideParts<'a> {
+    /// The children of the slide's shape tree.
+    shapes: String,
+    /// The slide background, when the page had one.
+    background: Option<String>,
+    /// Relationships after the layout's `rId1`, in `rId2…` order.
+    relationships: Vec<(&'static str, String)>,
+    media: Vec<(String, Cow<'a, [u8]>)>,
+}
+
+const IMAGE_RELATIONSHIP: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
+
 fn write_pptx<W: Write + std::io::Seek>(package: &mut Package<W>, pages: &[SvgPage]) -> Result<()> {
+    write_pptx_package(package, pages, |number, page, first| {
+        picture_slide(number, page, first)
+    })
+}
+
+/// A slide holding the page as one picture, SVG first with a PNG fallback.
+fn picture_slide<'a>(number: usize, page: &'a SvgPage, first: &SvgPage) -> Result<SlideParts<'a>> {
+    let (x, y, cx, cy) = fit_rect(
+        page.width_points,
+        page.height_points,
+        first.width_points,
+        first.height_points,
+    );
+    Ok(SlideParts {
+        shapes: format!(
+            r#"<mc:AlternateContent><mc:Choice Requires="asvg">{choice}</mc:Choice><mc:Fallback>{fallback}</mc:Fallback></mc:AlternateContent>"#,
+            choice = pptx_svg_picture(number, x, y, cx, cy, true),
+            fallback = pptx_svg_picture(number, x, y, cx, cy, false),
+        ),
+        background: None,
+        relationships: vec![
+            (IMAGE_RELATIONSHIP, format!("../media/image{number}.svg")),
+            (
+                IMAGE_RELATIONSHIP,
+                format!("../media/image{number}-fallback.png"),
+            ),
+        ],
+        media: vec![
+            (
+                format!("ppt/media/image{number}.svg"),
+                Cow::Borrowed(page.bytes.as_slice()),
+            ),
+            (
+                format!("ppt/media/image{number}-fallback.png"),
+                Cow::Owned(page.fallback_png_bytes()?.into_owned()),
+            ),
+        ],
+    })
+}
+
+fn write_pptx_package<'a, W: Write + std::io::Seek>(
+    package: &mut Package<W>,
+    pages: &'a [SvgPage],
+    mut slide_for: impl FnMut(usize, &'a SvgPage, &'a SvgPage) -> Result<SlideParts<'a>>,
+) -> Result<()> {
     let mut overrides = String::new();
     let mut slide_ids = String::new();
     let mut presentation_rels = String::new();
@@ -1486,7 +1814,7 @@ fn write_pptx<W: Write + std::io::Seek>(package: &mut Package<W>, pages: &[SvgPa
     }
     let content_types = format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="svg" ContentType="image/svg+xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/><Override PartName="/ppt/presProps.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presProps+xml"/><Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/><Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/><Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>{property_overrides}{overrides}</Types>"#,
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="svg" ContentType="image/svg+xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/><Default Extension="gif" ContentType="image/gif"/><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/><Override PartName="/ppt/presProps.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presProps+xml"/><Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/><Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/><Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>{property_overrides}{overrides}</Types>"#,
         property_overrides = property_content_type_overrides(),
     );
     package.part("[Content_Types].xml", content_types)?;
@@ -1526,33 +1854,33 @@ fn write_pptx<W: Write + std::io::Seek>(package: &mut Package<W>, pages: &[SvgPa
     )?;
     for (index, page) in pages.iter().enumerate() {
         let number = index + 1;
-        let (x, y, cx, cy) = fit_rect(
-            page.width_points,
-            page.height_points,
-            first.width_points,
-            first.height_points,
-        );
+        let parts = slide_for(number, page, first)?;
+        let background = parts.background.unwrap_or_default();
         let slide = format!(
             r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr><mc:AlternateContent><mc:Choice Requires="asvg">{choice}</mc:Choice><mc:Fallback>{fallback}</mc:Fallback></mc:AlternateContent></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>"#,
-            choice = pptx_svg_picture(number, x, y, cx, cy, true),
-            fallback = pptx_svg_picture(number, x, y, cx, cy, false),
+<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main"><p:cSld>{background}<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>{shapes}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>"#,
+            shapes = parts.shapes,
         );
         package.part(&format!("ppt/slides/slide{number}.xml"), slide)?;
-        let relationships = format!(
-            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image{number}.svg"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image{number}-fallback.png"/></Relationships>"#
+        let mut relationships = String::from(
+            r#"<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>"#,
         );
+        for (offset, (kind, target)) in parts.relationships.iter().enumerate() {
+            relationships.push_str(&format!(
+                r#"<Relationship Id="rId{}" Type="{kind}" Target="{target}"/>"#,
+                offset + 2
+            ));
+        }
         package.part(
             &format!("ppt/slides/_rels/slide{number}.xml.rels"),
-            relationships,
+            format!(
+                r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{relationships}</Relationships>"#
+            ),
         )?;
-        package.part(&format!("ppt/media/image{number}.svg"), &page.bytes)?;
-        let fallback_png = page.fallback_png_bytes()?;
-        package.part(
-            &format!("ppt/media/image{number}-fallback.png"),
-            fallback_png.as_ref(),
-        )?;
+        for (name, bytes) in &parts.media {
+            package.part(name, bytes.as_ref())?;
+        }
     }
     Ok(())
 }
@@ -1768,8 +2096,17 @@ fn embedded_diagrams(bytes: &[u8]) -> Result<Vec<String>> {
     let source = if source.trim_start().starts_with('<') {
         source
     } else {
-        crate::drawio::percent_decode(&source)?
+        match crate::drawio::percent_decode(&source) {
+            Ok(decoded) => decoded,
+            // Other converters keep their own source in `content` too: this
+            // one writes DOT or Mermaid text there. That is not a draw.io copy,
+            // so the page is handled like any SVG without one.
+            Err(_) => return Ok(Vec::new()),
+        }
     };
+    if !source.trim_start().starts_with('<') {
+        return Ok(Vec::new());
+    }
     split_embedded_diagrams(&source)
 }
 

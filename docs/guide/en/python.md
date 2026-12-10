@@ -1,9 +1,26 @@
 # Python
 
-The `document-svg` package gives Python the same converter as the command line. It runs inside your process, needs no server, and releases the GIL while it converts, so other threads keep running. This guide shows the four functions, then complete examples for a batch job, a notebook, a web service and error handling.
+The `document-svg` package runs the same converter as the command line inside your Python process.
+
+It needs no server, and it releases the GIL while it converts, so other threads keep running. This guide shows the four functions, then complete examples for a batch job, a notebook, a web service and error handling.
+
+## Before you begin {#before}
+
+- Python 3.10 or newer on Windows, macOS or Linux (x64 or Arm64).
+- The package installed in the environment that runs your code. [Installation](installation.md#python) covers virtual environments and uv.
 
 ```bash
 python -m pip install document-svg
+```
+
+## Quick example {#quick}
+
+```python
+from document_svg import preview
+
+result = preview("report.pdf")
+print(result["page_count"], "pages")
+svg_text = result["pages"][0]["svg"]   # the first page, as SVG text
 ```
 
 ## The four functions {#functions}
@@ -19,7 +36,7 @@ from document_svg import convert, preview, reverse, transform
 | `reverse(svg_or_folder, path, *, max_input_bytes=None, max_pages=None)` | Packages SVG pages as PPTX, DOCX, XLSX, PDF, draw.io, DXF, PNG and other formats; the extension of `path` chooses. | `ReverseReport` (a dict) |
 | `transform(svg, **options)` | Minifies, rounds, recolours or makes an SVG responsive. | `str` for `str` input, `bytes` for `bytes` input |
 
-Paths can be `str` or `pathlib.Path`. Every option is keyword-only. The reports are plain dictionaries with the same fields as `conversion.json`, typed as `TypedDict`s, so editors and type checkers know their keys.
+Paths can be `str` or `pathlib.Path`. Every option is keyword-only. The reports are plain dictionaries with the same fields as `conversion.json`, typed as `TypedDict`s, so editors and type checkers know their keys. `document_svg.__version__` holds the installed version.
 
 ## preview(): pages in memory {#preview}
 
@@ -38,7 +55,8 @@ svg_text = result["pages"][0]["svg"]   # complete SVG markup, a str
 
 `preview()` is the right choice for apps: an API that returns pages, a desktop tool that shows them, a test that checks them. Two extra options bound the memory it may use for the returned SVG: `max_svg_bytes` for one page (default 64 MiB) and `max_total_svg_bytes` for all pages (default 256 MiB).
 
-`result["needs_review"]` is `True` when the document or any page has a warning. Use it to flag a result for a person instead of showing it as exact.
+> [!TIP]
+> `result["needs_review"]` is `True` when the document or any page has a warning. Use it to flag a result for a person instead of showing it as exact.
 
 ## convert(): pages on disk {#convert}
 
@@ -183,6 +201,7 @@ icon = transform(Path("logo.svg").read_bytes(), monochrome="#111827", responsive
 | `responsive=True` | Drops the fixed width and height so the SVG fills its container. |
 | `clean_paths=True` | Removes zero-length path segments and duplicate closes. |
 | `strip_empty_groups=True` | Removes groups that draw nothing. |
+| `style_classes=True` | Moves repeated fill, stroke and font attributes into one `<style>` rule each. Renders the same; tools that read attributes rather than CSS lose those styles. |
 
 ## Example: SVG pages back to PowerPoint {#reverse}
 
@@ -195,6 +214,17 @@ print(report["output_format"], report["page_count"], report["warnings"])
 ```
 
 Each SVG page becomes one slide holding a vector picture of the page, which reviewers can annotate. The original document structure (paragraphs, tables, formulas) is not rebuilt, and the report says so in its warnings.
+
+To get shapes and text boxes that can be edited instead, pass `editable=True` (PPTX, DOCX, XLSX and draw.io only). The report then has an `editable` entry:
+
+```python
+report = reverse("work/contract", "contract-editable.pptx", editable=True)
+summary = report["editable"]
+print(summary["shapes"], summary["text_boxes"], summary["element_pictures"])
+print(summary["picture_reasons"])  # what stayed a picture, and why
+```
+
+Positions and fonts are approximate, and the original styles and layouts are still not recovered. See [Editable shapes and text](cli.md#reverse-editable).
 
 ## Errors {#errors}
 
@@ -224,3 +254,27 @@ except OSError:
 - One conversion uses one core, plus `jobs` workers for PDF pages. Several conversions in a thread pool run in parallel.
 - Large files are converted page by page, so memory follows the largest page, not the whole file. `largest_page_ir_bytes` in the report shows that page's size.
 - For a long-running service, keep `max_input_bytes`, `max_pages` and `max_total_svg_bytes` low enough for your machine, and run conversions in a pool with a fixed size.
+
+## Pitfalls {#pitfalls}
+
+> [!WARNING]
+> **The output folder must be new or empty.** `convert()` raises `ValueError` before it writes anything into a folder that has files in it.
+
+> [!WARNING]
+> **The package and the module have different names.** You install `document-svg` and import `document_svg`. `No module named 'document_svg'` means the package is in another environment.
+
+> [!WARNING]
+> **Never insert SVG text into your HTML.** Show each page through an `<img>`, with a Blob URL for text from `preview()`. See [Showing pages in a web page](web.md#safety).
+
+> [!WARNING]
+> **Lower the limits for uploads.** The defaults suit files you trust. For files from strangers, set `max_input_bytes`, `max_pages` and `max_total_svg_bytes` as in the [FastAPI example](#fastapi).
+
+> [!WARNING]
+> **`jobs` only speeds up PDFs.** Other formats are converted page by page, so `jobs` makes no difference for them.
+
+## Related pages {#related}
+
+- [Reference: Python](https://ryusui-hiro.github.io/document-svg/reference.html#python): Every function, option and return type.
+- [Reading conversion reports](reports.md): The fields of the dictionaries `convert()` and `preview()` return.
+- [Showing pages in a web page](web.md): Put the pages on screen safely.
+- [Node.js](node.md): The same API for JavaScript and TypeScript.

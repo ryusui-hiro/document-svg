@@ -321,8 +321,9 @@ def build_docx(path: Path) -> None:
             + "</w:tbl>"
         )
 
-    def cell_text(value: str, bold: bool = False, color: str | None = None) -> str:
-        return paragraph(run(value, bold=bold, color=color), after=0)
+    def cell_text(value: str, bold: bool = False, color: str | None = None,
+                  align: str | None = None) -> str:
+        return paragraph(run(value, bold=bold, color=color), after=0, align=align)
 
     # Key facts, as a two-column table with a shaded label column.
     facts = [
@@ -369,20 +370,25 @@ def build_docx(path: Path) -> None:
         ("Hypercare (4 weeks)", "Weeks", "4", "$2,250", "$9,000"),
     ]
     fee_widths = [3400, 1500, 900, 1700, 2138]
+    # Quantities and money are right-aligned, as in any priced schedule.
+    fee_align = [None, None, "right", "right", "right"]
     fee_rows = [
-        "".join(cell(cell_text(value, bold=True, color="FFFFFF"), width, navy)
-                for value, width in zip(("Item", "Basis", "Qty", "Rate", "Amount"), fee_widths))
+        "".join(cell(cell_text(value, bold=True, color="FFFFFF", align=align), width, navy)
+                for value, width, align in zip(("Item", "Basis", "Qty", "Rate", "Amount"),
+                                               fee_widths, fee_align))
     ] + [
-        "".join(cell(cell_text(value), width) for value, width in zip(row, fee_widths))
+        "".join(cell(cell_text(value, align=align), width)
+                for value, width, align in zip(row, fee_widths, fee_align))
         for row in fees
     ] + [
         cell(cell_text("Subtotal", bold=True), sum(fee_widths[:4]), "F2F5F8", span=4)
-        + cell(cell_text("$133,300", bold=True), fee_widths[4], "F2F5F8"),
+        + cell(cell_text("$133,300", bold=True, align="right"), fee_widths[4], "F2F5F8"),
         cell(cell_text("Expenses cap (travel, at cost)"), sum(fee_widths[:4]), span=4)
-        + cell(cell_text("$6,000"), fee_widths[4]),
+        + cell(cell_text("$6,000", align="right"), fee_widths[4]),
         cell(cell_text("Total not to exceed", bold=True, color="FFFFFF"), sum(fee_widths[:4]),
              teal, span=4)
-        + cell(cell_text("$139,300", bold=True, color="FFFFFF"), fee_widths[4], teal),
+        + cell(cell_text("$139,300", bold=True, color="FFFFFF", align="right"), fee_widths[4],
+               teal),
     ]
     fee_table = table(fee_widths, fee_rows)
 
@@ -493,13 +499,12 @@ def build_docx(path: Path) -> None:
         f'<w:ftr {namespaces}><w:p><w:pPr><w:jc w:val="right"/></w:pPr>'
         '<w:r><w:rPr><w:color w:val="5B6B7B"/><w:sz w:val="16"/></w:rPr>'
         "<w:t xml:space='preserve'>Page </w:t></w:r>"
-        # Every field run carries the formatting: docsvg styles the page
-        # number from the field-code runs, not from the cached result run.
-        f'<w:r>{small}<w:fldChar w:fldCharType="begin"/></w:r>'
-        f"<w:r>{small}<w:instrText xml:space='preserve'> PAGE </w:instrText></w:r>"
-        f'<w:r>{small}<w:fldChar w:fldCharType="separate"/></w:r>'
+        # The page number takes the formatting of the field's cached result.
+        '<w:r><w:fldChar w:fldCharType="begin"/></w:r>'
+        "<w:r><w:instrText xml:space='preserve'> PAGE </w:instrText></w:r>"
+        '<w:r><w:fldChar w:fldCharType="separate"/></w:r>'
         f'<w:r>{small}<w:t>1</w:t></w:r>'
-        f'<w:r>{small}<w:fldChar w:fldCharType="end"/></w:r>'
+        '<w:r><w:fldChar w:fldCharType="end"/></w:r>'
         f'<w:r>{small}'
         "<w:t xml:space='preserve'> of 2</w:t></w:r></w:p></w:ftr>"
     )
@@ -594,15 +599,23 @@ def build_pptx(path: Path) -> None:
             f"<a:t>{text}</a:t></a:r>"
         )
 
-    def para(text: str, size: float, color: str, bold: bool = False, align: str = "l") -> str:
+    def spacing(before: float, after: float) -> str:
+        """`<a:spcBef>`/`<a:spcAft>` in points, for the start of an `<a:pPr>`."""
         return (
-            f'<a:p><a:pPr algn="{align}"><a:buNone/></a:pPr>'
+            (f'<a:spcBef><a:spcPts val="{int(before * 100)}"/></a:spcBef>' if before else "")
+            + (f'<a:spcAft><a:spcPts val="{int(after * 100)}"/></a:spcAft>' if after else "")
+        )
+
+    def para(text: str, size: float, color: str, bold: bool = False, align: str = "l",
+             before: float = 0) -> str:
+        return (
+            f'<a:p><a:pPr algn="{align}">{spacing(before, 0)}<a:buNone/></a:pPr>'
             f"{run(text, size, color, bold)}</a:p>"
         )
 
-    def bullet(text: str, size: float = 12) -> str:
+    def bullet(text: str, size: float = 12, after: float = 0) -> str:
         return (
-            '<a:p><a:pPr marL="228600" indent="-228600">'
+            f'<a:p><a:pPr marL="228600" indent="-228600">{spacing(0, after)}'
             f'<a:buClr><a:srgbClr val="{teal}"/></a:buClr><a:buFont typeface="Arial"/>'
             '<a:buChar char="&#8226;"/></a:pPr>'
             f"{run(text, size, ink)}</a:p>"
@@ -644,17 +657,13 @@ def build_pptx(path: Path) -> None:
     # Slide 2: KPI cards, a revenue chart drawn with shapes, takeaways.
     def kpi(index: int, label: str, value: str, delta: str) -> str:
         x = 36 + index * 165
-        # One shape per line: docsvg does not apply paragraph spacing
-        # (spcBef/spcAft), so the gaps are set by position instead.
         return (
             shape(f"KPI {label}", x, 78, 153, 84, mist)
             + shape(f"KPI {label} accent", x, 78, 153, 4, teal)
-            + shape(f"KPI {label} label", x + 12, 92, 133, 14, None,
-                    para(label.upper(), 9, muted, bold=True))
-            + shape(f"KPI {label} value", x + 12, 110, 133, 30, None,
-                    para(value, 24, navy, bold=True))
-            + shape(f"KPI {label} delta", x + 12, 142, 133, 14, None,
-                    para(delta, 10, teal, bold=True))
+            + shape(f"KPI {label} text", x + 12, 92, 133, 66, None,
+                    para(label.upper(), 9, muted, bold=True)
+                    + para(value, 24, navy, bold=True, before=4)
+                    + para(delta, 10, teal, bold=True, before=10))
         )
 
     quarters = [("Q3 FY25", 36.4), ("Q4 FY25", 39.1), ("Q1 FY26", 41.8),
@@ -691,14 +700,14 @@ def build_pptx(path: Path) -> None:
         + shape("Takeaways panel", 400, 184, 284, 192, None, outline="D5DDE5", inset=0)
         + shape("Takeaways title", 414, 194, 260, 20, None,
                 para("Key takeaways", 12, ink, bold=True))
-        + "".join(
-            shape(f"Takeaway {index + 1}", 414, 224 + index * 48, 262, 40, None, bullet(text))
-            for index, text in enumerate([
+        + shape("Takeaways", 414, 224, 262, 140, None, "".join(
+            bullet(text, after=14)
+            for text in [
                 "Enterprise renewals drove 64% of new ARR; net revenue retention reached 118%.",
                 "Gross margin rose 2.1 pts after moving batch jobs to reserved compute.",
                 "Q4 focus: close the EMEA pipeline gap and launch Forecast Studio.",
-            ])
-        )
+            ]
+        ))
         + shape("Footer", 36, 384, 400, 14, None,
                 para("Northwind Analytics  |  Confidential  |  Figures unaudited", 8, muted))
         + shape("Page number", 640, 384, 44, 14, None, para("2", 8, muted, align="r"))
@@ -822,11 +831,33 @@ def build_pptx(path: Path) -> None:
 # --------------------------------------------------------------------------
 
 
+def northwind_logo(width: int = 192, height: int = 56) -> bytes:
+    """The fictional company's mark: three rising teal bars on navy."""
+
+    navy, teal, mist = (11, 37, 69), (19, 128, 122), (242, 245, 248)
+    bars = [(14, 34, 0.45), (40, 60, 0.7), (66, 86, 0.95)]
+
+    def pixel(x: int, y: int) -> tuple[int, int, int]:
+        for left, right, share in bars:
+            if left <= x < right and y >= height - 8 - int((height - 16) * share) and y < height - 8:
+                return teal
+        if 100 <= x < width - 12 and 20 <= y < 26:
+            return mist
+        if 100 <= x < width - 40 and 32 <= y < 37:
+            return mist
+        return navy
+
+    return png_bytes(width, height, pixel)
+
+
 def build_xlsx(path: Path) -> None:
-    """Write a fictional company's FY2026 workbook: an income statement and Q3 sales.
+    """Write a fictional company's FY2026 workbook: an income statement, Q3 sales
+    and a Q3 summary.
 
     The income statement fits on one page; the sales sheet runs to several,
-    with its header row repeated through `_xlnm.Print_Titles`.
+    with its header row repeated through `_xlnm.Print_Titles`. The summary
+    sheet reads its figures from the sales sheet, carries the company logo as
+    an embedded picture and a bar chart, and prints a footer.
     """
 
     strings: list[str] = []
@@ -852,7 +883,7 @@ def build_xlsx(path: Path) -> None:
     TITLE, SUBTITLE, HEAD, HEAD_RIGHT, TEXT, MONEY, PERCENT = 1, 2, 3, 4, 5, 6, 7
     TOTAL_TEXT, TOTAL_MONEY, TOTAL_PERCENT, SECTION, MONTH, COUNT = 8, 9, 10, 11, 12, 13
     TOTAL_COUNT, GRAND_TEXT, GRAND_MONEY, GRAND_PERCENT, GRAND_COUNT, PRICE = 14, 15, 16, 17, 18, 19
-    NOTE = 20
+    NOTE, TEXT_INDENT, NOTE_INDENT = 20, 21, 22
 
     # ---- Sheet 2: Q3 sales by region, product and month ------------------
     regions = [
@@ -977,15 +1008,16 @@ def build_xlsx(path: Path) -> None:
     current = 5
 
     def pl_line(label: str, values: list[float], prior: float, kind: str = "line",
-                formula: str | None = None, full_year: float | None = None) -> int:
+                formula: str | None = None, full_year: float | None = None,
+                indent: bool = False) -> int:
         """One statement row; ratio rows pass their full-year value explicitly."""
         nonlocal current
         r = current
         label_style, value_style = {
-            "line": (TEXT, MONEY),
+            "line": (TEXT_INDENT if indent else TEXT, MONEY),
             "total": (TOTAL_TEXT, TOTAL_MONEY),
             "grand": (GRAND_TEXT, GRAND_MONEY),
-            "ratio": (NOTE, PERCENT),
+            "ratio": (NOTE_INDENT if indent else NOTE, PERCENT),
         }[kind]
         cells = text_cell(f"A{r}", label, label_style)
         for index, value in enumerate(values):
@@ -1007,8 +1039,8 @@ def build_xlsx(path: Path) -> None:
         current += 1
 
     section("Revenue")
-    first = pl_line("   Subscription", subscription, 124_100)
-    pl_line("   Professional services", services, 17_500)
+    first = pl_line("Subscription", subscription, 124_100, indent=True)
+    pl_line("Professional services", services, 17_500, indent=True)
     revenue_row = pl_line("Total revenue", revenue, prior_year["revenue"], "total",
                           f"SUM({{c}}{first}:{{c}}{first + 1})")
     current += 1
@@ -1016,14 +1048,14 @@ def build_xlsx(path: Path) -> None:
     gross = [v - c for v, c in zip(revenue, cost)]
     gross_row = pl_line("Gross profit", gross, prior_year["gross"], "total",
                         f"{{c}}{revenue_row}-{{c}}{cost_row}")
-    pl_line("   Gross margin", [g / v for g, v in zip(gross, revenue)],
+    pl_line("Gross margin", [g / v for g, v in zip(gross, revenue)],
             prior_year["gross"] / prior_year["revenue"], "ratio",
-            full_year=sum(gross) / sum(revenue))
+            full_year=sum(gross) / sum(revenue), indent=True)
     current += 1
     section("Operating expenses")
-    opex_first = pl_line("   Sales and marketing", sales_marketing, 46_800)
-    pl_line("   Research and development", research, 33_600)
-    pl_line("   General and administrative", admin, 11_900)
+    opex_first = pl_line("Sales and marketing", sales_marketing, 46_800, indent=True)
+    pl_line("Research and development", research, 33_600, indent=True)
+    pl_line("General and administrative", admin, 11_900, indent=True)
     opex = [a + b + c for a, b, c in zip(sales_marketing, research, admin)]
     opex_row = pl_line("Total operating expenses", opex, prior_year["opex"], "total",
                        f"SUM({{c}}{opex_first}:{{c}}{opex_first + 2})")
@@ -1031,9 +1063,9 @@ def build_xlsx(path: Path) -> None:
     operating = [g - o for g, o in zip(gross, opex)]
     pl_line("Operating income", operating, prior_year["gross"] - prior_year["opex"], "grand",
             f"{{c}}{gross_row}-{{c}}{opex_row}")
-    pl_line("   Operating margin", [o / v for o, v in zip(operating, revenue)],
+    pl_line("Operating margin", [o / v for o, v in zip(operating, revenue)],
             (prior_year["gross"] - prior_year["opex"]) / prior_year["revenue"], "ratio",
-            full_year=sum(operating) / sum(revenue))
+            full_year=sum(operating) / sum(revenue), indent=True)
     current += 1
     pl_rows.append(
         f'<row r="{current}">'
@@ -1043,11 +1075,10 @@ def build_xlsx(path: Path) -> None:
     )
     pl_last_row = current
 
-    # docsvg clips a cell's text at its own border rather than letting it run
-    # into empty neighbours as Excel does, so long labels are merged across.
-    def worksheet(dimension: str, columns: str, rows: list[str], merges: list[str],
-                  orientation: str, centred: bool = False) -> bytes:
-        merge_xml = "".join(f'<mergeCell ref="{reference}"/>' for reference in merges)
+    # Titles, notes and total labels are not merged: like Excel, docsvg lets
+    # text run on into the empty cells beside it.
+    def worksheet(dimension: str, columns: str, rows: list[str],
+                  orientation: str, centred: bool = False, extra: str = "") -> bytes:
         print_options = '<printOptions horizontalCentered="1"/>' if centred else ""
         return (
             '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
@@ -1057,11 +1088,10 @@ def build_xlsx(path: Path) -> None:
             '<sheetViews><sheetView workbookViewId="0" showGridLines="0"/></sheetViews>'
             f"<cols>{columns}</cols>"
             f"<sheetData>{''.join(rows)}</sheetData>"
-            f'<mergeCells count="{len(merges)}">{merge_xml}</mergeCells>'
             f"{print_options}"
             '<pageMargins left="0.5" right="0.5" top="0.7" bottom="0.7" header="0.3" footer="0.3"/>'
             f'<pageSetup orientation="{orientation}" paperSize="9"/>'
-            "</worksheet>"
+            f"{extra}</worksheet>"
         ).encode()
 
     def widths(*values: float) -> str:
@@ -1071,11 +1101,106 @@ def build_xlsx(path: Path) -> None:
         )
 
     pl_sheet = worksheet(f"A1:G{pl_last_row}", widths(32, 12, 12, 12, 15, 13, 13), pl_rows,
-                         ["A1:G1", "A2:G2", f"A{pl_last_row}:G{pl_last_row}"], "landscape",
-                         centred=True)
-    sales_merges = ["A1:H1", "A2:H2"] + [f"A{r}:D{r}" for r in subtotal_rows + [sales_last_row]]
+                         "landscape", centred=True)
     sales_sheet = worksheet(f"A1:H{sales_last_row}", widths(14, 14.5, 15, 9, 7, 10, 12, 8),
-                            sales_rows, sales_merges, "portrait")
+                            sales_rows, "portrait")
+
+    # ---- Sheet 3: Q3 summary, read from the sales sheet --------------------
+    summary_rows = [
+        '<row r="1" ht="30" customHeight="1">'
+        + text_cell("A1", "Q3 FY2026 summary", TITLE) + "</row>",
+        '<row r="2">' + text_cell("A2", "Subscription revenue by region, from the Q3 sales sheet. USD.",
+                                  SUBTITLE) + "</row>",
+        '<row r="4" ht="20" customHeight="1">'
+        + text_cell("A4", "Region", HEAD) + text_cell("B4", "Revenue", HEAD_RIGHT)
+        + text_cell("C4", "Share", HEAD_RIGHT) + "</row>",
+    ]
+    first_region_row = 5
+    total_row = first_region_row + len(regions)
+    for offset, ((region, _), subtotal) in enumerate(zip(regions, subtotal_rows)):
+        r = first_region_row + offset
+        region_revenue = region_totals[region][0]
+        summary_rows.append(
+            f'<row r="{r}">'
+            + text_cell(f"A{r}", region, TEXT)
+            + number_cell(f"B{r}", region_revenue, MONEY, f"'Q3 sales'!G{subtotal}")
+            + number_cell(f"C{r}", region_revenue / total_revenue, PERCENT, f"B{r}/B${total_row}")
+            + "</row>"
+        )
+    summary_rows.append(
+        f'<row r="{total_row}">'
+        + text_cell(f"A{total_row}", "Total", TOTAL_TEXT)
+        + number_cell(f"B{total_row}", total_revenue, TOTAL_MONEY,
+                      f"SUM(B{first_region_row}:B{total_row - 1})")
+        + number_cell(f"C{total_row}", 1, TOTAL_PERCENT, f"SUM(C{first_region_row}:C{total_row - 1})")
+        + "</row>"
+    )
+    note_row = total_row + 2
+    summary_rows.append(
+        f'<row r="{note_row}">'
+        + text_cell(f"A{note_row}", "The chart and the table share the same cells; the logo is an "
+                    "embedded picture.", NOTE)
+        + "</row>"
+    )
+    footer = ("<headerFooter><oddFooter>&amp;L&amp;8Northwind Analytics  |  Management accounts"
+              "&amp;R&amp;8Page &amp;P of &amp;N</oddFooter></headerFooter>")
+    summary_sheet = worksheet(f"A1:E{note_row}", widths(24, 16, 10, 14, 14), summary_rows,
+                              "portrait", extra=footer + '<drawing r:id="rId1"/>')
+
+    def emu(points: float) -> int:
+        return round(points * 12700)
+
+    def anchor_marker(tag: str, column_index: int, row_index: int) -> str:
+        return (f"<xdr:{tag}><xdr:col>{column_index}</xdr:col><xdr:colOff>0</xdr:colOff>"
+                f"<xdr:row>{row_index}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:{tag}>")
+
+    drawing_ns = "http://schemas.openxmlformats.org/drawingml/2006"
+    summary_drawing = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        f'<xdr:wsDr xmlns:xdr="{drawing_ns}/spreadsheetDrawing" xmlns:a="{drawing_ns}/main" '
+        f'xmlns:r="{R}">'
+        # The logo: 144 x 42 pt from the top of column D.
+        '<xdr:oneCellAnchor>' + anchor_marker("from", 3, 0)
+        + f'<xdr:ext cx="{emu(144)}" cy="{emu(42)}"/>'
+        '<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="2" name="Northwind logo" descr="Northwind Analytics logo"/>'
+        '<xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>'
+        '<xdr:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>'
+        '<xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic>'
+        "<xdr:clientData/></xdr:oneCellAnchor>"
+        # The chart under the table, A13:E33.
+        '<xdr:twoCellAnchor>' + anchor_marker("from", 0, note_row + 1)
+        + anchor_marker("to", 5, note_row + 21)
+        + '<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="3" name="Revenue by region"/>'
+        '<xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr>'
+        '<xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic>'
+        f'<a:graphicData uri="{drawing_ns}/chart"><c:chart xmlns:c="{drawing_ns}/chart" r:id="rId2"/>'
+        "</a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>"
+        "</xdr:wsDr>"
+    ).encode()
+    region_names = "".join(f'<c:pt idx="{index}"><c:v>{name}</c:v></c:pt>'
+                           for index, (name, _) in enumerate(regions))
+    region_values = "".join(f'<c:pt idx="{index}"><c:v>{round(region_totals[name][0])}</c:v></c:pt>'
+                            for index, (name, _) in enumerate(regions))
+    last_region_row = total_row - 1
+    summary_chart = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        f'<c:chartSpace xmlns:c="{drawing_ns}/chart" xmlns:a="{drawing_ns}/main" xmlns:r="{R}">'
+        "<c:chart><c:title><c:tx><c:rich><a:bodyPr/><a:p><a:r><a:t>Q3 revenue by region (USD)</a:t>"
+        '</a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title><c:autoTitleDeleted val="0"/>'
+        '<c:plotArea><c:barChart><c:barDir val="bar"/><c:grouping val="clustered"/>'
+        '<c:varyColors val="0"/><c:ser><c:idx val="0"/><c:order val="0"/><c:tx><c:v>Revenue</c:v></c:tx>'
+        f"<c:cat><c:strRef><c:f>'Q3 summary'!$A${first_region_row}:$A${last_region_row}</c:f>"
+        f'<c:strCache><c:ptCount val="{len(regions)}"/>{region_names}</c:strCache></c:strRef></c:cat>'
+        f"<c:val><c:numRef><c:f>'Q3 summary'!$B${first_region_row}:$B${last_region_row}</c:f>"
+        f'<c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="{len(regions)}"/>'
+        f"{region_values}</c:numCache></c:numRef></c:val></c:ser>"
+        '<c:axId val="1"/><c:axId val="2"/></c:barChart>'
+        '<c:catAx><c:axId val="1"/><c:scaling><c:orientation val="maxMin"/></c:scaling>'
+        '<c:delete val="0"/><c:axPos val="l"/><c:crossAx val="2"/></c:catAx>'
+        '<c:valAx><c:axId val="2"/><c:scaling><c:orientation val="minMax"/></c:scaling>'
+        '<c:delete val="0"/><c:axPos val="b"/><c:majorGridlines/><c:crossAx val="1"/></c:valAx>'
+        '</c:plotArea><c:plotVisOnly val="1"/></c:chart></c:chartSpace>'
+    ).encode()
 
     shared_strings = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
@@ -1115,7 +1240,7 @@ def build_xlsx(path: Path) -> None:
         '<border><left/><right/><top/><bottom style="hair"><color rgb="FFD5DDE5"/></bottom><diagonal/></border>'
         "</borders>"
         '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-        '<cellXfs count="21">'
+        '<cellXfs count="23">'
         '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
         '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
         '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
@@ -1141,6 +1266,10 @@ def build_xlsx(path: Path) -> None:
         '<xf numFmtId="3" fontId="3" fillId="4" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"/>'
         '<xf numFmtId="167" fontId="0" fillId="0" borderId="2" xfId="0" applyNumberFormat="1" applyBorder="1"/>'
         '<xf numFmtId="0" fontId="5" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
+        '<xf numFmtId="0" fontId="0" fillId="0" borderId="2" xfId="0" applyBorder="1" '
+        'applyAlignment="1"><alignment indent="1"/></xf>'
+        '<xf numFmtId="0" fontId="5" fillId="0" borderId="2" xfId="0" applyFont="1" '
+        'applyBorder="1" applyAlignment="1"><alignment indent="1"/></xf>'
         "</cellXfs></styleSheet>"
     ).encode()
 
@@ -1149,7 +1278,8 @@ def build_xlsx(path: Path) -> None:
         '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
         f'xmlns:r="{R}"><sheets>'
         '<sheet name="Income statement" sheetId="1" r:id="rId1"/>'
-        '<sheet name="Q3 sales" sheetId="2" r:id="rId4"/></sheets>'
+        '<sheet name="Q3 sales" sheetId="2" r:id="rId4"/>'
+        '<sheet name="Q3 summary" sheetId="3" r:id="rId5"/></sheets>'
         '<definedNames><definedName name="_xlnm.Print_Titles" localSheetId="1">'
         "'Q3 sales'!$4:$4</definedName></definedNames></workbook>"
     ).encode()
@@ -1159,11 +1289,17 @@ def build_xlsx(path: Path) -> None:
         path,
         {
             "[Content_Types].xml": content_types(
-                {"rels": "application/vnd.openxmlformats-package.relationships+xml"},
+                {"rels": "application/vnd.openxmlformats-package.relationships+xml",
+                 "png": "image/png"},
                 {
                     "/xl/workbook.xml": f"{sheet_kinds}.sheet.main+xml",
                     "/xl/worksheets/sheet1.xml": f"{sheet_kinds}.worksheet+xml",
                     "/xl/worksheets/sheet2.xml": f"{sheet_kinds}.worksheet+xml",
+                    "/xl/worksheets/sheet3.xml": f"{sheet_kinds}.worksheet+xml",
+                    "/xl/drawings/drawing1.xml":
+                        "application/vnd.openxmlformats-officedocument.drawing+xml",
+                    "/xl/charts/chart1.xml":
+                        "application/vnd.openxmlformats-officedocument.drawingml.chart+xml",
                     "/xl/sharedStrings.xml": f"{sheet_kinds}.sharedStrings+xml",
                     "/xl/styles.xml": f"{sheet_kinds}.styles+xml",
                 },
@@ -1175,9 +1311,19 @@ def build_xlsx(path: Path) -> None:
                 ("rId2", f"{R}/sharedStrings", "sharedStrings.xml"),
                 ("rId3", f"{R}/styles", "styles.xml"),
                 ("rId4", f"{R}/worksheet", "worksheets/sheet2.xml"),
+                ("rId5", f"{R}/worksheet", "worksheets/sheet3.xml"),
             ),
             "xl/worksheets/sheet1.xml": pl_sheet,
             "xl/worksheets/sheet2.xml": sales_sheet,
+            "xl/worksheets/sheet3.xml": summary_sheet,
+            "xl/worksheets/_rels/sheet3.xml.rels": relationships(
+                ("rId1", f"{R}/drawing", "../drawings/drawing1.xml")),
+            "xl/drawings/drawing1.xml": summary_drawing,
+            "xl/drawings/_rels/drawing1.xml.rels": relationships(
+                ("rId1", f"{R}/image", "../media/image1.png"),
+                ("rId2", f"{R}/chart", "../charts/chart1.xml")),
+            "xl/charts/chart1.xml": summary_chart,
+            "xl/media/image1.png": northwind_logo(),
             "xl/sharedStrings.xml": shared_strings,
             "xl/styles.xml": styles,
         },
@@ -1196,10 +1342,16 @@ def build_drawio(path: Path) -> None:
     form too, but a sample is more useful as XML anyone can open and diff.
     """
 
+    def attribute(text: str) -> str:
+        # A label is HTML, so `<br>` and the like must be escaped to sit in an
+        # XML attribute; draw.io's own parser stops at a bare `<` there.
+        return (text.replace("&", "&amp;").replace("<", "&lt;")
+                .replace(">", "&gt;").replace('"', "&quot;"))
+
     def cell(identity: str, label: str, style: str, x: int, y: int,
              width: int, height: int, parent: str = "1") -> str:
         return (
-            f'        <mxCell id="{identity}" value="{label}" style="{style}" '
+            f'        <mxCell id="{identity}" value="{attribute(label)}" style="{style}" '
             f'vertex="1" parent="{parent}">\n'
             f'          <mxGeometry x="{x}" y="{y}" width="{width}" '
             f'height="{height}" as="geometry"/>\n'
@@ -1208,7 +1360,7 @@ def build_drawio(path: Path) -> None:
 
     def edge(identity: str, label: str, style: str, source: str, target: str) -> str:
         return (
-            f'        <mxCell id="{identity}" value="{label}" style="{style}" '
+            f'        <mxCell id="{identity}" value="{attribute(label)}" style="{style}" '
             f'edge="1" parent="1" source="{source}" target="{target}">\n'
             '          <mxGeometry relative="1" as="geometry"/>\n'
             "        </mxCell>"

@@ -1,6 +1,49 @@
 # Reading conversion reports
 
-Every conversion returns a report alongside the pages. It tells your program how many pages there are, how big each one is, and what could not be reproduced exactly. This page describes its fields and shows how to act on them.
+Every conversion returns a report that tells your program how many pages there are, how big each one is, and what could not be reproduced exactly.
+
+This page describes its fields and shows how to act on them.
+
+## Before you begin {#before}
+
+- A conversion to look at, from any of the [guides](cli.md). The example uses the sample workbook in a checkout of the repository.
+
+## An example {#example}
+
+Convert the sample workbook, three sheets that print on five pages:
+
+```bash
+docsvg samples/source/sample.xlsx --output out/workbook
+```
+
+`out/workbook/conversion.json` then holds a report like this one, which `scripts/make_samples.py` wrote into `samples/svg/xlsx/` (shortened):
+
+```json
+{
+  "converter": "document-svg",
+  "version": "2.1.0",
+  "source": "samples/source/sample.xlsx",
+  "source_format": "xlsx",
+  "output_directory": "samples/svg/xlsx",
+  "elapsed_ms": 41,
+  "input_bytes": 14426,
+  "page_count": 5,
+  "largest_page_ir_bytes": 801924,
+  "pages": [
+    {
+      "number": 1,
+      "svg": "page-0001.svg",
+      "width_points": 841.89,
+      "height_points": 595.28,
+      "node_count": 1,
+      "warning_count": 0,
+      "warnings": [],
+      "estimated_ir_bytes": 154739
+    }
+  ],
+  "warnings": []
+}
+```
 
 ## Where the report comes from {#where}
 
@@ -12,37 +55,6 @@ Every conversion returns a report alongside the pages. It tells your program how
 | Rust | `ConversionReport` from `convert_path`, `ByteConversionReport` from `convert_bytes` |
 
 The fields are the same everywhere. Python uses the names below as they are; Node.js uses camelCase (`pageCount`, `widthPoints`).
-
-## An example {#example}
-
-This is the report for a 4-sheet workbook, shortened:
-
-```json
-{
-  "converter": "document-svg",
-  "version": "2.1.0",
-  "source": "samples/source/sample.xlsx",
-  "source_format": "xlsx",
-  "output_directory": "samples/svg/xlsx",
-  "elapsed_ms": 41,
-  "input_bytes": 9672,
-  "page_count": 4,
-  "largest_page_ir_bytes": 350261,
-  "pages": [
-    {
-      "number": 1,
-      "svg": "page-0001.svg",
-      "width_points": 595.28,
-      "height_points": 841.89,
-      "node_count": 1,
-      "warning_count": 0,
-      "warnings": [],
-      "estimated_ir_bytes": 250758
-    }
-  ],
-  "warnings": []
-}
-```
 
 ## Document fields {#document}
 
@@ -77,6 +89,8 @@ A warning is a plain sentence about one thing the converter could not reproduce 
 - `ESRI ASCII Grid values use a deterministic continuous color ramp; data classification breaks and color tables are not read`
 - `8 NODATA_VALUE cells were rendered transparent`
 - `SVG pages are embedded as vector images; original document semantics are not reconstructed` (from `reverse`)
+- `3 element(s) stayed pictures and are not editable: element with a filter (2), text along a path (1)` (from `reverse --editable`, whose report also has an `editable` entry with these counts)
+- `nothing stayed a picture: everything drawn on the rebuilt pages is an editable PPTX object` (from `reverse --editable`, when every element was rebuilt)
 
 Warnings are for people. Their wording can change between versions, so do not match on the text. Use the count to decide what to do, and show the sentences to whoever reviews the result.
 
@@ -111,3 +125,24 @@ jq -e '[.pages[].warning_count] | add == 0' report.json || echo "pages need revi
 - Save `conversion.json` next to the pages. It is small, and it tells a later reader which version produced the pages and what was missing.
 - Compare `version` before reusing a cache. A newer version may draw a page better or warn about something new.
 - `elapsed_ms` changes from run to run. Leave it out if you commit reports to Git and want stable diffs.
+
+## Pitfalls {#pitfalls}
+
+> [!WARNING]
+> **Do not match on warning text.** The wording can change between versions. Use the counts to decide, and show the sentences to people.
+
+> [!WARNING]
+> **Errors are not warnings.** A conversion that cannot produce a usable page fails with an error and writes no report. See [What warnings mean](#warnings).
+
+> [!WARNING]
+> **`needs_review` exists only in `preview()`.** In `conversion.json` and in `convert()` results, count `warning_count` and `warnings` instead.
+
+> [!WARNING]
+> **`elapsed_ms` changes on every run.** Leave it out of reports you commit, or every conversion shows up as a change.
+
+## Related pages {#related}
+
+- [How document-svg works](concepts.md#warnings): Where warnings come from.
+- [Command line](cli.md#json): Read the report in a shell script.
+- [Python](python.md#errors): The exceptions a failed conversion raises.
+- [CI and GitHub Actions](ci.md#gate): Fail a build on approximations.

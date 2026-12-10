@@ -6,7 +6,9 @@ See `docs/GITHUB_INTEGRATION.md` for how each surface is wired together.
 - The repository marketplace is `.agents/plugins/marketplace.json`.
 - The plugin manifest is `plugins/document-svg/.codex-plugin/plugin.json`.
 - The skill is `plugins/document-svg/skills/document-svg/SKILL.md`.
+- Keep `SKILL.md` short: it is loaded every time the skill is used. Put per-format detail in `plugins/document-svg/skills/document-svg/references/format-limits.md` (or in `docsvg formats`), not in `SKILL.md`.
 - The Claude Code slash commands are in `plugins/document-svg/commands/`; Codex uses the skill only.
+- Commands read `$ARGUMENTS`, never `$1`/`$2`: Claude Code numbers arguments from `$0`. Each `allowed-tools` rule for a script is listed plain and with a leading `"`, so it still matches when the plugin path contains a space. `tests/test_plugin_integration.py` checks both.
 - Every wrapper resolves the CLI through `plugins/document-svg/skills/document-svg/scripts/ensure-docsvg.sh`. Do not reintroduce per-script lookup logic.
 - The Claude Code marketplace is `.claude-plugin/marketplace.json`; the same plugin directory also contains `.claude-plugin/plugin.json`.
 - The GitHub CLI extension entrypoint is the root `gh-docsvg` executable. `gh extension install ryusui-hiro/document-svg` cannot work, because the GitHub CLI requires an extension repository name to start with `gh-`; the local installer is the supported path.
@@ -21,6 +23,7 @@ See `docs/GITHUB_INTEGRATION.md` for how each surface is wired together.
 - For business architecture diagrams, read `docs/BUSINESS_ARCHITECTURE.md` and start from an appropriate v2 template. Preserve cloud scope semantics, run geometry validation, inspect rendered SVG/PNG, and report warnings. Use sharp orthogonal connectors by default; rounded corners are optional. The renderer validates geometry, not actual cloud deployment correctness.
 - For direct development use, run `cargo run --bin docsvg -- <input> --output <directory>`.
 - For SVG-to-OOXML development use, run `cargo run --bin docsvg -- reverse <svg-or-directory> --output <file.pptx|docx|xlsx>` and disclose that Office semantics are not reconstructed.
+- `reverse --editable` rebuilds PPTX, DOCX, XLSX and draw.io output as shapes, text, paragraphs, cells and connectors read from the drawing (`src/reverse/scene.rs` reads, the sibling modules write). Report what its `editable` summary says was rebuilt and what stayed a picture; it is still not the source application's structure.
 - Shape libraries are drawn only when the caller passes stencil files (`--stencils`, `ConvertOptions::stencil_paths`); the repository does not bundle vendor icons. Say which shapes were drawn from a library and which stayed placeholders rather than implying full fidelity.
 - `reverse` also writes `.drawio`. An SVG that carries its diagram source is restored as editable shapes; one that does not becomes a picture in a diagram, and that difference must be stated rather than implied. `--embed-drawio-source` is what puts the source into an SVG on the way out.
 - `cargo package` leaves a copy of the crate under `target/package`, and cargo then stops rebuilding the ordinary debug artefacts from `src/`. Delete it and run `cargo clean -p document-svg` before the next `cargo test`, or the tests run against a stale binary and fail — or pass — for reasons that are not in the source.

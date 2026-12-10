@@ -72,6 +72,7 @@ const MAX_DICOM_EMBEDDED_PDF_BYTES: u32 = 64 * 1024 * 1024;
 const EXPLICIT_VR_LITTLE_ENDIAN_UID: &str = "1.2.840.10008.1.2.1";
 const JPEG_2000_LOSSLESS_UID: &str = "1.2.840.10008.1.2.4.90";
 const JPEG_2000_UID: &str = "1.2.840.10008.1.2.4.91";
+const RLE_LOSSLESS_UID: &str = "1.2.840.10008.1.2.5";
 const JPEG_2000_UNSUPPORTED_UIDS: &[&str] = &[
     "1.2.840.10008.1.2.4.92",
     "1.2.840.10008.1.2.4.93",
@@ -333,6 +334,10 @@ pub(crate) fn convert(
         )?;
     }
 
+    if file_meta.transfer_syntax_uid.as_str() == RLE_LOSSLESS_UID {
+        preflight_rle_frames(&object, frames, samples, bits_allocated)?;
+    }
+
     let has_icc_profile = object
         .attr_opt(Tag(0x0028, 0x2000))
         .map_err(|error| {
@@ -430,6 +435,59 @@ pub(crate) fn convert(
         sink.consume(page)?;
     }
     Ok(warnings)
+}
+
+/// Check every RLE Lossless fragment header before the decoder reads it.
+///
+/// The decoder slices each fragment at the offsets its 64-byte header gives
+/// and sizes its output by the fragment count, both without checking; a
+/// truncated or hostile header would otherwise abort the conversion.
+fn preflight_rle_frames(
+    object: &impl PixelDataObject,
+    frames: u32,
+    samples: u16,
+    bits_allocated: u16,
+) -> Result<()> {
+    let fragments = object.number_of_fragments().unwrap_or(0);
+    if fragments != frames {
+        return Err(Error::InvalidInput(format!(
+            "DICOM RLE pixel data has {fragments} fragments for {frames} frames; one fragment per frame is required"
+        )));
+    }
+    let expected_segments = usize::from(samples) * usize::from(bits_allocated / 8);
+    for frame in 0..frames {
+        let fragment = object.fragment(frame as usize).ok_or_else(|| {
+            Error::InvalidInput(format!("DICOM RLE frame {} is missing", frame + 1))
+        })?;
+        let invalid = || {
+            Error::InvalidInput(format!(
+                "DICOM RLE frame {} has an invalid segment header",
+                frame + 1
+            ))
+        };
+        let header = fragment.get(..64).ok_or_else(invalid)?;
+        let word = |index: usize| {
+            u32::from_le_bytes([
+                header[index * 4],
+                header[index * 4 + 1],
+                header[index * 4 + 2],
+                header[index * 4 + 3],
+            ]) as usize
+        };
+        let segments = word(0);
+        if segments != expected_segments || segments == 0 || segments > 15 {
+            return Err(invalid());
+        }
+        let mut previous = 64;
+        for index in 1..=segments {
+            let offset = word(index);
+            if offset < previous || offset > fragment.len() {
+                return Err(invalid());
+            }
+            previous = offset;
+        }
+    }
+    Ok(())
 }
 
 fn preflight_jpeg2000_frames(
@@ -1381,6 +1439,19 @@ fn parse_explicit_vr_element(bytes: &[u8], offset: usize) -> Result<ExplicitVREl
     let group = u16::from_le_bytes(bytes[offset..offset + 2].try_into().unwrap());
     let element = u16::from_le_bytes(bytes[offset + 2..offset + 4].try_into().unwrap());
     let vr: [u8; 2] = bytes[offset + 4..offset + 6].try_into().unwrap();
+    // The object reader treats an unknown VR as one with a 32-bit length,
+    // so a corrupt VR byte turned two UID characters into a 775 MB length
+    // that it zero-filled before failing.
+    const VALUE_REPRESENTATIONS: [&[u8; 2]; 34] = [
+        b"AE", b"AS", b"AT", b"CS", b"DA", b"DS", b"DT", b"FD", b"FL", b"IS", b"LO", b"LT", b"OB",
+        b"OD", b"OF", b"OL", b"OV", b"OW", b"PN", b"SH", b"SL", b"SQ", b"SS", b"ST", b"SV", b"TM",
+        b"UC", b"UI", b"UL", b"UN", b"UR", b"US", b"UT", b"UV",
+    ];
+    if !VALUE_REPRESENTATIONS.contains(&&vr) {
+        return Err(Error::InvalidInput(format!(
+            "DICOM element ({group:04X},{element:04X}) has an unknown value representation"
+        )));
+    }
     let (value_offset, value_length) = if matches!(
         &vr,
         b"OB" | b"OD" | b"OF" | b"OL" | b"OV" | b"OW" | b"SQ" | b"UC" | b"UR" | b"UT" | b"UN"
@@ -1444,6 +1515,7 @@ fn preflight_dataset_structure(
     let mut nested_raw_pixel_value_pending = false;
     let mut nested_pixel_bytes = 0u64;
     let mut found_pixel_data = false;
+    let mut in_top_level_pixel_sequence = false;
     for token in reader {
         token_count = token_count.saturating_add(1);
         if token_count > MAX_DICOM_STRUCTURE_TOKENS {
@@ -1454,6 +1526,26 @@ fn preflight_dataset_structure(
         let token = token.map_err(|error| {
             Error::InvalidInput(format!("invalid DICOM data set structure: {error}"))
         })?;
+        if in_top_level_pixel_sequence {
+            // The object reader allocates each fragment at its declared
+            // length before reading it; one longer than the whole file can
+            // only be a corrupt header, and would allocate gigabytes.
+            match token {
+                DataToken::ItemStart { len } => {
+                    if len
+                        .get()
+                        .is_some_and(|length| u64::from(length) > bytes.len() as u64)
+                    {
+                        return Err(Error::InvalidInput(
+                            "DICOM Pixel Data fragment is longer than the file".into(),
+                        ));
+                    }
+                }
+                DataToken::SequenceEnd => break,
+                _ => {}
+            }
+            continue;
+        }
         match token {
             DataToken::ElementHeader(header) => {
                 element_count = element_count.saturating_add(1);
@@ -1471,6 +1563,11 @@ fn preflight_dataset_structure(
                             return Err(Error::InvalidInput(
                                 "DICOM Encapsulated PDF Storage unexpectedly contains Pixel Data"
                                     .into(),
+                            ));
+                        }
+                        if u64::from(length) > bytes.len() as u64 {
+                            return Err(Error::InvalidInput(
+                                "DICOM Pixel Data is longer than the file".into(),
                             ));
                         }
                         found_pixel_data = true;
@@ -1543,7 +1640,8 @@ fn preflight_dataset_structure(
             DataToken::PixelSequenceStart => {
                 if sequence_depth == 0 {
                     found_pixel_data = true;
-                    break;
+                    in_top_level_pixel_sequence = true;
+                    continue;
                 }
                 if encapsulated_pixel_sequence_depth.is_some() {
                     return Err(Error::InvalidInput(

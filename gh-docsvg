@@ -7,13 +7,26 @@ GitHub CLI extension for document-svg
 
 Usage:
   gh docsvg convert INPUT --output DIRECTORY [docsvg options]
-  gh docsvg reverse INPUT.svg-or-directory --output FILE.pptx|docx|xlsx|pdf|drawio|dxf|gcode|nc|gbr|plt|html|webp [options]
+  gh docsvg INPUT --output DIRECTORY [docsvg options]
+  gh docsvg reverse INPUT.svg-or-directory --output FILE [options]
   gh docsvg transform INPUT.svg --output OUTPUT.svg [options]
+  gh docsvg formats [QUERY] [--details]
   gh docsvg version
 
-The convert subcommand accepts PDF, legacy Word Binary (.doc/.dot), text-only legacy PowerPoint Binary (.ppt), Microsoft Project XML (.xml/.mspdi), OOXML Transitional/Strict PPTX/XLSX/DOCX, Visio/VSDX/VDX, iCalendar ICS/vCalendar VCS, vCard contacts, EML/Apple Mail EMLX e-mail/Outlook MSG/MBOX archives, MHTML web archives, DocBook 4/5 XML (`.dbk`/`.docbook`), DITA topics/maps (`.dita`/`.ditamap`), PDB coordinate models (`.pdb`/`.ent`), HWPX (`.hwpx`), COLLADA (`.dae`), X3D (`.x3d`), XMind (`.xmind`), NIfTI (`.nii`, `.nii.gz`), FITS (`.fits`, `.fit`, `.fts`, `.fits.gz`), MRC (`.mrc`, `.map`, `.mrc.gz`), SQLite (`.sqlite`, `.sqlite3`, `.db`), mmCIF/PDBx (`.cif`, `.mmcif`), MOL2 (`.mol2`), RDF Turtle (`.ttl`, `.nt`, `.nq`), EPS/PostScript (`.eps`, `.ps`), DICOM medical images, Encapsulated PDF Storage, and DICOMDIR file sets, V2000/core V3000 MOL/SDF (.mol/.sdf/.sd) and V2000 RXN (.rxn) chemical structures/reactions, SubRip/WebVTT/TTML subtitles, XLIFF localization files, GNU gettext PO/POT catalogs, BPMN 2.0 diagrams (.bpmn/.bpmn2), CMMN 1.1 case plans (.cmmn), DMN 1.1–1.5 decision tables (.dmn), ReqIF requirements (.reqif), XMI models (.xmi), BibTeX bibliographies, TOML configuration (.toml), YAML 1.2 configuration (.yaml/.yml), Java Properties (.properties), generic XML fallback (.xml), JSON and RFC 7464 JSON Text Sequences (.jsons/.jsonseq/.jsonl), ESRI ASCII Grid (.asc)/dBASE III/III+ tables (.dbf)/GeoPackage (.gpkg)/RFC 8142 GeoJSON Text Sequences (.geojsons/.geojsonseq/.geojsonl)/TopoJSON (.topojson)/GeoJSON/GeoRSS/GML/GPX/KML/KMZ/Shapefile (.shp) maps, WKT/EWKT geometry, PNG/JPEG/BMP/GIF/WebP raster images, Jupyter, Quarto, R Markdown, reStructuredText, Org-mode, draw.io, DXF, Gerber, HP-GL,
-G-code, Excellon, STL, ASCII XYZ, PCD, ASTM E57, Leica PTS/PTX, and LAS/LAZ point clouds, glTF/GLB, STEP, OBJ/PLY, MEDIT, LS-DYNA, Nastran, IFC SPF (.ifc)/IFCXML (.ifcxml)/IFCZIP (.ifczip), KiCad PCB (.kicad_pcb), UNV/UFF, SU2 CFD mesh (.su2), OpenFOAM polyMesh (.foam), Gmsh, or VTK input. Reverse conversion embeds SVG pages
-as vector images/drawings into Office, PDF, or CAD/CAM formats, standalone HTML viewers, or WebP rasters. Transform optimizes or cleans SVG files.
+convert   writes one page-NNNN.svg per page plus conversion.json. It reads PDF,
+          Office/OpenDocument, draw.io/Visio/BPMN and other diagrams, CAD/CAM/3D,
+          CAE meshes, raster images, charts, data and math files; run
+          "gh docsvg formats" for the full list. Useful options: --stencils FILE
+          (draw.io shape libraries; without one, library shapes are labelled
+          placeholders), --embed-drawio-source, --raster-tones N, --svgz.
+reverse   packages SVG pages into .pptx, .docx, .xlsx, .pdf, .drawio, CAD/CAM/3D,
+          .html, .png, .webp and more, chosen by the output extension. Office
+          output embeds each page as a picture; text, tables and formulas are
+          not rebuilt.
+transform minifies, cleans, recolours or compresses one SVG file.
+formats   searches supported formats and their fidelity notes.
+
+Every subcommand runs the local docsvg CLI; nothing is sent to GitHub.
 EOF
 }
 
@@ -45,6 +58,9 @@ case "${1:-help}" in
       exit 64
     }
     run_docsvg reverse "$@"
+    ;;
+  formats)
+    run_docsvg "$@"
     ;;
   transform)
     shift

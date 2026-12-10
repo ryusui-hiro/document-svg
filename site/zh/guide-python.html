@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Python — document-svg</title>
-<meta name="description" content="document-svg 包为 Python 提供与命令行相同的转换器。它在你的进程内运行，不需要服务器，并在转换期间释放 GIL，因此其他线程可以继续运行。本指南先介绍四个函数，然后给出批量任务、notebook、Web 服务和错误处理的完整示例。" />
+<meta name="description" content="document-svg 包在你的 Python 进程内运行与命令行相同的转换器。" />
 <link rel="canonical" href="https://ryusui-hiro.github.io/document-svg/zh/guide-python.html" />
 <link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/guide-python.html" />
 <link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/guide-python.html" />
@@ -13,7 +13,7 @@
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="document-svg" />
 <meta property="og:title" content="Python — document-svg" />
-<meta property="og:description" content="document-svg 包为 Python 提供与命令行相同的转换器。它在你的进程内运行，不需要服务器，并在转换期间释放 GIL，因此其他线程可以继续运行。本指南先介绍四个函数，然后给出批量任务、notebook、Web 服务和错误处理的完整示例。" />
+<meta property="og:description" content="document-svg 包在你的 Python 进程内运行与命令行相同的转换器。" />
 <meta property="og:url" content="https://ryusui-hiro.github.io/document-svg/zh/guide-python.html" />
 <meta property="og:locale" content="zh_CN" />
 <meta property="og:image" content="https://ryusui-hiro.github.io/document-svg/assets/og.png" />
@@ -23,6 +23,7 @@
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="google-site-verification" content="sye-NAawOjxnr-8EcugowaQyv_USJT87rgJIHBKPo3w" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='20' fill='%233454d1'/%3E%3Ctext x='50' y='62' font-size='46' text-anchor='middle' fill='white' font-family='sans-serif'%3ES%3C/text%3E%3C/svg%3E" />
+<script>try{var t=localStorage.getItem("docsvg-theme");if(t==="dark"||t==="light")document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="stylesheet" href="../assets/style.css" />
 <link rel="alternate" type="text/plain" href="../llms.txt" title="llms.txt" />
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "document-svg", "item": "https://ryusui-hiro.github.io/document-svg/zh/"}, {"@type": "ListItem", "position": 2, "name": "文档", "item": "https://ryusui-hiro.github.io/document-svg/zh/guide-python.html"}]}</script>
@@ -34,142 +35,166 @@
 <div class="topbar-inner">
 <a class="brand plain" href="index.html">document-svg</a>
 <nav class="topnav" aria-label="首页"><a href="use-cases.html">能做什么</a><a href="examples.html">实践示例</a><a href="samples.html">示例</a><a href="docs.html" aria-current="page">文档</a><a href="formats.html">支持格式</a><a href="https://github.com/ryusui-hiro/document-svg" rel="noopener">GitHub</a></nav>
+<div class="top-tools"><button type="button" class="search-open" hidden aria-haspopup="dialog" data-index="../assets/search/zh.json" data-placeholder="搜索本站" data-empty="没有与“{q}”匹配的页面。" data-count="{n} 条结果" data-close="关闭" data-shortcut="按 / 键搜索" aria-label="搜索" aria-keyshortcuts="/" title="按 / 键搜索"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.75"/><path d="m10.5 10.5 3.75 3.75"/></svg><span class="search-label">搜索</span><kbd>/</kbd></button><button type="button" class="theme-toggle" hidden aria-pressed="false" aria-label="深色模式" title="深色模式"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path class="moon" d="M13.25 9.6A5.5 5.5 0 0 1 6.4 2.75a5.5 5.5 0 1 0 6.85 6.85z"/><g class="sun"><circle cx="8" cy="8" r="3"/><path d="M8 1.25v1.5M8 13.25v1.5M1.25 8h1.5M13.25 8h1.5M3.2 3.2l1.06 1.06M11.74 11.74l1.06 1.06M3.2 12.8l1.06-1.06M11.74 4.26l1.06-1.06"/></g></svg></button></div>
 <div class="langswitch" role="group" aria-label="Language"><a href="../guide-python.html" hreflang="en" lang="en" data-lang="en">EN</a><a href="../ja/guide-python.html" hreflang="ja" lang="ja" data-lang="ja">日本語</a><a href="../zh/guide-python.html" hreflang="zh-Hans" lang="zh-Hans" data-lang="zh" aria-current="true">中文</a></div>
 </div>
 </header>
-<main id="main" class="wrap page-grid"><details class="sidenav guide-nav" open><summary>本页目录</summary><nav aria-label="本页目录"><p class="guide-group">入门</p><ol><li><a href="docs.html">document-svg 文档</a></li><li><a href="capabilities.html">功能一览</a></li><li><a href="installation.html">安装</a></li><li><a href="quickstart.html">快速入门</a></li></ol><p class="guide-group">使用指南</p><ol><li><a href="guide-cli.html">命令行</a></li><li><a href="guide-python.html" aria-current="page">Python</a><ol><li><a href="#functions" data-target="functions">四个函数</a></li><li><a href="#preview" data-target="preview">preview()：内存中的页面</a></li><li><a href="#convert" data-target="convert">convert()：磁盘上的页面</a></li><li><a href="#options" data-target="options">选项</a></li><li><a href="#batch" data-target="batch">示例：并行转换一个文件夹</a></li><li><a href="#jupyter" data-target="jupyter">示例：在 Jupyter 中显示页面</a></li><li><a href="#fastapi" data-target="fastapi">示例：用 FastAPI 实现上传预览 API</a></li><li><a href="#transform" data-target="transform">示例：为网站整理 SVG</a></li><li><a href="#reverse" data-target="reverse">示例：把 SVG 页面写回 PowerPoint</a></li><li><a href="#errors" data-target="errors">错误</a></li><li><a href="#performance" data-target="performance">线程、进程与内存</a></li></ol></li><li><a href="guide-node.html">Node.js</a></li><li><a href="guide-rust.html">Rust</a></li><li><a href="guide-web.html">在网页中显示页面</a></li><li><a href="guide-images.html">图像转 SVG</a></li><li><a href="guide-ai.html">用于 AI 提示词的 SVG</a></li><li><a href="guide-ci.html">CI 与 GitHub Actions</a></li></ol><p class="guide-group">原理</p><ol><li><a href="concepts.html">document-svg 的工作原理</a></li><li><a href="reports.html">阅读转换报告</a></li></ol><p class="guide-group">参与开发</p><ol><li><a href="internals.html">document-svg 内部结构</a></li></ol><p class="guide-group">参考</p><ol><li><a href="reference.html">开发者参考</a></li><li><a href="formats.html">支持格式</a></li><li><a href="safety.html">安全与局限</a></li><li><a href="ai.html">面向 AI 智能体</a></li></ol></nav></details><article class="page-body guide"><h1>Python</h1><p><code>document-svg</code> 包为 Python 提供与命令行相同的转换器。它在你的进程内运行，不需要服务器，并在转换期间释放 GIL，因此其他线程可以继续运行。本指南先介绍四个函数，然后给出批量任务、notebook、Web 服务和错误处理的完整示例。</p>
-<div class="code-block"><span class="lang-tag">bash</span><pre><code>python -m pip install document-svg</code></pre></div>
+<main id="main" class="wrap page-grid guide-grid"><details class="sidenav guide-nav" open><summary>文档</summary><nav aria-label="文档"><p class="guide-group">入门</p><ol><li><a href="docs.html">document-svg 文档</a></li><li><a href="capabilities.html">功能一览</a></li><li><a href="installation.html">安装</a></li><li><a href="quickstart.html">快速入门</a></li></ol><p class="guide-group">使用指南</p><ol><li><a href="guide-cli.html">命令行</a></li><li><a href="guide-python.html" aria-current="page">Python</a></li><li><a href="guide-node.html">Node.js</a></li><li><a href="guide-rust.html">Rust</a></li><li><a href="guide-web.html">在网页中显示页面</a></li><li><a href="guide-images.html">图像转 SVG</a></li><li><a href="guide-ai.html">用于 AI 提示词的 SVG</a></li><li><a href="guide-ci.html">CI 与 GitHub Actions</a></li></ol><p class="guide-group">按文件类型</p><ol><li><a href="guide-office.html">PDF 与 Office 文档</a></li><li><a href="guide-diagrams.html">图表</a></li><li><a href="guide-cad.html">CAD、PCB 与 3D</a></li></ol><p class="guide-group">集成示例</p><ol><li><a href="recipes.html">集成示例</a></li><li><a href="recipe-fastapi.html">FastAPI 上传端点</a></li><li><a href="recipe-flask.html">Flask 上传端点</a></li><li><a href="recipe-node-server.html">Next.js 与 Express 路由</a></li><li><a href="recipe-docker.html">Docker 镜像</a></li><li><a href="recipe-serverless.html">无服务器函数</a></li><li><a href="recipe-queue.html">后台任务队列</a></li><li><a href="recipe-static-site.html">静态网站中的图表</a></li><li><a href="recipe-thumbnails.html">文档列表的缩略图</a></li></ol><p class="guide-group">原理</p><ol><li><a href="concepts.html">document-svg 的工作原理</a></li><li><a href="reports.html">阅读转换报告</a></li><li><a href="faq.html">常见问题</a></li></ol><p class="guide-group">参与开发</p><ol><li><a href="internals.html">document-svg 内部结构</a></li><li><a href="architecture.html">架构</a></li><li><a href="modules.html">模块地图</a></li><li><a href="contributing-format.html">添加一种格式</a></li><li><a href="changelog.html">更新日志</a></li></ol><p class="guide-group">参考</p><ol><li><a href="reference.html">开发者参考</a></li><li><a href="formats.html">支持格式</a></li><li><a href="safety.html">安全与局限</a></li><li><a href="ai.html">面向 AI 智能体</a></li></ol></nav></details><aside class="page-toc"><details open><summary>本页内容</summary><nav aria-label="本页内容"><ol><li class="toc-h2"><a href="#before" data-target="before">开始之前</a></li><li class="toc-h2"><a href="#quick" data-target="quick">快速示例</a></li><li class="toc-h2"><a href="#functions" data-target="functions">四个函数</a></li><li class="toc-h2"><a href="#preview" data-target="preview">preview()：内存中的页面</a></li><li class="toc-h2"><a href="#convert" data-target="convert">convert()：磁盘上的页面</a></li><li class="toc-h2"><a href="#options" data-target="options">选项</a></li><li class="toc-h2"><a href="#batch" data-target="batch">示例：并行转换一个文件夹</a></li><li class="toc-h2"><a href="#jupyter" data-target="jupyter">示例：在 Jupyter 中显示页面</a></li><li class="toc-h2"><a href="#fastapi" data-target="fastapi">示例：用 FastAPI 实现上传预览 API</a></li><li class="toc-h2"><a href="#transform" data-target="transform">示例：为网站整理 SVG</a></li><li class="toc-h2"><a href="#reverse" data-target="reverse">示例：把 SVG 页面写回 PowerPoint</a></li><li class="toc-h2"><a href="#errors" data-target="errors">错误</a></li><li class="toc-h2"><a href="#performance" data-target="performance">线程、进程与内存</a></li><li class="toc-h2"><a href="#pitfalls" data-target="pitfalls">注意事项</a></li><li class="toc-h2"><a href="#related" data-target="related">相关页面</a></li></ol></nav></details></aside><article class="page-body guide"><h1>Python</h1><p class="lead"><code>document-svg</code> 包在你的 Python 进程内运行与命令行相同的转换器。</p>
+<p>它不需要服务器，并在转换期间释放 GIL，因此其他线程可以继续运行。本指南先介绍四个函数，然后给出批量任务、notebook、Web 服务和错误处理的完整示例。</p>
+<h2 id="before">开始之前</h2>
+<ul class="bullets"><li>Windows、macOS 或 Linux（x64 或 Arm64）上的 Python 3.10 或更高版本。</li><li>该包已安装在运行你代码的环境中。<a href="installation.html#python">安装</a>介绍了虚拟环境和 uv。</li></ul>
+<div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">python</span> <span class="hl-o">-m</span> pip install document-svg</code></pre></div>
+<h2 id="quick">快速示例</h2>
+<div class="code-block"><span class="lang-tag">python</span><pre><code class="language-python"><span class="hl-k">from</span> document_svg <span class="hl-k">import</span> preview
+
+result = <span class="hl-f">preview</span>(<span class="hl-s">&quot;report.pdf&quot;</span>)
+<span class="hl-f">print</span>(result[<span class="hl-s">&quot;page_count&quot;</span>], <span class="hl-s">&quot;pages&quot;</span>)
+svg_text = result[<span class="hl-s">&quot;pages&quot;</span>][<span class="hl-n">0</span>][<span class="hl-s">&quot;svg&quot;</span>]   <span class="hl-c"># the first page, as SVG text</span></code></pre></div>
 <h2 id="functions">四个函数</h2>
-<div class="code-block"><span class="lang-tag">python</span><pre><code>from document_svg import convert, preview, reverse, transform</code></pre></div>
-<div class="table-scroll"><table class="formats ref-table"><thead><tr><th>函数</th><th>作用</th><th>返回值</th></tr></thead><tbody><tr><td><code>preview(path, **options)</code></td><td>转换一个文件，并以 SVG 文本返回所有页面。不向磁盘写入任何内容。</td><td><code>PreviewReport</code>（一个 dict）</td></tr><tr><td><code>convert(path, folder, **options)</code></td><td>转换一个文件，并把 <code>page-NNNN.svg</code> 和 <code>conversion.json</code> 写入一个新的或空的文件夹。</td><td><code>ConversionReport</code>（一个 dict）</td></tr><tr><td><code>reverse(svg_or_folder, path, *, max_input_bytes=None, max_pages=None)</code></td><td>把 SVG 页面打包为 PPTX、DOCX、XLSX、PDF、draw.io、DXF、PNG 及其他格式；由 <code>path</code> 的扩展名决定。</td><td><code>ReverseReport</code>（一个 dict）</td></tr><tr><td><code>transform(svg, **options)</code></td><td>压缩、舍入、重新着色 SVG，或使其自适应尺寸。</td><td>输入为 <code>str</code> 时返回 <code>str</code>，输入为 <code>bytes</code> 时返回 <code>bytes</code></td></tr></tbody></table></div>
-<p>路径可以是 <code>str</code> 或 <code>pathlib.Path</code>。所有选项都只能以关键字参数传入。报告是普通字典，字段与 <code>conversion.json</code> 相同，并定义为 <code>TypedDict</code>，因此编辑器和类型检查器知道它们的键。</p>
+<div class="code-block"><span class="lang-tag">python</span><pre><code class="language-python"><span class="hl-k">from</span> document_svg <span class="hl-k">import</span> convert, preview, reverse, transform</code></pre></div>
+<div class="table-scroll"><table class="formats ref-table stack"><thead><tr><th>函数</th><th>作用</th><th>返回值</th></tr></thead><tbody><tr><td data-label="函数"><code>preview(path, **options)</code></td><td data-label="作用">转换一个文件，并以 SVG 文本返回所有页面。不向磁盘写入任何内容。</td><td data-label="返回值"><code>PreviewReport</code>（一个 dict）</td></tr><tr><td data-label="函数"><code>convert(path, folder, **options)</code></td><td data-label="作用">转换一个文件，并把 <code>page-NNNN.<wbr>svg</code> 和 <code>conversion.<wbr>json</code> 写入一个新的或空的文件夹。</td><td data-label="返回值"><code>ConversionReport</code>（一个 dict）</td></tr><tr><td data-label="函数"><code>reverse(svg_<wbr>or_<wbr>folder, path, *, max_<wbr>input_<wbr>bytes=None, max_<wbr>pages=None)</code></td><td data-label="作用">把 SVG 页面打包为 PPTX、DOCX、XLSX、PDF、draw.io、DXF、PNG 及其他格式；由 <code>path</code> 的扩展名决定。</td><td data-label="返回值"><code>ReverseReport</code>（一个 dict）</td></tr><tr><td data-label="函数"><code>transform(svg, **options)</code></td><td data-label="作用">压缩、舍入、重新着色 SVG，或使其自适应尺寸。</td><td data-label="返回值">输入为 <code>str</code> 时返回 <code>str</code>，输入为 <code>bytes</code> 时返回 <code>bytes</code></td></tr></tbody></table></div>
+<p>路径可以是 <code>str</code> 或 <code>pathlib.Path</code>。所有选项都只能以关键字参数传入。报告是普通字典，字段与 <code>conversion.json</code> 相同，并定义为 <code>TypedDict</code>，因此编辑器和类型检查器知道它们的键。<code>document_svg.__version__</code> 是已安装的版本。</p>
 <h2 id="preview">preview()：内存中的页面</h2>
-<div class="code-block"><span class="lang-tag">python</span><pre><code>from document_svg import preview
+<div class="code-block"><span class="lang-tag">python</span><pre><code class="language-python"><span class="hl-k">from</span> document_svg <span class="hl-k">import</span> preview
 
-result = preview(&quot;quarterly-report.xlsx&quot;, max_pages=50)
+result = <span class="hl-f">preview</span>(<span class="hl-s">&quot;quarterly-report.xlsx&quot;</span>, max_pages=<span class="hl-n">50</span>)
 
-print(result[&quot;source_format&quot;], result[&quot;page_count&quot;], &quot;pages&quot;)
-for page in result[&quot;pages&quot;]:
-    size = f&#x27;{page[&quot;width_points&quot;]:.0f}×{page[&quot;height_points&quot;]:.0f} pt&#x27;
-    print(page[&quot;number&quot;], size, page[&quot;warnings&quot;])
+<span class="hl-f">print</span>(result[<span class="hl-s">&quot;source_format&quot;</span>], result[<span class="hl-s">&quot;page_count&quot;</span>], <span class="hl-s">&quot;pages&quot;</span>)
+<span class="hl-k">for</span> page <span class="hl-k">in</span> result[<span class="hl-s">&quot;pages&quot;</span>]:
+    size = <span class="hl-s">f&#x27;{page[&quot;width_points&quot;]:.0f}×{page[&quot;height_points&quot;]:.0f} pt&#x27;</span>
+    <span class="hl-f">print</span>(page[<span class="hl-s">&quot;number&quot;</span>], size, page[<span class="hl-s">&quot;warnings&quot;</span>])
 
-svg_text = result[&quot;pages&quot;][0][&quot;svg&quot;]   # complete SVG markup, a str</code></pre></div>
+svg_text = result[<span class="hl-s">&quot;pages&quot;</span>][<span class="hl-n">0</span>][<span class="hl-s">&quot;svg&quot;</span>]   <span class="hl-c"># complete SVG markup, a str</span></code></pre></div>
 <p><code>preview()</code> 适合用于应用：返回页面的 API、显示页面的桌面工具、检查页面的测试。另有两个选项限制返回的 SVG 可占用的内存：<code>max_svg_bytes</code> 针对单个页面（默认 64 MiB），<code>max_total_svg_bytes</code> 针对所有页面（默认 256 MiB）。</p>
-<p>当文档或任一页面有警告时，<code>result[&quot;needs_review&quot;]</code> 为 <code>True</code>。用它把结果标记为需要人工检查，而不是将其作为精确结果显示。</p>
+<div class="callout callout-tip" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5.75 12.25h4.5M6.5 14.25h3M8 1.75a4.25 4.25 0 0 0-2.5 7.7c.5.4.75.9.75 1.5v.3h3.5v-.3c0-.6.25-1.1.75-1.5A4.25 4.25 0 0 0 8 1.75z"/></svg><span>提示</span></p><p>当文档或任一页面有警告时，<code>result[&quot;needs_review&quot;]</code> 为 <code>True</code>。用它把结果标记为需要人工检查，而不是将其作为精确结果显示。</p></div>
 <h2 id="convert">convert()：磁盘上的页面</h2>
-<div class="code-block"><span class="lang-tag">python</span><pre><code>from pathlib import Path
-from document_svg import convert
+<div class="code-block"><span class="lang-tag">python</span><pre><code class="language-python"><span class="hl-k">from</span> pathlib <span class="hl-k">import</span> Path
+<span class="hl-k">from</span> document_svg <span class="hl-k">import</span> convert
 
-out = Path(&quot;preview/report&quot;)
-report = convert(&quot;report.pdf&quot;, out, jobs=4)
+out = <span class="hl-f">Path</span>(<span class="hl-s">&quot;preview/report&quot;</span>)
+report = <span class="hl-f">convert</span>(<span class="hl-s">&quot;report.pdf&quot;</span>, out, jobs=<span class="hl-n">4</span>)
 
-for page in report[&quot;pages&quot;]:
-    print(out / page[&quot;svg&quot;])          # preview/report/page-0001.svg …</code></pre></div>
+<span class="hl-k">for</span> page <span class="hl-k">in</span> report[<span class="hl-s">&quot;pages&quot;</span>]:
+    <span class="hl-f">print</span>(out / page[<span class="hl-s">&quot;svg&quot;</span>])          <span class="hl-c"># preview/report/page-0001.svg …</span></code></pre></div>
 <ul class="bullets"><li>文件夹必须是新的或空的。已有文件从不会被覆盖；文件夹非空时，会在写入任何内容之前抛出 <code>ValueError</code>。</li><li><code>jobs=4</code> 同时转换四个 PDF 页面。其他格式逐页转换，因此 <code>jobs</code> 对它们没有影响。</li><li><code>svgz=True</code> 改为写出 <code>page-NNNN.svgz</code>：内容是同样的 SVG，经 gzip 压缩。</li></ul>
 <h2 id="options">选项</h2>
 <p><code>preview()</code> 和 <code>convert()</code> 接受相同的选项。默认值对于并非你自己制作的文件也是安全的。</p>
-<div class="table-scroll"><table class="formats ref-table"><thead><tr><th>选项</th><th>默认值</th><th>作用</th></tr></thead><tbody><tr><td><code>jobs</code></td><td><code>1</code></td><td>同时转换的 PDF 页数。</td></tr><tr><td><code>max_pages</code></td><td><code>10000</code></td><td>最多写出的页面、幻灯片或工作表数。</td></tr><tr><td><code>max_input_bytes</code></td><td>512 MiB</td><td>最大输入文件大小。处理上传文件时请调低。</td></tr><tr><td><code>max_zip_entry_bytes</code></td><td>128 MiB</td><td>PDF 或基于 ZIP 的文件中单个部件解压后的最大大小。</td></tr><tr><td><code>max_xml_events</code></td><td><code>5000000</code></td><td>每个部件最多的 XML 解析步数。</td></tr><tr><td><code>precision</code></td><td><code>5</code></td><td>坐标的小数位数。<code>2</code> 可得到更小的文件。</td></tr><tr><td><code>include_metadata</code></td><td><code>True</code></td><td><code>False</code> 会在每个 SVG 中省略来源元数据。</td></tr><tr><td><code>outline_embedded_pdf_text</code></td><td><code>False</code></td><td>把 PDF 嵌入字体绘制为轮廓。</td></tr><tr><td><code>embed_drawio_source</code></td><td><code>False</code></td><td>在每个 SVG 中保留 draw.io 源数据，以便再次编辑。</td></tr><tr><td><code>raster_tones</code></td><td><code>8</code></td><td>描摹图像时的灰度级数，1–16。</td></tr><tr><td><code>raster_fidelity</code></td><td><code>&quot;standard&quot;</code></td><td><code>&quot;high&quot;</code> 更贴近地描摹图像，文件更大。</td></tr><tr><td><code>stencil_paths</code></td><td><code>None</code></td><td>draw.io 形状库，以路径列表形式给出。</td></tr><tr><td><code>svgz</code></td><td><code>False</code></td><td>仅限 <code>convert()</code>：写出 gzip 压缩的页面。</td></tr></tbody></table></div>
+<div class="table-scroll"><table class="formats ref-table stack"><thead><tr><th>选项</th><th>默认值</th><th>作用</th></tr></thead><tbody><tr><td data-label="选项"><code>jobs</code></td><td data-label="默认值"><code>1</code></td><td data-label="作用">同时转换的 PDF 页数。</td></tr><tr><td data-label="选项"><code>max_<wbr>pages</code></td><td data-label="默认值"><code>10000</code></td><td data-label="作用">最多写出的页面、幻灯片或工作表数。</td></tr><tr><td data-label="选项"><code>max_<wbr>input_<wbr>bytes</code></td><td data-label="默认值">512 MiB</td><td data-label="作用">最大输入文件大小。处理上传文件时请调低。</td></tr><tr><td data-label="选项"><code>max_<wbr>zip_<wbr>entry_<wbr>bytes</code></td><td data-label="默认值">128 MiB</td><td data-label="作用">PDF 或基于 ZIP 的文件中单个部件解压后的最大大小。</td></tr><tr><td data-label="选项"><code>max_<wbr>xml_<wbr>events</code></td><td data-label="默认值"><code>5000000</code></td><td data-label="作用">每个部件最多的 XML 解析步数。</td></tr><tr><td data-label="选项"><code>precision</code></td><td data-label="默认值"><code>5</code></td><td data-label="作用">坐标的小数位数。<code>2</code> 可得到更小的文件。</td></tr><tr><td data-label="选项"><code>include_<wbr>metadata</code></td><td data-label="默认值"><code>True</code></td><td data-label="作用"><code>False</code> 会在每个 SVG 中省略来源元数据。</td></tr><tr><td data-label="选项"><code>outline_<wbr>embedded_<wbr>pdf_<wbr>text</code></td><td data-label="默认值"><code>False</code></td><td data-label="作用">把 PDF 嵌入字体绘制为轮廓。</td></tr><tr><td data-label="选项"><code>embed_<wbr>drawio_<wbr>source</code></td><td data-label="默认值"><code>False</code></td><td data-label="作用">在每个 SVG 中保留 draw.io 源数据，以便再次编辑。</td></tr><tr><td data-label="选项"><code>raster_<wbr>tones</code></td><td data-label="默认值"><code>8</code></td><td data-label="作用">描摹图像时的灰度级数，1–16。</td></tr><tr><td data-label="选项"><code>raster_<wbr>fidelity</code></td><td data-label="默认值"><code>&quot;standard&quot;</code></td><td data-label="作用"><code>&quot;high&quot;</code> 更贴近地描摹图像，文件更大。</td></tr><tr><td data-label="选项"><code>stencil_<wbr>paths</code></td><td data-label="默认值"><code>None</code></td><td data-label="作用">draw.io 形状库，以路径列表形式给出。</td></tr><tr><td data-label="选项"><code>svgz</code></td><td data-label="默认值"><code>False</code></td><td data-label="作用">仅限 <code>convert()</code>：写出 gzip 压缩的页面。</td></tr></tbody></table></div>
 <h2 id="batch">示例：并行转换一个文件夹</h2>
 <p>由于转换会释放 GIL，线程池可以在多个核心上同时转换多个文件：</p>
-<div class="code-block"><span class="lang-tag">python</span><pre><code>from concurrent.futures import ThreadPoolExecutor, as_completed
-from pathlib import Path
-from document_svg import convert
+<div class="code-block"><span class="lang-tag">python</span><pre><code class="language-python"><span class="hl-k">from</span> concurrent.futures <span class="hl-k">import</span> ThreadPoolExecutor, as_completed
+<span class="hl-k">from</span> pathlib <span class="hl-k">import</span> Path
+<span class="hl-k">from</span> document_svg <span class="hl-k">import</span> convert
 
-SOURCE = Path(&quot;documents&quot;)
-TARGET = Path(&quot;preview&quot;)
-files = [p for p in SOURCE.rglob(&quot;*&quot;) if p.suffix.lower() in {&quot;.pdf&quot;, &quot;.docx&quot;, &quot;.xlsx&quot;, &quot;.pptx&quot;}]
+SOURCE = <span class="hl-f">Path</span>(<span class="hl-s">&quot;documents&quot;</span>)
+TARGET = <span class="hl-f">Path</span>(<span class="hl-s">&quot;preview&quot;</span>)
+files = [p <span class="hl-k">for</span> p <span class="hl-k">in</span> SOURCE.<span class="hl-f">rglob</span>(<span class="hl-s">&quot;*&quot;</span>) <span class="hl-k">if</span> p.suffix.<span class="hl-f">lower</span>() <span class="hl-k">in</span> {<span class="hl-s">&quot;.pdf&quot;</span>, <span class="hl-s">&quot;.docx&quot;</span>, <span class="hl-s">&quot;.xlsx&quot;</span>, <span class="hl-s">&quot;.pptx&quot;</span>}]
 
-def run(path: Path):
-    # One folder per file, named with its extension (preview/q3/report.pdf/),
-    # so report.pdf and report.docx do not share an output folder.
-    out = TARGET / path.relative_to(SOURCE)
-    return path, convert(path, out)
+<span class="hl-k">def</span> <span class="hl-f">run</span>(path: Path):
+    <span class="hl-c"># One folder per file, named with its extension (preview/q3/report.pdf/),</span>
+    <span class="hl-c"># so report.pdf and report.docx do not share an output folder.</span>
+    out = TARGET / path.<span class="hl-f">relative_to</span>(SOURCE)
+    <span class="hl-k">return</span> path, <span class="hl-f">convert</span>(path, out)
 
-with ThreadPoolExecutor(max_workers=4) as pool:
-    futures = [pool.submit(run, p) for p in files]
-    for future in as_completed(futures):
-        try:
-            path, report = future.result()
-        except (ValueError, OSError, RuntimeError) as error:
-            print(&quot;failed:&quot;, error)
-            continue
-        flagged = [p[&quot;number&quot;] for p in report[&quot;pages&quot;] if p[&quot;warning_count&quot;]]
-        print(f&quot;{path}: {report[&#x27;page_count&#x27;]} pages&quot;, f&quot;check pages {flagged}&quot; if flagged else &quot;&quot;)</code></pre></div>
+<span class="hl-k">with</span> <span class="hl-f">ThreadPoolExecutor</span>(max_workers=<span class="hl-n">4</span>) <span class="hl-k">as</span> pool:
+    futures = [pool.<span class="hl-f">submit</span>(run, p) <span class="hl-k">for</span> p <span class="hl-k">in</span> files]
+    <span class="hl-k">for</span> future <span class="hl-k">in</span> <span class="hl-f">as_completed</span>(futures):
+        <span class="hl-k">try</span>:
+            path, report = future.<span class="hl-f">result</span>()
+        <span class="hl-k">except</span> (ValueError, OSError, RuntimeError) <span class="hl-k">as</span> error:
+            <span class="hl-f">print</span>(<span class="hl-s">&quot;failed:&quot;</span>, error)
+            <span class="hl-k">continue</span>
+        flagged = [p[<span class="hl-s">&quot;number&quot;</span>] <span class="hl-k">for</span> p <span class="hl-k">in</span> report[<span class="hl-s">&quot;pages&quot;</span>] <span class="hl-k">if</span> p[<span class="hl-s">&quot;warning_count&quot;</span>]]
+        <span class="hl-f">print</span>(<span class="hl-s">f&quot;{path}: {report[&#x27;page_count&#x27;]} pages&quot;</span>, <span class="hl-s">f&quot;check pages {flagged}&quot;</span> <span class="hl-k">if</span> flagged <span class="hl-k">else</span> <span class="hl-s">&quot;&quot;</span>)</code></pre></div>
 <h2 id="jupyter">示例：在 Jupyter 中显示页面</h2>
-<div class="code-block"><span class="lang-tag">python</span><pre><code>from IPython.display import SVG, display
-from document_svg import preview
+<div class="code-block"><span class="lang-tag">python</span><pre><code class="language-python"><span class="hl-k">from</span> IPython.display <span class="hl-k">import</span> SVG, display
+<span class="hl-k">from</span> document_svg <span class="hl-k">import</span> preview
 
-result = preview(&quot;slides.pptx&quot;, max_pages=5)
-for page in result[&quot;pages&quot;]:
-    display(SVG(page[&quot;svg&quot;]))</code></pre></div>
+result = <span class="hl-f">preview</span>(<span class="hl-s">&quot;slides.pptx&quot;</span>, max_pages=<span class="hl-n">5</span>)
+<span class="hl-k">for</span> page <span class="hl-k">in</span> result[<span class="hl-s">&quot;pages&quot;</span>]:
+    <span class="hl-f">display</span>(<span class="hl-f">SVG</span>(page[<span class="hl-s">&quot;svg&quot;</span>]))</code></pre></div>
 <p>页面以内联方式显示，缩放时保持清晰。docsvg 从不在其 SVG 中写入脚本或外部引用，因此 notebook 只会绘制它们。</p>
 <h2 id="fastapi">示例：用 FastAPI 实现上传预览 API</h2>
 <p><code>preview()</code> 从路径读取，因此先把上传的内容保存到临时文件。对于来自陌生人的文件，请调低上限，并在工作线程中运行转换，使事件循环保持空闲：</p>
-<div class="code-block"><span class="lang-tag">python</span><pre><code>import tempfile
-from pathlib import Path
+<div class="code-block"><span class="lang-tag">python</span><pre><code class="language-python"><span class="hl-k">import</span> tempfile
+<span class="hl-k">from</span> pathlib <span class="hl-k">import</span> Path
 
-from fastapi import FastAPI, HTTPException, UploadFile
-from fastapi.concurrency import run_in_threadpool
-from document_svg import preview
+<span class="hl-k">from</span> fastapi <span class="hl-k">import</span> FastAPI, HTTPException, UploadFile
+<span class="hl-k">from</span> fastapi.concurrency <span class="hl-k">import</span> run_in_threadpool
+<span class="hl-k">from</span> document_svg <span class="hl-k">import</span> preview
 
-app = FastAPI()
-ALLOWED = {&quot;.pdf&quot;, &quot;.docx&quot;, &quot;.xlsx&quot;, &quot;.pptx&quot;}
+app = <span class="hl-f">FastAPI</span>()
+ALLOWED = {<span class="hl-s">&quot;.pdf&quot;</span>, <span class="hl-s">&quot;.docx&quot;</span>, <span class="hl-s">&quot;.xlsx&quot;</span>, <span class="hl-s">&quot;.pptx&quot;</span>}
 
-@app.post(&quot;/preview&quot;)
-async def preview_upload(file: UploadFile):
-    suffix = Path(file.filename or &quot;&quot;).suffix.lower()
-    if suffix not in ALLOWED:
-        raise HTTPException(415, &quot;Upload a PDF, Word, Excel or PowerPoint file.&quot;)
-    with tempfile.TemporaryDirectory() as folder:
-        path = Path(folder) / f&quot;upload{suffix}&quot;
-        path.write_bytes(await file.read())
-        try:
-            result = await run_in_threadpool(
+<span class="hl-m">@app.post</span>(<span class="hl-s">&quot;/preview&quot;</span>)
+<span class="hl-k">async</span> <span class="hl-k">def</span> <span class="hl-f">preview_upload</span>(file: UploadFile):
+    suffix = <span class="hl-f">Path</span>(file.filename <span class="hl-k">or</span> <span class="hl-s">&quot;&quot;</span>).suffix.<span class="hl-f">lower</span>()
+    <span class="hl-k">if</span> suffix <span class="hl-k">not</span> <span class="hl-k">in</span> ALLOWED:
+        <span class="hl-k">raise</span> <span class="hl-f">HTTPException</span>(<span class="hl-n">415</span>, <span class="hl-s">&quot;Upload a PDF, Word, Excel or PowerPoint file.&quot;</span>)
+    <span class="hl-k">with</span> tempfile.<span class="hl-f">TemporaryDirectory</span>() <span class="hl-k">as</span> folder:
+        path = <span class="hl-f">Path</span>(folder) / <span class="hl-s">f&quot;upload{suffix}&quot;</span>
+        path.<span class="hl-f">write_bytes</span>(<span class="hl-k">await</span> file.<span class="hl-f">read</span>())
+        <span class="hl-k">try</span>:
+            result = <span class="hl-k">await</span> <span class="hl-f">run_in_threadpool</span>(
                 preview, path,
-                max_input_bytes=20 * 1024 * 1024,
-                max_pages=50,
-                max_total_svg_bytes=64 * 1024 * 1024,
+                max_input_bytes=<span class="hl-n">20</span> * <span class="hl-n">1024</span> * <span class="hl-n">1024</span>,
+                max_pages=<span class="hl-n">50</span>,
+                max_total_svg_bytes=<span class="hl-n">64</span> * <span class="hl-n">1024</span> * <span class="hl-n">1024</span>,
             )
-        except ValueError as error:          # invalid, unsupported or over a limit
-            raise HTTPException(422, str(error))
-    return {
-        &quot;pages&quot;: [{&quot;number&quot;: p[&quot;number&quot;], &quot;svg&quot;: p[&quot;svg&quot;], &quot;warnings&quot;: p[&quot;warnings&quot;]} for p in result[&quot;pages&quot;]],
-        &quot;needs_review&quot;: result[&quot;needs_review&quot;],
+        <span class="hl-k">except</span> ValueError <span class="hl-k">as</span> error:          <span class="hl-c"># invalid, unsupported or over a limit</span>
+            <span class="hl-k">raise</span> <span class="hl-f">HTTPException</span>(<span class="hl-n">422</span>, <span class="hl-f">str</span>(error))
+    <span class="hl-k">return</span> {
+        <span class="hl-s">&quot;pages&quot;</span>: [{<span class="hl-s">&quot;number&quot;</span>: p[<span class="hl-s">&quot;number&quot;</span>], <span class="hl-s">&quot;svg&quot;</span>: p[<span class="hl-s">&quot;svg&quot;</span>], <span class="hl-s">&quot;warnings&quot;</span>: p[<span class="hl-s">&quot;warnings&quot;</span>]} <span class="hl-k">for</span> p <span class="hl-k">in</span> result[<span class="hl-s">&quot;pages&quot;</span>]],
+        <span class="hl-s">&quot;needs_review&quot;</span>: result[<span class="hl-s">&quot;needs_review&quot;</span>],
     }</code></pre></div>
 <p>在页面上，请按<a href="guide-web.html">在网页中显示页面</a>中的方法，通过带 Blob URL 的 <code>&lt;img&gt;</code> 显示每个 <code>svg</code>。不要把 SVG 文本插入你的 HTML。</p>
 <h2 id="transform">示例：为网站整理 SVG</h2>
-<div class="code-block"><span class="lang-tag">python</span><pre><code>from pathlib import Path
-from document_svg import transform
+<div class="code-block"><span class="lang-tag">python</span><pre><code class="language-python"><span class="hl-k">from</span> pathlib <span class="hl-k">import</span> Path
+<span class="hl-k">from</span> document_svg <span class="hl-k">import</span> transform
 
-raw = Path(&quot;preview/report/page-0001.svg&quot;).read_text(encoding=&quot;utf-8&quot;)
-small = transform(raw, minify=True, precision=2, remove_metadata=True)
-Path(&quot;site/report.svg&quot;).write_text(small, encoding=&quot;utf-8&quot;)
+raw = <span class="hl-f">Path</span>(<span class="hl-s">&quot;preview/report/page-0001.svg&quot;</span>).<span class="hl-f">read_text</span>(encoding=<span class="hl-s">&quot;utf-8&quot;</span>)
+small = <span class="hl-f">transform</span>(raw, minify=<span class="hl-n">True</span>, precision=<span class="hl-n">2</span>, remove_metadata=<span class="hl-n">True</span>)
+<span class="hl-f">Path</span>(<span class="hl-s">&quot;site/report.svg&quot;</span>).<span class="hl-f">write_text</span>(small, encoding=<span class="hl-s">&quot;utf-8&quot;</span>)
 
-icon = transform(Path(&quot;logo.svg&quot;).read_bytes(), monochrome=&quot;#111827&quot;, responsive=True)  # bytes in, bytes out</code></pre></div>
-<div class="table-scroll"><table class="formats ref-table"><thead><tr><th>选项</th><th>作用</th></tr></thead><tbody><tr><td><code>minify=True</code></td><td>删除注释和多余空白。</td></tr><tr><td><code>precision=2</code></td><td>把坐标舍入到 2 位小数（0–12）。</td></tr><tr><td><code>remove_metadata=True</code></td><td>删除 <code>&lt;metadata&gt;</code>、<code>&lt;desc&gt;</code> 和 <code>data-*</code> 属性。</td></tr><tr><td><code>monochrome=&quot;#111827&quot;</code></td><td>用同一种颜色绘制所有填充和描边。</td></tr><tr><td><code>responsive=True</code></td><td>去掉固定的宽度和高度，使 SVG 填满其容器。</td></tr><tr><td><code>clean_paths=True</code></td><td>删除长度为零的路径段和重复的闭合。</td></tr><tr><td><code>strip_empty_groups=True</code></td><td>删除不绘制任何内容的组。</td></tr></tbody></table></div>
+icon = <span class="hl-f">transform</span>(<span class="hl-f">Path</span>(<span class="hl-s">&quot;logo.svg&quot;</span>).<span class="hl-f">read_bytes</span>(), monochrome=<span class="hl-s">&quot;#111827&quot;</span>, responsive=<span class="hl-n">True</span>)  <span class="hl-c"># bytes in, bytes out</span></code></pre></div>
+<div class="table-scroll"><table class="formats ref-table stack"><thead><tr><th>选项</th><th>作用</th></tr></thead><tbody><tr><td data-label="选项"><code>minify=True</code></td><td data-label="作用">删除注释和多余空白。</td></tr><tr><td data-label="选项"><code>precision=2</code></td><td data-label="作用">把坐标舍入到 2 位小数（0–12）。</td></tr><tr><td data-label="选项"><code>remove_<wbr>metadata=True</code></td><td data-label="作用">删除 <code>&lt;metadata&gt;</code>、<code>&lt;desc&gt;</code> 和 <code>data-*</code> 属性。</td></tr><tr><td data-label="选项"><code>monochrome=&quot;#111827&quot;</code></td><td data-label="作用">用同一种颜色绘制所有填充和描边。</td></tr><tr><td data-label="选项"><code>responsive=True</code></td><td data-label="作用">去掉固定的宽度和高度，使 SVG 填满其容器。</td></tr><tr><td data-label="选项"><code>clean_<wbr>paths=True</code></td><td data-label="作用">删除长度为零的路径段和重复的闭合。</td></tr><tr><td data-label="选项"><code>strip_<wbr>empty_<wbr>groups=True</code></td><td data-label="作用">删除不绘制任何内容的组。</td></tr><tr><td data-label="选项"><code>style_<wbr>classes=True</code></td><td data-label="作用">把重复出现的 fill、stroke 和字体属性各合并为一条 <code>&lt;style&gt;</code> 规则。渲染结果相同，但只读取属性而不读取 CSS 的工具会丢失这些样式。</td></tr></tbody></table></div>
 <h2 id="reverse">示例：把 SVG 页面写回 PowerPoint</h2>
-<div class="code-block"><span class="lang-tag">python</span><pre><code>from document_svg import convert, reverse
+<div class="code-block"><span class="lang-tag">python</span><pre><code class="language-python"><span class="hl-k">from</span> document_svg <span class="hl-k">import</span> convert, reverse
 
-convert(&quot;contract.pdf&quot;, &quot;work/contract&quot;)
-report = reverse(&quot;work/contract&quot;, &quot;contract-review.pptx&quot;)
-print(report[&quot;output_format&quot;], report[&quot;page_count&quot;], report[&quot;warnings&quot;])</code></pre></div>
+<span class="hl-f">convert</span>(<span class="hl-s">&quot;contract.pdf&quot;</span>, <span class="hl-s">&quot;work/contract&quot;</span>)
+report = <span class="hl-f">reverse</span>(<span class="hl-s">&quot;work/contract&quot;</span>, <span class="hl-s">&quot;contract-review.pptx&quot;</span>)
+<span class="hl-f">print</span>(report[<span class="hl-s">&quot;output_format&quot;</span>], report[<span class="hl-s">&quot;page_count&quot;</span>], report[<span class="hl-s">&quot;warnings&quot;</span>])</code></pre></div>
 <p>每个 SVG 页面变成一张幻灯片，其中是该页面的矢量图片，审阅者可以在上面添加批注。原文档的结构（段落、表格、公式）不会重建，报告会在警告中说明这一点。</p>
+<p>如果想要可编辑的形状和文本框，请传入 <code>editable=True</code>（仅限 PPTX、DOCX、XLSX 和 draw.io）。报告中会多出 <code>editable</code> 项：</p>
+<div class="code-block"><span class="lang-tag">python</span><pre><code class="language-python">report = <span class="hl-f">reverse</span>(<span class="hl-s">&quot;work/contract&quot;</span>, <span class="hl-s">&quot;contract-editable.pptx&quot;</span>, editable=<span class="hl-n">True</span>)
+summary = report[<span class="hl-s">&quot;editable&quot;</span>]
+<span class="hl-f">print</span>(summary[<span class="hl-s">&quot;shapes&quot;</span>], summary[<span class="hl-s">&quot;text_boxes&quot;</span>], summary[<span class="hl-s">&quot;element_pictures&quot;</span>])
+<span class="hl-f">print</span>(summary[<span class="hl-s">&quot;picture_reasons&quot;</span>])  <span class="hl-c"># what stayed a picture, and why</span></code></pre></div>
+<p>位置和字体是近似的，原来的样式和版式仍然不会恢复。参见<a href="guide-cli.html#reverse-editable">可编辑的形状和文字</a>。</p>
 <h2 id="errors">错误</h2>
-<div class="table-scroll"><table class="formats ref-table"><thead><tr><th>异常</th><th>何时抛出</th><th>消息示例</th></tr></thead><tbody><tr><td><code>ValueError</code></td><td>输入无效或不受支持、输出文件夹非空，或达到了安全上限。</td><td><code>safety limit exceeded: input is 54310 bytes; maximum is 10 bytes</code></td></tr><tr><td><code>OSError</code></td><td>无法读取或写入某个文件。</td><td><code>I/O error: No such file or directory (os error 2)</code></td></tr><tr><td><code>RuntimeError</code></td><td>其他任何情况，例如 PDF、ZIP 或 XML 结构损坏。</td><td></td></tr></tbody></table></div>
-<div class="code-block"><span class="lang-tag">python</span><pre><code>from document_svg import preview
+<div class="table-scroll"><table class="formats ref-table stack"><thead><tr><th>异常</th><th>何时抛出</th><th>消息示例</th></tr></thead><tbody><tr><td data-label="异常"><code>ValueError</code></td><td data-label="何时抛出">输入无效或不受支持、输出文件夹非空，或达到了安全上限。</td><td data-label="消息示例"><code>safety limit exceeded: input is 54310 bytes; maximum is 10 bytes</code></td></tr><tr><td data-label="异常"><code>OSError</code></td><td data-label="何时抛出">无法读取或写入某个文件。</td><td data-label="消息示例"><code>I/<wbr>O error: No such file or directory (os error 2)</code></td></tr><tr><td data-label="异常"><code>RuntimeError</code></td><td data-label="何时抛出">其他任何情况，例如 PDF、ZIP 或 XML 结构损坏。</td><td data-label="消息示例"></td></tr></tbody></table></div>
+<div class="code-block"><span class="lang-tag">python</span><pre><code class="language-python"><span class="hl-k">from</span> document_svg <span class="hl-k">import</span> preview
 
-try:
-    result = preview(path, max_input_bytes=20 * 1024 * 1024)
-except ValueError as error:
-    message = str(error)
-    if message.startswith(&quot;safety limit exceeded&quot;):
-        ...  # tell the user the file is too large
-    else:
-        ...  # not a supported or valid file
-except OSError:
-    ...  # the file disappeared or cannot be read</code></pre></div>
+<span class="hl-k">try</span>:
+    result = <span class="hl-f">preview</span>(path, max_input_bytes=<span class="hl-n">20</span> * <span class="hl-n">1024</span> * <span class="hl-n">1024</span>)
+<span class="hl-k">except</span> ValueError <span class="hl-k">as</span> error:
+    message = <span class="hl-f">str</span>(error)
+    <span class="hl-k">if</span> message.<span class="hl-f">startswith</span>(<span class="hl-s">&quot;safety limit exceeded&quot;</span>):
+        ...  <span class="hl-c"># tell the user the file is too large</span>
+    <span class="hl-k">else</span>:
+        ...  <span class="hl-c"># not a supported or valid file</span>
+<span class="hl-k">except</span> OSError:
+    ...  <span class="hl-c"># the file disappeared or cannot be read</span></code></pre></div>
 <h2 id="performance">线程、进程与内存</h2>
-<ul class="bullets"><li>一次转换使用一个核心，另加用于 PDF 页面的 <code>jobs</code> 个工作线程。线程池中的多个转换会并行运行。</li><li>大文件逐页转换，因此内存占用取决于最大的页面，而不是整个文件。报告中的 <code>largest_page_ir_bytes</code> 显示该页面的大小。</li><li>对于长时间运行的服务，请把 <code>max_input_bytes</code>、<code>max_pages</code> 和 <code>max_total_svg_bytes</code> 设置得足够低以适合你的机器，并在固定大小的池中运行转换。</li></ul><nav class="guide-pager" aria-label="上一页 / 下一页"><a class="pager-prev plain" href="guide-cli.html"><span>上一页</span><b>命令行</b></a><a class="pager-next plain" href="guide-node.html"><span>下一页</span><b>Node.js</b></a></nav><p class="guide-edit"><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/guide/zh/python.md" rel="noopener">在 GitHub 上编辑此页</a></p></article></main>
+<ul class="bullets"><li>一次转换使用一个核心，另加用于 PDF 页面的 <code>jobs</code> 个工作线程。线程池中的多个转换会并行运行。</li><li>大文件逐页转换，因此内存占用取决于最大的页面，而不是整个文件。报告中的 <code>largest_page_ir_bytes</code> 显示该页面的大小。</li><li>对于长时间运行的服务，请把 <code>max_input_bytes</code>、<code>max_pages</code> 和 <code>max_total_svg_bytes</code> 设置得足够低以适合你的机器，并在固定大小的池中运行转换。</li></ul>
+<h2 id="pitfalls">注意事项</h2>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>警告</span></p><p><b>输出文件夹必须是新的或空的。</b> 对于已有文件的文件夹，<code>convert()</code> 会在写入任何内容之前抛出 <code>ValueError</code>。</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>警告</span></p><p><b>包名和模块名不同。</b> 安装的是 <code>document-svg</code>，导入的是 <code>document_svg</code>。<code>No module named &#x27;document_svg&#x27;</code> 表示该包安装在另一个环境中。</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>警告</span></p><p><b>绝不要把 SVG 文本插入 HTML。</b> 通过 <code>&lt;img&gt;</code> 显示每一页；对于来自 <code>preview()</code> 的文本，请使用 Blob URL。参见<a href="guide-web.html#safety">在网页中显示页面</a>。</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>警告</span></p><p><b>为上传文件调低上限。</b> 默认值适用于你信任的文件。对于来自陌生人的文件，请像 <a href="#fastapi">FastAPI 示例</a>那样设置 <code>max_input_bytes</code>、<code>max_pages</code> 和 <code>max_total_svg_bytes</code>。</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>警告</span></p><p><b><code>jobs</code> 只能加速 PDF。</b> 其他格式逐页转换，因此 <code>jobs</code> 对它们没有影响。</p></div>
+<h2 id="related">相关页面</h2>
+<ul class="bullets"><li><a href="reference.html#python">参考：Python</a><span class="link-sep">: </span><span class="link-desc">所有函数、选项和返回类型。</span></li><li><a href="reports.html">阅读转换报告</a><span class="link-sep">: </span><span class="link-desc"><code>convert()</code> 和 <code>preview()</code> 返回的字典中的字段。</span></li><li><a href="guide-web.html">在网页中显示页面</a><span class="link-sep">: </span><span class="link-desc">安全地把页面显示到屏幕上。</span></li><li><a href="guide-node.html">Node.js</a><span class="link-sep">: </span><span class="link-desc">JavaScript 和 TypeScript 中的同一套 API。</span></li></ul><nav class="guide-pager" aria-label="上一页 / 下一页"><a class="pager-prev plain" href="guide-cli.html" rel="prev"><span>← 上一页</span><b>命令行</b></a><a class="pager-next plain" href="guide-node.html" rel="next"><span>下一页 →</span><b>Node.js</b></a></nav><p class="guide-edit"><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/guide/zh/python.md" rel="noopener">在 GitHub 上编辑此页</a></p></article></main>
 <footer id="site-footer" class="wrap">
 <div class="footer-links"><a href="https://github.com/ryusui-hiro/document-svg" rel="noopener">代码仓库</a><a href="https://github.com/ryusui-hiro/document-svg/releases" rel="noopener">发布版本</a><a href="https://github.com/ryusui-hiro/document-svg/tree/main/docs" rel="noopener">文档</a><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/SUPPORT.md" rel="noopener">支持的功能与限制</a><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/ARCHITECTURE.md" rel="noopener">内部架构</a></div>
 <p>免费开源（MIT 或 Apache-2.0）。在你自己的机器上运行：不上传、不联网、不收集使用数据。</p>

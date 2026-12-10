@@ -1,4 +1,4 @@
 interface:
   display_name: "Document SVG"
-  short_description: "Convert between Office documents and SVG pages"
-  default_prompt: "Use $document-svg to convert between this document and SVG pages, and explain any fidelity limits."
+  short_description: "Convert documents, diagrams and images to SVG pages and back"
+  default_prompt: "Use $document-svg to convert this file to SVG pages, report every warning, and explain any fidelity limits."

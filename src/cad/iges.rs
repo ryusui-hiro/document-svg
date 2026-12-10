@@ -413,11 +413,14 @@ fn parse_iges(text: &str) -> Result<Vec<IgesEntity>> {
     }
 
     for line in text.lines() {
-        if line.len() < 73 {
+        // Columns are byte offsets; a line whose column 73 falls inside a
+        // multi-byte character is not a valid IGES record.
+        let (Some(data_columns), Some(section), Some(seq_str)) =
+            (line.get(..72), line.get(72..73), line.get(73..))
+        else {
             continue;
-        }
-        let section = &line[72..73];
-        let seq_str = line[73..].trim();
+        };
+        let seq_str = seq_str.trim();
         let seq_num = seq_str.parse::<usize>().unwrap_or(0);
 
         match section {
@@ -442,8 +445,7 @@ fn parse_iges(text: &str) -> Result<Vec<IgesEntity>> {
                 }
             }
             "P" => {
-                let data = line[..72].to_string();
-                pd_lines.insert(seq_num, data);
+                pd_lines.insert(seq_num, data_columns.to_string());
             }
             _ => {}
         }

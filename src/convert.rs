@@ -4153,7 +4153,8 @@ impl<F> PageConsumer for BytePageSink<'_, F>
 where
     F: FnMut(SvgPage) -> Result<()>,
 {
-    fn consume(&mut self, page: Page) -> Result<()> {
+    fn consume(&mut self, mut page: Page) -> Result<()> {
+        page.drop_undrawable();
         if self.pages_emitted >= self.max_pages {
             return Err(Error::LimitExceeded(format!(
                 "page count exceeds {}",
@@ -4418,7 +4419,8 @@ impl<'a> PageSink<'a> {
 
 #[cfg(not(target_arch = "wasm32"))]
 impl PageConsumer for PageSink<'_> {
-    fn consume(&mut self, page: Page) -> Result<()> {
+    fn consume(&mut self, mut page: Page) -> Result<()> {
+        page.drop_undrawable();
         if self.reports.len() >= self.max_pages {
             return Err(Error::LimitExceeded(format!(
                 "page count exceeds {}",
@@ -4472,6 +4474,13 @@ impl Write for ByteCounter {
             .checked_add(bytes.len())
             .ok_or_else(|| std::io::Error::other("serialized page size overflow"))?;
         Ok(bytes.len())
+    }
+
+    // serde_json writes a page a few bytes at a time; the default
+    // `write_all` loop around `write` was half the cost of counting.
+    #[inline]
+    fn write_all(&mut self, bytes: &[u8]) -> std::io::Result<()> {
+        self.write(bytes).map(|_| ())
     }
 
     fn flush(&mut self) -> std::io::Result<()> {

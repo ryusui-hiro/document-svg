@@ -1,0 +1,555 @@
+//! Office reader fidelity: one tiny synthetic package per behaviour.
+//!
+//! Each case was a gap found while building the realistic samples in
+//! `scripts/make_samples.py`; the sample generator used to work around it.
+
+use std::fs::{self, File};
+use std::io::Write;
+use std::path::Path;
+
+#[allow(dead_code)]
+mod common;
+
+use document_svg::{ConvertOptions, convert_path};
+use tempfile::TempDir;
+use zip::ZipWriter;
+use zip::write::SimpleFileOptions;
+
+fn make_zip(path: &Path, entries: &[(&str, &str)]) {
+    let mut zip = ZipWriter::new(File::create(path).unwrap());
+    for (name, content) in entries {
+        zip.start_file(*name, SimpleFileOptions::default()).unwrap();
+        zip.write_all(content.as_bytes()).unwrap();
+    }
+    zip.finish().unwrap();
+}
+
+/// Converts the package and returns its first page.
+fn first_page(name: &str, entries: &[(&str, &str)]) -> String {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join(name);
+    make_zip(&input, entries);
+    let output = temporary.path().join("out");
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    fs::read_to_string(output.join("page-0001.svg")).unwrap()
+}
+
+fn attribute(element: &str, name: &str) -> Option<String> {
+    let needle = format!(" {name}=\"");
+    let start = element.find(&needle)? + needle.len();
+    let end = element[start..].find('"')? + start;
+    Some(element[start..end].to_owned())
+}
+
+/// A `<text>` element: its attributes, the joined text of its tspans and
+/// the first tspan's fill.
+#[derive(Debug)]
+struct Text {
+    x: f64,
+    y: f64,
+    anchor: String,
+    content: String,
+    fill: String,
+}
+
+fn texts(svg: &str) -> Vec<Text> {
+    let mut found = Vec::new();
+    let mut rest = svg;
+    while let Some(start) = rest.find("<text ") {
+        let element = &rest[start..];
+        let end = element.find("</text>").unwrap();
+        let element = &element[..end];
+        let head = &element[..element.find('>').unwrap()];
+        let mut content = String::new();
+        let mut fill = String::new();
+        let mut spans = element;
+        while let Some(span) = spans.find("<tspan") {
+            let tag_end = span + spans[span..].find('>').unwrap();
+            if fill.is_empty() {
+                fill = attribute(&spans[span..tag_end], "fill").unwrap_or_default();
+            }
+            let close = tag_end + spans[tag_end..].find("</tspan>").unwrap();
+            content.push_str(&spans[tag_end + 1..close]);
+            spans = &spans[close..];
+        }
+        found.push(Text {
+            // The writer leaves out a coordinate of 0, the SVG default.
+            x: attribute(head, "x").map_or(0.0, |x| x.parse().unwrap()),
+            y: attribute(head, "y").map_or(0.0, |y| y.parse().unwrap()),
+            anchor: attribute(head, "text-anchor").unwrap_or_default(),
+            content,
+            fill,
+        });
+        rest = &rest[start + end..];
+    }
+    found
+}
+
+fn text<'a>(texts: &'a [Text], content: &str) -> &'a Text {
+    texts
+        .iter()
+        .find(|text| text.content == content)
+        .unwrap_or_else(|| panic!("no text {content:?} in {texts:#?}"))
+}
+
+fn close(actual: f64, expected: f64) -> bool {
+    (actual - expected).abs() < 0.05
+}
+
+// ---------------------------------------------------------------- PPTX
+
+fn pptx(paragraphs: &str) -> String {
+    let slide = format!(
+        r#"<p:sld xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree><p:sp><p:nvSpPr><p:cNvPr id="2" name="Box"/></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="2540000" cy="2540000"/></a:xfrm><a:prstGeom prst="rect"/></p:spPr><p:txBody><a:bodyPr lIns="0" tIns="0" rIns="0" bIns="0"/>{paragraphs}</p:txBody></p:sp></p:spTree></p:cSld></p:sld>"#
+    );
+    first_page(
+        "deck.pptx",
+        &[
+            (
+                "ppt/presentation.xml",
+                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="2540000" cy="2540000"/></p:presentation>"#,
+            ),
+            (
+                "ppt/_rels/presentation.xml.rels",
+                r#"<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/></Relationships>"#,
+            ),
+            ("ppt/slides/slide1.xml", &slide),
+        ],
+    )
+}
+
+fn pptx_run(text: &str, color: &str) -> String {
+    format!(
+        r#"<a:r><a:rPr sz="1200"><a:solidFill><a:srgbClr val="{color}"/></a:solidFill></a:rPr><a:t>{text}</a:t></a:r>"#
+    )
+}
+
+#[test]
+fn pptx_applies_space_before_after_and_line_spacing() {
+    let svg = pptx(&format!(
+        "<a:p>{}</a:p>\
+         <a:p><a:pPr><a:spcBef><a:spcPts val=\"1800\"/></a:spcBef><a:spcAft><a:spcPts val=\"600\"/></a:spcAft></a:pPr>{}</a:p>\
+         <a:p><a:pPr><a:lnSpc><a:spcPct val=\"150000\"/></a:lnSpc></a:pPr>{}</a:p>",
+        pptx_run("One", "000000"),
+        pptx_run("Two", "000000"),
+        pptx_run("Three", "000000"),
+    ));
+    let texts = texts(&svg);
+    let (one, two, three) = (
+        text(&texts, "One").y,
+        text(&texts, "Two").y,
+        text(&texts, "Three").y,
+    );
+    // 12 pt text on PowerPoint's single line of 1.2 x the size (14.4 pt):
+    // 18 pt before "Two", then 6 pt after it and a 150 % line (21.6 pt).
+    assert!(close(two - one, 18.0 + 14.4), "{one} {two}");
+    assert!(close(three - two, 6.0 + 21.6), "{two} {three}");
+}
+
+#[test]
+fn pptx_spacing_before_the_first_paragraph_does_not_move_it() {
+    let plain = pptx(&format!("<a:p>{}</a:p>", pptx_run("Top", "000000")));
+    let spaced = pptx(&format!(
+        "<a:p><a:pPr><a:spcBef><a:spcPts val=\"2400\"/></a:spcBef></a:pPr>{}</a:p>",
+        pptx_run("Top", "000000")
+    ));
+    assert!(close(
+        text(&texts(&plain), "Top").y,
+        text(&texts(&spaced), "Top").y
+    ));
+}
+
+#[test]
+fn pptx_bullet_takes_bu_clr_and_otherwise_its_text_colour() {
+    let svg = pptx(&format!(
+        "<a:p><a:pPr marL=\"228600\" indent=\"-228600\"><a:buClr><a:srgbClr val=\"13807A\"/></a:buClr><a:buChar char=\"&#8226;\"/></a:pPr>{}</a:p>\
+         <a:p><a:pPr marL=\"228600\" indent=\"-228600\"><a:buChar char=\"-\"/></a:pPr>{}</a:p>",
+        pptx_run("Teal bullet", "1F2933"),
+        pptx_run("Plain bullet", "C00000"),
+    ));
+    let texts = texts(&svg);
+    assert_eq!(text(&texts, "•").fill, "#13807A");
+    // The text itself keeps its own colour.
+    assert_eq!(text(&texts, "Teal bullet").fill, "#1F2933");
+    assert_eq!(text(&texts, "-").fill, "#C00000");
+}
+
+// ---------------------------------------------------------------- XLSX
+
+fn xlsx(styles: &str, sheet: &str) -> String {
+    first_page(
+        "book.xlsx",
+        &[
+            (
+                "xl/workbook.xml",
+                r#"<workbook xmlns:r="r"><sheets><sheet name="Sheet" sheetId="1" r:id="rId1"/></sheets></workbook>"#,
+            ),
+            (
+                "xl/_rels/workbook.xml.rels",
+                r#"<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#,
+            ),
+            ("xl/styles.xml", styles),
+            ("xl/worksheets/sheet1.xml", sheet),
+        ],
+    )
+}
+
+const PLAIN_STYLES: &str = r#"<styleSheet><fonts count="1"><font><sz val="10"/></font></fonts><fills count="1"><fill/></fills><borders count="1"><border/></borders><cellXfs count="1"><xf/></cellXfs></styleSheet>"#;
+
+/// The left and right edges of a cell's text clip.
+fn clip_span(svg: &str, id: &str) -> (f64, f64) {
+    let start = svg.find(&format!("id=\"{id}\"")).unwrap();
+    let element = &svg[start..start + svg[start..].find("/>").unwrap()];
+    let d = attribute(&common::absolute(&format!(" {element}")), "d").unwrap();
+    let numbers = d
+        .split_whitespace()
+        .filter_map(|token| token.parse::<f64>().ok())
+        .collect::<Vec<_>>();
+    // "M x y L right y L right bottom L x bottom Z"
+    (numbers[0], numbers[2])
+}
+
+#[test]
+fn xlsx_text_runs_into_empty_neighbours_but_stops_at_a_value() {
+    let svg = xlsx(
+        r#"<styleSheet><fonts count="1"><font><sz val="10"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF2F5F8"/></patternFill></fill></fills><borders count="1"><border/></borders><cellXfs count="2"><xf/><xf fillId="2" applyFill="1"/></cellXfs></styleSheet>"#,
+        r#"<worksheet><cols><col min="1" max="4" width="8" customWidth="1"/></cols><sheetData>
+        <row r="1"><c r="A1" t="inlineStr"><is><t>A long label that overflows</t></is></c><c r="B1" s="1"/></row>
+        <row r="2"><c r="A2" t="inlineStr"><is><t>A long label that stops</t></is></c><c r="B2" t="inlineStr"><is><t>B</t></is></c></row>
+        <row r="3"><c r="A3"><v>123456789012345</v></c><c r="D3"><v>1</v></c></row>
+        </sheetData></worksheet>"#,
+    );
+    let (left, right) = clip_span(&svg, "cell-clip-1-1");
+    let (stopped_left, stopped_right) = clip_span(&svg, "cell-clip-2-1");
+    assert!(close(left, stopped_left));
+    assert!(
+        right > stopped_right + 40.0,
+        "overflow clip ends at {right}, blocked clip at {stopped_right}"
+    );
+    // An empty but filled neighbour still takes the overflow, and the text
+    // is drawn after that neighbour's fill so the fill cannot cover it.
+    assert!(svg.find("cell-text-1-1").unwrap() > svg.find("cell-fill-1-2").unwrap());
+    // Numbers never overflow.
+    let (_, number_right) = clip_span(&svg, "cell-clip-3-1");
+    assert!(close(number_right, stopped_right));
+}
+
+#[test]
+fn xlsx_text_overflow_stops_at_merged_ranges_even_when_they_overlap() {
+    let svg = xlsx(
+        PLAIN_STYLES,
+        r#"<worksheet><cols><col min="1" max="6" width="8" customWidth="1"/></cols><sheetData>
+        <row r="1"><c r="A1" t="inlineStr"><is><t>A long label beside an empty merge</t></is></c></row>
+        <row r="2"><c r="A2" t="inlineStr"><is><t>A long label beside overlapping merges</t></is></c></row>
+        <row r="3"><c r="A3" t="inlineStr"><is><t>A long label beside a value</t></is></c><c r="C3" t="inlineStr"><is><t>C</t></is></c></row>
+        <row r="4"><c r="A4" t="inlineStr"><is><t>A long label beside a value</t></is></c><c r="B4" t="inlineStr"><is><t>B</t></is></c></row>
+        </sheetData><mergeCells count="3"><mergeCell ref="C1:D1"/><mergeCell ref="B2:D2"/><mergeCell ref="C2:E2"/></mergeCells></worksheet>"#,
+    );
+    let (_, beside_merge) = clip_span(&svg, "cell-clip-1-1");
+    let (_, beside_value_c) = clip_span(&svg, "cell-clip-3-1");
+    assert!(
+        close(beside_merge, beside_value_c),
+        "{beside_merge} {beside_value_c}"
+    );
+    let (_, beside_overlap) = clip_span(&svg, "cell-clip-2-1");
+    let (_, beside_value_b) = clip_span(&svg, "cell-clip-4-1");
+    assert!(
+        close(beside_overlap, beside_value_b),
+        "{beside_overlap} {beside_value_b}"
+    );
+}
+
+#[test]
+fn xlsx_right_aligned_text_overflows_to_the_left() {
+    let svg = xlsx(
+        r#"<styleSheet><fonts count="1"><font><sz val="10"/></font></fonts><fills count="1"><fill/></fills><borders count="1"><border/></borders><cellXfs count="2"><xf/><xf applyAlignment="1"><alignment horizontal="right"/></xf></cellXfs></styleSheet>"#,
+        r#"<worksheet><cols><col min="1" max="3" width="8" customWidth="1"/></cols><sheetData>
+        <row r="1"><c r="A1" s="1"/><c r="C1" s="1" t="inlineStr"><is><t>Right aligned overflow</t></is></c></row>
+        </sheetData></worksheet>"#,
+    );
+    let texts = texts(&svg);
+    let label = text(&texts, "Right aligned overflow");
+    assert_eq!(label.anchor, "end");
+    let (left, right) = clip_span(&svg, "cell-clip-1-3");
+    assert!(left < right - 100.0, "{left} {right}");
+}
+
+#[test]
+fn xlsx_hides_gridlines_when_the_sheet_view_turns_them_off() {
+    let sheet = |view: &str| {
+        format!(
+            r#"<worksheet>{view}<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>x</t></is></c><c r="B1"><v>1</v></c></row></sheetData></worksheet>"#
+        )
+    };
+    let shown = xlsx(PLAIN_STYLES, &sheet(""));
+    let hidden = xlsx(
+        PLAIN_STYLES,
+        &sheet(r#"<sheetViews><sheetView workbookViewId="0" showGridLines="0"/></sheetViews>"#),
+    );
+    assert!(shown.contains("data-content-kind=\"grid\""));
+    assert!(!hidden.contains("data-content-kind=\"grid\""), "{hidden}");
+}
+
+#[test]
+fn xlsx_indents_text_by_three_spaces_a_level() {
+    let svg = xlsx(
+        r#"<styleSheet><fonts count="1"><font><sz val="10"/></font></fonts><fills count="1"><fill/></fills><borders count="1"><border/></borders><cellXfs count="4"><xf/><xf applyAlignment="1"><alignment indent="2"/></xf><xf applyAlignment="1"><alignment horizontal="right" indent="1"/></xf><xf applyAlignment="1"><alignment horizontal="right"/></xf></cellXfs></styleSheet>"#,
+        r#"<worksheet><cols><col min="1" max="1" width="30" customWidth="1"/></cols><sheetData>
+        <row r="1"><c r="A1" t="inlineStr"><is><t>Flush</t></is></c></row>
+        <row r="2"><c r="A2" s="1" t="inlineStr"><is><t>Indented</t></is></c></row>
+        <row r="3"><c r="A3" t="inlineStr" s="2"><is><t>Right</t></is></c></row>
+        <row r="4"><c r="A4" t="inlineStr" s="3"><is><t>Flush right</t></is></c></row>
+        </sheetData></worksheet>"#,
+    );
+    let texts = texts(&svg);
+    // One level is three spaces of the 10 pt normal font, 0.28 em each.
+    let level = 3.0 * 10.0 * 0.28;
+    let flush = text(&texts, "Flush").x;
+    assert!(close(text(&texts, "Indented").x - flush, 2.0 * level));
+    let right = text(&texts, "Right");
+    assert_eq!(right.anchor, "end");
+    assert!(close(text(&texts, "Flush right").x - right.x, level));
+}
+
+#[test]
+fn xlsx_negative_currency_uses_its_own_section() {
+    let svg = xlsx(
+        r##"<styleSheet><numFmts count="3"><numFmt numFmtId="164" formatCode="&quot;$&quot;#,##0;(&quot;$&quot;#,##0)"/><numFmt numFmtId="165" formatCode="&quot;$&quot;#,##0.00"/><numFmt numFmtId="166" formatCode="#,##0.0,&quot;k&quot;;[Red]-#,##0.0,&quot;k&quot;;&quot;–&quot;"/></numFmts><fonts count="1"><font><sz val="10"/></font></fonts><fills count="1"><fill/></fills><borders count="1"><border/></borders><cellXfs count="4"><xf/><xf numFmtId="164" applyNumberFormat="1"/><xf numFmtId="165" applyNumberFormat="1"/><xf numFmtId="166" applyNumberFormat="1"/></cellXfs></styleSheet>"##,
+        r#"<worksheet><cols><col min="1" max="6" width="14" customWidth="1"/></cols><sheetData><row r="1">
+        <c r="A1" s="1"><v>-1200</v></c><c r="B1" s="1"><v>1200</v></c><c r="C1" s="2"><v>-1200.5</v></c>
+        <c r="D1" s="3"><v>-25300</v></c><c r="E1" s="3"><v>0</v></c><c r="F1" s="0"><v>-7</v></c>
+        </row></sheetData></worksheet>"#,
+    );
+    let texts = texts(&svg);
+    for expected in ["($1,200)", "$1,200", "-$1,200.50", "-25.3k", "–", "-7"] {
+        text(&texts, expected);
+    }
+    assert!(!svg.contains("$-"), "{svg}");
+}
+
+// ---------------------------------------------------------------- DOCX
+
+const W: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships""#;
+const SECTION: &str = r#"<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr>"#;
+
+fn docx(body: &str, extra: &[(&str, &str)]) -> String {
+    let document = format!("<w:document {W}><w:body>{body}{SECTION}</w:body></w:document>");
+    let mut entries = vec![("word/document.xml", document.as_str())];
+    entries.extend_from_slice(extra);
+    first_page("doc.docx", &entries)
+}
+
+fn cell(content: &str, properties: &str) -> String {
+    format!(
+        r#"<w:tc><w:tcPr><w:tcW w:w="2880" w:type="dxa"/>{properties}</w:tcPr>{content}</w:tc>"#
+    )
+}
+
+fn table(properties: &str, rows: &[String]) -> String {
+    format!(
+        r#"<w:tbl><w:tblPr>{properties}</w:tblPr><w:tblGrid><w:gridCol w:w="2880"/><w:gridCol w:w="2880"/></w:tblGrid>{}</w:tbl>"#,
+        rows.iter()
+            .map(|row| format!("<w:tr>{row}</w:tr>"))
+            .collect::<String>()
+    )
+}
+
+/// `(d, stroke, stroke-width)` of every table border path.
+fn borders(svg: &str) -> Vec<(String, String, String)> {
+    svg.split("<path ")
+        .skip(1)
+        .map(|element| &element[..element.find("/>").unwrap()])
+        .filter(|element| element.contains("data-content-kind=\"table-border\""))
+        .map(|element| {
+            let element = format!(" {element}");
+            (
+                attribute(&common::absolute(&element), "d").unwrap(),
+                attribute(&element, "stroke").unwrap(),
+                // A width of 1, the SVG default, is not written.
+                attribute(&element, "stroke-width").unwrap_or_else(|| "1".into()),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn docx_table_draws_its_own_borders_and_cell_overrides() {
+    let side = r#"w:val="single" w:sz="8" w:color="9DB4CC""#;
+    let svg = docx(
+        &table(
+            &format!(
+                "<w:tblBorders><w:top {side}/><w:left w:val=\"nil\"/><w:bottom {side}/><w:right w:val=\"nil\"/><w:insideH {side}/><w:insideV w:val=\"nil\"/></w:tblBorders>"
+            ),
+            &[cell("<w:p><w:r><w:t>a</w:t></w:r></w:p>", "")
+                + &cell(
+                    "<w:p><w:r><w:t>b</w:t></w:r></w:p>",
+                    r#"<w:tcBorders><w:bottom w:val="single" w:sz="24" w:color="C00000"/></w:tcBorders>"#,
+                )],
+        ),
+        &[],
+    );
+    let borders = borders(&svg);
+    // Two cells, each with a top and a bottom edge; no verticals at all.
+    assert_eq!(borders.len(), 4, "{borders:#?}");
+    // Every border is horizontal: "M x1 y L x2 y".
+    assert!(borders.iter().all(|(d, _, _)| {
+        let numbers = d
+            .split_whitespace()
+            .filter_map(|token| token.parse::<f64>().ok())
+            .collect::<Vec<_>>();
+        numbers.len() == 4 && numbers[1] == numbers[3] && numbers[0] != numbers[2]
+    }));
+    assert_eq!(
+        borders
+            .iter()
+            .filter(|(_, stroke, width)| stroke == "#9DB4CC" && width == "1")
+            .count(),
+        3
+    );
+    assert!(
+        borders
+            .iter()
+            .any(|(_, stroke, width)| stroke == "#C00000" && width == "3")
+    );
+    assert!(!svg.contains("#808080"), "the old grey grid is gone");
+}
+
+#[test]
+fn docx_table_without_borders_or_style_draws_none() {
+    let svg = docx(
+        &table("", &[cell("<w:p><w:r><w:t>a</w:t></w:r></w:p>", "")]),
+        &[],
+    );
+    assert!(borders(&svg).is_empty());
+}
+
+#[test]
+fn docx_table_takes_borders_from_its_table_style() {
+    let styles = format!(
+        r#"<w:styles {W}><w:style w:type="table" w:styleId="Grid"><w:name w:val="Table Grid"/><w:tblPr><w:tblBorders><w:top w:val="single" w:sz="4" w:color="auto"/><w:left w:val="single" w:sz="4" w:color="auto"/><w:bottom w:val="single" w:sz="4" w:color="auto"/><w:right w:val="single" w:sz="4" w:color="auto"/><w:insideH w:val="single" w:sz="4" w:color="auto"/><w:insideV w:val="single" w:sz="4" w:color="auto"/></w:tblBorders></w:tblPr></w:style></w:styles>"#
+    );
+    let svg = docx(
+        &table(
+            r#"<w:tblStyle w:val="Grid"/>"#,
+            &[cell("<w:p><w:r><w:t>a</w:t></w:r></w:p>", "")],
+        ),
+        &[("word/styles.xml", &styles)],
+    );
+    let borders = borders(&svg);
+    assert_eq!(borders.len(), 4);
+    assert!(
+        borders
+            .iter()
+            .all(|(_, stroke, width)| stroke == "#000000" && width == "0.5")
+    );
+}
+
+#[test]
+fn docx_aligns_table_cell_paragraphs_with_jc() {
+    let svg = docx(
+        &table(
+            "",
+            &[cell(
+                r#"<w:p><w:pPr><w:jc w:val="right"/></w:pPr><w:r><w:t>$18,500</w:t></w:r></w:p>"#,
+                "",
+            ) + &cell(
+                r#"<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:t>Qty</w:t></w:r></w:p>"#,
+                "",
+            )],
+        ),
+        &[],
+    );
+    let texts = texts(&svg);
+    let amount = text(&texts, "$18,500");
+    assert_eq!(amount.anchor, "end");
+    // The two equal grid columns share the 468 pt text width; Word insets
+    // cell text by its default 0.075 in (5.4 pt) cell margin.
+    assert!(close(amount.x, 72.0 + 234.0 - 5.4), "{}", amount.x);
+    let quantity = text(&texts, "Qty");
+    assert_eq!(quantity.anchor, "middle");
+    assert!(close(quantity.x, 72.0 + 234.0 + 117.0), "{}", quantity.x);
+}
+
+#[test]
+fn docx_moves_text_after_a_tab_to_its_tab_stop() {
+    let svg = docx(
+        r#"<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="2880"/><w:tab w:val="right" w:leader="dot" w:pos="9360"/></w:tabs></w:pPr><w:r><w:t>Item</w:t></w:r><w:r><w:tab/><w:t>Basis</w:t></w:r><w:r><w:tab/><w:t>$6,000</w:t></w:r></w:p>
+        <w:p><w:r><w:t>A</w:t></w:r><w:r><w:tab/><w:t>Default</w:t></w:r></w:p>"#,
+        &[(
+            "word/settings.xml",
+            &format!(r#"<w:settings {W}><w:defaultTabStop w:val="1440"/></w:settings>"#),
+        )],
+    );
+    let texts = texts(&svg);
+    assert!(!svg.contains('\t'), "no literal tab characters");
+    assert!(close(text(&texts, "Basis").x, 72.0 + 144.0));
+    // A right stop puts the text's end at the stop.
+    let amount = text(&texts, "$6,000");
+    assert_eq!(amount.anchor, "end");
+    assert!(close(amount.x, 72.0 + 468.0), "{}", amount.x);
+    assert!(svg.contains("data-content-kind=\"tab-leader\""));
+    // settings.xml sets the default stops one inch apart.
+    assert!(close(text(&texts, "Default").x, 72.0 + 72.0));
+}
+
+#[test]
+fn docx_list_text_starts_at_the_hanging_indent() {
+    let numbering = format!(
+        r#"<w:numbering {W}><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/><w:lvlText w:val="•"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>"#
+    );
+    let svg = docx(
+        r#"<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>Connect the warehouse management system and the carrier feeds to a governed data pipeline that the planners can trust every day</w:t></w:r></w:p>"#,
+        &[("word/numbering.xml", &numbering)],
+    );
+    let texts = texts(&svg);
+    assert!(close(text(&texts, "•").x, 72.0 + 18.0));
+    let first = texts
+        .iter()
+        .find(|text| text.content.starts_with("Connect"))
+        .unwrap();
+    let second = texts
+        .iter()
+        .find(|text| text.y > first.y + 1.0)
+        .expect("the item wraps");
+    // The first line's text and its continuation line share one column.
+    assert!(close(first.x, 72.0 + 36.0), "{}", first.x);
+    assert!(close(second.x, first.x), "{} {}", second.x, first.x);
+}
+
+#[test]
+fn docx_page_field_takes_its_result_run_formatting() {
+    let footer = format!(
+        r#"<w:ftr {W}><w:p><w:r><w:t xml:space="preserve">Page </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:rPr><w:b/><w:color w:val="13807A"/><w:sz w:val="16"/></w:rPr><w:t>9</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p><w:p><w:fldSimple w:instr=" PAGE "><w:r><w:rPr><w:color w:val="C00000"/></w:rPr><w:t>9</w:t></w:r></w:fldSimple></w:p></w:ftr>"#
+    );
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("footer.docx");
+    let document = format!(
+        r#"<w:document {W}><w:body><w:p><w:r><w:t>Body</w:t></w:r></w:p><w:sectPr><w:footerReference w:type="default" r:id="rId1"/><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>"#
+    );
+    make_zip(
+        &input,
+        &[
+            ("word/document.xml", &document),
+            (
+                "word/_rels/document.xml.rels",
+                r#"<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/></Relationships>"#,
+            ),
+            ("word/footer1.xml", &footer),
+        ],
+    );
+    let output = temporary.path().join("out");
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let number = svg
+        .split("<tspan")
+        .find(|span| span.contains(">1</tspan>") && span.contains("#13807A"))
+        .unwrap_or_else(|| panic!("no teal page number in {svg}"));
+    assert!(number.contains("font-size=\"8\""), "{number}");
+    assert!(number.contains("font-weight=\"700\""), "{number}");
+    assert!(
+        svg.split("<tspan")
+            .any(|span| span.contains(">1</tspan>") && span.contains("#C00000")),
+        "the simple field keeps its result run colour"
+    );
+    assert!(!svg.contains(">9<"), "the cached result is replaced");
+}

@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Quickstart — document-svg</title>
-<meta name="description" content="This page converts one file, looks at what came out, and shows the pages in a web page. It assumes you have installed one of the packages. Any PDF, Word, Excel or PowerPoint file works; the examples use a slide deck called slides.pptx." />
+<meta name="description" content="Convert one file, look at what came out, and show the pages in a web page, in about five minutes." />
 <link rel="canonical" href="https://ryusui-hiro.github.io/document-svg/quickstart.html" />
 <link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/quickstart.html" />
 <link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/quickstart.html" />
@@ -13,7 +13,7 @@
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="document-svg" />
 <meta property="og:title" content="Quickstart — document-svg" />
-<meta property="og:description" content="This page converts one file, looks at what came out, and shows the pages in a web page. It assumes you have installed one of the packages. Any PDF, Word, Excel or PowerPoint file works; the examples use a slide deck called slides.pptx." />
+<meta property="og:description" content="Convert one file, look at what came out, and show the pages in a web page, in about five minutes." />
 <meta property="og:url" content="https://ryusui-hiro.github.io/document-svg/quickstart.html" />
 <meta property="og:locale" content="en_US" />
 <meta property="og:image" content="https://ryusui-hiro.github.io/document-svg/assets/og.png" />
@@ -23,6 +23,7 @@
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="google-site-verification" content="sye-NAawOjxnr-8EcugowaQyv_USJT87rgJIHBKPo3w" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='20' fill='%233454d1'/%3E%3Ctext x='50' y='62' font-size='46' text-anchor='middle' fill='white' font-family='sans-serif'%3ES%3C/text%3E%3C/svg%3E" />
+<script>try{var t=localStorage.getItem("docsvg-theme");if(t==="dark"||t==="light")document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="stylesheet" href="assets/style.css" />
 <link rel="alternate" type="text/plain" href="llms.txt" title="llms.txt" />
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "document-svg", "item": "https://ryusui-hiro.github.io/document-svg/"}, {"@type": "ListItem", "position": 2, "name": "Docs", "item": "https://ryusui-hiro.github.io/document-svg/quickstart.html"}]}</script>
@@ -34,89 +35,89 @@
 <div class="topbar-inner">
 <a class="brand plain" href="index.html">document-svg</a>
 <nav class="topnav" aria-label="Home"><a href="use-cases.html">What you can do</a><a href="examples.html">Examples</a><a href="samples.html">Samples</a><a href="docs.html" aria-current="page">Docs</a><a href="formats.html">Formats</a><a href="https://github.com/ryusui-hiro/document-svg" rel="noopener">GitHub</a></nav>
+<div class="top-tools"><button type="button" class="search-open" hidden aria-haspopup="dialog" data-index="assets/search/en.json" data-placeholder="Search the site" data-empty="No page matches “{q}”." data-count="{n} results" data-close="Close" data-shortcut="Press / to search" aria-label="Search" aria-keyshortcuts="/" title="Press / to search"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.75"/><path d="m10.5 10.5 3.75 3.75"/></svg><span class="search-label">Search</span><kbd>/</kbd></button><button type="button" class="theme-toggle" hidden aria-pressed="false" aria-label="Dark mode" title="Dark mode"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path class="moon" d="M13.25 9.6A5.5 5.5 0 0 1 6.4 2.75a5.5 5.5 0 1 0 6.85 6.85z"/><g class="sun"><circle cx="8" cy="8" r="3"/><path d="M8 1.25v1.5M8 13.25v1.5M1.25 8h1.5M13.25 8h1.5M3.2 3.2l1.06 1.06M11.74 11.74l1.06 1.06M3.2 12.8l1.06-1.06M11.74 4.26l1.06-1.06"/></g></svg></button></div>
 <div class="langswitch" role="group" aria-label="Language"><a href="quickstart.html" hreflang="en" lang="en" data-lang="en" aria-current="true">EN</a><a href="ja/quickstart.html" hreflang="ja" lang="ja" data-lang="ja">日本語</a><a href="zh/quickstart.html" hreflang="zh-Hans" lang="zh-Hans" data-lang="zh">中文</a></div>
 </div>
 </header>
-<main id="main" class="wrap page-grid"><details class="sidenav guide-nav" open><summary>On this page</summary><nav aria-label="On this page"><p class="guide-group">Get started</p><ol><li><a href="docs.html">document-svg documentation</a></li><li><a href="capabilities.html">Features at a glance</a></li><li><a href="installation.html">Installation</a></li><li><a href="quickstart.html" aria-current="page">Quickstart</a><ol><li><a href="#convert" data-target="convert">Convert a file</a></li><li><a href="#result" data-target="result">Look at the result</a></li><li><a href="#preview" data-target="preview">Convert without writing files</a></li><li><a href="#show" data-target="show">Show the pages in a web page</a></li><li><a href="#next" data-target="next">Next steps</a></li></ol></li></ol><p class="guide-group">How-to guides</p><ol><li><a href="guide-cli.html">Command line</a></li><li><a href="guide-python.html">Python</a></li><li><a href="guide-node.html">Node.js</a></li><li><a href="guide-rust.html">Rust</a></li><li><a href="guide-web.html">Showing pages in a web page</a></li><li><a href="guide-images.html">Images to SVG</a></li><li><a href="guide-ai.html">SVG for AI prompts</a></li><li><a href="guide-ci.html">CI and GitHub Actions</a></li></ol><p class="guide-group">Concepts</p><ol><li><a href="concepts.html">How document-svg works</a></li><li><a href="reports.html">Reading conversion reports</a></li></ol><p class="guide-group">Contributing</p><ol><li><a href="internals.html">Inside document-svg</a></li></ol><p class="guide-group">Reference</p><ol><li><a href="reference.html">Developer reference</a></li><li><a href="formats.html">Formats</a></li><li><a href="safety.html">Safety &amp; limits</a></li><li><a href="ai.html">For AI agents</a></li></ol></nav></details><article class="page-body guide"><h1>Quickstart</h1><p>This page converts one file, looks at what came out, and shows the pages in a web page. It assumes you have <a href="installation.html">installed</a> one of the packages. Any PDF, Word, Excel or PowerPoint file works; the examples use a slide deck called <code>slides.pptx</code>.</p>
+<main id="main" class="wrap page-grid guide-grid"><details class="sidenav guide-nav" open><summary>Docs</summary><nav aria-label="Docs"><p class="guide-group">Get started</p><ol><li><a href="docs.html">document-svg documentation</a></li><li><a href="capabilities.html">Features at a glance</a></li><li><a href="installation.html">Installation</a></li><li><a href="quickstart.html" aria-current="page">Quickstart</a></li></ol><p class="guide-group">How-to guides</p><ol><li><a href="guide-cli.html">Command line</a></li><li><a href="guide-python.html">Python</a></li><li><a href="guide-node.html">Node.js</a></li><li><a href="guide-rust.html">Rust</a></li><li><a href="guide-web.html">Showing pages in a web page</a></li><li><a href="guide-images.html">Images to SVG</a></li><li><a href="guide-ai.html">SVG for AI prompts</a></li><li><a href="guide-ci.html">CI and GitHub Actions</a></li></ol><p class="guide-group">By file type</p><ol><li><a href="guide-office.html">PDF and Office documents</a></li><li><a href="guide-diagrams.html">Diagrams</a></li><li><a href="guide-cad.html">CAD, PCB and 3D</a></li></ol><p class="guide-group">Recipes</p><ol><li><a href="recipes.html">Recipes</a></li><li><a href="recipe-fastapi.html">FastAPI upload endpoint</a></li><li><a href="recipe-flask.html">Flask upload endpoint</a></li><li><a href="recipe-node-server.html">Next.js and Express routes</a></li><li><a href="recipe-docker.html">Docker image</a></li><li><a href="recipe-serverless.html">Serverless functions</a></li><li><a href="recipe-queue.html">Background job queue</a></li><li><a href="recipe-static-site.html">Diagrams in a static site</a></li><li><a href="recipe-thumbnails.html">Thumbnails for a document list</a></li></ol><p class="guide-group">Concepts</p><ol><li><a href="concepts.html">How document-svg works</a></li><li><a href="reports.html">Reading conversion reports</a></li><li><a href="faq.html">Frequently asked questions</a></li></ol><p class="guide-group">Contributing</p><ol><li><a href="internals.html">Inside document-svg</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="modules.html">Module map</a></li><li><a href="contributing-format.html">Contributing a format</a></li><li><a href="changelog.html">Changelog</a></li></ol><p class="guide-group">Reference</p><ol><li><a href="reference.html">Developer reference</a></li><li><a href="formats.html">Formats</a></li><li><a href="safety.html">Safety &amp; limits</a></li><li><a href="ai.html">For AI agents</a></li></ol></nav></details><aside class="page-toc"><details open><summary>On this page</summary><nav aria-label="On this page"><ol><li class="toc-h2"><a href="#before" data-target="before">Before you begin</a></li><li class="toc-h2"><a href="#convert" data-target="convert">Convert a file</a></li><li class="toc-h2"><a href="#result" data-target="result">Look at the result</a></li><li class="toc-h2"><a href="#preview" data-target="preview">Convert without writing files</a></li><li class="toc-h2"><a href="#show" data-target="show">Show the pages in a web page</a></li><li class="toc-h2"><a href="#pitfalls" data-target="pitfalls">Pitfalls</a></li><li class="toc-h2"><a href="#related" data-target="related">Related pages</a></li></ol></nav></details></aside><article class="page-body guide"><h1>Quickstart</h1><p class="lead">Convert one file, look at what came out, and show the pages in a web page, in about five minutes.</p>
+<p>Any PDF, Word, Excel or PowerPoint file works; the examples use a slide deck called <code>slides.pptx</code>.</p>
+<h2 id="before">Before you begin</h2>
+<ul class="bullets"><li>One of the packages <a href="installation.html">installed</a>: the command, Python, Node.js or Rust.</li><li>A document to try, such as <code>slides.pptx</code>.</li></ul>
 <h2 id="convert">Convert a file</h2>
 <p>Pick the tab you installed. Each example does the same thing: convert <code>slides.pptx</code> and write the pages to the folder <code>out/slides</code>.</p>
-<h3 id="command-line">Command line</h3>
-<div class="code-block"><span class="lang-tag">bash</span><pre><code>docsvg slides.pptx --output out/slides</code></pre></div>
-<div class="code-block"><span class="lang-tag">text</span><pre><code>converted PPTX 2 page(s) to out/slides in 5 ms</code></pre></div>
-<h3 id="python">Python</h3>
-<div class="code-block"><span class="lang-tag">python</span><pre><code>from document_svg import convert
+<div class="code-tabs"><div class="tab-list" role="tablist" hidden><button type="button" role="tab" id="tab-command-line" aria-controls="command-line" aria-selected="true">Command line</button><button type="button" role="tab" id="tab-python" aria-controls="python" aria-selected="false">Python</button><button type="button" role="tab" id="tab-node-js" aria-controls="node-js" aria-selected="false">Node.js</button><button type="button" role="tab" id="tab-rust" aria-controls="rust" aria-selected="false">Rust</button></div><div class="tab-panel" role="tabpanel" id="command-line" aria-labelledby="tab-command-line"><h3 class="tab-label">Command line</h3><div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">docsvg</span> slides.pptx <span class="hl-o">--output</span> out/slides</code></pre></div>
+<div class="code-block"><span class="lang-tag">text</span><pre><code class="language-text">converted PPTX 2 page(s) to out/slides in 5 ms</code></pre></div></div><div class="tab-panel" role="tabpanel" id="python" aria-labelledby="tab-python"><h3 class="tab-label">Python</h3><div class="code-block"><span class="lang-tag">python</span><pre><code class="language-python"><span class="hl-k">from</span> document_svg <span class="hl-k">import</span> convert
 
-report = convert(&quot;slides.pptx&quot;, &quot;out/slides&quot;)
-print(report[&quot;page_count&quot;], &quot;pages&quot;)</code></pre></div>
-<h3 id="node-js">Node.js</h3>
-<div class="code-block"><span class="lang-tag">javascript</span><pre><code>const { convert } = require(&#x27;document-svg&#x27;)
+report = <span class="hl-f">convert</span>(<span class="hl-s">&quot;slides.pptx&quot;</span>, <span class="hl-s">&quot;out/slides&quot;</span>)
+<span class="hl-f">print</span>(report[<span class="hl-s">&quot;page_count&quot;</span>], <span class="hl-s">&quot;pages&quot;</span>)</code></pre></div></div><div class="tab-panel" role="tabpanel" id="node-js" aria-labelledby="tab-node-js"><h3 class="tab-label">Node.js</h3><div class="code-block"><span class="lang-tag">javascript</span><pre><code class="language-javascript"><span class="hl-k">const</span> { convert } = <span class="hl-f">require</span>(<span class="hl-s">&#x27;document-svg&#x27;</span>)
 
-convert(&#x27;slides.pptx&#x27;, &#x27;out/slides&#x27;).then((report) =&gt; {
-  console.log(report.pageCount, &#x27;pages&#x27;)
-})</code></pre></div>
-<h3 id="rust">Rust</h3>
-<div class="code-block"><span class="lang-tag">rust</span><pre><code>use document_svg::{convert_path, ConvertOptions};
+<span class="hl-f">convert</span>(<span class="hl-s">&#x27;slides.pptx&#x27;</span>, <span class="hl-s">&#x27;out/slides&#x27;</span>).<span class="hl-f">then</span>((report) =&gt; {
+  console.<span class="hl-f">log</span>(report.pageCount, <span class="hl-s">&#x27;pages&#x27;</span>)
+})</code></pre></div></div><div class="tab-panel" role="tabpanel" id="rust" aria-labelledby="tab-rust"><h3 class="tab-label">Rust</h3><div class="code-block"><span class="lang-tag">rust</span><pre><code class="language-rust"><span class="hl-k">use</span> document_svg::{convert_path, <span class="hl-t">ConvertOptions</span>};
 
-fn main() -&gt; document_svg::Result&lt;()&gt; {
-    let report = convert_path(&quot;slides.pptx&quot;, &quot;out/slides&quot;, &amp;ConvertOptions::default())?;
-    println!(&quot;{} pages&quot;, report.page_count);
-    Ok(())
-}</code></pre></div>
+<span class="hl-k">fn</span> <span class="hl-f">main</span>() -&gt; document_svg::<span class="hl-t">Result</span>&lt;()&gt; {
+    <span class="hl-k">let</span> report = <span class="hl-f">convert_path</span>(<span class="hl-s">&quot;slides.pptx&quot;</span>, <span class="hl-s">&quot;out/slides&quot;</span>, &amp;<span class="hl-t">ConvertOptions</span>::<span class="hl-f">default</span>())?;
+    <span class="hl-f">println!</span>(<span class="hl-s">&quot;{} pages&quot;</span>, report.page_count);
+    <span class="hl-f">Ok</span>(())
+}</code></pre></div></div></div>
 <h2 id="result">Look at the result</h2>
 <p>The output folder now holds one SVG per page and a report:</p>
-<div class="code-block"><span class="lang-tag">text</span><pre><code>out/slides/
+<div class="code-block"><span class="lang-tag">text</span><pre><code class="language-text">out/slides/
 ├── page-0001.svg
 ├── page-0002.svg
 └── conversion.json</code></pre></div>
 <p>Open a <code>page-NNNN.svg</code> file in any browser: it looks like the slide. Each one is an ordinary SVG image: you can put it in an <code>&lt;img&gt;</code> tag, a README, a wiki page or a chat message, and it stays sharp at any zoom.</p>
 <p><code>conversion.json</code> describes the whole job:</p>
-<div class="code-block"><span class="lang-tag">json</span><pre><code>{
-  &quot;converter&quot;: &quot;document-svg&quot;,
-  &quot;version&quot;: &quot;2.1.0&quot;,
-  &quot;source_format&quot;: &quot;pptx&quot;,
-  &quot;page_count&quot;: 2,
-  &quot;pages&quot;: [
+<div class="code-block"><span class="lang-tag">json</span><pre><code class="language-json">{
+  <span class="hl-p">&quot;converter&quot;</span>: <span class="hl-s">&quot;document-svg&quot;</span>,
+  <span class="hl-p">&quot;version&quot;</span>: <span class="hl-s">&quot;2.1.0&quot;</span>,
+  <span class="hl-p">&quot;source_format&quot;</span>: <span class="hl-s">&quot;pptx&quot;</span>,
+  <span class="hl-p">&quot;page_count&quot;</span>: <span class="hl-n">2</span>,
+  <span class="hl-p">&quot;pages&quot;</span>: [
     {
-      &quot;number&quot;: 1,
-      &quot;svg&quot;: &quot;page-0001.svg&quot;,
-      &quot;width_points&quot;: 720.0,
-      &quot;height_points&quot;: 405.0,
-      &quot;warning_count&quot;: 0,
-      &quot;warnings&quot;: []
+      <span class="hl-p">&quot;number&quot;</span>: <span class="hl-n">1</span>,
+      <span class="hl-p">&quot;svg&quot;</span>: <span class="hl-s">&quot;page-0001.svg&quot;</span>,
+      <span class="hl-p">&quot;width_points&quot;</span>: <span class="hl-n">720.0</span>,
+      <span class="hl-p">&quot;height_points&quot;</span>: <span class="hl-n">405.0</span>,
+      <span class="hl-p">&quot;warning_count&quot;</span>: <span class="hl-n">0</span>,
+      <span class="hl-p">&quot;warnings&quot;</span>: []
     }
   ],
-  &quot;warnings&quot;: []
+  <span class="hl-p">&quot;warnings&quot;</span>: []
 }</code></pre></div>
 <p>The fields that matter most:</p>
-<div class="table-scroll"><table class="formats ref-table"><thead><tr><th>Field</th><th>Meaning</th></tr></thead><tbody><tr><td><code>page_count</code></td><td>How many pages were written.</td></tr><tr><td><code>pages[].width_points</code>, <code>height_points</code></td><td>The page size in points (1/72 inch). 720 × 405 is a 16:9 slide.</td></tr><tr><td><code>pages[].warnings</code></td><td>What could not be drawn exactly on that page, such as an effect that was simplified or a missing font.</td></tr><tr><td><code>warnings</code></td><td>The same for the document as a whole.</td></tr></tbody></table></div>
+<div class="table-scroll"><table class="formats ref-table stack"><thead><tr><th>Field</th><th>Meaning</th></tr></thead><tbody><tr><td data-label="Field"><code>page_<wbr>count</code></td><td data-label="Meaning">How many pages were written.</td></tr><tr><td data-label="Field"><code>pages[].<wbr>width_<wbr>points</code>, <code>height_<wbr>points</code></td><td data-label="Meaning">The page size in points (1/72 inch). 720 × 405 is a 16:9 slide.</td></tr><tr><td data-label="Field"><code>pages[].<wbr>warnings</code></td><td data-label="Meaning">What could not be drawn exactly on that page, such as an effect that was simplified or a missing font.</td></tr><tr><td data-label="Field"><code>warnings</code></td><td data-label="Meaning">The same for the document as a whole.</td></tr></tbody></table></div>
 <p>An empty <code>warnings</code> list means document-svg knows of nothing it had to approximate. It does not guarantee a pixel-perfect copy: see <a href="concepts.html#warnings">Concepts</a>.</p>
 <h2 id="preview">Convert without writing files</h2>
 <p>In an app you usually want the SVG text, not files. <code>preview()</code> returns every page in memory and leaves nothing on disk:</p>
-<div class="code-block"><span class="lang-tag">python</span><pre><code>from document_svg import preview
+<div class="code-tabs"><div class="tab-list" role="tablist" hidden><button type="button" role="tab" id="tab-python-2" aria-controls="python-2" aria-selected="true">Python</button><button type="button" role="tab" id="tab-node-js-2" aria-controls="node-js-2" aria-selected="false">Node.js</button></div><div class="tab-panel" role="tabpanel" id="python-2" aria-labelledby="tab-python-2"><h3 class="tab-label">Python</h3><div class="code-block"><span class="lang-tag">python</span><pre><code class="language-python"><span class="hl-k">from</span> document_svg <span class="hl-k">import</span> preview
 
-result = preview(&quot;slides.pptx&quot;)
-first_page = result[&quot;pages&quot;][0][&quot;svg&quot;]   # the complete SVG as a string
-if result[&quot;needs_review&quot;]:
-    print(&quot;Some content was approximated:&quot;, result[&quot;warnings&quot;])</code></pre></div>
-<div class="code-block"><span class="lang-tag">javascript</span><pre><code>const { preview } = require(&#x27;document-svg&#x27;)
+result = <span class="hl-f">preview</span>(<span class="hl-s">&quot;slides.pptx&quot;</span>)
+first_page = result[<span class="hl-s">&quot;pages&quot;</span>][<span class="hl-n">0</span>][<span class="hl-s">&quot;svg&quot;</span>]   <span class="hl-c"># the complete SVG as a string</span>
+<span class="hl-k">if</span> result[<span class="hl-s">&quot;needs_review&quot;</span>]:
+    <span class="hl-f">print</span>(<span class="hl-s">&quot;Some content was approximated:&quot;</span>, result[<span class="hl-s">&quot;warnings&quot;</span>])</code></pre></div></div><div class="tab-panel" role="tabpanel" id="node-js-2" aria-labelledby="tab-node-js-2"><h3 class="tab-label">Node.js</h3><div class="code-block"><span class="lang-tag">javascript</span><pre><code class="language-javascript"><span class="hl-k">const</span> { preview } = <span class="hl-f">require</span>(<span class="hl-s">&#x27;document-svg&#x27;</span>)
 
-const result = await preview(&#x27;slides.pptx&#x27;)
-const firstPage = result.pages[0].svg
-if (result.needsReview) console.warn(&#x27;Some content was approximated&#x27;, result.warnings)</code></pre></div>
+<span class="hl-k">const</span> result = <span class="hl-k">await</span> <span class="hl-f">preview</span>(<span class="hl-s">&#x27;slides.pptx&#x27;</span>)
+<span class="hl-k">const</span> firstPage = result.pages[<span class="hl-n">0</span>].svg
+<span class="hl-k">if</span> (result.needsReview) console.<span class="hl-f">warn</span>(<span class="hl-s">&#x27;Some content was approximated&#x27;</span>, result.warnings)</code></pre></div></div></div>
 <p><code>needs_review</code> (<code>needsReview</code> in Node.js) is true when the document or any page has a warning, so an app can mark that page for a person to check.</p>
 <h2 id="show">Show the pages in a web page</h2>
 <p>An SVG page is an image. The safest way to show one is an <code>&lt;img&gt;</code> element, which displays the drawing but never runs anything inside it:</p>
-<div class="code-block"><span class="lang-tag">html</span><pre><code>&lt;img src=&quot;out/slides/page-0001.svg&quot; alt=&quot;Slide 1&quot; width=&quot;720&quot; height=&quot;405&quot;&gt;</code></pre></div>
+<div class="code-block"><span class="lang-tag">html</span><pre><code class="language-html"><span class="hl-t">&lt;img</span> <span class="hl-p">src</span>=<span class="hl-s">&quot;out/slides/page-0001.svg&quot;</span> <span class="hl-p">alt</span>=<span class="hl-s">&quot;Slide 1&quot;</span> <span class="hl-p">width</span>=<span class="hl-s">&quot;720&quot;</span> <span class="hl-p">height</span>=<span class="hl-s">&quot;405&quot;</span><span class="hl-t">&gt;</span></code></pre></div>
 <p>If you have the SVG as text (from <code>preview()</code>), turn it into a Blob URL first. The npm package includes a helper for that, which also checks the SVG:</p>
-<div class="code-block"><span class="lang-tag">javascript</span><pre><code>import { createSvgPreviewUrl, revokeSvgPreviewUrl } from &#x27;document-svg/preview-ui&#x27;
+<div class="code-block"><span class="lang-tag">javascript</span><pre><code class="language-javascript"><span class="hl-k">import</span> { createSvgPreviewUrl, revokeSvgPreviewUrl } <span class="hl-k">from</span> <span class="hl-s">&#x27;document-svg/preview-ui&#x27;</span>
 
-const url = createSvgPreviewUrl(svgText)
+<span class="hl-k">const</span> url = <span class="hl-f">createSvgPreviewUrl</span>(svgText)
 img.src = url
-// later, when the image is removed:
-revokeSvgPreviewUrl(url)</code></pre></div>
+<span class="hl-c">// later, when the image is removed:</span>
+<span class="hl-f">revokeSvgPreviewUrl</span>(url)</code></pre></div>
 <p><a href="guide-web.html">Showing pages in a web page</a> covers servers, Electron and converting inside the browser.</p>
-<h2 id="next">Next steps</h2>
-<div class="next-grid"><a class="next-card plain" href="guide-cli.html"><h3>Command line →</h3><p>Convert folders of files, use the options, tidy and compress SVGs.</p></a><a class="next-card plain" href="guide-python.html"><h3>Python →</h3><p>Batch jobs, notebooks, web services and error handling.</p></a><a class="next-card plain" href="guide-node.html"><h3>Node.js →</h3><p>Upload previews in Express and Electron, with TypeScript.</p></a><a class="next-card plain" href="concepts.html"><h3>Concepts →</h3><p>What a conversion keeps, what it approximates, and why.</p></a></div><nav class="guide-pager" aria-label="Previous / Next"><a class="pager-prev plain" href="installation.html"><span>Previous</span><b>Installation</b></a><a class="pager-next plain" href="guide-cli.html"><span>Next</span><b>Command line</b></a></nav><p class="guide-edit"><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/guide/en/quickstart.md" rel="noopener">Edit this page on GitHub</a></p></article></main>
+<h2 id="pitfalls">Pitfalls</h2>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>Warning</span></p><p><b>The output folder must be new or empty.</b> Converting into a folder that has files in it fails before anything is written.</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>Warning</span></p><p><b>No warnings does not mean pixel-perfect.</b> An empty <code>warnings</code> list means document-svg knows of nothing it had to approximate. See <a href="concepts.html#warnings">Concepts</a>.</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>Warning</span></p><p><b>Show SVG text through an <code>&lt;img&gt;</code>.</b> Never insert it into your HTML. Turn it into a Blob URL, as in <a href="#show">Show the pages in a web page</a>.</p></div>
+<h2 id="related">Related pages</h2>
+<ul class="bullets"><li><a href="guide-cli.html">Command line</a><span class="link-sep">: </span><span class="link-desc">Convert folders of files, use the options, tidy and compress SVGs.</span></li><li><a href="guide-python.html">Python</a><span class="link-sep">: </span><span class="link-desc">Batch jobs, notebooks, web services and error handling.</span></li><li><a href="guide-node.html">Node.js</a><span class="link-sep">: </span><span class="link-desc">Upload previews in Express and Electron, with TypeScript.</span></li><li><a href="concepts.html">Concepts</a><span class="link-sep">: </span><span class="link-desc">What a conversion keeps, what it approximates, and why.</span></li></ul><nav class="guide-pager" aria-label="Previous / Next"><a class="pager-prev plain" href="installation.html" rel="prev"><span>← Previous</span><b>Installation</b></a><a class="pager-next plain" href="guide-cli.html" rel="next"><span>Next →</span><b>Command line</b></a></nav><p class="guide-edit"><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/guide/en/quickstart.md" rel="noopener">Edit this page on GitHub</a></p></article></main>
 <footer id="site-footer" class="wrap">
 <div class="footer-links"><a href="https://github.com/ryusui-hiro/document-svg" rel="noopener">Repository</a><a href="https://github.com/ryusui-hiro/document-svg/releases" rel="noopener">Releases</a><a href="https://github.com/ryusui-hiro/document-svg/tree/main/docs" rel="noopener">Documentation</a><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/SUPPORT.md" rel="noopener">Supported features &amp; limitations</a><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/ARCHITECTURE.md" rel="noopener">Architecture</a></div>
 <p>Free and open source (MIT or Apache-2.0). Runs on your machine: no upload, no network calls, no tracking.</p>
