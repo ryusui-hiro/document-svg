@@ -20,6 +20,7 @@ src/
 ├── chart/  table/  math/  qr/                 shared renderers: charts, tables, formulas, codes
 ├── vectorize/  jpeg2000.rs  local_resource.rs raster tracing and shared helpers
 └── transform/  reverse/  code/  library.rs    after conversion: tidy, go back, generate code, keep
+    prompt.rs  check.rs  mcp.rs               for AI: prompt pages, check SVG, MCP server
 ```
 
 Each reader lives in the folder of its family and exposes one `convert` function that [Contributing a format](contributing-format.md#entry) walks through.
@@ -58,6 +59,9 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/vectorize/` | Tracing PNG, JPEG and other raster images into vector paths |
 | `src/jpeg2000.rs` | Reading the header of a JPEG 2000 image, within limits |
 | `src/library.rs` | The library of converted files behind `docsvg library`: entry folders, ids from the source's SHA-256 and the drawing options, lookup by title, tag or contents |
+| `src/prompt.rs` | Pages ready for a model's prompt behind `docsvg prompt`: text with positions in reading order, compact SVG, a rough token count and a page budget |
+| `src/check.rs` | Checks behind `docsvg check` for SVG a person or a model wrote: markup, unsafe content, shapes off the page, text overflowing its box or overlapping |
+| `src/mcp.rs` | The Model Context Protocol server behind `docsvg mcp`: tools to convert, read, check and draw, limited to the folders it is given |
 | `src/local_resource.rs` | Resolving a file that an input refers to relative to itself, without leaving its folder |
 
 > [!TIP]

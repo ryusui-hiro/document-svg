@@ -4,7 +4,7 @@ docsvg turns the pages of a file into SVG, which a language model can read as te
 
 SVG is text. A language model can read it, quote it, compare it and write it. That makes docsvg a bridge between the files people use (slides, spreadsheets, CAD drawings, diagrams, scans) and the models that cannot open them: convert a file, and its pages become text a model understands, including where each shape is, what colour it has and what it says.
 
-This guide shows three uses: giving a model documents to read, using converted SVG as **few-shot examples** so a model draws new pictures in your own style, and checking what a model wrote.
+This guide shows how to give a model documents to read within a token budget, use converted SVG as **few-shot examples** so a model draws new pictures in your own style, check what a model wrote, and let an agent such as Claude Code, Codex or GitHub Copilot do all of it through docsvg's MCP server.
 
 ## Before you begin {#before}
 
@@ -30,12 +30,35 @@ For the process diagrams below, that turns about 12 KB into 9 KB, roughly 2,500â
 | `--minify` | Drops comments and indentation. |
 | `--monochrome` | Use only when colour does not matter: it makes examples shorter and more uniform. |
 
-## Why SVG works well in a prompt {#why}
+## What SVG gives a model, and what it does not {#why}
 
-- **Text and layout together.** Labels stay as text (`<text>`), and every shape has coordinates. A model can answer "which box comes after *Validate order*?" from the SVG alone.
-- **One format for many sources.** A PowerPoint slide, a draw.io diagram, a BPMN process and a DXF floor plan all become the same kind of SVG, so one prompt style works for all of them.
-- **A style a model can copy.** Colours, stroke widths, fonts, corner radii and arrowheads are written out as attributes. Show a model two or three examples and it can reproduce them exactly. A picture of a diagram cannot teach that as precisely.
-- **Output you can check.** What the model writes back is SVG too, so docsvg can parse it, render it to PNG and package it as PowerPoint or draw.io.
+- **Exact text with its place on the page.** Labels stay as text, each with coordinates, so a model can quote a figure, tell table columns apart and say where on page 3 it found something, without OCR guessing at the letters.
+- **One format for many sources.** A PowerPoint slide, a draw.io diagram, a BPMN process and a DXF floor plan all become the same kind of SVG, so one prompt and one agent tool work for all of them.
+- **A style a model can copy.** Colours, stroke widths, fonts, corner radii and arrowheads are written out, so two or three examples teach a model a house style exactly.
+- **Output you can check.** What a model writes back is SVG too: docsvg can check it, draw it and package it as PowerPoint or draw.io.
+- **Not a picture.** Research benchmarks find that models answer "what does it look like" questions about long SVG worse than about the same picture as an image, and worse as the SVG gets longer ([VGBench](https://arxiv.org/abs/2407.10972), [SVGenius](https://arxiv.org/abs/2506.03139)). Send the text first; add the page's SVG for structure, and a PNG when appearance matters.
+
+## Use cases {#use-cases}
+
+| You want to | Send the model | With |
+|---|---|---|
+| Ask questions about a 60-slide deck or a long report, and get the page and position of each answer | Text with positions, page by page, within a token budget | `docsvg prompt deck.pptx --mode text --max-tokens 30000` |
+| Compare two versions of a spreadsheet or a contract | The text of both, side by side | `docsvg prompt v1.xlsx --mode text` and the same for v2 |
+| Ask about a chart, a floor plan or a diagram | Text and the page's SVG for that page only; a PNG too if colours or shapes matter | `docsvg prompt report.pdf --pages 7 --mode both` |
+| Draw a new diagram in your house style | Two or three converted diagrams as examples | [Few-shot example](#few-shot) |
+| Change a label or add a step to an existing diagram | The diagram's SVG and the change; local edits are what models do best | `docsvg prompt flow.drawio --mode svg`, then `docsvg check` |
+| Make sure a model's SVG is usable | Its answer, checked and drawn, then the findings back to the model | `docsvg check answer.svg --png answer.png` |
+| Let an agent do all of this in your repository | Nothing by hand: the agent calls docsvg's tools | [Agents](#assistants) |
+
+What a page costs, measured on the repository's samples with `docsvg prompt` (tokens are estimated as characters / 3):
+
+| Sample (2 pages each) | `--mode text` | `--mode svg` | `--mode both` |
+|---|---|---|---|
+| PDF with a table | about 260 | about 2,900 | about 3,100 |
+| PowerPoint with a chart | about 470 | about 2,600 | about 3,000 |
+| Word document with styled text | about 1,700 | about 23,500 | about 25,200 |
+
+Text is 5 to 14 times cheaper than SVG here, which is why `--mode text` is where to start. A page image has a fixed cost set by its size instead (Claude counts at most about 1,600 tokens for a standard image, see [Vision](https://platform.claude.com/docs/en/build-with-claude/vision)), but its text is read from pixels, not given exactly.
 
 ## Example: few-shot process diagrams {#few-shot}
 
@@ -82,35 +105,92 @@ at "Closed".
 
 ## Check what the model wrote {#check}
 
+Generated SVG goes wrong in the same few ways: labels longer than their boxes, labels drawn over each other, shapes placed off the page, markup that does not parse, and now and then a script. `docsvg check` finds those and draws the result:
+
 ```bash
-docsvg transform answer.svg --output checked.svg          # fails if it is not well-formed SVG
-docsvg reverse answer.svg --output answer.png              # look at it
-docsvg reverse answer.svg --output answer.pptx             # hand it to people who use PowerPoint
-docsvg reverse answer.svg --output answer.drawio           # keep editing it in draw.io
+docsvg check answer.svg --png answer.png
+```
+
+```text
+answer.svg: text-overflow: text at (390, 253) runs about 30 units past the edge of its box [Send item back]
+```
+
+Exit status 0 means nothing was found, 1 means findings, 2 means a file could not be read or drawn. Text widths are estimated from the font size, so a finding is a place to look: open the PNG to decide. A loop that works:
+
+1. The model writes SVG.
+2. `docsvg check answer.svg --png answer.png --json`.
+3. Give the findings and the PNG back to the model and ask it to fix only what the picture confirms.
+4. Repeat, at most three times.
+
+Then hand the result on:
+
+```bash
+docsvg reverse answer.svg --output answer.pptx    # for people who use PowerPoint
+docsvg reverse answer.svg --output answer.drawio  # to keep editing it in draw.io
 ```
 
 Show a model's SVG to people only through an `<img>`, as for any SVG you did not write yourself ([why](web.md#safety)).
 
 ## Give a model documents to read {#read}
 
-To ask questions about a slide deck, a spreadsheet or a drawing, convert it and include the pages:
+`docsvg prompt` converts a file and writes its pages ready for a prompt:
+
+```bash
+docsvg prompt q3-review.pptx --mode text --max-tokens 20000 > pages.txt
+```
+
+```text
+<document source="q3-review.pptx" format="pptx" pages="2">
+<page number="2" width="720" height="405">
+<text>
+(36, 58) Q3 at a glance: record quarter, margin up
+(48, 101) REVENUE
+(213, 101) YOY GROWTH
+(48, 130.8) $48.2M
+(213, 130.8) +32.4%
+â€¦
+</text>
+</page>
+</document>
+```
+
+- Each line is `(x, y) text` in page units, origin at the top left, in reading order. The positions let a model keep table columns and headers apart and say where an answer came from.
+- `--mode both` adds the page as compact SVG after its text; `--mode svg` sends only the SVG. Use them for the pages whose drawing matters.
+- `--pages 1,3-5` picks pages. `--max-tokens N` stops before the estimate passes N; pages that do not fit are named in an `<omitted>` tag, never cut in half.
+- `--format markdown` or `--format json` write the same pages for other prompt styles or your own code.
+- The input can be a file docsvg converts, a folder of pages, a library entry folder (`docsvg library path ID`) or one SVG. Conversion warnings come first in a `<warnings>` tag: tell the model the pages are approximate.
+
+From Python, `preview()` and `transform()` build the same thing by hand:
 
 ```python
 from document_svg import preview, transform
 
 result = preview("q3-review.pptx", max_pages=20)
 pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for p in result["pages"]]
-prompt = "Here are the slides of our Q3 review as SVG, one per page.\n\n" + "\n\n".join(
-    f"<page number=\"{i}\">\n{svg}\n</page>" for i, svg in enumerate(pages, start=1)
-)
-prompt += "\n\nWhich slide shows the revenue by region, and which region grew most?"
 ```
 
-For long documents, send only the pages you need, or the text alone: in Rust, `convert_bytes` hands you each page's text spans with their positions.
+## Agents: Claude Code, Codex and GitHub Copilot {#assistants}
 
-## Let an assistant run docsvg {#assistants}
+`docsvg mcp` is a [Model Context Protocol](https://modelcontextprotocol.io/) server. An agent that connects to it gets five tools:
 
-The Claude Code and Codex plugins teach an assistant to run `docsvg` itself, read `conversion.json` and say what was approximated. Install them as in [Installation](installation.md#assistants). The rules they follow are on the [AI agents](https://ryusui-hiro.github.io/document-svg/ai.html) page, and a summary for language models is in [`llms.txt`](https://ryusui-hiro.github.io/document-svg/llms.txt).
+| Tool | What the agent does with it |
+|---|---|
+| `library_search` | Finds documents already converted, by title, tag or file name |
+| `convert_document` | Converts a file into the [library](library.md), or reuses the entry it already has |
+| `read_pages` | Reads pages as text with positions, or with their SVG, within a token budget |
+| `check_svg` | Checks SVG it wrote, as `docsvg check` does |
+| `render_svg` | Draws SVG as a PNG image it can look at |
+
+The server reads and writes only inside the folder it starts in (or the folders given with `--root`) and the library: agents call tools without asking you each time, so a path outside those is refused. How to connect each agent is in [Installation](installation.md#assistants).
+
+Things to ask an agent once it is connected:
+
+- "Read the specs in `docs/specs/` and list every requirement that mentions latency, with the page it is on."
+- "Which slide in `q3-review.pptx` shows revenue by region, and which region grew most?"
+- "Redraw `flow.drawio` with the approval step after the review, check it, and show me the picture."
+- "Draw our deployment as SVG in the style of `diagrams/`, check it, and package it as PowerPoint."
+
+The Claude Code plugin also adds `/document-svg:prompt` and `/document-svg:check`, and the plugins' skill tells the agent when to use each command. The rules they follow are on the [AI agents](https://ryusui-hiro.github.io/document-svg/ai.html) page, and a summary for language models is in [`llms.txt`](https://ryusui-hiro.github.io/document-svg/llms.txt).
 
 ## Pitfalls {#pitfalls}
 
@@ -118,17 +198,24 @@ The Claude Code and Codex plugins teach an assistant to run `docsvg` itself, rea
 > **Show a model's SVG only through an `<img>`.** What a model writes is SVG you did not write yourself. See [why](web.md#safety).
 
 > [!WARNING]
-> **Check the answer before you use it.** `docsvg transform` fails on SVG that is not well-formed, as in [Check what the model wrote](#check).
+> **Check the answer before you use it.** `docsvg check` finds broken markup, overflowing and overlapping labels and shapes off the page, as in [Check what the model wrote](#check). Its text widths are estimates: look at the PNG too.
 
 > [!WARNING]
 > **Shrink, but keep ids.** Ids such as `bpmn-shape-Validate_Order` tell the model what each element is. `--remove-metadata` keeps them.
 
 > [!WARNING]
-> **Long documents do not fit.** Send only the pages you need, or the text alone, instead of every page of a long document.
+> **Long documents do not fit.** Start with `docsvg prompt --mode text --max-tokens N`, then add the SVG only for the pages that need it.
+
+> [!WARNING]
+> **Token counts are estimates.** `docsvg prompt` divides characters by three. Real tokenizers differ, so leave room in the budget.
+
+> [!WARNING]
+> **SVG does not replace a picture.** For questions about how a page looks, send a PNG as well (`docsvg check page.svg --png page.png` draws one).
 
 ## Related pages {#related}
 
 - [Diagrams](diagrams.md): BPMN, draw.io and Mermaid, the sources of the few-shot example.
-- [Command line](cli.md#transform): Every way to tidy and shrink an SVG.
+- [Command line](cli.md#ai): `prompt`, `check` and `mcp`, and every way to tidy and shrink an SVG.
+- [Keep and find converted files](library.md): The library the agent tools use.
 - [AI agents](https://ryusui-hiro.github.io/document-svg/ai.html): The rules the Claude Code and Codex plugins follow.
 - [llms.txt](https://ryusui-hiro.github.io/document-svg/llms.txt): A summary of document-svg for language models.

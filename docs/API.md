@@ -30,6 +30,9 @@ docsvg reverse <SVG or FOLDER> --output <FILE>
 docsvg transform <SVG or -> --output <SVG or -> [options]
 docsvg formats [QUERY] [--lang en|ja|zh] [--details]
 docsvg library add|list|find|show|path|edit|export|remove ...
+docsvg prompt <INPUT> [--mode text|both|svg] [--pages P] [--max-tokens N]
+docsvg check <SVG or FOLDER> [--png FILE] [--json]
+docsvg mcp [--root DIR] [--library DIR]
 ```
 
 ### Convert: docsvg <INPUT> --output <FOLDER>

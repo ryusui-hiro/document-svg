@@ -23,12 +23,13 @@
   "interface": {
     "displayName": "Document SVG",
     "shortDescription": "Convert between documents, data, diagrams and SVG pages.",
-    "longDescription": "Converts PDF, Office/OpenDocument, draw.io/Visio/BPMN and other diagrams, CAD/CAM/3D, CAE meshes, raster images, charts, data and math files into deterministic per-page SVG with a conversion report, transforms SVG, and packages SVG pages into PPTX, DOCX, XLSX, PDF, draw.io, CAD/CAM/3D, HTML viewer, PNG or WebP. Office output embeds each page as a picture and does not rebuild text, tables or formulas; draw.io library shapes stay labelled placeholders unless their stencil files are passed.",
+    "longDescription": "Converts PDF, Office/OpenDocument, draw.io/Visio/BPMN and other diagrams, CAD/CAM/3D, CAE meshes, raster images, charts, data and math files into deterministic per-page SVG with a conversion report, transforms SVG, reads documents into the model's context as positioned text or compact SVG within a token budget (docsvg prompt), checks SVG the model writes for overflowing or overlapping labels and unsafe content (docsvg check), and packages SVG pages into PPTX, DOCX, XLSX, PDF, draw.io, CAD/CAM/3D, HTML viewer, PNG or WebP. Office output embeds each page as a picture and does not rebuild text, tables or formulas; draw.io library shapes stay labelled placeholders unless their stencil files are passed.",
     "developerName": "document-svg contributors",
     "category": "Productivity",
     "capabilities": [
       "Document conversion",
-      "Local files"
+      "Local files",
+      "AI context"
     ],
     "defaultPrompt": [
       "Convert this PDF or Office document into SVG pages and report the warnings.",

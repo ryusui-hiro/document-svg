@@ -18,6 +18,8 @@
 
 pub mod cad;
 pub mod chart;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod check;
 pub mod code;
 mod convert;
 pub mod diagram;
@@ -31,10 +33,14 @@ mod jpeg2000;
 pub mod library;
 mod local_resource;
 pub mod math;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod mcp;
 pub mod metafile;
 mod ooxml;
 mod pdf;
 mod pdf_base14;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod prompt;
 pub mod qr;
 mod reverse;
 pub mod svg;

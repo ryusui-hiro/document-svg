@@ -138,7 +138,7 @@ Claude Code users can add the marketplace without cloning:
 That installs the plugin but not `docsvg`; `/document-svg:setup` checks for it
 and lists the ways to install it.
 
-The plugin provides the `document-svg` skill plus six commands:
+The plugin provides the `document-svg` skill, eight commands and an MCP server:
 
 | Command | Purpose |
 |---|---|
@@ -148,7 +148,13 @@ The plugin provides the `document-svg` skill plus six commands:
 | `/document-svg:preview` | Render SVG pages to deterministic PNG previews |
 | `/document-svg:formats` | Look up whether a format is supported and how faithfully |
 | `/document-svg:library` | Keep conversions in the local library, and find, link, export or remove them |
+| `/document-svg:prompt` | Read a document into the conversation as positioned text, and as compact SVG for the pages that need it, within a token budget |
+| `/document-svg:check` | Check SVG the agent wrote, draw it as PNG, and fix what the picture confirms |
 | `/document-svg:setup` | Check the docsvg installation and show install options |
+
+`plugins/document-svg/.mcp.json` starts `docsvg mcp` through `run-docsvg.sh`, so the server is resolved like every other wrapper and nothing is installed. It offers tools only (`convert_document`, `read_pages`, `check_svg`, `render_svg`, `library_search`), the one capability Claude Code, Codex and GitHub Copilot all support, and refuses paths outside its start folder, `--root` and the library, because agents call tools without asking each time.
+
+For GitHub Copilot, [`.github/agents/document-svg.agent.md`](../.github/agents/document-svg.agent.md) is a custom agent that starts the same server from the checkout, and [`.github/copilot-instructions.md`](../.github/copilot-instructions.md) gives the CLI equivalents.
 
 The commands read `$ARGUMENTS` rather than `$1`/`$2`: Claude Code numbers
 positional arguments from `$0`, so `$1` is the second argument. Their

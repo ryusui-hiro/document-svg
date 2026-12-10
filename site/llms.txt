@@ -20,6 +20,10 @@ DOCX, XLSX, draw.io, DXF, G-code, STL, and several other native formats.
 - Convert from Rust: `document_svg::convert_path()`
 - Build an SVG from your own shapes/text/images: `document_svg::ir::Page` + `document_svg::svg::write_page()`
 - Reverse an SVG back to a native format: `docsvg reverse <dir> --output <file>`, or `reverse()` in Node/Python
+- Read a document into a model's context: `docsvg prompt <input> --mode text --max-tokens N` (text with positions, page by page; `--mode both` adds compact SVG)
+- Check SVG a model wrote: `docsvg check <file.svg> --png <file.png>` (exit 1 on findings; text widths are estimates)
+- Use docsvg as agent tools: `docsvg mcp` (MCP over stdio: convert_document, read_pages, check_svg, render_svg, library_search; limited to its start folder, `--root` and the library)
+- Keep conversions to reuse: `docsvg library add|list|find|path`
 
 ## Rules an agent should follow
 

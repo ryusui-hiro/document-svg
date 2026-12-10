@@ -13,7 +13,7 @@ const MAX_TRANSFORM_INPUT_BYTES: u64 = 512 * 1024 * 1024;
     name = "docsvg",
     version,
     about = "Convert documents, comic archives, diagrams, CAD/CAM/3D, simulation, raster, chart, and math inputs to SVG pages; use 'reverse' to export SVG pages",
-    after_help = "Examples:\n  docsvg report.pdf --output preview/report\n  docsvg reverse preview/report --output report.pptx\n  docsvg transform diagram.svg --output small.svg --minify\n  docsvg formats pdf --details\n  docsvg library add report.pdf\n\nAll supported formats and fidelity notes: https://ryusui-hiro.github.io/document-svg/formats.html"
+    after_help = "Examples:\n  docsvg report.pdf --output preview/report\n  docsvg reverse preview/report --output report.pptx\n  docsvg transform diagram.svg --output small.svg --minify\n  docsvg formats pdf --details\nFor AI agents: library, prompt, check, mcp (docsvg <cmd> --help)\n\nAll supported formats and fidelity notes: https://ryusui-hiro.github.io/document-svg/formats.html"
 )]
 struct Cli {
     /// Source document, diagram, image, data, or SVG file. See the format reference for details.
@@ -286,6 +286,85 @@ enum LibraryCommand {
 
 #[derive(Debug, Parser)]
 #[command(
+    name = "docsvg mcp",
+    about = "Serve docsvg to an AI agent over the Model Context Protocol (standard input and output)",
+    after_help = "Tools: convert_document, read_pages, check_svg, render_svg, library_search.\nThe server uses only the folders given with --root (default: the folder it starts in)\nand the library. Register it with an agent, for example:\n  claude mcp add docsvg -- docsvg mcp\n  codex mcp add docsvg -- docsvg mcp"
+)]
+struct McpCli {
+    /// A folder the server may read and write in. Repeat for more.
+    #[arg(long = "root", value_name = "DIR")]
+    roots: Vec<PathBuf>,
+
+    /// Library folder. Default: DOCSVG_LIBRARY, else the per-user data folder.
+    #[arg(long, value_name = "DIR")]
+    library: Option<PathBuf>,
+
+    #[command(flatten)]
+    convert: ConvertArgs,
+}
+
+#[derive(Debug, Parser)]
+#[command(
+    name = "docsvg prompt",
+    about = "Put the pages of a file into a language model's prompt: shrunk SVG, the text with positions, or both, within a token budget",
+    after_help = "Examples:\n  docsvg prompt report.pdf --pages 1-3 > prompt.txt\n  docsvg prompt deck.pptx --mode text --max-tokens 20000\n  docsvg prompt \"$(docsvg library path 3f9a)\" --format json\n\nToken counts are estimates (characters / 3). Pages that do not fit the budget\nare named in an <omitted> tag rather than cut in half."
+)]
+struct PromptCli {
+    /// A document docsvg converts, one SVG or SVGZ file, or a folder of pages.
+    input: PathBuf,
+
+    /// Pages to include, such as 1,3-5. Default: every page.
+    #[arg(long)]
+    pages: Option<String>,
+
+    /// What each page contributes: both (text, then SVG), svg, or text.
+    #[arg(long, default_value = "both",
+          value_parser = clap::builder::PossibleValuesParser::new(document_svg::prompt::PromptMode::NAMES))]
+    mode: String,
+
+    /// How the pages are written: xml tags, markdown, or json.
+    #[arg(long, default_value = "xml",
+          value_parser = clap::builder::PossibleValuesParser::new(document_svg::prompt::PromptFormat::NAMES))]
+    format: String,
+
+    /// Decimal places kept in the SVG and the text positions (0-6).
+    #[arg(long = "prompt-precision", value_name = "N", default_value_t = 1)]
+    prompt_precision: usize,
+
+    /// Stop adding pages before the estimated tokens pass N.
+    #[arg(long, value_name = "N")]
+    max_tokens: Option<usize>,
+
+    /// Write to this file instead of standard output.
+    #[arg(short, long)]
+    output: Option<PathBuf>,
+
+    #[command(flatten)]
+    convert: ConvertArgs,
+}
+
+#[derive(Debug, Parser)]
+#[command(
+    name = "docsvg check",
+    about = "Check SVG written by a person or a model: markup, unsafe content, shapes off the page, text that overflows its box or overlaps",
+    after_help = "Exit status 0 means no issues, 1 means issues were found, 2 means a file could not be read or drawn.\nText widths are estimated from the font size: a finding is a reason to look.\n\nExample:\n  docsvg check answer.svg --png answer.png"
+)]
+struct CheckCli {
+    /// SVG or SVGZ files, or folders of pages.
+    #[arg(required = true)]
+    inputs: Vec<PathBuf>,
+
+    /// Also draw the (single) input as a PNG here, to look at or show a model.
+    #[arg(long, value_name = "FILE")]
+    png: Option<PathBuf>,
+
+    /// Write the findings as JSON.
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Debug, Parser)]
+#[command(
     name = "docsvg formats",
     about = "Search supported formats and fidelity notes"
 )]
@@ -340,6 +419,18 @@ fn main() -> anyhow::Result<()> {
         arguments.remove(1);
         arguments[0] = "docsvg formats".into();
         return formats(FormatsCli::parse_from(arguments));
+    } else if arguments.get(1).is_some_and(|arg| arg == "mcp") {
+        arguments.remove(1);
+        arguments[0] = "docsvg mcp".into();
+        return mcp(McpCli::parse_from(arguments));
+    } else if arguments.get(1).is_some_and(|arg| arg == "prompt") {
+        arguments.remove(1);
+        arguments[0] = "docsvg prompt".into();
+        return prompt(PromptCli::parse_from(arguments));
+    } else if arguments.get(1).is_some_and(|arg| arg == "check") {
+        arguments.remove(1);
+        arguments[0] = "docsvg check".into();
+        return check(CheckCli::parse_from(arguments));
     } else if arguments.get(1).is_some_and(|arg| arg == "library") {
         arguments.remove(1);
         arguments[0] = "docsvg library".into();
@@ -445,6 +536,176 @@ fn reverse(cli: ReverseCli) -> anyhow::Result<()> {
         for warning in &report.warnings {
             eprintln!("warning: {warning}");
         }
+    }
+    Ok(())
+}
+
+fn mcp(cli: McpCli) -> anyhow::Result<()> {
+    let roots = if cli.roots.is_empty() {
+        vec![std::env::current_dir()?]
+    } else {
+        cli.roots
+    };
+    for root in &roots {
+        if !root.is_dir() {
+            anyhow::bail!("--root {} is not a folder", root.display());
+        }
+    }
+    let library = match cli.library {
+        Some(root) => root,
+        None => document_svg::library::Library::default_root()?,
+    };
+    let stdin = std::io::stdin();
+    document_svg::mcp::serve(
+        &document_svg::mcp::McpOptions {
+            roots,
+            library: document_svg::library::Library::open(library),
+            convert: cli.convert.options(),
+        },
+        stdin.lock(),
+        std::io::stdout().lock(),
+    )?;
+    Ok(())
+}
+
+fn prompt(cli: PromptCli) -> anyhow::Result<()> {
+    use document_svg::prompt::{
+        PromptFormat, PromptMode, PromptOptions, build, load_pages, parse_pages, render,
+    };
+    if cli.prompt_precision > 6 {
+        anyhow::bail!("--prompt-precision must be between 0 and 6");
+    }
+    let pages = cli.pages.as_deref().map(parse_pages).transpose()?;
+    let loaded = load_pages(&cli.input, &cli.convert.options())
+        .with_context(|| format!("failed to read {}", cli.input.display()))?;
+    let options = PromptOptions {
+        mode: PromptMode::from_name(&cli.mode)
+            .expect("the argument parser accepts only known modes"),
+        precision: cli.prompt_precision,
+        pages,
+        max_tokens: cli.max_tokens,
+    };
+    let bundle = build(
+        &loaded.source,
+        loaded.source_format,
+        &loaded.pages,
+        loaded.warnings,
+        &options,
+    )?;
+    let text = render(
+        &bundle,
+        PromptFormat::from_name(&cli.format)
+            .expect("the argument parser accepts only known formats"),
+    )?;
+    match &cli.output {
+        Some(path) => std::fs::write(path, &text)
+            .with_context(|| format!("failed to write {}", path.display()))?,
+        None => {
+            use std::io::Write;
+            std::io::stdout().write_all(text.as_bytes())?;
+        }
+    }
+    eprintln!(
+        "{} of {} page(s), about {} tokens{}",
+        bundle.pages.len(),
+        bundle.page_count,
+        bundle.approx_tokens,
+        if bundle.omitted.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "; {} page(s) left out to fit --max-tokens",
+                bundle.omitted.len()
+            )
+        }
+    );
+    Ok(())
+}
+
+fn check(cli: CheckCli) -> anyhow::Result<()> {
+    let mut files = Vec::new();
+    for input in &cli.inputs {
+        if input.is_dir() {
+            files.extend(document_svg::prompt::page_files(input)?);
+        } else {
+            files.push(input.clone());
+        }
+    }
+    if cli.png.is_some() && files.len() != 1 {
+        anyhow::bail!("--png draws one SVG; {} were given", files.len());
+    }
+    let mut results = Vec::new();
+    let mut unreadable = false;
+    for file in &files {
+        let bytes = match std::fs::read(file) {
+            Ok(bytes) if document_svg::svgz::is_compressed(&bytes) => {
+                document_svg::svgz::decompress(&bytes, MAX_TRANSFORM_INPUT_BYTES)
+                    .map_err(anyhow::Error::from)
+            }
+            Ok(bytes) => Ok(bytes),
+            Err(error) => Err(error.into()),
+        };
+        match bytes {
+            Ok(bytes) => results.push((file, Some(document_svg::check::check_svg(&bytes)))),
+            Err(error) => {
+                eprintln!("{}: {error}", file.display());
+                unreadable = true;
+                results.push((file, None));
+            }
+        }
+    }
+    let issues: usize = results
+        .iter()
+        .filter_map(|(_, report)| report.as_ref())
+        .map(|report| report.issues.len())
+        .sum();
+    if cli.json {
+        let list: Vec<_> = results
+            .iter()
+            .map(|(file, report)| serde_json::json!({"file": file, "report": report}))
+            .collect();
+        write_json_report(&list)?;
+    } else {
+        for (file, report) in &results {
+            let Some(report) = report else { continue };
+            if report.ok() {
+                println!(
+                    "{}: ok ({} elements, {} lines of text)",
+                    file.display(),
+                    report.elements,
+                    report.text_lines
+                );
+            }
+            for issue in &report.issues {
+                match &issue.subject {
+                    Some(subject) => println!(
+                        "{}: {}: {} [{subject}]",
+                        file.display(),
+                        issue.kind,
+                        issue.message
+                    ),
+                    None => println!("{}: {}: {}", file.display(), issue.kind, issue.message),
+                }
+            }
+        }
+    }
+    // Draw after reporting, so the findings are shown even when the SVG is
+    // one the renderer refuses (it refuses scripts and external references).
+    if let Some(png) = &cli.png {
+        match svg_to_document(&files[0], png, &ReverseOptions::default()) {
+            Ok(_) if !cli.json => println!("drew {}", png.display()),
+            Ok(_) => {}
+            Err(error) => {
+                eprintln!("could not draw {}: {error}", png.display());
+                unreadable = true;
+            }
+        }
+    }
+    if unreadable {
+        std::process::exit(2);
+    }
+    if issues > 0 {
+        std::process::exit(1);
     }
     Ok(())
 }

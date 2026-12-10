@@ -4,7 +4,7 @@ docsvg 把文件的各个页面转换为 SVG，语言模型可以把它当作文
 
 SVG 是文本。语言模型可以阅读、引用、比较和编写它。因此 docsvg 成了一座桥梁，连接人们使用的文件（幻灯片、电子表格、CAD 图纸、图表、扫描件）与无法打开这些文件的模型：转换一个文件，其页面就变成模型能理解的文本，包括每个形状的位置、颜色以及其中的文字。
 
-本指南介绍三种用法：把文档交给模型阅读；把转换得到的 SVG 用作**少样本示例**，让模型按你自己的风格绘制新图；以及检查模型写出的内容。
+本指南介绍如何在令牌预算内把文档交给模型阅读；如何把转换得到的 SVG 用作**少样本示例**，让模型按你自己的风格绘制新图；如何检查模型写出的内容；以及如何通过 docsvg 的 MCP 服务器，把这些工作全部交给 Claude Code、Codex 或 GitHub Copilot 等代理。
 
 ## 开始之前 {#before}
 
@@ -30,12 +30,35 @@ docsvg transform out/process/page-0001.svg --output process.svg --minify --preci
 | `--minify` | 删除注释和缩进。 |
 | `--monochrome` | 仅在颜色无关紧要时使用：它让示例更短、更统一。 |
 
-## 为什么 SVG 适合放进提示词 {#why}
+## SVG 能给模型什么，不能给什么 {#why}
 
-- **文字与布局并存。** 标签保留为文本（`<text>`），每个形状都有坐标。模型仅凭 SVG 就能回答“*Validate order* 之后是哪个方框？”。
-- **多种来源，一种格式。** PowerPoint 幻灯片、draw.io 图表、BPMN 流程和 DXF 平面图都会变成同一类 SVG，因此一种提示词写法适用于所有这些来源。
-- **模型可以模仿的风格。** 颜色、描边宽度、字体、圆角半径和箭头都以属性的形式写出。给模型看两三个示例，它就能精确地重现。图表的图片无法如此精确地传达这些信息。
-- **可检查的输出。** 模型返回的也是 SVG，因此 docsvg 可以解析它、渲染为 PNG，并打包为 PowerPoint 或 draw.io。
+- **准确的文字及其在页面上的位置。** 标签以带坐标的文本保留下来，模型无需 OCR 猜测字符，就能引用数字、区分表格各列，并说出答案位于第 3 页的哪里。
+- **多种来源变成同一种格式。** PowerPoint 幻灯片、draw.io 图、BPMN 流程和 DXF 平面图都会变成同一种 SVG，一种提示词、一个代理工具就能处理全部。
+- **可以模仿的风格。** 颜色、线宽、字体、圆角和箭头都写成了属性，两三个示例就能让模型准确学会你们的风格。
+- **可以检查的输出。** 模型写回的也是 SVG：docsvg 可以检查它、绘制它，并打包成 PowerPoint 或 draw.io。
+- **不能代替图片。** 研究基准表明，针对较长的 SVG 提出"看起来怎样"的问题时，模型的表现不如直接看同一张图片，而且 SVG 越长越差（[VGBench](https://arxiv.org/abs/2407.10972)、[SVGenius](https://arxiv.org/abs/2506.03139)）。先发送文本；需要结构时加上 SVG；外观重要时再附上 PNG。
+
+## 使用场景 {#use-cases}
+
+| 你想要 | 发给模型的内容 | 使用 |
+|---|---|---|
+| 就 60 页幻灯片或长篇报告提问，并知道每个答案所在的页面和位置 | 按页带位置的文本，在令牌预算之内 | `docsvg prompt deck.pptx --mode text --max-tokens 30000` |
+| 比较电子表格或合同的两个版本 | 两个版本的文本并排 | `docsvg prompt v1.xlsx --mode text`，v2 同样 |
+| 询问图表、平面图或流程图 | 只发送那一页的文本和 SVG；颜色或形状重要时再加 PNG | `docsvg prompt report.pdf --pages 7 --mode both` |
+| 按你们的风格画一张新图 | 两三张转换好的图作为示例 | [少样本示例](#few-shot) |
+| 修改现有图中的标签或增加一个步骤 | 图的 SVG 和要做的修改；局部编辑正是模型最擅长的 | `docsvg prompt flow.drawio --mode svg`，然后 `docsvg check` |
+| 确认模型写的 SVG 可以使用 | 检查并绘制它的回答，再把结果交回模型 | `docsvg check answer.svg --png answer.png` |
+| 让代理在你的仓库里完成以上全部工作 | 无需手工操作：代理调用 docsvg 的工具 | [代理](#assistants) |
+
+用 `docsvg prompt` 测量仓库示例得到的用量（令牌数按字符数 ÷ 3 估算）：
+
+| 示例（各 2 页） | `--mode text` | `--mode svg` | `--mode both` |
+|---|---|---|---|
+| 带表格的 PDF | 约 260 | 约 2,900 | 约 3,100 |
+| 带图表的 PowerPoint | 约 470 | 约 2,600 | 约 3,000 |
+| 带格式的 Word 文档 | 约 1,700 | 约 23,500 | 约 25,200 |
+
+这里文本只需 SVG 的 1/5 到 1/14，所以先从 `--mode text` 开始。页面图片的用量则由尺寸决定（Claude 对标准图片最多约 1,600 个令牌，参见 [Vision](https://platform.claude.com/docs/en/build-with-claude/vision)），但其中的文字要从像素中识别，而不是准确给出。
 
 ## 示例：少样本流程图 {#few-shot}
 
@@ -82,35 +105,92 @@ at "Closed".
 
 ## 检查模型写出的内容 {#check}
 
+生成的 SVG 出错的方式大体固定：标签比框长、标签互相重叠、图形放到了页面外、标记无法解析，偶尔还会带脚本。`docsvg check` 会找出这些问题并绘制结果：
+
 ```bash
-docsvg transform answer.svg --output checked.svg          # fails if it is not well-formed SVG
-docsvg reverse answer.svg --output answer.png              # look at it
-docsvg reverse answer.svg --output answer.pptx             # hand it to people who use PowerPoint
-docsvg reverse answer.svg --output answer.drawio           # keep editing it in draw.io
+docsvg check answer.svg --png answer.png
 ```
 
-与任何不是你自己编写的 SVG 一样，只通过 `<img>` 向人展示模型生成的 SVG（[原因](web.md#safety)）。
+```text
+answer.svg: text-overflow: text at (390, 253) runs about 30 units past the edge of its box [Send item back]
+```
+
+退出状态 0 表示没有发现问题，1 表示有发现，2 表示有文件无法读取或绘制。文字宽度是根据字号估算的，所以发现的问题只是"值得查看的地方"：请打开 PNG 判断。下面的循环很有效：
+
+1. 模型写出 SVG。
+2. 运行 `docsvg check answer.svg --png answer.png --json`。
+3. 把发现的问题和 PNG 交回模型，让它只修正图片能证实的问题。
+4. 重复，最多三次。
+
+然后交付结果：
+
+```bash
+docsvg reverse answer.svg --output answer.pptx    # 给使用 PowerPoint 的人
+docsvg reverse answer.svg --output answer.drawio  # 在 draw.io 中继续编辑
+```
+
+向他人展示模型写出的 SVG 时，与任何不是你自己编写的 SVG 一样，只通过 `<img>` 展示（[原因](web.md#safety)）。
 
 ## 把文档交给模型阅读 {#read}
 
-要就幻灯片、电子表格或图纸提问，先转换它，再把页面放进提示词：
+`docsvg prompt` 会转换文件，并把各页写成可以直接放进提示词的形式：
+
+```bash
+docsvg prompt q3-review.pptx --mode text --max-tokens 20000 > pages.txt
+```
+
+```text
+<document source="q3-review.pptx" format="pptx" pages="2">
+<page number="2" width="720" height="405">
+<text>
+(36, 58) Q3 at a glance: record quarter, margin up
+(48, 101) REVENUE
+(213, 101) YOY GROWTH
+(48, 130.8) $48.2M
+(213, 130.8) +32.4%
+…
+</text>
+</page>
+</document>
+```
+
+- 每行是 `(x, y) 文本`，单位为页面单位，原点在左上角，按阅读顺序排列。有了位置，模型就能分清表格的列和标题，并说明答案来自哪里。
+- `--mode both` 在文本之后加入压缩过的页面 SVG；`--mode svg` 只发送 SVG。请用于图形重要的页面。
+- `--pages 1,3-5` 选择页面。`--max-tokens N` 在估算值超过 N 之前停止；放不下的页面写在 `<omitted>` 标签中，不会被截断成半页。
+- `--format markdown` 或 `--format json` 把同样的页面写成其他提示词格式，或供你自己的代码使用。
+- 输入可以是 docsvg 能转换的文件、页面文件夹、库条目文件夹（`docsvg library path ID`）或单个 SVG。转换警告放在开头的 `<warnings>` 标签中：请告诉模型这些页面是近似的。
+
+在 Python 中，可以用 `preview()` 和 `transform()` 手动构建同样的内容：
 
 ```python
 from document_svg import preview, transform
 
 result = preview("q3-review.pptx", max_pages=20)
 pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for p in result["pages"]]
-prompt = "Here are the slides of our Q3 review as SVG, one per page.\n\n" + "\n\n".join(
-    f"<page number=\"{i}\">\n{svg}\n</page>" for i, svg in enumerate(pages, start=1)
-)
-prompt += "\n\nWhich slide shows the revenue by region, and which region grew most?"
 ```
 
-对于很长的文档，只发送需要的页面，或只发送文本：在 Rust 中，`convert_bytes` 会提供每个页面的文本片段及其位置。
+## 代理：Claude Code、Codex 和 GitHub Copilot {#assistants}
 
-## 让助手运行 docsvg {#assistants}
+`docsvg mcp` 是一个 [Model Context Protocol](https://modelcontextprotocol.io/) 服务器。连接它的代理可以使用五个工具：
 
-Claude Code 和 Codex 插件会教助手自己运行 `docsvg`、读取 `conversion.json`，并说明哪些内容被近似处理。按[安装](installation.md#assistants)中的方法安装它们。它们遵循的规则见 [AI 代理](https://ryusui-hiro.github.io/document-svg/ai.html)页面，面向语言模型的摘要见 [`llms.txt`](https://ryusui-hiro.github.io/document-svg/llms.txt)。
+| 工具 | 代理用它做什么 |
+|---|---|
+| `library_search` | 按标题、标签或文件名查找已经转换过的文档 |
+| `convert_document` | 把文件转换进[库](library.md)，已有时直接复用 |
+| `read_pages` | 在令牌预算内，以带位置的文本或附带 SVG 的形式读取页面 |
+| `check_svg` | 像 `docsvg check` 一样检查自己写出的 SVG |
+| `render_svg` | 把 SVG 绘制成 PNG 图片并查看 |
+
+服务器只在它启动时所在的文件夹（或用 `--root` 指定的文件夹）和库中读写：代理调用工具时不会每次都征求你的同意，所以这些范围之外的路径会被拒绝。各代理的连接方法见[安装](installation.md#assistants)。
+
+连接之后，可以这样请代理做事：
+
+- "阅读 `docs/specs/` 中的规格说明，列出所有提到延迟的需求，并注明所在页。"
+- "`q3-review.pptx` 中哪一页展示了按地区的收入？哪个地区增长最多？"
+- "重画 `flow.drawio`，把审批步骤放在评审之后，检查后给我看图片。"
+- "按 `diagrams/` 的风格把我们的部署画成 SVG，检查后打包成 PowerPoint。"
+
+Claude Code 插件还提供 `/document-svg:prompt` 和 `/document-svg:check`，插件的技能会告诉代理何时使用哪个命令。插件遵循的规则见 [AI 代理](https://ryusui-hiro.github.io/document-svg/ai.html)页面，面向语言模型的摘要见 [`llms.txt`](https://ryusui-hiro.github.io/document-svg/llms.txt)。
 
 ## 注意事项 {#pitfalls}
 
@@ -118,17 +198,24 @@ Claude Code 和 Codex 插件会教助手自己运行 `docsvg`、读取 `conversi
 > **只通过 `<img>` 展示模型生成的 SVG。** 模型写出的 SVG 不是你自己编写的。参见[原因](web.md#safety)。
 
 > [!WARNING]
-> **使用之前先检查回答。** `docsvg transform` 遇到格式不正确的 SVG 会失败，参见[检查模型写出的内容](#check)。
+> **使用之前先检查回答。** 如[检查模型写出的内容](#check)所述，`docsvg check` 能找出损坏的标记、溢出或重叠的标签以及页面外的图形。文字宽度是估算的，也请查看 PNG。
 
 > [!WARNING]
 > **缩小，但保留 id。** `bpmn-shape-Validate_Order` 这样的 id 告诉模型每个元素是什么。`--remove-metadata` 会保留它们。
 
 > [!WARNING]
-> **长文档放不下。** 对于很长的文档，只发送需要的页面，或只发送文本，而不是发送全部页面。
+> **长文档放不下。** 先用 `docsvg prompt --mode text --max-tokens N` 发送，只为需要的页面加上 SVG。
+
+> [!WARNING]
+> **令牌数是估算值。** `docsvg prompt` 用字符数除以三。实际的分词器会有差异，请在预算中留出余量。
+
+> [!WARNING]
+> **SVG 不能代替图片。** 关于页面外观的问题，请同时发送 PNG（`docsvg check page.svg --png page.png` 可以绘制）。
 
 ## 相关页面 {#related}
 
 - [图表](diagrams.md): BPMN、draw.io 和 Mermaid，即少样本示例的来源。
-- [命令行](cli.md#transform): 整理和缩小 SVG 的所有方法。
+- [命令行](cli.md#ai): `prompt`、`check` 和 `mcp`，以及整理和缩小 SVG 的所有方法。
+- [保存并查找转换结果](library.md): 代理工具使用的库。
 - [AI 代理](https://ryusui-hiro.github.io/document-svg/ai.html): Claude Code 和 Codex 插件遵循的规则。
 - [llms.txt](https://ryusui-hiro.github.io/document-svg/llms.txt): 面向语言模型的 document-svg 摘要。

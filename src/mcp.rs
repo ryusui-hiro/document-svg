@@ -1,0 +1,653 @@
+//! A Model Context Protocol server over standard input and output.
+//!
+//! `docsvg mcp` lets an agent (Claude Code, Codex, GitHub Copilot, or any
+//! other MCP client) convert files, keep them in the library, read pages as
+//! text or shrunk SVG within a token budget, check SVG it wrote, and look at
+//! an SVG as a picture. It offers tools only, which is what every one of
+//! those clients supports.
+//!
+//! The server reads and writes only inside the folders it is given
+//! (`--root`, by default the folder it starts in) and the library. Agents
+//! call tools without asking a person each time, so a path outside those
+//! folders is refused rather than trusted.
+
+use std::io::{BufRead, Write};
+use std::path::{Path, PathBuf};
+
+use base64::Engine;
+use serde_json::{Value, json};
+
+use crate::ConvertOptions;
+use crate::check::check_svg;
+use crate::library::{AddOptions, EntryLabels, Library};
+use crate::prompt::{
+    PromptFormat, PromptMode, PromptOptions, build, load_pages, parse_pages, render,
+};
+
+/// The protocol version this server speaks unless the client asks for an
+/// older one it also knows.
+const PROTOCOL_VERSION: &str = "2025-06-18";
+const KNOWN_VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
+
+/// The longest request line read, so a runaway client cannot exhaust memory.
+const MAX_LINE_BYTES: usize = 64 * 1024 * 1024;
+
+/// Where the server may read and write.
+#[derive(Clone, Debug)]
+pub struct McpOptions {
+    /// Folders inputs and outputs must be inside.
+    pub roots: Vec<PathBuf>,
+    pub library: Library,
+    /// Conversion options for `convert_document`.
+    pub convert: ConvertOptions,
+}
+
+/// Serve requests from `input` until it closes, writing replies to `output`.
+pub fn serve(
+    options: &McpOptions,
+    mut input: impl BufRead,
+    mut output: impl Write,
+) -> crate::Result<()> {
+    let roots: Vec<PathBuf> = options
+        .roots
+        .iter()
+        .filter_map(|root| root.canonicalize().ok())
+        .collect();
+    let server = Server {
+        roots,
+        options: options.clone(),
+    };
+    let mut line = String::new();
+    loop {
+        line.clear();
+        let read =
+            std::io::Read::take(&mut input, MAX_LINE_BYTES as u64 + 1).read_line(&mut line)?;
+        if read == 0 {
+            return Ok(());
+        }
+        if line.len() > MAX_LINE_BYTES {
+            reply(
+                &mut output,
+                &error(Value::Null, -32600, "request is too long"),
+            )?;
+            // Skip the rest of the oversized line.
+            let mut rest = Vec::new();
+            input.read_until(b'\n', &mut rest)?;
+            continue;
+        }
+        if line.trim().is_empty() {
+            continue;
+        }
+        let message: Value = match serde_json::from_str(&line) {
+            Ok(message) => message,
+            Err(problem) => {
+                reply(
+                    &mut output,
+                    &error(Value::Null, -32700, &format!("parse error: {problem}")),
+                )?;
+                continue;
+            }
+        };
+        let replies: Vec<Value> = match message {
+            Value::Array(batch) => batch
+                .into_iter()
+                .filter_map(|item| server.handle(item))
+                .collect(),
+            single => server.handle(single).into_iter().collect(),
+        };
+        for answer in replies {
+            reply(&mut output, &answer)?;
+        }
+    }
+}
+
+fn reply(output: &mut impl Write, message: &Value) -> crate::Result<()> {
+    let mut text = serde_json::to_string(message)?;
+    text.push('\n');
+    output.write_all(text.as_bytes())?;
+    output.flush()?;
+    Ok(())
+}
+
+fn error(id: Value, code: i64, message: &str) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
+}
+
+struct Server {
+    roots: Vec<PathBuf>,
+    options: McpOptions,
+}
+
+impl Server {
+    /// Answer one message; notifications get no answer.
+    fn handle(&self, message: Value) -> Option<Value> {
+        let id = message.get("id").cloned();
+        let method = message.get("method").and_then(Value::as_str).unwrap_or("");
+        let params = message.get("params").cloned().unwrap_or(Value::Null);
+        let id = id?;
+        let result = match method {
+            "initialize" => {
+                let asked = params["protocolVersion"]
+                    .as_str()
+                    .unwrap_or(PROTOCOL_VERSION);
+                let version = if KNOWN_VERSIONS.contains(&asked) {
+                    asked
+                } else {
+                    PROTOCOL_VERSION
+                };
+                Ok(json!({
+                    "protocolVersion": version,
+                    "capabilities": {"tools": {"listChanged": false}},
+                    "serverInfo": {"name": "docsvg", "title": "document-svg", "version": env!("CARGO_PKG_VERSION")},
+                    "instructions": INSTRUCTIONS,
+                }))
+            }
+            "ping" => Ok(json!({})),
+            "tools/list" => Ok(json!({"tools": tools()})),
+            "tools/call" => Ok(self.call(&params)),
+            _ => Err((-32601, format!("method not found: {method}"))),
+        };
+        Some(match result {
+            Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
+            Err((code, message)) => error(id, code, &message),
+        })
+    }
+
+    /// Run a tool. Failures are tool results with `isError`, so the model
+    /// sees them and can try again, rather than protocol errors.
+    fn call(&self, params: &Value) -> Value {
+        let name = params["name"].as_str().unwrap_or("");
+        let arguments = &params["arguments"];
+        let outcome = match name {
+            "convert_document" => self.convert_document(arguments),
+            "read_pages" => self.read_pages(arguments),
+            "check_svg" => self.check(arguments),
+            "render_svg" => self.render(arguments),
+            "library_search" => self.library_search(arguments),
+            _ => Err(format!("unknown tool {name:?}")),
+        };
+        match outcome {
+            Ok(content) => json!({"content": content, "isError": false}),
+            Err(message) => {
+                json!({"content": [{"type": "text", "text": message}], "isError": true})
+            }
+        }
+    }
+
+    /// `path` made absolute and checked to be inside a root or the library.
+    fn allowed(&self, path: &str) -> Result<PathBuf, String> {
+        if path.trim().is_empty() {
+            return Err("a path is required".into());
+        }
+        let path = Path::new(path);
+        let absolute = if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            match self.roots.first() {
+                Some(root) => root.join(path),
+                None => return Err("the server has no folder to resolve relative paths in".into()),
+            }
+        };
+        // A path that does not exist yet is checked through its parent.
+        let resolved = absolute.canonicalize().or_else(|_| {
+            let parent = absolute
+                .parent()
+                .ok_or(())?
+                .canonicalize()
+                .map_err(|_| ())?;
+            Ok::<_, ()>(parent.join(absolute.file_name().ok_or(())?))
+        });
+        let resolved = resolved.map_err(|_| format!("{} does not exist", absolute.display()))?;
+        let library = self.options.library.root().canonicalize().ok();
+        let inside = self
+            .roots
+            .iter()
+            .chain(library.as_ref())
+            .any(|root| resolved.starts_with(root));
+        if !inside {
+            return Err(format!(
+                "{} is outside the folders this server may use; start it with --root to allow more",
+                resolved.display()
+            ));
+        }
+        Ok(resolved)
+    }
+
+    /// A path, or a library entry id, as a folder or file to read.
+    fn input(&self, value: &Value) -> Result<PathBuf, String> {
+        let text = value.as_str().ok_or("input is required")?;
+        let looks_like_id =
+            (4..=16).contains(&text.len()) && text.chars().all(|c| c.is_ascii_hexdigit());
+        if looks_like_id && let Ok(entry) = self.options.library.get(text) {
+            return Ok(self.options.library.entry_dir(&entry.id));
+        }
+        self.allowed(text)
+    }
+
+    fn convert_document(&self, arguments: &Value) -> Result<Value, String> {
+        let input = self.allowed(arguments["input"].as_str().unwrap_or(""))?;
+        if !input.is_file() {
+            return Err(format!("{} is not a file", input.display()));
+        }
+        let labels = EntryLabels {
+            title: arguments["title"].as_str().map(str::to_string),
+            add_tags: string_list(&arguments["tags"]),
+            remove_tags: Vec::new(),
+        };
+        let outcome = self
+            .options
+            .library
+            .add(
+                &input,
+                &self.options.convert,
+                &AddOptions {
+                    labels,
+                    keep_source: false,
+                    refresh: arguments["refresh"].as_bool().unwrap_or(false),
+                },
+            )
+            .map_err(|problem| format!("could not convert {}: {problem}", input.display()))?;
+        let entry = &outcome.entry;
+        let warnings = outcome
+            .report
+            .as_ref()
+            .map(|report| report.warnings.clone())
+            .unwrap_or_default();
+        let summary = json!({
+            "id": entry.id,
+            "title": entry.title,
+            "format": entry.source_format,
+            "pages": entry.page_count,
+            "warnings": entry.warning_count,
+            "reused": outcome.reused,
+            "folder": outcome.directory,
+            "first_warnings": warnings.iter().take(5).collect::<Vec<_>>(),
+        });
+        Ok(json!([{"type": "text", "text": format!(
+            "{} entry {} ({} page(s), {} warning(s)){}. Read it with read_pages and input {:?}.\n{}",
+            if outcome.reused { "Reused" } else { "Converted into" },
+            entry.id,
+            entry.page_count,
+            entry.warning_count,
+            if entry.warning_count > 0 { "; the pages are approximate where the warnings say so" } else { "" },
+            entry.id,
+            serde_json::to_string_pretty(&summary).unwrap_or_default()
+        )}]))
+    }
+
+    fn read_pages(&self, arguments: &Value) -> Result<Value, String> {
+        let input = self.input(&arguments["input"])?;
+        let mode = match arguments["mode"].as_str() {
+            Some(name) => PromptMode::from_name(name)
+                .ok_or_else(|| format!("mode is one of {}", PromptMode::NAMES.join(", ")))?,
+            None => PromptMode::Text,
+        };
+        let pages = match &arguments["pages"] {
+            Value::String(spec) => Some(parse_pages(spec).map_err(|problem| problem.to_string())?),
+            Value::Number(number) => Some(vec![number.as_u64().unwrap_or(0) as usize]),
+            _ => None,
+        };
+        let max_tokens = arguments["max_tokens"]
+            .as_u64()
+            .map(|value| value as usize)
+            .or(Some(20_000));
+        let loaded =
+            load_pages(&input, &self.options.convert).map_err(|problem| problem.to_string())?;
+        let bundle = build(
+            &loaded.source,
+            loaded.source_format,
+            &loaded.pages,
+            loaded.warnings,
+            &PromptOptions {
+                mode,
+                precision: arguments["precision"].as_u64().unwrap_or(1).min(6) as usize,
+                pages,
+                max_tokens,
+            },
+        )
+        .map_err(|problem| problem.to_string())?;
+        let text = render(&bundle, PromptFormat::Xml).map_err(|problem| problem.to_string())?;
+        Ok(json!([{"type": "text", "text": text}]))
+    }
+
+    fn svg_bytes(&self, arguments: &Value) -> Result<(Vec<u8>, Option<PathBuf>), String> {
+        if let Some(svg) = arguments["svg"].as_str() {
+            if svg.len() > MAX_LINE_BYTES {
+                return Err("the SVG is too large".into());
+            }
+            return Ok((svg.as_bytes().to_vec(), None));
+        }
+        let path = self.allowed(
+            arguments["path"]
+                .as_str()
+                .ok_or("give svg (markup) or path")?,
+        )?;
+        let bytes =
+            std::fs::read(&path).map_err(|problem| format!("{}: {problem}", path.display()))?;
+        let bytes = if crate::svgz::is_compressed(&bytes) {
+            crate::svgz::decompress(&bytes, 512 * 1024 * 1024)
+                .map_err(|problem| problem.to_string())?
+        } else {
+            bytes
+        };
+        Ok((bytes, Some(path)))
+    }
+
+    fn check(&self, arguments: &Value) -> Result<Value, String> {
+        let (bytes, _) = self.svg_bytes(arguments)?;
+        let report = check_svg(&bytes);
+        let summary = if report.ok() {
+            format!(
+                "No issues found ({} elements, {} lines of text). Text widths are estimated; render_svg shows the result.",
+                report.elements, report.text_lines
+            )
+        } else {
+            let mut text = format!("{} issue(s):\n", report.issues.len());
+            for issue in &report.issues {
+                text.push_str(&format!("- {}: {}", issue.kind, issue.message));
+                if let Some(subject) = &issue.subject {
+                    text.push_str(&format!(" [{subject}]"));
+                }
+                text.push('\n');
+            }
+            text
+        };
+        Ok(json!([
+            {"type": "text", "text": summary},
+            {"type": "text", "text": serde_json::to_string(&report).unwrap_or_default()}
+        ]))
+    }
+
+    fn render(&self, arguments: &Value) -> Result<Value, String> {
+        let (bytes, _) = self.svg_bytes(arguments)?;
+        let report = check_svg(&bytes);
+        if report.issues.iter().any(|issue| issue.kind == "malformed") {
+            return Err("the SVG does not parse; check_svg says where".into());
+        }
+        let folder = tempfile::tempdir().map_err(|problem| problem.to_string())?;
+        let svg = folder.path().join("page.svg");
+        let png = folder.path().join("page.png");
+        std::fs::write(&svg, &bytes).map_err(|problem| problem.to_string())?;
+        crate::svg_to_document(&svg, &png, &crate::ReverseOptions::default())
+            .map_err(|problem| format!("could not draw the SVG: {problem}"))?;
+        let image = std::fs::read(&png).map_err(|problem| problem.to_string())?;
+        Ok(json!([
+            {"type": "image", "mimeType": "image/png",
+             "data": base64::engine::general_purpose::STANDARD.encode(image)},
+            {"type": "text", "text": format!("{} × {} drawn as PNG.", report.width, report.height)}
+        ]))
+    }
+
+    fn library_search(&self, arguments: &Value) -> Result<Value, String> {
+        let query = arguments["query"].as_str().unwrap_or("");
+        let entries = if query.is_empty() {
+            self.options.library.list().map(|(entries, _)| entries)
+        } else {
+            self.options.library.search(query)
+        }
+        .map_err(|problem| problem.to_string())?;
+        let limit = arguments["limit"].as_u64().unwrap_or(20).clamp(1, 200) as usize;
+        let rows: Vec<Value> = entries
+            .iter()
+            .take(limit)
+            .map(|entry| {
+                json!({
+                    "id": entry.id, "title": entry.title, "tags": entry.tags,
+                    "source": entry.source.name, "format": entry.source_format,
+                    "pages": entry.page_count, "warnings": entry.warning_count,
+                    "converted_at": entry.converted_at,
+                })
+            })
+            .collect();
+        Ok(json!([{"type": "text", "text": format!(
+            "{} of {} entr{} in the library.\n{}",
+            rows.len(),
+            entries.len(),
+            if entries.len() == 1 { "y" } else { "ies" },
+            serde_json::to_string_pretty(&rows).unwrap_or_default()
+        )}]))
+    }
+}
+
+fn string_list(value: &Value) -> Vec<String> {
+    match value {
+        Value::Array(items) => items
+            .iter()
+            .filter_map(|item| item.as_str().map(str::to_string))
+            .collect(),
+        Value::String(text) => text
+            .split(',')
+            .map(|tag| tag.trim().to_string())
+            .filter(|tag| !tag.is_empty())
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+const INSTRUCTIONS: &str = "docsvg turns PDF, Office, drawing and diagram files into SVG pages. \
+To read a document: convert_document, then read_pages with the id it returns (mode text is cheapest; \
+mode both adds the drawing). Before converting, library_search may already have it. After writing \
+SVG yourself, run check_svg and render_svg and fix what they show. Conversion warnings mean the \
+pages are approximate.";
+
+fn tools() -> Value {
+    let read_only = json!({"readOnlyHint": true, "openWorldHint": false});
+    json!([
+        {
+            "name": "convert_document",
+            "title": "Convert a document to SVG pages",
+            "description": "Convert a PDF, DOCX, XLSX, PPTX, draw.io, Visio, BPMN, Graphviz, Mermaid or other supported file into SVG pages kept in the docsvg library. The same file with the same options is reused, not converted again. Returns the entry id to pass to read_pages.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "input": {"type": "string", "description": "Path to the file, inside the folders the server may use."},
+                    "title": {"type": "string", "description": "A title to find it by later."},
+                    "tags": {"type": "array", "items": {"type": "string"}},
+                    "refresh": {"type": "boolean", "description": "Convert again even if the library has it."}
+                },
+                "required": ["input"]
+            },
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+        },
+        {
+            "name": "read_pages",
+            "title": "Read pages for the model",
+            "description": "Pages of a document as text lines with their (x, y) positions in reading order, and optionally the page drawn as compact SVG, within a token budget. input is a library entry id, a folder of pages, one SVG, or a document (converted on the fly). Pages that do not fit are listed in an <omitted> tag.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "input": {"type": "string", "description": "Library entry id or path."},
+                    "pages": {"type": "string", "description": "Pages such as 1,3-5. Default: all that fit."},
+                    "mode": {"type": "string", "enum": PromptMode::NAMES, "description": "text (default, cheapest), svg, or both."},
+                    "max_tokens": {"type": "integer", "minimum": 1, "description": "Estimated token budget. Default 20000."},
+                    "precision": {"type": "integer", "minimum": 0, "maximum": 6, "description": "Decimal places in coordinates. Default 1."}
+                },
+                "required": ["input"]
+            },
+            "annotations": read_only
+        },
+        {
+            "name": "check_svg",
+            "title": "Check SVG",
+            "description": "Check SVG markup or a file for what generated SVG gets wrong: markup that does not parse, no page size, scripts or event handlers, external references, shapes off the page, text running off the page or out of its box, and labels drawn over each other. Text widths are estimated, so treat findings as places to look.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "svg": {"type": "string", "description": "SVG markup."},
+                    "path": {"type": "string", "description": "Or a path to an SVG file."}
+                }
+            },
+            "annotations": read_only
+        },
+        {
+            "name": "render_svg",
+            "title": "Draw SVG as an image",
+            "description": "Draw SVG markup or a file as a PNG image, to see what it looks like. Use it after check_svg when you wrote or edited SVG.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "svg": {"type": "string", "description": "SVG markup."},
+                    "path": {"type": "string", "description": "Or a path to an SVG file."}
+                }
+            },
+            "annotations": read_only
+        },
+        {
+            "name": "library_search",
+            "title": "Search converted documents",
+            "description": "List documents already converted into the docsvg library, newest first, optionally only those whose title, tags or file name contain the query.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string"},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 200}
+                }
+            },
+            "annotations": read_only
+        }
+    ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn session(root: &Path, library: &Path, requests: &[Value]) -> Vec<Value> {
+        let input: String = requests
+            .iter()
+            .map(|request| format!("{request}\n"))
+            .collect();
+        let mut output = Vec::new();
+        serve(
+            &McpOptions {
+                roots: vec![root.to_path_buf()],
+                library: Library::open(library),
+                convert: ConvertOptions::default(),
+            },
+            input.as_bytes(),
+            &mut output,
+        )
+        .unwrap();
+        String::from_utf8(output)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    fn call(id: u64, name: &str, arguments: Value) -> Value {
+        json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
+               "params": {"name": name, "arguments": arguments}})
+    }
+
+    #[test]
+    fn handshake_lists_tools_and_ignores_notifications() {
+        let folder = tempfile::tempdir().unwrap();
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                       "params": {"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}}),
+                json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+                json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
+                json!({"jsonrpc": "2.0", "id": 3, "method": "nope"}),
+            ],
+        );
+        assert_eq!(replies.len(), 3);
+        assert_eq!(replies[0]["result"]["protocolVersion"], "2025-03-26");
+        let names: Vec<_> = replies[1]["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|tool| tool["name"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "convert_document",
+                "read_pages",
+                "check_svg",
+                "render_svg",
+                "library_search"
+            ]
+        );
+        assert_eq!(replies[2]["error"]["code"], -32601);
+    }
+
+    #[test]
+    fn checks_renders_and_reads_svg() {
+        let folder = tempfile::tempdir().unwrap();
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40"><rect x="2" y="2" width="40" height="20" fill="#eee"/><text x="4" y="16" font-size="10">A label that is too long</text></svg>"##;
+        std::fs::write(folder.path().join("a.svg"), svg).unwrap();
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(1, "check_svg", json!({"svg": svg})),
+                call(2, "render_svg", json!({"path": "a.svg"})),
+                call(3, "read_pages", json!({"input": "a.svg"})),
+            ],
+        );
+        let check = &replies[0]["result"];
+        assert_eq!(check["isError"], false);
+        assert!(
+            check["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("text-overflow")
+        );
+        let render = &replies[1]["result"]["content"][0];
+        assert_eq!(render["type"], "image");
+        assert!(render["data"].as_str().unwrap().starts_with("iVBOR"));
+        let read = replies[2]["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(read.contains("(4, 16) A label that is too long"), "{read}");
+    }
+
+    #[test]
+    fn paths_outside_the_roots_are_refused() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().join("work");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(folder.path().join("secret.svg"), "<svg/>").unwrap();
+        let replies = session(
+            &root,
+            &folder.path().join("library"),
+            &[
+                call(1, "check_svg", json!({"path": "../secret.svg"})),
+                call(
+                    2,
+                    "convert_document",
+                    json!({"input": folder.path().join("secret.svg")}),
+                ),
+                call(3, "no_such_tool", json!({})),
+            ],
+        );
+        for reply in &replies {
+            assert_eq!(reply["result"]["isError"], true, "{reply}");
+        }
+        assert!(
+            replies[0]["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("outside the folders")
+        );
+    }
+
+    #[test]
+    fn bad_json_gets_a_parse_error() {
+        let mut output = Vec::new();
+        serve(
+            &McpOptions {
+                roots: Vec::new(),
+                library: Library::open("unused"),
+                convert: ConvertOptions::default(),
+            },
+            "{not json\n".as_bytes(),
+            &mut output,
+        )
+        .unwrap();
+        let reply: Value = serde_json::from_slice(&output).unwrap();
+        assert_eq!(reply["error"]["code"], -32700);
+    }
+}

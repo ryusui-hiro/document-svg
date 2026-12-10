@@ -149,6 +149,16 @@ docsvg transform sheet.svg --output sheet-small.svg --style-classes
 
 `docsvg library add report.pdf` は、指定したフォルダではなく個人用のライブラリに変換し、同じファイルを同じ設定で変換し直すときはその結果を再利用します。あとから `docsvg library list`、`find`、`path` でエントリーとページを探せます。[変換結果を保存して参照する](library.md)を見てください。
 
+## AI 向けにページを用意する {#ai}
+
+| コマンド | すること |
+|---|---|
+| `docsvg prompt FILE [--mode text\|both\|svg] [--pages 1,3-5] [--max-tokens N] [--format xml\|markdown\|json]` | ページをプロンプトに入れられる形で書き出す。読む順の位置付きテキスト、縮小した SVG、またはその両方を、推定トークン予算の範囲で |
+| `docsvg check FILE.svg [--png FILE.png] [--json]` | 人やモデルが書いた SVG を確認する。マークアップ、スクリプトと外部参照、ページ外の図形、箱からはみ出す文字や重なる文字。指摘があれば終了コード 1 |
+| `docsvg mcp [--root DIR] [--library DIR]` | 変換、読み取り、確認、描画、ライブラリ検索を MCP で AI エージェントに提供する |
+
+例は [AI プロンプト向けの SVG](ai.md) に、エージェントの接続は[インストール](installation.md#mcp)にあります。
+
 ## ほかのツールから使う {#integrations}
 
 | ツール | 使い方 |
@@ -156,7 +166,7 @@ docsvg transform sheet.svg --output sheet-small.svg --style-classes
 | Makefile | `preview/%: documents/%.pdf ; docsvg $< --output $@` |
 | GitHub Actions | `uses: ryusui-hiro/document-svg/.github/actions/setup-docsvg@main`。[CI と GitHub Actions](ci.md) を参照 |
 | GitHub CLI | `./scripts/install-gh-extension.sh` の実行後に `gh docsvg convert report.pdf --output preview/report` |
-| AI アシスタント | Claude Code と Codex のプラグインが `docsvg` を呼び出します。[AI プロンプト向けの SVG](ai.md) を参照 |
+| AI アシスタント | Claude Code と Codex のプラグインが `docsvg` を呼び出し、`docsvg mcp` はどの MCP クライアントにも提供します。[AI プロンプト向けの SVG](ai.md) を参照 |
 
 ## よくあるエラー {#errors}
 

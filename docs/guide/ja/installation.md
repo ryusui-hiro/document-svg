@@ -182,6 +182,19 @@ cargo add document-svg
 
 インストーラーは、Rust がインストールされていなければリリース版をダウンロードして使い、そのチェックサムを検証します。Claude Code のプラグインをマーケットプレイスから入れた場合、`docsvg` 本体は入りません。`/document-svg:setup` で確認してください。プラグインには Python 3 も必要です。
 
+### エージェントを `docsvg mcp` に接続する {#mcp}
+
+`docsvg mcp` は、文書を変換し、読み、確認するツールをエージェントに渡します（[できること](ai.md#assistants)）。エージェントが動くマシンに docsvg 2.2 以降が必要です。
+
+| エージェント | 方法 |
+|---|---|
+| Claude Code | プラグインが自動で起動します。プラグインなしなら `claude mcp add docsvg -- docsvg mcp` |
+| Codex | `codex mcp add docsvg -- docsvg mcp` |
+| VS Code の GitHub Copilot | `.vscode/mcp.json` に `{"servers": {"docsvg": {"type": "stdio", "command": "docsvg", "args": ["mcp"]}}}` を書く |
+| GitHub Copilot コーディングエージェント | リポジトリの Settings → Copilot → MCP configuration に `{"mcpServers": {"docsvg": {"type": "local", "command": "docsvg", "args": ["mcp"], "tools": ["*"]}}}` を書き、Copilot のセットアップ手順で docsvg を入れる。またはこのリポジトリの [`.github/agents/document-svg.agent.md`](../../../.github/agents/document-svg.agent.md) のようなカスタムエージェントを使う |
+
+サーバーが使うのは、起動したフォルダーとライブラリの中だけです。ほかのフォルダーを許すには `--root DIR`（繰り返し可）を、別のライブラリを使うには `--library DIR` を付けます。
+
 ## ソースからインストールする {#source}
 
 まだリリースされていない変更を使いたいときや、document-svg 自体を開発するときは、ソースからビルドします。

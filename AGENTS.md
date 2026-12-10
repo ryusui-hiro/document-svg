@@ -8,6 +8,7 @@ See `docs/GITHUB_INTEGRATION.md` for how each surface is wired together.
 - The skill is `plugins/document-svg/skills/document-svg/SKILL.md`.
 - Keep `SKILL.md` short: it is loaded every time the skill is used. Put per-format detail in `plugins/document-svg/skills/document-svg/references/format-limits.md` (or in `docsvg formats`), not in `SKILL.md`.
 - The Claude Code slash commands are in `plugins/document-svg/commands/`; Codex uses the skill only.
+- `docsvg mcp` (`src/mcp.rs`) is the MCP server for agents; the Claude Code plugin starts it from `plugins/document-svg/.mcp.json` and the Copilot custom agent from `.github/agents/document-svg.agent.md`. It serves tools only and must keep refusing paths outside its roots and the library.
 - Commands read `$ARGUMENTS`, never `$1`/`$2`: Claude Code numbers arguments from `$0`. Each `allowed-tools` rule for a script is listed plain and with a leading `"`, so it still matches when the plugin path contains a space. `tests/test_plugin_integration.py` checks both.
 - Every wrapper resolves the CLI through `plugins/document-svg/skills/document-svg/scripts/ensure-docsvg.sh`. Do not reintroduce per-script lookup logic.
 - The Claude Code marketplace is `.claude-plugin/marketplace.json`; the same plugin directory also contains `.claude-plugin/plugin.json`.
