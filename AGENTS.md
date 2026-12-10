@@ -6,7 +6,9 @@ See `docs/GITHUB_INTEGRATION.md` for how each surface is wired together.
 - The repository marketplace is `.agents/plugins/marketplace.json`.
 - The plugin manifest is `plugins/document-svg/.codex-plugin/plugin.json`.
 - The skill is `plugins/document-svg/skills/document-svg/SKILL.md`.
+- Keep `SKILL.md` short: it is loaded every time the skill is used. Put per-format detail in `plugins/document-svg/skills/document-svg/references/format-limits.md` (or in `docsvg formats`), not in `SKILL.md`.
 - The Claude Code slash commands are in `plugins/document-svg/commands/`; Codex uses the skill only.
+- Commands read `$ARGUMENTS`, never `$1`/`$2`: Claude Code numbers arguments from `$0`. Each `allowed-tools` rule for a script is listed plain and with a leading `"`, so it still matches when the plugin path contains a space. `tests/test_plugin_integration.py` checks both.
 - Every wrapper resolves the CLI through `plugins/document-svg/skills/document-svg/scripts/ensure-docsvg.sh`. Do not reintroduce per-script lookup logic.
 - The Claude Code marketplace is `.claude-plugin/marketplace.json`; the same plugin directory also contains `.claude-plugin/plugin.json`.
 - The GitHub CLI extension entrypoint is the root `gh-docsvg` executable. `gh extension install ryusui-hiro/document-svg` cannot work, because the GitHub CLI requires an extension repository name to start with `gh-`; the local installer is the supported path.

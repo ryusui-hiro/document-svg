@@ -1,15 +1,29 @@
 {
   "name": "document-svg",
   "version": "2.1.0",
-  "description": "Convert 60+ document, diagram, CAD, 3D, mesh, chart, geospatial, math, and data formats to SVG pages, transform SVG, and package SVG into Office, draw.io, HTML, or WebP.",
+  "description": "Convert PDF, Office, diagram, CAD/3D, mesh, chart, data, math and raster files into per-page SVG with the local docsvg CLI, transform SVG, and package SVG pages into Office, PDF, draw.io, CAD, HTML, PNG or WebP. Office output embeds the pages as pictures and does not rebuild the original document.",
   "author": {
     "name": "document-svg contributors"
   },
+  "homepage": "https://ryusui-hiro.github.io/document-svg/",
+  "repository": "https://github.com/ryusui-hiro/document-svg",
+  "license": "MIT OR Apache-2.0",
+  "keywords": [
+    "svg",
+    "pdf",
+    "office",
+    "cad",
+    "diagram",
+    "drawio",
+    "conversion",
+    "transform",
+    "vectorize"
+  ],
   "skills": "./skills/",
   "interface": {
     "displayName": "Document SVG",
     "shortDescription": "Convert between documents, data, diagrams and SVG pages.",
-    "longDescription": "Converts 60+ document, diagram, CAD, 3D, mesh, chart, geospatial, math, and data formats into deterministic per-page SVG files, transforms SVG files, and packages SVG pages back into PPTX, DOCX, XLSX, draw.io, HTML viewer, or WebP.",
+    "longDescription": "Converts PDF, Office/OpenDocument, draw.io/Visio/BPMN and other diagrams, CAD/CAM/3D, CAE meshes, raster images, charts, data and math files into deterministic per-page SVG with a conversion report, transforms SVG, and packages SVG pages into PPTX, DOCX, XLSX, PDF, draw.io, CAD/CAM/3D, HTML viewer, PNG or WebP. Office output embeds each page as a picture and does not rebuild text, tables or formulas; draw.io library shapes stay labelled placeholders unless their stencil files are passed.",
     "developerName": "document-svg contributors",
     "category": "Productivity",
     "capabilities": [
@@ -17,9 +31,10 @@
       "Local files"
     ],
     "defaultPrompt": [
-      "Convert this PDF or Office document into SVG pages and check the warnings.",
-      "Create SVG previews for this presentation.",
-      "Package these SVG pages back into a PowerPoint file."
-    ]
+      "Convert this PDF or Office document into SVG pages and report the warnings.",
+      "Convert this draw.io diagram to SVG using my stencil library, keeping it editable.",
+      "Package these SVG pages into a PowerPoint file and tell me what is not editable."
+    ],
+    "websiteURL": "https://ryusui-hiro.github.io/document-svg/"
   }
 }

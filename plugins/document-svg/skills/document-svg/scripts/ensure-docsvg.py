@@ -107,6 +107,8 @@ def locate():
         candidate = Path(override).expanduser()
         if usable(candidate):
             return candidate
+        print(f'DOCSVG_BIN is set but is not an executable file: {candidate}; '
+              'looking elsewhere', file=sys.stderr)
     from shutil import which
     found = which('docsvg')
     if found:
