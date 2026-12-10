@@ -61,7 +61,7 @@ function showPage(container, svgText, label) {
 
 ```bash
 rustup target add wasm32-unknown-unknown
-cargo install wasm-bindgen-cli --version 0.2.128 --locked
+cargo install wasm-bindgen-cli --version 0.2.130 --locked
 cd bindings/wasm
 npm run build:wasm          # writes bindings/wasm/web/pkg/
 ```
