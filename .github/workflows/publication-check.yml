@@ -25,7 +25,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
   quality:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # The steps take about 24 minutes on a hosted runner (Rust tests 5,
+    # Node 7.5, Python 8, license audit 2), so 25 cancelled runs on main.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
