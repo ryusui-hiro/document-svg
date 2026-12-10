@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.2.0 - 2026-12-10
 - AI agents and prompts. Researching where SVG helps a language model most (exact text with positions instead of OCR, one format for every source, a style a model can copy, output that can be checked, and not a replacement for a picture) led to three commands and integrations for Claude Code, Codex and GitHub Copilot:
   - `docsvg prompt FILE` writes a document's pages ready for a prompt: each page's text as `(x, y) text` lines in reading order, the page as compact SVG (one decimal, no metadata or XML declaration), or both, as XML-style tags, Markdown or JSON. `--pages` picks pages and `--max-tokens` stops before an estimated budget (characters / 3), naming the pages left out instead of cutting one in half. On the repository's samples, text is 5 to 14 times smaller than the SVG. Conversion warnings come first. In Rust: `document_svg::prompt`.
   - `docsvg check FILE.svg` checks SVG a person or a model wrote for markup that does not parse, no page size, scripts, event handlers and external references, shapes entirely off the page, text running off the page, text overflowing the box it is anchored in, and labels drawn over each other; `--png` draws it, `--json` writes the findings, and the exit status is 1 when there are findings. Widths are estimated from the font size. On the repository's samples it finds the labels the Graphviz layout really lets run past their boxes. In Rust: `document_svg::check`.
