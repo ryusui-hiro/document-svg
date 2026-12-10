@@ -70,7 +70,7 @@
 <p>ブラウザ版は、PDF、Word、Excel、PowerPoint をユーザーの端末上の Web Worker の中で変換します。アップロードは一切ありません。<a href="../viewer/">ビューアのデモ</a>で試せます。</p>
 <p>リポジトリからビルドし、サイトと一緒に配信します。</p>
 <div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">rustup</span> target add wasm32-unknown-unknown
-<span class="hl-f">cargo</span> install wasm-bindgen-cli <span class="hl-o">--version</span> 0.2.128 <span class="hl-o">--locked</span>
+<span class="hl-f">cargo</span> install wasm-bindgen-cli <span class="hl-o">--version</span> 0.2.130 <span class="hl-o">--locked</span>
 <span class="hl-f">cd</span> bindings/wasm
 <span class="hl-f">npm</span> run build:wasm          <span class="hl-c"># writes bindings/wasm/web/pkg/</span></code></pre></div>
 <p><code>bindings/wasm/web/</code> をサイトにコピーし、<code>&lt;docsvg-viewer&gt;</code> 要素を使います。</p>

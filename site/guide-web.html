@@ -70,7 +70,7 @@
 <p>The browser build converts PDF, Word, Excel and PowerPoint on the user&#x27;s device, inside a Web Worker. Nothing is uploaded. Try it: <a href="viewer/">the viewer demo</a>.</p>
 <p>It is built from the repository and served with your site:</p>
 <div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">rustup</span> target add wasm32-unknown-unknown
-<span class="hl-f">cargo</span> install wasm-bindgen-cli <span class="hl-o">--version</span> 0.2.128 <span class="hl-o">--locked</span>
+<span class="hl-f">cargo</span> install wasm-bindgen-cli <span class="hl-o">--version</span> 0.2.130 <span class="hl-o">--locked</span>
 <span class="hl-f">cd</span> bindings/wasm
 <span class="hl-f">npm</span> run build:wasm          <span class="hl-c"># writes bindings/wasm/web/pkg/</span></code></pre></div>
 <p>Copy <code>bindings/wasm/web/</code> to your site and use the <code>&lt;docsvg-viewer&gt;</code> element:</p>

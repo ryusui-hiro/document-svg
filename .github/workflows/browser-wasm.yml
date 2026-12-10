@@ -43,7 +43,7 @@ jobs:
         with:
           node-version: 22
       - name: Install matching wasm-bindgen CLI
-        run: cargo install wasm-bindgen-cli --version 0.2.128 --locked
+        run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
       - name: Build browser package
         run: npm run build:wasm --prefix bindings/wasm
       - name: Load the package in Node and convert the smoke fixture

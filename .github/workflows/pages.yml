@@ -38,7 +38,7 @@ jobs:
       - name: Install Rust with the WebAssembly target
         run: rustup toolchain install 1.93.0 --profile minimal --target wasm32-unknown-unknown
       - name: Install matching wasm-bindgen CLI
-        run: cargo +1.93.0 install wasm-bindgen-cli --version 0.2.128 --locked
+        run: cargo +1.93.0 install wasm-bindgen-cli --version 0.2.130 --locked
       - name: Build the viewer demo and stage the site
         env:
           RUSTUP_TOOLCHAIN: '1.93.0'
