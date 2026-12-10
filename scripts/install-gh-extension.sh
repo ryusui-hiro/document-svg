@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-script_dir=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-repo_root=$(CDPATH= cd -- "$script_dir/.." && pwd)
+script_dir=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+repo_root=$(CDPATH='' cd -- "$script_dir/.." && pwd)
 
 command -v gh >/dev/null 2>&1 || {
   echo "GitHub CLI is required: https://cli.github.com/" >&2
@@ -31,7 +31,7 @@ fi
 
 # "gh extension list" needs "gh auth login"; installing a local extension does
 # not. Install directly and recognise gh's "already installed" refusal.
-if install_log=$(CDPATH= cd -- "$staged_repo" && gh extension install . 2>&1); then
+if install_log=$(CDPATH='' cd -- "$staged_repo" && gh extension install . 2>&1); then
   [[ -z "$install_log" ]] || echo "$install_log"
 elif grep -q 'already an installed extension' <<<"$install_log"; then
   echo "The gh docsvg command is already installed; leaving the existing extension in place."

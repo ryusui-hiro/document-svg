@@ -1,0 +1,56 @@
+name: Tooling
+
+# Lint the shell scripts and workflows, and install the released CLI through
+# the setup-docsvg action the way a downstream repository would.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  tooling:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      ACTIONLINT_VERSION: '1.7.12'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: shellcheck
+        run: |
+          shellcheck --version
+          shellcheck scripts/*.sh gh-docsvg
+      # Each check below runs even when an earlier one failed, so one run
+      # reports every problem.
+      - name: Install actionlint
+        if: ${{ !cancelled() }}
+        run: |
+          GOBIN="$RUNNER_TEMP/bin" go install "github.com/rhysd/actionlint/cmd/actionlint@v$ACTIONLINT_VERSION"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: actionlint
+        if: ${{ !cancelled() }}
+        run: actionlint -color
+      - name: Install the latest release with setup-docsvg
+        id: setup
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/setup-docsvg
+        with:
+          version: latest
+      - name: Run the installed CLI
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        env:
+          DOCSVG_PATH: ${{ steps.setup.outputs.docsvg-path }}
+          DOCSVG_VERSION: ${{ steps.setup.outputs.version }}
+        run: |
+          docsvg --version
+          test "$(command -v docsvg)" = "$DOCSVG_PATH"
+          docsvg --version | grep -F -- "${DOCSVG_VERSION#v}"

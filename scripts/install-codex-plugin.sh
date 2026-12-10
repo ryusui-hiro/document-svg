@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 
-script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-repo_root=$(CDPATH= cd -- "$script_dir/.." && pwd -P)
+script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+repo_root=$(CDPATH='' cd -- "$script_dir/.." && pwd -P)
 marketplace_name=document-svg
 
 codex_bin=${CODEX_BIN:-}
@@ -21,7 +21,7 @@ fi
 configured_path=$("$codex_bin" plugin marketplace list |
   awk -v name="$marketplace_name" '$1 == name { sub(/^[^[:space:]]+[[:space:]]+/, ""); sub(/[[:space:]]+$/, ""); print; exit }')
 if [ -n "$configured_path" ] && [ -d "$configured_path" ]; then
-  configured_path=$(CDPATH= cd -- "$configured_path" && pwd -P)
+  configured_path=$(CDPATH='' cd -- "$configured_path" && pwd -P)
 fi
 if [ -z "$configured_path" ]; then
   "$codex_bin" plugin marketplace add "$repo_root"

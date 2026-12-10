@@ -1,0 +1,64 @@
+name: Samples
+
+# Re-render samples/svg with the current renderer and fail when the committed
+# output differs, so a renderer change cannot leave the gallery showing what an
+# older build drew. Regenerate with `python3 scripts/make_samples.py` after
+# `cargo build --release` and commit the result.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'samples/**'
+      - 'scripts/make_samples.py'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/samples.yml'
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'samples/**'
+      - 'scripts/make_samples.py'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/samples.yml'
+  workflow_dispatch: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  rendered-samples:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install 1.93.0 --profile minimal
+      - name: Build the release binary
+        run: cargo +1.93.0 build --release --locked --bin docsvg
+      - name: Re-render the samples
+        run: python3 scripts/make_samples.py --docsvg target/release/docsvg
+      # Only rendered output is compared. samples/source/sample.gpkg is written
+      # by the runner's SQLite, whose version is stored in the file header, so
+      # its bytes (and its hash in provenance.json) differ between platforms
+      # even though it renders the same.
+      - name: Compare with the committed rendered samples
+        run: |
+          untracked=$(git ls-files --others --exclude-standard -- samples/svg samples/few-shot)
+          if [ -n "$untracked" ]; then
+            echo "::error::make_samples.py wrote files that are not committed:"
+            echo "$untracked"
+            exit 1
+          fi
+          git diff --stat --exit-code -- samples/svg samples/few-shot || {
+            echo "::error::samples/svg or samples/few-shot differs from what the current renderer draws; run scripts/make_samples.py and commit the result."
+            git diff -- samples/svg samples/few-shot | head -200
+            exit 1
+          }
