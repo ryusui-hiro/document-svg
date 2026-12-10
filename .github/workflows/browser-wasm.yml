@@ -8,6 +8,10 @@ on:
       - src/**
       - bindings/wasm/**
       - examples/static-viewer/**
+      - scripts/stage-pages.sh
+      - site/**
+      - tests/fixtures/sample_browser.pdf
+      - tests/fixtures/browser_smoke.provenance.json
       - .github/workflows/browser-wasm.yml
   pull_request:
     paths:
@@ -16,6 +20,10 @@ on:
       - src/**
       - bindings/wasm/**
       - examples/static-viewer/**
+      - scripts/stage-pages.sh
+      - site/**
+      - tests/fixtures/sample_browser.pdf
+      - tests/fixtures/browser_smoke.provenance.json
       - .github/workflows/browser-wasm.yml
   workflow_dispatch:
 
@@ -38,5 +46,13 @@ jobs:
         run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
       - name: Build browser package
         run: npm run build:wasm --prefix bindings/wasm
+      - name: Load the package in Node and convert the smoke fixture
+        run: npm run test:smoke --prefix bindings/wasm
+      - name: Stage the GitHub Pages site
+        if: ${{ !cancelled() }}
+        run: |
+          sh scripts/stage-pages.sh _site
+          test -s _site/index.html
+          test -s _site/viewer/web/pkg/document_svg_wasm_bg.wasm
       - name: Test memory-based document conversion
         run: cargo test --test in_memory_conversion

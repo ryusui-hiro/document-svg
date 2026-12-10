@@ -5,7 +5,7 @@
 # (the version pinned in .github/workflows/browser-wasm.yml).
 set -eu
 
-ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 OUT=${1:-"$ROOT/_site"}
 
 rm -rf "$OUT"
