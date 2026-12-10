@@ -66,6 +66,22 @@ These are correctness requirements, not style preferences.
   `.github/allowed-actions.txt`; otherwise GitHub refuses the run at startup. Remove the
   pin it replaces from both as well: the publication check fails on unused entries.
 
+## Documents and SVG for the agent
+
+The [`document-svg` custom agent](agents/document-svg.agent.md) starts
+`docsvg mcp`, which offers `convert_document`, `read_pages`, `check_svg`,
+`render_svg` and `library_search`. Without it, the same work is on the CLI:
+
+```bash
+cargo run --bin docsvg -- prompt report.pdf --mode text --max-tokens 20000
+cargo run --bin docsvg -- check diagram.svg --png diagram.png
+```
+
+- Read documents as text with positions first, and add `--mode both` only for
+  pages whose layout, colour or drawing matters.
+- After writing or editing SVG, run `check`, look at the PNG, and fix what it
+  confirms. Findings are estimates from font sizes.
+
 ## Using docsvg from your own workflow
 
 ```yaml
@@ -76,4 +92,4 @@ These are correctness requirements, not style preferences.
 ```
 
 See [docs/GITHUB_INTEGRATION.md](../docs/GITHUB_INTEGRATION.md) for the pull
-request preview workflow and the MCP-free agent integrations.
+request preview workflow and the agent integrations, MCP included.

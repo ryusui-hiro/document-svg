@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "docsvg": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/skills/document-svg/scripts/run-docsvg.sh",
+      "args": ["mcp"]
+    }
+  }
+}

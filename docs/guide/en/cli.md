@@ -149,6 +149,16 @@ The page renders the same. Use it when uncompressed size matters, for example SV
 
 `docsvg library add report.pdf` converts into a per-user library instead of a folder you name, and converting the same file with the same options again reuses that result. `docsvg library list`, `find` and `path` find entries and their pages later. See [Keep and find converted files](library.md).
 
+## Prepare pages for AI {#ai}
+
+| Command | What it does |
+|---|---|
+| `docsvg prompt FILE [--mode text\|both\|svg] [--pages 1,3-5] [--max-tokens N] [--format xml\|markdown\|json]` | Writes the pages ready for a prompt: text with positions in reading order, compact SVG, or both, within an estimated token budget |
+| `docsvg check FILE.svg [--png FILE.png] [--json]` | Checks SVG a person or a model wrote: markup, scripts and external references, shapes off the page, text overflowing its box or overlapping. Exit status 1 means findings |
+| `docsvg mcp [--root DIR] [--library DIR]` | Serves convert, read, check, draw and library search to an AI agent over MCP |
+
+See [SVG for AI prompts](ai.md) for examples and [Installation](installation.md#mcp) to connect an agent.
+
 ## Use it from other tools {#integrations}
 
 | Tool | How |
@@ -156,7 +166,7 @@ The page renders the same. Use it when uncompressed size matters, for example SV
 | Makefile | `preview/%: documents/%.pdf ; docsvg $< --output $@` |
 | GitHub Actions | `uses: ryusui-hiro/document-svg/.github/actions/setup-docsvg@main`, see [CI and GitHub Actions](ci.md) |
 | GitHub CLI | `gh docsvg convert report.pdf --output preview/report` after `./scripts/install-gh-extension.sh` |
-| AI assistants | The Claude Code and Codex plugins call `docsvg` for you, see [SVG for AI prompts](ai.md) |
+| AI assistants | The Claude Code and Codex plugins call `docsvg` for you, and `docsvg mcp` serves it to any MCP client, see [SVG for AI prompts](ai.md) |
 
 ## Common errors {#errors}
 

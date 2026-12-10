@@ -1,6 +1,6 @@
 ---
 name: document-svg
-description: Convert PDF, Office/OpenDocument, draw.io/Visio/BPMN and other diagrams, CAD/CAM/3D, CAE meshes, raster images, charts, data and math files into per-page SVG with the local docsvg CLI; preview, minify or clean SVG; and package SVG pages into PPTX, DOCX, XLSX, PDF, draw.io, CAD, HTML viewer, PNG or WebP. Use for document previews, batch conversion, keeping conversions in a local library to find, link and reuse later, tracing pictures into SVG, and round trips back to Office or draw.io. Always report conversion warnings; draw.io library shapes stay labelled placeholders unless their stencil files are passed, and reverse embeds SVG pages as pictures, so it never rebuilds Office text, tables, cells or formulas.
+description: Convert PDF, Office/OpenDocument, draw.io/Visio/BPMN and other diagrams, CAD/CAM/3D, CAE meshes, raster images, charts, data and math files into per-page SVG with the local docsvg CLI; preview, minify or clean SVG; and package SVG pages into PPTX, DOCX, XLSX, PDF, draw.io, CAD, HTML viewer, PNG or WebP. Use for document previews, batch conversion, keeping conversions in a local library to find, link and reuse later, reading documents into a model's context as positioned text within a token budget, checking SVG a model wrote, tracing pictures into SVG, and round trips back to Office or draw.io. Always report conversion warnings; draw.io library shapes stay labelled placeholders unless their stencil files are passed, and reverse embeds SVG pages as pictures, so it never rebuilds Office text, tables, cells or formulas.
 ---
 
 # Document SVG
@@ -21,6 +21,8 @@ below lives in this skill's `scripts/` directory; call it by its absolute path.
 | Smaller or cleaner SVG | `scripts/transform-document.sh INPUT [OUTPUT] [options]` | Accepts one file or a page directory |
 | PPTX, DOCX, XLSX, PDF, draw.io, CAD/CAM/3D, HTML, PNG, WebP, UI code from SVG | `scripts/reverse-document.sh SVG_FILE_OR_DIR NEW_OUTPUT_FILE` | Office semantics are not reconstructed |
 | Keep a conversion to find or link later, or reuse one made before | `scripts/run-docsvg.sh library add INPUT [--tag T]` / `library find INPUT` | See "Library"; same bytes and options are not converted twice |
+| A document's content in the conversation, cheaply | `scripts/run-docsvg.sh prompt INPUT --mode text [--pages P] [--max-tokens N]` | See "Reading for a model"; `--mode both` adds the drawing |
+| Checking SVG you wrote or edited | `scripts/run-docsvg.sh check FILE.svg --png FILE.png --json` | Then look at the PNG; findings are estimates |
 | Whether a format is supported and how faithfully | `scripts/run-docsvg.sh formats QUERY --details` | `A` faithful, `B` traced, `C` rebuilt |
 | A new cloud or business architecture diagram | see "Architecture diagrams" below | Separate Python tooling; needs the repository checkout |
 
@@ -84,6 +86,38 @@ to keep, find or link a conversion, or converts the same documents repeatedly.
 - `library remove ID` deletes the entry and its pages: confirm first.
 - A build older than the library rejects these commands; say so and suggest
   updating docsvg instead of falling back silently.
+
+## Reading for a model
+
+`docsvg prompt INPUT` puts a document's pages into the conversation. INPUT is
+a file docsvg converts, a library entry id's folder (`library path ID`), a
+folder of pages or one SVG.
+
+- `--mode text` (start here) gives each page as `(x, y) text` lines in reading
+  order, in page units from the top left: a fraction of the SVG's tokens, and
+  the positions still separate columns, headers and footers.
+- `--mode both` adds the page as compact SVG (one decimal, no metadata) for
+  questions about layout, colour, charts or shapes; use it on the few pages
+  that need it. `--pages 1,3-5` and `--max-tokens N` bound the size; pages
+  that do not fit are named in `<omitted>`, never cut in half.
+- A `<warnings>` tag means the conversion was approximate: say so.
+
+## Checking generated SVG
+
+After writing or editing SVG, run
+`scripts/run-docsvg.sh check FILE.svg --png FILE.png --json`, then read the
+PNG. It finds markup that does not parse, scripts and external references,
+shapes off the page, text running out of its box or off the page, and labels
+drawn over each other. Widths are estimated from font size: fix what the
+picture confirms, run it again, and stop after three rounds.
+
+## Agents over MCP
+
+`docsvg mcp` serves the same work as tools (`convert_document`, `read_pages`,
+`check_svg`, `render_svg`, `library_search`) to any MCP client. The Claude
+Code plugin starts it for you; elsewhere register `docsvg mcp` as a stdio
+server. It reads and writes only under the folder it starts in (or `--root`)
+and the library.
 
 ## Preview
 

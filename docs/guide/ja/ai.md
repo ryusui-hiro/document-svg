@@ -4,7 +4,7 @@ docsvg はファイルのページを、言語モデルがテキストとして�
 
 SVG はテキストです。言語モデルは SVG を読み、引用し、比較し、書けます。そのため docsvg は、人が使うファイル（スライド、スプレッドシート、CAD 図面、図、スキャン画像）と、それらを開けないモデルとの橋渡しになります。ファイルを変換すれば、そのページはモデルが理解できるテキストになります。各図形の位置、色、書かれている文字も含まれます。
 
-このガイドでは 3 つの使い方を紹介します。モデルに文書を読ませる使い方、変換した SVG を **few-shot の例** として使い、モデルに自分たちのスタイルで新しい図を描かせる使い方、モデルが書いたものを確認する使い方です。
+このガイドでは、トークンの予算内でモデルに文書を読ませる方法、変換した SVG を **few-shot の例** にしてモデルに自分たちのスタイルで新しい図を描かせる方法、モデルが書いたものを確認する方法、そしてこれらをすべて Claude Code、Codex、GitHub Copilot などのエージェントに docsvg の MCP サーバー経由で任せる方法を紹介します。
 
 ## 始める前に {#before}
 
@@ -30,12 +30,35 @@ docsvg transform out/process/page-0001.svg --output process.svg --minify --preci
 | `--minify` | コメントとインデントを取り除きます。 |
 | `--monochrome` | 色が重要でないときだけ使います。例が短くなり、見た目もそろいます。 |
 
-## SVG がプロンプトに向いている理由 {#why}
+## SVG がモデルに渡せるもの、渡せないもの {#why}
 
-- **テキストとレイアウトが一緒に入っている。** ラベルはテキスト（`<text>`）のまま残り、すべての図形に座標があります。モデルは SVG だけを見て「*Validate order* の次はどのボックスか」に答えられます。
-- **多くの種類の元ファイルが 1 つのフォーマットになる。** PowerPoint のスライド、draw.io の図、BPMN のプロセス、DXF の間取り図が、どれも同じ種類の SVG になります。そのため 1 つのプロンプトの書き方ですべてに対応できます。
-- **モデルが真似できるスタイル。** 色、線の太さ、フォント、角の丸み、矢印の形が属性として書き出されています。2〜3 個の例を見せれば、モデルはそれを正確に再現できます。図の画像では、ここまで正確には伝わりません。
-- **出力を確認できる。** モデルが返すものも SVG なので、docsvg で解析し、PNG に描画し、PowerPoint や draw.io のファイルにまとめられます。
+- **正確な文字と、ページ上の位置。** ラベルは座標付きのテキストのまま残ります。モデルは OCR で文字を推測せずに、数値を引用し、表の列を見分け、「3 ページのどこにあったか」を答えられます。
+- **さまざまな元ファイルが同じ形式になる。** PowerPoint のスライド、draw.io の図、BPMN のプロセス、DXF の平面図が、どれも同じ種類の SVG になります。プロンプトもエージェントのツールも 1 つで済みます。
+- **まねできるスタイル。** 色、線の太さ、フォント、角の丸み、矢印が書き出されているので、2〜3 個の例でモデルに社内のスタイルを正確に教えられます。
+- **確認できる出力。** モデルが返すのも SVG です。docsvg で確認し、描画し、PowerPoint や draw.io にまとめられます。
+- **画像の代わりにはならない。** 研究のベンチマークでは、長い SVG について「どう見えるか」を問うと、同じ図を画像で見せたときより正答率が下がり、SVG が長いほど下がります（[VGBench](https://arxiv.org/abs/2407.10972)、[SVGenius](https://arxiv.org/abs/2506.03139)）。まずテキストを送り、構造が必要なら SVG を、見た目が問題なら PNG も添えてください。
+
+## ユースケース {#use-cases}
+
+| やりたいこと | モデルに送るもの | 使うもの |
+|---|---|---|
+| 60 枚のスライドや長い報告書について質問し、答えのページと位置も知る | ページごとの位置付きテキストを、トークン予算の範囲で | `docsvg prompt deck.pptx --mode text --max-tokens 30000` |
+| スプレッドシートや契約書の 2 つの版を比べる | 両方のテキストを並べて | `docsvg prompt v1.xlsx --mode text` と v2 の同じもの |
+| グラフ、平面図、図について質問する | そのページだけ、テキストと SVG を。色や形が問題なら PNG も | `docsvg prompt report.pdf --pages 7 --mode both` |
+| 社内のスタイルで新しい図を描かせる | 変換した図 2〜3 個を例として | [few-shot の例](#few-shot) |
+| 既存の図のラベルを変える、手順を足す | 図の SVG と変更内容。局所的な編集はモデルが最も得意とする作業です | `docsvg prompt flow.drawio --mode svg` のあと `docsvg check` |
+| モデルの SVG が使えるか確かめる | 回答を確認・描画し、その結果をモデルに返す | `docsvg check answer.svg --png answer.png` |
+| これらをリポジトリでエージェントに任せる | 手作業なし。エージェントが docsvg のツールを呼ぶ | [エージェント](#assistants) |
+
+リポジトリのサンプルを `docsvg prompt` で測ったときの量です（トークンは文字数 ÷ 3 の推定値）。
+
+| サンプル（各 2 ページ） | `--mode text` | `--mode svg` | `--mode both` |
+|---|---|---|---|
+| 表のある PDF | 約 260 | 約 2,900 | 約 3,100 |
+| グラフのある PowerPoint | 約 470 | 約 2,600 | 約 3,000 |
+| 書式付きの Word 文書 | 約 1,700 | 約 23,500 | 約 25,200 |
+
+ここではテキストが SVG の 5〜14 分の 1 で済むので、`--mode text` から始めます。ページ画像は大きさで決まる一定の量です（Claude では標準の画像で最大約 1,600 トークン。[Vision](https://platform.claude.com/docs/en/build-with-claude/vision) を参照）。ただし文字は正確に渡されず、画素から読み取られます。
 
 ## 例: few-shot でプロセス図を描かせる {#few-shot}
 
@@ -82,35 +105,92 @@ at "Closed".
 
 ## モデルが書いたものを確認する {#check}
 
+生成された SVG の失敗はだいたい決まっています。箱より長いラベル、重なったラベル、ページの外に置かれた図形、解析できないマークアップ、ときにはスクリプトです。`docsvg check` はこれらを見つけ、結果を描画します。
+
 ```bash
-docsvg transform answer.svg --output checked.svg          # fails if it is not well-formed SVG
-docsvg reverse answer.svg --output answer.png              # look at it
-docsvg reverse answer.svg --output answer.pptx             # hand it to people who use PowerPoint
-docsvg reverse answer.svg --output answer.drawio           # keep editing it in draw.io
+docsvg check answer.svg --png answer.png
 ```
 
-モデルが書いた SVG を人に見せるときは、自分で書いていないほかの SVG と同じく、必ず `<img>` を通してください（[理由](web.md#safety)）。
+```text
+answer.svg: text-overflow: text at (390, 253) runs about 30 units past the edge of its box [Send item back]
+```
+
+終了コードは、何も見つからなければ 0、指摘があれば 1、読めない・描けないファイルがあれば 2 です。文字の幅はフォントサイズからの推定なので、指摘は「見るべき場所」です。判断は PNG を開いて行ってください。次の繰り返しがうまくいきます。
+
+1. モデルが SVG を書く。
+2. `docsvg check answer.svg --png answer.png --json` を実行する。
+3. 指摘と PNG をモデルに返し、画像で確かめられたものだけ直させる。
+4. 最大 3 回まで繰り返す。
+
+できたものは次のように渡します。
+
+```bash
+docsvg reverse answer.svg --output answer.pptx    # PowerPoint を使う人へ
+docsvg reverse answer.svg --output answer.drawio  # draw.io で編集を続ける
+```
+
+モデルが書いた SVG を人に見せるときは、自分で書いていない SVG と同じく `<img>` を通してだけ表示してください（[理由](web.md#safety)）。
 
 ## モデルに文書を読ませる {#read}
 
-スライド、スプレッドシート、図面について質問するには、ファイルを変換してページをプロンプトに含めます。
+`docsvg prompt` はファイルを変換し、そのページをプロンプトに入れられる形で書き出します。
+
+```bash
+docsvg prompt q3-review.pptx --mode text --max-tokens 20000 > pages.txt
+```
+
+```text
+<document source="q3-review.pptx" format="pptx" pages="2">
+<page number="2" width="720" height="405">
+<text>
+(36, 58) Q3 at a glance: record quarter, margin up
+(48, 101) REVENUE
+(213, 101) YOY GROWTH
+(48, 130.8) $48.2M
+(213, 130.8) +32.4%
+…
+</text>
+</page>
+</document>
+```
+
+- 各行は `(x, y) テキスト` で、ページ単位、原点は左上、読む順に並びます。位置があるので、モデルは表の列や見出しを取り違えず、答えがどこから来たかを示せます。
+- `--mode both` はテキストのあとにページを縮小した SVG を加え、`--mode svg` は SVG だけを送ります。図が重要なページに使ってください。
+- `--pages 1,3-5` でページを選びます。`--max-tokens N` は推定が N を超える前に止め、収まらないページは `<omitted>` タグに書きます。ページが途中で切られることはありません。
+- `--format markdown` や `--format json` は、同じページを別のプロンプト形式や自分のコード向けに書き出します。
+- 入力には、docsvg が変換できるファイル、ページのフォルダー、ライブラリのエントリのフォルダー（`docsvg library path ID`）、1 つの SVG を使えます。変換の警告は先頭の `<warnings>` タグに入ります。ページが近似であることをモデルに伝えてください。
+
+Python では `preview()` と `transform()` で同じものを組み立てられます。
 
 ```python
 from document_svg import preview, transform
 
 result = preview("q3-review.pptx", max_pages=20)
 pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for p in result["pages"]]
-prompt = "Here are the slides of our Q3 review as SVG, one per page.\n\n" + "\n\n".join(
-    f"<page number=\"{i}\">\n{svg}\n</page>" for i, svg in enumerate(pages, start=1)
-)
-prompt += "\n\nWhich slide shows the revenue by region, and which region grew most?"
 ```
 
-長い文書では、必要なページだけ、またはテキストだけを送ってください。Rust の `convert_bytes` は、各ページのテキスト片を位置とあわせて渡します。
+## エージェント: Claude Code、Codex、GitHub Copilot {#assistants}
 
-## アシスタントに docsvg を実行させる {#assistants}
+`docsvg mcp` は [Model Context Protocol](https://modelcontextprotocol.io/) のサーバーです。接続したエージェントは 5 つのツールを使えます。
 
-Claude Code と Codex のプラグインを入れると、アシスタントが自分で `docsvg` を実行し、`conversion.json` を読み、何が近似されたかを伝えるようになります。[インストール](installation.md#assistants)のとおりにインストールしてください。プラグインが従うルールは [AI エージェント](https://ryusui-hiro.github.io/document-svg/ai.html)のページにあります。言語モデル向けの要約は [`llms.txt`](https://ryusui-hiro.github.io/document-svg/llms.txt) にあります。
+| ツール | エージェントがすること |
+|---|---|
+| `library_search` | 変換済みの文書をタイトル、タグ、ファイル名で探す |
+| `convert_document` | ファイルを[ライブラリ](library.md)に変換する。すでにあれば再利用する |
+| `read_pages` | ページを位置付きのテキストとして、または SVG 付きで、トークン予算の範囲で読む |
+| `check_svg` | 自分が書いた SVG を `docsvg check` と同じく確認する |
+| `render_svg` | SVG を PNG 画像として描き、それを見る |
+
+サーバーが読み書きするのは、起動したフォルダー（または `--root` で指定したフォルダー）とライブラリの中だけです。エージェントは毎回あなたに確認せずにツールを呼ぶので、その外のパスは拒否されます。エージェントごとの接続方法は[インストール](installation.md#assistants)にあります。
+
+接続したら、たとえば次のように頼めます。
+
+- 「`docs/specs/` の仕様書を読んで、レイテンシに触れている要件をページ番号付きで一覧にして」
+- 「`q3-review.pptx` で地域別の売上を示しているのはどのスライドで、どの地域が最も伸びた？」
+- 「`flow.drawio` をレビューの後に承認ステップを入れて描き直し、確認して画像を見せて」
+- 「`diagrams/` のスタイルでデプロイ構成を SVG で描き、確認して PowerPoint にまとめて」
+
+Claude Code のプラグインには `/document-svg:prompt` と `/document-svg:check` もあり、プラグインのスキルがどのコマンドをいつ使うかをエージェントに教えます。プラグインが従うルールは [AI エージェント](https://ryusui-hiro.github.io/document-svg/ai.html) のページに、言語モデル向けの要約は [`llms.txt`](https://ryusui-hiro.github.io/document-svg/llms.txt) にあります。
 
 ## つまずきやすい点 {#pitfalls}
 
@@ -118,17 +198,24 @@ Claude Code と Codex のプラグインを入れると、アシスタントが�
 > **モデルが書いた SVG は `<img>` を通してだけ表示する。** モデルが書くのは、自分で書いていない SVG です。[理由](web.md#safety)を見てください。
 
 > [!WARNING]
-> **使う前に回答を確認する。** [モデルが書いたものを確認する](#check)のとおり、整形式でない SVG には `docsvg transform` が失敗します。
+> **使う前に回答を確認する。** [モデルが書いたものを確認する](#check)のとおり、`docsvg check` は壊れたマークアップ、はみ出したラベルや重なったラベル、ページ外の図形を見つけます。文字幅は推定なので、PNG も見てください。
 
 > [!WARNING]
 > **縮小しても ID は残す。** `bpmn-shape-Validate_Order` のような ID は、各要素が何かをモデルに伝えます。`--remove-metadata` は ID を残します。
 
 > [!WARNING]
-> **長い文書は収まらない。** 長い文書のすべてのページを送るのではなく、必要なページだけ、またはテキストだけを送ってください。
+> **長い文書は収まらない。** まず `docsvg prompt --mode text --max-tokens N` で送り、SVG は必要なページだけに加えてください。
+
+> [!WARNING]
+> **トークン数は推定値。** `docsvg prompt` は文字数を 3 で割っています。実際のトークナイザーとは違うので、予算には余裕を持たせてください。
+
+> [!WARNING]
+> **SVG は画像の代わりにならない。** ページの見た目についての質問には PNG も送ってください（`docsvg check page.svg --png page.png` で描けます）。
 
 ## 関連ページ {#related}
 
 - [ダイアグラム](diagrams.md): few-shot の例の元になった BPMN、draw.io、Mermaid。
-- [コマンドライン](cli.md#transform): SVG を整理し、縮小するすべての方法。
+- [コマンドライン](cli.md#ai): `prompt`、`check`、`mcp`、そして SVG を整理し縮小するすべての方法。
+- [変換結果を保存して参照する](library.md): エージェントのツールが使うライブラリ。
 - [AI エージェント](https://ryusui-hiro.github.io/document-svg/ai.html): Claude Code と Codex のプラグインが従うルール。
 - [llms.txt](https://ryusui-hiro.github.io/document-svg/llms.txt): 言語モデル向けの document-svg の要約。

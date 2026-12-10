@@ -128,6 +128,16 @@ docsvg library list review
 docsvg library path <id> --page 1
 ```
 
+Give a document to a language model as text with positions, page by page and
+within a token budget, check SVG a model wrote, or let an agent (Claude Code,
+Codex, GitHub Copilot) do both through MCP:
+
+```sh
+docsvg prompt slides.pptx --mode text --max-tokens 20000 > prompt.txt
+docsvg check answer.svg --png answer.png
+claude mcp add docsvg -- docsvg mcp
+```
+
 Add `--json` to conversion or `reverse` commands to receive the complete
 report on standard output for scripts and CI.
 

@@ -88,7 +88,8 @@ class SkillTests(unittest.TestCase):
         for phrase in ['--stencils', '--embed-drawio-source', '--raster-tones', 'reverse-document.sh',
                        'transform-document.sh', 'render-preview.sh', 'formats', 'not reconstructed',
                        'authoring/cloud_icons.py', 'BUSINESS_ARCHITECTURE.md', 'exit code 69'.lower(),
-                       'library find', 'library add', 'library export']:
+                       'library find', 'library add', 'library export', 'prompt input --mode text',
+                       '--max-tokens', 'check file.svg --png', 'docsvg mcp']:
             self.assertIn(phrase.lower(), self.body.lower(), phrase)
 
 
@@ -119,6 +120,24 @@ class CommandTests(unittest.TestCase):
         self.assertIn('Confirm with the user before `remove`', body)
         self.assertIn('warning_count', body)
 
+    def test_ai_commands_bound_their_work(self):
+        _, prompt = frontmatter(COMMANDS / 'prompt.md')
+        for phrase in ['--mode text', '--mode both', '--max-tokens', '<warnings>', 'estimates']:
+            self.assertIn(phrase, prompt, phrase)
+        _, check = frontmatter(COMMANDS / 'check.md')
+        for phrase in ['--png', 'Exit status 0', 'three rounds', 'look at it']:
+            self.assertIn(phrase, check, phrase)
+
+    def test_mcp_server_runs_through_the_resolver(self):
+        servers = json.loads((PLUGIN / '.mcp.json').read_text())['mcpServers']
+        self.assertEqual(list(servers), ['docsvg'])
+        server = servers['docsvg']
+        self.assertEqual(server['args'], ['mcp'])
+        relative = server['command'].removeprefix('${CLAUDE_PLUGIN_ROOT}/')
+        self.assertEqual(relative, 'skills/document-svg/scripts/run-docsvg.sh')
+        self.assertTrue((PLUGIN / relative).is_file())
+        self.assertNotIn('--install', json.dumps(server))
+
     def test_referenced_plugin_paths_exist(self):
         for path in COMMANDS.glob('*.md'):
             text = path.read_text(encoding='utf-8')
@@ -132,7 +151,7 @@ FAKE_DOCSVG = textwrap.dedent('''\
     printf '%s\\n' "$*" >> "$FAKE_LOG"
     case "$1" in
       --version) echo "docsvg 0.0.0"; exit 0 ;;
-      library) exit 0 ;;
+      library|prompt|check|mcp) exit 0 ;;
       transform|reverse)
         mode=$1; shift; input=$1; shift
         while [ "$#" -gt 0 ]; do
@@ -182,6 +201,11 @@ class WrapperTests(unittest.TestCase):
         again = self.run_script('convert-document.sh', source)
         self.assertEqual(again.returncode, 73)
         self.assertIn('not empty', again.stderr)
+
+    def test_prompt_arguments_pass_through_unchanged(self):
+        result = self.run_script('run-docsvg.sh', 'prompt', self.work / 'my report.pdf', '--mode', 'text')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.calls(), [f'prompt {self.work}/my report.pdf --mode text'])
 
     def test_library_arguments_pass_through_unchanged(self):
         result = self.run_script('run-docsvg.sh', 'library', 'find', self.work / 'my report.pdf', '--json')

@@ -20,6 +20,7 @@ src/
 ├── chart/  table/  math/  qr/                 shared renderers: charts, tables, formulas, codes
 ├── vectorize/  jpeg2000.rs  local_resource.rs raster tracing and shared helpers
 └── transform/  reverse/  code/  library.rs    after conversion: tidy, go back, generate code, keep
+    prompt.rs  check.rs  mcp.rs               for AI: prompt pages, check SVG, MCP server
 ```
 
 每个读取器位于其所属格式族的文件夹中，并公开一个 `convert` 函数，[添加一种格式](contributing-format.md#entry)逐步讲解了它。
@@ -58,6 +59,9 @@ src/
 | `src/vectorize/` | 把 PNG、JPEG 和其他栅格图像描摹为矢量路径 |
 | `src/jpeg2000.rs` | 在上限内读取 JPEG 2000 图像的头部 |
 | `src/library.rs` | `docsvg library` 背后的转换结果资料库：条目文件夹、由原文件 SHA-256 和绘制选项生成的 ID，以及按标题、标签或内容查找 |
+| `src/prompt.rs` | `docsvg prompt` 背后的提示词页面：按阅读顺序的带位置文本、压缩的 SVG、粗略的令牌数和页面预算 |
+| `src/check.rs` | `docsvg check` 背后的检查：针对人或模型写出的 SVG，检查标记、不安全内容、页面外的图形、溢出框或重叠的文字 |
+| `src/mcp.rs` | `docsvg mcp` 背后的 Model Context Protocol 服务器：提供转换、阅读、检查和绘制工具，只在给定的文件夹内工作 |
 | `src/local_resource.rs` | 解析输入以相对于自身的路径引用的文件，且不离开其所在的文件夹 |
 
 > [!TIP]

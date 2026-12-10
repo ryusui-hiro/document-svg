@@ -149,6 +149,16 @@ docsvg transform sheet.svg --output sheet-small.svg --style-classes
 
 `docsvg library add report.pdf` 会转换到个人资料库而不是你指定的文件夹；用相同选项再次转换同一文件时会复用该结果。之后可用 `docsvg library list`、`find` 和 `path` 查找条目及其页面。参见[保存并查找转换结果](library.md)。
 
+## 为 AI 准备页面 {#ai}
+
+| 命令 | 作用 |
+|---|---|
+| `docsvg prompt FILE [--mode text\|both\|svg] [--pages 1,3-5] [--max-tokens N] [--format xml\|markdown\|json]` | 把页面写成可放进提示词的形式：按阅读顺序的带位置文本、压缩的 SVG，或两者兼有，限制在估算的令牌预算内 |
+| `docsvg check FILE.svg [--png FILE.png] [--json]` | 检查人或模型写出的 SVG：标记、脚本和外部引用、页面外的图形、溢出框或互相重叠的文字。有发现时退出状态为 1 |
+| `docsvg mcp [--root DIR] [--library DIR]` | 通过 MCP 向 AI 代理提供转换、阅读、检查、绘制和库搜索 |
+
+示例见[用于 AI 提示词的 SVG](ai.md)，连接代理的方法见[安装](installation.md#mcp)。
+
 ## 在其他工具中使用 {#integrations}
 
 | 工具 | 方法 |
@@ -156,7 +166,7 @@ docsvg transform sheet.svg --output sheet-small.svg --style-classes
 | Makefile | `preview/%: documents/%.pdf ; docsvg $< --output $@` |
 | GitHub Actions | `uses: ryusui-hiro/document-svg/.github/actions/setup-docsvg@main`，参见 [CI 与 GitHub Actions](ci.md) |
 | GitHub CLI | 运行 `./scripts/install-gh-extension.sh` 后，使用 `gh docsvg convert report.pdf --output preview/report` |
-| AI 助手 | Claude Code 和 Codex 插件会替你调用 `docsvg`，参见[用于 AI 提示词的 SVG](ai.md) |
+| AI 助手 | Claude Code 和 Codex 插件会替你调用 `docsvg`，`docsvg mcp` 则把它提供给任何 MCP 客户端，参见[用于 AI 提示词的 SVG](ai.md) |
 
 ## 常见错误 {#errors}
 

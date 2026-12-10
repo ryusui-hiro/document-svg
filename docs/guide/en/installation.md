@@ -182,6 +182,19 @@ The browser build converts PDF, Word, Excel and PowerPoint inside a web page wit
 
 The installers use the release download when Rust is not installed and check its checksum. Installing the Claude Code plugin from the marketplace does not install `docsvg` itself; run `/document-svg:setup` to check for it. The plugins also need Python 3.
 
+### Connect an agent to `docsvg mcp` {#mcp}
+
+`docsvg mcp` gives an agent tools to convert, read and check documents ([what they do](ai.md#assistants)). It needs docsvg 2.2 or later on the agent's machine.
+
+| Agent | How |
+|---|---|
+| Claude Code | The plugin starts it for you. Without the plugin: `claude mcp add docsvg -- docsvg mcp` |
+| Codex | `codex mcp add docsvg -- docsvg mcp` |
+| GitHub Copilot in VS Code | Add `.vscode/mcp.json` with `{"servers": {"docsvg": {"type": "stdio", "command": "docsvg", "args": ["mcp"]}}}` |
+| GitHub Copilot coding agent | Repository settings → Copilot → MCP configuration: `{"mcpServers": {"docsvg": {"type": "local", "command": "docsvg", "args": ["mcp"], "tools": ["*"]}}}`, with docsvg installed by your Copilot setup steps. Or use a custom agent such as this repository's [`.github/agents/document-svg.agent.md`](../../../.github/agents/document-svg.agent.md) |
+
+The server works only inside the folder it starts in and the library. Add `--root DIR` (repeatable) to allow other folders, and `--library DIR` to use another library.
+
 ## Install from source {#source}
 
 Build from source when you want a change that is not released yet, or to work on document-svg itself.

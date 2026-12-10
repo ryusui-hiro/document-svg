@@ -1,0 +1,908 @@
+//! Pages ready to put in a language model's prompt.
+//!
+//! [`build`] turns SVG pages into a [`PromptBundle`]: each page shrunk for a
+//! model (one decimal place, no metadata, no indentation, ids kept), its text
+//! in reading order with positions, and a rough token count, within a token
+//! budget. [`render`] writes the bundle as XML-style tags, Markdown or JSON.
+//!
+//! The text layer is what makes long documents fit: a page of text costs a
+//! fraction of its SVG, and the positions still let a model say where on the
+//! page something is. The SVG is what lets a model see layout, colour and
+//! shape, and imitate them.
+
+use std::path::{Path, PathBuf};
+
+use quick_xml::Reader;
+use quick_xml::events::{BytesStart, Event};
+use serde::Serialize;
+
+use crate::svg::geometry::{Point2D, Transform2D, parse_transform};
+use crate::{Error, Result, TransformOptions, transform_svg};
+
+/// What each page contributes to the prompt.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PromptMode {
+    /// The shrunk SVG only.
+    Svg,
+    /// The text with positions only: the cheapest, for reading long documents.
+    Text,
+    /// Both: text first, so a model reads it before the drawing.
+    #[default]
+    Both,
+}
+
+impl PromptMode {
+    pub const NAMES: [&'static str; 3] = ["both", "svg", "text"];
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "both" => Some(Self::Both),
+            "svg" => Some(Self::Svg),
+            "text" => Some(Self::Text),
+            _ => None,
+        }
+    }
+}
+
+/// How [`render`] writes a bundle.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum PromptFormat {
+    /// `<document>` and `<page>` tags, the layout model vendors recommend for
+    /// long documents.
+    #[default]
+    Xml,
+    /// A heading per page and fenced blocks.
+    Markdown,
+    /// The bundle as JSON, for code that builds its own prompt.
+    Json,
+}
+
+impl PromptFormat {
+    pub const NAMES: [&'static str; 3] = ["xml", "markdown", "json"];
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "xml" => Some(Self::Xml),
+            "markdown" | "md" => Some(Self::Markdown),
+            "json" => Some(Self::Json),
+            _ => None,
+        }
+    }
+}
+
+/// Choices for [`build`].
+#[derive(Clone, Debug)]
+pub struct PromptOptions {
+    pub mode: PromptMode,
+    /// Decimal places kept in the SVG and the text positions. Default 1.
+    pub precision: usize,
+    /// Page numbers to include, from 1. `None` means every page.
+    pub pages: Option<Vec<usize>>,
+    /// Stop adding pages once the rough token count would pass this.
+    pub max_tokens: Option<usize>,
+}
+
+impl Default for PromptOptions {
+    fn default() -> Self {
+        Self {
+            mode: PromptMode::Both,
+            precision: 1,
+            pages: None,
+            max_tokens: None,
+        }
+    }
+}
+
+/// One line of text on a page, in page units: `x` is its left edge (moved for
+/// `text-anchor="middle"` or `"end"` by an estimated width), `y` its baseline.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct TextLine {
+    pub text: String,
+    pub x: f64,
+    pub y: f64,
+    pub size: f64,
+    /// Where the text is anchored: its start, middle or end, as written.
+    #[serde(skip)]
+    pub(crate) anchor_x: f64,
+}
+
+/// One page of a [`PromptBundle`].
+#[derive(Clone, Debug, Serialize)]
+pub struct PromptPage {
+    pub number: usize,
+    pub width: f64,
+    pub height: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub svg: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub text: Vec<TextLine>,
+    /// Rough token count of what this page adds: characters divided by
+    /// three. Real tokenizers differ; use it to budget, not to bill.
+    pub approx_tokens: usize,
+}
+
+/// Pages chosen for a prompt, with what was left out.
+#[derive(Clone, Debug, Serialize)]
+pub struct PromptBundle {
+    pub source: String,
+    pub source_format: Option<String>,
+    pub page_count: usize,
+    pub mode: PromptMode,
+    pub pages: Vec<PromptPage>,
+    /// Pages asked for but left out because the token budget ran out.
+    pub omitted: Vec<usize>,
+    /// Conversion warnings: the pages are approximate where these say so.
+    pub warnings: Vec<String>,
+    pub approx_tokens: usize,
+}
+
+/// Rough token count of `text`: one token per three characters, which is
+/// close for SVG and English and generous for most other text.
+pub fn approx_tokens(text: &str) -> usize {
+    text.chars().count().div_ceil(3)
+}
+
+/// Parse `1,3-5` into page numbers, in the order given, without repeats.
+pub fn parse_pages(spec: &str) -> Result<Vec<usize>> {
+    let invalid =
+        || Error::InvalidInput(format!("pages are numbers or ranges like 1,3-5: {spec:?}"));
+    let mut pages = Vec::new();
+    for part in spec
+        .split(',')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+    {
+        let (start, end) = match part.split_once('-') {
+            Some((start, end)) => (start.trim(), end.trim()),
+            None => (part, part),
+        };
+        let start: usize = start.parse().map_err(|_| invalid())?;
+        let end: usize = end.parse().map_err(|_| invalid())?;
+        if start == 0 || end < start || end - start > 100_000 {
+            return Err(invalid());
+        }
+        for page in start..=end {
+            if !pages.contains(&page) {
+                pages.push(page);
+            }
+        }
+    }
+    if pages.is_empty() {
+        return Err(invalid());
+    }
+    Ok(pages)
+}
+
+/// The SVG pages of a docsvg output folder, in page order: the pages its
+/// `conversion.json` lists, or every `.svg` and `.svgz` file by name.
+pub fn page_files(directory: &Path) -> Result<Vec<PathBuf>> {
+    if let Ok(text) = std::fs::read_to_string(directory.join("conversion.json"))
+        && let Ok(report) = serde_json::from_str::<serde_json::Value>(&text)
+        && let Some(pages) = report["pages"].as_array()
+    {
+        let files: Vec<PathBuf> = pages
+            .iter()
+            .filter_map(|page| page["svg"].as_str())
+            .filter(|name| !name.contains(['/', '\\']) && *name != ".." && *name != ".")
+            .map(|name| directory.join(name))
+            .collect();
+        if !files.is_empty() {
+            return Ok(files);
+        }
+    }
+    let mut files: Vec<PathBuf> = std::fs::read_dir(directory)?
+        .filter_map(|item| item.ok().map(|item| item.path()))
+        .filter(|path| {
+            path.is_file()
+                && path.extension().is_some_and(|extension| {
+                    extension.eq_ignore_ascii_case("svg") || extension.eq_ignore_ascii_case("svgz")
+                })
+        })
+        .collect();
+    files.sort();
+    if files.is_empty() {
+        return Err(Error::InvalidInput(format!(
+            "{} has no SVG pages",
+            directory.display()
+        )));
+    }
+    Ok(files)
+}
+
+/// The pages of an input, read for a prompt.
+#[derive(Clone, Debug)]
+pub struct LoadedPages {
+    pub source: String,
+    pub source_format: Option<String>,
+    pub pages: Vec<Vec<u8>>,
+    pub warnings: Vec<String>,
+}
+
+/// Read the pages of `input`: one `.svg` or `.svgz` file, a folder of pages
+/// (a docsvg output folder or library entry), or any document docsvg
+/// converts, which is converted into a temporary folder first.
+pub fn load_pages(input: &Path, convert: &crate::ConvertOptions) -> Result<LoadedPages> {
+    let source = input
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| input.display().to_string());
+    let read_report = |directory: &Path| -> (Option<String>, Vec<String>) {
+        std::fs::read_to_string(directory.join("conversion.json"))
+            .ok()
+            .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+            .map(|report| {
+                (
+                    report["source_format"].as_str().map(str::to_string),
+                    report["warnings"]
+                        .as_array()
+                        .map(|list| {
+                            list.iter()
+                                .filter_map(|warning| warning.as_str().map(str::to_string))
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                )
+            })
+            .unwrap_or_default()
+    };
+    let read_all = |files: Vec<PathBuf>| -> Result<Vec<Vec<u8>>> {
+        let mut total = 0u64;
+        files
+            .into_iter()
+            .map(|file| {
+                let bytes = std::fs::read(&file)?;
+                total += bytes.len() as u64;
+                if total > convert.max_input_bytes {
+                    return Err(Error::LimitExceeded(format!(
+                        "the pages are more than {} bytes",
+                        convert.max_input_bytes
+                    )));
+                }
+                Ok(bytes)
+            })
+            .collect()
+    };
+    if input.is_dir() {
+        let (source_format, warnings) = read_report(input);
+        // A library entry is named by its title, not its id.
+        let source = std::fs::read_to_string(input.join("entry.json"))
+            .ok()
+            .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+            .and_then(|entry| entry["title"].as_str().map(str::to_string))
+            .unwrap_or(source);
+        return Ok(LoadedPages {
+            source,
+            source_format,
+            pages: read_all(page_files(input)?)?,
+            warnings,
+        });
+    }
+    let is_svg = input.extension().is_some_and(|extension| {
+        extension.eq_ignore_ascii_case("svg") || extension.eq_ignore_ascii_case("svgz")
+    });
+    if is_svg {
+        return Ok(LoadedPages {
+            source,
+            source_format: Some("svg".into()),
+            pages: read_all(vec![input.to_path_buf()])?,
+            warnings: Vec::new(),
+        });
+    }
+    let staging = tempfile::tempdir()?;
+    let output = staging.path().join("pages");
+    let report = crate::convert_path(input, &output, convert)?;
+    Ok(LoadedPages {
+        source,
+        source_format: serde_json::to_value(report.source_format)?
+            .as_str()
+            .map(str::to_string),
+        pages: read_all(page_files(&output)?)?,
+        warnings: report.warnings,
+    })
+}
+
+/// Build a bundle from pages given as SVG bytes (plain or gzip-compressed),
+/// numbered from 1 in the order given.
+pub fn build(
+    source: &str,
+    source_format: Option<String>,
+    pages: &[Vec<u8>],
+    warnings: Vec<String>,
+    options: &PromptOptions,
+) -> Result<PromptBundle> {
+    let precision = options.precision.min(6);
+    let wanted: Vec<usize> = match &options.pages {
+        Some(list) => {
+            if let Some(missing) = list.iter().find(|page| **page == 0 || **page > pages.len()) {
+                return Err(Error::InvalidInput(format!(
+                    "there is no page {missing}; the document has {} page(s)",
+                    pages.len()
+                )));
+            }
+            list.clone()
+        }
+        None => (1..=pages.len()).collect(),
+    };
+    let mut bundle = PromptBundle {
+        source: source.to_string(),
+        source_format,
+        page_count: pages.len(),
+        mode: options.mode,
+        pages: Vec::new(),
+        omitted: Vec::new(),
+        warnings,
+        approx_tokens: 0,
+    };
+    for number in wanted {
+        if !bundle.omitted.is_empty() {
+            bundle.omitted.push(number);
+            continue;
+        }
+        let bytes = &pages[number - 1];
+        let bytes = if crate::svgz::is_compressed(bytes) {
+            crate::svgz::decompress(bytes, 512 * 1024 * 1024)?
+        } else {
+            bytes.clone()
+        };
+        let text = String::from_utf8_lossy(&bytes);
+        let (width, height) = page_size(&text);
+        let lines = if options.mode == PromptMode::Svg {
+            Vec::new()
+        } else {
+            text_lines(&text, precision)?
+        };
+        let svg = if options.mode == PromptMode::Text {
+            None
+        } else {
+            let shrunk = transform_svg(
+                &bytes,
+                &TransformOptions {
+                    minify: true,
+                    precision: Some(precision),
+                    remove_metadata: true,
+                    ..Default::default()
+                },
+            )?;
+            let shrunk = String::from_utf8_lossy(&shrunk).into_owned();
+            // The XML declaration and doctype mean nothing inside a prompt.
+            let start = shrunk.find("<svg").unwrap_or(0);
+            Some(shrunk[start..].to_string())
+        };
+        let mut page = PromptPage {
+            number,
+            width,
+            height,
+            svg,
+            text: lines,
+            approx_tokens: 0,
+        };
+        page.approx_tokens = approx_tokens(&render_page_xml(&page));
+        if let Some(budget) = options.max_tokens
+            && bundle.approx_tokens + page.approx_tokens > budget
+        {
+            bundle.omitted.push(number);
+            continue;
+        }
+        bundle.approx_tokens += page.approx_tokens;
+        bundle.pages.push(page);
+    }
+    Ok(bundle)
+}
+
+/// Write a bundle as `format`.
+pub fn render(bundle: &PromptBundle, format: PromptFormat) -> Result<String> {
+    Ok(match format {
+        PromptFormat::Json => serde_json::to_string_pretty(bundle)? + "\n",
+        PromptFormat::Xml => {
+            let mut out = format!(
+                "<document source=\"{}\"{} pages=\"{}\">\n",
+                escape(&bundle.source),
+                bundle
+                    .source_format
+                    .as_ref()
+                    .map(|format| format!(" format=\"{}\"", escape(format)))
+                    .unwrap_or_default(),
+                bundle.page_count
+            );
+            if !bundle.warnings.is_empty() {
+                out.push_str("<warnings>\n");
+                for warning in &bundle.warnings {
+                    out.push_str(&escape(warning));
+                    out.push('\n');
+                }
+                out.push_str("</warnings>\n");
+            }
+            for page in &bundle.pages {
+                out.push_str(&render_page_xml(page));
+            }
+            if !bundle.omitted.is_empty() {
+                out.push_str(&format!(
+                    "<omitted pages=\"{}\" reason=\"token budget\"/>\n",
+                    page_list(&bundle.omitted)
+                ));
+            }
+            out.push_str("</document>\n");
+            out
+        }
+        PromptFormat::Markdown => {
+            let mut out = format!(
+                "# {} ({} page(s){})\n\n",
+                bundle.source,
+                bundle.page_count,
+                bundle
+                    .source_format
+                    .as_ref()
+                    .map(|format| format!(", {format}"))
+                    .unwrap_or_default()
+            );
+            if !bundle.warnings.is_empty() {
+                out.push_str("Conversion warnings: the pages are approximate here.\n\n");
+                for warning in &bundle.warnings {
+                    out.push_str(&format!("- {warning}\n"));
+                }
+                out.push('\n');
+            }
+            for page in &bundle.pages {
+                out.push_str(&format!(
+                    "## Page {} ({} x {})\n\n",
+                    page.number,
+                    number(page.width, 1),
+                    number(page.height, 1)
+                ));
+                if !page.text.is_empty() {
+                    out.push_str("```text\n");
+                    for line in &page.text {
+                        out.push_str(&format!(
+                            "({}, {}) {}\n",
+                            number(line.x, 1),
+                            number(line.y, 1),
+                            line.text
+                        ));
+                    }
+                    out.push_str("```\n\n");
+                }
+                if let Some(svg) = &page.svg {
+                    out.push_str("```svg\n");
+                    out.push_str(svg.trim_end());
+                    out.push_str("\n```\n\n");
+                }
+            }
+            if !bundle.omitted.is_empty() {
+                out.push_str(&format!(
+                    "Pages {} were left out to stay within the token budget.\n",
+                    page_list(&bundle.omitted)
+                ));
+            }
+            out
+        }
+    })
+}
+
+fn render_page_xml(page: &PromptPage) -> String {
+    let mut out = format!(
+        "<page number=\"{}\" width=\"{}\" height=\"{}\">\n",
+        page.number,
+        number(page.width, 1),
+        number(page.height, 1)
+    );
+    if !page.text.is_empty() {
+        out.push_str("<text>\n");
+        for line in &page.text {
+            out.push_str(&format!(
+                "({}, {}) {}\n",
+                number(line.x, 1),
+                number(line.y, 1),
+                escape(&line.text)
+            ));
+        }
+        out.push_str("</text>\n");
+    }
+    if let Some(svg) = &page.svg {
+        out.push_str(svg.trim_end());
+        out.push('\n');
+    }
+    out.push_str("</page>\n");
+    out
+}
+
+/// `1,2,3,5` as `1-3,5`.
+fn page_list(pages: &[usize]) -> String {
+    let mut sorted = pages.to_vec();
+    sorted.sort_unstable();
+    let mut parts = Vec::new();
+    let mut index = 0;
+    while index < sorted.len() {
+        let start = sorted[index];
+        let mut end = start;
+        while index + 1 < sorted.len() && sorted[index + 1] == end + 1 {
+            index += 1;
+            end = sorted[index];
+        }
+        parts.push(if start == end {
+            start.to_string()
+        } else {
+            format!("{start}-{end}")
+        });
+        index += 1;
+    }
+    parts.join(",")
+}
+
+fn number(value: f64, precision: usize) -> String {
+    let mut text = String::new();
+    crate::svg::compact::push_number(&mut text, value, precision, true);
+    if text.is_empty() { "0".into() } else { text }
+}
+
+fn escape(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+/// The page size from the root `viewBox`, or its `width` and `height`.
+fn page_size(svg: &str) -> (f64, f64) {
+    let mut reader = Reader::from_str(svg);
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(element)) | Ok(Event::Empty(element))
+                if element.local_name().as_ref() == b"svg" =>
+            {
+                let attribute = |name: &[u8]| {
+                    element
+                        .attributes()
+                        .flatten()
+                        .find(|attribute| attribute.key.as_ref() == name)
+                        .map(|attribute| String::from_utf8_lossy(&attribute.value).into_owned())
+                };
+                if let Some(view_box) = attribute(b"viewBox") {
+                    let values: Vec<f64> = view_box
+                        .split([' ', ','])
+                        .filter_map(|value| value.parse().ok())
+                        .collect();
+                    if values.len() == 4 {
+                        return (values[2], values[3]);
+                    }
+                }
+                let length = |name: &[u8]| {
+                    attribute(name)
+                        .and_then(|value| {
+                            value
+                                .trim_end_matches(|c: char| c.is_ascii_alphabetic())
+                                .parse()
+                                .ok()
+                        })
+                        .unwrap_or(0.0)
+                };
+                return (length(b"width"), length(b"height"));
+            }
+            Ok(Event::Eof) | Err(_) => return (0.0, 0.0),
+            _ => {}
+        }
+    }
+}
+
+/// Every line of text on the page, in reading order: top to bottom, then left
+/// to right. A `<tspan>` with its own position starts a new line.
+pub fn text_lines(svg: &str, precision: usize) -> Result<Vec<TextLine>> {
+    let mut reader = Reader::from_str(svg);
+    reader.config_mut().trim_text(false);
+    // The transform in force for each open element.
+    let mut stack: Vec<(Vec<u8>, Transform2D)> = Vec::new();
+    let mut lines: Vec<TextLine> = Vec::new();
+    // The line being collected: its transform-applied start, size and text.
+    let mut current: Option<(Point2D, f64, String)> = None;
+    let mut in_text = 0usize;
+    let mut skip = 0usize;
+    let mut font_sizes: Vec<f64> = Vec::new();
+    let mut anchors: Vec<u8> = Vec::new();
+    // The anchor of the line being collected: 0 start, 1 middle, 2 end.
+    let mut line_anchor = 0u8;
+    // The scale of the line being collected, for a size set on a later tspan.
+    let mut line_scale = 1.0f64;
+
+    let finish =
+        |current: &mut Option<(Point2D, f64, String)>, lines: &mut Vec<TextLine>, anchor: u8| {
+            if let Some((point, size, text)) = current.take() {
+                let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                if !text.is_empty() {
+                    let width = estimate_width(&text, size);
+                    let shift = match anchor {
+                        1 => width / 2.0,
+                        2 => width,
+                        _ => 0.0,
+                    };
+                    lines.push(TextLine {
+                        text,
+                        x: point.x - shift,
+                        y: point.y,
+                        size,
+                        anchor_x: point.x,
+                    });
+                }
+            }
+        };
+
+    loop {
+        let event = reader
+            .read_event()
+            .map_err(|error| Error::InvalidInput(format!("SVG is not well-formed: {error}")))?;
+        match event {
+            Event::Start(element) => {
+                let name = element.local_name().as_ref().to_vec();
+                let parent = stack
+                    .last()
+                    .map_or(Transform2D::identity(), |entry| entry.1);
+                let transform = attribute(&element, b"transform")
+                    .map_or(parent, |value| parent.multiply(&parse_transform(&value)));
+                stack.push((name.clone(), transform));
+                if skip > 0
+                    || matches!(
+                        name.as_slice(),
+                        b"defs" | b"metadata" | b"desc" | b"title" | b"style" | b"script"
+                    )
+                {
+                    skip += 1;
+                    continue;
+                }
+                let inherited = font_sizes.last().copied().unwrap_or(12.0);
+                let size = attribute(&element, b"font-size")
+                    .and_then(|value| {
+                        value
+                            .trim_end_matches(|c: char| c.is_ascii_alphabetic())
+                            .parse()
+                            .ok()
+                    })
+                    .unwrap_or(inherited);
+                font_sizes.push(size);
+                let anchor = match attribute(&element, b"text-anchor").as_deref() {
+                    Some("middle") => 1,
+                    Some("end") => 2,
+                    Some(_) => 0,
+                    None => anchors.last().copied().unwrap_or(0),
+                };
+                anchors.push(anchor);
+                if name == b"text" || (name == b"tspan" && in_text > 0) {
+                    if name == b"text" {
+                        in_text += 1;
+                    }
+                    let x = attribute(&element, b"x").and_then(|value| first_number(&value));
+                    let y = attribute(&element, b"y").and_then(|value| first_number(&value));
+                    if name == b"text" || x.is_some() || y.is_some() {
+                        let previous = current.as_ref().map(|line| line.0);
+                        finish(&mut current, &mut lines, line_anchor);
+                        line_anchor = anchor;
+                        let local = Point2D::new(x.unwrap_or(0.0), y.unwrap_or(0.0));
+                        let point = if name == b"tspan" && (x.is_none() || y.is_none()) {
+                            // A tspan that moves along one axis only.
+                            let start = transform.apply(local);
+                            let previous = previous.unwrap_or(start);
+                            Point2D::new(
+                                if x.is_some() { start.x } else { previous.x },
+                                if y.is_some() { start.y } else { previous.y },
+                            )
+                        } else {
+                            transform.apply(local)
+                        };
+                        let scale = (transform.a * transform.d - transform.b * transform.c)
+                            .abs()
+                            .sqrt();
+                        line_scale = if scale > 0.0 { scale } else { 1.0 };
+                        current = Some((
+                            point,
+                            size * if scale > 0.0 { scale } else { 1.0 },
+                            String::new(),
+                        ));
+                    }
+                }
+            }
+            Event::Empty(_) => {}
+            Event::Text(text) if skip == 0 && in_text > 0 => {
+                if let Some(line) = current.as_mut() {
+                    // The size of the first characters is the line's size,
+                    // even when a tspan without a position sets it.
+                    let raw_text = String::from_utf8_lossy(&text);
+                    if line.2.trim().is_empty()
+                        && !raw_text.trim().is_empty()
+                        && let Some(size) = font_sizes.last()
+                    {
+                        line.1 = size * line_scale;
+                    }
+                    let raw = String::from_utf8_lossy(&text).into_owned();
+                    let decoded = quick_xml::escape::unescape(&raw)
+                        .map(|value| value.into_owned())
+                        .unwrap_or(raw);
+                    line.2.push_str(&decoded);
+                }
+            }
+            Event::CData(text) if skip == 0 && in_text > 0 => {
+                if let Some(line) = current.as_mut() {
+                    line.2.push_str(&String::from_utf8_lossy(&text));
+                }
+            }
+            Event::GeneralRef(reference) if skip == 0 && in_text > 0 => {
+                if let Some(line) = current.as_mut() {
+                    let name = String::from_utf8_lossy(&reference).into_owned();
+                    let resolved = quick_xml::escape::unescape(&format!("&{name};"))
+                        .map(|value| value.into_owned())
+                        .unwrap_or_default();
+                    line.2.push_str(&resolved);
+                }
+            }
+            Event::End(element) => {
+                let name = element.local_name().as_ref().to_vec();
+                stack.pop();
+                if skip > 0 {
+                    skip -= 1;
+                    continue;
+                }
+                font_sizes.pop();
+                anchors.pop();
+                if name == b"text" && in_text > 0 {
+                    in_text -= 1;
+                    finish(&mut current, &mut lines, line_anchor);
+                }
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    finish(&mut current, &mut lines, line_anchor);
+
+    let round = |value: f64| {
+        let factor = 10f64.powi(precision.min(6) as i32);
+        (value * factor).round() / factor
+    };
+    for line in &mut lines {
+        line.x = round(line.x);
+        line.anchor_x = round(line.anchor_x);
+        line.y = round(line.y);
+        line.size = round(line.size);
+    }
+    // Reading order: lines whose baselines are within half a line of each
+    // other are one row, read left to right.
+    lines.sort_by(|a, b| a.y.total_cmp(&b.y).then(a.x.total_cmp(&b.x)));
+    let mut ordered: Vec<TextLine> = Vec::with_capacity(lines.len());
+    let mut row: Vec<TextLine> = Vec::new();
+    for line in lines {
+        if let Some(first) = row.first()
+            && (line.y - first.y).abs() > first.size.max(line.size) * 0.5
+        {
+            row.sort_by(|a, b| a.x.total_cmp(&b.x));
+            ordered.append(&mut row);
+        }
+        row.push(line);
+    }
+    row.sort_by(|a, b| a.x.total_cmp(&b.x));
+    ordered.append(&mut row);
+    Ok(ordered)
+}
+
+/// Rough advance width of `text` at `size`: half an em for Latin letters and
+/// digits, a full em for CJK and other wide characters. Good enough to find
+/// text that runs off a page or out of its box, not to lay text out.
+pub(crate) fn estimate_width(text: &str, size: f64) -> f64 {
+    text.chars()
+        .map(|character| {
+            if character.is_whitespace() {
+                0.28
+            } else if (character as u32) >= 0x1100 {
+                1.0
+            } else if character.is_ascii_uppercase() || "mwMW@%".contains(character) {
+                0.65
+            } else {
+                0.52
+            }
+        })
+        .sum::<f64>()
+        * size
+}
+
+pub(crate) fn attribute(element: &BytesStart<'_>, name: &[u8]) -> Option<String> {
+    element
+        .attributes()
+        .flatten()
+        .find(|attribute| attribute.key.local_name().as_ref() == name)
+        .map(|attribute| String::from_utf8_lossy(&attribute.value).into_owned())
+}
+
+fn first_number(value: &str) -> Option<f64> {
+    value
+        .split([' ', ','])
+        .find(|part| !part.is_empty())
+        .and_then(|part| part.parse().ok())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PAGE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="200pt" height="100pt" viewBox="0 0 200 100" font-size="10">
+<metadata>{"page":1}</metadata>
+<rect width="200" height="100" fill="#fff"/>
+<g transform="translate(10 0)">
+  <text x="100" y="20">Right &amp; up</text>
+  <text x="0" y="20.4">Left</text>
+  <text transform="translate(5 60)" font-size="8"><tspan x="0" y="0">First</tspan><tspan x="0" y="12">Second</tspan></text>
+</g>
+<defs><text x="0" y="0">hidden</text></defs>
+</svg>"##;
+
+    #[test]
+    fn text_comes_in_reading_order_with_positions() {
+        let lines = text_lines(PAGE, 1).unwrap();
+        let texts: Vec<_> = lines.iter().map(|line| line.text.as_str()).collect();
+        assert_eq!(texts, ["Left", "Right & up", "First", "Second"]);
+        assert_eq!((lines[0].x, lines[0].y), (10.0, 20.4));
+        assert_eq!((lines[1].x, lines[1].y), (110.0, 20.0));
+        assert_eq!((lines[3].x, lines[3].y, lines[3].size), (15.0, 72.0, 8.0));
+    }
+
+    #[test]
+    fn pages_parse_as_lists_and_ranges() {
+        assert_eq!(parse_pages("3, 1-2,2").unwrap(), [3, 1, 2]);
+        assert!(parse_pages("0").is_err());
+        assert!(parse_pages("4-2").is_err());
+        assert!(parse_pages("a").is_err());
+        assert_eq!(page_list(&[5, 1, 2, 3, 9]), "1-3,5,9");
+    }
+
+    #[test]
+    fn budget_leaves_out_later_pages() {
+        let pages = vec![PAGE.as_bytes().to_vec(); 3];
+        let full = build("a.pdf", None, &pages, Vec::new(), &PromptOptions::default()).unwrap();
+        assert_eq!(full.pages.len(), 3);
+        let one = full.pages[0].approx_tokens;
+        let budget = PromptOptions {
+            max_tokens: Some(one * 2 + 1),
+            ..Default::default()
+        };
+        let cut = build("a.pdf", None, &pages, Vec::new(), &budget).unwrap();
+        assert_eq!(cut.pages.len(), 2);
+        assert_eq!(cut.omitted, [3]);
+        let xml = render(&cut, PromptFormat::Xml).unwrap();
+        assert!(xml.contains("<omitted pages=\"3\" reason=\"token budget\"/>"));
+        assert!(xml.contains("(10, 20.4) Left"));
+        assert!(xml.contains("Right &amp; up"));
+        assert!(!xml.contains("<metadata"));
+    }
+
+    #[test]
+    fn text_mode_is_much_smaller() {
+        let pages = vec![PAGE.as_bytes().to_vec()];
+        let text = build(
+            "a",
+            None,
+            &pages,
+            Vec::new(),
+            &PromptOptions {
+                mode: PromptMode::Text,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(text.pages[0].svg.is_none());
+        let both = build("a", None, &pages, Vec::new(), &PromptOptions::default()).unwrap();
+        assert!(text.approx_tokens < both.approx_tokens);
+        assert_eq!((text.pages[0].width, text.pages[0].height), (200.0, 100.0));
+    }
+
+    #[test]
+    fn missing_pages_are_named() {
+        let pages = vec![PAGE.as_bytes().to_vec()];
+        let error = build(
+            "a",
+            None,
+            &pages,
+            Vec::new(),
+            &PromptOptions {
+                pages: Some(vec![2]),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("there is no page 2"));
+    }
+}

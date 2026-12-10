@@ -182,6 +182,19 @@ cargo add document-svg
 
 未安装 Rust 时，安装脚本会使用发布版下载，并校验其校验和。从插件市场安装 Claude Code 插件不会安装 `docsvg` 本身，请运行 `/document-svg:setup` 检查。插件还需要 Python 3。
 
+### 把代理连接到 `docsvg mcp` {#mcp}
+
+`docsvg mcp` 为代理提供转换、阅读和检查文档的工具（[功能](ai.md#assistants)）。代理所在的机器需要 docsvg 2.2 或更高版本。
+
+| 代理 | 方法 |
+|---|---|
+| Claude Code | 插件会自动启动它。不使用插件时：`claude mcp add docsvg -- docsvg mcp` |
+| Codex | `codex mcp add docsvg -- docsvg mcp` |
+| VS Code 中的 GitHub Copilot | 添加 `.vscode/mcp.json`，内容为 `{"servers": {"docsvg": {"type": "stdio", "command": "docsvg", "args": ["mcp"]}}}` |
+| GitHub Copilot 编码代理 | 在仓库 Settings → Copilot → MCP configuration 中填写 `{"mcpServers": {"docsvg": {"type": "local", "command": "docsvg", "args": ["mcp"], "tools": ["*"]}}}`，并在 Copilot 的设置步骤中安装 docsvg。也可以使用自定义代理，例如本仓库的 [`.github/agents/document-svg.agent.md`](../../../.github/agents/document-svg.agent.md) |
+
+服务器只在启动时所在的文件夹和库中工作。要允许其他文件夹，加上 `--root DIR`（可重复）；要使用另一个库，加上 `--library DIR`。
+
 ## 从源码安装 {#source}
 
 当你需要尚未发布的改动，或要开发 document-svg 本身时，从源码构建。
