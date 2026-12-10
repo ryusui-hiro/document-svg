@@ -13,7 +13,7 @@ const MAX_TRANSFORM_INPUT_BYTES: u64 = 512 * 1024 * 1024;
     name = "docsvg",
     version,
     about = "Convert documents, comic archives, diagrams, CAD/CAM/3D, simulation, raster, chart, and math inputs to SVG pages; use 'reverse' to export SVG pages",
-    after_help = "Examples:\n  docsvg report.pdf --output preview/report\n  docsvg reverse preview/report --output report.pptx\n  docsvg transform diagram.svg --output small.svg --minify\n  docsvg formats pdf --details\n\nAll supported formats and fidelity notes: https://ryusui-hiro.github.io/document-svg/formats.html"
+    after_help = "Examples:\n  docsvg report.pdf --output preview/report\n  docsvg reverse preview/report --output report.pptx\n  docsvg transform diagram.svg --output small.svg --minify\n  docsvg formats pdf --details\n  docsvg library add report.pdf\n\nAll supported formats and fidelity notes: https://ryusui-hiro.github.io/document-svg/formats.html"
 )]
 struct Cli {
     /// Source document, diagram, image, data, or SVG file. See the format reference for details.
@@ -23,6 +23,18 @@ struct Cli {
     #[arg(short, long)]
     output: PathBuf,
 
+    #[command(flatten)]
+    convert: ConvertArgs,
+
+    /// Write the complete conversion report as JSON to standard output.
+    #[arg(long)]
+    json: bool,
+}
+
+/// Options that decide how a file is converted, shared by `docsvg` and
+/// `docsvg library add`.
+#[derive(Debug, clap::Args)]
+struct ConvertArgs {
     /// PDF page worker count. Office XML stays page-streamed.
     #[arg(short = 'j', long, default_value_t = 1)]
     jobs: usize,
@@ -72,8 +84,7 @@ struct Cli {
           value_parser = clap::builder::PossibleValuesParser::new(document_svg::RasterFidelity::NAMES))]
     raster_fidelity: String,
 
-    /// Write pages gzip-compressed as page-NNNN.svgz; `docsvg transform`
-    /// turns one back into plain SVG.
+    /// Write pages gzip-compressed as page-NNNN.svgz.
     #[arg(long)]
     svgz: bool,
 
@@ -81,10 +92,27 @@ struct Cli {
     /// Repeat for more than one.
     #[arg(long = "stencils", value_name = "PATH")]
     stencil_paths: Vec<PathBuf>,
+}
 
-    /// Write the complete conversion report as JSON to standard output.
-    #[arg(long)]
-    json: bool,
+impl ConvertArgs {
+    fn options(self) -> ConvertOptions {
+        ConvertOptions {
+            max_input_bytes: self.max_input_mib.saturating_mul(1024 * 1024),
+            max_zip_entry_bytes: self.max_entry_mib.saturating_mul(1024 * 1024),
+            max_pages: self.max_pages,
+            max_xml_events: self.max_xml_events,
+            include_metadata: !self.no_metadata,
+            precision: self.precision.min(12),
+            jobs: self.jobs,
+            outline_embedded_pdf_text: self.outline_embedded_pdf_text,
+            embed_drawio_source: self.embed_drawio_source,
+            raster_tones: self.raster_tones,
+            raster_fidelity: document_svg::RasterFidelity::from_name(&self.raster_fidelity)
+                .expect("the argument parser accepts only known names"),
+            svgz: self.svgz,
+            stencil_paths: self.stencil_paths,
+        }
+    }
 }
 
 #[derive(Debug, Parser)]
@@ -171,6 +199,93 @@ struct TransformCli {
 
 #[derive(Debug, Parser)]
 #[command(
+    name = "docsvg library",
+    about = "Keep converted files in a local library, and find, list and link their pages later",
+    after_help = "Examples:\n  docsvg library add report.pdf --tag finance\n  docsvg library list finance\n  docsvg library path 3f9a --page 2\n  docsvg library find report.pdf\n\nThe library is DOCSVG_LIBRARY, or ~/.local/share/document-svg/library\n(%LOCALAPPDATA%\\document-svg\\library on Windows). Adding the same file\nwith the same options again reuses its entry instead of converting it."
+)]
+struct LibraryCli {
+    /// Library folder. Defaults to DOCSVG_LIBRARY, then the per-user data folder.
+    #[arg(long, global = true, value_name = "DIR")]
+    library: Option<PathBuf>,
+
+    #[command(subcommand)]
+    command: LibraryCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+enum LibraryCommand {
+    /// Convert a file into the library, or find the entry that already holds it.
+    Add {
+        /// Source document, diagram, image, data, or SVG file.
+        input: PathBuf,
+        /// Title to list the entry under. Defaults to the file name.
+        #[arg(long)]
+        title: Option<String>,
+        /// Tag to file the entry under. Repeat for more than one.
+        #[arg(long = "tag", value_name = "TAG")]
+        tags: Vec<String>,
+        /// Keep a copy of the original file in the entry, under source/.
+        #[arg(long)]
+        keep_source: bool,
+        /// Convert again even if the library already holds this file, and replace it.
+        #[arg(long)]
+        refresh: bool,
+        #[command(flatten)]
+        convert: ConvertArgs,
+        /// Write the entry, and the conversion report if one ran, as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// List entries, newest first, or those whose title, file name, format or tag contains QUERY.
+    List {
+        query: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show one entry and the paths of its pages.
+    Show {
+        /// Entry id, or its first 4 or more characters.
+        id: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print the absolute path of an entry's folder, or of one of its pages.
+    Path {
+        id: String,
+        /// Page number, from 1.
+        #[arg(long)]
+        page: Option<usize>,
+    },
+    /// List the entries converted from a file with the same bytes as FILE.
+    Find {
+        file: PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Change an entry's title or tags.
+    Edit {
+        id: String,
+        #[arg(long)]
+        title: Option<String>,
+        /// Tag to add. Repeat for more than one.
+        #[arg(long = "tag", value_name = "TAG")]
+        tags: Vec<String>,
+        /// Tag to remove. Repeat for more than one.
+        #[arg(long = "untag", value_name = "TAG")]
+        untags: Vec<String>,
+    },
+    /// Copy an entry's pages and conversion.json into a new, empty folder.
+    Export {
+        id: String,
+        #[arg(short, long)]
+        output: PathBuf,
+    },
+    /// Delete an entry and its pages from the library.
+    Remove { id: String },
+}
+
+#[derive(Debug, Parser)]
+#[command(
     name = "docsvg formats",
     about = "Search supported formats and fidelity notes"
 )]
@@ -225,6 +340,10 @@ fn main() -> anyhow::Result<()> {
         arguments.remove(1);
         arguments[0] = "docsvg formats".into();
         return formats(FormatsCli::parse_from(arguments));
+    } else if arguments.get(1).is_some_and(|arg| arg == "library") {
+        arguments.remove(1);
+        arguments[0] = "docsvg library".into();
+        return library(LibraryCli::parse_from(arguments));
     }
     convert(Cli::parse_from(arguments))
 }
@@ -278,22 +397,7 @@ fn formats(cli: FormatsCli) -> anyhow::Result<()> {
 }
 
 fn convert(cli: Cli) -> anyhow::Result<()> {
-    let options = ConvertOptions {
-        max_input_bytes: cli.max_input_mib.saturating_mul(1024 * 1024),
-        max_zip_entry_bytes: cli.max_entry_mib.saturating_mul(1024 * 1024),
-        max_pages: cli.max_pages,
-        max_xml_events: cli.max_xml_events,
-        include_metadata: !cli.no_metadata,
-        precision: cli.precision.min(12),
-        jobs: cli.jobs,
-        outline_embedded_pdf_text: cli.outline_embedded_pdf_text,
-        embed_drawio_source: cli.embed_drawio_source,
-        raster_tones: cli.raster_tones,
-        raster_fidelity: document_svg::RasterFidelity::from_name(&cli.raster_fidelity)
-            .expect("the argument parser accepts only known names"),
-        svgz: cli.svgz,
-        stencil_paths: cli.stencil_paths,
-    };
+    let options = cli.convert.options();
     let report = convert_path(&cli.input, &cli.output, &options).with_context(|| {
         format!(
             "failed to convert {} into {}",
@@ -340,6 +444,173 @@ fn reverse(cli: ReverseCli) -> anyhow::Result<()> {
         );
         for warning in &report.warnings {
             eprintln!("warning: {warning}");
+        }
+    }
+    Ok(())
+}
+
+fn library(cli: LibraryCli) -> anyhow::Result<()> {
+    use document_svg::library::{AddOptions, EntryLabels, Library, LibraryEntry};
+
+    let root = match cli.library {
+        Some(root) => root,
+        None => Library::default_root()?,
+    };
+    let library = Library::open(root);
+    let describe = |entry: &LibraryEntry| {
+        let tags = if entry.tags.is_empty() {
+            String::new()
+        } else {
+            format!("  [{}]", entry.tags.join(", "))
+        };
+        let warnings = if entry.warning_count == 0 {
+            String::new()
+        } else {
+            format!(", {} warning(s)", entry.warning_count)
+        };
+        format!(
+            "{}  {}  {} {} page(s){warnings}  {}{tags}",
+            entry.id, entry.converted_at, entry.source_format, entry.page_count, entry.title
+        )
+    };
+    let print_list = |entries: &[LibraryEntry], json: bool| -> anyhow::Result<()> {
+        if json {
+            return write_json_report(&entries);
+        }
+        for entry in entries {
+            println!("{}", describe(entry));
+        }
+        Ok(())
+    };
+
+    match cli.command {
+        LibraryCommand::Add {
+            input,
+            title,
+            tags,
+            keep_source,
+            refresh,
+            convert,
+            json,
+        } => {
+            let options = AddOptions {
+                labels: EntryLabels {
+                    title,
+                    add_tags: tags,
+                    remove_tags: Vec::new(),
+                },
+                keep_source,
+                refresh,
+            };
+            let outcome = library
+                .add(&input, &convert.options(), &options)
+                .with_context(|| format!("failed to add {} to the library", input.display()))?;
+            if json {
+                return write_json_report(&outcome);
+            }
+            let verb = if outcome.reused {
+                "already in the library:"
+            } else {
+                "added"
+            };
+            println!("{verb} {}", describe(&outcome.entry));
+            println!("{}", outcome.directory.display());
+            if outcome.entry.warning_count > 0 {
+                eprintln!(
+                    "{} distinct warning(s); see {}",
+                    outcome.entry.warning_count,
+                    outcome.directory.join("conversion.json").display()
+                );
+            }
+        }
+        LibraryCommand::List { query, json } => {
+            let entries = match query {
+                Some(query) => library.search(&query)?,
+                None => {
+                    let (entries, unreadable) = library.list()?;
+                    if unreadable > 0 {
+                        eprintln!(
+                            "skipped {unreadable} folder(s) without a readable entry.json in {}",
+                            library.root().join("entries").display()
+                        );
+                    }
+                    entries
+                }
+            };
+            print_list(&entries, json)?;
+            if entries.is_empty() && !json {
+                eprintln!("no entries in {}", library.root().display());
+            }
+        }
+        LibraryCommand::Show { id, json } => {
+            let entry = library.get(&id)?;
+            if json {
+                return write_json_report(&entry);
+            }
+            let directory = library.entry_dir(&entry.id);
+            println!("{}", describe(&entry));
+            println!("source: {} ({})", entry.source.path, entry.source.sha256);
+            println!("folder: {}", directory.display());
+            for page in &entry.pages {
+                println!("  {}", directory.join(page).display());
+            }
+            if let Some(kept) = &entry.kept_source {
+                println!("kept source: {}", directory.join(kept).display());
+            }
+        }
+        LibraryCommand::Path { id, page } => {
+            let entry = library.get(&id)?;
+            let directory = library.entry_dir(&entry.id);
+            match page {
+                None => println!("{}", directory.display()),
+                Some(number) => {
+                    let Some(file) = number
+                        .checked_sub(1)
+                        .and_then(|index| entry.pages.get(index))
+                    else {
+                        anyhow::bail!(
+                            "entry {} has {} page(s); there is no page {number}",
+                            entry.id,
+                            entry.page_count
+                        );
+                    };
+                    println!("{}", directory.join(file).display());
+                }
+            }
+        }
+        LibraryCommand::Find { file, json } => {
+            let entries = library
+                .find_source(&file)
+                .with_context(|| format!("failed to read {}", file.display()))?;
+            print_list(&entries, json)?;
+            if entries.is_empty() && !json {
+                eprintln!("{} is not in the library", file.display());
+                std::process::exit(1);
+            }
+        }
+        LibraryCommand::Edit {
+            id,
+            title,
+            tags,
+            untags,
+        } => {
+            let entry = library.edit(
+                &id,
+                &EntryLabels {
+                    title,
+                    add_tags: tags,
+                    remove_tags: untags,
+                },
+            )?;
+            println!("{}", describe(&entry));
+        }
+        LibraryCommand::Export { id, output } => {
+            let copied = library.export(&id, &output)?;
+            println!("copied {} file(s) to {}", copied.len(), output.display());
+        }
+        LibraryCommand::Remove { id } => {
+            let entry = library.remove(&id)?;
+            println!("removed {}", describe(&entry));
         }
     }
     Ok(())

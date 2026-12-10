@@ -3427,7 +3427,7 @@ fn create_private_new_file(path: &Path) -> std::io::Result<fs::File> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn convert_path_into(
+pub(crate) fn convert_path_into(
     input: &Path,
     output_directory: &Path,
     report_directory: &Path,
