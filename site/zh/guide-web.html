@@ -70,7 +70,7 @@
 <p>浏览器版本在用户的设备上、在 Web Worker 内转换 PDF、Word、Excel 和 PowerPoint。不上传任何内容。可以试用：<a href="../viewer/">查看器演示</a>。</p>
 <p>它从仓库构建，并随你的网站一起提供：</p>
 <div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">rustup</span> target add wasm32-unknown-unknown
-<span class="hl-f">cargo</span> install wasm-bindgen-cli <span class="hl-o">--version</span> 0.2.128 <span class="hl-o">--locked</span>
+<span class="hl-f">cargo</span> install wasm-bindgen-cli <span class="hl-o">--version</span> 0.2.130 <span class="hl-o">--locked</span>
 <span class="hl-f">cd</span> bindings/wasm
 <span class="hl-f">npm</span> run build:wasm          <span class="hl-c"># writes bindings/wasm/web/pkg/</span></code></pre></div>
 <p>把 <code>bindings/wasm/web/</code> 复制到你的网站，然后使用 <code>&lt;docsvg-viewer&gt;</code> 元素：</p>

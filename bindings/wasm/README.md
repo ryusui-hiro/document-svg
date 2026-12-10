@@ -11,7 +11,7 @@ Install the WebAssembly Rust target and matching `wasm-bindgen` command once:
 
 ```sh
 rustup target add wasm32-unknown-unknown
-cargo install wasm-bindgen-cli --version 0.2.128 --locked
+cargo install wasm-bindgen-cli --version 0.2.130 --locked
 ```
 
 Then build the generated WebAssembly glue and binary:
