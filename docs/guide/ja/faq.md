@@ -1,6 +1,8 @@
 # よくある質問
 
-最初によく聞かれる質問に短く答えます。詳しい説明は、それぞれのリンク先のガイドにあります。
+最初によく聞かれる質問に短く答えます。
+
+詳しい説明は、それぞれのリンク先のガイドにあります。
 
 ## インターネットが必要ですか？ファイルはアップロードされますか？ {#offline}
 
@@ -28,7 +30,7 @@ SVG には文書が使うフォントの名前を書き、ビューアは手元�
 
 ## SVG を編集して元のフォーマットに戻せますか？ {#edit-back}
 
-一部はできます。`docsvg reverse` は SVG のページを PowerPoint、Word、Excel、PDF などのフォーマットにまとめます。ただし Office のページは画像として戻り、編集できるテキストやセルにはなりません。`--embed-drawio-source` を付けて作った draw.io の図は、編集できる図形として戻ります。CAD、加工、3D のフォーマットには SVG の図形が渡されます。[reverse で書き戻す](concepts.md#reverse)を見てください。
+一部はできます。`docsvg reverse` は SVG のページを PowerPoint、Word、Excel、PDF などのフォーマットにまとめます。既定では Office のページは画像として戻り、編集できるテキストやセルにはなりません。`--editable` を付けると、描かれた絵から図形、テキストボックス、段落、セルとして組み立て直します。見た目はページに近くなりますが元のファイルそのものではなく、スタイル、レイアウト、数式は戻りません。`--embed-drawio-source` を付けて作った draw.io の図は、編集できる図形として戻ります。CAD、加工、3D のフォーマットには SVG の図形が渡されます。[reverse で書き戻す](concepts.md#reverse)を見てください。
 
 ## 変換はどこまで忠実ですか？ {#fidelity}
 
@@ -52,8 +54,15 @@ WebAssembly 版で変換できるのは、PDF、Word、Excel、PowerPoint です
 
 ## 使っているバージョンはどう確かめますか？ {#version}
 
-`docsvg --version` を実行してください。Python や Node.js からは、レポートの `version` フィールドを読みます。これはそのレポートを書いたバージョンです。各リリースの変更内容は [CHANGELOG](../../../CHANGELOG.md) にあります。
+`docsvg --version` を実行してください。Python では `document_svg.__version__` が、インストールされているバージョンです。Node.js では `require('document-svg/package.json').version` で読めます。どのレポートにも `version` フィールドがあり、そのレポートを書いたバージョンが入っています。キャッシュしたページと一緒に保存するのはこちらです。各リリースの変更内容は [CHANGELOG](../../../CHANGELOG.md) にあります。
 
 ## 問題はどこに報告すればよいですか？ {#report}
 
 [GitHub](https://github.com/ryusui-hiro/document-svg/issues) で issue を作成してください。共有できるならファイルを添付してください。共有できない場合は、`conversion.json` レポートと説明を添えてください。セキュリティ上の問題は、[セキュリティポリシー](../../../SECURITY.md)に従って非公開で報告してください。
+
+## 関連ページ {#related}
+
+- [インストール](installation.md#troubleshooting): インストールに失敗したときの対処。
+- [document-svg の仕組み](concepts.md): 忠実度、警告、安全性のモデル。
+- [安全性と上限](https://ryusui-hiro.github.io/document-svg/safety.html): 脅威モデルとデフォルトの上限。
+- [サポート](../../../docs/SUPPORT.md): 質問する場所と、問題の報告方法。

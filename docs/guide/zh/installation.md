@@ -1,8 +1,10 @@
 # 安装
 
-根据你要调用 document-svg 的环境来安装它。下面的包只需要其中一个；每个包都包含完整的转换器。除了从源码构建和 Rust crate 本身之外，任何包都不需要安装 Rust。
+根据你要调用 document-svg 的环境来安装它；每个包都包含完整的转换器。
 
-## 开始之前 {#requirements}
+下面的包只需要其中一个。除了从源码构建和 Rust crate 本身之外，任何包都不需要安装 Rust。
+
+## 开始之前 {#before}
 
 | 包 | 需要 | 测试平台 |
 |---|---|---|
@@ -12,6 +14,38 @@
 | Rust crate | Rust 1.89 或更高版本（stable） | Rust 支持的任何平台 |
 
 不需要其他任何东西：无需安装系统库、字体、Office 或浏览器，document-svg 在运行时也从不下载任何内容。
+
+## 快速安装 {#quick}
+
+选择你要调用它的环境。下面各节分别说明每种环境、如何检查安装结果，以及安装失败时怎么办。
+
+<!-- tabs -->
+### Python
+
+```bash
+python -m pip install document-svg
+```
+
+### Node.js
+
+```bash
+npm install document-svg
+```
+
+### Rust
+
+```bash
+cargo add document-svg
+```
+
+### 命令行
+
+```bash
+cargo install document-svg --locked
+```
+
+没有 Rust 时，请改为下载现成文件，参见[下载现成文件](#cli-release)。
+<!-- /tabs -->
 
 ## 软件包发布在哪里 {#packages}
 
@@ -122,7 +156,8 @@ node -e "const d = require('document-svg'); console.log(Object.keys(d))"
 
 ### Electron {#electron}
 
-请在 Electron 的主进程（或 utility 进程）中调用 document-svg，不要在渲染进程中调用。原生模块基于 Node 的 ABI 稳定的 N-API 构建，因此不需要 `electron-rebuild`。如果使用 `asar` 打包，请解包该原生包：例如在 electron-builder 中设置 `asarUnpack: ["**/node_modules/document-svg-*/**"]`。
+> [!WARNING]
+> 请在 Electron 的主进程（或 utility 进程）中调用 document-svg，不要在渲染进程中调用。原生模块基于 Node 的 ABI 稳定的 N-API 构建，因此不需要 `electron-rebuild`。如果使用 `asar` 打包，请解包该原生包：例如在 electron-builder 中设置 `asarUnpack: ["**/node_modules/document-svg-*/**"]`。
 
 ## Rust {#rust}
 
@@ -215,3 +250,27 @@ npm install ./document-svg-2.1.0.tgz ./document-svg-linux-x64-gnu-2.1.0.tgz
 | `No module named 'document_svg'` | 该包安装在另一个环境中。激活正确的环境，或用运行代码时所用的同一个 `python` 执行 `python -m pip install document-svg`。 |
 | pip 尝试从源码构建并失败 | 你的 Python 或平台没有现成的 wheel（例如 Python 3.9，或 glibc 低于 2.28 的旧版 Linux）。请在受支持的系统上使用 Python 3.10 或更高版本。 |
 | Node.js 中出现 `Cannot find module 'document-svg-…'` | 没有安装适合你系统的原生包，通常是因为省略了可选依赖，或 `node_modules` 是从另一个系统复制过来的。删除 `node_modules`，然后在目标系统上运行 `npm install`。 |
+
+## 注意事项 {#pitfalls}
+
+> [!WARNING]
+> **保留 npm 的可选依赖。** 适合你系统的原生包就是其中之一。没有它，Node.js 会因 `Cannot find module 'document-svg-…'` 而失败。
+
+> [!WARNING]
+> **Python 的包名和模块名不同。** 安装的是 `document-svg`，导入的是 `document_svg`。
+
+> [!WARNING]
+> **`cargo add` 不会安装命令。** 只有 `cargo install document-svg --locked` 会构建 `docsvg`。
+
+> [!WARNING]
+> **运行下载的文件之前先检查它。** 将其与 `SHA256SUMS` 比对，之后再去掉 macOS 的隔离标记。
+
+> [!WARNING]
+> **`main` 不是发布版。** 它通过了所有测试，但在两个发布版之间可能变化。凡是你要依赖的场合，请使用发布版。
+
+## 相关页面 {#related}
+
+- [快速入门](quickstart.md): 用五分钟转换第一个文件。
+- [命令行](cli.md): 日常命令和选项。
+- [常见问题](faq.md#version): 如何知道你使用的是哪个版本。
+- [参考](https://ryusui-hiro.github.io/document-svg/reference.html): 所有函数、选项和默认值。

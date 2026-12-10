@@ -99,8 +99,17 @@ pub fn fmt_coord(v: f64) -> String {
 
 /// Robust float parser for CAD files (STEP, IGES, DXF, G-code, Excellon, STL).
 /// Handles omitted leading zeros (e.g. `.5`, `-.5`, `+.5`).
+///
+/// A literal that overflows (`1e999`) or spells `inf` or `NaN` is not a
+/// coordinate: it is rejected like any other unreadable number, because one
+/// such value turns a whole model's bounding box, and every path on the
+/// page, into `inf`.
 #[must_use]
 pub fn parse_cad_float(s: &str) -> Option<f64> {
+    parse_cad_float_unchecked(s).filter(|value| value.is_finite())
+}
+
+fn parse_cad_float_unchecked(s: &str) -> Option<f64> {
     let trimmed = s.trim();
     if trimmed.is_empty() {
         return None;
@@ -216,12 +225,11 @@ pub fn arc_to_svg_path(
     if r <= 0.0 {
         return String::new();
     }
-    let mut sweep_angle = end_deg - start_deg;
-    while sweep_angle <= 0.0 {
-        sweep_angle += 360.0;
-    }
-    while sweep_angle > 360.0 {
-        sweep_angle -= 360.0;
+    // Into (0, 360] by `rem_euclid`: repeated additions of 360 stop
+    // changing the value long before a hostile 1e308 degrees is reached.
+    let mut sweep_angle = (end_deg - start_deg).rem_euclid(360.0);
+    if sweep_angle <= 0.0 {
+        sweep_angle = 360.0;
     }
 
     let start_rad = deg_to_rad(start_deg);

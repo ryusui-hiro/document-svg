@@ -1,0 +1,350 @@
+//! Printing as Excel prints: hidden sheets left out, recoloured pictures
+//! (transparency, greyscale, duotone, brightness and contrast, a colour
+//! made transparent), and chart legends above, below or left of the plot.
+//!
+//! Every workbook here is written by the test itself.
+
+use std::fs::{self, File};
+use std::io::Write;
+
+#[allow(dead_code)]
+mod common;
+
+use document_svg::{ConversionReport, ConvertOptions, convert_path};
+use tempfile::TempDir;
+use zip::ZipWriter;
+use zip::write::SimpleFileOptions;
+
+const RELATIONSHIPS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+/// A 1×1 red PNG.
+const PNG: &[u8] = &[
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53,
+    0xDE, 0x00, 0x00, 0x00, 0x0C, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0xF8, 0xCF, 0xC0, 0x00,
+    0x00, 0x03, 0x01, 0x01, 0x00, 0xC9, 0xFE, 0x92, 0xEF, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E,
+    0x44, 0xAE, 0x42, 0x60, 0x82,
+];
+
+/// Convert a workbook of the given sheets, `(name, state, sheet XML)`, and
+/// extra parts. Sheet `n` is `xl/worksheets/sheet{n}.xml`.
+fn convert(
+    sheets: &[(&str, &str, &str)],
+    parts: &[(&str, Vec<u8>)],
+) -> (ConversionReport, Vec<String>) {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("book.xlsx");
+    let mut zip = ZipWriter::new(File::create(&input).unwrap());
+    let mut add = |name: &str, bytes: &[u8]| {
+        zip.start_file(name, SimpleFileOptions::default()).unwrap();
+        zip.write_all(bytes).unwrap();
+    };
+    let listed = sheets
+        .iter()
+        .enumerate()
+        .map(|(index, (name, state, _))| {
+            let state = if state.is_empty() {
+                String::new()
+            } else {
+                format!(r#" state="{state}""#)
+            };
+            format!(
+                r#"<sheet name="{name}" sheetId="{0}"{state} r:id="rId{0}"/>"#,
+                index + 1
+            )
+        })
+        .collect::<String>();
+    add(
+        "xl/workbook.xml",
+        format!(r#"<workbook xmlns:r="r"><sheets>{listed}</sheets></workbook>"#).as_bytes(),
+    );
+    let relationships = (1..=sheets.len())
+        .map(|index| {
+            format!(
+                r#"<Relationship Id="rId{index}" Type="{RELATIONSHIPS}/worksheet" Target="worksheets/sheet{index}.xml"/>"#
+            )
+        })
+        .collect::<String>();
+    add(
+        "xl/_rels/workbook.xml.rels",
+        format!("<Relationships>{relationships}</Relationships>").as_bytes(),
+    );
+    for (index, (_, _, xml)) in sheets.iter().enumerate() {
+        add(
+            &format!("xl/worksheets/sheet{}.xml", index + 1),
+            xml.as_bytes(),
+        );
+    }
+    for (name, bytes) in parts {
+        add(name, bytes);
+    }
+    zip.finish().unwrap();
+    let output = temporary.path().join("out");
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    let pages = (1..=report.page_count)
+        .map(|number| fs::read_to_string(output.join(format!("page-{number:04}.svg"))).unwrap())
+        .collect();
+    (report, pages)
+}
+
+fn text_sheet(text: &str) -> String {
+    format!(
+        r#"<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>{text}</t></is></c></row></sheetData></worksheet>"#
+    )
+}
+
+fn element<'a>(svg: &'a str, id: &str) -> &'a str {
+    let marker = format!("id=\"{id}\"");
+    let at = svg
+        .find(&marker)
+        .unwrap_or_else(|| panic!("no element {id}"));
+    let start = svg[..at].rfind('<').unwrap();
+    let end = at + svg[at..].find('>').unwrap();
+    &svg[start..=end]
+}
+
+fn attribute<'a>(element: &'a str, name: &str) -> &'a str {
+    let marker = format!(" {name}=\"");
+    let start = element
+        .find(&marker)
+        .unwrap_or_else(|| panic!("no {name} in {element}"))
+        + marker.len();
+    let end = start + element[start..].find('"').unwrap();
+    &element[start..end]
+}
+
+fn numbers(d: &str) -> Vec<f64> {
+    d.split(' ').filter_map(|part| part.parse().ok()).collect()
+}
+
+/// The numbers of an element's path data spelled out absolute,
+/// `M x y L x y ...`, in order.
+fn path_numbers(element: &str) -> Vec<f64> {
+    numbers(attribute(&common::absolute(element), "d"))
+}
+
+/// The picture of the element for `id`: the element itself, or for a
+/// `<use>` of a picture written once in `<defs>`, the `<use>` tag followed
+/// by that `<image>` tag.
+fn picture(svg: &str, id: &str) -> String {
+    let element = element(svg, id);
+    let Some(reference) = element
+        .strip_prefix("<use ")
+        .and_then(|_| element.split(" href=\"#").nth(1))
+        .and_then(|rest| rest.split('"').next())
+    else {
+        return element.to_owned();
+    };
+    let start = svg
+        .find(&format!("<image id=\"{reference}\""))
+        .unwrap_or_else(|| panic!("no definition {reference}"));
+    let end = start + svg[start..].find('>').unwrap();
+    format!("{element} {}", &svg[start..=end])
+}
+
+#[test]
+fn hidden_and_very_hidden_sheets_are_not_printed() {
+    let (report, pages) = convert(
+        &[
+            ("Front", "", &text_sheet("Front page")),
+            ("Rates", "hidden", &text_sheet("Secret rates")),
+            ("Back", "", &text_sheet("Back page")),
+            ("Old", "veryHidden", &text_sheet("Archived")),
+        ],
+        &[],
+    );
+    assert_eq!(pages.len(), 2);
+    assert!(pages[0].contains("<title>Front</title>"));
+    assert!(pages[1].contains("<title>Back</title>"));
+    assert!(pages.iter().all(|svg| !svg.contains("Secret rates")));
+    assert!(report.warnings.contains(
+        &"worksheet Rates is hidden in the workbook and was not printed, as in Excel".to_string()
+    ));
+    assert!(report.warnings.contains(
+        &"worksheet Old is veryHidden in the workbook and was not printed, as in Excel".to_string()
+    ));
+}
+
+#[test]
+fn a_workbook_with_only_hidden_sheets_prints_them_all() {
+    let (report, pages) = convert(
+        &[
+            ("One", "hidden", &text_sheet("First")),
+            ("Two", "veryHidden", &text_sheet("Second")),
+        ],
+        &[],
+    );
+    assert_eq!(pages.len(), 2);
+    assert!(pages[0].contains(">First<"));
+    assert!(
+        report.warnings.iter().any(
+            |warning| warning.contains("One is hidden in the workbook, like every other sheet")
+        )
+    );
+}
+
+/// One sheet with a picture per blip effect, in a row from column B.
+fn recoloured_pictures(effects: &[&str]) -> String {
+    let sheet = r#"<worksheet xmlns:r="r"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Pictures</t></is></c></row></sheetData><drawing r:id="rId1"/></worksheet>"#;
+    let anchors = effects
+        .iter()
+        .enumerate()
+        .map(|(index, effect)| {
+            let column = 1 + index * 2;
+            format!(
+                r#"<xdr:twoCellAnchor editAs="oneCell"><xdr:from><xdr:col>{column}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>{}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>5</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="{}" name="Picture {index}"/><xdr:cNvPicPr/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId1">{effect}</a:blip><a:stretch/></xdr:blipFill><xdr:spPr><a:prstGeom prst="rect"/></xdr:spPr></xdr:pic><xdr:clientData/></xdr:twoCellAnchor>"#,
+                column + 2,
+                index + 2
+            )
+        })
+        .collect::<String>();
+    let (_, pages) = convert(
+        &[("Pictures", "", sheet)],
+        &[
+            (
+                "xl/worksheets/_rels/sheet1.xml.rels",
+                format!(r#"<Relationships><Relationship Id="rId1" Type="{RELATIONSHIPS}/drawing" Target="../drawings/drawing1.xml"/></Relationships>"#).into_bytes(),
+            ),
+            (
+                "xl/drawings/drawing1.xml",
+                format!(r#"<xdr:wsDr xmlns:xdr="xdr" xmlns:a="a" xmlns:r="r">{anchors}</xdr:wsDr>"#)
+                    .into_bytes(),
+            ),
+            (
+                "xl/drawings/_rels/drawing1.xml.rels",
+                format!(r#"<Relationships><Relationship Id="rId1" Type="{RELATIONSHIPS}/image" Target="../media/image1.png"/></Relationships>"#).into_bytes(),
+            ),
+            ("xl/media/image1.png", PNG.to_vec()),
+        ],
+    );
+    pages.into_iter().next().unwrap()
+}
+
+/// The filter an image points at.
+fn filter<'a>(svg: &'a str, image: &str) -> &'a str {
+    let reference = attribute(element(svg, image), "filter");
+    let id = &reference[5..reference.len() - 1];
+    let start = svg.find(&format!("<filter id=\"{id}\"")).unwrap();
+    &svg[start..start + svg[start..].find("</filter>").unwrap()]
+}
+
+#[test]
+fn pictures_keep_their_transparency_and_recolouring() {
+    let svg = recoloured_pictures(&[
+        "",
+        r#"<a:alphaModFix amt="40000"/>"#,
+        "<a:grayscl/>",
+        r#"<a:duotone><a:prstClr val="black"/><a:srgbClr val="FFC000"/></a:duotone>"#,
+        r#"<a:lum bright="40000" contrast="-20000"/>"#,
+        r#"<a:clrChange><a:clrFrom><a:srgbClr val="FF0000"/></a:clrFrom><a:clrTo><a:srgbClr val="FF0000"><a:alpha val="0"/></a:srgbClr></a:clrTo></a:clrChange>"#,
+    ]);
+    // Fully opaque: an opacity of 1 is the SVG default and is not written,
+    // on the picture or on the drawings group around it.
+    let plain = picture(&svg, "drawing-image-1-1");
+    assert!(!plain.contains(" opacity="), "{plain}");
+    assert!(!element(&svg, "sheet-drawings-group-1").contains(" opacity="));
+    assert!(!plain.contains("filter="));
+    assert_eq!(
+        attribute(element(&svg, "drawing-image-1-2"), "opacity"),
+        "0.4"
+    );
+    // Greyscale weighs the channels by their luminance.
+    assert!(filter(&svg, "drawing-image-1-3").contains("0.2126 0.7152 0.0722"));
+    // Duotone maps black to the dark colour and white to FFC000.
+    let duotone = filter(&svg, "drawing-image-1-4");
+    assert!(duotone.contains(r#"<feFuncG type="linear" slope="0.7529412""#));
+    assert!(duotone.contains(r#"<feFuncB type="linear" slope="0""#));
+    assert!(filter(&svg, "drawing-image-1-5").contains("feComponentTransfer"));
+    assert!(filter(&svg, "drawing-image-1-6").contains("feFuncA"));
+}
+
+fn legend_chart(position: &str) -> String {
+    let sheet = r#"<worksheet xmlns:r="r"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Chart</t></is></c></row></sheetData><drawing r:id="rId1"/></worksheet>"#;
+    let drawing = r#"<xdr:wsDr xmlns:xdr="xdr" xmlns:a="a" xmlns:r="r" xmlns:c="c"><xdr:twoCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>8</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>21</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:graphicFrame><xdr:nvGraphicFramePr><xdr:cNvPr id="2" name="Chart"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm/><a:graphic><a:graphicData uri="c"><c:chart r:id="rId1"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor></xdr:wsDr>"#;
+    let series = |index: usize, name: &str, values: [u32; 4]| {
+        let points = values
+            .iter()
+            .enumerate()
+            .map(|(point, value)| format!(r#"<c:pt idx="{point}"><c:v>{value}</c:v></c:pt>"#))
+            .collect::<String>();
+        format!(
+            r#"<c:ser><c:idx val="{index}"/><c:order val="{index}"/><c:tx><c:v>{name}</c:v></c:tx><c:cat><c:strRef><c:strCache><c:ptCount val="4"/><c:pt idx="0"><c:v>Q1</c:v></c:pt><c:pt idx="1"><c:v>Q2</c:v></c:pt><c:pt idx="2"><c:v>Q3</c:v></c:pt><c:pt idx="3"><c:v>Q4</c:v></c:pt></c:strCache></c:strRef></c:cat><c:val><c:numRef><c:numCache><c:ptCount val="4"/>{points}</c:numCache></c:numRef></c:val></c:ser>"#
+        )
+    };
+    let legend = if position.is_empty() {
+        "<c:legend/>".to_string()
+    } else {
+        format!(r#"<c:legend><c:legendPos val="{position}"/><c:overlay val="0"/></c:legend>"#)
+    };
+    let chart = format!(
+        r#"<c:chartSpace xmlns:c="c" xmlns:a="a"><c:chart><c:plotArea><c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>{}{}<c:axId val="1"/><c:axId val="2"/></c:barChart><c:catAx><c:axId val="1"/><c:axPos val="b"/><c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/><c:axPos val="l"/><c:crossAx val="1"/></c:valAx></c:plotArea>{legend}</c:chart></c:chartSpace>"#,
+        series(0, "Plan", [10, 20, 30, 25]),
+        series(1, "Actual", [12, 18, 33, 20])
+    );
+    let (_, pages) = convert(
+        &[("Chart", "", sheet)],
+        &[
+            (
+                "xl/worksheets/_rels/sheet1.xml.rels",
+                format!(r#"<Relationships><Relationship Id="rId1" Type="{RELATIONSHIPS}/drawing" Target="../drawings/drawing1.xml"/></Relationships>"#).into_bytes(),
+            ),
+            ("xl/drawings/drawing1.xml", drawing.as_bytes().to_vec()),
+            (
+                "xl/drawings/_rels/drawing1.xml.rels",
+                format!(r#"<Relationships><Relationship Id="rId1" Type="{RELATIONSHIPS}/chart" Target="../charts/chart1.xml"/></Relationships>"#).into_bytes(),
+            ),
+            ("xl/charts/chart1.xml", chart.into_bytes()),
+        ],
+    );
+    pages.into_iter().next().unwrap()
+}
+
+/// The top-left corner of a legend swatch.
+fn swatch(svg: &str, index: usize) -> (f64, f64) {
+    let values = path_numbers(element(
+        svg,
+        &format!("drawing-chart-1-1-legend-swatch-{index}"),
+    ));
+    (values[0], values[1])
+}
+
+/// The value axis, `M left top L left bottom`: (left, top, bottom).
+fn plot_box(svg: &str) -> (f64, f64, f64) {
+    let values = path_numbers(element(svg, "drawing-chart-1-1-axes"));
+    assert_eq!(values[0], values[2], "{values:?}");
+    (values[0], values[1], values[3])
+}
+
+#[test]
+fn legends_sit_where_the_chart_puts_them() {
+    // Right, Excel's default: one entry above the other beside the plot.
+    let right = legend_chart("");
+    let (right_x, right_y) = swatch(&right, 0);
+    assert_eq!(swatch(&right, 1).0, right_x);
+    assert!(swatch(&right, 1).1 > right_y);
+    assert!(right_x > plot_box(&right).0);
+
+    // Bottom: the entries side by side under the plot, around its middle.
+    let bottom = legend_chart("b");
+    let (first_x, first_y) = swatch(&bottom, 0);
+    let (second_x, second_y) = swatch(&bottom, 1);
+    assert_eq!(first_y, second_y);
+    assert!(second_x > first_x);
+    let (_, _, axis_bottom) = plot_box(&bottom);
+    assert!(first_y > axis_bottom);
+    // The legend takes height from the plot instead of width.
+    assert!(axis_bottom < plot_box(&right).2);
+
+    // Top: the same row, above the plot.
+    let top = legend_chart("t");
+    let (_, top_y) = swatch(&top, 0);
+    assert_eq!(swatch(&top, 1).1, top_y);
+    assert!(top_y < plot_box(&top).1);
+    assert!(plot_box(&top).1 > plot_box(&right).1);
+
+    // Left: a column left of the value axis.
+    let left = legend_chart("l");
+    let (left_x, _) = swatch(&left, 0);
+    assert!(left_x < plot_box(&left).0);
+    assert!(plot_box(&left).0 > plot_box(&right).0);
+    assert_eq!(swatch(&left, 1).0, left_x);
+}

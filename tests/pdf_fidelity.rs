@@ -1,0 +1,2022 @@
+//! PDF rendering fidelity regressions found by comparing docsvg with a
+//! reference renderer on generated PDFs. Every PDF here is written by the
+//! test itself.
+
+use std::fs;
+
+use document_svg::{ConvertOptions, convert_path};
+use tempfile::TempDir;
+
+#[path = "../src/pdf/font_test_data.rs"]
+mod font_test_data;
+
+#[allow(dead_code)]
+mod common;
+
+/// `d`, an absolute path spelled as `common::absolute` spells it (`M`, `L`
+/// and `C` only), mirrored top to bottom on a 200-point page: the PDF
+/// coordinates a test states, in the SVG page coordinates the writer uses
+/// when it applies a path's own `matrix(1 0 0 -1 0 200)` to its points.
+fn flip_y(d: &str) -> String {
+    let mut ordinate = false;
+    d.split_whitespace()
+        .map(|token| match token.parse::<f64>() {
+            Ok(value) => {
+                let value = if ordinate { 200.0 - value } else { value };
+                ordinate = !ordinate;
+                let rounded = (value * 1e5).round() / 1e5;
+                format!("{}", if rounded == 0.0 { 0.0 } else { rounded })
+            }
+            Err(_) => {
+                assert!(matches!(token, "M" | "L" | "C" | "Z"), "{token} in {d}");
+                ordinate = false;
+                token.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// A minimal PDF writer: objects are numbered from 1 in the order added.
+struct PdfBuilder {
+    objects: Vec<Vec<u8>>,
+}
+
+impl PdfBuilder {
+    fn new() -> Self {
+        Self {
+            objects: Vec::new(),
+        }
+    }
+
+    fn add(&mut self, body: impl AsRef<[u8]>) -> usize {
+        self.objects.push(body.as_ref().to_vec());
+        self.objects.len()
+    }
+
+    fn stream(&mut self, dictionary: &str, data: &[u8]) -> usize {
+        let mut body = format!("<< {dictionary} /Length {} >>\nstream\n", data.len()).into_bytes();
+        body.extend_from_slice(data);
+        body.extend_from_slice(b"\nendstream");
+        self.add(body)
+    }
+
+    /// One page of `width` x `height` drawing `content` with `resources`;
+    /// `page_extra` is appended to the page dictionary and `catalog_extra`
+    /// to the catalog.
+    fn finish_page(
+        mut self,
+        content: &str,
+        resources: &str,
+        page_extra: &str,
+        catalog_extra: &str,
+    ) -> Vec<u8> {
+        let content = self.stream("", content.as_bytes());
+        let pages = self.objects.len() + 2;
+        let page = self.add(format!(
+            "<< /Type /Page /Parent {pages} 0 R /MediaBox [0 0 200 200] /Resources << {resources} >> /Contents {content} 0 R {page_extra} >>"
+        ));
+        self.add(format!("<< /Type /Pages /Kids [{page} 0 R] /Count 1 >>"));
+        let root = self.add(format!(
+            "<< /Type /Catalog /Pages {pages} 0 R {catalog_extra} >>"
+        ));
+        self.serialize(root)
+    }
+
+    fn serialize(&self, root: usize) -> Vec<u8> {
+        let mut output = b"%PDF-1.7\n".to_vec();
+        let mut offsets = Vec::new();
+        for (index, body) in self.objects.iter().enumerate() {
+            offsets.push(output.len());
+            output.extend_from_slice(format!("{} 0 obj\n", index + 1).as_bytes());
+            output.extend_from_slice(body);
+            output.extend_from_slice(b"\nendobj\n");
+        }
+        let xref = output.len();
+        output.extend_from_slice(
+            format!("xref\n0 {}\n0000000000 65535 f \n", offsets.len() + 1).as_bytes(),
+        );
+        for offset in offsets {
+            output.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+        }
+        output.extend_from_slice(
+            format!(
+                "trailer\n<< /Size {} /Root {root} 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+                self.objects.len() + 1
+            )
+            .as_bytes(),
+        );
+        output
+    }
+}
+
+struct Converted {
+    svg: String,
+    warnings: Vec<String>,
+}
+
+fn convert(pdf: &[u8]) -> Converted {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("input.pdf");
+    let output = temporary.path().join("out");
+    fs::write(&input, pdf).unwrap();
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    Converted {
+        svg: fs::read_to_string(output.join("page-0001.svg")).unwrap(),
+        warnings: report.warnings,
+    }
+}
+
+fn annotation_page(annotations: &[&str], catalog_extra: &str) -> Vec<u8> {
+    let mut pdf = PdfBuilder::new();
+    let ids = annotations
+        .iter()
+        .map(|annotation| pdf.add(format!("<< /Type /Annot {annotation} /F 4 >>")))
+        .collect::<Vec<_>>();
+    let annots = ids
+        .iter()
+        .map(|id| format!("{id} 0 R"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    pdf.finish_page("", "", &format!("/Annots [{annots}]"), catalog_extra)
+}
+
+/// Markup annotations written without an `/AP` stream (common from
+/// libraries that leave appearance generation to the viewer) used to
+/// disappear. They are now drawn from their own dictionary, as viewers do.
+#[test]
+fn draws_markup_annotations_that_have_no_appearance_stream() {
+    let converted = convert(&annotation_page(
+        &[
+            "/Subtype /Square /Rect [10 10 60 60] /C [1 0 0] /IC [1 1 0] /BS << /W 4 >>",
+            "/Subtype /Circle /Rect [70 10 120 60] /C [0 0 1]",
+            "/Subtype /Line /Rect [130 10 190 60] /L [135 15 185 55] /C [0 0.5 0] /LE [/None /ClosedArrow]",
+            "/Subtype /Ink /Rect [10 70 60 120] /InkList [[15 75 35 115 55 75]] /C [0.5 0 0.5] /BS << /W 3 >>",
+            "/Subtype /Polygon /Rect [70 70 120 120] /Vertices [75 75 115 75 95 115] /C [0 0 0] /IC [0 1 1]",
+            "/Subtype /Highlight /Rect [10 130 100 150] /QuadPoints [10 150 100 150 10 130 100 130] /C [1 1 0]",
+            "/Subtype /StrikeOut /Rect [110 130 190 150] /QuadPoints [110 150 190 150 110 130 190 130] /C [1 0 0]",
+            "/Subtype /Text /Rect [10 170 30 190] /C [1 0.8 0]",
+        ],
+        "",
+    ));
+    assert!(converted.warnings.is_empty(), "{:?}", converted.warnings);
+    let svg = &converted.svg;
+    // Square: yellow interior, red border inset by half its width.
+    assert!(svg.contains("fill=\"#FFFF00\""), "{svg}");
+    assert!(svg.contains("stroke=\"#FF0000\""), "{svg}");
+    // Circle, Line, Ink and Polygon strokes.
+    for color in ["#0000FF", "#008000", "#800080", "#00FFFF"] {
+        assert!(svg.contains(color), "{color} missing: {svg}");
+    }
+    // Highlight multiplies onto the page.
+    assert!(svg.contains("mix-blend-mode:multiply"), "{svg}");
+    // Sticky note icon in its colour.
+    assert!(svg.contains("#FFCC00"), "{svg}");
+}
+
+/// Annotation types with no appearance stream that are not synthesized are
+/// named in a page warning instead of vanishing silently.
+#[test]
+fn warns_about_annotations_it_cannot_draw_without_an_appearance() {
+    let converted = convert(&annotation_page(
+        &["/Subtype /Stamp /Rect [10 10 100 60] /Name /Draft"],
+        "",
+    ));
+    assert!(
+        converted.warnings.iter().any(|warning| warning
+            .contains("PDF Stamp annotation has no appearance stream and was not drawn")),
+        "{:?}",
+        converted.warnings
+    );
+}
+
+/// An annotation whose `/OC` group is hidden by default is not drawn.
+#[test]
+fn hides_annotations_in_a_hidden_optional_content_group() {
+    let mut pdf = PdfBuilder::new();
+    let group = pdf.add("<< /Type /OCG /Name (Hidden) >>");
+    let appearance = pdf.stream(
+        "/Type /XObject /Subtype /Form /BBox [0 0 50 50]",
+        b"1 0 0 rg 0 0 50 50 re f",
+    );
+    let shown = pdf.add(format!(
+        "<< /Type /Annot /Subtype /Square /Rect [10 10 60 60] /F 4 /AP << /N {appearance} 0 R >> >>"
+    ));
+    let hidden = pdf.add(format!(
+        "<< /Type /Annot /Subtype /Square /Rect [100 100 150 150] /F 4 /OC {group} 0 R /AP << /N {appearance} 0 R >> >>"
+    ));
+    let bytes = pdf.finish_page(
+        "",
+        "",
+        &format!("/Annots [{shown} 0 R {hidden} 0 R]"),
+        &format!("/OCProperties << /OCGs [{group} 0 R] /D << /OFF [{group} 0 R] >> >>"),
+    );
+    let converted = convert(&bytes);
+    assert_eq!(
+        converted.svg.matches("fill=\"#FF0000\"").count(),
+        1,
+        "{}",
+        converted.svg
+    );
+}
+
+/// A 16 x 8 JBIG2 page whose right half is black: one page-information
+/// segment and one immediate generic region coded with MMR (T.6).
+fn jbig2_right_half_black() -> Vec<u8> {
+    fn segment(number: u32, kind: u8, data: &[u8]) -> Vec<u8> {
+        let mut bytes = number.to_be_bytes().to_vec();
+        bytes.extend_from_slice(&[kind, 0, 1]);
+        bytes.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        bytes.extend_from_slice(data);
+        bytes
+    }
+    let mut page = Vec::new();
+    for value in [16u32, 8, 0, 0] {
+        page.extend_from_slice(&value.to_be_bytes());
+    }
+    page.extend_from_slice(&[0, 0, 0]);
+    let mut region = Vec::new();
+    for value in [16u32, 8, 0, 0] {
+        region.extend_from_slice(&value.to_be_bytes());
+    }
+    region.push(0);
+    region.push(1); // MMR
+    region.extend_from_slice(&[0x33, 0x17, 0xff, 0xf0, 0x01, 0x00, 0x10]);
+    let mut bytes = segment(0, 48, &page);
+    bytes.extend(segment(1, 38, &region));
+    bytes
+}
+
+/// JBIG2 is how most scanners compress bilevel pages; such images used to
+/// be skipped with a warning and the page came out blank.
+#[test]
+fn decodes_jbig2_images() {
+    let jbig2 = jbig2_right_half_black();
+    let mut pdf = PdfBuilder::new();
+    let image = pdf.stream(
+        "/Type /XObject /Subtype /Image /Width 16 /Height 8 /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /JBIG2Decode",
+        &jbig2,
+    );
+    let bytes = pdf.finish_page(
+        "q 160 0 0 80 20 60 cm /Scan Do Q",
+        &format!("/XObject << /Scan {image} 0 R >>"),
+        "",
+        "",
+    );
+    let converted = convert(&bytes);
+    assert!(converted.warnings.is_empty(), "{:?}", converted.warnings);
+    let encoded = converted
+        .svg
+        .split("data:image/png;base64,")
+        .nth(1)
+        .and_then(|rest| rest.split('"').next())
+        .expect("the JBIG2 image is embedded as PNG");
+    use base64::Engine as _;
+    let png = base64::engine::general_purpose::STANDARD
+        .decode(encoded)
+        .unwrap();
+    let image = image::load_from_memory(&png).unwrap().to_luma8();
+    assert_eq!(image.dimensions(), (16, 8));
+    assert_eq!(image.get_pixel(2, 4).0[0], 255, "left half is white");
+    assert_eq!(image.get_pixel(13, 4).0[0], 0, "right half is black");
+}
+
+/// A JBIG2 image mask paints the fill colour where the decoded bit is
+/// black, like any other stencil mask.
+#[test]
+fn paints_jbig2_image_masks_in_the_fill_colour() {
+    let jbig2 = jbig2_right_half_black();
+    let mut pdf = PdfBuilder::new();
+    let image = pdf.stream(
+        "/Type /XObject /Subtype /Image /Width 16 /Height 8 /ImageMask true /Filter /JBIG2Decode",
+        &jbig2,
+    );
+    let bytes = pdf.finish_page(
+        "q 0 0 1 rg 160 0 0 80 20 60 cm /Mask Do Q",
+        &format!("/XObject << /Mask {image} 0 R >>"),
+        "",
+        "",
+    );
+    let converted = convert(&bytes);
+    assert!(converted.warnings.is_empty(), "{:?}", converted.warnings);
+    let encoded = converted
+        .svg
+        .split("data:image/png;base64,")
+        .nth(1)
+        .and_then(|rest| rest.split('"').next())
+        .expect("the mask is embedded as PNG");
+    use base64::Engine as _;
+    let png = base64::engine::general_purpose::STANDARD
+        .decode(encoded)
+        .unwrap();
+    let image = image::load_from_memory(&png).unwrap().to_rgba8();
+    assert_eq!(image.get_pixel(2, 4).0[3], 0);
+    assert_eq!(image.get_pixel(13, 4).0, [0, 0, 255, 255]);
+}
+
+/// The embedded PNG of the first image in a page, decoded.
+fn first_png(svg: &str) -> image::DynamicImage {
+    use base64::Engine as _;
+    let encoded = svg
+        .split("data:image/png;base64,")
+        .nth(1)
+        .and_then(|rest| rest.split('"').next())
+        .expect("an embedded PNG");
+    let png = base64::engine::general_purpose::STANDARD
+        .decode(encoded)
+        .unwrap();
+    image::load_from_memory(&png).unwrap()
+}
+
+/// The `e f` translation of every `transform="matrix(...)"` attribute on
+/// elements whose id starts with `prefix`, in document order. The writer
+/// spells `matrix(1 0 0 1 e f)` as `translate(e f)`.
+fn translations(svg: &str, prefix: &str) -> Vec<(f64, f64)> {
+    svg.split(&format!("id=\"{prefix}"))
+        .skip(1)
+        .filter_map(|element| {
+            let element = element.split('>').next()?;
+            if let Some(translate) = element.split("transform=\"translate(").nth(1) {
+                let values = translate
+                    .split(')')
+                    .next()?
+                    .split_whitespace()
+                    .filter_map(|value| value.parse::<f64>().ok())
+                    .collect::<Vec<_>>();
+                return (values.len() == 2).then(|| (values[0], values[1]));
+            }
+            let matrix = element
+                .split("transform=\"matrix(")
+                .nth(1)?
+                .split(')')
+                .next()?;
+            let values = matrix
+                .split_whitespace()
+                .filter_map(|value| value.parse::<f64>().ok())
+                .collect::<Vec<_>>();
+            (values.len() == 6).then(|| (values[4], values[5]))
+        })
+        .collect()
+}
+
+/// lopdf reads operators as letters only, so `d1` came out as the dash
+/// operator plus a stray `1` that became the first operand of the next
+/// operator: this glyph drew a zero-width rectangle at x = 1.
+#[test]
+fn parses_type3_glyph_metric_operators_d0_and_d1() {
+    let mut pdf = PdfBuilder::new();
+    let square = pdf.stream("", b"500 0 0 0 450 450 d1 0 0 450 450 re f");
+    let colored = pdf.stream("", b"600 0 d0 1 0 0 rg 0 0 250 250 re f");
+    let font = pdf.add(format!(
+        "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 600 500] /FontMatrix [0.001 0 0 0.001 0 0] /CharProcs << /sq {square} 0 R /col {colored} 0 R >> /Encoding << /Differences [65 /sq /col] >> /FirstChar 65 /LastChar 66 /Widths [500 600] /Resources << >> >>"
+    ));
+    let bytes = pdf.finish_page(
+        "0 0 1 rg BT /T3 100 Tf 20 50 Td (AB) Tj ET",
+        &format!("/Font << /T3 {font} 0 R >>"),
+        "",
+        "",
+    );
+    let converted = convert(&bytes);
+    assert!(converted.warnings.is_empty(), "{:?}", converted.warnings);
+    let svg = &converted.svg;
+    let absolute = common::absolute(svg);
+    assert!(
+        absolute.contains("d=\"M 0 0 L 450 0 L 450 450 L 0 450 Z\""),
+        "{svg}"
+    );
+    assert!(
+        absolute.contains("d=\"M 0 0 L 250 0 L 250 250 L 0 250 Z\""),
+        "{svg}"
+    );
+    assert!(svg.contains("fill=\"#FF0000\""), "{svg}");
+    assert!(!svg.contains("#00FF00"), "{svg}");
+}
+
+/// Type3 /Widths are in glyph space. With a FontMatrix other than 0.001
+/// they were still divided by 1000, so every glyph of a string landed on
+/// the first one.
+#[test]
+fn advances_type3_glyphs_through_their_font_matrix() {
+    let mut pdf = PdfBuilder::new();
+    let bar = pdf.stream("", b"10 0 0 0 8 8 d1 0 0 8 4 re f");
+    let font = pdf.add(format!(
+        "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 10 10] /FontMatrix [0.1 0 0 0.1 0 0] /CharProcs << /a {bar} 0 R >> /Encoding << /Differences [97 /a] >> /FirstChar 97 /LastChar 97 /Widths [10] /Resources << >> >>"
+    ));
+    let bytes = pdf.finish_page(
+        "BT /T3 20 Tf 10 50 Td (aaa) Tj ET",
+        &format!("/Font << /T3 {font} 0 R >>"),
+        "",
+        "",
+    );
+    let converted = convert(&bytes);
+    let glyphs = translations(&converted.svg, "pdf-path-");
+    assert_eq!(glyphs.len(), 3, "{}", converted.svg);
+    // A width of 10 glyph units is one text-space unit: 20 points apart.
+    assert!(
+        (glyphs[1].0 - glyphs[0].0 - 20.0).abs() < 1e-6,
+        "{glyphs:?}"
+    );
+    assert!(
+        (glyphs[2].0 - glyphs[1].0 - 20.0).abs() < 1e-6,
+        "{glyphs:?}"
+    );
+}
+
+/// An image mask needs no /BPC. Assuming 8 bits made the exact-length
+/// check miss its EI, so the mask swallowed the next inline image; the
+/// mask's /D [1 0] was dropped as well.
+#[test]
+fn decodes_inline_image_masks_without_bits_per_component() {
+    let mut content = b"q 0 0 1 rg 80 0 0 80 10 10 cm BI /W 8 /H 2 /IM true /D [1 0] ID\n".to_vec();
+    content.extend_from_slice(&[0xF0, 0x0F]);
+    content.extend_from_slice(b"\nEI Q\nq 40 0 0 40 120 10 cm BI /W 2 /H 1 /CS /G /BPC 8 ID\n");
+    content.extend_from_slice(&[0x00, 0xFF]);
+    content.extend_from_slice(b"\nEI Q");
+    let mut pdf = PdfBuilder::new();
+    let content_id = pdf.stream("", &content);
+    let pages = pdf.objects.len() + 2;
+    let page = pdf.add(format!(
+        "<< /Type /Page /Parent {pages} 0 R /MediaBox [0 0 200 200] /Contents {content_id} 0 R >>"
+    ));
+    let bytes = finish_with_page(pdf, page);
+    let converted = convert(&bytes);
+    assert!(converted.warnings.is_empty(), "{:?}", converted.warnings);
+    assert_eq!(
+        converted.svg.matches("data:image/png;base64,").count(),
+        2,
+        "{}",
+        converted.svg
+    );
+    let mask = first_png(&converted.svg).to_rgba8();
+    // /D [1 0]: set bits paint the fill colour.
+    assert_eq!(mask.get_pixel(0, 0).0, [0, 0, 255, 255]);
+    assert_eq!(mask.get_pixel(7, 0).0[3], 0);
+    assert_eq!(mask.get_pixel(0, 1).0[3], 0);
+    assert_eq!(mask.get_pixel(7, 1).0, [0, 0, 255, 255]);
+}
+
+/// Writes the trailer objects for a page added by hand.
+fn finish_with_page(mut pdf: PdfBuilder, page: usize) -> Vec<u8> {
+    let pages = pdf.add(format!("<< /Type /Pages /Kids [{page} 0 R] /Count 1 >>"));
+    let root = pdf.add(format!("<< /Type /Catalog /Pages {pages} 0 R >>"));
+    pdf.serialize(root)
+}
+
+/// Inline images name their filters and colour spaces in short form and
+/// may chain filters in an array; `/F [/AHx /Fl]` and an indexed colour
+/// space array were both rejected before.
+#[test]
+fn decodes_inline_images_with_filter_arrays_and_indexed_colour() {
+    use std::io::Write as _;
+    let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder.write_all(&[0b0100_0000]).unwrap();
+    let flated = encoder.finish().unwrap();
+    let hex = flated
+        .iter()
+        .map(|byte| format!("{byte:02X}"))
+        .collect::<String>();
+    let content = format!(
+        "q 80 0 0 80 10 10 cm BI /W 2 /H 1 /CS [/I /RGB 1 <FF00000000FF>] /BPC 1 /F [/AHx /Fl] ID\n{hex}>\nEI Q"
+    );
+    let bytes = PdfBuilder::new().finish_page(&content, "", "", "");
+    let converted = convert(&bytes);
+    assert!(converted.warnings.is_empty(), "{:?}", converted.warnings);
+    let image = first_png(&converted.svg).to_rgb8();
+    assert_eq!(image.get_pixel(0, 0).0, [255, 0, 0]);
+    assert_eq!(image.get_pixel(1, 0).0, [0, 0, 255]);
+}
+
+/// A Type0 font with an `Identity-V` CMap writes top to bottom. It was
+/// laid out left to right like horizontal text.
+#[test]
+fn lays_out_identity_v_text_top_to_bottom() {
+    let mut pdf = PdfBuilder::new();
+    let to_unicode = pdf.stream(
+        "",
+        b"/CIDInit /ProcSet findresource begin 12 dict begin begincmap 1 begincodespacerange <0000> <FFFF> endcodespacerange 3 beginbfchar <0001> <65E5> <0002> <672C> <0003> <8A9E> endbfchar endcmap end end",
+    );
+    let descendant = pdf.add(
+        "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /VerticalTest /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /DW 1000 /W2 [3 [-1200 500 900]] >>",
+    );
+    let font = pdf.add(format!(
+        "<< /Type /Font /Subtype /Type0 /BaseFont /VerticalTest /Encoding /Identity-V /DescendantFonts [{descendant} 0 R] /ToUnicode {to_unicode} 0 R >>"
+    ));
+    let bytes = pdf.finish_page(
+        "BT /V 20 Tf 100 180 Td <000100020003> Tj [500 <0001>] TJ ET",
+        &format!("/Font << /V {font} 0 R >>"),
+        "",
+        "",
+    );
+    let converted = convert(&bytes);
+    let glyphs = translations(&converted.svg, "pdf-text-");
+    assert_eq!(glyphs.len(), 4, "{}", converted.svg);
+    // DW2 defaults to [880 -1000]: each glyph's horizontal origin sits
+    // half its width left of and 880/1000 em below the pen, and the pen
+    // moves one em down. SVG y grows downwards from the 200-point top.
+    let expected = [
+        (90.0, 200.0 - (180.0 - 17.6)),
+        (90.0, 200.0 - (160.0 - 17.6)),
+        // CID 3 has its own /W2 entry: vy 900, vx 500, w1 -1200.
+        (90.0, 200.0 - (140.0 - 18.0)),
+        // The pen moved 24 for CID 3, then 10 more for the TJ number.
+        (90.0, 200.0 - (140.0 - 24.0 - 10.0 - 17.6)),
+    ];
+    for (glyph, expected) in glyphs.iter().zip(expected) {
+        assert!(
+            (glyph.0 - expected.0).abs() < 1e-6 && (glyph.1 - expected.1).abs() < 1e-6,
+            "{glyphs:?}"
+        );
+    }
+}
+
+/// FreeText annotations without an appearance stream were drawn upside
+/// down: the text node took the page's y flip and nothing flipped it back.
+#[test]
+fn draws_free_text_fallback_upright() {
+    let converted = convert(&annotation_page(
+        &[
+            "/Subtype /FreeText /Rect [20 100 180 140] /Contents (Upright) /DA (0 0 1 rg /Helv 12 Tf)",
+        ],
+        "",
+    ));
+    let text = converted
+        .svg
+        .split("id=\"pdf-freetext-")
+        .nth(1)
+        .expect("a FreeText text node");
+    // `matrix(1 0 0 1 e f)`, which the writer spells `translate(e f)`.
+    let tag = text.split('>').next().unwrap();
+    assert!(tag.contains(" transform=\"translate("), "{text}");
+}
+
+/// Blend modes composite against a transparent page in PDF viewers. The
+/// white page-background rectangle must not be their backdrop, or Screen
+/// over an empty part of the page blends with white and vanishes.
+#[test]
+fn keeps_the_page_background_out_of_blend_modes() {
+    let mut pdf = PdfBuilder::new();
+    let screen = pdf.add("<< /BM /Screen >>");
+    let bytes = pdf.finish_page(
+        "q /S gs 1 0 0 rg 10 10 50 50 re f Q",
+        &format!("/ExtGState << /S {screen} 0 R >>"),
+        "",
+        "",
+    );
+    let converted = convert(&bytes);
+    assert!(
+        converted.svg.contains("isolation:isolate"),
+        "{}",
+        converted.svg
+    );
+    assert!(converted.svg.contains("mix-blend-mode:screen"));
+
+    let plain = convert(&PdfBuilder::new().finish_page("1 0 0 rg 10 10 50 50 re f", "", "", ""));
+    assert!(!plain.svg.contains("isolation:isolate"), "{}", plain.svg);
+}
+
+/// A Type 2 (exponential) function evaluates `C0 + x^N (C1 - C0)` on its
+/// input as it is; the Domain only clips. With Domain [2 4] the result runs
+/// past C1 and clips to it, so this shading is cyan throughout. docsvg used
+/// to rescale the input to [0 1] first and drew a yellow-to-cyan ramp.
+#[test]
+fn evaluates_exponential_functions_on_the_input_itself() {
+    let bytes = PdfBuilder::new().finish_page(
+        "/S sh",
+        "/Shading << /S << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 200 0] /Domain [2 4] /Function << /FunctionType 2 /Domain [2 4] /C0 [1 1 0] /C1 [0 1 1] /N 1 >> /Extend [true true] >> >>",
+        "",
+        "",
+    );
+    let converted = convert(&bytes);
+    assert!(
+        converted.svg.contains("stop-color=\"#00FFFF\""),
+        "{}",
+        converted.svg
+    );
+    assert!(!converted.svg.contains("#FFFF00"), "{}", converted.svg);
+}
+
+/// An axial shading whose two points coincide has no axis. SVG paints such
+/// a gradient in its last colour; poppler and pdf.js paint the starting
+/// colour when the shading is extended, and nothing when it is not.
+#[test]
+fn paints_a_zero_length_axial_shading_in_its_starting_colour() {
+    let shading = |extend: &str| {
+        format!(
+            "/Shading << /S << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [100 100 100 100] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> {extend} >> >>"
+        )
+    };
+    let extended =
+        convert(&PdfBuilder::new().finish_page("/S sh", &shading("/Extend [true true]"), "", ""));
+    assert!(
+        extended.svg.contains("stop-color=\"#FF0000\""),
+        "{}",
+        extended.svg
+    );
+    assert!(!extended.svg.contains("#0000FF"), "{}", extended.svg);
+
+    let plain = convert(&PdfBuilder::new().finish_page("/S sh", &shading(""), "", ""));
+    assert!(!plain.svg.contains("<linearGradient"), "{}", plain.svg);
+}
+
+/// /BM may be an array of blend modes in order of preference; the first
+/// one the renderer knows applies. Only the first entry used to be read,
+/// so an unknown first entry fell back to Normal.
+#[test]
+fn uses_the_first_known_entry_of_a_blend_mode_array() {
+    let mut pdf = PdfBuilder::new();
+    let state = pdf.add("<< /BM [/FooBar /Multiply /Screen] >>");
+    let bytes = pdf.finish_page(
+        "q /G gs 1 0 0 rg 10 10 50 50 re f Q",
+        &format!("/ExtGState << /G {state} 0 R >>"),
+        "",
+        "",
+    );
+    let converted = convert(&bytes);
+    assert!(
+        converted.svg.contains("mix-blend-mode:multiply"),
+        "{}",
+        converted.svg
+    );
+}
+
+/// A 2 x 2 RGB image: red, green on top; blue, white below.
+const FOUR_PIXELS: &[u8] = b"\xff\x00\x00\x00\xff\x00\x00\x00\xff\xff\xff\xff";
+
+fn masked_image_page(mask: &str, extra: Option<(&str, &[u8])>) -> Vec<u8> {
+    let mut pdf = PdfBuilder::new();
+    let mask = match extra {
+        Some((dictionary, data)) => format!("{} 0 R", pdf.stream(dictionary, data)),
+        None => mask.to_owned(),
+    };
+    let image = pdf.stream(
+        &format!(
+            "/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Mask {mask}"
+        ),
+        FOUR_PIXELS,
+    );
+    pdf.finish_page(
+        "q 100 0 0 100 50 50 cm /Im Do Q",
+        &format!("/XObject << /Im {image} 0 R >>"),
+        "",
+        "",
+    )
+}
+
+/// An explicit /Mask stream is a stencil mask: its 1 samples cut the image
+/// away. It used to be ignored, so the whole image was drawn.
+#[test]
+fn cuts_images_with_an_explicit_stencil_mask() {
+    let bytes = masked_image_page(
+        "",
+        Some((
+            "/Type /XObject /Subtype /Image /Width 2 /Height 2 /ImageMask true /BitsPerComponent 1",
+            b"\x40\x80",
+        )),
+    );
+    let image = first_png(&convert(&bytes).svg).to_rgba8();
+    let alpha = |x, y| {
+        image
+            .get_pixel(x * image.width() / 2, y * image.height() / 2)
+            .0[3]
+    };
+    assert_eq!(alpha(0, 0), 255);
+    assert_eq!(alpha(1, 0), 0);
+    assert_eq!(alpha(0, 1), 0);
+    assert_eq!(alpha(1, 1), 255);
+}
+
+/// A /Mask array keys colours out: a pixel whose every component lies in
+/// the given ranges is transparent. It used to be ignored.
+#[test]
+fn keys_out_image_colours_named_by_a_mask_array() {
+    let bytes = masked_image_page("[250 255 0 5 0 5]", None);
+    let image = first_png(&convert(&bytes).svg).to_rgba8();
+    let pixel = |x, y| {
+        image
+            .get_pixel(x * image.width() / 2, y * image.height() / 2)
+            .0
+    };
+    assert_eq!(pixel(0, 0)[3], 0, "red is keyed out");
+    assert_eq!(pixel(1, 0), [0, 255, 0, 255]);
+    assert_eq!(pixel(0, 1), [0, 0, 255, 255]);
+    assert_eq!(pixel(1, 1), [255, 255, 255, 255]);
+}
+
+/// An optional content membership dictionary's /VE expression decides its
+/// visibility ahead of /OCGs and /P. It used to be ignored, so content
+/// whose expression is false was drawn.
+#[test]
+fn follows_visibility_expressions_of_optional_content() {
+    let mut pdf = PdfBuilder::new();
+    let off = pdf.add("<< /Type /OCG /Name (Off) >>");
+    let on = pdf.add("<< /Type /OCG /Name (On) >>");
+    let bytes = pdf.finish_page(
+        "/OC /Both BDC 1 0 0 rg 10 10 50 50 re f EMC /OC /NotOff BDC 0 1 0 rg 100 10 50 50 re f EMC /OC /Nested BDC 0 0 1 rg 10 100 50 50 re f EMC",
+        &format!(
+            "/Properties << /Both << /Type /OCMD /VE [/And {off} 0 R {on} 0 R] >> /NotOff << /Type /OCMD /VE [/Not {off} 0 R] >> /Nested << /Type /OCMD /OCGs [{on} 0 R] /VE [/Or [/Not {on} 0 R] {off} 0 R] >> >>"
+        ),
+        "",
+        &format!("/OCProperties << /OCGs [{off} 0 R {on} 0 R] /D << /OFF [{off} 0 R] >> >>"),
+    );
+    let converted = convert(&bytes);
+    assert!(!converted.svg.contains("#FF0000"), "{}", converted.svg);
+    assert!(converted.svg.contains("#00FF00"), "{}", converted.svg);
+    assert!(!converted.svg.contains("#0000FF"), "{}", converted.svg);
+}
+
+/// lopdf replaces a whole /Differences encoding with StandardEncoding when
+/// one of its names is outside its tables, so every code in this string
+/// used to decode to a replacement character. Names are read through the
+/// Adobe Glyph List and its uniXXXX convention instead.
+#[test]
+fn decodes_differences_names_outside_lopdfs_tables() {
+    let bytes = PdfBuilder::new().finish_page(
+        "BT /F1 24 Tf 10 100 Td <0102030405> Tj ET",
+        "/Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /Type /Encoding /BaseEncoding /WinAnsiEncoding /Differences [1 /bullet /Euro /uni2192 /fi /H] >> >> >>",
+        "",
+        "",
+    );
+    let converted = convert(&bytes);
+    assert!(converted.svg.contains("•€→ﬁH"), "{}", converted.svg);
+}
+
+/// A name-keyed CFF program (".notdef" and a 400-unit square), written
+/// with fontTools' FontBuilder and T2CharStringPen.
+const NAME_KEYED_SQUARE_CFF: &str = "01000401000101010a5371756172654346460001010112f81c02ef8bf888f88805ca0f8be212cd110002010107107371756172655371756172654346460000000187000201010410f8ec0ef8ecef16f888f824fc88070e";
+
+/// A CIDFontType0 may embed a name-keyed CFF, which has no CID charset;
+/// its CIDs are glyph indices. docsvg looked them up in the missing CID
+/// charset and gave up on outlining the text.
+#[test]
+fn outlines_cid_text_drawn_with_a_name_keyed_cff() {
+    let program = (0..NAME_KEYED_SQUARE_CFF.len())
+        .step_by(2)
+        .map(|index| u8::from_str_radix(&NAME_KEYED_SQUARE_CFF[index..index + 2], 16).unwrap())
+        .collect::<Vec<_>>();
+    let mut pdf = PdfBuilder::new();
+    let file = pdf.stream("/Subtype /CIDFontType0C", &program);
+    let descriptor = pdf.add(format!(
+        "<< /Type /FontDescriptor /FontName /SquareCFF /Flags 4 /FontBBox [0 0 600 600] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 600 /StemV 80 /FontFile3 {file} 0 R >>"
+    ));
+    let descendant = pdf.add(format!(
+        "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /SquareCFF /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor {descriptor} 0 R /DW 600 >>"
+    ));
+    let font = pdf.add(format!(
+        "<< /Type /Font /Subtype /Type0 /BaseFont /SquareCFF /Encoding /Identity-H /DescendantFonts [{descendant} 0 R] >>"
+    ));
+    let bytes = pdf.finish_page(
+        "BT /F1 50 Tf 20 80 Td <00010001> Tj ET",
+        &format!("/Font << /F1 {font} 0 R >>"),
+        "",
+        "",
+    );
+    let converted = convert(&bytes);
+    assert!(
+        !converted
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("fallback text")),
+        "{:?}",
+        converted.warnings
+    );
+}
+
+/// Free-form mesh vertices: a flag byte, 16-bit x and y over [0, 200], then
+/// one byte per value.
+fn mesh_vertices(vertices: &[(u8, f64, f64, &[u8])]) -> Vec<u8> {
+    let mut data = Vec::new();
+    for (flag, x, y, values) in vertices {
+        data.push(*flag);
+        data.extend_from_slice(&((x / 200.0 * 65535.0) as u16).to_be_bytes());
+        data.extend_from_slice(&((y / 200.0 * 65535.0) as u16).to_be_bytes());
+        data.extend_from_slice(values);
+    }
+    data
+}
+
+/// The `fill="#RRGGBB"` colours of every mesh triangle in `svg`.
+fn mesh_fills(svg: &str) -> Vec<(u8, u8, u8)> {
+    svg.split("<path ")
+        .filter(|element| element.contains("data-content-kind=\"mesh-triangle\""))
+        .filter_map(|element| {
+            let hex = element.split("fill=\"#").nth(1)?.get(..6)?;
+            let channel = |at: usize| u8::from_str_radix(&hex[at..at + 2], 16).ok();
+            Some((channel(0)?, channel(2)?, channel(4)?))
+        })
+        .collect()
+}
+
+/// A mesh shading with a /Function stores one parametric value per vertex
+/// and the function turns it into a colour. The vertices used to be read
+/// as three colour components each, which ran past the data and drew
+/// nothing.
+#[test]
+fn colours_mesh_vertices_through_the_shading_function() {
+    let mut pdf = PdfBuilder::new();
+    let shading = pdf.stream(
+        "/ShadingType 4 /ColorSpace /DeviceRGB /BitsPerCoordinate 16 /BitsPerComponent 8 /BitsPerFlag 8 /Decode [0 200 0 200 0 1] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >>",
+        &mesh_vertices(&[
+            (0, 20.0, 20.0, &[0]),
+            (0, 180.0, 20.0, &[0]),
+            (0, 100.0, 180.0, &[255]),
+        ]),
+    );
+    let converted =
+        convert(&pdf.finish_page("/S sh", &format!("/Shading << /S {shading} 0 R >>"), "", ""));
+    assert!(
+        !converted
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("no triangles")),
+        "{:?}",
+        converted.warnings
+    );
+    let fills = mesh_fills(&converted.svg);
+    assert!(!fills.is_empty(), "{}", converted.svg);
+    assert!(fills.iter().all(|&(_, green, _)| green == 0), "{fills:?}");
+    assert!(
+        fills.iter().any(|&(red, _, blue)| red > 200 && blue < 50),
+        "{fills:?}"
+    );
+    assert!(
+        fills.iter().any(|&(red, _, blue)| blue > 200 && red < 50),
+        "{fills:?}"
+    );
+}
+
+/// `sh` clips a shading to its /BBox; the mesh used to spill past it.
+#[test]
+fn clips_a_mesh_shading_to_its_bbox() {
+    let mut pdf = PdfBuilder::new();
+    let shading = pdf.stream(
+        "/ShadingType 4 /ColorSpace /DeviceRGB /BitsPerCoordinate 16 /BitsPerComponent 8 /BitsPerFlag 8 /Decode [0 200 0 200 0 1 0 1 0 1] /BBox [50 50 150 150] /Background [0 0 0]",
+        &mesh_vertices(&[
+            (0, 20.0, 20.0, &[255, 0, 0]),
+            (0, 180.0, 20.0, &[0, 255, 0]),
+            (0, 100.0, 180.0, &[0, 0, 255]),
+        ]),
+    );
+    let converted =
+        convert(&pdf.finish_page("/S sh", &format!("/Shading << /S {shading} 0 R >>"), "", ""));
+    let clip_id = converted
+        .svg
+        .split("<clipPath id=\"")
+        .skip(1)
+        .find(|clip| {
+            common::absolute(clip.split("</clipPath>").next().unwrap())
+                .contains(" d=\"M 50 50 L 150 50 L 150 150 L 50 150 Z\"")
+        })
+        .and_then(|clip| clip.split('"').next())
+        .expect("a clip for the shading's BBox");
+    let triangles = mesh_fills(&converted.svg).len();
+    assert!(triangles > 0, "{}", converted.svg);
+    let clipped = converted
+        .svg
+        .split(&format!("<g clip-path=\"url(#{clip_id})\">"))
+        .skip(1)
+        .filter_map(|rest| rest.split("</g>").next())
+        .map(|group| mesh_fills(group).len())
+        .sum::<usize>();
+    assert_eq!(clipped, triangles, "{}", converted.svg);
+    // /Background is for painting the shading as a pattern, not for `sh`.
+    assert!(
+        !mesh_fills(&converted.svg).contains(&(0, 0, 0)),
+        "{}",
+        converted.svg
+    );
+}
+
+/// The `x`, `y` and `patternTransform` translation of the first pattern.
+/// The writer leaves out an `x` or `y` of 0, the SVG default, and spells
+/// `matrix(1 0 0 1 e f)` as `translate(e f)`.
+fn first_pattern_tile(svg: &str) -> (String, String, (f64, f64)) {
+    let pattern = svg.split("<pattern ").nth(1).expect("a pattern");
+    let pattern = pattern.split('>').next().unwrap();
+    let attribute = |name: &str| {
+        pattern
+            .split(&format!(" {name}=\""))
+            .nth(1)
+            .and_then(|rest| rest.split('"').next())
+            .map(str::to_owned)
+    };
+    let transform = attribute("patternTransform").unwrap();
+    let values = transform
+        .trim_start_matches("matrix(")
+        .trim_start_matches("translate(")
+        .trim_end_matches(')')
+        .split_whitespace()
+        .map(|value| value.parse::<f64>().unwrap())
+        .collect::<Vec<_>>();
+    let translation = match *values.as_slice() {
+        [_, _, _, _, e, f] => (e, f),
+        [e, f] if transform.starts_with("translate(") => (e, f),
+        _ => panic!("{transform}"),
+    };
+    (
+        attribute("x").unwrap_or_else(|| "0".into()),
+        attribute("y").unwrap_or_else(|| "0".into()),
+        translation,
+    )
+}
+
+/// SVG draws a pattern's content relative to its tile's x/y corner, as
+/// browsers do, while librsvg draws it at its own coordinates. A tile
+/// that starts away from the origin was shifted and cut off in browsers,
+/// so every tile now starts at the origin and the corner moves into the
+/// pattern transform, which both read the same way.
+#[test]
+fn starts_pattern_tiles_at_the_origin() {
+    let mut pdf = PdfBuilder::new();
+    let shading = pdf.stream(
+        "/ShadingType 4 /ColorSpace /DeviceRGB /BitsPerCoordinate 16 /BitsPerComponent 8 /BitsPerFlag 8 /Decode [0 200 0 200 0 1 0 1 0 1]",
+        &mesh_vertices(&[
+            (0, 40.0, 60.0, &[255, 0, 0]),
+            (0, 180.0, 60.0, &[0, 255, 0]),
+            (0, 100.0, 180.0, &[0, 0, 255]),
+        ]),
+    );
+    let mesh = convert(&pdf.finish_page(
+        "/Pattern cs /P scn 0 0 200 200 re f",
+        &format!("/Pattern << /P << /PatternType 2 /Shading {shading} 0 R >> >>"),
+        "",
+        "",
+    ));
+    let (x, y, (e, f)) = first_pattern_tile(&mesh.svg);
+    assert_eq!((x.as_str(), y.as_str()), ("0", "0"), "{}", mesh.svg);
+    assert!(
+        (e - 40.0).abs() < 0.5 && (f - 60.0).abs() < 0.5,
+        "{}",
+        mesh.svg
+    );
+
+    let mut pdf = PdfBuilder::new();
+    let tile = pdf.stream(
+        "/PatternType 1 /PaintType 1 /TilingType 1 /BBox [30 50 70 90] /XStep 40 /YStep 40 /Resources << >>",
+        b"1 0 0 rg 30 50 20 20 re f",
+    );
+    let tiling = convert(&pdf.finish_page(
+        "/Pattern cs /T scn 0 0 200 200 re f",
+        &format!("/Pattern << /T {tile} 0 R >>"),
+        "",
+        "",
+    ));
+    let (x, y, (e, f)) = first_pattern_tile(&tiling.svg);
+    assert_eq!((x.as_str(), y.as_str()), ("0", "0"), "{}", tiling.svg);
+    assert!(
+        (e - 30.0).abs() < 0.5 && (f - 50.0).abs() < 0.5,
+        "{}",
+        tiling.svg
+    );
+}
+
+/// The `width`, `height` and `viewBox` of a page.
+fn page_size(svg: &str) -> (String, String) {
+    let root = svg.split("<svg ").nth(1).unwrap();
+    let attribute = |name: &str| {
+        root.split(&format!(" {name}=\""))
+            .nth(1)
+            .and_then(|rest| rest.split('"').next())
+            .unwrap()
+            .to_owned()
+    };
+    (attribute("width"), attribute("height"))
+}
+
+/// Viewers show the CropBox clipped to the MediaBox, whichever way round
+/// its corners are given. A reversed CropBox shifted the page content off
+/// the page, and one larger than the MediaBox grew the page.
+#[test]
+fn shows_the_crop_box_within_the_media_box() {
+    let page = |crop_box: &str| {
+        convert(&PdfBuilder::new().finish_page(
+            "1 0 0 rg 60 60 20 20 re f",
+            "",
+            &format!("/CropBox [{crop_box}]"),
+            "",
+        ))
+        .svg
+    };
+    let reversed = page("150 160 50 40");
+    assert_eq!(
+        page_size(&reversed),
+        ("100pt".into(), "120pt".into()),
+        "{reversed}"
+    );
+    // The square at (60, 60)-(80, 80) lands 10 pt from the left edge and
+    // 80 pt from the top of a page that starts at (50, 40).
+    // The path's own transform, matrix(1 0 0 -1 -50 160), is written into
+    // its points: (60, 60)-(80, 80) becomes (10, 100)-(30, 80).
+    let square = reversed
+        .split("<path ")
+        .nth(1)
+        .and_then(|rest| rest.split("/>").next())
+        .unwrap_or_else(|| panic!("{reversed}"));
+    assert!(!square.contains("transform="), "{reversed}");
+    assert!(
+        common::absolute(&format!(" {square}"))
+            .contains(" d=\"M 10 100 L 30 100 L 30 80 L 10 80 Z\""),
+        "{reversed}"
+    );
+
+    let larger = page("-50 -50 150 300");
+    assert_eq!(
+        page_size(&larger),
+        ("150pt".into(), "200pt".into()),
+        "{larger}"
+    );
+
+    let outside = page("300 300 400 400");
+    assert_eq!(
+        page_size(&outside),
+        ("200pt".into(), "200pt".into()),
+        "{outside}"
+    );
+}
+
+/// The soft-mask group paired with the mask definition `mask_id`.
+fn mask_definition<'a>(svg: &'a str, mask_id: &str) -> &'a str {
+    svg.split(&format!("<mask id=\"{mask_id}\""))
+        .nth(1)
+        .and_then(|rest| rest.split("</mask>").next())
+        .expect("the mask definition")
+}
+
+/// A luminosity soft mask takes its backdrop colour /BC wherever the group
+/// paints nothing, outside the group's BBox too, and /TR applies to that
+/// backdrop as well. The backdrop used to be cut to the BBox, and without
+/// /BC a /TR saw transparency rather than the black default backdrop.
+#[test]
+fn paints_the_soft_mask_backdrop_across_the_whole_page() {
+    let page = |soft_mask: &str| {
+        let mut pdf = PdfBuilder::new();
+        let group = pdf.stream(
+            "/Type /XObject /Subtype /Form /BBox [50 50 150 150] /Group << /S /Transparency /CS /DeviceGray >>",
+            b"0 g 60 60 20 20 re f",
+        );
+        convert(&pdf.finish_page(
+            "/M gs 1 0 0 rg 0 0 200 200 re f",
+            &format!(
+                "/ExtGState << /M << /SMask << /S /Luminosity /G {group} 0 R {soft_mask} >> >> >>"
+            ),
+            "",
+            "",
+        ))
+        .svg
+    };
+    let backdrop_colour = |svg: &str| {
+        let mask = mask_definition(svg, "pdf-mask-1-1");
+        let backdrop = mask
+            .split("<path id=\"pdf-mask-1-1-backdrop\"")
+            .nth(1)
+            .expect("a backdrop")
+            .split("/>")
+            .next()
+            .unwrap();
+        assert!(
+            common::absolute(backdrop).contains(" d=\"M 0 0 L 200 0 L 200 200 L 0 200 Z\""),
+            "{mask}"
+        );
+        // The backdrop sits outside the BBox clip.
+        let clip_at = mask.find("clip-path=").expect("a BBox clip");
+        assert!(
+            mask.find("pdf-mask-1-1-backdrop").unwrap() < clip_at,
+            "{mask}"
+        );
+        backdrop
+            .split("fill=\"")
+            .nth(1)
+            .and_then(|rest| rest.split('"').next())
+            .unwrap()
+            .to_owned()
+    };
+    assert_eq!(backdrop_colour(&page("/BC [1]")), "#FFFFFF");
+    assert_eq!(
+        backdrop_colour(&page(
+            "/TR << /FunctionType 2 /Domain [0 1] /C0 [1] /C1 [0] /N 1 >>"
+        )),
+        "#000000"
+    );
+    assert!(!page("").contains("pdf-mask-1-1-backdrop"));
+}
+
+/// A symbolic font with no /Encoding picks glyphs by the code itself, so
+/// a code StandardEncoding leaves undefined still names a glyph: 0xF0 in
+/// Wingdings is an arrow. It used to become a replacement character.
+#[test]
+fn passes_codes_of_unembedded_symbolic_fonts_through() {
+    let mut pdf = PdfBuilder::new();
+    let descriptor = pdf.add(
+        "<< /Type /FontDescriptor /FontName /Wingdings-Regular /Flags 4 /FontBBox [0 -200 1000 900] /ItalicAngle 0 /Ascent 900 /Descent -200 /CapHeight 700 /StemV 80 >>",
+    );
+    let font = pdf.add(format!(
+        "<< /Type /Font /Subtype /TrueType /BaseFont /Wingdings-Regular /FontDescriptor {descriptor} 0 R >>"
+    ));
+    let converted = convert(&pdf.finish_page(
+        "BT /F1 24 Tf 20 100 Td <F041> Tj ET",
+        &format!("/Font << /F1 {font} 0 R >>"),
+        "",
+        "",
+    ));
+    assert!(
+        converted.svg.contains("aria-label=\"\u{f0}A\""),
+        "{}",
+        converted.svg
+    );
+    assert!(
+        !converted
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("replacement")),
+        "{:?}",
+        converted.warnings
+    );
+}
+
+/// A page whose annotations draw their appearance streams: each entry is
+/// the annotation dictionary without /AP, then the `/AP` value, in which
+/// `{N}` and `{D}` stand for appearance streams that fill their BBox in
+/// red and in blue.
+fn appearance_page(annotations: &[(&str, &str)], page_extra: &str) -> Vec<u8> {
+    let mut pdf = PdfBuilder::new();
+    let red = pdf.stream(
+        "/Type /XObject /Subtype /Form /BBox [0 0 40 20]",
+        b"1 0 0 rg 0 0 40 20 re f",
+    );
+    let blue = pdf.stream(
+        "/Type /XObject /Subtype /Form /BBox [0 0 40 20]",
+        b"0 0 1 rg 0 0 40 20 re f",
+    );
+    let ids = annotations
+        .iter()
+        .map(|(annotation, appearance)| {
+            let appearance = appearance
+                .replace("{N}", &format!("{red} 0 R"))
+                .replace("{D}", &format!("{blue} 0 R"));
+            pdf.add(format!("<< /Type /Annot {annotation} /AP {appearance} >>"))
+        })
+        .collect::<Vec<_>>();
+    let annots = ids
+        .iter()
+        .map(|id| format!("{id} 0 R"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    pdf.finish_page("", "", &format!("/Annots [{annots}] {page_extra}"), "")
+}
+
+/// Viewers draw an Invisible (1) annotation that has an appearance and
+/// leave out Hidden (2) and NoView (32) ones. Invisible ones used to be
+/// left out as well.
+#[test]
+fn follows_the_annotation_visibility_flags() {
+    let shown = |flags: u32| {
+        let converted = convert(&appearance_page(
+            &[(
+                &format!("/Subtype /Square /Rect [10 10 50 30] /F {flags}"),
+                "<< /N {N} >>",
+            )],
+            "",
+        ));
+        converted.svg.contains("#FF0000")
+    };
+    assert!(shown(4));
+    assert!(shown(1 | 4));
+    assert!(!shown(2 | 4));
+    assert!(!shown(32 | 4));
+}
+
+/// Without /AS, an appearance state dictionary is drawn in its Off state,
+/// or in its only state; a state named by /AS must exist. docsvg used to
+/// draw whichever state came first.
+#[test]
+fn draws_the_off_state_when_an_annotation_has_no_appearance_state() {
+    let draws = |annotation: &str, appearance: &str| {
+        let svg = convert(&appearance_page(&[(annotation, appearance)], "")).svg;
+        (svg.contains("#FF0000"), svg.contains("#0000FF"))
+    };
+    let widget = "/Subtype /Widget /FT /Btn /Rect [10 10 50 30] /F 4";
+    assert_eq!(
+        draws(widget, "<< /N << /Yes {N} /Off {D} >> >>"),
+        (false, true)
+    );
+    assert_eq!(draws(widget, "<< /N << /Yes {N} >> >>"), (true, false));
+    assert_eq!(
+        draws(
+            &format!("{widget} /AS /Yes"),
+            "<< /N << /Yes {N} /Off {D} >> >>"
+        ),
+        (true, false)
+    );
+    assert_eq!(
+        draws(
+            &format!("{widget} /AS /Missing"),
+            "<< /N << /Yes {N} /Off {D} >> >>"
+        ),
+        (false, false)
+    );
+}
+
+/// An appearance whose BBox has no area draws nothing, as in PDF viewers.
+/// Its content used to be drawn.
+#[test]
+fn draws_nothing_for_an_appearance_with_an_empty_bbox() {
+    let mut pdf = PdfBuilder::new();
+    let flat = pdf.stream(
+        "/Type /XObject /Subtype /Form /BBox [0 0 40 0]",
+        b"1 0 0 rg 0 0 200 200 re f",
+    );
+    let annotation = pdf.add(format!(
+        "<< /Type /Annot /Subtype /Square /Rect [10 10 50 30] /F 4 /AP << /N {flat} 0 R >> >>"
+    ));
+    let svg = convert(&pdf.finish_page("", "", &format!("/Annots [{annotation} 0 R]"), "")).svg;
+    assert!(!svg.contains("#FF0000"), "{svg}");
+}
+
+/// The matrix that takes the red appearance's `0 0 40 20 re` to the page,
+/// read from its path element: the path's `transform` (identity if none)
+/// applied to its points. The writer applies a mirroring transform to the
+/// points themselves, so the matrix is read off the rectangle's corners
+/// (0, 0), (40, 0) and (0, 20) rather than from the attribute alone.
+fn appearance_matrix(path: &str) -> Vec<f64> {
+    let transform = path
+        .split(" transform=\"")
+        .nth(1)
+        .and_then(|rest| rest.split('"').next())
+        .map_or([1.0, 0.0, 0.0, 1.0, 0.0, 0.0], |transform| {
+            let (name, values) = transform.trim_end_matches(')').split_once('(').unwrap();
+            let values = values
+                .split_whitespace()
+                .map(|value| value.parse::<f64>().unwrap())
+                .collect::<Vec<_>>();
+            match (name, values.as_slice()) {
+                ("matrix", &[a, b, c, d, e, f]) => [a, b, c, d, e, f],
+                ("translate", &[e, f]) => [1.0, 0.0, 0.0, 1.0, e, f],
+                _ => panic!("{path}"),
+            }
+        });
+    let absolute = common::absolute(&format!(" {path}"));
+    let d = absolute
+        .split(" d=\"")
+        .nth(1)
+        .and_then(|rest| rest.split('"').next())
+        .unwrap();
+    // "M x0 y0 L x1 y1 L x2 y2 L x3 y3 Z"
+    let numbers = d
+        .split_whitespace()
+        .filter_map(|token| token.parse::<f64>().ok())
+        .collect::<Vec<_>>();
+    assert_eq!(numbers.len(), 8, "{path}");
+    let [a, b, c, d, e, f] = transform;
+    let page = |x: f64, y: f64| (a * x + c * y + e, b * x + d * y + f);
+    let origin = page(numbers[0], numbers[1]);
+    let x_end = page(numbers[2], numbers[3]);
+    let y_end = page(numbers[6], numbers[7]);
+    // The far corner (40, 20) closes the parallelogram, so the corners are
+    // in `re` order.
+    let far = page(numbers[4], numbers[5]);
+    assert!(
+        (far.0 - (x_end.0 + y_end.0 - origin.0)).abs() < 1e-6
+            && (far.1 - (x_end.1 + y_end.1 - origin.1)).abs() < 1e-6,
+        "{path}"
+    );
+    vec![
+        (x_end.0 - origin.0) / 40.0,
+        (x_end.1 - origin.1) / 40.0,
+        (y_end.0 - origin.0) / 20.0,
+        (y_end.1 - origin.1) / 20.0,
+        origin.0,
+        origin.1,
+    ]
+}
+
+/// A NoRotate (16) annotation stays upright on a rotated page, turned
+/// about the upper-left corner of its rectangle, as viewers show it. It
+/// used to rotate with the page.
+#[test]
+fn keeps_no_rotate_annotations_upright_on_rotated_pages() {
+    let path_matrix = |flags: u32| {
+        let svg = convert(&appearance_page(
+            &[(
+                &format!("/Subtype /Square /Rect [10 10 50 30] /F {flags}"),
+                "<< /N {N} >>",
+            )],
+            "/Rotate 90",
+        ))
+        .svg;
+        let path = svg
+            .split("<path")
+            .find(|element| element.contains("#FF0000"))
+            .unwrap_or_else(|| panic!("{svg}"))
+            .split("/>")
+            .next()
+            .unwrap()
+            .to_owned();
+        appearance_matrix(&path)
+    };
+    // The page is turned a quarter turn: the rotating annotation's matrix
+    // has no x-scale, the upright one has no shear.
+    let rotated = path_matrix(4);
+    assert!(rotated[0].abs() < 1e-6, "{rotated:?}");
+    let upright = path_matrix(4 | 16);
+    assert!(
+        upright[1].abs() < 1e-6 && upright[2].abs() < 1e-6,
+        "{upright:?}"
+    );
+    // Upright: x to the right, PDF y up (SVG y down).
+    assert!(upright[0] > 0.0 && upright[3] < 0.0, "{upright:?}");
+    // The appearance's upper-left corner (0, 20) lands where the page
+    // rotation puts the rectangle's upper-left corner (10, 30): x = 30,
+    // y = 10 on the rotated 200 x 200 page.
+    let corner = (
+        upright[2] * 20.0 + upright[4],
+        upright[3] * 20.0 + upright[5],
+    );
+    assert!((corner.0 - 30.0).abs() < 1e-6, "{upright:?}");
+    assert!((corner.1 - 10.0).abs() < 1e-6, "{upright:?}");
+}
+
+/// Type3 glyphs whose codes lie outside FirstChar..LastChar advance by
+/// zero, and /Widths entries past LastChar are ignored. They used to
+/// advance by 500 units and by the stray entries.
+#[test]
+fn ignores_type3_widths_outside_first_and_last_char() {
+    let mut pdf = PdfBuilder::new();
+    let bar = pdf.stream("", b"10 0 0 0 8 8 d1 0 0 8 4 re f");
+    let font = pdf.add(format!(
+        "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 10 10] /FontMatrix [0.1 0 0 0.1 0 0] /CharProcs << /a {bar} 0 R >> /Encoding << /Differences [97 /a /a /a] >> /FirstChar 97 /LastChar 98 /Widths [10 5 40] >>"
+    ));
+    let bytes = pdf.finish_page(
+        "BT /T3 20 Tf 10 50 Td (abca) Tj ET",
+        &format!("/Font << /T3 {font} 0 R >>"),
+        "",
+        "",
+    );
+    let converted = convert(&bytes);
+    let glyphs = translations(&converted.svg, "pdf-path-");
+    assert_eq!(glyphs.len(), 4, "{}", converted.svg);
+    let advances = glyphs
+        .windows(2)
+        .map(|pair| pair[1].0 - pair[0].0)
+        .collect::<Vec<_>>();
+    // a = 10 units (20 pt), b = 5 units (10 pt), c is past LastChar: 0.
+    for (advance, expected) in advances.iter().zip([20.0, 10.0, 0.0]) {
+        assert!((advance - expected).abs() < 1e-6, "{advances:?}");
+    }
+}
+
+/// Opening `<g>` elements that enclose each line of `svg` containing
+/// `needle`, outermost first.
+fn enclosing_groups(svg: &str, needle: &str) -> Vec<Vec<String>> {
+    let mut open = Vec::new();
+    let mut found = Vec::new();
+    for line in svg.lines().map(str::trim) {
+        if line.contains(needle) {
+            found.push(open.clone());
+        }
+        if line.starts_with("</g>") {
+            open.pop();
+        } else if line.starts_with("<g") && !line.ends_with("/>") {
+            open.push(line.to_owned());
+        }
+    }
+    found
+}
+
+/// A blend mode applies to what is beneath: a clipped group blends only
+/// with its own empty backdrop in browsers. A Form XObject (clipped to its
+/// BBox) drawn under /BM Multiply used to come out as Normal.
+#[test]
+fn blends_clipped_content_with_what_is_beneath() {
+    let mut pdf = PdfBuilder::new();
+    let form = pdf.stream(
+        "/Type /XObject /Subtype /Form /BBox [0 0 200 200] /Group << /S /Transparency /I true >>",
+        b"1 1 0 rg 50 50 100 100 re f",
+    );
+    let bytes = pdf.finish_page(
+        "0 0 1 rg 0 0 200 200 re f /M gs /Fm Do 0 W n /M gs 1 0 0 rg 0 0 100 100 re f",
+        &format!("/XObject << /Fm {form} 0 R >> /ExtGState << /M << /BM /Multiply >> >>"),
+        "",
+        "",
+    );
+    let svg = convert(&bytes).svg;
+    let blended = enclosing_groups(&svg, "mix-blend-mode:multiply");
+    assert_eq!(blended.len(), 2, "{svg}");
+    for groups in blended {
+        assert!(
+            groups.iter().all(|group| !group.contains("clip-path")),
+            "{groups:?}\n{svg}"
+        );
+    }
+}
+
+/// Shape annotations without /C have a black border in PDF viewers; an
+/// empty /C means no border. docsvg drew no border without /C.
+#[test]
+fn draws_shape_annotations_without_a_colour_in_black() {
+    let svg = |colour: &str| {
+        convert(&annotation_page(
+            &[&format!(
+                "/Subtype /Circle /Rect [20 20 180 180] /BS << /W 4 >> {colour}"
+            )],
+            "",
+        ))
+        .svg
+    };
+    assert!(svg("").contains("stroke=\"#000000\""), "{}", svg(""));
+    assert!(
+        !svg("/C []").contains("stroke=\"#000000\""),
+        "{}",
+        svg("/C []")
+    );
+}
+
+/// With /CA below 1, a filled and bordered square is one shape in PDF
+/// viewers: the interior is filled inside the border, so the border does
+/// not darken where it would overlap it.
+#[test]
+fn fills_translucent_shape_annotations_inside_their_border() {
+    let svg = convert(&annotation_page(
+        &["/Subtype /Square /Rect [10 10 110 110] /C [0 0 0] /IC [0 1 0] /CA 0.5 /BS << /W 10 >>"],
+        "",
+    ))
+    .svg;
+    // The border runs from 15 to 105; the interior starts at its inner edge.
+    // The paths carry the page's y flip, matrix(1 0 0 -1 0 200), which
+    // the writer applies to their points: the PDF coordinates below are
+    // mirrored by `flip_y`, and no transform is left on the page.
+    assert!(!svg.contains("transform="), "{svg}");
+    assert!(
+        common::absolute(&svg).contains(&format!(
+            "d=\"{}\"",
+            flip_y("M 20 20 L 100 20 L 100 100 L 20 100 Z")
+        )),
+        "{svg}"
+    );
+}
+
+/// A line annotation's /LL moves the line sideways, with leader lines from
+/// its end points that /LLE carries past it. Both were ignored.
+#[test]
+fn draws_leader_lines_of_line_annotations() {
+    let svg = convert(&annotation_page(
+        &["/Subtype /Line /Rect [10 10 190 190] /L [20 50 180 50] /LL 30 /LLE 5 /C [0 0 1] /BS << /W 2 >>"],
+        "",
+    ))
+    .svg;
+    // The paths carry the page's y flip, matrix(1 0 0 -1 0 200), which
+    // the writer applies to their points: the PDF coordinates below are
+    // mirrored by `flip_y`, and no transform is left on the page.
+    assert!(!svg.contains("transform="), "{svg}");
+    let absolute = common::absolute(&svg);
+    assert!(absolute.contains(&flip_y("M 20 80 L 180 80")), "{svg}");
+    assert!(absolute.contains(&flip_y("M 20 50 L 20 85")), "{svg}");
+    assert!(absolute.contains(&flip_y("M 180 50 L 180 85")), "{svg}");
+}
+
+/// A Type3 glyph described with d1 is a shape in the colour of the text:
+/// its own colour operators are ignored. They used to recolour it.
+#[test]
+fn ignores_colour_operators_in_uncoloured_type3_glyphs() {
+    let mut pdf = PdfBuilder::new();
+    let glyph = pdf.stream("", b"1000 0 0 0 800 800 d1 1 0 0 rg 0 0 800 800 re f");
+    let coloured = pdf.stream("", b"1000 0 d0 0 1 0 rg 0 0 800 800 re f");
+    let font = pdf.add(format!(
+        "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 1000 1000] /FontMatrix [0.001 0 0 0.001 0 0] /CharProcs << /a {glyph} 0 R /b {coloured} 0 R >> /Encoding << /Differences [97 /a /b] >> /FirstChar 97 /LastChar 98 /Widths [1000 1000] >>"
+    ));
+    let bytes = pdf.finish_page(
+        "0 0 1 rg BT /T3 40 Tf 20 80 Td (ab) Tj ET",
+        &format!("/Font << /T3 {font} 0 R >>"),
+        "",
+        "",
+    );
+    let svg = convert(&bytes).svg;
+    assert!(svg.contains("#0000FF"), "{svg}");
+    assert!(!svg.contains("#FF0000"), "{svg}");
+    // d0 glyphs keep their own colour.
+    assert!(svg.contains("#00FF00"), "{svg}");
+}
+
+/// The same name-keyed square CFF in an OpenType wrapper (fontTools).
+const NAME_KEYED_SQUARE_OTF: &str = "4f54544f0009008000030010434646207823bb9400000214000000574f532f3240f6419c0000010000000060636d6170000c0046000001c80000002c68656164616e42700000009c0000003668686561057a01f6000000d400000024686d747802bc00000000026c000000066d61787000025000000000f8000000066e616d658f2a8cec0000016000000066706f737400030000000001f400000020000100000001000082e7a3305f0f3cf5000303e8000000000000000000000000000000000064000001f40190000000030002000000000000000100000320ff38000002580064006401f40001000000000000000000000000000000010000500000020000000302580190000500040000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003f3f3f3f000000000000000000000000000000000000000000000000000000000000002000000000000400360001000000000001000900000001000000000002000700090003000104090001001200100003000104090002000e00225371756172654f5446526567756c6172005300710075006100720065004f005400460052006500670075006c00610072000000000002000000030000001400030001000000140004001800000002000200000000ffff0000ffff00010000000300000000000000000000000000000000000000000000000000000000000001000401000101010a5371756172654f54460001010112f81c02ef8bf888f82405ca0f8be212cd110002010107107371756172655371756172654f54460000000187000201010410f8ec0ef8ecef16f824f824fc24070e000258000000640000";
+
+fn hex_program(hex: &str) -> Vec<u8> {
+    (0..hex.len())
+        .step_by(2)
+        .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).unwrap())
+        .collect()
+}
+
+/// A page showing `text` in a CIDFontType0 with `program` embedded as
+/// `/FontFile3 /Subtype file_subtype` and `encoding` as its /Encoding: a
+/// name, or the program of an embedded CMap stream.
+fn cid_cff_page(program: &[u8], file_subtype: &str, encoding: &str, text: &str) -> Vec<u8> {
+    let mut pdf = PdfBuilder::new();
+    let file = pdf.stream(&format!("/Subtype /{file_subtype}"), program);
+    let descriptor = pdf.add(format!(
+        "<< /Type /FontDescriptor /FontName /SquareCFF /Flags 4 /FontBBox [0 0 600 600] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 600 /StemV 80 /FontFile3 {file} 0 R >>"
+    ));
+    let descendant = pdf.add(format!(
+        "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /SquareCFF /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor {descriptor} 0 R /DW 600 >>"
+    ));
+    let encoding = if !encoding.contains("begincmap") {
+        encoding.to_owned()
+    } else {
+        let cmap = pdf.stream(
+            "/Type /CMap /CMapName /Test /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >>",
+            encoding.as_bytes(),
+        );
+        format!("{cmap} 0 R")
+    };
+    let font = pdf.add(format!(
+        "<< /Type /Font /Subtype /Type0 /BaseFont /SquareCFF /Encoding {encoding} /DescendantFonts [{descendant} 0 R] >>"
+    ));
+    pdf.finish_page(
+        &format!("BT /F1 50 Tf 20 80 Td {text} Tj ET"),
+        &format!("/Font << /F1 {font} 0 R >>"),
+        "",
+        "",
+    )
+}
+
+/// Glyph squares in the outlined text of `svg`: closed subpaths of the
+/// text outline, whose square spans 0.4 em.
+fn outlined_squares(svg: &str) -> usize {
+    svg.split("id=\"pdf-text-outline-")
+        .skip(1)
+        .filter_map(|element| element.split("d=\"").nth(1)?.split('"').next())
+        .map(|d| d.matches('Z').count())
+        .sum()
+}
+
+/// A name-keyed CFF in an OpenType wrapper reads CIDs as glyph indices,
+/// like a bare one. Its empty CID map made every glyph .notdef.
+#[test]
+fn outlines_cid_text_drawn_with_a_name_keyed_opentype_cff() {
+    let svg = convert(&cid_cff_page(
+        &hex_program(NAME_KEYED_SQUARE_OTF),
+        "OpenType",
+        "/Identity-H",
+        "<00010001>",
+    ))
+    .svg;
+    assert_eq!(outlined_squares(&svg), 2, "{svg}");
+}
+
+/// An embedded CMap splits text into codes of the lengths its codespaces
+/// give and maps them to CIDs; one-byte <41> and two-byte <8141> both name
+/// the square here. Every two bytes used to be read as a CID.
+#[test]
+fn reads_text_through_an_embedded_cmap_with_mixed_code_lengths() {
+    let cmap = "/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n\
+        2 begincodespacerange <00> <7F> <8000> <FFFF> endcodespacerange\n\
+        1 begincidchar <41> 1 endcidchar\n\
+        1 begincidrange <8141> <8142> 1 endcidrange\n\
+        endcmap CMapName currentdict /CMap defineresource pop end end";
+    let svg = convert(&cid_cff_page(
+        &hex_program(NAME_KEYED_SQUARE_OTF),
+        "OpenType",
+        cmap,
+        "<41814141>",
+    ))
+    .svg;
+    assert_eq!(outlined_squares(&svg), 3, "{svg}");
+}
+
+/// A luminosity soft mask weighs its colours 0.30, 0.59 and 0.11, as PDF
+/// viewers do; an SVG luminance mask weighs them 0.2125, 0.7154 and
+/// 0.0721. Red in the mask group used to let through 21% instead of 30%.
+#[test]
+fn weighs_luminosity_mask_colours_as_pdf_does() {
+    let mut pdf = PdfBuilder::new();
+    let group = pdf.stream(
+        "/Type /XObject /Subtype /Form /BBox [0 0 200 200] /Group << /S /Transparency /CS /DeviceRGB >>",
+        b"1 0 0 rg 0 0 100 200 re f 0 1 0 rg 100 0 100 200 re f",
+    );
+    let bytes = pdf.finish_page(
+        "/M gs 0 0 1 rg 0 0 200 200 re f",
+        &format!("/ExtGState << /M << /SMask << /S /Luminosity /G {group} 0 R >> >> >>"),
+        "",
+        "",
+    );
+    let svg = convert(&bytes).svg;
+    let mask = svg
+        .split("<mask")
+        .nth(1)
+        .and_then(|rest| rest.split("</mask>").next())
+        .unwrap_or_else(|| panic!("{svg}"));
+    // 0.30 * 255 = 77 (#4D) and 0.59 * 255 = 150 (#96).
+    assert!(mask.contains("fill=\"#4D4D4D\""), "{mask}");
+    assert!(mask.contains("fill=\"#969696\""), "{mask}");
+    assert!(!mask.contains("#FF0000"), "{mask}");
+}
+
+/// A page showing `content` with `/F1`, a TrueType font embedded from
+/// the shared test font: `A` is a 500-unit-wide box. `resources` adds
+/// further objects and returns more resource entries.
+fn embedded_truetype_page(
+    content: &str,
+    resources: impl FnOnce(&mut PdfBuilder) -> String,
+) -> Vec<u8> {
+    let mut pdf = PdfBuilder::new();
+    let resources = resources(&mut pdf);
+    let program = font_test_data::font(None, false, false);
+    let file = pdf.stream(&format!("/Length1 {}", program.len()), &program);
+    let descriptor = pdf.add(format!(
+        "<< /Type /FontDescriptor /FontName /Box /Flags 32 /FontBBox [0 0 600 900] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 /FontFile2 {file} 0 R >>"
+    ));
+    let font = pdf.add(format!(
+        "<< /Type /Font /Subtype /TrueType /BaseFont /Box /FirstChar 65 /LastChar 65 /Widths [500] /Encoding /WinAnsiEncoding /FontDescriptor {descriptor} 0 R >>"
+    ));
+    pdf.finish_page(
+        content,
+        &format!("/Font << /F1 {font} 0 R >> {resources}"),
+        "",
+        "",
+    )
+}
+
+fn outline_transforms(svg: &str) -> Vec<String> {
+    svg.split("<path id=\"pdf-text-outline-")
+        .skip(1)
+        .map(|element| {
+            element
+                .split(" transform=\"")
+                .nth(1)
+                .and_then(|rest| rest.split('"').next())
+                .unwrap()
+                .to_owned()
+        })
+        .collect()
+}
+
+/// A negative `Tf` size scales text space by a negative factor, which
+/// turns the glyphs half a turn and runs the advance backwards, as in
+/// poppler. The size was made positive, so the text came out upright.
+#[test]
+fn turns_text_with_a_negative_font_size_half_a_turn() {
+    let svg = convert(&embedded_truetype_page(
+        "BT /F1 -40 Tf 100 150 Td (A) Tj /F1 40 Tf (A) Tj ET",
+        |_| String::new(),
+    ))
+    .svg;
+    assert_eq!(
+        outline_transforms(&svg),
+        ["matrix(-40 0 0 40 100 50)", "matrix(40 0 0 -40 80 50)"],
+        "{svg}"
+    );
+}
+
+/// A pattern is defined in the space of the CTM, but an outlined glyph
+/// is drawn in glyph space, so the pattern has to be rebased onto it.
+/// Without that the tiles grew with the font size and a 20-point checker
+/// pattern under 40-point text filled every glyph with one colour.
+#[test]
+fn tiles_pattern_fills_of_outlined_text_in_page_space() {
+    let svg = convert(&embedded_truetype_page(
+        "/Pattern cs /P scn BT /F1 40 Tf 20 100 Td (A) Tj ET",
+        |pdf| {
+            let tile = pdf.stream(
+                "/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 20 20] /XStep 20 /YStep 20 /Resources << >>",
+                b"1 0 0 rg 0 0 10 10 re f 0 0 1 rg 10 10 10 10 re f",
+            );
+            format!("/Pattern << /P {tile} 0 R >>")
+        },
+    ))
+    .svg;
+    let outline = svg
+        .split("<path id=\"pdf-text-outline-")
+        .nth(1)
+        .expect("an outline");
+    let scale = pattern_fill_scale(&svg, outline);
+    assert!((scale - 1.0 / 40.0).abs() < 1e-6, "{svg}");
+}
+
+/// The horizontal scale of the pattern that the first `fill="url(#…)"`
+/// in `element` refers to.
+fn pattern_fill_scale(svg: &str, element: &str) -> f64 {
+    let pattern_id = element
+        .split("fill=\"url(#")
+        .nth(1)
+        .and_then(|rest| rest.split(')').next())
+        .expect("a pattern fill");
+    let pattern = svg
+        .split(&format!("<pattern id=\"{pattern_id}\""))
+        .nth(1)
+        .expect("the pattern definition");
+    pattern
+        .split(" patternTransform=\"matrix(")
+        .nth(1)
+        .and_then(|rest| rest.split_whitespace().next())
+        .and_then(|value| value.parse::<f64>().ok())
+        .expect("a pattern transform")
+}
+
+/// The same holds for a Type3 glyph that takes the text's colour: the
+/// glyph is drawn in glyph space (here 0.04 of a point per unit), so the
+/// tiles grew 25-fold until the pattern was rebased onto it.
+#[test]
+fn tiles_pattern_fills_of_type3_text_in_page_space() {
+    let mut pdf = PdfBuilder::new();
+    let glyph = pdf.stream("", b"1000 0 0 0 800 800 d1 0 0 800 800 re f");
+    let font = pdf.add(format!(
+        "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 1000 1000] /FontMatrix [0.001 0 0 0.001 0 0] /CharProcs << /a {glyph} 0 R >> /Encoding << /Differences [97 /a] >> /FirstChar 97 /LastChar 97 /Widths [1000] >>"
+    ));
+    let tile = pdf.stream(
+        "/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 20 20] /XStep 20 /YStep 20 /Resources << >>",
+        b"1 0 0 rg 0 0 10 10 re f 0 0 1 rg 10 10 10 10 re f",
+    );
+    let svg = convert(&pdf.finish_page(
+        "/Pattern cs /P scn BT /T3 40 Tf 20 80 Td (a) Tj ET",
+        &format!("/Font << /T3 {font} 0 R >> /Pattern << /P {tile} 0 R >>"),
+        "",
+        "",
+    ))
+    .svg;
+    let glyph = svg
+        .split("<path ")
+        .find(|element| element.contains("fill=\"url(#"))
+        .expect("a glyph with a pattern fill");
+    let scale = pattern_fill_scale(&svg, glyph);
+    assert!((scale - 25.0).abs() < 1e-4, "{svg}");
+}
+
+/// Text drawn with a font that is not embedded is an SVG text element
+/// placed by the text matrix, so a pattern fill is rebased onto it too.
+/// Its tiles were shifted by the text position, which swapped the two
+/// colours of a checker pattern under text at an odd multiple of half a
+/// tile.
+#[test]
+fn tiles_pattern_fills_of_unembedded_text_in_page_space() {
+    let mut pdf = PdfBuilder::new();
+    let tile = pdf.stream(
+        "/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 20 20] /XStep 20 /YStep 20 /Resources << >>",
+        b"1 0 0 rg 0 0 10 10 re f 0 0 1 rg 10 10 10 10 re f",
+    );
+    let svg = convert(&pdf.finish_page(
+        "/Pattern cs /P scn BT /F1 40 Tf 30 100 Td (Tile) Tj ET",
+        &format!(
+            "/Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> /Pattern << /P {tile} 0 R >>"
+        ),
+        "",
+        "",
+    ))
+    .svg;
+    let text = svg.split("<text ").nth(1).expect("a text element");
+    let pattern_id = text
+        .split("fill=\"url(#")
+        .nth(1)
+        .and_then(|rest| rest.split(')').next())
+        .expect("a pattern fill");
+    let pattern = svg
+        .split(&format!("<pattern id=\"{pattern_id}\""))
+        .nth(1)
+        .expect("the pattern definition");
+    assert!(
+        pattern.contains(" patternTransform=\"matrix(1 0 0 -1 -30 100)\""),
+        "{svg}"
+    );
+}
+
+/// An Indexed image's samples are palette indices: without `/Decode`,
+/// the default range is [0 2^bpc-1], the sample itself. docsvg used
+/// [0 hival], so an 8-bit index into a four-colour palette was scaled by
+/// 3/255 and every pixel drew palette entry 0. Two-bit images, where the
+/// two ranges coincide, were right by accident. A colour-key `/Mask` on
+/// such an image compares indices, so it keyed out the wrong pixels too.
+#[test]
+fn reads_eight_bit_indexed_samples_as_palette_indices() {
+    let pixels = |mask: &str| {
+        let mut pdf = PdfBuilder::new();
+        let image = pdf.stream(
+            &format!(
+                "/Type /XObject /Subtype /Image /Width 4 /Height 1 /ColorSpace [/Indexed /DeviceRGB 3 <ff000000ff000000ffffff00>] /BitsPerComponent 8 {mask}"
+            ),
+            b"\x00\x01\x02\x03",
+        );
+        let svg = convert(&pdf.finish_page(
+            "q 100 0 0 100 50 50 cm /Im Do Q",
+            &format!("/XObject << /Im {image} 0 R >>"),
+            "",
+            "",
+        ))
+        .svg;
+        first_png(&svg)
+            .to_rgba8()
+            .pixels()
+            .map(|pixel| pixel.0)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        pixels(""),
+        [
+            [255, 0, 0, 255],
+            [0, 255, 0, 255],
+            [0, 0, 255, 255],
+            [255, 255, 0, 255]
+        ]
+    );
+    let keyed = pixels("/Mask [1 2]");
+    assert_eq!(
+        keyed.iter().map(|pixel| pixel[3]).collect::<Vec<_>>(),
+        [255, 0, 0, 255]
+    );
+    assert_eq!((keyed[0], keyed[3]), ([255, 0, 0, 255], [255, 255, 0, 255]));
+}
+
+/// A soft mask with `/Matte` means the image's colours were stored
+/// premultiplied towards the matte colour, and a viewer divides that back
+/// out. docsvg used the stored colours, so a half-transparent pure red
+/// came out as half-transparent dark red.
+#[test]
+fn divides_the_matte_out_of_preblended_soft_masked_images() {
+    let mut pdf = PdfBuilder::new();
+    let mask = pdf.stream(
+        "/Type /XObject /Subtype /Image /Width 2 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8 /Matte [0 0 0]",
+        b"\x80\x00",
+    );
+    let image = pdf.stream(
+        &format!(
+            "/Type /XObject /Subtype /Image /Width 2 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8 /SMask {mask} 0 R"
+        ),
+        b"\x80\x00\x00\x00\x00\x80",
+    );
+    let svg = convert(&pdf.finish_page(
+        "q 100 0 0 100 50 50 cm /Im Do Q",
+        &format!("/XObject << /Im {image} 0 R >>"),
+        "",
+        "",
+    ))
+    .svg;
+    let pixels = first_png(&svg)
+        .to_rgba8()
+        .pixels()
+        .map(|pixel| pixel.0)
+        .collect::<Vec<_>>();
+    assert_eq!(pixels[0], [255, 0, 0, 128], "{svg}");
+    // A fully transparent pixel keeps what was stored.
+    assert_eq!(pixels[1][3], 0, "{svg}");
+}
+
+/// Line endings are laid out as poppler lays them out: six times the
+/// border width (at most half the segment), arrows spreading 30° to each
+/// side of their point, and circles and squares ending at the end point
+/// on the inside of the line, which is cut back under them. docsvg drew
+/// them at three times the width, centred on the end point, and PolyLine
+/// annotations got no endings at all.
+#[test]
+fn draws_line_endings_as_poppler_sizes_and_places_them() {
+    let converted = convert(&annotation_page(
+        &[
+            "/Subtype /Line /Rect [10 80 190 120] /L [20 100 180 100] /LE [/ClosedArrow /Circle] /IC [0 1 0] /C [1 0 0] /BS << /W 4 >>",
+            "/Subtype /PolyLine /Rect [10 10 190 70] /Vertices [20 20 100 60 180 20] /LE [/OpenArrow /Square] /C [0 0 1] /BS << /W 2 >>",
+        ],
+        "",
+    ));
+    let svg = &converted.svg;
+    // The paths carry the page's y flip, matrix(1 0 0 -1 0 200), which
+    // the writer applies to their points: the PDF coordinates below are
+    // mirrored by `flip_y`, and no transform is left on the page.
+    assert!(!svg.contains("transform="), "{svg}");
+    let absolute = common::absolute(svg);
+    for expected in [
+        // The line, cut back by the 24-point arrow and circle.
+        format!("d=\"{}\"", flip_y("M 44 100 L 156 100")),
+        // The arrow: 24 long, 24 tan 30° to each side.
+        format!("d=\"{}", flip_y("M 44 86.14359 L 20 100 L 44 113.85641")),
+        // The circle: 24 across, from 156 to the end point at 180.
+        format!(
+            "d=\"{}",
+            flip_y("M 180 100 C 180 106.62742 174.62743 112 168 112")
+        ),
+        // The PolyLine, cut back by its 12-point square but not by the
+        // open arrow, and the arrow's point at the first vertex.
+        format!("d=\"{}\"", flip_y("M 20 20 L 100 60 L 169.26688 25.36656")),
+        format!("{}\"", flip_y("L 20 20 L 27.63474 31.56334")),
+        format!(
+            "d=\"{}",
+            flip_y("M 182.68327 25.36656 L 171.95016 30.73313 L 166.58359 20 L 177.31673 14.63344")
+        ),
+    ] {
+        assert!(absolute.contains(&expected), "{expected}: {svg}");
+    }
+}
+
+/// A FreeText annotation without an appearance stream has a border in the
+/// colour of its `/DA` text, one point wide unless `/BS` or `/Border` says
+/// otherwise, and `/C` fills the box, as in poppler. docsvg drew the text
+/// alone.
+#[test]
+fn draws_the_box_of_free_text_annotations_without_an_appearance() {
+    let converted = convert(&annotation_page(
+        &[
+            "/Subtype /FreeText /Rect [20 140 180 190] /Contents (Box) /DA (1 0 0 rg /Helv 12 Tf) /C [1 1 0]",
+            "/Subtype /FreeText /Rect [20 20 180 70] /Contents (No border) /DA (0 0 1 rg /Helv 12 Tf) /BS << /W 0 >>",
+        ],
+        "",
+    ));
+    let svg = &converted.svg;
+    let boxes = svg
+        .split("<path ")
+        .skip(1)
+        .filter(|element| element.contains("data-content-kind"))
+        .collect::<Vec<_>>();
+    assert_eq!(boxes.len(), 1, "{svg}");
+    let border = boxes[0].split("/>").next().unwrap();
+    // The paths carry the page's y flip, matrix(1 0 0 -1 0 200), which
+    // the writer applies to their points: the PDF coordinates below are
+    // mirrored by `flip_y`, and no transform is left on the page.
+    assert!(!border.contains("transform="), "{svg}");
+    assert!(
+        common::absolute(&format!(" {border}")).contains(&format!(
+            "d=\"{}",
+            flip_y("M 20.5 140.5 L 179.5 140.5 L 179.5 189.5 L 20.5 189.5")
+        )),
+        "{svg}"
+    );
+    assert!(boxes[0].contains("fill=\"#FFFF00\""), "{svg}");
+    assert!(boxes[0].contains("stroke=\"#FF0000\""), "{svg}");
+    // A width of 1 is the SVG default and is not written; the path sits
+    // on the root, which sets no stroke width.
+    assert!(!svg.contains("stroke-width"), "{svg}");
+}
+
+/// poppler draws the zigzag of a Squiggly annotation without an appearance
+/// from a sixth of the line height down to the bottom edge of the quad, two
+/// units per step. docsvg drew it 2.5 units tall, one unit above the edge.
+#[test]
+fn draws_squiggly_underlines_as_tall_as_poppler_draws_them() {
+    let svg = convert(&annotation_page(
+        &["/Subtype /Squiggly /Rect [50 180 350 220] /QuadPoints [50 220 350 220 50 180 350 180] /C [1 0 0]"],
+        "",
+    ))
+    .svg;
+    let path = svg
+        .split("<path ")
+        .skip(1)
+        .find(|element| element.contains("stroke=\"#FF0000\""))
+        .unwrap_or_else(|| panic!("{svg}"));
+    let path = path.split("/>").next().unwrap();
+    // Spelled out absolute; the zigzag's x positions and height do not
+    // depend on the page's y flip, which the writer applies to the points.
+    let absolute = common::absolute(&format!(" {path}"));
+    let d = absolute
+        .split(" d=\"")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap();
+    let numbers = d
+        .split(|c: char| c == ' ' || c.is_ascii_alphabetic())
+        .filter_map(|token| token.parse::<f64>().ok())
+        .collect::<Vec<_>>();
+    let (xs, ys): (Vec<f64>, Vec<f64>) = numbers.chunks(2).map(|pair| (pair[0], pair[1])).unzip();
+    assert_eq!(xs.len(), 151, "{d}");
+    assert!(
+        (xs[0] - 50.0).abs() < 1e-6 && (xs[1] - 52.0).abs() < 1e-6,
+        "{d}"
+    );
+    assert!((xs[150] - 350.0).abs() < 1e-6, "{d}");
+    let (low, high) = ys.iter().fold((f64::MAX, f64::MIN), |(low, high), &y| {
+        (low.min(y), high.max(y))
+    });
+    assert!((high - low - 40.0 / 6.0).abs() < 1e-3, "{d}");
+    // A width of 1 is the SVG default and is not written; the path sits
+    // on the root, which sets no stroke width.
+    assert!(!svg.contains("stroke-width"), "{svg}");
+}
+
+/// A subpath that never leaves its point is stroked only with round caps
+/// (ISO 32000-1, 8.5.3.2); with square caps PDF draws nothing, as poppler
+/// does, where SVG draws a square. docsvg passed such subpaths through.
+#[test]
+fn strokes_no_square_caps_on_subpaths_that_never_move() {
+    let svg = convert(&PdfBuilder::new().finish_page(
+        "20 w 2 J 10 10 m 10 10 l S 30 30 m 30 30 l 60 30 m 90 30 l S \
+         1 J 150 150 m 150 150 l S",
+        "",
+        "",
+        "",
+    ))
+    .svg;
+    let paths = svg
+        .split("<path ")
+        .skip(1)
+        .filter_map(|element| {
+            let element = element.split("/>").next()?;
+            assert!(!element.contains("transform="), "{svg}");
+            common::absolute(&format!(" {element}"))
+                .split(" d=\"")
+                .nth(1)
+                .and_then(|rest| rest.split('"').next())
+                .map(str::to_owned)
+        })
+        .collect::<Vec<_>>();
+    // The paths carry the page's y flip, matrix(1 0 0 -1 0 200), which
+    // the writer applies to their points: the PDF coordinates below are
+    // mirrored by `flip_y`, and no transform is left on the page.
+    assert_eq!(
+        paths,
+        [flip_y("M 60 30 L 90 30"), flip_y("M 150 150 L 150 150")],
+        "{svg}"
+    );
+}

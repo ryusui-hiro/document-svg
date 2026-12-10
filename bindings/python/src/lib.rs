@@ -134,15 +134,19 @@ fn convert_json(
 
 #[pyfunction]
 #[pyo3(name = "_reverse_json")]
-#[pyo3(signature = (input_path, output_path, *, max_input_bytes=None, max_pages=None))]
+#[pyo3(signature = (input_path, output_path, *, max_input_bytes=None, max_pages=None, editable=None))]
 fn reverse_json(
     py: Python<'_>,
     input_path: PathBuf,
     output_path: PathBuf,
     max_input_bytes: Option<u64>,
     max_pages: Option<usize>,
+    editable: Option<bool>,
 ) -> PyResult<String> {
     let mut options = ReverseOptions::default();
+    if let Some(value) = editable {
+        options.editable = value;
+    }
     if let Some(value) = max_input_bytes {
         options.max_input_bytes = value;
     }
@@ -305,7 +309,8 @@ fn preview_json(
     precision=None,
     remove_metadata=false,
     clean_paths=false,
-    strip_empty_groups=false
+    strip_empty_groups=false,
+    style_classes=false
 ))]
 #[allow(clippy::too_many_arguments)]
 fn transform_svg_py(
@@ -318,6 +323,7 @@ fn transform_svg_py(
     remove_metadata: bool,
     clean_paths: bool,
     strip_empty_groups: bool,
+    style_classes: bool,
 ) -> PyResult<Vec<u8>> {
     let options = document_svg::TransformOptions {
         minify,
@@ -327,6 +333,7 @@ fn transform_svg_py(
         remove_metadata,
         clean_paths,
         strip_empty_groups,
+        style_classes,
     };
     py.detach(|| document_svg::transform_svg(&svg_bytes, &options))
         .map_err(document_error_to_python)
@@ -361,5 +368,6 @@ fn document_svg_python(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(reverse_json, module)?)?;
     module.add_function(wrap_pyfunction!(preview_json, module)?)?;
     module.add_function(wrap_pyfunction!(transform_svg_py, module)?)?;
+    module.add("__version__", env!("CARGO_PKG_VERSION"))?;
     Ok(())
 }

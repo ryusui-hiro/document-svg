@@ -198,6 +198,18 @@ function minimalJapaneseRtf() {
   return String.raw`{\rtf1\ansi\ansicpg932\uc1 \'82\'a0\par}`
 }
 
+test('the package version is readable and matches the report version', async () => {
+  const temporary = await mkdtemp(path.join(os.tmpdir(), 'document-svg-node-'))
+  const input = path.join(temporary, 'input.pdf')
+  await writeFile(input, minimalPdf())
+
+  const { version } = require('document-svg/package.json')
+  const report = await preview(input, { jobs: 1 })
+
+  assert.match(version, /^\d+\.\d+\.\d+/)
+  assert.equal(report.version, version)
+})
+
 test('converts a PDF and returns the JavaScript report shape', async () => {
   const temporary = await mkdtemp(path.join(os.tmpdir(), 'document-svg-node-'))
   const input = path.join(temporary, 'input.pdf')
@@ -1432,7 +1444,10 @@ test('previews CID images in a safe EML HTML alternative', async () => {
 
   assert.equal(report.sourceFormat, 'eml')
   assert.equal(report.pageCount, 1)
-  assert.equal(report.pages[0].svg.match(/data:image\/png;base64,/g)?.length, 2)
+  // The message shows one picture twice: its data is written once and each
+  // copy refers to it.
+  assert.equal(report.pages[0].svg.match(/data:image\/png;base64,/g)?.length, 1)
+  assert.equal(report.pages[0].svg.match(/href="#docsvg-image-1"/g)?.length, 2)
   assert.match(report.pages[0].svg, /brand logo/)
   assert.match(report.pages[0].svg, /location logo/)
   assert.doesNotMatch(report.pages[0].svg, /example\.invalid|must not render/)
@@ -1983,6 +1998,43 @@ test('packages an SVG as PPTX', async () => {
   assert.equal(report.outputFormat, 'pptx')
   assert.equal(report.pageCount, 1)
   await access(output)
+})
+
+const EDITABLE_PAGE =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="200pt" height="100pt" viewBox="0 0 200 100">' +
+  '<rect x="10" y="10" width="80" height="40" fill="#336699"/>' +
+  '<text x="20" y="80" font-family="Arial" font-size="12">Hello</text></svg>'
+
+test('rebuilds editable draw.io shapes and text when asked', async () => {
+  const temporary = await mkdtemp(path.join(os.tmpdir(), 'document-svg-node-'))
+  const input = path.join(temporary, 'page.svg')
+  await writeFile(input, EDITABLE_PAGE)
+
+  const plain = await reverse(input, path.join(temporary, 'plain.drawio'))
+  assert.equal(plain.editable, undefined)
+
+  const output = path.join(temporary, 'page.drawio')
+  const report = await reverse(input, output, { editable: true })
+
+  assert.equal(report.editable.pagesRebuilt, 1)
+  assert.equal(report.editable.shapes, 1)
+  assert.equal(report.editable.textBoxes, 1)
+  assert.ok(report.warnings.some((warning) => warning.includes('not reconstructed')))
+  const diagram = await readFile(output, 'utf8')
+  assert.match(diagram, /value="Hello"/)
+  assert.match(diagram, /fillColor=#336699/)
+  assert.doesNotMatch(diagram, /shape=image/)
+})
+
+test('refuses editable output for formats it cannot rebuild', async () => {
+  const temporary = await mkdtemp(path.join(os.tmpdir(), 'document-svg-node-'))
+  const input = path.join(temporary, 'page.svg')
+  await writeFile(input, EDITABLE_PAGE)
+
+  await assert.rejects(
+    reverse(input, path.join(temporary, 'page.dxf'), { editable: true }),
+    /editable reconstruction applies to/,
+  )
 })
 
 const DRAWIO_DIAGRAM =
@@ -2617,6 +2669,11 @@ test('transforms and optimizes SVG via Node.js API', async () => {
   assert.ok(!cleaned.includes('nested-empty'))
   assert.ok(cleaned.includes('content-group'))
   assert.ok(cleaned.includes('d="M 0 0 L 10 10 Z"'))
+  const cells = '<path d="M0 0h1" fill="#123456" stroke="#000000" stroke-width="0.5"/>'.repeat(4)
+  const classed = transform(`<svg xmlns="http://www.w3.org/2000/svg">${cells}</svg>`, { styleClasses: true })
+  assert.ok(classed.includes('<style>.a{fill:#123456;stroke:#000000;stroke-width:0.5px}</style>'), classed)
+  assert.equal(classed.split('class="a"').length - 1, 4)
+  assert.ok(!classed.includes('fill="#123456"'))
   assert.throws(() => transform('<html/>'), /input root is not an SVG element/)
   assert.throws(() => transform('<svg/><svg/>'), /more than one root element/)
 })

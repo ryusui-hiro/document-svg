@@ -15,6 +15,7 @@ use crate::ir::{
     TextAnchor, TextRun, TilingPatternDefinition, compose,
 };
 use crate::ooxml::chart::{parse_chart, render_chart};
+use crate::ooxml::line_end::{LineEnd, end_shapes};
 use crate::ooxml::{
     Relationships, ZipPackage, attribute, color_from_hex, decode_xml_reference, local_name,
     parse_i64, qualified_attribute, sniff_image_mime, text_advance_factor,
@@ -24,6 +25,10 @@ const EMU_PER_POINT: f64 = 12_700.0;
 const DEFAULT_SLIDE_WIDTH: f64 = 720.0;
 const DEFAULT_SLIDE_HEIGHT: f64 = 540.0;
 const MAX_METAFILE_BYTES: usize = 12 * 1024 * 1024;
+/// Lines one paragraph may wrap to: 60,000 points of 12-point text, far past
+/// any slide. Each line is a text node, so a long word in a box narrower than
+/// a character drew a node per character, a million for a megabyte of text.
+const MAX_PPTX_PARAGRAPH_LINES: usize = 5_000;
 
 pub(crate) fn convert(
     path: &Path,
@@ -447,6 +452,11 @@ struct PptxTableCell {
     vertical_merge: bool,
     text_outer_shadow: Option<OuterShadow>,
     text_glow: Option<GlowEffect>,
+    /// The cell's own left border (`a:lnL`): its width in points and its
+    /// paint, `Paint::None` for `a:noFill`. Without one the cell gets the
+    /// default border.
+    border_width: Option<f64>,
+    border_paint: Option<Paint>,
 }
 
 impl Default for PptxTableCell {
@@ -465,6 +475,8 @@ impl Default for PptxTableCell {
             vertical_merge: false,
             text_outer_shadow: None,
             text_glow: None,
+            border_width: None,
+            border_paint: None,
         }
     }
 }
@@ -516,7 +528,16 @@ fn parse_pptx_table_frames(
                             cells: Vec::new(),
                         });
                     }
-                    "tc" if row.is_some() => cell = Some(PptxTableCell::default()),
+                    "tc" if row.is_some() => {
+                        // DrawingML puts spans and merges on `a:tc` itself.
+                        cell = Some(PptxTableCell {
+                            grid_span: parse_i64(attribute(&start, b"gridSpan"), 1).max(1) as usize,
+                            row_span: parse_i64(attribute(&start, b"rowSpan"), 1).max(1) as usize,
+                            horizontal_merge: drawingml_toggle(attribute(&start, b"hMerge")),
+                            vertical_merge: drawingml_toggle(attribute(&start, b"vMerge")),
+                            ..PptxTableCell::default()
+                        });
+                    }
                     "p" if cell.is_some() && stack.iter().any(|item| item == "txBody") => {
                         paragraph = Some(Paragraph::default());
                     }
@@ -722,6 +743,51 @@ fn apply_pptx_table_event(
         "bodyPr" => {
             if let Some(cell) = cell {
                 cell.vertical_anchor = attribute(start, b"anchor");
+            }
+        }
+        "lnL" if stack.iter().any(|item| item == "tcPr") => {
+            if let Some(cell) = cell {
+                cell.border_width =
+                    Some(parse_i64(attribute(start, b"w"), 12_700).max(0) as f64 / EMU_PER_POINT);
+            }
+        }
+        "srgbClr" | "schemeClr" | "noFill"
+            if stack.iter().any(|item| item == "tcPr")
+                && stack
+                    .last()
+                    .is_some_and(|item| item == "lnL" || item == "solidFill")
+                && stack.iter().any(|item| item == "lnL") =>
+        {
+            if let Some(cell) = cell {
+                cell.border_paint = Some(match name {
+                    "noFill" => Paint::None,
+                    "schemeClr" => {
+                        Paint::solid(theme.color(&attribute(start, b"val").unwrap_or_default()))
+                    }
+                    _ => Paint::solid(color_from_hex(
+                        &attribute(start, b"val").unwrap_or_default(),
+                        "#000000",
+                    )),
+                });
+            }
+        }
+        // DrawingML gives a cell's insets and anchor as attributes of
+        // `a:tcPr`, in EMU; the elements above are kept for older files.
+        "tcPr" => {
+            if let Some(cell) = cell {
+                for (key, margin) in [
+                    (&b"marL"[..], &mut cell.margin_left),
+                    (b"marR", &mut cell.margin_right),
+                    (b"marT", &mut cell.margin_top),
+                    (b"marB", &mut cell.margin_bottom),
+                ] {
+                    if let Some(value) = attribute(start, key) {
+                        *margin = parse_i64(Some(value), 0).max(0) as f64 / EMU_PER_POINT;
+                    }
+                }
+                if let Some(anchor) = attribute(start, b"anchor") {
+                    cell.vertical_anchor = Some(anchor);
+                }
             }
         }
         "pPr" => {
@@ -941,14 +1007,16 @@ fn recover_table_metrics(values: &[f64]) -> Vec<f64> {
 ///
 /// Shared by the measuring pass that sizes rows and the pass that emits nodes,
 /// so a row is never sized against different wrapping than it is drawn with.
+/// Also returns whether a paragraph wrapped past `MAX_PPTX_PARAGRAPH_LINES`.
 fn table_cell_lines(
     cell: &PptxTableCell,
     cell_width: f64,
     theme: &Theme,
     header: bool,
-) -> Vec<(Vec<TextRun>, TextAnchor, f64)> {
+) -> (Vec<(Vec<TextRun>, TextAnchor, f64)>, bool) {
     let available_width = (cell_width - cell.margin_left - cell.margin_right).max(4.0);
     let mut lines = Vec::new();
+    let mut truncated = false;
     for paragraph in &cell.paragraphs {
         let anchor = paragraph.alignment.unwrap_or(TextAnchor::Start);
         let mut paragraph_runs = paragraph.runs.clone();
@@ -963,15 +1031,18 @@ fn table_cell_lines(
                 run.fill = Paint::solid(if header { "#FFFFFF" } else { "#000000" });
             }
         }
-        for runs in wrap_pptx_runs(&paragraph_runs, available_width) {
+        let mut wrapped = wrap_pptx_runs(&paragraph_runs, available_width);
+        truncated |= wrapped.len() > MAX_PPTX_PARAGRAPH_LINES;
+        wrapped.truncate(MAX_PPTX_PARAGRAPH_LINES);
+        for runs in wrapped {
             if runs.is_empty() {
                 continue;
             }
-            let font_size = runs.iter().map(|run| run.font_size).fold(10.0, f64::max);
+            let font_size = runs.iter().map(|run| run.font_size).fold(1.0, f64::max);
             lines.push((runs, anchor, font_size * 1.15));
         }
     }
-    lines
+    (lines, truncated)
 }
 
 /// The height a row needs for its own text to fit.
@@ -999,7 +1070,7 @@ fn table_row_content_height(
         let Some(&end) = column_positions.get(end_column) else {
             continue;
         };
-        let lines = table_cell_lines(cell, end - start, theme, header);
+        let (lines, _) = table_cell_lines(cell, end - start, theme, header);
         let text_height = lines.iter().map(|(_, _, height)| height).sum::<f64>();
         needed = needed.max(cell.margin_top + text_height + cell.margin_bottom);
     }
@@ -1138,8 +1209,11 @@ fn render_pptx_table(
                 fill_rule: "nonzero".into(),
                 fill,
                 stroke: Stroke {
-                    paint: Paint::solid(border_color),
-                    width: 0.75,
+                    paint: cell
+                        .border_paint
+                        .clone()
+                        .unwrap_or_else(|| Paint::solid(border_color)),
+                    width: cell.border_width.unwrap_or(0.75),
                     miter_limit: 10.0,
                     ..Stroke::default()
                 },
@@ -1160,8 +1234,16 @@ fn render_pptx_table(
                 parent_id: None,
                 additional_paths: Vec::new(),
             });
-            let lines =
+            let (lines, truncated) =
                 table_cell_lines(cell, cell_width, theme, frame.first_row && row_index == 0);
+            if truncated {
+                let warning = format!(
+                    "PPTX table {table_index} has a cell paragraph that wraps to more than {MAX_PPTX_PARAGRAPH_LINES} lines; the rest is omitted"
+                );
+                if !warnings.contains(&warning) {
+                    warnings.push(warning);
+                }
+            }
             let total_text_height = lines.iter().map(|(_, _, height)| height).sum::<f64>();
             let mut text_y = match cell.vertical_anchor.as_deref() {
                 Some("b") => y + cell_height - cell.margin_bottom - total_text_height,
@@ -1172,7 +1254,7 @@ fn render_pptx_table(
                 _ => y + cell.margin_top,
             };
             for (line_index, (runs, anchor, line_height)) in lines.into_iter().enumerate() {
-                let font_size = runs.iter().map(|run| run.font_size).fold(10.0, f64::max);
+                let font_size = runs.iter().map(|run| run.font_size).fold(1.0, f64::max);
                 text_y += font_size;
                 let text_x = match anchor {
                     TextAnchor::Start => x + cell.margin_left,
@@ -1771,6 +1853,18 @@ impl Default for Theme {
     }
 }
 
+/// The colour scheme of a DrawingML theme part, keyed by scheme name
+/// (`dk1`, `accent1`, …), for the other Office readers.
+pub(crate) fn theme_colors(
+    xml: Option<&[u8]>,
+    max_events: usize,
+) -> Result<HashMap<String, String>> {
+    Ok(match xml {
+        Some(xml) => Theme::parse(xml, max_events)?.colors,
+        None => Theme::default().colors,
+    })
+}
+
 impl Theme {
     fn parse(xml: &[u8], max_events: usize) -> Result<Self> {
         let mut theme = Self::default();
@@ -2004,6 +2098,7 @@ fn parse_master_text_styles(
     let mut buffer = Vec::new();
     let mut section = String::new();
     let mut current = None::<(usize, PptxTextStyle)>;
+    let mut stack = Vec::<String>::new();
     let mut events = 0usize;
     loop {
         events += 1;
@@ -2017,15 +2112,19 @@ fn parse_master_text_styles(
                 let name = String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
                 match name.as_str() {
                     "titleStyle" | "bodyStyle" | "otherStyle" => section.clone_from(&name),
-                    _ => apply_master_text_style_event(&start, &name, theme, &mut current),
+                    _ => {
+                        apply_master_text_style_event(&start, &name, &stack, theme, &mut current);
+                    }
                 }
+                stack.push(name);
             }
             Event::Empty(start) => {
                 let name = String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
-                apply_master_text_style_event(&start, &name, theme, &mut current);
+                apply_master_text_style_event(&start, &name, &stack, theme, &mut current);
             }
             Event::End(end) => {
                 let name = String::from_utf8_lossy(local_name(end.name().as_ref())).into_owned();
+                stack.pop();
                 if text_level(&name).is_some()
                     && let Some((level, style)) = current.take()
                 {
@@ -2053,6 +2152,7 @@ fn parse_master_text_styles(
 fn apply_master_text_style_event(
     start: &quick_xml::events::BytesStart<'_>,
     name: &str,
+    stack: &[String],
     theme: &Theme,
     current: &mut Option<(usize, PptxTextStyle)>,
 ) {
@@ -2093,17 +2193,21 @@ fn apply_master_text_style_event(
                 };
             }
         }
-        "srgbClr" => {
-            style.fill = Some(Paint::solid(color_from_hex(
-                &attribute(start, b"val").unwrap_or_default(),
-                "#000000",
-            )));
+        "srgbClr" | "schemeClr" => {
+            let value = attribute(start, b"val").unwrap_or_default();
+            let paint = Paint::solid(if name == "schemeClr" {
+                theme.color(&value)
+            } else {
+                color_from_hex(&value, "#000000")
+            });
+            // A bullet colour must not become the level's text colour.
+            if stack.iter().any(|item| item == "buClr") {
+                style.bullet_color = Some(paint);
+            } else {
+                style.fill = Some(paint);
+            }
         }
-        "schemeClr" => {
-            style.fill = Some(Paint::solid(
-                theme.color(&attribute(start, b"val").unwrap_or_default()),
-            ));
-        }
+        "spcPct" | "spcPts" => style.spacing.apply(start, name, stack),
         "buChar" => style.bullet = attribute(start, b"char").unwrap_or_default(),
         "buNone" => style.bullet.clear(),
         _ => {}
@@ -2165,6 +2269,9 @@ struct Shape {
     pattern_fill: Option<DrawingPatternFill>,
     image_effects: Vec<ImageColorEffect>,
     duotone_color_index: usize,
+    /// The line's `a:headEnd` and `a:tailEnd`.
+    head_end: Option<LineEnd>,
+    tail_end: Option<LineEnd>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -2297,6 +2404,78 @@ struct Paragraph {
     /// `indent`: the first line's offset from `marL`. Negative for the hanging
     /// indent that puts a bullet to the left of its text.
     indent: Option<f64>,
+    /// `<a:buClr>`: the bullet's own colour. Without it the bullet takes the
+    /// colour of the paragraph's first run, as PowerPoint does.
+    bullet_color: Option<Paint>,
+    /// `<a:spcBef>`, `<a:spcAft>` and `<a:lnSpc>`.
+    spacing: ParagraphSpacing,
+    /// `<a:endParaRPr sz>`: the size an empty paragraph's line is set in.
+    end_font_size: Option<f64>,
+}
+
+/// Where a single-spaced line's baseline sits below its top, and how tall
+/// the line is, as fractions of the font size. These are the metrics
+/// LibreOffice lays PowerPoint text out with.
+const PPTX_LINE_ASCENT: f64 = 1.0;
+const PPTX_LINE_HEIGHT: f64 = 1.2;
+
+/// One `<a:spcPct>` or `<a:spcPts>` value.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum TextSpacing {
+    /// A share of single line spacing (`spcPct` 100000 is 1.0).
+    Percent(f64),
+    /// An absolute distance in points (`spcPts` is in hundredths of a point).
+    Points(f64),
+}
+
+impl TextSpacing {
+    /// The height this spacing gives a line set in `size` points.
+    fn line_height(self, size: f64) -> f64 {
+        match self {
+            Self::Percent(share) => size * PPTX_LINE_HEIGHT * share,
+            Self::Points(points) => points,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct ParagraphSpacing {
+    before: Option<TextSpacing>,
+    after: Option<TextSpacing>,
+    line: Option<TextSpacing>,
+}
+
+impl ParagraphSpacing {
+    fn or(self, fallback: Self) -> Self {
+        Self {
+            before: self.before.or(fallback.before),
+            after: self.after.or(fallback.after),
+            line: self.line.or(fallback.line),
+        }
+    }
+
+    /// Records a `spcPct`/`spcPts` element under whichever of `spcBef`,
+    /// `spcAft` or `lnSpc` is open on `stack`.
+    fn apply(&mut self, start: &quick_xml::events::BytesStart<'_>, name: &str, stack: &[String]) {
+        let value = parse_i64(attribute(start, b"val"), 0) as f64;
+        let spacing = match name {
+            "spcPct" => TextSpacing::Percent((value / 100_000.0).clamp(0.0, 10.0)),
+            "spcPts" => TextSpacing::Points((value / 100.0).clamp(0.0, 1_584.0)),
+            _ => return,
+        };
+        let slot = match stack
+            .iter()
+            .rev()
+            .find(|item| matches!(item.as_str(), "spcBef" | "spcAft" | "lnSpc"))
+            .map(String::as_str)
+        {
+            Some("spcBef") => &mut self.before,
+            Some("spcAft") => &mut self.after,
+            Some("lnSpc") => &mut self.line,
+            _ => return,
+        };
+        *slot = Some(spacing);
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -2309,6 +2488,8 @@ struct PptxTextStyle {
     alignment: Option<TextAnchor>,
     margin_left: f64,
     bullet: String,
+    bullet_color: Option<Paint>,
+    spacing: ParagraphSpacing,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -3142,6 +3323,43 @@ fn apply_start(
                     parse_i64(attribute(start, b"w"), 12_700) as f64 / EMU_PER_POINT;
             }
         }
+        "custDash" if stack.iter().any(|item| item == "ln") => {
+            if let Some(shape) = shape.as_deref_mut() {
+                shape.stroke.dash_array.clear();
+            }
+        }
+        // Dash and gap lengths in thousandths of a percent of the line width.
+        "ds" if stack.iter().any(|item| item == "custDash") => {
+            if let Some(shape) = shape.as_deref_mut() {
+                let width = shape.stroke.width.max(0.25);
+                for key in [&b"d"[..], b"sp"] {
+                    let value = parse_i64(attribute(start, key), 100_000).max(1) as f64;
+                    shape.stroke.dash_array.push(value / 100_000.0 * width);
+                }
+            }
+        }
+        "headEnd" | "tailEnd"
+            if stack.iter().any(|item| item == "ln")
+                && !stack.iter().any(|item| {
+                    matches!(
+                        item.as_str(),
+                        "rPr" | "defRPr" | "endParaRPr" | "style" | "tcPr"
+                    )
+                }) =>
+        {
+            if let Some(shape) = shape.as_deref_mut() {
+                let end = LineEnd::read(
+                    attribute(start, b"type"),
+                    attribute(start, b"w"),
+                    attribute(start, b"len"),
+                );
+                if name == "headEnd" {
+                    shape.head_end = end;
+                } else {
+                    shape.tail_end = end;
+                }
+            }
+        }
         "prstDash" => {
             if let Some(shape) = shape.as_deref_mut() {
                 let width = shape.stroke.width.max(0.25);
@@ -3443,6 +3661,16 @@ fn apply_start(
                 glow.color = theme.color(&attribute(start, b"val").unwrap_or_default());
             }
         }
+        "srgbClr" | "schemeClr" if stack.iter().any(|item| item == "buClr") => {
+            if let Some(paragraph) = current_paragraph {
+                let value = attribute(start, b"val").unwrap_or_default();
+                paragraph.bullet_color = Some(Paint::solid(if name == "schemeClr" {
+                    theme.color(&value)
+                } else {
+                    color_from_hex(&value, "#000000")
+                }));
+            }
+        }
         "srgbClr" => {
             if stack.iter().any(|item| item == "style") {
                 return;
@@ -3603,6 +3831,19 @@ fn apply_start(
         "buNone" if stack.iter().any(|item| item == "pPr") => {
             if let Some(paragraph) = current_paragraph {
                 paragraph.bullet = Some(String::new());
+            }
+        }
+        "spcPct" | "spcPts" if stack.iter().any(|item| item == "pPr") => {
+            if let Some(paragraph) = current_paragraph {
+                paragraph.spacing.apply(start, name, stack);
+            }
+        }
+        "endParaRPr" => {
+            if let Some(paragraph) = current_paragraph
+                && let Some(size) = attribute(start, b"sz").and_then(|v| v.parse::<f64>().ok())
+                && size.is_finite()
+            {
+                paragraph.end_font_size = Some((size / 100.0).clamp(1.0, 4_000.0));
             }
         }
         "hlinkClick" => {
@@ -3882,7 +4123,7 @@ fn transformed_alpha(opacity: f64, operation: &str, raw_value: f64) -> f64 {
     }
 }
 
-fn transformed_drawingml_color(color: &str, operation: &str, raw_value: f64) -> String {
+pub(crate) fn transformed_drawingml_color(color: &str, operation: &str, raw_value: f64) -> String {
     let Some(mut rgb) = parse_hex_rgb(color) else {
         return color.into();
     };
@@ -4653,7 +4894,7 @@ fn append_shape(
             if let Some(bytes) = package.read_optional(&part)? {
                 if let Some(label) = unsupported_metafile_label(&part) {
                     if bytes.len() <= MAX_METAFILE_BYTES {
-                        match emf_core::converter::convert_to_svg(bytes.as_slice()) {
+                        match crate::metafile::metafile_to_svg(&bytes) {
                             Ok(svg) => {
                                 let mut metafile_meta = meta.clone();
                                 metafile_meta.kind = "converted-metafile-image".into();
@@ -4857,6 +5098,12 @@ fn append_shape(
                 shape.name, shape.preset
             ));
         }
+        let ends = end_shapes(
+            &path_data,
+            &shape.stroke,
+            shape.head_end.as_ref(),
+            shape.tail_end.as_ref(),
+        );
         page.nodes.push(Node::Path {
             id: shape.id.clone(),
             d: path_data,
@@ -4867,17 +5114,19 @@ fn append_shape(
             clip_id: None,
             meta: meta.clone(),
         });
+        for (index, end) in ends.into_iter().enumerate() {
+            page.nodes.push(Node::Path {
+                id: format!("{}-end-{}", shape.id, index + 1),
+                d: end.d,
+                fill_rule: "nonzero".into(),
+                fill: end.fill,
+                stroke: end.stroke,
+                transform,
+                clip_id: None,
+                meta: meta.clone(),
+            });
+        }
     }
-    let first_level = shape
-        .paragraphs
-        .first()
-        .map_or(0, |paragraph| paragraph.level);
-    let first_style = text_styles.style(&shape.placeholder_key, first_level);
-    let estimated_first_font = if first_style.font_size > 0.0 {
-        first_style.font_size
-    } else {
-        12.0
-    };
     let text_x = shape.text_x.unwrap_or(shape.x);
     let text_y = shape.text_y.unwrap_or(shape.y);
     let text_width = shape.text_width.unwrap_or(shape.width).max(1.0);
@@ -4894,32 +5143,45 @@ fn append_shape(
     let right_inset = shape.text_margin_right.unwrap_or(5.0);
     let top_inset = shape.text_margin_top.unwrap_or(6.0);
     let bottom_inset = shape.text_margin_bottom.unwrap_or(3.6);
-    let mut y = match shape.vertical_anchor.as_str() {
-        "ctr" => {
-            text_y + top_inset + (text_height - top_inset - bottom_inset) / 2.0
-                - estimated_first_font * 0.45
-        }
-        "b" => text_y + text_height - bottom_inset - estimated_first_font * 1.2,
-        _ => text_y + top_inset,
-    };
-    let mut first_text_line = true;
-    let mut text_node_index = 0usize;
-    let mut text_meta = meta.clone();
-    text_meta.outer_shadow.clone_from(&shape.text_outer_shadow);
-    text_meta.glow.clone_from(&shape.text_glow);
+    // First lay every line out from the top of the text, then move the
+    // block to where the body's vertical anchor puts it.
+    struct LaidOutParagraph {
+        index: usize,
+        anchor: TextAnchor,
+        margin_left: f64,
+        indent: f64,
+        bullet: String,
+        bullet_fill: Paint,
+        style: PptxTextStyle,
+        lines: Vec<(Vec<TextRun>, f64, f64)>,
+    }
+    let mut laid_out = Vec::<LaidOutParagraph>::new();
+    let mut block_height = 0.0f64;
     for (paragraph_index, mut paragraph) in shape.paragraphs.drain(..).enumerate() {
+        let style = text_styles.style(&shape.placeholder_key, paragraph.level);
+        let paragraph_spacing = paragraph.spacing.or(style.spacing);
+        let line_spacing = paragraph_spacing.line;
+        let style_size = if style.font_size > 0.0 {
+            style.font_size
+        } else {
+            12.0
+        };
+        let spacing = |value: Option<TextSpacing>, size: f64| {
+            value.map_or(0.0, |spacing| spacing.line_height(size))
+        };
         if paragraph.runs.is_empty() {
-            y += 14.0;
+            let size = paragraph.end_font_size.unwrap_or(style_size).max(1.0);
+            if paragraph_index > 0 {
+                block_height += spacing(paragraph_spacing.before, size);
+            }
+            block_height +=
+                line_spacing.map_or(size * PPTX_LINE_HEIGHT, |spacing| spacing.line_height(size));
+            block_height += spacing(paragraph_spacing.after, size);
             continue;
         }
-        let style = text_styles.style(&shape.placeholder_key, paragraph.level);
         for run in &mut paragraph.runs {
             if run.font_size <= 0.0 {
-                run.font_size = if style.font_size > 0.0 {
-                    style.font_size
-                } else {
-                    12.0
-                };
+                run.font_size = style_size;
             }
             if run.font_family.is_empty() {
                 run.font_family = if style.font_family.is_empty() {
@@ -4955,19 +5217,80 @@ fn append_shape(
                 .sum::<f64>();
             available_width = available_width.max(natural_width);
         }
-        let lines = wrap_pptx_runs(&paragraph.runs, available_width);
-        for (line_index, runs) in lines.into_iter().enumerate() {
+        let bullet_fill = paragraph
+            .bullet_color
+            .clone()
+            .or_else(|| style.bullet_color.clone())
+            .or_else(|| paragraph.runs.first().map(|run| run.fill.clone()))
+            .unwrap_or_else(|| Paint::solid("#000000"));
+        let mut wrapped = wrap_pptx_runs(&paragraph.runs, available_width);
+        if wrapped.len() > MAX_PPTX_PARAGRAPH_LINES {
+            wrapped.truncate(MAX_PPTX_PARAGRAPH_LINES);
+            page.warn(format!(
+                "PPTX shape {} has a paragraph that wraps to more than {MAX_PPTX_PARAGRAPH_LINES} lines; the rest is omitted",
+                shape.id
+            ));
+        }
+        let mut lines = Vec::new();
+        for (line_index, runs) in wrapped.into_iter().enumerate() {
             let max_font = runs
                 .iter()
                 .map(|run| run.font_size)
                 .fold(0.0, f64::max)
-                .max(12.0);
-            y += if first_text_line {
-                first_text_line = false;
-                max_font * 0.8
-            } else {
-                max_font
-            };
+                .max(1.0);
+            // Space before the first paragraph would push the text off its
+            // inset, which PowerPoint does not do either.
+            if line_index == 0 && paragraph_index > 0 {
+                block_height += spacing(paragraph_spacing.before, max_font);
+            }
+            let line_height = line_spacing.map_or(max_font * PPTX_LINE_HEIGHT, |spacing| {
+                spacing.line_height(max_font)
+            });
+            // The room a line spacing adds or takes away comes off the top
+            // of the line; the descent below the baseline stays.
+            let ascent = line_height - max_font * (PPTX_LINE_HEIGHT - PPTX_LINE_ASCENT);
+            lines.push((runs, block_height + ascent, max_font));
+            block_height += line_height;
+        }
+        let last_size = lines.last().map_or(style_size, |line| line.2);
+        block_height += spacing(paragraph_spacing.after, last_size);
+        laid_out.push(LaidOutParagraph {
+            index: paragraph_index,
+            anchor,
+            margin_left,
+            indent: paragraph.indent.unwrap_or(0.0),
+            bullet: paragraph
+                .bullet
+                .clone()
+                .unwrap_or_else(|| style.bullet.clone()),
+            bullet_fill,
+            style,
+            lines,
+        });
+    }
+    let room = text_height - top_inset - bottom_inset;
+    let top = match shape.vertical_anchor.as_str() {
+        "ctr" => text_y + top_inset + (room - block_height) / 2.0,
+        "b" => text_y + text_height - bottom_inset - block_height,
+        _ => text_y + top_inset,
+    };
+    let mut text_node_index = 0usize;
+    let mut text_meta = meta.clone();
+    text_meta.outer_shadow.clone_from(&shape.text_outer_shadow);
+    text_meta.glow.clone_from(&shape.text_glow);
+    for paragraph in laid_out {
+        let LaidOutParagraph {
+            index: paragraph_index,
+            anchor,
+            margin_left,
+            indent,
+            bullet,
+            bullet_fill,
+            style,
+            lines,
+        } = paragraph;
+        for (line_index, (runs, baseline, max_font)) in lines.into_iter().enumerate() {
+            let y = top + baseline;
             let (x, anchor) = match anchor {
                 TextAnchor::Start => (text_x + left_inset + margin_left, TextAnchor::Start),
                 TextAnchor::Middle => (text_x + text_width / 2.0, TextAnchor::Middle),
@@ -4976,7 +5299,6 @@ fn append_shape(
                     TextAnchor::End,
                 ),
             };
-            let bullet = paragraph.bullet.as_deref().unwrap_or(&style.bullet);
             if line_index == 0 && !bullet.is_empty() && anchor == TextAnchor::Start {
                 text_node_index += 1;
                 page.nodes.push(Node::Text {
@@ -4986,20 +5308,20 @@ fn append_shape(
                         paragraph_index + 1,
                         text_node_index
                     ),
-                    x: text_x
-                        + left_inset
-                        + (margin_left + paragraph.indent.unwrap_or(0.0)).max(0.0),
+                    x: text_x + left_inset + (margin_left + indent).max(0.0),
                     y,
                     runs: vec![TextRun {
-                        text: bullet.to_owned(),
-                        font_family: style.font_family.clone(),
+                        text: bullet.clone(),
+                        font_family: if style.font_family.is_empty() {
+                            runs.first()
+                                .map_or_else(String::new, |run| run.font_family.clone())
+                        } else {
+                            style.font_family.clone()
+                        },
                         font_size: max_font,
                         bold: style.bold,
                         italic: style.italic,
-                        fill: style
-                            .fill
-                            .clone()
-                            .unwrap_or_else(|| Paint::solid("#000000")),
+                        fill: bullet_fill.clone(),
                         baseline_shift: 0.0,
                         glyph_x_offsets: Vec::new(),
                         target_advance: None,
@@ -5145,17 +5467,33 @@ fn wrap_pptx_runs(runs: &[TextRun], width: f64) -> Vec<Vec<TextRun>> {
     if runs.is_empty() {
         return vec![Vec::new()];
     }
+    // Every character refers to its run's style by index. Cloned with its
+    // text, a run of n characters cost n copies of n bytes: a
+    // 100,000-character word took gigabytes.
+    let styles = runs
+        .iter()
+        .map(|run| TextRun {
+            text: String::new(),
+            ..run.clone()
+        })
+        .collect::<Vec<_>>();
     let mut lines = vec![Vec::<TextRun>::new()];
     let mut line_width = 0.0;
     let mut pending_space = Vec::<PptxStyledCharacter>::new();
     let mut pending_space_width = 0.0;
     let mut word = Vec::<PptxStyledCharacter>::new();
     let mut word_width = 0.0;
-    for run in runs {
+    'runs: for (run_index, run) in runs.iter().enumerate() {
         for character in run.text.chars() {
+            // Past the cap the caller drops the rest; wrapping it is waste.
+            if lines.len() > MAX_PPTX_PARAGRAPH_LINES {
+                word.clear();
+                break 'runs;
+            }
             if character == '\n' {
                 place_pptx_word(
                     &mut lines,
+                    &styles,
                     &mut line_width,
                     &mut pending_space,
                     &mut pending_space_width,
@@ -5171,12 +5509,13 @@ fn wrap_pptx_runs(runs: &[TextRun], width: f64) -> Vec<Vec<TextRun>> {
             }
             let styled = PptxStyledCharacter {
                 character,
-                run: run.clone(),
+                run: run_index,
                 width: run.font_size * text_advance_factor(character),
             };
             if character.is_whitespace() {
                 place_pptx_word(
                     &mut lines,
+                    &styles,
                     &mut line_width,
                     &mut pending_space,
                     &mut pending_space_width,
@@ -5194,6 +5533,7 @@ fn wrap_pptx_runs(runs: &[TextRun], width: f64) -> Vec<Vec<TextRun>> {
     }
     place_pptx_word(
         &mut lines,
+        &styles,
         &mut line_width,
         &mut pending_space,
         &mut pending_space_width,
@@ -5206,13 +5546,15 @@ fn wrap_pptx_runs(runs: &[TextRun], width: f64) -> Vec<Vec<TextRun>> {
 
 struct PptxStyledCharacter {
     character: char,
-    run: TextRun,
+    /// Index into the paragraph's runs.
+    run: usize,
     width: f64,
 }
 
 #[allow(clippy::too_many_arguments)]
 fn place_pptx_word(
     lines: &mut Vec<Vec<TextRun>>,
+    styles: &[TextRun],
     line_width: &mut f64,
     pending_space: &mut Vec<PptxStyledCharacter>,
     pending_space_width: &mut f64,
@@ -5230,12 +5572,12 @@ fn place_pptx_word(
         }
         if *line_width > 0.0 {
             for character in pending_space.drain(..) {
-                append_pptx_character(lines, character);
+                append_pptx_character(lines, styles, character);
             }
             *line_width += *pending_space_width;
         }
         for character in word.drain(..) {
-            append_pptx_character(lines, character);
+            append_pptx_character(lines, styles, character);
         }
         *line_width += *word_width;
     } else {
@@ -5246,11 +5588,14 @@ fn place_pptx_word(
         pending_space.clear();
         for character in word.drain(..) {
             if *line_width > 0.0 && *line_width + character.width > width {
+                if lines.len() > MAX_PPTX_PARAGRAPH_LINES {
+                    break;
+                }
                 lines.push(Vec::new());
                 *line_width = 0.0;
             }
             *line_width += character.width;
-            append_pptx_character(lines, character);
+            append_pptx_character(lines, styles, character);
         }
     }
     pending_space.clear();
@@ -5258,14 +5603,19 @@ fn place_pptx_word(
     *word_width = 0.0;
 }
 
-fn append_pptx_character(lines: &mut [Vec<TextRun>], character: PptxStyledCharacter) {
+fn append_pptx_character(
+    lines: &mut [Vec<TextRun>],
+    styles: &[TextRun],
+    character: PptxStyledCharacter,
+) {
     let line = lines.last_mut().expect("line always exists");
+    let style = &styles[character.run];
     if let Some(last) = line.last_mut()
-        && same_pptx_run_style(last, &character.run)
+        && same_pptx_run_style(last, style)
     {
         last.text.push(character.character);
     } else {
-        let mut run = character.run;
+        let mut run = style.clone();
         run.text = character.character.to_string();
         line.push(run);
     }

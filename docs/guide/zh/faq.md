@@ -1,6 +1,8 @@
 # 常见问题
 
-对大家最先会问的问题的简短回答。每个回答都链接到详细说明它的指南。
+对大家最先会问的问题的简短回答。
+
+每个回答都链接到详细说明它的指南。
 
 ## 它需要联网或上传我的文件吗？ {#offline}
 
@@ -28,7 +30,7 @@ SVG 记录文档使用的字体名称，查看器用它拥有的字体绘制文�
 
 ## 可以编辑 SVG 再把它转回原来的格式吗？ {#edit-back}
 
-部分可以。`docsvg reverse` 把 SVG 页面打包为 PowerPoint、Word、Excel、PDF 及其他格式，但 Office 页面会作为图片转回，而不是可编辑的文本和单元格。用 `--embed-drawio-source` 生成的 draw.io 图表会恢复为可编辑的形状，CAD、加工和 3D 格式则会接收 SVG 的几何图形。参见[用 reverse 写回](concepts.md#reverse)。
+部分可以。`docsvg reverse` 把 SVG 页面打包为 PowerPoint、Word、Excel、PDF 及其他格式。默认情况下 Office 页面会作为图片转回，而不是可编辑的文本和单元格；加上 `--editable` 后，会根据所画内容重建为形状、文本框、段落和单元格，外观接近原页面，但不是原文件：样式、版式和公式不会恢复。用 `--embed-drawio-source` 生成的 draw.io 图表会恢复为可编辑的形状，CAD、加工和 3D 格式则会接收 SVG 的几何图形。参见[用 reverse 写回](concepts.md#reverse)。
 
 ## 转换结果有多忠实？ {#fidelity}
 
@@ -52,8 +54,15 @@ WebAssembly 版本可以转换 PDF、Word、Excel 和 PowerPoint。其他格式�
 
 ## 如何知道我使用的是哪个版本？ {#version}
 
-运行 `docsvg --version`。在 Python 或 Node.js 中，读取任意一份报告的 `version` 字段，即写出该报告的版本。[CHANGELOG](../../../CHANGELOG.md) 列出了每个版本的改动。
+运行 `docsvg --version`。在 Python 中，`document_svg.__version__` 是已安装的版本；在 Node.js 中，用 `require('document-svg/package.json').version` 读取。每份报告也有 `version` 字段，即写出该报告的版本，与缓存的页面一起保存的应是这个值。[CHANGELOG](../../../CHANGELOG.md) 列出了每个版本的改动。
 
 ## 在哪里报告问题？ {#report}
 
 在 [GitHub](https://github.com/ryusui-hiro/document-svg/issues) 上提交 issue。如果可以分享，请附上文件；如果不能，请附上 `conversion.json` 报告和问题描述。安全问题请按照[安全策略](../../../SECURITY.md)的说明私下报告。
+
+## 相关页面 {#related}
+
+- [安装](installation.md#troubleshooting): 安装失败时怎么办。
+- [document-svg 的工作原理](concepts.md): 忠实度、警告和安全模型。
+- [安全与上限](https://ryusui-hiro.github.io/document-svg/safety.html): 威胁模型和默认上限。
+- [支持](../../../docs/SUPPORT.md): 在哪里提问，以及如何报告问题。

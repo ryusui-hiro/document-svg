@@ -1,9 +1,26 @@
 # Python
 
-`document-svg` パッケージを使うと、コマンドラインと同じ変換器を Python から呼び出せます。変換はプロセスの中で動き、サーバーは不要です。変換中は GIL を解放するので、ほかのスレッドは動き続けます。このガイドでは 4 つの関数を紹介し、続けて一括処理、ノートブック、Web サービス、エラー処理の完全な例を示します。
+`document-svg` パッケージは、コマンドラインと同じ変換器を Python のプロセスの中で動かします。
+
+サーバーは不要です。変換中は GIL を解放するので、ほかのスレッドは動き続けます。このガイドでは 4 つの関数を紹介し、続けて一括処理、ノートブック、Web サービス、エラー処理の完全な例を示します。
+
+## 始める前に {#before}
+
+- Windows、macOS、Linux（x64 または Arm64）上の Python 3.10 以降。
+- コードを実行する環境にパッケージがインストールされていること。仮想環境と uv については[インストール](installation.md#python)で説明しています。
 
 ```bash
 python -m pip install document-svg
+```
+
+## 簡単な例 {#quick}
+
+```python
+from document_svg import preview
+
+result = preview("report.pdf")
+print(result["page_count"], "pages")
+svg_text = result["pages"][0]["svg"]   # the first page, as SVG text
 ```
 
 ## 4 つの関数 {#functions}
@@ -19,7 +36,7 @@ from document_svg import convert, preview, reverse, transform
 | `reverse(svg_or_folder, path, *, max_input_bytes=None, max_pages=None)` | SVG のページを PPTX、DOCX、XLSX、PDF、draw.io、DXF、PNG などのフォーマットにまとめます。`path` の拡張子でフォーマットが決まります。 | `ReverseReport`（dict） |
 | `transform(svg, **options)` | SVG を縮小、丸め、色の変更、レスポンシブ化します。 | `str` を渡すと `str`、`bytes` を渡すと `bytes` |
 
-パスには `str` と `pathlib.Path` のどちらも使えます。オプションはすべてキーワード専用引数です。レポートは `conversion.json` と同じフィールドを持つ普通の辞書で、`TypedDict` として型が付いているので、エディタや型チェッカーがキーを把握できます。
+パスには `str` と `pathlib.Path` のどちらも使えます。オプションはすべてキーワード専用引数です。レポートは `conversion.json` と同じフィールドを持つ普通の辞書で、`TypedDict` として型が付いているので、エディタや型チェッカーがキーを把握できます。インストールされているバージョンは `document_svg.__version__` で分かります。
 
 ## preview(): メモリ上のページ {#preview}
 
@@ -38,7 +55,8 @@ svg_text = result["pages"][0]["svg"]   # complete SVG markup, a str
 
 アプリには `preview()` が向いています。ページを返す API、ページを表示するデスクトップツール、ページを検査するテストなどです。返す SVG に使うメモリには、2 つの追加オプションで上限を設けられます。1 ページあたりの `max_svg_bytes`（デフォルト 64 MiB）と、全ページ合計の `max_total_svg_bytes`（デフォルト 256 MiB）です。
 
-`result["needs_review"]` は、文書またはいずれかのページに警告があると `True` になります。これを使って、結果を正確なものとして表示する代わりに、人が確認すべきものとして印を付けてください。
+> [!TIP]
+> `result["needs_review"]` は、文書またはいずれかのページに警告があると `True` になります。これを使って、結果を正確なものとして表示する代わりに、人が確認すべきものとして印を付けてください。
 
 ## convert(): ディスク上のページ {#convert}
 
@@ -183,6 +201,7 @@ icon = transform(Path("logo.svg").read_bytes(), monochrome="#111827", responsive
 | `responsive=True` | 固定の幅と高さを外し、SVG がコンテナいっぱいに広がるようにします。 |
 | `clean_paths=True` | 長さ 0 のパスセグメントと重複したクローズを取り除きます。 |
 | `strip_empty_groups=True` | 何も描画しないグループを取り除きます。 |
+| `style_classes=True` | 繰り返し使われる fill・stroke・フォントの属性を `<style>` の規則 1 つずつにまとめます。描画は同じですが、CSS ではなく属性を読むツールではそのスタイルが失われます。 |
 
 ## 例: SVG のページを PowerPoint に戻す {#reverse}
 
@@ -195,6 +214,17 @@ print(report["output_format"], report["page_count"], report["warnings"])
 ```
 
 SVG の各ページが、ページのベクター画像を 1 枚載せたスライドになり、レビュー担当者が書き込みできます。元の文書構造（段落、表、数式）は再構築されません。レポートの警告にもそのことが記録されます。
+
+代わりに編集できる図形とテキストボックスがほしいときは、`editable=True` を渡します（PPTX、DOCX、XLSX、draw.io のみ）。レポートに `editable` が加わります。
+
+```python
+report = reverse("work/contract", "contract-editable.pptx", editable=True)
+summary = report["editable"]
+print(summary["shapes"], summary["text_boxes"], summary["element_pictures"])
+print(summary["picture_reasons"])  # what stayed a picture, and why
+```
+
+位置とフォントは近似で、元のスタイルやレイアウトはやはり戻りません。[編集できる図形とテキスト](cli.md#reverse-editable)を見てください。
 
 ## エラー {#errors}
 
@@ -224,3 +254,27 @@ except OSError:
 - 1 つの変換は 1 コアを使い、PDF のページ用に `jobs` 個のワーカーが加わります。スレッドプールで複数の変換を実行すると並列に動きます。
 - 大きなファイルは 1 ページずつ変換するので、メモリ使用量はファイル全体ではなく最も大きいページで決まります。レポートの `largest_page_ir_bytes` で、そのページのサイズがわかります。
 - 長時間動くサービスでは、`max_input_bytes`、`max_pages`、`max_total_svg_bytes` をマシンに見合った低い値に保ち、サイズを固定したプールで変換を実行してください。
+
+## つまずきやすい点 {#pitfalls}
+
+> [!WARNING]
+> **出力フォルダは新しいものか空のものにする。** ファイルが入っているフォルダに対しては、`convert()` は何も書き込む前に `ValueError` を送出します。
+
+> [!WARNING]
+> **パッケージとモジュールは名前が違う。** インストールするのは `document-svg`、import するのは `document_svg` です。`No module named 'document_svg'` は、パッケージが別の環境に入っているという意味です。
+
+> [!WARNING]
+> **SVG のテキストを HTML に直接挿入しない。** 各ページは `<img>` で表示し、`preview()` のテキストには Blob URL を使ってください。[Web ページにページを表示する](web.md#safety)を見てください。
+
+> [!WARNING]
+> **アップロードには上限を下げる。** デフォルト値は信頼できるファイル向けです。知らない人から届くファイルには、[FastAPI の例](#fastapi)のように `max_input_bytes`、`max_pages`、`max_total_svg_bytes` を設定してください。
+
+> [!WARNING]
+> **`jobs` で速くなるのは PDF だけ。** ほかのフォーマットは 1 ページずつ変換するので、`jobs` は効果がありません。
+
+## 関連ページ {#related}
+
+- [リファレンス: Python](https://ryusui-hiro.github.io/document-svg/reference.html#python): すべての関数、オプション、戻り値の型。
+- [変換レポートの読み方](reports.md): `convert()` と `preview()` が返す辞書のフィールド。
+- [Web ページにページを表示する](web.md): ページを安全に画面に表示します。
+- [Node.js](node.md): JavaScript と TypeScript から使う同じ API。

@@ -1,11 +1,19 @@
 # クイックスタート
 
-このページでは、ファイルを 1 つ変換し、出力を確認し、ページを Web ページに表示します。いずれかのパッケージを[インストール](installation.md)済みであることを前提にしています。PDF、Word、Excel、PowerPoint のどのファイルでも使えます。例では `slides.pptx` というスライドを使います。
+ファイルを 1 つ変換し、出力を確認し、ページを Web ページに表示するまでを、5 分ほどで試します。
+
+PDF、Word、Excel、PowerPoint のどのファイルでも使えます。例では `slides.pptx` というスライドを使います。
+
+## 始める前に {#before}
+
+- いずれかのパッケージを[インストール](installation.md)済みであること。コマンド、Python、Node.js、Rust のどれでもかまいません。
+- 試す文書。たとえば `slides.pptx`。
 
 ## ファイルを変換する {#convert}
 
 インストールしたもののタブを選んでください。どの例も同じことをします。`slides.pptx` を変換し、ページを `out/slides` フォルダに書き出します。
 
+<!-- tabs -->
 ### コマンドライン
 
 ```bash
@@ -46,6 +54,7 @@ fn main() -> document_svg::Result<()> {
     Ok(())
 }
 ```
+<!-- /tabs -->
 
 ## 結果を確認する {#result}
 
@@ -97,6 +106,9 @@ out/slides/
 
 アプリでは、ファイルではなく SVG のテキストが欲しいことがほとんどです。`preview()` はすべてのページをメモリ上で返し、ディスクには何も残しません。
 
+<!-- tabs -->
+### Python
+
 ```python
 from document_svg import preview
 
@@ -106,6 +118,8 @@ if result["needs_review"]:
     print("Some content was approximated:", result["warnings"])
 ```
 
+### Node.js
+
 ```javascript
 const { preview } = require('document-svg')
 
@@ -113,6 +127,7 @@ const result = await preview('slides.pptx')
 const firstPage = result.pages[0].svg
 if (result.needsReview) console.warn('Some content was approximated', result.warnings)
 ```
+<!-- /tabs -->
 
 `needs_review`（Node.js では `needsReview`）は、文書またはいずれかのページに警告があると true になります。アプリはこれを見て、人が確認すべきページに印を付けられます。
 
@@ -137,11 +152,20 @@ revokeSvgPreviewUrl(url)
 
 サーバー、Electron、ブラウザ内での変換については[Web ページにページを表示する](web.md)で説明しています。
 
-## 次に読む {#next}
+## つまずきやすい点 {#pitfalls}
 
-:::cards
+> [!WARNING]
+> **出力フォルダは新しいものか空のものにする。** ファイルが入っているフォルダに変換しようとすると、何も書き込まれる前に失敗します。
+
+> [!WARNING]
+> **警告がなくても、ピクセル単位で同じとは限らない。** `warnings` が空なのは、document-svg が把握している範囲では近似したものがないという意味です。[コンセプト](concepts.md#warnings)を参照してください。
+
+> [!WARNING]
+> **SVG のテキストは `<img>` を通して表示する。** HTML に直接挿入してはいけません。[ページを Web ページに表示する](#show)のとおり、Blob URL に変換してください。
+
+## 関連ページ {#related}
+
 - [コマンドライン](cli.md): フォルダ内のファイルをまとめて変換し、オプションを使い、SVG を整理・圧縮します。
 - [Python](python.md): 一括処理、ノートブック、Web サービス、エラー処理を扱います。
 - [Node.js](node.md): Express と Electron でのアップロードプレビューを TypeScript とあわせて扱います。
 - [コンセプト](concepts.md): 変換で何が保たれ、何が近似されるのか、その理由を説明します。
-:::

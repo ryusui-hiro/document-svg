@@ -57,6 +57,7 @@ SHA-256 in `tests/fixtures/e57_bunny.provenance.json`.
 | emf-core | 0.1.0 | MIT |
 | e57 | 0.11.13 | MIT |
 | hayro-ccitt | 0.3.0 | Apache-2.0 OR MIT |
+| hayro-jbig2 | 0.3.0 | Apache-2.0 OR MIT |
 | jpeg-decoder | 0.3.2 | MIT OR Apache-2.0 |
 | lopdf | 0.44.0 | MIT |
 | png | 0.18.1 | MIT OR Apache-2.0 |

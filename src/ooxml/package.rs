@@ -15,6 +15,12 @@ use crate::ooxml::{attribute, local_name};
 /// entries cannot exhaust memory even when each individual entry is small.
 pub(crate) const MAX_ZIP_PACKAGE_ENTRIES: usize = 100_000;
 
+/// Deepest element nesting accepted in an XML part of a package. Readers keep
+/// a stack of open elements and look through it on every event, so a part
+/// nested 300,000 levels deep (a few megabytes) would take hours to read.
+/// Real documents stay well under a hundred levels.
+pub(crate) const MAX_PACKAGE_XML_DEPTH: usize = 256;
+
 pub(crate) struct ZipPackage<R: Read + Seek> {
     archive: ZipArchive<R>,
     max_entry_bytes: u64,
@@ -59,8 +65,11 @@ impl<R: Read + Seek> ZipPackage<R> {
         self.archive.len()
     }
 
+    /// Whether the archive has an entry of that name, whether or not it can
+    /// be read: an encrypted or oddly compressed part is present, and reading
+    /// it then says why it cannot be used rather than calling it missing.
     pub fn contains(&mut self, name: &str) -> bool {
-        self.archive.by_name(name).is_ok()
+        self.archive.index_for_name(name).is_some()
     }
 
     pub fn read(&mut self, name: &str) -> Result<Vec<u8>> {
@@ -69,7 +78,10 @@ impl<R: Read + Seek> ZipPackage<R> {
 
     pub fn read_limited(&mut self, name: &str, max_bytes: u64) -> Result<Vec<u8>> {
         let limit = self.max_entry_bytes.min(max_bytes);
-        let entry = self.archive.by_name(name)?;
+        let entry = self
+            .archive
+            .by_name(name)
+            .map_err(|error| entry_error(name, error))?;
         if entry.size() > limit {
             return Err(Error::LimitExceeded(format!(
                 "ZIP entry {name} is {} bytes; maximum is {limit} bytes",
@@ -82,12 +94,14 @@ impl<R: Read + Seek> ZipPackage<R> {
         let mut bytes = Vec::with_capacity(capacity.min(8 * 1024 * 1024));
         entry
             .take(limit.saturating_add(1))
-            .read_to_end(&mut bytes)?;
+            .read_to_end(&mut bytes)
+            .map_err(|error| unreadable_entry(name, error))?;
         if bytes.len() as u64 > limit {
             return Err(Error::LimitExceeded(format!(
                 "ZIP entry {name} expanded beyond {limit} bytes"
             )));
         }
+        check_xml_depth(name, &bytes)?;
         Ok(bytes)
     }
 
@@ -109,16 +123,18 @@ impl<R: Read + Seek> ZipPackage<R> {
                 let mut bytes = Vec::new();
                 entry
                     .take(limit.saturating_add(1))
-                    .read_to_end(&mut bytes)?;
+                    .read_to_end(&mut bytes)
+                    .map_err(|error| unreadable_entry(name, error))?;
                 if bytes.len() as u64 > limit {
                     return Err(Error::LimitExceeded(format!(
                         "ZIP entry {name} expanded beyond {limit} bytes"
                     )));
                 }
+                check_xml_depth(name, &bytes)?;
                 Ok(Some(bytes))
             }
             Err(zip::result::ZipError::FileNotFound) => Ok(None),
-            Err(error) => Err(error.into()),
+            Err(error) => Err(entry_error(name, error)),
         }
     }
 
@@ -148,6 +164,61 @@ impl<R: Read + Seek> ZipPackage<R> {
         let byte_count = xml.len();
         let relationships = Relationships::parse(&xml, "", max_events)?;
         Ok((relationships, byte_count))
+    }
+}
+
+/// Names the entry, because the bare error ("specified file not found in
+/// archive", "Password required to decrypt file") does not say which part
+/// of the package it is about. A caller that can do without a part reads it
+/// with `read_optional`, which returns `None` when it is missing.
+fn entry_error(name: &str, error: zip::result::ZipError) -> Error {
+    match error {
+        zip::result::ZipError::FileNotFound => {
+            Error::InvalidInput(format!("ZIP package has no entry {name}"))
+        }
+        zip::result::ZipError::UnsupportedArchive(message) => {
+            Error::Unsupported(format!("ZIP entry {name} cannot be read: {message}"))
+        }
+        error => Error::InvalidInput(format!("ZIP entry {name} cannot be read: {error}")),
+    }
+}
+
+fn unreadable_entry(name: &str, error: std::io::Error) -> Error {
+    if error.kind() == std::io::ErrorKind::Unsupported {
+        Error::Unsupported(format!("ZIP entry {name} cannot be read: {error}"))
+    } else {
+        Error::InvalidInput(format!("ZIP entry {name} is damaged: {error}"))
+    }
+}
+
+/// Refuse an XML part nested deeper than [`MAX_PACKAGE_XML_DEPTH`].
+///
+/// Only parts named as XML are scanned. A part that is not well formed is left
+/// to the reader, which reports the error in its own terms.
+fn check_xml_depth(name: &str, bytes: &[u8]) -> Result<()> {
+    let lower = name.to_ascii_lowercase();
+    if !(lower.ends_with(".xml") || lower.ends_with(".rels") || lower.ends_with(".vml")) {
+        return Ok(());
+    }
+    let mut reader = Reader::from_reader(bytes);
+    reader.config_mut().check_end_names = false;
+    let mut buffer = Vec::new();
+    let mut depth = 0usize;
+    loop {
+        match reader.read_event_into(&mut buffer) {
+            Ok(Event::Start(_)) => {
+                depth += 1;
+                if depth > MAX_PACKAGE_XML_DEPTH {
+                    return Err(Error::LimitExceeded(format!(
+                        "ZIP entry {name} nests XML elements deeper than {MAX_PACKAGE_XML_DEPTH} levels"
+                    )));
+                }
+            }
+            Ok(Event::End(_)) => depth = depth.saturating_sub(1),
+            Ok(Event::Eof) | Err(_) => return Ok(()),
+            Ok(_) => {}
+        }
+        buffer.clear();
     }
 }
 
@@ -234,6 +305,12 @@ impl Relationships {
         relationship
             .external
             .then_some(relationship.target.as_str())
+    }
+
+    pub fn relationship_type(&self, id: &str) -> Option<&str> {
+        self.by_id
+            .get(id)
+            .map(|relationship| relationship.relationship_type.as_str())
     }
 
     pub fn ids_of_type(&self, suffix: &str) -> impl Iterator<Item = (&str, &str)> {

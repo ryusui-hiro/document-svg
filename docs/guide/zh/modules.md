@@ -1,0 +1,174 @@
+# 模块地图
+
+本页按所属的转换阶段分组，列出 `src/` 的每一个顶层条目、它的用途以及从哪里开始阅读。
+
+## 开始之前 {#before}
+
+- 先阅读[架构](architecture.md)：本页指出其中每个方框背后的代码。
+- 仓库的克隆，以便在编辑器中打开下面的路径。
+- 如果想在本页旁边以 rustdoc 查看公共 API，请运行 `cargo doc --open`。
+
+## 目录树一览 {#overview}
+
+```text
+src/
+├── lib.rs  main.rs  convert.rs  error.rs     entry points, detection, dispatch, errors
+├── ir.rs  svg.rs  svg/  svgz.rs              the page model and the SVG writer and reader
+├── pdf.rs  pdf/  pdf_base14.rs               PDF
+├── ooxml/  document/  drawio/  diagram/       Office, ~200 document and data formats, diagrams
+├── cad/  geospatial/  metafile/               CAD, CAM, 3D, simulation, GIS, EMF and WMF
+├── chart/  table/  math/  qr/                 shared renderers: charts, tables, formulas, codes
+├── vectorize/  jpeg2000.rs  local_resource.rs raster tracing and shared helpers
+└── transform/  reverse/  code/                after conversion: tidy, go back, generate code
+```
+
+每个读取器位于其所属格式族的文件夹中，并公开一个 `convert` 函数，[添加一种格式](contributing-format.md#entry)逐步讲解了它。
+
+## 入口 {#entry}
+
+| 路径 | 用途 | 从这里开始阅读 |
+|---|---|---|
+| `src/lib.rs` | 公共 API：Rust 调用方和绑定可以使用的内容 | `pub use` 行 |
+| `src/main.rs` | `docsvg` 命令行：参数、子命令、退出码 | `Cli` 结构体 |
+| `src/convert.rs` | `ConvertOptions`、`SourceFormat::detect`、从格式到读取器的分发、`PageSink`、`convert_path`、`convert_bytes`、`read_limited_file` | `convert_path` |
+| `src/error.rs` | `Error` 以及每个变体输出的消息前缀 | `impl Display for Error` |
+
+## 页面模型与 SVG {#model}
+
+| 路径 | 用途 | 从这里开始阅读 |
+|---|---|---|
+| `src/ir.rs` | `Page`、`Node`、`Paint`、`Stroke` 以及每个读取器构建的模型的其余部分 | `pub struct Page` |
+| `src/svg.rs` | `write_page` 和 `SvgOptions`：唯一写出 SVG 文本的地方 | `pub fn write_page` |
+| `src/svg/` | 读回 SVG（`reader.rs`）、颜色和几何，供 `reverse` 和 `transform` 使用 | `reader.rs` |
+| `src/svgz.rs` | gzip 压缩的 `.svgz` 的读取和写出 | `encoder` |
+
+## 读取器 {#readers}
+
+| 路径 | 读取什么 |
+|---|---|
+| `src/pdf.rs`、`src/pdf/`、`src/pdf_base14.rs` | PDF：内容流、字体、图像、注释；14 种标准字体的字宽 |
+| `src/ooxml/` | PowerPoint、Excel 和 Word，包括旧版 `.xls` 和二进制 `.xlsb`；ZIP 包读取器 `package.rs` |
+| `src/document/` | 约 200 种较小的格式：HTML、EPUB、数据和配置文件、BPMN、科学和医学格式 |
+| `src/drawio/` | draw.io 图表及其形状、标签、连线和形状库 |
+| `src/diagram/` | Graphviz DOT、Mermaid、D2、PlantUML 和 Excalidraw，使用分层布局 |
+| `src/cad/` | DXF、DWG、STEP、IGES、IFC、网格、PCB、G-code 和仿真格式，以及供 `reverse` 使用的 CAD 输出 |
+| `src/geospatial/` | GeoJSON、Shapefile、GeoPackage、KML、GPX 和其他 GIS 格式；有上限的 XML 树 `xml_tree.rs` |
+| `src/metafile/` | Windows EMF 和 WMF |
+| `src/chart/`、`src/table/`、`src/math/`、`src/qr/` | 共用的渲染器：图表、分页表格、LaTeX 公式，以及二维码和条形码 |
+| `src/vectorize/` | 把 PNG、JPEG 和其他栅格图像描摹为矢量路径 |
+| `src/jpeg2000.rs` | 在上限内读取 JPEG 2000 图像的头部 |
+| `src/local_resource.rs` | 解析输入以相对于自身的路径引用的文件，且不离开其所在的文件夹 |
+
+> [!TIP]
+> 要找某个扩展名对应的读取器，请在 `src/convert.rs` 中搜索带引号的扩展名，例如 `"dxf" =>`。然后 `convert_path_into` 中 `match format` 的对应分支会给出该读取器的模块。
+
+## 转换之后 {#after}
+
+| 路径 | 用途 |
+|---|---|
+| `src/transform/` | `transform_svg`：压缩、舍入数字、重新着色、使其自适应；`docsvg transform` 还通过 `src/svgz.rs` 读写 SVGZ |
+| `src/reverse/` | `svg_to_document`：把 SVG 页面转为 Office、PDF、draw.io、图像，以及经由 `src/cad/` 转为 CAD 和 3D 文件；`scene.rs` 为 `--editable` 把 SVG 读成形状、文字和图片，`pptx.rs`、`docx.rs`、`xlsx.rs` 和 `drawio_shapes.rs` 负责写出 |
+| `src/code/` | 把 SVG 转为 React（JSX 或 TSX）、Vue、Svelte 和 HTML 代码，或一个 data URI |
+
+## src/ 之外 {#outside}
+
+| 路径 | 用途 |
+|---|---|
+| `bindings/python`、`bindings/node`、`bindings/wasm` | 很薄的绑定层，转换选项、报告和错误，并调用同样的 Rust 函数 |
+| `tests/*.rs` | Rust 集成测试，例如 `conversion.rs`、`reverse.rs` 和 `visual_verification.rs` |
+| `tests/test_*.py` | 针对脚本、网站、示例和发布的检查 |
+| `scripts/` | 生成示例、网站和图，安装程序以及发布检查 |
+| `site/assets/data/formats.json` | `docsvg formats`、网站和测试都读取的格式列表 |
+
+## 想改什么，去哪里找 {#where}
+
+| 你想修改 | 去这里找 |
+|---|---|
+| 文件交给哪个读取器 | `src/convert.rs` 中的 `SourceFormat::detect` |
+| 某种格式绘制什么、给出什么警告 | 它在 `src/<family>/` 中的读取器，以及它在 `formats.json` 中的条目 |
+| 每个页面的 SVG 如何写出 | `src/svg.rs` |
+| 某个上限的默认值 | `src/convert.rs` 中的 `ConvertOptions`；读取器自己的上限见其 `MAX_*` 常量 |
+| 命令行选项 | `src/main.rs`，然后是 `content.json` 中的开发者参考 |
+| Python 或 Node.js 中的选项 | `bindings/python/src/lib.rs` 或 `bindings/node/src/lib.rs`，以及它们的类型定义 |
+| `reverse` 写出什么 | `src/reverse/mod.rs`，CAD 和 3D 目标还要看 `src/cad/` |
+
+## 按格式查找修改位置 {#by-format}
+
+每张表列出一种格式的文件和覆盖它们的测试。用文件名和括号中的词运行一张表的测试，例如：
+
+```bash
+cargo test --locked --test conversion drawio
+```
+
+### draw.io {#by-format-drawio}
+
+| 要修改 | 去这里找 |
+|---|---|
+| 读取页面、单元格和图层 | `src/drawio/mod.rs` 中的 `convert` |
+| 形状画成什么 | `src/drawio/shapes.rs`；BPMN 形状在 `src/drawio/bpmn.rs` |
+| 连接线和箭头 | `src/drawio/edge.rs` |
+| 标签文字和换行 | `src/drawio/label.rs` |
+| 形状库（`--stencils`） | `src/drawio/stencil.rs` |
+| 测试 | `tests/conversion.rs`（`drawio`）、`tests/reverse.rs`（`drawio`） |
+| 示例 | `samples/source/sample.drawio`，由 `scripts/make_samples.py` 中的 `build_drawio` 生成 |
+
+### Visio {#by-format-visio}
+
+| 要修改 | 去这里找 |
+|---|---|
+| `.vsdx`、`.vsdm`、`.vstx`、`.vstm` | `src/document/vsdx.rs` 中的 `parse_page` 和 `render_page` |
+| `.vdx`（Visio XML） | `src/document/vdx.rs`，每页用同一个 `render_page` 绘制 |
+| `.vsd` 等二进制文件 | `src/document/legacy_visio.rs`：只生成摘要页，不解码图形本身 |
+| 哪个文件交给哪个读取器 | `src/convert.rs` 中 `SourceFormat::Visio` 的分支 |
+| 测试 | `tests/conversion.rs`（`visio`）、`tests/visual_verification.rs`（`vsdx`、`vdx`、`visio`） |
+
+### PDF {#by-format-pdf}
+
+| 要修改 | 去这里找 |
+|---|---|
+| 页面、内容流、文字、图片、注释 | `src/pdf.rs`：文件用 `convert`，内存数据用 `convert_bytes` |
+| 14 种标准字体的字宽 | `src/pdf_base14.rs` |
+| 单元测试用的字体 | `src/pdf/font_test_data.rs` |
+| 测试 | `tests/conversion.rs`（`pdf`）、`tests/visual_verification.rs`（`pdf`）、`tests/reverse.rs`（`pdf`） |
+| 示例 | `samples/source/sample.pdf`，由 `scripts/make_samples.py` 中的 `build_pdf` 生成 |
+
+### Excel（XLSX） {#by-format-xlsx}
+
+| 要修改 | 去这里找 |
+|---|---|
+| 工作表、单元格、打印区域、分页 | `src/ooxml/xlsx.rs` 中的 `convert` 和 `convert_bytes` |
+| 工作表中的图表 | `src/ooxml/chart.rs` |
+| 打开 ZIP 包 | `src/ooxml/package.rs` |
+| `.xls` 和 `.xlsb` | `src/ooxml/xls.rs`、`src/ooxml/xlsb.rs` |
+| 测试 | `tests/conversion.rs`（`xlsx`）、`tests/reverse.rs`（`xlsx`） |
+| 示例 | `samples/source/sample.xlsx`，由 `scripts/make_samples.py` 中的 `build_xlsx` 生成 |
+
+### reverse {#by-format-reverse}
+
+| 要修改 | 去这里找 |
+|---|---|
+| 哪个扩展名写出哪种格式 | `src/reverse/mod.rs` 中的 `ReverseFormat` |
+| 读取 SVG 页面 | `src/svg/reader.rs` |
+| PowerPoint、Word、Excel、PDF | `src/reverse/mod.rs` 中的 `write_pptx`、`write_docx`、`write_xlsx`、`write_pdf` |
+| draw.io，以及由嵌入的源数据还原可编辑形状 | `src/reverse/mod.rs` 中的 `write_drawio`；`src/svg/reader.rs` 中的 `extract_embedded_source` |
+| 把源数据放进页面（`--embed-drawio-source`） | `src/svg.rs` 中的 `write_page` |
+| CAD 和 3D 文件 | `src/cad/` 中各格式的 `writer` 模块，例如 `src/cad/dxf/` |
+| 测试 | `tests/reverse.rs`；用 `drawio`、`dxf` 或 `pptx` 等词只运行一个目标。`--editable` 由 `tests/reverse_editable.rs` 和 `tests/reverse_roundtrip.rs` 覆盖 |
+
+## 注意事项 {#pitfalls}
+
+> [!WARNING]
+> **`src/document/` 不是一个模块。** 每个文件都是一个独立的读取器；请阅读你的格式对应的那个文件，而不是整个文件夹。
+
+> [!WARNING]
+> **私有模块不是公共 API。** `convert`、`drawio`、`ooxml`、`pdf` 和 `reverse` 在 `src/lib.rs` 中是私有的；只有 `lib.rs` 重新导出的内容对调用方和绑定是稳定的。
+
+> [!WARNING]
+> **保持本页完整。** 只要任一语言的本页缺少 `src/` 的某个条目，`tests/test_site.py` 就会失败。
+
+## 相关页面 {#related}
+
+- [document-svg 内部结构](internals.md): 环境准备、CI 运行的检查、绑定和发布。
+- [架构](architecture.md): 一次转换如何流经这些模块。
+- [添加一种格式](contributing-format.md): 逐步讲解如何添加一个读取器。
+- [参考](https://ryusui-hiro.github.io/document-svg/reference.html): 供调用方使用的公共 API。

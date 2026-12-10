@@ -28,6 +28,29 @@ use crate::pdf_base14::standard_metrics;
 
 const MAX_GRAPHICS_STACK: usize = 256;
 const MAX_FORM_DEPTH: usize = 32;
+/// Work one page may do, counted in content operators across every nested
+/// form, pattern, soft mask and Type3 glyph. Starting a nested content
+/// stream costs `NESTED_CONTENT_COST`, so a fan-out of forms that draw
+/// nothing still uses the budget up instead of running for hours.
+const MAX_PDF_PAGE_OPERATIONS: usize = 10_000_000;
+const NESTED_CONTENT_COST: usize = 64;
+/// Work a whole document may do. The per-page budgets do not stop a file
+/// whose thousands of pages all share one heavy content stream from taking
+/// hours and writing tens of gigabytes of SVG.
+const MAX_PDF_DOCUMENT_OPERATIONS: usize = 100_000_000;
+const MAX_PDF_DOCUMENT_NODES: usize = 10_000_000;
+/// Text bytes one page may show. Each shown glyph adds tens of bytes of SVG,
+/// so a single string of millions of characters would otherwise become a
+/// page file of hundreds of megabytes; a dense page of real text shows a
+/// few tens of thousands.
+const MAX_PDF_PAGE_TEXT_BYTES: usize = 2_000_000;
+
+/// Work counted across one page and every content stream nested in it.
+#[derive(Default)]
+struct PageBudget {
+    operations: Cell<usize>,
+    text_bytes: Cell<usize>,
+}
 const MAX_PAGE_MESH_TRIANGLES: usize = 50_000;
 const MAX_PDF_ANNOTATIONS_PER_PAGE: usize = 10_000;
 const MAX_PDF_PAGE_NODES: usize = 250_000;
@@ -53,10 +76,6 @@ struct JpxSampleLayout {
     components: usize,
     bits: usize,
 }
-
-/// Image compression filters without a decoder in this crate.
-/// `JPXDecode` is handled separately by the bounded JPEG 2000 path below.
-const UNDECODABLE_IMAGE_FILTERS: &[&[u8]] = &[b"JBIG2Decode"];
 
 pub(crate) fn convert(
     path: &Path,
@@ -106,6 +125,7 @@ pub(crate) fn convert_bytes(
         .min(usize::MAX / 2);
     let mut warnings = Vec::new();
     warnings.extend(recovery_warning);
+    let mut work = PageWork::default();
     #[cfg(not(target_arch = "wasm32"))]
     if options.jobs > 1 && pages.len() > 1 {
         let pool = rayon::ThreadPoolBuilder::new()
@@ -131,7 +151,8 @@ pub(crate) fn convert_bytes(
                     .collect::<Vec<_>>()
             });
             for page in rendered {
-                let page = page?;
+                let (page, page_work) = page?;
+                work.add(page_work)?;
                 warnings.extend(page.warnings.iter().cloned());
                 sink.consume(page)?;
             }
@@ -139,7 +160,7 @@ pub(crate) fn convert_bytes(
         return Ok(deduplicate(warnings));
     }
     for (page_number, page_id) in pages {
-        let page = render_page(
+        let (page, page_work) = render_page(
             &document,
             page_number as usize,
             page_id,
@@ -147,6 +168,7 @@ pub(crate) fn convert_bytes(
             options.outline_embedded_pdf_text,
             decrypted_in_place,
         )?;
+        work.add(page_work)?;
         warnings.extend(page.warnings.iter().cloned());
         sink.consume(page)?;
     }
@@ -266,15 +288,16 @@ fn render_page(
     content_limit: usize,
     outline_embedded_pdf_text: bool,
     decrypted_in_place: bool,
-) -> Result<Page> {
-    let box_values = inherited_page_array(document, page_id, b"CropBox")
-        .or_else(|| inherited_page_array(document, page_id, b"MediaBox"))
-        .unwrap_or([0.0, 0.0, 612.0, 792.0]);
+) -> Result<(Page, PageWork)> {
+    let box_values = visible_page_box(
+        inherited_page_array(document, page_id, b"MediaBox"),
+        inherited_page_array(document, page_id, b"CropBox"),
+    );
     let rotation = inherited_page_number(document, page_id, b"Rotate")
         .unwrap_or(0.0)
         .round() as i32;
     let rotation = rotation.rem_euclid(360);
-    let user_unit = page_user_unit(document, page_id)?;
+    let (user_unit, user_unit_warning) = page_user_unit(document, page_id)?;
     let source_width = (box_values[2] - box_values[0]).abs().max(1.0) * user_unit;
     let source_height = (box_values[3] - box_values[1]).abs().max(1.0) * user_unit;
     let (width, height) = if matches!(rotation, 90 | 270) {
@@ -288,8 +311,10 @@ fn render_page(
     );
     let mut page = Page::new(page_number, width, height, "pdf");
     page.description = format!("PDF page {page_number} converted from content operators");
+    if let Some(warning) = user_unit_warning {
+        page.warn(warning);
+    }
     let content_bytes = page_content_with_limit(document, page_id, content_limit)?;
-    let operations = decode_content_operations(&content_bytes, content_limit, &mut page)?;
     let fonts = build_font_decoders(document, page_id, content_limit, &mut page)?;
     let mut interpreter = Interpreter {
         document,
@@ -316,14 +341,24 @@ fn render_page(
         marked_content_stack: Vec::new(),
         content_limit,
         outline_embedded_pdf_text,
+        nesting: 0,
+        current_depth: 0,
+        budget: Rc::new(PageBudget::default()),
+        unsaved_states: 0,
+        uncoloured_glyph: false,
     };
-    interpreter.interpret(&operations, 0)?;
+    interpreter.interpret_content(&content_bytes, 0)?;
     if !interpreter.stack.is_empty() {
         interpreter
             .page
             .warn("PDF graphics-state stack was not balanced at end of page");
     }
     interpreter.render_annotations()?;
+    let work = PageWork {
+        operations: interpreter.budget.operations.get(),
+        nodes: interpreter.node_counter,
+    };
+    isolate_blended_page_content(&mut page);
     // A page that consumed a content stream yet drew nothing is indistinguishable
     // from a genuinely empty page in the SVG, so say which one it was. The most
     // common cause is a stream that survived loading still encrypted: lopdf
@@ -345,25 +380,187 @@ fn render_page(
             ));
         }
     }
-    Ok(page)
+    Ok((page, work))
 }
 
-fn decode_content_operations(
-    data: &[u8],
-    content_limit: usize,
-    page: &mut Page,
-) -> Result<Vec<Operation>> {
-    let mut operations = Vec::new();
-    let mut position = 0usize;
-    while let Some(inline_start) = find_pdf_syntax_token(data, position, b"BI") {
-        if inline_start > position {
-            operations.extend(decode_pdf_content(&data[position..inline_start])?.operations);
+/// How much one rendered page cost, added up across the document.
+#[derive(Clone, Copy, Default)]
+struct PageWork {
+    operations: usize,
+    nodes: usize,
+}
+
+impl PageWork {
+    fn add(&mut self, other: PageWork) -> Result<()> {
+        self.operations = self.operations.saturating_add(other.operations);
+        self.nodes = self.nodes.saturating_add(other.nodes);
+        if self.operations > MAX_PDF_DOCUMENT_OPERATIONS {
+            return Err(Error::LimitExceeded(format!(
+                "PDF needs more than {MAX_PDF_DOCUMENT_OPERATIONS} content operations across its pages"
+            )));
         }
+        if self.nodes > MAX_PDF_DOCUMENT_NODES {
+            return Err(Error::LimitExceeded(format!(
+                "PDF draws more than {MAX_PDF_DOCUMENT_NODES} elements across its pages"
+            )));
+        }
+        Ok(())
+    }
+}
+
+/// Whether any node, at any depth, uses a blend mode other than Normal.
+fn uses_blend_mode(nodes: &[Node]) -> bool {
+    nodes.iter().any(|node| {
+        let meta = match node {
+            Node::Path { meta, .. }
+            | Node::Text { meta, .. }
+            | Node::Image { meta, .. }
+            | Node::Group { meta, .. } => meta,
+        };
+        (!meta.blend_mode.is_empty() && meta.blend_mode != "normal")
+            || matches!(node, Node::Group { nodes, .. } if uses_blend_mode(nodes))
+    })
+}
+
+/// The SVG writer puts a node's clip around its blend wrapper, and a
+/// clipped group is a group of its own in browsers: the blend then mixes
+/// with that group's empty backdrop instead of the content beneath, so a
+/// clipped Multiply form (every form is clipped to its BBox) or clipped
+/// path drew as Normal. A blended node with a clip is moved into a group
+/// that carries the blend mode and no clip, so the clipped result blends.
+fn lift_blend_modes_out_of_clips(nodes: &mut [Node]) {
+    for node in nodes.iter_mut() {
+        if let Node::Group { nodes, .. } = node {
+            lift_blend_modes_out_of_clips(nodes);
+        }
+        let (clip_id, meta) = match node {
+            Node::Path { clip_id, meta, .. }
+            | Node::Text { clip_id, meta, .. }
+            | Node::Image { clip_id, meta, .. }
+            | Node::Group { clip_id, meta, .. } => (clip_id, meta),
+        };
+        if clip_id.is_none() || meta.blend_mode.is_empty() || meta.blend_mode == "normal" {
+            continue;
+        }
+        let blend_mode = std::mem::replace(&mut meta.blend_mode, "normal".into());
+        let id = match &*node {
+            Node::Path { id, .. }
+            | Node::Text { id, .. }
+            | Node::Image { id, .. }
+            | Node::Group { id, .. } => format!("{id}-blend"),
+        };
+        let inner = std::mem::replace(
+            node,
+            Node::Group {
+                id,
+                nodes: Vec::new(),
+                transform: IDENTITY,
+                opacity: 1.0,
+                clip_id: None,
+                meta: SourceMeta {
+                    kind: "blend-group".into(),
+                    blend_mode,
+                    ..SourceMeta::default()
+                },
+            },
+        );
+        if let Node::Group { nodes, .. } = node {
+            nodes.push(inner);
+        }
+    }
+}
+
+/// PDF page content blends against a transparent backdrop and is then
+/// composited onto the paper, as poppler and Quartz both render it. In the
+/// SVG the white page-background rectangle would otherwise be the backdrop:
+/// Screen, Lighten, Difference or Hue over an empty part of the page then
+/// blended with white and vanished. One isolated group keeps the paper out
+/// of the blend; pages without blend modes are left as they were.
+fn isolate_blended_page_content(page: &mut Page) {
+    if !uses_blend_mode(&page.nodes) {
+        return;
+    }
+    lift_blend_modes_out_of_clips(&mut page.nodes);
+    let nodes = std::mem::take(&mut page.nodes);
+    page.nodes.push(Node::Group {
+        id: format!("pdf-page-group-{}", page.number),
+        nodes,
+        transform: IDENTITY,
+        opacity: 1.0,
+        clip_id: None,
+        meta: SourceMeta {
+            kind: "page-group".into(),
+            source_id: format!("page:{}:group", page.number),
+            isolation: true,
+            ..SourceMeta::default()
+        },
+    });
+}
+
+/// Content streams are parsed and drawn in pieces of about this many bytes,
+/// so memory follows the piece rather than the whole stream: lopdf keeps
+/// each parsed operator in roughly fifty times the bytes it took to write.
+const CONTENT_CHUNK_BYTES: usize = 1 << 20;
+
+/// Reads a content stream as a series of operator lists. Each list ends at a
+/// top-level operator, and an inline image is always its own list, so no
+/// operator, array, dictionary, string or image data is split.
+struct ContentChunks<'d> {
+    data: &'d [u8],
+    position: usize,
+    /// Start of the next inline image at or after `position`, once found.
+    next_inline: Option<Option<usize>>,
+    /// Where the list most recently returned began.
+    chunk_start: usize,
+}
+
+impl<'d> ContentChunks<'d> {
+    fn new(data: &'d [u8]) -> Self {
+        Self {
+            data,
+            position: 0,
+            next_inline: None,
+            chunk_start: 0,
+        }
+    }
+
+    fn next_chunk(
+        &mut self,
+        content_limit: usize,
+        page: &mut Page,
+    ) -> Option<Result<Vec<Operation>>> {
+        let data = self.data;
+        if self.position >= data.len() {
+            return None;
+        }
+        self.chunk_start = self.position;
+        let next_inline = match self.next_inline {
+            Some(found) if found.is_none_or(|start| start >= self.position) => found,
+            _ => {
+                let found = find_pdf_syntax_token(data, self.position, b"BI");
+                self.next_inline = Some(found);
+                found
+            }
+        };
+        let segment_end = next_inline.unwrap_or(data.len());
+        if self.position < segment_end {
+            let target = self.position.saturating_add(CONTENT_CHUNK_BYTES);
+            let end = if target >= segment_end {
+                segment_end
+            } else {
+                content_split_point(data, self.position, target, segment_end)
+            };
+            let chunk = &data[self.position..end];
+            self.position = end;
+            return Some(decode_pdf_content(chunk).map(|content| content.operations));
+        }
+        let inline_start = self.position;
+        self.next_inline = None;
         let dictionary_start = inline_start + 2;
         let Some(id_position) = find_pdf_syntax_token(data, dictionary_start, b"ID") else {
-            return Err(Error::InvalidInput(
+            return Some(Err(Error::InvalidInput(
                 "PDF inline image has no ID delimiter".into(),
-            ));
+            )));
         };
         let spec = InlineImageSpec::parse(&data[dictionary_start..id_position]);
         let data_start = skip_inline_separator(data, id_position + 2);
@@ -406,39 +603,102 @@ fn decode_content_operations(
             }
         }
         if let Some((stream, next_position)) = decoded {
-            operations.push(Operation::new("BI", vec![Object::Stream(stream)]));
-            position = next_position;
+            self.position = next_position;
+            Some(Ok(vec![Operation::new("BI", vec![Object::Stream(stream)])]))
         } else if let Some(ei_position) = find_pdf_token(data, data_start, b"EI") {
             page.warn(format!(
                 "PDF inline image filter {} could not be recovered",
                 spec.filter.as_deref().unwrap_or("unfiltered")
             ));
-            position = ei_position + 2;
+            self.position = ei_position + 2;
+            Some(Ok(Vec::new()))
         } else {
-            return Err(Error::InvalidInput(
+            Some(Err(Error::InvalidInput(
                 "PDF inline image has no EI delimiter".into(),
-            ));
+            )))
         }
     }
-    if position < data.len() {
-        operations.extend(decode_pdf_content(&data[position..])?.operations);
-    }
-    Ok(operations)
 }
 
-/// Decodes a PDF content stream, first stripping `%` comments ourselves.
-///
-/// A `%` comment that trails a real operator on the same line -- rather
-/// than sitting alone on its own line -- made `lopdf::content::Content`'s
-/// own parser drop every operation in the stream silently, turning an
-/// otherwise ordinary page into a blank one with no warning anywhere: the
-/// content is well past "malformed" by any reasonable definition, it is
-/// just formatted with a trailing `%` per line for visual column
-/// alignment, which the PDF grammar allows (a comment runs to the next
-/// end of line; an empty one is legal). This is `Content::decode`'s only
-/// caller, so every caller of *this* function gets the same robustness.
+/// The end of the first top-level operator at or after `target`, or `end`
+/// if there is none. Strings, comments, arrays and dictionaries are skipped
+/// whole, so the split never falls inside one.
+fn content_split_point(data: &[u8], start: usize, target: usize, end: usize) -> usize {
+    let mut position = start;
+    let mut literal_depth = 0usize;
+    let mut container_depth = 0usize;
+    while position < end {
+        let byte = data[position];
+        if literal_depth > 0 {
+            match byte {
+                b'\\' => position += 1,
+                b'(' => literal_depth += 1,
+                b')' => literal_depth -= 1,
+                _ => {}
+            }
+            position += 1;
+            continue;
+        }
+        match byte {
+            b'%' => {
+                while position < end && !matches!(data[position], b'\r' | b'\n') {
+                    position += 1;
+                }
+            }
+            b'(' => {
+                literal_depth = 1;
+                position += 1;
+            }
+            b'<' if data.get(position + 1) == Some(&b'<') => {
+                container_depth += 1;
+                position += 2;
+            }
+            b'>' if data.get(position + 1) == Some(&b'>') => {
+                container_depth = container_depth.saturating_sub(1);
+                position += 2;
+            }
+            b'<' => {
+                while position < end && data[position] != b'>' {
+                    position += 1;
+                }
+                position += 1;
+            }
+            b'[' => {
+                container_depth += 1;
+                position += 1;
+            }
+            b']' => {
+                container_depth = container_depth.saturating_sub(1);
+                position += 1;
+            }
+            byte if byte.is_ascii_whitespace() || is_pdf_delimiter(byte) => position += 1,
+            _ => {
+                let token_start = position;
+                while position < end && !is_pdf_delimiter(data[position]) {
+                    position += 1;
+                }
+                let token = &data[token_start..position];
+                let operator = (token[0].is_ascii_alphabetic() || matches!(token[0], b'\'' | b'"'))
+                    && !matches!(token, b"true" | b"false" | b"null");
+                if operator && container_depth == 0 && position >= target {
+                    return position;
+                }
+            }
+        }
+    }
+    end
+}
+
 fn decode_pdf_content(data: &[u8]) -> Result<Content> {
-    Ok(Content::decode(&strip_pdf_content_comments(data))?)
+    let mut content = Content::decode(&strip_pdf_content_comments(data))?;
+    for operation in &mut content.operations {
+        if operation.operator == TYPE3_D0_PLACEHOLDER {
+            operation.operator = "d0".into();
+        } else if operation.operator == TYPE3_D1_PLACEHOLDER {
+            operation.operator = "d1".into();
+        }
+    }
+    Ok(content)
 }
 
 /// Removes `%...` PDF comments (up to but excluding the next CR or LF)
@@ -497,6 +757,21 @@ fn strip_pdf_content_comments(data: &[u8]) -> Vec<u8> {
                     position += 1;
                 }
             }
+            b'd' if matches!(data.get(position + 1), Some(b'0' | b'1'))
+                && data
+                    .get(position + 2)
+                    .is_none_or(|next| is_pdf_delimiter(*next))
+                && output
+                    .last()
+                    .is_none_or(|previous| is_pdf_delimiter(*previous) && *previous != b'/') =>
+            {
+                output.extend_from_slice(if data[position + 1] == b'0' {
+                    TYPE3_D0_PLACEHOLDER.as_bytes()
+                } else {
+                    TYPE3_D1_PLACEHOLDER.as_bytes()
+                });
+                position += 2;
+            }
             _ => {
                 output.push(byte);
                 position += 1;
@@ -505,6 +780,17 @@ fn strip_pdf_content_comments(data: &[u8]) -> Vec<u8> {
     }
     output
 }
+
+/// lopdf's content parser reads an operator as letters only, so the Type3
+/// glyph-metric operators `d0` and `d1` came out as the dash operator `d`
+/// followed by a stray `0` or `1` operand on the *next* operator: a
+/// CharProc's `d1 0 0 450 450 re` drew a rectangle from `1 0 0 450`, and
+/// `d0 1 0 0 rg` set the colour to `0 1 0`. Matplotlib writes its Type3
+/// fonts exactly this way. [`strip_pdf_content_comments`] writes these
+/// letter-only names in their place and [`decode_pdf_content`] restores
+/// the real operator names.
+const TYPE3_D0_PLACEHOLDER: &str = "DocsvgGlyphWidthZero";
+const TYPE3_D1_PLACEHOLDER: &str = "DocsvgGlyphWidthOne";
 
 fn find_pdf_syntax_token(data: &[u8], start: usize, token: &[u8]) -> Option<usize> {
     let mut position = start;
@@ -648,6 +934,97 @@ struct InlineImageSpec {
     damaged_rows_before_error: usize,
     interpolate: bool,
     image_mask: bool,
+    /// Every filter in application order, abbreviations expanded.
+    filters: Vec<String>,
+    /// The inline dictionary itself with long key and value names, for
+    /// what the fields above do not carry: `/Decode`, `/DecodeParms` and a
+    /// colour space given as an array or a resource name.
+    dictionary: Dictionary,
+}
+
+/// Parses the key/value pairs between `BI` and `ID` with lopdf's own object
+/// parser, so arrays (`/F [/AHx /Fl]`, `/D [1 0]`, `/CS [/I /RGB 1 <...>]`)
+/// and nested dictionaries (`/DP << ... >>`) come out whole.
+fn parse_inline_image_dictionary(data: &[u8]) -> Dictionary {
+    let mut wrapped = Vec::with_capacity(data.len() + 32);
+    wrapped.extend_from_slice(b"<< ");
+    wrapped.extend_from_slice(data);
+    wrapped.extend_from_slice(b" >> DocsvgInlineImage");
+    Content::decode(&wrapped)
+        .ok()
+        .and_then(|content| content.operations.into_iter().next())
+        .and_then(|operation| operation.operands.into_iter().next())
+        .and_then(|operand| operand.as_dict().ok().cloned())
+        .map(expand_inline_image_dictionary)
+        .unwrap_or_default()
+}
+
+/// PDF32000 Table 91 and 92: the abbreviated keys, colour-space and filter
+/// names an inline image may use, written out in full.
+fn expand_inline_image_dictionary(mut dictionary: Dictionary) -> Dictionary {
+    let keys: [(&[u8], &[u8]); 10] = [
+        (b"W", b"Width"),
+        (b"H", b"Height"),
+        (b"BPC", b"BitsPerComponent"),
+        (b"CS", b"ColorSpace"),
+        (b"D", b"Decode"),
+        (b"DP", b"DecodeParms"),
+        (b"F", b"Filter"),
+        (b"I", b"Interpolate"),
+        (b"IM", b"ImageMask"),
+        (b"L", b"Length"),
+    ];
+    for (short, long) in keys {
+        if let Some(value) = dictionary.remove(short)
+            && !dictionary.has(long)
+        {
+            dictionary.set(long, value);
+        }
+    }
+    let expand_color_space = |name: &[u8]| -> Vec<u8> {
+        match name {
+            b"G" => b"DeviceGray".to_vec(),
+            b"RGB" => b"DeviceRGB".to_vec(),
+            b"CMYK" => b"DeviceCMYK".to_vec(),
+            b"I" => b"Indexed".to_vec(),
+            _ => name.to_vec(),
+        }
+    };
+    match dictionary.get_mut(b"ColorSpace") {
+        Ok(Object::Name(name)) => *name = expand_color_space(name),
+        Ok(Object::Array(values)) => {
+            for value in values.iter_mut().take(2) {
+                if let Object::Name(name) = value {
+                    *name = expand_color_space(name);
+                }
+            }
+        }
+        _ => {}
+    }
+    let expand_filter = |name: &[u8]| -> Vec<u8> {
+        match name {
+            b"AHx" => b"ASCIIHexDecode".to_vec(),
+            b"A85" => b"ASCII85Decode".to_vec(),
+            b"LZW" => b"LZWDecode".to_vec(),
+            b"Fl" => b"FlateDecode".to_vec(),
+            b"RL" => b"RunLengthDecode".to_vec(),
+            b"CCF" => b"CCITTFaxDecode".to_vec(),
+            b"DCT" => b"DCTDecode".to_vec(),
+            _ => name.to_vec(),
+        }
+    };
+    match dictionary.get_mut(b"Filter") {
+        Ok(Object::Name(name)) => *name = expand_filter(name),
+        Ok(Object::Array(values)) => {
+            for value in values.iter_mut() {
+                if let Object::Name(name) = value {
+                    *name = expand_filter(name);
+                }
+            }
+        }
+        _ => {}
+    }
+    dictionary
 }
 
 impl InlineImageSpec {
@@ -670,12 +1047,30 @@ impl InlineImageSpec {
             |names: &[&str], default: bool| value(names).map_or(default, |value| value == "true");
         let width = integer(&["/W", "/Width"], 0).max(0) as usize;
         let height = integer(&["/H", "/Height"], 0).max(0) as usize;
+        let dictionary = parse_inline_image_dictionary(data);
+        let filters = match dictionary.get(b"Filter") {
+            Ok(Object::Name(name)) => vec![String::from_utf8_lossy(name).into_owned()],
+            Ok(Object::Array(values)) => values
+                .iter()
+                .filter_map(|value| value.as_name().ok())
+                .map(|name| String::from_utf8_lossy(name).into_owned())
+                .collect(),
+            _ => Vec::new(),
+        };
+        let image_mask = boolean(&["/IM", "/ImageMask"], false);
         Self {
             width,
             height,
-            bits: integer(&["/BPC", "/BitsPerComponent"], 8).max(1) as usize,
+            // PDF32000 Table 89: an image mask is always one bit per sample,
+            // and /BPC is optional for one. Assuming 8 made the exact-length
+            // check miss its EI and swallow the next inline image whole.
+            bits: if image_mask {
+                1
+            } else {
+                integer(&["/BPC", "/BitsPerComponent"], 8).max(1) as usize
+            },
             color_space: value(&["/CS", "/ColorSpace"]).unwrap_or_else(|| "/G".into()),
-            filter: value(&["/F", "/Filter"]),
+            filter: (!filters.is_empty()).then(|| format!("/{}", filters.join(" /"))),
             k: integer(&["/K"], 0),
             columns: integer(&["/Columns"], width as i64).max(0) as usize,
             rows: integer(&["/Rows"], height as i64).max(0) as usize,
@@ -685,11 +1080,16 @@ impl InlineImageSpec {
             black_is_one: boolean(&["/BlackIs1"], false),
             damaged_rows_before_error: integer(&["/DamagedRowsBeforeError"], 0).max(0) as usize,
             interpolate: boolean(&["/I", "/Interpolate"], false),
-            image_mask: boolean(&["/IM", "/ImageMask"], false),
+            image_mask,
+            filters,
+            dictionary,
         }
     }
 
     fn components(&self) -> usize {
+        if self.image_mask {
+            return 1;
+        }
         match self.color_space.as_str() {
             "/RGB" | "/DeviceRGB" => 3,
             "/CMYK" | "/DeviceCMYK" => 4,
@@ -697,12 +1097,22 @@ impl InlineImageSpec {
         }
     }
 
+    /// Whether [`Self::components`] is known from the dictionary alone: a
+    /// colour space named in the page resources could have any number.
+    fn components_known(&self) -> bool {
+        self.image_mask
+            || matches!(
+                self.color_space.as_str(),
+                "/G" | "/DeviceGray" | "/RGB" | "/DeviceRGB" | "/CMYK" | "/DeviceCMYK" | "["
+            )
+    }
+
     /// The exact byte length of an *unfiltered* inline image's own raw data,
     /// row-padded like any other raster image, or `None` if the width or
     /// height is not yet known. Filtered data has no such fixed length here
     /// (its compressed size does not follow from the pixel dimensions).
     fn unfiltered_byte_length(&self) -> Option<usize> {
-        if self.width == 0 || self.height == 0 {
+        if self.width == 0 || self.height == 0 || !self.components_known() {
             return None;
         }
         let row_bytes = self
@@ -717,26 +1127,42 @@ impl InlineImageSpec {
         if self.width == 0 || self.height == 0 {
             return None;
         }
-        let filter = self.filter.as_deref().unwrap_or("");
-        let pixels = if matches!(filter, "/CCF" | "/CCITTFaxDecode") {
-            self.decode_ccitt(raw)?
-        } else if filter.is_empty() {
-            raw.to_vec()
-        } else {
-            let filter_name = match filter {
-                "/LZW" | "/LZWDecode" => b"LZWDecode".to_vec(),
-                "/Fl" | "/FlateDecode" => b"FlateDecode".to_vec(),
-                "/RL" | "/RunLengthDecode" => b"RunLengthDecode".to_vec(),
-                "/A85" | "/ASCII85Decode" => b"ASCII85Decode".to_vec(),
-                "/AHx" | "/ASCIIHexDecode" => b"ASCIIHexDecode".to_vec(),
-                _ => return None,
+        // Apply the filters in order. CCITT and DCT data must come last:
+        // CCITT is decoded here, and DCT is left for the image decoder.
+        let mut pixels = raw.to_vec();
+        let mut ccitt = false;
+        let mut dct = false;
+        let parameters = self.dictionary.get(b"DecodeParms").ok();
+        for (index, filter) in self.filters.iter().enumerate() {
+            let last = index + 1 == self.filters.len();
+            let filter_parameters = match parameters {
+                Some(Object::Array(values)) => values.get(index).cloned(),
+                Some(value) if self.filters.len() == 1 => Some(value.clone()),
+                _ => None,
             };
-            let mut dictionary = Dictionary::new();
-            dictionary.set("Filter", Object::Name(filter_name));
-            Stream::new(dictionary, raw.to_vec())
-                .decompressed_content_with_limit(content_limit)
-                .ok()?
-        };
+            match filter.as_str() {
+                "CCITTFaxDecode" if last => {
+                    pixels = self.decode_ccitt(&pixels)?;
+                    ccitt = true;
+                }
+                "DCTDecode" if last => dct = true,
+                "ASCIIHexDecode" => pixels = decode_ascii_hex(&pixels),
+                "LZWDecode" | "FlateDecode" | "RunLengthDecode" | "ASCII85Decode" => {
+                    let mut dictionary = Dictionary::new();
+                    dictionary.set("Filter", Object::Name(filter.as_bytes().to_vec()));
+                    if let Some(Object::Dictionary(filter_parameters)) = filter_parameters {
+                        dictionary.set("DecodeParms", Object::Dictionary(filter_parameters));
+                    }
+                    pixels = Stream::new(dictionary, pixels)
+                        .decompressed_content_with_limit(content_limit)
+                        .ok()?;
+                }
+                _ => return None,
+            }
+            if pixels.len() > content_limit {
+                return None;
+            }
+        }
         let components = self.components();
         let expected = self
             .width
@@ -744,29 +1170,30 @@ impl InlineImageSpec {
             .saturating_mul(components)
             .saturating_mul(self.bits)
             .div_ceil(8);
-        if self.bits == 8 && pixels.len() < expected {
+        if !dct && self.components_known() && pixels.len() < expected {
             return None;
         }
         let mut dictionary = Dictionary::new();
         dictionary.set("Subtype", Object::Name(b"Image".to_vec()));
         dictionary.set("Width", self.width as i64);
         dictionary.set("Height", self.height as i64);
-        dictionary.set(
-            "BitsPerComponent",
-            if filter.contains("CCF") {
-                8
-            } else {
-                self.bits as i64
-            },
-        );
-        dictionary.set(
-            "ColorSpace",
-            Object::Name(match self.color_space.as_str() {
-                "/RGB" | "/DeviceRGB" => b"DeviceRGB".to_vec(),
-                "/CMYK" | "/DeviceCMYK" => b"DeviceCMYK".to_vec(),
-                _ => b"DeviceGray".to_vec(),
-            }),
-        );
+        dictionary.set("BitsPerComponent", if ccitt { 8 } else { self.bits as i64 });
+        if !self.image_mask {
+            dictionary.set(
+                "ColorSpace",
+                self.dictionary
+                    .get(b"ColorSpace")
+                    .ok()
+                    .cloned()
+                    .unwrap_or_else(|| Object::Name(b"DeviceGray".to_vec())),
+            );
+        }
+        if let Ok(decode) = self.dictionary.get(b"Decode") {
+            dictionary.set("Decode", decode.clone());
+        }
+        if dct {
+            dictionary.set("Filter", Object::Name(b"DCTDecode".to_vec()));
+        }
         dictionary.set("Interpolate", self.interpolate);
         if self.image_mask {
             dictionary.set("ImageMask", true);
@@ -866,6 +1293,8 @@ fn ccitt_spec_from_stream(stream: &Stream, width: usize, height: usize) -> Inlin
             .and_then(Object::as_bool)
             .unwrap_or(false),
         image_mask: false,
+        filters: vec!["CCITTFaxDecode".into()],
+        dictionary: Dictionary::new(),
     }
 }
 
@@ -1078,6 +1507,102 @@ impl hayro_ccitt::Decoder for GrayCcittDecoder {
     }
 }
 
+/// Collects a decoded JBIG2 bitmap as 8-bit gray samples. PDF32000 7.4.7:
+/// a decoded JBIG2 `1` (black) is the image sample `0`.
+#[derive(Default)]
+struct GrayJbig2Decoder {
+    pixels: Vec<u8>,
+}
+
+impl hayro_jbig2::Decoder for GrayJbig2Decoder {
+    fn push_pixel(&mut self, black: bool) {
+        self.pixels.push(if black { 0 } else { 255 });
+    }
+
+    fn push_pixel_chunk(&mut self, black: bool, chunk_count: u32) {
+        self.pixels.extend(std::iter::repeat_n(
+            if black { 0 } else { 255 },
+            chunk_count as usize * 8,
+        ));
+    }
+
+    fn next_line(&mut self) {}
+}
+
+/// The `/DecodeParms` entry that belongs to `filter` in a stream whose
+/// `/Filter` may be one name or an array of them.
+fn stream_filter_parameters<'a>(
+    document: &'a Document,
+    stream: &'a Stream,
+    filter: &[u8],
+) -> Option<&'a Dictionary> {
+    let parameters = stream.dict.get_deref(b"DecodeParms", document).ok()?;
+    match parameters {
+        Object::Dictionary(dictionary) => Some(dictionary),
+        Object::Array(entries) => {
+            let index = stream
+                .filters()
+                .ok()?
+                .iter()
+                .position(|name| *name == filter)?;
+            document
+                .dereference(entries.get(index)?)
+                .ok()?
+                .1
+                .as_dict()
+                .ok()
+        }
+        _ => None,
+    }
+}
+
+/// Decodes a `JBIG2Decode` image (embedded organisation, PDF32000 7.4.7)
+/// to one 8-bit gray sample per pixel, `width` x `height`. The page
+/// bitmap the stream declares is checked against `content_limit` before
+/// anything is allocated for it, and it is cropped or padded with white to
+/// the image dictionary's own size.
+fn decode_jbig2_image(
+    document: &Document,
+    stream: &Stream,
+    width: usize,
+    height: usize,
+    content_limit: usize,
+) -> Option<Vec<u8>> {
+    let data = image_codec_content(stream, content_limit).ok()?;
+    let globals = stream_filter_parameters(document, stream, b"JBIG2Decode")
+        .and_then(|parameters| parameters.get_deref(b"JBIG2Globals", document).ok())
+        .and_then(|object| object.as_stream().ok())
+        .and_then(|globals| globals.decompressed_content_with_limit(content_limit).ok());
+    let image = hayro_jbig2::Image::new_embedded(&data, globals.as_deref()).ok()?;
+    let (page_width, page_height) = (image.width() as usize, image.height() as usize);
+    // hayro-jbig2 keeps the page as a packed bitmap and emits one byte per
+    // pixel here; bound both by the conversion's content limit.
+    let page_pixels = page_width.checked_mul(page_height)?;
+    if page_pixels > content_limit || width.checked_mul(height)? > content_limit {
+        return None;
+    }
+    let mut decoder = GrayJbig2Decoder {
+        pixels: Vec::with_capacity(page_pixels),
+    };
+    image.decode(&mut decoder).ok()?;
+    if decoder.pixels.len() < page_pixels {
+        return None;
+    }
+    if page_width == width && page_height == height {
+        decoder.pixels.truncate(page_pixels);
+        return Some(decoder.pixels);
+    }
+    let mut pixels = vec![255u8; width * height];
+    let copy_width = width.min(page_width);
+    for row in 0..height.min(page_height) {
+        let source = row * page_width;
+        let target = row * width;
+        pixels[target..target + copy_width]
+            .copy_from_slice(&decoder.pixels[source..source + copy_width]);
+    }
+    Some(pixels)
+}
+
 #[derive(Clone, Debug)]
 struct GraphicsState {
     ctm: Matrix,
@@ -1137,6 +1662,8 @@ struct PatternClip {
 struct TextState {
     font_name: Vec<u8>,
     font_size: f64,
+    /// `Tf` was given a negative size, which turns text space by 180°.
+    font_size_negative: bool,
     text_matrix: Matrix,
     line_matrix: Matrix,
     character_spacing: f64,
@@ -1152,6 +1679,7 @@ struct TextState {
 struct SavedTextParameters {
     font_name: Vec<u8>,
     font_size: f64,
+    font_size_negative: bool,
     character_spacing: f64,
     word_spacing: f64,
     horizontal_scale: f64,
@@ -1171,6 +1699,7 @@ impl TextState {
         SavedTextParameters {
             font_name: self.font_name.clone(),
             font_size: self.font_size,
+            font_size_negative: self.font_size_negative,
             character_spacing: self.character_spacing,
             word_spacing: self.word_spacing,
             horizontal_scale: self.horizontal_scale,
@@ -1183,6 +1712,7 @@ impl TextState {
     fn restore_parameters(&mut self, saved: SavedTextParameters) {
         self.font_name = saved.font_name;
         self.font_size = saved.font_size;
+        self.font_size_negative = saved.font_size_negative;
         self.character_spacing = saved.character_spacing;
         self.word_spacing = saved.word_spacing;
         self.horizontal_scale = saved.horizontal_scale;
@@ -1203,6 +1733,7 @@ impl Default for TextState {
         Self {
             font_name: Vec::new(),
             font_size: 12.0,
+            font_size_negative: false,
             text_matrix: IDENTITY,
             line_matrix: IDENTITY,
             character_spacing: 0.0,
@@ -1291,6 +1822,37 @@ impl PathBuilder {
     }
 }
 
+/// SVG path data written by [`PathBuilder`] without the subpaths whose
+/// points all coincide.
+fn without_degenerate_subpaths(d: &str) -> String {
+    let mut kept = Vec::new();
+    let mut subpath: Vec<&str> = Vec::new();
+    let flush = |subpath: &mut Vec<&str>, kept: &mut Vec<String>| {
+        let numbers = subpath
+            .iter()
+            .filter_map(|token| token.parse::<f64>().ok())
+            .collect::<Vec<_>>();
+        let mut points = numbers.chunks_exact(2);
+        let degenerate = points
+            .next()
+            .is_none_or(|first| points.all(|point| point == first));
+        if !degenerate {
+            kept.push(subpath.join(" "));
+        }
+        subpath.clear();
+    };
+    for token in d.split_whitespace() {
+        if token == "M" && !subpath.is_empty() {
+            flush(&mut subpath, &mut kept);
+        }
+        subpath.push(token);
+    }
+    if !subpath.is_empty() {
+        flush(&mut subpath, &mut kept);
+    }
+    kept.join(" ")
+}
+
 /// A Type 1 font program parsed once per decoder.
 ///
 /// `parse_type1` decrypts the eexec section and scans the whole program, so
@@ -1330,6 +1892,9 @@ struct FontDecoder {
     widths: HashMap<u32, f64>,
     default_width: f64,
     type3: Option<Arc<Type3Font>>,
+    /// Vertical metrics of a Type0 font whose CMap writes top to bottom
+    /// (`Identity-V` and other `-V` CMaps), or `None` for horizontal text.
+    vertical: Option<Arc<VerticalMetrics>>,
     type1: Type1Cache,
     /// `true` for a Type0 font using Identity-H/V encoding, where the raw
     /// character code already *is* the CID (per PDF32000 9.7.5.2) rather
@@ -1341,6 +1906,80 @@ struct FontDecoder {
     /// means the map is `/Identity` (the default, and by far the most
     /// common case): CID and GID are the same value.
     cid_to_gid_map: Option<Arc<[u8]>>,
+    /// The embedded CMap of a Type0 font whose /Encoding is a stream rather
+    /// than Identity-H/V: it splits the shown bytes into codes and maps
+    /// each to its CID. Text is translated to two-byte CIDs before it is
+    /// drawn, so the rest of the decoder reads it as Identity.
+    cid_cmap: Option<Arc<CidCMap>>,
+}
+
+/// PDF32000 9.7.4.3: a vertical CIDFont's `/W2` and `/DW2`, in thousandths
+/// of text space. `w1` is the vertical displacement (negative: downwards)
+/// and `(vx, vy)` the position vector from the horizontal glyph origin to
+/// the vertical one.
+#[derive(Debug, Default)]
+struct VerticalMetrics {
+    default_w1: f64,
+    default_vy: f64,
+    metrics: HashMap<u32, (f64, f64, f64)>,
+}
+
+/// Bound on the CIDs one `/W2` array may describe.
+const MAX_VERTICAL_METRIC_CIDS: usize = 65_536;
+
+fn vertical_metrics(document: &Document, descendant: &Dictionary) -> VerticalMetrics {
+    let default = descendant
+        .get_deref(b"DW2", document)
+        .ok()
+        .and_then(|object| object.as_array().ok())
+        .map(|array| numbers(array, 2))
+        .filter(|values| values.len() == 2 && values.iter().all(|value| value.is_finite()))
+        .unwrap_or_else(|| vec![880.0, -1000.0]);
+    let mut metrics = HashMap::new();
+    if let Some(entries) = descendant
+        .get_deref(b"W2", document)
+        .ok()
+        .and_then(|object| object.as_array().ok())
+    {
+        let mut index = 0;
+        while index < entries.len() && metrics.len() < MAX_VERTICAL_METRIC_CIDS {
+            let Some(first) = integer(entries.get(index)).filter(|value| *value >= 0) else {
+                break;
+            };
+            let next = entries
+                .get(index + 1)
+                .and_then(|object| document.dereference(object).ok())
+                .map(|(_, object)| object);
+            if let Some(Object::Array(values)) = next {
+                let values = numbers(values, MAX_VERTICAL_METRIC_CIDS * 3);
+                for (offset, triple) in values.chunks_exact(3).enumerate() {
+                    metrics.insert(
+                        first as u32 + offset as u32,
+                        (triple[0], triple[1], triple[2]),
+                    );
+                }
+                index += 2;
+            } else {
+                let Some(last) = integer(entries.get(index + 1)) else {
+                    break;
+                };
+                let values = numbers(&entries[(index + 2).min(entries.len())..], 3);
+                if values.len() < 3 || last < first {
+                    break;
+                }
+                let last = last.min(first + MAX_VERTICAL_METRIC_CIDS as i64);
+                for cid in first..=last {
+                    metrics.insert(cid as u32, (values[0], values[1], values[2]));
+                }
+                index += 5;
+            }
+        }
+    }
+    VerticalMetrics {
+        default_w1: default[1],
+        default_vy: default[0],
+        metrics,
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -1455,6 +2094,15 @@ impl FontDecoder {
             / 1_000.0
     }
 
+    /// Bytes per character code for splitting a shown string.
+    fn code_length(&self) -> usize {
+        if matches!(self.fallback_kind, FontFallback::Utf16Be) {
+            self.code_lengths.first().copied().unwrap_or(2).max(1)
+        } else {
+            1
+        }
+    }
+
     fn code_count(&self, bytes: &[u8]) -> usize {
         let code_length = if matches!(self.fallback_kind, FontFallback::Utf16Be) {
             self.code_lengths.first().copied().unwrap_or(2).max(1)
@@ -1565,6 +2213,11 @@ impl FontDecoder {
                 face.data_for_tag(Tag::new(b"CFF "))
                     .and_then(|table| stet_fonts::cff_parser::parse_cff(table.as_bytes()).ok())
                     .and_then(|fonts| fonts.into_iter().next())
+                    // A name-keyed CFF has no CIDs of its own: under
+                    // Identity-H its CIDs are glyph indices, as poppler
+                    // reads them, the same as a bare name-keyed CFF below.
+                    // Its empty reverse map turned every glyph into .notdef.
+                    .filter(|font| font.is_cid)
                     .map(|font| font.cid_to_gid)
             })
             .flatten();
@@ -1655,6 +2308,13 @@ impl FontDecoder {
                         code.first()
                             .and_then(|code| self.glyph_names.get(code))
                             .and_then(|name| post_glyph_ids.as_ref()?.get(name.as_str()).copied())
+                    })
+                    // With no cmap table and no usable glyph name, read the
+                    // code as the glyph index, as pdf.js does. (poppler
+                    // draws .notdef instead, which shows nothing useful.)
+                    .or_else(|| {
+                        cmap.is_none()
+                            .then(|| skrifa::GlyphId::new(bytes_to_u32(code)))
                     })
                     .ok_or("Unicode character has no glyph in the embedded font")?;
                     let glyph = outlines
@@ -1820,11 +2480,20 @@ impl FontDecoder {
                 // for it as ".notdef" regardless; treating a resolved GID
                 // of exactly 0 as "not found" then discarded that glyph
                 // outright even though its charstring draws real content.
-                font.cid_to_gid
-                    .get(bytes_to_u32(code) as usize)
-                    .copied()
-                    .map(usize::from)
-                    .filter(|glyph_id| *glyph_id != 0xFFFF)
+                //
+                // A CIDFontType0 may also embed a name-keyed CFF, which has
+                // no CID charset at all; the CID is then the glyph index
+                // (poppler reads it the same way).
+                if font.is_cid {
+                    font.cid_to_gid
+                        .get(bytes_to_u32(code) as usize)
+                        .copied()
+                        .map(usize::from)
+                        .filter(|glyph_id| *glyph_id != 0xFFFF)
+                } else {
+                    Some(bytes_to_u32(code) as usize)
+                        .filter(|glyph_id| *glyph_id < font.char_strings.len())
+                }
             } else {
                 self.glyph_names
                     .get(&code[0])
@@ -1951,6 +2620,83 @@ impl FontDecoder {
             Ok(path)
         }
     }
+}
+
+/// Re-expresses a pattern paint defined in `previous` space for content
+/// drawn in `next` space, adding the variant pattern to `patterns`.
+fn rebase_pattern_paint(
+    patterns: &mut Vec<TilingPatternDefinition>,
+    paint: &Paint,
+    previous: Matrix,
+    next: Matrix,
+) -> Paint {
+    let Paint::PatternRef { id, opacity } = paint else {
+        return paint.clone();
+    };
+    let Some(inverse) = inverse_matrix(next) else {
+        return paint.clone();
+    };
+    let Some(mut definition) = patterns.iter().find(|pattern| pattern.id == *id).cloned() else {
+        return paint.clone();
+    };
+    definition.transform = compose(inverse, compose(previous, definition.transform));
+    definition.id = pattern_variant_id(id, definition.transform);
+    let variant_id = definition.id.clone();
+    if !patterns.iter().any(|pattern| pattern.id == variant_id) {
+        patterns.push(definition);
+    }
+    Paint::PatternRef {
+        id: variant_id,
+        opacity: *opacity,
+    }
+}
+
+/// The kind of operand a content operator expects.
+#[derive(Clone, Copy, Debug)]
+enum OperandKind {
+    Number,
+    Name,
+    String,
+    Array,
+    /// A property list: a dictionary or the name of one.
+    Properties,
+}
+
+impl OperandKind {
+    fn accepts(self, operand: &Object) -> bool {
+        match self {
+            Self::Number => matches!(operand, Object::Integer(_) | Object::Real(_)),
+            Self::Name => matches!(operand, Object::Name(_)),
+            Self::String => matches!(operand, Object::String(..)),
+            Self::Array => matches!(operand, Object::Array(_)),
+            Self::Properties => matches!(operand, Object::Name(_) | Object::Dictionary(_)),
+        }
+    }
+}
+
+/// The operands of content operators that take a fixed number of them
+/// (ISO 32000-1, Annex A). Colour operators that take a variable number
+/// (`sc`, `scn` and their stroking forms) and operators without operands
+/// are not listed.
+fn operand_signature(operator: &str) -> Option<&'static [OperandKind]> {
+    use OperandKind::{Array, Name, Number, Properties, String};
+    Some(match operator {
+        "w" | "M" | "i" | "g" | "G" | "Tc" | "Tw" | "Tz" | "TL" | "Ts" | "J" | "j" | "Tr" => {
+            &[Number]
+        }
+        "m" | "l" | "Td" | "TD" | "d0" => &[Number; 2],
+        "rg" | "RG" => &[Number; 3],
+        "v" | "y" | "re" | "k" | "K" => &[Number; 4],
+        "c" | "cm" | "Tm" | "d1" => &[Number; 6],
+        "gs" | "cs" | "CS" | "Do" | "sh" | "ri" | "BMC" | "MP" => &[Name],
+        "Tj" | "'" => &[String],
+        "\"" => &[Number, Number, String],
+        "TJ" => &[Array],
+        "d" => &[Array, Number],
+        "Tf" => &[Name, Number],
+        "BDC" | "DP" => &[Name, Properties],
+        _ => return None,
+    })
 }
 
 fn map_embedded_cmap(
@@ -2104,15 +2850,31 @@ struct Interpreter<'a, 'page> {
     marked_content_stack: Vec<bool>,
     content_limit: usize,
     outline_embedded_pdf_text: bool,
+    /// Depth of the content stream that started this interpreter, so a
+    /// soft mask, pattern or Type3 glyph nested in a form keeps counting
+    /// towards `MAX_FORM_DEPTH` instead of starting again from zero.
+    nesting: usize,
+    current_depth: usize,
+    budget: Rc<PageBudget>,
+    /// `q` operators past `MAX_GRAPHICS_STACK` that saved nothing.
+    unsaved_states: usize,
+    /// Set by `d1` in a Type3 glyph: the glyph is a shape painted in the
+    /// colour of the text, and its own colour operators are ignored
+    /// (ISO 32000-1 9.6.5), as poppler ignores them.
+    uncoloured_glyph: bool,
 }
 
 impl Interpreter<'_, '_> {
     fn interpret(&mut self, operations: &[Operation], depth: usize) -> Result<()> {
-        if depth > MAX_FORM_DEPTH {
-            return Err(Error::LimitExceeded(format!(
-                "PDF Form XObject recursion exceeds {MAX_FORM_DEPTH}"
-            )));
+        let effective_depth = self.nesting + depth;
+        if effective_depth > MAX_FORM_DEPTH {
+            self.page.warn(format!(
+                "PDF content is nested more than {MAX_FORM_DEPTH} levels deep (forms, patterns, soft masks or Type3 glyphs); the deeper levels were not drawn"
+            ));
+            return Ok(());
         }
+        let previous_depth = std::mem::replace(&mut self.current_depth, effective_depth);
+        let mut result = Ok(());
         for operation in operations {
             if self.node_counter >= MAX_PDF_PAGE_NODES - MAX_PAGE_MESH_TRIANGLES {
                 self.page.warn(
@@ -2120,21 +2882,123 @@ impl Interpreter<'_, '_> {
                 );
                 break;
             }
-            self.operator(operation, depth)?;
+            if !self.charge_operations(1) {
+                break;
+            }
+            result = self.operator(operation, depth);
+            if result.is_err() {
+                break;
+            }
+        }
+        self.current_depth = previous_depth;
+        result
+    }
+
+    /// Parse `content` piece by piece and draw each piece. A piece that
+    /// cannot be parsed ends the stream with a page warning; what came
+    /// before it stays drawn.
+    fn interpret_content(&mut self, content: &[u8], depth: usize) -> Result<()> {
+        let mut chunks = ContentChunks::new(content);
+        while let Some(chunk) = chunks.next_chunk(self.content_limit, self.page) {
+            match chunk {
+                Ok(operations) => self.interpret(&operations, depth)?,
+                Err(error) => {
+                    self.page.warn(format!(
+                        "PDF content stream could not be read from byte {}: {error}; the rest of it was not drawn",
+                        chunks.chunk_start
+                    ));
+                    break;
+                }
+            }
+            if !self.charge_operations(0) {
+                break;
+            }
         }
         Ok(())
     }
 
+    /// Count `cost` against the page's operator budget. Returns false, after
+    /// warning once, when the budget is spent and drawing should stop.
+    fn charge_operations(&mut self, cost: usize) -> bool {
+        let done = self.budget.operations.get();
+        if done >= MAX_PDF_PAGE_OPERATIONS {
+            self.page.warn(format!(
+                "PDF page needs more than {MAX_PDF_PAGE_OPERATIONS} content operations (including nested forms, patterns and Type3 glyphs); the rest of the page was not drawn"
+            ));
+            return false;
+        }
+        self.budget.operations.set(done.saturating_add(cost));
+        true
+    }
+
+    /// The operands an operator with a fixed signature is run with, as
+    /// poppler and pdf.js read them: extra leading operands are dropped,
+    /// and an operator with too few operands or one of the wrong type is
+    /// skipped. Operators without a fixed signature get every operand.
+    fn checked_operands<'operation>(
+        &mut self,
+        operation: &'operation Operation,
+    ) -> Option<&'operation [Object]> {
+        let operands = operation.operands.as_slice();
+        let Some(signature) = operand_signature(&operation.operator) else {
+            return Some(operands);
+        };
+        let Some(start) = operands.len().checked_sub(signature.len()) else {
+            self.page.warn(format!(
+                "PDF operator {} has too few operands and was ignored",
+                operation.operator
+            ));
+            return None;
+        };
+        let used = &operands[start..];
+        if !used
+            .iter()
+            .zip(signature)
+            .all(|(operand, kind)| kind.accepts(operand))
+        {
+            self.page.warn(format!(
+                "PDF operator {} has an operand of the wrong type and was ignored",
+                operation.operator
+            ));
+            return None;
+        }
+        if start > 0 {
+            self.page.warn(format!(
+                "PDF operator {} has extra operands; the last {} were used",
+                operation.operator,
+                signature.len()
+            ));
+        }
+        Some(used)
+    }
+
     fn operator(&mut self, operation: &Operation, depth: usize) -> Result<()> {
-        let operands = &operation.operands;
+        let Some(operands) = self.checked_operands(operation) else {
+            return Ok(());
+        };
+        if self.uncoloured_glyph
+            && matches!(
+                operation.operator.as_str(),
+                "g" | "G" | "rg" | "RG" | "k" | "K" | "cs" | "CS" | "sc" | "SC" | "scn" | "SCN"
+            )
+        {
+            return Ok(());
+        }
         match operation.operator.as_str() {
+            "d1" if self.nesting > 0 && self.page.source_format == "pdf-type3-glyph" => {
+                self.uncoloured_glyph = true;
+            }
             "BX" => self.compatibility_depth = self.compatibility_depth.saturating_add(1),
             "EX" => self.compatibility_depth = self.compatibility_depth.saturating_sub(1),
             "q" => {
                 if self.stack.len() >= MAX_GRAPHICS_STACK {
-                    return Err(Error::LimitExceeded(format!(
-                        "PDF graphics-state stack exceeds {MAX_GRAPHICS_STACK}"
-                    )));
+                    // Keep counting so each matching Q undoes one of these
+                    // rather than restoring a state saved further out.
+                    self.unsaved_states = self.unsaved_states.saturating_add(1);
+                    self.page.warn(format!(
+                        "PDF graphics states are nested more than {MAX_GRAPHICS_STACK} deep; the deeper q operators were ignored"
+                    ));
+                    return Ok(());
                 }
                 self.stack.push(SavedGraphicsState {
                     graphics: self.state.clone(),
@@ -2142,7 +3006,9 @@ impl Interpreter<'_, '_> {
                 });
             }
             "Q" => {
-                if let Some(saved) = self.stack.pop() {
+                if self.unsaved_states > 0 {
+                    self.unsaved_states -= 1;
+                } else if let Some(saved) = self.stack.pop() {
                     self.state = saved.graphics;
                     self.text.restore_parameters(saved.text);
                 } else {
@@ -2280,7 +3146,9 @@ impl Interpreter<'_, '_> {
             }
             "Tf" => {
                 self.text.font_name = name(operands.first()).unwrap_or_default().to_vec();
-                self.text.font_size = number(operands.get(1)).unwrap_or(12.0).abs();
+                let size = number(operands.get(1)).unwrap_or(12.0);
+                self.text.font_size = size.abs();
+                self.text.font_size_negative = size < 0.0;
             }
             "Tm" => {
                 if let Some(matrix) = matrix_operands(operands) {
@@ -2306,14 +3174,16 @@ impl Interpreter<'_, '_> {
             "Tr" => self.text.rendering_mode = integer(operands.first()).unwrap_or(0),
             "Tj" => {
                 if let Some(bytes) = string_bytes(operands.first()) {
-                    self.show_text(bytes);
+                    self.with_signed_font_size(|interpreter| interpreter.show_text(bytes));
                 }
             }
-            "TJ" => self.show_text_array(operands.first()),
+            "TJ" => self.with_signed_font_size(|interpreter| {
+                interpreter.show_text_array(operands.first());
+            }),
             "'" => {
                 self.move_text(0.0, -self.text.leading);
                 if let Some(bytes) = string_bytes(operands.first()) {
-                    self.show_text(bytes);
+                    self.with_signed_font_size(|interpreter| interpreter.show_text(bytes));
                 }
             }
             "\"" => {
@@ -2321,7 +3191,7 @@ impl Interpreter<'_, '_> {
                 self.text.character_spacing = number(operands.get(1)).unwrap_or(0.0);
                 self.move_text(0.0, -self.text.leading);
                 if let Some(bytes) = string_bytes(operands.get(2)) {
-                    self.show_text(bytes);
+                    self.with_signed_font_size(|interpreter| interpreter.show_text(bytes));
                 }
             }
             "Do" => {
@@ -2484,36 +3354,7 @@ impl Interpreter<'_, '_> {
     }
 
     fn rebase_pattern_paint(&mut self, paint: &Paint, previous: Matrix, next: Matrix) -> Paint {
-        let Paint::PatternRef { id, opacity } = paint else {
-            return paint.clone();
-        };
-        let Some(inverse) = inverse_matrix(next) else {
-            return paint.clone();
-        };
-        let Some(mut definition) = self
-            .page
-            .patterns
-            .iter()
-            .find(|pattern| pattern.id == *id)
-            .cloned()
-        else {
-            return paint.clone();
-        };
-        definition.transform = compose(inverse, compose(previous, definition.transform));
-        definition.id = pattern_variant_id(id, definition.transform);
-        let variant_id = definition.id.clone();
-        if !self
-            .page
-            .patterns
-            .iter()
-            .any(|pattern| pattern.id == variant_id)
-        {
-            self.page.patterns.push(definition);
-        }
-        Paint::PatternRef {
-            id: variant_id,
-            opacity: *opacity,
-        }
+        rebase_pattern_paint(&mut self.page.patterns, paint, previous, next)
     }
 
     fn pattern_paint(
@@ -2839,15 +3680,14 @@ impl Interpreter<'_, '_> {
         }
         let width = (domain[1] - domain[0]).abs().max(1e-6);
         let height = (domain[3] - domain[2]).abs().max(1e-6);
-        self.page.patterns.push(TilingPatternDefinition {
-            id: id.clone(),
-            x: domain[0],
-            y: domain[2],
-            width: width + pattern_tile_margin(width),
-            height: height + pattern_tile_margin(height),
-            transform: pattern_matrix,
+        self.page.patterns.push(origin_tile_pattern(
+            id.clone(),
+            [domain[0], domain[2]],
+            width + pattern_tile_margin(width),
+            height + pattern_tile_margin(height),
+            pattern_matrix,
             nodes,
-        });
+        ));
         Some((Paint::PatternRef { id, opacity }, pattern_clip))
     }
 
@@ -2903,7 +3743,7 @@ impl Interpreter<'_, '_> {
             pattern_name,
             self.page,
         );
-        let (triangles, subdivisions, color_space) = match parsed {
+        let mesh = match parsed {
             Ok(Some(parsed)) => parsed,
             Ok(None) => return None,
             Err(error) => {
@@ -2918,7 +3758,7 @@ impl Interpreter<'_, '_> {
         let mut max_x = f64::NEG_INFINITY;
         let mut min_y = f64::INFINITY;
         let mut max_y = f64::NEG_INFINITY;
-        for triangle in &triangles {
+        for triangle in &mesh.triangles {
             for vertex in &triangle.0 {
                 min_x = min_x.min(vertex.x);
                 max_x = max_x.max(vertex.x);
@@ -2931,9 +3771,7 @@ impl Interpreter<'_, '_> {
         }
         let nodes = build_mesh_triangle_nodes(
             self.document,
-            &triangles,
-            subdivisions,
-            color_space.as_ref(),
+            &mesh,
             IDENTITY,
             self.state.fill_alpha,
             &self.state.blend_mode,
@@ -2959,15 +3797,14 @@ impl Interpreter<'_, '_> {
         if !self.page.patterns.iter().any(|pattern| pattern.id == id) {
             let width = (max_x - min_x).max(1e-6);
             let height = (max_y - min_y).max(1e-6);
-            self.page.patterns.push(TilingPatternDefinition {
-                id: id.clone(),
-                x: min_x,
-                y: min_y,
-                width: width + pattern_tile_margin(width),
-                height: height + pattern_tile_margin(height),
-                transform: pattern_matrix,
+            self.page.patterns.push(origin_tile_pattern(
+                id.clone(),
+                [min_x, min_y],
+                width + pattern_tile_margin(width),
+                height + pattern_tile_margin(height),
+                pattern_matrix,
                 nodes,
-            });
+            ));
         }
         Some((Paint::PatternRef { id, opacity }, pattern_clip))
     }
@@ -3114,6 +3951,12 @@ impl Interpreter<'_, '_> {
                 .unwrap_or_else(|| Object::Name(b"DeviceGray".to_vec()));
             pattern_state.stroke_color_space = pattern_state.fill_color_space.clone();
         }
+        if !self.charge_operations(NESTED_CONTENT_COST) {
+            if let Some(object_id) = object_id {
+                self.visited_patterns.remove(&object_id);
+            }
+            return None;
+        }
         let content = match stream.decompressed_content_with_limit(self.content_limit) {
             Ok(content) => content,
             Err(error) => {
@@ -3125,18 +3968,6 @@ impl Interpreter<'_, '_> {
                 return None;
             }
         };
-        let decoded =
-            match decode_content_operations(&content, self.content_limit, &mut pattern_page) {
-                Ok(decoded) => decoded,
-                Err(error) => {
-                    if let Some(object_id) = object_id {
-                        self.visited_patterns.remove(&object_id);
-                    }
-                    self.page
-                        .warn(format!("PDF tiling pattern content is invalid: {error}"));
-                    return None;
-                }
-            };
         let mut pattern_interpreter = Interpreter {
             document: self.document,
             page: &mut pattern_page,
@@ -3162,8 +3993,13 @@ impl Interpreter<'_, '_> {
             marked_content_stack: Vec::new(),
             content_limit: self.content_limit,
             outline_embedded_pdf_text: self.outline_embedded_pdf_text,
+            nesting: self.current_depth + 1,
+            current_depth: 0,
+            budget: Rc::clone(&self.budget),
+            unsaved_states: 0,
+            uncoloured_glyph: false,
         };
-        let interpretation = pattern_interpreter.interpret(&decoded, 1);
+        let interpretation = pattern_interpreter.interpret_content(&content, 0);
         self.node_counter = pattern_interpreter.node_counter;
         self.clip_counter = pattern_interpreter.clip_counter;
         self.mask_counter = pattern_interpreter.mask_counter;
@@ -3210,27 +4046,19 @@ impl Interpreter<'_, '_> {
         for warning in pattern_page.warnings {
             self.page.warn(format!("tiling pattern: {warning}"));
         }
-        self.page.patterns.push(TilingPatternDefinition {
-            id: id.clone(),
-            // The pattern's own content stream draws in absolute BBox-space
-            // coordinates (PDF32000 8.7.3.1), which need not start at the
-            // origin at all -- a producer is free to declare e.g. `/BBox
-            // [35.4 396.6 287.4 588]`, matching wherever on the page the
-            // pattern's own designer happened to lay it out. The SVG
-            // `<pattern>` element's own x/y set where THAT content lands
-            // within the tile it repeats, so leaving it hardcoded at (0, 0)
-            // shifted every BBox with a nonzero origin clean out of its own
-            // tile: content clipped correctly to the BBox rectangle, drawn
-            // at its own real coordinates, but that rectangle no longer
-            // overlapped the pattern's assumed [0, width] x [0, height]
-            // viewport at all.
-            x: bbox[0],
-            y: bbox[1],
-            width: x_step.abs(),
-            height: y_step.abs(),
-            transform: pattern_matrix,
+        // The pattern's own content stream draws in absolute BBox-space
+        // coordinates (PDF32000 8.7.3.1), which need not start at the origin:
+        // a producer is free to declare e.g. `/BBox [35.4 396.6 287.4 588]`.
+        // The tile has to start at that BBox corner, or the content falls
+        // outside its own tile.
+        self.page.patterns.push(origin_tile_pattern(
+            id.clone(),
+            [bbox[0], bbox[1]],
+            x_step.abs(),
+            y_step.abs(),
+            pattern_matrix,
             nodes,
-        });
+        ));
         Some((
             Paint::PatternRef {
                 id,
@@ -3323,6 +4151,18 @@ impl Interpreter<'_, '_> {
         if self.marked_content_hidden {
             return;
         }
+        // A subpath that never leaves its first point is stroked only with
+        // round caps (ISO 32000-1, 8.5.3.2): square caps have no direction
+        // to face, so PDF draws nothing where SVG would draw a square.
+        let d = if stroke && self.state.line_cap == LineCap::Square {
+            let kept = without_degenerate_subpaths(&d);
+            if kept.is_empty() {
+                return;
+            }
+            kept
+        } else {
+            d
+        };
         let pattern_clip = self.selected_pattern_clip(fill, stroke);
         let clip_id = self.install_pattern_bbox_clip(pattern_clip);
         self.node_counter += 1;
@@ -3429,6 +4269,76 @@ impl Interpreter<'_, '_> {
     }
 
     fn show_text(&mut self, bytes: &[u8]) {
+        let shown = self.budget.text_bytes.get();
+        let allowed = MAX_PDF_PAGE_TEXT_BYTES.saturating_sub(shown);
+        if bytes.len() > allowed {
+            self.page.warn(format!(
+                "PDF page shows more than {MAX_PDF_PAGE_TEXT_BYTES} bytes of text; the rest was not drawn"
+            ));
+        }
+        let bytes = &bytes[..bytes.len().min(allowed)];
+        if bytes.is_empty() {
+            return;
+        }
+        self.budget.text_bytes.set(shown + bytes.len());
+        let translated = self
+            .fonts
+            .get(&self.text.font_name)
+            .and_then(|decoder| decoder.cid_cmap.as_ref())
+            .map(|cmap| cmap.translate(bytes));
+        let bytes = translated.as_deref().unwrap_or(bytes);
+        let Some((vertical, code_length, widths, default_width)) =
+            self.fonts.get(&self.text.font_name).and_then(|decoder| {
+                decoder.vertical.clone().map(|vertical| {
+                    (
+                        vertical,
+                        decoder.code_length(),
+                        decoder.widths.clone(),
+                        decoder.default_width,
+                    )
+                })
+            })
+        else {
+            self.show_text_run(bytes);
+            return;
+        };
+        // Vertical writing (PDF32000 9.7.4.3): each glyph is drawn with its
+        // horizontal origin at the vertical origin minus the position
+        // vector, and the pen then moves down by the glyph's own vertical
+        // displacement plus the character spacing.
+        let font_size = self.text.font_size;
+        for code in bytes.chunks(code_length) {
+            let cid = bytes_to_u32(code);
+            let horizontal_width = widths.get(&cid).copied().unwrap_or(default_width);
+            let (w1, vx, vy) = vertical.metrics.get(&cid).copied().unwrap_or((
+                vertical.default_w1,
+                horizontal_width / 2.0,
+                vertical.default_vy,
+            ));
+            let origin = self.text.text_matrix;
+            self.text.text_matrix = compose(
+                origin,
+                [
+                    1.0,
+                    0.0,
+                    0.0,
+                    1.0,
+                    -vx / 1_000.0 * font_size * self.text.horizontal_scale,
+                    -vy / 1_000.0 * font_size,
+                ],
+            );
+            self.show_text_run(code);
+            let word_spacing = if code == b" " {
+                self.text.word_spacing
+            } else {
+                0.0
+            };
+            let advance = w1 / 1_000.0 * font_size + self.text.character_spacing + word_spacing;
+            self.text.text_matrix = compose(origin, [1.0, 0.0, 0.0, 1.0, 0.0, advance]);
+        }
+    }
+
+    fn show_text_run(&mut self, bytes: &[u8]) {
         let has_fill = matches!(self.text.rendering_mode, 0 | 2 | 4 | 6);
         let has_stroke = matches!(self.text.rendering_mode, 1 | 2 | 5 | 6);
         let pattern_clip = self.selected_pattern_clip(has_fill, has_stroke);
@@ -3553,6 +4463,30 @@ impl Interpreter<'_, '_> {
                 self.advance_text_bytes(bytes, &text);
                 return;
             }
+            // Pattern paints are defined in the space of the CTM, but the
+            // outline sits in glyph space: rebase them so that the tiles
+            // keep their size and phase instead of growing with the font.
+            let glyph_space = compose(self.state.ctm, compose(self.text.text_matrix, glyph_matrix));
+            let fill = if has_fill {
+                rebase_pattern_paint(
+                    &mut self.page.patterns,
+                    &self.state.fill,
+                    self.state.ctm,
+                    glyph_space,
+                )
+            } else {
+                Paint::None
+            };
+            let stroke_paint = if has_stroke {
+                rebase_pattern_paint(
+                    &mut self.page.patterns,
+                    &self.state.stroke,
+                    self.state.ctm,
+                    glyph_space,
+                )
+            } else {
+                Paint::None
+            };
             self.page.nodes.push(Node::Path {
                 id: format!(
                     "pdf-text-outline-{}-{}",
@@ -3560,17 +4494,9 @@ impl Interpreter<'_, '_> {
                 ),
                 d: path_data,
                 fill_rule: "nonzero".into(),
-                fill: if has_fill {
-                    self.state.fill.clone()
-                } else {
-                    Paint::None
-                },
+                fill,
                 stroke: Stroke {
-                    paint: if has_stroke {
-                        self.state.stroke.clone()
-                    } else {
-                        Paint::None
-                    },
+                    paint: stroke_paint,
                     width: self.state.line_width / glyph_space_scale,
                     line_cap: self.state.line_cap,
                     line_join: self.state.line_join,
@@ -3639,6 +4565,29 @@ impl Interpreter<'_, '_> {
         let target_advance = glyph_width * self.text.font_size
             + (character_count * self.text.character_spacing + spaces * self.text.word_spacing)
                 / horizontal_scale;
+        // As for outlines: the text node sits in text space, so pattern
+        // paints are rebased onto it to keep their page-space tiling.
+        let text_space = compose(self.state.ctm, compose(self.text.text_matrix, compensation));
+        let text_fill = if has_fill {
+            rebase_pattern_paint(
+                &mut self.page.patterns,
+                &self.state.fill,
+                self.state.ctm,
+                text_space,
+            )
+        } else {
+            Paint::None
+        };
+        let text_stroke = if has_stroke {
+            rebase_pattern_paint(
+                &mut self.page.patterns,
+                &self.state.stroke,
+                self.state.ctm,
+                text_space,
+            )
+        } else {
+            Paint::None
+        };
         self.page.nodes.push(Node::Text {
             id: format!("pdf-text-{}-{}", self.page.number, self.node_counter),
             x: 0.0,
@@ -3649,11 +4598,7 @@ impl Interpreter<'_, '_> {
                 font_size: self.text.font_size,
                 bold: decoder.is_some_and(|decoder| decoder.bold),
                 italic: decoder.is_some_and(|decoder| decoder.italic),
-                fill: if has_fill {
-                    self.state.fill.clone()
-                } else {
-                    Paint::None
-                },
+                fill: text_fill,
                 baseline_shift: 0.0,
                 glyph_x_offsets: decoder
                     .and_then(|decoder| {
@@ -3676,11 +4621,7 @@ impl Interpreter<'_, '_> {
             transform,
             opacity: 1.0,
             stroke: Stroke {
-                paint: if has_stroke {
-                    self.state.stroke.clone()
-                } else {
-                    Paint::None
-                },
+                paint: text_stroke,
                 width: self.state.line_width / text_space_scale,
                 line_cap: self.state.line_cap,
                 line_join: self.state.line_join,
@@ -3728,6 +4669,9 @@ impl Interpreter<'_, '_> {
         let mut x_offset = 0.0;
         let mut glyph_nodes = Vec::new();
         for code in bytes {
+            if font.glyphs.contains_key(code) && !self.charge_operations(NESTED_CONTENT_COST) {
+                break;
+            }
             let Some(stream) = font.glyphs.get(code) else {
                 if !char::from(*code).is_whitespace() {
                     self.page.warn(format!(
@@ -3779,20 +4723,32 @@ impl Interpreter<'_, '_> {
                     continue;
                 }
             };
-            let decoded =
-                match decode_content_operations(&content, self.content_limit, &mut glyph_page) {
-                    Ok(decoded) => decoded,
-                    Err(error) => {
-                        self.page
-                            .warn(format!("PDF Type3 glyph content is invalid: {error}"));
-                        continue;
-                    }
-                };
             let mut initial_state = self.state.clone();
             initial_state.ctm = IDENTITY;
             initial_state.clip_id = None;
             initial_state.blend_mode = "normal".into();
             initial_state.mask_id = None;
+            // The glyph is drawn in glyph space; a pattern chosen for the
+            // text keeps the size and phase it has on the page.
+            let glyph_space = compose(
+                self.state.ctm,
+                compose(
+                    self.text.text_matrix,
+                    compose(glyph_matrix, compose(placement, font.font_matrix)),
+                ),
+            );
+            initial_state.fill = rebase_pattern_paint(
+                &mut self.page.patterns,
+                &self.state.fill,
+                self.state.ctm,
+                glyph_space,
+            );
+            initial_state.stroke = rebase_pattern_paint(
+                &mut self.page.patterns,
+                &self.state.stroke,
+                self.state.ctm,
+                glyph_space,
+            );
             let mut glyph_interpreter = Interpreter {
                 document: self.document,
                 page: &mut glyph_page,
@@ -3818,8 +4774,13 @@ impl Interpreter<'_, '_> {
                 marked_content_stack: Vec::new(),
                 content_limit: self.content_limit,
                 outline_embedded_pdf_text: self.outline_embedded_pdf_text,
+                nesting: self.current_depth + 1,
+                current_depth: 0,
+                budget: Rc::clone(&self.budget),
+                unsaved_states: 0,
+                uncoloured_glyph: false,
             };
-            let interpretation = glyph_interpreter.interpret(&decoded, 1);
+            let interpretation = glyph_interpreter.interpret_content(&content, 0);
             self.node_counter = glyph_interpreter.node_counter;
             self.clip_counter = glyph_interpreter.clip_counter;
             self.mask_counter = glyph_interpreter.mask_counter;
@@ -3833,7 +4794,11 @@ impl Interpreter<'_, '_> {
             self.page.masks.append(&mut glyph_page.masks);
             self.page.patterns.append(&mut glyph_page.patterns);
             for warning in glyph_page.warnings {
-                self.page.warn(format!("Type3 glyph: {warning}"));
+                if warning.starts_with("Type3 glyph: ") {
+                    self.page.warn(warning);
+                } else {
+                    self.page.warn(format!("Type3 glyph: {warning}"));
+                }
             }
             let word_spacing = if *code == b' ' {
                 self.text.word_spacing / self.text.font_size.max(1e-12)
@@ -3871,6 +4836,22 @@ impl Interpreter<'_, '_> {
         });
     }
 
+    /// Shows text with a negative `Tf` size: the glyphs and their advances
+    /// are scaled by the negative size, which turns text space by 180°.
+    /// The size is kept positive everywhere else, so the text matrix is
+    /// turned for the duration of the show and turned back afterwards; a
+    /// half turn is its own inverse, so the advance comes out reversed.
+    fn with_signed_font_size(&mut self, show: impl FnOnce(&mut Self)) {
+        if !self.text.font_size_negative {
+            show(self);
+            return;
+        }
+        const HALF_TURN: Matrix = [-1.0, 0.0, 0.0, -1.0, 0.0, 0.0];
+        self.text.text_matrix = compose(self.text.text_matrix, HALF_TURN);
+        show(self);
+        self.text.text_matrix = compose(self.text.text_matrix, HALF_TURN);
+    }
+
     fn show_text_array(&mut self, operand: Option<&Object>) {
         let Some(array) = operand.and_then(|object| object.as_array().ok()) else {
             return;
@@ -3879,10 +4860,21 @@ impl Interpreter<'_, '_> {
             if let Some(bytes) = string_bytes(Some(item)) {
                 self.show_text(bytes);
             } else if let Some(adjustment) = number(Some(item)) {
-                self.advance_text(
-                    "",
-                    -adjustment / 1_000.0 * self.text.font_size * self.text.horizontal_scale,
-                );
+                let vertical = self
+                    .fonts
+                    .get(&self.text.font_name)
+                    .is_some_and(|decoder| decoder.vertical.is_some());
+                if vertical {
+                    // In vertical writing a TJ number moves the pen down.
+                    let shift = -adjustment / 1_000.0 * self.text.font_size;
+                    self.text.text_matrix =
+                        compose(self.text.text_matrix, [1.0, 0.0, 0.0, 1.0, 0.0, shift]);
+                } else {
+                    self.advance_text(
+                        "",
+                        -adjustment / 1_000.0 * self.text.font_size * self.text.horizontal_scale,
+                    );
+                }
             }
         }
     }
@@ -3931,10 +4923,17 @@ impl Interpreter<'_, '_> {
             if let Some(object_id) = object_id
                 && !self.visited_forms.insert(object_id)
             {
-                return Err(Error::InvalidInput(format!(
-                    "cyclic PDF Form XObject at {} {}",
+                self.page.warn(format!(
+                    "PDF Form XObject {} {} draws itself; the repeated drawing was skipped",
                     object_id.0, object_id.1
-                )));
+                ));
+                return Ok(());
+            }
+            if !self.charge_operations(NESTED_CONTENT_COST) {
+                if let Some(object_id) = object_id {
+                    self.visited_forms.remove(&object_id);
+                }
+                return Ok(());
             }
             let previous_state = self.state.clone();
             let previous_content_base_ctm = self.content_base_ctm;
@@ -3984,9 +4983,20 @@ impl Interpreter<'_, '_> {
                 self.resources.push(resources.clone());
                 pushed_resources = true;
             }
-            let content = stream.decompressed_content_with_limit(self.content_limit)?;
-            let decoded = decode_content_operations(&content, self.content_limit, self.page)?;
-            let interpret_result = self.interpret(&decoded, depth + 1);
+            // A form whose data cannot be decoded is left out with a warning,
+            // as PDF viewers leave it out, rather than failing the page; the
+            // resources and fonts pushed above are still restored below.
+            let content = match stream.decompressed_content_with_limit(self.content_limit) {
+                Ok(content) => content,
+                Err(error) => {
+                    self.page.warn(format!(
+                        "PDF Form XObject {} could not be decoded and was skipped: {error}",
+                        String::from_utf8_lossy(name)
+                    ));
+                    Vec::new()
+                }
+            };
+            let interpret_result = self.interpret_content(&content, depth + 1);
             if pushed_resources {
                 self.resources.pop();
             }
@@ -4118,7 +5128,17 @@ impl Interpreter<'_, '_> {
                 .ok()
                 .and_then(|o| o.as_i64().ok())
                 .unwrap_or(0);
-            if flags & 1 != 0 || flags & 2 != 0 || flags & 32 != 0 {
+            // Hidden (2) and NoView (32) keep an annotation off the screen.
+            // Invisible (1) only applies to a type the reader cannot draw
+            // (ISO 32000-1 12.5.3); an annotation with an appearance stream
+            // is drawn from it whatever its type, as PDF viewers do.
+            if flags & 2 != 0 || flags & 32 != 0 {
+                continue;
+            }
+            let no_rotate = flags & 16 != 0;
+            // PDF32000 8.11.3.3: an annotation's own /OC hides it with its
+            // optional content group, like an XObject's.
+            if !self.xobject_oc_visible(annot_dict) {
                 continue;
             }
             if subtype == b"Link" {
@@ -4144,20 +5164,23 @@ impl Interpreter<'_, '_> {
             let stream = normal_ap.and_then(|normal_ap| match normal_ap {
                 Object::Stream(stream) => Some(stream.clone()),
                 Object::Dictionary(subdict) => {
+                    // /AS picks the state to draw. Without one, a lone state
+                    // is drawn and otherwise `Off`, as poppler does: the first
+                    // entry, which this used to take, is as often `On`.
                     let as_state = annot_dict
-                        .get(b"AS")
+                        .get_deref(b"AS", self.document)
                         .ok()
                         .and_then(|object| object.as_name().ok());
-                    let state_obj = as_state
-                        .and_then(|key| subdict.get_deref(key, self.document).ok())
-                        .or_else(|| {
-                            subdict.iter().find_map(|(_, value)| {
-                                self.document
-                                    .dereference(value)
-                                    .ok()
-                                    .map(|(_, value)| value)
-                            })
-                        });
+                    let state_obj = match as_state {
+                        Some(key) => subdict.get_deref(key, self.document).ok(),
+                        None if subdict.len() == 1 => subdict.iter().find_map(|(_, value)| {
+                            self.document
+                                .dereference(value)
+                                .ok()
+                                .map(|(_, value)| value)
+                        }),
+                        None => subdict.get_deref(b"Off", self.document).ok(),
+                    };
                     match state_obj {
                         Some(Object::Stream(stream)) => Some(stream.clone()),
                         _ => None,
@@ -4173,12 +5196,27 @@ impl Interpreter<'_, '_> {
                     .map(|array| numbers(array, 4))
                     .unwrap_or_default();
                 if rect.len() == 4 {
-                    self.draw_annotation_appearance(&stream, &rect)?;
+                    if no_rotate {
+                        self.draw_unrotated_annotation_appearance(&stream, &rect)?;
+                    } else {
+                        self.draw_annotation_appearance(&stream, &rect)?;
+                    }
                 }
             } else if subtype == b"FreeText" {
                 self.draw_freetext_annotation_fallback(annot_dict)?;
             } else if subtype == b"Widget" {
                 self.draw_widget_text_fallback(annot_dict)?;
+            } else if SYNTHESIZED_ANNOTATION_SUBTYPES.contains(&subtype) {
+                if let Some((appearance, rect)) =
+                    synthesized_annotation_appearance(self.document, subtype, annot_dict)
+                {
+                    self.draw_annotation_appearance(&appearance, &rect)?;
+                }
+            } else if !subtype.is_empty() && !matches!(subtype, b"Popup" | b"Redact") {
+                self.page.warn(format!(
+                    "PDF {} annotation has no appearance stream and was not drawn",
+                    String::from_utf8_lossy(subtype)
+                ));
             }
         }
         Ok(())
@@ -4297,6 +5335,11 @@ impl Interpreter<'_, '_> {
             ));
         }
         let quadding = integer(annot_dict.get(b"Q").ok()).unwrap_or(0);
+        if let Some((box_appearance, box_rect)) =
+            synthesized_annotation_appearance(self.document, b"FreeText", annot_dict)
+        {
+            self.draw_annotation_appearance(&box_appearance, &box_rect)?;
+        }
         self.draw_variable_text_fallback(
             &rect,
             decode_pdf_annotation_text(contents),
@@ -4700,10 +5743,15 @@ impl Interpreter<'_, '_> {
         };
         for (index, line) in lines.iter().enumerate() {
             self.node_counter += 1;
+            // SVG text runs downwards, PDF user space upwards: place the
+            // baseline in PDF space and flip the glyphs back upright, as
+            // ordinary page text does. Using the page matrix alone drew
+            // every line upside down.
+            let baseline = top - 2.0 - font_size - index as f64 * font_size * 1.2;
             self.page.nodes.push(Node::Text {
                 id: format!("pdf-freetext-{}-{}", self.page.number, self.node_counter),
-                x,
-                y: top - 2.0 - font_size - index as f64 * font_size * 1.2,
+                x: 0.0,
+                y: 0.0,
                 runs: vec![TextRun {
                     text: line.clone(),
                     font_family: font_family.clone(),
@@ -4712,7 +5760,7 @@ impl Interpreter<'_, '_> {
                     ..TextRun::default()
                 }],
                 anchor,
-                transform: self.page_matrix,
+                transform: compose(self.page_matrix, [1.0, 0.0, 0.0, -1.0, x, baseline]),
                 opacity: 1.0,
                 stroke: Stroke::default(),
                 clip_id: None,
@@ -4731,6 +5779,45 @@ impl Interpreter<'_, '_> {
         Ok(())
     }
 
+    /// Draws an annotation whose NoRotate flag is set: on a rotated page it
+    /// stays upright on screen, turned about the upper-left corner of its
+    /// rectangle, which stays where it is (ISO 32000-1 12.5.3).
+    fn draw_unrotated_annotation_appearance(
+        &mut self,
+        stream: &Stream,
+        rect: &[f64],
+    ) -> Result<()> {
+        let [a, b, ..] = self.page_matrix;
+        let degrees: f64 = if a.abs() >= b.abs() {
+            if a > 0.0 { 0.0 } else { 180.0 }
+        } else if b > 0.0 {
+            90.0
+        } else {
+            270.0
+        };
+        if degrees == 0.0 {
+            return self.draw_annotation_appearance(stream, rect);
+        }
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        let (sin, cos) = (sin.round(), cos.round());
+        let (x, y) = (rect[0].min(rect[2]), rect[1].max(rect[3]));
+        // Turn about (x, y) by the page's own rotation, against the way the
+        // page turns: translate(x, y) . rotate . translate(-x, -y).
+        let turn = [
+            cos,
+            sin,
+            -sin,
+            cos,
+            x - cos * x + sin * y,
+            y - sin * x - cos * y,
+        ];
+        let previous_page_matrix = self.page_matrix;
+        self.page_matrix = compose(self.page_matrix, turn);
+        let result = self.draw_annotation_appearance(stream, rect);
+        self.page_matrix = previous_page_matrix;
+        result
+    }
+
     fn draw_annotation_appearance(&mut self, stream: &Stream, rect: &[f64]) -> Result<()> {
         let bbox = stream
             .dict
@@ -4746,6 +5833,12 @@ impl Interpreter<'_, '_> {
             .ok()
             .and_then(|matrix| matrix_operands(matrix))
             .unwrap_or(IDENTITY);
+        // A form with an empty bounding box shows nothing (its content is
+        // clipped to the box); poppler and pdf.js draw nothing for it.
+        if bbox.len() == 4 && ((bbox[2] - bbox[0]).abs() < 1e-9 || (bbox[3] - bbox[1]).abs() < 1e-9)
+        {
+            return Ok(());
+        }
         let map_matrix = if bbox.len() == 4 {
             // PDF32000 12.5.5: BBox is mapped to Rect only after first
             // applying the appearance's own Matrix to its four corners --
@@ -4819,9 +5912,16 @@ impl Interpreter<'_, '_> {
             self.resources.push(resources.clone());
             pushed_resources = true;
         }
-        let content = stream.decompressed_content_with_limit(self.content_limit)?;
-        let decoded = decode_content_operations(&content, self.content_limit, self.page)?;
-        let interpret_result = self.interpret(&decoded, 0);
+        let content = match stream.decompressed_content_with_limit(self.content_limit) {
+            Ok(content) => content,
+            Err(error) => {
+                self.page.warn(format!(
+                    "PDF annotation appearance could not be decoded and was skipped: {error}"
+                ));
+                Vec::new()
+            }
+        };
+        let interpret_result = self.interpret_content(&content, 0);
         if pushed_resources {
             self.resources.pop();
         }
@@ -4963,23 +6063,22 @@ impl Interpreter<'_, '_> {
             }
         } else {
             let ccitt = filters.iter().any(|filter| *filter == b"CCITTFaxDecode");
-            // Report the filter by name rather than letting the decoder's
-            // "missing feature" text reach the report. JBIG2 in particular is
-            // common in scanned manuals and needs a decoder this crate does
-            // not carry.
-            if let Some(filter) = filters
-                .iter()
-                .copied()
-                .find(|filter| UNDECODABLE_IMAGE_FILTERS.contains(filter))
-            {
-                self.page.warn(format!(
-                    "PDF image {} uses the unsupported {} filter and was skipped",
-                    String::from_utf8_lossy(name),
-                    String::from_utf8_lossy(filter)
-                ));
-                return Ok(());
-            }
-            let pixels = if has_dct {
+            let jbig2 = filters.iter().any(|filter| *filter == b"JBIG2Decode");
+            let pixels = if jbig2 {
+                // JBIG2 is how most scanners compress bilevel pages. A stream
+                // that does not decode is one skipped image, not a failed
+                // document.
+                let Some(pixels) =
+                    decode_jbig2_image(self.document, stream, width, height, self.content_limit)
+                else {
+                    self.page.warn(format!(
+                        "PDF JBIG2 image {} could not be decoded and was skipped",
+                        String::from_utf8_lossy(name)
+                    ));
+                    return Ok(());
+                };
+                pixels
+            } else if has_dct {
                 decode_pdf_jpeg_content(stream, width, height, self.content_limit)?
             } else if ccitt {
                 ccitt_spec_from_stream(stream, width, height)
@@ -4993,7 +6092,7 @@ impl Interpreter<'_, '_> {
             } else {
                 decode_predicted_content(self.document, stream, self.content_limit)?
             };
-            let bits = if ccitt || has_dct {
+            let bits = if ccitt || jbig2 || has_dct {
                 8
             } else {
                 stream
@@ -5062,6 +6161,17 @@ impl Interpreter<'_, '_> {
                 } else {
                     stream
                 };
+                if image_sample_bytes(width, height, bits as usize, components).is_some_and(
+                    |needed| {
+                        pixels.len() < needed
+                            && needed - pixels.len() <= MAX_PDF_IMAGE_PADDING_BYTES
+                    },
+                ) {
+                    self.page.warn(format!(
+                        "PDF image {} has less data than its size needs; the missing samples were padded as poppler pads them",
+                        String::from_utf8_lossy(name)
+                    ));
+                }
                 let Some(pixels) = normalize_image_samples(
                     normalization_stream,
                     &pixels,
@@ -5742,6 +6852,17 @@ impl Interpreter<'_, '_> {
             .get(b"ColorSpace")
             .ok()
             .map(|object| self.resolve_color_space_object(object));
+        let color_key = if stream.dict.get(b"SMask").is_ok() {
+            None
+        } else {
+            color_key_alpha(
+                self.document,
+                stream,
+                &pixels,
+                pixel_count,
+                color_space.as_ref(),
+            )
+        };
         let (mut color_type, mut output) = match color_space.as_ref() {
             Some(Object::Name(value)) if value == b"DeviceGray" || value == b"G" => {
                 (png::ColorType::Grayscale, pixels)
@@ -5946,7 +7067,31 @@ impl Interpreter<'_, '_> {
         }
         let mut final_width = width;
         let mut final_height = height;
-        if let Ok(mask_object) = stream.dict.get(b"SMask")
+        // An explicit /Mask stream is a stencil mask (ISO 32000-1 8.9.6.3):
+        // after its Decode array, 1 masks the image out and 0 lets it show.
+        // It is resampled onto the image the same way a soft mask is. A
+        // /SMask, when present, overrides /Mask.
+        let has_soft_mask = stream.dict.get(b"SMask").is_ok();
+        let explicit_mask = || {
+            stream.dict.get(b"Mask").ok().filter(|object| {
+                self.document
+                    .dereference(object)
+                    .ok()
+                    .and_then(|(_, object)| object.as_stream().ok())
+                    .is_some_and(|mask| {
+                        mask.dict
+                            .get(b"ImageMask")
+                            .and_then(Object::as_bool)
+                            .unwrap_or(false)
+                    })
+            })
+        };
+        let mask_reference = if has_soft_mask {
+            stream.dict.get(b"SMask").ok().map(|object| (object, false))
+        } else {
+            explicit_mask().map(|object| (object, true))
+        };
+        if let Some((mask_object, stencil)) = mask_reference
             && let Ok((_, mask_object)) = self.document.dereference(mask_object)
             && let Ok(mask) = mask_object.as_stream()
         {
@@ -5962,18 +7107,31 @@ impl Interpreter<'_, '_> {
                 .and_then(Object::as_i64)
                 .unwrap_or(height as i64)
                 .max(1) as usize;
-            let mask_bits = mask
-                .dict
-                .get(b"BitsPerComponent")
-                .and_then(Object::as_i64)
-                .unwrap_or(8);
-            let alpha = decode_soft_mask_content(
+            let mask_bits = if stencil {
+                1
+            } else {
+                mask.dict
+                    .get(b"BitsPerComponent")
+                    .and_then(Object::as_i64)
+                    .unwrap_or(8)
+            };
+            let alpha = match decode_soft_mask_content(
                 self.document,
                 mask,
                 mask_width,
                 mask_height,
                 self.content_limit,
-            )?;
+            ) {
+                Ok(alpha) => alpha,
+                Err(error) if stencil => {
+                    self.page.warn(format!(
+                        "PDF image {} mask could not be decoded ({error}); the image was drawn unmasked",
+                        String::from_utf8_lossy(name)
+                    ));
+                    return Ok((color_type, output, final_width, final_height));
+                }
+                Err(error) => return Err(error),
+            };
             let alpha = if matches!(mask_bits, 1 | 2 | 4 | 8 | 16) {
                 normalize_image_samples(
                     mask,
@@ -5985,6 +7143,11 @@ impl Interpreter<'_, '_> {
                     Some(&Object::Name(b"DeviceGray".to_vec())),
                 )
                 .unwrap_or(alpha)
+            } else {
+                alpha
+            };
+            let alpha = if stencil {
+                alpha.into_iter().map(|value| 255 - value).collect()
             } else {
                 alpha
             };
@@ -6020,6 +7183,13 @@ impl Interpreter<'_, '_> {
                     (mask_width, mask_height),
                     (target_width, target_height),
                 );
+                if !stencil
+                    && let Ok(matte) = mask.dict.get(b"Matte").and_then(Object::as_array)
+                    && let matte = numbers(matte, 4)
+                    && matte.len() == components
+                {
+                    unpremultiply_matte(&mut output, components, &matte);
+                }
                 color_type = if components == 1 {
                     png::ColorType::GrayscaleAlpha
                 } else {
@@ -6033,6 +7203,24 @@ impl Interpreter<'_, '_> {
                     String::from_utf8_lossy(name)
                 ));
             }
+        } else if let Some(alpha) = color_key
+            && let Some(channels) = match color_type {
+                png::ColorType::Grayscale => Some(1),
+                png::ColorType::Rgb => Some(3),
+                _ => None,
+            }
+            && output.len() == alpha.len().saturating_mul(channels)
+        {
+            output = output
+                .chunks_exact(channels)
+                .zip(alpha)
+                .flat_map(|(pixel, alpha)| pixel.iter().copied().chain(std::iter::once(alpha)))
+                .collect();
+            color_type = if channels == 1 {
+                png::ColorType::GrayscaleAlpha
+            } else {
+                png::ColorType::Rgba
+            };
         }
         Ok((color_type, output, final_width, final_height))
     }
@@ -6073,6 +7261,13 @@ impl Interpreter<'_, '_> {
             .and_then(Object::as_name)
             .unwrap_or_default();
         if type_name == b"OCMD" {
+            // A visibility expression, when present, takes precedence over
+            // /OCGs and /P (ISO 32000-1 8.11.2.2).
+            if let Ok(expression) = dictionary.get(b"VE")
+                && let Some(visible) = self.visibility_expression(expression, 0)
+            {
+                return visible;
+            }
             let policy = dictionary
                 .get(b"P")
                 .and_then(Object::as_name)
@@ -6115,6 +7310,36 @@ impl Interpreter<'_, '_> {
             };
         }
         object_id.is_none_or(|id| !self.hidden_ocgs.contains(&id))
+    }
+
+    /// Evaluate an OCMD visibility expression: `[/And e1 e2 ...]`,
+    /// `[/Or e1 e2 ...]` or `[/Not e]`, where each operand is an optional
+    /// content group or another expression. `None` when the expression is
+    /// malformed, so the caller can fall back to /OCGs and /P.
+    fn visibility_expression(&self, expression: &Object, depth: usize) -> Option<bool> {
+        const MAX_EXPRESSION_DEPTH: usize = 32;
+        if depth > MAX_EXPRESSION_DEPTH {
+            return None;
+        }
+        let reference = expression.as_reference().ok();
+        let (_, resolved) = self.document.dereference(expression).ok()?;
+        let Object::Array(items) = resolved else {
+            // A lone operand: an optional content group.
+            return resolved
+                .as_dict()
+                .is_ok()
+                .then(|| self.is_oc_visible(reference, resolved));
+        };
+        let (operator, operands) = items.split_first()?;
+        let mut values = operands
+            .iter()
+            .map(|operand| self.visibility_expression(operand, depth + 1));
+        match operator.as_name().ok()? {
+            b"And" => values.try_fold(true, |all, value| Some(all & value?)),
+            b"Or" => values.try_fold(false, |any, value| Some(any | value?)),
+            b"Not" if operands.len() == 1 => values.next()?.map(|value| !value),
+            _ => None,
+        }
     }
 
     /// Whether an XObject's own `/OC` entry (as opposed to a `BDC /OC`
@@ -6235,6 +7460,22 @@ impl Interpreter<'_, '_> {
                 color: components_to_color(self.document, color_space, &components),
                 opacity: self.state.fill_alpha,
             });
+        }
+        if shading_type == 2
+            && (coordinates[2] - coordinates[0]).hypot(coordinates[3] - coordinates[1]) <= 1e-9
+        {
+            // A zero-length axis has no direction to vary along. SVG would
+            // paint the last stop's colour; poppler and pdf.js paint the
+            // starting colour when the shading is extended and nothing
+            // otherwise, so do the same.
+            if !extend.contains(&true) {
+                return Ok(());
+            }
+            let first = stops[0].clone();
+            for stop in &mut stops {
+                stop.color = first.color.clone();
+                stop.opacity = first.opacity;
+            }
         }
         apply_gradient_extension(&mut stops, extend);
         let transform = compose(self.page_matrix, self.state.ctm);
@@ -6528,7 +7769,7 @@ impl Interpreter<'_, '_> {
         shading_type: i64,
         name: &[u8],
     ) -> Result<()> {
-        let Some((triangles, subdivisions, color_space)) = parse_mesh_shading_triangles(
+        let Some(mesh) = parse_mesh_shading_triangles(
             self.document,
             shading,
             dictionary,
@@ -6542,17 +7783,37 @@ impl Interpreter<'_, '_> {
             return Ok(());
         };
         let transform = compose(self.page_matrix, self.state.ctm);
+        // `sh` ignores /Background but clips to /BBox, in the user space
+        // current when it is invoked (PDF 32000-1:2008 8.7.4.3).
+        let mut clip_id = self.state.clip_id.clone();
+        if let Some(bbox) = dictionary
+            .get(b"BBox")
+            .and_then(Object::as_array)
+            .ok()
+            .map(|values| numbers(values, 4))
+            .filter(|values| values.len() == 4)
+        {
+            self.clip_counter += 1;
+            let id = format!("pdf-clip-{}-{}", self.page.number, self.clip_counter);
+            self.page.clips.push(crate::ir::ClipPath {
+                id: id.clone(),
+                d: rectangle_path(bbox[0], bbox[1], bbox[2] - bbox[0], bbox[3] - bbox[1]),
+                transform,
+                fill_rule: "nonzero".into(),
+                parent_id: clip_id,
+                additional_paths: Vec::new(),
+            });
+            clip_id = Some(id);
+        }
         let nodes = build_mesh_triangle_nodes(
             self.document,
-            &triangles,
-            subdivisions,
-            color_space.as_ref(),
+            &mesh,
             transform,
             self.state.fill_alpha,
             &self.state.blend_mode,
             self.state.mask_id.as_deref().unwrap_or_default(),
             self.state.alpha_is_shape,
-            self.state.clip_id.clone(),
+            clip_id,
             self.page.number,
             "pdf-mesh",
             &String::from_utf8_lossy(name),
@@ -6662,13 +7923,23 @@ impl Interpreter<'_, '_> {
                 self.state.alpha_is_shape = alpha_is_shape;
             }
             if let Ok(blend) = dictionary.get(b"BM") {
+                // An array lists blend modes in order of preference; the
+                // first one the renderer recognises applies (ISO 32000-1
+                // 11.6.3), and Normal when none of them is known.
                 let blend = match blend {
-                    Object::Name(name) => Some(name.as_slice()),
-                    Object::Array(values) => values.first().and_then(|value| value.as_name().ok()),
+                    Object::Name(name) => Some(pdf_blend_mode(name)),
+                    Object::Array(values) => Some(
+                        values
+                            .iter()
+                            .filter_map(|value| value.as_name().ok())
+                            .find_map(known_pdf_blend_mode)
+                            .unwrap_or("normal")
+                            .to_string(),
+                    ),
                     _ => None,
                 };
                 if let Some(blend) = blend {
-                    self.state.blend_mode = pdf_blend_mode(blend);
+                    self.state.blend_mode = blend;
                 }
             }
             soft_mask = dictionary.get(b"SMask").ok().cloned();
@@ -6699,6 +7970,17 @@ impl Interpreter<'_, '_> {
             .get(b"G")
             .map_err(|_| Error::InvalidInput("PDF soft mask dictionary has no /G form".into()))?;
         let (group_id, group_object) = self.document.dereference(group_object)?;
+        if group_id.is_some_and(|id| self.visited_forms.contains(&id)) {
+            self.page.warn(
+                "PDF soft mask is drawn from inside its own mask group; the inner soft mask was ignored",
+            );
+            self.state.mask_id = None;
+            return Ok(());
+        }
+        if !self.charge_operations(NESTED_CONTENT_COST) {
+            self.state.mask_id = None;
+            return Ok(());
+        }
         let group_stream = group_object.as_stream()?.clone();
         if group_stream
             .dict
@@ -6739,8 +8021,16 @@ impl Interpreter<'_, '_> {
             .ok()
             .map(|values| numbers(values, 4))
             .filter(|values| values.len() == 4);
-        let content = group_stream.decompressed_content_with_limit(self.content_limit)?;
-        let decoded = decode_content_operations(&content, self.content_limit, self.page)?;
+        let content = match group_stream.decompressed_content_with_limit(self.content_limit) {
+            Ok(content) => content,
+            Err(error) => {
+                self.page.warn(format!(
+                    "PDF soft mask group could not be decoded; the soft mask was ignored: {error}"
+                ));
+                self.state.mask_id = None;
+                return Ok(());
+            }
+        };
         let mut mask_page = Page::new(
             self.page.number,
             self.page.width,
@@ -6782,11 +8072,16 @@ impl Interpreter<'_, '_> {
             marked_content_stack: Vec::new(),
             content_limit: self.content_limit,
             outline_embedded_pdf_text: self.outline_embedded_pdf_text,
+            nesting: self.current_depth + 1,
+            current_depth: 0,
+            budget: Rc::clone(&self.budget),
+            unsaved_states: 0,
+            uncoloured_glyph: false,
         };
         if let Some(group_id) = group_id {
             mask_interpreter.visited_forms.insert(group_id);
         }
-        mask_interpreter.interpret(&decoded, 1)?;
+        mask_interpreter.interpret_content(&content, 0)?;
         self.node_counter = mask_interpreter.node_counter;
         self.clip_counter = mask_interpreter.clip_counter;
         self.mask_counter = mask_interpreter.mask_counter;
@@ -6795,33 +8090,6 @@ impl Interpreter<'_, '_> {
         let mask_id = format!("pdf-mask-{}-{}", self.page.number, self.mask_counter);
         let mask_transform = compose(self.page_matrix, compose(self.state.ctm, form_matrix));
         let mut mask_nodes = mask_page.nodes;
-        if mask_type == "luminance"
-            && let Ok(backdrop) = dictionary.get(b"BC").and_then(Object::as_array)
-        {
-            let components = numbers(backdrop, usize::MAX);
-            let color = components_to_color(self.document, group_color_space.as_ref(), &components);
-            let bbox = form_bbox
-                .as_ref()
-                .map_or([0.0, 0.0, self.page.width, self.page.height], |bbox| {
-                    [bbox[0], bbox[1], bbox[2], bbox[3]]
-                });
-            mask_nodes.insert(
-                0,
-                Node::Path {
-                    id: format!("{mask_id}-backdrop"),
-                    d: rectangle_path(bbox[0], bbox[1], bbox[2] - bbox[0], bbox[3] - bbox[1]),
-                    fill_rule: "nonzero".into(),
-                    fill: Paint::solid(color),
-                    stroke: Stroke::default(),
-                    transform: mask_transform,
-                    clip_id: None,
-                    meta: SourceMeta {
-                        kind: "mask-backdrop".into(),
-                        ..SourceMeta::default()
-                    },
-                },
-            );
-        }
         if let Some(bbox) = form_bbox {
             self.clip_counter += 1;
             let clip_id = format!("pdf-clip-{}-{}", self.page.number, self.clip_counter);
@@ -6855,6 +8123,47 @@ impl Interpreter<'_, '_> {
             self.page
                 .warn("PDF soft-mask transfer function /TR is unsupported");
         }
+        // A luminosity group is composited over its backdrop colour /BC,
+        // black by default, and the mask takes the backdrop's value wherever
+        // the group paints nothing -- outside its /BBox too (PDF
+        // 32000-1:2008 11.6.5.2). An SVG mask is transparent there instead,
+        // which is only the same thing for a black backdrop with no /TR, so
+        // otherwise the backdrop is painted under the whole page.
+        let backdrop = dictionary
+            .get(b"BC")
+            .and_then(Object::as_array)
+            .ok()
+            .map(|backdrop| numbers(backdrop, usize::MAX));
+        let has_transfer = transfer_values
+            .as_ref()
+            .is_some_and(|values| !values.is_empty());
+        if mask_type == "luminance" && (backdrop.is_some() || has_transfer) {
+            let color = backdrop.map_or_else(
+                || "#000000".to_string(),
+                |components| {
+                    components_to_color(self.document, group_color_space.as_ref(), &components)
+                },
+            );
+            mask_nodes.insert(
+                0,
+                Node::Path {
+                    id: format!("{mask_id}-backdrop"),
+                    d: rectangle_path(0.0, 0.0, self.page.width, self.page.height),
+                    fill_rule: "nonzero".into(),
+                    fill: Paint::solid(color),
+                    stroke: Stroke::default(),
+                    transform: IDENTITY,
+                    clip_id: None,
+                    meta: SourceMeta {
+                        kind: "mask-backdrop".into(),
+                        ..SourceMeta::default()
+                    },
+                },
+            );
+        }
+        if mask_type == "luminance" {
+            gray_luminosity_mask_colours(&mut mask_nodes);
+        }
         self.page.masks.push(crate::ir::MaskDefinition {
             id: mask_id.clone(),
             mask_type: mask_type.into(),
@@ -6866,6 +8175,64 @@ impl Interpreter<'_, '_> {
         }
         self.state.mask_id = Some(mask_id);
         Ok(())
+    }
+}
+
+/// A luminosity soft mask takes the luminosity of its group's colours with
+/// the weights of the PDF blend modes, 0.30 R + 0.59 G + 0.11 B (ISO
+/// 32000-1 11.5.3), as poppler computes it. An SVG luminance mask weighs
+/// them 0.2125, 0.7154 and 0.0721, so a red or green mask came out up to a
+/// third off. Solid and gradient colours in the mask become the PDF gray,
+/// which both read the same way; images are left as they are.
+fn gray_luminosity_mask_colours(nodes: &mut [Node]) {
+    fn gray(color: &mut String) {
+        let hex = color.trim_start_matches('#');
+        if hex.len() != 6 {
+            return;
+        }
+        let channel = |index: usize| {
+            u8::from_str_radix(&hex[index..index + 2], 16)
+                .ok()
+                .map(f64::from)
+        };
+        if let (Some(red), Some(green), Some(blue)) = (channel(0), channel(2), channel(4)) {
+            let value = (0.30 * red + 0.59 * green + 0.11 * blue)
+                .round()
+                .clamp(0.0, 255.0) as u8;
+            *color = format!("#{value:02X}{value:02X}{value:02X}");
+        }
+    }
+    fn paint(paint: &mut Paint) {
+        match paint {
+            Paint::Solid { color, .. } => gray(color),
+            Paint::LinearGradient(gradient) => {
+                gradient
+                    .stops
+                    .iter_mut()
+                    .for_each(|stop| gray(&mut stop.color));
+            }
+            Paint::RadialGradient(gradient) => {
+                gradient
+                    .stops
+                    .iter_mut()
+                    .for_each(|stop| gray(&mut stop.color));
+            }
+            Paint::None | Paint::PatternRef { .. } => {}
+        }
+    }
+    for node in nodes {
+        match node {
+            Node::Path { fill, stroke, .. } => {
+                paint(fill);
+                paint(&mut stroke.paint);
+            }
+            Node::Text { runs, stroke, .. } => {
+                runs.iter_mut().for_each(|run| paint(&mut run.fill));
+                paint(&mut stroke.paint);
+            }
+            Node::Group { nodes, .. } => gray_luminosity_mask_colours(nodes),
+            Node::Image { .. } => {}
+        }
     }
 }
 
@@ -6943,6 +8310,73 @@ fn decode_pdf_jpeg_content(
         }
         jpeg_decoder::PixelFormat::L16 => pixels.chunks_exact(2).map(|sample| sample[0]).collect(),
     })
+}
+
+/// Alpha for colour-key masking (ISO 32000-1 8.9.6.4): a pixel whose every
+/// component lies inside the /Mask array's ranges is transparent.
+///
+/// `samples` are the image's samples already widened to one byte per
+/// component (or one index per pixel for Indexed images), so the ranges,
+/// which are written in the image's own sample scale, are widened the same
+/// way before comparing.
+fn color_key_alpha(
+    document: &Document,
+    stream: &Stream,
+    samples: &[u8],
+    pixel_count: usize,
+    color_space: Option<&Object>,
+) -> Option<Vec<u8>> {
+    let (_, mask) = document.dereference(stream.dict.get(b"Mask").ok()?).ok()?;
+    let ranges = numbers(mask.as_array().ok()?, 64);
+    let indexed = matches!(
+        color_space,
+        Some(Object::Array(values))
+            if values.first().and_then(|value| value.as_name().ok()) == Some(b"Indexed")
+    );
+    let components = if indexed {
+        1
+    } else {
+        pdf_color_component_count(document, color_space)
+    };
+    if components == 0 || ranges.len() < components * 2 {
+        return None;
+    }
+    if samples.len() < pixel_count.checked_mul(components)? {
+        return None;
+    }
+    let bits = stream
+        .dict
+        .get(b"BitsPerComponent")
+        .and_then(Object::as_i64)
+        .unwrap_or(8)
+        .clamp(1, 16) as u32;
+    let scale = if indexed || bits == 8 {
+        1.0
+    } else {
+        255.0 / f64::from((1u32 << bits) - 1)
+    };
+    let bounds = ranges
+        .chunks_exact(2)
+        .take(components)
+        .map(|range| {
+            let low = (range[0].min(range[1]) * scale).round();
+            let high = (range[0].max(range[1]) * scale).round();
+            (low, high)
+        })
+        .collect::<Vec<_>>();
+    Some(
+        samples
+            .chunks_exact(components)
+            .take(pixel_count)
+            .map(|pixel| {
+                let keyed = pixel
+                    .iter()
+                    .zip(&bounds)
+                    .all(|(value, (low, high))| (*low..=*high).contains(&f64::from(*value)));
+                if keyed { 0 } else { 255 }
+            })
+            .collect(),
+    )
 }
 
 fn decode_soft_mask_content(
@@ -7027,12 +8461,21 @@ fn build_font_decoders(
     content_limit: usize,
     page: &mut Page,
 ) -> Result<HashMap<Vec<u8>, FontDecoder>> {
+    // Walk the inherited resources ourselves rather than through lopdf's
+    // `get_page_fonts`, which fails the whole document on a /Parent cycle.
+    // The nearest definition of a font name wins.
     let mut result = HashMap::new();
-    for (name, dictionary) in document.get_page_fonts(page_id)? {
-        result.insert(
-            name.clone(),
-            build_font_decoder(document, &name, dictionary, content_limit, page),
-        );
+    let mut seen: Vec<*const Dictionary> = Vec::new();
+    for resources in page_resource_dicts(document, page_id) {
+        if seen.contains(&std::ptr::from_ref(resources)) {
+            continue;
+        }
+        seen.push(std::ptr::from_ref(resources));
+        for (name, decoder) in
+            build_resource_font_decoders(document, Some(resources), content_limit, page)
+        {
+            result.entry(name).or_insert(decoder);
+        }
     }
     Ok(result)
 }
@@ -7128,27 +8571,72 @@ fn build_font_decoder(
         .and_then(|stream| stream.decompressed_content_with_limit(content_limit).ok())
         .map(|bytes| parse_to_unicode_cmap(&bytes))
         .unwrap_or_default();
-    if unicode_map.is_empty()
-        && subtype != b"Type0"
-        && let Ok(encoding) = dictionary.get_font_encoding(document)
-    {
-        for code in 0u8..=u8::MAX {
-            if let Ok(value) = encoding.bytes_to_string(&[code])
-                && !value.is_empty()
+    if unicode_map.is_empty() && subtype != b"Type0" {
+        if let Ok(encoding) = dictionary.get_font_encoding_with_limit(document, content_limit) {
+            for code in 0u8..=u8::MAX {
+                if let Ok(value) = encoding.bytes_to_string(&[code])
+                    && !value.is_empty()
+                {
+                    unicode_map.insert(vec![code], value);
+                }
+            }
+        }
+        // lopdf falls back to StandardEncoding for the whole font when one
+        // /Differences name is outside its tables (`/g123`, `/uni2192`,
+        // `/afii10017`), losing every other name with it. Read the names
+        // through the Adobe Glyph List and its uniXXXX/uXXXX conventions
+        // instead (ISO 32000-1 9.10.2).
+        for (code, glyph_name) in &glyph_names {
+            if let Some(character) = stet_fonts::agl::glyph_name_to_unicode(glyph_name)
+                .and_then(|value| char::from_u32(u32::from(value)))
             {
-                unicode_map.insert(vec![code], value);
+                unicode_map.insert(vec![*code], character.to_string());
+            }
+        }
+        // A symbolic font with no /Encoding of its own picks glyphs by the
+        // code itself (PDF 32000-1:2008 9.6.6.4), so StandardEncoding has no
+        // say in it: Wingdings 0xF0 is an arrow, not a code StandardEncoding
+        // leaves undefined. Without a font program the text is shown in the
+        // named font, which maps those codes the same way, so the code goes
+        // through as it is rather than as a replacement character.
+        let symbolic = descriptor
+            .and_then(|descriptor| descriptor.get(b"Flags").and_then(Object::as_i64).ok())
+            .is_some_and(|flags| flags & 4 != 0);
+        if !embedded && symbolic && dictionary.get(b"Encoding").is_err() {
+            for code in 0x20u8..=u8::MAX {
+                unicode_map
+                    .entry(vec![code])
+                    .or_insert_with(|| char::from(code).to_string());
             }
         }
     }
     let mut code_lengths = unicode_map.keys().map(Vec::len).collect::<Vec<_>>();
     code_lengths.sort_unstable_by(|left, right| right.cmp(left));
     code_lengths.dedup();
-    let (widths, default_width) =
+    let (mut widths, mut default_width) =
         font_widths(document, dictionary, subtype, &glyph_names, &base_font);
+    // An embedded TrueType or OpenType simple font advances a code that
+    // /Widths does not cover (no /Widths at all, no /FirstChar, or a short
+    // array) by the font program's own advance when no MissingWidth is
+    // given, as poppler does; docsvg advanced it by a default 500 units.
     let type3 = (subtype == b"Type3")
         .then(|| build_type3_font(document, dictionary, &glyph_names))
         .flatten()
         .map(Arc::new);
+    // Type3 /Widths are in glyph space, which /FontMatrix maps to text
+    // space (PDF32000 9.6.5); every other font's are in thousandths of
+    // text space. Rescale them so advances read the same way for both:
+    // a FontMatrix other than the common 0.001 otherwise stacked every
+    // glyph of a string on top of the first.
+    if let Some(type3) = &type3 {
+        let scale = type3.font_matrix[0] * 1_000.0;
+        if scale.is_finite() && (scale - 1.0).abs() > 1e-9 {
+            for width in widths.values_mut() {
+                *width *= scale;
+            }
+            default_width *= scale;
+        }
+    }
     if unicode_map.is_empty() && subtype == b"Type0" {
         page.warn(format!(
             "Type0 font {} has no usable ToUnicode map; text may require replacement glyphs",
@@ -7198,6 +8686,58 @@ fn build_font_decoder(
                 .map(Arc::<[u8]>::from)
         })
         .flatten();
+    // An embedded CMap stream (ISO 32000-1 9.7.5.3): read its codespaces
+    // and CID mappings so codes of mixed lengths reach the right glyphs.
+    // docsvg used to read every two bytes as a CID, as for Identity-H.
+    let cid_cmap = (subtype == b"Type0")
+        .then(|| match dictionary.get_deref(b"Encoding", document).ok()? {
+            Object::Stream(stream) => parse_cid_cmap_stream(document, stream, content_limit, 0),
+            _ => None,
+        })
+        .flatten()
+        .map(Arc::new);
+    if let Some(cmap) = &cid_cmap {
+        // ToUnicode is keyed by the original codes; the text is drawn from
+        // CIDs, so key it by the CID each code maps to.
+        unicode_map = unicode_map
+            .into_iter()
+            .filter_map(|(code, text)| {
+                let cids = cmap.translate(&code);
+                (cids.len() == 2).then_some((cids, text))
+            })
+            .collect();
+        code_lengths = vec![2];
+    }
+    let vertical = (subtype == b"Type0")
+        .then(|| {
+            let vertical_cmap = match dictionary.get_deref(b"Encoding", document).ok()? {
+                Object::Name(name) => name.ends_with(b"-V"),
+                Object::Stream(stream) => {
+                    stream
+                        .dict
+                        .get(b"WMode")
+                        .ok()
+                        .and_then(|mode| mode.as_i64().ok())
+                        == Some(1)
+                }
+                _ => false,
+            };
+            if !vertical_cmap {
+                return None;
+            }
+            let descendant = dictionary
+                .get_deref(b"DescendantFonts", document)
+                .and_then(Object::as_array)
+                .ok()
+                .and_then(|array| array.first())
+                .and_then(|object| document.dereference(object).ok().map(|(_, value)| value))
+                .and_then(|object| object.as_dict().ok());
+            Some(Arc::new(descendant.map_or_else(
+                || vertical_metrics(document, &Dictionary::new()),
+                |descendant| vertical_metrics(document, descendant),
+            )))
+        })
+        .flatten();
     FontDecoder {
         family,
         bold,
@@ -7211,9 +8751,11 @@ fn build_font_decoder(
         widths,
         default_width,
         type3,
+        vertical,
         type1: Type1Cache::default(),
-        identity_cid,
+        identity_cid: identity_cid || cid_cmap.is_some(),
         cid_to_gid_map,
+        cid_cmap,
     }
 }
 
@@ -7333,6 +8875,14 @@ fn font_widths(
         .and_then(|value| integer(Some(value)))
         .and_then(|value| u32::try_from(value).ok())
         .unwrap_or(0);
+    // /Widths covers FirstChar to LastChar; entries past LastChar belong to
+    // no code (ISO 32000-1 9.6.2.1), and such codes take MissingWidth.
+    let last = dictionary
+        .get(b"LastChar")
+        .ok()
+        .and_then(|value| integer(Some(value)))
+        .and_then(|value| u32::try_from(value).ok())
+        .filter(|last| *last >= first);
     let widths = dictionary
         .get_deref(b"Widths", document)
         .and_then(Object::as_array)
@@ -7340,6 +8890,7 @@ fn font_widths(
         .map(|array| {
             array
                 .iter()
+                .take(last.map_or(usize::MAX, |last| (last - first) as usize + 1))
                 .enumerate()
                 .filter_map(|(offset, value)| {
                     number(Some(value)).map(|width| (first.saturating_add(offset as u32), width))
@@ -7353,7 +8904,9 @@ fn font_widths(
         .and_then(|descriptor| descriptor.get(b"MissingWidth"))
         .ok()
         .and_then(|value| number(Some(value)))
-        .unwrap_or(500.0);
+        // A Type3 font has only its /Widths: a code outside them advances by
+        // nothing, as in poppler (MissingWidth defaults to 0).
+        .unwrap_or(if subtype == b"Type3" { 0.0 } else { 500.0 });
     if !widths.is_empty() {
         return (widths, default_width);
     }
@@ -7590,6 +9143,190 @@ fn u32_to_bytes(value: u32, length: usize) -> Vec<u8> {
     value.to_be_bytes()[4usize.saturating_sub(length)..].to_vec()
 }
 
+/// Bounds on one embedded CMap and its /UseCMap chain.
+const MAX_CID_CMAP_ENTRIES: usize = 100_000;
+const MAX_CID_CMAP_DEPTH: usize = 4;
+
+/// A CID-keyed CMap: how shown bytes split into codes, and each code's CID.
+#[derive(Debug, Default)]
+struct CidCMap {
+    /// Codespace ranges as (low, high) byte strings of the same length.
+    codespaces: Vec<(Vec<u8>, Vec<u8>)>,
+    /// `cidrange` and `cidchar` entries: code length, first and last code,
+    /// first CID. Later entries win, so a CMap overrides its /UseCMap.
+    mappings: Vec<(usize, u32, u32, u32)>,
+}
+
+impl CidCMap {
+    /// Length of the code that starts `bytes`: the codespace it falls in,
+    /// else the shortest codespace length (ISO 32000-1 9.7.6.3).
+    fn code_length(&self, bytes: &[u8]) -> usize {
+        let matched = self.codespaces.iter().find(|(low, high)| {
+            low.len() <= bytes.len()
+                && low
+                    .iter()
+                    .zip(high)
+                    .zip(bytes)
+                    .all(|((low, high), byte)| (low..=high).contains(&byte))
+        });
+        matched
+            .map(|(low, _)| low.len())
+            .or_else(|| self.codespaces.iter().map(|(low, _)| low.len()).min())
+            .unwrap_or(2)
+            .clamp(1, 4)
+            .min(bytes.len())
+    }
+
+    fn cid(&self, code: &[u8]) -> u32 {
+        let value = bytes_to_u32(code);
+        self.mappings
+            .iter()
+            .rev()
+            .find(|(length, first, last, _)| {
+                *length == code.len() && (*first..=*last).contains(&value)
+            })
+            .map_or(0, |(_, first, _, cid)| cid.saturating_add(value - first))
+    }
+
+    /// The shown bytes as two-byte CIDs, as Identity-H would have them.
+    fn translate(&self, bytes: &[u8]) -> Vec<u8> {
+        let mut output = Vec::with_capacity(bytes.len() * 2);
+        let mut position = 0;
+        while position < bytes.len() {
+            let length = self.code_length(&bytes[position..]).max(1);
+            let cid = self.cid(&bytes[position..position + length]);
+            output.extend_from_slice(&(cid.min(0xFFFF) as u16).to_be_bytes());
+            position += length;
+        }
+        output
+    }
+}
+
+/// Reads an embedded CMap stream and the stream its /UseCMap names.
+fn parse_cid_cmap_stream(
+    document: &Document,
+    stream: &Stream,
+    content_limit: usize,
+    depth: usize,
+) -> Option<CidCMap> {
+    if depth > MAX_CID_CMAP_DEPTH {
+        return None;
+    }
+    let mut cmap = stream
+        .dict
+        .get_deref(b"UseCMap", document)
+        .ok()
+        .and_then(|object| object.as_stream().ok())
+        .and_then(|base| parse_cid_cmap_stream(document, base, content_limit, depth + 1))
+        .unwrap_or_default();
+    let data = stream.decompressed_content_with_limit(content_limit).ok()?;
+    parse_cid_cmap(&data, &mut cmap);
+    (!cmap.codespaces.is_empty() || !cmap.mappings.is_empty()).then_some(cmap)
+}
+
+/// Adds the codespaces and CID mappings of one CMap program to `cmap`.
+fn parse_cid_cmap(data: &[u8], cmap: &mut CidCMap) {
+    enum Token {
+        Hex(Vec<u8>),
+        Number(u32),
+        Word(String),
+    }
+    let text = String::from_utf8_lossy(data);
+    let mut tokens = Vec::new();
+    let mut characters = text.char_indices().peekable();
+    while let Some((start, character)) = characters.next() {
+        if character == '%' {
+            for (_, next) in characters.by_ref() {
+                if next == '\n' || next == '\r' {
+                    break;
+                }
+            }
+        } else if character == '<' {
+            let mut hex = String::new();
+            for (_, next) in characters.by_ref() {
+                if next == '>' {
+                    break;
+                }
+                if !next.is_whitespace() {
+                    hex.push(next);
+                }
+            }
+            tokens.push(hex_bytes(&hex).map_or(Token::Word(String::new()), Token::Hex));
+        } else if character == '(' {
+            for (_, next) in characters.by_ref() {
+                if next == ')' {
+                    break;
+                }
+            }
+            tokens.push(Token::Word(String::new()));
+        } else if !character.is_whitespace() && !"[]{}/".contains(character) {
+            let mut end = start + character.len_utf8();
+            while let Some((index, next)) = characters.peek().copied() {
+                if next.is_whitespace() || "<([]{}/%".contains(next) {
+                    break;
+                }
+                end = index + next.len_utf8();
+                characters.next();
+            }
+            let word = &text[start..end];
+            tokens.push(
+                word.parse::<u32>()
+                    .map_or_else(|_| Token::Word(word.to_owned()), Token::Number),
+            );
+        }
+        if tokens.len() > MAX_CID_CMAP_ENTRIES * 4 {
+            break;
+        }
+    }
+    let mut index = 0;
+    while index < tokens.len() {
+        let Token::Word(word) = &tokens[index] else {
+            index += 1;
+            continue;
+        };
+        let section = match word.as_str() {
+            "begincodespacerange" => 2,
+            "begincidrange" => 3,
+            "begincidchar" => 4,
+            _ => {
+                index += 1;
+                continue;
+            }
+        };
+        index += 1;
+        while index < tokens.len() {
+            if cmap.mappings.len() + cmap.codespaces.len() >= MAX_CID_CMAP_ENTRIES {
+                return;
+            }
+            match (section, &tokens[index..]) {
+                (2, [Token::Hex(low), Token::Hex(high), ..]) => {
+                    if low.len() == high.len() && (1..=4).contains(&low.len()) {
+                        cmap.codespaces.push((low.clone(), high.clone()));
+                    }
+                    index += 2;
+                }
+                (3, [Token::Hex(low), Token::Hex(high), Token::Number(cid), ..]) => {
+                    if low.len() == high.len() && (1..=4).contains(&low.len()) {
+                        let (first, last) = (bytes_to_u32(low), bytes_to_u32(high));
+                        if first <= last {
+                            cmap.mappings.push((low.len(), first, last, *cid));
+                        }
+                    }
+                    index += 3;
+                }
+                (4, [Token::Hex(code), Token::Number(cid), ..]) => {
+                    if (1..=4).contains(&code.len()) {
+                        let value = bytes_to_u32(code);
+                        cmap.mappings.push((code.len(), value, value, *cid));
+                    }
+                    index += 2;
+                }
+                _ => break,
+            }
+        }
+    }
+}
+
 fn evaluate_pdf_function(
     document: &Document,
     object: &Object,
@@ -7686,13 +9423,12 @@ fn evaluate_pdf_function_inputs(
                 .ok()
                 .and_then(|value| number(Some(value)))
                 .unwrap_or(1.0);
-            let denominator = domain[1] - domain[0];
-            let normalized = if denominator.abs() <= 1e-15 {
-                0.0
-            } else {
-                ((input - domain[0]) / denominator).clamp(0.0, 1.0)
-            };
-            let factor = normalized.powf(exponent);
+            // ISO 32000-1 7.10.3: y = C0 + x^N (C1 - C0) on the clipped
+            // input itself. The Domain only clips; it does not rescale, so
+            // a Domain of [2 4] runs past C1 and the Range or the colour
+            // space clips the result.
+            let factor = input.powf(exponent);
+            let factor = if factor.is_finite() { factor } else { 0.0 };
             let count = c0.len().max(c1.len());
             (0..count)
                 .map(|index| {
@@ -8410,7 +10146,7 @@ fn parse_mesh_shading_triangles(
     mesh_output_so_far: usize,
     name: &[u8],
     page: &mut Page,
-) -> Result<Option<(Vec<MeshTriangle>, usize, Option<Object>)>> {
+) -> Result<Option<MeshShading>> {
     let Object::Stream(stream) = shading else {
         page.warn(format!(
             "PDF mesh shading {} has no stream data",
@@ -8440,7 +10176,20 @@ fn parse_mesh_shading_triangles(
         return Ok(None);
     }
     let color_space = dictionary.get(b"ColorSpace").ok().cloned();
-    let component_count = pdf_color_component_count(document, color_space.as_ref());
+    // With a /Function each vertex carries one parametric value t instead
+    // of colour components, and the function maps t to the colour
+    // (PDF 32000-1:2008 8.7.4.5.5); reading colour-space components there
+    // ran past the data and drew nothing.
+    let function = dictionary
+        .get(b"Function")
+        .ok()
+        .filter(|function| !matches!(function, Object::Null))
+        .cloned();
+    let component_count = if function.is_some() {
+        1
+    } else {
+        pdf_color_component_count(document, color_space.as_ref())
+    };
     let decode = dictionary
         .get(b"Decode")
         .and_then(Object::as_array)
@@ -8473,7 +10222,7 @@ fn parse_mesh_shading_triangles(
         );
         if has_reused_patch {
             page.warn(
-                "PDF patch mesh reuse flags 1-3 are detected; only independent flag-0 patches are rendered",
+                "PDF patch mesh has an invalid edge flag (above 3, or a shared edge on its first patch); the patches from there on were skipped",
             );
         }
         let divisions = ((max_output_triangles / (patches.len().max(1) * 2)) as f64)
@@ -8511,7 +10260,22 @@ fn parse_mesh_shading_triangles(
         ));
         return Ok(None);
     }
-    Ok(Some((triangles, subdivisions, color_space)))
+    Ok(Some(MeshShading {
+        triangles,
+        subdivisions,
+        color_space,
+        function,
+    }))
+}
+
+/// A mesh shading tessellated by [`parse_mesh_shading_triangles`].
+struct MeshShading {
+    triangles: Vec<MeshTriangle>,
+    subdivisions: usize,
+    color_space: Option<Object>,
+    /// Maps each vertex's single parametric value to a colour, when the
+    /// shading has a /Function.
+    function: Option<Object>,
 }
 
 /// Builds flat-color mesh-triangle nodes, positioned by `transform`, from
@@ -8525,9 +10289,7 @@ fn parse_mesh_shading_triangles(
 #[allow(clippy::too_many_arguments)]
 fn build_mesh_triangle_nodes(
     document: &Document,
-    triangles: &[MeshTriangle],
-    subdivisions: usize,
-    color_space: Option<&Object>,
+    mesh: &MeshShading,
     transform: Matrix,
     fill_alpha: f64,
     blend_mode: &str,
@@ -8544,8 +10306,9 @@ fn build_mesh_triangle_nodes(
         .min(3_000);
     let mut nodes = Vec::new();
     let mut output_count = 0usize;
-    'triangles: for (triangle_index, triangle) in triangles.iter().enumerate() {
-        for micro in subdivide_mesh_triangle(triangle, subdivisions) {
+    let color_space = mesh.color_space.as_ref();
+    'triangles: for (triangle_index, triangle) in mesh.triangles.iter().enumerate() {
+        for micro in subdivide_mesh_triangle(triangle, mesh.subdivisions) {
             if output_count >= max_output_triangles
                 || mesh_output_count.get() >= MAX_PAGE_MESH_TRIANGLES
             {
@@ -8553,7 +10316,12 @@ fn build_mesh_triangle_nodes(
             }
             output_count += 1;
             mesh_output_count.set(mesh_output_count.get().saturating_add(1));
-            let color = components_to_color(document, color_space, &micro.average_components());
+            let mut components = micro.average_components();
+            if let Some(function) = &mesh.function {
+                let t = components.first().copied().unwrap_or(0.0);
+                components = evaluate_pdf_function(document, function, t, 0).unwrap_or_default();
+            }
+            let color = components_to_color(document, color_space, &components);
             nodes.push(Node::Path {
                 id: format!("{id_prefix}-{page_number}-{triangle_index}-{output_count}"),
                 d: micro.path_data(),
@@ -10081,6 +11849,35 @@ fn hidden_optional_content_groups(document: &Document) -> HashSet<ObjectId> {
     }
 }
 
+/// The part of the page a viewer shows: the CropBox clipped to the MediaBox
+/// (PDF 32000-1:2008 14.11.2), both normalised so their corners may be given
+/// in any order. A CropBox that misses the MediaBox altogether is ignored,
+/// as PDF viewers do, rather than producing an empty page.
+fn visible_page_box(media_box: Option<[f64; 4]>, crop_box: Option<[f64; 4]>) -> [f64; 4] {
+    fn normalised([x0, y0, x1, y1]: [f64; 4]) -> [f64; 4] {
+        [x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)]
+    }
+    let media_box = media_box.map(normalised);
+    let crop_box = crop_box.map(normalised);
+    match (media_box, crop_box) {
+        (Some(media), Some(crop)) => {
+            let clipped = [
+                crop[0].max(media[0]),
+                crop[1].max(media[1]),
+                crop[2].min(media[2]),
+                crop[3].min(media[3]),
+            ];
+            if clipped[2] > clipped[0] && clipped[3] > clipped[1] {
+                clipped
+            } else {
+                media
+            }
+        }
+        (Some(only), None) | (None, Some(only)) => only,
+        (None, None) => [0.0, 0.0, 612.0, 792.0],
+    }
+}
+
 fn inherited_page_array(
     document: &Document,
     mut page_id: ObjectId,
@@ -10089,9 +11886,19 @@ fn inherited_page_array(
     for _ in 0..64 {
         let page = document.get_dictionary(page_id).ok()?;
         if let Ok(array) = page.get_deref(key, document).and_then(Object::as_array) {
+            // Entries may be indirect references to numbers, which poppler
+            // and pdf.js follow; skipping them left a short array and the
+            // page fell back to a default size.
             let values = array
                 .iter()
-                .filter_map(|object| number(Some(object)))
+                .filter_map(|object| {
+                    number(Some(object)).or_else(|| {
+                        document
+                            .dereference(object)
+                            .ok()
+                            .and_then(|(_, value)| number(Some(value)))
+                    })
+                })
                 .collect::<Vec<_>>();
             if values.len() >= 4 {
                 return Some([values[0], values[1], values[2], values[3]]);
@@ -10115,23 +11922,31 @@ fn inherited_page_number(document: &Document, mut page_id: ObjectId, key: &[u8])
     None
 }
 
-fn page_user_unit(document: &Document, page_id: ObjectId) -> Result<f64> {
+/// The page's /UserUnit, with a warning when it is unusable. PDF viewers
+/// draw a page whose UserUnit is missing its value, zero, negative or not a
+/// number at the default of 1, so it does not fail the page.
+fn page_user_unit(document: &Document, page_id: ObjectId) -> Result<(f64, Option<String>)> {
     let page = document.get_dictionary(page_id)?;
     let Ok(value) = page.get(b"UserUnit") else {
-        return Ok(1.0);
+        return Ok((1.0, None));
     };
-    let (_, value) = document.dereference(value)?;
-    let Some(value) = number(Some(value)) else {
-        return Err(Error::InvalidInput(
-            "PDF page UserUnit is not numeric".into(),
-        ));
-    };
-    if !value.is_finite() || value <= 0.0 || value > 75_000.0 {
-        return Err(Error::InvalidInput(format!(
-            "PDF page UserUnit {value} is outside the supported positive range"
-        )));
+    let value = document
+        .dereference(value)
+        .ok()
+        .and_then(|(_, value)| number(Some(value)));
+    match value {
+        Some(value) if value.is_finite() && value > 0.0 && value <= 75_000.0 => Ok((value, None)),
+        Some(value) => Ok((
+            1.0,
+            Some(format!(
+                "PDF page UserUnit {value} is outside the supported positive range; the page was drawn at UserUnit 1"
+            )),
+        )),
+        None => Ok((
+            1.0,
+            Some("PDF page UserUnit is not numeric; the page was drawn at UserUnit 1".into()),
+        )),
     }
-    Ok(value)
 }
 
 fn page_resource_dicts(
@@ -10164,6 +11979,50 @@ fn page_matrix(bounds: [f64; 4], rotation: i32) -> Matrix {
         180 => [-1.0, 0.0, 0.0, 1.0, right, -bottom],
         270 => [0.0, -1.0, -1.0, 0.0, top, right],
         _ => [1.0, 0.0, 0.0, -1.0, -left, top],
+    }
+}
+
+/// Builds a pattern whose tile starts at `corner` in pattern space, written
+/// as a tile at the origin with the offset moved into its transform.
+///
+/// SVG puts a pattern's content origin at the tile's own `x`/`y` (SVG 1.1
+/// 13.3), and browsers do so, but librsvg draws the content at its own
+/// coordinates instead. A tile at the origin reads the same either way: the
+/// content is shifted back by the corner and the transform shifts it forward
+/// again, so a mesh, function or tiling pattern whose bounds do not start
+/// at zero is neither displaced nor cut off by its own tile.
+fn origin_tile_pattern(
+    id: String,
+    corner: [f64; 2],
+    width: f64,
+    height: f64,
+    transform: Matrix,
+    nodes: Vec<Node>,
+) -> TilingPatternDefinition {
+    let [x, y] = corner;
+    let nodes = if (x == 0.0 && y == 0.0) || nodes.is_empty() {
+        nodes
+    } else {
+        vec![Node::Group {
+            id: format!("{id}-content"),
+            nodes,
+            transform: [1.0, 0.0, 0.0, 1.0, -x, -y],
+            opacity: 1.0,
+            clip_id: None,
+            meta: SourceMeta {
+                kind: "pattern-content".into(),
+                ..SourceMeta::default()
+            },
+        }]
+    };
+    TilingPatternDefinition {
+        id,
+        x: 0.0,
+        y: 0.0,
+        width,
+        height,
+        transform: compose(transform, [1.0, 0.0, 0.0, 1.0, x, y]),
+        nodes,
     }
 }
 
@@ -10459,6 +12318,737 @@ fn annotation_rect(annotation: &Dictionary, document: &Document) -> Option<Vec<f
         .filter(|rect| rect.len() == 4 && rect.iter().all(|value| value.is_finite()))
 }
 
+/// Annotation subtypes that [`synthesized_annotation_appearance`] can draw
+/// when the annotation carries no `/AP` stream of its own.
+const SYNTHESIZED_ANNOTATION_SUBTYPES: &[&[u8]] = &[
+    b"Square",
+    b"Circle",
+    b"Line",
+    b"Ink",
+    b"Polygon",
+    b"PolyLine",
+    b"Highlight",
+    b"Underline",
+    b"StrikeOut",
+    b"Squiggly",
+    b"Text",
+];
+
+/// Bound on the coordinates read from one annotation's `/QuadPoints`,
+/// `/Vertices` or `/InkList`, so a hostile file cannot make the synthesized
+/// appearance stream arbitrarily large.
+const MAX_SYNTHESIZED_ANNOTATION_COORDINATES: usize = 200_000;
+
+/// PDF operators that set the colour in an annotation `/C` or `/IC` array:
+/// no components means transparent, which PDF32000 12.5.2 allows.
+fn annotation_color_operator(
+    document: &Document,
+    annotation: &Dictionary,
+    key: &[u8],
+    stroke: bool,
+) -> Option<String> {
+    let array = annotation.get_deref(key, document).ok()?.as_array().ok()?;
+    let values = numbers(array, 4);
+    let values = values
+        .iter()
+        .map(|value| fmt(value.clamp(0.0, 1.0)))
+        .collect::<Vec<_>>();
+    let operator = match (values.len(), stroke) {
+        (1, false) => "g",
+        (1, true) => "G",
+        (3, false) => "rg",
+        (3, true) => "RG",
+        (4, false) => "k",
+        (4, true) => "K",
+        _ => return None,
+    };
+    Some(format!("{} {operator}\n", values.join(" ")))
+}
+
+/// The stroking form of the last colour a default appearance string
+/// (`/DA`) sets with `g`, `rg` or `k`.
+fn default_appearance_stroke_color(appearance: &[u8]) -> Option<String> {
+    let text = String::from_utf8_lossy(appearance);
+    let mut numbers = Vec::new();
+    let mut color = None;
+    for token in text.split_whitespace() {
+        if let Ok(value) = token.parse::<f64>() {
+            numbers.push(value);
+            continue;
+        }
+        let (count, operator) = match token {
+            "g" => (1, "G"),
+            "rg" => (3, "RG"),
+            "k" => (4, "K"),
+            _ => (0, ""),
+        };
+        if count > 0 && numbers.len() >= count {
+            let values = numbers[numbers.len() - count..]
+                .iter()
+                .map(|value| fmt(value.clamp(0.0, 1.0)))
+                .collect::<Vec<_>>();
+            color = Some(format!("{} {operator}\n", values.join(" ")));
+        }
+        numbers.clear();
+    }
+    color
+}
+
+/// Flattened numbers of one annotation array entry (`/QuadPoints`,
+/// `/Vertices`, `/L`), bounded by [`MAX_SYNTHESIZED_ANNOTATION_COORDINATES`].
+fn annotation_numbers(document: &Document, annotation: &Dictionary, key: &[u8]) -> Vec<f64> {
+    annotation
+        .get_deref(key, document)
+        .ok()
+        .and_then(|object| object.as_array().ok())
+        .map(|array| numbers(array, MAX_SYNTHESIZED_ANNOTATION_COORDINATES))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|value| value.is_finite())
+        .collect()
+}
+
+fn annotation_point_path(points: &[f64], close: bool) -> String {
+    let mut path = String::new();
+    for (index, pair) in points.chunks_exact(2).enumerate() {
+        let operator = if index == 0 { "m" } else { "l" };
+        path.push_str(&format!("{} {} {operator}\n", fmt(pair[0]), fmt(pair[1])));
+    }
+    if close && !path.is_empty() {
+        path.push_str("h\n");
+    }
+    path
+}
+
+fn annotation_ellipse_path(x: f64, y: f64, width: f64, height: f64) -> String {
+    const KAPPA: f64 = 0.552_284_749_8;
+    let (rx, ry) = (width / 2.0, height / 2.0);
+    let (cx, cy) = (x + rx, y + ry);
+    let (ox, oy) = (rx * KAPPA, ry * KAPPA);
+    let point = |value: f64| fmt(value);
+    format!(
+        "{} {} m\n{} {} {} {} {} {} c\n{} {} {} {} {} {} c\n{} {} {} {} {} {} c\n{} {} {} {} {} {} c\nh\n",
+        point(cx + rx),
+        point(cy),
+        point(cx + rx),
+        point(cy + oy),
+        point(cx + ox),
+        point(cy + ry),
+        point(cx),
+        point(cy + ry),
+        point(cx - ox),
+        point(cy + ry),
+        point(cx - rx),
+        point(cy + oy),
+        point(cx - rx),
+        point(cy),
+        point(cx - rx),
+        point(cy - oy),
+        point(cx - ox),
+        point(cy - ry),
+        point(cx),
+        point(cy - ry),
+        point(cx + ox),
+        point(cy - ry),
+        point(cx + rx),
+        point(cy - oy),
+        point(cx + rx),
+        point(cy),
+    )
+}
+
+/// The size of a line ending, as poppler draws it: six times the border
+/// width, but no more than half the segment it ends.
+fn annotation_line_ending_size(width: f64, segment_length: f64) -> f64 {
+    (width * 6.0).min(segment_length / 2.0).max(0.0)
+}
+
+/// How far the line is cut back under a closed line ending, so that it
+/// does not show inside an unfilled shape (poppler's
+/// `lineEndingXShorten`).
+fn annotation_line_ending_shortening(style: &[u8], size: f64) -> f64 {
+    if matches!(style, b"ClosedArrow" | b"Circle" | b"Square" | b"Diamond") {
+        size
+    } else {
+        0.0
+    }
+}
+
+/// One line ending (PDF32000 Table 179) drawn at `tip`, pointing away from
+/// `from`, laid out as poppler lays it out: arrows have their point at
+/// `tip` and spread by 30° to each side, and squares, circles and
+/// diamonds end at `tip` on the inside of the line.
+fn annotation_line_ending(
+    style: &[u8],
+    tip: (f64, f64),
+    from: (f64, f64),
+    width: f64,
+    has_interior: bool,
+) -> String {
+    let (dx, dy) = (tip.0 - from.0, tip.1 - from.1);
+    let length = dx.hypot(dy);
+    if length <= f64::EPSILON {
+        return String::new();
+    }
+    let (ux, uy) = (dx / length, dy / length);
+    let size = annotation_line_ending_size(width, length);
+    if size <= 0.0 {
+        return String::new();
+    }
+    let spread = size * (std::f64::consts::PI / 6.0).tan();
+    let back = |distance: f64, side: f64| {
+        (
+            tip.0 - ux * distance - uy * side,
+            tip.1 - uy * distance + ux * side,
+        )
+    };
+    let point = |(x, y): (f64, f64)| format!("{} {}", fmt(x), fmt(y));
+    let paint = if has_interior { "b" } else { "s" };
+    match style {
+        b"OpenArrow" | b"ClosedArrow" | b"ROpenArrow" | b"RClosedArrow" => {
+            let reversed = style.starts_with(b"R");
+            let closed = style.ends_with(b"ClosedArrow");
+            let (base, apex) = if reversed { (0.0, size) } else { (size, 0.0) };
+            let left = back(base, spread);
+            let right = back(base, -spread);
+            let apex = back(apex, 0.0);
+            if closed {
+                format!(
+                    "{} m {} l {} l h {paint}\n",
+                    point(left),
+                    point(apex),
+                    point(right)
+                )
+            } else {
+                format!("{} m {} l {} l S\n", point(left), point(apex), point(right))
+            }
+        }
+        b"Square" => format!(
+            "{} m {} l {} l {} l h {paint}\n",
+            point(back(0.0, size / 2.0)),
+            point(back(size, size / 2.0)),
+            point(back(size, -size / 2.0)),
+            point(back(0.0, -size / 2.0))
+        ),
+        b"Circle" => {
+            let (cx, cy) = back(size / 2.0, 0.0);
+            let half = size / 2.0;
+            format!(
+                "{}{paint}\n",
+                annotation_ellipse_path(cx - half, cy - half, size, size)
+            )
+        }
+        b"Diamond" => format!(
+            "{} m {} l {} l {} l h {paint}\n",
+            point(back(0.0, 0.0)),
+            point(back(size / 2.0, size / 2.0)),
+            point(back(size, 0.0)),
+            point(back(size / 2.0, -size / 2.0))
+        ),
+        b"Butt" => format!(
+            "{} m {} l S\n",
+            point(back(0.0, size / 2.0)),
+            point(back(0.0, -size / 2.0))
+        ),
+        b"Slash" => format!(
+            "{} m {} l S\n",
+            point(back(
+                -size / 2.0 * (std::f64::consts::PI / 6.0).tan(),
+                size / 2.0
+            )),
+            point(back(
+                size / 2.0 * (std::f64::consts::PI / 6.0).tan(),
+                -size / 2.0
+            ))
+        ),
+        _ => String::new(),
+    }
+}
+
+/// The `/LE` line ending names of a Line or PolyLine annotation.
+fn annotation_line_ending_styles(document: &Document, annotation: &Dictionary) -> Vec<Vec<u8>> {
+    annotation
+        .get_deref(b"LE", document)
+        .ok()
+        .and_then(|object| object.as_array().ok())
+        .map(|array| {
+            array
+                .iter()
+                .take(2)
+                .filter_map(|value| value.as_name().ok().map(<[u8]>::to_vec))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Draws the line endings of an open path given by `points` (x, y pairs),
+/// cutting the path back under closed endings first.
+fn annotation_open_path_with_endings(
+    points: &[f64],
+    styles: &[Vec<u8>],
+    width: f64,
+    has_interior: bool,
+) -> String {
+    let mut points = points.to_vec();
+    let count = points.len() / 2;
+    let mut endings = String::new();
+    if count >= 2 {
+        let ends = [(0, 1), (count - 1, count - 2)];
+        let mut tips = Vec::new();
+        for (index, ((tip, from), style)) in ends.iter().zip(styles).enumerate() {
+            let tip_point = (points[tip * 2], points[tip * 2 + 1]);
+            let from_point = (points[from * 2], points[from * 2 + 1]);
+            let (dx, dy) = (tip_point.0 - from_point.0, tip_point.1 - from_point.1);
+            let length = dx.hypot(dy);
+            if length <= f64::EPSILON {
+                continue;
+            }
+            let size = annotation_line_ending_size(width, length);
+            tips.push((index, tip_point, from_point, style));
+            let cut = annotation_line_ending_shortening(style, size);
+            points[tip * 2] -= dx / length * cut;
+            points[tip * 2 + 1] -= dy / length * cut;
+        }
+        for (_, tip, from, style) in tips {
+            endings.push_str(&annotation_line_ending(
+                style,
+                tip,
+                from,
+                width,
+                has_interior,
+            ));
+        }
+    }
+    let mut content = annotation_point_path(&points, false);
+    content.push_str("S\n[] 0 d\n");
+    content.push_str(&endings);
+    content
+}
+
+/// An appearance stream for an annotation that has no `/AP` of its own.
+///
+/// PDF32000 12.5.5 lets a reader build one from the annotation's own
+/// dictionary, and every mainstream viewer does so for the markup types;
+/// without this, Square, Ink or Highlight annotations written by tools
+/// that omit `/AP` vanished from the page. The stream's `/BBox` equals the
+/// annotation `/Rect`, so its content is written in page space.
+fn synthesized_annotation_appearance(
+    document: &Document,
+    subtype: &[u8],
+    annotation: &Dictionary,
+) -> Option<(Stream, Vec<f64>)> {
+    let rect = annotation_rect(annotation, document)?;
+    let (x0, y0) = (rect[0].min(rect[2]), rect[1].min(rect[3]));
+    let (x1, y1) = (rect[0].max(rect[2]), rect[1].max(rect[3]));
+    let border_style = annotation
+        .get_deref(b"BS", document)
+        .ok()
+        .and_then(|object| object.as_dict().ok());
+    let border_width = border_style
+        .and_then(|style| number(style.get(b"W").ok()))
+        .or_else(|| {
+            annotation
+                .get_deref(b"Border", document)
+                .ok()
+                .and_then(|object| object.as_array().ok())
+                .and_then(|border| numbers(border, 3).get(2).copied())
+        })
+        .unwrap_or(1.0)
+        .clamp(0.0, 1000.0);
+    let dash = border_style
+        .filter(|style| {
+            style
+                .get(b"S")
+                .ok()
+                .and_then(|object| object.as_name().ok())
+                == Some(b"D".as_slice())
+        })
+        .map(|style| {
+            let values = style
+                .get_deref(b"D", document)
+                .ok()
+                .and_then(|object| object.as_array().ok())
+                .map(|array| numbers(array, 16))
+                .filter(|values| values.iter().any(|value| *value > 0.0))
+                .unwrap_or_else(|| vec![3.0]);
+            format!(
+                "[{}] 0 d\n",
+                values
+                    .iter()
+                    .map(|value| fmt(value.max(0.0)))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            )
+        })
+        .unwrap_or_default();
+    let opacity = number(annotation.get(b"CA").ok())
+        .filter(|value| value.is_finite())
+        .unwrap_or(1.0)
+        .clamp(0.0, 1.0);
+    // Without /C at all (an empty array means no colour), poppler and pdf.js
+    // draw the border of a shape annotation in black; docsvg drew nothing.
+    let stroke_color = annotation_color_operator(document, annotation, b"C", true).or_else(|| {
+        (annotation.get(b"C").is_err()
+            && matches!(
+                subtype,
+                b"Square" | b"Circle" | b"Line" | b"Polygon" | b"PolyLine" | b"Ink"
+            ))
+        .then(|| "0 G\n".to_owned())
+    });
+    let fill_color = annotation_color_operator(document, annotation, b"C", false);
+    let interior = annotation_color_operator(document, annotation, b"IC", false);
+    let mut blend_mode = "Normal";
+    let mut content = String::new();
+    let stroke_setup = |content: &mut String| {
+        if let Some(color) = &stroke_color {
+            content.push_str(color);
+        }
+        content.push_str(&format!("{} w\n{dash}", fmt(border_width)));
+    };
+    // Paint operator for a closed shape: interior colour fills, `/C` strokes.
+    let closed_paint = |has_stroke: bool| match (interior.is_some(), has_stroke) {
+        (true, true) => Some("b"),
+        (true, false) => Some("f"),
+        (false, true) => Some("s"),
+        (false, false) => None,
+    };
+    let has_stroke = stroke_color.is_some() && border_width > 0.0;
+    let quads = || {
+        annotation_numbers(document, annotation, b"QuadPoints")
+            .chunks_exact(8)
+            .map(|quad| quad.to_vec())
+            .collect::<Vec<_>>()
+    };
+    match subtype {
+        // Only the box: the text is drawn separately. As in poppler, the
+        // border takes the colour of the `/DA` text and `/C` fills the box.
+        b"FreeText" => {
+            let border_color = annotation
+                .get_deref(b"DA", document)
+                .ok()
+                .and_then(|object| string_bytes(Some(object)))
+                .and_then(default_appearance_stroke_color)
+                .unwrap_or_else(|| "0 G\n".to_owned());
+            let stroked = border_width > 0.0;
+            let paint = match (fill_color.is_some(), stroked) {
+                (true, true) => "b",
+                (true, false) => "f",
+                (false, true) => "S",
+                (false, false) => return None,
+            };
+            let inset = if stroked { border_width / 2.0 } else { 0.0 };
+            let (width, height) = (x1 - x0 - 2.0 * inset, y1 - y0 - 2.0 * inset);
+            if width <= 0.0 || height <= 0.0 {
+                return None;
+            }
+            content.push_str(&border_color);
+            content.push_str(&format!("{} w\n{dash}", fmt(border_width)));
+            if let Some(color) = &fill_color {
+                content.push_str(color);
+            }
+            content.push_str(&format!(
+                "{} {} {} {} re {paint}\n",
+                fmt(x0 + inset),
+                fmt(y0 + inset),
+                fmt(width),
+                fmt(height)
+            ));
+        }
+        b"Square" | b"Circle" => {
+            let paint = closed_paint(has_stroke)?;
+            let inset = if has_stroke { border_width / 2.0 } else { 0.0 };
+            let difference = annotation_numbers(document, annotation, b"RD");
+            let (left, bottom, right, top) = if difference.len() == 4 {
+                (difference[0], difference[3], difference[2], difference[1])
+            } else {
+                (0.0, 0.0, 0.0, 0.0)
+            };
+            let x = x0 + left + inset;
+            let y = y0 + bottom + inset;
+            let width = (x1 - right - inset) - x;
+            let height = (y1 - top - inset) - y;
+            if width <= 0.0 || height <= 0.0 {
+                return None;
+            }
+            stroke_setup(&mut content);
+            if let Some(color) = &interior {
+                content.push_str(color);
+            }
+            let shape = |x: f64, y: f64, width: f64, height: f64| {
+                if subtype == b"Square" {
+                    format!("{} {} {} {} re ", fmt(x), fmt(y), fmt(width), fmt(height))
+                } else {
+                    annotation_ellipse_path(x, y, width, height)
+                }
+            };
+            // A filled and stroked shape fills only inside the border, so with
+            // /CA below 1 the border does not darken where it overlaps the
+            // interior; poppler composites the two as one shape.
+            let (inner_x, inner_y) = (x + border_width / 2.0, y + border_width / 2.0);
+            let (inner_width, inner_height) = (width - border_width, height - border_width);
+            if paint == "b" && opacity < 1.0 && inner_width > 0.0 && inner_height > 0.0 {
+                content.push_str(&shape(inner_x, inner_y, inner_width, inner_height));
+                content.push_str("f\n");
+                content.push_str(&shape(x, y, width, height));
+                content.push_str("s\n");
+            } else {
+                content.push_str(&shape(x, y, width, height));
+                content.push_str(paint);
+                content.push('\n');
+            }
+        }
+        b"Line" => {
+            let line = annotation_numbers(document, annotation, b"L");
+            if line.len() < 4 || !has_stroke {
+                return None;
+            }
+            stroke_setup(&mut content);
+            if let Some(color) = &interior {
+                content.push_str(color);
+            }
+            // /LL moves the line sideways by that length, with leader lines
+            // from the end points (/LLO leaves a gap at the points, /LLE
+            // carries them past the line), as poppler draws it: to the left
+            // of the line's direction for a positive /LL.
+            let leader = number(annotation.get(b"LL").ok())
+                .filter(|value| value.is_finite() && value.abs() <= 1.0e5)
+                .unwrap_or(0.0);
+            let mut line = line[..4].to_vec();
+            let (dx, dy) = (line[2] - line[0], line[3] - line[1]);
+            let length = dx.hypot(dy);
+            if leader != 0.0 && length > 0.0 {
+                let (nx, ny) = (-dy / length, dx / length);
+                let sign = leader.signum();
+                let extension = number(annotation.get(b"LLE").ok())
+                    .filter(|value| value.is_finite())
+                    .unwrap_or(0.0)
+                    .clamp(0.0, 1.0e5);
+                let offset = number(annotation.get(b"LLO").ok())
+                    .filter(|value| value.is_finite())
+                    .unwrap_or(0.0)
+                    .clamp(0.0, 1.0e5);
+                for point in [0, 2] {
+                    let (px, py) = (line[point], line[point + 1]);
+                    let from = sign * offset;
+                    let to = leader + sign * extension;
+                    content.push_str(&annotation_point_path(
+                        &[px + nx * from, py + ny * from, px + nx * to, py + ny * to],
+                        false,
+                    ));
+                    content.push_str("S\n");
+                }
+                for point in [0, 2] {
+                    line[point] += nx * leader;
+                    line[point + 1] += ny * leader;
+                }
+            }
+            content.push_str(&annotation_open_path_with_endings(
+                &line,
+                &annotation_line_ending_styles(document, annotation),
+                border_width,
+                interior.is_some(),
+            ));
+        }
+        b"Polygon" | b"PolyLine" => {
+            let vertices = annotation_numbers(document, annotation, b"Vertices");
+            if vertices.len() < 4 {
+                return None;
+            }
+            let paint = if subtype == b"Polygon" {
+                closed_paint(has_stroke)?
+            } else if has_stroke {
+                "S"
+            } else {
+                return None;
+            };
+            stroke_setup(&mut content);
+            if let Some(color) = &interior {
+                content.push_str(color);
+            }
+            if subtype == b"PolyLine" {
+                // A PolyLine's interior colour fills its closed line
+                // endings, as on a Line.
+                content.push_str(&annotation_open_path_with_endings(
+                    &vertices,
+                    &annotation_line_ending_styles(document, annotation),
+                    border_width,
+                    interior.is_some(),
+                ));
+            } else {
+                content.push_str(&annotation_point_path(&vertices, true));
+                content.push_str(paint);
+                content.push('\n');
+            }
+        }
+        b"Ink" => {
+            if !has_stroke {
+                return None;
+            }
+            let strokes = annotation
+                .get_deref(b"InkList", document)
+                .ok()
+                .and_then(|object| object.as_array().ok())?;
+            stroke_setup(&mut content);
+            content.push_str("1 J 1 j\n");
+            let mut budget = MAX_SYNTHESIZED_ANNOTATION_COORDINATES;
+            for stroke in strokes {
+                let Some(points) = document
+                    .dereference(stroke)
+                    .ok()
+                    .and_then(|(_, object)| object.as_array().ok())
+                else {
+                    continue;
+                };
+                let points = numbers(points, budget);
+                budget = budget.saturating_sub(points.len());
+                if points.len() >= 2 {
+                    content.push_str(&annotation_point_path(&points, false));
+                    if points.len() == 2 {
+                        content.push_str(&format!("{} {} l\n", fmt(points[0]), fmt(points[1])));
+                    }
+                    content.push_str("S\n");
+                }
+                if budget == 0 {
+                    break;
+                }
+            }
+        }
+        b"Highlight" => {
+            let color = fill_color.clone()?;
+            blend_mode = "Multiply";
+            content.push_str(&color);
+            for quad in quads() {
+                // QuadPoints list the corners top-left, top-right,
+                // bottom-left, bottom-right in Acrobat's own order.
+                let corners = [
+                    quad[0], quad[1], quad[2], quad[3], quad[6], quad[7], quad[4], quad[5],
+                ];
+                content.push_str(&annotation_point_path(&corners, true));
+                content.push_str("f\n");
+            }
+        }
+        b"Underline" | b"StrikeOut" | b"Squiggly" => {
+            let color = stroke_color.clone()?;
+            content.push_str(&color);
+            for quad in quads() {
+                let top_left = (quad[0], quad[1]);
+                let (bottom_left, bottom_right) = ((quad[4], quad[5]), (quad[6], quad[7]));
+                let height = (top_left.0 - bottom_left.0).hypot(top_left.1 - bottom_left.1);
+                if height <= f64::EPSILON {
+                    continue;
+                }
+                // Unit vector from the bottom edge towards the top edge.
+                let (ux, uy) = (
+                    (top_left.0 - bottom_left.0) / height,
+                    (top_left.1 - bottom_left.1) / height,
+                );
+                // Viewers draw these one unit wide whatever the line height.
+                let thickness = 1.0;
+                content.push_str("1 w\n");
+                let along =
+                    |from: (f64, f64), offset: f64| (from.0 + ux * offset, from.1 + uy * offset);
+                match subtype {
+                    b"Underline" => {
+                        let start = along(bottom_left, thickness);
+                        let end = along(bottom_right, thickness);
+                        content.push_str(&annotation_point_path(
+                            &[start.0, start.1, end.0, end.1],
+                            false,
+                        ));
+                    }
+                    b"StrikeOut" => {
+                        let start = along(bottom_left, height / 2.0);
+                        let end = along(bottom_right, height / 2.0);
+                        content.push_str(&annotation_point_path(
+                            &[start.0, start.1, end.0, end.1],
+                            false,
+                        ));
+                    }
+                    _ => {
+                        // poppler's zigzag: from a sixth of the line height
+                        // down to the bottom edge and back, two units per
+                        // step, until it reaches the end of the line.
+                        let length =
+                            (bottom_right.0 - bottom_left.0).hypot(bottom_right.1 - bottom_left.1);
+                        let (dx, dy) = if length > f64::EPSILON {
+                            (
+                                (bottom_right.0 - bottom_left.0) / length,
+                                (bottom_right.1 - bottom_left.1) / length,
+                            )
+                        } else {
+                            (uy, -ux)
+                        };
+                        let step = 2.0_f64.max(length / 10_000.0);
+                        let steps = ((length / step).ceil() as usize).max(1);
+                        let amplitude = height / 6.0;
+                        let mut points = Vec::with_capacity(steps * 2 + 2);
+                        for index in 0..=steps {
+                            let distance = index as f64 * step;
+                            let base =
+                                (bottom_left.0 + dx * distance, bottom_left.1 + dy * distance);
+                            let offset = if index % 2 == 0 { amplitude } else { 0.0 };
+                            let point = along(base, offset);
+                            points.extend([point.0, point.1]);
+                        }
+                        content.push_str(&annotation_point_path(&points, false));
+                    }
+                }
+                content.push_str("S\n");
+            }
+        }
+        b"Text" => {
+            // A sticky-note icon: viewers draw their own artwork at a
+            // fixed size in the Rect's top-left corner.
+            let size = (x1 - x0).min(y1 - y0).clamp(4.0, 24.0);
+            let (left, top) = (x0, y1);
+            let fill = fill_color.clone().unwrap_or_else(|| "1 1 0 rg\n".into());
+            content.push_str(&fill);
+            content.push_str(&format!(
+                "0 G 0.75 w\n{} {} {} {} re b\n",
+                fmt(left + 0.5),
+                fmt(top - size + 0.5),
+                fmt(size - 1.0),
+                fmt(size - 1.0)
+            ));
+            for line in 1..=3 {
+                let y = top - size * (line as f64) / 4.0;
+                content.push_str(&format!(
+                    "{} {} m {} {} l S\n",
+                    fmt(left + size * 0.2),
+                    fmt(y),
+                    fmt(left + size * 0.8),
+                    fmt(y)
+                ));
+            }
+        }
+        _ => return None,
+    }
+    if content.is_empty() {
+        return None;
+    }
+    let mut state = Dictionary::new();
+    state.set("CA", Object::Real(opacity as f32));
+    state.set("ca", Object::Real(opacity as f32));
+    state.set("BM", Object::Name(blend_mode.as_bytes().to_vec()));
+    let mut states = Dictionary::new();
+    states.set("A0", Object::Dictionary(state));
+    let mut resources = Dictionary::new();
+    resources.set("ExtGState", Object::Dictionary(states));
+    let mut dictionary = Dictionary::new();
+    dictionary.set(
+        "BBox",
+        Object::Array(
+            [x0, y0, x1, y1]
+                .iter()
+                .map(|value| Object::Real(*value as f32))
+                .collect(),
+        ),
+    );
+    dictionary.set("Resources", Object::Dictionary(resources));
+    let content = format!("q\n/A0 gs\n{content}Q\n");
+    Some((Stream::new(dictionary, content.into_bytes()), rect))
+}
+
 fn acroform_default_appearance(document: &Document) -> Option<&[u8]> {
     let root = document
         .trailer
@@ -10549,7 +13139,11 @@ fn set_paint_opacity(paint: &mut Paint, opacity: f64) {
 }
 
 fn pdf_blend_mode(name: &[u8]) -> String {
-    match name {
+    known_pdf_blend_mode(name).unwrap_or("normal").into()
+}
+
+fn known_pdf_blend_mode(name: &[u8]) -> Option<&'static str> {
+    Some(match name {
         b"Normal" | b"Compatible" => "normal",
         b"Multiply" => "multiply",
         b"Screen" => "screen",
@@ -10566,9 +13160,8 @@ fn pdf_blend_mode(name: &[u8]) -> String {
         b"Saturation" => "saturation",
         b"Color" => "color",
         b"Luminosity" => "luminosity",
-        _ => "normal",
-    }
-    .into()
+        _ => return None,
+    })
 }
 
 fn children_are_opaque_normal(nodes: &[Node]) -> bool {
@@ -10796,13 +13389,22 @@ fn normalize_inline_image(mut stream: Stream) -> Stream {
     stream
 }
 
+/// Largest `/Indexed` colour lookup table read: 256 entries of up to 32
+/// components. A longer stream is a decompression bomb, not a palette.
+const MAX_INDEXED_LOOKUP_BYTES: usize = 256 * 32;
+
 fn object_bytes(object: &Object) -> Option<Vec<u8>> {
     match object {
         Object::String(bytes, _) => Some(bytes.clone()),
-        Object::Stream(stream) => stream
-            .decompressed_content()
-            .ok()
-            .or_else(|| Some(stream.content.clone())),
+        Object::Stream(stream) => {
+            match stream.decompressed_content_with_limit(MAX_INDEXED_LOOKUP_BYTES) {
+                Ok(bytes) => Some(bytes),
+                Err(lopdf::Error::Decompress(lopdf::DecompressError::MemoryLimitExceeded {
+                    ..
+                })) => None,
+                Err(_) => Some(stream.content.clone()),
+            }
+        }
         _ => None,
     }
 }
@@ -10823,6 +13425,26 @@ fn cmyk_samples_to_rgb(samples: &[u8]) -> Vec<u8> {
     rgb
 }
 
+/// Most bytes of padding added to image data that stops short, so a tiny
+/// file cannot make docsvg build a large image out of nothing; past it the
+/// image is skipped, as before padding was added.
+const MAX_PDF_IMAGE_PADDING_BYTES: usize = 16 * 1024 * 1024;
+
+/// The bytes of packed samples an image of this size needs, each row
+/// starting on a byte.
+fn image_sample_bytes(
+    width: usize,
+    height: usize,
+    bits_per_component: usize,
+    components: usize,
+) -> Option<usize> {
+    width
+        .checked_mul(components)?
+        .checked_mul(bits_per_component)?
+        .div_ceil(8)
+        .checked_mul(height)
+}
+
 fn normalize_image_samples(
     stream: &Stream,
     samples: &[u8],
@@ -10838,9 +13460,19 @@ fn normalize_image_samples(
     let samples_per_row = width.checked_mul(components)?;
     let row_bits = samples_per_row.checked_mul(bits_per_component)?;
     let row_bytes = row_bits.div_ceil(8);
-    if samples.len() < row_bytes.checked_mul(height)? {
+    // Data cut short is padded with 0xFF bytes, as poppler pads a short
+    // image stream, so the rows that are there are still drawn.
+    let needed = row_bytes.checked_mul(height)?;
+    if needed.saturating_sub(samples.len()) > MAX_PDF_IMAGE_PADDING_BYTES {
         return None;
     }
+    let padded;
+    let samples = if samples.len() < needed {
+        padded = [samples, &vec![0xFF; needed - samples.len()]].concat();
+        padded.as_slice()
+    } else {
+        samples
+    };
     let decode = stream
         .dict
         .get(b"Decode")
@@ -10871,7 +13503,14 @@ fn normalize_image_samples(
                 bits_per_component,
             )?;
             let component = sample_index % components;
-            let default_end = indexed_maximum.unwrap_or(1.0);
+            // An index's default Decode is [0 2^bpc-1], the sample itself
+            // (ISO 32000-1, Table 90), not [0 hival]: an 8-bit index into
+            // a 16-colour palette is not rescaled onto the palette.
+            let default_end = if indexed_maximum.is_some() {
+                largest as f64
+            } else {
+                1.0
+            };
             let minimum = decode
                 .as_ref()
                 .and_then(|values| values.get(component * 2))
@@ -10953,6 +13592,27 @@ fn read_bits_at(data: &[u8], bit_start: usize, bits: usize) -> Option<u64> {
         value = (value << 1) | u64::from((data[position / 8] >> (7 - position % 8)) & 1);
     }
     Some(value)
+}
+
+/// Undoes the preblending of a soft-masked image whose mask has `/Matte`
+/// (ISO 32000-1, 11.6.5.3): each colour was stored as
+/// `m + alpha * (c - m)`, so `c = m + (stored - m) / alpha`. `pixels` hold
+/// `components` colour bytes followed by one alpha byte; the matte is in
+/// the image's colour space, which is only used when its component count
+/// matches the output's.
+fn unpremultiply_matte(pixels: &mut [u8], components: usize, matte: &[f64]) {
+    for pixel in pixels.chunks_exact_mut(components + 1) {
+        let alpha = f64::from(pixel[components]) / 255.0;
+        if alpha <= 0.0 {
+            continue;
+        }
+        for (value, matte) in pixel[..components].iter_mut().zip(matte) {
+            let matte = matte.clamp(0.0, 1.0) * 255.0;
+            *value = (matte + (f64::from(*value) - matte) / alpha)
+                .round()
+                .clamp(0.0, 255.0) as u8;
+        }
+    }
 }
 
 /// Unblends JPX color samples for PDF `SMaskInData=2` images. The color
@@ -11177,7 +13837,42 @@ fn pdf_font_stack(family: &str) -> String {
     {
         return format!("'{family}', Arial, Verdana, sans-serif");
     }
+    // A PostScript name such as `Wingdings-Regular` or `Garamond,Bold`
+    // becomes a family no installed font has, so a browser fell back to its
+    // default font -- for a symbol font, letters instead of symbols. The
+    // family without its style words follows as a fallback; weight and
+    // style are set separately.
+    let mut base = family.trim();
+    while let Some((rest, last)) = base.rsplit_once(' ') {
+        if !is_font_style_word(last) {
+            break;
+        }
+        base = rest.trim_end();
+    }
+    if base != family.trim() && !base.is_empty() {
+        return format!("'{family}', '{base}'");
+    }
     family.to_owned()
+}
+
+fn is_font_style_word(word: &str) -> bool {
+    [
+        "regular",
+        "roman",
+        "normal",
+        "book",
+        "bold",
+        "italic",
+        "oblique",
+        "bolditalic",
+        "boldoblique",
+        "semibold",
+        "demibold",
+        "light",
+        "medium",
+        "black",
+    ]
+    .contains(&word.to_ascii_lowercase().as_str())
 }
 
 fn is_browser_font_family(family: &str) -> bool {
@@ -11261,7 +13956,7 @@ fn load_document(
     path: &Path,
     max_stream_bytes: u64,
     max_input_bytes: u64,
-) -> Result<(Document, Option<String>)> {
+) -> Result<(Document, Vec<String>)> {
     let bytes = read_limited_file(path, max_input_bytes, "PDF input")?;
     load_document_bytes(&bytes, max_stream_bytes, max_input_bytes)
 }
@@ -11270,7 +13965,7 @@ fn load_document_bytes(
     bytes: &[u8],
     max_stream_bytes: u64,
     max_input_bytes: u64,
-) -> Result<(Document, Option<String>)> {
+) -> Result<(Document, Vec<String>)> {
     if bytes.len() as u64 > max_input_bytes {
         return Err(Error::LimitExceeded(format!(
             "PDF input exceeds maximum limit of {max_input_bytes} bytes"
@@ -11280,8 +13975,71 @@ fn load_document_bytes(
         max_decompressed_size: usize::try_from(max_stream_bytes).ok(),
         ..Default::default()
     };
+    let (mut document, warning, loaded_bytes) =
+        load_with_cross_reference_recovery(bytes, &options)?;
+    let mut warnings = warning.into_iter().collect::<Vec<_>>();
+    if document.was_encrypted() {
+        undo_identity_crypt_filters(bytes, &mut document, &options);
+    }
+    let loaded_bytes = loaded_bytes.as_deref().unwrap_or(bytes);
+    resolve_stream_crypt_filters(loaded_bytes, &mut document);
+    // Streams whose /Length does not reach `endstream` are dropped (or left
+    // empty) by the parser. Viewers read such streams up to `endstream`
+    // instead, so append corrected copies and load the file again.
+    // Encrypted files keep their trailer's /Encrypt and /ID, which the
+    // appended update would have to copy; leave them as the parser read them.
+    if contains_pdf_name(loaded_bytes, b"Encrypt") {
+        return Ok((document, warnings));
+    }
+    let Some((repaired, count)) = repair_stream_lengths(loaded_bytes, &document) else {
+        return Ok((document, warnings));
+    };
+    let Ok(repaired) = Document::load_mem_with_options(&repaired, options) else {
+        return Ok((document, warnings));
+    };
+    let note = format!(
+        "PDF has {count} stream{} whose /Length does not match its data; {} read up to endstream",
+        if count == 1 { "" } else { "s" },
+        if count == 1 { "it was" } else { "they were" },
+    );
+    warnings.push(note);
+    Ok((repaired, warnings))
+}
+
+/// Load a PDF, rebuilding its cross-reference table when the file as
+/// written cannot be parsed or its table points at the wrong bytes. Returns
+/// the rebuilt bytes when they, rather than the input, were loaded.
+fn load_with_cross_reference_recovery(
+    bytes: &[u8],
+    options: &lopdf::LoadOptions,
+) -> Result<(Document, Option<String>, Option<Vec<u8>>)> {
     let error = match Document::load_mem_with_options(bytes, options.clone()) {
-        Ok(document) => return Ok((document, None)),
+        Ok(document) => {
+            // A cross-reference table can parse and still point at the wrong
+            // bytes (offsets shifted by an editor, or zeroed). The file then
+            // loads with its pages or their content missing; rebuild it the
+            // same way as one whose table does not parse at all.
+            if contains_pdf_name(bytes, b"Encrypt") || !pages_are_unreadable(&document) {
+                return Ok((document, None, None));
+            }
+            let rebuilt = rebuild_cross_references(bytes).and_then(|rebuilt| {
+                Document::load_mem_with_options(&rebuilt, options.clone())
+                    .ok()
+                    .filter(|document| !pages_are_unreadable(document))
+                    .map(|document| (document, rebuilt))
+            });
+            return Ok(match rebuilt {
+                Some((rebuilt, rebuilt_bytes)) => (
+                    rebuilt,
+                    Some(
+                        "PDF cross-reference table points at objects that are not there; it was rebuilt by scanning the file for indirect objects"
+                            .into(),
+                    ),
+                    Some(rebuilt_bytes),
+                ),
+                None => (document, None, None),
+            });
+        }
         Err(error) => error,
     };
     // A damaged file that also claims to be encrypted must not be silently
@@ -11295,8 +14053,538 @@ fn load_document_bytes(
     let warning = format!(
         "PDF cross-reference table could not be parsed ({error}); it was rebuilt by scanning the file for indirect objects"
     );
-    let document = Document::load_mem_with_options(&rebuilt, options).map_err(|_| error)?;
-    Ok((document, Some(warning)))
+    let document = Document::load_mem_with_options(&rebuilt, options.clone()).map_err(|_| error)?;
+    Ok((document, Some(warning), Some(rebuilt)))
+}
+
+/// Name of the crypt filter that reverses lopdf's stand-in RC4 pass.
+const UNDO_CRYPT_FILTER: &[u8] = b"DocsvgUndoRC4";
+/// Name of a crypt filter that leaves data as it is.
+const KEEP_CRYPT_FILTER: &[u8] = b"DocsvgKeep";
+
+/// Restore streams and strings that an encrypted file leaves unencrypted
+/// through the Identity crypt filter.
+///
+/// ISO 32000-1 7.6.5 lets a version 4 or 5 security handler name `Identity`
+/// (or omit /StmF or /StrF, which means the same) for data that is stored in
+/// the clear, as Acrobat's "encrypt only attachments" option does. lopdf
+/// looks the name up in /CF, does not find it, and falls back to RC4, so it
+/// scrambles data that was never encrypted. RC4 is its own inverse: running
+/// the same keystream over the data again gives back the original bytes.
+fn undo_identity_crypt_filters(
+    bytes: &[u8],
+    document: &mut Document,
+    options: &lopdf::LoadOptions,
+) {
+    let Some(dictionary) = encryption_dictionary(bytes, document) else {
+        return;
+    };
+    let version = dictionary.get(b"V").and_then(Object::as_i64).unwrap_or(0);
+    if !matches!(version, 4 | 5) {
+        return;
+    }
+    let filters = dictionary
+        .get(b"CF")
+        .and_then(Object::as_dict)
+        .ok()
+        .cloned()
+        .unwrap_or_default();
+    // The crypt filters lopdf itself understands; any other name falls back
+    // to RC4 inside lopdf.
+    let known = |name: &[u8]| {
+        filters
+            .get(name)
+            .and_then(Object::as_dict)
+            .is_ok_and(|filter| {
+                (filter.get(b"Type").is_err() || filter.has_type(b"CryptFilter"))
+                    && match filter.get(b"CFM") {
+                        Err(_) => true,
+                        Ok(method) => method.as_name().is_ok_and(|method| {
+                            matches!(method, b"V2" | b"AESV2" | b"AESV3" | b"Identity")
+                        }),
+                    }
+            })
+    };
+    let identity = |key: &[u8]| {
+        let name = dictionary
+            .get(key)
+            .and_then(Object::as_name)
+            .unwrap_or(b"Identity");
+        name == b"Identity" && !known(name)
+    };
+    let streams = identity(b"StmF");
+    let strings = identity(b"StrF");
+    if !streams && !strings {
+        return;
+    }
+    let mut undo = dictionary.clone();
+    let mut undo_filters = filters.clone();
+    undo_filters.set(
+        UNDO_CRYPT_FILTER,
+        Object::Dictionary(Dictionary::from_iter([(
+            "CFM",
+            Object::Name(b"V2".to_vec()),
+        )])),
+    );
+    undo_filters.set(KEEP_CRYPT_FILTER, Object::Dictionary(Dictionary::new()));
+    undo.set("CF", Object::Dictionary(undo_filters));
+    let pick = |broken: bool| {
+        if broken {
+            UNDO_CRYPT_FILTER
+        } else {
+            KEEP_CRYPT_FILTER
+        }
+    };
+    undo.set("StmF", Object::Name(pick(streams).to_vec()));
+    undo.set("StrF", Object::Name(pick(strings).to_vec()));
+    let mut keyed = Document::with_version("1.7");
+    let encrypt_id = keyed.add_object(Object::Dictionary(undo));
+    keyed.trailer.set("Encrypt", Object::Reference(encrypt_id));
+    if let Ok(id) = document.trailer.get(b"ID") {
+        keyed.trailer.set("ID", id.clone());
+    }
+    let Ok(state) = lopdf::EncryptionState::decode(&keyed, "") else {
+        return;
+    };
+    // Only objects read directly from the file went through the decryption
+    // pass; objects unpacked from an object stream did not.
+    let direct = document
+        .reference_table
+        .entries
+        .iter()
+        .filter_map(|(number, entry)| match *entry {
+            lopdf::xref::XrefEntry::Normal { generation, .. } => Some((*number, generation)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    for id in direct {
+        if let Some(object) = document.objects.get_mut(&id) {
+            let _ = lopdf::encryption::decrypt_object(&state, id, object);
+        }
+    }
+    if !streams {
+        return;
+    }
+    // lopdf tried to unpack the scrambled object streams while loading and
+    // emptied them when that failed. Read each one again from the file,
+    // where it is stored in the clear, and unpack it.
+    let containers = document
+        .reference_table
+        .entries
+        .values()
+        .filter_map(|entry| match entry {
+            lopdf::xref::XrefEntry::Compressed { container, .. } => Some(*container),
+            _ => None,
+        })
+        .collect::<std::collections::BTreeSet<_>>();
+    let mut scan_budget = bytes.len().saturating_mul(4).max(1 << 20);
+    for container in containers {
+        let Some(&lopdf::xref::XrefEntry::Normal { offset, generation }) =
+            document.reference_table.entries.get(&container)
+        else {
+            continue;
+        };
+        let id = (container, generation);
+        let Some(Object::Stream(mut stream)) =
+            measured_stream_object(bytes, offset as usize, id, &mut scan_budget)
+                .and_then(|object| parse_standalone_object(&object))
+        else {
+            continue;
+        };
+        if !stream.dict.has_type(b"ObjStm") {
+            continue;
+        }
+        let Ok(unpacked) =
+            lopdf::ObjectStream::new_with_limit(&mut stream, options.max_decompressed_size)
+        else {
+            continue;
+        };
+        for (object_id, object) in unpacked.objects {
+            let belongs_here = matches!(
+                document.reference_table.entries.get(&object_id.0),
+                Some(lopdf::xref::XrefEntry::Compressed { container: owner, .. }) if *owner == container
+            );
+            if belongs_here {
+                document.objects.entry(object_id).or_insert(object);
+            }
+        }
+    }
+}
+
+/// Remove the `/Crypt` filter from streams that name one, so their other
+/// filters can decode them.
+///
+/// ISO 32000-1 7.4.10 lets a stream of an encrypted file choose its own
+/// crypt filter with a leading `/Crypt` entry in /Filter, whose decode
+/// parameters name it (`Identity`, data stored in the clear, when /Name is
+/// absent). lopdf decrypts such a stream with the filter it names only when
+/// /DecodeParms is a dictionary; with a parameter array, as a /Filter array
+/// takes, it applies the document's default filter, and no stream naming
+/// `/Crypt` decodes at all, because lopdf has no decoder for it -- so one
+/// such form failed the whole document. A stream left in the clear by
+/// Identity is read again from the file; then the entry is dropped.
+fn resolve_stream_crypt_filters(bytes: &[u8], document: &mut Document) {
+    let encrypted = document.was_encrypted();
+    let candidates = document
+        .objects
+        .iter()
+        .filter_map(|(id, object)| match object {
+            Object::Stream(stream) => stream
+                .filters()
+                .ok()
+                .filter(|filters| filters.contains(&&b"Crypt"[..]))
+                .map(|_| *id),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let mut scan_budget = bytes.len().saturating_mul(4).max(1 << 20);
+    for id in candidates {
+        let Some(Object::Stream(stream)) = document.objects.get(&id) else {
+            continue;
+        };
+        let filters = match stream.dict.get(b"Filter") {
+            Ok(Object::Array(filters)) => filters.clone(),
+            Ok(filter) => vec![filter.clone()],
+            Err(_) => continue,
+        };
+        let Some(index) = filters
+            .iter()
+            .position(|filter| filter.as_name().is_ok_and(|name| name == b"Crypt"))
+        else {
+            continue;
+        };
+        let (parameters, parameters_are_array) = match stream.dict.get(b"DecodeParms") {
+            Ok(Object::Array(parameters)) => (Some(parameters.clone()), true),
+            Ok(parameters) => (Some(vec![parameters.clone()]), false),
+            Err(_) => (None, false),
+        };
+        let crypt_name = parameters
+            .as_ref()
+            .and_then(|parameters| parameters.get(if parameters_are_array { index } else { 0 }))
+            .and_then(|parameters| document.dereference(parameters).ok())
+            .and_then(|(_, parameters)| parameters.as_dict().ok())
+            .and_then(|parameters| parameters.get(b"Name").and_then(Object::as_name).ok())
+            .unwrap_or(b"Identity")
+            .to_vec();
+        let reread = (encrypted && parameters_are_array && crypt_name == b"Identity")
+            .then(|| match document.reference_table.entries.get(&id.0) {
+                Some(&lopdf::xref::XrefEntry::Normal { offset, generation })
+                    if generation == id.1 =>
+                {
+                    measured_stream_object(bytes, offset as usize, id, &mut scan_budget)
+                        .and_then(|object| parse_standalone_object(&object))
+                }
+                _ => None,
+            })
+            .flatten();
+        let Some(Object::Stream(stream)) = document.objects.get_mut(&id) else {
+            continue;
+        };
+        if let Some(Object::Stream(raw)) = reread {
+            stream.set_content(raw.content);
+        }
+        let mut filters = filters;
+        filters.remove(index);
+        match filters.len() {
+            0 => {
+                stream.dict.remove(b"Filter");
+            }
+            1 if !parameters_are_array => stream.dict.set("Filter", filters.remove(0)),
+            _ => stream.dict.set("Filter", Object::Array(filters)),
+        }
+        match parameters {
+            Some(mut parameters) if parameters_are_array => {
+                if index < parameters.len() {
+                    parameters.remove(index);
+                }
+                if parameters
+                    .iter()
+                    .all(|parameters| matches!(parameters, Object::Null))
+                {
+                    stream.dict.remove(b"DecodeParms");
+                } else {
+                    stream.dict.set("DecodeParms", Object::Array(parameters));
+                }
+            }
+            Some(_) => {
+                stream.dict.remove(b"DecodeParms");
+            }
+            None => {}
+        }
+    }
+}
+
+/// Parse one serialised indirect object (`N G obj ... endobj`) on its own,
+/// by loading it as the only object of a one-object file.
+fn parse_standalone_object(object: &[u8]) -> Option<Object> {
+    let body = find(object, b"obj")? + 3;
+    let end = object
+        .windows(b"endobj".len())
+        .rposition(|window| window == b"endobj")
+        .filter(|end| *end >= body)?;
+    let mut file = b"%PDF-1.7\n1 0 obj".to_vec();
+    file.extend_from_slice(&object[body..end]);
+    file.extend_from_slice(b"\nendobj\n");
+    let xref = file.len();
+    file.extend_from_slice(
+        format!("xref\n0 2\n0000000000 65535 f \n0000000009 00000 n \ntrailer\n<< /Size 2 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n")
+            .as_bytes(),
+    );
+    Document::load_mem(&file).ok()?.objects.remove(&(1, 0))
+}
+
+/// Read the /Encrypt dictionary of an encrypted file that lopdf has already
+/// decrypted (and so dropped the dictionary from its object table).
+fn encryption_dictionary(bytes: &[u8], document: &Document) -> Option<Dictionary> {
+    // The last `/Encrypt N G R` belongs to the newest trailer.
+    let (number, generation) = bytes
+        .windows(b"/Encrypt".len())
+        .enumerate()
+        .filter(|(_, window)| *window == b"/Encrypt")
+        .filter_map(|(position, _)| parse_reference(&bytes[position + b"/Encrypt".len()..]))
+        .next_back()?;
+    let lopdf::xref::XrefEntry::Normal {
+        offset,
+        generation: stored,
+    } = *document.reference_table.entries.get(&number)?
+    else {
+        return None;
+    };
+    if stored != generation {
+        return None;
+    }
+    const MAX_ENCRYPT_DICTIONARY_BYTES: usize = 64 * 1024;
+    let start = offset as usize;
+    let rest = bytes.get(start..)?;
+    let rest = &rest[..rest.len().min(MAX_ENCRYPT_DICTIONARY_BYTES)];
+    let body = find(rest, b"obj")? + 3;
+    let end = body + find(&rest[body..], b"endobj")? + b"endobj".len();
+    match parse_standalone_object(&rest[..end])? {
+        Object::Dictionary(dictionary) => Some(dictionary),
+        _ => None,
+    }
+}
+
+/// Parse an `N G R` reference at the start of `bytes`, after whitespace.
+fn parse_reference(bytes: &[u8]) -> Option<(u32, u16)> {
+    let mut cursor = 0;
+    let next_integer = |cursor: &mut usize| -> Option<u64> {
+        let start = *cursor
+            + bytes[*cursor..]
+                .iter()
+                .take(16)
+                .position(|byte| !byte.is_ascii_whitespace())?;
+        let length = bytes[start..]
+            .iter()
+            .take(10)
+            .take_while(|byte| byte.is_ascii_digit())
+            .count();
+        if length == 0 || start == *cursor {
+            return None;
+        }
+        *cursor = start + length;
+        std::str::from_utf8(&bytes[start..start + length])
+            .ok()?
+            .parse()
+            .ok()
+    };
+    let number = u32::try_from(next_integer(&mut cursor)?).ok()?;
+    let generation = u16::try_from(next_integer(&mut cursor)?).ok()?;
+    let rest = &bytes[cursor..];
+    let skip = rest
+        .iter()
+        .take(16)
+        .position(|byte| !byte.is_ascii_whitespace())?;
+    (skip > 0 && rest[skip] == b'R').then_some((number, generation))
+}
+
+/// Largest number of streams whose /Length is repaired in one file.
+const MAX_REPAIRED_STREAMS: usize = 10_000;
+
+/// Append, as an incremental update, a copy of every stream object whose
+/// /Length does not reach its `endstream` keyword, with the length measured
+/// from the data. Returns the new bytes and the number of streams repaired,
+/// or `None` when nothing needs repairing.
+///
+/// The parser reads an object whose stream length overshoots or undershoots
+/// `endstream` as the bare dictionary, or drops it, and leaves a stream empty when its /Length is a reference to
+/// an object that is missing. Both are common in files written by hand or
+/// edited with a text editor, and every mainstream viewer reads them.
+fn repair_stream_lengths(bytes: &[u8], document: &Document) -> Option<(Vec<u8>, usize)> {
+    let mut repairs = Vec::new();
+    // Each repair scans forward for `endstream`; bound the total so a file
+    // full of unterminated streams cannot make the scan quadratic.
+    let mut scan_budget = bytes.len().saturating_mul(4).max(1 << 20);
+    for (number, entry) in &document.reference_table.entries {
+        let lopdf::xref::XrefEntry::Normal { offset, generation } = *entry else {
+            continue;
+        };
+        let id = (*number, generation);
+        let needs_repair = match document.objects.get(&id) {
+            None => true,
+            Some(Object::Stream(stream)) => {
+                stream.content.is_empty() && stream.start_position.is_some()
+            }
+            // When the stream does not parse, the parser falls back to the
+            // dictionary in front of it and ignores the data.
+            Some(Object::Dictionary(dictionary)) => dictionary.has(b"Length"),
+            Some(_) => false,
+        };
+        if !needs_repair {
+            continue;
+        }
+        if scan_budget == 0 {
+            break;
+        }
+        if let Some(object) = measured_stream_object(bytes, offset as usize, id, &mut scan_budget) {
+            repairs.push((id, object));
+            if repairs.len() > MAX_REPAIRED_STREAMS {
+                return None;
+            }
+        }
+    }
+    if repairs.is_empty() {
+        return None;
+    }
+    let previous = last_startxref(bytes)?;
+    let root = document.trailer.get(b"Root").ok()?.as_reference().ok()?;
+    let size = repairs
+        .iter()
+        .map(|((number, _), _)| number + 1)
+        .chain(std::iter::once(document.reference_table.size))
+        .max()?;
+    let mut output = bytes.to_vec();
+    if !output.ends_with(b"\n") {
+        output.push(b'\n');
+    }
+    let mut offsets = Vec::with_capacity(repairs.len());
+    for (id, object) in &repairs {
+        offsets.push((*id, output.len()));
+        output.extend_from_slice(object);
+    }
+    let xref_start = output.len();
+    output.extend_from_slice(b"xref\n0 1\n0000000000 65535 f \n");
+    for ((number, generation), offset) in &offsets {
+        output
+            .extend_from_slice(format!("{number} 1\n{offset:010} {generation:05} n \n").as_bytes());
+    }
+    output.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {size} /Root {} {} R /Prev {previous} >>\nstartxref\n{xref_start}\n%%EOF\n",
+            root.0, root.1
+        )
+        .as_bytes(),
+    );
+    let count = repairs.len();
+    Some((output, count))
+}
+
+/// Re-serialise the stream object whose header starts at `offset`, with a
+/// direct /Length that matches the bytes between `stream` and the first
+/// `endstream` (or `endobj`, when `endstream` is missing).
+fn measured_stream_object(
+    bytes: &[u8],
+    offset: usize,
+    id: ObjectId,
+    scan_budget: &mut usize,
+) -> Option<Vec<u8>> {
+    let rest = bytes.get(offset..)?;
+    let rest = &rest[..rest.len().min(*scan_budget)];
+    let (number, generation, start) = parse_object_header(rest, find(rest, b"obj")?)?;
+    if start != 0 || (number, generation) != id {
+        return None;
+    }
+    let body = find(rest, b"obj")? + 3;
+    // The dictionary ends at the `>>` that precedes the `stream` keyword.
+    const MAX_STREAM_DICTIONARY_BYTES: usize = 1 << 20;
+    let head = &rest[body..rest.len().min(body + MAX_STREAM_DICTIONARY_BYTES)];
+    let keyword = body + find(head, b"stream")?;
+    let dictionary_end = rest[..keyword]
+        .iter()
+        .rposition(|byte| !byte.is_ascii_whitespace())?
+        + 1;
+    if !rest[..dictionary_end].ends_with(b">>") {
+        return None;
+    }
+    // Nothing between the header and `stream` may close the object first.
+    if find(&rest[body..keyword], b"endobj").is_some() {
+        return None;
+    }
+    let mut data_start = keyword + b"stream".len();
+    if rest[data_start..].starts_with(b"\r\n") {
+        data_start += 2;
+    } else if matches!(rest.get(data_start), Some(b'\n' | b'\r')) {
+        data_start += 1;
+    }
+    let data = &rest[data_start..];
+    // A file cut off inside the stream has neither keyword; stop at the
+    // cross-reference section or end-of-file marker that follows instead
+    // of reading them as stream data.
+    // Each later marker is only searched for before the earliest one found
+    // so far, so the scan costs a few passes over the stream, not the file.
+    let mut end = data.len();
+    // `endobj` comes first: it closes even an object whose `endstream` is
+    // missing, so the search for the others stays inside this object.
+    for marker in [&b"endobj"[..], b"endstream", b"\nxref", b"\rxref", b"%%EOF"] {
+        if let Some(position) = find(&data[..end], marker) {
+            end = position;
+        }
+    }
+    let mut data_end = end;
+    if data[..data_end].ends_with(b"\r\n") {
+        data_end -= 2;
+    } else if matches!(data[..data_end].last(), Some(b'\n' | b'\r')) {
+        data_end -= 1;
+    }
+    let data = &data[..data_end];
+    *scan_budget = scan_budget.saturating_sub(data_start + end);
+    let mut object = Vec::with_capacity(dictionary_end + data.len() + 64);
+    object.extend_from_slice(&rest[..dictionary_end - 2]);
+    // A later key overrides an earlier one, so the measured length wins over
+    // the one the producer wrote.
+    object.extend_from_slice(format!(" /Length {} >>\nstream\n", data.len()).as_bytes());
+    object.extend_from_slice(data);
+    object.extend_from_slice(b"\nendstream\nendobj\n");
+    Some(object)
+}
+
+/// Offset recorded by the last `startxref` keyword in the file.
+fn last_startxref(bytes: &[u8]) -> Option<usize> {
+    let position = bytes
+        .windows(b"startxref".len())
+        .rposition(|window| window == b"startxref")?;
+    let digits = bytes[position + b"startxref".len()..]
+        .iter()
+        .skip_while(|byte| byte.is_ascii_whitespace())
+        .take_while(|byte| byte.is_ascii_digit())
+        .map(|byte| *byte as char)
+        .collect::<String>();
+    digits.parse().ok()
+}
+
+/// Whether a loaded document has no pages, or a page whose content stream
+/// reference leads nowhere: the signs of a table with wrong offsets.
+fn pages_are_unreadable(document: &Document) -> bool {
+    let pages = document.get_pages();
+    if pages.is_empty() {
+        return true;
+    }
+    pages.values().any(|page_id| {
+        let Ok(page) = document.get_dictionary(*page_id) else {
+            return true;
+        };
+        let references = match page.get(b"Contents") {
+            Ok(Object::Reference(id)) => vec![*id],
+            Ok(Object::Array(items)) => items
+                .iter()
+                .filter_map(|item| item.as_reference().ok())
+                .collect(),
+            _ => Vec::new(),
+        };
+        references
+            .iter()
+            .any(|id| document.get_object(*id).is_err())
+    })
 }
 
 /// Append a conforming cross-reference section describing every indirect
@@ -11405,7 +14693,18 @@ fn skip_whitespace_back(bytes: &[u8], position: usize) -> Option<usize> {
 
 /// Find the object number of the document catalog.
 fn find_catalog(bytes: &[u8], offsets: &HashMap<u32, (u16, usize)>) -> Option<u32> {
-    let marker = find(bytes, b"/Catalog")?;
+    let Some(marker) = find(bytes, b"/Catalog") else {
+        // A catalog without its /Type is still named by the trailer's /Root
+        // (the last one, as an incremental update's trailer comes last),
+        // which PDF viewers fall back to.
+        return bytes
+            .windows(b"/Root".len())
+            .enumerate()
+            .filter(|(_, window)| *window == b"/Root")
+            .filter_map(|(position, _)| parse_reference(&bytes[position + b"/Root".len()..]))
+            .map(|(number, _)| number)
+            .rfind(|number| offsets.contains_key(number));
+    };
     // The catalog belongs to the object with the greatest offset at or before
     // the `/Catalog` name.
     offsets
@@ -11465,6 +14764,41 @@ mod font_test_data;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Thousands of pages sharing one heavy content stream each stay inside
+    /// the per-page budgets; the document totals are what stop them.
+    #[test]
+    fn rejects_documents_whose_pages_add_up_past_the_document_budget() {
+        let heavy_page = PageWork {
+            operations: MAX_PDF_PAGE_OPERATIONS,
+            nodes: MAX_PDF_PAGE_NODES,
+        };
+        let mut total = PageWork::default();
+        let mut pages = 0;
+        let error = loop {
+            match total.add(heavy_page) {
+                Ok(()) => pages += 1,
+                Err(error) => break error,
+            }
+            assert!(pages < 1_000, "the document budget never ran out");
+        };
+        assert!(matches!(error, Error::LimitExceeded(_)), "{error}");
+        assert_eq!(
+            pages,
+            (MAX_PDF_DOCUMENT_OPERATIONS / MAX_PDF_PAGE_OPERATIONS)
+                .min(MAX_PDF_DOCUMENT_NODES / MAX_PDF_PAGE_NODES)
+        );
+
+        let mut light = PageWork::default();
+        for _ in 0..10_000 {
+            light
+                .add(PageWork {
+                    operations: 5_000,
+                    nodes: 500,
+                })
+                .unwrap();
+        }
+    }
 
     #[test]
     fn unblends_packed_jpx_matte_samples_at_each_supported_precision() {
@@ -11570,9 +14904,11 @@ mod tests {
             widths: HashMap::from([(65, 500.0), (32, 250.0)]),
             default_width: 500.0,
             type3: None,
+            vertical: None,
             type1: Type1Cache::default(),
             identity_cid: false,
             cid_to_gid_map: None,
+            cid_cmap: None,
         }
     }
 
@@ -11610,6 +14946,17 @@ mod tests {
         let path = decoder.outline_path(b"A", 0.0, 0.0).unwrap();
         assert!(path.contains("M 0 0"), "{path}");
         assert!(path.matches('L').count() >= 2, "{path}");
+    }
+
+    #[test]
+    fn outlines_the_code_as_a_glyph_index_when_the_font_has_no_cmap_or_name() {
+        // A symbolic TrueType font with no cmap table and no /Encoding:
+        // pdf.js reads each code as the glyph index. docsvg had nothing to
+        // look the code up in and fell back to text.
+        let decoder = test_font_decoder(font_test_data::font_without_cmap());
+        let path = decoder.outline_path(b"\x01", 0.0, 0.0).unwrap();
+        assert!(path.contains("M 0 0"), "{path}");
+        assert!(decoder.outline_path(b"\x07", 0.0, 0.0).is_err());
     }
 
     #[test]
@@ -11733,24 +15080,53 @@ mod tests {
             "'MS Mincho', 'Hiragino Mincho ProN', 'Yu Mincho', serif"
         );
         assert_eq!(pdf_font_stack("Custom Font"), "Custom Font");
+        assert_eq!(
+            pdf_font_stack("Wingdings Regular"),
+            "'Wingdings Regular', 'Wingdings'"
+        );
+        assert_eq!(
+            pdf_font_stack("Garamond Bold Italic"),
+            "'Garamond Bold Italic', 'Garamond'"
+        );
+        assert_eq!(pdf_font_stack("Bold"), "Bold");
     }
 
     #[test]
-    fn user_unit_is_page_local_and_rejects_invalid_values() {
+    fn translates_codes_through_an_embedded_cid_cmap() {
+        let mut cmap = CidCMap::default();
+        parse_cid_cmap(
+            b"% comment <99> 7 endcidchar\n2 begincodespacerange <00> <7F> <8140> <9FFC> endcodespacerange\n\
+              1 begincidrange <20> <7E> 1 endcidrange\n\
+              2 begincidchar <41> 500 <8140> 633 endcidchar",
+            &mut cmap,
+        );
+        // <41> is in the range and then overridden by cidchar; <8140> is a
+        // two-byte code; <FF> lies outside every codespace and takes the
+        // shortest length, one byte, with CID 0.
+        assert_eq!(
+            cmap.translate(b"\x20\x41\x81\x40\xff"),
+            [0, 1, 0x01, 0xF4, 0x02, 0x79, 0, 0]
+        );
+    }
+
+    #[test]
+    fn user_unit_is_page_local_and_replaces_invalid_values() {
         let mut document = Document::with_version("1.7");
         let parent_id = document.add_object(dictionary! { "UserUnit" => 2 });
         let page_id = document.add_object(dictionary! {
             "Type" => "Page",
             "Parent" => Object::Reference(parent_id),
         });
-        assert_eq!(page_user_unit(&document, page_id).unwrap(), 1.0);
+        assert_eq!(page_user_unit(&document, page_id).unwrap(), (1.0, None));
         document
             .get_object_mut(page_id)
             .unwrap()
             .as_dict_mut()
             .unwrap()
             .set("UserUnit", 0);
-        assert!(page_user_unit(&document, page_id).is_err());
+        let (unit, warning) = page_user_unit(&document, page_id).unwrap();
+        assert_eq!(unit, 1.0);
+        assert!(warning.is_some_and(|warning| warning.contains("UserUnit 0")));
     }
 
     #[test]
@@ -11864,9 +15240,11 @@ mod tests {
             widths: HashMap::from([(65, 500.0)]),
             default_width: 500.0,
             type3: None,
+            vertical: None,
             type1: Type1Cache::default(),
             identity_cid: false,
             cid_to_gid_map: None,
+            cid_cmap: None,
         };
         let path = decoder
             .outline_cff(&minimal_test_cff(), b"A", 0.0, 0.0)
@@ -11899,9 +15277,11 @@ mod tests {
             widths: HashMap::from([(65, 500.0)]),
             default_width: 500.0,
             type3: None,
+            vertical: None,
             type1: Type1Cache::default(),
             identity_cid: false,
             cid_to_gid_map: None,
+            cid_cmap: None,
         };
         let path = decoder
             .outline_cff(&minimal_test_cff(), b"A", 0.0, 0.0)
@@ -11935,9 +15315,11 @@ mod tests {
             widths: HashMap::from([(1, 500.0)]),
             default_width: 500.0,
             type3: None,
+            vertical: None,
             type1: Type1Cache::default(),
             identity_cid: true,
             cid_to_gid_map: None,
+            cid_cmap: None,
         };
         let path = decoder
             .outline_cff(&minimal_test_cid_cff(), &[0x00, 0x01], 0.0, 0.0)
@@ -11974,9 +15356,11 @@ mod tests {
             widths: HashMap::from([(69, 500.0)]),
             default_width: 500.0,
             type3: None,
+            vertical: None,
             type1: Type1Cache::default(),
             identity_cid: false,
             cid_to_gid_map: None,
+            cid_cmap: None,
         };
         let path = decoder
             .outline_cff(&minimal_test_seac_cff(), b"E", 0.0, 0.0)
@@ -12031,6 +15415,8 @@ mod tests {
             damaged_rows_before_error: 1,
             interpolate: false,
             image_mask: false,
+            filters: vec!["CCITTFaxDecode".into()],
+            dictionary: Dictionary::new(),
         };
         let encoded = [
             0x00, 0x1d, 0xb0, 0x01, 0x60, 0x02, 0x00, 0x00, 0x00, 0xe6, 0x00, 0x20, 0x02, 0x00,

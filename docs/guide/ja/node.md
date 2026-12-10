@@ -1,9 +1,27 @@
 # Node.js
 
-npm の `document-svg` パッケージは、Node.js、Electron、サーバーサイドの TypeScript からファイルを変換します。変換は libuv のワーカースレッドで動くので、文書の変換中もイベントループはリクエストを処理し続けます。このガイドでは API を紹介し、続けて Express でのアップロードプレビュー、Electron アプリ、ビルドスクリプトの完全な例を示します。
+npm の `document-svg` パッケージは、Node.js、Electron、サーバーサイドの TypeScript から、イベントループを止めずにファイルを変換します。
+
+変換は libuv のワーカースレッドで動くので、文書の変換中もイベントループはリクエストを処理し続けます。このガイドでは API を紹介し、続けて Express でのアップロードプレビュー、Electron アプリ、ビルドスクリプトの完全な例を示します。
+
+## 始める前に {#before}
+
+- Windows、macOS、Linux（x64 または Arm64）上の Node.js 18 以降。
+- optional dependencies を有効にしてパッケージをインストールしていること。そうすると npm は、使っているシステム向けのネイティブパッケージもインストールします。[インストール](installation.md#node)を見てください。
 
 ```bash
 npm install document-svg
+```
+
+## 簡単な例 {#quick}
+
+```javascript
+const { preview } = require('document-svg')
+
+preview('report.pdf').then((result) => {
+  console.log(result.pageCount, 'pages')
+  const svgText = result.pages[0].svg   // the first page, as SVG text
+})
 ```
 
 ## API {#api}
@@ -20,6 +38,8 @@ import { convert, preview, reverse, transform } from 'document-svg'
 | `convert(file, folder, options?)` | `Promise<ConversionReport>` | 新しいフォルダか空のフォルダに `page-NNNN.svg` と `conversion.json` を書き出します。 |
 | `reverse(svgOrFolder, file, options?)` | `Promise<ReverseReport>` | SVG のページを PPTX、DOCX、XLSX、PDF、draw.io、DXF、PNG などにまとめます。 |
 | `transform(svg, options?)` | `string` | SVG の文字列を整理します。同期関数です。 |
+
+インストールされているバージョンは `require('document-svg/package.json').version` で読めます。
 
 2 つ目のエントリポイント `document-svg/preview-ui` には、ページを表示するためのブラウザ用ヘルパーがあります。ネイティブコードを含まないので、バンドラーでフロントエンドのコードに含められます。
 
@@ -168,7 +188,8 @@ const { contextBridge, ipcRenderer } = require('electron')
 contextBridge.exposeInMainWorld('docs', { open: () => ipcRenderer.invoke('open-document') })
 ```
 
-レンダラーでは、Express の例と同じように `createSvgPreviewUrl()` で各 SVG を表示します。`contextIsolation` は有効、`nodeIntegration` は無効のままにしてください。レンダラーがネイティブモジュールを必要とすることはありません。
+> [!WARNING]
+> レンダラーでは、Express の例と同じように `createSvgPreviewUrl()` で各 SVG を表示します。`contextIsolation` は有効、`nodeIntegration` は無効のままにしてください。レンダラーがネイティブモジュールを必要とすることはありません。
 
 ## 例: ビルドスクリプト {#build}
 
@@ -220,3 +241,27 @@ try {
 - ビルド済みのネイティブモジュールは、macOS（x64、Arm64）、Windows（x64、Arm64）、Linux（x64、Arm64、glibc と musl）向けに配布しています。そのため Alpine のイメージでも動きます。
 - サーバー用のバンドルでは、`document-svg` を external に指定してください（esbuild では `external: ['document-svg']`、Next.js では `serverExternalPackages`）。こうするとバンドラーがネイティブモジュールに手を加えません。
 - `document-svg/preview-ui` は素の JavaScript なので、ブラウザ向けにバンドルできます。
+
+## つまずきやすい点 {#pitfalls}
+
+> [!WARNING]
+> **optional dependencies を省かない。** `--no-optional` や `--omit=optional` を付けてインストールしたり、`node_modules` を別のシステムからコピーしたりすると、ネイティブパッケージが入らず `Cannot find module 'document-svg-…'` になります。
+
+> [!WARNING]
+> **変換はメインプロセスで行う。** Electron では、document-svg をメインプロセスかユーティリティプロセスから呼び出し、レンダラーからは呼び出さないでください。また、ネイティブパッケージを `asar` から展開してください。[例: Electron](#electron)を見てください。
+
+> [!WARNING]
+> **サーバー用のバンドルにパッケージを含めない。** `document-svg` を external に指定して、バンドラーがネイティブモジュールに手を加えないようにしてください。[プラットフォームとバンドラー](#platforms)を見てください。
+
+> [!WARNING]
+> **SVG のテキストを HTML に直接挿入しない。** 各ページは `createSvgPreviewUrl()` を使って `<img>` で表示してください。[Web ページにページを表示する](web.md#safety)を見てください。
+
+> [!WARNING]
+> **出力フォルダは新しいものか空のものにする。** ファイルが入っているフォルダに対しては、`convert()` は何も書き込む前に `invalid input` で reject します。
+
+## 関連ページ {#related}
+
+- [リファレンス: Node.js](https://ryusui-hiro.github.io/document-svg/reference.html#node): すべての関数、オプション、型。
+- [Web ページにページを表示する](web.md): Blob URL、React、ブラウザのビューア。
+- [変換レポートの読み方](reports.md): `pageCount`、`needsReview`、警告の意味。
+- [Python](python.md): Python から使う同じ API。

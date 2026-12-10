@@ -82,9 +82,9 @@ pub(crate) fn convert(
                 continue;
             }
         };
-        let chapter_bytes = match archive.read(&chapter_path) {
-            Ok(bytes) => bytes,
-            Err(Error::Zip(zip::result::ZipError::FileNotFound)) => {
+        let chapter_bytes = match archive.read_optional(&chapter_path) {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) => {
                 warnings.push(format!(
                     "EPUB spine resource '{chapter_path}' is missing from the package"
                 ));
@@ -336,15 +336,16 @@ fn push_epub_warning_once(warnings: &mut Vec<String>, warning: &str) {
 }
 
 fn read_container_rootfile(archive: &mut ZipPackage<File>, max_events: usize) -> Result<String> {
-    let bytes = match archive.read_limited("META-INF/container.xml", MAX_EPUB_CONTAINER_BYTES) {
-        Ok(bytes) => bytes,
-        Err(Error::Zip(zip::result::ZipError::FileNotFound)) => {
-            return Err(Error::InvalidInput(
-                "missing META-INF/container.xml in EPUB".into(),
-            ));
-        }
-        Err(error) => return Err(error),
-    };
+    let bytes =
+        match archive.read_optional_limited("META-INF/container.xml", MAX_EPUB_CONTAINER_BYTES) {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) => {
+                return Err(Error::InvalidInput(
+                    "missing META-INF/container.xml in EPUB".into(),
+                ));
+            }
+            Err(error) => return Err(error),
+        };
     let xml = String::from_utf8(bytes).map_err(|error| {
         Error::InvalidInput(format!("EPUB container.xml is not UTF-8: {error}"))
     })?;
@@ -387,9 +388,9 @@ fn read_opf_spine(
     opf_path: &str,
     options: &ConvertOptions,
 ) -> Result<(HashMap<String, String>, Vec<String>)> {
-    let bytes = match archive.read_limited(opf_path, MAX_EPUB_OPF_BYTES) {
-        Ok(bytes) => bytes,
-        Err(Error::Zip(zip::result::ZipError::FileNotFound)) => {
+    let bytes = match archive.read_optional_limited(opf_path, MAX_EPUB_OPF_BYTES) {
+        Ok(Some(bytes)) => bytes,
+        Ok(None) => {
             return Err(Error::InvalidInput(format!(
                 "EPUB package document '{opf_path}' is missing"
             )));

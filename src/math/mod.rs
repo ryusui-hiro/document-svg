@@ -28,6 +28,11 @@ pub enum MathNode {
     Row(Vec<MathNode>),
 }
 
+/// A standalone formula file is one expression laid out on one page. Layout
+/// time grows faster than linearly with its length, so a multi-megabyte
+/// "formula" would run for minutes.
+const MAX_MATH_SOURCE_BYTES: usize = 256 * 1024;
+
 pub(crate) fn convert(
     path: &Path,
     options: &ConvertOptions,
@@ -39,6 +44,13 @@ pub(crate) fn convert(
 
     if crate::document::latex::looks_like_document(&source) {
         return crate::document::latex::convert_source(path, &source, options, sink);
+    }
+
+    if source.len() > MAX_MATH_SOURCE_BYTES {
+        return Err(Error::LimitExceeded(format!(
+            "standalone LaTeX math is {} bytes; maximum is {MAX_MATH_SOURCE_BYTES} bytes",
+            source.len()
+        )));
     }
 
     let mut clean_math = source

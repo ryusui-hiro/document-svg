@@ -1,6 +1,13 @@
 # 命令行
 
-`docsvg` 命令每次运行转换一个文件。本指南介绍日常命令、最常用的选项、转换大量文件、把 SVG 写回 Office 及其他格式，以及整理 SVG。所有选项都列在[参考](https://ryusui-hiro.github.io/document-svg/reference.html#cli)中。
+`docsvg` 命令每次运行把一个文件转换为每页一个 SVG 和一份报告。
+
+本指南介绍日常命令、最常用的选项、转换大量文件、把 SVG 写回 Office 及其他格式，以及整理 SVG。所有选项都列在[参考](https://ryusui-hiro.github.io/document-svg/reference.html#cli)中。
+
+## 开始之前 {#before}
+
+- 已安装 `docsvg`，并且它在你的 `PATH` 中：`docsvg --version` 会打印其版本。参见[安装](installation.md#cli)。
+- 每次转换都用一个新的或空的文件夹存放输出。
 
 ## 转换文件 {#convert}
 
@@ -32,7 +39,7 @@ docsvg formats "visio" --lang ja
 |---|---|
 | `--jobs 4` | PDF 页数很多。同时转换这么多页；其他格式逐页转换。 |
 | `--max-pages 20` | 只需要前几页，例如用于缩略图。 |
-| `--precision 2` | 希望文件更小。坐标保留 2 位小数，而不是 5 位。 |
+| `--precision 2` | 希望文件更小。页面上的位置保留 2 位小数，而不是 5 位。在放大绘制的组内会多保留位数，在缩小绘制的组内会少保留，因此绘制位置同样精确。 |
 | `--no-metadata` | 不希望在每个 SVG 中保存源文件名和转换器版本。 |
 | `--svgz` | 需要 gzip 压缩的 `page-NNNN.svgz` 文件，大小约为三分之一。 |
 | `--json` | 由脚本读取结果。完整报告既输出到标准输出，也写入 `conversion.json`。 |
@@ -91,8 +98,28 @@ docsvg reverse page-0001.svg --output page.png
 ```
 
 - 对于 PowerPoint、Word、Excel、PDF、draw.io 和 HTML，一个包含页面的文件夹会变成一个多页文件。PNG、WebP、DXF、STL、代码以及大多数其他格式只接受一个 SVG。
-- 在 Office 输出中，每个页面是一张矢量图片。原来的幻灯片版式、段落和单元格公式不会重建。你可以在图片上绘制、调整其大小，并在其周围添加文字。
-- 用 `--embed-drawio-source` 生成的 SVG，经 `reverse … .drawio` 后会恢复为可编辑的形状；其他 SVG 会变成图表中的一张图片。
+- 在 Office 输出中，默认每个页面是一张矢量图片。原来的幻灯片版式、段落和单元格公式不会重建。你可以在图片上绘制、调整其大小，并在其周围添加文字。
+- 用 `--embed-drawio-source` 生成的 SVG，经 `reverse … .drawio` 后会恢复为可编辑的形状；其他 SVG 会变成图表中的一张图片，除非加上 `--editable`。
+
+### 用可编辑的形状和文字代替图片 {#reverse-editable}
+
+加上 `--editable` 后，PowerPoint、Word、Excel 和 draw.io 输出会根据 SVG 所画的内容重建：
+
+```bash
+docsvg reverse out/slides --output slides-editable.pptx --editable
+docsvg reverse out/flow --output flow.drawio --editable --json
+```
+
+| 输出 | 变为可编辑的内容 | 保留为图片的内容 |
+|---|---|---|
+| `.pptx` | 矩形、椭圆、线条和轮廓成为形状（含填充、渐变和虚线；线端标记按形状和最接近的大小成为线端：箭头、开口箭头、圆点和菱形），文字成为文本框，嵌入的 PNG、JPEG、GIF 成为图片，组成为组。像 docsvg 绘制 Word 表格那样无缝拼成网格的矩形及其中的文字，成为一个带合并单元格的原生表格。Figma、Inkscape 或 `feDropShadow` 写出的投影滤镜成为形状的阴影；Figma 写出的图片填充成为裁成矩形、圆角矩形或椭圆的图片（含裁剪和轮廓） | 使用其他滤镜（模糊、发光、内阴影）、蒙版、混合模式、平铺图案、非矩形裁剪、嵌套 `<svg>` 或路径文字的元素，各自成为一张小图片 |
+| `.docx` | 水平的文字按阅读顺序成为段落（含字体、字号、颜色和行距）；嵌入图片和图片填充固定在原来绘制的位置，带裁剪、轮廓和阴影；位于其他文字旁、无法随正文排列的文字成为页面上原位置的文本框 | 线条、填充和其他矢量图形，作为每页文字后面的一张图片；旋转的文字也留在这张图片中 |
+| `.xlsx` | docsvg 从 `.xlsx` 绘制的工作表的单元格：值（数字带数字格式）、字体、填充、边框、合并单元格、列宽和行高，按工作表合并为一张工作表。页面设置也根据单元格在页面上的位置读回：纸张大小、方向、页边距、缩放、水平居中，以及作为打印标题重复的行，因此按相同的分页打印。其他页面成为列和行按图形确定的工作表：文字放入单元格（跨多个单元格的行会合并），只有填充的矩形成为单元格填充，水平和垂直的直线成为边框，其他形状、线条、图片，以及与之重叠、旋转或混合多种样式的文字，成为固定在单元格上的形状、图片和文本框。纸张为页面大小，缩放到一页，并以整页为打印区域。超过 Excel 上限（每行 409 pt、每列 1785 px）的间隔会分成多行或多列，页面大小保持不变；这类工作表隐藏 Excel 的网格线。形状保留其渐变 | 其他页面中不支持的元素各自成为单元格上方的图片；工作表上的图形成为覆盖在单元格上的图片 |
+| `.drawio` | 矩形、圆角矩形和椭圆成为 draw.io 形状，其他轮廓成为用内联模具绘制的形状，居中的文字成为其下方形状的标签，线条和曲线成为连接到所接触形状的连接线（曲线的路径点经过拟合，使 draw.io 自己的曲线连接线与其相差不超过 1 像素），图形中的组成为 draw.io 组，投影以及 draw.io 在形状下方画的平面阴影副本成为 draw.io 阴影，圆角路径以拐角为路径点并保持圆角，线端标记成为形状和大小相符的 draw.io 线端（实心箭头、开口箭头、圆点和菱形），图片填充成为裁成其形状的图像单元格 | 图像和不支持的元素成为图像单元格。带有图表源数据的页面与不加 `--editable` 时一样从源数据恢复 |
+
+这是对所画内容的读取，而不是对原文件的读取。位置、字体和换行是近似的，原应用的样式、版式、表格、图表和公式不会恢复；PowerPoint 原生表格也是根据画成网格的单元格重建的，不带原表格的样式。警告和 `--json` 报告中的 `editable` 会统计重建的数量，并列出每个保留为图片的元素及其原因；输出为 PowerPoint 时会统计原生表格的数量（`tables`，其单元格计入 `cells`）；输出为 Word 时，还会统计矢量图形作为文字后面一张图片的页数（`background_pictures`），没有任何内容保留为图片时也会明确说明。只用于放置整个页面的组（如 draw.io 的页面或工作表的打印区域）不会保留为组，以免单击一次就选中整个页面。阴影保留颜色、不透明度和偏移，但各应用的模糊方式不同，柔和程度是近似的。页眉、页脚、打印区域等不会在页面上留下痕迹的打印设置不会恢复。用曲线绘制等任何目标格式都没有的线端标记会成为三角形，报告中会说明。draw.io 将所有渐变绘制为线性渐变；在 Word 中，渐变和旋转的文字留在正文后面的图片中。draw.io 自己导出的带 HTML 标签的 SVG 以 `foreignObject` 保存标签，`reverse` 会将其作为活动内容拒绝。对其他输出格式使用 `--editable` 会报错。
+
+由 docsvg 自身读回时，`samples/source/` 中的每个示例往返回同一格式后，像素差异都在 1.3 % 以内：幻灯片 0.0 %，工作说明书 0.04 %，工作簿 0.2 %，图 1.3 %。图的第 3 页按 SVG 没有记录的文字单元格边框裁切。工作说明书转换为 PowerPoint 时，其 4 个表格成为原生表格，像素差异为 1.4 %，因为表格文字比 Word 绘制的位置低 0.7 pt。把其他示例转换为 Word 和 Excel 时，每个单词也都以相同字号回到原位置，误差在页面的 0.1 % 以内。像素差异在 Word 中不超过 1 %，在 Excel 中最多 2.2 %，主要是因为 Excel 的列和行是整数像素，文字最多移动半个像素。由非工作表页面生成的工作表没有公式和命名样式，其网格按图形确定，而不是原文档中的表格。draw.io 的页面会裁切到图形本身；对齐裁切后，Graphviz、PlantUML 和 BPMN 示例的像素差异在 0.9 % 以内。`tests/reverse_roundtrip.rs` 按格式检查各自的上限。
 
 ## 整理、缩小和压缩 SVG {#transform}
 
@@ -105,7 +132,18 @@ docsvg transform page-0001.svgz --output page-0001.svg      # and back
 cat input.svg | docsvg transform - --output - --minify > out.svg
 ```
 
-除输出名称外不带任何选项时，`transform` 只在 SVG 和 SVGZ 之间转换，SVG 本身逐字节保持不变。
+> [!NOTE]
+> 除输出名称外不带任何选项时，`transform` 只在 SVG 和 SVGZ 之间转换，SVG 本身逐字节保持不变。
+
+`docsvg` 写出的页面本身已经很紧凑，所以 `--minify` 主要去掉的是缩进。路径数据用绘制相同图形的最短命令写出：相对或绝对坐标取较短者，水平和垂直线写成 `H` 和 `V`，不重复相同的命令字母。`stroke-width="1"`、`fill-opacity="1"` 这类默认值属性以及不起作用的 transform 不会写出。一段文字的字形位置合并为一个 `x` 列表。渲染结果相同，文字仍可选中，id、`data-*` 属性、图层和嵌入的 draw.io 源都会保留。`transform` 不会对其他程序生成的 SVG 采用这种写法：其路径数据只会因 `--precision` 和 `--clean-paths` 而改变。中间没有其他内容时，裁剪直接放在被裁剪的元素上；PDF 路径的上下翻转写进坐标本身，而不是在每条路径上写 `matrix(1 0 0 -1 …)`。同一页上出现不止一次的图片（例如图中重复的图标）只在 `<defs>` 中写一次，每个副本是带有自己 id 和 `data-*` 属性的 `<use>`。页面上大多数文字使用的字体族和字号只在根 `<svg>` 上写一次，`xml:space="preserve"` 只加在不加就会改变空格的文字上。
+
+`--style-classes` 更进一步：每组重复出现的 `fill`、`stroke` 和字体属性合并为一条 `<style>` 规则，元素改用 `class`。
+
+```bash
+docsvg transform sheet.svg --output sheet-small.svg --style-classes
+```
+
+渲染结果相同。适合在未压缩大小重要的场合使用，例如放进提示词的 SVG 或不经 gzip 提供的文件：工作表和图大约缩小五分之一。gzip 之后只对大而重复的页面有帮助（一万行的工作表或密集的图约 6 %）；小页面上 gzip 本来就能找到重复，样式表反而让文件略大。默认关闭。读取 `fill="…"` 属性而不读取 CSS 的工具（包括 `docsvg reverse` 的普通读取）会丢失这些样式。已经带有 `<style>` 元素、`class` 属性或动画的 SVG 保持不变。
 
 ## 在其他工具中使用 {#integrations}
 
@@ -124,3 +162,27 @@ cat input.svg | docsvg transform - --output - --minify > out.svg
 | `unsupported input` | 无法识别该格式。检查扩展名，或运行 `docsvg formats <extension>`。 |
 | `safety limit exceeded` | 文件超过了某个上限。消息会指出是哪个上限；只有在信任该文件时才调高它。 |
 | `I/O error` | 输入不存在，或无法写入该文件夹。 |
+
+## 注意事项 {#pitfalls}
+
+> [!WARNING]
+> **输出文件夹必须是新的或空的。** docsvg 从不覆盖或删除文件：如果文件夹中有任何内容，命令会在写入之前停止，并显示 `invalid input: output directory must be empty`。
+
+> [!WARNING]
+> **每次运行只有一个输入。** 要转换多个文件，请循环处理，每个文件使用一个输出文件夹，如[转换大量文件](#batch)所示。
+
+> [!WARNING]
+> **调高安全上限不是解决办法。** `--max-input-mib`、`--max-entry-mib` 和 `--max-xml-events` 用于拦下超大或恶意的文件。对不可信的上传文件请调低它们，只有对你信任的文件才调高其中某一项。
+
+> [!WARNING]
+> **`--outline-embedded-pdf-text` 会把文本变成形状。** 页面看起来与 PDF 完全一致，但其中的文本无法再被选中。请确认字体许可允许这样做。
+
+> [!WARNING]
+> **`reverse` 不会重建 Office 文档。** 在 PowerPoint、Word 和 Excel 输出中，每一页都是一张矢量图片；原来的版式、段落和公式不会被重建。参见[把 SVG 写回其他格式](#reverse)。
+
+## 相关页面 {#related}
+
+- [参考：命令行](https://ryusui-hiro.github.io/document-svg/reference.html#cli): 每个选项及其默认值。
+- [阅读转换报告](reports.md): `conversion.json` 和 `--json` 包含什么。
+- [CI 与 GitHub Actions](ci.md): 在工作流中运行 docsvg，并预览改动的文档。
+- [图像转 SVG](images.md): 用于图片和扫描件的描摹选项。

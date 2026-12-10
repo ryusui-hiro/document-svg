@@ -8,6 +8,8 @@ use std::io::{Cursor, Write};
 
 use crate::error::{Error, Result};
 
+mod classes;
+
 #[derive(Clone, Debug, Default)]
 pub struct TransformOptions {
     pub minify: bool,
@@ -17,6 +19,12 @@ pub struct TransformOptions {
     pub remove_metadata: bool,
     pub clean_paths: bool,
     pub strip_empty_groups: bool,
+    /// Move presentation attributes that repeat (`fill`, `stroke-width`,
+    /// `font-family`, …) into one `<style>` rule each and give the elements
+    /// a `class`. Renders the same; tools that read attributes rather than
+    /// CSS lose those styles. Documents with their own `<style>`, `class`
+    /// attributes or animation are left as they are.
+    pub style_classes: bool,
 }
 
 #[derive(Clone)]
@@ -368,7 +376,13 @@ pub fn transform_svg(svg_bytes: &[u8], options: &TransformOptions) -> Result<Vec
         }
     }
 
-    Ok(out.into_inner())
+    let out = out.into_inner();
+    if options.style_classes
+        && let Some(rewritten) = classes::style_classes(&out)?
+    {
+        return Ok(rewritten);
+    }
+    Ok(out)
 }
 
 fn is_svg_root(element: &BytesStart<'_>) -> bool {

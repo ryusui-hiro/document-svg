@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="595.28pt" height="841.89pt" viewBox="0 0 595.28 841.89" data-source-format="xlsx" data-source-page="5" font-family="Arial" font-size="10">
+  <title>Q3 summary</title>
+  <desc>Worksheet Q3 summary region A1:F33 rendered as an SVG grid</desc>
+  <metadata id="docsvg-metadata">{"page":5,"nodes":3,"warnings":[]}</metadata>
+  <rect width="595.28" height="841.89" fill="#FFFFFF" data-role="page-background"/>
+  <defs>
+    <clipPath id="cell-clip-1-1"><path d="M0 0h210v30H0Z"/></clipPath>
+    <clipPath id="cell-clip-2-1"><path d="M0 30h262.5v15H0Z"/></clipPath>
+    <clipPath id="cell-clip-4-1"><path d="M0 60h126v20H0Z"/></clipPath>
+    <clipPath id="cell-clip-4-2"><path d="M126 60h84v20h-84Z"/></clipPath>
+    <clipPath id="cell-clip-4-3"><path d="M210 60h52.5v20H210Z"/></clipPath>
+    <clipPath id="cell-clip-5-1"><path d="M0 80h126v15H0Z"/></clipPath>
+    <clipPath id="cell-clip-5-2"><path d="M126 80h84v15h-84Z"/></clipPath>
+    <clipPath id="cell-clip-5-3"><path d="M210 80h52.5v15H210Z"/></clipPath>
+    <clipPath id="cell-clip-6-1"><path d="M0 95h126v15H0Z"/></clipPath>
+    <clipPath id="cell-clip-6-2"><path d="M126 95h84v15h-84Z"/></clipPath>
+    <clipPath id="cell-clip-6-3"><path d="M210 95h52.5v15H210Z"/></clipPath>
+    <clipPath id="cell-clip-7-1"><path d="M0 110h126v15H0Z"/></clipPath>
+    <clipPath id="cell-clip-7-2"><path d="M126 110h84v15h-84Z"/></clipPath>
+    <clipPath id="cell-clip-7-3"><path d="M210 110h52.5v15H210Z"/></clipPath>
+    <clipPath id="cell-clip-8-1"><path d="M0 125h126v15H0Z"/></clipPath>
+    <clipPath id="cell-clip-8-2"><path d="M126 125h84v15h-84Z"/></clipPath>
+    <clipPath id="cell-clip-8-3"><path d="M210 125h52.5v15H210Z"/></clipPath>
+    <clipPath id="cell-clip-9-1"><path d="M0 140h126v15H0Z"/></clipPath>
+    <clipPath id="cell-clip-9-2"><path d="M126 140h84v15h-84Z"/></clipPath>
+    <clipPath id="cell-clip-9-3"><path d="M210 140h52.5v15H210Z"/></clipPath>
+    <clipPath id="cell-clip-11-1"><path d="M0 170h336v15H0Z"/></clipPath>
+    <clipPath id="sheet-drawings-5"><path d="M-100000-100000h200457.5v200515H-100000Z"/></clipPath>
+  </defs>
+  <g id="sheet-region-5" transform="translate(36 50.4)" data-content-kind="worksheet-region" data-source-id="Q3 summary!A1:F33">
+    <path id="sheet-grid-5" d="M0 0v515M126 0v515M210 0v515M262.5 0v515M336 0v515M409.5 0v515m48-515v515M0 0h457.5M0 30h457.5M0 45h457.5M0 60h457.5M0 80h457.5M0 95h457.5M0 110h457.5M0 125h457.5M0 140h457.5M0 155h457.5M0 170h457.5M0 185h457.5M0 200h457.5M0 215h457.5M0 230h457.5M0 245h457.5M0 260h457.5M0 275h457.5M0 290h457.5M0 305h457.5M0 320h457.5M0 335h457.5M0 350h457.5M0 365h457.5M0 380h457.5M0 395h457.5M0 410h457.5M0 425h457.5M0 440h457.5M0 455h457.5M0 470h457.5M0 485h457.5M0 500h457.5M0 515h457.5" fill="none" data-content-kind="hidden-grid" data-source-id="Q3 summary"/>
+    <path id="cell-fill-4-1" d="M0 60h126v20H0Z" fill="#0B2545" data-content-kind="cell"/>
+    <path id="cell-fill-4-2" d="M126 60h84v20h-84Z" fill="#0B2545" data-content-kind="cell"/>
+    <path id="cell-fill-4-3" d="M210 60h52.5v20H210Z" fill="#0B2545" data-content-kind="cell"/>
+    <path id="cell-border-5-1-3" d="M0 95h126" fill="none" stroke="#D5DDE5" stroke-width="0.5" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A5"/>
+    <path id="cell-border-5-2-3" d="M126 95h84" fill="none" stroke="#D5DDE5" stroke-width="0.5" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B5"/>
+    <path id="cell-border-5-3-3" d="M210 95h52.5" fill="none" stroke="#D5DDE5" stroke-width="0.5" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C5"/>
+    <path id="cell-border-6-1-3" d="M0 110h126" fill="none" stroke="#D5DDE5" stroke-width="0.5" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A6"/>
+    <path id="cell-border-6-2-3" d="M126 110h84" fill="none" stroke="#D5DDE5" stroke-width="0.5" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B6"/>
+    <path id="cell-border-6-3-3" d="M210 110h52.5" fill="none" stroke="#D5DDE5" stroke-width="0.5" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C6"/>
+    <path id="cell-border-7-1-3" d="M0 125h126" fill="none" stroke="#D5DDE5" stroke-width="0.5" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A7"/>
+    <path id="cell-border-7-2-3" d="M126 125h84" fill="none" stroke="#D5DDE5" stroke-width="0.5" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B7"/>
+    <path id="cell-border-7-3-3" d="M210 125h52.5" fill="none" stroke="#D5DDE5" stroke-width="0.5" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C7"/>
+    <path id="cell-border-8-1-3" d="M0 140h126" fill="none" stroke="#D5DDE5" stroke-width="0.5" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A8"/>
+    <path id="cell-border-8-2-3" d="M126 140h84" fill="none" stroke="#D5DDE5" stroke-width="0.5" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B8"/>
+    <path id="cell-border-8-3-3" d="M210 140h52.5" fill="none" stroke="#D5DDE5" stroke-width="0.5" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C8"/>
+    <path id="cell-fill-9-1" d="M0 140h126v15H0Z" fill="#F2F5F8" data-content-kind="cell"/>
+    <path id="cell-border-9-1-2" d="M0 140h126" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A9"/>
+    <path id="cell-border-9-1-3" d="M0 155h126" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A9"/>
+    <path id="cell-fill-9-2" d="M126 140h84v15h-84Z" fill="#F2F5F8" data-content-kind="cell"/>
+    <path id="cell-border-9-2-2" d="M126 140h84" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B9"/>
+    <path id="cell-border-9-2-3" d="M126 155h84" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B9"/>
+    <path id="cell-fill-9-3" d="M210 140h52.5v15H210Z" fill="#F2F5F8" data-content-kind="cell"/>
+    <path id="cell-border-9-3-2" d="M210 140h52.5" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C9"/>
+    <path id="cell-border-9-3-3" d="M210 155h52.5" fill="none" stroke="#9DB4CC" stroke-width="0.5" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C9"/>
+    <text id="cell-text-1-1" x="3" y="25.65" clip-path="url(#cell-clip-1-1)" data-content-kind="cell-text" data-source-id="Q3 summary!A1" data-semantic-role="cell"><tspan font-size="15" font-weight="700" fill="#0B2545">Q3 FY2026 summary</tspan></text>
+    <text id="cell-text-2-1" x="3" y="42.39" clip-path="url(#cell-clip-2-1)" data-content-kind="cell-text" data-source-id="Q3 summary!A2" data-semantic-role="cell"><tspan font-size="9" font-style="italic" fill="#5B6B7B">Subscription revenue by region, from the Q3 sales sheet. USD.</tspan></text>
+    <text id="cell-text-4-1" x="3" y="77.1" clip-path="url(#cell-clip-4-1)" data-content-kind="cell-text" data-source-id="Q3 summary!A4" data-semantic-role="cell"><tspan font-weight="700" fill="#FFFFFF">Region</tspan></text>
+    <text id="cell-text-4-2" x="207" y="77.1" text-anchor="end" clip-path="url(#cell-clip-4-2)" data-content-kind="cell-text" data-source-id="Q3 summary!B4" data-semantic-role="cell"><tspan font-weight="700" fill="#FFFFFF">Revenue</tspan></text>
+    <text id="cell-text-4-3" x="259.5" y="77.1" text-anchor="end" clip-path="url(#cell-clip-4-3)" data-content-kind="cell-text" data-source-id="Q3 summary!C4" data-semantic-role="cell"><tspan font-weight="700" fill="#FFFFFF">Share</tspan></text>
+    <text id="cell-text-5-1" x="3" y="92.1" clip-path="url(#cell-clip-5-1)" data-content-kind="cell-text" data-source-id="Q3 summary!A5" data-semantic-role="cell"><tspan fill="#1F2933">North America</tspan></text>
+    <text id="cell-text-5-2" x="207" y="92.1" text-anchor="end" clip-path="url(#cell-clip-5-2)" data-content-kind="cell-text" data-source-id="Q3 summary!B5" data-semantic-role="cell"><tspan fill="#1F2933">$15,075,005</tspan></text>
+    <text id="cell-text-5-3" x="259.5" y="92.1" text-anchor="end" clip-path="url(#cell-clip-5-3)" data-content-kind="cell-text" data-source-id="Q3 summary!C5" data-semantic-role="cell"><tspan fill="#1F2933">35.6%</tspan></text>
+    <text id="cell-text-6-1" x="3" y="107.1" clip-path="url(#cell-clip-6-1)" data-content-kind="cell-text" data-source-id="Q3 summary!A6" data-semantic-role="cell"><tspan fill="#1F2933">EMEA</tspan></text>
+    <text id="cell-text-6-2" x="207" y="107.1" text-anchor="end" clip-path="url(#cell-clip-6-2)" data-content-kind="cell-text" data-source-id="Q3 summary!B6" data-semantic-role="cell"><tspan fill="#1F2933">$13,587,495</tspan></text>
+    <text id="cell-text-6-3" x="259.5" y="107.1" text-anchor="end" clip-path="url(#cell-clip-6-3)" data-content-kind="cell-text" data-source-id="Q3 summary!C6" data-semantic-role="cell"><tspan fill="#1F2933">32.0%</tspan></text>
+    <text id="cell-text-7-1" x="3" y="122.1" clip-path="url(#cell-clip-7-1)" data-content-kind="cell-text" data-source-id="Q3 summary!A7" data-semantic-role="cell"><tspan fill="#1F2933">APAC</tspan></text>
+    <text id="cell-text-7-2" x="207" y="122.1" text-anchor="end" clip-path="url(#cell-clip-7-2)" data-content-kind="cell-text" data-source-id="Q3 summary!B7" data-semantic-role="cell"><tspan fill="#1F2933">$9,502,840</tspan></text>
+    <text id="cell-text-7-3" x="259.5" y="122.1" text-anchor="end" clip-path="url(#cell-clip-7-3)" data-content-kind="cell-text" data-source-id="Q3 summary!C7" data-semantic-role="cell"><tspan fill="#1F2933">22.4%</tspan></text>
+    <text id="cell-text-8-1" x="3" y="137.1" clip-path="url(#cell-clip-8-1)" data-content-kind="cell-text" data-source-id="Q3 summary!A8" data-semantic-role="cell"><tspan fill="#1F2933">Latin America</tspan></text>
+    <text id="cell-text-8-2" x="207" y="137.1" text-anchor="end" clip-path="url(#cell-clip-8-2)" data-content-kind="cell-text" data-source-id="Q3 summary!B8" data-semantic-role="cell"><tspan fill="#1F2933">$4,231,705</tspan></text>
+    <text id="cell-text-8-3" x="259.5" y="137.1" text-anchor="end" clip-path="url(#cell-clip-8-3)" data-content-kind="cell-text" data-source-id="Q3 summary!C8" data-semantic-role="cell"><tspan fill="#1F2933">10.0%</tspan></text>
+    <text id="cell-text-9-1" x="3" y="152.1" clip-path="url(#cell-clip-9-1)" data-content-kind="cell-text" data-source-id="Q3 summary!A9" data-semantic-role="cell"><tspan font-weight="700" fill="#0B2545">Total</tspan></text>
+    <text id="cell-text-9-2" x="207" y="152.1" text-anchor="end" clip-path="url(#cell-clip-9-2)" data-content-kind="cell-text" data-source-id="Q3 summary!B9" data-semantic-role="cell"><tspan font-weight="700" fill="#0B2545">$42,397,045</tspan></text>
+    <text id="cell-text-9-3" x="259.5" y="152.1" text-anchor="end" clip-path="url(#cell-clip-9-3)" data-content-kind="cell-text" data-source-id="Q3 summary!C9" data-semantic-role="cell"><tspan font-weight="700" fill="#0B2545">100.0%</tspan></text>
+    <text id="cell-text-11-1" x="3" y="182.39" clip-path="url(#cell-clip-11-1)" data-content-kind="cell-text" data-source-id="Q3 summary!A11" data-semantic-role="cell"><tspan font-size="9" fill="#5B6B7B">The chart and the table share the same cells; the logo is an embedded picture.</tspan></text>
+    <g id="sheet-drawings-group-5" clip-path="url(#sheet-drawings-5)" data-content-kind="worksheet-drawings" data-source-id="Q3 summary!A1:F33">
+      <image id="drawing-image-5-1" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMAAAAA4CAIAAAAkf2AkAAAAxUlEQVR42u3XsQ2AMAxFwfSUzJBRshQVM0eKRMkOEYJgn/QmsK/5ZatNmq44gQASQAJIAEkACSABJICkJID285gOAoAAAggggAACCCABBBBAAAEEEEAACSCAYgJ69uXvAOrjShVAAAEEEEAAAQQQQAABBNC3gAQQQAABBBBAGQGt/HKAAAIIoOiA/j65AQIIIIAAAggggAACyAqzwgACCCCAABJAAAEEEEAAAQSQAAIIIIAAAgggCSABJIAEkASQABJACtENQ2UTqyXw3xgAAAAASUVORK5CYII=" x="262.5" width="144" height="42" preserveAspectRatio="none" data-content-kind="drawing-image" data-source-id="Northwind logo" aria-label="Northwind Analytics logo"/>
+      <text id="drawing-chart-5-2-title" x="204.75" y="216" text-anchor="middle" data-content-kind="chart-title"><tspan font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="12" fill="#000000">Q3 revenue by region (USD)</tspan></text>
+      <path id="drawing-chart-5-2-gridlines" d="M67.2 228v256m42.0375-256v256m42.0375-256v256m42.0375-256v256M235.35 228v256m42.0375-256v256m42.0375-256v256m42.0375-256v256M403.5 228v256" fill="none" stroke="#D9D9D9" stroke-width="0.5" stroke-miterlimit="10" data-content-kind="chart-gridline"/>
+      <path id="drawing-chart-5-2-bar-0-0" d="M67.2 236h316.8578v43.2H67.2Z" fill="#4472C4" data-content-kind="chart-bar"/>
+      <path id="drawing-chart-5-2-bar-0-1" d="M67.2 300h285.5922v43.2H67.2Z" fill="#4472C4" data-content-kind="chart-bar"/>
+      <path id="drawing-chart-5-2-bar-0-2" d="M67.2 364h199.7378v43.2H67.2Z" fill="#4472C4" data-content-kind="chart-bar"/>
+      <path id="drawing-chart-5-2-bar-0-3" d="M67.2 428h88.9451v43.2H67.2Z" fill="#4472C4" data-content-kind="chart-bar"/>
+      <text id="drawing-chart-5-2-category-0" x="63.2" y="263" text-anchor="end" data-content-kind="chart-category-label"><tspan font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="8" fill="#000000">North America</tspan></text>
+      <text id="drawing-chart-5-2-category-1" x="63.2" y="327" text-anchor="end" data-content-kind="chart-category-label"><tspan font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="8" fill="#000000">EMEA</tspan></text>
+      <text id="drawing-chart-5-2-category-2" x="63.2" y="391" text-anchor="end" data-content-kind="chart-category-label"><tspan font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="8" fill="#000000">APAC</tspan></text>
+      <text id="drawing-chart-5-2-category-3" x="63.2" y="455" text-anchor="end" data-content-kind="chart-category-label"><tspan font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="8" fill="#000000">Latin America</tspan></text>
+      <path id="drawing-chart-5-2-axes" d="M67.2 484h336.3M67.2 228v256" fill="none" stroke="#666666" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="chart-axis"/>
+      <text id="drawing-chart-5-2-value-tick-0" x="67.2" y="494" text-anchor="middle" data-content-kind="chart-value-label"><tspan font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="7" fill="#000000">0</tspan></text>
+      <text id="drawing-chart-5-2-value-tick-1" x="109.2375" y="494" text-anchor="middle" data-content-kind="chart-value-label"><tspan font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="7" fill="#000000">2000000</tspan></text>
+      <text id="drawing-chart-5-2-value-tick-2" x="151.275" y="494" text-anchor="middle" data-content-kind="chart-value-label"><tspan font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="7" fill="#000000">4000000</tspan></text>
+      <text id="drawing-chart-5-2-value-tick-3" x="193.3125" y="494" text-anchor="middle" data-content-kind="chart-value-label"><tspan font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="7" fill="#000000">6000000</tspan></text>
+      <text id="drawing-chart-5-2-value-tick-4" x="235.35" y="494" text-anchor="middle" data-content-kind="chart-value-label"><tspan font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="7" fill="#000000">8000000</tspan></text>
+      <text id="drawing-chart-5-2-value-tick-5" x="277.3875" y="494" text-anchor="middle" data-content-kind="chart-value-label"><tspan font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="7" fill="#000000">10000000</tspan></text>
+      <text id="drawing-chart-5-2-value-tick-6" x="319.425" y="494" text-anchor="middle" data-content-kind="chart-value-label"><tspan font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="7" fill="#000000">12000000</tspan></text>
+      <text id="drawing-chart-5-2-value-tick-7" x="361.4625" y="494" text-anchor="middle" data-content-kind="chart-value-label"><tspan font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="7" fill="#000000">14000000</tspan></text>
+      <text id="drawing-chart-5-2-value-tick-8" x="403.5" y="494" text-anchor="middle" data-content-kind="chart-value-label"><tspan font-family="Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="7" fill="#000000">16000000</tspan></text>
+    </g>
+  </g>
+  <text id="page-footer-5-LF-1-1" x="36" y="818.29" data-content-kind="page-footer" data-source-id="Q3 summary!LF"><tspan xml:space="preserve" font-size="8" fill="#000000">Northwind Analytics  |  Management accounts</tspan></text>
+  <text id="page-footer-5-RF-1-1" x="518.8" y="818.29" data-content-kind="page-footer" data-source-id="Q3 summary!RF"><tspan font-size="8" fill="#000000">Page 1 of 1</tspan></text>
+</svg>

@@ -2279,7 +2279,7 @@ mod tests {
             rec.extend_from_slice(&body);
             rec
         };
-        let baseline_svg = render_main_entities_only(&baseline_line);
+        let baseline_svg = svg_of(&render_main_entities_only(&baseline_line));
 
         // INSERT-based: a "SQUARE" block containing one LINE from (0,0) to
         // (10,0), inserted at (100,200) with a 2x/2x scale — geometrically
@@ -2415,7 +2415,7 @@ mod tests {
     /// Renders a minimal AC1009 file containing only the given pre-built
     /// entity record(s) in the main `entities` section (no blocks, one
     /// default layer), and returns the resulting page's serialized SVG.
-    fn render_main_entities_only(entity_records: &[u8]) -> String {
+    fn render_main_entities_only(entity_records: &[u8]) -> Page {
         let mut file = vec![0u8; 94];
         file[..6].copy_from_slice(b"AC1009");
         let entities_content_start = 94 + 16;
@@ -2446,13 +2446,36 @@ mod tests {
         convert(&file, &mut sink)
             .expect("convert")
             .expect("recognized as AC1009");
-        svg_of(&sink.0[0])
+        sink.0.remove(0)
     }
 
-    fn svg_of(page: &Page) -> String {
+    fn written_svg(page: &Page) -> String {
         let mut bytes = Vec::new();
         crate::svg::write_page(page, &mut bytes, crate::svg::SvgOptions::default()).unwrap();
         String::from_utf8(bytes).unwrap()
+    }
+
+    /// The page's path data as the converter produced it, one ` d="..."` per
+    /// path in document order. The SVG writer respells path data in its
+    /// shortest form; these tests are about the geometry the converter
+    /// emits, so they read it before that.
+    fn svg_of(page: &Page) -> String {
+        fn collect(nodes: &[crate::ir::Node], out: &mut String) {
+            for node in nodes {
+                match node {
+                    crate::ir::Node::Path { d, .. } => {
+                        out.push_str(" d=\"");
+                        out.push_str(d);
+                        out.push('"');
+                    }
+                    crate::ir::Node::Group { nodes, .. } => collect(nodes, out),
+                    _ => {}
+                }
+            }
+        }
+        let mut out = String::new();
+        collect(&page.nodes, &mut out);
+        out
     }
 
     /// Extracts every `d="..."` path attribute value from an SVG string,
@@ -2529,7 +2552,7 @@ mod tests {
         ent.extend_from_slice(&attrib("ATTR1", "TAG3", false));
         ent.extend_from_slice(&attrib("HIDDEN_ATTR", "TAG4", true));
 
-        let svg = render_main_entities_only(&ent);
+        let svg = written_svg(&render_main_entities_only(&ent));
         assert!(svg.contains("VAL1"), "{svg}");
         assert!(svg.contains("ATTR1"), "{svg}");
         assert!(!svg.contains("HIDDEN_DEF"), "{svg}");
@@ -2553,7 +2576,7 @@ mod tests {
             rec.extend_from_slice(&body);
             rec
         };
-        let baseline_svg = render_main_entities_only(&baseline_line);
+        let baseline_svg = svg_of(&render_main_entities_only(&baseline_line));
 
         // DIMENSION-based: a "DIMBLK" block (AutoCAD's cached dimension
         // picture) containing the same LINE in already-final coordinates,
@@ -2906,7 +2929,7 @@ mod tests {
         rec.extend_from_slice(&le16((4 + body.len()) as i16));
         rec.extend_from_slice(&body);
 
-        let svg = render_main_entities_only(&rec);
+        let svg = svg_of(&render_main_entities_only(&rec));
         let d = path_data(&svg);
         assert_eq!(d.len(), 1);
         let nums = path_numbers(d[0]);
@@ -2925,7 +2948,7 @@ mod tests {
     #[test]
     fn circle_with_tilted_extrusion_draws_as_a_foreshortened_ellipse() {
         let rec = circle_record(50.0, 10.0, Some((1.0, 1.0, 1.0)));
-        let svg = render_main_entities_only(&rec);
+        let svg = svg_of(&render_main_entities_only(&rec));
         let (rx, ry) = first_arc_radii(&svg);
         // A genuinely tilted OCS must foreshorten the circle: unequal
         // radii on the rendered ellipse's two arcs.
@@ -2938,7 +2961,7 @@ mod tests {
     #[test]
     fn circle_with_z_flip_extrusion_still_draws_as_a_true_circle() {
         let rec = circle_record(50.0, 10.0, Some((0.0, 0.0, -1.0)));
-        let svg = render_main_entities_only(&rec);
+        let svg = svg_of(&render_main_entities_only(&rec));
         let (rx, ry) = first_arc_radii(&svg);
         assert!(
             (rx - ry).abs() < rx * 1e-6,

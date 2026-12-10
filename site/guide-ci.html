@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>CI and GitHub Actions — document-svg</title>
-<meta name="description" content="Documents in a repository are hard to review: a pull request that changes pricing.pptx shows only &quot;binary file changed&quot;. document-svg turns such changes into pages a reviewer can look at, and gives any CI job a docsvg command it can trust. This guide covers both." />
+<meta name="description" content="document-svg turns the documents a pull request changes into pages a reviewer can look at, and gives any CI job a docsvg command it can trust." />
 <link rel="canonical" href="https://ryusui-hiro.github.io/document-svg/guide-ci.html" />
 <link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/guide-ci.html" />
 <link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/guide-ci.html" />
@@ -13,7 +13,7 @@
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="document-svg" />
 <meta property="og:title" content="CI and GitHub Actions — document-svg" />
-<meta property="og:description" content="Documents in a repository are hard to review: a pull request that changes pricing.pptx shows only &quot;binary file changed&quot;. document-svg turns such changes into pages a reviewer can look at, and gives any CI job a docsvg command it can trust. This guide covers both." />
+<meta property="og:description" content="document-svg turns the documents a pull request changes into pages a reviewer can look at, and gives any CI job a docsvg command it can trust." />
 <meta property="og:url" content="https://ryusui-hiro.github.io/document-svg/guide-ci.html" />
 <meta property="og:locale" content="en_US" />
 <meta property="og:image" content="https://ryusui-hiro.github.io/document-svg/assets/og.png" />
@@ -23,6 +23,7 @@
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="google-site-verification" content="sye-NAawOjxnr-8EcugowaQyv_USJT87rgJIHBKPo3w" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='20' fill='%233454d1'/%3E%3Ctext x='50' y='62' font-size='46' text-anchor='middle' fill='white' font-family='sans-serif'%3ES%3C/text%3E%3C/svg%3E" />
+<script>try{var t=localStorage.getItem("docsvg-theme");if(t==="dark"||t==="light")document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="stylesheet" href="assets/style.css" />
 <link rel="alternate" type="text/plain" href="llms.txt" title="llms.txt" />
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "document-svg", "item": "https://ryusui-hiro.github.io/document-svg/"}, {"@type": "ListItem", "position": 2, "name": "Docs", "item": "https://ryusui-hiro.github.io/document-svg/guide-ci.html"}]}</script>
@@ -34,80 +35,91 @@
 <div class="topbar-inner">
 <a class="brand plain" href="index.html">document-svg</a>
 <nav class="topnav" aria-label="Home"><a href="use-cases.html">What you can do</a><a href="examples.html">Examples</a><a href="samples.html">Samples</a><a href="docs.html" aria-current="page">Docs</a><a href="formats.html">Formats</a><a href="https://github.com/ryusui-hiro/document-svg" rel="noopener">GitHub</a></nav>
+<div class="top-tools"><button type="button" class="search-open" hidden aria-haspopup="dialog" data-index="assets/search/en.json" data-placeholder="Search the site" data-empty="No page matches “{q}”." data-count="{n} results" data-close="Close" data-shortcut="Press / to search" aria-label="Search" aria-keyshortcuts="/" title="Press / to search"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.75"/><path d="m10.5 10.5 3.75 3.75"/></svg><span class="search-label">Search</span><kbd>/</kbd></button><button type="button" class="theme-toggle" hidden aria-pressed="false" aria-label="Dark mode" title="Dark mode"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path class="moon" d="M13.25 9.6A5.5 5.5 0 0 1 6.4 2.75a5.5 5.5 0 1 0 6.85 6.85z"/><g class="sun"><circle cx="8" cy="8" r="3"/><path d="M8 1.25v1.5M8 13.25v1.5M1.25 8h1.5M13.25 8h1.5M3.2 3.2l1.06 1.06M11.74 11.74l1.06 1.06M3.2 12.8l1.06-1.06M11.74 4.26l1.06-1.06"/></g></svg></button></div>
 <div class="langswitch" role="group" aria-label="Language"><a href="guide-ci.html" hreflang="en" lang="en" data-lang="en" aria-current="true">EN</a><a href="ja/guide-ci.html" hreflang="ja" lang="ja" data-lang="ja">日本語</a><a href="zh/guide-ci.html" hreflang="zh-Hans" lang="zh-Hans" data-lang="zh">中文</a></div>
 </div>
 </header>
-<main id="main" class="wrap page-grid"><details class="sidenav guide-nav" open><summary>On this page</summary><nav aria-label="On this page"><p class="guide-group">Get started</p><ol><li><a href="docs.html">document-svg documentation</a></li><li><a href="capabilities.html">Features at a glance</a></li><li><a href="installation.html">Installation</a></li><li><a href="quickstart.html">Quickstart</a></li></ol><p class="guide-group">How-to guides</p><ol><li><a href="guide-cli.html">Command line</a></li><li><a href="guide-python.html">Python</a></li><li><a href="guide-node.html">Node.js</a></li><li><a href="guide-rust.html">Rust</a></li><li><a href="guide-web.html">Showing pages in a web page</a></li><li><a href="guide-images.html">Images to SVG</a></li><li><a href="guide-ai.html">SVG for AI prompts</a></li><li><a href="guide-ci.html" aria-current="page">CI and GitHub Actions</a><ol><li><a href="#setup" data-target="setup">Install docsvg in a workflow</a></li><li><a href="#preview" data-target="preview">Preview the documents a pull request changes</a></li><li><a href="#sync" data-target="sync">Keep diagrams in sync with their sources</a></li><li><a href="#gate" data-target="gate">Fail a build on approximations</a></li><li><a href="#copilot" data-target="copilot">GitHub Copilot coding agent</a></li><li><a href="#other" data-target="other">Other CI systems</a></li></ol></li></ol><p class="guide-group">By file type</p><ol><li><a href="guide-office.html">PDF and Office documents</a></li><li><a href="guide-diagrams.html">Diagrams</a></li><li><a href="guide-cad.html">CAD, PCB and 3D</a></li></ol><p class="guide-group">Concepts</p><ol><li><a href="concepts.html">How document-svg works</a></li><li><a href="reports.html">Reading conversion reports</a></li><li><a href="faq.html">Frequently asked questions</a></li></ol><p class="guide-group">Contributing</p><ol><li><a href="internals.html">Inside document-svg</a></li></ol><p class="guide-group">Reference</p><ol><li><a href="reference.html">Developer reference</a></li><li><a href="formats.html">Formats</a></li><li><a href="safety.html">Safety &amp; limits</a></li><li><a href="ai.html">For AI agents</a></li></ol></nav></details><article class="page-body guide"><h1>CI and GitHub Actions</h1><p>Documents in a repository are hard to review: a pull request that changes <code>pricing.pptx</code> shows only &quot;binary file changed&quot;. document-svg turns such changes into pages a reviewer can look at, and gives any CI job a <code>docsvg</code> command it can trust. This guide covers both.</p>
+<main id="main" class="wrap page-grid guide-grid"><details class="sidenav guide-nav" open><summary>Docs</summary><nav aria-label="Docs"><p class="guide-group">Get started</p><ol><li><a href="docs.html">document-svg documentation</a></li><li><a href="capabilities.html">Features at a glance</a></li><li><a href="installation.html">Installation</a></li><li><a href="quickstart.html">Quickstart</a></li></ol><p class="guide-group">How-to guides</p><ol><li><a href="guide-cli.html">Command line</a></li><li><a href="guide-python.html">Python</a></li><li><a href="guide-node.html">Node.js</a></li><li><a href="guide-rust.html">Rust</a></li><li><a href="guide-web.html">Showing pages in a web page</a></li><li><a href="guide-images.html">Images to SVG</a></li><li><a href="guide-ai.html">SVG for AI prompts</a></li><li><a href="guide-ci.html" aria-current="page">CI and GitHub Actions</a></li></ol><p class="guide-group">By file type</p><ol><li><a href="guide-office.html">PDF and Office documents</a></li><li><a href="guide-diagrams.html">Diagrams</a></li><li><a href="guide-cad.html">CAD, PCB and 3D</a></li></ol><p class="guide-group">Recipes</p><ol><li><a href="recipes.html">Recipes</a></li><li><a href="recipe-fastapi.html">FastAPI upload endpoint</a></li><li><a href="recipe-flask.html">Flask upload endpoint</a></li><li><a href="recipe-node-server.html">Next.js and Express routes</a></li><li><a href="recipe-docker.html">Docker image</a></li><li><a href="recipe-serverless.html">Serverless functions</a></li><li><a href="recipe-queue.html">Background job queue</a></li><li><a href="recipe-static-site.html">Diagrams in a static site</a></li><li><a href="recipe-thumbnails.html">Thumbnails for a document list</a></li></ol><p class="guide-group">Concepts</p><ol><li><a href="concepts.html">How document-svg works</a></li><li><a href="reports.html">Reading conversion reports</a></li><li><a href="faq.html">Frequently asked questions</a></li></ol><p class="guide-group">Contributing</p><ol><li><a href="internals.html">Inside document-svg</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="modules.html">Module map</a></li><li><a href="contributing-format.html">Contributing a format</a></li><li><a href="changelog.html">Changelog</a></li></ol><p class="guide-group">Reference</p><ol><li><a href="reference.html">Developer reference</a></li><li><a href="formats.html">Formats</a></li><li><a href="safety.html">Safety &amp; limits</a></li><li><a href="ai.html">For AI agents</a></li></ol></nav></details><aside class="page-toc"><details open><summary>On this page</summary><nav aria-label="On this page"><ol><li class="toc-h2"><a href="#before" data-target="before">Before you begin</a></li><li class="toc-h2"><a href="#setup" data-target="setup">Install docsvg in a workflow</a></li><li class="toc-h2"><a href="#preview" data-target="preview">Preview the documents a pull request changes</a></li><li class="toc-h2"><a href="#sync" data-target="sync">Keep diagrams in sync with their sources</a></li><li class="toc-h2"><a href="#gate" data-target="gate">Fail a build on approximations</a></li><li class="toc-h2"><a href="#copilot" data-target="copilot">GitHub Copilot coding agent</a></li><li class="toc-h2"><a href="#other" data-target="other">Other CI systems</a></li><li class="toc-h2"><a href="#pitfalls" data-target="pitfalls">Pitfalls</a></li><li class="toc-h2"><a href="#related" data-target="related">Related pages</a></li></ol></nav></details></aside><article class="page-body guide"><h1>CI and GitHub Actions</h1><p class="lead">document-svg turns the documents a pull request changes into pages a reviewer can look at, and gives any CI job a <code>docsvg</code> command it can trust.</p>
+<p>Documents in a repository are hard to review: a pull request that changes <code>pricing.pptx</code> shows only &quot;binary file changed&quot;. This guide covers both.</p>
+<h2 id="before">Before you begin</h2>
+<ul class="bullets"><li>A GitHub repository with Actions enabled, or any CI system that runs a shell.</li><li>For pull request comments, a workflow with <code>pull-requests: write</code> permission.</li></ul>
 <h2 id="setup">Install docsvg in a workflow</h2>
 <p>The <code>setup-docsvg</code> action downloads a release build, checks its checksum and puts <code>docsvg</code> on <code>PATH</code>. No Rust toolchain is needed.</p>
-<div class="code-block"><span class="lang-tag">yaml</span><pre><code>jobs:
-  previews:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ryusui-hiro/document-svg/.github/actions/setup-docsvg@main
-        with:
-          version: latest        # or a release such as 2.1.0
-      - run: docsvg docs/handbook.pdf --output previews/handbook
-      - uses: actions/upload-artifact@v4
-        with:
-          name: previews
-          path: previews</code></pre></div>
-<div class="table-scroll"><table class="formats ref-table"><thead><tr><th>Input</th><th>Default</th><th>Meaning</th></tr></thead><tbody><tr><td><code>version</code></td><td><code>latest</code></td><td>Release to install. Pin it (for example <code>2.1.0</code>) when output must not change unnoticed.</td></tr><tr><td><code>destination</code></td><td><code>$RUNNER_TEMP/docsvg-bin</code></td><td>Folder for the executable.</td></tr><tr><td><code>token</code></td><td><code>github.token</code></td><td>Token for the release download.</td></tr></tbody></table></div>
+<div class="code-block"><span class="lang-tag">yaml</span><pre><code class="language-yaml"><span class="hl-p">jobs</span>:
+  <span class="hl-p">previews</span>:
+    <span class="hl-p">runs-on</span>: ubuntu-latest
+    <span class="hl-p">steps</span>:
+      - <span class="hl-p">uses</span>: actions/checkout@v4
+      - <span class="hl-p">uses</span>: ryusui-hiro/document-svg/.github/actions/setup-docsvg@main
+        <span class="hl-p">with</span>:
+          <span class="hl-p">version</span>: latest        <span class="hl-c"># or a release such as 2.1.0</span>
+      - <span class="hl-p">run</span>: docsvg docs/handbook.pdf --output previews/handbook
+      - <span class="hl-p">uses</span>: actions/upload-artifact@v4
+        <span class="hl-p">with</span>:
+          <span class="hl-p">name</span>: previews
+          <span class="hl-p">path</span>: previews</code></pre></div>
+<div class="table-scroll"><table class="formats ref-table stack"><thead><tr><th>Input</th><th>Default</th><th>Meaning</th></tr></thead><tbody><tr><td data-label="Input"><code>version</code></td><td data-label="Default"><code>latest</code></td><td data-label="Meaning">Release to install. Pin it (for example <code>2.<wbr>1.<wbr>0</code>) when output must not change unnoticed.</td></tr><tr><td data-label="Input"><code>destination</code></td><td data-label="Default"><code>$RUNNER_<wbr>TEMP/<wbr>docsvg-bin</code></td><td data-label="Meaning">Folder for the executable.</td></tr><tr><td data-label="Input"><code>token</code></td><td data-label="Default"><code>github.<wbr>token</code></td><td data-label="Meaning">Token for the release download.</td></tr></tbody></table></div>
 <p>The action&#x27;s outputs are <code>docsvg-path</code> and <code>version</code>.</p>
-<div class="callout">For a workflow you depend on, pin the action to a commit instead of <code>@main</code>, as with any third-party action.</div>
+<div class="callout callout-tip" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5.75 12.25h4.5M6.5 14.25h3M8 1.75a4.25 4.25 0 0 0-2.5 7.7c.5.4.75.9.75 1.5v.3h3.5v-.3c0-.6.25-1.1.75-1.5A4.25 4.25 0 0 0 8 1.75z"/></svg><span>Tip</span></p><p>For a workflow you depend on, pin the action to a commit instead of <code>@main</code>, as with any third-party action.</p></div>
 <h2 id="preview">Preview the documents a pull request changes</h2>
 <p>The reusable <code>document-preview</code> workflow finds the PDF, PowerPoint, Excel, Word and draw.io files a pull request changed, converts each one and posts a summary comment, with the pages attached as an artifact:</p>
-<div class="code-block"><span class="lang-tag">yaml</span><pre><code># .github/workflows/document-preview.yml in your repository
-name: Document preview
-on:
-  pull_request:
-    paths: [&#x27;**.pdf&#x27;, &#x27;**.pptx&#x27;, &#x27;**.xlsx&#x27;, &#x27;**.docx&#x27;, &#x27;**.drawio&#x27;]
+<div class="code-block"><span class="lang-tag">yaml</span><pre><code class="language-yaml"><span class="hl-c"># .github/workflows/document-preview.yml in your repository</span>
+<span class="hl-p">name</span>: Document preview
+<span class="hl-p">on</span>:
+  <span class="hl-p">pull_request</span>:
+    <span class="hl-p">paths</span>: [<span class="hl-s">&#x27;**.pdf&#x27;</span>, <span class="hl-s">&#x27;**.pptx&#x27;</span>, <span class="hl-s">&#x27;**.xlsx&#x27;</span>, <span class="hl-s">&#x27;**.docx&#x27;</span>, <span class="hl-s">&#x27;**.drawio&#x27;</span>]
 
-jobs:
-  preview:
-    uses: ryusui-hiro/document-svg/.github/workflows/document-preview.yml@main
-    permissions:
-      contents: read
-      pull-requests: write
-    with:
-      max-documents: 20
-      comment: true</code></pre></div>
-<div class="table-scroll"><table class="formats ref-table"><thead><tr><th>Input</th><th>Default</th><th>Meaning</th></tr></thead><tbody><tr><td><code>docsvg-version</code></td><td><code>latest</code></td><td>Release to install.</td></tr><tr><td><code>max-documents</code></td><td><code>20</code></td><td>Most changed documents converted in one run.</td></tr><tr><td><code>comment</code></td><td><code>true</code></td><td>Post the report as a pull request comment.</td></tr></tbody></table></div>
+<span class="hl-p">jobs</span>:
+  <span class="hl-p">preview</span>:
+    <span class="hl-p">uses</span>: ryusui-hiro/document-svg/.github/workflows/document-preview.yml@main
+    <span class="hl-p">permissions</span>:
+      <span class="hl-p">contents</span>: read
+      <span class="hl-p">pull-requests</span>: write
+    <span class="hl-p">with</span>:
+      <span class="hl-p">max-documents</span>: <span class="hl-n">20</span>
+      <span class="hl-p">comment</span>: <span class="hl-n">true</span></code></pre></div>
+<div class="table-scroll"><table class="formats ref-table stack"><thead><tr><th>Input</th><th>Default</th><th>Meaning</th></tr></thead><tbody><tr><td data-label="Input"><code>docsvg-version</code></td><td data-label="Default"><code>latest</code></td><td data-label="Meaning">Release to install.</td></tr><tr><td data-label="Input"><code>max-documents</code></td><td data-label="Default"><code>20</code></td><td data-label="Meaning">Most changed documents converted in one run.</td></tr><tr><td data-label="Input"><code>comment</code></td><td data-label="Default"><code>true</code></td><td data-label="Meaning">Post the report as a pull request comment.</td></tr></tbody></table></div>
 <p>To build your own step instead, use the <code>document-preview</code> action after <code>setup-docsvg</code>. Its inputs are <code>base</code> (required: the base revision), <code>head</code> (default <code>HEAD</code>), <code>output</code> (default <code>document-svg-preview</code>), <code>summary</code> (default <code>preview-report.md</code>) and <code>max-documents</code>; its outputs are <code>report</code> and <code>document-count</code>.</p>
 <h2 id="sync">Keep diagrams in sync with their sources</h2>
 <p>When a repository keeps diagrams as code (Mermaid, Graphviz DOT, D2, PlantUML, draw.io), CI can redraw the SVGs and fail when someone forgot to:</p>
-<div class="code-block"><span class="lang-tag">yaml</span><pre><code>      - uses: ryusui-hiro/document-svg/.github/actions/setup-docsvg@main
-      - name: Redraw diagrams
-        run: |
+<div class="code-block"><span class="lang-tag">yaml</span><pre><code class="language-yaml">      - <span class="hl-p">uses</span>: ryusui-hiro/document-svg/.github/actions/setup-docsvg@main
+      - <span class="hl-p">name</span>: Redraw diagrams
+        <span class="hl-p">run</span>: |
           for f in docs/diagrams/*.{mmd,dot,d2,drawio}; do
-            [ -e &quot;$f&quot; ] || continue
-            name=$(basename &quot;${f%.*}&quot;)
-            rm -rf &quot;/tmp/$name&quot;
-            docsvg &quot;$f&quot; --output &quot;/tmp/$name&quot; --no-metadata
-            cp &quot;/tmp/$name/page-0001.svg&quot; &quot;docs/diagrams/$name.svg&quot;
+            [ -e <span class="hl-s">&quot;$f&quot;</span> ] || continue
+            name=$(basename <span class="hl-s">&quot;${f%.*}&quot;</span>)
+            rm -rf <span class="hl-s">&quot;/tmp/$name&quot;</span>
+            docsvg <span class="hl-s">&quot;$f&quot;</span> --output <span class="hl-s">&quot;/tmp/$name&quot;</span> --no-metadata
+            cp <span class="hl-s">&quot;/tmp/$name/page-0001.svg&quot;</span> <span class="hl-s">&quot;docs/diagrams/$name.svg&quot;</span>
           done
-      - name: Fail if a diagram is out of date
-        run: git diff --exit-code -- docs/diagrams</code></pre></div>
+      - <span class="hl-p">name</span>: Fail if a diagram is out of date
+        <span class="hl-p">run</span>: git diff --exit-code -- docs/diagrams</code></pre></div>
 <p><code>--no-metadata</code> keeps the source path and converter version out of the SVG, so the output only changes when the drawing does.</p>
 <h2 id="gate">Fail a build on approximations</h2>
 <p><code>conversion.json</code> says what could not be drawn exactly. A job can stop when a document needs a person to check it:</p>
-<div class="code-block"><span class="lang-tag">bash</span><pre><code>docsvg release-notes.docx --output out/notes
-jq -e &#x27;[.warnings[], .pages[].warnings[]] | length == 0&#x27; out/notes/conversion.json \
-  || { echo &quot;::warning::release-notes.docx has approximated content&quot;; exit 1; }</code></pre></div>
+<div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">docsvg</span> release-notes.docx <span class="hl-o">--output</span> out/notes
+<span class="hl-f">jq</span> <span class="hl-o">-e</span> <span class="hl-s">&#x27;[.warnings[], .pages[].warnings[]] | length == 0&#x27;</span> out/notes/conversion.json \
+  || { echo <span class="hl-s">&quot;::warning::release-notes.docx has approximated content&quot;</span>;<span class="hl-f"> exit</span> 1; }</code></pre></div>
 <h2 id="copilot">GitHub Copilot coding agent</h2>
 <p>Copilot&#x27;s coding agent prepares its environment with a <code>copilot-setup-steps.yml</code> workflow. Add the setup action there, so the agent can run <code>docsvg</code> while it works:</p>
-<div class="code-block"><span class="lang-tag">yaml</span><pre><code># .github/workflows/copilot-setup-steps.yml
-name: Copilot setup steps
-on: workflow_dispatch
-jobs:
-  copilot-setup-steps:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ryusui-hiro/document-svg/.github/actions/setup-docsvg@main</code></pre></div>
+<div class="code-block"><span class="lang-tag">yaml</span><pre><code class="language-yaml"><span class="hl-c"># .github/workflows/copilot-setup-steps.yml</span>
+<span class="hl-p">name</span>: Copilot setup steps
+<span class="hl-p">on</span>: workflow_dispatch
+<span class="hl-p">jobs</span>:
+  <span class="hl-p">copilot-setup-steps</span>:
+    <span class="hl-p">runs-on</span>: ubuntu-latest
+    <span class="hl-p">steps</span>:
+      - <span class="hl-p">uses</span>: actions/checkout@v4
+      - <span class="hl-p">uses</span>: ryusui-hiro/document-svg/.github/actions/setup-docsvg@main</code></pre></div>
 <h2 id="other">Other CI systems</h2>
-<p>Anywhere a shell runs, download the release for the runner, check <code>SHA256SUMS</code> and unpack it, as in <a href="installation.html#cli-release">Installation</a>. In a Python or Node.js pipeline, <code>pip install document-svg</code> or <code>npm install document-svg</code> is enough: both include the converter and need no network at run time.</p><nav class="guide-pager" aria-label="Previous / Next"><a class="pager-prev plain" href="guide-ai.html"><span>Previous</span><b>SVG for AI prompts</b></a><a class="pager-next plain" href="guide-office.html"><span>Next</span><b>PDF and Office documents</b></a></nav><p class="guide-edit"><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/guide/en/ci.md" rel="noopener">Edit this page on GitHub</a></p></article></main>
+<p>Anywhere a shell runs, download the release for the runner, check <code>SHA256SUMS</code> and unpack it, as in <a href="installation.html#cli-release">Installation</a>. In a Python or Node.js pipeline, <code>pip install document-svg</code> or <code>npm install document-svg</code> is enough: both include the converter and need no network at run time.</p>
+<h2 id="pitfalls">Pitfalls</h2>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>Warning</span></p><p><b><code>latest</code> changes under you.</b> Pin <code>version</code> to a release such as <code>2.1.0</code> when output must not change unnoticed, and pin the action to a commit.</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>Warning</span></p><p><b>Committed SVGs need <code>--no-metadata</code>.</b> Without it, the source path and converter version are stored in each SVG, so a diagram changes when only the version did. See <a href="#sync">Keep diagrams in sync</a>.</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>Warning</span></p><p><b>Comments need permission.</b> The <code>document-preview</code> workflow posts its report only with <code>pull-requests: write</code>.</p></div>
+<div class="callout callout-warning" role="note"><p class="callout-title"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75 14.75 13.75H1.25z"/><path d="M8 6.25v3.5M8 11.75v.01"/></svg><span>Warning</span></p><p><b>Large pull requests are capped.</b> <code>max-documents</code> (default 20) limits how many changed documents one run converts.</p></div>
+<h2 id="related">Related pages</h2>
+<ul class="bullets"><li><a href="installation.html#cli-release">Installation</a><span class="link-sep">: </span><span class="link-desc">Download and check a release on any CI system.</span></li><li><a href="reports.html#acting">Reading conversion reports</a><span class="link-sep">: </span><span class="link-desc">Decide in a script which pages need a person.</span></li><li><a href="guide-diagrams.html#docs">Diagrams</a><span class="link-sep">: </span><span class="link-desc">Keep diagram sources and publish the SVGs.</span></li><li><a href="guide-cli.html">Command line</a><span class="link-sep">: </span><span class="link-desc">Every command a job can run.</span></li></ul><nav class="guide-pager" aria-label="Previous / Next"><a class="pager-prev plain" href="guide-ai.html" rel="prev"><span>← Previous</span><b>SVG for AI prompts</b></a><a class="pager-next plain" href="guide-office.html" rel="next"><span>Next →</span><b>PDF and Office documents</b></a></nav><p class="guide-edit"><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/guide/en/ci.md" rel="noopener">Edit this page on GitHub</a></p></article></main>
 <footer id="site-footer" class="wrap">
 <div class="footer-links"><a href="https://github.com/ryusui-hiro/document-svg" rel="noopener">Repository</a><a href="https://github.com/ryusui-hiro/document-svg/releases" rel="noopener">Releases</a><a href="https://github.com/ryusui-hiro/document-svg/tree/main/docs" rel="noopener">Documentation</a><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/SUPPORT.md" rel="noopener">Supported features &amp; limitations</a><a href="https://github.com/ryusui-hiro/document-svg/blob/main/docs/ARCHITECTURE.md" rel="noopener">Architecture</a></div>
 <p>Free and open source (MIT or Apache-2.0). Runs on your machine: no upload, no network calls, no tracking.</p>

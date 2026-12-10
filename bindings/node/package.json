@@ -248,7 +248,8 @@
       "types": "./preview-ui.d.ts",
       "require": "./preview-ui.js",
       "default": "./preview-ui.js"
-    }
+    },
+    "./package.json": "./package.json"
   },
   "engines": {
     "node": ">=18"

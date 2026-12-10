@@ -5,6 +5,7 @@ import zipfile
 
 import pytest
 
+import document_svg
 from document_svg import convert, preview, reverse, transform
 
 
@@ -198,6 +199,17 @@ def write_minimal_rtf(path: Path) -> None:
 
 def write_minimal_rtf_cp932(path: Path) -> None:
     path.write_bytes(br"{\rtf1\ansi\ansicpg932\uc1 \'82\'a0\par}")
+
+
+def test_version_matches_the_report_version(tmp_path: Path) -> None:
+    source = tmp_path / "input.pdf"
+    write_minimal_pdf(source)
+
+    report = preview(source, jobs=1)
+
+    assert re.fullmatch(r"\d+\.\d+\.\d+", document_svg.__version__)
+    assert document_svg.__version__ == report["version"]
+    assert "__version__" in document_svg.__all__
 
 
 def test_converts_pdf_and_returns_typed_report_shape(tmp_path: Path) -> None:
@@ -1604,7 +1616,10 @@ def test_converts_eml_cid_inline_image(tmp_path: Path) -> None:
     assert report["source_format"] == "eml"
     assert report["page_count"] == 1
     svg = (output / report["pages"][0]["svg"]).read_text(encoding="utf-8")
-    assert svg.count("data:image/png;base64,") == 2
+    # The message shows one picture twice: its data is written once and each
+    # copy refers to it.
+    assert svg.count("data:image/png;base64,") == 1
+    assert svg.count('href="#docsvg-image-1"') == 2
     assert "brand logo" in svg
     assert "location logo" in svg
     assert "example.invalid" not in svg
@@ -2239,6 +2254,42 @@ def test_packages_svg_as_pptx(tmp_path: Path) -> None:
     assert report["page_count"] == 1
     assert output.is_file()
 
+
+
+EDITABLE_PAGE = (
+    '<svg xmlns="http://www.w3.org/2000/svg" width="200pt" height="100pt" viewBox="0 0 200 100">'
+    '<rect x="10" y="10" width="80" height="40" fill="#336699"/>'
+    '<text x="20" y="80" font-family="Arial" font-size="12">Hello</text></svg>'
+)
+
+
+def test_rebuilds_editable_shapes_and_text_when_asked(tmp_path: Path) -> None:
+    source = tmp_path / "page.svg"
+    source.write_text(EDITABLE_PAGE, encoding="utf-8")
+
+    plain = reverse(source, tmp_path / "plain.pptx")
+    assert "editable" not in plain
+
+    output = tmp_path / "page.pptx"
+    report = reverse(source, output, editable=True)
+
+    summary = report["editable"]
+    assert summary["pages_rebuilt"] == 1
+    assert summary["shapes"] == 1
+    assert summary["text_boxes"] == 1
+    assert any("not reconstructed" in warning for warning in report["warnings"])
+    with zipfile.ZipFile(output) as package:
+        slide = package.read("ppt/slides/slide1.xml").decode("utf-8")
+    assert "<p:sp>" in slide
+    assert "<a:t>Hello</a:t>" in slide
+
+
+def test_refuses_editable_for_formats_it_cannot_rebuild(tmp_path: Path) -> None:
+    source = tmp_path / "page.svg"
+    source.write_text(EDITABLE_PAGE, encoding="utf-8")
+
+    with pytest.raises(Exception, match="editable reconstruction applies to"):
+        reverse(source, tmp_path / "page.dxf", editable=True)
 
 DRAWIO_DIAGRAM = (
     '<mxfile><diagram id="p1" name="Flow"><mxGraphModel><root>'
@@ -2934,6 +2985,14 @@ def test_python_transform_api() -> None:
     assert "nested-empty" not in cleaned
     assert "content-group" in cleaned
     assert 'd="M 0 0 L 10 10 Z"' in cleaned
+
+    cells = '<path d="M0 0h1" fill="#123456" stroke="#000000" stroke-width="0.5"/>' * 4
+    classed = transform(
+        f'<svg xmlns="http://www.w3.org/2000/svg">{cells}</svg>', style_classes=True
+    )
+    assert "<style>.a{fill:#123456;stroke:#000000;stroke-width:0.5px}</style>" in classed
+    assert classed.count('class="a"') == 4
+    assert 'fill="#123456"' not in classed
 
     # 3. Bytes roundtrip
     bytes_in = svg_in.encode("utf-8")

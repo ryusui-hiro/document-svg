@@ -2,6 +2,19 @@
 
 This page explains what happens during a conversion, so that you can predict the result: what is kept exactly, what is approximated, and what is never attempted.
 
+## Before you begin {#before}
+
+- Nothing to install to read this page. To follow along, docsvg and a checkout of the repository for `samples/source/`.
+
+## See it on one file {#quick}
+
+```bash
+docsvg samples/source/sample.docx --output out/sow
+jq '{source_format, page_count, pages: [.pages[] | {number, warnings}]}' out/sow/conversion.json
+```
+
+The report names the detected format, the number of pages and, for each page, what was approximated. The sections below explain where each of those comes from.
+
 ## From a file to pages {#pipeline}
 
 Every conversion goes through the same four steps:
@@ -47,7 +60,9 @@ Text is written as SVG `<text>`, so it can be selected, searched and read by scr
 
 ## Writing back with reverse {#reverse}
 
-`reverse` packages SVG pages into another format. It does not reconstruct the original application's structure: a page becomes a vector picture on a slide or in a document, not editable paragraphs, cells or slide layouts. The exceptions are draw.io (an SVG made with `--embed-drawio-source` is restored as editable shapes) and the CAD, CAM and 3D formats, which receive the SVG's geometry as lines and shapes.
+`reverse` packages SVG pages into another format. It does not reconstruct the original application's structure: by default a page becomes a vector picture on a slide or in a document, not editable paragraphs, cells or slide layouts. The exceptions are draw.io (an SVG made with `--embed-drawio-source` is restored as editable shapes) and the CAD, CAM and 3D formats, which receive the SVG's geometry as lines and shapes.
+
+With `--editable`, PowerPoint, Word, Excel and draw.io output is rebuilt from what the page draws: shapes, text boxes, paragraphs, cells and connectors that can be edited. That is still a reading of the drawing, not of the original file, so styles, layouts and formulas are not recovered, positions and fonts are approximate, and whatever cannot be rebuilt stays a picture and is listed in the report. See [Editable shapes and text](cli.md#reverse-editable).
 
 ## Safety model {#safety}
 
@@ -58,3 +73,24 @@ Text is written as SVG `<text>`, so it can be selected, searched and read by scr
 - **Clean output.** The SVG contains no scripts, event handlers or external references. Still, show SVG from others through `<img>`, as explained in [Showing pages in a web page](web.md#safety).
 
 What document-svg cannot promise, and how to report a vulnerability: [Safety and limits](https://ryusui-hiro.github.io/document-svg/safety.html).
+
+## Pitfalls {#pitfalls}
+
+> [!WARNING]
+> **An empty warning list is not a guarantee.** It means docsvg knows of no approximation. Fonts and rendering engines still differ from the original application.
+
+> [!WARNING]
+> **A rating describes a format, not a file.** A file rated A can still use a feature that is approximated; it shows up as a warning.
+
+> [!WARNING]
+> **`reverse` does not rebuild structure.** Pages become vector pictures, except in draw.io and the CAD, CAM and 3D formats. See [Writing back](#reverse).
+
+> [!WARNING]
+> **Clean output still belongs in an `<img>`.** Show SVG from others through `<img>`, as explained in [Showing pages in a web page](web.md#safety).
+
+## Related pages {#related}
+
+- [Reading conversion reports](reports.md): Every field of the report and how to act on it.
+- [Supported formats](https://ryusui-hiro.github.io/document-svg/formats.html): The rating of every format.
+- [Safety and limits](https://ryusui-hiro.github.io/document-svg/safety.html): What document-svg cannot promise.
+- [Inside document-svg](internals.md): The same pipeline, in the code.

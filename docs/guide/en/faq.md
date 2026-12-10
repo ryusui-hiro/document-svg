@@ -1,6 +1,8 @@
 # Frequently asked questions
 
-Short answers to the questions people ask first. Each one links to the guide that explains it in full.
+Short answers to the questions people ask first.
+
+Each one links to the guide that explains it in full.
 
 ## Does it need the internet or upload my files? {#offline}
 
@@ -28,7 +30,7 @@ Show it with `<img src="page-0001.svg">`, or as a CSS background. In those forms
 
 ## Can I edit the SVG and turn it back into the original format? {#edit-back}
 
-Partly. `docsvg reverse` packages SVG pages into PowerPoint, Word, Excel, PDF and other formats, but an Office page goes back as a picture, not as editable text and cells. draw.io diagrams made with `--embed-drawio-source` come back as editable shapes, and CAD, machining and 3D formats receive the SVG's geometry. See [Writing back with reverse](concepts.md#reverse).
+Partly. `docsvg reverse` packages SVG pages into PowerPoint, Word, Excel, PDF and other formats. By default an Office page goes back as a picture, not as editable text and cells; with `--editable` it is rebuilt from the drawing as shapes, text boxes, paragraphs and cells, which is close to the page but not the original file: styles, layouts and formulas are not recovered. draw.io diagrams made with `--embed-drawio-source` come back as editable shapes, and CAD, machining and 3D formats receive the SVG's geometry. See [Writing back with reverse](concepts.md#reverse).
 
 ## How faithful is a conversion? {#fidelity}
 
@@ -52,8 +54,15 @@ The WebAssembly build converts PDF, Word, Excel and PowerPoint. The other format
 
 ## How do I know which version I have? {#version}
 
-Run `docsvg --version`. From Python or Node.js, read the `version` field of any report, which is the version that wrote it. The [CHANGELOG](../../../CHANGELOG.md) lists what changed in each release.
+Run `docsvg --version`. In Python, `document_svg.__version__` is the installed version; in Node.js, read it with `require('document-svg/package.json').version`. Every report also has a `version` field: the version that wrote it, which is the one to store with cached pages. The [CHANGELOG](../../../CHANGELOG.md) lists what changed in each release.
 
 ## Where do I report a problem? {#report}
 
 Open an issue on [GitHub](https://github.com/ryusui-hiro/document-svg/issues). Attach the file if you can share it, or the `conversion.json` report and a description if you cannot. Report security problems privately, as the [security policy](../../../SECURITY.md) describes.
+
+## Related pages {#related}
+
+- [Installation](installation.md#troubleshooting): What to do when an install fails.
+- [How document-svg works](concepts.md): Fidelity, warnings and the safety model.
+- [Safety and limits](https://ryusui-hiro.github.io/document-svg/safety.html): The threat model and the default limits.
+- [Support](../../../docs/SUPPORT.md): Where to ask and how to report a problem.

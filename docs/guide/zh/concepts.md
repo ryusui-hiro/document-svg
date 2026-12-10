@@ -2,6 +2,19 @@
 
 本页说明转换过程中发生了什么，以便你预判结果：哪些内容精确保留，哪些被近似处理，哪些从不尝试。
 
+## 开始之前 {#before}
+
+- 阅读本页无需安装任何东西。如果想边读边试，需要 docsvg，以及包含 `samples/source/` 的仓库检出目录。
+
+## 用一个文件看看 {#quick}
+
+```bash
+docsvg samples/source/sample.docx --output out/sow
+jq '{source_format, page_count, pages: [.pages[] | {number, warnings}]}' out/sow/conversion.json
+```
+
+报告会给出检测到的格式、页数，以及每一页被近似处理的内容。下面各节说明这些信息分别从何而来。
+
 ## 从文件到页面 {#pipeline}
 
 每次转换都经过同样的四个步骤：
@@ -47,7 +60,9 @@
 
 ## 用 reverse 写回 {#reverse}
 
-`reverse` 把 SVG 页面打包为另一种格式。它不会重建原应用程序的结构：页面会变成幻灯片或文档中的一张矢量图片，而不是可编辑的段落、单元格或幻灯片版式。例外是 draw.io（用 `--embed-drawio-source` 生成的 SVG 会恢复为可编辑的形状），以及 CAD、CAM 和 3D 格式，它们会以线条和形状的形式接收 SVG 的几何图形。
+`reverse` 把 SVG 页面打包为另一种格式。它不会重建原应用程序的结构：默认情况下，页面会变成幻灯片或文档中的一张矢量图片，而不是可编辑的段落、单元格或幻灯片版式。例外是 draw.io（用 `--embed-drawio-source` 生成的 SVG 会恢复为可编辑的形状），以及 CAD、CAM 和 3D 格式，它们会以线条和形状的形式接收 SVG 的几何图形。
+
+加上 `--editable` 后，PowerPoint、Word、Excel 和 draw.io 输出会根据页面所画的内容重建为可编辑的形状、文本框、段落、单元格和连接线。这仍然是对所画内容的读取，而不是对原文件的读取，因此样式、版式和公式不会恢复，位置和字体是近似的，无法重建的内容保留为图片并在报告中列出。参见[可编辑的形状和文字](cli.md#reverse-editable)。
 
 ## 安全模型 {#safety}
 
@@ -58,3 +73,24 @@
 - **干净的输出。** SVG 不含脚本、事件处理器或外部引用。尽管如此，来自他人的 SVG 仍应通过 `<img>` 显示，如[在网页中显示页面](web.md#safety)中所述。
 
 document-svg 无法保证的内容，以及如何报告漏洞：[安全与上限](https://ryusui-hiro.github.io/document-svg/safety.html)。
+
+## 注意事项 {#pitfalls}
+
+> [!WARNING]
+> **警告列表为空并不是保证。** 它表示 docsvg 不知道有任何近似处理。字体和渲染引擎仍与原应用程序有差异。
+
+> [!WARNING]
+> **评级描述的是格式，而不是文件。** 评级为 A 的文件仍可能用到被近似处理的功能；这会以警告的形式出现。
+
+> [!WARNING]
+> **`reverse` 不会重建结构。** 页面会变成矢量图片，draw.io 以及 CAD、CAM 和 3D 格式除外。参见[用 reverse 写回](#reverse)。
+
+> [!WARNING]
+> **干净的输出也应放进 `<img>`。** 来自他人的 SVG 应通过 `<img>` 显示，如[在网页中显示页面](web.md#safety)中所述。
+
+## 相关页面 {#related}
+
+- [阅读转换报告](reports.md): 报告的每个字段，以及如何据此处理。
+- [支持的格式](https://ryusui-hiro.github.io/document-svg/formats.html): 每种格式的评级。
+- [安全与上限](https://ryusui-hiro.github.io/document-svg/safety.html): document-svg 无法保证的内容。
+- [document-svg 内部结构](internals.md): 同样的处理流程在代码中的样子。

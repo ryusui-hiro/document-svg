@@ -1,6 +1,13 @@
 # Command line
 
-The `docsvg` command converts one file per run. This guide covers the everyday commands, the options you are most likely to need, converting many files, writing SVG back into Office and other formats, and tidying SVGs. Every option is listed in the [reference](https://ryusui-hiro.github.io/document-svg/reference.html#cli).
+The `docsvg` command converts one file per run into one SVG per page and a report.
+
+This guide covers the everyday commands, the options you are most likely to need, converting many files, writing SVG back into Office and other formats, and tidying SVGs. Every option is listed in the [reference](https://ryusui-hiro.github.io/document-svg/reference.html#cli).
+
+## Before you begin {#before}
+
+- `docsvg` is installed and on your `PATH`: `docsvg --version` prints its version. See [Installation](installation.md#cli).
+- A new or empty folder for the output of each conversion.
 
 ## Convert a file {#convert}
 
@@ -32,7 +39,7 @@ docsvg formats "visio" --lang ja
 |---|---|
 | `--jobs 4` | A PDF has many pages. Converts that many pages at once; other formats are converted page by page. |
 | `--max-pages 20` | You only need the first pages, for example for a thumbnail. |
-| `--precision 2` | You want smaller files. Coordinates keep 2 decimal places instead of 5. |
+| `--precision 2` | You want smaller files. Positions on the page keep 2 decimal places instead of 5. Inside a group that is drawn enlarged or reduced, numbers keep more or fewer places to match, so what is drawn is just as exact. |
 | `--no-metadata` | You do not want the source file name and converter version stored in each SVG. |
 | `--svgz` | You want gzip-compressed `page-NNNN.svgz` files, about a third of the size. |
 | `--json` | A script reads the result. The full report is printed to standard output as well as written to `conversion.json`. |
@@ -91,8 +98,28 @@ docsvg reverse page-0001.svg --output page.png
 ```
 
 - A folder of pages becomes one multi-page file for PowerPoint, Word, Excel, PDF, draw.io and HTML. PNG, WebP, DXF, STL, code and most other formats take exactly one SVG.
-- In Office output each page is a vector picture. The original slide layouts, paragraphs and cell formulas are not rebuilt. You can draw on the picture, resize it and add text around it.
-- An SVG made with `--embed-drawio-source` comes back from `reverse … .drawio` as editable shapes; any other SVG becomes a picture inside the diagram.
+- In Office output each page is a vector picture by default. The original slide layouts, paragraphs and cell formulas are not rebuilt. You can draw on the picture, resize it and add text around it.
+- An SVG made with `--embed-drawio-source` comes back from `reverse … .drawio` as editable shapes; any other SVG becomes a picture inside the diagram, unless you add `--editable`.
+
+### Editable shapes and text instead of pictures {#reverse-editable}
+
+`--editable` rebuilds the page from what the SVG draws, for PowerPoint, Word, Excel and draw.io output:
+
+```bash
+docsvg reverse out/slides --output slides-editable.pptx --editable
+docsvg reverse out/flow --output flow.drawio --editable --json
+```
+
+| Output | What becomes editable | What stays a picture |
+|---|---|---|
+| `.pptx` | Rectangles, ellipses, lines and outlines as shapes (with fills, gradients, dashes, and markers as the line end of their shape and nearest size: arrows, open arrows, dots and diamonds), text as text boxes, embedded PNG, JPEG and GIF images as pictures, groups as groups, and rectangles that tile a grid with their text, as docsvg draws a Word table, as one native table with merged cells. A drop shadow filter, as Figma, Inkscape or `feDropShadow` writes one, becomes the shape's shadow; an image fill, as Figma writes one, becomes a picture cut to its rectangle, rounded rectangle or ellipse, with its crop and outline | Anything with another filter (blur, glow, inner shadow), a mask, blend mode, tiled pattern, non-rectangular clip, nested `<svg>` or text along a path, each as its own small picture |
+| `.docx` | Upright text as paragraphs in reading order, with fonts, sizes, colours and line spacing; embedded images and image fills anchored where they were drawn, with their crop, outline and shadow; text beside other text, which cannot follow in the flow, as text boxes at its place on the page | Lines, fills and other vector art, as one picture behind the text of each page; rotated text stays in that picture |
+| `.xlsx` | Cells of a worksheet docsvg drew from an `.xlsx`: values (numbers with their number format), fonts, fills, borders, merged cells, column widths and row heights, page by page into one sheet per worksheet. The page setup is read back from where the cells sit on the page: paper size, orientation, margins, scale, horizontal centring and the rows repeated as print titles, so the sheet prints on the same pages. Any other page becomes a sheet whose columns and rows follow the drawing: text in cells (merged where a line spans several), plain rectangles as cell fills, straight horizontal and vertical rules as borders, and other shapes, lines, images and text that overlaps them, is rotated or mixes styles, as shapes, pictures and text boxes anchored to the cells. The paper is the page's size, fitted to one page, with the page as the print area. A gap taller than the 409 pt Excel allows a row, or wider than the 1785 px it allows a column, is spread over several rows or columns, so the page keeps its size, and Excel's grid is hidden on such sheets. Shapes keep their gradients | Unsupported elements on any other page, each as its own picture over the cells; drawings on a worksheet, as a picture over the cells |
+| `.drawio` | Rectangles, rounded rectangles and ellipses as draw.io shapes, other outlines as shapes drawn with an inline stencil, centred text as the label of the shape it sits on, lines and curves as connectors attached to the shapes they touch (a curve's waypoints are fitted so draw.io's own curved connector follows it within a pixel), groups of the drawing as draw.io groups, drop shadows, and the flat copy draw.io draws under a shape as a hard shadow, as draw.io shadows, rounded routes with their corners as waypoints, markers as draw.io line ends of their shape and size (filled and open arrows, dots and diamonds), image fills as image cells cut to their shape | Images and unsupported elements, as image cells. Pages that carry their diagram source are restored from it, as without `--editable` |
+
+This is a reading of the drawing, not of the file the drawing came from. Positions, fonts and line breaks are approximate, and the source application's styles, layouts, tables, charts and formulas are not recovered: a native PowerPoint table is rebuilt from cells drawn as a grid, without the source's table style. The warnings and the `editable` entry of the `--json` report count what was rebuilt and list every element that stayed a picture, with the reason; for PowerPoint output they count native tables (`tables`, with their cells in `cells`); for Word output they also count the pages whose vector art is one picture behind the text (`background_pictures`), and when nothing stayed a picture the report says so. A group that only places the whole page, such as draw.io's page or a worksheet's print region, is not kept as a group, so one click does not select the whole page. Shadows keep their colour, opacity and offset, but each application blurs them its own way, so their softness is approximate. Print settings that leave no trace on the page, such as headers, footers and print areas, are not recovered. A marker of a shape no target has, such as one drawn with curves, becomes a triangle, and the report says so. draw.io draws every gradient as a linear one; Word keeps gradients and rotated text in the picture behind the text. An SVG that draw.io itself exported with HTML labels holds them as `foreignObject`, which `reverse` refuses as active content. `--editable` is refused for other output formats.
+
+Read back by docsvg itself, each sample in `samples/source/` comes back from its own format within 1.3 % of its pixels: 0.0 % for the deck, 0.04 % for the statement of work, 0.2 % for the workbook and 1.3 % for the diagram, whose third page is cropped to text cell boxes the SVG does not record. The statement of work comes back from PowerPoint within 1.4 %, its four tables as native tables whose text sits 0.7 pt lower than Word draws it. Into Word and Excel from the other samples, every word comes back, at the same size and within 0.1 % of the page of where it was. Word differs by at most 1 % of pixels; Excel by up to 2.2 %, mostly text moved by up to half a pixel, because Excel's columns and rows are whole pixels. An Excel sheet made from a page that was not a worksheet has no formulas and no named styles, and its grid is the drawing's, not a table the source had. Into draw.io, whose page is cropped to the drawing, the Graphviz, PlantUML and BPMN samples come back within 0.9 % of their pixels once the crop is lined up. `tests/reverse_roundtrip.rs` holds each format to its limit.
 
 ## Tidy, shrink and compress an SVG {#transform}
 
@@ -105,7 +132,18 @@ docsvg transform page-0001.svgz --output page-0001.svg      # and back
 cat input.svg | docsvg transform - --output - --minify > out.svg
 ```
 
-With no option other than the output name, `transform` only switches between SVG and SVGZ and leaves the SVG itself byte for byte the same.
+> [!NOTE]
+> With no option other than the output name, `transform` only switches between SVG and SVGZ and leaves the SVG itself byte for byte the same.
+
+Pages that `docsvg` writes are already compact, so `--minify` mostly removes indentation. Path data is written with the shortest commands that draw the same thing: relative or absolute, whichever is shorter, `H` and `V` for straight lines, and no repeated command letters. Default attributes such as `stroke-width="1"` or `fill-opacity="1"` and transforms that change nothing are left out. The glyph positions of a text run share one `x` list. The pages render the same, text stays selectable, and ids, `data-*` attributes, layers and an embedded draw.io source are kept. `transform` does not apply this to SVG made by other programs: their path data changes only as `--precision` and `--clean-paths` change it. A clip sits on the element it clips when nothing lies between them, and a PDF path's y flip is moved into its points instead of a `matrix(1 0 0 -1 …)` on each path. A picture that appears more than once on a page, such as an icon repeated across a diagram, is written once in `<defs>` and each copy is a `<use>` with its own id and `data-*` attributes. The font family and size that most text on a page uses are written once on the root `<svg>`, and `xml:space="preserve"` only on text whose spaces would otherwise change.
+
+`--style-classes` goes further: each set of `fill`, `stroke` and font attributes that repeats becomes one `<style>` rule, and the elements get a `class` instead.
+
+```bash
+docsvg transform sheet.svg --output sheet-small.svg --style-classes
+```
+
+The page renders the same. Use it when uncompressed size matters, for example SVG in a prompt or a file served without gzip: worksheets and diagrams shrink by about a fifth. After gzip it helps only large repetitive pages (about 6 % on a 10,000-row worksheet or a dense diagram); on small pages gzip already finds the repetition, and the stylesheet makes the file a little larger. It is off by default. Tools that read `fill="…"` attributes rather than CSS, including the plain `docsvg reverse` reader, lose these styles. An SVG that already has a `<style>` element, `class` attributes or animation is left as it is.
 
 ## Use it from other tools {#integrations}
 
@@ -124,3 +162,27 @@ With no option other than the output name, `transform` only switches between SVG
 | `unsupported input` | The format was not recognised. Check the extension, or `docsvg formats <extension>`. |
 | `safety limit exceeded` | The file is larger than a limit. The message names the limit; raise it only if you trust the file. |
 | `I/O error` | The input does not exist or the folder cannot be written. |
+
+## Pitfalls {#pitfalls}
+
+> [!WARNING]
+> **The output folder must be new or empty.** docsvg never overwrites or deletes files: if the folder has anything in it, the command stops before writing, with `invalid input: output directory must be empty`.
+
+> [!WARNING]
+> **One input per run.** To convert several files, loop over them with one output folder each, as in [Convert many files](#batch).
+
+> [!WARNING]
+> **Raising a safety limit is not a fix.** `--max-input-mib`, `--max-entry-mib` and `--max-xml-events` stop oversized or hostile files. Lower them for untrusted uploads, and raise one only for a file you trust.
+
+> [!WARNING]
+> **`--outline-embedded-pdf-text` turns text into shapes.** The page looks exactly like the PDF, but its text can no longer be selected. Check that the font license allows it.
+
+> [!WARNING]
+> **`reverse` does not rebuild Office documents.** In PowerPoint, Word and Excel output each page is a vector picture; the original layouts, paragraphs and formulas are not rebuilt. See [Write SVG back into another format](#reverse).
+
+## Related pages {#related}
+
+- [Reference: command line](https://ryusui-hiro.github.io/document-svg/reference.html#cli): Every option and its default.
+- [Reading conversion reports](reports.md): What `conversion.json` and `--json` contain.
+- [CI and GitHub Actions](ci.md): Run docsvg in a workflow and preview changed documents.
+- [Images to SVG](images.md): The tracing options for pictures and scans.

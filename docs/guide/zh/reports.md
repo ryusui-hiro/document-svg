@@ -1,6 +1,49 @@
 # 阅读转换报告
 
-每次转换都会在页面之外返回一份报告。它告诉你的程序共有多少页、每页有多大，以及哪些内容无法精确再现。本页介绍报告的字段，并说明如何根据它们采取行动。
+每次转换都会返回一份报告，告诉你的程序共有多少页、每页有多大，以及哪些内容无法精确再现。
+
+本页介绍报告的字段，并说明如何根据它们采取行动。
+
+## 开始之前 {#before}
+
+- 一次可供查看的转换，来自任意一篇[指南](cli.md)。示例使用仓库检出目录中的示例工作簿。
+
+## 示例 {#example}
+
+这条命令转换示例工作簿，它含 3 个工作表、打印为 5 页：
+
+```bash
+docsvg samples/source/sample.xlsx --output out/workbook
+```
+
+`out/workbook/conversion.json` 中的报告与下面这份类似。下面这份是 `scripts/make_samples.py` 写入 `samples/svg/xlsx/` 的报告，已删减：
+
+```json
+{
+  "converter": "document-svg",
+  "version": "2.1.0",
+  "source": "samples/source/sample.xlsx",
+  "source_format": "xlsx",
+  "output_directory": "samples/svg/xlsx",
+  "elapsed_ms": 41,
+  "input_bytes": 14426,
+  "page_count": 5,
+  "largest_page_ir_bytes": 801924,
+  "pages": [
+    {
+      "number": 1,
+      "svg": "page-0001.svg",
+      "width_points": 841.89,
+      "height_points": 595.28,
+      "node_count": 1,
+      "warning_count": 0,
+      "warnings": [],
+      "estimated_ir_bytes": 154739
+    }
+  ],
+  "warnings": []
+}
+```
 
 ## 报告从哪里来 {#where}
 
@@ -12,37 +55,6 @@
 | Rust | `convert_path` 返回的 `ConversionReport`，`convert_bytes` 返回的 `ByteConversionReport` |
 
 各处的字段都相同。Python 直接使用下面的名称；Node.js 使用驼峰命名（`pageCount`、`widthPoints`）。
-
-## 示例 {#example}
-
-下面是一个含 4 个工作表的工作簿的报告，已删减：
-
-```json
-{
-  "converter": "document-svg",
-  "version": "2.1.0",
-  "source": "samples/source/sample.xlsx",
-  "source_format": "xlsx",
-  "output_directory": "samples/svg/xlsx",
-  "elapsed_ms": 41,
-  "input_bytes": 9672,
-  "page_count": 4,
-  "largest_page_ir_bytes": 350261,
-  "pages": [
-    {
-      "number": 1,
-      "svg": "page-0001.svg",
-      "width_points": 595.28,
-      "height_points": 841.89,
-      "node_count": 1,
-      "warning_count": 0,
-      "warnings": [],
-      "estimated_ir_bytes": 250758
-    }
-  ],
-  "warnings": []
-}
-```
 
 ## 文档字段 {#document}
 
@@ -77,6 +89,8 @@
 - `ESRI ASCII Grid values use a deterministic continuous color ramp; data classification breaks and color tables are not read`
 - `8 NODATA_VALUE cells were rendered transparent`
 - `SVG pages are embedded as vector images; original document semantics are not reconstructed`（来自 `reverse`）
+- `3 element(s) stayed pictures and are not editable: element with a filter (2), text along a path (1)`（来自 `reverse --editable`，其报告中还有包含这些数量的 `editable` 项）
+- `nothing stayed a picture: everything drawn on the rebuilt pages is an editable PPTX object`（来自 `reverse --editable`，所有元素都已重建时）
 
 警告是写给人看的。措辞可能随版本变化，因此不要按文本匹配。用数量来决定怎么处理，再把这些句子展示给审阅结果的人。
 
@@ -111,3 +125,24 @@ jq -e '[.pages[].warning_count] | add == 0' report.json || echo "pages need revi
 - 把 `conversion.json` 保存在页面旁边。它很小，能告诉以后的读者是哪个版本生成了这些页面，以及缺少了什么。
 - 复用缓存之前先比较 `version`。新版本可能把页面画得更好，也可能对新的问题发出警告。
 - `elapsed_ms` 每次运行都会变化。如果你把报告提交到 Git 并希望差异稳定，请去掉这个字段。
+
+## 注意事项 {#pitfalls}
+
+> [!WARNING]
+> **不要根据警告文本进行匹配。** 措辞可能在不同版本之间变化。请用计数来判断，把句子展示给人看。
+
+> [!WARNING]
+> **错误不是警告。** 无法生成可用页面的转换会以错误失败，并且不写出报告。参见[警告的含义](#warnings)。
+
+> [!WARNING]
+> **`needs_review` 只存在于 `preview()` 中。** 在 `conversion.json` 和 `convert()` 的结果中，请改为统计 `warning_count` 和 `warnings`。
+
+> [!WARNING]
+> **`elapsed_ms` 每次运行都会变化。** 在你提交的报告中去掉它，否则每次转换都会显示为一次改动。
+
+## 相关页面 {#related}
+
+- [document-svg 的工作原理](concepts.md#warnings): 警告从何而来。
+- [命令行](cli.md#json): 在 shell 脚本中读取报告。
+- [Python](python.md#errors): 转换失败时抛出的异常。
+- [CI 与 GitHub Actions](ci.md#gate): 有近似处理时让构建失败。

@@ -1,9 +1,26 @@
 # Python
 
-`document-svg` 包为 Python 提供与命令行相同的转换器。它在你的进程内运行，不需要服务器，并在转换期间释放 GIL，因此其他线程可以继续运行。本指南先介绍四个函数，然后给出批量任务、notebook、Web 服务和错误处理的完整示例。
+`document-svg` 包在你的 Python 进程内运行与命令行相同的转换器。
+
+它不需要服务器，并在转换期间释放 GIL，因此其他线程可以继续运行。本指南先介绍四个函数，然后给出批量任务、notebook、Web 服务和错误处理的完整示例。
+
+## 开始之前 {#before}
+
+- Windows、macOS 或 Linux（x64 或 Arm64）上的 Python 3.10 或更高版本。
+- 该包已安装在运行你代码的环境中。[安装](installation.md#python)介绍了虚拟环境和 uv。
 
 ```bash
 python -m pip install document-svg
+```
+
+## 快速示例 {#quick}
+
+```python
+from document_svg import preview
+
+result = preview("report.pdf")
+print(result["page_count"], "pages")
+svg_text = result["pages"][0]["svg"]   # the first page, as SVG text
 ```
 
 ## 四个函数 {#functions}
@@ -19,7 +36,7 @@ from document_svg import convert, preview, reverse, transform
 | `reverse(svg_or_folder, path, *, max_input_bytes=None, max_pages=None)` | 把 SVG 页面打包为 PPTX、DOCX、XLSX、PDF、draw.io、DXF、PNG 及其他格式；由 `path` 的扩展名决定。 | `ReverseReport`（一个 dict） |
 | `transform(svg, **options)` | 压缩、舍入、重新着色 SVG，或使其自适应尺寸。 | 输入为 `str` 时返回 `str`，输入为 `bytes` 时返回 `bytes` |
 
-路径可以是 `str` 或 `pathlib.Path`。所有选项都只能以关键字参数传入。报告是普通字典，字段与 `conversion.json` 相同，并定义为 `TypedDict`，因此编辑器和类型检查器知道它们的键。
+路径可以是 `str` 或 `pathlib.Path`。所有选项都只能以关键字参数传入。报告是普通字典，字段与 `conversion.json` 相同，并定义为 `TypedDict`，因此编辑器和类型检查器知道它们的键。`document_svg.__version__` 是已安装的版本。
 
 ## preview()：内存中的页面 {#preview}
 
@@ -38,7 +55,8 @@ svg_text = result["pages"][0]["svg"]   # complete SVG markup, a str
 
 `preview()` 适合用于应用：返回页面的 API、显示页面的桌面工具、检查页面的测试。另有两个选项限制返回的 SVG 可占用的内存：`max_svg_bytes` 针对单个页面（默认 64 MiB），`max_total_svg_bytes` 针对所有页面（默认 256 MiB）。
 
-当文档或任一页面有警告时，`result["needs_review"]` 为 `True`。用它把结果标记为需要人工检查，而不是将其作为精确结果显示。
+> [!TIP]
+> 当文档或任一页面有警告时，`result["needs_review"]` 为 `True`。用它把结果标记为需要人工检查，而不是将其作为精确结果显示。
 
 ## convert()：磁盘上的页面 {#convert}
 
@@ -183,6 +201,7 @@ icon = transform(Path("logo.svg").read_bytes(), monochrome="#111827", responsive
 | `responsive=True` | 去掉固定的宽度和高度，使 SVG 填满其容器。 |
 | `clean_paths=True` | 删除长度为零的路径段和重复的闭合。 |
 | `strip_empty_groups=True` | 删除不绘制任何内容的组。 |
+| `style_classes=True` | 把重复出现的 fill、stroke 和字体属性各合并为一条 `<style>` 规则。渲染结果相同，但只读取属性而不读取 CSS 的工具会丢失这些样式。 |
 
 ## 示例：把 SVG 页面写回 PowerPoint {#reverse}
 
@@ -195,6 +214,17 @@ print(report["output_format"], report["page_count"], report["warnings"])
 ```
 
 每个 SVG 页面变成一张幻灯片，其中是该页面的矢量图片，审阅者可以在上面添加批注。原文档的结构（段落、表格、公式）不会重建，报告会在警告中说明这一点。
+
+如果想要可编辑的形状和文本框，请传入 `editable=True`（仅限 PPTX、DOCX、XLSX 和 draw.io）。报告中会多出 `editable` 项：
+
+```python
+report = reverse("work/contract", "contract-editable.pptx", editable=True)
+summary = report["editable"]
+print(summary["shapes"], summary["text_boxes"], summary["element_pictures"])
+print(summary["picture_reasons"])  # what stayed a picture, and why
+```
+
+位置和字体是近似的，原来的样式和版式仍然不会恢复。参见[可编辑的形状和文字](cli.md#reverse-editable)。
 
 ## 错误 {#errors}
 
@@ -224,3 +254,27 @@ except OSError:
 - 一次转换使用一个核心，另加用于 PDF 页面的 `jobs` 个工作线程。线程池中的多个转换会并行运行。
 - 大文件逐页转换，因此内存占用取决于最大的页面，而不是整个文件。报告中的 `largest_page_ir_bytes` 显示该页面的大小。
 - 对于长时间运行的服务，请把 `max_input_bytes`、`max_pages` 和 `max_total_svg_bytes` 设置得足够低以适合你的机器，并在固定大小的池中运行转换。
+
+## 注意事项 {#pitfalls}
+
+> [!WARNING]
+> **输出文件夹必须是新的或空的。** 对于已有文件的文件夹，`convert()` 会在写入任何内容之前抛出 `ValueError`。
+
+> [!WARNING]
+> **包名和模块名不同。** 安装的是 `document-svg`，导入的是 `document_svg`。`No module named 'document_svg'` 表示该包安装在另一个环境中。
+
+> [!WARNING]
+> **绝不要把 SVG 文本插入 HTML。** 通过 `<img>` 显示每一页；对于来自 `preview()` 的文本，请使用 Blob URL。参见[在网页中显示页面](web.md#safety)。
+
+> [!WARNING]
+> **为上传文件调低上限。** 默认值适用于你信任的文件。对于来自陌生人的文件，请像 [FastAPI 示例](#fastapi)那样设置 `max_input_bytes`、`max_pages` 和 `max_total_svg_bytes`。
+
+> [!WARNING]
+> **`jobs` 只能加速 PDF。** 其他格式逐页转换，因此 `jobs` 对它们没有影响。
+
+## 相关页面 {#related}
+
+- [参考：Python](https://ryusui-hiro.github.io/document-svg/reference.html#python): 所有函数、选项和返回类型。
+- [阅读转换报告](reports.md): `convert()` 和 `preview()` 返回的字典中的字段。
+- [在网页中显示页面](web.md): 安全地把页面显示到屏幕上。
+- [Node.js](node.md): JavaScript 和 TypeScript 中的同一套 API。

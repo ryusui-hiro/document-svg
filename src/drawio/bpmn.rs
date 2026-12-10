@@ -23,7 +23,7 @@ pub(super) fn draw_bpmn(cell: &Cell, rect: Rect, transform: Matrix, nodes: &mut 
         Some(value) => parse_color(value),
         None => parse_color("#000000"),
     };
-    let width = style.number("strokewidth", 1.0).max(0.0);
+    let width = super::stroke_width(style);
     let opacity = (style.number("opacity", 100.0) / 100.0).clamp(0.0, 1.0);
     let dashed = style.flag("dashed");
     let identity = format!("drawio-{}", cell.id);
