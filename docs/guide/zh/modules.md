@@ -19,7 +19,7 @@ src/
 ├── cad/  geospatial/  metafile/               CAD, CAM, 3D, simulation, GIS, EMF and WMF
 ├── chart/  table/  math/  qr/                 shared renderers: charts, tables, formulas, codes
 ├── vectorize/  jpeg2000.rs  local_resource.rs raster tracing and shared helpers
-└── transform/  reverse/  code/                after conversion: tidy, go back, generate code
+└── transform/  reverse/  code/  library.rs    after conversion: tidy, go back, generate code, keep
 ```
 
 每个读取器位于其所属格式族的文件夹中，并公开一个 `convert` 函数，[添加一种格式](contributing-format.md#entry)逐步讲解了它。
@@ -57,6 +57,7 @@ src/
 | `src/chart/`、`src/table/`、`src/math/`、`src/qr/` | 共用的渲染器：图表、分页表格、LaTeX 公式，以及二维码和条形码 |
 | `src/vectorize/` | 把 PNG、JPEG 和其他栅格图像描摹为矢量路径 |
 | `src/jpeg2000.rs` | 在上限内读取 JPEG 2000 图像的头部 |
+| `src/library.rs` | `docsvg library` 背后的转换结果资料库：条目文件夹、由原文件 SHA-256 和绘制选项生成的 ID，以及按标题、标签或内容查找 |
 | `src/local_resource.rs` | 解析输入以相对于自身的路径引用的文件，且不离开其所在的文件夹 |
 
 > [!TIP]

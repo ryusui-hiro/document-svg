@@ -76,6 +76,7 @@ dicom-parser = "0.10.0"
 dicom-pixeldata = { version = "0.10.0", default-features = false, features = ["image", "jpeg", "rle", "openjp2"] }
 dicom-transfer-syntax-registry = { version = "0.10.0", default-features = false }
 jpeg2k = { version = "0.10.1", default-features = false, features = ["openjp2"] }
+sha2 = "0.11.3"
 
 [profile.release]
 codegen-units = 1

@@ -29,6 +29,7 @@ docsvg <INPUT> --output <FOLDER> [options]
 docsvg reverse <SVG or FOLDER> --output <FILE>
 docsvg transform <SVG or -> --output <SVG or -> [options]
 docsvg formats [QUERY] [--lang en|ja|zh] [--details]
+docsvg library add|list|find|show|path|edit|export|remove ...
 ```
 
 ### Convert: docsvg <INPUT> --output <FOLDER>

@@ -676,7 +676,7 @@ GUIDE_LANG_DIRS = {"en": "en", "ja": "ja", "zh": "zh"}
 GUIDE_GROUPS = [
     ("start", [("index", "docs.html"), ("capabilities", "capabilities.html"), ("installation", "installation.html"),
                ("quickstart", "quickstart.html")]),
-    ("guides", [("cli", "guide-cli.html"), ("python", "guide-python.html"), ("node", "guide-node.html"),
+    ("guides", [("cli", "guide-cli.html"), ("library", "guide-library.html"), ("python", "guide-python.html"), ("node", "guide-node.html"),
                 ("rust", "guide-rust.html"), ("web", "guide-web.html"), ("images", "guide-images.html"),
                 ("ai", "guide-ai.html"), ("ci", "guide-ci.html")]),
     ("formats", [("office", "guide-office.html"), ("diagrams", "guide-diagrams.html"), ("cad", "guide-cad.html")]),

@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1042.5pt" height="307.5pt" viewBox="0 0 1042.5 307.5" data-source-format="drawio" data-source-page="1" font-family="Helvetica, Arial, &apos;Hiragino Sans&apos;, &apos;Yu Gothic&apos;, sans-serif" font-size="12">
+  <title>把转换结果保存到资料库</title>
+  <rect width="1042.5" height="307.5" fill="#FFFFFF" data-role="page-background"/>
+  <g id="drawio-page" transform="matrix(.75 0 0 .75 -7.5 -7.5)" data-content-kind="drawio-page">
+    <path id="drawio-background" d="M10 10h1390v410H10Z" fill="#FFFFFF" data-content-kind="drawio-background"/>
+    <path id="drawio-file" d="M30.5 120h119a10.5 10.5 0 0 1 10.5 10.5v49a10.5 10.5 0 0 1-10.5 10.5h-119A10.5 10.5 0 0 1 20 179.5v-49A10.5 10.5 0 0 1 30.5 120Z" fill="#F1F5F9" stroke="#64748B" data-content-kind="drawio-shape" data-source-id="file" data-semantic-role="rectangle"/>
+    <text id="drawio-file-label-0" x="90" y="151.4" text-anchor="middle" data-content-kind="drawio-label" data-source-id="file"><tspan font-weight="700" fill="#0F172A">输入文件</tspan></text>
+    <text id="drawio-file-label-1" x="90" y="165.8" text-anchor="middle" data-content-kind="drawio-label" data-source-id="file"><tspan fill="#0F172A">report.pdf</tspan></text>
+    <path id="drawio-add" d="M210.5 120h179a10.5 10.5 0 0 1 10.5 10.5v49a10.5 10.5 0 0 1-10.5 10.5h-179a10.5 10.5 0 0 1-10.5-10.5v-49a10.5 10.5 0 0 1 10.5-10.5Z" fill="#DBEAFE" stroke="#3454D1" data-content-kind="drawio-shape" data-source-id="add" data-semantic-role="rectangle"/>
+    <text id="drawio-add-label-0" x="300" y="151.4" text-anchor="middle" data-content-kind="drawio-label" data-source-id="add"><tspan font-weight="700" fill="#0F172A">library add</tspan></text>
+    <text id="drawio-add-label-1" x="300" y="165.8" text-anchor="middle" data-content-kind="drawio-label" data-source-id="add"><tspan fill="#0F172A">SHA-256 + 选项 + 版本 → ID</tspan></text>
+    <path id="drawio-entry" d="M643 20h154a33 33 0 0 1 33 33v204a33 33 0 0 1-33 33H643a33 33 0 0 1-33-33V53a33 33 0 0 1 33-33Z" fill="#DCFCE7" stroke="#1A7F37" data-content-kind="drawio-shape" data-source-id="entry" data-semantic-role="rectangle"/>
+    <text id="drawio-entry-label-0" x="720" y="144.2" text-anchor="middle" data-content-kind="drawio-label" data-source-id="entry"><tspan font-weight="700" fill="#0F172A">entries/&lt;id&gt;/</tspan></text>
+    <text id="drawio-entry-label-1" x="720" y="158.6" text-anchor="middle" data-content-kind="drawio-label" data-source-id="entry"><tspan fill="#0F172A">entry.json · page-NNNN.svg ·</tspan></text>
+    <text id="drawio-entry-label-2" x="720" y="173" text-anchor="middle" data-content-kind="drawio-label" data-source-id="entry"><tspan fill="#0F172A">conversion.json · source/</tspan></text>
+    <path id="drawio-find" d="M910.5 20h209a10.5 10.5 0 0 1 10.5 10.5v49a10.5 10.5 0 0 1-10.5 10.5h-209A10.5 10.5 0 0 1 900 79.5v-49A10.5 10.5 0 0 1 910.5 20Z" fill="#DBEAFE" stroke="#3454D1" data-content-kind="drawio-shape" data-source-id="find" data-semantic-role="rectangle"/>
+    <text id="drawio-find-label-0" x="1015" y="51.4" text-anchor="middle" data-content-kind="drawio-label" data-source-id="find"><tspan font-weight="700" fill="#0F172A">list · find · show</tspan></text>
+    <text id="drawio-find-label-1" x="1015" y="65.8" text-anchor="middle" data-content-kind="drawio-label" data-source-id="find"><tspan fill="#0F172A">按标题、标签或文件内容</tspan></text>
+    <path id="drawio-path" d="M910.5 120h209a10.5 10.5 0 0 1 10.5 10.5v49a10.5 10.5 0 0 1-10.5 10.5h-209a10.5 10.5 0 0 1-10.5-10.5v-49a10.5 10.5 0 0 1 10.5-10.5Z" fill="#DBEAFE" stroke="#3454D1" data-content-kind="drawio-shape" data-source-id="path" data-semantic-role="rectangle"/>
+    <text id="drawio-path-label-0" x="1015" y="151.4" text-anchor="middle" data-content-kind="drawio-label" data-source-id="path"><tspan font-weight="700" fill="#0F172A">path --page N</tspan></text>
+    <text id="drawio-path-label-1" x="1015" y="165.8" text-anchor="middle" data-content-kind="drawio-label" data-source-id="path"><tspan fill="#0F172A">页面的绝对路径</tspan></text>
+    <path id="drawio-export" d="M910.5 220h209a10.5 10.5 0 0 1 10.5 10.5v49a10.5 10.5 0 0 1-10.5 10.5h-209a10.5 10.5 0 0 1-10.5-10.5v-49a10.5 10.5 0 0 1 10.5-10.5Z" fill="#DBEAFE" stroke="#3454D1" data-content-kind="drawio-shape" data-source-id="export" data-semantic-role="rectangle"/>
+    <text id="drawio-export-label-0" x="1015" y="251.4" text-anchor="middle" data-content-kind="drawio-label" data-source-id="export"><tspan font-weight="700" fill="#0F172A">export · reverse</tspan></text>
+    <text id="drawio-export-label-1" x="1015" y="265.8" text-anchor="middle" data-content-kind="drawio-label" data-source-id="export"><tspan fill="#0F172A">导出或写回 Office</tspan></text>
+    <path id="drawio-web" d="M1190 120h200v65.8q-50-7.56-100 0-50 7.56-100 0Z" fill="#FFFFFF" stroke="#64748B" data-content-kind="drawio-shape" data-source-id="web" data-semantic-role="document"/>
+    <text id="drawio-web-label-0" x="1290" y="151.4" text-anchor="middle" data-content-kind="drawio-label" data-source-id="web"><tspan font-weight="700" fill="#0F172A">引用</tspan></text>
+    <text id="drawio-web-label-1" x="1290" y="165.8" text-anchor="middle" data-content-kind="drawio-label" data-source-id="web"><tspan fill="#0F172A">Markdown · HTML &lt;img&gt;</tspan></text>
+    <path id="drawio-share" d="M1190 220h200v65.8q-50-7.56-100 0-50 7.56-100 0Z" fill="#FFFFFF" stroke="#64748B" data-content-kind="drawio-shape" data-source-id="share" data-semantic-role="document"/>
+    <text id="drawio-share-label-0" x="1290" y="251.4" text-anchor="middle" data-content-kind="drawio-label" data-source-id="share"><tspan font-weight="700" fill="#0F172A">共享副本</tspan></text>
+    <text id="drawio-share-label-1" x="1290" y="265.8" text-anchor="middle" data-content-kind="drawio-label" data-source-id="share"><tspan fill="#0F172A">folder · .pptx · .drawio</tspan></text>
+    <path id="drawio-agent" d="M620.5 340h199a10.5 10.5 0 0 1 10.5 10.5v49a10.5 10.5 0 0 1-10.5 10.5h-199a10.5 10.5 0 0 1-10.5-10.5v-49a10.5 10.5 0 0 1 10.5-10.5Z" fill="#FEF3C7" stroke="#9A6200" stroke-dasharray="3 3" data-content-kind="drawio-shape" data-source-id="agent" data-semantic-role="rectangle"/>
+    <text id="drawio-agent-label-0" x="720" y="371.4" text-anchor="middle" data-content-kind="drawio-label" data-source-id="agent"><tspan font-weight="700" fill="#3F2D00">AI 助手</tspan></text>
+    <text id="drawio-agent-label-1" x="720" y="385.8" text-anchor="middle" data-content-kind="drawio-label" data-source-id="agent"><tspan fill="#3F2D00">先查资料库</tspan></text>
+    <path id="drawio-e1" d="M160 155h31.882" fill="none" stroke="#334155" stroke-linecap="round" stroke-linejoin="round" data-content-kind="drawio-edge" data-source-id="e1"/>
+    <path id="drawio-e1-end-0" d="M198.882 155l-7 3.5v-7Z" fill="#334155" stroke="#334155" data-content-kind="drawio-edge-marker" data-source-id="e1"/>
+    <path id="drawio-e2" d="M400 155h201.882" fill="none" stroke="#334155" stroke-linecap="round" stroke-linejoin="round" data-content-kind="drawio-edge" data-source-id="e2"/>
+    <path id="drawio-e2-end-0" d="M608.882 155l-7 3.5v-7Z" fill="#334155" stroke="#334155" data-content-kind="drawio-edge-marker" data-source-id="e2"/>
+    <path id="drawio-e2-label-background" d="M445.81 147.4h118.38v15.2H445.81Z" fill="#FFFFFF" data-content-kind="drawio-label-background" data-source-id="e2"/>
+    <text id="drawio-e2-label-0" x="505" y="158.3" text-anchor="middle" data-content-kind="drawio-label" data-source-id="e2"><tspan font-size="11" fill="#334155">新文件转换·相同则复用</tspan></text>
+    <path id="drawio-e3" d="M830 155h35V55h26.882" fill="none" stroke="#334155" stroke-linecap="round" stroke-linejoin="round" data-content-kind="drawio-edge" data-source-id="e3"/>
+    <path id="drawio-e3-end-0" d="M898.882 55l-7 3.5v-7Z" fill="#334155" stroke="#334155" data-content-kind="drawio-edge-marker" data-source-id="e3"/>
+    <path id="drawio-e4" d="M830 155h61.882" fill="none" stroke="#334155" stroke-linecap="round" stroke-linejoin="round" data-content-kind="drawio-edge" data-source-id="e4"/>
+    <path id="drawio-e4-end-0" d="M898.882 155l-7 3.5v-7Z" fill="#334155" stroke="#334155" data-content-kind="drawio-edge-marker" data-source-id="e4"/>
+    <path id="drawio-e5" d="M830 155h35v100h26.882" fill="none" stroke="#334155" stroke-linecap="round" stroke-linejoin="round" data-content-kind="drawio-edge" data-source-id="e5"/>
+    <path id="drawio-e5-end-0" d="M898.882 255l-7 3.5v-7Z" fill="#334155" stroke="#334155" data-content-kind="drawio-edge-marker" data-source-id="e5"/>
+    <path id="drawio-e6" d="M1130 155h51.882" fill="none" stroke="#334155" stroke-linecap="round" stroke-linejoin="round" data-content-kind="drawio-edge" data-source-id="e6"/>
+    <path id="drawio-e6-end-0" d="M1188.882 155l-7 3.5v-7Z" fill="#334155" stroke="#334155" data-content-kind="drawio-edge-marker" data-source-id="e6"/>
+    <path id="drawio-e7" d="M1130 255h51.882" fill="none" stroke="#334155" stroke-linecap="round" stroke-linejoin="round" data-content-kind="drawio-edge" data-source-id="e7"/>
+    <path id="drawio-e7-end-0" d="M1188.882 255l-7 3.5v-7Z" fill="#334155" stroke="#334155" data-content-kind="drawio-edge-marker" data-source-id="e7"/>
+    <path id="drawio-e8" d="M720 340v-47.764" fill="none" stroke="#334155" stroke-linejoin="round" stroke-dasharray="3 3" data-content-kind="drawio-edge" data-source-id="e8"/>
+    <path id="drawio-e8-end-0" d="M723.5 298.118l-3.5-7-3.5 7" fill="none" stroke="#334155" data-content-kind="drawio-edge-marker" data-source-id="e8"/>
+  </g>
+</svg>

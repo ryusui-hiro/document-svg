@@ -125,6 +125,43 @@ DIAGRAMS = {
             ("reverse", "cad", None, False),
         ],
     ),
+    "library": (
+        {"en": "Keeping converted files in a library", "ja": "変換結果をライブラリに保存する", "zh": "把转换结果保存到资料库"},
+        [
+            ("file", "input", 20, 120, 140, 70, label({"en": "Input file", "ja": "入力ファイル", "zh": "输入文件"},
+                                                      same("report.pdf"))),
+            ("add", "step", 200, 120, 200, 70, label(same("library add"), {
+                "en": "SHA-256 + options + version → id", "ja": "SHA-256 + 設定 + 版 → ID",
+                "zh": "SHA-256 + 选项 + 版本 → ID"})),
+            ("entry", "write", 610, 20, 220, 270, label(same("entries/<id>/"),
+                                                        same("entry.json · page-NNNN.svg · conversion.json · source/"))),
+            ("find", "step", 900, 20, 230, 70, label(same("list · find · show"), {
+                "en": "by title, tag or the file's bytes", "ja": "タイトル・タグ・ファイルの中身で",
+                "zh": "按标题、标签或文件内容"})),
+            ("path", "step", 900, 120, 230, 70, label(same("path --page N"), {
+                "en": "the absolute path of a page", "ja": "ページの絶対パス", "zh": "页面的绝对路径"})),
+            ("export", "step", 900, 220, 230, 70, label(same("export · reverse"), {
+                "en": "copy out, or back to Office", "ja": "書き出し、Office への書き戻し", "zh": "导出或写回 Office"})),
+            ("web", "output", 1190, 120, 200, 70, label(
+                {"en": "Links", "ja": "参照", "zh": "引用"}, same("Markdown · HTML <img>"))),
+            ("share", "output", 1190, 220, 200, 70, label(
+                {"en": "Shared copies", "ja": "共有用のコピー", "zh": "共享副本"}, same("folder · .pptx · .drawio"))),
+            ("agent", "limit", 610, 340, 220, 70, label(
+                {"en": "AI assistant", "ja": "AI アシスタント", "zh": "AI 助手"},
+                {"en": "checks the library first", "ja": "先にライブラリを確認", "zh": "先查资料库"})),
+        ],
+        [
+            ("file", "add", None, False),
+            ("add", "entry", {"en": "new: convert · same: reuse", "ja": "新規は変換・同じなら再利用",
+                              "zh": "新文件转换·相同则复用"}, False),
+            ("entry", "find", None, False),
+            ("entry", "path", None, False),
+            ("entry", "export", None, False),
+            ("path", "web", None, False),
+            ("export", "share", None, False),
+            ("agent", "entry", None, True),
+        ],
+    ),
 }
 
 

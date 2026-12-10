@@ -147,6 +147,7 @@ The plugin provides the `document-svg` skill plus six commands:
 | `/document-svg:transform` | Minify, clean, recolour, make responsive or compress one SVG or a page directory |
 | `/document-svg:preview` | Render SVG pages to deterministic PNG previews |
 | `/document-svg:formats` | Look up whether a format is supported and how faithfully |
+| `/document-svg:library` | Keep conversions in the local library, and find, link, export or remove them |
 | `/document-svg:setup` | Check the docsvg installation and show install options |
 
 The commands read `$ARGUMENTS` rather than `$1`/`$2`: Claude Code numbers

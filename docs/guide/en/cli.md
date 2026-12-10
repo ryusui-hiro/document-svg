@@ -145,6 +145,10 @@ docsvg transform sheet.svg --output sheet-small.svg --style-classes
 
 The page renders the same. Use it when uncompressed size matters, for example SVG in a prompt or a file served without gzip: worksheets and diagrams shrink by about a fifth. After gzip it helps only large repetitive pages (about 6 % on a 10,000-row worksheet or a dense diagram); on small pages gzip already finds the repetition, and the stylesheet makes the file a little larger. It is off by default. Tools that read `fill="…"` attributes rather than CSS, including the plain `docsvg reverse` reader, lose these styles. An SVG that already has a `<style>` element, `class` attributes or animation is left as it is.
 
+## Keep conversions in a library {#library}
+
+`docsvg library add report.pdf` converts into a per-user library instead of a folder you name, and converting the same file with the same options again reuses that result. `docsvg library list`, `find` and `path` find entries and their pages later. See [Keep and find converted files](library.md).
+
 ## Use it from other tools {#integrations}
 
 | Tool | How |
