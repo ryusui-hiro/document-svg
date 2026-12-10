@@ -119,6 +119,15 @@ docsvg formats pdf --details
 docsvg formats PowerPoint
 ```
 
+Keep conversions in a local library, so the same file is not converted twice
+and its pages can be found and linked later:
+
+```sh
+docsvg library add slides.pptx --tag review
+docsvg library list review
+docsvg library path <id> --page 1
+```
+
 Add `--json` to conversion or `reverse` commands to receive the complete
 report on standard output for scripts and CI.
 

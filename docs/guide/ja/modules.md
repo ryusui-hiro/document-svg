@@ -19,7 +19,7 @@ src/
 ├── cad/  geospatial/  metafile/               CAD, CAM, 3D, simulation, GIS, EMF and WMF
 ├── chart/  table/  math/  qr/                 shared renderers: charts, tables, formulas, codes
 ├── vectorize/  jpeg2000.rs  local_resource.rs raster tracing and shared helpers
-└── transform/  reverse/  code/                after conversion: tidy, go back, generate code
+└── transform/  reverse/  code/  library.rs    after conversion: tidy, go back, generate code, keep
 ```
 
 各読み込み処理は、そのファミリーのフォルダーにあり、`convert` 関数を 1 つ公開します。この関数は[フォーマットを追加する](contributing-format.md#entry)で順にたどっています。
@@ -57,6 +57,7 @@ src/
 | `src/chart/`, `src/table/`, `src/math/`, `src/qr/` | グラフ、ページ分割付きの表、LaTeX の数式、QR コードとバーコードの共通の描画処理 |
 | `src/vectorize/` | PNG、JPEG などのラスター画像をトレースしてベクターのパスにする処理 |
 | `src/jpeg2000.rs` | JPEG 2000 の画像のヘッダーを、上限の範囲で読む処理 |
+| `src/library.rs` | `docsvg library` の土台になる、変換結果のライブラリ。エントリーのフォルダ、元ファイルの SHA-256 と描画の設定から決める ID、タイトル・タグ・中身での検索 |
 | `src/local_resource.rs` | 入力が自分からの相対パスで指すファイルを、そのフォルダーの外に出ずに解決する処理 |
 
 > [!TIP]

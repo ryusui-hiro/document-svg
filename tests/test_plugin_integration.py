@@ -87,7 +87,8 @@ class SkillTests(unittest.TestCase):
     def test_covers_each_operation_and_its_limits(self):
         for phrase in ['--stencils', '--embed-drawio-source', '--raster-tones', 'reverse-document.sh',
                        'transform-document.sh', 'render-preview.sh', 'formats', 'not reconstructed',
-                       'authoring/cloud_icons.py', 'BUSINESS_ARCHITECTURE.md', 'exit code 69'.lower()]:
+                       'authoring/cloud_icons.py', 'BUSINESS_ARCHITECTURE.md', 'exit code 69'.lower(),
+                       'library find', 'library add', 'library export']:
             self.assertIn(phrase.lower(), self.body.lower(), phrase)
 
 
@@ -111,6 +112,13 @@ class CommandTests(unittest.TestCase):
             self.assertIn('Bash(${CLAUDE_PLUGIN_ROOT}/', rules, path.name)
             self.assertIn('Bash("${CLAUDE_PLUGIN_ROOT}/', rules, path.name)
 
+    def test_library_command_covers_each_operation(self):
+        _, body = frontmatter(COMMANDS / 'library.md')
+        for operation in ['add', 'list', 'find', 'show', 'path', 'export', 'edit', 'remove']:
+            self.assertIn(f'`{operation} ', body, operation)
+        self.assertIn('Confirm with the user before `remove`', body)
+        self.assertIn('warning_count', body)
+
     def test_referenced_plugin_paths_exist(self):
         for path in COMMANDS.glob('*.md'):
             text = path.read_text(encoding='utf-8')
@@ -124,6 +132,7 @@ FAKE_DOCSVG = textwrap.dedent('''\
     printf '%s\\n' "$*" >> "$FAKE_LOG"
     case "$1" in
       --version) echo "docsvg 0.0.0"; exit 0 ;;
+      library) exit 0 ;;
       transform|reverse)
         mode=$1; shift; input=$1; shift
         while [ "$#" -gt 0 ]; do
@@ -173,6 +182,11 @@ class WrapperTests(unittest.TestCase):
         again = self.run_script('convert-document.sh', source)
         self.assertEqual(again.returncode, 73)
         self.assertIn('not empty', again.stderr)
+
+    def test_library_arguments_pass_through_unchanged(self):
+        result = self.run_script('run-docsvg.sh', 'library', 'find', self.work / 'my report.pdf', '--json')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.calls(), [f'library find {self.work}/my report.pdf --json'])
 
     def test_convert_reports_missing_input(self):
         result = self.run_script('convert-document.sh', self.work / 'absent.pdf')

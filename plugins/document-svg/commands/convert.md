@@ -12,7 +12,10 @@ The first argument is the input file. A second argument that does not start
 with `-` is the output directory. Everything else is passed to docsvg as
 options. If no input was given, ask for one.
 
-1. Resolve the input to one local file. If you are not sure docsvg reads that
+1. Resolve the input to one local file. If the user wants to keep the result
+   to find or link later, or the file may have been converted before, use
+   `/document-svg:library add` instead, which reuses an earlier conversion.
+   Otherwise go on here. If you are not sure docsvg reads that
    format, check first:
 
    ```bash

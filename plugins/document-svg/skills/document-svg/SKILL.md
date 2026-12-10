@@ -1,6 +1,6 @@
 ---
 name: document-svg
-description: Convert PDF, Office/OpenDocument, draw.io/Visio/BPMN and other diagrams, CAD/CAM/3D, CAE meshes, raster images, charts, data and math files into per-page SVG with the local docsvg CLI; preview, minify or clean SVG; and package SVG pages into PPTX, DOCX, XLSX, PDF, draw.io, CAD, HTML viewer, PNG or WebP. Use for document previews, batch conversion, tracing pictures into SVG, and round trips back to Office or draw.io. Always report conversion warnings; draw.io library shapes stay labelled placeholders unless their stencil files are passed, and reverse embeds SVG pages as pictures, so it never rebuilds Office text, tables, cells or formulas.
+description: Convert PDF, Office/OpenDocument, draw.io/Visio/BPMN and other diagrams, CAD/CAM/3D, CAE meshes, raster images, charts, data and math files into per-page SVG with the local docsvg CLI; preview, minify or clean SVG; and package SVG pages into PPTX, DOCX, XLSX, PDF, draw.io, CAD, HTML viewer, PNG or WebP. Use for document previews, batch conversion, keeping conversions in a local library to find, link and reuse later, tracing pictures into SVG, and round trips back to Office or draw.io. Always report conversion warnings; draw.io library shapes stay labelled placeholders unless their stencil files are passed, and reverse embeds SVG pages as pictures, so it never rebuilds Office text, tables, cells or formulas.
 ---
 
 # Document SVG
@@ -20,6 +20,7 @@ below lives in this skill's `scripts/` directory; call it by its absolute path.
 | PNG previews to show inline | `scripts/render-preview.sh SVG_FILE_OR_DIR NEW_PREVIEW_DIR [width]` | Needs Python 3 and `rsvg-convert` |
 | Smaller or cleaner SVG | `scripts/transform-document.sh INPUT [OUTPUT] [options]` | Accepts one file or a page directory |
 | PPTX, DOCX, XLSX, PDF, draw.io, CAD/CAM/3D, HTML, PNG, WebP, UI code from SVG | `scripts/reverse-document.sh SVG_FILE_OR_DIR NEW_OUTPUT_FILE` | Office semantics are not reconstructed |
+| Keep a conversion to find or link later, or reuse one made before | `scripts/run-docsvg.sh library add INPUT [--tag T]` / `library find INPUT` | See "Library"; same bytes and options are not converted twice |
 | Whether a format is supported and how faithfully | `scripts/run-docsvg.sh formats QUERY --details` | `A` faithful, `B` traced, `C` rebuilt |
 | A new cloud or business architecture diagram | see "Architecture diagrams" below | Separate Python tooling; needs the repository checkout |
 
@@ -30,6 +31,8 @@ the user means instead of guessing; see "Reverse" for what each target keeps.
 
 1. Resolve the input to one local file. If you are unsure the format is
    supported, run `scripts/run-docsvg.sh formats <extension> --details`.
+   If the user keeps conversions in the library, or says the file was
+   converted before, use "Library" below instead.
 2. Pick an output directory. Without one, the wrapper uses `<input-stem>-svg`
    beside the input. It refuses a non-empty directory (exit 73); never clear
    one unless the user asked.
@@ -56,6 +59,31 @@ For the limits of a specific format, prefer `formats QUERY --details`. Builds
 older than 2.1.0 reject `formats` ("unexpected argument"); then search
 [references/format-limits.md](references/format-limits.md) for the extension
 instead of reading it whole.
+
+## Library
+
+The library keeps one folder per converted file under `DOCSVG_LIBRARY` (by
+default `~/.local/share/document-svg/library`), records the source's name,
+path and SHA-256, and reuses an entry when the same bytes are converted again
+with the same drawing options and docsvg version. Use it when the user wants
+to keep, find or link a conversion, or converts the same documents repeatedly.
+
+- Before converting a file the user may have converted already, run
+  `scripts/run-docsvg.sh library find INPUT --json`. Exit status 1 means it is
+  not there. Otherwise tell the user which entry matched and use its pages.
+- `library add INPUT [--title T] [--tag T]... [--keep-source] [options] --json`
+  converts or reuses. Report `reused`, the entry `id`, `directory`,
+  `page_count` and `warning_count`; when `report` is present, report its
+  warnings as in "Convert". Every conversion option works here.
+- `library list [QUERY] --json`, `library show ID --json` and
+  `library path ID [--page N]` find entries and the absolute paths of their
+  pages. An id can be shortened to 4 or more characters.
+- For anything shared or published, `library export ID --output NEW_DIR`
+  copies the pages out; a library path is only for the user's own notes. An
+  entry folder can be passed straight to `reverse-document.sh`.
+- `library remove ID` deletes the entry and its pages: confirm first.
+- A build older than the library rejects these commands; say so and suggest
+  updating docsvg instead of falling back silently.
 
 ## Preview
 

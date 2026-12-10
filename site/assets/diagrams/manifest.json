@@ -31,6 +31,21 @@
       "source": "docs/diagrams/after.zh.drawio",
       "source_sha256": "e5ac22ecc31e3a67199eafc285f01721719322b6f06c66cf9667dcf00f60c435",
       "svg_sha256": "2bec88d999a0d6f42d52b53a99689b6bd9b368bd93682385be7ff95090c4f6bd"
+    },
+    "library.en": {
+      "source": "docs/diagrams/library.en.drawio",
+      "source_sha256": "05dd5b5116bcebaa5717bd6c2bd6dfe740e2e75ceb5a5613bfeeeb31a093eb9e",
+      "svg_sha256": "99ba8d25efd3d233faa92fa27e73bd6547adcf0f9d8978be4f660fa0d8279089"
+    },
+    "library.ja": {
+      "source": "docs/diagrams/library.ja.drawio",
+      "source_sha256": "e4ca29a323ed82f5077cf96de110d1e1c0e2ce03a25998cddb862ace01b563cc",
+      "svg_sha256": "5e14f3afc3379c87a2f2bf4a469c311ef383ba06ed09311549bb18b6dfdb427d"
+    },
+    "library.zh": {
+      "source": "docs/diagrams/library.zh.drawio",
+      "source_sha256": "d53196011efeb82e959be7872d24e4a1b53357c097f32cdf622137b62f9f3c2e",
+      "svg_sha256": "6813340628c3f1b9592579781993c1c31e2728b0a11ab160ab52372dc06e5aec"
     }
   }
 }

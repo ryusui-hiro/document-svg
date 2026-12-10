@@ -31,6 +31,7 @@ Claude Code also has commands. Arguments are separated by spaces; quote a path t
 | `/document-svg:transform SVG_OR_DIR [OUTPUT] [options]` | Minify, clean, recolour, make responsive or compress one file or a whole page directory |
 | `/document-svg:reverse SVG_OR_DIR OUTPUT.ext` | Package pages into PPTX, DOCX, XLSX, PDF, draw.io, CAD, HTML, PNG, WebP and more |
 | `/document-svg:formats QUERY` | Whether a format is supported, and how faithfully |
+| `/document-svg:library add FILE`, `list`, `find FILE`, `path ID` | Keep conversions in a local library, find them again and link their pages; the same file is not converted twice |
 | `/document-svg:setup` | Check for `docsvg` and show the ways to install it |
 
 ## What the results keep

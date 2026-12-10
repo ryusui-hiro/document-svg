@@ -145,6 +145,10 @@ docsvg transform sheet.svg --output sheet-small.svg --style-classes
 
 渲染结果相同。适合在未压缩大小重要的场合使用，例如放进提示词的 SVG 或不经 gzip 提供的文件：工作表和图大约缩小五分之一。gzip 之后只对大而重复的页面有帮助（一万行的工作表或密集的图约 6 %）；小页面上 gzip 本来就能找到重复，样式表反而让文件略大。默认关闭。读取 `fill="…"` 属性而不读取 CSS 的工具（包括 `docsvg reverse` 的普通读取）会丢失这些样式。已经带有 `<style>` 元素、`class` 属性或动画的 SVG 保持不变。
 
+## 把转换结果保存到资料库 {#library}
+
+`docsvg library add report.pdf` 会转换到个人资料库而不是你指定的文件夹；用相同选项再次转换同一文件时会复用该结果。之后可用 `docsvg library list`、`find` 和 `path` 查找条目及其页面。参见[保存并查找转换结果](library.md)。
+
 ## 在其他工具中使用 {#integrations}
 
 | 工具 | 方法 |

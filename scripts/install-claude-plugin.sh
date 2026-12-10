@@ -48,4 +48,4 @@ fi
 
 echo "Installed the document-svg Claude Code plugin."
 echo "Restart Claude Code. Then ask for a conversion in plain words, or use"
-echo "  /document-svg:convert, :preview, :transform, :reverse, :formats or :setup."
+echo "  /document-svg:convert, :library, :preview, :transform, :reverse, :formats or :setup."
