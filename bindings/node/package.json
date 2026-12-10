@@ -1,6 +1,6 @@
 {
   "name": "document-svg",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Preview PDF, Word, Excel, PowerPoint, draw.io and CAD files as SVG pages in Node.js and Electron, locally and without Office",
   "keywords": [
     "pcb",

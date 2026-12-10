@@ -1,6 +1,6 @@
 {
   "converter": "document-svg",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "source": "samples/source/sample.gbr",
   "source_format": "gerber",
   "output_directory": "samples/svg/gbr",
