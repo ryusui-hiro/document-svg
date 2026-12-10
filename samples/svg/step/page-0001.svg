@@ -5,18 +5,18 @@
   <rect width="1200" height="1137.41793" fill="#FFFFFF" data-role="page-background"/>
   <path id="step-background" d="M0 0h1200v1137.418H0Z" fill="#0c1322" data-semantic-role="step:background"/>
   <g id="step-edges" opacity="0.95" data-semantic-role="step:wireframe">
-    <path id="" d="M517.914 189.57l492.516 284.354" fill="none" stroke="#38bdf8" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
-    <path id="" d="M682.086 663.494 189.57 379.139" fill="none" stroke="#38bdf8" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
-    <path id="" d="M1010.43 473.924l-328.344 189.57" fill="none" stroke="#38bdf8" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
-    <path id="" d="M189.57 379.139 517.914 189.57" fill="none" stroke="#38bdf8" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
-    <path id="" d="M1010.43 758.279V473.924" fill="none" stroke="#38bdf8" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
-    <path id="" d="M517.914 473.924V189.57" fill="none" stroke="#38bdf8" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
-    <path id="" d="M189.57 663.494V379.139" fill="none" stroke="#38bdf8" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
-    <path id="" d="M682.086 947.848V663.494" fill="none" stroke="#38bdf8" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
     <path id="" d="M517.914 473.924l492.516 284.355" fill="none" stroke="#38bdf8" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
     <path id="" d="M1010.43 758.279 682.086 947.848" fill="none" stroke="#38bdf8" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
     <path id="" d="M682.086 947.848 189.57 663.494" fill="none" stroke="#38bdf8" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
     <path id="" d="M189.57 663.494l328.344-189.57" fill="none" stroke="#38bdf8" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path id="" d="M517.914 189.57l492.516 284.354" fill="none" stroke="#38bdf8" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path id="" d="M1010.43 473.924l-328.344 189.57" fill="none" stroke="#38bdf8" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path id="" d="M682.086 663.494 189.57 379.139" fill="none" stroke="#38bdf8" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path id="" d="M189.57 379.139 517.914 189.57" fill="none" stroke="#38bdf8" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path id="" d="M517.914 473.924V189.57" fill="none" stroke="#38bdf8" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path id="" d="M1010.43 758.279V473.924" fill="none" stroke="#38bdf8" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path id="" d="M682.086 947.848V663.494" fill="none" stroke="#38bdf8" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <path id="" d="M189.57 663.494V379.139" fill="none" stroke="#38bdf8" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
   <text id="step-label" x="20" y="1117.41793"><tspan font-family="monospace, monospace" font-size="13" font-weight="700" fill="#94a3b8">STEP ISO 10303-21 | Isometric Wireframe | Edges: 12</tspan></text>
 </svg>

@@ -18,7 +18,8 @@
   ],
   "scripts": {
     "build:wasm": "sh scripts/build-wasm.sh",
-    "check:wasm": "cargo check --manifest-path Cargo.toml --target wasm32-unknown-unknown"
+    "check:wasm": "cargo check --manifest-path Cargo.toml --target wasm32-unknown-unknown",
+    "test:smoke": "node scripts/smoke-test.mjs"
   },
   "engines": {
     "node": ">=18"
