@@ -258,8 +258,11 @@ impl Library {
         } else {
             None
         };
+        // A refresh keeps the title and tags it can read; an entry.json that
+        // cannot be read is replaced like any other, rather than failing
+        // after the whole conversion.
         let previous = if options.refresh {
-            self.read_entry_at(&directory)?
+            self.read_entry_at(&directory).ok().flatten()
         } else {
             None
         };
@@ -396,6 +399,16 @@ impl Library {
         if id.len() == ID_LENGTH
             && let Some(entry) = self.read_entry_at(&self.entry_dir(&id))?
         {
+            // `edit` and `remove` find the folder again from the id inside
+            // entry.json, so an entry copied in by hand with another id, such
+            // as `../../somewhere`, would have them write to or delete a
+            // folder outside the library. `list` skips such an entry too.
+            if entry.id != id {
+                return Err(Error::InvalidInput(format!(
+                    "library entry {id} holds an entry.json for {:?}, so it was not used",
+                    entry.id
+                )));
+            }
             return Ok(entry);
         }
         let mut matches: Vec<_> = self
