@@ -31,6 +31,7 @@ pub mod ir;
 mod jpeg2000;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod layers;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod library;
 mod local_resource;
 pub mod math;
