@@ -928,3 +928,22 @@ fn unbroken_word_in_a_cmmn_or_bpmn_shape_is_cut() {
         assert!(longest.unwrap_or(0) <= 40, "{name}: {longest:?}");
     }
 }
+
+#[test]
+fn noncharacters_in_text_are_left_out_of_the_svg() {
+    // U+FFFE and U+FFFF are not XML characters, so a page that carried one
+    // in a text run or a title was refused whole by every XML reader.
+    let text = "hello \u{fffe} world \u{ffff}!\n";
+    let drawio = "<mxfile><diagram id=\"d\" name=\"P&#xFFFE;\"><mxGraphModel><root><mxCell id=\"0\"/><mxCell id=\"1\" parent=\"0\"/><mxCell id=\"2\" value=\"A&#xFFFF;B\" vertex=\"1\" parent=\"1\"><mxGeometry x=\"10\" y=\"10\" width=\"80\" height=\"30\" as=\"geometry\"/></mxCell></root></mxGraphModel></diagram></mxfile>";
+    for (name, source) in [("nonchar.txt", text), ("nonchar.drawio", drawio)] {
+        let (_, pages) = convert_svgs(name, source.as_bytes());
+        for page in &pages {
+            assert!(
+                !page.contains(['\u{fffe}', '\u{ffff}']),
+                "{name}: a noncharacter reached the SVG"
+            );
+            resvg::usvg::roxmltree::Document::parse(page)
+                .unwrap_or_else(|error| panic!("{name}: the SVG is not XML: {error}"));
+        }
+    }
+}

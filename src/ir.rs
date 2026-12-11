@@ -407,6 +407,7 @@ fn escaped_attribute_length(value: &str) -> usize {
             '"' | '\'' => 6,
             '\t' | '\n' | '\r' => 5,
             character if character < ' ' => 0,
+            '\u{fffe}' | '\u{ffff}' => 0,
             character => character.len_utf8(),
         })
         .sum()
