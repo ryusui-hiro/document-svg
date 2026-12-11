@@ -61,6 +61,8 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/library.rs` | The library of converted files behind `docsvg library`: entry folders, ids from the source's SHA-256 and the drawing options, lookup by title, tag or contents |
 | `src/prompt.rs` | Pages ready for a model's prompt behind `docsvg prompt`: text with positions in reading order, compact SVG, a rough token count and a page budget |
 | `src/check.rs` | Checks behind `docsvg check` for SVG a person or a model wrote: markup, unsafe content, shapes off the page, text overflowing its box or overlapping |
+| `src/layers.rs` | What an SVG draws, moves, writes and plays, in the four roles of code-as-media SVG such as Qwen-SVG: shapes, motion length, text, `<cosine>`/`<band>` audio windows; strips audio, or audio, scripts and animation for a still frame |
+| `src/similarity.rs` | How close a drawn SVG is to the picture it should match, behind `docsvg check --reference`: pixel, structural (SSIM) and edge similarity, notes where pixel scores mislead, and an image of the differences |
 | `src/mcp.rs` | The Model Context Protocol server behind `docsvg mcp`: tools to convert, read, check and draw, limited to the folders it is given |
 | `src/local_resource.rs` | Resolving a file that an input refers to relative to itself, without leaving its folder |
 

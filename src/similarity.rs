@@ -1,0 +1,298 @@
+//! How close a drawn SVG is to the picture it was meant to match.
+//!
+//! Work on turning images into SVG with language models trains and judges
+//! the model by drawing its SVG and comparing the drawing with the target
+//! picture. Rendering-aware reinforcement learning (RLRF, arXiv:2505.20793)
+//! rewards pixel similarity and similarity of edge maps and penalises code
+//! much longer than needed; SVGEditBench, UniSVG, OmniSVG and InternSVG score
+//! answers by MSE, SSIM and learned similarities of the drawings. StarVector
+//! (arXiv:2312.11556) shows where pixel scores mislead: on a plain
+//! background an empty drawing scores well. [`compare`] gives the scores that
+//! need no learned model (pixels, structure and edges) and says when the
+//! pictures are of the kind pixel scores misjudge, and [`difference_image`]
+//! shows where the drawing and the target differ, so a person or a model can
+//! fix the part that is wrong.
+//!
+//! Both pictures are laid on white, the drawing is resized to the target's
+//! size, and the scores run from 0 (unrelated) to 1 (identical).
+
+use image::{Rgba, RgbaImage, imageops};
+use serde::Serialize;
+
+/// How alike two pictures are.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Similarity {
+    /// One minus the mean absolute difference of the red, green and blue
+    /// values. Sensitive to colour and position, blind to structure.
+    pub pixels: f64,
+    /// The mean structural similarity (SSIM) of the grey levels over 8 × 8
+    /// blocks: edges, shapes and contrast, as people see them more than
+    /// exact colours.
+    pub structure: f64,
+    /// How much the outlines agree: the edge strengths of both pictures
+    /// (Sobel, lightly blurred) compared as one minus the share of edge
+    /// strength they do not have in common. Blind to colour and fill.
+    pub edges: f64,
+    /// Reasons the scores may mislead, such as a target of one colour.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
+    /// The size both pictures were compared at.
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Lay `image` on white, so transparent parts compare as the page they are
+/// shown on.
+fn on_white(image: &RgbaImage) -> RgbaImage {
+    let mut out = image.clone();
+    for pixel in out.pixels_mut() {
+        let alpha = f64::from(pixel[3]) / 255.0;
+        for channel in 0..3 {
+            let value = f64::from(pixel[channel]) * alpha + 255.0 * (1.0 - alpha);
+            pixel[channel] = value.round().clamp(0.0, 255.0) as u8;
+        }
+        pixel[3] = 255;
+    }
+    out
+}
+
+fn grey(pixel: &Rgba<u8>) -> f64 {
+    0.299 * f64::from(pixel[0]) + 0.587 * f64::from(pixel[1]) + 0.114 * f64::from(pixel[2])
+}
+
+/// `drawing` and `target` at the target's size, both on white.
+fn aligned(drawing: &RgbaImage, target: &RgbaImage) -> (RgbaImage, RgbaImage) {
+    let target = on_white(target);
+    let drawing = on_white(drawing);
+    let drawing = if drawing.dimensions() == target.dimensions() {
+        drawing
+    } else {
+        imageops::resize(
+            &drawing,
+            target.width(),
+            target.height(),
+            imageops::FilterType::Triangle,
+        )
+    };
+    (drawing, target)
+}
+
+/// Compare a drawing with the picture it should look like. `None` when
+/// either picture is empty.
+pub fn compare(drawing: &RgbaImage, target: &RgbaImage) -> Option<Similarity> {
+    if drawing.width() == 0 || drawing.height() == 0 || target.width() == 0 || target.height() == 0
+    {
+        return None;
+    }
+    let (drawing, target) = aligned(drawing, target);
+    let (width, height) = target.dimensions();
+
+    let mut difference = 0.0;
+    for (a, b) in drawing.pixels().zip(target.pixels()) {
+        for channel in 0..3 {
+            difference += (f64::from(a[channel]) - f64::from(b[channel])).abs();
+        }
+    }
+    let pixels = 1.0 - difference / (f64::from(width) * f64::from(height) * 3.0 * 255.0);
+
+    // SSIM over 8 × 8 blocks (the last row and column of blocks may be
+    // smaller), with the usual constants for 8-bit images.
+    const BLOCK: u32 = 8;
+    let c1 = (0.01 * 255.0f64).powi(2);
+    let c2 = (0.03 * 255.0f64).powi(2);
+    let mut total = 0.0;
+    let mut blocks = 0usize;
+    let mut top = 0;
+    while top < height {
+        let mut left = 0;
+        while left < width {
+            let (right, bottom) = ((left + BLOCK).min(width), (top + BLOCK).min(height));
+            let count = f64::from((right - left) * (bottom - top));
+            let (mut sum_a, mut sum_b, mut sum_aa, mut sum_bb, mut sum_ab) =
+                (0.0, 0.0, 0.0, 0.0, 0.0);
+            for y in top..bottom {
+                for x in left..right {
+                    let a = grey(drawing.get_pixel(x, y));
+                    let b = grey(target.get_pixel(x, y));
+                    sum_a += a;
+                    sum_b += b;
+                    sum_aa += a * a;
+                    sum_bb += b * b;
+                    sum_ab += a * b;
+                }
+            }
+            let (mean_a, mean_b) = (sum_a / count, sum_b / count);
+            let var_a = (sum_aa / count - mean_a * mean_a).max(0.0);
+            let var_b = (sum_bb / count - mean_b * mean_b).max(0.0);
+            let covariance = sum_ab / count - mean_a * mean_b;
+            total += ((2.0 * mean_a * mean_b + c1) * (2.0 * covariance + c2))
+                / ((mean_a * mean_a + mean_b * mean_b + c1) * (var_a + var_b + c2));
+            blocks += 1;
+            left += BLOCK;
+        }
+        top += BLOCK;
+    }
+    let structure = (total / blocks as f64).clamp(0.0, 1.0);
+
+    let (edges_a, edges_b) = (edge_map(&drawing), edge_map(&target));
+    let (mut apart, mut together) = (0.0, 0.0);
+    for (a, b) in edges_a.iter().zip(&edges_b) {
+        apart += (a - b).abs();
+        together += a + b;
+    }
+    let edges = if together > 0.0 {
+        1.0 - apart / together
+    } else {
+        1.0
+    };
+
+    let mut notes = Vec::new();
+    if spread(&target) < 2.0 {
+        notes.push(
+            "the reference is nearly one colour, so the pixel score says little: an empty drawing scores high"
+                .to_string(),
+        );
+    } else if spread(&drawing) < 2.0 {
+        notes.push("the drawing is nearly one colour: it may be empty or cropped".to_string());
+    }
+    Some(Similarity {
+        pixels: pixels.clamp(0.0, 1.0),
+        structure,
+        edges: edges.clamp(0.0, 1.0),
+        notes,
+        width,
+        height,
+    })
+}
+
+/// The standard deviation of the grey levels.
+fn spread(image: &RgbaImage) -> f64 {
+    let count = f64::from(image.width()) * f64::from(image.height());
+    let (mut sum, mut squares) = (0.0, 0.0);
+    for pixel in image.pixels() {
+        let value = grey(pixel);
+        sum += value;
+        squares += value * value;
+    }
+    let mean = sum / count;
+    (squares / count - mean * mean).max(0.0).sqrt()
+}
+
+/// Sobel edge strength of each pixel, blurred over 3 × 3 so that an outline
+/// one pixel off still meets its twin.
+fn edge_map(image: &RgbaImage) -> Vec<f64> {
+    let (width, height) = (image.width() as usize, image.height() as usize);
+    let grey_at = |x: usize, y: usize| grey(image.get_pixel(x as u32, y as u32));
+    let mut strength = vec![0.0; width * height];
+    for y in 1..height.saturating_sub(1) {
+        for x in 1..width.saturating_sub(1) {
+            let gx = grey_at(x + 1, y - 1) + 2.0 * grey_at(x + 1, y) + grey_at(x + 1, y + 1)
+                - grey_at(x - 1, y - 1)
+                - 2.0 * grey_at(x - 1, y)
+                - grey_at(x - 1, y + 1);
+            let gy = grey_at(x - 1, y + 1) + 2.0 * grey_at(x, y + 1) + grey_at(x + 1, y + 1)
+                - grey_at(x - 1, y - 1)
+                - 2.0 * grey_at(x, y - 1)
+                - grey_at(x + 1, y - 1);
+            strength[y * width + x] = (gx * gx + gy * gy).sqrt();
+        }
+    }
+    let mut blurred = vec![0.0; width * height];
+    for y in 0..height {
+        for x in 0..width {
+            let (mut sum, mut count) = (0.0, 0.0);
+            for ny in y.saturating_sub(1)..=(y + 1).min(height - 1) {
+                for nx in x.saturating_sub(1)..=(x + 1).min(width - 1) {
+                    sum += strength[ny * width + nx];
+                    count += 1.0;
+                }
+            }
+            blurred[y * width + x] = sum / count;
+        }
+    }
+    blurred
+}
+
+/// The target in pale grey with the places the drawing differs from it in
+/// red, stronger where the difference is larger: what to fix, at a glance.
+pub fn difference_image(drawing: &RgbaImage, target: &RgbaImage) -> RgbaImage {
+    let (drawing, target) = aligned(drawing, target);
+    let mut out = RgbaImage::new(target.width(), target.height());
+    for ((a, b), pixel) in drawing.pixels().zip(target.pixels()).zip(out.pixels_mut()) {
+        let difference = (0..3)
+            .map(|channel| (f64::from(a[channel]) - f64::from(b[channel])).abs())
+            .fold(0.0, f64::max)
+            / 255.0;
+        // The target, faded to a light grey background.
+        let base = 200.0 + grey(b) * 55.0 / 255.0;
+        let strength = (difference * 1.5).min(1.0);
+        let mix = |colour: f64| (base * (1.0 - strength) + colour * strength).round() as u8;
+        *pixel = Rgba([mix(220.0), mix(30.0), mix(30.0), 255]);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn square(size: u32, left: u32, colour: [u8; 4]) -> RgbaImage {
+        RgbaImage::from_fn(size, size, |x, y| {
+            if x >= left && x < left + size / 2 && y >= size / 4 && y < size * 3 / 4 {
+                Rgba(colour)
+            } else {
+                Rgba([255, 255, 255, 255])
+            }
+        })
+    }
+
+    #[test]
+    fn identical_pictures_score_one() {
+        let picture = square(64, 8, [20, 90, 200, 255]);
+        let score = compare(&picture, &picture).unwrap();
+        assert_eq!((score.pixels, score.edges), (1.0, 1.0));
+        assert!((score.structure - 1.0).abs() < 1e-9, "{score:?}");
+        assert!(score.notes.is_empty());
+        assert_eq!((score.width, score.height), (64, 64));
+    }
+
+    #[test]
+    fn a_moved_shape_scores_lower_than_a_recoloured_one() {
+        let target = square(64, 8, [20, 90, 200, 255]);
+        let recoloured = square(64, 8, [40, 110, 220, 255]);
+        let moved = square(64, 30, [20, 90, 200, 255]);
+        let near = compare(&recoloured, &target).unwrap();
+        let far = compare(&moved, &target).unwrap();
+        assert!(near.structure > far.structure, "{near:?} {far:?}");
+        assert!(near.pixels > far.pixels, "{near:?} {far:?}");
+        assert!(near.edges > far.edges, "{near:?} {far:?}");
+        assert!(far.structure < 0.9);
+        let empty = RgbaImage::from_pixel(64, 64, Rgba([255, 255, 255, 255]));
+        let blank = compare(&empty, &target).unwrap();
+        assert_eq!(blank.edges, 0.0);
+        assert!(blank.notes[0].contains("drawing is nearly one colour"));
+        assert!(
+            compare(&target, &empty).unwrap().notes[0].contains("reference is nearly one colour")
+        );
+    }
+
+    #[test]
+    fn transparency_is_compared_on_white_and_sizes_are_matched() {
+        let clear = RgbaImage::from_pixel(32, 32, Rgba([0, 0, 0, 0]));
+        let white = RgbaImage::from_pixel(64, 48, Rgba([255, 255, 255, 255]));
+        let score = compare(&clear, &white).unwrap();
+        assert_eq!(score.pixels, 1.0);
+        assert_eq!((score.width, score.height), (64, 48));
+    }
+
+    #[test]
+    fn the_difference_image_marks_only_what_differs() {
+        let target = square(16, 0, [0, 0, 0, 255]);
+        let drawing = RgbaImage::from_pixel(16, 16, Rgba([255, 255, 255, 255]));
+        let diff = difference_image(&drawing, &target);
+        let inside = diff.get_pixel(2, 8);
+        let outside = diff.get_pixel(14, 1);
+        assert!(inside[0] > inside[1] + 100, "{inside:?}");
+        assert_eq!(outside[0], outside[1], "{outside:?}");
+    }
+}

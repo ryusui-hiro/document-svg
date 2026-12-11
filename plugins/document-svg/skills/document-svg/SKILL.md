@@ -111,6 +111,32 @@ shapes off the page, text running out of its box or off the page, and labels
 drawn over each other. Widths are estimated from font size: fix what the
 picture confirms, run it again, and stop after three rounds.
 
+## SVG that moves or plays sound
+
+Some SVG carries motion (SMIL elements, CSS `@keyframes`) and sound written as
+code: Qwen-SVG keeps audio as `<cosine at=".." gainOffsetDb=".." bins="bin:coef ..">`
+windows and `<band>` noise, played by a script in the file. `check` prints a
+`media:` line (how long it moves, how many audio windows over which seconds),
+reports malformed windows as `audio-code`, and `--png` draws the still frame.
+`prompt` leaves the coefficients out and says so in a `<media>` line; pass
+`--keep-audio` only when the coefficients themselves are the task. Do not edit
+coefficients to change speech: change the subtitle `<text>`, name the time span
+the audio must be regenerated for, and say that the sound was not changed. The
+script is reported as active content: tell the user to open such a file on its
+own or in a sandboxed frame, never inline, and that PNG, PDF and Office copies
+are silent stills. `prompt` lists timed captions in a `<timeline>`, and `check`
+reports `caption-audio` when a caption has no sound in its seconds.
+
+## Closing the loop
+
+- Traced or redrawn from a picture: `check FILE.svg --reference PICTURE.png
+  --diff DIFF.png`. Read pixels, structure and edges (0 to 1) and the token
+  count, look at the red differences, fix that part, about two rounds. A
+  one-colour picture makes the pixel score meaningless; the output says so.
+- Editing a named part: read the page with `prompt INPUT --mode outline`,
+  change only the ids asked for, then `check NEW.svg --before OLD.svg --allow
+  ID,ID` and undo any `unexpected-edit`.
+
 ## Agents over MCP
 
 `docsvg mcp` serves the same work as tools (`convert_document`, `read_pages`,

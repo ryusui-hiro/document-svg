@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" width="320" height="180">
+  <title>A kite in the wind, with captions and sound written as code</title>
+  <style>
+    @keyframes sway { from { transform: rotate(-4deg) } to { transform: rotate(4deg) } }
+    #kite { transform-origin: 160px 60px; animation: sway 1.5s ease-in-out 0s 4 alternate; }
+    .caption { opacity: 0; }
+  </style>
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8ec5ff"/>
+      <stop offset="1" stop-color="#e8f4ff"/>
+    </linearGradient>
+  </defs>
+  <rect id="background" width="320" height="180" fill="url(#sky)"/>
+  <g id="kite">
+    <path id="kite-sail" d="M160 30 L185 60 L160 100 L135 60 Z" fill="#f2643a"/>
+    <path id="kite-tail" d="M160 100 Q150 120 165 135 Q175 150 158 165" fill="none" stroke="#7a3cff" stroke-width="2"/>
+  </g>
+  <g id="captions" font-family="sans-serif" font-size="14" text-anchor="middle">
+    <text class="caption" x="160" y="170">The wind picks up.
+      <set attributeName="opacity" to="1" begin="0s" dur="2.5s"/></text>
+    <text class="caption" x="160" y="170">Hold the string tight!
+      <set attributeName="opacity" to="1" begin="2.5s" dur="3.5s"/></text>
+  </g>
+  <audio id="audio-speech" profile="mdct-r16000-h512-q9-legacybg" rate="16000" samples="96000">
+    <g at="0s" gainDb="-20">
+      <cosine at="0s" gainOffsetDb="0" bins="4:6,-3,2 15:2"/>
+      <cosine at="0.032s" gainOffsetDb="1" bins="4:5,-2"/>
+      <cosine at="0.064s" gainOffsetDb="-2" bins="5:4"/>
+    </g>
+    <band lo="0" hi="4" knots="0s:-50 0.096s:-48"/>
+  </audio>
+  <script>/* A decoder would read the cosine windows here and play them. */</script>
+</svg>

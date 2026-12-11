@@ -7,11 +7,17 @@
 //! handlers, external references), so a loop of "write, check, fix" can run
 //! without a person looking at every attempt. Positions of text are estimated
 //! from the font size, so a finding is a reason to look, not proof.
+//!
+//! An SVG that moves or plays sound as code, as Qwen-SVG writes it, is
+//! counted by [`crate::layers::inspect`] into [`CheckReport::layers`]; its
+//! audio windows are checked against the published layout, and subtitles that
+//! take turns at one spot are not reported as drawn on top of each other.
 
 use quick_xml::Reader;
 use quick_xml::events::Event;
 use serde::Serialize;
 
+use crate::layers::{Layers, inspect};
 use crate::prompt::{attribute, estimate_width, text_lines};
 use crate::svg::geometry::{Point2D, Transform2D, parse_transform};
 use crate::svg::reader::decompose_svg_path;
@@ -20,7 +26,9 @@ use crate::svg::reader::decompose_svg_path;
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct CheckIssue {
     /// `malformed`, `no-size`, `active-content`, `external-reference`,
-    /// `outside-page`, `text-outside-page`, `text-overflow` or `text-overlap`.
+    /// `outside-page`, `text-outside-page`, `text-overflow`, `text-overlap`,
+    /// `audio-code`, `caption-audio`, `animation-transform`,
+    /// `animation-origin` or `animation-conflict`.
     pub kind: &'static str,
     pub message: String,
     /// The element's id, or the text it concerns, when there is one.
@@ -35,6 +43,8 @@ pub struct CheckReport {
     pub height: f64,
     pub elements: usize,
     pub text_lines: usize,
+    /// What the SVG draws, moves, writes and plays.
+    pub layers: Layers,
     pub issues: Vec<CheckIssue>,
 }
 
@@ -109,8 +119,11 @@ pub fn check_svg(svg: &[u8]) -> CheckReport {
         height: 0.0,
         elements: 0,
         text_lines: 0,
+        layers: Layers::default(),
         issues: Vec::new(),
     };
+    let (layers, audio_problems) = inspect(&text);
+    report.layers = layers;
     let mut reader = Reader::from_str(&text);
     let mut stack: Vec<Transform2D> = Vec::new();
     let mut skip = 0usize;
@@ -181,15 +194,17 @@ pub fn check_svg(svg: &[u8]) -> CheckReport {
         // Unsafe content is reported wherever it is, definitions included.
         let id = attribute(&element, b"id");
         if matches!(name.as_slice(), b"script" | b"foreignObject" | b"iframe") {
-            push_issue(
-                &mut report,
-                "active-content",
-                format!(
-                    "<{}> can run code or load a page when the SVG is opened inline",
-                    String::from_utf8_lossy(&name)
-                ),
-                id.clone(),
+            let mut message = format!(
+                "<{}> can run code or load a page when the SVG is opened inline",
+                String::from_utf8_lossy(&name)
             );
+            if name == b"script" && report.layers.has_audio() {
+                message.push_str(
+                    "; here it is likely the decoder that plays the audio windows, so open the file \
+                     on its own or in a sandboxed frame rather than inline",
+                );
+            }
+            push_issue(&mut report, "active-content", message, id.clone());
         }
         for attr in element.attributes().flatten() {
             let key = String::from_utf8_lossy(attr.key.local_name().as_ref()).to_ascii_lowercase();
@@ -270,6 +285,37 @@ pub fn check_svg(svg: &[u8]) -> CheckReport {
         );
     }
 
+    for problem in audio_problems {
+        push_issue(&mut report, "audio-code", problem.message, problem.subject);
+    }
+    if report.layers.keyframes > 0 {
+        for problem in crate::layers::motion_problems(&text) {
+            push_issue(
+                &mut report,
+                problem.kind,
+                problem.message,
+                Some(problem.subject),
+            );
+        }
+    }
+    let silent: Vec<_> = report
+        .layers
+        .silent_captions(0.1)
+        .into_iter()
+        .map(|caption| {
+            (
+                format!(
+                    "the caption shown {:.1}-{:.1} s has no audio window in that time: if it is dialogue, its sound is missing or out of step",
+                    caption.start, caption.end
+                ),
+                caption.text.clone(),
+            )
+        })
+        .collect();
+    for (message, text) in silent {
+        push_issue(&mut report, "caption-audio", message, Some(text));
+    }
+
     let lines = text_lines(&text, 2).unwrap_or_default();
     report.text_lines = lines.len();
     let boxes: Vec<Bounds> = lines
@@ -326,8 +372,17 @@ pub fn check_svg(svg: &[u8]) -> CheckReport {
             }
         }
     }
+    // In a file that moves, lines anchored at the same point are taken to be
+    // subtitles or captions shown one after another.
+    let moves = report.layers.has_motion();
+    let takes_turns = |a: &crate::prompt::TextLine, b: &crate::prompt::TextLine| {
+        moves && (a.anchor_x - b.anchor_x).abs() < 0.5 && (a.y - b.y).abs() < 0.5
+    };
     for first in 0..boxes.len() {
         for second in first + 1..boxes.len() {
+            if takes_turns(&lines[first], &lines[second]) {
+                continue;
+            }
             let overlap = boxes[first].intersection(&boxes[second]).area();
             let smaller = boxes[first].area().min(boxes[second].area());
             if smaller > 0.0 && overlap / smaller > 0.3 {
@@ -344,6 +399,293 @@ pub fn check_svg(svg: &[u8]) -> CheckReport {
         }
     }
     summarise_overflowing_kinds(&mut report);
+    report
+}
+
+/// One element of an [`outline`]: a part a person or a model can name.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct OutlineItem {
+    /// How many listed elements it is inside.
+    pub depth: usize,
+    pub element: String,
+    pub id: String,
+    /// Left, top, right and bottom on the page, around every shape inside,
+    /// transforms applied. `None` when it holds no shape, such as text alone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bounds: Option<[f64; 4]>,
+    /// Shapes and `<text>` elements inside it, itself included.
+    pub shapes: usize,
+    pub texts: usize,
+}
+
+/// Most elements an [`outline`] lists.
+pub const MAX_OUTLINE_ITEMS: usize = 400;
+
+/// The parts of an SVG that have an id, nested as they are in the file, each
+/// with the box on the page around what it draws. Groups named by part, as
+/// Qwen-SVG writes them and docsvg's converters write shapes, make this a map
+/// a model can edit by: "move `kite-tail` left" names one element and says
+/// where it is, for a fraction of the SVG's tokens. Definitions, styles,
+/// scripts, animation and audio elements are left out. The second value says
+/// whether the list stopped at [`MAX_OUTLINE_ITEMS`].
+pub fn outline(svg: &str) -> (Vec<OutlineItem>, bool) {
+    let mut reader = Reader::from_str(svg);
+    let mut items: Vec<OutlineItem> = Vec::new();
+    // For each open element: its transform, whether it is listed, and
+    // whether it starts a part that is not drawn.
+    let mut stack: Vec<(Transform2D, Option<usize>, bool)> = Vec::new();
+    let mut skip = 0usize;
+    let mut truncated = false;
+    let mut root_seen = false;
+    loop {
+        let (element, empty) = match reader.read_event() {
+            Ok(Event::Start(element)) => (element, false),
+            Ok(Event::Empty(element)) => (element, true),
+            Ok(Event::End(_)) => {
+                if let Some((_, _, skipped)) = stack.pop()
+                    && skipped
+                {
+                    skip = skip.saturating_sub(1);
+                }
+                continue;
+            }
+            Ok(Event::Eof) | Err(_) => break,
+            Ok(_) => continue,
+        };
+        let name = element.local_name().as_ref().to_vec();
+        let parent = stack
+            .last()
+            .map(|(transform, _, _)| *transform)
+            .unwrap_or_default();
+        let transform = attribute(&element, b"transform")
+            .map_or(parent, |value| parent.multiply(&parse_transform(&value)));
+        let hidden = skip > 0
+            || matches!(
+                name.as_slice(),
+                b"defs"
+                    | b"clipPath"
+                    | b"mask"
+                    | b"pattern"
+                    | b"marker"
+                    | b"symbol"
+                    | b"metadata"
+                    | b"style"
+                    | b"script"
+                    | b"title"
+                    | b"desc"
+                    | b"animate"
+                    | b"animateTransform"
+                    | b"animateMotion"
+                    | b"set"
+                    | b"cosine"
+                    | b"band"
+                    | b"linearGradient"
+                    | b"radialGradient"
+                    | b"filter"
+            );
+        let starts_skip = hidden && skip == 0;
+        let mut listed = None;
+        if !hidden && root_seen {
+            if let Some(id) = attribute(&element, b"id").filter(|id| !id.trim().is_empty()) {
+                if items.len() < MAX_OUTLINE_ITEMS {
+                    let depth = stack.iter().filter(|(_, index, _)| index.is_some()).count();
+                    items.push(OutlineItem {
+                        depth,
+                        element: String::from_utf8_lossy(&name).into_owned(),
+                        id: id.trim().to_string(),
+                        bounds: None,
+                        shapes: 0,
+                        texts: 0,
+                    });
+                    listed = Some(items.len() - 1);
+                } else {
+                    truncated = true;
+                }
+            }
+            let is_text = name == b"text";
+            // Text is placed by the point it starts from: the box holds that
+            // point, which is enough to find it on the page.
+            let bounds = if is_text {
+                let mut point = Bounds::empty();
+                point.add(
+                    transform.apply(Point2D::new(number(&element, b"x"), number(&element, b"y"))),
+                );
+                Some(point)
+            } else {
+                shape_bounds(&name, &element, transform)
+            }
+            .filter(|b| !b.is_empty());
+            let owners: Vec<usize> = stack
+                .iter()
+                .filter_map(|(_, index, _)| *index)
+                .chain(listed)
+                .collect();
+            for owner in owners {
+                let item = &mut items[owner];
+                if is_text {
+                    item.texts += 1;
+                }
+                if let Some(bounds) = bounds {
+                    if !is_text {
+                        item.shapes += 1;
+                    }
+                    let [left, top, right, bottom] = item.bounds.unwrap_or([
+                        f64::INFINITY,
+                        f64::INFINITY,
+                        f64::NEG_INFINITY,
+                        f64::NEG_INFINITY,
+                    ]);
+                    item.bounds = Some([
+                        left.min(bounds.left),
+                        top.min(bounds.top),
+                        right.max(bounds.right),
+                        bottom.max(bounds.bottom),
+                    ]);
+                }
+            }
+        }
+        root_seen = true;
+        if !empty {
+            if starts_skip {
+                skip += 1;
+            }
+            stack.push((transform, listed, starts_skip));
+        }
+    }
+    (items, truncated)
+}
+
+/// What an edit changed, element by element, matched by id.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct EditReport {
+    /// Ids in the new SVG that were not in the old one.
+    pub added: Vec<String>,
+    /// Ids in the old SVG that are gone.
+    pub removed: Vec<String>,
+    /// Ids whose element, attributes or own text changed, with what changed:
+    /// attribute names, `text` or `element`.
+    pub changed: Vec<(String, Vec<String>)>,
+    /// Elements with an id that are exactly as they were.
+    pub unchanged: usize,
+}
+
+/// Every element with an id: its name, its other attributes in order of
+/// name, and the text directly inside it.
+/// An element with an id: the id, the element's name, its other attributes
+/// and its own text.
+type IdElement = (String, String, Vec<(String, String)>, String);
+
+fn elements_by_id(svg: &str) -> Vec<IdElement> {
+    let mut reader = Reader::from_str(svg);
+    let mut found: Vec<IdElement> = Vec::new();
+    // For each open element, the index of its entry when it has an id.
+    let mut open: Vec<Option<usize>> = Vec::new();
+    loop {
+        match reader.read_event() {
+            Ok(event @ (Event::Start(_) | Event::Empty(_))) => {
+                let (element, empty) = match &event {
+                    Event::Start(element) => (element, false),
+                    Event::Empty(element) => (element, true),
+                    _ => unreachable!(),
+                };
+                let mut entry = None;
+                if let Some(id) = attribute(element, b"id").filter(|id| !id.trim().is_empty()) {
+                    let mut attributes: Vec<(String, String)> = element
+                        .attributes()
+                        .flatten()
+                        .filter(|attr| attr.key.as_ref() != b"id")
+                        .map(|attr| {
+                            (
+                                String::from_utf8_lossy(attr.key.as_ref()).into_owned(),
+                                String::from_utf8_lossy(&attr.value).trim().to_string(),
+                            )
+                        })
+                        .collect();
+                    attributes.sort();
+                    found.push((
+                        id.trim().to_string(),
+                        String::from_utf8_lossy(element.local_name().as_ref()).into_owned(),
+                        attributes,
+                        String::new(),
+                    ));
+                    entry = Some(found.len() - 1);
+                }
+                if !empty {
+                    open.push(entry);
+                }
+            }
+            Ok(Event::Text(text)) => {
+                if let Some(Some(index)) = open.last() {
+                    found[*index].3.push_str(&String::from_utf8_lossy(&text));
+                }
+            }
+            Ok(Event::CData(text)) => {
+                if let Some(Some(index)) = open.last() {
+                    found[*index].3.push_str(&String::from_utf8_lossy(&text));
+                }
+            }
+            Ok(Event::End(_)) => {
+                open.pop();
+            }
+            Ok(Event::Eof) | Err(_) => break,
+            Ok(_) => {}
+        }
+    }
+    for entry in &mut found {
+        entry.3 = entry.3.split_whitespace().collect::<Vec<_>>().join(" ");
+    }
+    found
+}
+
+/// What changed between `before` and `after`, matched by id. Elements
+/// without an id are not compared: name the parts a model may change, as
+/// Chat2SVG (arXiv:2411.16602) has a model name the ids it edited, so that
+/// everything else can be held to "unchanged".
+pub fn compare_edits(before: &str, after: &str) -> EditReport {
+    let old = elements_by_id(before);
+    let new = elements_by_id(after);
+    let mut report = EditReport::default();
+    for (id, element, attributes, text) in &new {
+        match old.iter().find(|entry| &entry.0 == id) {
+            None => report.added.push(id.clone()),
+            Some((_, old_element, old_attributes, old_text)) => {
+                let mut what = Vec::new();
+                if old_element != element {
+                    what.push("element".to_string());
+                }
+                let mut names: Vec<&String> = attributes
+                    .iter()
+                    .chain(old_attributes)
+                    .map(|(name, _)| name)
+                    .collect();
+                names.sort();
+                names.dedup();
+                for name in names {
+                    let value = |list: &Vec<(String, String)>| {
+                        list.iter()
+                            .find(|(other, _)| other == name)
+                            .map(|(_, value)| value.clone())
+                    };
+                    if value(attributes) != value(old_attributes) {
+                        what.push(name.clone());
+                    }
+                }
+                if old_text != text {
+                    what.push("text".to_string());
+                }
+                if what.is_empty() {
+                    report.unchanged += 1;
+                } else {
+                    report.changed.push((id.clone(), what));
+                }
+            }
+        }
+    }
+    for (id, ..) in &old {
+        if !new.iter().any(|entry| &entry.0 == id) {
+            report.removed.push(id.clone());
+        }
+    }
     report
 }
 
@@ -493,6 +835,23 @@ fn shape_bounds(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn edits_are_matched_by_id() {
+        let before = r#"<svg xmlns="http://www.w3.org/2000/svg"><g id="kite"><path id="sail" d="M0 0L5 5Z" fill="red"/><path id="tail" d="M5 5L9 9"/></g><text id="title">Kite</text><rect id="sky" width="9" height="9"/></svg>"#;
+        let after = r#"<svg xmlns="http://www.w3.org/2000/svg"><g id="kite"><path id="sail" fill="blue" d="M0 0L5 5Z"/><path id="tail" d="M5 5L9 9"/><circle id="sun" r="1"/></g><text id="title">Kite flying</text></svg>"#;
+        let report = compare_edits(before, after);
+        assert_eq!(report.added, ["sun"]);
+        assert_eq!(report.removed, ["sky"]);
+        assert_eq!(
+            report.changed,
+            [
+                ("sail".to_string(), vec!["fill".to_string()]),
+                ("title".to_string(), vec!["text".to_string()]),
+            ]
+        );
+        assert_eq!(report.unchanged, 2);
+    }
+
     use super::*;
 
     fn kinds(svg: &str) -> Vec<&'static str> {

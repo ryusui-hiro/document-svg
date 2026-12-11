@@ -9,6 +9,11 @@
 //! fraction of its SVG, and the positions still let a model say where on the
 //! page something is. The SVG is what lets a model see layout, colour and
 //! shape, and imitate them.
+//!
+//! A page that moves or plays sound as code (see [`crate::layers`]) carries a
+//! one-line media summary, and its `<cosine>` and `<band>` audio coefficients
+//! are left out of the SVG unless [`PromptOptions::keep_audio`] is set: they
+//! are most of such a file and mean nothing to a model reading it.
 
 use std::path::{Path, PathBuf};
 
@@ -30,16 +35,21 @@ pub enum PromptMode {
     /// Both: text first, so a model reads it before the drawing.
     #[default]
     Both,
+    /// The text and an outline of the parts that have an id, each with its
+    /// box on the page: enough to ask for a change to a named part without
+    /// sending the drawing.
+    Outline,
 }
 
 impl PromptMode {
-    pub const NAMES: [&'static str; 3] = ["both", "svg", "text"];
+    pub const NAMES: [&'static str; 4] = ["both", "svg", "text", "outline"];
 
     pub fn from_name(name: &str) -> Option<Self> {
         match name {
             "both" => Some(Self::Both),
             "svg" => Some(Self::Svg),
             "text" => Some(Self::Text),
+            "outline" => Some(Self::Outline),
             _ => None,
         }
     }
@@ -81,6 +91,8 @@ pub struct PromptOptions {
     pub pages: Option<Vec<usize>>,
     /// Stop adding pages once the rough token count would pass this.
     pub max_tokens: Option<usize>,
+    /// Keep `<cosine>` and `<band>` audio elements in the SVG.
+    pub keep_audio: bool,
 }
 
 impl Default for PromptOptions {
@@ -90,6 +102,7 @@ impl Default for PromptOptions {
             precision: 1,
             pages: None,
             max_tokens: None,
+            keep_audio: false,
         }
     }
 }
@@ -117,6 +130,20 @@ pub struct PromptPage {
     pub svg: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub text: Vec<TextLine>,
+    /// What the page does beyond a still picture: how long it moves, how much
+    /// sound it carries, and whether the sound was left out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub media: Option<String>,
+    /// Captions and subtitles with the seconds they are shown, when the page
+    /// times its text.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub timeline: Vec<crate::layers::Caption>,
+    /// The parts that have an id, in `--mode outline`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub outline: Vec<crate::check::OutlineItem>,
+    /// The outline stopped at [`crate::check::MAX_OUTLINE_ITEMS`] parts.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub outline_truncated: bool,
     /// Rough token count of what this page adds: characters divided by
     /// three. Real tokenizers differ; use it to budget, not to bill.
     pub approx_tokens: usize,
@@ -352,11 +379,31 @@ pub fn build(
         } else {
             text_lines(&text, precision)?
         };
-        let svg = if options.mode == PromptMode::Text {
+        let (layers, _) = crate::layers::inspect(&text);
+        let mut media = layers.is_media().then(|| layers.summary());
+        let (outline, outline_truncated) = if options.mode == PromptMode::Outline {
+            crate::check::outline(&text)
+        } else {
+            (Vec::new(), false)
+        };
+        let svg = if matches!(options.mode, PromptMode::Text | PromptMode::Outline) {
             None
         } else {
+            let source = if layers.has_audio() && !options.keep_audio {
+                let (stripped, removed) = crate::layers::strip_audio(&text);
+                if removed > 0
+                    && let Some(media) = media.as_mut()
+                {
+                    media.push_str(&format!(
+                        "; its {removed} audio element(s) are left out of the SVG below"
+                    ));
+                }
+                stripped.into_bytes()
+            } else {
+                bytes.clone()
+            };
             let shrunk = transform_svg(
-                &bytes,
+                &source,
                 &TransformOptions {
                     minify: true,
                     precision: Some(precision),
@@ -375,6 +422,14 @@ pub fn build(
             height,
             svg,
             text: lines,
+            media,
+            timeline: if options.mode == PromptMode::Svg {
+                Vec::new()
+            } else {
+                layers.captions.clone()
+            },
+            outline,
+            outline_truncated,
             approx_tokens: 0,
         };
         page.approx_tokens = approx_tokens(&render_page_xml(&page));
@@ -450,6 +505,21 @@ pub fn render(bundle: &PromptBundle, format: PromptFormat) -> Result<String> {
                     number(page.width, 1),
                     number(page.height, 1)
                 ));
+                if let Some(media) = &page.media {
+                    out.push_str(&format!("Media: {media}\n\n"));
+                }
+                if !page.timeline.is_empty() {
+                    out.push_str("Timeline:\n\n");
+                    for caption in &page.timeline {
+                        out.push_str(&format!(
+                            "- {}-{} s: {}\n",
+                            number(caption.start, 2),
+                            number(caption.end, 2),
+                            caption.text
+                        ));
+                    }
+                    out.push('\n');
+                }
                 if !page.text.is_empty() {
                     out.push_str("```text\n");
                     for line in &page.text {
@@ -458,6 +528,20 @@ pub fn render(bundle: &PromptBundle, format: PromptFormat) -> Result<String> {
                             number(line.x, 1),
                             number(line.y, 1),
                             line.text
+                        ));
+                    }
+                    out.push_str("```\n\n");
+                }
+                if !page.outline.is_empty() {
+                    out.push_str("Outline:\n\n```text\n");
+                    for item in &page.outline {
+                        out.push_str(&outline_line(item));
+                        out.push('\n');
+                    }
+                    if page.outline_truncated {
+                        out.push_str(&format!(
+                            "(stopped at {} parts)\n",
+                            crate::check::MAX_OUTLINE_ITEMS
                         ));
                     }
                     out.push_str("```\n\n");
@@ -479,6 +563,35 @@ pub fn render(bundle: &PromptBundle, format: PromptFormat) -> Result<String> {
     })
 }
 
+/// `  path#kite-tail [150, 100, 175, 165]`: indented by depth, then the box
+/// as left, top, right, bottom, and what a group holds.
+fn outline_line(item: &crate::check::OutlineItem) -> String {
+    let mut line = format!("{}{}#{}", "  ".repeat(item.depth), item.element, item.id);
+    if let Some([left, top, right, bottom]) = item.bounds {
+        line.push_str(&format!(
+            " [{}, {}, {}, {}]",
+            number(left, 0),
+            number(top, 0),
+            number(right, 0),
+            number(bottom, 0)
+        ));
+    }
+    let leaf = item.shapes <= 1 && item.texts <= 1 && item.element != "g";
+    if !leaf {
+        let mut parts = Vec::new();
+        if item.shapes > 0 {
+            parts.push(format!("{} shape(s)", item.shapes));
+        }
+        if item.texts > 0 {
+            parts.push(format!("{} text(s)", item.texts));
+        }
+        if !parts.is_empty() {
+            line.push_str(&format!(" {}", parts.join(", ")));
+        }
+    }
+    line
+}
+
 fn render_page_xml(page: &PromptPage) -> String {
     let mut out = format!(
         "<page number=\"{}\" width=\"{}\" height=\"{}\">\n",
@@ -486,6 +599,21 @@ fn render_page_xml(page: &PromptPage) -> String {
         number(page.width, 1),
         number(page.height, 1)
     );
+    if let Some(media) = &page.media {
+        out.push_str(&format!("<media>{}</media>\n", escape(media)));
+    }
+    if !page.timeline.is_empty() {
+        out.push_str("<timeline>\n");
+        for caption in &page.timeline {
+            out.push_str(&format!(
+                "[{}-{} s] {}\n",
+                number(caption.start, 2),
+                number(caption.end, 2),
+                escape(&caption.text)
+            ));
+        }
+        out.push_str("</timeline>\n");
+    }
     if !page.text.is_empty() {
         out.push_str("<text>\n");
         for line in &page.text {
@@ -497,6 +625,20 @@ fn render_page_xml(page: &PromptPage) -> String {
             ));
         }
         out.push_str("</text>\n");
+    }
+    if !page.outline.is_empty() {
+        out.push_str("<outline>\n");
+        for item in &page.outline {
+            out.push_str(&escape(&outline_line(item)));
+            out.push('\n');
+        }
+        if page.outline_truncated {
+            out.push_str(&format!(
+                "(stopped at {} parts)\n",
+                crate::check::MAX_OUTLINE_ITEMS
+            ));
+        }
+        out.push_str("</outline>\n");
     }
     if let Some(svg) = &page.svg {
         out.push_str(svg.trim_end());

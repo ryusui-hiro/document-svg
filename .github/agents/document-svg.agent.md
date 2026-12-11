@@ -36,6 +36,16 @@ the same work is available as `cargo run --bin docsvg -- <command>`.
    labels drawn over each other, shapes outside the `viewBox`, scripts or
    external references. Check again; stop after three rounds and report what
    is left.
+4. An SVG that moves or plays sound as code (Qwen-SVG style `<cosine>` and
+   `<band>` audio windows played by a script) gets a media line from
+   `check_svg`, and `render_svg` draws its still frame. `read_pages` leaves the
+   audio coefficients out unless `keep_audio` is true. Change speech through
+   the subtitle `<text>` and say which seconds of audio must be regenerated;
+   do not edit coefficients by hand.
+5. When the SVG copies a picture, call `render_svg` with `reference` and fix
+   what the image of differences shows. When you edit an existing SVG, call
+   `check_svg` with `before_path` and `allow` set to the ids you meant to
+   change, and undo anything it reports as unexpected.
 
 ## Limits
 

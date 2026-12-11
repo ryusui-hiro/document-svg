@@ -48,6 +48,8 @@ For the process diagrams below, that turns about 12 KB into 9 KB, roughly 2,500�
 | Draw a new diagram in your house style | Two or three converted diagrams as examples | [Few-shot example](#few-shot) |
 | Change a label or add a step to an existing diagram | The diagram's SVG and the change; local edits are what models do best | `docsvg prompt flow.drawio --mode svg`, then `docsvg check` |
 | Make sure a model's SVG is usable | Its answer, checked and drawn, then the findings back to the model | `docsvg check answer.svg --png answer.png` |
+| Read, check or show an SVG that moves and plays sound as code (Qwen-SVG style) | Text, drawing and a one-line media summary, without the audio coefficients | [Code as media](#code-media) |
+| Fix a drawing traced from a picture, or keep an edit to the parts asked for | The drawing scored against the picture, and the parts that changed by id | [Close the loop](#feedback) |
 | Let an agent do all of this in your repository | Nothing by hand: the agent calls docsvg's tools | [Agents](#assistants) |
 
 What a page costs, measured on the repository's samples with `docsvg prompt` (tokens are estimated as characters / 3):
@@ -192,6 +194,105 @@ Things to ask an agent once it is connected:
 
 The Claude Code plugin also adds `/document-svg:prompt` and `/document-svg:check`, and the plugins' skill tells the agent when to use each command. The rules they follow are on the [AI agents](https://ryusui-hiro.github.io/document-svg/ai.html) page, and a summary for language models is in [`llms.txt`](https://ryusui-hiro.github.io/document-svg/llms.txt).
 
+## SVG that moves and speaks: code as media {#code-media}
+
+[Qwen-SVG](https://github.com/QwenLM/Qwen-SVG) (Qwen team, December 2026) takes the idea of SVG as a model's language further: one SVG file holds a picture, its motion, its text and its sound, all as code a person can read and edit.
+
+| Role in Qwen-SVG | Written as | What docsvg does with it |
+|---|---|---|
+| CodeImage: shapes and colour | `<path>`, `<linearGradient>`, `<g>` per part | Counts shapes, gradients and named groups; draws it |
+| CodeVideo: motion | `<animateTransform>`, CSS `@keyframes` | Says how long it moves and whether it loops |
+| CodeLanguage: text | `<text>` for subtitles, `<path>` for brush strokes | Reads the text with positions; captions shown one after another at one spot are not called overlapping |
+| CodeAudio: sound | `<cosine at="9.536s" gainOffsetDb="-20" bins="50:-9"/>` windows and `<band>` noise, played by a script in the file | Counts windows and their time span, checks their attributes, and leaves the coefficients out of prompts |
+
+The Qwen-SVG repository publishes the paper and examples only: no model weights, no code to run it and no licence, as of December 2026. docsvg does not generate these files. It is the part around a model that writes them:
+
+```bash
+docsvg check scene.svg --png scene.png
+```
+
+```text
+scene.svg: media: moves for 6.0 s with 2 animation element(s) and 1 @keyframes rule(s); 3 audio window(s) and 1 noise band(s), 0.0-0.1 s (16000 Hz, 32 ms hop, 6.0 s declared), played by the file's script; a PNG, PDF or Office copy is one still frame with no sound
+scene.svg: active-content: <script> can run code or load a page when the SVG is opened inline; here it is likely the decoder that plays the audio windows, so open the file on its own or in a sandboxed frame rather than inline
+scene.svg: caption-audio: the caption shown 2.5-6.0 s has no audio window in that time: if it is dialogue, its sound is missing or out of step [Hold the string tight!]
+drew scene.png as a still frame, without its scripts, animation and audio
+```
+
+- **Before a model edits one.** `docsvg prompt scene.svg --mode both` gives the model the text, the drawing and a `<media>` line, and leaves out the audio coefficients, which are most of such a file and mean nothing read as text. `--keep-audio` keeps them.
+- **After a model writes one.** `docsvg check` reads the audio as the Qwen-SVG technical report lays it out: an `<audio profile="mdct-r16000-h512-q9-…" rate samples>` element, `<g at gainDb>` spans of up to 16 frames, `<cosine at gainOffsetDb bins>` frames whose `at` lies on the hop grid (32 ms at 16 kHz) and whose `bins` are runs such as `52:-3,8,7` (a starting bin and up to 16 coefficients from -9 to 9 in the q9 profile), and `<band lo hi knots="t:dB …">` noise envelopes. What breaks that layout is reported as `audio-code`. CSS animation that overwrites an element's `transform`, rotates around the page corner for want of `transform-origin`, or runs two transform animations on one element is reported as `animation-transform`, `animation-origin` and `animation-conflict`. `--png` draws the still frame so a model can see what it drew.
+- **Changing a line of dialogue.** The subtitle `<text>` and the audio windows for that time must change together. `docsvg prompt` lists each caption with the seconds it is shown in a `<timeline>`, and `docsvg check` reports `caption-audio` for a caption with no audio window in its time. A model can rewrite the subtitle; it cannot write the sound by editing coefficients by hand, so regenerate the audio for those seconds.
+- **Showing one to people.** The sound needs the file's script, so it plays only when the SVG is opened on its own or in a sandboxed `<iframe>`, never inline. Through an `<img>` it is silent and still, which is the safe way to show what a model wrote.
+- **Handing one on.** `docsvg reverse` and every PNG, PDF or Office copy keep one still frame. To keep motion and sound, keep the SVG.
+
+The same commands work on any SVG that animates with SMIL or CSS, not only on Qwen-SVG output. The MCP tools `read_pages` (with `keep_audio`), `check_svg` and `render_svg` do the same for agents.
+
+## Close the loop: compare, outline, hold edits {#feedback}
+
+Research on SVG generation keeps finding the same three things: a model does better when it sees its drawing next to the target, when it can name the parts it changes, and when what it was not asked to change stays as it was. `docsvg` does each of these without a model of its own.
+
+### Score a drawing against a picture {#reference}
+
+When SVG is traced or redrawn from a picture, compare the two:
+
+```bash
+docsvg check answer.svg --reference target.png --diff diff.png
+```
+
+```text
+answer.svg: similarity to target.png: pixels 0.971, structure 0.956, edges 0.744 at 320 x 180; the SVG is about 527 tokens; differences in red in diff.png
+```
+
+- **pixels**: one minus the mean colour difference. A target of one colour makes it say little, because an empty drawing scores high; docsvg adds a note when that happens.
+- **structure**: SSIM over 8 × 8 blocks, shapes and contrast more than exact colour.
+- **edges**: how far the outlines agree, blind to fills. A part in the wrong place shows up here first.
+- **tokens**: the size of the SVG. Rendering-aware training penalises code much longer than needed, and so should you.
+
+`diff.png` shows the target faded and the differences in red, so a model can fix the part that is wrong. Over MCP, `render_svg` with `reference` returns the drawing, the differences and the scores. About two rounds of draw, compare and fix are usually enough.
+
+### A map of the parts {#outline}
+
+`docsvg prompt FILE --mode outline` sends the text and an outline of every element that has an id, nested as in the file, with its box on the page, instead of the drawing:
+
+```text
+<outline>
+rect#background [0, 0, 320, 180]
+g#kite [135, 30, 185, 165] 2 shape(s)
+  path#kite-sail [135, 30, 185, 100]
+  path#kite-tail [156, 100, 169, 165]
+g#captions [160, 170, 160, 170] 2 text(s)
+</outline>
+```
+
+"Move `kite-tail` 10 units left" then names one element and says where it is. Ask the model for an edit by id, then send only the SVG of the parts it needs.
+
+### Hold an edit to what was asked {#edits}
+
+```bash
+docsvg check edited.svg --before original.svg --allow kite-sail
+```
+
+```text
+edited.svg: unexpected-edit: kite-tail changed (stroke) but was not to be edited [kite-tail]
+edited.svg: edits since original.svg: changed kite-sail (fill), kite-tail (stroke); 5 unchanged
+```
+
+Elements are matched by id; attributes, text and the element itself are compared. Without `--allow` it only lists the edits. Over MCP, `check_svg` takes `before_svg` or `before_path` and `allow`.
+
+## Research behind these features {#research}
+
+| Work | What it found | What docsvg does with it |
+|---|---|---|
+| [Qwen-SVG](https://github.com/QwenLM/Qwen-SVG) technical report (2026) | Pictures, motion, text and sound as one SVG of code; the CodeAudio layout and named groups for parts | Counts each role, checks the audio layout, lists captions with their times, draws a still frame |
+| [VGBench](https://arxiv.org/abs/2407.10972) (2024) | Models understand SVG worse as it gets longer, and better as higher-level text | `prompt` sends text first and keeps SVG short |
+| [StarVector](https://arxiv.org/abs/2312.11556) (2023) | Pixel error misleads: an empty SVG scores well on a plain background | `--reference` adds structure and edge scores, and a note for one-colour pictures |
+| [RLRF](https://arxiv.org/abs/2505.20793) (2025) | Rendering the SVG and rewarding pixel and edge similarity, with a penalty for long code, trains better image-to-SVG models | The same scores and the token count, without a learned model |
+| [SVGEditBench](https://arxiv.org/abs/2404.13710) (2024), [UniSVG](https://arxiv.org/abs/2508.07766) (2025), [OmniSVG](https://arxiv.org/abs/2504.06263) (2025) | Score SVG answers by drawing them and comparing (MSE, SSIM, learned similarity); fewer decimals and separators cut tokens | `--reference`; `prompt` keeps one decimal |
+| [Chat2SVG](https://arxiv.org/abs/2411.16602) (2024) | A model that names shapes by id and says which ids it edited keeps the rest intact; looking at the drawing fixes it in about two rounds | `--before` and `--allow`, `--mode outline`, `render_svg` with `reference` |
+| [Keyframer](https://arxiv.org/abs/2402.06071) (2024) | Models animate SVG with CSS keyframes on named layers; inline transforms had to be removed first, and one element at a time works best | `animation-transform`, `animation-origin`, `animation-conflict` |
+| [Vector Prism](https://arxiv.org/abs/2512.14336) (2025) | Grouping parts by meaning before animating them makes the motion coherent | The outline shows whether the parts are named and grouped |
+
+Detailed learned metrics (DINO, LPIPS, CLIP) need a model docsvg does not ship; the scores here are the ones that need none.
+
 ## Pitfalls {#pitfalls}
 
 > [!WARNING]
@@ -211,6 +312,12 @@ The Claude Code plugin also adds `/document-svg:prompt` and `/document-svg:check
 
 > [!WARNING]
 > **SVG does not replace a picture.** For questions about how a page looks, send a PNG as well (`docsvg check page.svg --png page.png` draws one).
+
+> [!WARNING]
+> **An SVG that plays sound needs its script.** Open it on its own or in a sandboxed frame, never inline; every PNG, PDF or Office copy is silent and still. See [Code as media](#code-media).
+
+> [!WARNING]
+> **Pixel scores mislead on plain pictures.** Read `structure` and `edges` too, and look at `diff.png`. See [Score a drawing against a picture](#reference).
 
 ## Related pages {#related}
 

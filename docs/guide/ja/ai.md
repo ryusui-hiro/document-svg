@@ -48,6 +48,8 @@ docsvg transform out/process/page-0001.svg --output process.svg --minify --preci
 | 社内のスタイルで新しい図を描かせる | 変換した図 2〜3 個を例として | [few-shot の例](#few-shot) |
 | 既存の図のラベルを変える、手順を足す | 図の SVG と変更内容。局所的な編集はモデルが最も得意とする作業です | `docsvg prompt flow.drawio --mode svg` のあと `docsvg check` |
 | モデルの SVG が使えるか確かめる | 回答を確認・描画し、その結果をモデルに返す | `docsvg check answer.svg --png answer.png` |
+| 動きと音をコードで持つ SVG（Qwen-SVG 形式）を読む・確かめる・見せる | 文字・図・media の要約1行。音声の係数は省く | [コードとしてのメディア](#code-media) |
+| 絵からなぞった図を直す、または頼んだ部品だけを編集させる | 絵と比べた点数と、id ごとの変更 | [確かめて直す](#feedback) |
 | これらをリポジトリでエージェントに任せる | 手作業なし。エージェントが docsvg のツールを呼ぶ | [エージェント](#assistants) |
 
 リポジトリのサンプルを `docsvg prompt` で測ったときの量です（トークンは文字数 ÷ 3 の推定値）。
@@ -192,6 +194,105 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 
 Claude Code のプラグインには `/document-svg:prompt` と `/document-svg:check` もあり、プラグインのスキルがどのコマンドをいつ使うかをエージェントに教えます。プラグインが従うルールは [AI エージェント](https://ryusui-hiro.github.io/document-svg/ai.html) のページに、言語モデル向けの要約は [`llms.txt`](https://ryusui-hiro.github.io/document-svg/llms.txt) にあります。
 
+## 動いて話す SVG: コードとしてのメディア {#code-media}
+
+[Qwen-SVG](https://github.com/QwenLM/Qwen-SVG)（Qwen チーム、2026年12月）は、SVG をモデルの言語として使う考え方をさらに進め、1つの SVG ファイルに絵・動き・文字・音をすべて人が読めて直せるコードとして入れます。
+
+| Qwen-SVG での役割 | 書き方 | docsvg がすること |
+|---|---|---|
+| CodeImage: 形と色 | `<path>`、`<linearGradient>`、部品ごとの `<g>` | 図形・グラデーション・名前付きグループを数え、描きます |
+| CodeVideo: 動き | `<animateTransform>`、CSS の `@keyframes` | 何秒動くか、繰り返すかを示します |
+| CodeLanguage: 文字 | 字幕は `<text>`、筆跡は `<path>` | 文字を位置つきで読みます。同じ場所に順番に出る字幕は重なりとして報告しません |
+| CodeAudio: 音 | `<cosine at="9.536s" gainOffsetDb="-20" bins="50:-9"/>` の窓と `<band>` のノイズ。ファイル内のスクリプトが再生します | 窓の数と時間範囲を数え、属性を確かめ、プロンプトからは係数を省きます |
+
+Qwen-SVG のリポジトリで公開されているのは論文と作例だけで、2026年12月時点でモデルの重み、実行コード、ライセンスはありません。docsvg はこうしたファイルを生成しません。モデルが書いたファイルの前後を受け持ちます。
+
+```bash
+docsvg check scene.svg --png scene.png
+```
+
+```text
+scene.svg: media: moves for 6.0 s with 2 animation element(s) and 1 @keyframes rule(s); 3 audio window(s) and 1 noise band(s), 0.0-0.1 s (16000 Hz, 32 ms hop, 6.0 s declared), played by the file's script; a PNG, PDF or Office copy is one still frame with no sound
+scene.svg: active-content: <script> can run code or load a page when the SVG is opened inline; here it is likely the decoder that plays the audio windows, so open the file on its own or in a sandboxed frame rather than inline
+scene.svg: caption-audio: the caption shown 2.5-6.0 s has no audio window in that time: if it is dialogue, its sound is missing or out of step [Hold the string tight!]
+drew scene.png as a still frame, without its scripts, animation and audio
+```
+
+- **モデルに編集させる前に。** `docsvg prompt scene.svg --mode both` は、文字・図・`<media>` の1行をモデルに渡し、音声の係数を省きます。係数はファイルの大半を占めますが、テキストとして読んでも意味がありません。残すときは `--keep-audio` を付けます。
+- **モデルが書いた後に。** `docsvg check` は、Qwen-SVG の技術レポートにある形で音声を読みます。`<audio profile="mdct-r16000-h512-q9-…" rate samples>` 要素、最大16フレームの `<g at gainDb>` のまとまり、`at` がホップの格子（16 kHz なら 32 ms）に乗り、`bins` が `52:-3,8,7` のような並び（開始ビンと、q9 では -9〜9 の係数が最大16個）になっている `<cosine at gainOffsetDb bins>` フレーム、そして `<band lo hi knots="時刻:dB …">` のノイズの包絡です。この形から外れたものは `audio-code` として報告します。要素の `transform` を上書きする CSS アニメーション、`transform-origin` がなくページの角を中心に回る回転、1つの要素で2つの transform アニメーションを動かすものは、それぞれ `animation-transform`、`animation-origin`、`animation-conflict` として報告します。`--png` は静止画を描くので、モデルが自分の描いたものを確かめられます。
+- **せりふを1行変えるとき。** 字幕の `<text>` と、その時間の音声の窓は一緒に変える必要があります。`docsvg prompt` は各字幕を表示される秒数とともに `<timeline>` に並べ、`docsvg check` はその時間に音声の窓がない字幕を `caption-audio` として報告します。モデルは字幕を書き換えられますが、係数を手で直して音を作ることはできません。その秒数の音声は作り直してください。
+- **人に見せるとき。** 音はファイル内のスクリプトが必要なので、SVG を単独で開くか、サンドボックス化した `<iframe>` で開いたときだけ鳴ります。インラインでは使いません。`<img>` で見せると音も動きもない静止画になり、モデルが書いた SVG を見せる安全な方法です。
+- **渡すとき。** `docsvg reverse` も PNG・PDF・Office への変換も、残るのは静止画1枚です。動きと音を残すなら SVG のまま渡してください。
+
+同じコマンドは Qwen-SVG の出力に限らず、SMIL や CSS で動く SVG ならどれにも使えます。エージェント向けには、MCP ツールの `read_pages`（`keep_audio` 付き）、`check_svg`、`render_svg` が同じことをします。
+
+## 確かめて直す: 比較・アウトライン・編集の範囲 {#feedback}
+
+SVG 生成の研究では、同じ3つのことが繰り返し確かめられています。モデルは、自分の描いた絵を目標の絵と並べて見たとき、変える部品に名前を付けられるとき、頼まれていない部分がそのまま残るときに、よりうまくやります。docsvg は、どれも独自のモデルなしで行います。
+
+### 絵と比べて採点する {#reference}
+
+絵をなぞったり描き直したりした SVG は、元の絵と比べます。
+
+```bash
+docsvg check answer.svg --reference target.png --diff diff.png
+```
+
+```text
+answer.svg: similarity to target.png: pixels 0.971, structure 0.956, edges 0.744 at 320 x 180; the SVG is about 527 tokens; differences in red in diff.png
+```
+
+- **pixels**: 1 から色の差の平均を引いた値です。目標が一色に近いと、空の絵でも高い点になるのであてになりません。その場合は docsvg が注意を付けます。
+- **structure**: 8 × 8 ブロックごとの SSIM です。正確な色より、形やコントラストを見ます。
+- **edges**: 輪郭がどれだけ合っているかです。塗りは見ません。部品の位置ずれは最初にここに出ます。
+- **tokens**: SVG の大きさです。描画を使った学習では、必要以上に長いコードを減点します。同じように見てください。
+
+`diff.png` は目標を薄くし、違うところを赤で示すので、モデルは違う部品だけを直せます。MCP では、`render_svg` に `reference` を渡すと、絵・差分・点数が返ります。描く・比べる・直すは、たいてい2回ほどで足ります。
+
+### 部品の地図 {#outline}
+
+`docsvg prompt FILE --mode outline` は、絵の代わりに、文字と、id を持つ要素すべてのアウトラインを送ります。アウトラインはファイルどおりに入れ子になり、各要素のページ上の箱が付きます。
+
+```text
+<outline>
+rect#background [0, 0, 320, 180]
+g#kite [135, 30, 185, 165] 2 shape(s)
+  path#kite-sail [135, 30, 185, 100]
+  path#kite-tail [156, 100, 169, 165]
+g#captions [160, 170, 160, 170] 2 text(s)
+</outline>
+```
+
+「`kite-tail` を左に10動かして」と言えば、1つの要素を名指しし、その場所も伝えられます。モデルには id で編集を頼み、必要な部品の SVG だけを送ってください。
+
+### 編集を頼んだ範囲に収める {#edits}
+
+```bash
+docsvg check edited.svg --before original.svg --allow kite-sail
+```
+
+```text
+edited.svg: unexpected-edit: kite-tail changed (stroke) but was not to be edited [kite-tail]
+edited.svg: edits since original.svg: changed kite-sail (fill), kite-tail (stroke); 5 unchanged
+```
+
+要素は id で対応させ、属性・文字・要素そのものを比べます。`--allow` がなければ、変更を一覧にするだけです。MCP では、`check_svg` が `before_svg` か `before_path` と、`allow` を受け取ります。
+
+## 機能の元になった研究 {#research}
+
+| 研究 | 分かったこと | docsvg での使い方 |
+|---|---|---|
+| [Qwen-SVG](https://github.com/QwenLM/Qwen-SVG) 技術レポート (2026) | 絵・動き・文字・音を1つのコードの SVG にする。CodeAudio の形と、部品ごとの名前付きグループ | 役割ごとに数え、音声の形を確かめ、字幕を時刻つきで並べ、静止画を描く |
+| [VGBench](https://arxiv.org/abs/2407.10972) (2024) | SVG は長いほどモデルの理解が落ち、高水準のテキストのほうが理解しやすい | `prompt` は文字を先に送り、SVG を短く保つ |
+| [StarVector](https://arxiv.org/abs/2312.11556) (2023) | 画素の誤差はあてにならない。背景が無地なら空の SVG でも点が高い | `--reference` に構造と輪郭の点数を加え、一色の絵には注意を出す |
+| [RLRF](https://arxiv.org/abs/2505.20793) (2025) | SVG を描画し、画素と輪郭の近さに報酬を与え、長いコードを減点すると、画像から SVG を作るモデルが良くなる | 同じ点数とトークン数を、学習済みモデルなしで出す |
+| [SVGEditBench](https://arxiv.org/abs/2404.13710) (2024)、[UniSVG](https://arxiv.org/abs/2508.07766) (2025)、[OmniSVG](https://arxiv.org/abs/2504.06263) (2025) | SVG の答えを描画して比べて採点する（MSE、SSIM、学習済みの類似度）。小数や区切りを減らすとトークンが減る | `--reference`。`prompt` は小数1桁にする |
+| [Chat2SVG](https://arxiv.org/abs/2411.16602) (2024) | 図形に id を付け、編集した id を申告させると、他の部分は保たれる。描いた絵を見せると、2回ほどで直る | `--before` と `--allow`、`--mode outline`、`reference` 付きの `render_svg` |
+| [Keyframer](https://arxiv.org/abs/2402.06071) (2024) | モデルは名前付きのレイヤーに CSS キーフレームで動きを付ける。インラインの transform は先に外す必要があり、1要素ずつ頼むのがいちばんうまくいく | `animation-transform`、`animation-origin`、`animation-conflict` |
+| [Vector Prism](https://arxiv.org/abs/2512.14336) (2025) | 動かす前に部品を意味でまとめると、動きにまとまりが出る | 部品に名前が付き、まとまっているかがアウトラインで分かる |
+
+学習済みの指標（DINO、LPIPS、CLIP）には、docsvg が同梱しないモデルが要ります。ここでの点数は、モデルの要らないものです。
+
 ## つまずきやすい点 {#pitfalls}
 
 > [!WARNING]
@@ -211,6 +312,12 @@ Claude Code のプラグインには `/document-svg:prompt` と `/document-svg:c
 
 > [!WARNING]
 > **SVG は画像の代わりにならない。** ページの見た目についての質問には PNG も送ってください（`docsvg check page.svg --png page.png` で描けます）。
+
+> [!WARNING]
+> **音を鳴らす SVG にはスクリプトが要ります。** 単独で開くかサンドボックス化したフレームで開き、インラインでは使いません。PNG・PDF・Office への変換は音も動きもありません。[コードとしてのメディア](#code-media)を参照してください。
+
+> [!WARNING]
+> **無地の絵では画素の点数があてになりません。** `structure` と `edges` も読み、`diff.png` を見てください。[絵と比べて採点する](#reference)を参照してください。
 
 ## 関連ページ {#related}
 

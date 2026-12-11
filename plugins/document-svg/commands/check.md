@@ -25,5 +25,14 @@ Arguments: `$ARGUMENTS`
    labels apart, bring shapes back inside the `viewBox`, remove scripts and
    external references. Then run step 1 again. Stop after three rounds and
    report what is left.
+   A `media:` line means the SVG moves or plays sound as code (such as
+   Qwen-SVG output): the PNG is one still frame. Fix `audio-code` findings in
+   the window's attributes only, and keep a script that plays the audio when
+   the user wants the sound, telling them it must be opened on its own or in a
+   sandboxed frame.
+   When the SVG was traced or redrawn from a picture, add
+   `--reference PICTURE --diff DIFF.png` and fix what the red differences show.
+   When it is an edit of an earlier file, add `--before OLD.svg --allow IDS`
+   with the ids that were to change, and undo any `unexpected-edit`.
 4. Report the findings you fixed, the ones you judged false, and the final
    result.
