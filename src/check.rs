@@ -562,24 +562,54 @@ pub struct EditReport {
     pub added: Vec<String>,
     /// Ids in the old SVG that are gone.
     pub removed: Vec<String>,
-    /// Ids whose element, attributes or own text changed, with what changed:
-    /// attribute names, `text` or `element`.
+    /// IDs whose element, attributes, text or anonymous content changed.
+    /// Change labels include `text`, `element` and `unnamed-descendants`.
     pub changed: Vec<(String, Vec<String>)>,
     /// Elements with an id that are exactly as they were.
     pub unchanged: usize,
 }
 
-/// Every element with an id: its name, its other attributes in order of
-/// name, and the text directly inside it.
-/// An element with an id: the id, the element's name, its other attributes
-/// and its own text.
-type IdElement = (String, String, Vec<(String, String)>, String);
+// Anonymous descendants belong to their nearest named ancestor. A named
+// descendant starts its own scope, so allowing a group does not allow edits
+// to a separately named child.
+#[derive(PartialEq)]
+enum UnnamedPart {
+    Start(String, Vec<(String, String)>),
+    End,
+    Text(String),
+    Cdata(String),
+    Reference(String),
+}
+
+struct IdElement {
+    id: String,
+    name: String,
+    attributes: Vec<(String, String)>,
+    text: String,
+    unnamed: Vec<UnnamedPart>,
+}
+
+fn edit_attributes(element: &quick_xml::events::BytesStart<'_>) -> Vec<(String, String)> {
+    let mut attributes: Vec<_> = element
+        .attributes()
+        .flatten()
+        .filter(|attr| attr.key.as_ref() != b"id")
+        .map(|attr| {
+            (
+                String::from_utf8_lossy(attr.key.as_ref()).into_owned(),
+                String::from_utf8_lossy(&attr.value).trim().to_string(),
+            )
+        })
+        .collect();
+    attributes.sort();
+    attributes
+}
 
 fn elements_by_id(svg: &str) -> Vec<IdElement> {
     let mut reader = Reader::from_str(svg);
     let mut found: Vec<IdElement> = Vec::new();
-    // For each open element, the index of its entry when it has an id.
-    let mut open: Vec<Option<usize>> = Vec::new();
+    // Stack of (nearest named owner, whether this element introduced it).
+    let mut open: Vec<(Option<usize>, bool)> = Vec::new();
     loop {
         match reader.read_event() {
             Ok(event @ (Event::Start(_) | Event::Empty(_))) => {
@@ -588,74 +618,108 @@ fn elements_by_id(svg: &str) -> Vec<IdElement> {
                     Event::Empty(element) => (element, true),
                     _ => unreachable!(),
                 };
-                let mut entry = None;
-                if let Some(id) = attribute(element, b"id").filter(|id| !id.trim().is_empty()) {
-                    let mut attributes: Vec<(String, String)> = element
-                        .attributes()
-                        .flatten()
-                        .filter(|attr| attr.key.as_ref() != b"id")
-                        .map(|attr| {
-                            (
-                                String::from_utf8_lossy(attr.key.as_ref()).into_owned(),
-                                String::from_utf8_lossy(&attr.value).trim().to_string(),
-                            )
-                        })
-                        .collect();
-                    attributes.sort();
-                    found.push((
-                        id.trim().to_string(),
-                        String::from_utf8_lossy(element.local_name().as_ref()).into_owned(),
-                        attributes,
-                        String::new(),
-                    ));
-                    entry = Some(found.len() - 1);
-                }
+                let id = attribute(element, b"id").filter(|id| !id.trim().is_empty());
+                let named = id.is_some();
+                let owner = if let Some(id) = id {
+                    let index = found.len();
+                    found.push(IdElement {
+                        id: id.trim().to_string(),
+                        name: String::from_utf8_lossy(element.local_name().as_ref()).into_owned(),
+                        attributes: edit_attributes(element),
+                        text: String::new(),
+                        unnamed: Vec::new(),
+                    });
+                    Some(index)
+                } else {
+                    let owner = open.last().and_then(|(owner, _)| *owner);
+                    if let Some(index) = owner {
+                        let scope = &mut found[index].unnamed;
+                        scope.push(UnnamedPart::Start(
+                            String::from_utf8_lossy(element.name().as_ref()).into_owned(),
+                            edit_attributes(element),
+                        ));
+                        if empty {
+                            scope.push(UnnamedPart::End);
+                        }
+                    }
+                    owner
+                };
                 if !empty {
-                    open.push(entry);
+                    open.push((owner, named));
                 }
             }
             Ok(Event::Text(text)) => {
-                if let Some(Some(index)) = open.last() {
-                    found[*index].3.push_str(&String::from_utf8_lossy(&text));
+                if let Some((Some(index), named)) = open.last().copied() {
+                    let text = String::from_utf8_lossy(&text);
+                    if named {
+                        found[index].text.push_str(&text);
+                    } else if !text.trim().is_empty() {
+                        found[index]
+                            .unnamed
+                            .push(UnnamedPart::Text(text.into_owned()));
+                    }
                 }
             }
             Ok(Event::CData(text)) => {
-                if let Some(Some(index)) = open.last() {
-                    found[*index].3.push_str(&String::from_utf8_lossy(&text));
+                if let Some((Some(index), named)) = open.last().copied() {
+                    let text = String::from_utf8_lossy(&text);
+                    if named {
+                        found[index].text.push_str(&text);
+                    } else {
+                        found[index]
+                            .unnamed
+                            .push(UnnamedPart::Cdata(text.into_owned()));
+                    }
+                }
+            }
+            Ok(Event::GeneralRef(reference)) => {
+                if let Some((Some(index), named)) = open.last().copied() {
+                    let reference = String::from_utf8_lossy(&reference);
+                    if named {
+                        found[index].text.push('&');
+                        found[index].text.push_str(&reference);
+                        found[index].text.push(';');
+                    } else {
+                        found[index]
+                            .unnamed
+                            .push(UnnamedPart::Reference(reference.into_owned()));
+                    }
                 }
             }
             Ok(Event::End(_)) => {
-                open.pop();
+                if let Some((Some(index), false)) = open.pop() {
+                    found[index].unnamed.push(UnnamedPart::End);
+                }
             }
             Ok(Event::Eof) | Err(_) => break,
             Ok(_) => {}
         }
     }
     for entry in &mut found {
-        entry.3 = entry.3.split_whitespace().collect::<Vec<_>>().join(" ");
+        entry.text = entry.text.split_whitespace().collect::<Vec<_>>().join(" ");
     }
     found
 }
 
-/// What changed between `before` and `after`, matched by id. Elements
-/// without an id are not compared: name the parts a model may change, as
-/// Chat2SVG (arXiv:2411.16602) has a model name the ids it edited, so that
-/// everything else can be held to "unchanged".
+/// Compare named scopes, including anonymous descendants owned by each scope.
+/// This is a source comparison, not a rendered guarantee: anonymous content
+/// outside named scopes and the paint order of named siblings are not covered.
 pub fn compare_edits(before: &str, after: &str) -> EditReport {
     let old = elements_by_id(before);
     let new = elements_by_id(after);
     let mut report = EditReport::default();
-    for (id, element, attributes, text) in &new {
-        match old.iter().find(|entry| &entry.0 == id) {
-            None => report.added.push(id.clone()),
-            Some((_, old_element, old_attributes, old_text)) => {
+    for current in &new {
+        match old.iter().find(|entry| entry.id == current.id) {
+            None => report.added.push(current.id.clone()),
+            Some(previous) => {
                 let mut what = Vec::new();
-                if old_element != element {
+                if previous.name != current.name {
                     what.push("element".to_string());
                 }
-                let mut names: Vec<&String> = attributes
+                let mut names: Vec<&String> = current
+                    .attributes
                     .iter()
-                    .chain(old_attributes)
+                    .chain(&previous.attributes)
                     .map(|(name, _)| name)
                     .collect();
                 names.sort();
@@ -666,24 +730,27 @@ pub fn compare_edits(before: &str, after: &str) -> EditReport {
                             .find(|(other, _)| other == name)
                             .map(|(_, value)| value.clone())
                     };
-                    if value(attributes) != value(old_attributes) {
+                    if value(&current.attributes) != value(&previous.attributes) {
                         what.push(name.clone());
                     }
                 }
-                if old_text != text {
+                if previous.text != current.text {
                     what.push("text".to_string());
+                }
+                if previous.unnamed != current.unnamed {
+                    what.push("unnamed-descendants".to_string());
                 }
                 if what.is_empty() {
                     report.unchanged += 1;
                 } else {
-                    report.changed.push((id.clone(), what));
+                    report.changed.push((current.id.clone(), what));
                 }
             }
         }
     }
-    for (id, ..) in &old {
-        if !new.iter().any(|entry| &entry.0 == id) {
-            report.removed.push(id.clone());
+    for previous in &old {
+        if !new.iter().any(|entry| entry.id == previous.id) {
+            report.removed.push(previous.id.clone());
         }
     }
     report
@@ -850,6 +917,24 @@ mod tests {
             ]
         );
         assert_eq!(report.unchanged, 2);
+    }
+
+    #[test]
+    fn named_children_remain_separate_and_markup_formatting_is_ignored() {
+        let before = r#"<svg><g id="art"><g><path id="line" d="M1 2"/><rect x="8" y="9"/></g><text><tspan>雨</tspan></text></g></svg>"#;
+        let after = r#"<svg><g id="art"><g>
+            <path id="line" d="M3 4"/>
+            <rect y="9" x="8"></rect>
+        </g><text><tspan>雨</tspan></text></g></svg>"#;
+        assert_eq!(
+            compare_edits(before, after).changed,
+            [("line".to_string(), vec!["d".to_string()])]
+        );
+        let text_edit = before.replace("雨", "晴れ");
+        assert_eq!(
+            compare_edits(before, &text_edit).changed,
+            [("art".to_string(), vec!["unnamed-descendants".to_string()])]
+        );
     }
 
     use super::*;

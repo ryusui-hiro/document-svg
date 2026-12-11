@@ -276,7 +276,7 @@ edited.svg: unexpected-edit: kite-tail changed (stroke) but was not to be edited
 edited.svg: edits since original.svg: changed kite-sail (fill), kite-tail (stroke); 5 unchanged
 ```
 
-要素は id で対応させ、属性・文字・要素そのものを比べます。`--allow` がなければ、変更を一覧にするだけです。MCP では、`check_svg` が `before_svg` か `before_path` と、`allow` を受け取ります。
+要素は ID で対応させます。ID のないパスや字幕の `tspan` は、最も近い ID 付きの親要素の変更として検出します。子に ID があれば別々に判定します。この検査はソース比較です。ID 付き要素の外にある匿名要素、共有のスタイル、ID 付き要素の描画順などで見た目が変わることがあるため、他の箇所の見た目を守りたい場合は描画差分も確認します。`--allow` がなければ、変更を一覧にするだけです。MCP では、`check_svg` が `before_svg` か `before_path` と、`allow` を受け取ります。
 
 ## 機能の元になった研究 {#research}
 

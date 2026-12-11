@@ -276,7 +276,7 @@ edited.svg: unexpected-edit: kite-tail changed (stroke) but was not to be edited
 edited.svg: edits since original.svg: changed kite-sail (fill), kite-tail (stroke); 5 unchanged
 ```
 
-元素按 id 对应，比较属性、文字和元素本身。不加 `--allow` 时只列出改动。通过 MCP 时，`check_svg` 接受 `before_svg` 或 `before_path`，以及 `allow`。
+元素按 ID 匹配。没有 ID 的路径或字幕 `tspan` 的改动计入最近的有 ID 祖先；有自己 ID 的子元素单独检查。这是源代码比较，不能证明其它区域的像素不变：命名范围外的匿名元素、共享样式和命名元素的绘制顺序仍可能改变显示效果。需要保护外观时，请同时检查渲染差异。不加 `--allow` 时只列出改动。通过 MCP 时，`check_svg` 接受 `before_svg` 或 `before_path`，以及 `allow`。
 
 ## 这些功能背后的研究 {#research}
 
