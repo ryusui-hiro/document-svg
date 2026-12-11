@@ -227,8 +227,10 @@ pub fn transform_svg(svg_bytes: &[u8], options: &TransformOptions) -> Result<Vec
                                 transformed_elem.push_attribute(("color", mono_color.as_str()));
                                 continue;
                             } else if key == b"style" {
-                                let transformed_style =
-                                    transform_style_for_monochrome(val, mono_color);
+                                let transformed_style = transform_style_for_monochrome(
+                                    &decoded_value(&attr, val),
+                                    mono_color,
+                                );
                                 transformed_elem
                                     .push_attribute(("style", transformed_style.as_str()));
                                 continue;
@@ -638,7 +640,8 @@ fn write_transformed_element<W: Write>(
                 elem.push_attribute(("color", mono_color.as_str()));
                 continue;
             } else if key == b"style" {
-                let transformed_style = transform_style_for_monochrome(val, mono_color);
+                let transformed_style =
+                    transform_style_for_monochrome(&decoded_value(&attr, val), mono_color);
                 elem.push_attribute(("style", transformed_style.as_str()));
                 continue;
             }
@@ -659,6 +662,18 @@ fn write_transformed_element<W: Write>(
         writer.write_event(Event::Start(elem))?;
     }
     Ok(())
+}
+
+/// An attribute's value with its character references resolved, so that
+/// `&quot;` in `style="font-family:&quot;Yu Gothic&quot;"` is read as a
+/// quote rather than cut at its `;`. The result is escaped again, once,
+/// when it is pushed back as a `&str` attribute.
+fn decoded_value<'a>(
+    attr: &quick_xml::events::attributes::Attribute<'a>,
+    raw: &'a str,
+) -> Cow<'a, str> {
+    attr.normalized_value(quick_xml::XmlVersion::Implicit1_0)
+        .unwrap_or(Cow::Borrowed(raw))
 }
 
 fn transform_style_for_monochrome(style: &str, mono: &str) -> String {
@@ -1254,6 +1269,33 @@ fn format_coord(v: f64) -> String {
             "0".to_string()
         } else {
             trimmed.to_string()
+        }
+    }
+}
+
+#[cfg(test)]
+mod monochrome_tests {
+    use super::*;
+
+    #[test]
+    fn monochrome_style_keeps_quoted_font_families_whole() {
+        let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><g style="fill:red;font-family:&quot;Yu Gothic&quot;"><text style="font-family:&quot;Yu Gothic&quot;;fill:red">A</text></g></svg>"#;
+        for strip_empty_groups in [false, true] {
+            let options = TransformOptions {
+                monochrome: Some("#000000".into()),
+                strip_empty_groups,
+                ..TransformOptions::default()
+            };
+            let out = String::from_utf8(transform_svg(svg, &options).unwrap()).unwrap();
+            assert!(!out.contains("&amp;quot;"), "{out}");
+            assert!(
+                out.contains(r#"style="font-family:&quot;Yu Gothic&quot;; fill: #000000""#),
+                "{out}"
+            );
+            assert!(
+                out.contains(r#"style="fill: #000000; font-family:&quot;Yu Gothic&quot;""#),
+                "{out}"
+            );
         }
     }
 }
