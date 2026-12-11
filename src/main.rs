@@ -695,7 +695,15 @@ fn check(cli: CheckCli) -> anyhow::Result<()> {
                 &String::from_utf8_lossy(&old),
                 &String::from_utf8_lossy(&new),
             );
-            if !cli.allow.is_empty()
+            if let Some(message) = &edits.comparison_issue {
+                if let Some(Some(report)) = results.first_mut().map(|(_, report)| report.as_mut()) {
+                    report.issues.push(document_svg::check::CheckIssue {
+                        kind: "edit-unverified",
+                        message: message.clone(),
+                        subject: None,
+                    });
+                }
+            } else if !cli.allow.is_empty()
                 && let Some(Some(report)) = results.first_mut().map(|(_, report)| report.as_mut())
             {
                 let allowed = |id: &String| cli.allow.iter().any(|allowed| allowed == id);

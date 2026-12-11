@@ -461,6 +461,52 @@ fn check_protects_unnamed_art_owned_by_a_named_group() {
 }
 
 #[test]
+fn check_never_approves_an_ambiguous_edit_comparison() {
+    let folder = tempfile::tempdir().unwrap();
+    let valid = r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect id="art" x="5" y="5" width="8" height="8"/></svg>"#;
+    let duplicate = valid.replace(
+        "</svg>",
+        r#"<rect id="&#97;rt" x="20" y="5" width="8" height="8"/></svg>"#,
+    );
+    let truncated = valid.replace("</svg>", "");
+    for (before, after, reason) in [
+        (duplicate.as_str(), valid, "Before SVG: duplicate ID"),
+        (valid, duplicate.as_str(), "After SVG: duplicate ID"),
+        (
+            truncated.as_str(),
+            valid,
+            "Before SVG: missing or unclosed SVG root",
+        ),
+    ] {
+        std::fs::write(folder.path().join("before.svg"), before).unwrap();
+        std::fs::write(folder.path().join("after.svg"), after).unwrap();
+        let output = docsvg(
+            &[
+                "check",
+                "after.svg",
+                "--before",
+                "before.svg",
+                "--allow",
+                "balloon",
+                "--json",
+            ],
+            folder.path(),
+        );
+        assert_eq!(output.status.code(), Some(1));
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let issue = report[0]["edits"]["comparison_issue"].as_str().unwrap();
+        assert!(issue.starts_with(reason), "{issue}");
+        assert!(
+            report[0]["report"]["issues"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|issue| issue["kind"] == "edit-unverified")
+        );
+    }
+}
+
+#[test]
 fn prompt_outline_names_the_parts() {
     let output = docsvg(&["prompt", CODE_MEDIA, "--mode", "outline"], repository());
     assert!(output.status.success());
@@ -501,6 +547,8 @@ fn mcp_compares_with_a_reference_and_checks_edits() {
                "params": {"name": "check_svg", "arguments": {"svg": moved, "before_path": "a.svg", "allow": ["dot"]}}}),
         json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call",
                "params": {"name": "check_svg", "arguments": {"svg": spill, "before_path": "a.svg", "allow": ["box"]}}}),
+        json!({"jsonrpc": "2.0", "id": 5, "method": "tools/call",
+               "params": {"name": "check_svg", "arguments": {"svg": svg, "before_svg": "<svg><g id=\"a\"/>", "allow": ["box"]}}}),
     ];
     {
         let mut stdin = child.stdin.take().unwrap();
@@ -535,4 +583,8 @@ fn mcp_compares_with_a_reference_and_checks_edits() {
         structured["edits"]["changed"][1],
         json!(["dot", ["unnamed-descendants"]])
     );
+    let unverified: Value =
+        serde_json::from_str(replies[4]["result"]["content"][1]["text"].as_str().unwrap()).unwrap();
+    assert!(unverified["unexpected_edits"].is_null());
+    assert!(unverified["edits"]["comparison_issue"].is_string());
 }

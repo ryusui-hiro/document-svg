@@ -397,7 +397,11 @@ impl Server {
             for id in &edits.removed {
                 summary.push_str(&format!("\n- removed {id}"));
             }
-            if !allowed.is_empty() {
+            if let Some(message) = &edits.comparison_issue {
+                summary.push_str(&format!(
+                    "\nEdit comparison could not be verified: {message}"
+                ));
+            } else if !allowed.is_empty() {
                 let unexpected: Vec<&String> = edits
                     .changed
                     .iter()

@@ -567,6 +567,9 @@ pub struct EditReport {
     pub changed: Vec<(String, Vec<String>)>,
     /// Elements with an id that are exactly as they were.
     pub unchanged: usize,
+    /// When set, no comparison was performed. Empty edit lists are not a pass.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub comparison_issue: Option<String>,
 }
 
 // Anonymous descendants belong to their nearest named ancestor. A named
@@ -605,9 +608,11 @@ fn edit_attributes(element: &quick_xml::events::BytesStart<'_>) -> Vec<(String, 
     attributes
 }
 
-fn elements_by_id(svg: &str) -> Vec<IdElement> {
+fn elements_by_id(svg: &str) -> std::result::Result<Vec<IdElement>, String> {
     let mut reader = Reader::from_str(svg);
     let mut found: Vec<IdElement> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut has_root = false;
     // Stack of (nearest named owner, whether this element introduced it).
     let mut open: Vec<(Option<usize>, bool)> = Vec::new();
     loop {
@@ -618,12 +623,34 @@ fn elements_by_id(svg: &str) -> Vec<IdElement> {
                     Event::Empty(element) => (element, true),
                     _ => unreachable!(),
                 };
-                let id = attribute(element, b"id").filter(|id| !id.trim().is_empty());
+                if open.is_empty() {
+                    if has_root || element.local_name().as_ref() != b"svg" {
+                        return Err("expected exactly one SVG root".into());
+                    }
+                    has_root = true;
+                }
+                // Reject broken attribute lists instead of comparing the prefix
+                // that happened to parse.
+                let mut id = None;
+                for attr in element.attributes() {
+                    let attr = attr.map_err(|error| error.to_string())?;
+                    if attr.key.as_ref() == b"id" {
+                        let raw = String::from_utf8_lossy(&attr.value);
+                        let value = quick_xml::escape::unescape(&raw)
+                            .map_err(|error| format!("invalid ID: {error}"))?;
+                        if !value.trim().is_empty() {
+                            id = Some(value.trim().to_owned());
+                        }
+                    }
+                }
                 let named = id.is_some();
                 let owner = if let Some(id) = id {
+                    if !seen.insert(id.clone()) {
+                        return Err(format!("duplicate ID {id:?}"));
+                    }
                     let index = found.len();
                     found.push(IdElement {
-                        id: id.trim().to_string(),
+                        id,
                         name: String::from_utf8_lossy(element.local_name().as_ref()).into_owned(),
                         attributes: edit_attributes(element),
                         text: String::new(),
@@ -649,6 +676,9 @@ fn elements_by_id(svg: &str) -> Vec<IdElement> {
                 }
             }
             Ok(Event::Text(text)) => {
+                if open.is_empty() && !String::from_utf8_lossy(&text).trim().is_empty() {
+                    return Err("non-whitespace text outside the SVG root".into());
+                }
                 if let Some((Some(index), named)) = open.last().copied() {
                     let text = String::from_utf8_lossy(&text);
                     if named {
@@ -686,28 +716,39 @@ fn elements_by_id(svg: &str) -> Vec<IdElement> {
                     }
                 }
             }
-            Ok(Event::End(_)) => {
-                if let Some((Some(index), false)) = open.pop() {
-                    found[index].unnamed.push(UnnamedPart::End);
-                }
-            }
-            Ok(Event::Eof) | Err(_) => break,
+            Ok(Event::End(_)) => match open.pop() {
+                Some((Some(index), false)) => found[index].unnamed.push(UnnamedPart::End),
+                Some(_) => {}
+                None => return Err("unmatched closing tag".into()),
+            },
+            Ok(Event::Eof) => break,
+            Err(error) => return Err(error.to_string()),
             Ok(_) => {}
         }
+    }
+    if !has_root || !open.is_empty() {
+        return Err("missing or unclosed SVG root".into());
     }
     for entry in &mut found {
         entry.text = entry.text.split_whitespace().collect::<Vec<_>>().join(" ");
     }
-    found
+    Ok(found)
 }
 
 /// Compare named scopes, including anonymous descendants owned by each scope.
 /// This is a source comparison, not a rendered guarantee: anonymous content
 /// outside named scopes and the paint order of named siblings are not covered.
 pub fn compare_edits(before: &str, after: &str) -> EditReport {
-    let old = elements_by_id(before);
-    let new = elements_by_id(after);
+    let old = elements_by_id(before).map_err(|error| format!("Before SVG: {error}"));
+    let new = elements_by_id(after).map_err(|error| format!("After SVG: {error}"));
     let mut report = EditReport::default();
+    let (old, new) = match (old, new) {
+        (Ok(old), Ok(new)) => (old, new),
+        (Err(error), _) | (_, Err(error)) => {
+            report.comparison_issue = Some(error);
+            return report;
+        }
+    };
     for current in &new {
         match old.iter().find(|entry| entry.id == current.id) {
             None => report.added.push(current.id.clone()),
