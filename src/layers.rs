@@ -347,6 +347,10 @@ fn css_animation_end(css: &str) -> (Option<f64>, bool) {
         };
         match property {
             "animation" => {
+                // Timing functions such as cubic-bezier(0.1, 0.7, 1, 0.1) and
+                // steps(4, end) hold commas and numbers that are neither a
+                // list separator nor a repeat count.
+                let value = without_parentheses(value);
                 for single in value.split(',') {
                     if single.contains("infinite") {
                         loops = true;
@@ -375,6 +379,24 @@ fn css_animation_end(css: &str) -> (Option<f64>, bool) {
         end = Some(end.map_or(candidate, |e: f64| e.max(candidate)));
     }
     (end, loops)
+}
+
+/// `text` with everything inside parentheses taken out.
+fn without_parentheses(text: &str) -> String {
+    let mut depth = 0usize;
+    text.chars()
+        .filter(|c| match c {
+            '(' => {
+                depth += 1;
+                false
+            }
+            ')' => {
+                depth = depth.saturating_sub(1);
+                false
+            }
+            _ => depth == 0,
+        })
+        .collect()
 }
 
 /// `svg` without its `<cosine>` and `<band>` elements, and how many were
@@ -497,6 +519,16 @@ mod tests {
         assert!(messages[1].contains("gainOffsetDb"));
         assert!(messages[2].contains("\"51\", \"a:2\""));
         assert!(messages[3].contains("\"soon\""));
+    }
+
+    #[test]
+    fn timing_functions_do_not_split_or_repeat_an_animation() {
+        let (end, loops) = css_animation_end(
+            "#a { animation: spin 2s cubic-bezier(0.1, 0.7, 1, 0.1) 1s; } \
+             #b { animation: tick 1s steps(4, end) 3, fade 0.5s ease 0.25s; }",
+        );
+        assert_eq!(end, Some(3.0));
+        assert!(!loops);
     }
 
     #[test]
