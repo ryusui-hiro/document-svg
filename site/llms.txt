@@ -23,6 +23,7 @@ DOCX, XLSX, draw.io, DXF, G-code, STL, and several other native formats.
 - Read a document into a model's context: `docsvg prompt <input> --mode text --max-tokens N` (text with positions, page by page; `--mode both` adds compact SVG)
 - Check SVG a model wrote: `docsvg check <file.svg> --png <file.png>` (exit 1 on findings; text widths are estimates)
 - SVG that moves or plays sound as code (Qwen-SVG style: SMIL or `@keyframes` motion, `<cosine>`/`<band>` audio windows played by a script): `check` adds a `media:` summary, checks the audio windows and draws a still frame; `prompt` leaves the audio coefficients out unless `--keep-audio`
+- Closing the loop: `docsvg check <file.svg> --reference <picture.png> --diff <diff.png>` (pixel, structure and edge similarity, tokens); `docsvg check <new.svg> --before <old.svg> --allow <ids>` (edits by id, others reported); `docsvg prompt <input> --mode outline` (named parts with boxes)
 - Use docsvg as agent tools: `docsvg mcp` (MCP over stdio: convert_document, read_pages, check_svg, render_svg, library_search; limited to its start folder, `--root` and the library)
 - Keep conversions to reuse: `docsvg library add|list|find|path`
 

@@ -42,6 +42,10 @@ the same work is available as `cargo run --bin docsvg -- <command>`.
    audio coefficients out unless `keep_audio` is true. Change speech through
    the subtitle `<text>` and say which seconds of audio must be regenerated;
    do not edit coefficients by hand.
+5. When the SVG copies a picture, call `render_svg` with `reference` and fix
+   what the image of differences shows. When you edit an existing SVG, call
+   `check_svg` with `before_path` and `allow` set to the ids you meant to
+   change, and undo anything it reports as unexpected.
 
 ## Limits
 

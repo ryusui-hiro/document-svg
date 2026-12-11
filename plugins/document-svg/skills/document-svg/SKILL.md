@@ -124,7 +124,18 @@ coefficients to change speech: change the subtitle `<text>`, name the time span
 the audio must be regenerated for, and say that the sound was not changed. The
 script is reported as active content: tell the user to open such a file on its
 own or in a sandboxed frame, never inline, and that PNG, PDF and Office copies
-are silent stills.
+are silent stills. `prompt` lists timed captions in a `<timeline>`, and `check`
+reports `caption-audio` when a caption has no sound in its seconds.
+
+## Closing the loop
+
+- Traced or redrawn from a picture: `check FILE.svg --reference PICTURE.png
+  --diff DIFF.png`. Read pixels, structure and edges (0 to 1) and the token
+  count, look at the red differences, fix that part, about two rounds. A
+  one-colour picture makes the pixel score meaningless; the output says so.
+- Editing a named part: read the page with `prompt INPUT --mode outline`,
+  change only the ids asked for, then `check NEW.svg --before OLD.svg --allow
+  ID,ID` and undo any `unexpected-edit`.
 
 ## Agents over MCP
 

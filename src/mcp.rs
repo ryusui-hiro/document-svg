@@ -359,9 +359,70 @@ impl Server {
                 report.layers.summary()
             ));
         }
+        let before = match (
+            arguments["before_svg"].as_str(),
+            arguments["before_path"].as_str(),
+        ) {
+            (Some(svg), _) => Some(svg.to_string()),
+            (None, Some(path)) => {
+                let path = self.allowed(path)?;
+                Some(
+                    std::fs::read_to_string(&path)
+                        .map_err(|problem| format!("{}: {problem}", path.display()))?,
+                )
+            }
+            (None, None) => None,
+        };
+        let mut edits_value = Value::Null;
+        if let Some(before) = before {
+            let edits = crate::check::compare_edits(&before, &String::from_utf8_lossy(&bytes));
+            let allowed: Vec<&str> = arguments["allow"]
+                .as_array()
+                .map(|list| list.iter().filter_map(Value::as_str).collect())
+                .unwrap_or_default();
+            summary.push_str(&format!(
+                "\nEdits by id: {} changed, {} added, {} removed, {} unchanged.",
+                edits.changed.len(),
+                edits.added.len(),
+                edits.removed.len(),
+                edits.unchanged
+            ));
+            for (id, what) in &edits.changed {
+                summary.push_str(&format!("\n- changed {id}: {}", what.join(", ")));
+            }
+            for id in &edits.added {
+                summary.push_str(&format!("\n- added {id}"));
+            }
+            for id in &edits.removed {
+                summary.push_str(&format!("\n- removed {id}"));
+            }
+            if !allowed.is_empty() {
+                let unexpected: Vec<&String> = edits
+                    .changed
+                    .iter()
+                    .map(|(id, _)| id)
+                    .chain(&edits.added)
+                    .chain(&edits.removed)
+                    .filter(|id| !allowed.contains(&id.as_str()))
+                    .collect();
+                if unexpected.is_empty() {
+                    summary.push_str("\nOnly the allowed ids changed.");
+                } else {
+                    summary.push_str(&format!(
+                        "\nUnexpected edits, not in allow: {}. Undo them unless the user asked for them.",
+                        unexpected
+                            .iter()
+                            .map(|id| id.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ));
+                }
+            }
+            edits_value = serde_json::to_value(&edits).unwrap_or_default();
+        }
         Ok(json!([
             {"type": "text", "text": summary},
-            {"type": "text", "text": serde_json::to_string(&report).unwrap_or_default()}
+            {"type": "text", "text": serde_json::to_string(&json!({"report": report, "edits": edits_value})).unwrap_or_default()}
         ]))
     }
 
@@ -388,6 +449,43 @@ impl Server {
         crate::svg_to_document(&svg, &png, &crate::ReverseOptions::default())
             .map_err(|problem| format!("could not draw the SVG: {problem}"))?;
         let image = std::fs::read(&png).map_err(|problem| problem.to_string())?;
+        if let Some(reference) = arguments["reference"].as_str() {
+            let reference = self.allowed(reference)?;
+            let target = image::open(&reference)
+                .map_err(|problem| format!("{}: {problem}", reference.display()))?
+                .to_rgba8();
+            let drawing = image::load_from_memory(&image)
+                .map_err(|problem| problem.to_string())?
+                .to_rgba8();
+            let score = crate::similarity::compare(&drawing, &target)
+                .ok_or("one of the pictures is empty")?;
+            let mut diff = Vec::new();
+            crate::similarity::difference_image(&drawing, &target)
+                .write_to(
+                    &mut std::io::Cursor::new(&mut diff),
+                    image::ImageFormat::Png,
+                )
+                .map_err(|problem| problem.to_string())?;
+            let mut text = format!(
+                "Similarity to the reference at {} × {}: pixels {:.3}, structure {:.3}, edges {:.3} (1 is identical). The SVG is about {} tokens. The second image shows the differences in red.",
+                score.width,
+                score.height,
+                score.pixels,
+                score.structure,
+                score.edges,
+                crate::prompt::approx_tokens(&String::from_utf8_lossy(&bytes))
+            );
+            for note in &score.notes {
+                text.push_str(&format!(" Note: {note}."));
+            }
+            return Ok(json!([
+                {"type": "image", "mimeType": "image/png",
+                 "data": base64::engine::general_purpose::STANDARD.encode(image)},
+                {"type": "image", "mimeType": "image/png",
+                 "data": base64::engine::general_purpose::STANDARD.encode(diff)},
+                {"type": "text", "text": text}
+            ]));
+        }
         Ok(json!([
             {"type": "image", "mimeType": "image/png",
              "data": base64::engine::general_purpose::STANDARD.encode(image)},
@@ -479,7 +577,7 @@ fn tools() -> Value {
                 "properties": {
                     "input": {"type": "string", "description": "Library entry id or path."},
                     "pages": {"type": "string", "description": "Pages such as 1,3-5. Default: all that fit."},
-                    "mode": {"type": "string", "enum": PromptMode::NAMES, "description": "text (default, cheapest), svg, or both."},
+                    "mode": {"type": "string", "enum": PromptMode::NAMES, "description": "text (default, cheapest), svg, both, or outline (text plus the parts that have an id, each with its box on the page: ask for changes to named parts without the drawing)."},
                     "max_tokens": {"type": "integer", "minimum": 1, "description": "Estimated token budget. Default 20000."},
                     "precision": {"type": "integer", "minimum": 0, "maximum": 6, "description": "Decimal places in coordinates. Default 1."},
                     "keep_audio": {"type": "boolean", "description": "Keep <cosine>/<band> audio coefficients of an SVG that plays sound as code (Qwen-SVG style). Default false: they are left out and summed up in a <media> line."}
@@ -496,7 +594,10 @@ fn tools() -> Value {
                 "type": "object",
                 "properties": {
                     "svg": {"type": "string", "description": "SVG markup."},
-                    "path": {"type": "string", "description": "Or a path to an SVG file."}
+                    "path": {"type": "string", "description": "Or a path to an SVG file."},
+                    "before_svg": {"type": "string", "description": "The SVG before your edit, to list what changed, element by id."},
+                    "before_path": {"type": "string", "description": "Or a path to it."},
+                    "allow": {"type": "array", "items": {"type": "string"}, "description": "With before_*: the ids you meant to change; any other change is reported as unexpected."}
                 }
             },
             "annotations": read_only
@@ -504,12 +605,13 @@ fn tools() -> Value {
         {
             "name": "render_svg",
             "title": "Draw SVG as an image",
-            "description": "Draw SVG markup or a file as a PNG image, to see what it looks like. Use it after check_svg when you wrote or edited SVG.",
+            "description": "Draw SVG markup or a file as a PNG image, to see what it looks like. Use it after check_svg when you wrote or edited SVG. With reference (a PNG or JPEG the SVG should look like, such as the picture it was traced from) it also scores pixel, structural (SSIM) and edge similarity from 0 to 1 and returns an image of the differences in red: draw, compare, fix the part that differs, about two rounds.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "svg": {"type": "string", "description": "SVG markup."},
-                    "path": {"type": "string", "description": "Or a path to an SVG file."}
+                    "path": {"type": "string", "description": "Or a path to an SVG file."},
+                    "reference": {"type": "string", "description": "Path to a PNG or JPEG to compare the drawing with."}
                 }
             },
             "annotations": read_only

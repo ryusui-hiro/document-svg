@@ -317,7 +317,8 @@ struct PromptCli {
     #[arg(long)]
     pages: Option<String>,
 
-    /// What each page contributes: both (text, then SVG), svg, or text.
+    /// What each page contributes: both (text, then SVG), svg, text, or outline
+    /// (text and the parts that have an id, with their boxes).
     #[arg(long, default_value = "both",
           value_parser = clap::builder::PossibleValuesParser::new(document_svg::prompt::PromptMode::NAMES))]
     mode: String,
@@ -362,6 +363,28 @@ struct CheckCli {
     /// Also draw the (single) input as a PNG here, to look at or show a model.
     #[arg(long, value_name = "FILE")]
     png: Option<PathBuf>,
+
+    /// Compare the (single) input, drawn, with this PNG or JPEG it should look
+    /// like: pixel and structural (SSIM) similarity from 0 to 1, and the size of
+    /// the SVG in tokens. For SVG traced or redrawn from a picture.
+    #[arg(long, value_name = "IMAGE")]
+    reference: Option<PathBuf>,
+
+    /// With --reference, write a PNG that shows in red where the drawing and
+    /// the reference differ.
+    #[arg(long, value_name = "FILE", requires = "reference")]
+    diff: Option<PathBuf>,
+
+    /// Compare the (single) input with this earlier version of it, element by
+    /// element by id: what was changed, added and removed.
+    #[arg(long, value_name = "SVG")]
+    before: Option<PathBuf>,
+
+    /// With --before, the ids the edit was meant to change, such as
+    /// kite-sail,title. Any other change, addition or removal is reported as
+    /// unexpected-edit.
+    #[arg(long, value_name = "IDS", requires = "before", value_delimiter = ',')]
+    allow: Vec<String>,
 
     /// Write the findings as JSON.
     #[arg(long)]
@@ -637,8 +660,11 @@ fn check(cli: CheckCli) -> anyhow::Result<()> {
             files.push(input.clone());
         }
     }
-    if cli.png.is_some() && files.len() != 1 {
-        anyhow::bail!("--png draws one SVG; {} were given", files.len());
+    if (cli.png.is_some() || cli.reference.is_some() || cli.before.is_some()) && files.len() != 1 {
+        anyhow::bail!(
+            "--png, --reference and --before take one SVG; {} were given",
+            files.len()
+        );
     }
     let mut results = Vec::new();
     let mut unreadable = false;
@@ -660,15 +686,109 @@ fn check(cli: CheckCli) -> anyhow::Result<()> {
             }
         }
     }
+    let edits = match &cli.before {
+        Some(before) => {
+            let old = std::fs::read(before)
+                .with_context(|| format!("failed to read {}", before.display()))?;
+            let new = std::fs::read(&files[0])?;
+            let edits = document_svg::check::compare_edits(
+                &String::from_utf8_lossy(&old),
+                &String::from_utf8_lossy(&new),
+            );
+            if !cli.allow.is_empty()
+                && let Some(Some(report)) = results.first_mut().map(|(_, report)| report.as_mut())
+            {
+                let allowed = |id: &String| cli.allow.iter().any(|allowed| allowed == id);
+                for (id, what) in edits.changed.iter().filter(|(id, _)| !allowed(id)) {
+                    report.issues.push(document_svg::check::CheckIssue {
+                        kind: "unexpected-edit",
+                        message: format!(
+                            "{id} changed ({}) but was not to be edited",
+                            what.join(", ")
+                        ),
+                        subject: Some(id.clone()),
+                    });
+                }
+                for (id, how) in edits
+                    .added
+                    .iter()
+                    .map(|id| (id, "added"))
+                    .chain(edits.removed.iter().map(|id| (id, "removed")))
+                    .filter(|(id, _)| !allowed(id))
+                {
+                    report.issues.push(document_svg::check::CheckIssue {
+                        kind: "unexpected-edit",
+                        message: format!("{id} was {how} but was not to be edited"),
+                        subject: Some(id.clone()),
+                    });
+                }
+            }
+            Some(edits)
+        }
+        None => None,
+    };
     let issues: usize = results
         .iter()
         .filter_map(|(_, report)| report.as_ref())
         .map(|report| report.issues.len())
         .sum();
+    // A file that moves or plays sound is drawn as its still frame: the
+    // renderer refuses scripts and animation elements.
+    let still = results
+        .first()
+        .and_then(|(_, report)| report.as_ref())
+        .filter(|report| report.layers.is_media() || report.layers.scripts > 0)
+        .and_then(|_| std::fs::read(&files[0]).ok())
+        .map(|bytes| document_svg::layers::still_frame(&String::from_utf8_lossy(&bytes)).0);
+    let staging = tempfile::tempdir()?;
+    let drawable = match &still {
+        Some(svg) => {
+            let path = staging.path().join("still.svg");
+            std::fs::write(&path, svg)?;
+            path
+        }
+        None => files[0].clone(),
+    };
+    let similarity = match &cli.reference {
+        Some(reference) => {
+            match compare_with_reference(&drawable, reference, cli.diff.as_deref()) {
+                Ok(score) => Some(score),
+                Err(error) => {
+                    eprintln!("could not compare with {}: {error:#}", reference.display());
+                    unreadable = true;
+                    None
+                }
+            }
+        }
+        None => None,
+    };
+    let svg_tokens = similarity.as_ref().and_then(|_| {
+        std::fs::read_to_string(&files[0])
+            .ok()
+            .map(|svg| document_svg::prompt::approx_tokens(&svg))
+    });
     if cli.json {
         let list: Vec<_> = results
             .iter()
-            .map(|(file, report)| serde_json::json!({"file": file, "report": report}))
+            .map(|(file, report)| {
+                let mut item = serde_json::json!({"file": file, "report": report});
+                if let Some(edits) = &edits {
+                    item["edits"] = serde_json::to_value(edits).unwrap_or_default();
+                }
+                if let Some(score) = &similarity {
+                    item["similarity"] = serde_json::json!({
+                        "reference": cli.reference,
+                        "pixels": score.pixels,
+                        "structure": score.structure,
+                        "edges": score.edges,
+                        "notes": score.notes,
+                        "width": score.width,
+                        "height": score.height,
+                        "svg_tokens": svg_tokens,
+                    });
+                }
+                item
+            })
             .collect();
         write_json_report(&list)?;
     } else {
@@ -702,27 +822,65 @@ fn check(cli: CheckCli) -> anyhow::Result<()> {
             }
         }
     }
+    if !cli.json
+        && let (Some(score), Some(reference)) = (&similarity, &cli.reference)
+    {
+        println!(
+            "{}: similarity to {}: pixels {:.3}, structure {:.3}, edges {:.3} at {} x {}; the SVG is about {} tokens{}",
+            files[0].display(),
+            reference.display(),
+            score.pixels,
+            score.structure,
+            score.edges,
+            score.width,
+            score.height,
+            svg_tokens.unwrap_or(0),
+            cli.diff
+                .as_ref()
+                .map(|diff| format!("; differences in red in {}", diff.display()))
+                .unwrap_or_default()
+        );
+    }
+    if !cli.json
+        && let (Some(edits), Some(before)) = (&edits, &cli.before)
+    {
+        let mut parts = Vec::new();
+        if !edits.changed.is_empty() {
+            parts.push(format!(
+                "changed {}",
+                edits
+                    .changed
+                    .iter()
+                    .map(|(id, what)| format!("{id} ({})", what.join(", ")))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+        if !edits.added.is_empty() {
+            parts.push(format!("added {}", edits.added.join(", ")));
+        }
+        if !edits.removed.is_empty() {
+            parts.push(format!("removed {}", edits.removed.join(", ")));
+        }
+        parts.push(format!("{} unchanged", edits.unchanged));
+        println!(
+            "{}: edits since {}: {}",
+            files[0].display(),
+            before.display(),
+            parts.join("; ")
+        );
+    }
+    if !cli.json
+        && let Some(score) = &similarity
+    {
+        for note in &score.notes {
+            println!("{}: note: {note}", files[0].display());
+        }
+    }
     // Draw after reporting, so the findings are shown even when the SVG is
     // one the renderer refuses (it refuses scripts and external references).
     if let Some(png) = &cli.png {
-        // A file that moves or plays sound is drawn as its still frame: the
-        // renderer refuses scripts and animation elements.
-        let still = results[0]
-            .1
-            .as_ref()
-            .filter(|report| report.layers.is_media() || report.layers.scripts > 0)
-            .and_then(|_| std::fs::read(&files[0]).ok())
-            .map(|bytes| document_svg::layers::still_frame(&String::from_utf8_lossy(&bytes)).0);
-        let staging = tempfile::tempdir()?;
-        let source = match &still {
-            Some(svg) => {
-                let path = staging.path().join("still.svg");
-                std::fs::write(&path, svg)?;
-                path
-            }
-            None => files[0].clone(),
-        };
-        match svg_to_document(&source, png, &ReverseOptions::default()) {
+        match svg_to_document(&drawable, png, &ReverseOptions::default()) {
             Ok(_) if !cli.json && still.is_some() => println!(
                 "drew {} as a still frame, without its scripts, animation and audio",
                 png.display()
@@ -742,6 +900,31 @@ fn check(cli: CheckCli) -> anyhow::Result<()> {
         std::process::exit(1);
     }
     Ok(())
+}
+
+/// Draw `svg` and compare the drawing with `reference`, writing the
+/// difference image to `diff` when asked.
+fn compare_with_reference(
+    svg: &std::path::Path,
+    reference: &std::path::Path,
+    diff: Option<&std::path::Path>,
+) -> anyhow::Result<document_svg::similarity::Similarity> {
+    let target = image::open(reference)
+        .with_context(|| format!("failed to read {}", reference.display()))?
+        .to_rgba8();
+    let staging = tempfile::tempdir()?;
+    let png = staging.path().join("drawing.png");
+    svg_to_document(svg, &png, &ReverseOptions::default())
+        .with_context(|| format!("failed to draw {}", svg.display()))?;
+    let drawing = image::open(&png)?.to_rgba8();
+    let score = document_svg::similarity::compare(&drawing, &target)
+        .context("one of the pictures is empty")?;
+    if let Some(diff) = diff {
+        document_svg::similarity::difference_image(&drawing, &target)
+            .save(diff)
+            .with_context(|| format!("failed to write {}", diff.display()))?;
+    }
+    Ok(score)
 }
 
 fn library(cli: LibraryCli) -> anyhow::Result<()> {

@@ -153,8 +153,8 @@ docsvg transform sheet.svg --output sheet-small.svg --style-classes
 
 | 命令 | 作用 |
 |---|---|
-| `docsvg prompt FILE [--mode text\|both\|svg] [--pages 1,3-5] [--max-tokens N] [--format xml\|markdown\|json] [--keep-audio]` | 把页面写成可放进提示词的形式：按阅读顺序的带位置文本、压缩的 SVG，或两者兼有，限制在估算的令牌预算内。用代码表达动作或声音的文件会多一行 media，除非加 `--keep-audio`，否则省略音频系数。 |
-| `docsvg check FILE.svg [--png FILE.png] [--json]` | 检查人或模型写出的 SVG：标记、脚本和外部引用、页面外的图形、溢出框或互相重叠的文字。有发现时退出状态为 1。还会说明 SVG 用代码表达的动作时长和声音数量，检查音频窗口，并把这类文件画成静止画面。 |
+| `docsvg prompt FILE [--mode text\|both\|svg\|outline] [--pages 1,3-5] [--max-tokens N] [--format xml\|markdown\|json] [--keep-audio]` | 把页面写成可放进提示词的形式：按阅读顺序的带位置文本、压缩的 SVG，或两者兼有，限制在估算的令牌预算内。用代码表达动作或声音的文件会多一行 media，除非加 `--keep-audio`，否则省略音频系数。`--mode outline` 不发送绘图，而发送文字和带 id 的部件及其框。 |
+| `docsvg check FILE.svg [--png FILE.png] [--json] [--reference IMAGE] [--before SVG]` | 检查人或模型写出的 SVG：标记、脚本和外部引用、页面外的图形、溢出框或互相重叠的文字。有发现时退出状态为 1。还会说明 SVG 用代码表达的动作时长和声音数量，检查音频窗口，并把这类文件画成静止画面。`--reference 图片 [--diff 文件]` 与图片比较打分（像素、结构、轮廓、令牌数）；`--before SVG [--allow ID]` 按 id 列出编辑改动，并报告 `--allow` 之外的改动。 |
 | `docsvg mcp [--root DIR] [--library DIR]` | 通过 MCP 向 AI 代理提供转换、阅读、检查、绘制和库搜索 |
 
 示例见[用于 AI 提示词的 SVG](ai.md)，连接代理的方法见[安装](installation.md#mcp)。

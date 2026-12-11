@@ -84,6 +84,9 @@ cargo run --bin docsvg -- check diagram.svg --png diagram.png
 - For SVG that moves or plays sound as code (Qwen-SVG style `<cosine>` and
   `<band>` audio windows), `check` prints a `media:` line and draws a still
   frame, and `prompt` leaves the audio coefficients out unless `--keep-audio`.
+- For SVG traced from a picture, `check --reference PICTURE --diff DIFF.png`
+  scores the drawing; for an edit, `check --before OLD.svg --allow IDS` reports
+  changes to other ids. `prompt --mode outline` lists the named parts.
 
 ## Using docsvg from your own workflow
 

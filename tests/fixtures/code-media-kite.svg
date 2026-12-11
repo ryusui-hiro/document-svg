@@ -22,11 +22,13 @@
     <text class="caption" x="160" y="170">Hold the string tight!
       <set attributeName="opacity" to="1" begin="2.5s" dur="3.5s"/></text>
   </g>
-  <g id="audio" display="none">
-    <cosine at="0.000s" gainOffsetDb="-18" bins="4:6 9:-3 15:2"/>
-    <cosine at="0.032s" gainOffsetDb="-17" bins="4:5 10:-2"/>
-    <cosine at="0.064s" gainOffsetDb="-20" bins="5:4"/>
-    <band at="0.064s"/>
-  </g>
+  <audio id="audio-speech" profile="mdct-r16000-h512-q9-legacybg" rate="16000" samples="96000">
+    <g at="0s" gainDb="-20">
+      <cosine at="0s" gainOffsetDb="0" bins="4:6,-3,2 15:2"/>
+      <cosine at="0.032s" gainOffsetDb="1" bins="4:5,-2"/>
+      <cosine at="0.064s" gainOffsetDb="-2" bins="5:4"/>
+    </g>
+    <band lo="0" hi="4" knots="0s:-50 0.096s:-48"/>
+  </audio>
   <script>/* A decoder would read the cosine windows here and play them. */</script>
 </svg>

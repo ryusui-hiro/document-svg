@@ -49,6 +49,7 @@ docsvg transform out/process/page-0001.svg --output process.svg --minify --preci
 | 修改现有图中的标签或增加一个步骤 | 图的 SVG 和要做的修改；局部编辑正是模型最擅长的 | `docsvg prompt flow.drawio --mode svg`，然后 `docsvg check` |
 | 确认模型写的 SVG 可以使用 | 检查并绘制它的回答，再把结果交回模型 | `docsvg check answer.svg --png answer.png` |
 | 读取、检查或展示用代码表达动作和声音的 SVG（Qwen-SVG 风格） | 文字、画面和一行 media 摘要，不含音频系数 | [代码即媒体](#code-media) |
+| 修正从图片描摹的图，或让编辑只改要求的部件 | 与图片比较的分数，以及按 id 的改动 | [形成闭环](#feedback) |
 | 让代理在你的仓库里完成以上全部工作 | 无需手工操作：代理调用 docsvg 的工具 | [代理](#assistants) |
 
 用 `docsvg prompt` 测量仓库示例得到的用量（令牌数按字符数 ÷ 3 估算）：
@@ -211,18 +212,86 @@ docsvg check scene.svg --png scene.png
 ```
 
 ```text
-scene.svg: media: moves for 6.0 s with 2 animation element(s) and 1 @keyframes rule(s); 3 audio window(s) and 1 noise band(s), 0.0-0.1 s, played by the file's script; a PNG, PDF or Office copy is one still frame with no sound
+scene.svg: media: moves for 6.0 s with 2 animation element(s) and 1 @keyframes rule(s); 3 audio window(s) and 1 noise band(s), 0.0-0.1 s (16000 Hz, 32 ms hop, 6.0 s declared), played by the file's script; a PNG, PDF or Office copy is one still frame with no sound
 scene.svg: active-content: <script> can run code or load a page when the SVG is opened inline; here it is likely the decoder that plays the audio windows, so open the file on its own or in a sandboxed frame rather than inline
+scene.svg: caption-audio: the caption shown 2.5-6.0 s has no audio window in that time: if it is dialogue, its sound is missing or out of step [Hold the string tight!]
 drew scene.png as a still frame, without its scripts, animation and audio
 ```
 
 - **让模型编辑之前。** `docsvg prompt scene.svg --mode both` 给模型文字、画面和一行 `<media>`，并省略音频系数：它们占文件的大部分，作为文本读没有意义。用 `--keep-audio` 保留它们。
-- **模型写完之后。** `docsvg check` 把没有 `at` 时间的 `<cosine>`、不是数字的增益、不是 `bin:系数` 整数对的 `bins` 报告为 `audio-code`；`--png` 绘制静止画面，让模型看到自己画了什么。
-- **改一句台词时。** 字幕 `<text>` 和那段时间的音频窗口必须一起改。模型能改字幕，但不能靠手改系数写出声音：先在 media 行里确认时间范围，再重新生成音频。
+- **模型写完之后。** `docsvg check` 按 Qwen-SVG 技术报告中的结构读取音频：`<audio profile="mdct-r16000-h512-q9-…" rate samples>` 元素；最多 16 帧的 `<g at gainDb>` 分段；`<cosine at gainOffsetDb bins>` 帧，其 `at` 落在跳步网格上（16 kHz 时为 32 ms），`bins` 是 `52:-3,8,7` 这样的序列（起始频点加最多 16 个系数，q9 规格下为 -9 到 9）；以及 `<band lo hi knots="时间:dB …">` 噪声包络。不符合这一结构的报告为 `audio-code`。覆盖元素 `transform` 的 CSS 动画、因缺少 `transform-origin` 而绕页面左上角旋转的动画、以及一个元素上两个 transform 动画，分别报告为 `animation-transform`、`animation-origin` 和 `animation-conflict`。`--png` 绘制静止画面，让模型看到自己画了什么。
+- **改一句台词时。** 字幕 `<text>` 和那段时间的音频窗口必须一起改。`docsvg prompt` 在 `<timeline>` 中列出每条字幕及其显示的秒数，`docsvg check` 把那段时间内没有音频窗口的字幕报告为 `caption-audio`。模型能改字幕，但不能靠手改系数写出声音：请重新生成那几秒的音频。
 - **给人看时。** 声音需要文件里的脚本，只有单独打开 SVG 或在沙箱化的 `<iframe>` 中才会播放，绝不要内联。通过 `<img>` 显示时没有声音也不会动，这是展示模型所写 SVG 的安全方式。
 - **交给别人时。** `docsvg reverse` 以及任何 PNG、PDF、Office 副本都只保留一帧静止画面。要保留动作和声音，请保留 SVG。
 
 这些命令适用于任何用 SMIL 或 CSS 做动画的 SVG，不只是 Qwen-SVG 的输出。面向智能体时，MCP 工具 `read_pages`（带 `keep_audio`）、`check_svg` 和 `render_svg` 做同样的事。
+
+## 形成闭环：比较、大纲、限定编集范围 {#feedback}
+
+SVG 生成研究反复发现三件事：模型看到自己画的图和目标图并排时、能给要改的部件命名时、以及没让它改的部分保持原样时，效果更好。docsvg 不需要自带模型就能做到这三点。
+
+### 与图片比较打分 {#reference}
+
+从图片描摹或重画的 SVG，与原图比较：
+
+```bash
+docsvg check answer.svg --reference target.png --diff diff.png
+```
+
+```text
+answer.svg: similarity to target.png: pixels 0.971, structure 0.956, edges 0.744 at 320 x 180; the SVG is about 527 tokens; differences in red in diff.png
+```
+
+- **pixels**：1 减去平均颜色差。目标接近单色时，空白的图也会得高分，此时不可靠，docsvg 会附上提示。
+- **structure**：按 8 × 8 块计算的 SSIM，看形状和对比度多于精确的颜色。
+- **edges**：轮廓吻合的程度，不看填充。部件位置错误最先体现在这里。
+- **tokens**：SVG 的大小。基于渲染的训练会惩罚过长的代码，你也应该如此。
+
+`diff.png` 把目标调淡，用红色标出差异，让模型只修正出错的部件。通过 MCP 时，给 `render_svg` 传 `reference` 会返回绘图、差异图和分数。画、比、改通常两轮左右就够了。
+
+### 部件地图 {#outline}
+
+`docsvg prompt FILE --mode outline` 不发送绘图，而是发送文字，以及所有带 id 元素的大纲：按文件中的嵌套排列，附带各自在页面上的框：
+
+```text
+<outline>
+rect#background [0, 0, 320, 180]
+g#kite [135, 30, 185, 165] 2 shape(s)
+  path#kite-sail [135, 30, 185, 100]
+  path#kite-tail [156, 100, 169, 165]
+g#captions [160, 170, 160, 170] 2 text(s)
+</outline>
+```
+
+这样说"把 `kite-tail` 向左移 10"，就点名了一个元素，也说明了它的位置。按 id 请模型修改，然后只发送它需要的部件的 SVG。
+
+### 把编辑限定在要求的范围内 {#edits}
+
+```bash
+docsvg check edited.svg --before original.svg --allow kite-sail
+```
+
+```text
+edited.svg: unexpected-edit: kite-tail changed (stroke) but was not to be edited [kite-tail]
+edited.svg: edits since original.svg: changed kite-sail (fill), kite-tail (stroke); 5 unchanged
+```
+
+元素按 id 对应，比较属性、文字和元素本身。不加 `--allow` 时只列出改动。通过 MCP 时，`check_svg` 接受 `before_svg` 或 `before_path`，以及 `allow`。
+
+## 这些功能背后的研究 {#research}
+
+| 研究 | 发现 | docsvg 的做法 |
+|---|---|---|
+| [Qwen-SVG](https://github.com/QwenLM/Qwen-SVG) 技术报告（2026） | 把画面、动作、文字和声音写成一个代码 SVG；CodeAudio 的结构和按部件命名的组 | 统计各角色、检查音频结构、带时间列出字幕、绘制静止画面 |
+| [VGBench](https://arxiv.org/abs/2407.10972)（2024） | SVG 越长，模型理解越差；更高层的文本更易理解 | `prompt` 先发文字，保持 SVG 简短 |
+| [StarVector](https://arxiv.org/abs/2312.11556)（2023） | 像素误差会误导：纯色背景上空白 SVG 也得高分 | `--reference` 加上结构和轮廓分数，单色图片时给出提示 |
+| [RLRF](https://arxiv.org/abs/2505.20793)（2025） | 渲染 SVG，奖励像素和轮廓相似度，并惩罚过长代码，可训练出更好的图片转 SVG 模型 | 不用学习模型给出同样的分数和令牌数 |
+| [SVGEditBench](https://arxiv.org/abs/2404.13710)（2024）、[UniSVG](https://arxiv.org/abs/2508.07766)（2025）、[OmniSVG](https://arxiv.org/abs/2504.06263)（2025） | 通过渲染并比较来给 SVG 答案打分（MSE、SSIM、学习相似度）；减少小数位和分隔符可减少令牌 | `--reference`；`prompt` 保留一位小数 |
+| [Chat2SVG](https://arxiv.org/abs/2411.16602)（2024） | 让模型按 id 命名图形并报告改了哪些 id，其余部分就能保持不变；看着绘图修正，约两轮即可 | `--before` 和 `--allow`、`--mode outline`、带 `reference` 的 `render_svg` |
+| [Keyframer](https://arxiv.org/abs/2402.06071)（2024） | 模型用 CSS 关键帧给命名图层加动画；需先去掉内联 transform，一次一个元素效果最好 | `animation-transform`、`animation-origin`、`animation-conflict` |
+| [Vector Prism](https://arxiv.org/abs/2512.14336)（2025） | 动画前先按含义给部件分组，动作更连贯 | 大纲能看出部件是否命名、是否分组 |
+
+学习型指标（DINO、LPIPS、CLIP）需要 docsvg 不附带的模型；这里的分数都不需要模型。
 
 ## 注意事项 {#pitfalls}
 
@@ -246,6 +315,9 @@ drew scene.png as a still frame, without its scripts, animation and audio
 
 > [!WARNING]
 > **会发声的 SVG 需要它的脚本。** 单独打开或在沙箱化的框架中打开，不要内联；任何 PNG、PDF 或 Office 副本都没有声音也不会动。见[代码即媒体](#code-media)。
+
+> [!WARNING]
+> **纯色图片上像素分数会误导。** 也要看 `structure` 和 `edges`，并查看 `diff.png`。见[与图片比较打分](#reference)。
 
 ## 相关页面 {#related}
 

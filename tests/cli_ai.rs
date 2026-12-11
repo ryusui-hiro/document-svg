@@ -249,9 +249,12 @@ fn check_sums_up_motion_and_audio_written_as_code() {
         .collect();
     assert_eq!(
         kinds,
-        ["active-content"],
-        "captions taking turns do not overlap"
+        ["active-content", "caption-audio"],
+        "captions taking turns do not overlap; the second has no sound"
     );
+    assert_eq!(report["issues"][1]["subject"], "Hold the string tight!");
+    assert_eq!(layers["audio_format"]["hop"], 512);
+    assert_eq!(layers["captions"][0]["end"], 2.5);
     assert!(
         report["issues"][0]["message"]
             .as_str()
@@ -284,7 +287,7 @@ fn check_names_malformed_audio_windows() {
     assert_eq!(output.status.code(), Some(1));
     let text = String::from_utf8_lossy(&output.stdout);
     assert!(
-        text.contains("audio-code: <cosine> bins should be bin:coefficient pairs"),
+        text.contains("audio-code: <cosine> bins are runs of a starting bin"),
         "{text}"
     );
 }
@@ -296,6 +299,12 @@ fn prompt_leaves_audio_coefficients_out_unless_asked() {
     let text = String::from_utf8(output.stdout).unwrap();
     assert!(text.contains("<media>moves for 6.0 s"), "{text}");
     assert!(text.contains("its 4 audio element(s) are left out"));
+    assert!(
+        text.contains(
+            "<timeline>\n[0-2.5 s] The wind picks up.\n[2.5-6 s] Hold the string tight!\n</timeline>"
+        ),
+        "{text}"
+    );
     assert!(!text.contains("<cosine"));
     assert!(text.contains("Hold the string tight!"));
 
@@ -306,4 +315,166 @@ fn prompt_leaves_audio_coefficients_out_unless_asked() {
     let kept = String::from_utf8(kept.stdout).unwrap();
     assert!(kept.contains("<cosine at=\"0.032s\""));
     assert!(!kept.contains("left out"));
+}
+
+#[test]
+fn check_compares_a_drawing_with_its_reference() {
+    let folder = tempfile::tempdir().unwrap();
+    let reference = folder.path().join("reference.png");
+    let output = docsvg(
+        &["check", CODE_MEDIA, "--png", reference.to_str().unwrap()],
+        repository(),
+    );
+    assert_eq!(output.status.code(), Some(1));
+    let moved = std::fs::read_to_string(repository().join(CODE_MEDIA))
+        .unwrap()
+        .replace(
+            "M160 30 L185 60 L160 100 L135 60 Z",
+            "M200 30 L225 60 L200 100 L175 60 Z",
+        );
+    std::fs::write(folder.path().join("moved.svg"), moved).unwrap();
+
+    let same = docsvg(
+        &[
+            "check",
+            CODE_MEDIA,
+            "--reference",
+            reference.to_str().unwrap(),
+            "--json",
+        ],
+        repository(),
+    );
+    let same: Value = serde_json::from_slice(&same.stdout).unwrap();
+    assert!(same[0]["similarity"]["pixels"].as_f64().unwrap() > 0.999);
+    assert!(same[0]["similarity"]["edges"].as_f64().unwrap() > 0.999);
+
+    let output = docsvg(
+        &[
+            "check",
+            "moved.svg",
+            "--reference",
+            "reference.png",
+            "--diff",
+            "diff.png",
+            "--json",
+        ],
+        folder.path(),
+    );
+    let moved: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let similarity = &moved[0]["similarity"];
+    assert!(similarity["edges"].as_f64().unwrap() < 0.9, "{similarity}");
+    assert!(
+        similarity["structure"].as_f64().unwrap() < 0.99,
+        "{similarity}"
+    );
+    assert_eq!(similarity["width"], 320);
+    assert!(similarity["svg_tokens"].as_u64().unwrap() > 100);
+    assert!(
+        std::fs::read(folder.path().join("diff.png"))
+            .unwrap()
+            .starts_with(b"\x89PNG")
+    );
+}
+
+#[test]
+fn check_holds_an_edit_to_the_ids_it_was_meant_to_change() {
+    let folder = tempfile::tempdir().unwrap();
+    let edited = std::fs::read_to_string(repository().join(CODE_MEDIA))
+        .unwrap()
+        .replace("fill=\"#f2643a\"", "fill=\"#2a9d8f\"")
+        .replace("stroke=\"#7a3cff\"", "stroke=\"#111111\"");
+    std::fs::write(folder.path().join("edited.svg"), edited).unwrap();
+    let before = repository().join(CODE_MEDIA);
+    let output = docsvg(
+        &[
+            "check",
+            "edited.svg",
+            "--before",
+            before.to_str().unwrap(),
+            "--allow",
+            "kite-sail",
+            "--json",
+        ],
+        folder.path(),
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        report[0]["edits"]["changed"],
+        json!([["kite-sail", ["fill"]], ["kite-tail", ["stroke"]]])
+    );
+    let unexpected: Vec<&Value> = report[0]["report"]["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|issue| issue["kind"] == "unexpected-edit")
+        .collect();
+    assert_eq!(unexpected.len(), 1);
+    assert_eq!(unexpected[0]["subject"], "kite-tail");
+}
+
+#[test]
+fn prompt_outline_names_the_parts() {
+    let output = docsvg(&["prompt", CODE_MEDIA, "--mode", "outline"], repository());
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        text.contains("<outline>\nrect#background [0, 0, 320, 180]\ng#kite [135, 30, 185, 165] 2 shape(s)\n  path#kite-sail [135, 30, 185, 100]\n"),
+        "{text}"
+    );
+    assert!(text.contains("g#captions [160, 170, 160, 170] 2 text(s)"));
+    assert!(!text.contains("<svg"));
+}
+
+#[test]
+fn mcp_compares_with_a_reference_and_checks_edits() {
+    let folder = tempfile::tempdir().unwrap();
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect id="box" x="5" y="5" width="20" height="20" fill="#2a6"/><circle id="dot" cx="30" cy="30" r="4"/></svg>"##;
+    std::fs::write(folder.path().join("a.svg"), svg).unwrap();
+    let drawn = docsvg(&["check", "a.svg", "--png", "a.png"], folder.path());
+    assert!(drawn.status.success());
+    let mut child = Command::new(env!("CARGO_BIN_EXE_docsvg"))
+        .args(["mcp", "--library"])
+        .arg(folder.path().join("library"))
+        .current_dir(folder.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let moved = svg.replace("x=\"5\"", "x=\"12\"");
+    let requests = [
+        json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+               "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                          "clientInfo": {"name": "test", "version": "1"}}}),
+        json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+               "params": {"name": "render_svg", "arguments": {"svg": moved, "reference": "a.png"}}}),
+        json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+               "params": {"name": "check_svg", "arguments": {"svg": moved, "before_path": "a.svg", "allow": ["dot"]}}}),
+    ];
+    {
+        let mut stdin = child.stdin.take().unwrap();
+        for request in &requests {
+            writeln!(stdin, "{request}").unwrap();
+        }
+    }
+    let output = child.wait_with_output().unwrap();
+    let replies: Vec<Value> = String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let render = &replies[1]["result"]["content"];
+    assert_eq!(render[0]["type"], "image");
+    assert_eq!(render[1]["type"], "image", "the differences");
+    let text = render[2]["text"].as_str().unwrap();
+    assert!(
+        text.contains("Similarity to the reference at 40 × 40"),
+        "{text}"
+    );
+    let check = replies[2]["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(check.contains("- changed box: x"), "{check}");
+    assert!(
+        check.contains("Unexpected edits, not in allow: box"),
+        "{check}"
+    );
 }
