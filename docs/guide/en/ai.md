@@ -208,23 +208,59 @@ The Claude Code plugin also adds `/document-svg:prompt` and `/document-svg:check
 The Qwen-SVG repository publishes the paper and examples only: no model weights, no code to run it and no licence, as of December 2026. docsvg does not generate these files. It is the part around a model that writes them:
 
 ```bash
-docsvg check scene.svg --png scene.png
+docsvg check scene.svg --at 3.5 --png late.png
 ```
 
 ```text
-scene.svg: media: moves for 6.0 s with 2 animation element(s) and 1 @keyframes rule(s); 3 audio window(s) and 1 noise band(s), 0.0-0.1 s (16000 Hz, 32 ms hop, 6.0 s declared), played by the file's script; a PNG, PDF or Office copy is one still frame with no sound
-scene.svg: active-content: <script> can run code or load a page when the SVG is opened inline; here it is likely the decoder that plays the audio windows, so open the file on its own or in a sandboxed frame rather than inline
-scene.svg: caption-audio: the caption shown 2.5-6.0 s has no audio window in that time: if it is dialogue, its sound is missing or out of step [Hold the string tight!]
-drew scene.png as a still frame, without its scripts, animation and audio
+scene.svg: media: moves for 5.0 s (loops) with 0 animation element(s) and 3 @keyframes rule(s); 61 audio window(s), 0.3-2.2 s (16000 Hz, 32 ms hop, 5.0 s declared), with no script to play them; a PNG, PDF or Office copy is one still frame with no sound
+scene.svg: caption-audio: the caption shown 2.5-4.8 s has no sound above -45 dBFS in the decoded audio: if it is dialogue, its sound is missing or out of step [Ships can find the harbour now.]
+drew late.png as the frame at 3.5 s, without its scripts and audio
 ```
 
 - **Before a model edits one.** `docsvg prompt scene.svg --mode both` gives the model the text, the drawing and a `<media>` line, and leaves out the audio coefficients, which are most of such a file and mean nothing read as text. `--keep-audio` keeps them.
-- **After a model writes one.** `docsvg check` reads the audio as the Qwen-SVG technical report lays it out: an `<audio profile="mdct-r16000-h512-q9-…" rate samples>` element, `<g at gainDb>` spans of up to 16 frames, `<cosine at gainOffsetDb bins>` frames whose `at` lies on the hop grid (32 ms at 16 kHz) and whose `bins` are runs such as `52:-3,8,7` (a starting bin and up to 16 coefficients from -9 to 9 in the q9 profile), and `<band lo hi knots="t:dB …">` noise envelopes. What breaks that layout is reported as `audio-code`. CSS animation that overwrites an element's `transform`, rotates around the page corner for want of `transform-origin`, or runs two transform animations on one element is reported as `animation-transform`, `animation-origin` and `animation-conflict`. `--png` draws the still frame so a model can see what it drew.
-- **Changing a line of dialogue.** The subtitle `<text>` and the audio windows for that time must change together. `docsvg prompt` lists each caption with the seconds it is shown in a `<timeline>`, and `docsvg check` reports `caption-audio` for a caption with no audio window in its time. A model can rewrite the subtitle; it cannot write the sound by editing coefficients by hand, so regenerate the audio for those seconds.
+- **After a model writes one.** `docsvg check` reads the audio as the Qwen-SVG technical report lays it out: an `<audio profile="mdct-r16000-h512-q9-…" rate samples>` element, `<g at gainDb>` spans of up to 16 frames, `<cosine at gainOffsetDb bins>` frames whose `at` lies on the hop grid (32 ms at 16 kHz) and whose `bins` are runs such as `52:-3,8,7` (a starting bin and up to 16 coefficients from -9 to 9 in the q9 profile), and `<band lo hi knots="t:dB …">` noise envelopes. What breaks that layout is reported as `audio-code`. CSS animation that overwrites an element's `transform`, rotates around the page corner for want of `transform-origin`, or runs two transform animations on one element is reported as `animation-transform`, `animation-origin` and `animation-conflict`. `--png` draws the frame at `--at` seconds (the start by default) so a model can see what it drew.
+- **Changing a line of dialogue.** The subtitle `<text>` and the audio windows for that time must change together. `docsvg prompt` lists each caption with the seconds it is shown in a `<timeline>`, and `docsvg check` reports `caption-audio` for a caption during which the decoded audio is silent. A model can rewrite the subtitle; it cannot write the sound by editing coefficients by hand, so regenerate the audio for those seconds.
 - **Showing one to people.** The sound needs the file's script, so it plays only when the SVG is opened on its own or in a sandboxed `<iframe>`, never inline. Through an `<img>` it is silent and still, which is the safe way to show what a model wrote.
 - **Handing one on.** `docsvg reverse` and every PNG, PDF or Office copy keep one still frame. To keep motion and sound, keep the SVG.
 
-The same commands work on any SVG that animates with SMIL or CSS, not only on Qwen-SVG output. The MCP tools `read_pages` (with `keep_audio`), `check_svg` and `render_svg` do the same for agents.
+The same commands work on any SVG that animates with SMIL or CSS, not only on Qwen-SVG output. The MCP tools `read_pages` (with `keep_audio`), `check_svg`, `render_svg` (with `at`) and `play_media` do the same for agents.
+
+### Play it back without a browser {#media-playback}
+
+`docsvg media` does what a browser and the file's script would, without running the script: it decodes the `<cosine>` and `<band>` code into sound the way the Qwen-SVG report describes (an MDCT with a sine window, coefficients scaled by `10^(gain/20)·(q/9)²`, frames overlapped by one hop, band noise between the knots), and draws the picture as it stands at any second, with SMIL `<set>`, `<animate>` and `<animateTransform>` and CSS `@keyframes` (timing functions, `steps()`, delays, directions and fill modes) applied.
+
+```bash
+docsvg media scene.svg --wav scene.wav --frames frames --at 1,3.5
+```
+
+```text
+scene.svg: moves for 5.0 s (loops) with 0 animation element(s) and 3 @keyframes rule(s); 61 audio window(s), 0.3-2.2 s (16000 Hz, 32 ms hop, 5.0 s declared), with no script to play them
+scene.svg: caption 0.22-2.22 s: The lamp is lit.
+scene.svg: caption 2.52-4.82 s: Ships can find the harbour now.
+scene.svg: sound 5.00 s at 16000 Hz, 61 frame(s), 183 coefficient(s), 0 band(s); heard at 0.20-2.25 s
+wrote scene.wav
+drew 2 frame(s) in frames
+```
+
+- `--wav FILE` writes the sound as 16-bit mono WAV, so a person can listen to what a model wrote. `--no-background` leaves out the band noise. The report does not publish its random sequence, so the noise has the right level in each band but not the same samples as the file's own decoder.
+- `--frames DIR` with `--at 1,3.5` or `--every 0.5` draws PNG frames (up to 600). `docsvg check --at SECONDS` draws one moment with `--png`.
+- `caption-audio` now listens: a caption is flagged when no decoded sound above -45 dBFS overlaps its time, not merely when no window is written there.
+- `--json` gives the captions, the stretches where sound is heard, the problems in the audio code and notes on anything not played back, such as an `animateMotion`, a `begin="click"` or a CSS selector with a pseudo-class.
+
+Over MCP, `play_media` returns the same list, frames at up to 8 seconds as images and, with `audio`, up to 60 s of the sound as WAV; `render_svg` takes `at`. `docsvg prompt` adds when sound is heard to the `<media>` line.
+
+### What check looks for inside the file {#media-security}
+
+A model's SVG is untrusted input. Besides scripts, handlers and external links, `docsvg check` reports:
+
+- a DOCTYPE that declares entities (`active-content`) and an `<?xml-stylesheet?>` instruction;
+- `@import` and `url()` to other files in style sheets and style attributes, and `javascript:` or `expression()` in them;
+- `<foreignObject>`, `<iframe>`, `<object>` and `<embed>`, an `<animate>` or `<set>` that changes an `href` to `javascript:`, and `xml:base`;
+- `<video>`, `<iframe>`, `<object>`, `<embed>` and HTML `<audio src>` as `embedded-media`: they play only where the SVG is shown inline as HTML;
+- `data:` images whose bytes are not the type they claim, that are not base64 or percent-encoded properly, that are over 16 MiB or wider or taller than 16,384 pixels (`embedded-image`), and SVG data images checked again inside;
+- a file that stops before its elements are closed (`malformed`) and an id used twice (`duplicate-id`).
+
+`check --before` also charges a change inside parts without an id to the nearest part that has one (or to the document), so a model cannot slip an edit past `--allow` by changing an unnamed child.
 
 ## Close the loop: compare, outline, hold edits {#feedback}
 
