@@ -1,6 +1,6 @@
 {
   "converter": "document-svg",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "source": "samples/source/sample.plt",
   "source_format": "hpgl",
   "output_directory": "samples/svg/plt",

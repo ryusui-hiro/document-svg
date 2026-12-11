@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.3.0 - 2026-12-11
 - SVG that moves and plays sound as code. [Qwen-SVG](https://github.com/QwenLM/Qwen-SVG) (Qwen team, December 2026) writes a picture, its motion, its text and its sound into one SVG: paths and gradients (CodeImage), `<animateTransform>` and CSS `@keyframes` (CodeVideo), `<text>` subtitles (CodeLanguage), and `<cosine at="9.536s" gainOffsetDb="-20" bins="50:-9"/>` audio windows and `<band>` noise that a script in the file decodes (CodeAudio). Its repository publishes the paper and examples only, with no weights, code or licence, so docsvg does not generate such files; it reads, checks and shows them.
   - `document_svg::layers` counts what an SVG draws, moves, writes and plays: shapes, gradients, named groups, text, SMIL animation and `@keyframes`, how long the motion lasts and whether it loops, audio windows and noise bands with their time span, and scripts. `strip_audio` and `still_frame` take out the audio, or the audio, scripts and animation elements.
   - `docsvg check` prints a `media:` line for such a file (in JSON, `layers`), reports `<cosine>` windows with no `at` time, a gain that is not a number or `bins` that are not `bin:coefficient` integer pairs as `audio-code`, says that a script beside audio windows is likely their decoder and should be opened on its own or in a sandboxed frame, and no longer reports captions shown one after another at one spot of an animated file as overlapping. `--png` draws the still frame instead of refusing the file for its script and animation elements.
