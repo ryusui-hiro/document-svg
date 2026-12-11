@@ -36,6 +36,12 @@ the same work is available as `cargo run --bin docsvg -- <command>`.
    labels drawn over each other, shapes outside the `viewBox`, scripts or
    external references. Check again; stop after three rounds and report what
    is left.
+4. An SVG that moves or plays sound as code (Qwen-SVG style `<cosine>` and
+   `<band>` audio windows played by a script) gets a media line from
+   `check_svg`, and `render_svg` draws its still frame. `read_pages` leaves the
+   audio coefficients out unless `keep_audio` is true. Change speech through
+   the subtitle `<text>` and say which seconds of audio must be regenerated;
+   do not edit coefficients by hand.
 
 ## Limits
 

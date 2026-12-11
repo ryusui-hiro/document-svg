@@ -48,6 +48,7 @@ docsvg transform out/process/page-0001.svg --output process.svg --minify --preci
 | 按你们的风格画一张新图 | 两三张转换好的图作为示例 | [少样本示例](#few-shot) |
 | 修改现有图中的标签或增加一个步骤 | 图的 SVG 和要做的修改；局部编辑正是模型最擅长的 | `docsvg prompt flow.drawio --mode svg`，然后 `docsvg check` |
 | 确认模型写的 SVG 可以使用 | 检查并绘制它的回答，再把结果交回模型 | `docsvg check answer.svg --png answer.png` |
+| 读取、检查或展示用代码表达动作和声音的 SVG（Qwen-SVG 风格） | 文字、画面和一行 media 摘要，不含音频系数 | [代码即媒体](#code-media) |
 | 让代理在你的仓库里完成以上全部工作 | 无需手工操作：代理调用 docsvg 的工具 | [代理](#assistants) |
 
 用 `docsvg prompt` 测量仓库示例得到的用量（令牌数按字符数 ÷ 3 估算）：
@@ -192,6 +193,37 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 
 Claude Code 插件还提供 `/document-svg:prompt` 和 `/document-svg:check`，插件的技能会告诉代理何时使用哪个命令。插件遵循的规则见 [AI 代理](https://ryusui-hiro.github.io/document-svg/ai.html)页面，面向语言模型的摘要见 [`llms.txt`](https://ryusui-hiro.github.io/document-svg/llms.txt)。
 
+## 会动会说话的 SVG：代码即媒体 {#code-media}
+
+[Qwen-SVG](https://github.com/QwenLM/Qwen-SVG)（Qwen 团队，2026 年 12 月）把"SVG 作为模型的语言"更进一步：一个 SVG 文件同时包含画面、动作、文字和声音，全部是人能读、能改的代码。
+
+| Qwen-SVG 中的角色 | 写法 | docsvg 的处理 |
+|---|---|---|
+| CodeImage：形状与颜色 | `<path>`、`<linearGradient>`、按部件分的 `<g>` | 统计图形、渐变和有名称的组，并绘制 |
+| CodeVideo：动作 | `<animateTransform>`、CSS `@keyframes` | 说明动多久、是否循环 |
+| CodeLanguage：文字 | 字幕用 `<text>`，笔画用 `<path>` | 带位置读取文字；在同一位置先后出现的字幕不算重叠 |
+| CodeAudio：声音 | `<cosine at="9.536s" gainOffsetDb="-20" bins="50:-9"/>` 窗口和 `<band>` 噪声，由文件内的脚本播放 | 统计窗口数量和时间范围，检查属性，并在提示词中省略系数 |
+
+截至 2026 年 12 月，Qwen-SVG 仓库只公开了论文和示例：没有模型权重、没有运行代码、也没有许可证。docsvg 不生成这类文件，它负责模型写出文件前后的环节：
+
+```bash
+docsvg check scene.svg --png scene.png
+```
+
+```text
+scene.svg: media: moves for 6.0 s with 2 animation element(s) and 1 @keyframes rule(s); 3 audio window(s) and 1 noise band(s), 0.0-0.1 s, played by the file's script; a PNG, PDF or Office copy is one still frame with no sound
+scene.svg: active-content: <script> can run code or load a page when the SVG is opened inline; here it is likely the decoder that plays the audio windows, so open the file on its own or in a sandboxed frame rather than inline
+drew scene.png as a still frame, without its scripts, animation and audio
+```
+
+- **让模型编辑之前。** `docsvg prompt scene.svg --mode both` 给模型文字、画面和一行 `<media>`，并省略音频系数：它们占文件的大部分，作为文本读没有意义。用 `--keep-audio` 保留它们。
+- **模型写完之后。** `docsvg check` 把没有 `at` 时间的 `<cosine>`、不是数字的增益、不是 `bin:系数` 整数对的 `bins` 报告为 `audio-code`；`--png` 绘制静止画面，让模型看到自己画了什么。
+- **改一句台词时。** 字幕 `<text>` 和那段时间的音频窗口必须一起改。模型能改字幕，但不能靠手改系数写出声音：先在 media 行里确认时间范围，再重新生成音频。
+- **给人看时。** 声音需要文件里的脚本，只有单独打开 SVG 或在沙箱化的 `<iframe>` 中才会播放，绝不要内联。通过 `<img>` 显示时没有声音也不会动，这是展示模型所写 SVG 的安全方式。
+- **交给别人时。** `docsvg reverse` 以及任何 PNG、PDF、Office 副本都只保留一帧静止画面。要保留动作和声音，请保留 SVG。
+
+这些命令适用于任何用 SMIL 或 CSS 做动画的 SVG，不只是 Qwen-SVG 的输出。面向智能体时，MCP 工具 `read_pages`（带 `keep_audio`）、`check_svg` 和 `render_svg` 做同样的事。
+
 ## 注意事项 {#pitfalls}
 
 > [!WARNING]
@@ -211,6 +243,9 @@ Claude Code 插件还提供 `/document-svg:prompt` 和 `/document-svg:check`，�
 
 > [!WARNING]
 > **SVG 不能代替图片。** 关于页面外观的问题，请同时发送 PNG（`docsvg check page.svg --png page.png` 可以绘制）。
+
+> [!WARNING]
+> **会发声的 SVG 需要它的脚本。** 单独打开或在沙箱化的框架中打开，不要内联；任何 PNG、PDF 或 Office 副本都没有声音也不会动。见[代码即媒体](#code-media)。
 
 ## 相关页面 {#related}
 

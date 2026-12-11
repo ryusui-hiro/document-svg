@@ -25,5 +25,10 @@ Arguments: `$ARGUMENTS`
    labels apart, bring shapes back inside the `viewBox`, remove scripts and
    external references. Then run step 1 again. Stop after three rounds and
    report what is left.
+   A `media:` line means the SVG moves or plays sound as code (such as
+   Qwen-SVG output): the PNG is one still frame. Fix `audio-code` findings in
+   the window's attributes only, and keep a script that plays the audio when
+   the user wants the sound, telling them it must be opened on its own or in a
+   sandboxed frame.
 4. Report the findings you fixed, the ones you judged false, and the final
    result.

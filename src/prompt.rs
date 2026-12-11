@@ -9,6 +9,11 @@
 //! fraction of its SVG, and the positions still let a model say where on the
 //! page something is. The SVG is what lets a model see layout, colour and
 //! shape, and imitate them.
+//!
+//! A page that moves or plays sound as code (see [`crate::layers`]) carries a
+//! one-line media summary, and its `<cosine>` and `<band>` audio coefficients
+//! are left out of the SVG unless [`PromptOptions::keep_audio`] is set: they
+//! are most of such a file and mean nothing to a model reading it.
 
 use std::path::{Path, PathBuf};
 
@@ -81,6 +86,8 @@ pub struct PromptOptions {
     pub pages: Option<Vec<usize>>,
     /// Stop adding pages once the rough token count would pass this.
     pub max_tokens: Option<usize>,
+    /// Keep `<cosine>` and `<band>` audio elements in the SVG.
+    pub keep_audio: bool,
 }
 
 impl Default for PromptOptions {
@@ -90,6 +97,7 @@ impl Default for PromptOptions {
             precision: 1,
             pages: None,
             max_tokens: None,
+            keep_audio: false,
         }
     }
 }
@@ -117,6 +125,10 @@ pub struct PromptPage {
     pub svg: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub text: Vec<TextLine>,
+    /// What the page does beyond a still picture: how long it moves, how much
+    /// sound it carries, and whether the sound was left out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub media: Option<String>,
     /// Rough token count of what this page adds: characters divided by
     /// three. Real tokenizers differ; use it to budget, not to bill.
     pub approx_tokens: usize,
@@ -352,11 +364,26 @@ pub fn build(
         } else {
             text_lines(&text, precision)?
         };
+        let (layers, _) = crate::layers::inspect(&text);
+        let mut media = layers.is_media().then(|| layers.summary());
         let svg = if options.mode == PromptMode::Text {
             None
         } else {
+            let source = if layers.has_audio() && !options.keep_audio {
+                let (stripped, removed) = crate::layers::strip_audio(&text);
+                if removed > 0
+                    && let Some(media) = media.as_mut()
+                {
+                    media.push_str(&format!(
+                        "; its {removed} audio element(s) are left out of the SVG below"
+                    ));
+                }
+                stripped.into_bytes()
+            } else {
+                bytes.clone()
+            };
             let shrunk = transform_svg(
-                &bytes,
+                &source,
                 &TransformOptions {
                     minify: true,
                     precision: Some(precision),
@@ -375,6 +402,7 @@ pub fn build(
             height,
             svg,
             text: lines,
+            media,
             approx_tokens: 0,
         };
         page.approx_tokens = approx_tokens(&render_page_xml(&page));
@@ -450,6 +478,9 @@ pub fn render(bundle: &PromptBundle, format: PromptFormat) -> Result<String> {
                     number(page.width, 1),
                     number(page.height, 1)
                 ));
+                if let Some(media) = &page.media {
+                    out.push_str(&format!("Media: {media}\n\n"));
+                }
                 if !page.text.is_empty() {
                     out.push_str("```text\n");
                     for line in &page.text {
@@ -486,6 +517,9 @@ fn render_page_xml(page: &PromptPage) -> String {
         number(page.width, 1),
         number(page.height, 1)
     );
+    if let Some(media) = &page.media {
+        out.push_str(&format!("<media>{}</media>\n", escape(media)));
+    }
     if !page.text.is_empty() {
         out.push_str("<text>\n");
         for line in &page.text {

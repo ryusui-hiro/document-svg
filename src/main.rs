@@ -307,7 +307,7 @@ struct McpCli {
 #[command(
     name = "docsvg prompt",
     about = "Put the pages of a file into a language model's prompt: shrunk SVG, the text with positions, or both, within a token budget",
-    after_help = "Examples:\n  docsvg prompt report.pdf --pages 1-3 > prompt.txt\n  docsvg prompt deck.pptx --mode text --max-tokens 20000\n  docsvg prompt \"$(docsvg library path 3f9a)\" --format json\n\nToken counts are estimates (characters / 3). Pages that do not fit the budget\nare named in an <omitted> tag rather than cut in half."
+    after_help = "Examples:\n  docsvg prompt report.pdf --pages 1-3 > prompt.txt\n  docsvg prompt deck.pptx --mode text --max-tokens 20000\n  docsvg prompt \"$(docsvg library path 3f9a)\" --format json\n\nToken counts are estimates (characters / 3). Pages that do not fit the budget\nare named in an <omitted> tag rather than cut in half.\nA page that moves or plays sound as code (such as Qwen-SVG output) gets a\n<media> line; its audio coefficients are left out unless --keep-audio."
 )]
 struct PromptCli {
     /// A document docsvg converts, one SVG or SVGZ file, or a folder of pages.
@@ -335,6 +335,11 @@ struct PromptCli {
     #[arg(long, value_name = "N")]
     max_tokens: Option<usize>,
 
+    /// Keep <cosine> and <band> audio coefficients in an SVG that plays sound
+    /// as code. By default they are left out and summed up in one line.
+    #[arg(long)]
+    keep_audio: bool,
+
     /// Write to this file instead of standard output.
     #[arg(short, long)]
     output: Option<PathBuf>,
@@ -347,7 +352,7 @@ struct PromptCli {
 #[command(
     name = "docsvg check",
     about = "Check SVG written by a person or a model: markup, unsafe content, shapes off the page, text that overflows its box or overlaps",
-    after_help = "Exit status 0 means no issues, 1 means issues were found, 2 means a file could not be read or drawn.\nText widths are estimated from the font size: a finding is a reason to look.\n\nExample:\n  docsvg check answer.svg --png answer.png"
+    after_help = "Exit status 0 means no issues, 1 means issues were found, 2 means a file could not be read or drawn.\nText widths are estimated from the font size: a finding is a reason to look.\nAn SVG that moves or plays sound as code is summed up in a media line: a PNG,\nPDF or Office copy of it is one still frame with no sound.\n\nExample:\n  docsvg check answer.svg --png answer.png"
 )]
 struct CheckCli {
     /// SVG or SVGZ files, or folders of pages.
@@ -584,6 +589,7 @@ fn prompt(cli: PromptCli) -> anyhow::Result<()> {
         precision: cli.prompt_precision,
         pages,
         max_tokens: cli.max_tokens,
+        keep_audio: cli.keep_audio,
     };
     let bundle = build(
         &loaded.source,
@@ -676,6 +682,13 @@ fn check(cli: CheckCli) -> anyhow::Result<()> {
                     report.text_lines
                 );
             }
+            if report.layers.is_media() {
+                println!(
+                    "{}: media: {}; a PNG, PDF or Office copy is one still frame with no sound",
+                    file.display(),
+                    report.layers.summary()
+                );
+            }
             for issue in &report.issues {
                 match &issue.subject {
                     Some(subject) => println!(
@@ -692,7 +705,28 @@ fn check(cli: CheckCli) -> anyhow::Result<()> {
     // Draw after reporting, so the findings are shown even when the SVG is
     // one the renderer refuses (it refuses scripts and external references).
     if let Some(png) = &cli.png {
-        match svg_to_document(&files[0], png, &ReverseOptions::default()) {
+        // A file that moves or plays sound is drawn as its still frame: the
+        // renderer refuses scripts and animation elements.
+        let still = results[0]
+            .1
+            .as_ref()
+            .filter(|report| report.layers.is_media() || report.layers.scripts > 0)
+            .and_then(|_| std::fs::read(&files[0]).ok())
+            .map(|bytes| document_svg::layers::still_frame(&String::from_utf8_lossy(&bytes)).0);
+        let staging = tempfile::tempdir()?;
+        let source = match &still {
+            Some(svg) => {
+                let path = staging.path().join("still.svg");
+                std::fs::write(&path, svg)?;
+                path
+            }
+            None => files[0].clone(),
+        };
+        match svg_to_document(&source, png, &ReverseOptions::default()) {
+            Ok(_) if !cli.json && still.is_some() => println!(
+                "drew {} as a still frame, without its scripts, animation and audio",
+                png.display()
+            ),
             Ok(_) if !cli.json => println!("drew {}", png.display()),
             Ok(_) => {}
             Err(error) => {

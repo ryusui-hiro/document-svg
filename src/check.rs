@@ -7,11 +7,17 @@
 //! handlers, external references), so a loop of "write, check, fix" can run
 //! without a person looking at every attempt. Positions of text are estimated
 //! from the font size, so a finding is a reason to look, not proof.
+//!
+//! An SVG that moves or plays sound as code, as Qwen-SVG writes it, is
+//! counted by [`crate::layers::inspect`] into [`CheckReport::layers`]; its
+//! audio windows are checked against the published layout, and subtitles that
+//! take turns at one spot are not reported as drawn on top of each other.
 
 use quick_xml::Reader;
 use quick_xml::events::Event;
 use serde::Serialize;
 
+use crate::layers::{Layers, inspect};
 use crate::prompt::{attribute, estimate_width, text_lines};
 use crate::svg::geometry::{Point2D, Transform2D, parse_transform};
 use crate::svg::reader::decompose_svg_path;
@@ -20,7 +26,8 @@ use crate::svg::reader::decompose_svg_path;
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct CheckIssue {
     /// `malformed`, `no-size`, `active-content`, `external-reference`,
-    /// `outside-page`, `text-outside-page`, `text-overflow` or `text-overlap`.
+    /// `outside-page`, `text-outside-page`, `text-overflow`, `text-overlap`
+    /// or `audio-code`.
     pub kind: &'static str,
     pub message: String,
     /// The element's id, or the text it concerns, when there is one.
@@ -35,6 +42,8 @@ pub struct CheckReport {
     pub height: f64,
     pub elements: usize,
     pub text_lines: usize,
+    /// What the SVG draws, moves, writes and plays.
+    pub layers: Layers,
     pub issues: Vec<CheckIssue>,
 }
 
@@ -109,8 +118,11 @@ pub fn check_svg(svg: &[u8]) -> CheckReport {
         height: 0.0,
         elements: 0,
         text_lines: 0,
+        layers: Layers::default(),
         issues: Vec::new(),
     };
+    let (layers, audio_problems) = inspect(&text);
+    report.layers = layers;
     let mut reader = Reader::from_str(&text);
     let mut stack: Vec<Transform2D> = Vec::new();
     let mut skip = 0usize;
@@ -181,15 +193,17 @@ pub fn check_svg(svg: &[u8]) -> CheckReport {
         // Unsafe content is reported wherever it is, definitions included.
         let id = attribute(&element, b"id");
         if matches!(name.as_slice(), b"script" | b"foreignObject" | b"iframe") {
-            push_issue(
-                &mut report,
-                "active-content",
-                format!(
-                    "<{}> can run code or load a page when the SVG is opened inline",
-                    String::from_utf8_lossy(&name)
-                ),
-                id.clone(),
+            let mut message = format!(
+                "<{}> can run code or load a page when the SVG is opened inline",
+                String::from_utf8_lossy(&name)
             );
+            if name == b"script" && report.layers.has_audio() {
+                message.push_str(
+                    "; here it is likely the decoder that plays the audio windows, so open the file \
+                     on its own or in a sandboxed frame rather than inline",
+                );
+            }
+            push_issue(&mut report, "active-content", message, id.clone());
         }
         for attr in element.attributes().flatten() {
             let key = String::from_utf8_lossy(attr.key.local_name().as_ref()).to_ascii_lowercase();
@@ -270,6 +284,10 @@ pub fn check_svg(svg: &[u8]) -> CheckReport {
         );
     }
 
+    for problem in audio_problems {
+        push_issue(&mut report, "audio-code", problem.message, problem.subject);
+    }
+
     let lines = text_lines(&text, 2).unwrap_or_default();
     report.text_lines = lines.len();
     let boxes: Vec<Bounds> = lines
@@ -326,8 +344,17 @@ pub fn check_svg(svg: &[u8]) -> CheckReport {
             }
         }
     }
+    // In a file that moves, lines anchored at the same point are taken to be
+    // subtitles or captions shown one after another.
+    let moves = report.layers.has_motion();
+    let takes_turns = |a: &crate::prompt::TextLine, b: &crate::prompt::TextLine| {
+        moves && (a.anchor_x - b.anchor_x).abs() < 0.5 && (a.y - b.y).abs() < 0.5
+    };
     for first in 0..boxes.len() {
         for second in first + 1..boxes.len() {
+            if takes_turns(&lines[first], &lines[second]) {
+                continue;
+            }
             let overlap = boxes[first].intersection(&boxes[second]).area();
             let smaller = boxes[first].area().min(boxes[second].area());
             if smaller > 0.0 && overlap / smaller > 0.3 {

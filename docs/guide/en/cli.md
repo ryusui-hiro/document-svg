@@ -153,8 +153,8 @@ The page renders the same. Use it when uncompressed size matters, for example SV
 
 | Command | What it does |
 |---|---|
-| `docsvg prompt FILE [--mode text\|both\|svg] [--pages 1,3-5] [--max-tokens N] [--format xml\|markdown\|json]` | Writes the pages ready for a prompt: text with positions in reading order, compact SVG, or both, within an estimated token budget |
-| `docsvg check FILE.svg [--png FILE.png] [--json]` | Checks SVG a person or a model wrote: markup, scripts and external references, shapes off the page, text overflowing its box or overlapping. Exit status 1 means findings |
+| `docsvg prompt FILE [--mode text\|both\|svg] [--pages 1,3-5] [--max-tokens N] [--format xml\|markdown\|json] [--keep-audio]` | Writes the pages ready for a prompt: text with positions in reading order, compact SVG, or both, within an estimated token budget. A file that moves or plays sound as code gets a media line, and its audio coefficients are left out unless `--keep-audio`. |
+| `docsvg check FILE.svg [--png FILE.png] [--json]` | Checks SVG a person or a model wrote: markup, scripts and external references, shapes off the page, text overflowing its box or overlapping. Exit status 1 means findings. It also says how long an SVG moves and how much sound it carries as code, checks its audio windows, and draws such a file as a still frame. |
 | `docsvg mcp [--root DIR] [--library DIR]` | Serves convert, read, check, draw and library search to an AI agent over MCP |
 
 See [SVG for AI prompts](ai.md) for examples and [Installation](installation.md#mcp) to connect an agent.

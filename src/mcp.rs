@@ -303,6 +303,7 @@ impl Server {
                 precision: arguments["precision"].as_u64().unwrap_or(1).min(6) as usize,
                 pages,
                 max_tokens,
+                keep_audio: arguments["keep_audio"].as_bool().unwrap_or(false),
             },
         )
         .map_err(|problem| problem.to_string())?;
@@ -336,7 +337,7 @@ impl Server {
     fn check(&self, arguments: &Value) -> Result<Value, String> {
         let (bytes, _) = self.svg_bytes(arguments)?;
         let report = check_svg(&bytes);
-        let summary = if report.ok() {
+        let mut summary = if report.ok() {
             format!(
                 "No issues found ({} elements, {} lines of text). Text widths are estimated; render_svg shows the result.",
                 report.elements, report.text_lines
@@ -352,6 +353,12 @@ impl Server {
             }
             text
         };
+        if report.layers.is_media() {
+            summary.push_str(&format!(
+                "\nMedia: {}. render_svg and every PNG, PDF or Office copy show one still frame with no sound.",
+                report.layers.summary()
+            ));
+        }
         Ok(json!([
             {"type": "text", "text": summary},
             {"type": "text", "text": serde_json::to_string(&report).unwrap_or_default()}
@@ -367,6 +374,16 @@ impl Server {
         let folder = tempfile::tempdir().map_err(|problem| problem.to_string())?;
         let svg = folder.path().join("page.svg");
         let png = folder.path().join("page.png");
+        // A file that moves or plays sound is drawn as its still frame: the
+        // renderer refuses scripts and animation elements.
+        let still = report.layers.is_media() || report.layers.scripts > 0;
+        let bytes = if still {
+            crate::layers::still_frame(&String::from_utf8_lossy(&bytes))
+                .0
+                .into_bytes()
+        } else {
+            bytes
+        };
         std::fs::write(&svg, &bytes).map_err(|problem| problem.to_string())?;
         crate::svg_to_document(&svg, &png, &crate::ReverseOptions::default())
             .map_err(|problem| format!("could not draw the SVG: {problem}"))?;
@@ -374,7 +391,11 @@ impl Server {
         Ok(json!([
             {"type": "image", "mimeType": "image/png",
              "data": base64::engine::general_purpose::STANDARD.encode(image)},
-            {"type": "text", "text": format!("{} × {} drawn as PNG.", report.width, report.height)}
+            {"type": "text", "text": if still {
+                format!("{} × {} drawn as PNG: a still frame, without its scripts, animation and audio.", report.width, report.height)
+            } else {
+                format!("{} × {} drawn as PNG.", report.width, report.height)
+            }}
         ]))
     }
 
@@ -460,7 +481,8 @@ fn tools() -> Value {
                     "pages": {"type": "string", "description": "Pages such as 1,3-5. Default: all that fit."},
                     "mode": {"type": "string", "enum": PromptMode::NAMES, "description": "text (default, cheapest), svg, or both."},
                     "max_tokens": {"type": "integer", "minimum": 1, "description": "Estimated token budget. Default 20000."},
-                    "precision": {"type": "integer", "minimum": 0, "maximum": 6, "description": "Decimal places in coordinates. Default 1."}
+                    "precision": {"type": "integer", "minimum": 0, "maximum": 6, "description": "Decimal places in coordinates. Default 1."},
+                    "keep_audio": {"type": "boolean", "description": "Keep <cosine>/<band> audio coefficients of an SVG that plays sound as code (Qwen-SVG style). Default false: they are left out and summed up in a <media> line."}
                 },
                 "required": ["input"]
             },
@@ -469,7 +491,7 @@ fn tools() -> Value {
         {
             "name": "check_svg",
             "title": "Check SVG",
-            "description": "Check SVG markup or a file for what generated SVG gets wrong: markup that does not parse, no page size, scripts or event handlers, external references, shapes off the page, text running off the page or out of its box, and labels drawn over each other. Text widths are estimated, so treat findings as places to look.",
+            "description": "Check SVG markup or a file for what generated SVG gets wrong: markup that does not parse, no page size, scripts or event handlers, external references, shapes off the page, text running off the page or out of its box, and labels drawn over each other. For SVG that moves or plays sound as code (Qwen-SVG style: SMIL or @keyframes motion, <cosine>/<band> audio decoded by a script) it also says how long it moves, how much audio it carries, and whether the audio elements are well formed. Text widths are estimated, so treat findings as places to look.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

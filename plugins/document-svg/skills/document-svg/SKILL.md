@@ -111,6 +111,21 @@ shapes off the page, text running out of its box or off the page, and labels
 drawn over each other. Widths are estimated from font size: fix what the
 picture confirms, run it again, and stop after three rounds.
 
+## SVG that moves or plays sound
+
+Some SVG carries motion (SMIL elements, CSS `@keyframes`) and sound written as
+code: Qwen-SVG keeps audio as `<cosine at=".." gainOffsetDb=".." bins="bin:coef ..">`
+windows and `<band>` noise, played by a script in the file. `check` prints a
+`media:` line (how long it moves, how many audio windows over which seconds),
+reports malformed windows as `audio-code`, and `--png` draws the still frame.
+`prompt` leaves the coefficients out and says so in a `<media>` line; pass
+`--keep-audio` only when the coefficients themselves are the task. Do not edit
+coefficients to change speech: change the subtitle `<text>`, name the time span
+the audio must be regenerated for, and say that the sound was not changed. The
+script is reported as active content: tell the user to open such a file on its
+own or in a sandboxed frame, never inline, and that PNG, PDF and Office copies
+are silent stills.
+
 ## Agents over MCP
 
 `docsvg mcp` serves the same work as tools (`convert_document`, `read_pages`,

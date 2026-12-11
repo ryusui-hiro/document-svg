@@ -48,6 +48,7 @@ docsvg transform out/process/page-0001.svg --output process.svg --minify --preci
 | 社内のスタイルで新しい図を描かせる | 変換した図 2〜3 個を例として | [few-shot の例](#few-shot) |
 | 既存の図のラベルを変える、手順を足す | 図の SVG と変更内容。局所的な編集はモデルが最も得意とする作業です | `docsvg prompt flow.drawio --mode svg` のあと `docsvg check` |
 | モデルの SVG が使えるか確かめる | 回答を確認・描画し、その結果をモデルに返す | `docsvg check answer.svg --png answer.png` |
+| 動きと音をコードで持つ SVG（Qwen-SVG 形式）を読む・確かめる・見せる | 文字・図・media の要約1行。音声の係数は省く | [コードとしてのメディア](#code-media) |
 | これらをリポジトリでエージェントに任せる | 手作業なし。エージェントが docsvg のツールを呼ぶ | [エージェント](#assistants) |
 
 リポジトリのサンプルを `docsvg prompt` で測ったときの量です（トークンは文字数 ÷ 3 の推定値）。
@@ -192,6 +193,37 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 
 Claude Code のプラグインには `/document-svg:prompt` と `/document-svg:check` もあり、プラグインのスキルがどのコマンドをいつ使うかをエージェントに教えます。プラグインが従うルールは [AI エージェント](https://ryusui-hiro.github.io/document-svg/ai.html) のページに、言語モデル向けの要約は [`llms.txt`](https://ryusui-hiro.github.io/document-svg/llms.txt) にあります。
 
+## 動いて話す SVG: コードとしてのメディア {#code-media}
+
+[Qwen-SVG](https://github.com/QwenLM/Qwen-SVG)（Qwen チーム、2026年12月）は、SVG をモデルの言語として使う考え方をさらに進め、1つの SVG ファイルに絵・動き・文字・音をすべて人が読めて直せるコードとして入れます。
+
+| Qwen-SVG での役割 | 書き方 | docsvg がすること |
+|---|---|---|
+| CodeImage: 形と色 | `<path>`、`<linearGradient>`、部品ごとの `<g>` | 図形・グラデーション・名前付きグループを数え、描きます |
+| CodeVideo: 動き | `<animateTransform>`、CSS の `@keyframes` | 何秒動くか、繰り返すかを示します |
+| CodeLanguage: 文字 | 字幕は `<text>`、筆跡は `<path>` | 文字を位置つきで読みます。同じ場所に順番に出る字幕は重なりとして報告しません |
+| CodeAudio: 音 | `<cosine at="9.536s" gainOffsetDb="-20" bins="50:-9"/>` の窓と `<band>` のノイズ。ファイル内のスクリプトが再生します | 窓の数と時間範囲を数え、属性を確かめ、プロンプトからは係数を省きます |
+
+Qwen-SVG のリポジトリで公開されているのは論文と作例だけで、2026年12月時点でモデルの重み、実行コード、ライセンスはありません。docsvg はこうしたファイルを生成しません。モデルが書いたファイルの前後を受け持ちます。
+
+```bash
+docsvg check scene.svg --png scene.png
+```
+
+```text
+scene.svg: media: moves for 6.0 s with 2 animation element(s) and 1 @keyframes rule(s); 3 audio window(s) and 1 noise band(s), 0.0-0.1 s, played by the file's script; a PNG, PDF or Office copy is one still frame with no sound
+scene.svg: active-content: <script> can run code or load a page when the SVG is opened inline; here it is likely the decoder that plays the audio windows, so open the file on its own or in a sandboxed frame rather than inline
+drew scene.png as a still frame, without its scripts, animation and audio
+```
+
+- **モデルに編集させる前に。** `docsvg prompt scene.svg --mode both` は、文字・図・`<media>` の1行をモデルに渡し、音声の係数を省きます。係数はファイルの大半を占めますが、テキストとして読んでも意味がありません。残すときは `--keep-audio` を付けます。
+- **モデルが書いた後に。** `docsvg check` は、`at` のない `<cosine>`、数値でないゲイン、`bin:係数` の整数の組になっていない `bins` を `audio-code` として報告します。`--png` は静止画を描くので、モデルが自分の描いたものを確かめられます。
+- **せりふを1行変えるとき。** 字幕の `<text>` と、その時間の音声の窓は一緒に変える必要があります。モデルは字幕を書き換えられますが、係数を手で直して音を作ることはできません。media の行で時間範囲を確かめ、音声は作り直してください。
+- **人に見せるとき。** 音はファイル内のスクリプトが必要なので、SVG を単独で開くか、サンドボックス化した `<iframe>` で開いたときだけ鳴ります。インラインでは使いません。`<img>` で見せると音も動きもない静止画になり、モデルが書いた SVG を見せる安全な方法です。
+- **渡すとき。** `docsvg reverse` も PNG・PDF・Office への変換も、残るのは静止画1枚です。動きと音を残すなら SVG のまま渡してください。
+
+同じコマンドは Qwen-SVG の出力に限らず、SMIL や CSS で動く SVG ならどれにも使えます。エージェント向けには、MCP ツールの `read_pages`（`keep_audio` 付き）、`check_svg`、`render_svg` が同じことをします。
+
 ## つまずきやすい点 {#pitfalls}
 
 > [!WARNING]
@@ -211,6 +243,9 @@ Claude Code のプラグインには `/document-svg:prompt` と `/document-svg:c
 
 > [!WARNING]
 > **SVG は画像の代わりにならない。** ページの見た目についての質問には PNG も送ってください（`docsvg check page.svg --png page.png` で描けます）。
+
+> [!WARNING]
+> **音を鳴らす SVG にはスクリプトが要ります。** 単独で開くかサンドボックス化したフレームで開き、インラインでは使いません。PNG・PDF・Office への変換は音も動きもありません。[コードとしてのメディア](#code-media)を参照してください。
 
 ## 関連ページ {#related}
 

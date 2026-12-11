@@ -48,6 +48,7 @@ For the process diagrams below, that turns about 12 KB into 9 KB, roughly 2,500â
 | Draw a new diagram in your house style | Two or three converted diagrams as examples | [Few-shot example](#few-shot) |
 | Change a label or add a step to an existing diagram | The diagram's SVG and the change; local edits are what models do best | `docsvg prompt flow.drawio --mode svg`, then `docsvg check` |
 | Make sure a model's SVG is usable | Its answer, checked and drawn, then the findings back to the model | `docsvg check answer.svg --png answer.png` |
+| Read, check or show an SVG that moves and plays sound as code (Qwen-SVG style) | Text, drawing and a one-line media summary, without the audio coefficients | [Code as media](#code-media) |
 | Let an agent do all of this in your repository | Nothing by hand: the agent calls docsvg's tools | [Agents](#assistants) |
 
 What a page costs, measured on the repository's samples with `docsvg prompt` (tokens are estimated as characters / 3):
@@ -192,6 +193,37 @@ Things to ask an agent once it is connected:
 
 The Claude Code plugin also adds `/document-svg:prompt` and `/document-svg:check`, and the plugins' skill tells the agent when to use each command. The rules they follow are on the [AI agents](https://ryusui-hiro.github.io/document-svg/ai.html) page, and a summary for language models is in [`llms.txt`](https://ryusui-hiro.github.io/document-svg/llms.txt).
 
+## SVG that moves and speaks: code as media {#code-media}
+
+[Qwen-SVG](https://github.com/QwenLM/Qwen-SVG) (Qwen team, December 2026) takes the idea of SVG as a model's language further: one SVG file holds a picture, its motion, its text and its sound, all as code a person can read and edit.
+
+| Role in Qwen-SVG | Written as | What docsvg does with it |
+|---|---|---|
+| CodeImage: shapes and colour | `<path>`, `<linearGradient>`, `<g>` per part | Counts shapes, gradients and named groups; draws it |
+| CodeVideo: motion | `<animateTransform>`, CSS `@keyframes` | Says how long it moves and whether it loops |
+| CodeLanguage: text | `<text>` for subtitles, `<path>` for brush strokes | Reads the text with positions; captions shown one after another at one spot are not called overlapping |
+| CodeAudio: sound | `<cosine at="9.536s" gainOffsetDb="-20" bins="50:-9"/>` windows and `<band>` noise, played by a script in the file | Counts windows and their time span, checks their attributes, and leaves the coefficients out of prompts |
+
+The Qwen-SVG repository publishes the paper and examples only: no model weights, no code to run it and no licence, as of December 2026. docsvg does not generate these files. It is the part around a model that writes them:
+
+```bash
+docsvg check scene.svg --png scene.png
+```
+
+```text
+scene.svg: media: moves for 6.0 s with 2 animation element(s) and 1 @keyframes rule(s); 3 audio window(s) and 1 noise band(s), 0.0-0.1 s, played by the file's script; a PNG, PDF or Office copy is one still frame with no sound
+scene.svg: active-content: <script> can run code or load a page when the SVG is opened inline; here it is likely the decoder that plays the audio windows, so open the file on its own or in a sandboxed frame rather than inline
+drew scene.png as a still frame, without its scripts, animation and audio
+```
+
+- **Before a model edits one.** `docsvg prompt scene.svg --mode both` gives the model the text, the drawing and a `<media>` line, and leaves out the audio coefficients, which are most of such a file and mean nothing read as text. `--keep-audio` keeps them.
+- **After a model writes one.** `docsvg check` reports `audio-code` for a `<cosine>` with no `at` time, a gain that is not a number or `bins` that are not `bin:coefficient` integer pairs, and `--png` draws the still frame so a model can see what it drew.
+- **Changing a line of dialogue.** The subtitle `<text>` and the audio windows for that time must change together. A model can rewrite the subtitle; it cannot write the sound by editing coefficients by hand, so check the time span in the media line and regenerate the audio.
+- **Showing one to people.** The sound needs the file's script, so it plays only when the SVG is opened on its own or in a sandboxed `<iframe>`, never inline. Through an `<img>` it is silent and still, which is the safe way to show what a model wrote.
+- **Handing one on.** `docsvg reverse` and every PNG, PDF or Office copy keep one still frame. To keep motion and sound, keep the SVG.
+
+The same commands work on any SVG that animates with SMIL or CSS, not only on Qwen-SVG output. The MCP tools `read_pages` (with `keep_audio`), `check_svg` and `render_svg` do the same for agents.
+
 ## Pitfalls {#pitfalls}
 
 > [!WARNING]
@@ -211,6 +243,9 @@ The Claude Code plugin also adds `/document-svg:prompt` and `/document-svg:check
 
 > [!WARNING]
 > **SVG does not replace a picture.** For questions about how a page looks, send a PNG as well (`docsvg check page.svg --png page.png` draws one).
+
+> [!WARNING]
+> **An SVG that plays sound needs its script.** Open it on its own or in a sandboxed frame, never inline; every PNG, PDF or Office copy is silent and still. See [Code as media](#code-media).
 
 ## Related pages {#related}
 

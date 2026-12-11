@@ -222,3 +222,88 @@ fn mcp_session_converts_reads_and_stays_in_its_folder() {
     assert!(text.contains("<document source=\"deck.pptx\""), "{text}");
     assert!(text.contains("<page number=\"2\""));
 }
+
+/// An SVG that moves and plays sound as code, in the layout Qwen-SVG
+/// publishes: SMIL and @keyframes motion, captions that take turns at one
+/// spot, `<cosine>`/`<band>` audio windows and the script that would play them.
+const CODE_MEDIA: &str = "tests/fixtures/code-media-kite.svg";
+
+#[test]
+fn check_sums_up_motion_and_audio_written_as_code() {
+    let output = docsvg(&["check", CODE_MEDIA, "--json"], repository());
+    assert_eq!(output.status.code(), Some(1), "the script is reported");
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let report = &report[0]["report"];
+    let layers = &report["layers"];
+    assert_eq!(layers["animations"], 2);
+    assert_eq!(layers["keyframes"], 1);
+    assert_eq!(layers["motion_seconds"], 6.0);
+    assert_eq!(layers["audio_windows"], 3);
+    assert_eq!(layers["noise_bands"], 1);
+    assert_eq!(layers["text_elements"], 2);
+    let kinds: Vec<&str> = report["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|issue| issue["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        kinds,
+        ["active-content"],
+        "captions taking turns do not overlap"
+    );
+    assert!(
+        report["issues"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("decoder that plays the audio")
+    );
+
+    let folder = tempfile::tempdir().unwrap();
+    let png = folder.path().join("still.png");
+    let output = docsvg(
+        &["check", CODE_MEDIA, "--png", png.to_str().unwrap()],
+        repository(),
+    );
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("media: moves for 6.0 s"), "{text}");
+    assert!(text.contains("one still frame with no sound"), "{text}");
+    assert!(text.contains("as a still frame"), "{text}");
+    assert!(std::fs::read(&png).unwrap().starts_with(b"\x89PNG"));
+}
+
+#[test]
+fn check_names_malformed_audio_windows() {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(
+        folder.path().join("bad.svg"),
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><cosine at="0.5s" bins="7"/></svg>"#,
+    )
+    .unwrap();
+    let output = docsvg(&["check", "bad.svg"], folder.path());
+    assert_eq!(output.status.code(), Some(1));
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        text.contains("audio-code: <cosine> bins should be bin:coefficient pairs"),
+        "{text}"
+    );
+}
+
+#[test]
+fn prompt_leaves_audio_coefficients_out_unless_asked() {
+    let output = docsvg(&["prompt", CODE_MEDIA, "--mode", "both"], repository());
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("<media>moves for 6.0 s"), "{text}");
+    assert!(text.contains("its 4 audio element(s) are left out"));
+    assert!(!text.contains("<cosine"));
+    assert!(text.contains("Hold the string tight!"));
+
+    let kept = docsvg(
+        &["prompt", CODE_MEDIA, "--mode", "svg", "--keep-audio"],
+        repository(),
+    );
+    let kept = String::from_utf8(kept.stdout).unwrap();
+    assert!(kept.contains("<cosine at=\"0.032s\""));
+    assert!(!kept.contains("left out"));
+}

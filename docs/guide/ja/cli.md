@@ -153,8 +153,8 @@ docsvg transform sheet.svg --output sheet-small.svg --style-classes
 
 | コマンド | すること |
 |---|---|
-| `docsvg prompt FILE [--mode text\|both\|svg] [--pages 1,3-5] [--max-tokens N] [--format xml\|markdown\|json]` | ページをプロンプトに入れられる形で書き出す。読む順の位置付きテキスト、縮小した SVG、またはその両方を、推定トークン予算の範囲で |
-| `docsvg check FILE.svg [--png FILE.png] [--json]` | 人やモデルが書いた SVG を確認する。マークアップ、スクリプトと外部参照、ページ外の図形、箱からはみ出す文字や重なる文字。指摘があれば終了コード 1 |
+| `docsvg prompt FILE [--mode text\|both\|svg] [--pages 1,3-5] [--max-tokens N] [--format xml\|markdown\|json] [--keep-audio]` | ページをプロンプトに入れられる形で書き出す。読む順の位置付きテキスト、縮小した SVG、またはその両方を、推定トークン予算の範囲で。動きや音をコードで持つファイルには media の行が付き、音声の係数は `--keep-audio` を付けない限り省く。 |
+| `docsvg check FILE.svg [--png FILE.png] [--json]` | 人やモデルが書いた SVG を確認する。マークアップ、スクリプトと外部参照、ページ外の図形、箱からはみ出す文字や重なる文字。指摘があれば終了コード 1。コードとして持つ動きの長さと音の量も示し、音声の窓を確かめ、そうしたファイルは静止画として描く。 |
 | `docsvg mcp [--root DIR] [--library DIR]` | 変換、読み取り、確認、描画、ライブラリ検索を MCP で AI エージェントに提供する |
 
 例は [AI プロンプト向けの SVG](ai.md) に、エージェントの接続は[インストール](installation.md#mcp)にあります。
