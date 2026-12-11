@@ -446,7 +446,7 @@ pub(super) fn draw_label(
         });
     }
     let clip = (overflow == "hidden" && !is_edge && box_rect.width > 0.0).then(|| {
-        let id = format!("drawio-{}-label-clip", cell.id);
+        let id = unique_clip_id(clips, &format!("drawio-{}-label-clip", safe_id(&cell.id)));
         clips.push(ClipPath {
             id: id.clone(),
             d: rectangle_path(box_rect),
@@ -540,6 +540,40 @@ pub(super) fn draw_label(
 ///
 /// Next to the runs comes the `text-align` of each paragraph (the text
 /// between two line breaks), when a `div` or `p` around it sets one.
+/// `value` with every character that is not a letter, digit, `-` or `_`
+/// replaced, so that it can stand in `url(#...)`: a cell id such as `a b)`
+/// would otherwise end the reference early and the clip would be ignored.
+fn safe_id(value: &str) -> String {
+    value
+        .chars()
+        .map(|character| {
+            if character.is_ascii_alphanumeric() || matches!(character, '-' | '_') {
+                character
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+/// `base`, or `base` with a number after it, so that no two clip paths on
+/// the page share an id. draw.io files edited by hand or pasted together
+/// can repeat a cell id, and a second clip path with the same id would make
+/// the second label use the first cell's box.
+fn unique_clip_id(clips: &[ClipPath], base: &str) -> String {
+    let taken = |id: &str| clips.iter().any(|clip| clip.id == id);
+    if !taken(base) {
+        return base.to_string();
+    }
+    // The clip's place on the page makes the name new in all but a
+    // contrived file; each `_` added after it is another new name.
+    let mut id = format!("{base}-{}", clips.len() + 1);
+    while taken(&id) {
+        id.push('_');
+    }
+    id
+}
+
 pub(super) fn html_label(text: &str, base: &TextRun) -> (Vec<TextRun>, Vec<Option<String>>) {
     let mut aligns: Vec<Option<String>> = vec![None];
     let mut align_stack: Vec<Option<String>> = Vec::new();

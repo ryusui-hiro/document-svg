@@ -928,3 +928,41 @@ fn unbroken_word_in_a_cmmn_or_bpmn_shape_is_cut() {
         assert!(longest.unwrap_or(0) <= 40, "{name}: {longest:?}");
     }
 }
+
+#[test]
+fn drawio_label_clips_have_usable_and_unique_ids() {
+    // A cell id with a space or `)` ended `url(#...)` early, so the clip was
+    // ignored; two cells with the same id wrote two clip paths with the same
+    // id, so the second label was cut to the first cell's box.
+    let cell = |id: &str, x: u32, y: u32| {
+        format!(
+            r#"<mxCell id="{id}" value="A label that overflows its box" style="whiteSpace=wrap;html=1;overflow=hidden;" vertex="1" parent="1"><mxGeometry x="{x}" y="{y}" width="40" height="30" as="geometry"/></mxCell>"#
+        )
+    };
+    let drawio = format!(
+        r#"<mxfile><diagram id="d" name="P"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>{}{}{}</root></mxGraphModel></diagram></mxfile>"#,
+        cell("a b)", 10, 10),
+        cell("x", 10, 100),
+        cell("x", 200, 200)
+    );
+    let (_, pages) = convert_svgs("clip-ids.drawio", drawio.as_bytes());
+    let page = &pages[0];
+    let ids: Vec<&str> = page
+        .split("<clipPath id=\"")
+        .skip(1)
+        .map(|rest| rest.split('"').next().unwrap())
+        .collect();
+    assert_eq!(ids.len(), 3, "{page}");
+    for (index, id) in ids.iter().enumerate() {
+        assert!(
+            id.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')),
+            "{id}"
+        );
+        assert!(!ids[..index].contains(id), "{id} is repeated");
+        assert!(
+            page.contains(&format!("clip-path=\"url(#{id})\"")),
+            "{id} is not used"
+        );
+    }
+}
