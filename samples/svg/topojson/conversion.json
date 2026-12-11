@@ -1,6 +1,6 @@
 {
   "converter": "document-svg",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "source": "samples/source/sample.topojson",
   "source_format": "topojson",
   "output_directory": "samples/svg/topojson",

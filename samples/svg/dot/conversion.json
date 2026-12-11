@@ -1,6 +1,6 @@
 {
   "converter": "document-svg",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "source": "samples/source/sample.dot",
   "source_format": "dot",
   "output_directory": "samples/svg/dot",

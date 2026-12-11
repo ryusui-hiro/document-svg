@@ -1,6 +1,6 @@
 {
   "converter": "document-svg",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "source": "samples/source/codex-lighthouse.png",
   "source_format": "raster",
   "output_directory": "samples/svg/raster-tones",
