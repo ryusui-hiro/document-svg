@@ -165,6 +165,7 @@ impl Server {
             "render_svg" => self.render(arguments),
             "play_media" => self.play_media(arguments),
             "library_search" => self.library_search(arguments),
+            "capabilities" => capabilities(arguments),
             _ => Err(format!("unknown tool {name:?}")),
         };
         match outcome {
@@ -781,6 +782,20 @@ fn protected_summary(report: &crate::check::ProtectedReport) -> String {
     text
 }
 
+/// The capability table, for the MCP server unless another runtime is asked
+/// for.
+fn capabilities(arguments: &Value) -> Result<Value, String> {
+    use crate::capabilities::Runtime;
+    let runtime = match arguments["runtime"].as_str() {
+        Some(name) => Runtime::from_name(name)
+            .ok_or_else(|| format!("runtime is one of {}", Runtime::NAMES.join(", ")))?,
+        None => Runtime::Mcp,
+    };
+    let table = crate::capabilities::capabilities(runtime);
+    let text = serde_json::to_string(&table).map_err(|problem| problem.to_string())?;
+    Ok(json!([{"type": "text", "text": text}]))
+}
+
 fn string_list(value: &Value) -> Vec<String> {
     match value {
         Value::Array(items) => items
@@ -806,7 +821,7 @@ To read a document: convert_document, then read_pages with the id it returns (mo
 mode both adds the drawing). Before converting, library_search may already have it. After writing \
 SVG yourself, run check_svg and render_svg and fix what they show; for SVG that moves or speaks, \
 play_media shows frames at given seconds and when captions and sound happen. Conversion warnings mean the \
-pages are approximate.";
+pages are approximate. capabilities says what each tool and runtime supports.";
 
 fn tools() -> Value {
     let read_only = json!({"readOnlyHint": true, "openWorldHint": false});
@@ -906,6 +921,18 @@ fn tools() -> Value {
                 }
             },
             "annotations": read_only
+        },
+        {
+            "name": "capabilities",
+            "title": "What this server can do",
+            "description": "The capability table as JSON: operations and the tool or function that runs each, input formats read by path or from memory, output formats written as a picture or as editable shapes, limits and error codes, with a reason for everything unsupported. Defaults to this MCP server; runtime asks about another (native, node, python, wasm, cli).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "runtime": {"type": "string", "enum": crate::capabilities::Runtime::NAMES}
+                }
+            },
+            "annotations": read_only
         }
     ])
 }
@@ -972,7 +999,8 @@ mod tests {
                 "check_svg",
                 "render_svg",
                 "play_media",
-                "library_search"
+                "library_search",
+                "capabilities"
             ]
         );
         assert_eq!(replies[2]["error"]["code"], -32601);
@@ -1005,6 +1033,37 @@ mod tests {
         assert!(render["data"].as_str().unwrap().starts_with("iVBOR"));
         let read = replies[2]["result"]["content"][0]["text"].as_str().unwrap();
         assert!(read.contains("(4, 16) A label that is too long"), "{read}");
+    }
+
+    #[test]
+    fn capabilities_describe_the_server() {
+        let folder = tempfile::tempdir().unwrap();
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(1, "capabilities", json!({})),
+                call(2, "capabilities", json!({"runtime": "wasm"})),
+                call(3, "capabilities", json!({"runtime": "nope"})),
+            ],
+        );
+        let table: Value =
+            serde_json::from_str(replies[0]["result"]["content"][0]["text"].as_str().unwrap())
+                .unwrap();
+        assert_eq!(table["runtime"], "mcp");
+        let check = table["operations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|operation| operation["id"] == "check_svg")
+            .unwrap();
+        assert_eq!(check["access"], "tool");
+        assert_eq!(check["entry_point"], "check_svg");
+        let wasm: Value =
+            serde_json::from_str(replies[1]["result"]["content"][0]["text"].as_str().unwrap())
+                .unwrap();
+        assert_eq!(wasm["runtime"], "wasm");
+        assert_eq!(replies[2]["result"]["isError"], true);
     }
 
     #[test]

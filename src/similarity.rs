@@ -69,11 +69,27 @@ pub const MAX_REFERENCE_SIDE: u32 = 16_384;
 /// Read a PNG or JPEG reference picture and apply JPEG viewing orientation,
 /// refusing images that exceed the existing decode limits.
 pub fn open_reference(path: &std::path::Path) -> Result<RgbaImage, String> {
-    let error = |problem: image::ImageError| format!("{}: {problem}", path.display());
-    let mut reader = image::ImageReader::open(path)
-        .map_err(|problem| format!("{}: {problem}", path.display()))?
-        .with_guessed_format()
+    let reader = image::ImageReader::open(path)
         .map_err(|problem| format!("{}: {problem}", path.display()))?;
+    decode_reader(reader, &path.display().to_string())
+}
+
+/// [`open_reference`] for a picture already in memory.
+pub fn decode_reference(bytes: &[u8]) -> Result<RgbaImage, String> {
+    decode_reader(
+        image::ImageReader::new(std::io::Cursor::new(bytes)),
+        "the reference picture",
+    )
+}
+
+fn decode_reader<R: std::io::BufRead + std::io::Seek>(
+    reader: image::ImageReader<R>,
+    label: &str,
+) -> Result<RgbaImage, String> {
+    let error = |problem: image::ImageError| format!("{label}: {problem}");
+    let mut reader = reader
+        .with_guessed_format()
+        .map_err(|problem| format!("{label}: {problem}"))?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(MAX_REFERENCE_SIDE);
     limits.max_image_height = Some(MAX_REFERENCE_SIDE);

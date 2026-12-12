@@ -13,7 +13,7 @@ const MAX_TRANSFORM_INPUT_BYTES: u64 = 512 * 1024 * 1024;
     name = "docsvg",
     version,
     about = "Convert documents, comic archives, diagrams, CAD/CAM/3D, simulation, raster, chart, and math inputs to SVG pages; use 'reverse' to export SVG pages",
-    after_help = "Examples:\n  docsvg report.pdf --output preview/report\n  docsvg reverse preview/report --output report.pptx\n  docsvg transform diagram.svg --output small.svg --minify\n  docsvg formats pdf --details\nFor AI agents: library, prompt, check, media, mcp (<cmd> --help)\n\nAll supported formats and fidelity notes: https://ryusui-hiro.github.io/document-svg/formats.html"
+    after_help = "Examples:\n  docsvg report.pdf --output preview/report\n  docsvg reverse preview/report --output report.pptx\n  docsvg transform diagram.svg --output small.svg --minify\n  docsvg formats pdf --details\nAlso: library, prompt, check, media, mcp, capabilities (<cmd> --help)\n\nAll supported formats and fidelity notes: https://ryusui-hiro.github.io/document-svg/formats.html"
 )]
 struct Cli {
     /// Source document, diagram, image, data, or SVG file. See the format reference for details.
@@ -288,7 +288,7 @@ enum LibraryCommand {
 #[command(
     name = "docsvg mcp",
     about = "Serve docsvg to an AI agent over the Model Context Protocol (standard input and output)",
-    after_help = "Tools: convert_document, read_pages, check_svg, render_svg, play_media, library_search.\nThe server uses only the folders given with --root (default: the folder it starts in)\nand the library. Register it with an agent, for example:\n  claude mcp add docsvg -- docsvg mcp\n  codex mcp add docsvg -- docsvg mcp"
+    after_help = "Tools: convert_document, read_pages, check_svg, render_svg, play_media, library_search, capabilities.\nThe server uses only the folders given with --root (default: the folder it starts in)\nand the library. Register it with an agent, for example:\n  claude mcp add docsvg -- docsvg mcp\n  codex mcp add docsvg -- docsvg mcp"
 )]
 struct McpCli {
     /// A folder the server may read and write in. Repeat for more.
@@ -462,6 +462,23 @@ const MAX_FRAMES: usize = 600;
 
 #[derive(Debug, Parser)]
 #[command(
+    name = "docsvg capabilities",
+    about = "Say what this build can do: operations, input and output formats, limits and error codes, per runtime",
+    after_help = "Examples:\n  docsvg capabilities\n  docsvg capabilities --json\n  docsvg capabilities --runtime wasm --json\n\nThe JSON follows schemas/sdk-capabilities.schema.json. Anything not listed as\nsupported, approximate or optional is not available in that runtime."
+)]
+struct CapabilitiesCli {
+    /// Runtime to describe: native, node, python, wasm, cli or mcp.
+    #[arg(long, default_value = "cli",
+          value_parser = clap::builder::PossibleValuesParser::new(document_svg::capabilities::Runtime::NAMES))]
+    runtime: String,
+
+    /// Write the complete table as JSON.
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Debug, Parser)]
+#[command(
     name = "docsvg formats",
     about = "Search supported formats and fidelity notes"
 )]
@@ -516,6 +533,10 @@ fn main() -> anyhow::Result<()> {
         arguments.remove(1);
         arguments[0] = "docsvg formats".into();
         return formats(FormatsCli::parse_from(arguments));
+    } else if arguments.get(1).is_some_and(|arg| arg == "capabilities") {
+        arguments.remove(1);
+        arguments[0] = "docsvg capabilities".into();
+        return capabilities(CapabilitiesCli::parse_from(arguments));
     } else if arguments.get(1).is_some_and(|arg| arg == "mcp") {
         arguments.remove(1);
         arguments[0] = "docsvg mcp".into();
@@ -538,6 +559,83 @@ fn main() -> anyhow::Result<()> {
         return library(LibraryCli::parse_from(arguments));
     }
     convert(Cli::parse_from(arguments))
+}
+
+fn capabilities(cli: CapabilitiesCli) -> anyhow::Result<()> {
+    use document_svg::capabilities::{Runtime, Support};
+    let runtime =
+        Runtime::from_name(&cli.runtime).expect("the argument parser accepts only known runtimes");
+    let table = document_svg::capabilities::capabilities(runtime);
+    if cli.json {
+        return write_json_report(&table);
+    }
+    let name = |support: Support| match support {
+        Support::Supported => "supported",
+        Support::Approximate => "approximate",
+        Support::Optional => "optional",
+        Support::Unsupported => "unsupported",
+        Support::Unverified => "unverified",
+    };
+    println!(
+        "{} {} (core {}, revision {}) as seen from {}; capability schema {}",
+        table.package.name,
+        table.package.version,
+        table.core.version,
+        table.core.build_revision,
+        runtime.name(),
+        table.schema_version
+    );
+    println!("Operations:");
+    for operation in &table.operations {
+        let entry = operation.entry_point.as_deref().unwrap_or("-");
+        match operation.reason {
+            Some(reason) => println!(
+                "  {:<15} {:<12} {entry}  ({reason})",
+                operation.id,
+                name(operation.status)
+            ),
+            None => println!(
+                "  {:<15} {:<12} {entry}",
+                operation.id,
+                name(operation.status)
+            ),
+        }
+    }
+    let by_path = table
+        .input_formats
+        .iter()
+        .filter(|format| format.routes.path != Support::Unsupported)
+        .count();
+    let by_bytes: Vec<_> = table
+        .input_formats
+        .iter()
+        .filter(|format| format.routes.bytes != Support::Unsupported)
+        .map(|format| format.id.as_str())
+        .collect();
+    println!(
+        "Input formats: {by_path} read by path; from memory: {}",
+        if by_bytes.is_empty() {
+            "none".to_string()
+        } else {
+            by_bytes.join(", ")
+        }
+    );
+    let written: Vec<_> = table
+        .output_formats
+        .iter()
+        .filter(|format| format.status != Support::Unsupported)
+        .map(|format| format.id)
+        .collect();
+    println!(
+        "Output formats: {}",
+        if written.is_empty() {
+            "none".to_string()
+        } else {
+            written.join(", ")
+        }
+    );
+    println!("Use --json for formats, limits and error codes.");
+    Ok(())
 }
 
 fn formats(cli: FormatsCli) -> anyhow::Result<()> {
@@ -773,56 +871,7 @@ fn check(cli: CheckCli) -> anyhow::Result<()> {
             let new = first.clone().unwrap_or_default();
             let edits = document_svg::check::compare_edits(old, &new);
             if let Some(Some(report)) = results.first_mut().map(|(_, report)| report.as_mut()) {
-                // The new file's repeated ids are already findings; the old
-                // file's are worth a word, since only its first was compared.
-                for id in &edits.duplicates {
-                    if !report.issues.iter().any(|issue| {
-                        issue.kind == "duplicate-id" && issue.subject.as_deref() == Some(id)
-                    }) {
-                        report.issues.push(document_svg::check::CheckIssue {
-                            kind: "duplicate-id",
-                            message: format!("the id {id} is used by more than one element in one of the files; only the first was compared"),
-                            subject: Some(id.clone()),
-                        });
-                    }
-                }
-                // An unparsable file or an ambiguous id leaves the edits
-                // unverified: empty lists are not a pass.
-                if let Some(message) = &edits.comparison_issue {
-                    report.issues.push(document_svg::check::CheckIssue {
-                        kind: "edit-unverified",
-                        message: message.clone(),
-                        subject: None,
-                    });
-                }
-            }
-            if !cli.allow.is_empty()
-                && let Some(Some(report)) = results.first_mut().map(|(_, report)| report.as_mut())
-            {
-                let allowed = |id: &String| cli.allow.iter().any(|allowed| allowed == id);
-                for (id, what) in edits.changed.iter().filter(|(id, _)| !allowed(id)) {
-                    report.issues.push(document_svg::check::CheckIssue {
-                        kind: "unexpected-edit",
-                        message: format!(
-                            "{id} changed ({}) but was not to be edited",
-                            what.join(", ")
-                        ),
-                        subject: Some(id.clone()),
-                    });
-                }
-                for (id, how) in edits
-                    .added
-                    .iter()
-                    .map(|id| (id, "added"))
-                    .chain(edits.removed.iter().map(|id| (id, "removed")))
-                    .filter(|(id, _)| !allowed(id))
-                {
-                    report.issues.push(document_svg::check::CheckIssue {
-                        kind: "unexpected-edit",
-                        message: format!("{id} was {how} but was not to be edited"),
-                        subject: Some(id.clone()),
-                    });
-                }
+                document_svg::review::add_edit_findings(report, &edits, &cli.allow);
             }
             Some(edits)
         }
@@ -839,34 +888,7 @@ fn check(cli: CheckCli) -> anyhow::Result<()> {
                 },
             );
             if let Some(Some(findings)) = results.first_mut().map(|(_, report)| report.as_mut()) {
-                use document_svg::check::Preservation;
-                match (&report.status, &report.preservation) {
-                    (Preservation::Unverified, _) => {
-                        findings.issues.push(document_svg::check::CheckIssue {
-                            kind: "protection-unverified",
-                            message: report
-                                .unverified
-                                .clone()
-                                .unwrap_or_else(|| "the render check was not made".into()),
-                            subject: None,
-                        });
-                    }
-                    (Preservation::Changed, Some(kept)) => {
-                        findings.issues.push(document_svg::check::CheckIssue {
-                            kind: "protected-change",
-                            message: format!(
-                                "{} of {} protected pixel(s) changed outside the approved regions{}",
-                                kept.changed_pixels,
-                                kept.pixels,
-                                kept.damage
-                                    .map(|rect| format!(", within {}", describe_rect(&rect)))
-                                    .unwrap_or_default()
-                            ),
-                            subject: None,
-                        });
-                    }
-                    _ => {}
-                }
+                document_svg::review::add_protected_findings(findings, &report);
             }
             Some(report)
         }
