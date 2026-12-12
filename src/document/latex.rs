@@ -62,7 +62,11 @@ pub(crate) fn convert_source(
     let (sources, source_limit_exceeded) = collect_image_sources(source, &graphic_paths);
     let (images, mut warnings) =
         load_local_image_sources(&base_dir, sources, source_limit_exceeded)?;
-    let (blocks, parser_warnings) = parse_blocks(source, &images, &graphic_paths)?;
+    let (expanded, macro_warning) = expand_simple_macros(source);
+    if let Some(warning) = macro_warning {
+        push_warning_once(&mut warnings, &warning);
+    }
+    let (blocks, parser_warnings) = parse_blocks(&expanded, &images, &graphic_paths)?;
     for warning in parser_warnings {
         push_warning_once(&mut warnings, &warning);
     }
@@ -79,6 +83,195 @@ pub(crate) fn convert_source(
     }
     render_blocks_to_pages_with_warnings(&blocks, sink, options, &warnings)?;
     Ok(warnings)
+}
+
+const MAX_MACRO_DEFINITIONS: usize = 256;
+const MAX_MACRO_BODY_BYTES: usize = 1024;
+const MAX_MACRO_PASSES: usize = 4;
+
+/// Expands user macros that take no arguments, such as
+/// `\newcommand{\method}{Widget}` or `\def\method{Widget}`. Papers define
+/// names and terms this way; without expansion every use of the macro was
+/// dropped from the text. Macros with arguments are left alone, and verbatim
+/// environments are not touched. The output is capped at twice the input.
+fn expand_simple_macros(source: &str) -> (String, Option<String>) {
+    let mut definitions = Vec::<(String, String)>::new();
+    let mut skipped_with_arguments = 0usize;
+    for line in source.lines() {
+        let line = strip_latex_comment(line);
+        let mut rest = line.as_str();
+        while let Some((name, body, takes_arguments, next)) = next_macro_definition(rest) {
+            rest = next;
+            if takes_arguments {
+                skipped_with_arguments += 1;
+                continue;
+            }
+            if body.len() > MAX_MACRO_BODY_BYTES || definitions.len() >= MAX_MACRO_DEFINITIONS {
+                continue;
+            }
+            definitions.retain(|(existing, _)| existing != &name);
+            definitions.push((name, body));
+        }
+    }
+    let warning = (skipped_with_arguments > 0).then(|| {
+        format!(
+            "{skipped_with_arguments} LaTeX macro definition(s) with arguments were not expanded"
+        )
+    });
+    if definitions.is_empty() {
+        return (source.to_owned(), warning);
+    }
+    let limit = source.len().saturating_mul(2);
+    let mut output = String::with_capacity(source.len());
+    let mut verbatim = None::<String>;
+    for line in source.split_inclusive('\n') {
+        let trimmed = line.trim();
+        if let Some(environment) = verbatim.as_deref() {
+            if end_environment(trimmed).as_deref() == Some(environment) {
+                verbatim = None;
+            }
+            output.push_str(line);
+            continue;
+        }
+        if let Some(environment) = begin_environment(trimmed)
+            && matches!(
+                environment.as_str(),
+                "verbatim" | "verbatim*" | "Verbatim" | "lstlisting" | "minted" | "comment"
+            )
+        {
+            verbatim = Some(environment);
+            output.push_str(line);
+            continue;
+        }
+        if next_macro_definition(trimmed).is_some() {
+            output.push_str(line);
+            continue;
+        }
+        let mut expanded = line.to_owned();
+        for _ in 0..MAX_MACRO_PASSES {
+            let (next, changed) = expand_macro_uses(&expanded, &definitions);
+            if !changed || output.len() + next.len() > limit {
+                break;
+            }
+            expanded = next;
+        }
+        output.push_str(&expanded);
+    }
+    (output, warning)
+}
+
+/// Finds the next `\newcommand`, `\renewcommand`, `\providecommand`,
+/// `\DeclareRobustCommand` or `\def` in `text` and returns the macro name
+/// (without the backslash), its body, whether it takes arguments, and the
+/// text after the definition.
+fn next_macro_definition(text: &str) -> Option<(String, String, bool, &str)> {
+    let mut search = text;
+    loop {
+        let start = search.find('\\')?;
+        let after = &search[start + 1..];
+        let command_length = after
+            .find(|character: char| !character.is_ascii_alphabetic())
+            .unwrap_or(after.len());
+        let command = &after[..command_length];
+        let rest = after[command_length..].trim_start_matches('*').trim_start();
+        let parsed = match command {
+            "newcommand" | "renewcommand" | "providecommand" | "DeclareRobustCommand" => {
+                let (name, rest) = macro_name(rest)?;
+                let rest = rest.trim_start();
+                let takes_arguments = rest.starts_with('[');
+                let rest = if takes_arguments {
+                    &rest[rest.find(']')? + 1..]
+                } else {
+                    rest
+                };
+                let rest = rest.trim_start();
+                // `\newcommand{\x}[1][default]{...}`: skip the optional default.
+                let rest = if takes_arguments && rest.starts_with('[') {
+                    rest[rest.find(']')? + 1..].trim_start()
+                } else {
+                    rest
+                };
+                let (body, length) = braced_value(rest, 0)?;
+                Some((name, body.to_owned(), takes_arguments, &rest[length..]))
+            }
+            "def" => {
+                let (name, rest) = macro_name(rest)?;
+                let takes_arguments = !rest.trim_start().starts_with('{');
+                let open = rest.find('{')?;
+                let (body, length) = braced_value(rest, open)?;
+                Some((name, body.to_owned(), takes_arguments, &rest[length..]))
+            }
+            _ => None,
+        };
+        if parsed.is_some() {
+            return parsed;
+        }
+        search = &search[start + 1..];
+    }
+}
+
+fn macro_name(text: &str) -> Option<(String, &str)> {
+    let (inner, rest) = if let Some(braced) = text.strip_prefix('{') {
+        let end = braced.find('}')?;
+        (braced[..end].trim(), &braced[end + 1..])
+    } else {
+        let length = text
+            .char_indices()
+            .skip(1)
+            .find(|(_, character)| !character.is_ascii_alphabetic())
+            .map_or(text.len(), |(index, _)| index);
+        (&text[..length], &text[length..])
+    };
+    let name = inner.strip_prefix('\\')?;
+    (!name.is_empty()
+        && name
+            .chars()
+            .all(|character| character.is_ascii_alphabetic()))
+    .then(|| (name.to_owned(), rest))
+}
+
+/// Replaces `\name` (not followed by a letter) with its body; an empty `{}`
+/// right after the use, written to keep the following space, is dropped.
+fn expand_macro_uses(line: &str, definitions: &[(String, String)]) -> (String, bool) {
+    let mut output = String::with_capacity(line.len());
+    let mut changed = false;
+    let mut rest = line;
+    while let Some(start) = rest.find('\\') {
+        output.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        let length = after
+            .find(|character: char| !character.is_ascii_alphabetic())
+            .unwrap_or(after.len());
+        let name = &after[..length];
+        match definitions
+            .iter()
+            .rev()
+            .find(|(existing, _)| existing == name)
+        {
+            Some((_, body)) if length > 0 => {
+                output.push_str(body);
+                let mut remainder = &after[length..];
+                if let Some(stripped) = remainder.strip_prefix("{}") {
+                    remainder = stripped;
+                }
+                rest = remainder;
+                changed = true;
+            }
+            _ => {
+                // Keep `\\` and other escapes whole so `\\name` stays a
+                // line break followed by text.
+                let keep = if length == 0 {
+                    1 + after.chars().next().map_or(0, char::len_utf8)
+                } else {
+                    1 + length
+                };
+                output.push_str(&rest[start..start + keep]);
+                rest = &rest[start + keep..];
+            }
+        }
+    }
+    output.push_str(rest);
+    (output, changed)
 }
 
 fn validate_lines(source: &str) -> Result<()> {
@@ -931,5 +1124,30 @@ Text with $x^2$.
             HtmlBlock::CodeBlock { text } if text.contains("write18")
         )));
         assert!(warnings.is_empty(), "{warnings:?}");
+    }
+
+    #[test]
+    fn expands_user_macros_without_arguments() {
+        let source = r#"\newcommand{\method}{Widget}
+\newcommand\team{The \method{} team}
+\def\year{2026}
+\renewcommand*{\year}{2027}
+\newcommand{\pair}[2]{#1 and #2}
+\begin{document}
+The \method{} works. \team\ wrote it in \year. \pair{a}{b}. \methodology stays.
+\begin{verbatim}
+\method
+\end{verbatim}
+\end{document}"#;
+        let (expanded, warning) = expand_simple_macros(source);
+        assert!(expanded.contains(r"The Widget works. The Widget team\ wrote it in 2027. \pair{a}{b}. \methodology stays."), "{expanded}");
+        assert!(
+            expanded.contains("\\begin{verbatim}\n\\method\n"),
+            "{expanded}"
+        );
+        assert!(warning.is_some_and(|warning| warning.contains("1 LaTeX macro")));
+
+        let (expanded, _) = expand_simple_macros("\\def\\a{\\a\\a}\n\\a\n");
+        assert!(expanded.len() <= 2 * "\\def\\a{\\a\\a}\n\\a\n".len() + 16);
     }
 }
