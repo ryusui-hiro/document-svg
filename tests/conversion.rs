@@ -5435,6 +5435,131 @@ fn converts_legacy_word_complex_piece_table_text() {
     );
 }
 
+/// Word 6.0 and Word 95 files start their FIB with `0xA5DC` and keep one byte
+/// per character. Their FIB's language is the language Word was installed
+/// in, so the text's code page is read from the font table.
+#[test]
+fn converts_word6_and_word95_documents() {
+    fn write_word6_doc(path: &Path, pieces: &[&[u8]], fonts: &[(u8, &str)]) {
+        let mut word_document = vec![0u8; 0x300];
+        word_document[0..2].copy_from_slice(&0xA5DCu16.to_le_bytes());
+        word_document[2..4].copy_from_slice(&0x0065u16.to_le_bytes());
+        word_document[6..8].copy_from_slice(&0x0409u16.to_le_bytes());
+        let text_start = word_document.len();
+        let complex = pieces.len() > 1;
+        // A fast-saved file appends its edits: store the pieces in reverse
+        // so that only the piece table gives their order.
+        let mut piece_offsets = vec![0usize; pieces.len()];
+        for (index, piece) in pieces.iter().enumerate().rev() {
+            piece_offsets[index] = word_document.len();
+            word_document.extend_from_slice(piece);
+        }
+        let ccp_text: usize = pieces.iter().map(|piece| piece.len()).sum();
+        let text_end = word_document.len();
+        let mut fonts_table = vec![0u8; 2];
+        for (charset, name) in fonts {
+            let mut ffn = vec![0u8, 0x16, 0x90, 0x01, *charset, 0];
+            ffn.extend_from_slice(name.as_bytes());
+            ffn.push(0);
+            ffn[0] = (ffn.len() - 1) as u8;
+            fonts_table.extend_from_slice(&ffn);
+        }
+        let fonts_length = fonts_table.len() as u16;
+        fonts_table[0..2].copy_from_slice(&fonts_length.to_le_bytes());
+        let fonts_at = word_document.len();
+        word_document.extend_from_slice(&fonts_table);
+        let mut clx_at = 0usize;
+        let mut clx_length = 0usize;
+        if complex {
+            let mut plc = Vec::new();
+            let mut cp = 0u32;
+            plc.extend_from_slice(&cp.to_le_bytes());
+            for piece in pieces {
+                cp += piece.len() as u32;
+                plc.extend_from_slice(&cp.to_le_bytes());
+            }
+            for offset in &piece_offsets {
+                plc.extend_from_slice(&0u16.to_le_bytes());
+                plc.extend_from_slice(&(*offset as u32).to_le_bytes());
+                plc.extend_from_slice(&0u16.to_le_bytes());
+            }
+            let mut clx = vec![0x02];
+            clx.extend_from_slice(&(plc.len() as u32).to_le_bytes());
+            clx.extend_from_slice(&plc);
+            clx_at = word_document.len();
+            clx_length = clx.len();
+            word_document.extend_from_slice(&clx);
+            word_document[10..12].copy_from_slice(&0x0004u16.to_le_bytes());
+        }
+        let cb_mac = word_document.len() as u32;
+        for (offset, value) in [
+            (24, text_start as u32),
+            (28, text_end as u32),
+            (32, cb_mac),
+            (0x34, ccp_text as u32),
+            (0xD0, fonts_at as u32),
+            (0xD4, fonts_table.len() as u32),
+            (0x160, clx_at as u32),
+            (0x164, clx_length as u32),
+        ] {
+            word_document[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        let mut compound = cfb::CompoundFile::create(std::io::Cursor::new(Vec::new())).unwrap();
+        compound
+            .create_stream("WordDocument")
+            .unwrap()
+            .write_all(&word_document)
+            .unwrap();
+        fs::write(path, compound.into_inner().into_inner()).unwrap();
+    }
+
+    let temporary = TempDir::new().unwrap();
+    let simple = temporary.path().join("word6.doc");
+    write_word6_doc(
+        &simple,
+        &[b"The quick brown fox\r"],
+        &[(0, "Times New Roman"), (2, "Symbol")],
+    );
+    let report = convert_path(
+        &simple,
+        temporary.path().join("simple"),
+        &ConvertOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(report.source_format, SourceFormat::Doc);
+    let svg = fs::read_to_string(temporary.path().join("simple/page-0001.svg")).unwrap();
+    assert!(svg.contains("The quick brown fox"), "{svg}");
+
+    // "Привет, мир" in Windows-1251, typed with a Cyrillic font in an
+    // English Word, saved fast in two pieces.
+    let fast_saved = temporary.path().join("word95-cyrillic.doc");
+    write_word6_doc(
+        &fast_saved,
+        &[b"\xcf\xf0\xe8\xe2\xe5\xf2, ", b"\xec\xe8\xf0\r"],
+        &[
+            (0, "Times New Roman"),
+            (2, "Symbol"),
+            (204, "Times New Roman Cyr"),
+        ],
+    );
+    let report = convert_path(
+        &fast_saved,
+        temporary.path().join("fast-saved"),
+        &ConvertOptions::default(),
+    )
+    .unwrap();
+    let svg = fs::read_to_string(temporary.path().join("fast-saved/page-0001.svg")).unwrap();
+    assert!(svg.contains("Привет, мир"), "{svg}");
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("font table")),
+        "{:?}",
+        report.warnings
+    );
+}
+
 #[test]
 fn converts_xlsb_shared_strings_and_detects_binary_workbook_packages() {
     let temporary = TempDir::new().unwrap();
@@ -5460,6 +5585,19 @@ fn converts_xlsb_shared_strings_and_detects_binary_workbook_packages() {
         SourceFormat::detect(&extensionless).unwrap(),
         SourceFormat::Xlsb
     );
+}
+
+#[test]
+fn shows_xlsb_date_and_duration_cells_instead_of_serial_numbers() {
+    let temporary = TempDir::new().unwrap();
+    let input = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/calamine_date.xlsb");
+    let output = temporary.path().join("xlsb-dates");
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    for expected in [">2021-01-01<", ">2021-01-02<", ">255:10:10<"] {
+        assert!(svg.contains(expected), "missing {expected}");
+    }
+    assert!(!svg.contains(">44197<"));
 }
 
 #[test]
@@ -6353,6 +6491,25 @@ fn renders_docx_superscript_and_subscript_runs() {
 }
 
 #[test]
+fn draws_docx_ruby_readings_after_their_base_text() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("ruby.docx");
+    let output = temporary.path().join("out");
+    make_zip(
+        &input,
+        &[(
+            "word/document.xml",
+            r#"<w:document xmlns:w="w"><w:body><w:p><w:r><w:ruby><w:rubyPr><w:hps w:val="10"/><w:hpsBaseText w:val="21"/></w:rubyPr><w:rt><w:r><w:t>かんじ</w:t></w:r></w:rt><w:rubyBase><w:r><w:t>漢字</w:t></w:r></w:rubyBase></w:ruby></w:r><w:r><w:t>を読む</w:t></w:r></w:p></w:body></w:document>"#,
+        )],
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(svg.contains("漢字（かんじ）を読む"), "{svg}");
+}
+
+#[test]
 fn renders_docx_omml_fraction_scripts_and_radical() {
     let temporary = TempDir::new().unwrap();
     let input = temporary.path().join("math.docx");
@@ -6464,6 +6621,10 @@ fn selects_docx_first_even_and_section_specific_stories() {
                 r#"<Relationships><Relationship Id="rH1D" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header-default.xml"/><Relationship Id="rH1F" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header-first.xml"/><Relationship Id="rH1E" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header-even.xml"/><Relationship Id="rF1D" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer-default.xml"/><Relationship Id="rF1F" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer-first.xml"/><Relationship Id="rF1E" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer-even.xml"/><Relationship Id="rH2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header-section2.xml"/><Relationship Id="rF2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer-section2.xml"/></Relationships>"#,
             ),
             (
+                "word/settings.xml",
+                r#"<w:settings xmlns:w="w"><w:evenAndOddHeaders/></w:settings>"#,
+            ),
+            (
                 "word/header-default.xml",
                 r#"<w:hdr xmlns:w="w"><w:p><w:r><w:t>HEADER DEFAULT ONE</w:t></w:r></w:p></w:hdr>"#,
             ),
@@ -6514,6 +6675,42 @@ fn selects_docx_first_even_and_section_specific_stories() {
     assert!(third.contains("HEADER SECTION TWO"));
     assert!(third.contains("FOOTER SECTION TWO"));
     assert!(!third.contains("HEADER EVEN ONE"));
+}
+
+#[test]
+fn uses_the_default_docx_header_on_even_pages_unless_settings_turn_on_even_headers() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("even-header-off.docx");
+    let output = temporary.path().join("out");
+    make_zip(
+        &input,
+        &[
+            (
+                "word/document.xml",
+                r#"<w:document xmlns:w="w" xmlns:r="r"><w:body><w:p><w:r><w:t>One</w:t></w:r></w:p><w:p><w:r><w:br w:type="page"/><w:t>Two</w:t></w:r></w:p><w:sectPr><w:headerReference w:type="even" r:id="rE"/><w:headerReference w:type="default" r:id="rD"/><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>"#,
+            ),
+            (
+                "word/_rels/document.xml.rels",
+                r#"<Relationships><Relationship Id="rD" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header-default.xml"/><Relationship Id="rE" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header-even.xml"/></Relationships>"#,
+            ),
+            (
+                "word/header-default.xml",
+                r#"<w:hdr xmlns:w="w"><w:p><w:r><w:t>EVERY PAGE</w:t></w:r></w:p></w:hdr>"#,
+            ),
+            (
+                "word/header-even.xml",
+                r#"<w:hdr xmlns:w="w"><w:p/></w:hdr>"#,
+            ),
+        ],
+    );
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    assert_eq!(report.page_count, 2);
+    for page in ["page-0001.svg", "page-0002.svg"] {
+        let svg = fs::read_to_string(output.join(page)).unwrap();
+        assert!(svg.contains("EVERY PAGE"), "{page}");
+    }
 }
 
 #[test]
@@ -6680,6 +6877,27 @@ fn positions_docx_floating_image() {
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     assert!(svg.contains("data-content-kind=\"floating-image\""));
     assert!(svg.contains("x=\"10\" y=\"20\" width=\"20\" height=\"10\""));
+}
+
+#[test]
+fn keeps_the_outer_docx_table_when_a_cell_holds_another_table() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("nested.docx");
+    let output = temporary.path().join("out");
+    make_zip(
+        &input,
+        &[(
+            "word/document.xml",
+            r#"<w:document xmlns:w="w"><w:body><w:tbl><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>HeadA</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>HeadB</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:p><w:r><w:t>Outer</w:t></w:r></w:p><w:tbl><w:tblGrid><w:gridCol w:w="500"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:gridSpan w:val="4"/></w:tcPr><w:p><w:r><w:t>Inner</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/></w:tc><w:tc><w:p><w:r><w:t>Right</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p><w:r><w:t>After</w:t></w:r></w:p></w:body></w:document>"#,
+        )],
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    for text in ["HeadA", "HeadB", "Outer", "Inner", "Right", "After"] {
+        assert!(svg.contains(text), "{text} is missing: {svg}");
+    }
 }
 
 #[test]
@@ -8615,6 +8833,75 @@ fn materializes_a_docx_page_field_that_has_no_separate_marker() {
     let second = fs::read_to_string(output.join("page-0002.svg")).unwrap();
     assert!(first.contains("Page 1"), "{first}");
     assert!(second.contains("Page 2"), "{second}");
+}
+
+/// Word keeps the last calculated result of every field between `separate`
+/// and `end`: a table of contents, a cross-reference, the author or a date.
+/// Only the field code before `separate` is hidden, including the results of
+/// fields nested inside that code, and a `PAGE` result is replaced by the
+/// page number.
+#[test]
+fn shows_cached_docx_field_results_but_not_field_codes() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("fields.docx");
+    let output = temporary.path().join("out");
+    let begin = r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r>"#;
+    let separate = r#"<w:r><w:fldChar w:fldCharType="separate"/></w:r>"#;
+    let end = r#"<w:r><w:fldChar w:fldCharType="end"/></w:r>"#;
+    let code = |text: &str| format!(r#"<w:r><w:instrText xml:space="preserve">{text}</w:instrText></w:r>"#);
+    let text = |text: &str| format!(r#"<w:r><w:t xml:space="preserve">{text}</w:t></w:r>"#);
+    let body = [
+        // A table of contents spans paragraphs, with page references
+        // nested in its result.
+        format!(
+            "<w:p>{begin}{}{separate}{}{begin}{}{separate}{}{end}</w:p>",
+            code(r#" TOC \o "1-3" \h "#),
+            text("Introduction "),
+            code(" PAGEREF _Toc1 \\h "),
+            text("3"),
+        ),
+        format!("<w:p>{}{end}</w:p>", text("Results 7")),
+        format!(
+            "<w:p>{}{begin}{}{separate}{}{end}</w:p>",
+            text("Author: "),
+            code(r#" AUTHOR \* Upper "#),
+            text("ANTONI"),
+        ),
+        // The code of an IF field holds a nested field whose result is part
+        // of the condition, not of the text.
+        format!(
+            "<w:p>{begin}{}{begin}{}{separate}{}{end}{}{separate}{}{end}</w:p>",
+            code(" IF "),
+            code(" DOCPROPERTY Status "),
+            text("Draft"),
+            code(r#" = "Draft" "Not final" "Final" "#),
+            text("Not final"),
+        ),
+        format!(
+            "<w:p>{}{begin}{}{separate}{}{end}</w:p>",
+            text("Page "),
+            code(" PAGE "),
+            text("99"),
+        ),
+    ]
+    .concat();
+    make_zip(
+        &input,
+        &[(
+            "word/document.xml",
+            &format!(r#"<w:document xmlns:w="w"><w:body>{body}</w:body></w:document>"#),
+        )],
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    for shown in ["Introduction 3", "Results 7", "Author: ANTONI", "Not final", "Page 1"] {
+        assert!(svg.contains(shown), "missing {shown:?}: {svg}");
+    }
+    for hidden in ["TOC", "PAGEREF", "AUTHOR", "DOCPROPERTY", "Draft", "99"] {
+        assert!(!svg.contains(hidden), "showed {hidden:?}: {svg}");
+    }
 }
 
 /// quick-xml reports `&amp;` as `Event::GeneralRef`, not as text. A parser that
@@ -18091,6 +18378,54 @@ fn renders_package_linked_opendocument_presentation_images() {
 }
 
 #[test]
+fn reads_an_odg_that_impress_saved_with_the_presentation_mimetype() {
+    let temporary = TempDir::new().unwrap();
+    let content = r#"<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><office:presentation><draw:page draw:name="One"><draw:rect svg:x="1cm" svg:y="1cm" svg:width="6cm" svg:height="2cm"><text:p>Saved from Impress</text:p></draw:rect></draw:page></office:presentation></office:body></office:document-content>"#;
+    let input = temporary.path().join("from-impress.odg");
+    make_zip(
+        &input,
+        &[
+            (
+                "mimetype",
+                "application/vnd.oasis.opendocument.presentation",
+            ),
+            ("content.xml", content),
+        ],
+    );
+    let output = temporary.path().join("out");
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(svg.contains("Saved from Impress"), "{svg}");
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("mimetype says it is an OpenDocument presentation")),
+        "{:?}",
+        report.warnings
+    );
+
+    let input = temporary.path().join("unknown.odg");
+    make_zip(
+        &input,
+        &[
+            ("mimetype", "application/vnd.oasis.opendocument.text"),
+            ("content.xml", content),
+        ],
+    );
+    assert!(
+        convert_path(
+            &input,
+            &temporary.path().join("bad"),
+            &ConvertOptions::default()
+        )
+        .is_err()
+    );
+}
+
+#[test]
 fn renders_flat_fodp_inline_binary_png_in_a_frame() {
     let temporary = TempDir::new().unwrap();
     let input = temporary.path().join("inline.fodp");
@@ -18299,6 +18634,36 @@ fn embeds_package_linked_ods_images_after_their_sheet_table() {
     assert!(svg.contains("aria-label=\"red-blue sheet image\""));
     assert!(svg.contains("aria-label=\"cell-anchored image\""));
     assert!(!svg.contains("example.invalid"));
+}
+
+#[test]
+fn draws_each_line_of_a_multi_paragraph_table_cell_on_its_own_line() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("lines.fods");
+    let output = temporary.path().join("out");
+    fs::write(
+        &input,
+        r#"<?xml version="1.0" encoding="UTF-8"?><office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:mimetype="application/vnd.oasis.opendocument.spreadsheet"><office:body><office:spreadsheet><table:table table:name="Sheet"><table:table-row><table:table-cell><text:p>Name</text:p></table:table-cell><table:table-cell><text:p>Address</text:p></table:table-cell></table:table-row><table:table-row><table:table-cell><text:p>Alice</text:p></table:table-cell><table:table-cell><text:p>FirstLine</text:p><text:p>SecondLine</text:p></table:table-cell></table:table-row><table:table-row><table:table-cell><text:p>NextRow</text:p></table:table-cell></table:table-row></table:table></office:spreadsheet></office:body></office:document>"#,
+    )
+    .unwrap();
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let y_of = |text: &str| -> f64 {
+        let at = svg
+            .find(&format!(">{text}<"))
+            .unwrap_or_else(|| panic!("{text} missing: {svg}"));
+        let start = svg[..at].rfind("<text").unwrap();
+        let y = &svg[start..at];
+        let y = &y[y.find(" y=\"").unwrap() + 4..];
+        y[..y.find('"').unwrap()].parse().unwrap()
+    };
+    let first = y_of("FirstLine");
+    let second = y_of("SecondLine");
+    let next_row = y_of("NextRow");
+    assert!(second > first, "{svg}");
+    assert!(next_row > second, "{svg}");
 }
 
 #[test]

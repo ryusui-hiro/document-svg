@@ -57,12 +57,53 @@ struct Paragraph {
     kind: ParagraphKind,
     base_style: HtmlTextStyle,
     current_style: HtmlTextStyle,
+    base_effects: OdtTextEffects,
+    current_effects: OdtTextEffects,
     runs: Vec<HtmlTextRun>,
+}
+
+/// Character properties that change which text is shown rather than how it
+/// is drawn: `text:display="none"` and `fo:text-transform`/`fo:font-variant`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct OdtTextEffects {
+    hidden: Option<bool>,
+    case: Option<OdtTextCase>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum OdtTextCase {
+    Upper,
+    Lower,
+    Unchanged,
+}
+
+impl OdtTextEffects {
+    fn merge(&mut self, other: OdtTextEffects) {
+        if other.hidden.is_some() {
+            self.hidden = other.hidden;
+        }
+        if other.case.is_some() {
+            self.case = other.case;
+        }
+    }
+
+    fn is_hidden(self) -> bool {
+        self.hidden == Some(true)
+    }
+
+    fn apply(self, text: &str) -> std::borrow::Cow<'_, str> {
+        match self.case {
+            Some(OdtTextCase::Upper) => text.to_uppercase().into(),
+            Some(OdtTextCase::Lower) => text.to_lowercase().into(),
+            _ => text.into(),
+        }
+    }
 }
 
 #[derive(Clone, Default)]
 struct OdtNamedStyle {
     properties: HtmlTextStyle,
+    effects: OdtTextEffects,
     parent: Option<String>,
 }
 
@@ -83,6 +124,7 @@ struct OdtStyleBuilder {
     name: Option<String>,
     parent: Option<String>,
     properties: HtmlTextStyle,
+    effects: OdtTextEffects,
     is_default: bool,
     depth: usize,
 }
@@ -114,6 +156,36 @@ impl OdtStyles {
         }
         (style, missing)
     }
+
+    fn paragraph_effects(&self, name: Option<&str>) -> OdtTextEffects {
+        name.map(|name| resolve_odt_effects(name, &self.paragraph))
+            .unwrap_or_default()
+    }
+
+    fn text_effects(&self, name: Option<&str>) -> OdtTextEffects {
+        name.map(|name| resolve_odt_effects(name, &self.text))
+            .unwrap_or_default()
+    }
+}
+
+fn resolve_odt_effects(name: &str, styles: &HashMap<String, OdtNamedStyle>) -> OdtTextEffects {
+    let mut chain = Vec::new();
+    let mut current = Some(name);
+    while let Some(style_name) = current {
+        if chain.len() >= 32 {
+            break;
+        }
+        let Some(style) = styles.get(style_name) else {
+            break;
+        };
+        chain.push(style.effects);
+        current = style.parent.as_deref();
+    }
+    let mut effects = OdtTextEffects::default();
+    for item in chain.into_iter().rev() {
+        effects.merge(item);
+    }
+    effects
 }
 
 fn merge_text_style(target: &mut HtmlTextStyle, source: HtmlTextStyle) {
@@ -194,6 +266,7 @@ fn parse_style_definitions(xml: &str, max_events: usize, styles: &mut OdtStyles)
                             name: bounded_odt_style_name(&element, b"name")?,
                             parent: bounded_odt_style_name(&element, b"parent-style-name")?,
                             properties: HtmlTextStyle::default(),
+                            effects: OdtTextEffects::default(),
                             is_default: name == "default-style",
                             depth: stack.len() + 1,
                         });
@@ -204,6 +277,7 @@ fn parse_style_definitions(xml: &str, max_events: usize, styles: &mut OdtStyles)
                             &mut builder.properties,
                             parse_text_properties(&element, styles),
                         );
+                        builder.effects.merge(parse_text_effects(&element));
                     } else if name == "paragraph-properties" && has_xml_attributes(&element) {
                         styles.unsupported_paragraph_properties = true;
                     }
@@ -246,6 +320,7 @@ fn parse_style_definitions(xml: &str, max_events: usize, styles: &mut OdtStyles)
                                 name: bounded_odt_style_name(&element, b"name")?,
                                 parent: bounded_odt_style_name(&element, b"parent-style-name")?,
                                 properties: HtmlTextStyle::default(),
+                                effects: OdtTextEffects::default(),
                                 is_default: name == "default-style",
                                 depth: stack.len(),
                             },
@@ -258,6 +333,7 @@ fn parse_style_definitions(xml: &str, max_events: usize, styles: &mut OdtStyles)
                             &mut builder.properties,
                             parse_text_properties(&element, styles),
                         );
+                        builder.effects.merge(parse_text_effects(&element));
                     } else if name == "paragraph-properties" && has_xml_attributes(&element) {
                         styles.unsupported_paragraph_properties = true;
                     }
@@ -346,6 +422,7 @@ fn finish_odt_style(builder: OdtStyleBuilder, styles: &mut OdtStyles) -> Result<
         name,
         OdtNamedStyle {
             properties: builder.properties,
+            effects: builder.effects,
             parent: builder.parent,
         },
     );
@@ -361,6 +438,9 @@ fn parse_text_properties(element: &BytesStart<'_>, styles: &mut OdtStyles) -> Ht
         "font-weight",
         "font-style",
         "color",
+        "display",
+        "text-transform",
+        "font-variant",
     ];
     for attribute_value in element.attributes().with_checks(false).flatten() {
         let name = local_name(attribute_value.key.as_ref());
@@ -417,6 +497,29 @@ fn parse_text_properties(element: &BytesStart<'_>, styles: &mut OdtStyles) -> Ht
         }
     }
     result
+}
+
+fn parse_text_effects(element: &BytesStart<'_>) -> OdtTextEffects {
+    let mut effects = OdtTextEffects::default();
+    if let Some(value) = attribute(element, b"display") {
+        effects.hidden = match value.as_str() {
+            "none" => Some(true),
+            "true" => Some(false),
+            _ => None,
+        };
+    }
+    if attribute(element, b"font-variant").as_deref() == Some("small-caps") {
+        effects.case = Some(OdtTextCase::Upper);
+    }
+    if let Some(value) = attribute(element, b"text-transform") {
+        effects.case = match value.as_str() {
+            "uppercase" => Some(OdtTextCase::Upper),
+            "lowercase" => Some(OdtTextCase::Lower),
+            "none" => Some(OdtTextCase::Unchanged),
+            _ => effects.case,
+        };
+    }
+    effects
 }
 
 fn has_xml_attributes(element: &BytesStart<'_>) -> bool {
@@ -602,7 +705,7 @@ fn parse_content_with_styles(
     let mut list_depth = 0usize;
     let mut header_rows_depth = 0usize;
     let mut paragraph: Option<Paragraph> = None;
-    let mut text_style_stack: Vec<HtmlTextStyle> = Vec::new();
+    let mut text_style_stack: Vec<(HtmlTextStyle, OdtTextEffects)> = Vec::new();
     let mut table: Option<TableBuilder> = None;
     let mut row: Option<Vec<String>> = None;
     let mut row_text_bytes = 0usize;
@@ -619,6 +722,8 @@ fn parse_content_with_styles(
     let mut warned_spans = false;
     let mut warned_table_styles = false;
     let mut warned_missing_style = false;
+    // Tables inside a table cell are read as lines of that cell's text.
+    let mut nested_tables = 0usize;
     let mut text_bytes = 0usize;
     let mut text_run_count = 0usize;
     // Depth of an element whose contents are not part of the visible text flow
@@ -656,6 +761,13 @@ fn parse_content_with_styles(
                     }
                 } else if in_text_body && skip_depth.is_none() {
                     match name.as_str() {
+                        "ruby-text" => append_text(
+                            &mut paragraph,
+                            &mut cell,
+                            crate::document::html::RUBY_OPEN,
+                            &mut text_bytes,
+                            &mut text_run_count,
+                        )?,
                         "note-citation" => {
                             note_citation.clear();
                             append_text(
@@ -669,15 +781,21 @@ fn parse_content_with_styles(
                         "frame" => frame_alt.push(attribute(element, b"name").unwrap_or_default()),
                         "list" => list_depth = list_depth.saturating_add(1),
                         "list-item" => {}
+                        "table" if table.is_some() => {
+                            if nested_tables == 0 {
+                                push_odt_warning_once(
+                                    &mut warnings,
+                                    "ODT tables inside table cells are shown as lines of the cell's text",
+                                );
+                            }
+                            nested_tables = nested_tables.saturating_add(1);
+                        }
+                        "table-header-rows" | "table-row" | "table-cell" | "covered-table-cell"
+                            if nested_tables > 0 => {}
                         "table-header-rows" => {
                             header_rows_depth = header_rows_depth.saturating_add(1)
                         }
                         "table" => {
-                            if table.is_some() {
-                                return Err(Error::Unsupported(
-                                    "nested OpenDocument tables are not supported".into(),
-                                ));
-                            }
                             flush_paragraph(
                                 &mut paragraph,
                                 &mut cell,
@@ -737,7 +855,8 @@ fn parse_content_with_styles(
                                 warnings.push("some ODT paragraph styles were missing or had cyclic/deep inheritance; default text properties were used".into());
                                 warned_missing_style = true;
                             }
-                            paragraph = Some(new_paragraph(kind, style));
+                            let effects = styles.paragraph_effects(style_name.as_deref());
+                            paragraph = Some(new_paragraph(kind, style).with_effects(effects));
                             text_style_stack.clear();
                         }
                         "h" => {
@@ -751,7 +870,11 @@ fn parse_content_with_styles(
                                 warnings.push("some ODT paragraph styles were missing or had cyclic/deep inheritance; default text properties were used".into());
                                 warned_missing_style = true;
                             }
-                            paragraph = Some(new_paragraph(ParagraphKind::Heading(level), style));
+                            let effects = styles.paragraph_effects(style_name.as_deref());
+                            paragraph = Some(
+                                new_paragraph(ParagraphKind::Heading(level), style)
+                                    .with_effects(effects),
+                            );
                             text_style_stack.clear();
                         }
                         "span" if paragraph.is_some() => {
@@ -761,11 +884,15 @@ fn parse_content_with_styles(
                                 warnings.push("some ODT character styles were missing or had cyclic/deep inheritance; inherited text properties were used".into());
                                 warned_missing_style = true;
                             }
+                            let span_effects = styles.text_effects(style_name.as_deref());
                             if let Some(paragraph) = paragraph.as_mut() {
                                 let mut merged = paragraph.current_style.clone();
                                 merge_text_style(&mut merged, span_style);
+                                let mut effects = paragraph.current_effects;
+                                effects.merge(span_effects);
                                 paragraph.current_style = merged.clone();
-                                text_style_stack.push(merged);
+                                paragraph.current_effects = effects;
+                                text_style_stack.push((merged, effects));
                             }
                         }
                         "image" => {
@@ -774,6 +901,12 @@ fn parse_content_with_styles(
                                     "nested OpenDocument images are invalid".into(),
                                 ));
                             }
+                            let (base_effects, current_effects) = paragraph
+                                .as_ref()
+                                .map(|paragraph| {
+                                    (paragraph.base_effects, paragraph.current_effects)
+                                })
+                                .unwrap_or_default();
                             let (kind, base_style, current_style) = paragraph
                                 .as_ref()
                                 .map(|paragraph| {
@@ -834,6 +967,8 @@ fn parse_content_with_styles(
                                     kind,
                                     base_style,
                                     current_style,
+                                    base_effects,
+                                    current_effects,
                                     runs: Vec::new(),
                                 });
                             }
@@ -885,6 +1020,7 @@ fn parse_content_with_styles(
                             &mut text_bytes,
                             &mut text_run_count,
                         )?,
+                        b"covered-table-cell" | b"table-cell" if nested_tables > 0 => {}
                         b"covered-table-cell" => {
                             append_cell("".into(), 1, &mut row, &mut row_text_bytes)?
                         }
@@ -893,6 +1029,12 @@ fn parse_content_with_styles(
                             append_cell(String::new(), repeats, &mut row, &mut row_text_bytes)?;
                         }
                         b"image" => {
+                            let (base_effects, current_effects) = paragraph
+                                .as_ref()
+                                .map(|paragraph| {
+                                    (paragraph.base_effects, paragraph.current_effects)
+                                })
+                                .unwrap_or_default();
                             let (kind, base_style, current_style) = paragraph
                                 .as_ref()
                                 .map(|paragraph| {
@@ -958,6 +1100,8 @@ fn parse_content_with_styles(
                                     kind,
                                     base_style,
                                     current_style,
+                                    base_effects,
+                                    current_effects,
                                     runs: Vec::new(),
                                 });
                             }
@@ -997,6 +1141,7 @@ fn parse_content_with_styles(
                     let text = quick_xml::escape::unescape(&decoded).map_err(|error| {
                         Error::InvalidInput(format!("invalid ODT XML text: {error}"))
                     })?;
+                    let text = collapse_odf_whitespace(&text);
                     if let Some((_, note)) = note_body.as_mut() {
                         append_note_text(note, &text, &mut text_bytes)?;
                     } else {
@@ -1095,6 +1240,15 @@ fn parse_content_with_styles(
                 }
                 match name {
                     _ if in_hidden_or_note => {}
+                    b"ruby-text" if in_text_body => {
+                        append_text(
+                            &mut paragraph,
+                            &mut cell,
+                            crate::document::html::RUBY_CLOSE,
+                            &mut text_bytes,
+                            &mut text_run_count,
+                        )?;
+                    }
                     b"note-citation" if in_text_body => {
                         append_text(
                             &mut paragraph,
@@ -1157,10 +1311,12 @@ fn parse_content_with_styles(
                     b"span" => {
                         if let Some(paragraph) = paragraph.as_mut() {
                             text_style_stack.pop();
-                            paragraph.current_style = text_style_stack
-                                .last()
-                                .cloned()
-                                .unwrap_or_else(|| paragraph.base_style.clone());
+                            let (style, effects) =
+                                text_style_stack.last().cloned().unwrap_or_else(|| {
+                                    (paragraph.base_style.clone(), paragraph.base_effects)
+                                });
+                            paragraph.current_style = style;
+                            paragraph.current_effects = effects;
                         }
                     }
                     b"p" | b"h" => {
@@ -1173,6 +1329,9 @@ fn parse_content_with_styles(
                         );
                         text_style_stack.clear();
                     }
+                    b"table" if nested_tables > 0 => nested_tables -= 1,
+                    b"table-cell" | b"covered-table-cell" | b"table-row" | b"table-header-rows"
+                        if nested_tables > 0 => {}
                     b"table-cell" => {
                         let value = cell.take().ok_or_else(|| {
                             Error::InvalidInput("ODT table cell ended without opening".into())
@@ -1583,7 +1742,17 @@ fn new_paragraph(kind: ParagraphKind, style: HtmlTextStyle) -> Paragraph {
         kind,
         base_style: style.clone(),
         current_style: style,
+        base_effects: OdtTextEffects::default(),
+        current_effects: OdtTextEffects::default(),
         runs: Vec::new(),
+    }
+}
+
+impl Paragraph {
+    fn with_effects(mut self, effects: OdtTextEffects) -> Self {
+        self.base_effects = effects;
+        self.current_effects = effects;
+        self
     }
 }
 
@@ -1597,6 +1766,15 @@ fn append_text(
     if text.is_empty() {
         return Ok(());
     }
+    let effects = paragraph
+        .as_ref()
+        .map(|paragraph| paragraph.current_effects)
+        .unwrap_or_default();
+    if effects.is_hidden() {
+        return Ok(());
+    }
+    let text = effects.apply(text);
+    let text = text.as_ref();
     *text_bytes = text_bytes.saturating_add(text.len());
     if *text_bytes > MAX_ODT_TEXT_BYTES {
         return Err(Error::LimitExceeded(format!(
@@ -1663,11 +1841,16 @@ fn flush_paragraph(
         cell.push_str(&text);
         return;
     }
+    // Runs of spaces and tabs only come from `text:s` and `text:tab`, which
+    // the styled-text layout keeps; the plain paragraph layout would collapse
+    // them to one space.
     let styled = !odt_style_is_empty(&paragraph.base_style)
         || paragraph
             .runs
             .iter()
-            .any(|run| !odt_style_is_empty(&run.style));
+            .any(|run| !odt_style_is_empty(&run.style))
+        || text.contains("  ")
+        || text.contains('\t');
     if styled {
         let kind = match paragraph.kind {
             ParagraphKind::Heading(level) => HtmlTextBlockKind::Heading(level),
@@ -1690,6 +1873,33 @@ fn flush_paragraph(
             text,
         },
     });
+}
+
+/// ODF collapses each run of white space in character content to one space
+/// (ODF 1.2 part 1, 6.1.2); spaces meant to be kept are written as `text:s`.
+fn collapse_odf_whitespace(text: &str) -> std::borrow::Cow<'_, str> {
+    let is_space = |c: char| matches!(c, ' ' | '\t' | '\n' | '\r');
+    let needs_change = text.as_bytes().windows(2).any(|pair| {
+        matches!(pair[0], b' ' | b'\t' | b'\n' | b'\r')
+            && matches!(pair[1], b' ' | b'\t' | b'\n' | b'\r')
+    }) || text.contains(['\t', '\n', '\r']);
+    if !needs_change {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    let mut collapsed = String::with_capacity(text.len());
+    let mut in_space = false;
+    for character in text.chars() {
+        if is_space(character) {
+            if !in_space {
+                collapsed.push(' ');
+            }
+            in_space = true;
+        } else {
+            collapsed.push(character);
+            in_space = false;
+        }
+    }
+    std::borrow::Cow::Owned(collapsed)
 }
 
 fn trim_odt_runs(runs: &mut Vec<HtmlTextRun>) {
@@ -1734,6 +1944,22 @@ fn append_cell(
     let row = row
         .as_mut()
         .ok_or_else(|| Error::InvalidInput("ODT table cell appears outside a table row".into()))?;
+    // ODF keeps cell text in paragraphs, so text between them is only the
+    // indentation of a pretty-printed file (`.fodt`); drop it with the blank
+    // lines it leaves.
+    let value = if value
+        .lines()
+        .any(|line| line.trim().is_empty() || line != line.trim())
+    {
+        value
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n")
+    } else {
+        value
+    };
     if row.len().saturating_add(repeats) > MAX_ODT_TABLE_CELLS {
         return Err(Error::LimitExceeded(format!(
             "ODT table row exceeds {MAX_ODT_TABLE_CELLS} cells"
@@ -1811,6 +2037,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn hides_display_none_text_and_applies_text_transform() {
+        let xml = r#"<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"><office:automatic-styles><style:style style:name="Hidden" style:family="text"><style:text-properties text:display="none"/></style:style><style:style style:name="Caps" style:family="text"><style:text-properties fo:text-transform="uppercase"/></style:style><style:style style:name="SmallCaps" style:family="text"><style:text-properties fo:font-variant="small-caps"/></style:style><style:style style:name="Plain" style:family="text" style:parent-style-name="Caps"><style:text-properties fo:text-transform="none"/></style:style><style:style style:name="HiddenPara" style:family="paragraph"><style:text-properties text:display="none"/></style:style></office:automatic-styles><office:body><office:text><text:p>Keep <text:span text:style-name="Hidden">SECRET<text:s text:c="2"/></text:span><text:span text:style-name="Caps">loud <text:span text:style-name="Plain">quiet</text:span></text:span> <text:span text:style-name="SmallCaps">acme</text:span></text:p><text:p text:style-name="HiddenPara">INVISIBLE</text:p><text:p>after</text:p></office:text></office:body></office:document-content>"#;
+        let mut styles = OdtStyles::default();
+        parse_style_definitions(xml, 1_000, &mut styles).unwrap();
+        let (blocks, _) = parse_content_with_styles(xml, 1_000, None, &styles).unwrap();
+        let rendered = format!("{blocks:?}");
+
+        assert!(!rendered.contains("SECRET"), "{rendered}");
+        assert!(!rendered.contains("INVISIBLE"), "{rendered}");
+        assert!(rendered.contains("LOUD "), "{rendered}");
+        assert!(rendered.contains("quiet"), "{rendered}");
+        assert!(rendered.contains("ACME"), "{rendered}");
+        assert!(rendered.contains("after"), "{rendered}");
+    }
+
+    #[test]
     fn rejects_document_type_declarations_and_limits_xml_depth() {
         let doctype = r#"<!DOCTYPE office:document-content [<!ENTITY x "expanded">]><office:document-content/>"#;
         assert!(matches!(
@@ -1826,12 +2068,47 @@ mod tests {
     }
 
     #[test]
+    fn draws_ruby_readings_after_their_base_text() {
+        let xml = r#"<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><office:text><text:p><text:ruby><text:ruby-base>漢字</text:ruby-base><text:ruby-text>かんじ</text:ruby-text></text:ruby>を読む</text:p></office:text></office:body></office:document-content>"#;
+        let (blocks, _) = parse_content(xml, 1_000, None).unwrap();
+        assert!(
+            format!("{blocks:?}").contains("漢字（かんじ）を読む"),
+            "{blocks:?}"
+        );
+    }
+
+    #[test]
     fn repeated_cells_cannot_expand_past_the_table_budget() {
         let xml = r#"<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0"><office:body><office:text><table:table><table:table-row><table:table-cell table:number-columns-repeated="10001"/></table:table-row></table:table></office:text></office:body></office:document-content>"#;
         assert!(matches!(
             parse_content(xml, 1_000, None),
             Err(Error::LimitExceeded(_))
         ));
+    }
+
+    #[test]
+    fn reads_a_table_inside_a_table_cell_as_lines_of_that_cell() {
+        let xml = r#"<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0"><office:body><office:text><table:table><table:table-header-rows><table:table-row><table:table-cell><text:p>A</text:p></table:table-cell><table:table-cell><text:p>B</text:p></table:table-cell></table:table-row></table:table-header-rows><table:table-row><table:table-cell><text:p>outer</text:p><table:table><table:table-header-rows><table:table-row><table:table-cell><text:p>x</text:p></table:table-cell></table:table-row></table:table-header-rows><table:table-row><table:table-cell><text:p>y</text:p></table:table-cell><table:covered-table-cell/></table:table-row></table:table></table:table-cell><table:table-cell><text:p>right</text:p></table:table-cell></table:table-row></table:table><text:p>after</text:p></office:text></office:body></office:document-content>"#;
+        let (blocks, warnings) = parse_content(xml, 1_000, None).unwrap();
+        let table = blocks
+            .iter()
+            .find_map(|block| match block {
+                HtmlBlock::Table(table) => Some(table),
+                _ => None,
+            })
+            .expect("table");
+
+        assert_eq!(table.headers, vec!["A".to_owned(), "B".to_owned()]);
+        assert_eq!(
+            table.rows,
+            vec![vec!["outer\nx\ny".to_owned(), "right".to_owned()]]
+        );
+        assert!(format!("{blocks:?}").contains("after"));
+        assert!(
+            warnings
+                .iter()
+                .any(|warning| warning.contains("tables inside table cells"))
+        );
     }
 
     #[test]
@@ -1842,6 +2119,16 @@ mod tests {
         );
         let error = parse_content(&xml, 10_000, None).unwrap_err();
         assert!(error.to_string().contains("expanded table text"));
+    }
+
+    #[test]
+    fn reads_tables_in_pretty_printed_flat_documents() {
+        let xml = "<office:document xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\" xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\">\n <office:body>\n  <office:text>\n   <table:table>\n    <table:table-column/>\n    <table:table-row>\n     <table:table-cell>\n      <text:p>Term</text:p>\n     </table:table-cell>\n     <table:table-cell>\n      <text:p>17 weeks</text:p>\n      <text:p>from November</text:p>\n     </table:table-cell>\n    </table:table-row>\n   </table:table>\n  </office:text>\n </office:body>\n</office:document>";
+        let (blocks, _) = parse_content(xml, 1_000, None).unwrap();
+        let [HtmlBlock::Table(table)] = &blocks[..] else {
+            panic!("expected one table: {blocks:?}");
+        };
+        assert_eq!(table.headers, ["Term", "17 weeks\nfrom November"]);
     }
 
     #[test]
@@ -1864,6 +2151,26 @@ mod tests {
                 .any(|warning| warning.contains("binary-data"))
         );
     }
+    #[test]
+    fn keeps_text_s_spaces_and_tabs_but_collapses_source_whitespace() {
+        let xml = "<office:document-content xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\"><office:body><office:text><text:p>Name:<text:s text:c=\"4\"/>Value<text:tab/>End</text:p><text:p>wrapped\n   source   text</text:p></office:text></office:body></office:document-content>";
+        let (blocks, _) = parse_content(xml, 1_000, None).unwrap();
+        let rendered = format!("{blocks:?}");
+
+        assert!(rendered.contains("Name:    Value\\tEnd"), "{rendered}");
+        assert!(rendered.contains("wrapped source text"), "{rendered}");
+        let lines = crate::document::html::wrap_styled_text(
+            &[HtmlTextRun {
+                text: "Name:    Value\tEnd".into(),
+                style: HtmlTextStyle::default(),
+            }],
+            1_000.0,
+            11.0,
+        );
+        let line: String = lines[0].iter().map(|run| run.text.as_str()).collect();
+        assert_eq!(line, "Name:    Value    End");
+    }
+
     #[test]
     fn keeps_comments_deletions_and_hidden_sections_out_and_moves_notes_to_the_end() {
         let xml = r#"<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:dc="http://purl.org/dc/elements/1.1/"><office:body><office:text><text:tracked-changes><text:changed-region text:id="c1"><text:deletion><office:change-info><dc:creator>A</dc:creator></office:change-info><text:p>DELETED</text:p></text:deletion></text:changed-region></text:tracked-changes><text:p>Body<office:annotation><dc:creator>B</dc:creator><text:p>COMMENT</text:p></office:annotation> continues<text:change text:change-id="c1"/>.</text:p><text:p>Note<text:note text:note-class="footnote"><text:note-citation>1</text:note-citation><text:note-body><text:p>first</text:p><text:p>second</text:p></text:note-body></text:note> here.</text:p><text:section text:name="s" text:display="none"><text:p>HIDDEN</text:p></text:section><text:p>tail</text:p></office:text></office:body></office:document-content>"#;

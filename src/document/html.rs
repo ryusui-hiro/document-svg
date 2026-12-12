@@ -702,6 +702,24 @@ fn normalize_cid_reference(source: &str) -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
+/// Ruby readings (furigana) are drawn after their base text, in full-width
+/// parentheses: 漢字（かんじ）.
+pub(crate) const RUBY_OPEN: &str = "（";
+pub(crate) const RUBY_CLOSE: &str = "）";
+
+/// Ends a reading opened with [`RUBY_OPEN`], or removes the opening mark when
+/// the reading turned out empty.
+pub(crate) fn close_ruby_reading(target: &mut String) {
+    let trimmed = target.trim_end().len();
+    target.truncate(trimmed);
+    if let Some(stripped) = target.strip_suffix(RUBY_OPEN) {
+        let length = stripped.len();
+        target.truncate(length);
+    } else {
+        target.push_str(RUBY_CLOSE);
+    }
+}
+
 fn append_html_text(target: &mut String, text: &str, in_pre: bool) {
     if in_pre {
         target.push_str(text);
@@ -1005,9 +1023,18 @@ fn parse_html_blocks_with_inline_images_impl(
 
                     if matches!(
                         name.as_slice(),
-                        b"head" | b"style" | b"script" | b"noscript" | b"template" | b"svg"
+                        b"head" | b"style" | b"script" | b"noscript" | b"template" | b"svg" | b"rp"
                     ) {
                         ignore_depth += 1;
+                    }
+                    if ignore_depth == 0 && name == b"rt" {
+                        // A ruby reading follows its base in parentheses; `rp`
+                        // fallbacks are skipped so this works with or without them.
+                        if in_th || in_td {
+                            current_cell.push_str(RUBY_OPEN);
+                        } else if !in_table {
+                            current_text.push_str(RUBY_OPEN);
+                        }
                     }
 
                     if ignore_depth == 0 {
@@ -1134,9 +1161,16 @@ fn parse_html_blocks_with_inline_images_impl(
 
                     if matches!(
                         name,
-                        b"head" | b"style" | b"script" | b"noscript" | b"template" | b"svg"
+                        b"head" | b"style" | b"script" | b"noscript" | b"template" | b"svg" | b"rp"
                     ) {
                         ignore_depth = ignore_depth.saturating_sub(1);
+                    }
+                    if ignore_depth == 0 && name == b"rt" {
+                        if in_th || in_td {
+                            close_ruby_reading(&mut current_cell);
+                        } else if !in_table {
+                            close_ruby_reading(&mut current_text);
+                        }
                     }
 
                     if ignore_depth == 0 {
@@ -1924,6 +1958,7 @@ pub(crate) fn render_blocks_to_pages(
                 let header_font_size = 10.0;
                 let padding_x = 8.0;
                 let cell_height = 24.0;
+                let cell_line_height = font_size * 1.35;
                 let header_height = 26.0;
 
                 // Estimate relative weights for columns based on character length
@@ -1936,7 +1971,12 @@ pub(crate) fn render_blocks_to_pages(
                 for row in &table.rows {
                     for (c, cell) in row.iter().enumerate() {
                         if c < col_count {
-                            col_char_counts[c] = col_char_counts[c].max(cell.chars().count());
+                            let widest_line = table_cell_lines(cell)
+                                .iter()
+                                .map(|line| line.chars().count())
+                                .max()
+                                .unwrap_or(0);
+                            col_char_counts[c] = col_char_counts[c].max(widest_line);
                         }
                     }
                 }
@@ -2042,7 +2082,17 @@ pub(crate) fn render_blocks_to_pages(
                 }
 
                 for (row_idx, row) in table.rows.iter().enumerate() {
-                    if current_y + cell_height > MARGIN_TOP + CONTENT_HEIGHT {
+                    // Cells keep their line breaks: the row grows to the
+                    // tallest cell instead of running the lines together.
+                    let row_lines = row
+                        .iter()
+                        .take(col_widths.len())
+                        .map(|cell| table_cell_lines(cell).len())
+                        .max()
+                        .unwrap_or(1)
+                        .max(1);
+                    let row_height = cell_height + (row_lines - 1) as f64 * cell_line_height;
+                    if current_y + row_height > MARGIN_TOP + CONTENT_HEIGHT {
                         flush_page(&mut current_page, &mut current_page_num, sink)?;
                         current_y = MARGIN_TOP;
                         if !table.headers.is_empty() {
@@ -2064,7 +2114,7 @@ pub(crate) fn render_blocks_to_pages(
                         ),
                         d: format!(
                             "M {:.2},{:.2} h {:.2} v {:.2} h -{:.2} Z",
-                            MARGIN_LEFT, current_y, CONTENT_WIDTH, cell_height, CONTENT_WIDTH
+                            MARGIN_LEFT, current_y, CONTENT_WIDTH, row_height, CONTENT_WIDTH
                         ),
                         fill_rule: "evenodd".into(),
                         fill: Paint::solid(bg_color),
@@ -2102,39 +2152,47 @@ pub(crate) fn render_blocks_to_pages(
                         };
 
                         let max_cell_text_w = (w - padding_x * 2.0).max(10.0);
-                        current_page.nodes.push(Node::Text {
-                            id: format!(
-                                "tbl_cell_{}_{}",
-                                current_page_num,
-                                current_page.nodes.len()
-                            ),
-                            x: text_x,
-                            y: current_y + cell_height * 0.65,
-                            runs: vec![TextRun {
-                                text: fit_text_to_width(cell, max_cell_text_w, font_size * 0.58),
-                                font_family: "sans-serif".into(),
-                                font_size,
-                                bold: false,
-                                italic: false,
-                                fill: Paint::solid("#334155"),
-                                baseline_shift: 0.0,
-                                glyph_x_offsets: Vec::new(),
-                                target_advance: None,
-                            }],
-                            anchor,
-                            transform: IDENTITY,
-                            opacity: 1.0,
-                            stroke: Stroke::default(),
-                            clip_id: None,
-                            meta: SourceMeta {
-                                semantic_role: "table-cell".into(),
-                                ..Default::default()
-                            },
-                        });
+                        for (line_index, line) in table_cell_lines(cell).iter().enumerate() {
+                            current_page.nodes.push(Node::Text {
+                                id: format!(
+                                    "tbl_cell_{}_{}",
+                                    current_page_num,
+                                    current_page.nodes.len()
+                                ),
+                                x: text_x,
+                                y: current_y
+                                    + cell_height * 0.65
+                                    + line_index as f64 * cell_line_height,
+                                runs: vec![TextRun {
+                                    text: fit_text_to_width(
+                                        line,
+                                        max_cell_text_w,
+                                        font_size * 0.58,
+                                    ),
+                                    font_family: "sans-serif".into(),
+                                    font_size,
+                                    bold: false,
+                                    italic: false,
+                                    fill: Paint::solid("#334155"),
+                                    baseline_shift: 0.0,
+                                    glyph_x_offsets: Vec::new(),
+                                    target_advance: None,
+                                }],
+                                anchor,
+                                transform: IDENTITY,
+                                opacity: 1.0,
+                                stroke: Stroke::default(),
+                                clip_id: None,
+                                meta: SourceMeta {
+                                    semantic_role: "table-cell".into(),
+                                    ..Default::default()
+                                },
+                            });
+                        }
                         cur_x += w;
                     }
 
-                    current_y += cell_height;
+                    current_y += row_height;
                 }
 
                 current_y += 12.0;
@@ -2243,7 +2301,14 @@ pub(crate) fn wrap_styled_text(
             } else if character.is_whitespace() {
                 wrapper.flush_word();
                 if !wrapper.line.is_empty() {
-                    wrapper.pending_space = Some(run.style.clone());
+                    // Sources that already collapse whitespace (HTML) pass a
+                    // single space; runs of spaces that a document stores on
+                    // purpose (ODF `text:s`, tabs) keep their width.
+                    let width = if character == '\t' { TAB_SPACES } else { 1 };
+                    let (_, count) = wrapper
+                        .pending_space
+                        .get_or_insert_with(|| (run.style.clone(), 0));
+                    *count = count.saturating_add(width).min(MAX_KEPT_SPACES);
                 }
             } else if is_cjk_char(character) {
                 wrapper.flush_word();
@@ -2268,10 +2333,17 @@ struct StyledTextWrapper {
     line_width: f64,
     word: Vec<HtmlTextRun>,
     word_width: f64,
-    pending_space: Option<HtmlTextStyle>,
+    /// Whitespace between the last word and the next: its style and how many
+    /// spaces wide it is.
+    pending_space: Option<(HtmlTextStyle, usize)>,
     max_width: f64,
     default_font_size: f64,
 }
+
+/// A tab inside a paragraph is drawn as this many spaces.
+const TAB_SPACES: usize = 4;
+/// Longest run of spaces kept between two words.
+const MAX_KEPT_SPACES: usize = 64;
 
 impl StyledTextWrapper {
     fn append_word_character(&mut self, character: char, style: &HtmlTextStyle) {
@@ -2288,7 +2360,9 @@ impl StyledTextWrapper {
         let space_style = self.pending_space.take();
         let space_width = space_style
             .as_ref()
-            .map(|style| styled_char_width(' ', style, self.default_font_size))
+            .map(|(style, count)| {
+                styled_char_width(' ', style, self.default_font_size) * *count as f64
+            })
             .unwrap_or(0.0);
         let closing_cjk_punctuation = word
             .iter()
@@ -2299,10 +2373,10 @@ impl StyledTextWrapper {
             && !closing_cjk_punctuation
         {
             self.flush_line();
-        } else if let Some(style) = space_style
+        } else if let Some((style, count)) = space_style
             && !self.line.is_empty()
         {
-            append_html_text_run(&mut self.line, " ", &style);
+            append_html_text_run(&mut self.line, &" ".repeat(count), &style);
             self.line_width += space_width;
         }
 
@@ -2583,6 +2657,24 @@ pub(crate) fn decode_named_or_numeric_entity(entity: &str) -> Option<String> {
     Some(s.to_string())
 }
 
+/// Most lines of one table cell that are drawn; the last drawn line ends with
+/// an ellipsis when a cell has more.
+const MAX_TABLE_CELL_LINES: usize = 8;
+
+fn table_cell_lines(cell: &str) -> Vec<std::borrow::Cow<'_, str>> {
+    let mut lines: Vec<std::borrow::Cow<'_, str>> = cell
+        .split('\n')
+        .map(|line| std::borrow::Cow::Borrowed(line.trim_end_matches('\r')))
+        .collect();
+    if lines.len() > MAX_TABLE_CELL_LINES {
+        lines.truncate(MAX_TABLE_CELL_LINES);
+        if let Some(last) = lines.last_mut() {
+            *last = format!("{last}…").into();
+        }
+    }
+    lines
+}
+
 fn fit_text_to_width(text: &str, max_width: f64, char_width: f64) -> String {
     let text_w = estimate_token_width(text, char_width);
     if text_w <= max_width {
@@ -2634,6 +2726,18 @@ pub(crate) fn expand_tab_stops(text: &str, tab_size: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn draws_ruby_readings_in_parentheses_after_their_base() {
+        let blocks = parse_html_blocks(
+            "<p><ruby>漢字<rp>(</rp><rt>かんじ</rt><rp>)</rp></ruby>と<ruby>東<rt>とう</rt>京<rt>きょう</rt></ruby><ruby>空<rt></rt></ruby></p>",
+        )
+        .unwrap();
+        assert!(
+            matches!(&blocks[..], [HtmlBlock::Paragraph { text }] if text == "漢字（かんじ）と東（とう）京（きょう）空"),
+            "{blocks:?}"
+        );
+    }
 
     #[test]
     fn keeps_spaces_next_to_cjk_text_when_wrapping() {

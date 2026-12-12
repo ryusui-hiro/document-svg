@@ -102,7 +102,7 @@ Line breaks are computed by docsvg rather than by Word, so a line can break at a
 
 ## Older formats {#legacy}
 
-`.doc` (Word 97–2007) and `.ppt` (PowerPoint 97–2007) are read for their text. The text is flowed onto A4 pages, and formatting, images and slide layouts are left out. Treat the result as a readable text preview, not as a picture of the document. Save the file in a current format for a faithful result.
+`.doc` (Word 6.0/95 and Word 97–2007) and `.ppt` (PowerPoint 97–2007) are read for their text. The text is flowed onto A4 pages, and formatting, images and slide layouts are left out. Treat the result as a readable text preview, not as a picture of the document. Save the file in a current format for a faithful result.
 
 Encrypted legacy files are rejected. Macros are never run, in any format.
 

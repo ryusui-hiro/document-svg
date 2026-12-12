@@ -327,6 +327,7 @@ fn data_ref_to_string(value: DataRef<'_>) -> String {
     let value: Data = value.into();
     match value {
         Data::Empty => String::new(),
+        Data::DateTime(datetime) => super::xls::excel_datetime_text(&datetime),
         value => value.to_string(),
     }
 }

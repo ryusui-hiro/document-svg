@@ -17,6 +17,13 @@ use crate::error::{Error, Result};
 use crate::ir::Page;
 
 const WORD_MAGIC: u16 = 0xA5EC;
+/// Word 6.0 and Word 95 (`0xA5DC`), and their East Asian editions.
+const WORD6_MAGICS: [u16; 3] = [0xA5DC, 0xA697, 0xA699];
+/// Offsets in the Word 6.0/95 FIB, which has no FibRgW/FibRgLw counts.
+const WORD6_CCP_TEXT_OFFSET: usize = 0x34;
+const WORD6_FC_CLX_OFFSET: usize = 0x160;
+const WORD6_FC_STTBF_FFN_OFFSET: usize = 0xD0;
+const WORD6_FIB_BYTES: usize = 0x168;
 const CFB_SIGNATURE: [u8; 8] = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
 const MAX_WORD_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_WORD_STREAM_BYTES: u64 = 64 * 1024 * 1024;
@@ -47,6 +54,9 @@ struct Fib {
     fc_mac: usize,
     fc_clx: usize,
     lcb_clx: usize,
+    /// A Word 6.0/95 file: one byte per character position in the code page
+    /// of its language, and the piece table in the WordDocument stream.
+    word6: bool,
 }
 
 struct LegacyDocPageSink<'a> {
@@ -104,7 +114,10 @@ pub(crate) fn looks_like_legacy_doc(path: &Path) -> bool {
         return false;
     };
     let mut magic = [0; 2];
-    stream.read_exact(&mut magic).is_ok() && u16::from_le_bytes(magic) == WORD_MAGIC
+    stream.read_exact(&mut magic).is_ok() && {
+        let magic = u16::from_le_bytes(magic);
+        magic == WORD_MAGIC || WORD6_MAGICS.contains(&magic)
+    }
 }
 
 pub(crate) fn convert(
@@ -155,7 +168,34 @@ pub(crate) fn convert(
     // fcMin/fcMac range as one to ignore: a document that is not saved fast
     // can still store its text in several pieces. The contiguous range is only
     // read when there is no piece table to read instead.
-    let text = if fib.complex || fib.lcb_clx != 0 {
+    if fib.word6 {
+        warnings.push(
+            "Word 6.0/95 document: only its main-story text is read, in the code page of its language".to_owned(),
+        );
+    }
+    let text = if fib.word6 {
+        let from_fonts = word6_font_table_encoding(&word_document)
+            .filter(|font_encoding| Some(*font_encoding) != encoding)
+            .and_then(|font_encoding| {
+                // Bytes that are not text in the font table's code page mean
+                // the guess is wrong; the language's code page is used then.
+                let mut trial = Vec::new();
+                let text =
+                    extract_word6_text(&word_document, &fib, Some(font_encoding), &mut trial)
+                        .ok()?;
+                trial.is_empty().then(|| (font_encoding, text))
+            });
+        match from_fonts {
+            Some((font_encoding, text)) => {
+                warnings.push(format!(
+                    "the code page of this Word 6.0/95 document's text is taken from its font table ({}); text in other scripts may show the wrong characters",
+                    font_encoding.name()
+                ));
+                text
+            }
+            None => extract_word6_text(&word_document, &fib, encoding, &mut warnings)?,
+        }
+    } else if fib.complex || fib.lcb_clx != 0 {
         if fib.lcb_clx == 0 {
             return Err(Error::InvalidInput(
                 "complex legacy Word document has no piece table".into(),
@@ -221,19 +261,35 @@ fn parse_fib(word_document: &[u8]) -> Result<Fib> {
             "legacy WordDocument stream is shorter than its FIB".into(),
         ));
     }
+    if read_u16(word_document, 0).is_some_and(|magic| WORD6_MAGICS.contains(&magic)) {
+        return parse_word6_fib(word_document);
+    }
     if read_u16(word_document, 0) != Some(WORD_MAGIC) {
         return Err(Error::InvalidInput(
             "legacy WordDocument stream has an invalid FIB signature".into(),
         ));
     }
     let version = read_u16(word_document, 2).unwrap_or_default();
-    if !matches!(version, 0x00C1 | 0x00D9 | 0x0101 | 0x010C | 0x0112) {
+    // Some Word 97 builds wrote 0x00C0 or 0x00C2 rather than 0x00C1; their
+    // FIB has the Word 97 layout, which the fc/lcb count below checks.
+    if !matches!(
+        version,
+        0x00C0 | 0x00C1 | 0x00C2 | 0x00D9 | 0x0101 | 0x010C | 0x0112
+    ) {
         return Err(Error::Unsupported(format!(
             "legacy Word binary version 0x{version:04X} is outside the Word 97–2007 subset"
         )));
     }
     let flags = read_u16(word_document, 10).unwrap_or_default();
     let encrypted = flags & 0x0100 != 0;
+    // Everything after the first 68 bytes of an encrypted FIB is encrypted
+    // too, so its counts are noise: say that the file is encrypted rather
+    // than that it breaks a limit.
+    if encrypted {
+        return Err(Error::Unsupported(
+            "encrypted or obfuscated legacy Word documents are rejected; access controls are not bypassed".into(),
+        ));
+    }
     let which_table_stream = flags & 0x0200 != 0;
     let complex = flags & 0x0004 != 0;
     let is_template = flags & 0x0001 != 0;
@@ -354,7 +410,181 @@ fn parse_fib(word_document: &[u8]) -> Result<Fib> {
         fc_mac,
         fc_clx,
         lcb_clx,
+        word6: false,
     })
+}
+
+/// The Word 6.0/95 FIB: a fixed layout with `ccpText` at 0x34 and the
+/// piece table's `fcClx`/`lcbClx` at 0x160.
+fn parse_word6_fib(word_document: &[u8]) -> Result<Fib> {
+    if word_document.len() < WORD6_FIB_BYTES {
+        return Err(Error::InvalidInput(
+            "Word 6.0/95 WordDocument stream is shorter than its FIB".into(),
+        ));
+    }
+    let version = read_u16(word_document, 2).unwrap_or_default();
+    if !(0x0065..=0x0069).contains(&version) {
+        return Err(Error::Unsupported(format!(
+            "legacy Word binary version 0x{version:04X} is outside the Word 6.0/95 subset"
+        )));
+    }
+    let lid = read_u16(word_document, 6).unwrap_or(0x0409);
+    let flags = read_u16(word_document, 10).unwrap_or_default();
+    let ccp_text = read_i32(word_document, WORD6_CCP_TEXT_OFFSET).unwrap_or(-1);
+    if ccp_text < 0 || ccp_text as usize > MAX_WORD_MAIN_CPS {
+        return Err(Error::LimitExceeded(format!(
+            "legacy Word main story declares {ccp_text} character positions; maximum is {MAX_WORD_MAIN_CPS}"
+        )));
+    }
+    let fc_min = read_u32(word_document, 24).unwrap_or_default() as usize;
+    let fc_mac = read_u32(word_document, 28).unwrap_or_default() as usize;
+    let cb_mac =
+        (read_u32(word_document, 32).unwrap_or_default() as usize).min(word_document.len());
+    Ok(Fib {
+        lid,
+        complex: flags & 0x0004 != 0,
+        encrypted: flags & 0x0100 != 0,
+        which_table_stream: false,
+        is_template: flags & 0x0001 != 0,
+        far_east: false,
+        cb_mac,
+        ccp_text: ccp_text as usize,
+        total_cps: ccp_text as usize,
+        fc_min,
+        fc_mac,
+        fc_clx: read_u32(word_document, WORD6_FC_CLX_OFFSET).unwrap_or_default() as usize,
+        lcb_clx: read_u32(word_document, WORD6_FC_CLX_OFFSET + 4).unwrap_or_default() as usize,
+        word6: true,
+    })
+}
+
+/// Word 6.0/95 keeps a document's language in the FIB, but it is the
+/// language Word was installed in, not the one the text is written in: a
+/// Russian letter typed in an English Word 6 says `0x0409`. The text's code
+/// page comes from the fonts its runs use. This reads only the font table:
+/// when every font that is not Western, symbol or OEM names the same
+/// character set, that character set is the text's code page.
+fn word6_font_table_encoding(word_document: &[u8]) -> Option<&'static Encoding> {
+    let fc = read_u32(word_document, WORD6_FC_STTBF_FFN_OFFSET)? as usize;
+    let lcb = read_u32(word_document, WORD6_FC_STTBF_FFN_OFFSET + 4)? as usize;
+    let table = word_document.get(fc..fc.checked_add(lcb)?)?;
+    let total = usize::from(read_u16(table, 0)?).min(table.len());
+    let mut offset = 2usize;
+    let mut found: Option<u8> = None;
+    while offset < total {
+        // FFN: cbFfnM1, flags, wWeight, chs, ixchSzAlt, name.
+        let size = usize::from(table[offset]) + 1;
+        let charset = *table.get(offset + 4)?;
+        // ANSI, DEFAULT, SYMBOL, MAC and OEM say nothing about the script.
+        if !matches!(charset, 0 | 1 | 2 | 77 | 255) {
+            match found {
+                None => found = Some(charset),
+                Some(previous) if previous != charset => return None,
+                Some(_) => {}
+            }
+        }
+        offset += size;
+    }
+    let label: &'static [u8] = match found? {
+        128 => b"shift_jis",
+        129 => b"euc-kr",
+        134 => b"gbk",
+        136 => b"big5",
+        161 => b"windows-1253",
+        162 => b"windows-1254",
+        163 => b"windows-1258",
+        177 => b"windows-1255",
+        178 => b"windows-1256",
+        186 => b"windows-1257",
+        204 => b"windows-1251",
+        222 => b"windows-874",
+        238 => b"windows-1250",
+        _ => return None,
+    };
+    Encoding::for_label(label)
+}
+
+/// Word 6.0/95 text is one byte per character position. A fast-saved file
+/// lists its pieces in a piece table inside the WordDocument stream, whose
+/// file positions are plain byte offsets.
+fn extract_word6_text(
+    word_document: &[u8],
+    fib: &Fib,
+    encoding: Option<&'static Encoding>,
+    warnings: &mut Vec<String>,
+) -> Result<String> {
+    if !fib.complex {
+        let end = fib
+            .fc_min
+            .checked_add(fib.ccp_text)
+            .ok_or_else(|| Error::LimitExceeded("legacy Word main text size overflowed".into()))?;
+        if end > fib.fc_mac.max(fib.fc_min) || end > word_document.len() {
+            return Err(Error::InvalidInput(
+                "simple legacy Word text range is outside its WordDocument stream".into(),
+            ));
+        }
+        return decode_compressed(&word_document[fib.fc_min..end], encoding, warnings);
+    }
+    let clx_end = fib
+        .fc_clx
+        .checked_add(fib.lcb_clx)
+        .ok_or_else(|| Error::LimitExceeded("legacy Word piece table size overflowed".into()))?;
+    if fib.lcb_clx == 0 || fib.lcb_clx > MAX_WORD_CLX_BYTES || clx_end > word_document.len() {
+        return Err(Error::InvalidInput(
+            "complex legacy Word document has no piece table".into(),
+        ));
+    }
+    let plc_pcd = parse_clx(&word_document[fib.fc_clx..clx_end])?;
+    let piece_count = (plc_pcd.len() - 4) / 12;
+    if piece_count == 0 || piece_count > MAX_WORD_PIECES {
+        return Err(Error::LimitExceeded(format!(
+            "legacy Word piece table has {piece_count} pieces; maximum is {MAX_WORD_PIECES}"
+        )));
+    }
+    if read_u32(&plc_pcd, 0) != Some(0) {
+        return Err(Error::InvalidInput(
+            "legacy Word piece table does not start at CP zero".into(),
+        ));
+    }
+    let pcd_base = (piece_count + 1) * 4;
+    let mut bytes = Vec::new();
+    let mut previous_cp = 0usize;
+    for index in 0..piece_count {
+        let next_cp = read_u32(&plc_pcd, (index + 1) * 4).unwrap_or(u32::MAX) as usize;
+        if next_cp <= previous_cp || next_cp > MAX_WORD_MAIN_CPS.saturating_mul(8) {
+            return Err(Error::InvalidInput(
+                "legacy Word piece table has non-increasing or excessive CP values".into(),
+            ));
+        }
+        let fc = read_u32(&plc_pcd, pcd_base + index * 8 + 2)
+            .ok_or_else(|| Error::InvalidInput("legacy Word PCD is truncated".into()))?
+            as usize;
+        let story_end = next_cp.min(fib.ccp_text);
+        if story_end > previous_cp {
+            let end = fc
+                .checked_add(story_end - previous_cp)
+                .filter(|end| *end <= word_document.len())
+                .ok_or_else(|| {
+                    Error::InvalidInput("legacy Word piece extends beyond WordDocument data".into())
+                })?;
+            if bytes.len().saturating_add(end - fc) > MAX_WORD_TEXT_BYTES {
+                return Err(Error::LimitExceeded(format!(
+                    "legacy Word extracted text exceeds {MAX_WORD_TEXT_BYTES} bytes"
+                )));
+            }
+            bytes.extend_from_slice(&word_document[fc..end]);
+        }
+        previous_cp = next_cp;
+        if previous_cp >= fib.ccp_text {
+            break;
+        }
+    }
+    if previous_cp < fib.ccp_text {
+        return Err(Error::InvalidInput(
+            "legacy Word piece table does not cover its main-story CP range".into(),
+        ));
+    }
+    decode_compressed(&bytes, encoding, warnings)
 }
 
 fn extract_contiguous_text(
@@ -951,8 +1181,7 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn recognizes_an_encryption_flag_in_the_fib() {
+    fn synthetic_word97_fib(version: u16, flags: u16) -> Vec<u8> {
         let fib_base_len = 32;
         let csw = 14usize;
         let fib_rg_lw_count = 22usize;
@@ -960,9 +1189,9 @@ mod tests {
         let mut word_document =
             vec![0u8; fib_base_len + 2 + csw * 2 + 2 + fib_rg_lw_count * 4 + 2 + fc_lcb_count * 8];
         word_document[0..2].copy_from_slice(&WORD_MAGIC.to_le_bytes());
-        word_document[2..4].copy_from_slice(&0x00C1u16.to_le_bytes());
+        word_document[2..4].copy_from_slice(&version.to_le_bytes());
         word_document[6..8].copy_from_slice(&0x0409u16.to_le_bytes());
-        word_document[10..12].copy_from_slice(&0x4101u16.to_le_bytes());
+        word_document[10..12].copy_from_slice(&flags.to_le_bytes());
         word_document[32..34].copy_from_slice(&(csw as u16).to_le_bytes());
         let cslw_offset = 34 + csw * 2;
         word_document[cslw_offset..cslw_offset + 2]
@@ -970,9 +1199,44 @@ mod tests {
         let cb_rg_fc_lcb_offset = cslw_offset + 2 + fib_rg_lw_count * 4;
         word_document[cb_rg_fc_lcb_offset..cb_rg_fc_lcb_offset + 2]
             .copy_from_slice(&(fc_lcb_count as u16).to_le_bytes());
-        let fib = parse_fib(&word_document).unwrap();
-        assert!(fib.encrypted);
+        word_document
+    }
+
+    #[test]
+    fn reads_template_and_far_east_flags_in_the_fib() {
+        let fib = parse_fib(&synthetic_word97_fib(0x00C1, 0x4001)).unwrap();
+        assert!(!fib.encrypted);
         assert!(fib.is_template);
         assert!(fib.far_east);
+    }
+
+    /// An encrypted FIB is encrypted after its first 68 bytes, so its story
+    /// counts are noise. The file is reported as encrypted, not as one that
+    /// declares billions of characters.
+    #[test]
+    fn rejects_an_encrypted_fib_before_reading_its_encrypted_counts() {
+        let mut word_document = synthetic_word97_fib(0x00C1, 0x4101);
+        let fib_rg_lw = 34 + 14 * 2 + 2;
+        word_document[fib_rg_lw + 12..fib_rg_lw + 16]
+            .copy_from_slice(&(-1_440_056_007i32).to_le_bytes());
+        assert!(matches!(
+            parse_fib(&word_document),
+            Err(Error::Unsupported(message)) if message.contains("encrypted")
+        ));
+    }
+
+    /// Some Word 97 builds wrote nFib 0x00C0 or 0x00C2 with the Word 97 FIB.
+    #[test]
+    fn accepts_word97_fibs_with_neighbouring_version_numbers() {
+        for version in [0x00C0, 0x00C1, 0x00C2] {
+            assert!(
+                parse_fib(&synthetic_word97_fib(version, 0)).is_ok(),
+                "{version:#x}"
+            );
+        }
+        assert!(matches!(
+            parse_fib(&synthetic_word97_fib(0x00C3, 0)),
+            Err(Error::Unsupported(_))
+        ));
     }
 }

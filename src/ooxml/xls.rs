@@ -9,7 +9,7 @@ use std::io::{Cursor, Read};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
-use calamine::{Data, Reader, SheetVisible};
+use calamine::{Data, ExcelDateTime, ExcelDateTimeType, Reader, SheetVisible};
 
 use crate::convert::{ConvertOptions, PageConsumer, read_limited_file};
 use crate::error::{Error, Result};
@@ -23,6 +23,8 @@ const MAX_XLS_RECORDS: usize = 2_000_000;
 const MAX_BIFF_RECORD_BYTES: usize = 8_224;
 const MAX_XLS_CELLS_TOTAL: usize = 1_000_000;
 const MAX_XLS_DENSE_CELLS_PER_SHEET: usize = 500_000;
+/// Calamine builds every worksheet's dense range when it opens the
+/// workbook, so the ranges of all sheets are in memory at once.
 const MAX_XLS_DENSE_CELLS_TOTAL: usize = 2_000_000;
 const MAX_XLS_MERGED_RANGES: usize = 100_000;
 const MAX_XLS_EXPANDED_TEXT_BYTES: usize = 128 * 1024 * 1024;
@@ -199,7 +201,65 @@ const MAX_XLS_CELL_TEXT_BYTES: usize = 64 * 1024;
 fn excel_value(cell: &Data) -> String {
     match cell {
         Data::Empty => String::new(),
+        Data::DateTime(datetime) => excel_datetime_text(datetime),
         value => value.to_string(),
+    }
+}
+
+const SECONDS_PER_DAY: i64 = 86_400;
+/// 9999-12-31, the last day Excel can show, in either date system.
+const MAX_EXCEL_SERIAL_DAY: f64 = 2_958_466.0;
+
+/// Shows a cell that has a date, time or duration number format as a date,
+/// a time or a duration instead of its serial number. Calamine knows the
+/// cell is a date but not the cell's exact format, so the date is written in
+/// ISO form and the time is shown only when the cell has one.
+pub(crate) fn excel_datetime_text(datetime: &ExcelDateTime) -> String {
+    let value = datetime.as_f64();
+    if !value.is_finite() {
+        return value.to_string();
+    }
+    if datetime.is_duration() {
+        if value.abs() >= MAX_EXCEL_SERIAL_DAY {
+            return value.to_string();
+        }
+        let seconds = (value * SECONDS_PER_DAY as f64).round() as i64;
+        let sign = if seconds < 0 { "-" } else { "" };
+        let seconds = seconds.abs();
+        return format!(
+            "{sign}{}:{:02}:{:02}",
+            seconds / 3_600,
+            seconds / 60 % 60,
+            seconds % 60
+        );
+    }
+    if !(0.0..MAX_EXCEL_SERIAL_DAY).contains(&value) {
+        return value.to_string();
+    }
+    // Round to whole seconds first, so 13:05 stored a hair below the minute
+    // is not shown as 13:04:59.
+    let seconds = (value * SECONDS_PER_DAY as f64).round() as i64;
+    let day = seconds / SECONDS_PER_DAY;
+    let time = seconds % SECONDS_PER_DAY;
+    let clock = if time % 60 == 0 {
+        format!("{:02}:{:02}", time / 3_600, time / 60 % 60)
+    } else {
+        format!("{:02}:{:02}:{:02}", time / 3_600, time / 60 % 60, time % 60)
+    };
+    // Day 0 holds the cells that only have a time of day.
+    if day == 0 {
+        return clock;
+    }
+    // The date system is kept inside the value, so build the whole day with
+    // the same one.
+    let uses_1904 = *datetime != ExcelDateTime::new(value, ExcelDateTimeType::DateTime, false);
+    let (year, month, day_of_month, ..) =
+        ExcelDateTime::new(day as f64, ExcelDateTimeType::DateTime, uses_1904).to_ymd_hms_milli();
+    let date = format!("{year:04}-{month:02}-{day_of_month:02}");
+    if time == 0 {
+        date
+    } else {
+        format!("{date} {clock}")
     }
 }
 
@@ -284,9 +344,10 @@ impl BiffBounds {
         Ok(())
     }
 
-    fn check_dense_bounds(&self, sheet_name: usize) -> Result<()> {
+    /// Returns how many cells the sheet's dense range holds.
+    fn check_dense_bounds(&self, sheet_name: usize) -> Result<usize> {
         if self.cell_records == 0 {
-            return Ok(());
+            return Ok(0);
         }
         let rows = (self.max_row - self.min_row + 1) as usize;
         let columns = (self.max_column - self.min_column + 1) as usize;
@@ -296,7 +357,7 @@ impl BiffBounds {
                 "Excel worksheet {sheet_name} spans {cells} cells; maximum is {MAX_XLS_DENSE_CELLS_PER_SHEET}"
             )));
         }
-        Ok(())
+        Ok(cells)
     }
 }
 
@@ -306,7 +367,7 @@ fn validate_biff_stream(stream: &[u8]) -> Result<()> {
     let mut total_sst_bytes = 0usize;
     let mut total_inline_text = 0usize;
     let mut total_cells = 0usize;
-    let mut total_declared_cells = 0usize;
+    let mut total_dense_cells = 0usize;
     let mut total_merged_ranges = 0usize;
     let mut record_count = 0usize;
     let mut offset = 0usize;
@@ -429,27 +490,12 @@ fn validate_biff_stream(stream: &[u8]) -> Result<()> {
                         "Excel worksheet {sheet_index} BOF record is truncated"
                     )));
                 }
+                // DIMENSIONS is only checked for its shape. The area it claims
+                // says nothing about memory: some writers claim the whole
+                // sheet (65536 x 256) for a few cells. The cells themselves
+                // are counted and bounded below.
                 0x0200 => {
-                    let (first_row, last_row, first_column, last_column) =
-                        parse_dimensions(payload)?;
-                    if last_row > first_row && last_column > first_column {
-                        let cells = (last_row - first_row)
-                            .checked_mul(last_column - first_column)
-                            .ok_or_else(|| {
-                                Error::LimitExceeded("Excel sheet dimensions overflowed".into())
-                            })? as usize;
-                        if cells > MAX_XLS_DENSE_CELLS_PER_SHEET {
-                            return Err(Error::LimitExceeded(format!(
-                                "Excel worksheet {sheet_index} declares {cells} cells; maximum is {MAX_XLS_DENSE_CELLS_PER_SHEET}"
-                            )));
-                        }
-                        total_declared_cells = total_declared_cells.saturating_add(cells);
-                        if total_declared_cells > MAX_XLS_DENSE_CELLS_TOTAL {
-                            return Err(Error::LimitExceeded(format!(
-                                "Excel workbook declares more than {MAX_XLS_DENSE_CELLS_TOTAL} worksheet cells"
-                            )));
-                        }
-                    }
+                    parse_dimensions(payload)?;
                 }
                 // STRING (0x0207) holds the cached text result of the FORMULA record
                 // before it. It has no row or column of its own, so it only counts
@@ -559,7 +605,13 @@ fn validate_biff_stream(stream: &[u8]) -> Result<()> {
                 "Excel worksheet {sheet_index} is missing its EOF record"
             )));
         }
-        bounds.check_dense_bounds(sheet_index)?;
+        total_dense_cells =
+            total_dense_cells.saturating_add(bounds.check_dense_bounds(sheet_index)?);
+        if total_dense_cells > MAX_XLS_DENSE_CELLS_TOTAL {
+            return Err(Error::LimitExceeded(format!(
+                "Excel worksheets span {total_dense_cells} cells in total; maximum is {MAX_XLS_DENSE_CELLS_TOTAL}"
+            )));
+        }
         let sheet_sst_bytes = bounds
             .sst_references
             .iter()
@@ -591,9 +643,10 @@ fn peek_biff_record(stream: &[u8], offset: usize) -> Result<Option<(u16, &[u8])>
         return Ok(None);
     }
     if stream.len().saturating_sub(offset) < 4 {
-        return Err(Error::InvalidInput(
-            "truncated Excel BIFF record header".into(),
-        ));
+        // Fewer bytes than a record header after the last record are padding
+        // some writers leave; a workbook cut short there still misses its
+        // EOF records, which the callers check.
+        return Ok(None);
     }
     let kind = u16::from_le_bytes(stream[offset..offset + 2].try_into().unwrap());
     let length = u16::from_le_bytes(stream[offset + 2..offset + 4].try_into().unwrap()) as usize;
@@ -679,7 +732,9 @@ fn parse_dimensions(payload: &[u8]) -> Result<(u32, u32, u32, u32)> {
             u16::from_le_bytes(payload[4..6].try_into().unwrap()) as u32,
             u16::from_le_bytes(payload[6..8].try_into().unwrap()) as u32,
         ),
-        14 => (
+        // The BIFF8 record is 14 bytes; some writers add 2 more, which Excel
+        // and calamine ignore.
+        14 | 16 => (
             u32::from_le_bytes(payload[0..4].try_into().unwrap()),
             u32::from_le_bytes(payload[4..8].try_into().unwrap()),
             u16::from_le_bytes(payload[8..10].try_into().unwrap()) as u32,
@@ -716,9 +771,17 @@ fn parse_sst_lengths(segments: &[&[u8]]) -> Result<Vec<usize>> {
             "Excel shared string table contains more than {MAX_XLS_CELLS_TOTAL} unique strings"
         )));
     }
-    let mut lengths = Vec::with_capacity(unique);
+    // The strings are read until the record and its CONTINUE records end, as
+    // Excel and calamine do: some writers put a wrong cstUnique in the
+    // header, even one for strings that are not there.
+    let mut lengths = Vec::with_capacity(unique.min(8192));
     let mut total_bytes = 0usize;
-    for _ in 0..unique {
+    while cursor.has_more() {
+        if lengths.len() >= MAX_XLS_CELLS_TOTAL {
+            return Err(Error::LimitExceeded(format!(
+                "Excel shared string table contains more than {MAX_XLS_CELLS_TOTAL} unique strings"
+            )));
+        }
         let character_count = cursor.read_u16()? as usize;
         let flags = cursor.read_u8()?;
         let runs = if flags & 0x08 != 0 {
@@ -753,7 +816,27 @@ struct SstCursor<'a, 'b> {
 }
 
 impl SstCursor<'_, '_> {
+    /// A string whose header would start exactly where a record ends starts
+    /// in the next CONTINUE record instead; a header is never split.
+    fn step_past_finished_segment(&mut self) {
+        while self.segment_index < self.segments.len()
+            && self.position >= self.segments[self.segment_index].len()
+            && self.segment_index + 1 < self.segments.len()
+        {
+            self.segment_index += 1;
+            self.position = 0;
+        }
+    }
+
+    fn has_more(&mut self) -> bool {
+        self.step_past_finished_segment();
+        self.segments
+            .get(self.segment_index)
+            .is_some_and(|segment| self.position < segment.len())
+    }
+
     fn read_u8(&mut self) -> Result<u8> {
+        self.step_past_finished_segment();
         if self.segment_index >= self.segments.len()
             || self.position >= self.segments[self.segment_index].len()
         {
@@ -775,6 +858,7 @@ impl SstCursor<'_, '_> {
     }
 
     fn read_array<const N: usize>(&mut self) -> Result<[u8; N]> {
+        self.step_past_finished_segment();
         if self.segment_index >= self.segments.len()
             || self.position + N > self.segments[self.segment_index].len()
         {
@@ -887,19 +971,112 @@ mod tests {
         bytes
     }
 
+    fn number_cell(row: u16, column: u16) -> Vec<u8> {
+        let mut cell = Vec::new();
+        cell.extend_from_slice(&row.to_le_bytes());
+        cell.extend_from_slice(&column.to_le_bytes());
+        cell.extend_from_slice(&0u16.to_le_bytes());
+        cell.extend_from_slice(&1.0f64.to_le_bytes());
+        record(0x0203, &cell)
+    }
+
+    /// Some writers claim the whole sheet in DIMENSIONS for a few cells.
+    /// The cells, not the claim, decide how large the sheet is.
     #[test]
-    fn rejects_legacy_xls_dimensions_before_allocating_the_dense_range() {
+    fn a_whole_sheet_dimensions_record_over_a_few_cells_is_accepted() {
         let sheet = vec![
             record(0x0809, &[0x00, 0x06, 0x10, 0x00]),
             record(
                 0x0200,
                 &dimensions(0, XLS_MAX_ROWS, 0, XLS_MAX_COLUMNS as u16),
             ),
+            number_cell(0, 0),
+            number_cell(3, 2),
             record(0x000a, &[]),
         ];
-        let workbook = workbook_with_sheet(Vec::new(), sheet);
-        let error = validate_biff_stream(&workbook).unwrap_err();
-        assert!(format!("{error}").contains("declares"));
+        validate_biff_stream(&workbook_with_sheet(Vec::new(), sheet)).unwrap();
+    }
+
+    /// Writes one sheet's records several times, each as its own worksheet.
+    fn workbook_with_repeated_sheet(sheets: usize, sheet_records: &[Vec<u8>]) -> Vec<u8> {
+        let bof = record(0x0809, &[0x00, 0x06, 0x05, 0x00]);
+        let eof = record(0x000a, &[]);
+        let boundsheet_length = record(0x0085, &[0; 9]).len();
+        let sheet_length = sheet_records.iter().map(Vec::len).sum::<usize>();
+        let first_sheet = bof.len() + sheets * boundsheet_length + eof.len();
+        let mut workbook = bof;
+        for index in 0..sheets {
+            let mut boundsheet = Vec::new();
+            boundsheet
+                .extend_from_slice(&((first_sheet + index * sheet_length) as u32).to_le_bytes());
+            boundsheet.extend_from_slice(&[0, 0, 1, 0, b'S']);
+            workbook.extend_from_slice(&record(0x0085, &boundsheet));
+        }
+        workbook.extend_from_slice(&eof);
+        for _ in 0..sheets {
+            for bytes in sheet_records {
+                workbook.extend_from_slice(bytes);
+            }
+        }
+        workbook
+    }
+
+    /// Calamine keeps every sheet's dense range, so the ranges are also
+    /// limited together.
+    #[test]
+    fn rejects_sheets_whose_dense_ranges_are_too_large_together() {
+        let sheet = vec![
+            record(0x0809, &[0x00, 0x06, 0x10, 0x00]),
+            number_cell(0, 0),
+            number_cell(1_562, (XLS_MAX_COLUMNS - 1) as u16),
+            record(0x000a, &[]),
+        ];
+        validate_biff_stream(&workbook_with_repeated_sheet(4, &sheet)).unwrap();
+        let error = validate_biff_stream(&workbook_with_repeated_sheet(5, &sheet)).unwrap_err();
+        assert!(format!("{error}").contains("in total"), "{error}");
+    }
+
+    #[test]
+    fn rejects_cells_that_span_more_than_the_dense_range() {
+        let sheet = vec![
+            record(0x0809, &[0x00, 0x06, 0x10, 0x00]),
+            number_cell(0, 0),
+            number_cell((XLS_MAX_ROWS - 1) as u16, (XLS_MAX_COLUMNS - 1) as u16),
+            record(0x000a, &[]),
+        ];
+        let error = validate_biff_stream(&workbook_with_sheet(Vec::new(), sheet)).unwrap_err();
+        assert!(format!("{error}").contains("spans"), "{error}");
+    }
+
+    /// Writers that add 2 bytes to DIMENSIONS, a string that starts in a
+    /// CONTINUE record, a cstUnique larger than the strings written, and a
+    /// stray byte after the last EOF are all read by Excel.
+    #[test]
+    fn accepts_the_quirks_of_real_world_biff8_writers() {
+        let mut sst = Vec::new();
+        sst.extend_from_slice(&3u32.to_le_bytes());
+        // Five unique strings claimed, two written.
+        sst.extend_from_slice(&5u32.to_le_bytes());
+        sst.extend_from_slice(&3u16.to_le_bytes());
+        sst.push(0);
+        sst.extend_from_slice(b"one");
+        // The second string's header starts the CONTINUE record.
+        let mut continuation = Vec::new();
+        continuation.extend_from_slice(&3u16.to_le_bytes());
+        continuation.push(0);
+        continuation.extend_from_slice(b"two");
+        let globals = vec![record(0x00fc, &sst), record(0x003c, &continuation)];
+        let mut long_dimensions = dimensions(0, 1, 0, 1);
+        long_dimensions.extend_from_slice(&[0, 0]);
+        let sheet = vec![
+            record(0x0809, &[0x00, 0x06, 0x10, 0x00]),
+            record(0x0200, &long_dimensions),
+            number_cell(0, 0),
+            record(0x000a, &[]),
+        ];
+        let mut workbook = workbook_with_sheet(globals, sheet);
+        workbook.push(0);
+        validate_biff_stream(&workbook).unwrap();
     }
 
     #[test]
@@ -975,6 +1152,39 @@ mod tests {
             matches!(&error, Error::Unsupported(message) if message.contains("encrypted")),
             "{error}"
         );
+    }
+
+    #[test]
+    fn shows_date_time_and_duration_cells_instead_of_serial_numbers() {
+        let date = |value, uses_1904| {
+            excel_datetime_text(&ExcelDateTime::new(
+                value,
+                ExcelDateTimeType::DateTime,
+                uses_1904,
+            ))
+        };
+        assert_eq!(date(44197.0, false), "2021-01-01");
+        assert_eq!(date(44198.5, false), "2021-01-02 12:00");
+        // 13:05 stored a hair below the minute.
+        assert_eq!(date(44197.545_138_888, false), "2021-01-01 13:05");
+        assert_eq!(
+            date(44197.0 + 3_661.0 / 86_400.0, false),
+            "2021-01-01 01:01:01"
+        );
+        assert_eq!(date(0.75, false), "18:00");
+        assert_eq!(date(35064.0, true), "2000-01-01");
+        assert_eq!(date(36526.0, false), "2000-01-01");
+        assert_eq!(date(60.0, false), "1900-02-29");
+        assert_eq!(date(-1.0, false), "-1");
+        let duration = |value| {
+            excel_datetime_text(&ExcelDateTime::new(
+                value,
+                ExcelDateTimeType::TimeDelta,
+                false,
+            ))
+        };
+        assert_eq!(duration(10.632_060_185_185_2), "255:10:10");
+        assert_eq!(duration(-0.5), "-12:00:00");
     }
 
     #[test]
