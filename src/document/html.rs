@@ -1924,6 +1924,7 @@ pub(crate) fn render_blocks_to_pages(
                 let header_font_size = 10.0;
                 let padding_x = 8.0;
                 let cell_height = 24.0;
+                let cell_line_height = font_size * 1.35;
                 let header_height = 26.0;
 
                 // Estimate relative weights for columns based on character length
@@ -1936,7 +1937,12 @@ pub(crate) fn render_blocks_to_pages(
                 for row in &table.rows {
                     for (c, cell) in row.iter().enumerate() {
                         if c < col_count {
-                            col_char_counts[c] = col_char_counts[c].max(cell.chars().count());
+                            let widest_line = table_cell_lines(cell)
+                                .iter()
+                                .map(|line| line.chars().count())
+                                .max()
+                                .unwrap_or(0);
+                            col_char_counts[c] = col_char_counts[c].max(widest_line);
                         }
                     }
                 }
@@ -2042,7 +2048,17 @@ pub(crate) fn render_blocks_to_pages(
                 }
 
                 for (row_idx, row) in table.rows.iter().enumerate() {
-                    if current_y + cell_height > MARGIN_TOP + CONTENT_HEIGHT {
+                    // Cells keep their line breaks: the row grows to the
+                    // tallest cell instead of running the lines together.
+                    let row_lines = row
+                        .iter()
+                        .take(col_widths.len())
+                        .map(|cell| table_cell_lines(cell).len())
+                        .max()
+                        .unwrap_or(1)
+                        .max(1);
+                    let row_height = cell_height + (row_lines - 1) as f64 * cell_line_height;
+                    if current_y + row_height > MARGIN_TOP + CONTENT_HEIGHT {
                         flush_page(&mut current_page, &mut current_page_num, sink)?;
                         current_y = MARGIN_TOP;
                         if !table.headers.is_empty() {
@@ -2064,7 +2080,7 @@ pub(crate) fn render_blocks_to_pages(
                         ),
                         d: format!(
                             "M {:.2},{:.2} h {:.2} v {:.2} h -{:.2} Z",
-                            MARGIN_LEFT, current_y, CONTENT_WIDTH, cell_height, CONTENT_WIDTH
+                            MARGIN_LEFT, current_y, CONTENT_WIDTH, row_height, CONTENT_WIDTH
                         ),
                         fill_rule: "evenodd".into(),
                         fill: Paint::solid(bg_color),
@@ -2102,39 +2118,47 @@ pub(crate) fn render_blocks_to_pages(
                         };
 
                         let max_cell_text_w = (w - padding_x * 2.0).max(10.0);
-                        current_page.nodes.push(Node::Text {
-                            id: format!(
-                                "tbl_cell_{}_{}",
-                                current_page_num,
-                                current_page.nodes.len()
-                            ),
-                            x: text_x,
-                            y: current_y + cell_height * 0.65,
-                            runs: vec![TextRun {
-                                text: fit_text_to_width(cell, max_cell_text_w, font_size * 0.58),
-                                font_family: "sans-serif".into(),
-                                font_size,
-                                bold: false,
-                                italic: false,
-                                fill: Paint::solid("#334155"),
-                                baseline_shift: 0.0,
-                                glyph_x_offsets: Vec::new(),
-                                target_advance: None,
-                            }],
-                            anchor,
-                            transform: IDENTITY,
-                            opacity: 1.0,
-                            stroke: Stroke::default(),
-                            clip_id: None,
-                            meta: SourceMeta {
-                                semantic_role: "table-cell".into(),
-                                ..Default::default()
-                            },
-                        });
+                        for (line_index, line) in table_cell_lines(cell).iter().enumerate() {
+                            current_page.nodes.push(Node::Text {
+                                id: format!(
+                                    "tbl_cell_{}_{}",
+                                    current_page_num,
+                                    current_page.nodes.len()
+                                ),
+                                x: text_x,
+                                y: current_y
+                                    + cell_height * 0.65
+                                    + line_index as f64 * cell_line_height,
+                                runs: vec![TextRun {
+                                    text: fit_text_to_width(
+                                        line,
+                                        max_cell_text_w,
+                                        font_size * 0.58,
+                                    ),
+                                    font_family: "sans-serif".into(),
+                                    font_size,
+                                    bold: false,
+                                    italic: false,
+                                    fill: Paint::solid("#334155"),
+                                    baseline_shift: 0.0,
+                                    glyph_x_offsets: Vec::new(),
+                                    target_advance: None,
+                                }],
+                                anchor,
+                                transform: IDENTITY,
+                                opacity: 1.0,
+                                stroke: Stroke::default(),
+                                clip_id: None,
+                                meta: SourceMeta {
+                                    semantic_role: "table-cell".into(),
+                                    ..Default::default()
+                                },
+                            });
+                        }
                         cur_x += w;
                     }
 
-                    current_y += cell_height;
+                    current_y += row_height;
                 }
 
                 current_y += 12.0;
@@ -2581,6 +2605,24 @@ pub(crate) fn decode_named_or_numeric_entity(entity: &str) -> Option<String> {
         _ => return crate::drawio::html_named_entity(entity).map(String::from),
     };
     Some(s.to_string())
+}
+
+/// Most lines of one table cell that are drawn; the last drawn line ends with
+/// an ellipsis when a cell has more.
+const MAX_TABLE_CELL_LINES: usize = 8;
+
+fn table_cell_lines(cell: &str) -> Vec<std::borrow::Cow<'_, str>> {
+    let mut lines: Vec<std::borrow::Cow<'_, str>> = cell
+        .split('\n')
+        .map(|line| std::borrow::Cow::Borrowed(line.trim_end_matches('\r')))
+        .collect();
+    if lines.len() > MAX_TABLE_CELL_LINES {
+        lines.truncate(MAX_TABLE_CELL_LINES);
+        if let Some(last) = lines.last_mut() {
+            *last = format!("{last}…").into();
+        }
+    }
+    lines
 }
 
 fn fit_text_to_width(text: &str, max_width: f64, char_width: f64) -> String {

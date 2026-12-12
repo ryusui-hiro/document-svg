@@ -18323,6 +18323,36 @@ fn embeds_package_linked_ods_images_after_their_sheet_table() {
 }
 
 #[test]
+fn draws_each_line_of_a_multi_paragraph_table_cell_on_its_own_line() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("lines.fods");
+    let output = temporary.path().join("out");
+    fs::write(
+        &input,
+        r#"<?xml version="1.0" encoding="UTF-8"?><office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:mimetype="application/vnd.oasis.opendocument.spreadsheet"><office:body><office:spreadsheet><table:table table:name="Sheet"><table:table-row><table:table-cell><text:p>Name</text:p></table:table-cell><table:table-cell><text:p>Address</text:p></table:table-cell></table:table-row><table:table-row><table:table-cell><text:p>Alice</text:p></table:table-cell><table:table-cell><text:p>FirstLine</text:p><text:p>SecondLine</text:p></table:table-cell></table:table-row><table:table-row><table:table-cell><text:p>NextRow</text:p></table:table-cell></table:table-row></table:table></office:spreadsheet></office:body></office:document>"#,
+    )
+    .unwrap();
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let y_of = |text: &str| -> f64 {
+        let at = svg
+            .find(&format!(">{text}<"))
+            .unwrap_or_else(|| panic!("{text} missing: {svg}"));
+        let start = svg[..at].rfind("<text").unwrap();
+        let y = &svg[start..at];
+        let y = &y[y.find(" y=\"").unwrap() + 4..];
+        y[..y.find('"').unwrap()].parse().unwrap()
+    };
+    let first = y_of("FirstLine");
+    let second = y_of("SecondLine");
+    let next_row = y_of("NextRow");
+    assert!(second > first, "{svg}");
+    assert!(next_row > second, "{svg}");
+}
+
+#[test]
 fn renders_flat_fods_inline_binary_png_after_the_sheet_table() {
     let temporary = TempDir::new().unwrap();
     let input = temporary.path().join("inline.fods");
