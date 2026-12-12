@@ -761,6 +761,13 @@ fn parse_content_with_styles(
                     }
                 } else if in_text_body && skip_depth.is_none() {
                     match name.as_str() {
+                        "ruby-text" => append_text(
+                            &mut paragraph,
+                            &mut cell,
+                            crate::document::html::RUBY_OPEN,
+                            &mut text_bytes,
+                            &mut text_run_count,
+                        )?,
                         "note-citation" => {
                             note_citation.clear();
                             append_text(
@@ -1233,6 +1240,15 @@ fn parse_content_with_styles(
                 }
                 match name {
                     _ if in_hidden_or_note => {}
+                    b"ruby-text" if in_text_body => {
+                        append_text(
+                            &mut paragraph,
+                            &mut cell,
+                            crate::document::html::RUBY_CLOSE,
+                            &mut text_bytes,
+                            &mut text_run_count,
+                        )?;
+                    }
                     b"note-citation" if in_text_body => {
                         append_text(
                             &mut paragraph,
@@ -2033,6 +2049,16 @@ mod tests {
             parse_content(&nested, 2_000, None),
             Err(Error::LimitExceeded(_))
         ));
+    }
+
+    #[test]
+    fn draws_ruby_readings_after_their_base_text() {
+        let xml = r#"<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><office:text><text:p><text:ruby><text:ruby-base>漢字</text:ruby-base><text:ruby-text>かんじ</text:ruby-text></text:ruby>を読む</text:p></office:text></office:body></office:document-content>"#;
+        let (blocks, _) = parse_content(xml, 1_000, None).unwrap();
+        assert!(
+            format!("{blocks:?}").contains("漢字（かんじ）を読む"),
+            "{blocks:?}"
+        );
     }
 
     #[test]

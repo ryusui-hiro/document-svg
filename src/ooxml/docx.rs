@@ -1348,6 +1348,9 @@ fn parse_document(
     let mut run = None::<TextRun>;
     let mut direct_paragraph_style = ParagraphStyle::default();
     let mut run_effects = RunEffects::default();
+    // Text of a `w:ruby` reading (`w:rt`). Word stores the reading before its
+    // base; it is drawn after the base, in parentheses, once `w:ruby` ends.
+    let mut ruby_reading = String::new();
     let mut style_id = String::new();
     let mut text = String::new();
     let mut table = None::<Table>;
@@ -1876,6 +1879,27 @@ fn parse_document(
                             if effects.caps == Some(true) {
                                 run.text = run.text.to_uppercase();
                             }
+                            if stack.iter().any(|item| item == "rt") {
+                                ruby_reading.push_str(&run.text);
+                            } else {
+                                paragraph.runs.push(run);
+                            }
+                        }
+                    }
+                    b"ruby" => {
+                        let reading = std::mem::take(&mut ruby_reading);
+                        let reading = reading.trim();
+                        if !reading.is_empty()
+                            && let Some(paragraph) = paragraph.as_mut()
+                        {
+                            let mut run = paragraph.runs.last().cloned().unwrap_or_else(|| {
+                                paragraph_text_run(styles, &style_id, &direct_paragraph_style)
+                            });
+                            run.text = format!(
+                                "{}{reading}{}",
+                                crate::document::html::RUBY_OPEN,
+                                crate::document::html::RUBY_CLOSE
+                            );
                             paragraph.runs.push(run);
                         }
                     }

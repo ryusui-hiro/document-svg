@@ -702,6 +702,24 @@ fn normalize_cid_reference(source: &str) -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
+/// Ruby readings (furigana) are drawn after their base text, in full-width
+/// parentheses: 漢字（かんじ）.
+pub(crate) const RUBY_OPEN: &str = "（";
+pub(crate) const RUBY_CLOSE: &str = "）";
+
+/// Ends a reading opened with [`RUBY_OPEN`], or removes the opening mark when
+/// the reading turned out empty.
+pub(crate) fn close_ruby_reading(target: &mut String) {
+    let trimmed = target.trim_end().len();
+    target.truncate(trimmed);
+    if let Some(stripped) = target.strip_suffix(RUBY_OPEN) {
+        let length = stripped.len();
+        target.truncate(length);
+    } else {
+        target.push_str(RUBY_CLOSE);
+    }
+}
+
 fn append_html_text(target: &mut String, text: &str, in_pre: bool) {
     if in_pre {
         target.push_str(text);
@@ -1005,9 +1023,18 @@ fn parse_html_blocks_with_inline_images_impl(
 
                     if matches!(
                         name.as_slice(),
-                        b"head" | b"style" | b"script" | b"noscript" | b"template" | b"svg"
+                        b"head" | b"style" | b"script" | b"noscript" | b"template" | b"svg" | b"rp"
                     ) {
                         ignore_depth += 1;
+                    }
+                    if ignore_depth == 0 && name == b"rt" {
+                        // A ruby reading follows its base in parentheses; `rp`
+                        // fallbacks are skipped so this works with or without them.
+                        if in_th || in_td {
+                            current_cell.push_str(RUBY_OPEN);
+                        } else if !in_table {
+                            current_text.push_str(RUBY_OPEN);
+                        }
                     }
 
                     if ignore_depth == 0 {
@@ -1134,9 +1161,16 @@ fn parse_html_blocks_with_inline_images_impl(
 
                     if matches!(
                         name,
-                        b"head" | b"style" | b"script" | b"noscript" | b"template" | b"svg"
+                        b"head" | b"style" | b"script" | b"noscript" | b"template" | b"svg" | b"rp"
                     ) {
                         ignore_depth = ignore_depth.saturating_sub(1);
+                    }
+                    if ignore_depth == 0 && name == b"rt" {
+                        if in_th || in_td {
+                            close_ruby_reading(&mut current_cell);
+                        } else if !in_table {
+                            close_ruby_reading(&mut current_text);
+                        }
                     }
 
                     if ignore_depth == 0 {
@@ -2692,6 +2726,18 @@ pub(crate) fn expand_tab_stops(text: &str, tab_size: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn draws_ruby_readings_in_parentheses_after_their_base() {
+        let blocks = parse_html_blocks(
+            "<p><ruby>漢字<rp>(</rp><rt>かんじ</rt><rp>)</rp></ruby>と<ruby>東<rt>とう</rt>京<rt>きょう</rt></ruby><ruby>空<rt></rt></ruby></p>",
+        )
+        .unwrap();
+        assert!(
+            matches!(&blocks[..], [HtmlBlock::Paragraph { text }] if text == "漢字（かんじ）と東（とう）京（きょう）空"),
+            "{blocks:?}"
+        );
+    }
 
     #[test]
     fn keeps_spaces_next_to_cjk_text_when_wrapping() {
