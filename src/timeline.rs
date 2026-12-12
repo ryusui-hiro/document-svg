@@ -158,6 +158,8 @@ pub struct Scene {
     /// still drawing, for `transform-box: fill-box`.
     boxes: HashMap<usize, [f64; 4]>,
     notes: Vec<String>,
+    /// CSS selectors left out because they are not understood.
+    skipped_selectors: usize,
 }
 
 /// A still SVG of one moment.
@@ -342,17 +344,93 @@ impl Scene {
     /// visible and more than 1% opaque.
     pub fn shown(&self, seconds: f64) -> Vec<String> {
         let (elements, _, _) = self.state(seconds);
-        let mut shown = Vec::new();
-        for (index, element) in elements.iter().enumerate() {
-            if element.local() != "text" || !self.displayed(&elements, index) {
+        self.shown_in(&elements)
+            .into_iter()
+            .map(|index| words(&elements, index))
+            .collect()
+    }
+
+    /// The `<text>` elements shown at `seconds`, as in [`Scene::shown`], by
+    /// their number among all elements in document order.
+    pub(crate) fn shown_texts(&self, seconds: f64) -> Vec<usize> {
+        let (elements, _, _) = self.state(seconds);
+        self.shown_in(&elements)
+    }
+
+    fn shown_in(&self, elements: &[Element]) -> Vec<usize> {
+        (0..elements.len())
+            .filter(|&index| {
+                elements[index].local() == "text"
+                    && self.displayed(elements, index)
+                    && !words(elements, index).is_empty()
+            })
+            .collect()
+    }
+
+    /// Whether the scene follows exactly when the element at `index` (by
+    /// its number in document order) is shown. It does not when a CSS
+    /// selector was left out, or when an `<animate>`, `<set>` or `<discard>`
+    /// on the element or a group around it changes its opacity, visibility
+    /// or display on an event, at another animation's begin or end, with
+    /// `min`, `max` or `restart`, along a spline or paced, or by adding up.
+    pub(crate) fn showing_is_followed(&self, index: usize) -> bool {
+        if self.skipped_selectors > 0 || index >= self.elements.len() {
+            return false;
+        }
+        let mut around = Vec::new();
+        let mut current = Some(index);
+        while let Some(at) = current {
+            around.push(at);
+            current = self.elements[at].parent;
+        }
+        for (at, element) in self.elements.iter().enumerate() {
+            let shows = match element.local() {
+                "discard" => true,
+                "animate" | "set" => element.get("attributeName").is_some_and(|name| {
+                    matches!(name.trim(), "opacity" | "visibility" | "display")
+                }),
+                _ => false,
+            };
+            if !shows
+                || !self
+                    .smil_target(at)
+                    .is_some_and(|target| around.contains(&target))
+            {
                 continue;
             }
-            let words = words(&elements, index);
-            if !words.is_empty() {
-                shown.push(words);
+            if element.local() == "discard" || !timing_is_followed(element) {
+                return false;
             }
         }
-        shown
+        true
+    }
+
+    /// The latest time, in seconds, an animation is written to begin or
+    /// end at, and the latest CSS animation delay: after it, nothing starts.
+    pub(crate) fn last_timed(&self) -> f64 {
+        let mut last: f64 = 0.0;
+        for &index in &self.smil {
+            let element = &self.elements[index];
+            let duration = element.get("dur").and_then(clock_seconds).unwrap_or(0.0);
+            for (name, add) in [("begin", duration), ("end", 0.0)] {
+                for time in element
+                    .get(name)
+                    .unwrap_or("")
+                    .split(';')
+                    .filter_map(signed_seconds)
+                {
+                    if time.is_finite() {
+                        last = last.max(time + add);
+                    }
+                }
+            }
+        }
+        for animation in self.animations.iter().flatten() {
+            if animation.delay.is_finite() {
+                last = last.max(animation.delay);
+            }
+        }
+        last
     }
 
     /// When the last animation ends, in seconds, and whether one repeats
@@ -604,6 +682,7 @@ impl Scene {
             .join("\n");
         let sheet = strip_cdata(&sheet);
         let (rules, keyframes, skipped) = parse_sheet(&sheet);
+        self.skipped_selectors = skipped;
         if skipped > 0 {
             self.notes.push(format!(
                 "{skipped} CSS selector(s) with pseudo-classes or unsupported syntax were not applied"
@@ -713,6 +792,43 @@ pub fn drawable(svg: &str, seconds: f64) -> (String, Vec<String>) {
             vec![format!("{error}; drawn as written, without animation")],
         ),
     }
+}
+
+/// Whether [`Scene`] follows the timing of an `<animate>` or `<set>`:
+/// clock values for `begin`, `end`, `dur` and `repeatDur`, a numeric or
+/// indefinite `repeatCount`, linear or discrete steps, values that replace
+/// rather than add, and no `min`, `max` or `restart` other than `always`.
+fn timing_is_followed(element: &Element) -> bool {
+    let clocks = |name: &str| {
+        element.get(name).is_none_or(|value| {
+            value
+                .split(';')
+                .all(|token| signed_seconds(token).is_some())
+        })
+    };
+    let clock_or_indefinite = |name: &str| {
+        element
+            .get(name)
+            .is_none_or(|value| value.trim() == "indefinite" || clock_seconds(value).is_some())
+    };
+    let one_of = |name: &str, allowed: &[&str]| {
+        element
+            .get(name)
+            .is_none_or(|value| allowed.contains(&value.trim()))
+    };
+    clocks("begin")
+        && clocks("end")
+        && clock_or_indefinite("dur")
+        && clock_or_indefinite("repeatDur")
+        && element
+            .get("repeatCount")
+            .is_none_or(|count| count.trim() == "indefinite" || count.trim().parse::<f64>().is_ok())
+        && one_of("calcMode", &["linear", "discrete"])
+        && one_of("additive", &["replace"])
+        && one_of("accumulate", &["none"])
+        && one_of("restart", &["always"])
+        && element.get("min").is_none()
+        && element.get("max").is_none()
 }
 
 fn words(elements: &[Element], index: usize) -> String {
@@ -862,6 +978,7 @@ fn read(svg: &str) -> Result<Scene, TimelineError> {
         view_box,
         boxes: HashMap::new(),
         notes,
+        skipped_selectors: 0,
     })
 }
 

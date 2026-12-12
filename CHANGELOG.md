@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- `check` places a `<use>` where its referenced shape, group or symbol is really drawn (with every transform) for `outside-page`, and reports a `<use>` whose target is missing or leads back to itself as `broken-reference`. Parts hidden with `display="none"` are left out of the overlap and off-page checks (safety and markup checks still look inside them). In a moving file, two captions at one spot are excused only when their own shown times do not meet; timing the checker cannot follow counts as overlapping.
 - `docsvg check NEW.svg --before OLD.svg --protect --approve X,Y,W,H` draws both still SVGs with the PNG renderer at the same page size and scale and reports the pixels changed outside the approved rectangles (count, damage box, tolerance) apart from the requested change inside them, so a shared style, an inherited definition or a change of paint order that the source comparison cannot name is caught. A different page or coordinates, motion, sound, a script or a drawing that fails is `protection-unverified`, never passed. In Rust: `document_svg::check::compare_protected`; over MCP, `check_svg` takes `protect`, `approve` and `protect_tolerance` (#121).
 - `.txt` and `.text` files are shown as written, line for line, like `.log`, instead of being read as Markdown; write Markdown as `.md`. A PPTX whose `presentation.xml` binds the relationships namespace to a prefix other than `r` is no longer reported as having no slides.
 - Play back SVG that moves and speaks as code (Qwen-SVG style) without a browser or its script.
