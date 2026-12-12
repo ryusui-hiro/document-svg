@@ -1351,6 +1351,11 @@ fn parse_document(
     let mut style_id = String::new();
     let mut text = String::new();
     let mut table = None::<Table>;
+    // Tables inside a table cell are read as paragraphs of that cell; their
+    // own table, row and cell properties are not applied to the outer table.
+    let mut nested_tables = 0usize;
+    let mut no_table = None::<Table>;
+    let mut no_cell = None::<TableCell>;
     let mut row = None::<TableRow>;
     let mut cell = None::<TableCell>;
     let mut image_relationship_id = String::new();
@@ -1430,6 +1435,20 @@ fn parse_document(
                     continue;
                 }
                 match name.as_str() {
+                    "tbl" if table.is_some() => {
+                        if nested_tables == 0
+                            && !warnings
+                                .iter()
+                                .any(|warning: &String| warning.starts_with("DOCX tables inside"))
+                        {
+                            warnings.push(
+                                "DOCX tables inside table cells are shown as paragraphs of the cell"
+                                    .into(),
+                            );
+                        }
+                        nested_tables = nested_tables.saturating_add(1);
+                    }
+                    "tr" | "tc" if nested_tables > 0 => {}
                     "tbl" => table = Some(Table::default()),
                     "tr" => row = Some(TableRow::default()),
                     "tc" => cell = Some(TableCell::default()),
@@ -1627,8 +1646,16 @@ fn parse_document(
                         &mut run,
                         &mut direct_paragraph_style,
                         &mut style_id,
-                        &mut table,
-                        &mut cell,
+                        if nested_tables > 0 {
+                            &mut no_table
+                        } else {
+                            &mut table
+                        },
+                        if nested_tables > 0 {
+                            &mut no_cell
+                        } else {
+                            &mut cell
+                        },
                         &mut image_relationship_id,
                         &mut image_width,
                         &mut image_height,
@@ -1732,8 +1759,16 @@ fn parse_document(
                         &mut run,
                         &mut direct_paragraph_style,
                         &mut style_id,
-                        &mut table,
-                        &mut cell,
+                        if nested_tables > 0 {
+                            &mut no_table
+                        } else {
+                            &mut table
+                        },
+                        if nested_tables > 0 {
+                            &mut no_cell
+                        } else {
+                            &mut cell
+                        },
                         &mut image_relationship_id,
                         &mut image_width,
                         &mut image_height,
@@ -1968,6 +2003,8 @@ fn parse_document(
                             ")",
                         );
                     }
+                    b"tbl" if nested_tables > 0 => nested_tables -= 1,
+                    b"tr" | b"tc" if nested_tables > 0 => {}
                     b"tc" => {
                         if let (Some(row), Some(cell)) = (row.as_mut(), cell.take()) {
                             row.cells.push(cell);
