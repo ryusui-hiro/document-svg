@@ -1888,6 +1888,27 @@ pub(crate) fn convert(
     Ok(Vec::new())
 }
 
+/// Rough advance width of `text` at font size `size`, from character classes
+/// rather than font metrics. Used where a box around text is needed without a
+/// font: checks of generated SVG, prompt text positions and DXF text bounds.
+/// Built for every target, the browser included.
+pub(crate) fn estimate_text_width(text: &str, size: f64) -> f64 {
+    text.chars()
+        .map(|character| {
+            if character.is_whitespace() {
+                0.28
+            } else if (character as u32) >= 0x1100 {
+                1.0
+            } else if character.is_ascii_uppercase() || "mwMW@%".contains(character) {
+                0.65
+            } else {
+                0.52
+            }
+        })
+        .sum::<f64>()
+        * size
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

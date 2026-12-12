@@ -280,7 +280,7 @@ fn accumulate_entity_bbox(
             let height = height.max(0.0);
             let advance = preview
                 .split('\n')
-                .map(|line| crate::text_metrics::estimate_width(line, height))
+                .map(|line| crate::svg::estimate_text_width(line, height))
                 .fold(0.0, f64::max)
                 * 1.15;
             let (sin, cos) = deg_to_rad(*rotation_deg).sin_cos();

@@ -3966,6 +3966,10 @@ pub(crate) fn convert_path_into(
     Ok(report)
 }
 
+/// The page warning [`convert_bytes`] adds when a text-span limit stopped the
+/// page's text layer short: the page is complete, its `text_spans` are not.
+pub const TEXT_LAYER_LIMIT_WARNING: &str = "browser text selection/search layer reached its safety limit; later text may not be searchable or selectable";
+
 /// Output bounds for [`convert_bytes`]. These limits cover generated SVG and
 /// selectable/searchable text geometry; input, expanded ZIP parts, XML events,
 /// and page count are bounded by [`ConvertOptions`].
@@ -4121,8 +4125,15 @@ fn detect_in_memory_format(file_name: &str, bytes: &[u8]) -> Result<SourceFormat
             if crate::document::flatopc::looks_like_prefix(bytes) {
                 return Ok(SourceFormat::FlatOpc);
             }
-            let package = crate::ooxml::ZipPackage::from_reader(Cursor::new(bytes), 1024 * 1024)?;
-            let mut package = package;
+            // Anything that is not a ZIP package is not a format read from
+            // memory: say so, rather than report a ZIP error for a DXF.
+            let Ok(mut package) =
+                crate::ooxml::ZipPackage::from_reader(Cursor::new(bytes), 1024 * 1024)
+            else {
+                return Err(Error::Unsupported(format!(
+                    "in-memory conversion reads PDF, DOCX, XLSX, PPTX and Flat OPC; {file_name:?} is none of them"
+                )));
+            };
             if package.contains("word/document.xml") {
                 Ok(SourceFormat::Docx)
             } else if package.contains("xl/workbook.xml") {
@@ -4220,9 +4231,7 @@ where
         self.largest_page_ir_bytes = self.largest_page_ir_bytes.max(estimated_ir_bytes);
         let mut page_warnings = page.warnings.clone();
         if text_was_truncated {
-            page_warnings.push(
-                "browser text selection/search layer reached its safety limit; later text may not be searchable or selectable".into(),
-            );
+            page_warnings.push(TEXT_LAYER_LIMIT_WARNING.into());
         }
         self.warnings.extend(page_warnings.iter().cloned());
         let mut writer = LimitedBuffer::new(self.max_page_svg_bytes);

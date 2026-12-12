@@ -11,7 +11,8 @@
 //! An SVG that moves or plays sound as code, as Qwen-SVG writes it, is
 //! counted by [`crate::layers::inspect`] into [`CheckReport::layers`]; its
 //! audio windows are checked against the published layout, and subtitles that
-//! take turns at one spot are not reported as drawn on top of each other.
+//! take turns at one spot are not reported as drawn on top of each other
+//! when the times their own texts are shown do not meet.
 
 use quick_xml::Reader;
 use quick_xml::events::Event;
@@ -22,13 +23,16 @@ use crate::prompt::{attribute, estimate_width, positioned_text_lines};
 use crate::svg::geometry::{Point2D, Transform2D, parse_transform, parse_view_box};
 use crate::svg::reader::decompose_svg_path;
 
+mod timing;
+mod tree;
+
 /// One problem found in an SVG.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct CheckIssue {
     /// `malformed`, `no-size`, `active-content`, `external-reference`,
     /// `embedded-image`, `embedded-media`, `outside-page`, `text-outside-page`, `text-overflow`, `text-overlap`,
-    /// `audio-code`, `caption-audio`, `animation-transform`,
-    /// `animation-origin` or `animation-conflict`.
+    /// `broken-reference`, `audio-code`, `caption-audio`,
+    /// `animation-transform`, `animation-origin` or `animation-conflict`.
     pub kind: &'static str,
     pub message: String,
     /// The element's id, or the text it concerns, when there is one.
@@ -136,6 +140,12 @@ pub fn check_svg(svg: &[u8]) -> CheckReport {
     let mut containers: Vec<Container> = Vec::new();
     // The top left corner of the page: the view box's min-x and min-y.
     let mut origin = (0.0, 0.0);
+    // Every element, to look up what a <use> refers to.
+    let elements = tree::Tree::read(&text);
+    let hidden = elements.hidden();
+    // Uses that draw nothing because of what they refer to.
+    let mut broken: Vec<(usize, tree::Broken)> = Vec::new();
+    let mut instances: Option<tree::Instances> = None;
 
     loop {
         let event = match reader.read_event() {
@@ -176,6 +186,8 @@ pub fn check_svg(svg: &[u8]) -> CheckReport {
             _ => continue,
         };
         let name = element.local_name().as_ref().to_vec();
+        // The element's number in document order, as the tree counts it.
+        let index = report.elements;
         report.elements += 1;
         let parent = stack.last().copied().unwrap_or(Transform2D::identity());
         let transform = attribute(&element, b"transform")
@@ -230,7 +242,34 @@ pub fn check_svg(svg: &[u8]) -> CheckReport {
             }
             continue;
         }
+        // A part display hides is not drawn, so its place is not checked.
+        if hidden.effective.get(index).copied().unwrap_or(false) {
+            continue;
+        }
 
+        if name == b"use" {
+            let page = (report.width, report.height);
+            let instances =
+                instances.get_or_insert_with(|| tree::Instances::new(&elements, &hidden.own, page));
+            match instances.of_use(index, transform) {
+                // A use whose size is only partly known is not called off
+                // the page from the part that is.
+                Ok(extent) if !extent.partial && !extent.bounds.is_empty() => {
+                    let page = Bounds {
+                        left: origin.0,
+                        top: origin.1,
+                        right: origin.0 + report.width,
+                        bottom: origin.1 + report.height,
+                    };
+                    if report.width > 0.0 && extent.bounds.intersection(&page).is_empty() {
+                        shapes.push((id.clone(), extent.bounds));
+                    }
+                }
+                Ok(_) => {}
+                Err(problem) => broken.push((index, problem)),
+            }
+            continue;
+        }
         if let Some(bounds) = shape_bounds(&name, &element, transform)
             && !bounds.is_empty()
         {
@@ -274,6 +313,11 @@ pub fn check_svg(svg: &[u8]) -> CheckReport {
             id,
         );
     }
+
+    if let Some(instances) = instances {
+        broken.extend(instances.nested);
+    }
+    report_broken_references(&mut report, &elements, broken);
 
     for mut issue in scan_content(&text, 0) {
         if issue.message.starts_with("<script>") && report.layers.has_audio() {
@@ -373,9 +417,17 @@ pub fn check_svg(svg: &[u8]) -> CheckReport {
         push_issue(&mut report, "caption-audio", message, Some(text));
     }
 
-    let positioned = positioned_text_lines(&text, 2).unwrap_or_default();
+    let mut positioned = positioned_text_lines(&text, 2).unwrap_or_default();
+    report.text_lines = positioned.len();
+    // Text display hides is neither drawn on anything nor off the page.
+    positioned.retain(|entry| {
+        !hidden
+            .effective
+            .get(entry.element)
+            .copied()
+            .unwrap_or(false)
+    });
     let lines: Vec<_> = positioned.iter().map(|entry| &entry.line).collect();
-    report.text_lines = lines.len();
     let boxes: Vec<Bounds> = lines
         .iter()
         .map(|line| Bounds {
@@ -433,12 +485,11 @@ pub fn check_svg(svg: &[u8]) -> CheckReport {
             }
         }
     }
-    // In a file that moves, lines anchored at the same point are taken to be
-    // subtitles or captions shown one after another.
+    // In a file that moves, two lines are on top of each other only if their
+    // own texts are shown at the same time: captions take turns. Times are
+    // read once, and only when some lines overlap.
     let moves = report.layers.has_motion();
-    let takes_turns = |a: &crate::prompt::TextLine, b: &crate::prompt::TextLine| {
-        moves && (a.anchor_x - b.anchor_x).abs() < 0.5 && (a.y - b.y).abs() < 0.5
-    };
+    let mut showing: Option<Option<timing::Showing>> = None;
     // Sweep from left to right, so only boxes that share some width are
     // compared.
     let mut order: Vec<usize> = (0..boxes.len()).collect();
@@ -458,12 +509,19 @@ pub fn check_svg(svg: &[u8]) -> CheckReport {
     pairs.sort_unstable();
     for (first, second) in pairs {
         {
-            if takes_turns(lines[first], lines[second]) {
-                continue;
-            }
             let overlap = boxes[first].intersection(&boxes[second]).area();
             let smaller = boxes[first].area().min(boxes[second].area());
             if smaller > 0.0 && overlap / smaller > 0.3 {
+                if moves
+                    && showing
+                        .get_or_insert_with(|| timing::Showing::read(&text, report.elements))
+                        .as_mut()
+                        .is_some_and(|showing| {
+                            showing.apart(positioned[first].text, positioned[second].text)
+                        })
+                {
+                    continue;
+                }
                 push_issue(
                     &mut report,
                     "text-overlap",
@@ -932,6 +990,380 @@ pub fn compare_edits(before: &str, after: &str) -> EditReport {
     report
 }
 
+/// A `<use>` that names an id not in the file, or that leads back to
+/// itself, draws nothing.
+fn report_broken_references(
+    report: &mut CheckReport,
+    elements: &tree::Tree,
+    mut broken: Vec<(usize, tree::Broken)>,
+) {
+    // A use inside others may be reached more than once.
+    broken.sort_by_key(|(index, _)| *index);
+    broken.dedup_by_key(|(index, _)| *index);
+    for (index, problem) in broken {
+        let (href, why) = match problem {
+            tree::Broken::Missing(href) => (href, "is not in the file"),
+            tree::Broken::Circular(href) => (href, "leads back to itself"),
+        };
+        let message = format!("a <use> refers to {href}, which {why}, so it draws nothing");
+        let subject = attribute(&elements.nodes[index].element, b"id").or(Some(href));
+        push_issue(report, "broken-reference", message, subject);
+    }
+}
+
+/// A rectangle on the page in the root's user units (its `viewBox`), the
+/// units [`outline`] and [`CheckReport`] measure the page in.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct PageRect {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+impl PageRect {
+    /// A rectangle with finite numbers and a width and height above 0.
+    pub fn new(x: f64, y: f64, width: f64, height: f64) -> std::result::Result<Self, String> {
+        let rect = PageRect {
+            x,
+            y,
+            width,
+            height,
+        };
+        match rect.problem() {
+            Some(problem) => Err(problem.to_string()),
+            None => Ok(rect),
+        }
+    }
+
+    fn problem(&self) -> Option<&'static str> {
+        if ![self.x, self.y, self.width, self.height]
+            .iter()
+            .all(|value| value.is_finite())
+        {
+            Some("its numbers must be finite")
+        } else if self.width <= 0.0 || self.height <= 0.0 {
+            Some("its width and height must be above 0")
+        } else {
+            None
+        }
+    }
+}
+
+impl std::str::FromStr for PageRect {
+    type Err = String;
+
+    /// `x,y,width,height`, such as `40,20,120,90`.
+    fn from_str(text: &str) -> std::result::Result<Self, String> {
+        let numbers = text
+            .split(',')
+            .map(|part| part.trim().parse::<f64>())
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|_| format!("{text:?} is not x,y,width,height"))?;
+        let [x, y, width, height] = numbers[..] else {
+            return Err(format!("{text:?} is not x,y,width,height"));
+        };
+        PageRect::new(x, y, width, height).map_err(|problem| format!("{text:?}: {problem}"))
+    }
+}
+
+/// Most approved regions one protected check takes.
+pub const MAX_APPROVED_REGIONS: usize = 64;
+
+/// What [`compare_protected`] is told: where the edit was meant to land.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ProtectOptions {
+    /// The regions the edit may change, on the page. Everything else is
+    /// protected. None protects the whole page.
+    pub approved: Vec<PageRect>,
+    /// How far, from 0 to 255, a pixel's red, green, blue or opacity
+    /// (premultiplied) may move before it counts as changed. 0 by default:
+    /// both pictures come from the same renderer at the same size, so an
+    /// unchanged pixel is drawn identically.
+    pub tolerance: u8,
+}
+
+/// The pixels that differ between two drawings in one part of the page.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct PixelChange {
+    /// Pixels in this part of the page.
+    pub pixels: u64,
+    /// Of those, the ones that differ by more than the tolerance.
+    pub changed_pixels: u64,
+    /// The box around the changed pixels, on the page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub damage: Option<PageRect>,
+    /// The same box in pixels of the drawing: left, top, width, height.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub damage_pixels: Option<[u32; 4]>,
+}
+
+/// Whether the pixels outside the approved regions were kept.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Preservation {
+    /// Both were drawn and no protected pixel moved past the tolerance.
+    Preserved,
+    /// Protected pixels changed.
+    Changed,
+    /// The check could not be made; this is never a pass.
+    Unverified,
+}
+
+/// What [`compare_protected`] found.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ProtectedReport {
+    pub status: Preservation,
+    /// Why the check could not be made, when `status` is `unverified`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unverified: Option<String>,
+    pub approved: Vec<PageRect>,
+    pub tolerance: u8,
+    /// The page both were drawn as, in user units, and the drawing's size
+    /// in pixels. Absent when nothing was drawn.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page: Option<PageRect>,
+    pub width: u32,
+    pub height: u32,
+    /// Outside the approved regions: what had to stay as it was. Absent when
+    /// unverified, so an empty count is never read as a pass.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preservation: Option<PixelChange>,
+    /// Inside the approved regions: the change that was asked for, as
+    /// feedback, separate from the verdict.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub requested_change: Option<PixelChange>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
+}
+
+impl ProtectedReport {
+    fn unverified(options: &ProtectOptions, reason: String) -> Self {
+        Self {
+            status: Preservation::Unverified,
+            unverified: Some(reason),
+            approved: options.approved.clone(),
+            tolerance: options.tolerance,
+            page: None,
+            width: 0,
+            height: 0,
+            preservation: None,
+            requested_change: None,
+            notes: Vec::new(),
+        }
+    }
+}
+
+/// The root's `width`, `height`, `viewBox` and `preserveAspectRatio`, which
+/// together fix the page and its coordinates, as written.
+fn page_attributes(svg: &str) -> Option<Vec<(&'static str, String)>> {
+    let mut reader = Reader::from_str(svg);
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(element) | Event::Empty(element)) => {
+                return Some(
+                    ["width", "height", "viewBox", "preserveAspectRatio"]
+                        .into_iter()
+                        .map(|name| {
+                            let value = attribute(&element, name.as_bytes())
+                                .map(|value| value.split_whitespace().collect::<Vec<_>>().join(" "))
+                                .unwrap_or_default();
+                            (name, value)
+                        })
+                        .collect(),
+                );
+            }
+            Ok(Event::Eof) | Err(_) => return None,
+            Ok(_) => {}
+        }
+    }
+}
+
+/// Draw `before` and `after` with the renderer PNG output uses, at the same
+/// page size and scale, and count the pixels that changed outside the
+/// approved regions (preservation) and inside them (the requested change).
+///
+/// A source comparison such as [`compare_edits`] cannot see a shared style,
+/// an inherited definition or a change of paint order alter protected
+/// pixels; this can. It checks still SVG only: an SVG that moves, plays
+/// sound or has a script, two pages of different size or coordinates, a
+/// drawing that fails and an approved region that is not a rectangle all
+/// leave the check [`Preservation::Unverified`]. A pixel any approved region
+/// touches counts as approved, so the anti-aliased edge of a requested change
+/// is not charged to the protected part.
+pub fn compare_protected(before: &str, after: &str, options: &ProtectOptions) -> ProtectedReport {
+    let unverified = |reason: String| ProtectedReport::unverified(options, reason);
+    if options.approved.len() > MAX_APPROVED_REGIONS {
+        return unverified(format!(
+            "at most {MAX_APPROVED_REGIONS} approved regions are checked; {} were given",
+            options.approved.len()
+        ));
+    }
+    if let Some((index, problem)) = options
+        .approved
+        .iter()
+        .enumerate()
+        .find_map(|(index, rect)| rect.problem().map(|problem| (index, problem)))
+    {
+        return unverified(format!(
+            "approved region {} is invalid: {problem}",
+            index + 1
+        ));
+    }
+    for (name, svg) in [("before", before), ("after", after)] {
+        let layers = inspect(svg).0;
+        if layers.is_media() || layers.scripts > 0 {
+            let what = if layers.is_media() {
+                layers.summary()
+            } else {
+                format!("{} script(s)", layers.scripts)
+            };
+            return unverified(format!(
+                "the {name} SVG is not still ({what}); only still SVG is drawn and compared"
+            ));
+        }
+    }
+    let (Some(old_page), Some(new_page)) = (page_attributes(before), page_attributes(after)) else {
+        return unverified("one of the SVGs has no root element".into());
+    };
+    if old_page != new_page {
+        let differences = old_page
+            .iter()
+            .zip(&new_page)
+            .filter(|(old, new)| old != new)
+            .map(|((name, old), (_, new))| format!("{name} {old:?} became {new:?}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        return unverified(format!(
+            "the page size or coordinates differ: {differences}"
+        ));
+    }
+    let old = match crate::reverse::draw_page_for_comparison(before.as_bytes()) {
+        Ok(page) => page,
+        Err(error) => return unverified(format!("the before SVG could not be drawn: {error}")),
+    };
+    let new = match crate::reverse::draw_page_for_comparison(after.as_bytes()) {
+        Ok(page) => page,
+        Err(error) => return unverified(format!("the after SVG could not be drawn: {error}")),
+    };
+    if (old.width, old.height, old.scale, old.offset)
+        != (new.width, new.height, new.scale, new.offset)
+    {
+        return unverified(format!(
+            "the two drawings are not the same size: {} x {} and {} x {} pixels",
+            old.width, old.height, new.width, new.height
+        ));
+    }
+    let (width, height) = (new.width, new.height);
+    let ((scale_x, scale_y), (offset_x, offset_y)) = (new.scale, new.offset);
+    let to_page = |left: f64, top: f64, right: f64, bottom: f64| PageRect {
+        x: (left - offset_x) / scale_x,
+        y: (top - offset_y) / scale_y,
+        width: (right - left) / scale_x,
+        height: (bottom - top) / scale_y,
+    };
+    // Approved regions as pixel spans, widened to every pixel they touch.
+    let spans: Vec<[u32; 4]> = options
+        .approved
+        .iter()
+        .map(|rect| {
+            let pixel = |value: f64, scale: f64, offset: f64, limit: u32, round: fn(f64) -> f64| {
+                round(value * scale + offset).clamp(0.0, f64::from(limit)) as u32
+            };
+            [
+                pixel(rect.x, scale_x, offset_x, width, f64::floor),
+                pixel(rect.y, scale_y, offset_y, height, f64::floor),
+                pixel(rect.x + rect.width, scale_x, offset_x, width, f64::ceil),
+                pixel(rect.y + rect.height, scale_y, offset_y, height, f64::ceil),
+            ]
+        })
+        .collect();
+    #[derive(Default)]
+    struct Tally {
+        pixels: u64,
+        changed: u64,
+        bounds: Option<[u32; 4]>,
+    }
+    let (mut outside, mut inside) = (Tally::default(), Tally::default());
+    let tolerance = options.tolerance;
+    for y in 0..height {
+        for x in 0..width {
+            let approved = spans.iter().any(|[left, top, right, bottom]| {
+                x >= *left && x < *right && y >= *top && y < *bottom
+            });
+            let tally = if approved { &mut inside } else { &mut outside };
+            tally.pixels += 1;
+            let at = (y as usize * width as usize + x as usize) * 4;
+            let differs = old.pixels[at..at + 4]
+                .iter()
+                .zip(&new.pixels[at..at + 4])
+                .any(|(a, b)| a.abs_diff(*b) > tolerance);
+            if differs {
+                tally.changed += 1;
+                tally.bounds = Some(match tally.bounds {
+                    None => [x, y, x + 1, y + 1],
+                    Some([left, top, right, bottom]) => {
+                        [left.min(x), top.min(y), right.max(x + 1), bottom.max(y + 1)]
+                    }
+                });
+            }
+        }
+    }
+    let change = |tally: &Tally| PixelChange {
+        pixels: tally.pixels,
+        changed_pixels: tally.changed,
+        damage: tally.bounds.map(|[left, top, right, bottom]| {
+            to_page(
+                f64::from(left),
+                f64::from(top),
+                f64::from(right),
+                f64::from(bottom),
+            )
+        }),
+        damage_pixels: tally
+            .bounds
+            .map(|[left, top, right, bottom]| [left, top, right - left, bottom - top]),
+    };
+    let mut report = ProtectedReport {
+        status: if outside.changed == 0 {
+            Preservation::Preserved
+        } else {
+            Preservation::Changed
+        },
+        unverified: None,
+        approved: options.approved.clone(),
+        tolerance,
+        page: Some(to_page(0.0, 0.0, f64::from(width), f64::from(height))),
+        width,
+        height,
+        preservation: Some(change(&outside)),
+        requested_change: Some(change(&inside)),
+        notes: Vec::new(),
+    };
+    if outside.pixels == 0 {
+        report.status = Preservation::Unverified;
+        report.unverified =
+            Some("the approved regions cover the whole page, so nothing is protected".into());
+        report.preservation = None;
+    }
+    if !options.approved.is_empty() && inside.pixels == 0 {
+        report
+            .notes
+            .push("no approved region overlaps the page".into());
+    } else if !options.approved.is_empty() && inside.changed == 0 {
+        report.notes.push(
+            "nothing changed inside the approved regions: the requested change was not drawn"
+                .into(),
+        );
+    }
+    if options.approved.is_empty() {
+        report
+            .notes
+            .push("no region was approved: the whole page is protected".into());
+    }
+    report
+}
+
 fn push_issue(
     report: &mut CheckReport,
     kind: &'static str,
@@ -1014,7 +1446,7 @@ fn shape_bounds(
     let mut bounds = Bounds::empty();
     let mut add = |x: f64, y: f64| bounds.add(transform.apply(Point2D::new(x, y)));
     match name {
-        b"rect" | b"image" | b"use" => {
+        b"rect" | b"image" => {
             let (x, y) = (number(element, b"x"), number(element, b"y"));
             let (w, h) = (number(element, b"width"), number(element, b"height"));
             if w <= 0.0 || h <= 0.0 {
@@ -1605,6 +2037,464 @@ mod tests {
         assert!(kinds(r#"<svg xmlns="http://www.w3.org/2000/svg"/>"#).contains(&"no-size"));
     }
 
+    /// The issues of `kind` that `svg` gets, as (subject, message).
+    fn found(svg: &str, kind: &str) -> Vec<(Option<String>, String)> {
+        check_svg(svg.as_bytes())
+            .issues
+            .into_iter()
+            .filter(|issue| issue.kind == kind)
+            .map(|issue| (issue.subject, issue.message))
+            .collect()
+    }
+
+    fn page(body: &str) -> String {
+        format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 50">{body}</svg>"#)
+    }
+
+    #[test]
+    fn use_is_placed_where_its_referenced_rect_is_drawn() {
+        let tile = r#"<defs><rect id="tile" width="20" height="10"/></defs>"#;
+        // The use has no size of its own: the rect it draws gives one.
+        let lost = page(&format!(
+            r##"{tile}<use id="instance" href="#tile" x="80" y="5"/>"##
+        ));
+        let outside = found(&lost, "outside-page");
+        assert_eq!(outside.len(), 1, "{outside:?}");
+        assert_eq!(outside[0].0.as_deref(), Some("instance"));
+        assert!(outside[0].1.contains("(80, 5)–(100, 15)"), "{outside:?}");
+        let shown = page(&format!(
+            r##"{tile}<use id="instance" href="#tile" x="10" y="5"/>"##
+        ));
+        assert!(check_svg(shown.as_bytes()).ok(), "{:?}", kinds(&shown));
+        // xlink:href reads the same.
+        let xlink = lost.replace("href=", "xlink:href=").replace(
+            "<svg ",
+            r#"<svg xmlns:xlink="http://www.w3.org/1999/xlink" "#,
+        );
+        assert_eq!(found(&xlink, "outside-page").len(), 1);
+    }
+
+    #[test]
+    fn use_adds_its_offset_to_the_referenced_rect_coordinates() {
+        // The rect sits at -90; the use moves it by 100, to 10..30. A use's
+        // width and height do not size a rect.
+        let svg = page(
+            r##"<defs><rect id="tile" x="-90" width="20" height="10"/></defs>
+            <use id="instance" href="#tile" x="100" y="5" width="20" height="10"/>"##,
+        );
+        assert!(check_svg(svg.as_bytes()).ok(), "{:?}", kinds(&svg));
+        let gone = svg.replace(r#"x="100""#, r#"x="20""#);
+        let outside = found(&gone, "outside-page");
+        assert_eq!(outside.len(), 1, "{outside:?}");
+        assert!(outside[0].1.contains("(-70, 5)–(-50, 15)"), "{outside:?}");
+    }
+
+    #[test]
+    fn use_follows_its_own_and_its_ancestors_transforms() {
+        let tile = r#"<defs><rect id="tile" width="20" height="10"/></defs>"#;
+        // translate(100) on the use moves an otherwise visible tile off.
+        let moved = page(&format!(
+            r##"{tile}<use id="instance" href="#tile" x="10" y="5" transform="translate(100 0)"/>"##
+        ));
+        assert_eq!(found(&moved, "outside-page").len(), 1);
+        // An ancestor's translate(-100) brings a use at 110 back on.
+        let back = page(&format!(
+            r##"{tile}<g transform="translate(-100 0)"><use id="instance" href="#tile" x="110" y="5"/></g>"##
+        ));
+        assert!(check_svg(back.as_bytes()).ok(), "{:?}", kinds(&back));
+        // The referenced element's own transform applies inside the use.
+        let own = page(
+            r##"<defs><rect id="tile" width="20" height="10" transform="translate(200 0)"/></defs>
+            <use id="instance" href="#tile" x="10" y="5"/>"##,
+        );
+        assert_eq!(found(&own, "outside-page").len(), 1);
+        // A scale on the ancestor scales the offset as well as the shape.
+        let scaled = page(&format!(
+            r##"{tile}<g transform="scale(0.5)"><use id="instance" href="#tile" x="80" y="5"/></g>"##
+        ));
+        assert!(check_svg(scaled.as_bytes()).ok(), "{:?}", kinds(&scaled));
+    }
+
+    #[test]
+    fn use_of_a_group_is_the_union_of_its_children() {
+        let pair = r##"<defs><g id="pair" transform="translate(5 0)">
+            <rect width="10" height="10"/><circle cx="40" cy="5" r="5"/></g></defs>"##;
+        // The pair spans 5..50; at x 20 its circle still reaches the page.
+        let partly = page(&format!(
+            r##"{pair}<use id="both" href="#pair" x="20" y="5"/>"##
+        ));
+        assert!(check_svg(partly.as_bytes()).ok(), "{:?}", kinds(&partly));
+        let off = page(&format!(
+            r##"{pair}<use id="both" href="#pair" x="60" y="5"/>"##
+        ));
+        let outside = found(&off, "outside-page");
+        assert_eq!(outside.len(), 1, "{outside:?}");
+        assert!(outside[0].1.contains("(65, 5)–(110, 15)"), "{outside:?}");
+        // A use of a use is followed too.
+        let twice = page(&format!(
+            r##"{pair}<defs><use id="inner" href="#pair" x="30"/></defs><use id="outer" href="#inner" x="30" y="5"/>"##
+        ));
+        assert_eq!(found(&twice, "outside-page").len(), 1);
+        // A group whose text cannot be measured is not called off the page
+        // from its shapes alone.
+        let labelled = page(
+            r##"<defs><g id="tag"><rect x="100" width="10" height="10"/><text x="-90" y="10">Tag</text></g></defs>
+            <use href="#tag" x="0" y="5"/>"##,
+        );
+        assert!(found(&labelled, "outside-page").is_empty());
+    }
+
+    #[test]
+    fn use_of_a_symbol_fills_the_viewport_the_use_gives() {
+        let symbol = r##"<defs><symbol id="mark" viewBox="0 0 10 10"><rect width="10" height="10"/></symbol></defs>"##;
+        // The symbol's 10 × 10 view box fills 100 × 100 from -50: on the page.
+        let large = page(&format!(
+            r##"{symbol}<use id="big" href="#mark" x="-50" y="-50" width="100" height="100"/>"##
+        ));
+        assert!(check_svg(large.as_bytes()).ok(), "{:?}", kinds(&large));
+        // Placed at 70, its 20 × 20 viewport is past the 60 wide page.
+        let off = page(&format!(
+            r##"{symbol}<use id="small" href="#mark" x="70" y="5" width="20" height="20"/>"##
+        ));
+        let outside = found(&off, "outside-page");
+        assert_eq!(outside.len(), 1, "{outside:?}");
+        assert!(outside[0].1.contains("(70, 5)–(90, 25)"), "{outside:?}");
+        // Without a size the viewport is the whole page, and the rect fills it.
+        let full = page(&format!(r##"{symbol}<use href="#mark" x="5"/>"##));
+        assert!(check_svg(full.as_bytes()).ok(), "{:?}", kinds(&full));
+        // Content outside the symbol's view box is clipped away, so nothing
+        // is drawn, and nothing lies off the page.
+        let clipped = page(
+            r##"<defs><symbol id="mark" viewBox="0 0 10 10"><rect x="20" width="10" height="10"/></symbol></defs>
+            <use href="#mark" x="55" width="10" height="10"/>"##,
+        );
+        assert!(found(&clipped, "outside-page").is_empty());
+        // preserveAspectRatio="xMaxYMid" with a wide viewport puts the
+        // square at the right end: 100..110, off the page.
+        let aligned = page(
+            r##"<defs><symbol id="mark" viewBox="0 0 10 10" preserveAspectRatio="xMaxYMid"><rect width="10" height="10"/></symbol></defs>
+            <use href="#mark" x="0" y="0" width="110" height="10"/>"##,
+        );
+        let outside = found(&aligned, "outside-page");
+        assert_eq!(outside.len(), 1, "{outside:?}");
+        assert!(outside[0].1.contains("(100, 0)–(110, 10)"), "{outside:?}");
+    }
+
+    #[test]
+    fn missing_and_circular_references_are_told_apart() {
+        let missing = page(r##"<use id="lost" href="#nowhere" x="10" y="5"/>"##);
+        let broken = found(&missing, "broken-reference");
+        assert_eq!(broken.len(), 1, "{broken:?}");
+        assert_eq!(broken[0].0.as_deref(), Some("lost"));
+        assert!(broken[0].1.contains("#nowhere"), "{broken:?}");
+        assert!(broken[0].1.contains("not in the file"), "{broken:?}");
+        assert!(found(&missing, "outside-page").is_empty());
+
+        // A use inside the group it refers to, and two groups that refer to
+        // each other, both loop.
+        for svg in [
+            page(
+                r##"<g id="loop"><rect width="5" height="5"/><use id="again" href="#loop" x="80"/></g>"##,
+            ),
+            page(
+                r##"<defs><g id="a"><use href="#b"/></g><g id="b"><use href="#a"/></g></defs>
+                <use id="again" href="#a" x="80"/>"##,
+            ),
+        ] {
+            let broken = found(&svg, "broken-reference");
+            assert_eq!(broken.len(), 1, "{broken:?}");
+            assert_eq!(broken[0].0.as_deref(), Some("again"));
+            assert!(broken[0].1.contains("back to itself"), "{broken:?}");
+            assert!(!broken[0].1.contains("not in the file"), "{broken:?}");
+            assert!(found(&svg, "outside-page").is_empty(), "{svg}");
+        }
+
+        // Another file's shapes are not fetched: the link is reported as
+        // external, with no guess at where it draws.
+        let external = page(r#"<use href="shapes.svg#tile" x="80"/>"#);
+        assert_eq!(kinds(&external), ["external-reference"]);
+
+        // Many uses of one deep chain stay within a work limit.
+        let mut chain = String::from(r#"<defs><rect id="u0" width="1" height="1"/>"#);
+        for level in 1..40 {
+            chain.push_str(&format!(
+                r##"<g id="u{level}"><use href="#u{}"/><use href="#u{}" x="1"/></g>"##,
+                level - 1,
+                level - 1
+            ));
+        }
+        chain.push_str(r##"</defs><use href="#u39" x="80"/>"##);
+        assert!(found(&page(&chain), "outside-page").is_empty());
+    }
+
+    /// The issue's file: a visible line, and a hidden layer holding a line
+    /// at the same spot and a shape off the page. `layer` is the group's
+    /// opening tag.
+    fn layered(layer: &str) -> String {
+        page(&format!(
+            r#"<text x="10" y="18" font-family="DejaVu Sans" font-size="8">Stay</text>
+            {layer}<text x="10" y="18" font-family="DejaVu Sans" font-size="8">Hidden</text>
+            <rect id="shape" x="80" y="30" width="10" height="10"/></g>"#
+        ))
+    }
+
+    #[test]
+    fn a_layer_with_display_none_is_not_drawn_and_not_measured() {
+        for hidden in [
+            r#"<g display="none">"#,
+            r#"<g display=" none ">"#,
+            r#"<g style="display: none">"#,
+            r#"<g style="fill:red; display:none !important">"#,
+            // The inline style wins over a style sheet's normal declaration.
+            r#"<style>g { display: inline }</style><g style="display:none">"#,
+            // A child cannot show itself inside a hidden parent.
+            r#"<g display="none"><g display="inline">"#,
+        ] {
+            let svg = layered(hidden);
+            let svg = if hidden.matches("<g").count() == 2 {
+                svg.replace("</g>", "</g></g>")
+            } else {
+                svg
+            };
+            assert!(
+                check_svg(svg.as_bytes()).ok(),
+                "{hidden}: {:?}",
+                kinds(&svg)
+            );
+        }
+        // Shown again, the lines overlap and the shape is off the page.
+        for shown in [
+            "<g>",
+            r#"<g display="inline">"#,
+            r#"<g display="none" style="display:inline">"#,
+        ] {
+            let found = kinds(&layered(shown));
+            assert!(found.contains(&"text-overlap"), "{shown}: {found:?}");
+            assert!(found.contains(&"outside-page"), "{shown}: {found:?}");
+        }
+    }
+
+    #[test]
+    fn display_is_not_decided_against_the_css_cascade() {
+        for undecided in [
+            // A style sheet may show what the attribute hides: its rules come
+            // before presentation attributes.
+            r#"<style>g { display: inline }</style><g display="none">"#,
+            r#"<style>.layer { display: block }</style><g class="layer" display="none">"#,
+            // An !important rule beats the inline style.
+            r#"<style>g { display: inline !important }</style><g style="display:none">"#,
+        ] {
+            let found = kinds(&layered(undecided));
+            assert!(found.contains(&"text-overlap"), "{undecided}: {found:?}");
+            assert!(found.contains(&"outside-page"), "{undecided}: {found:?}");
+        }
+        // An animation may show it later, by its parent or by an href.
+        let animated =
+            layered(r#"<g display="none"><set attributeName="display" to="inline" begin="1s"/>"#);
+        let targeted = layered(r#"<g id="later" display="none">"#).replace(
+            "</svg>",
+            r##"<set href="#later" attributeName="display" to="inline" begin="2s"/></svg>"##,
+        );
+        for svg in [animated, targeted] {
+            let found = kinds(&svg);
+            assert!(found.contains(&"outside-page"), "{found:?}");
+            // Once shown, the line stays on top of the one that never goes.
+            assert!(found.contains(&"text-overlap"), "{found:?}");
+        }
+    }
+
+    #[test]
+    fn hidden_layers_are_still_checked_for_safety_and_markup() {
+        let svg = page(
+            r##"<g display="none"><script>alert(1)</script>
+            <image id="pic" href="https://example.com/a.png" x="80" width="5" height="5"/>
+            <rect id="twice" x="90" width="5" height="5"/><rect id="twice" width="5" height="5"/></g>"##,
+        );
+        let found = kinds(&svg);
+        for kind in ["active-content", "external-reference", "duplicate-id"] {
+            assert!(found.contains(&kind), "{kind} missing from {found:?}");
+        }
+        assert!(!found.contains(&"outside-page"), "{found:?}");
+        assert!(kinds(&page(r#"<g display="none"><rect></g>"#)).contains(&"malformed"));
+    }
+
+    #[test]
+    fn hidden_boxes_hold_no_text_and_hidden_text_runs_nowhere() {
+        let label = r#"<text x="12" y="25" font-size="6">Long label</text>"#;
+        let boxed = |group: &str| {
+            page(&format!(
+                r#"{group}<rect x="10" y="15" width="12" height="15"/></g>{label}"#
+            ))
+        };
+        assert!(kinds(&boxed("<g>")).contains(&"text-overflow"));
+        assert!(check_svg(boxed(r#"<g display="none">"#).as_bytes()).ok());
+        let off = |group: &str| {
+            page(&format!(
+                r#"{group}<text x="50" y="25" font-size="8">Off the edge</text></g>"#
+            ))
+        };
+        assert!(kinds(&off("<g>")).contains(&"text-outside-page"));
+        assert!(check_svg(off(r#"<g display="none">"#).as_bytes()).ok());
+    }
+
+    #[test]
+    fn a_use_of_a_hidden_element_draws_nothing() {
+        // The referenced element's own display hides every use of it.
+        let own = page(
+            r##"<defs><rect id="tile" display="none" width="20" height="10"/></defs>
+            <use id="instance" href="#tile" x="80" y="5"/>"##,
+        );
+        assert!(check_svg(own.as_bytes()).ok(), "{:?}", kinds(&own));
+        // A hidden group around the use hides it.
+        let around = page(
+            r##"<defs><rect id="tile" width="20" height="10"/></defs>
+            <g display="none"><use id="instance" href="#tile" x="80" y="5"/></g>"##,
+        );
+        assert!(check_svg(around.as_bytes()).ok(), "{:?}", kinds(&around));
+        // A hidden group around the referenced element does not: the use
+        // draws a copy of the element, not of its parent.
+        let parent = page(
+            r##"<g display="none"><rect id="tile" width="20" height="10"/></g>
+            <use id="instance" href="#tile" x="80" y="5"/>"##,
+        );
+        assert_eq!(found(&parent, "outside-page").len(), 1);
+    }
+
+    /// Two captions at one spot, each with the timing markup given, in a
+    /// file where a circle moves for ever.
+    fn captions(first: &str, second: &str) -> String {
+        format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512">
+            <circle cx="20" cy="30" r="4">
+              <animate attributeName="cx" from="20" to="60" dur="1s" repeatCount="indefinite"/>
+            </circle>
+            <text x="100" y="150">待って{first}</text>
+            <text x="100" y="150">行こう{second}</text>
+            </svg>"#
+        )
+    }
+
+    /// Shown only while a `<set>` of opacity runs: the later `<set>` wins
+    /// while both run.
+    fn during(begin: &str, dur: &str) -> String {
+        format!(
+            r#"<set attributeName="opacity" to="0" begin="0s" dur="indefinite"/><set attributeName="opacity" to="1" begin="{begin}" dur="{dur}"/>"#
+        )
+    }
+
+    fn overlaps(svg: &str) -> bool {
+        kinds(svg).contains(&"text-overlap")
+    }
+
+    #[test]
+    fn unrelated_motion_does_not_excuse_static_captions() {
+        // The issue's file: the circle moves, the two captions never do.
+        let moving = captions("", "");
+        assert!(overlaps(&moving), "{:?}", kinds(&moving));
+        // Without the animation they overlap too.
+        let still = moving.replace(
+            r#"<animate attributeName="cx" from="20" to="60" dur="1s" repeatCount="indefinite"/>"#,
+            "",
+        );
+        assert!(overlaps(&still));
+    }
+
+    #[test]
+    fn captions_take_turns_only_when_their_own_times_do_not_meet() {
+        // Adjacent: one ends as the other begins.
+        let adjacent = captions(&during("0s", "2.5s"), &during("2.5s", "3.5s"));
+        assert!(!overlaps(&adjacent), "{:?}", kinds(&adjacent));
+        // Apart, with a gap between.
+        let apart = captions(&during("0s", "1s"), &during("2s", "1s"));
+        assert!(!overlaps(&apart), "{:?}", kinds(&apart));
+        // Intersecting: both are shown from 2 s to 3 s.
+        let intersecting = captions(&during("0s", "3s"), &during("2s", "3s"));
+        assert!(overlaps(&intersecting), "{:?}", kinds(&intersecting));
+        // Only one is timed; the other is shown the whole time.
+        let one = captions(&during("0s", "1s"), "");
+        assert!(overlaps(&one), "{:?}", kinds(&one));
+        // A caption that stays once shown meets the next one.
+        let frozen = captions(
+            r#"<set attributeName="opacity" to="0" begin="0s" dur="indefinite"/><set attributeName="opacity" to="1" begin="0s" dur="1s" fill="freeze"/>"#,
+            &during("2s", "1s"),
+        );
+        assert!(overlaps(&frozen), "{:?}", kinds(&frozen));
+    }
+
+    #[test]
+    fn caption_times_belong_to_each_text_not_to_its_words() {
+        // The same words twice: one timed, one shown throughout. Matching
+        // by words would merge them into one caption.
+        let svg = captions(&during("0s", "1s"), "").replace("行こう", "待って");
+        assert!(overlaps(&svg), "{:?}", kinds(&svg));
+        // The same words, taking turns, are not on top of each other.
+        let turns = captions(&during("0s", "1s"), &during("1s", "1s")).replace("行こう", "待って");
+        assert!(!overlaps(&turns), "{:?}", kinds(&turns));
+    }
+
+    #[test]
+    fn caption_times_set_on_a_parent_group_count() {
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100">
+            <style>
+              @keyframes first { 0%, 45% { opacity: 1 } 50%, 100% { opacity: 0 } }
+              @keyframes second { 0%, 50% { opacity: 0 } 55%, 100% { opacity: 1 } }
+              #one { animation: first 4s linear 1 forwards; }
+              #two { animation: second 4s linear 1 forwards; }
+            </style>
+            <g id="one"><text x="20" y="50">First line</text></g>
+            <g id="two"><text x="20" y="50">Second line</text></g>
+            </svg>"#;
+        assert!(!overlaps(svg), "{:?}", kinds(svg));
+        let meeting = svg.replace("50%, 100% { opacity: 0 }", "60%, 100% { opacity: 0 }");
+        assert!(overlaps(&meeting), "{:?}", kinds(&meeting));
+    }
+
+    #[test]
+    fn captions_whose_timing_is_not_followed_are_held_to_overlap() {
+        for (first, second) in [
+            // Shown on a click, or when another animation ends.
+            (during("click", "1s"), during("2s", "1s")),
+            (during("0s", "1s"), during("other.end", "1s")),
+            (
+                during("0s", "1s"),
+                during("2s", "1s").replace("<set ", r#"<set end="click" "#),
+            ),
+            // Timing with splines or min/max is not followed exactly.
+            (
+                during("0s", "1s"),
+                during("2s", "1s").replace("<set ", r#"<set min="5s" "#),
+            ),
+        ] {
+            let svg = captions(&first, &second);
+            assert!(overlaps(&svg), "{first} / {second}: {:?}", kinds(&svg));
+        }
+        // A style sheet with a selector that is not applied may time them.
+        let svg = captions(&during("0s", "1s"), &during("2s", "1s")).replace(
+            "<circle",
+            "<style>text:first-child { opacity: 1 }</style><circle",
+        );
+        assert!(overlaps(&svg), "{:?}", kinds(&svg));
+        // A script is never run to find out.
+        let scripted = captions(&during("0s", "1s"), &during("2s", "1s")).replace(
+            "<circle",
+            "<script>document.querySelector('text').remove()</script><circle",
+        );
+        assert!(!overlaps(&scripted), "{:?}", kinds(&scripted));
+    }
+
+    #[test]
+    fn looping_captions_that_alternate_take_turns() {
+        let flip = |values: &str| {
+            format!(
+                r#"<animate attributeName="opacity" values="{values}" keyTimes="0;0.5" calcMode="discrete" dur="2s" repeatCount="indefinite"/>"#
+            )
+        };
+        let svg = captions(&flip("1;0"), &flip("0;1"));
+        assert!(!overlaps(&svg), "{:?}", kinds(&svg));
+        let together = captions(&flip("1;0"), &flip("1;0"));
+        assert!(overlaps(&together), "{:?}", kinds(&together));
+    }
+
     #[test]
     fn many_issues_are_summarised() {
         let mut svg =
@@ -1616,5 +2506,386 @@ mod tests {
         let report = check_svg(svg.as_bytes());
         assert_eq!(report.issues.len(), MAX_ISSUES_PER_KIND + 1);
         assert!(report.issues.last().unwrap().message.starts_with("10 more"));
+    }
+}
+
+#[cfg(test)]
+mod protected_tests {
+    use super::*;
+
+    /// A 512 × 512 page drawn at one pixel per unit: a balloon in the
+    /// approved region, an 8 × 8 prop and a ground strip sharing one style,
+    /// and a sun and a cloud that overlap, all outside it.
+    struct Scene {
+        balloon_radius: u32,
+        prop_x: u32,
+        ink: &'static str,
+        cloud_under_sun: bool,
+        extra_root: &'static str,
+        extra_content: &'static str,
+    }
+
+    impl Default for Scene {
+        fn default() -> Self {
+            Self {
+                balloon_radius: 40,
+                prop_x: 400,
+                ink: "#333333",
+                cloud_under_sun: false,
+                extra_root: "",
+                extra_content: "",
+            }
+        }
+    }
+
+    impl Scene {
+        fn svg(&self) -> String {
+            let sun = r##"<rect id="sun" x="300" y="40" width="80" height="80" fill="#ffcc00"/>"##;
+            let cloud =
+                r##"<rect id="cloud" x="340" y="80" width="120" height="60" fill="#8899aa"/>"##;
+            let (first, second) = if self.cloud_under_sun {
+                (cloud, sun)
+            } else {
+                (sun, cloud)
+            };
+            format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"{extra_root}>
+<style>.ink {{ fill: {ink} }}</style>
+<rect id="ground" class="ink" x="0" y="480" width="512" height="32"/>
+<circle id="balloon" cx="150" cy="150" r="{radius}" fill="#e63946"/>
+<rect id="prop" class="ink" x="{prop_x}" y="400" width="8" height="8"/>
+{first}{second}{extra_content}
+</svg>"##,
+                extra_root = self.extra_root,
+                ink = self.ink,
+                radius = self.balloon_radius,
+                prop_x = self.prop_x,
+                extra_content = self.extra_content,
+            )
+        }
+    }
+
+    /// Around the balloon, with room for it to grow.
+    const BALLOON: PageRect = PageRect {
+        x: 90.0,
+        y: 90.0,
+        width: 120.0,
+        height: 120.0,
+    };
+
+    fn approve(regions: &[PageRect]) -> ProtectOptions {
+        ProtectOptions {
+            approved: regions.to_vec(),
+            tolerance: 0,
+        }
+    }
+
+    fn protected(before: &Scene, after: &Scene, options: &ProtectOptions) -> ProtectedReport {
+        compare_protected(&before.svg(), &after.svg(), options)
+    }
+
+    #[test]
+    fn zero_changes_are_preserved_and_say_the_request_drew_nothing() {
+        let report = protected(&Scene::default(), &Scene::default(), &approve(&[BALLOON]));
+        assert_eq!(report.status, Preservation::Preserved, "{report:?}");
+        assert_eq!((report.width, report.height), (512, 512));
+        assert_eq!(
+            report.page,
+            Some(PageRect {
+                x: 0.0,
+                y: 0.0,
+                width: 512.0,
+                height: 512.0
+            })
+        );
+        let kept = report.preservation.as_ref().unwrap();
+        assert_eq!(kept.changed_pixels, 0);
+        assert_eq!(kept.damage, None);
+        assert_eq!(
+            kept.pixels + report.requested_change.as_ref().unwrap().pixels,
+            512 * 512
+        );
+        assert_eq!(report.requested_change.as_ref().unwrap().changed_pixels, 0);
+        assert!(report.notes.iter().any(|note| note.contains("not drawn")));
+    }
+
+    #[test]
+    fn a_balloon_resize_inside_the_approved_region_is_preserved() {
+        let after = Scene {
+            balloon_radius: 48,
+            ..Scene::default()
+        };
+        let report = protected(&Scene::default(), &after, &approve(&[BALLOON]));
+        assert_eq!(report.status, Preservation::Preserved, "{report:?}");
+        assert_eq!(report.preservation.as_ref().unwrap().changed_pixels, 0);
+        let requested = report.requested_change.as_ref().unwrap();
+        assert!(requested.changed_pixels > 0);
+        let damage = requested.damage.unwrap();
+        assert!(damage.x >= BALLOON.x && damage.x + damage.width <= BALLOON.x + BALLOON.width);
+        assert!(damage.y >= BALLOON.y && damage.y + damage.height <= BALLOON.y + BALLOON.height);
+        assert!(report.notes.is_empty(), "{:?}", report.notes);
+    }
+
+    #[test]
+    fn the_same_edit_plus_a_moved_8x8_prop_reports_the_prop() {
+        let after = Scene {
+            balloon_radius: 48,
+            prop_x: 412,
+            ..Scene::default()
+        };
+        let report = protected(&Scene::default(), &after, &approve(&[BALLOON]));
+        assert_eq!(report.status, Preservation::Changed, "{report:?}");
+        let kept = report.preservation.as_ref().unwrap();
+        // 64 pixels where the prop was and 64 where it is now: under 0.05 % of
+        // the page, which a whole-page score would round away.
+        assert_eq!(kept.changed_pixels, 128);
+        assert_eq!(
+            kept.damage,
+            Some(PageRect {
+                x: 400.0,
+                y: 400.0,
+                width: 20.0,
+                height: 8.0
+            })
+        );
+        assert_eq!(kept.damage_pixels, Some([400, 400, 20, 8]));
+        assert!(report.requested_change.as_ref().unwrap().changed_pixels > 0);
+    }
+
+    #[test]
+    fn a_shared_style_change_is_caught_where_the_source_diff_names_no_part() {
+        let after = Scene {
+            ink: "#2a9d8f",
+            ..Scene::default()
+        };
+        let (old, new) = (Scene::default().svg(), after.svg());
+        let edits = compare_edits(&old, &new);
+        assert_eq!(edits.changed.len(), 1);
+        assert_eq!(edits.changed[0].0, DOCUMENT);
+        let report = compare_protected(&old, &new, &approve(&[BALLOON]));
+        assert_eq!(report.status, Preservation::Changed);
+        let kept = report.preservation.as_ref().unwrap();
+        // The ground strip and the prop share the style.
+        assert_eq!(kept.changed_pixels, 512 * 32 + 64);
+        assert_eq!(kept.damage_pixels, Some([0, 400, 512, 112]));
+        assert_eq!(report.requested_change.as_ref().unwrap().changed_pixels, 0);
+    }
+
+    #[test]
+    fn tolerance_absorbs_small_colour_moves_only() {
+        let after = Scene {
+            ink: "#343434",
+            ..Scene::default()
+        };
+        let strict = protected(&Scene::default(), &after, &approve(&[BALLOON]));
+        assert_eq!(strict.status, Preservation::Changed);
+        let loose = protected(
+            &Scene::default(),
+            &after,
+            &ProtectOptions {
+                approved: vec![BALLOON],
+                tolerance: 1,
+            },
+        );
+        assert_eq!(loose.status, Preservation::Preserved);
+        assert_eq!(loose.tolerance, 1);
+    }
+
+    #[test]
+    fn reordered_overlapping_shapes_change_only_the_overlap() {
+        let after = Scene {
+            cloud_under_sun: true,
+            ..Scene::default()
+        };
+        let (old, new) = (Scene::default().svg(), after.svg());
+        let edits = compare_edits(&old, &new);
+        assert!(edits.changed.is_empty(), "{:?}", edits.changed);
+        let report = compare_protected(&old, &new, &approve(&[BALLOON]));
+        assert_eq!(report.status, Preservation::Changed);
+        let kept = report.preservation.as_ref().unwrap();
+        assert_eq!(kept.changed_pixels, 40 * 40);
+        assert_eq!(kept.damage_pixels, Some([340, 80, 40, 40]));
+        // Approving the overlap as well makes the same edit a requested one.
+        let overlap = PageRect {
+            x: 340.0,
+            y: 80.0,
+            width: 40.0,
+            height: 40.0,
+        };
+        let report = compare_protected(&old, &new, &approve(&[BALLOON, overlap]));
+        assert_eq!(report.status, Preservation::Preserved);
+        assert_eq!(
+            report.requested_change.as_ref().unwrap().changed_pixels,
+            40 * 40
+        );
+    }
+
+    #[test]
+    fn a_different_page_motion_and_a_failed_drawing_are_unverified() {
+        let unverified = |after: Scene, expected: &str| {
+            let report = protected(&Scene::default(), &after, &approve(&[BALLOON]));
+            assert_eq!(report.status, Preservation::Unverified, "{report:?}");
+            assert!(
+                report.unverified.as_deref().unwrap().contains(expected),
+                "{:?}",
+                report.unverified
+            );
+            assert_eq!(report.preservation, None);
+            assert_eq!(report.requested_change, None);
+        };
+        let resized = Scene::default().svg().replace(
+            r#"width="512" height="512""#,
+            r#"width="1024" height="1024""#,
+        );
+        let report = compare_protected(&Scene::default().svg(), &resized, &approve(&[BALLOON]));
+        assert_eq!(report.status, Preservation::Unverified);
+        assert!(
+            report
+                .unverified
+                .unwrap()
+                .contains("width \"512\" became \"1024\"")
+        );
+        unverified(
+            Scene {
+                extra_content: r#"<style>@keyframes spin { to { transform: rotate(1turn) } } #prop { animation: spin 2s infinite }</style>"#,
+                ..Scene::default()
+            },
+            "not still",
+        );
+        unverified(
+            Scene {
+                extra_content: r##"<animate href="#prop" attributeName="x" to="300" dur="1s"/>"##,
+                ..Scene::default()
+            },
+            "not still",
+        );
+        unverified(
+            Scene {
+                extra_content: r#"<script>void 0</script>"#,
+                ..Scene::default()
+            },
+            "not still",
+        );
+        unverified(
+            Scene {
+                extra_content: r#"<image href="https://example.com/a.png" width="5" height="5"/>"#,
+                ..Scene::default()
+            },
+            "after SVG could not be drawn",
+        );
+        let report = compare_protected(
+            &Scene::default().svg(),
+            "<svg><g></svg>",
+            &approve(&[BALLOON]),
+        );
+        assert_eq!(report.status, Preservation::Unverified);
+    }
+
+    #[test]
+    fn approved_regions_are_rectangles_and_cannot_cover_everything() {
+        assert_eq!(
+            "10, 20,30,40".parse::<PageRect>().unwrap(),
+            PageRect {
+                x: 10.0,
+                y: 20.0,
+                width: 30.0,
+                height: 40.0
+            }
+        );
+        assert!("10,20,30".parse::<PageRect>().is_err());
+        assert!("10,20,0,40".parse::<PageRect>().is_err());
+        assert!("10,20,NaN,40".parse::<PageRect>().is_err());
+        let bad = PageRect {
+            x: 0.0,
+            y: 0.0,
+            width: -1.0,
+            height: 5.0,
+        };
+        let report = protected(&Scene::default(), &Scene::default(), &approve(&[bad]));
+        assert_eq!(report.status, Preservation::Unverified);
+        let everything = PageRect {
+            x: -10.0,
+            y: -10.0,
+            width: 600.0,
+            height: 600.0,
+        };
+        let report = protected(
+            &Scene::default(),
+            &Scene::default(),
+            &approve(&[everything]),
+        );
+        assert_eq!(report.status, Preservation::Unverified);
+        assert_eq!(report.preservation, None);
+    }
+
+    #[test]
+    fn regions_are_in_view_box_units_whatever_the_drawing_scale() {
+        // A 256-unit viewBox drawn on a 512-pixel page: two pixels per unit.
+        let small = |prop_x: u32| {
+            format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 256 256">
+<circle cx="75" cy="75" r="20" fill="#e63946"/><rect x="{prop_x}" y="200" width="4" height="4" fill="#333"/></svg>"##
+            )
+        };
+        let around_prop = PageRect {
+            x: 196.0,
+            y: 196.0,
+            width: 20.0,
+            height: 12.0,
+        };
+        let report = compare_protected(&small(200), &small(206), &approve(&[around_prop]));
+        assert_eq!(report.status, Preservation::Preserved, "{report:?}");
+        let requested = report.requested_change.unwrap();
+        assert_eq!(requested.changed_pixels, 2 * 8 * 8);
+        assert_eq!(
+            requested.damage,
+            Some(PageRect {
+                x: 200.0,
+                y: 200.0,
+                width: 10.0,
+                height: 4.0
+            })
+        );
+        let around_circle = PageRect {
+            x: 50.0,
+            y: 50.0,
+            width: 50.0,
+            height: 50.0,
+        };
+        let report = compare_protected(&small(200), &small(206), &approve(&[around_circle]));
+        assert_eq!(report.status, Preservation::Changed);
+        // A square viewBox centred on a wide page, as preserveAspectRatio
+        // places it: 2.56 pixels per unit, 128 pixels of margin either side.
+        let wide = |x: u32| {
+            format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" width="512" height="256" viewBox="0 0 100 100"><rect x="{x}" y="50" width="25" height="25" fill="#333"/></svg>"##
+            )
+        };
+        let report = compare_protected(&wide(0), &wide(25), &approve(&[]));
+        assert_eq!(report.status, Preservation::Changed);
+        assert_eq!(
+            report.page,
+            Some(PageRect {
+                x: -50.0,
+                y: 0.0,
+                width: 200.0,
+                height: 100.0
+            })
+        );
+        assert_eq!(
+            report.preservation.unwrap().damage,
+            Some(PageRect {
+                x: 0.0,
+                y: 50.0,
+                width: 50.0,
+                height: 25.0
+            })
+        );
+        assert!(
+            report
+                .notes
+                .iter()
+                .any(|note| note.contains("whole page is protected"))
+        );
     }
 }

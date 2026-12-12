@@ -166,6 +166,7 @@ impl Server {
             "play_media" => self.play_media(arguments),
             "library_search" => self.library_search(arguments),
             "compose_visual" => self.compose_visual(arguments),
+            "capabilities" => capabilities(arguments),
             _ => Err(format!("unknown tool {name:?}")),
         };
         match outcome {
@@ -375,10 +376,31 @@ impl Server {
             }
             (None, None) => None,
         };
+        let protect = arguments["protect"].as_bool().unwrap_or(false);
+        let protect_options = if protect {
+            if before.is_none() {
+                return Err("protect needs before_svg or before_path".into());
+            }
+            Some(crate::check::ProtectOptions {
+                approved: approved_regions(&arguments["approve"])?,
+                tolerance: match &arguments["protect_tolerance"] {
+                    Value::Null => 0,
+                    value => value
+                        .as_u64()
+                        .and_then(|n| u8::try_from(n).ok())
+                        .ok_or("protect_tolerance is a whole number from 0 to 255")?,
+                },
+            })
+        } else if !arguments["approve"].is_null() || !arguments["protect_tolerance"].is_null() {
+            return Err("approve and protect_tolerance need protect: true".into());
+        } else {
+            None
+        };
         let mut edits_value = Value::Null;
         let mut unexpected_edits = Value::Null;
-        if let Some(before) = before {
-            let edits = crate::check::compare_edits(&before, &String::from_utf8_lossy(&bytes));
+        let mut protected_value = Value::Null;
+        if let Some(before) = &before {
+            let edits = crate::check::compare_edits(before, &String::from_utf8_lossy(&bytes));
             let allowed: Vec<&str> = arguments["allow"]
                 .as_array()
                 .map(|list| list.iter().filter_map(Value::as_str).collect())
@@ -433,9 +455,15 @@ impl Server {
             }
             edits_value = serde_json::to_value(&edits).unwrap_or_default();
         }
+        if let (Some(before), Some(options)) = (&before, &protect_options) {
+            let protected =
+                crate::check::compare_protected(before, &String::from_utf8_lossy(&bytes), options);
+            summary.push_str(&protected_summary(&protected));
+            protected_value = serde_json::to_value(&protected).unwrap_or_default();
+        }
         Ok(json!([
             {"type": "text", "text": summary},
-            {"type": "text", "text": serde_json::to_string(&json!({"report": report, "edits": edits_value, "unexpected_edits": unexpected_edits})).unwrap_or_default()}
+            {"type": "text", "text": serde_json::to_string(&json!({"report": report, "edits": edits_value, "unexpected_edits": unexpected_edits, "protected": protected_value})).unwrap_or_default()}
         ]))
     }
 
@@ -802,6 +830,104 @@ impl Server {
     }
 }
 
+/// `approve` as page rectangles: each `{x, y, width, height}` or
+/// `[x, y, width, height]`.
+fn approved_regions(value: &Value) -> Result<Vec<crate::check::PageRect>, String> {
+    let Some(list) = value.as_array() else {
+        return match value {
+            Value::Null => Ok(Vec::new()),
+            _ => Err("approve is a list of {x, y, width, height} rectangles".into()),
+        };
+    };
+    list.iter()
+        .enumerate()
+        .map(|(index, item)| {
+            let numbers: Option<Vec<f64>> = match item {
+                Value::Array(values) => values.iter().map(Value::as_f64).collect(),
+                Value::Object(_) => ["x", "y", "width", "height"]
+                    .iter()
+                    .map(|key| item[*key].as_f64())
+                    .collect(),
+                _ => None,
+            };
+            let Some([x, y, width, height]) = numbers.and_then(|n| <[f64; 4]>::try_from(n).ok())
+            else {
+                return Err(format!("approve[{index}] is not {{x, y, width, height}}"));
+            };
+            crate::check::PageRect::new(x, y, width, height)
+                .map_err(|problem| format!("approve[{index}]: {problem}"))
+        })
+        .collect()
+}
+
+/// The protected render check in words: preservation first, then the
+/// requested change, kept apart.
+fn protected_summary(report: &crate::check::ProtectedReport) -> String {
+    use crate::check::Preservation;
+    let place = |change: &crate::check::PixelChange| {
+        change
+            .damage
+            .map(|rect| {
+                format!(
+                    " within x {}, y {}, width {}, height {}",
+                    rect.x, rect.y, rect.width, rect.height
+                )
+            })
+            .unwrap_or_default()
+    };
+    let mut text = match (&report.status, &report.preservation) {
+        (Preservation::Unverified, _) | (_, None) => format!(
+            "\nPreservation UNVERIFIED (this is not a pass): {}.",
+            report.unverified.as_deref().unwrap_or("not checked")
+        ),
+        (status, Some(kept)) => format!(
+            "\nPreservation (both drawn at {} × {} px, tolerance {}): {}: {} of {} protected pixel(s) changed outside the approved regions{}.{}",
+            report.width,
+            report.height,
+            report.tolerance,
+            if *status == Preservation::Preserved {
+                "preserved"
+            } else {
+                "changed"
+            },
+            kept.changed_pixels,
+            kept.pixels,
+            place(kept),
+            if *status == Preservation::Changed {
+                " Undo what changed there unless the user asked for it."
+            } else {
+                ""
+            }
+        ),
+    };
+    if let Some(requested) = &report.requested_change {
+        text.push_str(&format!(
+            "\nRequested change: {} of {} approved pixel(s) changed{}.",
+            requested.changed_pixels,
+            requested.pixels,
+            place(requested)
+        ));
+    }
+    for note in &report.notes {
+        text.push_str(&format!("\nNote: {note}."));
+    }
+    text
+}
+
+/// The capability table, for the MCP server unless another runtime is asked
+/// for.
+fn capabilities(arguments: &Value) -> Result<Value, String> {
+    use crate::capabilities::Runtime;
+    let runtime = match arguments["runtime"].as_str() {
+        Some(name) => Runtime::from_name(name)
+            .ok_or_else(|| format!("runtime is one of {}", Runtime::NAMES.join(", ")))?,
+        None => Runtime::Mcp,
+    };
+    let table = crate::capabilities::capabilities(runtime);
+    let text = serde_json::to_string(&table).map_err(|problem| problem.to_string())?;
+    Ok(json!([{"type": "text", "text": text}]))
+}
+
 fn string_list(value: &Value) -> Vec<String> {
     match value {
         Value::Array(items) => items
@@ -828,7 +954,7 @@ mode both adds the drawing). Before converting, library_search may already have 
 SVG yourself, run check_svg and render_svg and fix what they show; to make a diagram for SVG, PNG, \
 PDF and PPTX at once, write a visual spec and call compose_visual. For SVG that moves or speaks, \
 play_media shows frames at given seconds and when captions and sound happen. Conversion warnings mean the \
-pages are approximate.";
+pages are approximate. capabilities says what each tool and runtime supports.";
 
 fn tools() -> Value {
     let read_only = json!({"readOnlyHint": true, "openWorldHint": false});
@@ -878,7 +1004,10 @@ fn tools() -> Value {
                     "path": {"type": "string", "description": "Or a path to an SVG file."},
                     "before_svg": {"type": "string", "description": "The SVG before your edit, to list what changed, element by id."},
                     "before_path": {"type": "string", "description": "Or a path to it."},
-                    "allow": {"type": "array", "items": {"type": "string"}, "description": "With before_*: the named scopes you meant to change. Reports unexpected changes within checked scopes, including unnamed children. This is not a render comparison."}
+                    "allow": {"type": "array", "items": {"type": "string"}, "description": "With before_*: the named scopes you meant to change. Reports unexpected changes within checked scopes, including unnamed children. This is not a render comparison; protect is."},
+                    "protect": {"type": "boolean", "description": "With before_*: also draw both still SVGs at the same page size and scale and count pixels changed outside the approve regions (preservation), apart from the requested change inside them. A different page, motion, a script or a failed drawing is reported as unverified, never as preserved."},
+                    "approve": {"type": "array", "maxItems": crate::check::MAX_APPROVED_REGIONS, "items": {"type": "object", "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "width": {"type": "number", "exclusiveMinimum": 0}, "height": {"type": "number", "exclusiveMinimum": 0}}, "required": ["x", "y", "width", "height"]}, "description": "With protect: the regions your edit may change, in the SVG's viewBox units (the boxes read_pages mode outline shows). Everything else is protected; none protects the whole page."},
+                    "protect_tolerance": {"type": "integer", "minimum": 0, "maximum": 255, "description": "With protect: how far a pixel's colour or opacity may move before it counts as changed. Default 0."}
                 }
             },
             "annotations": read_only
@@ -941,6 +1070,18 @@ fn tools() -> Value {
                 "properties": {
                     "query": {"type": "string"},
                     "limit": {"type": "integer", "minimum": 1, "maximum": 200}
+                }
+            },
+            "annotations": read_only
+        },
+        {
+            "name": "capabilities",
+            "title": "What this server can do",
+            "description": "The capability table as JSON: operations and the tool or function that runs each, input formats read by path or from memory, output formats written as a picture or as editable shapes, limits and error codes, with a reason for everything unsupported. Defaults to this MCP server; runtime asks about another (native, node, python, wasm, cli).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "runtime": {"type": "string", "enum": crate::capabilities::Runtime::NAMES}
                 }
             },
             "annotations": read_only
@@ -1011,7 +1152,8 @@ mod tests {
                 "render_svg",
                 "play_media",
                 "compose_visual",
-                "library_search"
+                "library_search",
+                "capabilities"
             ]
         );
         assert_eq!(replies[2]["error"]["code"], -32601);
@@ -1044,6 +1186,37 @@ mod tests {
         assert!(render["data"].as_str().unwrap().starts_with("iVBOR"));
         let read = replies[2]["result"]["content"][0]["text"].as_str().unwrap();
         assert!(read.contains("(4, 16) A label that is too long"), "{read}");
+    }
+
+    #[test]
+    fn capabilities_describe_the_server() {
+        let folder = tempfile::tempdir().unwrap();
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(1, "capabilities", json!({})),
+                call(2, "capabilities", json!({"runtime": "wasm"})),
+                call(3, "capabilities", json!({"runtime": "nope"})),
+            ],
+        );
+        let table: Value =
+            serde_json::from_str(replies[0]["result"]["content"][0]["text"].as_str().unwrap())
+                .unwrap();
+        assert_eq!(table["runtime"], "mcp");
+        let check = table["operations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|operation| operation["id"] == "check_svg")
+            .unwrap();
+        assert_eq!(check["access"], "tool");
+        assert_eq!(check["entry_point"], "check_svg");
+        let wasm: Value =
+            serde_json::from_str(replies[1]["result"]["content"][0]["text"].as_str().unwrap())
+                .unwrap();
+        assert_eq!(wasm["runtime"], "wasm");
+        assert_eq!(replies[2]["result"]["isError"], true);
     }
 
     #[test]

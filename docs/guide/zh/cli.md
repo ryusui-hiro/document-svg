@@ -154,7 +154,7 @@ docsvg transform sheet.svg --output sheet-small.svg --style-classes
 | 命令 | 作用 |
 |---|---|
 | `docsvg prompt FILE [--mode text\|both\|svg\|outline] [--pages 1,3-5] [--max-tokens N] [--format xml\|markdown\|json] [--keep-audio]` | 把页面写成可放进提示词的形式：按阅读顺序的带位置文本、压缩的 SVG，或两者兼有，限制在估算的令牌预算内。用代码表达动作或声音的文件会多一行 media，除非加 `--keep-audio`，否则省略音频系数。`--mode outline` 不发送绘图，而发送文字和带 id 的部件及其框。 |
-| `docsvg check FILE.svg [--png FILE.png] [--json] [--reference IMAGE] [--before SVG] [--at SECONDS]` | 检查人或模型写出的 SVG：标记、脚本和外部引用、页面外的图形、溢出框或互相重叠的文字。有发现时退出状态为 1。还会说明 SVG 用代码表达的动作时长和声音数量，检查音频窗口，把这类文件画成 `--at 秒数`（默认为开头）时的样子，解码声音以找出没有声音的字幕，并报告嵌入媒体、与声称类型不符的图像和 DOCTYPE 实体。`--reference 图片 [--diff 文件]` 与图片比较打分（像素、结构、轮廓、令牌数）；`--before SVG [--allow ID]` 按 id 列出编辑改动，并报告 `--allow` 之外的改动。 |
+| `docsvg check FILE.svg [--png FILE.png] [--json] [--reference IMAGE] [--before SVG] [--at SECONDS]` | 检查人或模型写出的 SVG：标记、脚本和外部引用、页面外的图形、溢出框或互相重叠的文字。有发现时退出状态为 1。还会说明 SVG 用代码表达的动作时长和声音数量，检查音频窗口，把这类文件画成 `--at 秒数`（默认为开头）时的样子，解码声音以找出没有声音的字幕，并报告嵌入媒体、与声称类型不符的图像和 DOCTYPE 实体。`--reference 图片 [--diff 文件]` 与图片比较打分（像素、结构、轮廓、令牌数）；`--before SVG [--allow ID]` 按 id 列出编辑改动，并报告 `--allow` 之外的改动；`--protect [--approve X,Y,W,H]` 绘制两者，并统计已批准矩形之外改变的像素。 |
 | `docsvg media FILE.svg [--wav FILE.wav] [--no-background] [--frames DIR] [--at 秒,秒…\|--every 秒] [--json]` | 不运行脚本地回放用代码表达动作和声音的 SVG（Qwen-SVG 风格）：字幕及其秒数、能听到声音的时间段、解码后的 WAV 声音，以及指定秒数的 PNG 帧。见[代码即媒体](ai.md#media-playback)。 |
 | `docsvg mcp [--root DIR] [--library DIR]` | 通过 MCP 向 AI 代理提供转换、阅读、检查、绘制和库搜索 |
 

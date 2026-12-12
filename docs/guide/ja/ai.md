@@ -124,6 +124,12 @@ answer.svg: text-overflow: text at (390, 253) runs about 30 units past the edge 
 3. 指摘と PNG をモデルに返し、画像で確かめられたものだけ直させる。
 4. 最大 3 回まで繰り返す。
 
+`<use>` は実際に描かれる場所で確かめます。参照先の図形・グループ・symbol・入れ子の `<svg>` を、その要素自身の座標に use の `x` と `y` を足した位置に、use と祖先の変換をかけて置きます。ファイルにない id を指す use や、たどると自分に戻る use は何も描かないので `broken-reference` として報告します。別ファイルを指す use は `external-reference` で、取りには行きません。
+
+属性または `style` の `display="none"` で隠した部分は描かれないので、重なり・はみ出し・ページ外の判定から外します。中のスクリプト・リンク・マークアップは引き続き確かめます。スタイルシートが `display` を指定しているときの `display` 属性、スタイルシートに `!important` があるときのインラインスタイル、アニメーションで変わる `display` は、隠しているとはみなしません。
+
+動くファイルで重なって描かれた 2 行を許すのは、その `<text>` 要素自身（またはそれを囲むグループ）の SMIL・CSS アニメーションによる表示時間が重ならないときだけです。一方が終わると同時に次が始まるのは重なりではありません。時間指定のない行、しばらく同時に表示される行、たどれない時間指定（イベントや別のアニメーションの終了を `begin` にしたもの、`min`・`max`、スプライン、適用できない CSS セレクター）の行は報告します。字幕は文字列ではなく要素で区別し、スクリプトは実行しません。
+
 できたものは次のように渡します。
 
 ```bash
@@ -183,6 +189,7 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 | `check_svg` | 自分が書いた SVG を `docsvg check` と同じく確認する |
 | `render_svg` | SVG を PNG 画像として描き、それを見る |
 | `compose_visual` | [ビジュアル仕様](compose.md)から図を SVG、PNG、PDF、PPTX に描き、それぞれで編集できるまま残ったものを報告する |
+| `capabilities` | サーバーや別の実行環境にできることと、できないことの理由を一覧する |
 
 サーバーが読み書きするのは、起動したフォルダー（または `--root` で指定したフォルダー）とライブラリの中だけです。エージェントは毎回あなたに確認せずにツールを呼ぶので、その外のパスは拒否されます。エージェントごとの接続方法は[インストール](installation.md#assistants)にあります。
 
@@ -203,7 +210,7 @@ Claude Code のプラグインには `/document-svg:prompt` と `/document-svg:c
 |---|---|---|
 | CodeImage: 形と色 | `<path>`、`<linearGradient>`、部品ごとの `<g>` | 図形・グラデーション・名前付きグループを数え、描きます |
 | CodeVideo: 動き | `<animateTransform>`、CSS の `@keyframes` | 何秒動くか、繰り返すかを示します |
-| CodeLanguage: 文字 | 字幕は `<text>`、筆跡は `<path>` | 文字を位置つきで読みます。同じ場所に順番に出る字幕は重なりとして報告しません |
+| CodeLanguage: 文字 | 字幕は `<text>`、筆跡は `<path>` | 文字を位置つきで読みます。それぞれの文字が同時に表示されることのない字幕は重なりとして報告しません |
 | CodeAudio: 音 | `<cosine at="9.536s" gainOffsetDb="-20" bins="50:-9"/>` の窓と `<band>` のノイズ。ファイル内のスクリプトが再生します | 窓の数と時間範囲を数え、属性を確かめ、プロンプトからは係数を省きます |
 
 Qwen-SVG のリポジトリで公開されているのは論文と作例だけで、2026年12月時点でモデルの重み、実行コード、ライセンスはありません。docsvg はこうしたファイルを生成しません。モデルが書いたファイルの前後を受け持ちます。
@@ -313,7 +320,26 @@ edited.svg: unexpected-edit: kite-tail changed (stroke) but was not to be edited
 edited.svg: edits since original.svg: changed kite-sail (fill), kite-tail (stroke); 5 unchanged
 ```
 
-要素は ID で対応させます。ID のないパスや字幕の `tspan` は、最も近い ID 付きの親要素の変更として検出します。子に ID があれば別々に判定します。この検査はソース比較です。ID 付き要素の外の変更は `(document)` として報告しますが、共有のスタイルや ID 付き要素の描画順などで見た目が変わることがあるため、他の箇所の見た目を守りたい場合は描画差分も確認します。SVG の構文が壊れている場合や ID が重複する場合、比較は未確認として報告し、変更なしとは判定しません。`--allow` がなければ、変更を一覧にするだけです。MCP では、`check_svg` が `before_svg` か `before_path` と、`allow` を受け取ります。
+要素は ID で対応させます。ID のないパスや字幕の `tspan` は、最も近い ID 付きの親要素の変更として検出します。子に ID があれば別々に判定します。この検査はソース比較です。ID 付き要素の外の変更は `(document)` として報告しますが、共有のスタイルや ID 付き要素の描画順などで見た目が変わることがあるため、他の箇所の見た目を守りたい場合は `--protect` も付けます（次の節）。SVG の構文が壊れている場合や ID が重複する場合、比較は未確認として報告し、変更なしとは判定しません。`--allow` がなければ、変更を一覧にするだけです。MCP では、`check_svg` が `before_svg` か `before_path` と、`allow` を受け取ります。
+
+### 編集範囲の外の画素を確かめる {#protect}
+
+```bash
+docsvg check edited.svg --before original.svg --protect --approve 190,190,110,60
+```
+
+```text
+edited.svg: protected-change: 128 of 255544 protected pixel(s) changed outside the approved regions, within 20,80,40,8
+edited.svg: edits since original.svg: changed art (content), balloon (content); 0 unchanged
+edited.svg: protected render check against original.svg: changed: 128 of 255544 protected pixel(s) changed within 20,80,40,8 (tolerance 0)
+edited.svg: requested change: 140 of 6600 approved pixel(s) changed within 280,200,4,35
+```
+
+`--protect` は、2つのファイルを `--png` と同じ描画エンジンで、同じページの大きさと倍率で描き（スクリプトは実行せず、外部のものは読み込みません）、`--approve` の長方形の外で変わった画素を数えます。長方形は SVG の `viewBox` の単位で `x,y,幅,高さ` と書きます。`--mode outline` が示す箱と同じ単位です。`--approve` を繰り返せば複数の領域を指定でき、省けばページ全体を守ります。長方形に少しでもかかる画素は承認済みとみなすので、頼んだ変更の縁のアンチエイリアスは数えません。上の例では風船が長方形の中で 4 単位広がり、長方形の外で 8 × 8 の小物が動きました。128 画素、ページの 0.05 % 未満で、ページ全体の類似度では丸められて見えなくなる大きさです。
+
+保たれたかどうかと、頼んだ変更は分けて報告します。守る画素のうちいくつが変わり、それがどの箱に収まるか（`damage`）、続いて承認した領域で変わった画素の数と場所です。領域の中で何も描かれなかった編集もこれで分かります。`--protect-tolerance N`（0〜255、既定は 0）は、画素の色や不透明度が N まで動いても変更と数えません。変わっていない画素は同じ描画エンジンで同じに描かれるので、既定は 0 です。共有のスタイル、継承される定義、重なった図形の描画順の変更は、上のソース比較では部品名が出ない（あるいは `(document)` だけの）場合でも、ここで見つかります。
+
+この検査は静止した SVG が対象です。`width`、`height`、`viewBox`、`preserveAspectRatio` が違う場合、動きや音がある場合、スクリプトがある場合、描画エンジンが受け付けないファイル（外部参照、壊れたマークアップ）は `protection-unverified` で、合格にはしません。守る画素が変わった場合は `protected-change` です。どちらも終了コードは 1 です。JSON の `protected` には、`status`（`preserved`、`changed`、`unverified`）、`unverified`（理由）、`preservation` と `requested_change`（それぞれ `pixels`、`changed_pixels`、`damage`、`damage_pixels`）、`tolerance`、`approved`、`page`、画素での大きさが入ります。比較できなかったときは `preservation` がありません。MCP では、`check_svg` が `before_svg` か `before_path` と一緒に、`protect`、`approve`（`{x, y, width, height}` の一覧）、`protect_tolerance` を受け取ります。Rust では `document_svg::check::compare_protected` です。
 
 ## 機能の元になった研究 {#research}
 

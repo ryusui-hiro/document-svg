@@ -1,0 +1,214 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ryusui-hiro/document-svg/schemas/sdk-capabilities.schema.json",
+  "title": "document-svg capabilities",
+  "description": "What one runtime of document-svg can do: `docsvg capabilities --json`, the MCP capabilities tool, and capabilities() in Rust and Python use these snake_case keys. Node.js and the browser return the same document with camelCase keys; normalizeKeys(value, 'snake') turns it into this form. A level other than supported carries a reason; unverified is never reported as supported.",
+  "type": "object",
+  "required": [
+    "schema",
+    "schema_version",
+    "runtime",
+    "package",
+    "core",
+    "operations",
+    "input_formats",
+    "unlisted_input_formats",
+    "output_formats",
+    "limits",
+    "error_codes",
+    "notes"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "document-svg/capabilities" },
+    "schema_version": { "type": "string", "pattern": "^1\\.[0-9]+$" },
+    "runtime": { "$ref": "#/$defs/runtime" },
+    "package": {
+      "description": "The package the table was asked from: document-svg for the crate, CLI, MCP, Node.js and Python; document-svg-browser for WebAssembly.",
+      "type": "object",
+      "required": ["name", "version"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "version": { "type": "string" }
+      }
+    },
+    "core": {
+      "type": "object",
+      "required": ["name", "version", "build_revision", "revision_source"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "const": "document-svg" },
+        "version": { "type": "string" },
+        "build_revision": { "description": "Source revision the core was built from, or unknown.", "type": "string", "minLength": 1 },
+        "revision_source": { "enum": ["env:DOCSVG_BUILD_REVISION", "unknown"] }
+      }
+    },
+    "operations": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/operation" }
+    },
+    "input_formats": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/input_format" }
+    },
+    "unlisted_input_formats": {
+      "description": "Formats not listed are not converted.",
+      "const": "unsupported"
+    },
+    "output_formats": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/output_format" }
+    },
+    "limits": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/limit" }
+    },
+    "error_codes": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/error_code" }
+    },
+    "notes": { "$ref": "#/$defs/strings" }
+  },
+  "$defs": {
+    "runtime": { "enum": ["native", "node", "python", "wasm", "cli", "mcp"] },
+    "support": { "enum": ["supported", "approximate", "optional", "unsupported", "unverified"] },
+    "strings": { "type": "array", "items": { "type": "string" } },
+    "operation": {
+      "type": "object",
+      "required": ["id", "status", "access", "entry_point", "inputs", "outputs", "temporary_files", "reason", "alternatives"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "enum": [
+            "capabilities",
+            "convert_path",
+            "convert_bytes",
+            "preview",
+            "text_spans",
+            "reverse",
+            "transform",
+            "check_svg",
+            "render_svg",
+            "svg_similarity",
+            "prompt",
+            "media",
+            "library"
+          ]
+        },
+        "status": { "$ref": "#/$defs/support" },
+        "access": {
+          "description": "direct: a function of this runtime; command: a docsvg command; tool: an MCP tool; none: not in this runtime.",
+          "enum": ["direct", "command", "tool", "none"]
+        },
+        "entry_point": { "type": ["string", "null"] },
+        "inputs": { "$ref": "#/$defs/strings" },
+        "outputs": { "$ref": "#/$defs/strings" },
+        "temporary_files": { "description": "The operation writes to a temporary folder on the way.", "type": "boolean" },
+        "reason": { "type": ["string", "null"] },
+        "alternatives": {
+          "description": "Other runtimes that offer the operation.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/runtime" }
+        }
+      },
+      "if": { "properties": { "status": { "const": "unsupported" } } },
+      "then": { "properties": { "access": { "const": "none" }, "reason": { "type": "string" } } },
+      "else": { "properties": { "entry_point": { "type": "string" } } }
+    },
+    "input_format": {
+      "type": "object",
+      "required": [
+        "id",
+        "label",
+        "extensions",
+        "category",
+        "tier",
+        "routes",
+        "convertible",
+        "text_positions",
+        "semantic_info",
+        "reasons"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "description": "A source_format name (pdf, docx, xlsx, pptx, flat-opc) for formats read from memory, else category:extension.", "type": "string" },
+        "label": { "type": "string" },
+        "extensions": { "$ref": "#/$defs/strings" },
+        "category": { "type": "string" },
+        "tier": { "type": ["string", "null"] },
+        "routes": {
+          "type": "object",
+          "required": ["path", "bytes"],
+          "additionalProperties": false,
+          "properties": {
+            "path": { "$ref": "#/$defs/support" },
+            "bytes": { "$ref": "#/$defs/support" }
+          }
+        },
+        "convertible": { "$ref": "#/$defs/support" },
+        "text_positions": {
+          "description": "Text with page geometry: approximate where measured, unverified where it has not been checked.",
+          "$ref": "#/$defs/support",
+          "not": { "const": "supported" }
+        },
+        "semantic_info": { "description": "The source application's structure, beyond appearance and text.", "$ref": "#/$defs/support" },
+        "reasons": { "$ref": "#/$defs/strings" }
+      }
+    },
+    "output_format": {
+      "type": "object",
+      "required": ["id", "extensions", "operation", "kind", "status", "output_as_image", "output_as_editable_shapes", "reasons"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "extensions": { "$ref": "#/$defs/strings" },
+        "operation": { "type": "string" },
+        "kind": { "type": "string" },
+        "status": { "$ref": "#/$defs/support" },
+        "output_as_image": { "$ref": "#/$defs/support" },
+        "output_as_editable_shapes": { "$ref": "#/$defs/support" },
+        "reasons": { "$ref": "#/$defs/strings" }
+      }
+    },
+    "limit": {
+      "type": "object",
+      "required": ["name", "default", "hard_maximum", "unit", "applies_to"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "default": { "type": "integer", "minimum": 0 },
+        "hard_maximum": { "type": ["integer", "null"], "minimum": 0 },
+        "unit": { "type": "string" },
+        "applies_to": { "$ref": "#/$defs/strings" }
+      }
+    },
+    "error_code": {
+      "type": "object",
+      "required": ["code", "message_prefix", "description"],
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "enum": [
+            "invalid_input",
+            "unsupported_input",
+            "limit_exceeded",
+            "io",
+            "pdf",
+            "xml",
+            "zip",
+            "json",
+            "invalid_argument",
+            "unsupported_operation",
+            "callback_failed",
+            "cancelled",
+            "version_mismatch",
+            "internal"
+          ]
+        },
+        "message_prefix": { "type": ["string", "null"] },
+        "description": { "type": "string" }
+      }
+    }
+  }
+}

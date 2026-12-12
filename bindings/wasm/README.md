@@ -68,6 +68,52 @@ spans/8 MiB, and the document at 1,000 pages. Hard limits prevent callers from
 raising those browser bounds without limit. PDF parallelism is disabled for
 the browser build.
 
+## Host the files under a path of your own
+
+`examples/static-host/` embeds the viewer from a configurable location and
+logs its events. Tell the viewer where its files are with attributes or the
+`assets` property:
+
+```html
+<docsvg-viewer base-path="/static/docsvg/web/"></docsvg-viewer>
+<!-- or worker-url="…/docsvg-worker.js" wasm-url="…/document_svg_wasm_bg.wasm" -->
+```
+
+The worker must be same-origin. Serve `.wasm` as `application/wasm` and `.js`
+as `text/javascript`. A Content Security Policy needs `script-src 'self'
+'wasm-unsafe-eval'`, `worker-src 'self'` and `img-src blob:`; the example's
+`<meta>` policy is a working starting point.
+
+## Host events
+
+The viewer dispatches these events; they bubble out of the shadow root and are
+typed in `DocSvgViewerEventMap`:
+
+| Event | When | `detail` |
+|---|---|---|
+| `docsvg-ready` | the worker loaded a module of the right version | `source`, `versions` |
+| `docsvg-page` | a page is shown | `number`, `widthPoints`, `heightPoints`, `warnings`, `textSpanCount` |
+| `docsvg-done` | the document is finished | `report` |
+| `docsvg-error` | it failed | `code`, `message`, `pagesShown` |
+| `docsvg-replace` | another document replaced it | `previous`, `source`, `cancelled` |
+| `docsvg-close` | `close()` was called or the element was removed | `reason`, `cancelled` |
+
+`code` is one of the error codes every runtime shares, such as
+`unsupported_input`, `limit_exceeded`, `callback_failed` or
+`version_mismatch`. The worker compares the version of the JavaScript glue
+(`BROWSER_PACKAGE_VERSION`) with the module's `build_info()` and refuses a
+module or core of another version, which is what a stale cache serves.
+
+## Entry points
+
+`web/index.js` (the package's `.` export) is the browser entry. It loads no
+native addon or Node.js module and exports `DocSvgViewer`, `errorCode`,
+`normalizeKeys`, `checkVersions`, `BROWSER_PACKAGE_VERSION` and
+`BROWSER_SOURCE_FORMATS`. The generated module exports `convert_document`,
+`capabilities()` (what the browser can do, and for the rest, why not and which
+runtime can), `build_info()` and `transform_svg()`. The package stays
+`private`: publishing it needs a maintainer decision.
+
 ## Preview a visual spec
 
 `compose_visual_spec(specJson, options)` checks, lays out and draws a
@@ -80,8 +126,9 @@ diagnostics. PNG, PDF and PPTX are listed in `capabilities` as native-only:
 
 ## Conversion scope
 
-The browser build supports PDF, DOCX, XLSX, PPTX, and macro-enabled OOXML
-variants that share those parsers. Encrypted documents are rejected. Macros,
+The browser build supports PDF, DOCX, XLSX, PPTX, the macro-enabled and
+template OOXML variants that share those parsers, and Flat OPC single-XML
+Office files (`sourceFormat: 'flat-opc'`). Encrypted documents are rejected. Macros,
 external relationships, and remote resources are not executed or fetched.
 Rendering warnings remain visible in the viewer. Word pagination and some PDF
 or Office effects are approximations as described in the root

@@ -503,6 +503,234 @@ fn check_never_approves_an_ambiguous_edit_comparison() {
     }
 }
 
+/// A 512 × 512 page with an 8 × 8 prop and a balloon, as in issue #121.
+const PROTECTED_SCENE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><g id="art"><g><rect x="20" y="80" width="8" height="8"/></g></g><g id="balloon"><rect x="200" y="200" width="80" height="35" fill="#e63946"/></g></svg>"##;
+
+#[test]
+fn check_protect_reports_pixels_changed_outside_the_approved_region() {
+    let folder = tempfile::tempdir().unwrap();
+    let resized = PROTECTED_SCENE.replace("width=\"80\"", "width=\"84\"");
+    let spill = resized.replace("x=\"20\" y=", "x=\"52\" y=");
+    std::fs::write(folder.path().join("before.svg"), PROTECTED_SCENE).unwrap();
+    let run = |after: &str, extra: &[&str]| {
+        std::fs::write(folder.path().join("after.svg"), after).unwrap();
+        let mut arguments = vec![
+            "check",
+            "after.svg",
+            "--before",
+            "before.svg",
+            "--protect",
+            "--approve",
+            "190,190,110,60",
+        ];
+        arguments.extend_from_slice(extra);
+        docsvg(&arguments, folder.path())
+    };
+
+    let output = run(&resized, &["--json"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let protected = &report[0]["protected"];
+    assert_eq!(protected["status"], "preserved");
+    assert_eq!(protected["preservation"]["changed_pixels"], 0);
+    assert_eq!(protected["requested_change"]["changed_pixels"], 4 * 35);
+    assert_eq!(
+        protected["requested_change"]["damage"],
+        json!({"x": 280.0, "y": 200.0, "width": 4.0, "height": 35.0})
+    );
+    assert_eq!(
+        protected["approved"],
+        json!([{"x": 190.0, "y": 190.0, "width": 110.0, "height": 60.0}])
+    );
+
+    let output = run(&spill, &["--json"]);
+    assert_eq!(output.status.code(), Some(1));
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let protected = &report[0]["protected"];
+    assert_eq!(protected["status"], "changed");
+    assert_eq!(protected["preservation"]["changed_pixels"], 128);
+    assert_eq!(
+        protected["preservation"]["damage_pixels"],
+        json!([20, 80, 40, 8])
+    );
+    assert_eq!(protected["tolerance"], 0);
+    assert!(
+        report[0]["report"]["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| issue["kind"] == "protected-change")
+    );
+
+    let output = run(&spill, &[]);
+    assert_eq!(output.status.code(), Some(1));
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        text.contains("after.svg: protected render check against before.svg: changed: 128 of "),
+        "{text}"
+    );
+    assert!(text.contains("within 20,80,40,8"), "{text}");
+    assert!(
+        text.contains("after.svg: requested change: 140 of "),
+        "{text}"
+    );
+}
+
+#[test]
+fn check_protect_never_passes_what_it_could_not_compare() {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(folder.path().join("before.svg"), PROTECTED_SCENE).unwrap();
+    let bigger = PROTECTED_SCENE.replace(
+        "width=\"512\" height=\"512\"",
+        "width=\"600\" height=\"600\"",
+    );
+    let moving = PROTECTED_SCENE.replace(
+        "</svg>",
+        "<style>@keyframes s { to { opacity: 0 } } #art { animation: s 1s }</style></svg>",
+    );
+    let external = PROTECTED_SCENE.replace(
+        "</svg>",
+        r#"<image href="https://example.com/a.png" width="5" height="5"/></svg>"#,
+    );
+    for (after, reason) in [
+        (PROTECTED_SCENE.to_string(), None),
+        (bigger, Some("page size or coordinates differ")),
+        (moving, Some("not still")),
+        (external, Some("could not be drawn")),
+    ] {
+        std::fs::write(folder.path().join("after.svg"), &after).unwrap();
+        let output = docsvg(
+            &[
+                "check",
+                "after.svg",
+                "--before",
+                "before.svg",
+                "--protect",
+                "--json",
+            ],
+            folder.path(),
+        );
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let protected = &report[0]["protected"];
+        let Some(reason) = reason else {
+            assert_eq!(protected["status"], "preserved", "{protected}");
+            assert_eq!(output.status.code(), Some(0));
+            continue;
+        };
+        assert_ne!(output.status.code(), Some(0), "{protected}");
+        assert_eq!(protected["status"], "unverified");
+        assert!(protected["preservation"].is_null());
+        assert!(
+            protected["unverified"].as_str().unwrap().contains(reason),
+            "{protected}"
+        );
+        assert!(
+            report[0]["report"]["issues"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|issue| issue["kind"] == "protection-unverified")
+        );
+    }
+    let refused = docsvg(
+        &["check", "before.svg", "--approve", "1,2,3,4"],
+        folder.path(),
+    );
+    assert_eq!(refused.status.code(), Some(2));
+    let refused = docsvg(
+        &[
+            "check",
+            "before.svg",
+            "--before",
+            "before.svg",
+            "--protect",
+            "--approve",
+            "1,2,0,4",
+        ],
+        folder.path(),
+    );
+    assert_eq!(refused.status.code(), Some(2));
+}
+
+#[test]
+fn mcp_check_svg_protects_pixels_outside_the_approved_regions() {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(folder.path().join("before.svg"), PROTECTED_SCENE).unwrap();
+    let resized = PROTECTED_SCENE.replace("width=\"80\"", "width=\"84\"");
+    let spill = resized.replace("x=\"20\" y=", "x=\"52\" y=");
+    let balloon = json!([{"x": 190, "y": 190, "width": 110, "height": 60}]);
+    let call = |id: u64, arguments: Value| {
+        json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
+               "params": {"name": "check_svg", "arguments": arguments}})
+    };
+    let replies = mcp_replies(
+        folder.path(),
+        &[
+            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                   "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                              "clientInfo": {"name": "test", "version": "1"}}}),
+            call(
+                2,
+                json!({"svg": resized, "before_path": "before.svg", "protect": true, "approve": balloon}),
+            ),
+            call(
+                3,
+                json!({"svg": spill, "before_path": "before.svg", "protect": true, "approve": [[190, 190, 110, 60]]}),
+            ),
+            call(
+                4,
+                json!({"svg": PROTECTED_SCENE.replace("512", "600"), "before_path": "before.svg", "protect": true}),
+            ),
+            call(5, json!({"svg": resized, "protect": true})),
+            call(
+                6,
+                json!({"svg": resized, "before_path": "before.svg", "protect": true, "approve": [{"x": 1, "y": 2, "width": -3, "height": 4}]}),
+            ),
+            call(
+                7,
+                json!({"svg": resized, "before_path": "before.svg", "approve": [[190, 190, 110, 60]]}),
+            ),
+        ],
+    );
+    let content = |index: usize| replies[index]["result"]["content"].clone();
+    let structured = |index: usize| -> Value {
+        serde_json::from_str(content(index)[1]["text"].as_str().unwrap()).unwrap()
+    };
+
+    let text = content(1)[0]["text"].as_str().unwrap().to_string();
+    assert!(text.contains("preserved: 0 of "), "{text}");
+    assert!(text.contains("Requested change: 140 of "), "{text}");
+    assert!(
+        text.find("Edits by id").unwrap() < text.find("Preservation").unwrap(),
+        "{text}"
+    );
+    assert_eq!(structured(1)["protected"]["status"], "preserved");
+
+    let text = content(2)[0]["text"].as_str().unwrap().to_string();
+    assert!(text.contains("changed: 128 of "), "{text}");
+    assert!(
+        text.contains("within x 20, y 80, width 40, height 8"),
+        "{text}"
+    );
+    assert_eq!(
+        structured(2)["protected"]["preservation"]["changed_pixels"],
+        128
+    );
+
+    let text = content(3)[0]["text"].as_str().unwrap().to_string();
+    assert!(
+        text.contains("Preservation UNVERIFIED (this is not a pass)"),
+        "{text}"
+    );
+    assert_eq!(structured(3)["protected"]["status"], "unverified");
+
+    assert_eq!(replies[4]["result"]["isError"], true);
+    assert_eq!(replies[5]["result"]["isError"], true);
+    let text = content(5)[0]["text"].as_str().unwrap().to_string();
+    assert!(text.contains("approve[0]"), "{text}");
+    assert_eq!(replies[6]["result"]["isError"], true);
+}
+
 #[test]
 fn prompt_outline_names_the_parts() {
     let output = docsvg(&["prompt", CODE_MEDIA, "--mode", "outline"], repository());
@@ -1223,4 +1451,220 @@ fn check_rejects_a_reordered_caption_even_when_the_balloon_edit_is_allowed() {
     )
     .unwrap();
     assert_eq!(result["unexpected_edits"], json!(["caption"]));
+}
+
+/// Checks `svg` with `--png --json` in `folder`: the exit code, the issue
+/// kinds, and the box (in page units of a `page_width` wide page) of the dark
+/// pixels drawn, if any.
+fn check_with_png(
+    folder: &Path,
+    svg: &str,
+    page_width: f64,
+) -> (Option<i32>, Vec<String>, Option<[f64; 4]>) {
+    std::fs::write(folder.join("input.svg"), svg).unwrap();
+    // check does not draw over a picture that is already there.
+    let _ = std::fs::remove_file(folder.join("output.png"));
+    let output = docsvg(
+        &["check", "input.svg", "--png", "output.png", "--json"],
+        folder,
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let kinds = report[0]["report"]["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|issue| issue["kind"].as_str().unwrap().to_string())
+        .collect();
+    let picture = image::open(folder.join("output.png")).unwrap().to_rgba8();
+    let scale = f64::from(picture.width()) / page_width;
+    let mut drawn: Option<[f64; 4]> = None;
+    for (x, y, pixel) in picture.enumerate_pixels() {
+        if pixel[3] > 128 && pixel[0] < 128 {
+            let (x, y) = (f64::from(x) / scale, f64::from(y) / scale);
+            drawn = Some(match drawn {
+                None => [x, y, x, y],
+                Some([l, t, r, b]) => [l.min(x), t.min(y), r.max(x), b.max(y)],
+            });
+        }
+    }
+    (output.status.code(), kinds, drawn)
+}
+
+#[test]
+fn check_places_a_use_where_its_referenced_shape_is_drawn() {
+    let folder = tempfile::tempdir().unwrap();
+    let page = |body: &str| {
+        format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 50">{body}</svg>"#)
+    };
+    let tile = r#"<defs><rect id="tile" width="20" height="10"/></defs>"#;
+
+    // Nothing reaches the picture: the tile is drawn at 80..100.
+    let (code, kinds, drawn) = check_with_png(
+        folder.path(),
+        &page(&format!(
+            r##"{tile}<use id="instance" href="#tile" x="80" y="5"/>"##
+        )),
+        60.0,
+    );
+    assert_eq!(drawn, None);
+    assert_eq!((code, kinds), (Some(1), vec!["outside-page".to_string()]));
+
+    // The control: a 20 × 10 tile at (10, 5), and no finding.
+    let (code, kinds, drawn) = check_with_png(
+        folder.path(),
+        &page(&format!(
+            r##"{tile}<use id="instance" href="#tile" x="10" y="5"/>"##
+        )),
+        60.0,
+    );
+    let [left, top, right, bottom] = drawn.expect("the tile is drawn");
+    assert!(
+        (left - 10.0).abs() < 1.0 && (top - 5.0).abs() < 1.0,
+        "{drawn:?}"
+    );
+    assert!(
+        (right - 30.0).abs() < 1.5 && (bottom - 15.0).abs() < 1.5,
+        "{drawn:?}"
+    );
+    assert_eq!((code, kinds), (Some(0), Vec::<String>::new()));
+
+    // The rect's own x of -90 and the use's x of 100 put the whole tile at
+    // (10, 5): drawn, and not off the page.
+    let (code, kinds, drawn) = check_with_png(
+        folder.path(),
+        &page(
+            r##"<defs><rect id="tile" x="-90" width="20" height="10"/></defs>
+            <use id="instance" href="#tile" x="100" y="5" width="20" height="10"/>"##,
+        ),
+        60.0,
+    );
+    let [left, top, ..] = drawn.expect("the tile is drawn");
+    assert!(
+        (left - 10.0).abs() < 1.0 && (top - 5.0).abs() < 1.0,
+        "{drawn:?}"
+    );
+    assert_eq!((code, kinds), (Some(0), Vec::<String>::new()));
+
+    // The MCP tool says the same as the command line.
+    std::fs::write(
+        folder.path().join("lost.svg"),
+        page(&format!(
+            r##"{tile}<use id="instance" href="#tile" x="80" y="5"/>"##
+        )),
+    )
+    .unwrap();
+    let calls = mcp_replies(
+        folder.path(),
+        &[
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}),
+            json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"check_svg","arguments":{"path":"lost.svg"}}}),
+        ],
+    );
+    let reply: Value =
+        serde_json::from_str(calls[1]["result"]["content"][1]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(reply["report"]["issues"][0]["kind"], "outside-page");
+    assert_eq!(reply["report"]["issues"][0]["subject"], "instance");
+}
+
+#[test]
+fn check_leaves_out_a_layer_hidden_with_display_none() {
+    let folder = tempfile::tempdir().unwrap();
+    let page = |layer: &str| {
+        format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 50"><text x="10" y="18" font-family="DejaVu Sans" font-size="8">Stay</text>{layer}</svg>"#
+        )
+    };
+    let layer = |tag: &str| {
+        format!(
+            r#"{tag}<text x="10" y="18" font-family="DejaVu Sans" font-size="8">Hidden</text><rect id="shape" x="80" y="30" width="10" height="10"/></g>"#
+        )
+    };
+    let draw = |svg: &str| {
+        let result = check_with_png(folder.path(), svg, 60.0);
+        let png = std::fs::read(folder.path().join("output.png")).unwrap();
+        (result.0, result.1, png)
+    };
+
+    let (code, kinds, hidden_png) = draw(&page(&layer(r#"<g display="none">"#)));
+    assert_eq!((code, kinds), (Some(0), Vec::<String>::new()));
+    // The control without the layer draws the same picture and passes too.
+    let (code, kinds, removed_png) = draw(&page(""));
+    assert_eq!((code, kinds), (Some(0), Vec::<String>::new()));
+    assert_eq!(hidden_png, removed_png);
+    // Shown, the lines really overlap and the shape is off the page.
+    let (code, kinds, _) = draw(&page(&layer("<g>")));
+    assert_eq!(code, Some(1));
+    assert!(kinds.contains(&"text-overlap".to_string()), "{kinds:?}");
+    assert!(kinds.contains(&"outside-page".to_string()), "{kinds:?}");
+
+    // The MCP tool agrees.
+    std::fs::write(
+        folder.path().join("hidden.svg"),
+        page(&layer(r#"<g display="none">"#)),
+    )
+    .unwrap();
+    let calls = mcp_replies(
+        folder.path(),
+        &[
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}),
+            json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"check_svg","arguments":{"path":"hidden.svg"}}}),
+        ],
+    );
+    let reply: Value =
+        serde_json::from_str(calls[1]["result"]["content"][1]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(reply["report"]["issues"], json!([]));
+}
+
+#[test]
+fn check_and_mcp_agree_on_captions_that_motion_does_not_time() {
+    let folder = tempfile::tempdir().unwrap();
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512">
+  <circle cx="20" cy="30" r="4">
+    <animate attributeName="cx" from="20" to="60" dur="1s" repeatCount="indefinite"/>
+  </circle>
+  <text x="100" y="150">待って</text>
+  <text x="100" y="150">行こう</text>
+</svg>"#;
+    std::fs::write(folder.path().join("moving.svg"), svg).unwrap();
+    // The two code-media fixtures time their captions to take turns.
+    for fixture in ["code-media-kite.svg", "code-media-lighthouse.svg"] {
+        std::fs::copy(
+            repository().join("tests/fixtures").join(fixture),
+            folder.path().join(fixture),
+        )
+        .unwrap();
+    }
+    let files = [
+        "moving.svg",
+        "code-media-kite.svg",
+        "code-media-lighthouse.svg",
+    ];
+    let mut requests = vec![
+        json!({"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}),
+    ];
+    for (id, file) in files.iter().enumerate() {
+        requests.push(json!({"jsonrpc":"2.0","id":id + 1,"method":"tools/call","params":{"name":"check_svg","arguments":{"path":file}}}));
+    }
+    let replies = mcp_replies(folder.path(), &requests);
+    for (id, file) in files.iter().enumerate() {
+        let output = docsvg(&["check", file, "--json"], folder.path());
+        let cli: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let cli = &cli[0]["report"]["issues"];
+        let mcp: Value = serde_json::from_str(
+            replies[id + 1]["result"]["content"][1]["text"]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(cli, &mcp["report"]["issues"], "{file}");
+        let overlap = cli
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| issue["kind"] == "text-overlap");
+        assert_eq!(overlap, *file == "moving.svg", "{file}: {cli}");
+        if *file == "moving.svg" {
+            assert_eq!(output.status.code(), Some(1));
+        }
+    }
 }

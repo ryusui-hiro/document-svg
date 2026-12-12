@@ -104,7 +104,7 @@ pub enum ReverseFormat {
 }
 
 impl ReverseFormat {
-    fn detect(path: &Path) -> Result<Self> {
+    pub(crate) fn detect(path: &Path) -> Result<Self> {
         let filename = path
             .file_name()
             .and_then(|value| value.to_str())
@@ -1617,6 +1617,14 @@ fn render_svg_to_pixmap(
 ) -> Result<resvg::tiny_skia::Pixmap> {
     let tree = resvg::usvg::Tree::from_data(bytes, options)
         .map_err(|error| Error::InvalidInput(format!("SVG fallback parse failed: {error}")))?;
+    render_tree_to_pixmap(&tree, width_points, height_points)
+}
+
+fn render_tree_to_pixmap(
+    tree: &resvg::usvg::Tree,
+    width_points: f64,
+    height_points: f64,
+) -> Result<resvg::tiny_skia::Pixmap> {
     let (pixel_width, pixel_height) = fallback_pixel_size(width_points, height_points);
     let mut pixmap = resvg::tiny_skia::Pixmap::new(pixel_width, pixel_height).ok_or_else(|| {
         Error::LimitExceeded(format!(
@@ -1628,8 +1636,102 @@ fn render_svg_to_pixmap(
         pixel_width as f32 / source.width(),
         pixel_height as f32 / source.height(),
     );
-    resvg::render(&tree, transform, &mut pixmap.as_mut());
+    resvg::render(tree, transform, &mut pixmap.as_mut());
     Ok(pixmap)
+}
+
+/// One still SVG page drawn as PNG output draws it, with the map from the
+/// root's user units (its `viewBox`) to the picture's pixels.
+pub(crate) struct DrawnPage {
+    /// Premultiplied RGBA, row by row.
+    pub pixels: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+    /// Pixels per user unit across and down.
+    pub scale: (f64, f64),
+    /// Where user point (0, 0) falls, in pixels.
+    pub offset: (f64, f64),
+}
+
+/// Draw one SVG page for a pixel comparison with the checks, input limit,
+/// pixel limits, fonts and renderer that PNG output uses: scripts, animation
+/// elements and external references are refused, never run or fetched.
+pub(crate) fn draw_page_for_comparison(bytes: &[u8]) -> Result<DrawnPage> {
+    let limit = ReverseOptions::default().max_input_bytes;
+    if bytes.len() as u64 > limit {
+        return Err(Error::LimitExceeded(format!(
+            "SVG input is {} bytes; maximum is {limit} bytes",
+            bytes.len()
+        )));
+    }
+    validate_svg_document(bytes, 0)?;
+    let (width_points, height_points) = svg_dimensions(bytes)?;
+    let tree = resvg::usvg::Tree::from_data(bytes, &system_render_options())
+        .map_err(|error| Error::InvalidInput(format!("SVG parse failed: {error}")))?;
+    let pixmap = render_tree_to_pixmap(&tree, width_points, height_points)?;
+    let size = tree.size();
+    let (width, height) = (f64::from(size.width()), f64::from(size.height()));
+    let to_pixels = (
+        f64::from(pixmap.width()) / width,
+        f64::from(pixmap.height()) / height,
+    );
+    let ((scale_x, scale_y), (offset_x, offset_y)) = root_view_box_map(bytes, width, height);
+    Ok(DrawnPage {
+        width: pixmap.width(),
+        height: pixmap.height(),
+        scale: (scale_x * to_pixels.0, scale_y * to_pixels.1),
+        offset: (offset_x * to_pixels.0, offset_y * to_pixels.1),
+        pixels: pixmap.take(),
+    })
+}
+
+/// The root `viewBox` and `preserveAspectRatio` as a scale and an offset
+/// into a page of `width` by `height`, worked out as the renderer does.
+/// Without a usable `viewBox`, user units are the page's own.
+fn root_view_box_map(bytes: &[u8], width: f64, height: f64) -> ((f64, f64), (f64, f64)) {
+    let identity = ((1.0, 1.0), (0.0, 0.0));
+    let mut reader = Reader::from_reader(bytes);
+    let mut buffer = Vec::new();
+    let root = loop {
+        match reader.read_event_into(&mut buffer) {
+            Ok(Event::Start(start) | Event::Empty(start))
+                if local_name(start.name().as_ref()) == b"svg" =>
+            {
+                break start.into_owned();
+            }
+            Ok(Event::Eof) | Err(_) => return identity,
+            _ => buffer.clear(),
+        }
+    };
+    let Some(view_box) = attribute(&root, b"viewBox")
+        .and_then(|value| value.parse::<svgtypes::ViewBox>().ok())
+        .filter(|view_box| view_box.w > 0.0 && view_box.h > 0.0)
+    else {
+        return identity;
+    };
+    let aspect = attribute(&root, b"preserveAspectRatio")
+        .and_then(|value| value.parse::<svgtypes::AspectRatio>().ok())
+        .unwrap_or_default();
+    let (mut sx, mut sy) = (width / view_box.w, height / view_box.h);
+    if aspect.align != svgtypes::Align::None {
+        let scale = if aspect.slice { sx.max(sy) } else { sx.min(sy) };
+        (sx, sy) = (scale, scale);
+    }
+    let (x, y) = (-view_box.x * sx, -view_box.y * sy);
+    let (spare_w, spare_h) = (width - view_box.w * sx, height - view_box.h * sy);
+    use svgtypes::Align;
+    let (tx, ty) = match aspect.align {
+        Align::None | Align::XMinYMin => (x, y),
+        Align::XMidYMin => (x + spare_w / 2.0, y),
+        Align::XMaxYMin => (x + spare_w, y),
+        Align::XMinYMid => (x, y + spare_h / 2.0),
+        Align::XMidYMid => (x + spare_w / 2.0, y + spare_h / 2.0),
+        Align::XMaxYMid => (x + spare_w, y + spare_h / 2.0),
+        Align::XMinYMax => (x, y + spare_h),
+        Align::XMidYMax => (x + spare_w / 2.0, y + spare_h),
+        Align::XMaxYMax => (x + spare_w, y + spare_h),
+    };
+    ((sx, sy), (tx, ty))
 }
 
 fn render_svg_fallback(
