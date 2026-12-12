@@ -2529,7 +2529,7 @@ pub fn decode_html_entities(input: &str) -> String {
     out
 }
 
-fn decode_named_or_numeric_entity(entity: &str) -> Option<String> {
+pub(crate) fn decode_named_or_numeric_entity(entity: &str) -> Option<String> {
     if let Some(stripped) = entity.strip_prefix('#') {
         let codepoint = if let Some(hex) = stripped
             .strip_prefix('x')
