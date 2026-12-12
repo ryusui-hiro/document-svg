@@ -317,10 +317,60 @@ pub struct LoadedPages {
     pub warnings: Vec<String>,
 }
 
+/// An input prepared for a particular prompt. Keeping its options with
+/// the page data prevents unselected slots being used in another prompt.
+pub struct PreparedPrompt<'a> {
+    loaded: LoadedPages,
+    options: &'a PromptOptions,
+}
+
+impl<'a> PreparedPrompt<'a> {
+    /// Read all pages for I/O and aggregate byte-limit checks. Retain only
+    /// the requested SVG bytes, with indices in the original page order.
+    pub fn load(
+        input: &Path,
+        convert: &crate::ConvertOptions,
+        options: &'a PromptOptions,
+    ) -> Result<Self> {
+        Ok(Self {
+            loaded: read_pages(input, convert, options.pages.as_deref())?,
+            options,
+        })
+    }
+
+    /// Build using the same selection, order and budget as at load time.
+    pub fn build(self) -> Result<PromptBundle> {
+        let loaded = self.loaded;
+        build(
+            &loaded.source,
+            loaded.source_format,
+            &loaded.pages,
+            loaded.warnings,
+            self.options,
+        )
+    }
+}
+
 /// Read the pages of `input`: one `.svg` or `.svgz` file, a folder of pages
 /// (a docsvg output folder or library entry), or any document docsvg
 /// converts, which is converted into a temporary folder first.
 pub fn load_pages(input: &Path, convert: &crate::ConvertOptions) -> Result<LoadedPages> {
+    read_pages(input, convert, None)
+}
+
+// Non-retained slots stay empty so the original page numbers and total
+// survive. Only PreparedPrompt can use such a result, with the same selection.
+fn read_pages(
+    input: &Path,
+    convert: &crate::ConvertOptions,
+    selection: Option<&[usize]>,
+) -> Result<LoadedPages> {
+    let keep = selection.map(|numbers| {
+        numbers
+            .iter()
+            .copied()
+            .collect::<std::collections::HashSet<_>>()
+    });
     let source = input
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
@@ -348,20 +398,26 @@ pub fn load_pages(input: &Path, convert: &crate::ConvertOptions) -> Result<Loade
         let mut total = 0u64;
         files
             .into_iter()
-            .map(|file| {
+            .enumerate()
+            .map(|(index, file)| {
                 use std::io::Read as _;
-                let left = convert.max_input_bytes.saturating_sub(total);
+                let left = convert.max_input_bytes - total;
+                let mut page = std::fs::File::open(&file)?.take(left.saturating_add(1));
                 let mut bytes = Vec::new();
-                std::fs::File::open(&file)?
-                    .take(left.saturating_add(1))
-                    .read_to_end(&mut bytes)?;
-                total += bytes.len() as u64;
-                if total > convert.max_input_bytes {
+                let size = if keep.as_ref().is_none_or(|set| set.contains(&(index + 1))) {
+                    page.read_to_end(&mut bytes)? as u64
+                } else {
+                    // Still surface read failures and charge every byte, even
+                    // on pages outside the request. Never inflate skipped SVGZ.
+                    std::io::copy(&mut page, &mut std::io::sink())?
+                };
+                if size > left {
                     return Err(Error::LimitExceeded(format!(
                         "the pages are more than {} bytes",
                         convert.max_input_bytes
                     )));
                 }
+                total += size;
                 Ok(bytes)
             })
             .collect()
@@ -1227,6 +1283,55 @@ mod tests {
         assert_eq!((lines[0].x, lines[0].y), (10.0, 20.4));
         assert_eq!((lines[1].x, lines[1].y), (110.0, 20.0));
         assert_eq!((lines[3].x, lines[3].y, lines[3].size), (15.0, 72.0, 8.0));
+    }
+
+    #[test]
+    fn selected_pages_keep_only_requested_buffers_but_check_the_whole_input() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path();
+        let compressed = crate::svgz::compress(PAGE.as_bytes()).unwrap();
+        std::fs::write(path.join("a.svg"), PAGE).unwrap();
+        std::fs::write(path.join("b.svgz"), &compressed).unwrap();
+        std::fs::write(path.join("c.svg"), PAGE).unwrap();
+        let options = PromptOptions {
+            pages: Some(vec![2, 2]),
+            ..Default::default()
+        };
+        let mut convert = crate::ConvertOptions {
+            max_input_bytes: (PAGE.len() * 2 + compressed.len()) as u64,
+            ..Default::default()
+        };
+        let all = load_pages(path, &convert).unwrap();
+        assert_eq!(all.pages[0], PAGE.as_bytes());
+        assert_eq!(all.pages[2], PAGE.as_bytes());
+        let expected = build(
+            &all.source,
+            all.source_format,
+            &all.pages,
+            all.warnings,
+            &options,
+        )
+        .unwrap();
+
+        let prepared = PreparedPrompt::load(path, &convert, &options).unwrap();
+        assert_eq!(prepared.loaded.pages.len(), 3);
+        assert_eq!(prepared.loaded.pages[0].capacity(), 0);
+        assert_eq!(prepared.loaded.pages[1], compressed);
+        assert_eq!(prepared.loaded.pages[2].capacity(), 0);
+        let bundle = prepared.build().unwrap();
+        assert_eq!(bundle.page_count, 3);
+        assert_eq!(bundle.pages.len(), 2, "explicit API duplicates stay intact");
+        assert_eq!(
+            render(&bundle, PromptFormat::Json).unwrap(),
+            render(&expected, PromptFormat::Json).unwrap()
+        );
+
+        // The last, unselected file counts even after the selected one fit.
+        convert.max_input_bytes -= 1;
+        assert!(matches!(
+            PreparedPrompt::load(path, &convert, &options),
+            Err(Error::LimitExceeded(_))
+        ));
     }
 
     #[test]
