@@ -194,6 +194,7 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 | `condition_export`、`condition_composite` | 把 SVG 版式变成供图像生成模型使用的轮廓、蒙版和 ID 蒙版图像，并把受保护的文字和标志放回生成结果上：参见[把版式用作图像生成的条件](conditions.md) |
 | `layered_asset` | 检查、预览、编辑、取出部件并导出拆成图层的图片，报告哪些图层仍是图片：见[由图片生成分层素材](layered.md) |
 | `fabricate_profile` | 以真实单位根据 SVG 或 DXF 的轮廓制作带通孔的板，并读回文件检查；参见[制作](fabrication.md) |
+| `spatial_map` | 把经过标定的 SVG 或 DXF 平面图转换为 Nav2 占用栅格地图、禁行掩码和区域文件并读回；没有标定时拒绝；参见[从平面图到机器人地图](spatial.md) |
 | `capabilities` | 列出服务器或其他运行环境能做什么，以及其余功能缺失的原因 |
 | `index_document`、`validate_annotations`、`resolve_annotations`、`hit_test`、`draw_annotations`、`reanchor_annotations` | 指向页面的部分，不用模型检查标注：参见[锚点与标注](annotations.md) |
 | `evaluate_bindings` | 在 binding 文档指定的设备图元素上显示记录的现场观测，把过旧、缺失、无法读取、单位不符和未解析的测点与数值区分开，并列出重新观测请求：参见[在设备图上显示现场观测](bindings.md) |

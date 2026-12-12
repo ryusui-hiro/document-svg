@@ -55,6 +55,8 @@ src/
 | `src/document/` | 约 200 种较小的格式：HTML、EPUB、数据和配置文件、BPMN、科学和医学格式 |
 | `src/drawio/` | draw.io 图表及其形状、标签、连线和形状库 |
 | `src/fabrication/` | `docsvg fabricate`：以真实单位提取 SVG 或 DXF 的闭合轮廓并检查，按记录的操作挤出为带通孔的板，写出 STL、OBJ、DXF 和预览，并读回检查 |
+| `src/spatial/` | `docsvg spatial`：用控制点或声明的单位和比例把 SVG 或 DXF 平面图标定为米，按 ID、分组或图层选出区域，栅格化为 Nav2 占用栅格地图（PGM 与 map_server YAML）、禁行掩码和区域文件，并用独立的读取器读回 |
+| `src/spatial_cli.rs` | `docsvg spatial` 子命令（`map`、`verify`、`locate`、`overlay`、`schema`） |
 | `src/diagram/` | Graphviz DOT、Mermaid、D2、PlantUML 和 Excalidraw，使用分层布局 |
 | `src/cad/` | DXF、DWG、STEP、IGES、IFC、网格、PCB、G-code 和仿真格式，以及供 `reverse` 使用的 CAD 输出 |
 | `src/geospatial/` | GeoJSON、Shapefile、GeoPackage、KML、GPX 和其他 GIS 格式；有上限的 XML 树 `xml_tree.rs` |
