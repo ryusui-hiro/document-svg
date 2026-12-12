@@ -36,7 +36,7 @@ Claude Code also has commands. Arguments are separated by spaces; quote a path t
 | `/document-svg:check SVG [--png PREVIEW.png]` | Check SVG you or a model wrote, look at it drawn as PNG, and fix what is wrong |
 | `/document-svg:setup` | Check for `docsvg` and show the ways to install it |
 
-The Claude Code plugin also starts `docsvg mcp`, an MCP server with the tools `convert_document`, `read_pages`, `check_svg`, `render_svg`, `play_media`, `library_search` and `capabilities`. It needs docsvg 2.2 or later and uses only the folder Claude Code runs in and the library. For Codex, run `codex mcp add docsvg -- docsvg mcp` to get the same tools; GitHub Copilot setups are in [Installation](guide/en/installation.md#mcp).
+The Claude Code plugin also starts `docsvg mcp`, an MCP server with the tools `convert_document`, `read_pages`, `check_svg`, `render_svg`, `play_media`, `fabricate_profile`, `library_search` and `capabilities`. It needs docsvg 2.2 or later and uses only the folder Claude Code runs in and the library. For Codex, run `codex mcp add docsvg -- docsvg mcp` to get the same tools; GitHub Copilot setups are in [Installation](guide/en/installation.md#mcp).
 
 ## What the results keep
 

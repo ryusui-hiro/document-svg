@@ -1,0 +1,11 @@
+{
+  "origin": "fixture: a fixed proposal, no model was run",
+  "prompt": "Make the plate 5 mm thick and add a 4 mm mounting hole at the lower left",
+  "summary": "thickness 5, one extra hole",
+  "parameters": {"thickness": 5, "mount.x": 10, "mount.y": 10, "mount.diameter": 4},
+  "operations": [
+    {"op": "profile", "id": "profile", "contours": ["c1", "c2"]},
+    {"op": "extrude", "id": "extrude", "profile": "profile", "distance": {"param": "thickness"}},
+    {"op": "hole", "id": "mount", "target": "extrude", "center": [{"param": "mount.x"}, {"param": "mount.y"}], "diameter": {"param": "mount.diameter"}}
+  ]
+}

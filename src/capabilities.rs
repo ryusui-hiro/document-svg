@@ -930,6 +930,36 @@ fn operation_specs() -> Vec<OperationSpec> {
                 None,
             ],
         },
+        OperationSpec {
+            id: "fabricate",
+            inputs: &["path"],
+            outputs: &[
+                "fabrication_document",
+                "mesh_files",
+                "dxf_profile",
+                "svg_preview",
+            ],
+            entry: [
+                Some("document_svg::fabrication::fabricate"),
+                None,
+                None,
+                None,
+                Some("docsvg fabricate <svg-or-dxf> --output <directory>"),
+                Some("fabricate_profile"),
+            ],
+            temporary_files: [false; 6],
+            approximate: Some(
+                "closed outlines extruded into a plate with round through holes; no B-rep (STEP) solid, and the size is refused rather than guessed when the drawing declares none",
+            ),
+            missing: [
+                None,
+                Some(CLI_ONLY_NODE),
+                Some(CLI_ONLY_PYTHON),
+                Some(NATIVE_ONLY),
+                None,
+                None,
+            ],
+        },
     ]
 }
 
@@ -1802,6 +1832,7 @@ mod tests {
             "reverse",
             "media",
             "library",
+            "fabricate",
             "convert_path",
         ] {
             let operation = table.operation(id).unwrap();
