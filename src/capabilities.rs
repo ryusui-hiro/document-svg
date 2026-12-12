@@ -440,6 +440,11 @@ const PARTIAL: &[(&str, Runtime, &str)] = &[
         "the MCP server validates a card against the current documents only; generating, reviewing, signing off, drawing and running are the Rust crate or docsvg workcard",
     ),
     (
+        "counterexample",
+        Runtime::Mcp,
+        "the MCP tool checks a specification and generates its cases in memory only; writing the dataset and overlays and replaying it are the Rust crate or docsvg counterexample",
+    ),
+    (
         "work_plan",
         Runtime::Mcp,
         "the MCP tool plans and checks against the machine only; simulating, writing G-code, resuming and reconciling runs are the Rust crate or docsvg work",
@@ -1243,6 +1248,39 @@ fn operation_specs() -> Vec<OperationSpec> {
             temporary_files: [false; 6],
             approximate: Some(
                 "planned for a calibrated two-axis machine with a pen and a camera; simulated, not verified on hardware, and the machine plans its own motion beyond straight segments",
+            ),
+            missing: [
+                None,
+                Some(CLI_ONLY_NODE),
+                Some(CLI_ONLY_PYTHON),
+                Some(NATIVE_ONLY),
+                None,
+                None,
+            ],
+        },
+        OperationSpec {
+            id: "counterexample",
+            inputs: &["counterexample_spec", "simtest_contract", "svg"],
+            outputs: &[
+                "counterexample_dataset",
+                "simtest_contract",
+                "simtest_trace",
+                "simtest_result",
+                "svg",
+            ],
+            entry: [
+                Some(
+                    "document_svg::counterexample::check / generate / replay (Spec, Inputs, Dataset, ReplayReport)",
+                ),
+                None,
+                None,
+                None,
+                Some("docsvg counterexample check|generate|replay|schema"),
+                Some("counterexample"),
+            ],
+            temporary_files: [false; 6],
+            approximate: Some(
+                "cases run only on the built-in fake kinematic adapter of simtest, in virtual time; no physics engine, robot policy or robot is connected, and unmodelled physical properties are refused or listed as omitted",
             ),
             missing: [
                 None,
@@ -2131,6 +2169,7 @@ mod tests {
             "spatial_map",
             "work_cards",
             "work_plan",
+            "counterexample",
             "convert_path",
         ] {
             let operation = table.operation(id).unwrap();

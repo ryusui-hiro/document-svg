@@ -58,6 +58,7 @@ pub use adapter::{
     Controller, ControllerStep, Fault, KinematicAdapter, Participants, Plant, Run, SimAdapter, run,
 };
 pub use bind::{BindOptions, bind, check_source, display_revision};
+pub(crate) use evaluate::refused;
 pub use evaluate::{Trace, evaluate, read_trace};
 pub use model::*;
 pub use overlay::overlay;

@@ -195,6 +195,7 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 | `layered_asset` | Checks, previews, edits, extracts and exports a picture split into layers, and says which layers stay pictures: see [Layered assets from a picture](layered.md) |
 | `fabricate_profile` | Makes a plate with through holes from the outlines of an SVG or DXF, in real units, and reads the files back; see [Fabrication](fabrication.md) |
 | `simtest` | Checks a simulation test contract before running, runs it on the built-in fake kinematic adapter or judges a recorded trace, read-only: see [Simulation tests](simtest.md) |
+| `counterexample` | Checks a counterexample specification or generates and judges its cases in memory on the built-in fake adapter, read-only: see [Counterexamples](counterexample.md) |
 | `spatial_map` | Turns a calibrated SVG or DXF floor plan into a Nav2 occupancy map, keepout mask and zones file, and reads them back; refuses without a calibration; see [Floor plans to robot maps](spatial.md) |
 | `plan_work` | Plans drawing and capture work from an SVG for a calibrated two-axis machine and checks it against the machine, without sending or writing anything; see [Work plans](work-plans.md) |
 | `capabilities` | Lists what the server, or another runtime, can do, and why the rest is missing |
