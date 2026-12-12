@@ -96,6 +96,8 @@ CAD files can reference other files and carry scripts. docsvg reads only the fil
 
 > [!WARNING]
 > **STEP and IGES are wireframes.** Edges and curves are drawn; shading, hidden lines, colours and materials are not.
+>
+> **SXF (P21) drawings are not mechanical STEP.** Part 21 drawings declaring the AP202 schema `ASSOCIATIVE_DRAUGHTING` are rejected. For a preview, export PDF or DXF from an application that supports the drawing.
 
 > [!WARNING]
 > **Referenced files are not opened.** External references, linked models, images, libraries and macros are skipped. See [What is never done](#safety).
