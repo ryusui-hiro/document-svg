@@ -6483,6 +6483,10 @@ fn selects_docx_first_even_and_section_specific_stories() {
                 r#"<Relationships><Relationship Id="rH1D" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header-default.xml"/><Relationship Id="rH1F" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header-first.xml"/><Relationship Id="rH1E" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header-even.xml"/><Relationship Id="rF1D" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer-default.xml"/><Relationship Id="rF1F" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer-first.xml"/><Relationship Id="rF1E" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer-even.xml"/><Relationship Id="rH2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header-section2.xml"/><Relationship Id="rF2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer-section2.xml"/></Relationships>"#,
             ),
             (
+                "word/settings.xml",
+                r#"<w:settings xmlns:w="w"><w:evenAndOddHeaders/></w:settings>"#,
+            ),
+            (
                 "word/header-default.xml",
                 r#"<w:hdr xmlns:w="w"><w:p><w:r><w:t>HEADER DEFAULT ONE</w:t></w:r></w:p></w:hdr>"#,
             ),
@@ -6533,6 +6537,42 @@ fn selects_docx_first_even_and_section_specific_stories() {
     assert!(third.contains("HEADER SECTION TWO"));
     assert!(third.contains("FOOTER SECTION TWO"));
     assert!(!third.contains("HEADER EVEN ONE"));
+}
+
+#[test]
+fn uses_the_default_docx_header_on_even_pages_unless_settings_turn_on_even_headers() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("even-header-off.docx");
+    let output = temporary.path().join("out");
+    make_zip(
+        &input,
+        &[
+            (
+                "word/document.xml",
+                r#"<w:document xmlns:w="w" xmlns:r="r"><w:body><w:p><w:r><w:t>One</w:t></w:r></w:p><w:p><w:r><w:br w:type="page"/><w:t>Two</w:t></w:r></w:p><w:sectPr><w:headerReference w:type="even" r:id="rE"/><w:headerReference w:type="default" r:id="rD"/><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>"#,
+            ),
+            (
+                "word/_rels/document.xml.rels",
+                r#"<Relationships><Relationship Id="rD" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header-default.xml"/><Relationship Id="rE" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header-even.xml"/></Relationships>"#,
+            ),
+            (
+                "word/header-default.xml",
+                r#"<w:hdr xmlns:w="w"><w:p><w:r><w:t>EVERY PAGE</w:t></w:r></w:p></w:hdr>"#,
+            ),
+            (
+                "word/header-even.xml",
+                r#"<w:hdr xmlns:w="w"><w:p/></w:hdr>"#,
+            ),
+        ],
+    );
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    assert_eq!(report.page_count, 2);
+    for page in ["page-0001.svg", "page-0002.svg"] {
+        let svg = fs::read_to_string(output.join(page)).unwrap();
+        assert!(svg.contains("EVERY PAGE"), "{page}");
+    }
 }
 
 #[test]

@@ -79,12 +79,18 @@ fn convert_package<R: Read + Seek>(
         .map(|xml| parse_notes(&xml, "comment", &styles, options.max_xml_events))
         .transpose()?
         .unwrap_or_default();
-    let default_tab = package
-        .read_optional("word/settings.xml")?
-        .map(|xml| parse_default_tab_stop(&xml, options.max_xml_events))
+    let settings = package.read_optional("word/settings.xml")?;
+    let default_tab = settings
+        .as_deref()
+        .map(|xml| parse_default_tab_stop(xml, options.max_xml_events))
         .transpose()?
         .flatten()
         .unwrap_or(DEFAULT_TAB_STOP);
+    let even_and_odd_headers = settings
+        .as_deref()
+        .map(|xml| parse_even_and_odd_headers(xml, options.max_xml_events))
+        .transpose()?
+        .unwrap_or(false);
     let relationships = package.relationships(document_part, options.max_xml_events)?;
     let document_xml = package.read(document_part)?;
     let mut document = parse_document(
@@ -96,6 +102,15 @@ fn convert_package<R: Read + Seek>(
         &mut package,
         options.max_xml_events,
     )?;
+    if !even_and_odd_headers {
+        // Word uses the even-page header and footer only when settings.xml
+        // turns them on. LibreOffice writes an empty "even" story into every
+        // file, which would otherwise blank the header on every second page.
+        for section in &mut document.section_ranges {
+            section.stories.header_even = None;
+            section.stories.footer_even = None;
+        }
+    }
     let mut story_ids = Vec::<(String, &'static str)>::new();
     for section in &document.section_ranges {
         for (id, kind) in section.stories.ids() {
@@ -161,6 +176,29 @@ fn parse_default_tab_stop(xml: &[u8], max_events: usize) -> Result<Option<f64>> 
                 return Ok((points >= 1.0).then_some(points.min(1_584.0)));
             }
             Event::Eof => return Ok(None),
+            _ => {}
+        }
+        buffer.clear();
+    }
+    Err(Error::LimitExceeded(
+        "DOCX settings.xml event limit exceeded".into(),
+    ))
+}
+
+/// `<w:evenAndOddHeaders/>` from settings.xml: whether even pages use their
+/// own header and footer.
+fn parse_even_and_odd_headers(xml: &[u8], max_events: usize) -> Result<bool> {
+    let mut reader = Reader::from_reader(xml);
+    reader.config_mut().trim_text(true);
+    let mut buffer = Vec::new();
+    for _ in 0..max_events {
+        match reader.read_event_into(&mut buffer)? {
+            Event::Start(start) | Event::Empty(start)
+                if local_name(start.name().as_ref()) == b"evenAndOddHeaders" =>
+            {
+                return Ok(toggle_value(&start));
+            }
+            Event::Eof => return Ok(false),
             _ => {}
         }
         buffer.clear();
