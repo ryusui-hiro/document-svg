@@ -1,0 +1,490 @@
+{
+  "about": "Comparison sheet for SXF (#366): what document-svg reproduces exactly, approximately or not at all, by input format, version and feature, with the hand-written fixture and test that reproduce each row. Exact means the stated value reaches the SVG and conversion.json unchanged as checked by the named tests; it is not a visual comparison with an SXF viewer, which has not been made.",
+  "visual_comparison": "unverified: no third-party rendering of these fixtures or of the public samples is available, so visual agreement with CAD or SXF viewers is not claimed",
+  "features": [
+    {
+      "id": "p21-sheet",
+      "input": "SXF P21 (AP202 ASSOCIATIVE_DRAUGHTING)",
+      "versions": "any: P21 files are not gated by SXF version and no version-specific difference is checked",
+      "feature": "Sheet size and paper unit (PRESENTATION_SIZE / PLANAR_BOX)",
+      "status": "exact",
+      "reason": "Width, height and unit are read as stated; the page is that size in points.",
+      "fixtures": [
+        "tests/fixtures/sxf/sheet_views.p21"
+      ],
+      "tests": [
+        "an_sxf_sheet_is_drawn_at_paper_size_with_its_views_layers_and_japanese_labels"
+      ]
+    },
+    {
+      "id": "p21-views",
+      "input": "SXF P21 (AP202 ASSOCIATIVE_DRAUGHTING)",
+      "versions": "any: P21 files are not gated by SXF version and no version-specific difference is checked",
+      "feature": "Views (MAPPED_ITEM with AXIS2_PLACEMENT_2D or CARTESIAN_TRANSFORMATION_OPERATOR_2D)",
+      "status": "exact",
+      "reason": "Origin, rotation, uniform scale and the view's own length unit are applied once; checked by end points on paper.",
+      "fixtures": [
+        "tests/fixtures/sxf/sheet_views.p21"
+      ],
+      "tests": [
+        "an_sxf_sheet_is_drawn_at_paper_size_with_its_views_layers_and_japanese_labels"
+      ]
+    },
+    {
+      "id": "p21-subfigures",
+      "input": "SXF P21 (AP202 ASSOCIATIVE_DRAUGHTING)",
+      "versions": "any: P21 files are not gated by SXF version and no version-specific difference is checked",
+      "feature": "Subfigures (ANNOTATION_SUBFIGURE_OCCURRENCE, SYMBOL_TARGET with equal positive scales), reused at different scales and turns",
+      "status": "exact",
+      "reason": "Each placement composes its target once; texts inside are scaled and turned with it.",
+      "fixtures": [
+        "tests/fixtures/sxf/subfigure.p21",
+        "tests/fixtures/sxf/dimensions.p21"
+      ],
+      "tests": [
+        "sxf_subfigure_reuses_model_geometry_at_two_scales_and_rotations",
+        "japanese_annotations_and_symbols_keep_their_characters_size_and_turn"
+      ]
+    },
+    {
+      "id": "p21-subfigure-nonuniform",
+      "input": "SXF P21 (AP202 ASSOCIATIVE_DRAUGHTING)",
+      "versions": "any: P21 files are not gated by SXF version and no version-specific difference is checked",
+      "feature": "Subfigures with unequal, negative or non-SYMBOL_TARGET scales",
+      "status": "unsupported",
+      "reason": "Not drawn; listed in subfigure_issues with occurrence and definition ids, and the sheet is partial.",
+      "fixtures": [
+        "tests/fixtures/sxf/subfigure.p21"
+      ],
+      "tests": [
+        "sxf_subfigure_rejects_unknown_or_unequal_targets_without_losing_its_sibling"
+      ]
+    },
+    {
+      "id": "p21-layers",
+      "input": "SXF P21 (AP202 ASSOCIATIVE_DRAUGHTING)",
+      "versions": "any: P21 files are not gated by SXF version and no version-specific difference is checked",
+      "feature": "Layers (PRESENTATION_LAYER_ASSIGNMENT) and INVISIBILITY",
+      "status": "exact",
+      "reason": "One SVG group per layer; invisible layers and items are not drawn and are counted as hidden.",
+      "fixtures": [
+        "tests/fixtures/sxf/sheet_views.p21",
+        "tests/fixtures/sxf/dimensions.p21"
+      ],
+      "tests": [
+        "an_sxf_sheet_is_drawn_at_paper_size_with_its_views_layers_and_japanese_labels",
+        "hidden_dimensions_are_counted_not_drawn_and_output_is_deterministic"
+      ]
+    },
+    {
+      "id": "p21-curves",
+      "input": "SXF P21 (AP202 ASSOCIATIVE_DRAUGHTING)",
+      "versions": "any: P21 files are not gated by SXF version and no version-specific difference is checked",
+      "feature": "POLYLINE, LINE and CIRCLE trimmed by points or parameters, CIRCLE, COMPOSITE_CURVE",
+      "status": "exact",
+      "reason": "Paths are written from the stated points, centres, radii and sense.",
+      "fixtures": [
+        "tests/fixtures/sxf/sheet_views.p21"
+      ],
+      "tests": [
+        "an_sxf_sheet_is_drawn_at_paper_size_with_its_views_layers_and_japanese_labels"
+      ]
+    },
+    {
+      "id": "p21-other-curves",
+      "input": "SXF P21 (AP202 ASSOCIATIVE_DRAUGHTING)",
+      "versions": "any: P21 files are not gated by SXF version and no version-specific difference is checked",
+      "feature": "ELLIPSE, B-spline, offset, clothoid and other curves",
+      "status": "unsupported",
+      "reason": "Counted by entity in unsupported; the sheet is partial.",
+      "fixtures": [
+        "tests/fixtures/sxf/partial.p21"
+      ],
+      "tests": [
+        "unsupported_and_unresolved_sxf_items_are_counted_and_the_sheet_is_marked_partial"
+      ]
+    },
+    {
+      "id": "p21-line-width",
+      "input": "SXF P21 (AP202 ASSOCIATIVE_DRAUGHTING)",
+      "versions": "any: P21 files are not gated by SXF version and no version-specific difference is checked",
+      "feature": "Line width (CURVE_STYLE width, POSITIVE_LENGTH_MEASURE or a measure with unit)",
+      "status": "exact",
+      "reason": "Drawn at the stated paper width; 0.25 mm when no width is given, with a note.",
+      "fixtures": [
+        "tests/fixtures/sxf/dimensions.p21"
+      ],
+      "tests": [
+        "line_types_and_widths_are_drawn_at_their_paper_sizes"
+      ]
+    },
+    {
+      "id": "p21-colour",
+      "input": "SXF P21 (AP202 ASSOCIATIVE_DRAUGHTING)",
+      "versions": "any: P21 files are not gated by SXF version and no version-specific difference is checked",
+      "feature": "Colour (COLOUR_RGB and the eight AP202 pre-defined colours)",
+      "status": "exact",
+      "reason": "RGB as stated; pre-defined names by their AP202 values.",
+      "fixtures": [
+        "tests/fixtures/sxf/sheet_views.p21"
+      ],
+      "tests": [
+        "an_sxf_sheet_is_drawn_at_paper_size_with_its_views_layers_and_japanese_labels"
+      ]
+    },
+    {
+      "id": "p21-colour-white",
+      "input": "SXF P21 (AP202 ASSOCIATIVE_DRAUGHTING)",
+      "versions": "any: P21 files are not gated by SXF version and no version-specific difference is checked",
+      "feature": "Pre-defined colour white",
+      "status": "approximate",
+      "reason": "Drawn black on the white page, with a note.",
+      "fixtures": [
+        "tests/fixtures/sxf/dimensions.p21"
+      ],
+      "tests": [
+        "what_cannot_be_drawn_whole_is_reported_not_dropped"
+      ]
+    },
+    {
+      "id": "p21-line-type-predefined",
+      "input": "SXF P21 (AP202 ASSOCIATIVE_DRAUGHTING)",
+      "versions": "any: P21 files are not gated by SXF version and no version-specific difference is checked",
+      "feature": "Pre-defined line types (AP202 names and the SXF names such as long dashed dotted)",
+      "status": "approximate",
+      "reason": "Dash lengths are fixed (long dash 6, dash 3, dot 0.5, gap 1 mm), not the producer's or JIS proportions to line width; a note says so.",
+      "fixtures": [
+        "tests/fixtures/sxf/dimensions.p21"
+      ],
+      "tests": [
+        "line_types_and_widths_are_drawn_at_their_paper_sizes"
+      ]
+    },
+    {
+      "id": "p21-line-type-user",
+      "input": "SXF P21 (AP202 ASSOCIATIVE_DRAUGHTING)",
+      "versions": "any: P21 files are not gated by SXF version and no version-specific difference is checked",
+      "feature": "User line types (CURVE_STYLE_FONT patterns)",
+      "status": "exact",
+      "reason": "Visible and invisible lengths are drawn as stated in the paper unit.",
+      "fixtures": [
+        "tests/fixtures/sxf/dimensions.p21"
+      ],
+      "tests": [
+        "line_types_and_widths_are_drawn_at_their_paper_sizes"
+      ]
+    },
+    {
+      "id": "p21-text-geometry",
+      "input": "SXF P21 (AP202 ASSOCIATIVE_DRAUGHTING)",
+      "versions": "any: P21 files are not gated by SXF version and no version-specific difference is checked",
+      "feature": "Text position, rotation, height and alignment (TEXT_LITERAL, COMPOSITE_TEXT, box height)",
+      "status": "exact",
+      "reason": "Reported in paper millimetres and drawn at the same place; texts in subfigures turn and scale with them.",
+      "fixtures": [
+        "tests/fixtures/sxf/sheet_views.p21",
+        "tests/fixtures/sxf/dimensions.p21"
+      ],
+      "tests": [
+        "an_sxf_sheet_is_drawn_at_paper_size_with_its_views_layers_and_japanese_labels",
+        "japanese_annotations_and_symbols_keep_their_characters_size_and_turn"
+      ]
+    },
+    {
+      "id": "p21-text-font",
+      "input": "SXF P21 (AP202 ASSOCIATIVE_DRAUGHTING)",
+      "versions": "any: P21 files are not gated by SXF version and no version-specific difference is checked",
+      "feature": "Text fonts (pre-defined and external)",
+      "status": "approximate",
+      "reason": "Drawn with a substitute font; glyph shapes and widths differ, and a note names the font.",
+      "fixtures": [
+        "tests/fixtures/sxf/dimensions.p21"
+      ],
+      "tests": [
+        "what_cannot_be_drawn_whole_is_reported_not_dropped"
+      ]
+    },
+    {
+      "id": "p21-japanese",
+      "input": "SXF P21 (AP202 ASSOCIATIVE_DRAUGHTING)",
+      "versions": "any: P21 files are not gated by SXF version and no version-specific difference is checked",
+      "feature": "Japanese text in Part 21 escapes (\\X2\\ ... \\X0\\, \\X4\\, \\S\\)",
+      "status": "exact",
+      "reason": "Decoded to the same characters in the SVG text and the report.",
+      "fixtures": [
+        "tests/fixtures/sxf/sheet_views.p21",
+        "tests/fixtures/sxf/dimensions.p21"
+      ],
+      "tests": [
+        "an_sxf_sheet_is_drawn_at_paper_size_with_its_views_layers_and_japanese_labels",
+        "japanese_annotations_and_symbols_keep_their_characters_size_and_turn"
+      ]
+    },
+    {
+      "id": "p21-symbols",
+      "input": "SXF P21 (AP202 ASSOCIATIVE_DRAUGHTING)",
+      "versions": "any: P21 files are not gated by SXF version and no version-specific difference is checked",
+      "feature": "Annotation symbols written as characters (±, ∠, °, □, φ)",
+      "status": "exact",
+      "reason": "Kept as the characters written; drawing symbols defined as geometry are a separate row.",
+      "fixtures": [
+        "tests/fixtures/sxf/dimensions.p21"
+      ],
+      "tests": [
+        "japanese_annotations_and_symbols_keep_their_characters_size_and_turn"
+      ]
+    },
+    {
+      "id": "p21-raw-shift-jis",
+      "input": "SXF P21 (AP202 ASSOCIATIVE_DRAUGHTING)",
+      "versions": "any: P21 files are not gated by SXF version and no version-specific difference is checked",
+      "feature": "Raw Shift_JIS bytes in strings (not Part 21 encoding)",
+      "status": "approximate",
+      "reason": "Decoded as Shift_JIS and reported as such; not valid Part 21.",
+      "fixtures": [
+        "tests/fixtures/sxf/partial.p21"
+      ],
+      "tests": [
+        "unsupported_and_unresolved_sxf_items_are_counted_and_the_sheet_is_marked_partial"
+      ]
+    },
+    {
+      "id": "p21-vertical-text",
+      "input": "SXF P21 (AP202 ASSOCIATIVE_DRAUGHTING)",
+      "versions": "any: P21 files are not gated by SXF version and no version-specific difference is checked",
+      "feature": "Text path other than RIGHT (vertical writing)",
+      "status": "unsupported",
+      "reason": "Drawn left to right and counted as unsupported; the sheet is partial.",
+      "fixtures": [
+        "tests/fixtures/sxf/partial.p21"
+      ],
+      "tests": [
+        "unsupported_and_unresolved_sxf_items_are_counted_and_the_sheet_is_marked_partial"
+      ]
+    },
+    {
+      "id": "p21-text-slant",
+      "input": "SXF P21 (AP202 ASSOCIATIVE_DRAUGHTING)",
+      "versions": "any: P21 files are not gated by SXF version and no version-specific difference is checked",
+      "feature": "Box slant and rotate angles, character width",
+      "status": "unsupported",
+      "reason": "Characters are upright at the font's own width; a note says so.",
+      "fixtures": [
+        "tests/fixtures/sxf/dimensions.p21"
+      ],
+      "tests": [
+        "what_cannot_be_drawn_whole_is_reported_not_dropped"
+      ]
+    },
+    {
+      "id": "p21-dimension-text",
+      "input": "SXF P21 (AP202 ASSOCIATIVE_DRAUGHTING)",
+      "versions": "any: P21 files are not gated by SXF version and no version-specific difference is checked",
+      "feature": "Dimension and leader text owned by one callout",
+      "status": "exact",
+      "reason": "The string, position, rotation and height are drawn as written; the report lists the same strings, and the test extracts them back from the SVG.",
+      "fixtures": [
+        "tests/fixtures/sxf/dimensions.p21"
+      ],
+      "tests": [
+        "the_text_drawn_in_the_svg_is_the_text_the_report_says_was_drawn",
+        "dimension_values_units_and_tolerances_are_read_from_the_drawn_text"
+      ]
+    },
+    {
+      "id": "p21-dimension-value",
+      "input": "SXF P21 (AP202 ASSOCIATIVE_DRAUGHTING)",
+      "versions": "any: P21 files are not gated by SXF version and no version-specific difference is checked",
+      "feature": "Dimension value, unit and upper/lower tolerance",
+      "status": "exact",
+      "reason": "Read out of the displayed text without changing it (prefix, number, decimals, unit only when written, ± or +/- deviations, stacked parts); never taken from geometry.",
+      "fixtures": [
+        "tests/fixtures/sxf/dimensions.p21"
+      ],
+      "tests": [
+        "dimension_values_units_and_tolerances_are_read_from_the_drawn_text",
+        "displayed_values_keep_prefix_unit_and_tolerances_apart"
+      ]
+    },
+    {
+      "id": "p21-dimension-check",
+      "input": "SXF P21 (AP202 ASSOCIATIVE_DRAUGHTING)",
+      "versions": "any: P21 files are not gated by SXF version and no version-specific difference is checked",
+      "feature": "Displayed value against the drawn dimension line",
+      "status": "exact",
+      "reason": "Inside a view or subfigure, compared with the straight length of a POLYLINE dimension curve in that representation's millimetres, to the displayed precision; a difference is a warning and the text is still drawn as written. Not compared on sheet paper (drawing scale unknown), for angles, ordinates, curve lengths or non-length units.",
+      "fixtures": [
+        "tests/fixtures/sxf/dimensions.p21"
+      ],
+      "tests": [
+        "dimension_values_units_and_tolerances_are_read_from_the_drawn_text"
+      ]
+    },
+    {
+      "id": "p21-dimension-curves",
+      "input": "SXF P21 (AP202 ASSOCIATIVE_DRAUGHTING)",
+      "versions": "any: P21 files are not gated by SXF version and no version-specific difference is checked",
+      "feature": "Dimension, leader and projection curves of a drawn callout",
+      "status": "exact",
+      "reason": "Drawn with their own styles and semantic roles (sxf:dimension-curve, sxf:leader-curve, sxf:projection-curve); a curve also listed directly in the representation is drawn once.",
+      "fixtures": [
+        "tests/fixtures/sxf/dimensions.p21"
+      ],
+      "tests": [
+        "dimension_and_leader_lines_and_terminators_are_drawn_where_the_file_puts_them"
+      ]
+    },
+    {
+      "id": "p21-terminators",
+      "input": "SXF P21 (AP202 ASSOCIATIVE_DRAUGHTING)",
+      "versions": "any: P21 files are not gated by SXF version and no version-specific difference is checked",
+      "feature": "Pre-defined terminators (filled, unfilled, blanked and open arrows, dots, slash)",
+      "status": "approximate",
+      "reason": "Drawn at fixed proportions (arrow length = symbol size, width a third; dot diameter half the size) at the target, pointing out along the annotated curve; not the producer's glyphs.",
+      "fixtures": [
+        "tests/fixtures/sxf/dimensions.p21"
+      ],
+      "tests": [
+        "dimension_and_leader_lines_and_terminators_are_drawn_where_the_file_puts_them"
+      ]
+    },
+    {
+      "id": "p21-terminators-other",
+      "input": "SXF P21 (AP202 ASSOCIATIVE_DRAUGHTING)",
+      "versions": "any: P21 files are not gated by SXF version and no version-specific difference is checked",
+      "feature": "Terminators made of user symbols or other pre-defined names",
+      "status": "unsupported",
+      "reason": "Counted by entity; the rest of the callout is drawn.",
+      "fixtures": [
+        "tests/fixtures/sxf/dimensions.p21"
+      ],
+      "tests": [
+        "what_cannot_be_drawn_whole_is_reported_not_dropped"
+      ]
+    },
+    {
+      "id": "p21-callout-ambiguous",
+      "input": "SXF P21 (AP202 ASSOCIATIVE_DRAUGHTING)",
+      "versions": "any: P21 files are not gated by SXF version and no version-specific difference is checked",
+      "feature": "Callout text shared by several callouts or text occurrences, or also placed directly",
+      "status": "unsupported",
+      "reason": "Not drawn: which callout it belongs to is not decidable. callouts[].reason gives the reason and callout_text_references the ids; no value enters the report.",
+      "fixtures": [
+        "tests/fixtures/sxf/dimensions.p21"
+      ],
+      "tests": [
+        "the_text_drawn_in_the_svg_is_the_text_the_report_says_was_drawn",
+        "sxf_callout_links_share_an_occurrence_but_not_a_literal_or_placement"
+      ]
+    },
+    {
+      "id": "p21-callout-no-text",
+      "input": "SXF P21 (AP202 ASSOCIATIVE_DRAUGHTING)",
+      "versions": "any: P21 files are not gated by SXF version and no version-specific difference is checked",
+      "feature": "Callouts without a text",
+      "status": "unsupported",
+      "reason": "Counted as unsupported; their curves are not drawn on their own.",
+      "fixtures": [
+        "tests/fixtures/sxf/partial.p21"
+      ],
+      "tests": [
+        "unsupported_and_unresolved_sxf_items_are_counted_and_the_sheet_is_marked_partial"
+      ]
+    },
+    {
+      "id": "p21-datum-tolerance-callouts",
+      "input": "SXF P21 (AP202 ASSOCIATIVE_DRAUGHTING)",
+      "versions": "any: P21 files are not gated by SXF version and no version-specific difference is checked",
+      "feature": "Datum and geometric tolerance callouts (frames, datum symbols)",
+      "status": "unsupported",
+      "reason": "Not drawn; callouts[].reason says why and the callout is counted as unsupported.",
+      "fixtures": [
+        "tests/fixtures/sxf/dimensions.p21"
+      ],
+      "tests": [
+        "what_cannot_be_drawn_whole_is_reported_not_dropped"
+      ]
+    },
+    {
+      "id": "p21-dimension-associativity",
+      "input": "SXF P21 (AP202 ASSOCIATIVE_DRAUGHTING)",
+      "versions": "any: P21 files are not gated by SXF version and no version-specific difference is checked",
+      "feature": "Associative dimension semantics (links to the dimensioned shape, semantic dimension values)",
+      "status": "unsupported",
+      "reason": "Not read; only the displayed text and drawn lines are used.",
+      "fixtures": [
+        "tests/fixtures/sxf/dimensions.p21"
+      ],
+      "tests": [
+        "dimension_values_units_and_tolerances_are_read_from_the_drawn_text"
+      ]
+    },
+    {
+      "id": "p21-fill",
+      "input": "SXF P21 (AP202 ASSOCIATIVE_DRAUGHTING)",
+      "versions": "any: P21 files are not gated by SXF version and no version-specific difference is checked",
+      "feature": "Fill areas and hatching",
+      "status": "unsupported",
+      "reason": "Counted by entity; the sheet is partial.",
+      "fixtures": [
+        "tests/fixtures/sxf/partial.p21"
+      ],
+      "tests": [
+        "unsupported_and_unresolved_sxf_items_are_counted_and_the_sheet_is_marked_partial"
+      ]
+    },
+    {
+      "id": "sfc-common",
+      "input": "SXF SFC",
+      "versions": "Ver.2, Ver.3 (stated in the header; other versions are refused)",
+      "feature": "Sheet, layers, colours, line types and widths, lines, polylines, circles, arcs, texts and subfigures",
+      "status": "exact",
+      "reason": "Mapped onto the P21 drawing path, so the same statuses as the P21 rows apply; a hand-written P21/SFC pair gives the same SVG and report. The SFC grammar itself is not checked against the specification text or real files.",
+      "fixtures": [
+        "tests/fixtures/sxf/pair.sfc",
+        "tests/fixtures/sxf/pair.p21"
+      ],
+      "tests": [
+        "an_sfc_file_and_its_p21_counterpart_draw_the_same_sheet"
+      ]
+    },
+    {
+      "id": "sfc-not-drawn",
+      "input": "SXF SFC",
+      "versions": "Ver.2, Ver.3 (stated in the header; other versions are refused)",
+      "feature": "Ellipses, dimensions, labels, balloons, hatching, splines, clothoids, point markers, images, unknown features",
+      "status": "unsupported",
+      "reason": "Listed in source_report.sfc.not_drawn and unsupported; the page is partial.",
+      "fixtures": [
+        "tests/fixtures/sxf/pair.sfc"
+      ],
+      "tests": [
+        "sfc_features_that_are_not_drawn_are_reported"
+      ]
+    },
+    {
+      "id": "sfc-attributes",
+      "input": "SXF SFC",
+      "versions": "Ver.2, Ver.3 (stated in the header; other versions are refused)",
+      "feature": "Attribute features",
+      "status": "unsupported",
+      "reason": "Counted in source_report.sfc.not_read with a warning.",
+      "fixtures": [],
+      "tests": [
+        "sfc_features_that_are_not_drawn_are_reported"
+      ]
+    },
+    {
+      "id": "sfc-version",
+      "input": "SXF SFC",
+      "versions": "other or not stated",
+      "feature": "Files whose header does not state SXF Ver.2 or Ver.3",
+      "status": "unsupported",
+      "reason": "Refused; nothing is written.",
+      "fixtures": [],
+      "tests": [
+        "unreadable_sfc_and_unknown_versions_are_not_converted"
+      ]
+    }
+  ]
+}
