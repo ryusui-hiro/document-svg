@@ -110,10 +110,28 @@ fn an_sfc_file_and_its_p21_counterpart_draw_the_same_sheet() {
             .contains("SXF (SFC) drawing_sheet_feature #100, 420 x 297 mm")
     );
 
+    // Shared drawing results do not imply identical reader coverage.
+    let sfc_scope = page(&sfc.manifest)["source_report"]["verified_scope"]
+        .as_str()
+        .unwrap();
+    let p21_scope = page(&p21.manifest)["source_report"]["verified_scope"]
+        .as_str()
+        .unwrap();
+    assert!(
+        sfc_scope.contains("SFC") && !sfc_scope.contains("primary"),
+        "{sfc_scope}"
+    );
+    assert!(
+        p21_scope.contains("primary linear/angular/radius"),
+        "{p21_scope}"
+    );
+
     // The report: coordinates, shapes, texts, numbers and drawing warnings.
     let report = |manifest: &serde_json::Value| {
         let mut report = page(manifest)["source_report"].clone();
-        report.as_object_mut().unwrap().remove("sfc");
+        let map = report.as_object_mut().unwrap();
+        map.remove("sfc");
+        map.remove("verified_scope");
         without_ids(&report.to_string())
     };
     assert_eq!(report(&sfc.manifest), report(&p21.manifest));
@@ -306,6 +324,12 @@ fn sfc_features_that_are_not_drawn_are_reported() {
     let source = &page["source_report"];
     assert_eq!(source["partial"], true);
     let added = &source["sfc"];
+    let scope = source["verified_scope"].as_str().unwrap();
+    assert!(
+        scope.contains("dimensions and leaders are not drawn"),
+        "{scope}"
+    );
+    assert!(source.get("callouts").is_none());
     assert_eq!(added["not_drawn"]["linear_dim_feature"], 1);
     assert_eq!(added["not_drawn"]["mystery_feature"], 1);
     assert_eq!(added["not_read"]["drawing_attribute_feature"], 1);
