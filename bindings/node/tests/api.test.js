@@ -338,7 +338,7 @@ test('previews a bounded IFCZIP archive through the Node.js API', async () => {
   assert.equal(report.sourceFormat, 'ifczip')
   assert.equal(report.pageCount, 1)
   assert.match(report.pages[0].svg, /data-source-format="ifczip"/)
-  assert.equal((report.pages[0].svg.match(/<path id=""/g) || []).length, 24)
+  assert.equal((report.pages[0].svg.match(/<path d=/g) || []).length, 24)
 })
 
 test('previews an SU2 CFD mesh through the Node.js API', async () => {
