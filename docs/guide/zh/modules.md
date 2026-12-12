@@ -22,6 +22,7 @@ src/
 └── transform/  reverse/  code/  web/  library.rs  after conversion: tidy, go back, code, web, keep
     prompt.rs  check.rs  mcp.rs               for AI: prompt pages, check SVG, MCP server
     sdk/  sdk_cli.rs                          anchors and annotations on converted pages
+    workspace/  workspace_cli.rs              a visual workspace for reasoning with geometry
 ```
 
 每个读取器位于其所属格式族的文件夹中，并公开一个 `convert` 函数，[添加一种格式](contributing-format.md#entry)逐步讲解了它。
@@ -76,6 +77,7 @@ src/
 | `src/mcp.rs` | `docsvg mcp` 背后的 Model Context Protocol 服务器：提供转换、阅读、检查和绘制工具，只在给定的文件夹内工作 |
 | `src/sdk/` | `docsvg manifest` 和 `docsvg annotate` 背后的锚点与标注：转换后文档的清单和元素索引、选择器、标注约定、定位、命中测试、迁移到新版本、叠加层、导出、实验性的时间和图层锚点，以及基于测试文档的测量 |
 | `src/sdk_cli.rs` | `docsvg manifest` 和 `docsvg annotate` 子命令 |
+| `src/workspace_cli.rs` | `docsvg workspace` 子命令 |
 | `src/capabilities.rs` | 每个运行环境（Rust、Node.js、Python、浏览器、CLI、MCP）能做什么，是 `docsvg capabilities` 和所有 `capabilities()` 的基础：操作、按路径和从内存读取的格式、文本位置、上限和稳定的错误代码，每项都带支持级别和原因 |
 | `src/review.rs` | 为 Node.js 和 Python 包以值的形式提供 `check`、`render_png`、`similarity` 和 `prompt`，以及从完成的 SVG 估算的文本范围 |
 | `src/text_encoding.rs` | 以 UTF-16、Shift_JIS 或 EUC-JP 保存的纯文本输入（CSV、TSV、Markdown、文本），仅在能明确判断编码时解码，并以警告说明所用编码 |
@@ -94,6 +96,7 @@ src/
 | `src/visual_spec/` | `docsvg compose` 背后的可视化规格作图：带版本的模型、附原因的检查、布局、编译为页面模型、旁注文件、变更、模型提供方接口，以及 PNG、PDF、PPTX 导出报告 |
 | `src/templates/` | `docsvg template` 背后的制作模板：模板模型、CSV 和 JSON 记录、按区域设置书写的类型化值（数字、金额、日期）、绑定、显示和重复规则、每个渠道的规格，以及绘制所有记录并写出清单的运行流程 |
 | `src/web/` | `docsvg web`：把文档的一页变成响应式网页项目。`scene.rs` 列出页面内容，`structure.rs` 找出标题、段落、图、面板、链接和操作，`assets.rs` 把图裁成 SVG，`html.rs` 是内置适配器，`layout.rs` 检查各宽度下的布局，`validate.rs` 把任意 HTML 与页面对照 |
+| `src/workspace/` | `docsvg workspace` 背后的可视化工作区：带 revision 的可视化规格场景、带类型的操作及其差异、冲突、快照、分支与重放、附 exactness 的精确几何查询、纸张排布任务、可裁剪且有上限的视图，以及带假代理和运行指标的代理接口 |
 
 ## src/ 之外 {#outside}
 
