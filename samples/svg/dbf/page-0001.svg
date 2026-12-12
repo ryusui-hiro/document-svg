@@ -4,44 +4,44 @@
   <desc>dBASE table rows 1–6 of 6 active records</desc>
   <metadata id="docsvg-metadata">{"page":1,"nodes":40,"warnings":[]}</metadata>
   <rect width="596.875" height="320" fill="#FFFFFF" data-role="page-background"/>
-  <path id="" d="M32 32h532.88v40H32Z" fill-rule="" fill="#f8fafc"/>
-  <path id="" d="M32 108h532.88v36H32Z" fill-rule="" fill="#f1f5f9"/>
-  <path id="" d="M32 180h532.88v36H32Z" fill-rule="" fill="#f1f5f9"/>
-  <path id="" d="M32 252h532.88v36H32Z" fill-rule="" fill="#f1f5f9"/>
-  <path id="" d="M32 32h532.88M32 72h532.88M32 108h532.88M32 144h532.88M32 180h532.88M32 216h532.88M32 252h532.88M32 288h532.88M32 32v256M137.12 32v256m143.6-256v256M369.6 32v256m88.87-256v256M564.88 32v256" fill-rule="" fill="none" stroke="#e2e8f0" stroke-miterlimit="0"/>
-  <text id="" x="121.125" y="56.5" text-anchor="end"><tspan font-size="12.5" font-weight="700" fill="#0f172a">PARCEL_ID</tspan></text>
-  <text id="" x="153.125" y="56.5"><tspan font-size="12.5" font-weight="700" fill="#0f172a">OWNER</tspan></text>
-  <text id="" x="353.6" y="56.5" text-anchor="end"><tspan font-size="12.5" font-weight="700" fill="#0f172a">AREA_HA</tspan></text>
-  <text id="" x="385.6" y="56.5"><tspan font-size="12.5" font-weight="700" fill="#0f172a">INSPECT</tspan></text>
-  <text id="" x="474.475" y="56.5"><tspan font-size="12.5" font-weight="700" fill="#0f172a">BUILT</tspan></text>
-  <text id="" x="121.125" y="94" text-anchor="end"><tspan fill="#334155">01001</tspan></text>
-  <text id="" x="153.125" y="94"><tspan fill="#334155">Café Moreno</tspan></text>
-  <text id="" x="353.6" y="94" text-anchor="end"><tspan fill="#334155">12.75</tspan></text>
-  <text id="" x="385.6" y="94"><tspan fill="#334155">Yes</tspan></text>
-  <text id="" x="474.475" y="94"><tspan fill="#334155">2008-09-22</tspan></text>
-  <text id="" x="121.125" y="130" text-anchor="end"><tspan fill="#334155">01003</tspan></text>
-  <text id="" x="153.125" y="130"><tspan fill="#334155">Riverside Co-op</tspan></text>
-  <text id="" x="353.6" y="130" text-anchor="end"><tspan fill="#334155">24.10</tspan></text>
-  <text id="" x="385.6" y="130"><tspan fill="#334155">Yes</tspan></text>
-  <text id="" x="474.475" y="130"><tspan fill="#334155">2014-11-03</tspan></text>
-  <text id="" x="121.125" y="166" text-anchor="end"><tspan fill="#334155">01004</tspan></text>
-  <text id="" x="153.125" y="166"><tspan fill="#334155">North Orchard</tspan></text>
-  <text id="" x="353.6" y="166" text-anchor="end"><tspan fill="#334155">5.25</tspan></text>
-  <text id="" x="385.6" y="166"><tspan fill="#334155"></tspan></text>
-  <text id="" x="474.475" y="166"><tspan fill="#334155"></tspan></text>
-  <text id="" x="121.125" y="202" text-anchor="end"><tspan fill="#334155">01005</tspan></text>
-  <text id="" x="153.125" y="202"><tspan fill="#334155">Juniper Estate</tspan></text>
-  <text id="" x="353.6" y="202" text-anchor="end"><tspan fill="#334155">31.80</tspan></text>
-  <text id="" x="385.6" y="202"><tspan fill="#334155">Yes</tspan></text>
-  <text id="" x="474.475" y="202"><tspan fill="#334155">2022-07-19</tspan></text>
-  <text id="" x="121.125" y="238" text-anchor="end"><tspan fill="#334155">01006</tspan></text>
-  <text id="" x="153.125" y="238"><tspan fill="#334155">West Meadow</tspan></text>
-  <text id="" x="353.6" y="238" text-anchor="end"><tspan fill="#334155">16.40</tspan></text>
-  <text id="" x="385.6" y="238"><tspan fill="#334155">No</tspan></text>
-  <text id="" x="474.475" y="238"><tspan fill="#334155">1984-03-01</tspan></text>
-  <text id="" x="121.125" y="274" text-anchor="end"><tspan fill="#334155">01007</tspan></text>
-  <text id="" x="153.125" y="274"><tspan fill="#334155">Hillview Garden</tspan></text>
-  <text id="" x="353.6" y="274" text-anchor="end"><tspan fill="#334155">3.05</tspan></text>
-  <text id="" x="385.6" y="274"><tspan fill="#334155">Yes</tspan></text>
-  <text id="" x="474.475" y="274"><tspan fill="#334155">2018-07-30</tspan></text>
+  <path d="M32 32h532.88v40H32Z" fill="#f8fafc"/>
+  <path d="M32 108h532.88v36H32Z" fill="#f1f5f9"/>
+  <path d="M32 180h532.88v36H32Z" fill="#f1f5f9"/>
+  <path d="M32 252h532.88v36H32Z" fill="#f1f5f9"/>
+  <path d="M32 32h532.88M32 72h532.88M32 108h532.88M32 144h532.88M32 180h532.88M32 216h532.88M32 252h532.88M32 288h532.88M32 32v256M137.12 32v256m143.6-256v256M369.6 32v256m88.87-256v256M564.88 32v256" fill="none" stroke="#e2e8f0"/>
+  <text x="121.125" y="56.5" text-anchor="end"><tspan font-size="12.5" font-weight="700" fill="#0f172a">PARCEL_ID</tspan></text>
+  <text x="153.125" y="56.5"><tspan font-size="12.5" font-weight="700" fill="#0f172a">OWNER</tspan></text>
+  <text x="353.6" y="56.5" text-anchor="end"><tspan font-size="12.5" font-weight="700" fill="#0f172a">AREA_HA</tspan></text>
+  <text x="385.6" y="56.5"><tspan font-size="12.5" font-weight="700" fill="#0f172a">INSPECT</tspan></text>
+  <text x="474.475" y="56.5"><tspan font-size="12.5" font-weight="700" fill="#0f172a">BUILT</tspan></text>
+  <text x="121.125" y="94" text-anchor="end"><tspan fill="#334155">01001</tspan></text>
+  <text x="153.125" y="94"><tspan fill="#334155">Café Moreno</tspan></text>
+  <text x="353.6" y="94" text-anchor="end"><tspan fill="#334155">12.75</tspan></text>
+  <text x="385.6" y="94"><tspan fill="#334155">Yes</tspan></text>
+  <text x="474.475" y="94"><tspan fill="#334155">2008-09-22</tspan></text>
+  <text x="121.125" y="130" text-anchor="end"><tspan fill="#334155">01003</tspan></text>
+  <text x="153.125" y="130"><tspan fill="#334155">Riverside Co-op</tspan></text>
+  <text x="353.6" y="130" text-anchor="end"><tspan fill="#334155">24.10</tspan></text>
+  <text x="385.6" y="130"><tspan fill="#334155">Yes</tspan></text>
+  <text x="474.475" y="130"><tspan fill="#334155">2014-11-03</tspan></text>
+  <text x="121.125" y="166" text-anchor="end"><tspan fill="#334155">01004</tspan></text>
+  <text x="153.125" y="166"><tspan fill="#334155">North Orchard</tspan></text>
+  <text x="353.6" y="166" text-anchor="end"><tspan fill="#334155">5.25</tspan></text>
+  <text x="385.6" y="166"><tspan fill="#334155"></tspan></text>
+  <text x="474.475" y="166"><tspan fill="#334155"></tspan></text>
+  <text x="121.125" y="202" text-anchor="end"><tspan fill="#334155">01005</tspan></text>
+  <text x="153.125" y="202"><tspan fill="#334155">Juniper Estate</tspan></text>
+  <text x="353.6" y="202" text-anchor="end"><tspan fill="#334155">31.80</tspan></text>
+  <text x="385.6" y="202"><tspan fill="#334155">Yes</tspan></text>
+  <text x="474.475" y="202"><tspan fill="#334155">2022-07-19</tspan></text>
+  <text x="121.125" y="238" text-anchor="end"><tspan fill="#334155">01006</tspan></text>
+  <text x="153.125" y="238"><tspan fill="#334155">West Meadow</tspan></text>
+  <text x="353.6" y="238" text-anchor="end"><tspan fill="#334155">16.40</tspan></text>
+  <text x="385.6" y="238"><tspan fill="#334155">No</tspan></text>
+  <text x="474.475" y="238"><tspan fill="#334155">1984-03-01</tspan></text>
+  <text x="121.125" y="274" text-anchor="end"><tspan fill="#334155">01007</tspan></text>
+  <text x="153.125" y="274"><tspan fill="#334155">Hillview Garden</tspan></text>
+  <text x="353.6" y="274" text-anchor="end"><tspan fill="#334155">3.05</tspan></text>
+  <text x="385.6" y="274"><tspan fill="#334155">Yes</tspan></text>
+  <text x="474.475" y="274"><tspan fill="#334155">2018-07-30</tspan></text>
 </svg>

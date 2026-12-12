@@ -2020,3 +2020,36 @@ fn strokes_no_square_caps_on_subpaths_that_never_move() {
         "{svg}"
     );
 }
+
+/// Some generators write /BaseFont as a string rather than a name and
+/// leave /Encoding out (pdf.js issue 1350). The font then had no family
+/// but the stand-in Arial stack, so its embedded program was passed over
+/// for a system font and every code decoded as a replacement character
+/// through an empty ToUnicode CMap: the page drew as rows of diamonds.
+#[test]
+fn draws_an_embedded_font_whose_base_font_is_not_a_name() {
+    let mut pdf = PdfBuilder::new();
+    let program = font_test_data::font(None, false, false);
+    let file = pdf.stream(&format!("/Length1 {}", program.len()), &program);
+    let descriptor = pdf.add(format!(
+        "<< /Type /FontDescriptor /FontName (Box) /Flags 4 /FontBBox [0 0 600 900] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 /FontFile2 {file} 0 R >>"
+    ));
+    let to_unicode = pdf.stream(
+        "",
+        b"/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n\
+          1 begincodespacerange <00> <FF> endcodespacerange\n\
+          0 beginbfchar\nendbfchar\nendcmap CMapName currentdict /CMap defineresource pop end end",
+    );
+    let font = pdf.add(format!(
+        "<< /Type /Font /Subtype /TrueType /BaseFont (Box) /FirstChar 65 /LastChar 65 /Widths [500] /ToUnicode {to_unicode} 0 R /FontDescriptor {descriptor} 0 R >>"
+    ));
+    let bytes = pdf.finish_page(
+        "BT /F1 40 Tf 20 100 Td (A) Tj ET",
+        &format!("/Font << /F1 {font} 0 R >>"),
+        "",
+        "",
+    );
+    let svg = convert(&bytes).svg;
+    assert_eq!(outline_transforms(&svg).len(), 1, "{svg}");
+    assert!(!svg.contains('\u{fffd}'), "{svg}");
+}

@@ -2,26 +2,26 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="378.434pt" height="147.327pt" viewBox="0 0 378.434 147.327" data-source-format="latex_math" data-source-page="1" font-family="Helvetica, Arial, sans-serif" font-size="22" content="\frac{1}{\sqrt{2\pi \sigma^2}} \sum (x_i - \mu)^2 + \lambda \sqrt{w^2 + \epsilon}">
   <metadata id="docsvg-metadata">{"page":1,"nodes":22,"warnings":[]}</metadata>
   <rect width="378.434" height="147.327" fill="#FFFFFF" data-role="page-background"/>
-  <text id="" x="73.147" y="46.1"><tspan font-size="18.7" fill="#0f172a">1</tspan></text>
-  <path id="" d="M46 80.86l3-2 3 10.41 4-29.43h55.51" fill-rule="" fill="none" stroke="#0f172a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="0"/>
-  <text id="" x="58" y="82.727"><tspan font-size="18.7" fill="#0f172a">2</tspan></text>
-  <text id="" x="71.22" y="82.727"><tspan font-size="18.7" fill="#0f172a">π</tspan></text>
-  <text id="" x="84.44" y="82.727"><tspan font-size="18.7" fill="#0f172a">σ</tspan></text>
-  <text id="" x="97.66" y="74.312"><tspan font-size="13.09" fill="#0f172a">2</tspan></text>
-  <path id="" d="M42 53.84h73.51" fill-rule="" fill="none" stroke="#0f172a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="0"/>
-  <text id="" x="119.514" y="60"><tspan fill="#0f172a">∑</tspan></text>
-  <text id="" x="134.714" y="60"><tspan fill="#0f172a">(</tspan></text>
-  <text id="" x="149.914" y="60"><tspan font-family="Cambria Math, &apos;Times New Roman&apos;, serif" font-style="italic" fill="#0f172a">x</tspan></text>
-  <text id="" x="165.114" y="66.6"><tspan font-family="Cambria Math, &apos;Times New Roman&apos;, serif" font-size="15.4" font-style="italic" fill="#0f172a">i</tspan></text>
-  <text id="" x="176.354" y="60"><tspan fill="#0f172a">-</tspan></text>
-  <text id="" x="191.554" y="60"><tspan fill="#0f172a">μ</tspan></text>
-  <text id="" x="206.754" y="60"><tspan fill="#0f172a">)</tspan></text>
-  <text id="" x="221.954" y="50.1"><tspan font-size="15.4" fill="#0f172a">2</tspan></text>
-  <text id="" x="233.194" y="60"><tspan fill="#0f172a">+</tspan></text>
-  <text id="" x="248.394" y="60"><tspan fill="#0f172a">λ</tspan></text>
-  <path id="" d="M263.59 57.8l3-2 3 11.9 4-33.92h62.84" fill-rule="" fill="none" stroke="#0f172a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="0"/>
-  <text id="" x="275.594" y="60"><tspan font-family="Cambria Math, &apos;Times New Roman&apos;, serif" font-style="italic" fill="#0f172a">w</tspan></text>
-  <text id="" x="290.794" y="50.1"><tspan font-size="15.4" fill="#0f172a">2</tspan></text>
-  <text id="" x="302.034" y="60"><tspan fill="#0f172a">+</tspan></text>
-  <text id="" x="317.234" y="60"><tspan fill="#0f172a">ε</tspan></text>
+  <text x="73.147" y="46.1"><tspan font-size="18.7" fill="#0f172a">1</tspan></text>
+  <path d="M46 80.86l3-2 3 10.41 4-29.43h55.51" fill="none" stroke="#0f172a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="58" y="82.727"><tspan font-size="18.7" fill="#0f172a">2</tspan></text>
+  <text x="71.22" y="82.727"><tspan font-size="18.7" fill="#0f172a">π</tspan></text>
+  <text x="84.44" y="82.727"><tspan font-size="18.7" fill="#0f172a">σ</tspan></text>
+  <text x="97.66" y="74.312"><tspan font-size="13.09" fill="#0f172a">2</tspan></text>
+  <path d="M42 53.84h73.51" fill="none" stroke="#0f172a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="119.514" y="60"><tspan fill="#0f172a">∑</tspan></text>
+  <text x="134.714" y="60"><tspan fill="#0f172a">(</tspan></text>
+  <text x="149.914" y="60"><tspan font-family="Cambria Math, &apos;Times New Roman&apos;, serif" font-style="italic" fill="#0f172a">x</tspan></text>
+  <text x="165.114" y="66.6"><tspan font-family="Cambria Math, &apos;Times New Roman&apos;, serif" font-size="15.4" font-style="italic" fill="#0f172a">i</tspan></text>
+  <text x="176.354" y="60"><tspan fill="#0f172a">-</tspan></text>
+  <text x="191.554" y="60"><tspan fill="#0f172a">μ</tspan></text>
+  <text x="206.754" y="60"><tspan fill="#0f172a">)</tspan></text>
+  <text x="221.954" y="50.1"><tspan font-size="15.4" fill="#0f172a">2</tspan></text>
+  <text x="233.194" y="60"><tspan fill="#0f172a">+</tspan></text>
+  <text x="248.394" y="60"><tspan fill="#0f172a">λ</tspan></text>
+  <path d="M263.59 57.8l3-2 3 11.9 4-33.92h62.84" fill="none" stroke="#0f172a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="275.594" y="60"><tspan font-family="Cambria Math, &apos;Times New Roman&apos;, serif" font-style="italic" fill="#0f172a">w</tspan></text>
+  <text x="290.794" y="50.1"><tspan font-size="15.4" fill="#0f172a">2</tspan></text>
+  <text x="302.034" y="60"><tspan fill="#0f172a">+</tspan></text>
+  <text x="317.234" y="60"><tspan fill="#0f172a">ε</tspan></text>
 </svg>

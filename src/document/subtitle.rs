@@ -262,6 +262,14 @@ fn parse_blocks(text: &str, kind: SubtitleKind) -> Result<(Vec<HtmlBlock>, Vec<S
                 cue_text.push_str(" · ");
             }
             let (clean, had_markup, had_controls) = flatten_markup(text_line);
+            // WebVTT escapes `&`, `<` and `>` as character references, and
+            // SubRip files made from ASS scripts carry `{\an8}`-style
+            // override tags; both used to show up literally in the cue.
+            let (clean, had_overrides) = match kind {
+                SubtitleKind::Vtt => (decode_character_references(&clean), false),
+                SubtitleKind::Srt => strip_override_tags(&clean),
+            };
+            let had_markup = had_markup || had_overrides;
             warnings.inline_markup += usize::from(had_markup);
             warnings.controls += usize::from(had_controls);
             cue_text.push_str(&clean);
@@ -585,6 +593,84 @@ fn flatten_markup(input: &str) -> (String, bool, bool) {
     (output.trim().to_string(), had_markup, had_controls)
 }
 
+/// Decodes the character references WebVTT text uses: `&amp;`, `&lt;`,
+/// `&gt;`, `&nbsp;`, `&lrm;`, `&rlm;`, `&quot;`, `&apos;` and numeric ones.
+/// Anything else is left as written.
+fn decode_character_references(input: &str) -> String {
+    if !input.contains('&') {
+        return input.to_owned();
+    }
+    let mut output = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(start) = rest.find('&') {
+        output.push_str(&rest[..start]);
+        rest = &rest[start..];
+        let decoded = rest[1..]
+            .find(';')
+            .filter(|end| *end <= 10)
+            .and_then(|end| {
+                let name = &rest[1..=end];
+                let character = match name {
+                    "amp" => Some('&'),
+                    "lt" => Some('<'),
+                    "gt" => Some('>'),
+                    "nbsp" => Some('\u{a0}'),
+                    "lrm" => Some('\u{200e}'),
+                    "rlm" => Some('\u{200f}'),
+                    "quot" => Some('"'),
+                    "apos" => Some('\''),
+                    _ => {
+                        let number = name.strip_prefix('#')?;
+                        let value = match number.strip_prefix(['x', 'X']) {
+                            Some(hex) => u32::from_str_radix(hex, 16).ok()?,
+                            None => number.parse().ok()?,
+                        };
+                        char::from_u32(value)
+                            .filter(|character| *character != '\0' && !character.is_control())
+                    }
+                }?;
+                Some((character, end + 2))
+            });
+        match decoded {
+            Some((character, length)) => {
+                output.push(character);
+                rest = &rest[length..];
+            }
+            None => {
+                output.push('&');
+                rest = &rest[1..];
+            }
+        }
+    }
+    output.push_str(rest);
+    output
+}
+
+/// Removes ASS/SSA override blocks such as `{\an8}` or `{\i1}` that SubRip
+/// files converted from ASS scripts carry. Braces that do not start with a
+/// backslash are ordinary text and stay.
+fn strip_override_tags(input: &str) -> (String, bool) {
+    if !input.contains("{\\") {
+        return (input.to_owned(), false);
+    }
+    let mut output = String::with_capacity(input.len());
+    let mut rest = input;
+    let mut stripped = false;
+    while let Some(start) = rest.find("{\\") {
+        match rest[start..].find('}') {
+            Some(end) => {
+                output.push_str(&rest[..start]);
+                rest = &rest[start + end + 1..];
+                stripped = true;
+            }
+            None => break,
+        }
+    }
+    output.push_str(rest);
+    let output = output.split_whitespace().collect::<Vec<_>>().join(" ");
+    (output, stripped)
+}
+
 fn is_vtt_timestamp(value: &str) -> bool {
     parse_timestamp(value, SubtitleKind::Vtt).is_some()
 }
@@ -636,6 +722,19 @@ mod tests {
             "00:00:01.250–00:00:02.500 [1]  Hello 世界 · Second line"
         );
         assert!(text[1].starts_with("01:02:03.004–01:02:04.000"));
+    }
+
+    #[test]
+    fn decodes_webvtt_references_and_drops_subrip_override_tags() {
+        let vtt = "WEBVTT\n\n00:01.000 --> 00:02.000\nTom &amp; Jerry &lt;3 &#x263A; &bogus; R&D\n";
+        let (blocks, _) = parse_blocks(vtt, SubtitleKind::Vtt).unwrap();
+        assert!(blocks.iter().any(|block| matches!(block, HtmlBlock::Paragraph { text } if text.contains("Tom & Jerry <3 \u{263A} &bogus; R&D"))), "{blocks:?}");
+
+        let srt =
+            "1\n00:00:01,000 --> 00:00:02,000\n{\\an8}<i>Top</i> {\\i1}line{\\i0} {not a tag}\n";
+        let (blocks, _) = parse_blocks(srt, SubtitleKind::Srt).unwrap();
+        assert!(blocks.iter().any(|block| matches!(block, HtmlBlock::Paragraph { text } if text.contains("Top line {not a tag}"))), "{blocks:?}");
+        assert!(!format!("{blocks:?}").contains("\\an8"));
     }
 
     #[test]

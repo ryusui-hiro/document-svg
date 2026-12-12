@@ -17,7 +17,7 @@
 //! size, and the scores run from 0 (unrelated) to 1 (identical). Opacity is
 //! compared separately, before flattening onto white.
 
-use image::{GrayImage, Luma, Rgba, RgbaImage, imageops};
+use image::{GrayImage, ImageDecoder, Luma, Rgba, RgbaImage, imageops};
 use serde::Serialize;
 
 /// How alike two pictures are.
@@ -66,9 +66,10 @@ pub const MAX_SIDE: u32 = 1024;
 /// The widest or tallest reference picture read.
 pub const MAX_REFERENCE_SIDE: u32 = 16_384;
 
-/// Read a PNG or JPEG reference picture, refusing ones so large that
-/// decoding them would take a great deal of memory.
+/// Read a PNG or JPEG reference picture and apply JPEG viewing orientation,
+/// refusing images that exceed the existing decode limits.
 pub fn open_reference(path: &std::path::Path) -> Result<RgbaImage, String> {
+    let error = |problem: image::ImageError| format!("{}: {problem}", path.display());
     let mut reader = image::ImageReader::open(path)
         .map_err(|problem| format!("{}: {problem}", path.display()))?
         .with_guessed_format()
@@ -77,11 +78,23 @@ pub fn open_reference(path: &std::path::Path) -> Result<RgbaImage, String> {
     limits.max_image_width = Some(MAX_REFERENCE_SIDE);
     limits.max_image_height = Some(MAX_REFERENCE_SIDE);
     limits.max_alloc = Some(512 * 1024 * 1024);
-    reader.limits(limits);
-    reader
-        .decode()
-        .map(|image| image.to_rgba8())
-        .map_err(|problem| format!("{}: {problem}", path.display()))
+    reader.limits(limits.clone());
+    if reader.format() != Some(image::ImageFormat::Jpeg) {
+        return reader
+            .decode()
+            .map(image::DynamicImage::into_rgba8)
+            .map_err(error);
+    }
+
+    let mut decoder = reader.into_decoder().map_err(error)?;
+    // Match ImageReader::decode's output-buffer reservation before decoding
+    // pixels. A rotation can swap the two identically bounded sides.
+    limits.reserve(decoder.total_bytes()).map_err(error)?;
+    decoder.set_limits(limits).map_err(error)?;
+    let orientation = decoder.orientation().map_err(error)?;
+    let mut image = image::DynamicImage::from_decoder(decoder).map_err(error)?;
+    image.apply_orientation(orientation);
+    Ok(image.into_rgba8())
 }
 
 /// The size both pictures are compared at: the target's, shrunk to fit
@@ -329,6 +342,104 @@ pub fn difference_image(drawing: &RgbaImage, target: &RgbaImage) -> RgbaImage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn encode_reference_jpeg(width: u32, height: u32) -> Vec<u8> {
+        let source = image::RgbImage::from_fn(width, height, |x, y| {
+            image::Rgb([(x % 191) as u8, (y % 251) as u8, ((x + y) % 87) as u8])
+        });
+        let mut jpeg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 90)
+            .encode_image(&source)
+            .unwrap();
+        jpeg
+    }
+
+    fn tag_reference_jpeg(jpeg: &[u8], orientation: u8) -> Vec<u8> {
+        // JPEG APP1 with a little-endian TIFF IFD containing the EXIF
+        // Orientation SHORT. Only the metadata changes; not one coded pixel.
+        let app1 = [
+            0xff,
+            0xe1,
+            0,
+            34,
+            b'E',
+            b'x',
+            b'i',
+            b'f',
+            0,
+            0,
+            b'I',
+            b'I',
+            42,
+            0,
+            8,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0x12,
+            1,
+            3,
+            0,
+            1,
+            0,
+            0,
+            0,
+            orientation,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+        ];
+        [&jpeg[..2], &app1, &jpeg[2..]].concat()
+    }
+
+    #[test]
+    fn jpeg_reference_uses_viewing_orientation_without_changing_untagged_pixels() {
+        let folder = tempfile::tempdir().unwrap();
+        let jpeg = encode_reference_jpeg(120, 60);
+        let raw = image::load_from_memory(&jpeg).unwrap().into_rgba8();
+        for (tag, expected) in [
+            (None, raw.clone()),
+            (Some(2), imageops::flip_horizontal(&raw)),
+            (Some(6), imageops::rotate90(&raw)),
+            (Some(8), imageops::rotate270(&raw)),
+        ] {
+            let path = folder.path().join("reference.jpg");
+            std::fs::write(
+                &path,
+                tag.map_or_else(|| jpeg.clone(), |tag| tag_reference_jpeg(&jpeg, tag)),
+            )
+            .unwrap();
+            let png = folder.path().join("control.png");
+            expected.save(&png).unwrap();
+            let reference = open_reference(&path).unwrap();
+            let control = open_reference(&png).unwrap();
+            assert_eq!(reference.dimensions(), expected.dimensions(), "{tag:?}");
+            assert_eq!(reference, control, "{tag:?}");
+            assert_eq!(
+                compare_with_alpha(&expected, &reference),
+                compare_with_alpha(&expected, &control)
+            );
+            assert_eq!(
+                difference_image(&expected, &reference),
+                difference_image(&expected, &control)
+            );
+        }
+    }
+
+    #[test]
+    fn tagged_jpeg_reference_still_enforces_dimension_limits() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("large.jpg");
+        let input = encode_reference_jpeg(MAX_REFERENCE_SIDE + 1, 1);
+        std::fs::write(&path, tag_reference_jpeg(&input, 6)).unwrap();
+        assert!(open_reference(&path).is_err());
+    }
 
     fn square(size: u32, left: u32, colour: [u8; 4]) -> RgbaImage {
         RgbaImage::from_fn(size, size, |x, y| {

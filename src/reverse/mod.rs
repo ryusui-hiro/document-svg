@@ -1522,11 +1522,7 @@ fn validate_svg_element(
         if key == "href" {
             validate_svg_href(&value, depth)?;
         }
-        // `content` is where draw.io keeps a copy of the diagram. No renderer
-        // reads it and no CSS can reach it, and this converter parses it as
-        // XML before trusting it, so the CSS rules do not apply and would
-        // reject an ordinary diagram that happens to contain a backslash.
-        if key != "content" {
+        if !is_inert_text_attribute(&key) {
             validate_css_references(&value)?;
         }
     }
@@ -1566,6 +1562,20 @@ fn validate_svg_href(value: &str, depth: usize) -> Result<()> {
         "external or active SVG reference is not allowed: {}",
         value.chars().take(80).collect::<String>()
     )))
+}
+
+/// Attributes that carry document text and that no renderer reads as CSS or
+/// as a reference, so the CSS rules would only reject ordinary text with a
+/// backslash or a `/*` in it: a Windows path in a PDF text run's
+/// `aria-label`, or an image's alt text.
+///
+/// `content` is where draw.io keeps a copy of the diagram; this converter
+/// parses it as XML before trusting it. `aria-*` and `data-*` values are
+/// accessibility and application data, never style, paint or links. Only
+/// the attribute name decides, so `style`, presentation attributes and
+/// `href` stay checked.
+fn is_inert_text_attribute(key: &str) -> bool {
+    key == "content" || key.starts_with("aria-") || key.starts_with("data-")
 }
 
 fn validate_css_references(value: &str) -> Result<()> {
@@ -2426,5 +2436,33 @@ mod fallback_tests {
                 .unwrap();
         assert_eq!(png, [7, 8, 9, 10, 11]);
         assert!(no_spool.is_none());
+    }
+}
+
+#[cfg(test)]
+mod css_reference_tests {
+    use super::*;
+
+    #[test]
+    fn text_attributes_may_hold_backslashes_and_comment_markers() {
+        let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><text x="1" y="5" aria-label="C:\Users\me /* note */" data-source-id="font:\F1"><tspan>C:\Users\me</tspan></text></svg>"#;
+        validate_svg_document(svg, 0).unwrap();
+    }
+
+    #[test]
+    fn style_and_presentation_attributes_stay_checked() {
+        for attribute in [
+            r#"style="fill:u\rl(https://example.com/x)""#,
+            r#"fill="u\rl(https://example.com/x)""#,
+            r#"style="fill:red/* x */""#,
+        ] {
+            let svg = format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="5" height="5" {attribute}/></svg>"#
+            );
+            assert!(
+                validate_svg_document(svg.as_bytes(), 0).is_err(),
+                "{attribute}"
+            );
+        }
     }
 }

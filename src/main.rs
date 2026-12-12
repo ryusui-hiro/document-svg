@@ -871,6 +871,12 @@ fn check(cli: CheckCli) -> anyhow::Result<()> {
                         "height": score.height,
                         "svg_tokens": svg_tokens,
                     });
+                    if let Some((_, notes)) = &still {
+                        item["similarity"]["frame"] = serde_json::json!({
+                            "at_seconds": moment,
+                            "notes": notes,
+                        });
+                    }
                 }
                 item
             })
@@ -959,6 +965,15 @@ fn check(cli: CheckCli) -> anyhow::Result<()> {
     if !cli.json
         && let Some((score, _)) = &similarity
     {
+        if let Some((_, notes)) = &still {
+            println!(
+                "{}: similarity uses the drawn frame at {moment} s, without scripts or audio",
+                files[0].display()
+            );
+            for note in notes {
+                println!("{}: frame note: {note}", files[0].display());
+            }
+        }
         for note in &score.notes {
             println!("{}: note: {note}", files[0].display());
         }
@@ -972,8 +987,10 @@ fn check(cli: CheckCli) -> anyhow::Result<()> {
                     "drew {} as the frame at {moment} s, without its scripts and audio",
                     png.display()
                 );
-                for note in still.iter().flat_map(|(_, notes)| notes) {
-                    println!("note: {note}");
+                if similarity.is_none() {
+                    for note in still.iter().flat_map(|(_, notes)| notes) {
+                        println!("note: {note}");
+                    }
                 }
             }
             Ok(_) if !cli.json => println!("drew {}", png.display()),

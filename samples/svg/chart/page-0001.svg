@@ -2,37 +2,37 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="640pt" height="400pt" viewBox="0 0 640 400" data-source-format="chart" data-source-page="1" font-family="Helvetica, Arial, sans-serif" font-size="11" content="{&quot;type&quot;:&quot;bar&quot;,&quot;title&quot;:&quot;2026 Fiscal Performance (USD Millions)&quot;,&quot;labels&quot;:[&quot;Q1&quot;,&quot;Q2&quot;,&quot;Q3&quot;,&quot;Q4&quot;],&quot;series&quot;:[{&quot;name&quot;:&quot;Gross Revenue&quot;,&quot;data&quot;:[145.2,182.6,210.4,268.9],&quot;color&quot;:&quot;#3b82f6&quot;},{&quot;name&quot;:&quot;Operating Cost&quot;,&quot;data&quot;:[95.0,110.5,128.0,142.3],&quot;color&quot;:&quot;#ef4444&quot;},{&quot;name&quot;:&quot;Net Income&quot;,&quot;data&quot;:[50.2,72.1,82.4,126.6],&quot;color&quot;:&quot;#10b981&quot;}]}">
   <metadata id="docsvg-metadata">{"page":1,"nodes":33,"warnings":[]}</metadata>
   <rect width="640" height="400" fill="#FFFFFF" data-role="page-background"/>
-  <text id="" x="320" y="28" text-anchor="middle"><tspan font-size="16" font-weight="700" fill="#0f172a">2026 Fiscal Performance (USD Millions)</tspan></text>
-  <path id="" d="M60 40h10v10H60Z" fill-rule="" fill="#3b82f6"/>
-  <text id="" x="74" y="48"><tspan fill="#475569">Gross Revenue</tspan></text>
-  <path id="" d="M183 40h10v10h-10Z" fill-rule="" fill="#ef4444"/>
-  <text id="" x="197" y="48"><tspan fill="#475569">Operating Cost</tspan></text>
-  <path id="" d="M313 40h10v10h-10Z" fill-rule="" fill="#10b981"/>
-  <text id="" x="327" y="48"><tspan fill="#475569">Net Income</tspan></text>
-  <path id="" d="M60 340h540" fill-rule="" fill="none" stroke="#94a3b8" stroke-width="1.2" stroke-miterlimit="0"/>
-  <text id="" x="52" y="344" text-anchor="end"><tspan fill="#64748b">0</tspan></text>
-  <path id="" d="M60 270h540" fill-rule="" fill="none" stroke="#f1f5f9" stroke-miterlimit="0"/>
-  <text id="" x="52" y="274" text-anchor="end"><tspan fill="#64748b">78</tspan></text>
-  <path id="" d="M60 200h540" fill-rule="" fill="none" stroke="#f1f5f9" stroke-miterlimit="0"/>
-  <text id="" x="52" y="204" text-anchor="end"><tspan fill="#64748b">155</tspan></text>
-  <path id="" d="M60 130h540" fill-rule="" fill="none" stroke="#f1f5f9" stroke-miterlimit="0"/>
-  <text id="" x="52" y="134" text-anchor="end"><tspan fill="#64748b">232</tspan></text>
-  <path id="" d="M60 60h540" fill-rule="" fill="none" stroke="#f1f5f9" stroke-miterlimit="0"/>
-  <text id="" x="52" y="64" text-anchor="end"><tspan fill="#64748b">310</tspan></text>
-  <text id="" x="127.5" y="360" text-anchor="middle"><tspan fill="#475569">Q1</tspan></text>
-  <text id="" x="262.5" y="360" text-anchor="middle"><tspan fill="#475569">Q2</tspan></text>
-  <text id="" x="397.5" y="360" text-anchor="middle"><tspan fill="#475569">Q3</tspan></text>
-  <text id="" x="532.5" y="360" text-anchor="middle"><tspan fill="#475569">Q4</tspan></text>
-  <path id="" d="M80.25 340V208.85h28.35V340Z" fill-rule="" fill="#3b82f6"/>
-  <path id="" d="M215.25 340V175.07h28.35V340Z" fill-rule="" fill="#3b82f6"/>
-  <path id="" d="M350.25 340V149.96h28.35V340Z" fill-rule="" fill="#3b82f6"/>
-  <path id="" d="M485.25 340V97.12h28.35V340Z" fill-rule="" fill="#3b82f6"/>
-  <path id="" d="M111.75 340v-85.81h28.35V340Z" fill-rule="" fill="#ef4444"/>
-  <path id="" d="M246.75 340v-99.81h28.35V340Z" fill-rule="" fill="#ef4444"/>
-  <path id="" d="M381.75 340V224.39h28.35V340Z" fill-rule="" fill="#ef4444"/>
-  <path id="" d="M516.75 340V211.47h28.35V340Z" fill-rule="" fill="#ef4444"/>
-  <path id="" d="M143.25 340v-45.34h28.35V340Z" fill-rule="" fill="#10b981"/>
-  <path id="" d="M278.25 340v-65.12h28.35V340Z" fill-rule="" fill="#10b981"/>
-  <path id="" d="M413.25 340v-74.43h28.35V340Z" fill-rule="" fill="#10b981"/>
-  <path id="" d="M548.25 340V225.65h28.35V340Z" fill-rule="" fill="#10b981"/>
+  <text x="320" y="28" text-anchor="middle"><tspan font-size="16" font-weight="700" fill="#0f172a">2026 Fiscal Performance (USD Millions)</tspan></text>
+  <path d="M60 40h10v10H60Z" fill="#3b82f6"/>
+  <text x="74" y="48"><tspan fill="#475569">Gross Revenue</tspan></text>
+  <path d="M183 40h10v10h-10Z" fill="#ef4444"/>
+  <text x="197" y="48"><tspan fill="#475569">Operating Cost</tspan></text>
+  <path d="M313 40h10v10h-10Z" fill="#10b981"/>
+  <text x="327" y="48"><tspan fill="#475569">Net Income</tspan></text>
+  <path d="M60 340h540" fill="none" stroke="#94a3b8" stroke-width="1.2"/>
+  <text x="52" y="344" text-anchor="end"><tspan fill="#64748b">0</tspan></text>
+  <path d="M60 270h540" fill="none" stroke="#f1f5f9"/>
+  <text x="52" y="274" text-anchor="end"><tspan fill="#64748b">78</tspan></text>
+  <path d="M60 200h540" fill="none" stroke="#f1f5f9"/>
+  <text x="52" y="204" text-anchor="end"><tspan fill="#64748b">155</tspan></text>
+  <path d="M60 130h540" fill="none" stroke="#f1f5f9"/>
+  <text x="52" y="134" text-anchor="end"><tspan fill="#64748b">232</tspan></text>
+  <path d="M60 60h540" fill="none" stroke="#f1f5f9"/>
+  <text x="52" y="64" text-anchor="end"><tspan fill="#64748b">310</tspan></text>
+  <text x="127.5" y="360" text-anchor="middle"><tspan fill="#475569">Q1</tspan></text>
+  <text x="262.5" y="360" text-anchor="middle"><tspan fill="#475569">Q2</tspan></text>
+  <text x="397.5" y="360" text-anchor="middle"><tspan fill="#475569">Q3</tspan></text>
+  <text x="532.5" y="360" text-anchor="middle"><tspan fill="#475569">Q4</tspan></text>
+  <path d="M80.25 340V208.85h28.35V340Z" fill="#3b82f6"/>
+  <path d="M215.25 340V175.07h28.35V340Z" fill="#3b82f6"/>
+  <path d="M350.25 340V149.96h28.35V340Z" fill="#3b82f6"/>
+  <path d="M485.25 340V97.12h28.35V340Z" fill="#3b82f6"/>
+  <path d="M111.75 340v-85.81h28.35V340Z" fill="#ef4444"/>
+  <path d="M246.75 340v-99.81h28.35V340Z" fill="#ef4444"/>
+  <path d="M381.75 340V224.39h28.35V340Z" fill="#ef4444"/>
+  <path d="M516.75 340V211.47h28.35V340Z" fill="#ef4444"/>
+  <path d="M143.25 340v-45.34h28.35V340Z" fill="#10b981"/>
+  <path d="M278.25 340v-65.12h28.35V340Z" fill="#10b981"/>
+  <path d="M413.25 340v-74.43h28.35V340Z" fill="#10b981"/>
+  <path d="M548.25 340V225.65h28.35V340Z" fill="#10b981"/>
 </svg>

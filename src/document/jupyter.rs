@@ -235,7 +235,11 @@ fn render_output(
         .unwrap_or_default();
     match output_type {
         "stream" => {
-            let text = read_multiline(output.get("text"), "stream output", cell_index)?;
+            let text = collapse_carriage_returns(&read_multiline(
+                output.get("text"),
+                "stream output",
+                cell_index,
+            )?);
             budget.add_text(&text)?;
             if !text.is_empty() {
                 let name = output
@@ -551,7 +555,8 @@ fn read_multiline(value: Option<&Value>, context: &str, cell_index: usize) -> Re
 }
 
 fn safe_text(text: &str) -> String {
-    text.chars()
+    strip_ansi_escapes(text)
+        .chars()
         .filter(|character| {
             *character == '\n'
                 || *character == '\r'
@@ -559,6 +564,71 @@ fn safe_text(text: &str) -> String {
                 || !character.is_control()
         })
         .collect()
+}
+
+/// Removes terminal escape sequences (colours in IPython tracebacks, coloured
+/// logs and progress bars). Without this only the ESC byte was dropped and
+/// `[0;31m` stayed in the text.
+fn strip_ansi_escapes(text: &str) -> std::borrow::Cow<'_, str> {
+    if !text.contains('\u{1b}') {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    let mut output = String::with_capacity(text.len());
+    let mut characters = text.chars().peekable();
+    while let Some(character) = characters.next() {
+        if character != '\u{1b}' {
+            output.push(character);
+            continue;
+        }
+        match characters.peek() {
+            // CSI: ESC [ parameters, intermediates, one final byte.
+            Some('[') => {
+                characters.next();
+                for next in characters.by_ref() {
+                    if ('\u{40}'..='\u{7e}').contains(&next) {
+                        break;
+                    }
+                }
+            }
+            // OSC (hyperlinks, titles): ends at BEL or ESC \.
+            Some(']') => {
+                characters.next();
+                while let Some(next) = characters.next() {
+                    if next == '\u{7}' {
+                        break;
+                    }
+                    if next == '\u{1b}' && characters.peek() == Some(&'\\') {
+                        characters.next();
+                        break;
+                    }
+                }
+            }
+            // Two-byte escapes such as ESC ( B.
+            Some(_) => {
+                characters.next();
+            }
+            None => {}
+        }
+    }
+    std::borrow::Cow::Owned(output)
+}
+
+/// A terminal overwrites a line from its start on a bare carriage return, as
+/// progress bars do; keep what is left after the last one on each line.
+fn collapse_carriage_returns(text: &str) -> String {
+    if !text.contains('\r') {
+        return text.to_owned();
+    }
+    text.replace("\r\n", "\n")
+        .split('\n')
+        .map(|line| {
+            line.trim_end_matches('\r')
+                .rsplit('\r')
+                .next()
+                .unwrap_or_default()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn parse_markdown_content(
@@ -752,6 +822,45 @@ mod tests {
             block,
             HtmlBlock::CodeBlock { text } if text.contains("ValueError: bad value")
         )));
+    }
+
+    #[test]
+    fn strips_terminal_colours_and_keeps_the_last_progress_bar_state() {
+        let notebook = json!({
+            "nbformat": 4,
+            "nbformat_minor": 5,
+            "metadata": {},
+            "cells": [
+                {"cell_type":"code", "execution_count":1, "metadata":{}, "source":"run()", "outputs":[
+                    {"output_type":"stream", "name":"stderr", "text":["  0%|          | 0/2\r 50%|#####     | 1/2\r100%|##########| 2/2\n", "\u{1b}[32mINFO\u{1b}[0m done\r\n"]},
+                    {"output_type":"error", "ename":"ValueError", "evalue":"bad", "traceback":["\u{1b}[0;31m-----\u{1b}[0m", "\u{1b}[0;31mValueError\u{1b}[0m: bad", "\u{1b}]8;;file:///x.py\u{7}x.py\u{1b}]8;;\u{7}"]}
+                ]}
+            ]
+        });
+        let (blocks, _) = parse_notebook(&notebook, &ConvertOptions::default()).unwrap();
+        let serialized = format!("{blocks:?}");
+        assert!(
+            !serialized.contains("[0;31m") && !serialized.contains("[32m"),
+            "{serialized}"
+        );
+        assert!(
+            !serialized.contains("0/2") && !serialized.contains("1/2"),
+            "{serialized}"
+        );
+        assert!(
+            blocks.iter().any(|block| matches!(
+                block,
+                HtmlBlock::CodeBlock { text } if text == "100%|##########| 2/2\nINFO done\n"
+            )),
+            "{serialized}"
+        );
+        assert!(
+            blocks.iter().any(|block| matches!(
+                block,
+                HtmlBlock::CodeBlock { text } if text.contains("-----\nValueError: bad\nx.py")
+            )),
+            "{serialized}"
+        );
     }
 
     #[test]
