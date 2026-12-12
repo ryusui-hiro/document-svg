@@ -639,6 +639,11 @@ pub struct EditReport {
     /// compared, and links to the id are ambiguous.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub duplicates: Vec<String>,
+    /// Why the comparison cannot be trusted: a file that does not parse as
+    /// one SVG root, or an id used twice in either file. When set, empty
+    /// edit lists are not a pass, and nothing is approved against `allow`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub comparison_issue: Option<String>,
 }
 
 /// The id that stands for everything outside the elements with an id.
@@ -679,9 +684,13 @@ fn sorted_attributes(
 }
 
 /// Every element with an id, by id, in document order, and the ids used
-/// more than once.
-fn elements_by_id(svg: &str) -> (Vec<(String, IdElement)>, Vec<String>) {
+/// more than once. A file that is not one well-formed SVG root is an error,
+/// rather than a comparison of the prefix that happened to parse.
+type ElementsById = (Vec<(String, IdElement)>, Vec<String>);
+
+fn elements_by_id(svg: &str) -> std::result::Result<ElementsById, String> {
     let mut reader = Reader::from_str(svg);
+    let mut has_root = false;
     let mut found: Vec<(String, IdElement)> = vec![(DOCUMENT.to_string(), IdElement::default())];
     let mut index: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     let mut duplicates = Vec::new();
@@ -707,7 +716,18 @@ fn elements_by_id(svg: &str) -> (Vec<(String, IdElement)>, Vec<String>) {
                     _ => unreachable!(),
                 };
                 let name = String::from_utf8_lossy(element.local_name().as_ref()).into_owned();
+                if open.is_empty() {
+                    if has_root || name != "svg" {
+                        return Err("expected exactly one SVG root".into());
+                    }
+                    has_root = true;
+                }
                 let id = attribute(element, b"id")
+                    .map(|id| {
+                        quick_xml::escape::unescape(&id)
+                            .map(|id| id.into_owned())
+                            .unwrap_or(id)
+                    })
                     .map(|id| id.trim().to_string())
                     .filter(|id| !id.is_empty());
                 match id {
@@ -750,6 +770,9 @@ fn elements_by_id(svg: &str) -> (Vec<(String, IdElement)>, Vec<String>) {
             }
             Ok(Event::Text(text)) => {
                 let raw = String::from_utf8_lossy(&text).into_owned();
+                if open.is_empty() && !raw.trim().is_empty() {
+                    return Err("non-whitespace text outside the SVG root".into());
+                }
                 push_text(&mut found, &open, &raw);
             }
             Ok(Event::GeneralRef(name)) => {
@@ -763,21 +786,25 @@ fn elements_by_id(svg: &str) -> (Vec<(String, IdElement)>, Vec<String>) {
                 let raw = String::from_utf8_lossy(&text).into_owned();
                 push_text(&mut found, &open, &raw);
             }
-            Ok(Event::End(_)) => {
-                if let Some((entry, own, name)) = open.pop()
-                    && !own
-                {
+            Ok(Event::End(_)) => match open.pop() {
+                Some((entry, false, name)) => {
                     found[entry].1.content.push_str(&format!("</{name}>"));
                 }
-            }
-            Ok(Event::Eof) | Err(_) => break,
+                Some(_) => {}
+                None => return Err("unmatched closing tag".into()),
+            },
+            Ok(Event::Eof) => break,
+            Err(error) => return Err(error.to_string()),
             Ok(_) => {}
         }
+    }
+    if !has_root || !open.is_empty() {
+        return Err("missing or unclosed SVG root".into());
     }
     for (_, entry) in &mut found {
         entry.text = entry.text.split_whitespace().collect::<Vec<_>>().join(" ");
     }
-    (found, duplicates)
+    Ok((found, duplicates))
 }
 
 /// What changed between `before` and `after`, matched by id. A change to an
@@ -785,14 +812,40 @@ fn elements_by_id(svg: &str) -> (Vec<(String, IdElement)>, Vec<String>) {
 /// has one, or to [`DOCUMENT`]: name the parts a model may change, as
 /// Chat2SVG (arXiv:2411.16602) has a model name the ids it edited, so that
 /// everything else can be held to "unchanged".
+///
+/// This is a source comparison, not a rendered guarantee: inherited
+/// resources and the paint order of named siblings can still change the
+/// picture. A file that does not parse leaves the comparison undone, and an
+/// id used twice in either file leaves it ambiguous; both are reported in
+/// [`EditReport::comparison_issue`].
 pub fn compare_edits(before: &str, after: &str) -> EditReport {
-    let (old, _) = elements_by_id(before);
-    let (new, duplicates) = elements_by_id(after);
+    let parsed = (
+        elements_by_id(before).map_err(|error| format!("Before SVG: {error}")),
+        elements_by_id(after).map_err(|error| format!("After SVG: {error}")),
+    );
+    let ((old, old_duplicates), (new, duplicates)) = match parsed {
+        (Ok(old), Ok(new)) => (old, new),
+        (Err(error), _) | (_, Err(error)) => {
+            return EditReport {
+                comparison_issue: Some(error),
+                ..EditReport::default()
+            };
+        }
+    };
+    let comparison_issue = old_duplicates
+        .first()
+        .map(|id| format!("Before SVG: duplicate ID {id:?}"))
+        .or_else(|| {
+            duplicates
+                .first()
+                .map(|id| format!("After SVG: duplicate ID {id:?}"))
+        });
     let old_index: std::collections::HashMap<&str, &IdElement> =
         old.iter().map(|(id, e)| (id.as_str(), e)).collect();
     let new_ids: std::collections::HashSet<&str> = new.iter().map(|(id, _)| id.as_str()).collect();
     let mut report = EditReport {
         duplicates,
+        comparison_issue,
         ..EditReport::default()
     };
     for (id, element) in &new {
@@ -1430,6 +1483,24 @@ fn percent_decode(text: &str) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn named_children_remain_separate_and_markup_formatting_is_ignored() {
+        let before = r#"<svg><g id="art"><g><path id="line" d="M1 2"/><rect x="8" y="9"/></g><text><tspan>雨</tspan></text></g></svg>"#;
+        let after = r#"<svg><g id="art"><g>
+            <path id="line" d="M3 4"/>
+            <rect y="9" x="8"></rect>
+        </g><text><tspan>雨</tspan></text></g></svg>"#;
+        assert_eq!(
+            compare_edits(before, after).changed,
+            [("line".to_string(), vec!["d".to_string()])]
+        );
+        let text_edit = before.replace("雨", "晴れ");
+        assert_eq!(
+            compare_edits(before, &text_edit).changed,
+            [("art".to_string(), vec!["content".to_string()])]
+        );
+    }
+
     #[test]
     fn edits_are_matched_by_id() {
         let before = r#"<svg xmlns="http://www.w3.org/2000/svg"><g id="kite"><path id="sail" d="M0 0L5 5Z" fill="red"/><path id="tail" d="M5 5L9 9"/></g><text id="title">Kite</text><rect id="sky" width="9" height="9"/></svg>"#;

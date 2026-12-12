@@ -312,7 +312,7 @@ edited.svg: unexpected-edit: kite-tail changed (stroke) but was not to be edited
 edited.svg: edits since original.svg: changed kite-sail (fill), kite-tail (stroke); 5 unchanged
 ```
 
-Elements are matched by id; attributes, text and the element itself are compared. Without `--allow` it only lists the edits. Over MCP, `check_svg` takes `before_svg` or `before_path` and `allow`.
+Elements are matched by ID. The nearest named ancestor also covers descendants without IDs (for example, paths within a named illustration or `tspan` inside a named caption). A descendant with its own ID is checked separately. This is a source comparison, not proof that other pixels stayed the same: Changes outside every element with an ID are reported as `(document)`, but inherited resources and the paint order of named elements can still change the rendering. Use a render diff when visual preservation matters. Malformed SVG or duplicate IDs leave the edit comparison unverified; an empty change list is not a pass in that case. Without `--allow` it only lists the edits. Over MCP, `check_svg` takes `before_svg` or `before_path` and `allow`.
 
 ## Research behind these features {#research}
 

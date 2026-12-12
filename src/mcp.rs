@@ -375,6 +375,7 @@ impl Server {
             (None, None) => None,
         };
         let mut edits_value = Value::Null;
+        let mut unexpected_edits = Value::Null;
         if let Some(before) = before {
             let edits = crate::check::compare_edits(&before, &String::from_utf8_lossy(&bytes));
             let allowed: Vec<&str> = arguments["allow"]
@@ -402,7 +403,11 @@ impl Server {
                     "\n- the id {id} is used more than once; only the first was compared"
                 ));
             }
-            if !allowed.is_empty() {
+            if let Some(message) = &edits.comparison_issue {
+                summary.push_str(&format!(
+                    "\nEdit comparison could not be verified: {message}"
+                ));
+            } else if !allowed.is_empty() {
                 let unexpected: Vec<&String> = edits
                     .changed
                     .iter()
@@ -412,7 +417,7 @@ impl Server {
                     .filter(|id| !allowed.contains(&id.as_str()))
                     .collect();
                 if unexpected.is_empty() {
-                    summary.push_str("\nOnly the allowed ids changed.");
+                    summary.push_str("\nNo changes outside allowed named scopes were detected by the source comparison. Use render_svg to check visual preservation.");
                 } else {
                     summary.push_str(&format!(
                         "\nUnexpected edits, not in allow: {}. Undo them unless the user asked for them.",
@@ -423,12 +428,13 @@ impl Server {
                             .join(", ")
                     ));
                 }
+                unexpected_edits = json!(unexpected);
             }
             edits_value = serde_json::to_value(&edits).unwrap_or_default();
         }
         Ok(json!([
             {"type": "text", "text": summary},
-            {"type": "text", "text": serde_json::to_string(&json!({"report": report, "edits": edits_value})).unwrap_or_default()}
+            {"type": "text", "text": serde_json::to_string(&json!({"report": report, "edits": edits_value, "unexpected_edits": unexpected_edits})).unwrap_or_default()}
         ]))
     }
 
@@ -729,7 +735,7 @@ fn tools() -> Value {
                     "path": {"type": "string", "description": "Or a path to an SVG file."},
                     "before_svg": {"type": "string", "description": "The SVG before your edit, to list what changed, element by id."},
                     "before_path": {"type": "string", "description": "Or a path to it."},
-                    "allow": {"type": "array", "items": {"type": "string"}, "description": "With before_*: the ids you meant to change; any other change is reported as unexpected."}
+                    "allow": {"type": "array", "items": {"type": "string"}, "description": "With before_*: the named scopes you meant to change. Reports unexpected changes within checked scopes, including unnamed children. This is not a render comparison."}
                 }
             },
             "annotations": read_only

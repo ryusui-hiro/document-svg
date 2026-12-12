@@ -766,6 +766,15 @@ fn check(cli: CheckCli) -> anyhow::Result<()> {
                         });
                     }
                 }
+                // An unparsable file or an ambiguous id leaves the edits
+                // unverified: empty lists are not a pass.
+                if let Some(message) = &edits.comparison_issue {
+                    report.issues.push(document_svg::check::CheckIssue {
+                        kind: "edit-unverified",
+                        message: message.clone(),
+                        subject: None,
+                    });
+                }
             }
             if !cli.allow.is_empty()
                 && let Some(Some(report)) = results.first_mut().map(|(_, report)| report.as_mut())
