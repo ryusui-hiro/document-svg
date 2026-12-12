@@ -199,6 +199,7 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 | `evaluate_bindings` | Shows recorded field observations on the equipment drawing elements a binding document names, with stale, missing, unreadable, unit-mismatched and unresolved points told apart from values, and lists re-observation requests: see [Observations on equipment drawings](bindings.md) |
 | `read_session`, `validate_session` | Reads and checks the session an app keeps around a viewer, and dry-runs commands on a copy without writing: see [Annotation sessions](sessions.md) |
 | `web_page` | Builds a responsive web page from one page of a document, with the structure and what is left open in `web.json` |
+| `validate_recipe`, `plan_recipe` | Checks an inspection recipe and plans it as a dry run, without a model: see [Inspection recipes](inspection-recipes.md) |
 
 The server reads and writes only inside the folder it starts in (or the folders given with `--root`) and the library: agents call tools without asking you each time, so a path outside those is refused. How to connect each agent is in [Installation](installation.md#assistants).
 

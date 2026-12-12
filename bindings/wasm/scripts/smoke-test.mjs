@@ -19,6 +19,8 @@ const {
   hit_test,
   map_point,
   reanchor_annotations,
+  plan_recipe,
+  apply_recipe,
   open_session,
   replay_session,
   reopen_session,
@@ -106,6 +108,30 @@ for (const [id, expected] of Object.entries(reportCase.expected)) {
   assert.equal(results.find((entry) => entry.annotationId === id).status, expected, id)
 }
 console.log(`annotation SDK in WebAssembly: ${resolutions.length} annotations resolved, ${results.length} re-anchored`)
+
+// An inspection recipe on the recipe fixtures (tests/fixtures/recipe): the
+// same targets and proposals as in Rust and Node.js, applied once.
+const recipes = `${root}tests/fixtures/recipe/`
+const recipeCases = JSON.parse(await readFile(`${recipes}cases.json`, 'utf8'))
+const recipeCase = recipeCases.runs.find((entry) => entry.name === 'undemonstrated')
+const recipeDocuments = {}
+for (const [role, file] of Object.entries(recipeCase.documents)) {
+  recipeDocuments[role] = index_document(file.split('/').pop(), new Uint8Array(await readFile(`${recipes}${file}`)), {
+    documentId: recipeCases.documentIds[file],
+  })
+}
+const recipe = JSON.parse(await readFile(`${recipes}${recipeCase.recipe}`, 'utf8'))
+const run = plan_recipe(recipe, recipeDocuments)
+assert.equal(run.status, recipeCase.status)
+for (const [step, text] of Object.entries(recipeCase.targets)) {
+  assert.equal(run.targets.find((entry) => entry.stepId === step).text, text, step)
+}
+assert.deepEqual(run.proposals.map((proposal) => proposal.stepId), recipeCase.proposals)
+const sidecar = { schemaVersion: '1.0', documentId: recipeDocuments.report.manifest.documentId, revision: 0, annotations: [] }
+const applied = apply_recipe(run, sidecar, recipeDocuments)
+assert.equal(applied.report.applied.length, recipeCase.proposals.length)
+assert.equal(apply_recipe(run, applied.annotations, recipeDocuments).report.applied.length, 0)
+console.log(`inspection recipe in WebAssembly: ${run.targets.length} targets, ${run.proposals.length} proposal applied once`)
 
 // Annotation sessions on the session fixtures (tests/fixtures/sdk-session):
 // the same scenarios, outcomes and re-created sessions as Rust and Node.js.

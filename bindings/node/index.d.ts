@@ -89,6 +89,14 @@ export interface BytesPage {
 }
 
 /**
+ * Apply a planned run to the sidecar, each operation once, after checking
+ * the documents and the sidecar are still at the revisions the plan read.
+ * Fails with `stale_document: ...`, `stale_annotations: ...`,
+ * `not_planned: ...` or `draft_recipe: ...`, changing nothing.
+ */
+export declare function applyRecipe(run: any, annotations: any, documents: any, policy?: RecipeApplyPolicy | undefined | null): { annotations: Record<string, unknown>; report: Record<string, unknown> }
+
+/**
  * What this package can do in Node.js: operations and the function that
  * runs each, input formats read by path and from memory, output formats,
  * limits and error codes, with a reason for everything unsupported.
@@ -302,10 +310,22 @@ export interface EditableSummary {
 }
 
 /**
+ * `planRecipe`, and what applying the run to `options.annotations` (or an
+ * empty sidecar) would add, update or put beside a person's annotation.
+ */
+export declare function dryRunRecipe(recipe: any, documents: any, options?: RecipePlanOptions | undefined | null): { run: Record<string, unknown>; dryRun: Record<string, unknown> | null }
+
+/**
  * Export annotations as JSON Lines, W3C Web Annotation, COCO or YOLO, with
  * warnings saying what the format cannot hold.
  */
 export declare function exportAnnotations(annotations: any, document: any, format: 'jsonl' | 'w3c' | 'coco' | 'yolo'): { format: string; content: string; files?: Record<string, string>; warnings: string[] }
+
+/**
+ * A recipe package for sharing, without its demonstration logs unless
+ * `includeDemonstrations`.
+ */
+export declare function exportRecipe(recipePackage: any, includeDemonstrations?: boolean | undefined | null): Record<string, unknown>
 
 /** The elements under a point of a page, topmost first. */
 export declare function hitTest(document: any, pageId: string, x: number, y: number, options?: PointOptions | undefined | null): { page: string; point: [number, number]; hits: Array<Record<string, unknown>> }
@@ -342,6 +362,28 @@ export declare function mapPoint(document: any, pageId: string, x: number, y: nu
  * `expectedRevision`.
  */
 export declare function mergeAnnotationCandidates(annotations: any, candidates: any, expectedRevision?: number | undefined | null): { annotations: Record<string, unknown>; report: Record<string, unknown> }
+
+/** Options for `planRecipe` and `dryRunRecipe`. */
+export interface RecipePlanOptions {
+  /** Variable values by name; a quantity as `{ value, unit }` in its declared unit. */
+  variables?: Record<string, unknown>
+  /** Answers of external steps: `{ stepId, modelId, inputsDigest, observation, output }`. */
+  external?: Array<Record<string, unknown>>
+  /** The annotated document's sidecar. */
+  annotations?: any
+  /** Default: derived from the request, so the same request is the same run. */
+  runId?: string
+  parentRunId?: string
+}
+
+/** What `applyRecipe` may change. */
+export interface RecipeApplyPolicy {
+  /** Default: all of `add`, `update` and `conflict`. */
+  allow?: Array<'add' | 'update' | 'conflict'>
+  /** Apply at most this many operations now; call again with the returned run to carry on. */
+  maxOperations?: number
+  allowDraft?: boolean
+}
 
 /**
  * Open a document from `indexDocument` for a host: `options` is
@@ -401,6 +443,14 @@ export interface PointOptions {
   /** Also report groups (hitTest). */
   includeGroups?: boolean
 }
+
+/**
+ * Plan an inspection recipe on documents of its family (one
+ * `indexDocument` result, or an object of role to result): every target
+ * resolved, missing, ambiguous or unsupported, the values read, the
+ * comparisons and the annotations proposed. Changes nothing.
+ */
+export declare function planRecipe(recipe: any, documents: any, options?: RecipePlanOptions | undefined | null): Record<string, unknown>
 
 /**
  * Convert a PDF/PPTX/XLSX/DOCX/drawio file and return complete SVG markup for UI
@@ -573,6 +623,12 @@ export interface RenderedSvg {
 }
 
 /**
+ * Completion rate, unresolved targets, wrong targets and correction steps
+ * over runs.
+ */
+export declare function recipeMetrics(runs: any, options?: { expectations?: Array<{ documentId: string; stepId: string; text?: string; elementId?: string }>; annotations?: any[] } | undefined | null): Record<string, unknown>
+
+/**
  * Draw SVG markup (a string, or SVG/SVGZ bytes) as a PNG with the bundled
  * renderer, as the MCP tool `render_svg` does. Uses a private temporary
  * folder that is removed before the promise settles.
@@ -599,6 +655,9 @@ export declare function reanchorAnnotations(annotations: any, before: any, after
  * Labels are escaped; nothing from an annotation is copied in as markup.
  */
 export declare function renderAnnotationOverlay(document: any, pageId: string, annotations: any, options?: OverlayRenderOptions | undefined | null): string
+
+/** Plan a stored run again from what it recorded, and say whether it reproduces. */
+export declare function replayRecipe(run: any, recipe: any, documents: any): { runId: string; reproduced: boolean; differences: string[]; run: Record<string, unknown> }
 
 /**
  * Re-create a session on a document, as after a reload or a new layout:
@@ -751,6 +810,12 @@ export interface TransformOptions {
  * exist. Every bad annotation is reported.
  */
 export declare function validateAnnotations(annotations: any, document?: any | undefined | null): { valid: boolean; annotations: number; errors: number; warnings: number; issues: Array<Record<string, unknown>> }
+
+/**
+ * Check an inspection recipe: its shape, step types, references, value
+ * types, units and limits, and with `variables` the values given.
+ */
+export declare function validateRecipe(recipe: any, variables?: Record<string, unknown> | undefined | null): { valid: boolean; errors: number; warnings: number; unsupportedSteps?: string[]; issues: Array<Record<string, unknown>> }
 
 /**
  * Check a session, command, list of commands or event; with the document,

@@ -28,6 +28,11 @@
 //!    grants, typed commands applied by a deterministic reducer, and events
 //!    for the host; source, display and annotation revisions kept apart.
 //!
+//! [`recipe`] keeps a procedure demonstrated on one document (find,
+//! extract, compare, annotate) as typed JSON and runs it deterministically
+//! on other documents of the same family: validate, plan or dry-run, then
+//! apply its proposals under the caller's permissions.
+//!
 //! [`media`] (experimental, native builds only) anchors to moments and
 //! layers of SVG that moves and plays sound as code.
 //!
@@ -48,6 +53,7 @@ pub mod manifest;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod media;
 pub mod overlay;
+pub mod recipe;
 pub mod resolve;
 pub mod selector;
 pub mod session;

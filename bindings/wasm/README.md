@@ -114,7 +114,9 @@ native addon or Node.js module and exports `DocSvgViewer`, `errorCode`,
 runtime can), `build_info()`, `transform_svg()` and the annotation functions
 (`index_document`, `validate_annotations`, `resolve_annotations`, `hit_test`,
 `map_point`, `render_annotation_overlay`, `reanchor_annotations`,
-`export_annotations`, `merge_annotation_candidates`). The package stays
+`export_annotations`, `merge_annotation_candidates`) and the inspection
+recipe functions (`validate_recipe`, `plan_recipe`, `dry_run_recipe`,
+`apply_recipe`, `replay_recipe`, `export_recipe`, `recipe_metrics`). The package stays
 `private`: publishing it needs a maintainer decision.
 
 ## Preview a visual spec
