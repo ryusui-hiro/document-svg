@@ -63,7 +63,9 @@ pub(crate) fn convert(
     {
         let (width, height, pixels, jpeg_warnings) = decode_jpeg(&bytes)?;
         warnings.extend(jpeg_warnings);
-        (width, height, pixels)
+        // Cameras and phones store the sensor's pixels as they were read
+        // and record how to turn them in EXIF; viewers apply that turn.
+        apply_exif_orientation(width, height, pixels, jpeg_exif_orientation(&bytes))
     } else if matches!(ext.as_str(), "bmp" | "dib") || bytes.starts_with(b"BM") {
         decode_bmp(&bytes)?
     } else if ext == "gif" || is_gif(&bytes) {
@@ -538,6 +540,118 @@ fn decode_png(bytes: &[u8]) -> Result<(usize, usize, Vec<u8>)> {
     }
 
     Ok((width, height, gray))
+}
+
+/// The EXIF Orientation (tag 0x0112) of a JPEG's APP1 segment, 1 to 8, or
+/// `None` when the file has none or it cannot be read.
+fn jpeg_exif_orientation(bytes: &[u8]) -> Option<u16> {
+    if !bytes.starts_with(&[0xFF, 0xD8]) {
+        return None;
+    }
+    let mut position = 2;
+    while position + 4 <= bytes.len() {
+        if bytes[position] != 0xFF {
+            return None;
+        }
+        let marker = bytes[position + 1];
+        if marker == 0xFF {
+            position += 1;
+            continue;
+        }
+        // Start of scan or end of image: no more metadata segments follow.
+        if marker == 0xDA || marker == 0xD9 {
+            return None;
+        }
+        let length = usize::from(u16::from_be_bytes([
+            bytes[position + 2],
+            bytes[position + 3],
+        ]));
+        let segment = bytes.get(position + 4..position + 2 + length)?;
+        if marker == 0xE1
+            && let Some(tiff) = segment.strip_prefix(b"Exif\0\0")
+            && let Some(orientation) = tiff_orientation(tiff)
+        {
+            return Some(orientation);
+        }
+        position += 2 + length;
+    }
+    None
+}
+
+fn tiff_orientation(tiff: &[u8]) -> Option<u16> {
+    let big_endian = match tiff.get(0..2)? {
+        b"MM" => true,
+        b"II" => false,
+        _ => return None,
+    };
+    let read_u16 = |offset: usize| -> Option<u16> {
+        let pair: [u8; 2] = tiff.get(offset..offset + 2)?.try_into().ok()?;
+        Some(if big_endian {
+            u16::from_be_bytes(pair)
+        } else {
+            u16::from_le_bytes(pair)
+        })
+    };
+    let read_u32 = |offset: usize| -> Option<u32> {
+        let quad: [u8; 4] = tiff.get(offset..offset + 4)?.try_into().ok()?;
+        Some(if big_endian {
+            u32::from_be_bytes(quad)
+        } else {
+            u32::from_le_bytes(quad)
+        })
+    };
+    if read_u16(2)? != 42 {
+        return None;
+    }
+    let directory = usize::try_from(read_u32(4)?).ok()?;
+    let entries = usize::from(read_u16(directory)?);
+    for index in 0..entries {
+        let entry = directory + 2 + index * 12;
+        // Tag 0x0112, type SHORT (3), one value, stored in the entry itself.
+        if read_u16(entry)? == 0x0112 && read_u16(entry + 2)? == 3 {
+            let value = read_u16(entry + 8)?;
+            return (1..=8).contains(&value).then_some(value);
+        }
+    }
+    None
+}
+
+/// Turns and mirrors a grayscale raster as EXIF Orientation `orientation`
+/// asks, returning the upright width, height and pixels.
+fn apply_exif_orientation(
+    width: usize,
+    height: usize,
+    pixels: Vec<u8>,
+    orientation: Option<u16>,
+) -> (usize, usize, Vec<u8>) {
+    let orientation = orientation.unwrap_or(1);
+    if orientation == 1 || pixels.len() != width * height {
+        return (width, height, pixels);
+    }
+    let swaps = orientation >= 5;
+    let (out_width, out_height) = if swaps {
+        (height, width)
+    } else {
+        (width, height)
+    };
+    let mut output = vec![0u8; pixels.len()];
+    for y in 0..out_height {
+        for x in 0..out_width {
+            // The source pixel that lands at (x, y) once the image is upright.
+            let (source_x, source_y) = match orientation {
+                2 => (width - 1 - x, y),
+                3 => (width - 1 - x, height - 1 - y),
+                4 => (x, height - 1 - y),
+                5 => (y, x),
+                6 => (y, height - 1 - x),
+                7 => (width - 1 - y, height - 1 - x),
+                8 => (width - 1 - y, x),
+                _ => (x, y),
+            };
+            output[y * out_width + x] = pixels[source_y * width + source_x];
+        }
+    }
+    (out_width, out_height, output)
 }
 
 fn decode_jpeg(bytes: &[u8]) -> Result<(usize, usize, Vec<u8>, Vec<String>)> {
@@ -2117,8 +2231,88 @@ pub fn decode_tiff(bytes: &[u8]) -> Result<(usize, usize, Vec<u8>)> {
 
 #[cfg(test)]
 mod tests {
-    use super::vectorize_grayscale;
+    use super::{apply_exif_orientation, jpeg_exif_orientation, vectorize_grayscale};
     use crate::error::Error;
+
+    /// A JPEG prefix whose APP1 segment holds an EXIF IFD0 with only the
+    /// Orientation tag, in the given byte order.
+    fn jpeg_with_orientation(orientation: u16, big_endian: bool) -> Vec<u8> {
+        let u16_bytes = |value: u16| {
+            if big_endian {
+                value.to_be_bytes()
+            } else {
+                value.to_le_bytes()
+            }
+        };
+        let u32_bytes = |value: u32| {
+            if big_endian {
+                value.to_be_bytes()
+            } else {
+                value.to_le_bytes()
+            }
+        };
+        let mut tiff = Vec::new();
+        tiff.extend_from_slice(if big_endian { b"MM" } else { b"II" });
+        tiff.extend_from_slice(&u16_bytes(42));
+        tiff.extend_from_slice(&u32_bytes(8));
+        tiff.extend_from_slice(&u16_bytes(1));
+        tiff.extend_from_slice(&u16_bytes(0x0112));
+        tiff.extend_from_slice(&u16_bytes(3));
+        tiff.extend_from_slice(&u32_bytes(1));
+        tiff.extend_from_slice(&u16_bytes(orientation));
+        tiff.extend_from_slice(&[0, 0]);
+        tiff.extend_from_slice(&u32_bytes(0));
+        let mut segment = b"Exif\0\0".to_vec();
+        segment.extend_from_slice(&tiff);
+        let mut jpeg = vec![0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 0, 0, 0xFF, 0xE1];
+        jpeg.extend_from_slice(&((segment.len() + 2) as u16).to_be_bytes());
+        jpeg.extend_from_slice(&segment);
+        jpeg.extend_from_slice(&[0xFF, 0xDA]);
+        jpeg
+    }
+
+    #[test]
+    fn reads_the_exif_orientation_of_a_jpeg() {
+        assert_eq!(
+            jpeg_exif_orientation(&jpeg_with_orientation(6, false)),
+            Some(6)
+        );
+        assert_eq!(
+            jpeg_exif_orientation(&jpeg_with_orientation(8, true)),
+            Some(8)
+        );
+        assert_eq!(jpeg_exif_orientation(&jpeg_with_orientation(9, true)), None);
+        assert_eq!(jpeg_exif_orientation(&[0xFF, 0xD8, 0xFF, 0xDA]), None);
+        // A segment length that runs past the end is not read.
+        assert_eq!(
+            jpeg_exif_orientation(&[0xFF, 0xD8, 0xFF, 0xE1, 0xFF, 0xFF]),
+            None
+        );
+    }
+
+    #[test]
+    fn turns_a_raster_upright_for_every_exif_orientation() {
+        // 3 wide, 2 high:  a b c / d e f
+        let pixels = vec![1, 2, 3, 4, 5, 6];
+        let expected: [(usize, usize, [u8; 6]); 8] = [
+            (3, 2, [1, 2, 3, 4, 5, 6]),
+            (3, 2, [3, 2, 1, 6, 5, 4]),
+            (3, 2, [6, 5, 4, 3, 2, 1]),
+            (3, 2, [4, 5, 6, 1, 2, 3]),
+            (2, 3, [1, 4, 2, 5, 3, 6]),
+            (2, 3, [4, 1, 5, 2, 6, 3]),
+            (2, 3, [6, 3, 5, 2, 4, 1]),
+            (2, 3, [3, 6, 2, 5, 1, 4]),
+        ];
+        for (index, (width, height, upright)) in expected.into_iter().enumerate() {
+            let orientation = index as u16 + 1;
+            assert_eq!(
+                apply_exif_orientation(3, 2, pixels.clone(), Some(orientation)),
+                (width, height, upright.to_vec()),
+                "orientation {orientation}"
+            );
+        }
+    }
 
     #[test]
     fn rejects_oversized_raster_dimensions_before_reading_pixels() {

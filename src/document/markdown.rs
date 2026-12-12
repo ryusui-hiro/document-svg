@@ -25,8 +25,8 @@ pub(crate) fn convert(
     sink: &mut dyn PageConsumer,
 ) -> Result<Vec<String>> {
     let bytes = read_limited_file(path, options.max_input_bytes, "Markdown input")?;
-    let text = String::from_utf8(bytes)
-        .map_err(|e| Error::InvalidInput(format!("Markdown file is not valid UTF-8: {e}")))?;
+    let (text, encoding_note) =
+        crate::text_encoding::decode_text_input(bytes, "Markdown or text file")?;
     validate_markdown_lines(&text)?;
     let text = expand_markdown_reference_images(&text, options.max_input_bytes)?;
 
@@ -45,7 +45,7 @@ pub(crate) fn convert(
     if is_pure_table && let Ok(table) = crate::table::parse_markdown_table(&text) {
         let page = crate::table::layout_and_render_table(&table, options)?;
         sink.consume(page)?;
-        return Ok(Vec::new());
+        return Ok(encoding_note.into_iter().collect());
     }
 
     let parent = path
@@ -56,6 +56,7 @@ pub(crate) fn convert(
     let (image_sources, too_many_images) = collect_markdown_image_sources(&text);
     let (inline_images, mut warnings) =
         load_local_image_sources(&base_dir, image_sources, too_many_images)?;
+    warnings.splice(0..0, encoding_note);
     if !inline_images.is_empty() {
         push_markdown_warning_once(
             &mut warnings,
@@ -936,27 +937,23 @@ pub fn clean_markdown_inline(text: &str) -> String {
             }
         }
 
-        // Common HTML entities: &amp;, &lt;, &gt;, &quot;, &#39;, &nbsp;, &copy;, &mdash;, &ndash;
+        // HTML character references (CommonMark 6.2): named ones as the HTML
+        // reader knows them, and decimal or hexadecimal ones. Only nine names
+        // were read before, so `&#8364;`, `&hellip;` or `&rarr;` stayed as
+        // written. `&#x10FFFF;` and `&thetasym;` are ten characters long.
         if chars[i] == '&'
-            && let Some(semi) = chars[i..chars.len().min(i + 9)]
+            && let Some(semi) = chars[i..chars.len().min(i + 12)]
                 .iter()
                 .position(|&c| c == ';')
         {
             let entity: String = chars[i + 1..i + semi].iter().collect();
             let decoded = match entity.as_str() {
-                "amp" => Some("&"),
-                "lt" => Some("<"),
-                "gt" => Some(">"),
-                "quot" => Some("\""),
-                "apos" | "#39" => Some("'"),
-                "nbsp" => Some(" "),
-                "copy" => Some("©"),
-                "mdash" => Some("—"),
-                "ndash" => Some("–"),
-                _ => None,
+                "nbsp" => Some(" ".to_owned()),
+                _ => crate::document::html::decode_named_or_numeric_entity(&entity)
+                    .filter(|decoded| !decoded.contains(['\0', '\u{fffe}', '\u{ffff}'])),
             };
             if let Some(dec) = decoded {
-                out.push_str(dec);
+                out.push_str(&dec);
                 i += semi + 1;
                 continue;
             }
@@ -1004,6 +1001,15 @@ pub fn clean_markdown_inline(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decodes_numeric_and_named_character_references() {
+        assert_eq!(
+            clean_markdown_inline("&#8364; &#x20AC; &hellip; &rarr; &#39;q&#39; &copy;"),
+            "€ € … → 'q' ©"
+        );
+        assert_eq!(clean_markdown_inline("&bogus; &#0;"), "&bogus; &#0;");
+    }
 
     #[test]
     fn image_tokens_skip_escaped_markers_and_code_spans() {

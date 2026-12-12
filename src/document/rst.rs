@@ -519,13 +519,14 @@ fn parse_grid_table(lines: &[&str], start: usize) -> Option<(TableData, usize)> 
             }
             continue;
         }
-        if !line.starts_with('|') || line.len() <= *positions.last()? {
+        if !line.starts_with('|') || display_width(line) <= *positions.last()? {
             break;
         }
         for column in 0..columns {
             let left = positions[column] + 1;
             let right = positions[column + 1];
-            let cell = line.get(left..right).unwrap_or_default().trim();
+            let cell = column_text(line, left, Some(right));
+            let cell = cell.trim();
             if !cell.is_empty() {
                 if !current[column].is_empty() {
                     current[column].push(' ');
@@ -594,19 +595,56 @@ fn parse_simple_table(lines: &[&str], start: usize) -> Option<(TableData, usize)
             index += 1;
             continue;
         }
+        let last = columns.len() - 1;
         let row = columns
             .iter()
-            .map(|(left, right)| {
-                line.get(*left..*right)
-                    .unwrap_or_default()
-                    .trim()
-                    .to_owned()
+            .enumerate()
+            .map(|(column, (left, right))| {
+                // The rightmost column is unbounded: its text may run past
+                // the border (docutils), and a shorter line must not lose it.
+                let right = (column < last).then_some(*right);
+                column_text(line, *left, right).trim().to_owned()
             })
             .collect::<Vec<_>>();
         rows.push(row);
         index += 1;
     }
     table_from_rows(rows).map(|table| (table, index))
+}
+
+/// The text of `line` between display columns `left` and `right` (or the
+/// end), counting an East Asian wide character as two columns as docutils
+/// does. Tables were cut by byte offsets, so a cell past the end of a short
+/// line came out empty and a line with Japanese text lost whole cells.
+fn column_text(line: &str, left: usize, right: Option<usize>) -> String {
+    let mut column = 0usize;
+    let mut text = String::new();
+    for character in line.chars() {
+        if right.is_some_and(|right| column >= right) {
+            break;
+        }
+        if column >= left {
+            text.push(character);
+        }
+        column += char_columns(character);
+    }
+    text
+}
+
+fn display_width(line: &str) -> usize {
+    line.chars().map(char_columns).sum()
+}
+
+fn char_columns(character: char) -> usize {
+    if matches!(u32::from(character),
+        0x1100..=0x115F | 0x2E80..=0x303E | 0x3041..=0x33FF | 0x3400..=0x4DBF
+        | 0x4E00..=0x9FFF | 0xA000..=0xA4CF | 0xAC00..=0xD7A3 | 0xF900..=0xFAFF
+        | 0xFE30..=0xFE4F | 0xFF00..=0xFF60 | 0xFFE0..=0xFFE6 | 0x20000..=0x3FFFD)
+    {
+        2
+    } else {
+        1
+    }
 }
 
 fn table_from_rows(mut rows: Vec<Vec<String>>) -> Option<TableData> {
@@ -679,6 +717,35 @@ mod tests {
             "y".repeat(MAX_RST_LINE_BYTES)
         );
         assert!(parse_rst_blocks(&huge).is_err());
+    }
+
+    fn tables(input: &str) -> Vec<TableData> {
+        parse_rst_blocks_with_images(input, &HashMap::new())
+            .unwrap()
+            .0
+            .into_iter()
+            .filter_map(|block| match block {
+                HtmlBlock::Table(table) => Some(table),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn reads_short_last_cells_and_wide_characters_by_column() {
+        let simple =
+            tables("=====  =====\ncol1   col2\n=====  =====\nx      y and more\n=====  =====\n");
+        assert_eq!(simple[0].headers, ["col1", "col2"]);
+        assert_eq!(simple[0].rows, [["x", "y and more"]]);
+
+        let japanese = tables(
+            "+--------+--------+\n| 名前   | 状態   |\n+========+========+\n| 解析器 | 完了   |\n+--------+--------+\n\n======  ======\n名前    状態\n======  ======\n解析器  完了\n======  ======\n",
+        );
+        for table in &japanese {
+            assert_eq!(table.headers, ["名前", "状態"]);
+            assert_eq!(table.rows, [["解析器", "完了"]]);
+        }
+        assert_eq!(japanese.len(), 2);
     }
 
     #[test]

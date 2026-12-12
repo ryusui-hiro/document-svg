@@ -5,16 +5,16 @@
   <rect width="1200" height="1100" fill="#FFFFFF" data-role="page-background"/>
   <path id="cam-workspace" d="M0 0h1200v1100H0Z" fill="#18181b" data-semantic-role="cam:workspace"/>
   <g id="rapid-traverse" opacity="0.75" data-semantic-role="gcode:rapid">
-    <path id="" d="M100 1000l100-100" fill="none" stroke="#38bdf8" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 4"/>
+    <path d="M100 1000l100-100" fill="none" stroke="#38bdf8" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 4"/>
   </g>
   <g id="cutting-toolpath" data-semantic-role="gcode:cut">
-    <path id="" d="M200 900h800" fill="none" stroke="#f97316" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
-    <path id="" d="M1000 900a100 100 0 1 0 100-100" fill="none" stroke="#f97316" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
-    <path id="" d="M1100 800V200" fill="none" stroke="#f97316" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
-    <path id="" d="M1100 200a100 100 0 1 0-100-100" fill="none" stroke="#f97316" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
-    <path id="" d="M1000 100H200" fill="none" stroke="#f97316" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
-    <path id="" d="M200 100a100 100 0 1 0-100 100" fill="none" stroke="#f97316" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
-    <path id="" d="M100 200v600" fill="none" stroke="#f97316" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
-    <path id="" d="M100 800a100 100 0 1 0 100 100" fill="none" stroke="#f97316" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M200 900h800" fill="none" stroke="#f97316" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M1000 900a100 100 0 1 0 100-100" fill="none" stroke="#f97316" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M1100 800V200" fill="none" stroke="#f97316" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M1100 200a100 100 0 1 0-100-100" fill="none" stroke="#f97316" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M1000 100H200" fill="none" stroke="#f97316" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M200 100a100 100 0 1 0-100 100" fill="none" stroke="#f97316" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M100 200v600" fill="none" stroke="#f97316" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M100 800a100 100 0 1 0 100 100" fill="none" stroke="#f97316" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
 </svg>

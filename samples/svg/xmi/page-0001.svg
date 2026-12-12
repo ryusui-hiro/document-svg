@@ -5,47 +5,47 @@
   <rect width="595" height="842" fill="#FFFFFF" data-role="page-background"/>
   <path id="page_bg_1" d="M0 0h595v842H0Z" fill-rule="evenodd" fill="#ffffff"/>
   <text id="heading_1_1" x="54" y="96.7" data-semantic-role="heading-1"><tspan font-size="22" font-weight="700" fill="#0f172a">XMI model (version 2.1)</tspan></text>
-  <path id="tbl_hdr_bg_1_2" d="M54 126h487v26H54Z" fill-rule="evenodd" fill="#f1f5f9" stroke="#cbd5e1" stroke-miterlimit="0"/>
+  <path id="tbl_hdr_bg_1_2" d="M54 126h487v26H54Z" fill-rule="evenodd" fill="#f1f5f9" stroke="#cbd5e1"/>
   <text id="tbl_hdr_txt_1_3" x="62" y="142.9" data-semantic-role="table-header"><tspan font-size="10" font-weight="700" fill="#0f172a">Depth</tspan></text>
   <text id="tbl_hdr_txt_1_4" x="109.7451" y="142.9" data-semantic-role="table-header"><tspan font-size="10" font-weight="700" fill="#0f172a">Identifier</tspan></text>
   <text id="tbl_hdr_txt_1_5" x="262.52941" y="142.9" data-semantic-role="table-header"><tspan font-size="10" font-weight="700" fill="#0f172a">Type</tspan></text>
   <text id="tbl_hdr_txt_1_6" x="405.76471" y="142.9" data-semantic-role="table-header"><tspan font-size="10" font-weight="700" fill="#0f172a">Name</tspan></text>
-  <path id="tbl_row_bg_1_7" d="M54 152h487v24H54Z" fill-rule="evenodd" fill="#ffffff" stroke="#e2e8f0" stroke-width="0.75" stroke-miterlimit="0"/>
+  <path id="tbl_row_bg_1_7" d="M54 152h487v24H54Z" fill-rule="evenodd" fill="#ffffff" stroke="#e2e8f0" stroke-width="0.75"/>
   <text id="tbl_cell_1_8" x="62" y="167.6" data-semantic-role="table-cell"><tspan fill="#334155">1</tspan></text>
   <text id="tbl_cell_1_9" x="109.7451" y="167.6" data-semantic-role="table-cell"><tspan fill="#334155">model-vehicle</tspan></text>
   <text id="tbl_cell_1_10" x="262.52941" y="167.6" data-semantic-role="table-cell"><tspan fill="#334155">uml:Model</tspan></text>
   <text id="tbl_cell_1_11" x="405.76471" y="167.6" data-semantic-role="table-cell"><tspan fill="#334155">Vehicle control</tspan></text>
-  <path id="tbl_row_bg_1_12" d="M54 176h487v24H54Z" fill-rule="evenodd" fill="#f8fafc" stroke="#e2e8f0" stroke-width="0.75" stroke-miterlimit="0"/>
+  <path id="tbl_row_bg_1_12" d="M54 176h487v24H54Z" fill-rule="evenodd" fill="#f8fafc" stroke="#e2e8f0" stroke-width="0.75"/>
   <text id="tbl_cell_1_13" x="62" y="191.6" data-semantic-role="table-cell"><tspan fill="#334155">2</tspan></text>
   <text id="tbl_cell_1_14" x="109.7451" y="191.6" data-semantic-role="table-cell"><tspan fill="#334155">pkg-brakes</tspan></text>
   <text id="tbl_cell_1_15" x="262.52941" y="191.6" data-semantic-role="table-cell"><tspan fill="#334155">uml:Package</tspan></text>
   <text id="tbl_cell_1_16" x="405.76471" y="191.6" data-semantic-role="table-cell"><tspan fill="#334155">Braking</tspan></text>
-  <path id="tbl_row_bg_1_17" d="M54 200h487v24H54Z" fill-rule="evenodd" fill="#ffffff" stroke="#e2e8f0" stroke-width="0.75" stroke-miterlimit="0"/>
+  <path id="tbl_row_bg_1_17" d="M54 200h487v24H54Z" fill-rule="evenodd" fill="#ffffff" stroke="#e2e8f0" stroke-width="0.75"/>
   <text id="tbl_cell_1_18" x="62" y="215.6" data-semantic-role="table-cell"><tspan fill="#334155">3</tspan></text>
   <text id="tbl_cell_1_19" x="109.7451" y="215.6" data-semantic-role="table-cell"><tspan fill="#334155">class-controller</tspan></text>
   <text id="tbl_cell_1_20" x="262.52941" y="215.6" data-semantic-role="table-cell"><tspan fill="#334155">uml:Class</tspan></text>
   <text id="tbl_cell_1_21" x="405.76471" y="215.6" data-semantic-role="table-cell"><tspan fill="#334155">BrakeController</tspan></text>
-  <path id="tbl_row_bg_1_22" d="M54 224h487v24H54Z" fill-rule="evenodd" fill="#f8fafc" stroke="#e2e8f0" stroke-width="0.75" stroke-miterlimit="0"/>
+  <path id="tbl_row_bg_1_22" d="M54 224h487v24H54Z" fill-rule="evenodd" fill="#f8fafc" stroke="#e2e8f0" stroke-width="0.75"/>
   <text id="tbl_cell_1_23" x="62" y="239.6" data-semantic-role="table-cell"><tspan fill="#334155">4</tspan></text>
   <text id="tbl_cell_1_24" x="109.7451" y="239.6" data-semantic-role="table-cell"><tspan fill="#334155">attr-pressure</tspan></text>
   <text id="tbl_cell_1_25" x="262.52941" y="239.6" data-semantic-role="table-cell"><tspan fill="#334155">uml:Property</tspan></text>
   <text id="tbl_cell_1_26" x="405.76471" y="239.6" data-semantic-role="table-cell"><tspan fill="#334155">pressure</tspan></text>
-  <path id="tbl_row_bg_1_27" d="M54 248h487v24H54Z" fill-rule="evenodd" fill="#ffffff" stroke="#e2e8f0" stroke-width="0.75" stroke-miterlimit="0"/>
+  <path id="tbl_row_bg_1_27" d="M54 248h487v24H54Z" fill-rule="evenodd" fill="#ffffff" stroke="#e2e8f0" stroke-width="0.75"/>
   <text id="tbl_cell_1_28" x="62" y="263.6" data-semantic-role="table-cell"><tspan fill="#334155">4</tspan></text>
   <text id="tbl_cell_1_29" x="109.7451" y="263.6" data-semantic-role="table-cell"><tspan fill="#334155">op-apply</tspan></text>
   <text id="tbl_cell_1_30" x="262.52941" y="263.6" data-semantic-role="table-cell"><tspan fill="#334155">uml:Operation</tspan></text>
   <text id="tbl_cell_1_31" x="405.76471" y="263.6" data-semantic-role="table-cell"><tspan fill="#334155">applyBrake</tspan></text>
-  <path id="tbl_row_bg_1_32" d="M54 272h487v24H54Z" fill-rule="evenodd" fill="#f8fafc" stroke="#e2e8f0" stroke-width="0.75" stroke-miterlimit="0"/>
+  <path id="tbl_row_bg_1_32" d="M54 272h487v24H54Z" fill-rule="evenodd" fill="#f8fafc" stroke="#e2e8f0" stroke-width="0.75"/>
   <text id="tbl_cell_1_33" x="62" y="287.6" data-semantic-role="table-cell"><tspan fill="#334155">3</tspan></text>
   <text id="tbl_cell_1_34" x="109.7451" y="287.6" data-semantic-role="table-cell"><tspan fill="#334155">class-sensor</tspan></text>
   <text id="tbl_cell_1_35" x="262.52941" y="287.6" data-semantic-role="table-cell"><tspan fill="#334155">uml:Class</tspan></text>
   <text id="tbl_cell_1_36" x="405.76471" y="287.6" data-semantic-role="table-cell"><tspan fill="#334155">WheelSensor</tspan></text>
-  <path id="tbl_row_bg_1_37" d="M54 296h487v24H54Z" fill-rule="evenodd" fill="#ffffff" stroke="#e2e8f0" stroke-width="0.75" stroke-miterlimit="0"/>
+  <path id="tbl_row_bg_1_37" d="M54 296h487v24H54Z" fill-rule="evenodd" fill="#ffffff" stroke="#e2e8f0" stroke-width="0.75"/>
   <text id="tbl_cell_1_38" x="62" y="311.6" data-semantic-role="table-cell"><tspan fill="#334155">4</tspan></text>
   <text id="tbl_cell_1_39" x="109.7451" y="311.6" data-semantic-role="table-cell"><tspan fill="#334155">attr-speed</tspan></text>
   <text id="tbl_cell_1_40" x="262.52941" y="311.6" data-semantic-role="table-cell"><tspan fill="#334155">uml:Property</tspan></text>
   <text id="tbl_cell_1_41" x="405.76471" y="311.6" data-semantic-role="table-cell"><tspan fill="#334155">wheelSpeed</tspan></text>
-  <path id="tbl_row_bg_1_42" d="M54 320h487v24H54Z" fill-rule="evenodd" fill="#f8fafc" stroke="#e2e8f0" stroke-width="0.75" stroke-miterlimit="0"/>
+  <path id="tbl_row_bg_1_42" d="M54 320h487v24H54Z" fill-rule="evenodd" fill="#f8fafc" stroke="#e2e8f0" stroke-width="0.75"/>
   <text id="tbl_cell_1_43" x="62" y="335.6" data-semantic-role="table-cell"><tspan fill="#334155">3</tspan></text>
   <text id="tbl_cell_1_44" x="109.7451" y="335.6" data-semantic-role="table-cell"><tspan fill="#334155">assoc-measures</tspan></text>
   <text id="tbl_cell_1_45" x="262.52941" y="335.6" data-semantic-role="table-cell"><tspan fill="#334155">uml:Association</tspan></text>

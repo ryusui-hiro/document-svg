@@ -1057,7 +1057,7 @@ fn legacy_prefix(entity: &str) -> Option<(char, &str)> {
 
 /// The HTML named character references a label is likely to hold, by their
 /// case-sensitive names.
-fn named_entity(name: &str) -> Option<char> {
+pub(crate) fn named_entity(name: &str) -> Option<char> {
     const GREEK_UPPER: [&str; 25] = [
         "Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta", "Eta", "Theta", "Iota", "Kappa",
         "Lambda", "Mu", "Nu", "Xi", "Omicron", "Pi", "Rho", "", "Sigma", "Tau", "Upsilon", "Phi",

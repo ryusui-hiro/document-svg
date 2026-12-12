@@ -5,14 +5,14 @@
   <rect width="1200" height="1200" fill="#FFFFFF" data-role="page-background"/>
   <path id="sim-background" d="M0 0h1200v1200H0Z" fill="#090d16" data-semantic-role="simulation:background"/>
   <g id="mesh-cells" data-semantic-role="simulation:mesh">
-    <path id="" d="M24 1176h1152L600 600Z" fill="#1e293b" stroke="#94a3b8" stroke-width="0.75" stroke-linecap="round" stroke-linejoin="round"/>
-    <path id="" d="M1176 1176V24L600 600Z" fill="#1e293b" stroke="#94a3b8" stroke-width="0.75" stroke-linecap="round" stroke-linejoin="round"/>
-    <path id="" d="M1176 24H24l576 576Z" fill="#1e293b" stroke="#94a3b8" stroke-width="0.75" stroke-linecap="round" stroke-linejoin="round"/>
-    <path id="" d="M24 24v1152l576-576Z" fill="#1e293b" stroke="#94a3b8" stroke-width="0.75" stroke-linecap="round" stroke-linejoin="round"/>
-    <path id="" d="M24 1176h1152" fill="none" stroke="#94a3b8" stroke-width="0.75" stroke-linecap="round" stroke-linejoin="round"/>
-    <path id="" d="M1176 1176V24" fill="none" stroke="#94a3b8" stroke-width="0.75" stroke-linecap="round" stroke-linejoin="round"/>
-    <path id="" d="M1176 24H24" fill="none" stroke="#94a3b8" stroke-width="0.75" stroke-linecap="round" stroke-linejoin="round"/>
-    <path id="" d="M24 24v1152" fill="none" stroke="#94a3b8" stroke-width="0.75" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M24 1176h1152L600 600Z" fill="#1e293b" stroke="#94a3b8" stroke-width="0.75" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M1176 1176V24L600 600Z" fill="#1e293b" stroke="#94a3b8" stroke-width="0.75" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M1176 24H24l576 576Z" fill="#1e293b" stroke="#94a3b8" stroke-width="0.75" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M24 24v1152l576-576Z" fill="#1e293b" stroke="#94a3b8" stroke-width="0.75" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M24 1176h1152" fill="none" stroke="#94a3b8" stroke-width="0.75" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M1176 1176V24" fill="none" stroke="#94a3b8" stroke-width="0.75" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M1176 24H24" fill="none" stroke="#94a3b8" stroke-width="0.75" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M24 24v1152" fill="none" stroke="#94a3b8" stroke-width="0.75" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
-  <path id="su2-marker-boundaries" d="M24 1176h1152m-1152 0V24m1152 1152V24m0 0H24" fill="none" stroke="#f97316" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="0" data-content-kind="su2:boundary-marker-edges" data-semantic-role="simulation:marker-boundary" aria-label="SU2 boundary marker edges"/>
+  <path id="su2-marker-boundaries" d="M24 1176h1152m-1152 0V24m1152 1152V24m0 0H24" fill="none" stroke="#f97316" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-content-kind="su2:boundary-marker-edges" data-semantic-role="simulation:marker-boundary" aria-label="SU2 boundary marker edges"/>
 </svg>

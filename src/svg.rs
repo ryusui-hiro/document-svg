@@ -385,6 +385,16 @@ fn write_transform<W: Write>(output: &mut W, transform: Matrix, precision: usize
 }
 
 /// ` name="value"` unless `value` is the attribute's initial value.
+/// Opens an element and writes its `id`, leaving the attribute out when the
+/// node has none: `id=""` is not a valid id in SVG or XML.
+fn write_element_start<W: Write>(output: &mut W, tag: &str, id: &str) -> Result<()> {
+    write!(output, "<{tag}")?;
+    if !id.is_empty() {
+        write!(output, " id=\"{}\"", escape_attr(id))?;
+    }
+    Ok(())
+}
+
 fn write_unless_default<W: Write>(
     output: &mut W,
     name: &str,
@@ -857,7 +867,7 @@ fn write_node<W: Write>(
             meta,
         } => {
             write_indent(output, content_depth)?;
-            write!(output, "<path id=\"{}\"", escape_attr(id))?;
+            write_element_start(output, "path", id)?;
             let baked = bake_path_transform(d, *transform, fill, stroke, precision, scale);
             if let Some(data) = &baked {
                 write!(output, " d=\"{data}\"")?;
@@ -865,7 +875,9 @@ fn write_node<W: Write>(
                 let local_scale = scale * compact::matrix_scale(*transform);
                 write_path_data(output, d, compact::local_precision(precision, local_scale))?;
             }
-            if fill_rule != "nonzero" {
+            // An empty rule is the IR's "not set"; `fill-rule=""` is not a
+            // valid value, so it is written as the default by leaving it out.
+            if !fill_rule.is_empty() && fill_rule != "nonzero" {
                 write!(output, " fill-rule=\"{}\"", escape_attr(fill_rule))?;
             }
             if baked.is_none() {
@@ -891,7 +903,7 @@ fn write_node<W: Write>(
             let x_value = number(*x, precision);
             let y_value = number(*y, precision);
             write_indent(output, content_depth)?;
-            write!(output, "<text id=\"{}\"", escape_attr(id))?;
+            write_element_start(output, "text", id)?;
             write_unless_default(output, "x", &x_value, "0")?;
             write_unless_default(output, "y", &y_value, "0")?;
             match anchor {
@@ -1015,18 +1027,11 @@ fn write_node<W: Write>(
             // `<use>` translate after `transform`, as they do on `<image>`.
             let shared = context.images.id_for(href, *width, *height);
             if let Some(shared) = shared {
-                write!(
-                    output,
-                    "<use id=\"{}\" href=\"#docsvg-image-{shared}\"",
-                    escape_attr(id)
-                )?;
+                write_element_start(output, "use", id)?;
+                write!(output, " href=\"#docsvg-image-{shared}\"")?;
             } else {
-                write!(
-                    output,
-                    "<image id=\"{}\" href=\"{}\"",
-                    escape_attr(id),
-                    escape_attr(href),
-                )?;
+                write_element_start(output, "image", id)?;
+                write!(output, " href=\"{}\"", escape_attr(href))?;
             }
             write_unless_default(output, "x", &number(*x, precision), "0")?;
             write_unless_default(output, "y", &number(*y, precision), "0")?;
@@ -1060,7 +1065,7 @@ fn write_node<W: Write>(
             meta,
         } => {
             write_indent(output, content_depth)?;
-            write!(output, "<g id=\"{}\"", escape_attr(id))?;
+            write_element_start(output, "g", id)?;
             write_transform(output, *transform, precision)?;
             write_unless_default(
                 output,
@@ -1433,12 +1438,16 @@ fn write_stroke_attributes<W: Write>(
         LineJoin::Round => write!(output, " stroke-linejoin=\"round\"")?,
         LineJoin::Bevel => write!(output, " stroke-linejoin=\"bevel\"")?,
     }
-    write_unless_default(
-        output,
-        "stroke-miterlimit",
-        &number(stroke.miter_limit, precision),
-        "4",
-    )?;
+    // `Stroke::default()` leaves the limit at 0, and SVG rejects any limit
+    // below 1, so such a value means "not set" and keeps the default of 4.
+    if stroke.miter_limit >= 1.0 {
+        write_unless_default(
+            output,
+            "stroke-miterlimit",
+            &number(stroke.miter_limit, precision),
+            "4",
+        )?;
+    }
     if !stroke.dash_array.is_empty() {
         let mut values = String::with_capacity(stroke.dash_array.len() * 4);
         for (index, value) in stroke.dash_array.iter().enumerate() {
@@ -2508,5 +2517,45 @@ mod writer_benchmark {
             bytes = output.len();
         }
         println!("writer: {:.2} ms for {bytes} bytes", best * 1000.0);
+    }
+}
+
+#[cfg(test)]
+mod unset_attribute_tests {
+    use super::*;
+    use crate::ir::{IDENTITY, Node, Page, SourceMeta};
+
+    /// Table grids and formula drawings build nodes with no id, an empty fill
+    /// rule and `Stroke::default()`. None of those may reach the SVG as an
+    /// invalid attribute.
+    #[test]
+    fn unset_id_fill_rule_and_miter_limit_are_left_out() {
+        let mut page = Page::new(1, 100.0, 100.0, "csv");
+        page.nodes.push(Node::Path {
+            id: String::new(),
+            d: "M0 0H10".into(),
+            fill_rule: String::new(),
+            fill: Paint::None,
+            stroke: Stroke {
+                paint: Paint::solid("#e2e8f0"),
+                width: 1.0,
+                ..Stroke::default()
+            },
+            transform: IDENTITY,
+            clip_id: None,
+            meta: SourceMeta::default(),
+        });
+        let mut output = Vec::new();
+        write_page(&page, &mut output, SvgOptions::default()).unwrap();
+        let svg = String::from_utf8(output).unwrap();
+        let path = svg
+            .split("<path")
+            .nth(1)
+            .and_then(|rest| rest.split("/>").next())
+            .unwrap();
+        assert!(!path.contains("id="), "{path}");
+        assert!(!path.contains("fill-rule"), "{path}");
+        assert!(!path.contains("stroke-miterlimit"), "{path}");
+        assert!(path.contains("stroke=\"#e2e8f0\""), "{path}");
     }
 }
