@@ -2305,6 +2305,8 @@ struct Shape {
     placeholder_type: String,
     has_explicit_transform: bool,
     vertical_anchor: String,
+    /// `<a:bodyPr vert>`: `vert`, `vert270` or `eaVert` for vertical text.
+    text_vertical: String,
     gradient_stops: Vec<GradientStop>,
     gradient_current_offset: Option<f64>,
     gradient_angle: f64,
@@ -2431,6 +2433,7 @@ struct ShapeGeometry {
     rotation: f64,
     preset: String,
     vertical_anchor: String,
+    text_vertical: String,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -3355,6 +3358,9 @@ fn apply_start(
         "bodyPr" => {
             if let Some(shape) = shape.as_deref_mut() {
                 shape.vertical_anchor = attribute(start, b"anchor").unwrap_or_default();
+                if let Some(vertical) = attribute(start, b"vert") {
+                    shape.text_vertical = vertical;
+                }
                 shape.text_margin_left =
                     Some(parse_i64(attribute(start, b"lIns"), 91_440) as f64 / EMU_PER_POINT);
                 shape.text_margin_right =
@@ -4586,6 +4592,9 @@ fn inherit_shape_geometry(
     if shape.vertical_anchor.is_empty() {
         shape.vertical_anchor.clone_from(&geometry.vertical_anchor);
     }
+    if shape.text_vertical.is_empty() {
+        shape.text_vertical.clone_from(&geometry.text_vertical);
+    }
 }
 
 fn parse_placeholder_geometries(
@@ -4635,6 +4644,7 @@ fn parse_placeholder_geometries(
                         rotation: shape.rotation,
                         preset: shape.preset,
                         vertical_anchor: shape.vertical_anchor,
+                        text_vertical: shape.text_vertical,
                     };
                     if matches!(
                         shape.placeholder_type.as_str(),
@@ -4690,6 +4700,9 @@ fn apply_placeholder_geometry_event(
         }
         "bodyPr" => {
             shape.vertical_anchor = attribute(start, b"anchor").unwrap_or_default();
+            if let Some(vertical) = attribute(start, b"vert") {
+                shape.text_vertical = vertical;
+            }
         }
         _ => {}
     }
@@ -5186,14 +5199,30 @@ fn append_shape(
             });
         }
     }
-    let text_x = shape.text_x.unwrap_or(shape.x);
-    let text_y = shape.text_y.unwrap_or(shape.y);
-    let text_width = shape.text_width.unwrap_or(shape.width).max(1.0);
-    let text_height = shape.text_height.unwrap_or(shape.height).max(1.0);
+    let mut text_x = shape.text_x.unwrap_or(shape.x);
+    let mut text_y = shape.text_y.unwrap_or(shape.y);
+    let mut text_width = shape.text_width.unwrap_or(shape.width).max(1.0);
+    let mut text_height = shape.text_height.unwrap_or(shape.height).max(1.0);
+    // Vertical text is laid out in the box turned on its side and then
+    // turned back: `vert` and `eaVert` run top to bottom with lines from right
+    // to left, `vert270` bottom to top. `eaVert` also stands Japanese and
+    // Chinese characters upright again, one by one.
+    let vertical_turn = match shape.text_vertical.as_str() {
+        "vert" | "eaVert" | "mongolianVert" | "wordArtVertRtl" => 90.0,
+        "vert270" => -90.0,
+        _ => 0.0,
+    };
+    let east_asian_vertical = shape.text_vertical == "eaVert";
+    if vertical_turn != 0.0 {
+        let (center_x, center_y) = (text_x + text_width / 2.0, text_y + text_height / 2.0);
+        std::mem::swap(&mut text_width, &mut text_height);
+        text_x = center_x - text_width / 2.0;
+        text_y = center_y - text_height / 2.0;
+    }
     let text_transform = compose(
         transform,
         rotation_matrix(
-            shape.text_rotation,
+            shape.text_rotation + vertical_turn,
             text_x + text_width / 2.0,
             text_y + text_height / 2.0,
         ),
@@ -5425,9 +5454,199 @@ fn append_shape(
                     ..text_meta.clone()
                 },
             });
+            if east_asian_vertical && let Some(line) = page.nodes.pop() {
+                page.nodes.extend(stand_east_asian_characters_upright(line));
+            }
         }
     }
     Ok(())
+}
+
+/// Characters that `eaVert` text shows upright: kana, CJK ideographs,
+/// Hangul and full-width forms. Brackets, dashes and the long vowel mark
+/// stay turned with the line, which is how vertical text draws them.
+fn stands_upright_in_vertical_text(character: char) -> bool {
+    if matches!(
+        character,
+        '（' | '）'
+            | '「'
+            | '」'
+            | '『'
+            | '』'
+            | '【'
+            | '】'
+            | '〔'
+            | '〕'
+            | '［'
+            | '］'
+            | '｛'
+            | '｝'
+            | '〈'
+            | '〉'
+            | '《'
+            | '》'
+            | 'ー'
+            | '－'
+            | '～'
+            | '〜'
+            | '…'
+            | '‥'
+            | '—'
+            | '―'
+    ) {
+        return false;
+    }
+    matches!(
+        u32::from(character),
+        0x1100..=0x11FF
+            | 0x2E80..=0x2FDF
+            | 0x3000..=0x30FF
+            | 0x3130..=0x318F
+            | 0x31F0..=0x31FF
+            | 0x3400..=0x4DBF
+            | 0x4E00..=0x9FFF
+            | 0xAC00..=0xD7AF
+            | 0xF900..=0xFAFF
+            | 0xFF01..=0xFF60
+            | 0xFFE0..=0xFFE6
+            | 0x20000..=0x2FFFF
+    )
+}
+
+/// Splits one line of `eaVert` text, which is turned a quarter to run top to
+/// bottom, so that each upright character is a node of its own turned back
+/// about its own centre. Latin letters and digits stay turned with the line,
+/// as PowerPoint draws them.
+fn stand_east_asian_characters_upright(line: Node) -> Vec<Node> {
+    let Node::Text {
+        id,
+        x,
+        y,
+        runs,
+        anchor,
+        transform,
+        opacity,
+        stroke,
+        clip_id,
+        meta,
+    } = line
+    else {
+        return vec![line];
+    };
+    let advance = |run: &TextRun, character: char| run.font_size * text_advance_factor(character);
+    if !runs
+        .iter()
+        .any(|run| run.text.chars().any(stands_upright_in_vertical_text))
+    {
+        return vec![Node::Text {
+            id,
+            x,
+            y,
+            runs,
+            anchor,
+            transform,
+            opacity,
+            stroke,
+            clip_id,
+            meta,
+        }];
+    }
+    let width = runs
+        .iter()
+        .flat_map(|run| {
+            run.text
+                .chars()
+                .map(move |character| advance(run, character))
+        })
+        .sum::<f64>();
+    let mut cursor = match anchor {
+        TextAnchor::Start => x,
+        TextAnchor::Middle => x - width / 2.0,
+        TextAnchor::End => x - width,
+    };
+    let mut nodes = Vec::new();
+    let mut pending = Vec::<TextRun>::new();
+    let mut pending_x = cursor;
+    let flush = |nodes: &mut Vec<Node>, pending: &mut Vec<TextRun>, start_x: f64| {
+        if pending.is_empty() {
+            return;
+        }
+        nodes.push(Node::Text {
+            id: format!("{id}-{}", nodes.len() + 1),
+            x: start_x,
+            y,
+            runs: std::mem::take(pending),
+            anchor: TextAnchor::Start,
+            transform,
+            opacity,
+            stroke: stroke.clone(),
+            clip_id: clip_id.clone(),
+            meta: meta.clone(),
+        });
+    };
+    for run in &runs {
+        for character in run.text.chars() {
+            let width = advance(run, character);
+            if stands_upright_in_vertical_text(character) {
+                flush(&mut nodes, &mut pending, pending_x);
+                // The middle of the character's em box: its advance across,
+                // and about 0.38 em above the baseline. A full stop or comma
+                // sits in the top right of its square in vertical text rather
+                // than the bottom left; along the turned line that is back
+                // and up by 0.6 em.
+                let shift = if matches!(character, '。' | '、' | '，' | '．') {
+                    run.font_size * 0.6
+                } else {
+                    0.0
+                };
+                let center_x = cursor + width / 2.0 - shift;
+                let center_y = y - run.font_size * 0.38 - shift;
+                nodes.push(Node::Text {
+                    id: format!("{id}-{}", nodes.len() + 1),
+                    x: center_x,
+                    y: y - shift,
+                    runs: vec![TextRun {
+                        text: character.to_string(),
+                        glyph_x_offsets: Vec::new(),
+                        target_advance: None,
+                        ..run.clone()
+                    }],
+                    anchor: TextAnchor::Middle,
+                    transform: compose(transform, rotation_matrix(-90.0, center_x, center_y)),
+                    opacity,
+                    stroke: stroke.clone(),
+                    clip_id: clip_id.clone(),
+                    meta: meta.clone(),
+                });
+                cursor += width;
+                pending_x = cursor;
+                continue;
+            }
+            match pending.last_mut() {
+                Some(last)
+                    if last.font_size == run.font_size
+                        && last.fill == run.fill
+                        && last.font_family == run.font_family
+                        && last.bold == run.bold
+                        && last.italic == run.italic =>
+                {
+                    last.text.push(character);
+                    // Hold the turned letters to the room the layout gave
+                    // them, so the next upright character does not overlap.
+                    *last.target_advance.get_or_insert(0.0) += width;
+                }
+                _ => pending.push(TextRun {
+                    text: character.to_string(),
+                    glyph_x_offsets: Vec::new(),
+                    target_advance: Some(width),
+                    ..run.clone()
+                }),
+            }
+            cursor += width;
+        }
+    }
+    flush(&mut nodes, &mut pending, pending_x);
+    nodes
 }
 
 fn append_static_media_placeholder(
