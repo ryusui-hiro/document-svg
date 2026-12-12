@@ -445,6 +445,11 @@ const PARTIAL: &[(&str, Runtime, &str)] = &[
         "the MCP tool checks a specification and generates its cases in memory only; writing the dataset and overlays and replaying it are the Rust crate or docsvg counterexample",
     ),
     (
+        "action_sketch",
+        Runtime::Mcp,
+        "the MCP tool validates a sketch, reads an edited overlay back and previews the policy input only; rendering, applying patches, resolving frames, decoding responses and replaying are the Rust crate or docsvg sketch",
+    ),
+    (
         "work_plan",
         Runtime::Mcp,
         "the MCP tool plans and checks against the machine only; simulating, writing G-code, resuming and reconciling runs are the Rust crate or docsvg work",
@@ -1362,6 +1367,41 @@ fn operation_specs() -> Vec<OperationSpec> {
                 None,
             ],
         },
+        OperationSpec {
+            id: "action_sketch",
+            inputs: &[
+                "robot_sketch",
+                "robot_sketch_patch",
+                "robot_sketch_recording",
+                "policy_profile",
+                "svg",
+            ],
+            outputs: &["robot_sketch", "robot_sketch_patch", "svg", "png", "json"],
+            entry: [
+                Some(
+                    "document_svg::action_sketch::validate / apply_patch / render / policy_raster / import_svg / project / resolve_physical / replay (RobotSketch, SketchPatch, PolicyAdapter, FrameResolutionAdapter)",
+                ),
+                None,
+                None,
+                None,
+                Some(
+                    "docsvg sketch validate|render|import|patch|project|resolve|encode|decode|replay|metrics|profile|schema",
+                ),
+                Some("validate_action_sketch"),
+            ],
+            temporary_files: [false; 6],
+            approximate: Some(
+                "policies are recorded responses and a fake adapter only, and the official Action-Sketcher answer format is mapped as described in its paper and code, not verified against a run of the model; physical frames come only from a supplied plane, pinhole-and-depth or drawing calibration, and no grasp pose or robot command is produced",
+            ),
+            missing: [
+                None,
+                Some(CLI_ONLY_NODE),
+                Some(CLI_ONLY_PYTHON),
+                Some(NATIVE_ONLY),
+                None,
+                None,
+            ],
+        },
     ]
 }
 
@@ -2243,6 +2283,7 @@ mod tests {
             "counterexample",
             "firmware_trace",
             "kernel_eval",
+            "action_sketch",
             "convert_path",
         ] {
             let operation = table.operation(id).unwrap();

@@ -1,0 +1,175 @@
+{
+  "inverted-box.json": {
+    "valid": false,
+    "codes": [
+      "inverted_box"
+    ],
+    "profile": false
+  },
+  "non-finite.json": {
+    "valid": false,
+    "codes": [
+      "non_finite_number"
+    ],
+    "profile": false
+  },
+  "infinite.json": {
+    "valid": false,
+    "codes": [
+      "non_finite_number"
+    ],
+    "profile": false
+  },
+  "dangling-arrow.json": {
+    "valid": false,
+    "codes": [
+      "dangling_reference"
+    ],
+    "profile": false
+  },
+  "arrow-to-box.json": {
+    "valid": false,
+    "codes": [
+      "reference_kind_mismatch"
+    ],
+    "profile": false
+  },
+  "out-of-bounds.json": {
+    "valid": false,
+    "codes": [
+      "out_of_bounds"
+    ],
+    "profile": false
+  },
+  "unknown-primitive.json": {
+    "valid": false,
+    "codes": [
+      "unknown_primitive"
+    ],
+    "profile": false
+  },
+  "unknown-relation.json": {
+    "valid": false,
+    "codes": [
+      "unknown_relation"
+    ],
+    "profile": false
+  },
+  "empty-sketch.json": {
+    "valid": false,
+    "codes": [
+      "empty_sketch"
+    ],
+    "profile": false
+  },
+  "point-outside-parent.json": {
+    "valid": false,
+    "codes": [
+      "point_outside_parent"
+    ],
+    "profile": false
+  },
+  "wrong-unit.json": {
+    "valid": false,
+    "codes": [
+      "unit_mismatch"
+    ],
+    "profile": false
+  },
+  "rotation-without-frame.json": {
+    "valid": false,
+    "codes": [
+      "missing_frame"
+    ],
+    "profile": false
+  },
+  "observation-mismatch.json": {
+    "valid": false,
+    "codes": [
+      "observation_mismatch"
+    ],
+    "profile": false
+  },
+  "duplicate-track.json": {
+    "valid": false,
+    "codes": [
+      "duplicate_track"
+    ],
+    "profile": false
+  },
+  "duplicate-id.json": {
+    "valid": false,
+    "codes": [
+      "duplicate_id"
+    ],
+    "profile": false
+  },
+  "invalid-hash.json": {
+    "valid": false,
+    "codes": [
+      "invalid_hash"
+    ],
+    "profile": false
+  },
+  "unknown-field.json": {
+    "valid": false,
+    "codes": [
+      "unknown_field"
+    ],
+    "profile": false
+  },
+  "transform-mismatch.json": {
+    "valid": false,
+    "codes": [
+      "transform_mismatch"
+    ],
+    "profile": false
+  },
+  "invalid-time.json": {
+    "valid": false,
+    "codes": [
+      "invalid_time"
+    ],
+    "profile": false
+  },
+  "space-source-mismatch.json": {
+    "valid": false,
+    "codes": [
+      "space_source_mismatch"
+    ],
+    "profile": false
+  },
+  "stale-confirmation.json": {
+    "valid": true,
+    "codes": [
+      "stale_confirmation"
+    ],
+    "profile": false
+  },
+  "unresolved-track.json": {
+    "valid": true,
+    "codes": [
+      "track_unresolved"
+    ],
+    "profile": false
+  },
+  "goal-outside-box-is-fine.json": {
+    "valid": true,
+    "codes": [],
+    "profile": false
+  },
+  "unsupported-rotation.json": {
+    "valid": false,
+    "codes": [
+      "unsupported_primitive"
+    ],
+    "profile": true
+  },
+  "unsupported-relation.json": {
+    "valid": false,
+    "codes": [
+      "unsupported_relation"
+    ],
+    "profile": true
+  }
+}

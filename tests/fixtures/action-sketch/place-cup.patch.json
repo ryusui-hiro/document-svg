@@ -1,0 +1,25 @@
+{
+  "format": "document-svg/robot-sketch-patch",
+  "schemaVersion": "0.1",
+  "patchId": "demo-move-goal",
+  "sessionId": "demo-01",
+  "sketchId": "sketch-02",
+  "basePlanRevision": 4,
+  "actor": "operator-a",
+  "at": "2026-12-12T01:02:05.000Z",
+  "ops": [
+    {
+      "op": "move",
+      "id": "goal-point",
+      "dx": 20,
+      "dy": -10
+    },
+    {
+      "op": "duplicate",
+      "id": "goal-point",
+      "newId": "goal-alt",
+      "dx": 0,
+      "dy": 60
+    }
+  ]
+}

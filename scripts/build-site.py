@@ -689,6 +689,7 @@ GUIDE_GROUPS = [
                 ("counterexample", "guide-counterexample.html"),
                 ("firmware-trace", "guide-firmware-trace.html"),
                 ("kernel-eval", "guide-kernel-eval.html"),
+                ("action-sketches", "guide-action-sketches.html"),
                 ("conditions", "guide-conditions.html"),
                 ("templates", "guide-templates.html"), ("ci", "guide-ci.html")]),
     ("formats", [("office", "guide-office.html"), ("diagrams", "guide-diagrams.html"), ("cad", "guide-cad.html"),

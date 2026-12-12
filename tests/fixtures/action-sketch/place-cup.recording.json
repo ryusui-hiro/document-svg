@@ -1,0 +1,1951 @@
+{
+  "format": "document-svg/robot-sketch-recording",
+  "schemaVersion": "0.1",
+  "recordingId": "place-cup-01",
+  "clockDomain": "recording-01",
+  "description": "Synthetic: a cup to be placed, a recorded policy's reasoning and action outputs, stale and duplicate commands, an edit and a calibration change. No model or robot was run.",
+  "events": [
+    {
+      "seq": 1,
+      "at": "2026-12-12T01:02:03.050Z",
+      "type": "sketch",
+      "sketch": {
+        "format": "document-svg/robot-sketch",
+        "schemaVersion": "0.1",
+        "sessionId": "demo-01",
+        "taskId": "place-cup",
+        "stepId": "step-02",
+        "sketchId": "sketch-02",
+        "planRevision": 4,
+        "referenceObservationId": "obs-0042",
+        "source": {
+          "kind": "camera-frame",
+          "contentHash": "sha256:fc82e4188594111a2f6fce709a8fb9a321e643bd9dc6dd8c3486ed29b321f716",
+          "fileName": "frame.png"
+        },
+        "observation": {
+          "id": "obs-0042",
+          "cameraId": "base-camera",
+          "frameId": "base_camera_optical",
+          "capturedAt": "2026-12-12T01:02:03.000Z",
+          "clockDomain": "recording-01",
+          "clockStatus": "synced",
+          "sequence": 42,
+          "width": 640,
+          "height": 480,
+          "calibrationId": "calib-base",
+          "calibrationRevision": 3
+        },
+        "display": {
+          "displayAssetRevision": 8,
+          "viewportRevision": 1,
+          "imageToView": [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0
+          ]
+        },
+        "space": {
+          "kind": "image-pixel",
+          "origin": "top-left"
+        },
+        "primitives": [
+          {
+            "id": "cup-region",
+            "kind": "box",
+            "xyxy": [
+              120,
+              180,
+              220,
+              290
+            ],
+            "label": "cup",
+            "objectTrackId": "track-cup-1",
+            "trackStatus": "tracked"
+          },
+          {
+            "id": "grasp-point",
+            "kind": "point",
+            "xy": [
+              170,
+              230
+            ]
+          },
+          {
+            "id": "goal-point",
+            "kind": "point",
+            "xy": [
+              430,
+              260
+            ],
+            "label": "goal"
+          },
+          {
+            "id": "move-cue",
+            "kind": "translation-arrow",
+            "fromPointId": "grasp-point",
+            "toPointId": "goal-point"
+          }
+        ],
+        "relations": [
+          {
+            "id": "r1",
+            "kind": "part-of",
+            "from": "grasp-point",
+            "to": "cup-region"
+          },
+          {
+            "id": "r2",
+            "kind": "move-to",
+            "from": "cup-region",
+            "to": "goal-point"
+          }
+        ],
+        "intent": {
+          "operation": "pick-and-place",
+          "targetRef": "cup-region",
+          "destinationRef": "goal-point",
+          "resolution": "image-only",
+          "instruction": "put the cup on the tray"
+        },
+        "provenance": {
+          "kind": "human-edit",
+          "parentRevision": 3,
+          "actor": "operator-a"
+        }
+      },
+      "expect": [
+        "valid"
+      ]
+    },
+    {
+      "seq": 2,
+      "at": "2026-12-12T01:02:03.100Z",
+      "type": "validate",
+      "sketchId": "sketch-02",
+      "policy": true,
+      "expect": [
+        "valid",
+        "receipt_issued"
+      ]
+    },
+    {
+      "seq": 3,
+      "at": "2026-12-12T01:02:03.150Z",
+      "type": "round-trip",
+      "sketchId": "sketch-02",
+      "expect": [
+        "round_trip_ok"
+      ],
+      "note": "JSON and SVG export then import keep ids, source hash, revision and provenance"
+    },
+    {
+      "seq": 4,
+      "at": "2026-12-12T01:02:03.200Z",
+      "type": "policy-request",
+      "requestId": "req-1",
+      "sketchId": "sketch-02",
+      "idempotencyKey": "k-1",
+      "expect": [
+        "accepted"
+      ]
+    },
+    {
+      "seq": 5,
+      "at": "2026-12-12T01:02:03.400Z",
+      "type": "policy-response",
+      "idempotencyKey": "k-1",
+      "response": {
+        "requestId": "req-1",
+        "sessionId": "demo-01",
+        "sketchId": "sketch-02",
+        "planRevision": 4,
+        "referenceObservationId": "obs-0042",
+        "text": "<BOR>the cup is left of the tray<EOR><answer>{}</answer><answer>{\"bbox\":[[48,96,88,154.67]],\"point\":[[68,122.67],[172,138.67]],\"arrow\":[[[68,122.67],[172,138.67]]]}</answer>",
+        "isAction": false,
+        "imageWidth": 256,
+        "imageHeight": 256,
+        "action": [
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        ]
+      },
+      "expect": [
+        "sketch_proposed",
+        "action_discarded"
+      ],
+      "note": "reasoning mode returns the reference code's zero action: discarded, not a stop"
+    },
+    {
+      "seq": 6,
+      "at": "2026-12-12T01:02:03.450Z",
+      "type": "policy-request",
+      "requestId": "req-1-retry",
+      "sketchId": "sketch-02",
+      "idempotencyKey": "k-1",
+      "expect": [
+        "duplicate"
+      ],
+      "note": "the same command again returns the first result"
+    },
+    {
+      "seq": 7,
+      "at": "2026-12-12T01:02:03.500Z",
+      "type": "policy-request",
+      "requestId": "req-2",
+      "sketchId": "sketch-02",
+      "idempotencyKey": "k-2",
+      "expect": [
+        "accepted"
+      ]
+    },
+    {
+      "seq": 8,
+      "at": "2026-12-12T01:02:03.600Z",
+      "type": "policy-response",
+      "idempotencyKey": "k-2",
+      "response": {
+        "requestId": "req-2",
+        "sessionId": "demo-01",
+        "sketchId": "sketch-02",
+        "planRevision": 4,
+        "referenceObservationId": "obs-0042",
+        "text": "<BOA>",
+        "isAction": true,
+        "imageWidth": 256,
+        "imageHeight": 256,
+        "action": [
+          [
+            0.0,
+            0.01,
+            0.02,
+            0.03,
+            0.04,
+            0.05,
+            0.06
+          ],
+          [
+            0.01,
+            0.02,
+            0.03,
+            0.04,
+            0.05,
+            0.06,
+            0.07
+          ],
+          [
+            0.02,
+            0.03,
+            0.04,
+            0.05,
+            0.06,
+            0.07,
+            0.08
+          ],
+          [
+            0.03,
+            0.04,
+            0.05,
+            0.06,
+            0.07,
+            0.08,
+            0.09
+          ],
+          [
+            0.04,
+            0.05,
+            0.06,
+            0.07,
+            0.08,
+            0.09,
+            0.1
+          ],
+          [
+            0.05,
+            0.06,
+            0.07,
+            0.08,
+            0.09,
+            0.1,
+            0.11
+          ],
+          [
+            0.06,
+            0.07,
+            0.08,
+            0.09,
+            0.1,
+            0.11,
+            0.12
+          ],
+          [
+            0.07,
+            0.08,
+            0.09,
+            0.1,
+            0.11,
+            0.12,
+            0.13
+          ],
+          [
+            0.08,
+            0.09,
+            0.1,
+            0.11,
+            0.12,
+            0.13,
+            0.14
+          ],
+          [
+            0.09,
+            0.1,
+            0.11,
+            0.12,
+            0.13,
+            0.14,
+            0.15
+          ]
+        ],
+        "actionUnit": "normalized",
+        "normalization": "demo-norm-stats",
+        "embodiment": "demo-arm-7dof",
+        "environment": "demo-tabletop"
+      },
+      "expect": [
+        "action_candidate"
+      ]
+    },
+    {
+      "seq": 9,
+      "at": "2026-12-12T01:02:03.650Z",
+      "type": "policy-request",
+      "requestId": "req-3",
+      "sketchId": "sketch-02",
+      "idempotencyKey": "k-3",
+      "expect": [
+        "accepted"
+      ]
+    },
+    {
+      "seq": 10,
+      "at": "2026-12-12T01:02:03.675Z",
+      "type": "cancel",
+      "idempotencyKey": "k-3",
+      "expect": [
+        "cancelled"
+      ]
+    },
+    {
+      "seq": 11,
+      "at": "2026-12-12T01:02:03.750Z",
+      "type": "policy-response",
+      "idempotencyKey": "k-3",
+      "response": {
+        "requestId": "req-3",
+        "sessionId": "demo-01",
+        "sketchId": "sketch-02",
+        "planRevision": 4,
+        "referenceObservationId": "obs-0042",
+        "text": "<BOA>",
+        "isAction": true,
+        "imageWidth": 256,
+        "imageHeight": 256,
+        "action": [
+          [
+            0.0,
+            0.01,
+            0.02,
+            0.03,
+            0.04,
+            0.05,
+            0.06
+          ],
+          [
+            0.01,
+            0.02,
+            0.03,
+            0.04,
+            0.05,
+            0.06,
+            0.07
+          ],
+          [
+            0.02,
+            0.03,
+            0.04,
+            0.05,
+            0.06,
+            0.07,
+            0.08
+          ],
+          [
+            0.03,
+            0.04,
+            0.05,
+            0.06,
+            0.07,
+            0.08,
+            0.09
+          ],
+          [
+            0.04,
+            0.05,
+            0.06,
+            0.07,
+            0.08,
+            0.09,
+            0.1
+          ],
+          [
+            0.05,
+            0.06,
+            0.07,
+            0.08,
+            0.09,
+            0.1,
+            0.11
+          ],
+          [
+            0.06,
+            0.07,
+            0.08,
+            0.09,
+            0.1,
+            0.11,
+            0.12
+          ],
+          [
+            0.07,
+            0.08,
+            0.09,
+            0.1,
+            0.11,
+            0.12,
+            0.13
+          ],
+          [
+            0.08,
+            0.09,
+            0.1,
+            0.11,
+            0.12,
+            0.13,
+            0.14
+          ],
+          [
+            0.09,
+            0.1,
+            0.11,
+            0.12,
+            0.13,
+            0.14,
+            0.15
+          ]
+        ],
+        "actionUnit": "normalized",
+        "normalization": "demo-norm-stats",
+        "embodiment": "demo-arm-7dof",
+        "environment": "demo-tabletop"
+      },
+      "expect": [
+        "late_result_discarded"
+      ],
+      "note": "a result after cancel is dropped; cancelling never means the robot stopped"
+    },
+    {
+      "seq": 12,
+      "at": "2026-12-12T01:02:03.800Z",
+      "type": "policy-request",
+      "requestId": "req-4",
+      "sketchId": "sketch-02",
+      "idempotencyKey": "k-4",
+      "expect": [
+        "accepted"
+      ]
+    },
+    {
+      "seq": 13,
+      "at": "2026-12-12T01:02:03.825Z",
+      "type": "observation",
+      "observation": {
+        "id": "obs-0043",
+        "contentHash": "sha256:3d6afe069cb43e15f913ceb4f7ce8af2b6c9aeda0e0a1f7d3204c1f02290eede",
+        "cameraId": "base-camera",
+        "capturedAt": "2026-12-12T01:02:03.000Z",
+        "clockDomain": "recording-01"
+      },
+      "expect": [
+        "observed"
+      ],
+      "note": "a newer frame with the same capture time as obs-0042"
+    },
+    {
+      "seq": 14,
+      "at": "2026-12-12T01:02:03.850Z",
+      "type": "policy-response",
+      "idempotencyKey": "k-4",
+      "response": {
+        "requestId": "req-4",
+        "sessionId": "demo-01",
+        "sketchId": "sketch-02",
+        "planRevision": 4,
+        "referenceObservationId": "obs-0043",
+        "text": "<BOA>",
+        "isAction": true,
+        "imageWidth": 256,
+        "imageHeight": 256,
+        "action": [
+          [
+            0.0,
+            0.01,
+            0.02,
+            0.03,
+            0.04,
+            0.05,
+            0.06
+          ],
+          [
+            0.01,
+            0.02,
+            0.03,
+            0.04,
+            0.05,
+            0.06,
+            0.07
+          ],
+          [
+            0.02,
+            0.03,
+            0.04,
+            0.05,
+            0.06,
+            0.07,
+            0.08
+          ],
+          [
+            0.03,
+            0.04,
+            0.05,
+            0.06,
+            0.07,
+            0.08,
+            0.09
+          ],
+          [
+            0.04,
+            0.05,
+            0.06,
+            0.07,
+            0.08,
+            0.09,
+            0.1
+          ],
+          [
+            0.05,
+            0.06,
+            0.07,
+            0.08,
+            0.09,
+            0.1,
+            0.11
+          ],
+          [
+            0.06,
+            0.07,
+            0.08,
+            0.09,
+            0.1,
+            0.11,
+            0.12
+          ],
+          [
+            0.07,
+            0.08,
+            0.09,
+            0.1,
+            0.11,
+            0.12,
+            0.13
+          ],
+          [
+            0.08,
+            0.09,
+            0.1,
+            0.11,
+            0.12,
+            0.13,
+            0.14
+          ],
+          [
+            0.09,
+            0.1,
+            0.11,
+            0.12,
+            0.13,
+            0.14,
+            0.15
+          ]
+        ],
+        "actionUnit": "normalized",
+        "normalization": "demo-norm-stats",
+        "embodiment": "demo-arm-7dof",
+        "environment": "demo-tabletop"
+      },
+      "expect": [
+        "rejected",
+        "stale_observation"
+      ],
+      "note": "made on another observation id; equal timestamps do not make it the same"
+    },
+    {
+      "seq": 15,
+      "at": "2026-12-12T01:02:03.875Z",
+      "type": "check-receipt",
+      "sketchId": "sketch-02",
+      "expect": [
+        "validated",
+        "newer_observation"
+      ],
+      "note": "a new frame alone does not discard the plan"
+    },
+    {
+      "seq": 16,
+      "at": "2026-12-12T01:02:03.900Z",
+      "type": "policy-request",
+      "requestId": "req-5",
+      "sketchId": "sketch-02",
+      "idempotencyKey": "k-5",
+      "expect": [
+        "accepted"
+      ]
+    },
+    {
+      "seq": 17,
+      "at": "2026-12-12T01:02:03.925Z",
+      "type": "policy-response",
+      "idempotencyKey": "k-5",
+      "response": {
+        "requestId": "req-5",
+        "sessionId": "demo-02",
+        "sketchId": "sketch-02",
+        "planRevision": 4,
+        "referenceObservationId": "obs-0042",
+        "text": "<BOA>",
+        "isAction": true,
+        "imageWidth": 256,
+        "imageHeight": 256,
+        "action": [
+          [
+            0.0,
+            0.01,
+            0.02,
+            0.03,
+            0.04,
+            0.05,
+            0.06
+          ],
+          [
+            0.01,
+            0.02,
+            0.03,
+            0.04,
+            0.05,
+            0.06,
+            0.07
+          ],
+          [
+            0.02,
+            0.03,
+            0.04,
+            0.05,
+            0.06,
+            0.07,
+            0.08
+          ],
+          [
+            0.03,
+            0.04,
+            0.05,
+            0.06,
+            0.07,
+            0.08,
+            0.09
+          ],
+          [
+            0.04,
+            0.05,
+            0.06,
+            0.07,
+            0.08,
+            0.09,
+            0.1
+          ],
+          [
+            0.05,
+            0.06,
+            0.07,
+            0.08,
+            0.09,
+            0.1,
+            0.11
+          ],
+          [
+            0.06,
+            0.07,
+            0.08,
+            0.09,
+            0.1,
+            0.11,
+            0.12
+          ],
+          [
+            0.07,
+            0.08,
+            0.09,
+            0.1,
+            0.11,
+            0.12,
+            0.13
+          ],
+          [
+            0.08,
+            0.09,
+            0.1,
+            0.11,
+            0.12,
+            0.13,
+            0.14
+          ],
+          [
+            0.09,
+            0.1,
+            0.11,
+            0.12,
+            0.13,
+            0.14,
+            0.15
+          ]
+        ],
+        "actionUnit": "normalized",
+        "normalization": "demo-norm-stats",
+        "embodiment": "demo-arm-7dof",
+        "environment": "demo-tabletop"
+      },
+      "expect": [
+        "rejected",
+        "session_mismatch"
+      ],
+      "note": "session B's output never answers session A"
+    },
+    {
+      "seq": 18,
+      "at": "2026-12-12T01:02:03.950Z",
+      "type": "policy-request",
+      "requestId": "req-6",
+      "sketchId": "sketch-02",
+      "idempotencyKey": "k-6",
+      "expect": [
+        "accepted"
+      ]
+    },
+    {
+      "seq": 19,
+      "at": "2026-12-12T01:02:03.975Z",
+      "type": "policy-response",
+      "idempotencyKey": "k-6",
+      "response": {
+        "requestId": "req-6",
+        "sessionId": "demo-01",
+        "sketchId": "sketch-02",
+        "planRevision": 4,
+        "referenceObservationId": "obs-0042",
+        "text": "<BOA>",
+        "isAction": true,
+        "imageWidth": 256,
+        "imageHeight": 256,
+        "action": [
+          [
+            0.0,
+            0.01,
+            0.02,
+            0.03,
+            0.04,
+            0.05,
+            0.06
+          ],
+          [
+            0.01,
+            0.02,
+            0.03,
+            0.04,
+            0.05,
+            0.06,
+            0.07
+          ],
+          [
+            0.02,
+            0.03,
+            0.04,
+            0.05,
+            0.06,
+            0.07,
+            0.08
+          ],
+          [
+            0.03,
+            0.04,
+            0.05,
+            0.06,
+            0.07,
+            0.08,
+            0.09
+          ],
+          [
+            0.04,
+            0.05,
+            0.06,
+            0.07,
+            0.08,
+            0.09,
+            0.1
+          ],
+          [
+            0.05,
+            0.06,
+            0.07,
+            0.08,
+            0.09,
+            0.1,
+            0.11
+          ],
+          [
+            0.06,
+            0.07,
+            0.08,
+            0.09,
+            0.1,
+            0.11,
+            0.12
+          ],
+          [
+            0.07,
+            0.08,
+            0.09,
+            0.1,
+            0.11,
+            0.12,
+            0.13
+          ]
+        ],
+        "actionUnit": "normalized",
+        "embodiment": "demo-arm-7dof",
+        "environment": "demo-tabletop"
+      },
+      "expect": [
+        "rejected",
+        "action_shape_mismatch",
+        "action_contract_unknown"
+      ]
+    },
+    {
+      "seq": 20,
+      "at": "2026-12-12T01:02:03.980Z",
+      "type": "policy-request",
+      "requestId": "req-6b",
+      "sketchId": "sketch-02",
+      "idempotencyKey": "k-6b",
+      "expect": [
+        "accepted"
+      ]
+    },
+    {
+      "seq": 21,
+      "at": "2026-12-12T01:02:03.985Z",
+      "type": "policy-response",
+      "idempotencyKey": "k-6b",
+      "response": {
+        "requestId": "req-6b",
+        "sessionId": "demo-01",
+        "sketchId": "sketch-02",
+        "planRevision": 4,
+        "referenceObservationId": "obs-0042",
+        "text": "<BOA>",
+        "isAction": true,
+        "imageWidth": 224,
+        "imageHeight": 224,
+        "action": [
+          [
+            0.0,
+            0.01,
+            0.02,
+            0.03,
+            0.04,
+            0.05,
+            0.06
+          ],
+          [
+            0.01,
+            0.02,
+            0.03,
+            0.04,
+            0.05,
+            0.06,
+            0.07
+          ],
+          [
+            0.02,
+            0.03,
+            0.04,
+            0.05,
+            0.06,
+            0.07,
+            0.08
+          ],
+          [
+            0.03,
+            0.04,
+            0.05,
+            0.06,
+            0.07,
+            0.08,
+            0.09
+          ],
+          [
+            0.04,
+            0.05,
+            0.06,
+            0.07,
+            0.08,
+            0.09,
+            0.1
+          ],
+          [
+            0.05,
+            0.06,
+            0.07,
+            0.08,
+            0.09,
+            0.1,
+            0.11
+          ],
+          [
+            0.06,
+            0.07,
+            0.08,
+            0.09,
+            0.1,
+            0.11,
+            0.12
+          ],
+          [
+            0.07,
+            0.08,
+            0.09,
+            0.1,
+            0.11,
+            0.12,
+            0.13
+          ],
+          [
+            0.08,
+            0.09,
+            0.1,
+            0.11,
+            0.12,
+            0.13,
+            0.14
+          ],
+          [
+            0.09,
+            0.1,
+            0.11,
+            0.12,
+            0.13,
+            0.14,
+            0.15
+          ]
+        ],
+        "actionUnit": "normalized",
+        "normalization": "demo-norm-stats",
+        "embodiment": "demo-arm-7dof",
+        "environment": "demo-tabletop"
+      },
+      "expect": [
+        "rejected",
+        "image_shape_mismatch"
+      ]
+    },
+    {
+      "seq": 22,
+      "at": "2026-12-12T01:02:04.000Z",
+      "type": "policy-request",
+      "requestId": "req-k-7",
+      "sketchId": "sketch-02",
+      "idempotencyKey": "k-7",
+      "expect": [
+        "accepted"
+      ]
+    },
+    {
+      "seq": 23,
+      "at": "2026-12-12T01:02:04.025Z",
+      "type": "policy-response",
+      "idempotencyKey": "k-7",
+      "response": {
+        "requestId": "req-k-7",
+        "sessionId": "demo-01",
+        "sketchId": "sketch-02",
+        "planRevision": 4,
+        "referenceObservationId": "obs-0042",
+        "text": "<BOR>x<EOR><answer>{\"bbox\": [1, 2</answer>",
+        "isAction": false,
+        "imageWidth": 256,
+        "imageHeight": 256,
+        "action": [
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        ]
+      },
+      "expect": [
+        "rejected",
+        "malformed_answer"
+      ]
+    },
+    {
+      "seq": 24,
+      "at": "2026-12-12T01:02:04.000Z",
+      "type": "policy-request",
+      "requestId": "req-k-8",
+      "sketchId": "sketch-02",
+      "idempotencyKey": "k-8",
+      "expect": [
+        "accepted"
+      ]
+    },
+    {
+      "seq": 25,
+      "at": "2026-12-12T01:02:04.025Z",
+      "type": "policy-response",
+      "idempotencyKey": "k-8",
+      "response": {
+        "requestId": "req-k-8",
+        "sessionId": "demo-01",
+        "sketchId": "sketch-02",
+        "planRevision": 4,
+        "referenceObservationId": "obs-0042",
+        "text": "<BOR>x<EOR><answer>{\"point\": [[10, 10]]}",
+        "isAction": false,
+        "imageWidth": 256,
+        "imageHeight": 256,
+        "action": [
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        ]
+      },
+      "expect": [
+        "rejected",
+        "partial_answer"
+      ]
+    },
+    {
+      "seq": 26,
+      "at": "2026-12-12T01:02:04.000Z",
+      "type": "policy-request",
+      "requestId": "req-k-9",
+      "sketchId": "sketch-02",
+      "idempotencyKey": "k-9",
+      "expect": [
+        "accepted"
+      ]
+    },
+    {
+      "seq": 27,
+      "at": "2026-12-12T01:02:04.025Z",
+      "type": "policy-response",
+      "idempotencyKey": "k-9",
+      "response": {
+        "requestId": "req-k-9",
+        "sessionId": "demo-01",
+        "sketchId": "sketch-02",
+        "planRevision": 4,
+        "referenceObservationId": "obs-0042",
+        "text": "<BOR>x<EOR><answer>{\"lasso\": [[10, 10]]}</answer>",
+        "isAction": false,
+        "imageWidth": 256,
+        "imageHeight": 256,
+        "action": [
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        ]
+      },
+      "expect": [
+        "rejected",
+        "unknown_symbol"
+      ]
+    },
+    {
+      "seq": 28,
+      "at": "2026-12-12T01:02:04.000Z",
+      "type": "policy-request",
+      "requestId": "req-k-10",
+      "sketchId": "sketch-02",
+      "idempotencyKey": "k-10",
+      "expect": [
+        "accepted"
+      ]
+    },
+    {
+      "seq": 29,
+      "at": "2026-12-12T01:02:04.025Z",
+      "type": "policy-response",
+      "idempotencyKey": "k-10",
+      "response": {
+        "requestId": "req-k-10",
+        "sessionId": "demo-01",
+        "sketchId": "sketch-02",
+        "planRevision": 4,
+        "referenceObservationId": "obs-0042",
+        "text": "<BOR>x<EOR><answer>{\"rotation_x_cw\": [[60, 60]]}</answer>",
+        "isAction": false,
+        "imageWidth": 256,
+        "imageHeight": 256,
+        "action": [
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        ]
+      },
+      "expect": [
+        "rejected",
+        "unsupported_primitive"
+      ]
+    },
+    {
+      "seq": 30,
+      "at": "2026-12-12T01:02:04.000Z",
+      "type": "policy-request",
+      "requestId": "req-k-11",
+      "sketchId": "sketch-02",
+      "idempotencyKey": "k-11",
+      "expect": [
+        "accepted"
+      ]
+    },
+    {
+      "seq": 31,
+      "at": "2026-12-12T01:02:04.025Z",
+      "type": "policy-response",
+      "idempotencyKey": "k-11",
+      "response": {
+        "requestId": "req-k-11",
+        "sessionId": "demo-01",
+        "sketchId": "sketch-02",
+        "planRevision": 4,
+        "referenceObservationId": "obs-0042",
+        "text": "<BOR>thinking about <BOA> tokens<EOR>",
+        "isAction": false,
+        "imageWidth": 256,
+        "imageHeight": 256,
+        "action": [
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        ]
+      },
+      "expect": [
+        "no_result",
+        "mode_token_ignored"
+      ]
+    },
+    {
+      "seq": 32,
+      "at": "2026-12-12T01:02:04.050Z",
+      "type": "policy-request",
+      "requestId": "req-12",
+      "sketchId": "sketch-02",
+      "idempotencyKey": "k-12",
+      "expect": [
+        "accepted"
+      ]
+    },
+    {
+      "seq": 33,
+      "at": "2026-12-12T01:02:04.100Z",
+      "type": "patch",
+      "patch": {
+        "format": "document-svg/robot-sketch-patch",
+        "schemaVersion": "0.1",
+        "patchId": "patch-1",
+        "sessionId": "demo-01",
+        "sketchId": "sketch-02",
+        "basePlanRevision": 4,
+        "actor": "operator-a",
+        "at": "2026-12-12T01:02:04.100Z",
+        "ops": [
+          {
+            "op": "select",
+            "ids": [
+              "goal-point"
+            ]
+          },
+          {
+            "op": "move",
+            "id": "goal-point",
+            "dx": 20,
+            "dy": -10
+          }
+        ]
+      },
+      "expect": [
+        "applied"
+      ]
+    },
+    {
+      "seq": 34,
+      "at": "2026-12-12T01:02:04.125Z",
+      "type": "patch",
+      "patch": {
+        "format": "document-svg/robot-sketch-patch",
+        "schemaVersion": "0.1",
+        "patchId": "patch-old",
+        "sessionId": "demo-01",
+        "sketchId": "sketch-02",
+        "basePlanRevision": 4,
+        "actor": "operator-a",
+        "at": "2026-12-12T01:02:04.100Z",
+        "ops": [
+          {
+            "op": "move",
+            "id": "cup-region",
+            "dx": 5,
+            "dy": 0
+          }
+        ]
+      },
+      "expect": [
+        "rejected",
+        "revision_conflict"
+      ],
+      "note": "an edit made on revision 4 arrives after revision 5"
+    },
+    {
+      "seq": 35,
+      "at": "2026-12-12T01:02:04.150Z",
+      "type": "policy-response",
+      "idempotencyKey": "k-12",
+      "response": {
+        "requestId": "req-12",
+        "sessionId": "demo-01",
+        "sketchId": "sketch-02",
+        "planRevision": 4,
+        "referenceObservationId": "obs-0042",
+        "text": "<BOA>",
+        "isAction": true,
+        "imageWidth": 256,
+        "imageHeight": 256,
+        "action": [
+          [
+            0.0,
+            0.01,
+            0.02,
+            0.03,
+            0.04,
+            0.05,
+            0.06
+          ],
+          [
+            0.01,
+            0.02,
+            0.03,
+            0.04,
+            0.05,
+            0.06,
+            0.07
+          ],
+          [
+            0.02,
+            0.03,
+            0.04,
+            0.05,
+            0.06,
+            0.07,
+            0.08
+          ],
+          [
+            0.03,
+            0.04,
+            0.05,
+            0.06,
+            0.07,
+            0.08,
+            0.09
+          ],
+          [
+            0.04,
+            0.05,
+            0.06,
+            0.07,
+            0.08,
+            0.09,
+            0.1
+          ],
+          [
+            0.05,
+            0.06,
+            0.07,
+            0.08,
+            0.09,
+            0.1,
+            0.11
+          ],
+          [
+            0.06,
+            0.07,
+            0.08,
+            0.09,
+            0.1,
+            0.11,
+            0.12
+          ],
+          [
+            0.07,
+            0.08,
+            0.09,
+            0.1,
+            0.11,
+            0.12,
+            0.13
+          ],
+          [
+            0.08,
+            0.09,
+            0.1,
+            0.11,
+            0.12,
+            0.13,
+            0.14
+          ],
+          [
+            0.09,
+            0.1,
+            0.11,
+            0.12,
+            0.13,
+            0.14,
+            0.15
+          ]
+        ],
+        "actionUnit": "normalized",
+        "normalization": "demo-norm-stats",
+        "embodiment": "demo-arm-7dof",
+        "environment": "demo-tabletop"
+      },
+      "expect": [
+        "rejected",
+        "stale_plan"
+      ],
+      "note": "the plan was edited while the policy worked"
+    },
+    {
+      "seq": 36,
+      "at": "2026-12-12T01:02:04.175Z",
+      "type": "check-receipt",
+      "sketchId": "sketch-02",
+      "expect": [
+        "superseded",
+        "plan_revised"
+      ]
+    },
+    {
+      "seq": 37,
+      "at": "2026-12-12T01:02:04.200Z",
+      "type": "policy-request",
+      "requestId": "req-1-again",
+      "sketchId": "sketch-02",
+      "idempotencyKey": "k-1",
+      "expect": [
+        "conflict"
+      ],
+      "note": "the same key for another revision"
+    },
+    {
+      "seq": 38,
+      "at": "2026-12-12T01:02:04.250Z",
+      "type": "validate",
+      "sketchId": "sketch-02",
+      "policy": true,
+      "expect": [
+        "valid",
+        "receipt_issued"
+      ]
+    },
+    {
+      "seq": 39,
+      "at": "2026-12-12T01:02:04.300Z",
+      "type": "check-receipt",
+      "sketchId": "sketch-02",
+      "expect": [
+        "validated"
+      ]
+    },
+    {
+      "seq": 40,
+      "at": "2026-12-12T01:02:04.350Z",
+      "type": "calibration",
+      "calibration": "calib-base@4",
+      "expect": [
+        "calibration_set"
+      ]
+    },
+    {
+      "seq": 41,
+      "at": "2026-12-12T01:02:04.400Z",
+      "type": "check-receipt",
+      "sketchId": "sketch-02",
+      "expect": [
+        "stale",
+        "calibration_changed"
+      ]
+    },
+    {
+      "seq": 42,
+      "at": "2026-12-12T01:02:07.500Z",
+      "type": "check-receipt",
+      "sketchId": "sketch-02",
+      "expect": [
+        "stale",
+        "freshness_expired"
+      ],
+      "note": "judged on the recording's clock: 4.5 s after capture, the budget is 2 s"
+    }
+  ]
+}

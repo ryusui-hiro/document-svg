@@ -198,6 +198,7 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 | `counterexample` | 反例生成の仕様を検査するか、ケースをメモリ上で生成し内蔵の疑似アダプターで判定する（読み取りのみ）。[図面からの反例生成](counterexample.md)を見てください |
 | `firmware_trace` | 1 回の実行の SVG 要素・動作ログ・ファームウェア命令トレースを結び、要素・作業・時刻・コードの問い合わせに答える（読み取りのみ）。別の図面 revision やビルドは拒否：[図面の要素とファームウェアのトレース](firmware-trace.md)を参照 |
 | `kernel_eval` | kernel 評価の計画を実行する、2 つの kernel を比べる、外部計測トレースを取り込む (メモリ上のみ、読み取りのみ)。[kernel の品質とコスト](kernel-eval.md)を見てください |
+| `validate_action_sketch` | カメラ画像に描いたアクションスケッチを検査し、編集したオーバーレイ SVG をパッチとして読み戻し、方策に渡すものを示す（読み取りのみ。モデルは実行しない）：[ロボット方策向けのアクションスケッチ](action-sketches.md)を参照 |
 | `spatial_map` | 校正した SVG や DXF の平面図から Nav2 の占有格子地図、進入禁止マスク、ゾーンのファイルを作って読み戻す。校正がなければ作りません。[平面図からロボットの地図へ](spatial.md)を見てください |
 | `plan_work` | SVG から、校正済みの 2 軸の機械で描画と撮影をする作業を計画し、機械と照らし合わせて検査する。送信も書き込みもしない。[作業計画](work-plans.md)を見てください |
 | `capabilities` | サーバーや別の実行環境にできることと、できないことの理由を一覧する |

@@ -1,0 +1,1167 @@
+{
+  "format": "document-svg/robot-sketch-recording",
+  "schemaVersion": "0.1",
+  "recordingId": "tray-wipe-01",
+  "clockDomain": "recording-02",
+  "description": "Synthetic: a table seen from above, resolved through a plane, a pinhole camera with sparse depth, a calibration in the wrong unit and a distorted lens; receipts across a viewport change, a recalibration, a new frame with the same file name and another session. No camera, model or robot was used.",
+  "calibrations": {
+    "planar": {
+      "table-plane": {
+        "calibrationId": "calib-table",
+        "revision": "2",
+        "cameraId": "top-camera",
+        "imageWidth": 640,
+        "imageHeight": 480,
+        "frameId": "table",
+        "unit": "m",
+        "handedness": "right",
+        "homography": [
+          0.001,
+          0,
+          -0.32,
+          0,
+          -0.001,
+          0.24,
+          0,
+          0,
+          1
+        ],
+        "planeZ": 0.0,
+        "validRegion": [
+          0,
+          0,
+          640,
+          400
+        ]
+      },
+      "table-plane-mm": {
+        "calibrationId": "calib-table",
+        "revision": "2",
+        "cameraId": "top-camera",
+        "imageWidth": 640,
+        "imageHeight": 480,
+        "frameId": "table",
+        "unit": "mm",
+        "handedness": "right",
+        "homography": [
+          1,
+          0,
+          -320,
+          0,
+          -1,
+          240,
+          0,
+          0,
+          1
+        ],
+        "planeZ": 0.0,
+        "validRegion": [
+          0,
+          0,
+          640,
+          480
+        ]
+      }
+    },
+    "pinhole": {
+      "table-depth": {
+        "calibrationId": "calib-table",
+        "revision": "2",
+        "cameraId": "top-camera",
+        "imageWidth": 640,
+        "imageHeight": 480,
+        "fx": 600,
+        "fy": 600,
+        "cx": 320,
+        "cy": 240,
+        "distortion": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "cameraToFrame": [
+          1,
+          0,
+          0,
+          0,
+          0,
+          -1,
+          0,
+          0,
+          0,
+          0,
+          -1,
+          0.9,
+          0,
+          0,
+          0,
+          1
+        ],
+        "frameId": "table",
+        "unit": "m",
+        "handedness": "right",
+        "depthObservationId": "top-0007",
+        "depth": [
+          {
+            "xy": [
+              130,
+              120
+            ],
+            "depth": 0.85
+          },
+          {
+            "xy": [
+              500,
+              300
+            ],
+            "depth": 0.9
+          },
+          {
+            "xy": [
+              200,
+              200
+            ]
+          }
+        ],
+        "sampleRadiusPx": 3
+      },
+      "table-distorted": {
+        "calibrationId": "calib-table",
+        "revision": "2",
+        "cameraId": "top-camera",
+        "imageWidth": 640,
+        "imageHeight": 480,
+        "fx": 600,
+        "fy": 600,
+        "cx": 320,
+        "cy": 240,
+        "distortion": [
+          0.12,
+          -0.03,
+          0,
+          0,
+          0
+        ],
+        "cameraToFrame": [
+          1,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          1
+        ],
+        "frameId": "table",
+        "unit": "m",
+        "handedness": "right",
+        "depthObservationId": "top-0007",
+        "depth": [],
+        "sampleRadiusPx": 3
+      }
+    }
+  },
+  "events": [
+    {
+      "seq": 1,
+      "at": "2026-12-12T02:00:00.100Z",
+      "type": "sketch",
+      "sketch": {
+        "format": "document-svg/robot-sketch",
+        "schemaVersion": "0.1",
+        "sessionId": "tray-01",
+        "taskId": "wipe-tray",
+        "sketchId": "tray-sketch",
+        "planRevision": 1,
+        "referenceObservationId": "top-0007",
+        "source": {
+          "kind": "camera-frame",
+          "contentHash": "sha256:a7ed4c449b8dfac4738e63227a999a81f96091a291bcc64aa5caad8f5c708551",
+          "fileName": "top.png"
+        },
+        "observation": {
+          "id": "top-0007",
+          "cameraId": "top-camera",
+          "frameId": "top_camera_optical",
+          "capturedAt": "2026-12-12T02:00:00.000Z",
+          "clockDomain": "recording-02",
+          "clockStatus": "synced",
+          "sequence": 7,
+          "width": 640,
+          "height": 480,
+          "calibrationId": "calib-table",
+          "calibrationRevision": "2"
+        },
+        "display": {
+          "displayAssetRevision": 2,
+          "viewportRevision": 1,
+          "imageToView": [
+            -1.25,
+            0,
+            0,
+            1.25,
+            700,
+            0
+          ],
+          "steps": [
+            {
+              "op": "crop",
+              "x": 80,
+              "y": 0,
+              "width": 480,
+              "height": 480
+            },
+            {
+              "op": "mirror",
+              "axis": "horizontal"
+            },
+            {
+              "op": "letterbox",
+              "width": 600,
+              "height": 600
+            }
+          ],
+          "viewport": {
+            "zoom": 1.5,
+            "pan": [
+              40,
+              10
+            ],
+            "devicePixelRatio": 2
+          }
+        },
+        "space": {
+          "kind": "image-pixel",
+          "origin": "top-left",
+          "unit": "px"
+        },
+        "primitives": [
+          {
+            "id": "sponge",
+            "kind": "box",
+            "xyxy": [
+              100,
+              100,
+              160,
+              140
+            ]
+          },
+          {
+            "id": "start",
+            "kind": "point",
+            "xy": [
+              130,
+              120
+            ]
+          },
+          {
+            "id": "end",
+            "kind": "point",
+            "xy": [
+              500,
+              300
+            ]
+          },
+          {
+            "id": "stroke",
+            "kind": "translation-arrow",
+            "fromPointId": "start",
+            "toPointId": "end"
+          },
+          {
+            "id": "wipe-path",
+            "kind": "path",
+            "points": [
+              [
+                200,
+                200
+              ],
+              [
+                300,
+                220
+              ],
+              [
+                400,
+                260
+              ],
+              [
+                450,
+                420
+              ]
+            ]
+          },
+          {
+            "id": "turn",
+            "kind": "rotation-cue",
+            "centerPointId": "end",
+            "axis": "z",
+            "axisFrame": "table",
+            "direction": "ccw",
+            "angleDeg": 90
+          }
+        ],
+        "relations": [
+          {
+            "id": "rel-grip",
+            "kind": "part-of",
+            "from": "start",
+            "to": "sponge"
+          },
+          {
+            "id": "rel-wipe",
+            "kind": "move-to",
+            "from": "sponge",
+            "to": "end"
+          }
+        ],
+        "intent": {
+          "operation": "wipe",
+          "targetRef": "sponge",
+          "destinationRef": "end",
+          "resolution": "image-only"
+        },
+        "provenance": {
+          "kind": "human-drawn",
+          "actor": "operator-b"
+        }
+      },
+      "expect": [
+        "valid"
+      ]
+    },
+    {
+      "seq": 2,
+      "at": "2026-12-12T02:00:00.200Z",
+      "type": "validate",
+      "sketchId": "tray-sketch",
+      "expect": [
+        "valid",
+        "receipt_issued"
+      ]
+    },
+    {
+      "seq": 3,
+      "at": "2026-12-12T02:00:00.300Z",
+      "type": "round-trip",
+      "sketchId": "tray-sketch",
+      "expect": [
+        "round_trip_ok"
+      ],
+      "note": "crop, mirror, letterbox and a zoomed, panned 2x viewport"
+    },
+    {
+      "seq": 4,
+      "at": "2026-12-12T02:00:00.400Z",
+      "type": "resolve",
+      "sketchId": "tray-sketch",
+      "calibration": "table-plane",
+      "expect": [
+        "unsupported",
+        "point:resolved",
+        "point:ambiguous",
+        "point:unsupported",
+        "cartesian:refused"
+      ],
+      "note": "the plane resolves points on it; the box and the path point off the plane are ambiguous; the rotation cue is not mapped"
+    },
+    {
+      "seq": 5,
+      "at": "2026-12-12T02:00:00.500Z",
+      "type": "resolve",
+      "sketchId": "tray-sketch",
+      "calibration": "table-depth",
+      "expect": [
+        "point:resolved",
+        "point:missing-depth",
+        "cartesian:refused"
+      ]
+    },
+    {
+      "seq": 6,
+      "at": "2026-12-12T02:00:00.600Z",
+      "type": "resolve",
+      "sketchId": "tray-sketch",
+      "calibration": "table-plane-mm",
+      "expect": [
+        "unsupported"
+      ],
+      "note": "a calibration in millimetres is the wrong unit"
+    },
+    {
+      "seq": 7,
+      "at": "2026-12-12T02:00:00.700Z",
+      "type": "resolve",
+      "sketchId": "tray-sketch",
+      "calibration": "table-distorted",
+      "expect": [
+        "unsupported"
+      ],
+      "note": "lens distortion is not applied by this adapter"
+    },
+    {
+      "seq": 8,
+      "at": "2026-12-12T02:00:00.800Z",
+      "type": "sketch",
+      "sketch": {
+        "format": "document-svg/robot-sketch",
+        "schemaVersion": "0.1",
+        "sessionId": "tray-01",
+        "taskId": "wipe-tray",
+        "sketchId": "tray-sketch",
+        "planRevision": 1,
+        "referenceObservationId": "top-0007",
+        "source": {
+          "kind": "camera-frame",
+          "contentHash": "sha256:a7ed4c449b8dfac4738e63227a999a81f96091a291bcc64aa5caad8f5c708551",
+          "fileName": "top.png"
+        },
+        "observation": {
+          "id": "top-0007",
+          "cameraId": "top-camera",
+          "frameId": "top_camera_optical",
+          "capturedAt": "2026-12-12T02:00:00.000Z",
+          "clockDomain": "recording-02",
+          "clockStatus": "synced",
+          "sequence": 7,
+          "width": 640,
+          "height": 480,
+          "calibrationId": "calib-table",
+          "calibrationRevision": "2"
+        },
+        "display": {
+          "displayAssetRevision": 2,
+          "viewportRevision": 2,
+          "imageToView": [
+            -1.25,
+            0,
+            0,
+            1.25,
+            700,
+            0
+          ],
+          "steps": [
+            {
+              "op": "crop",
+              "x": 80,
+              "y": 0,
+              "width": 480,
+              "height": 480
+            },
+            {
+              "op": "mirror",
+              "axis": "horizontal"
+            },
+            {
+              "op": "letterbox",
+              "width": 600,
+              "height": 600
+            }
+          ],
+          "viewport": {
+            "zoom": 3,
+            "pan": [
+              200,
+              120
+            ],
+            "devicePixelRatio": 1
+          }
+        },
+        "space": {
+          "kind": "image-pixel",
+          "origin": "top-left",
+          "unit": "px"
+        },
+        "primitives": [
+          {
+            "id": "sponge",
+            "kind": "box",
+            "xyxy": [
+              100,
+              100,
+              160,
+              140
+            ]
+          },
+          {
+            "id": "start",
+            "kind": "point",
+            "xy": [
+              130,
+              120
+            ]
+          },
+          {
+            "id": "end",
+            "kind": "point",
+            "xy": [
+              500,
+              300
+            ]
+          },
+          {
+            "id": "stroke",
+            "kind": "translation-arrow",
+            "fromPointId": "start",
+            "toPointId": "end"
+          },
+          {
+            "id": "wipe-path",
+            "kind": "path",
+            "points": [
+              [
+                200,
+                200
+              ],
+              [
+                300,
+                220
+              ],
+              [
+                400,
+                260
+              ],
+              [
+                450,
+                420
+              ]
+            ]
+          },
+          {
+            "id": "turn",
+            "kind": "rotation-cue",
+            "centerPointId": "end",
+            "axis": "z",
+            "axisFrame": "table",
+            "direction": "ccw",
+            "angleDeg": 90
+          }
+        ],
+        "relations": [
+          {
+            "id": "rel-grip",
+            "kind": "part-of",
+            "from": "start",
+            "to": "sponge"
+          },
+          {
+            "id": "rel-wipe",
+            "kind": "move-to",
+            "from": "sponge",
+            "to": "end"
+          }
+        ],
+        "intent": {
+          "operation": "wipe",
+          "targetRef": "sponge",
+          "destinationRef": "end",
+          "resolution": "image-only"
+        },
+        "provenance": {
+          "kind": "human-drawn",
+          "actor": "operator-b"
+        }
+      },
+      "expect": [
+        "valid"
+      ]
+    },
+    {
+      "seq": 9,
+      "at": "2026-12-12T02:00:00.900Z",
+      "type": "check-receipt",
+      "sketchId": "tray-sketch",
+      "expect": [
+        "validated",
+        "viewport_only"
+      ],
+      "note": "zoom, pan and pixel ratio do not invalidate the validation"
+    },
+    {
+      "seq": 10,
+      "at": "2026-12-12T02:00:01.000Z",
+      "type": "calibration",
+      "calibration": "calib-table@3",
+      "expect": [
+        "calibration_set"
+      ]
+    },
+    {
+      "seq": 11,
+      "at": "2026-12-12T02:00:01.100Z",
+      "type": "check-receipt",
+      "sketchId": "tray-sketch",
+      "expect": [
+        "stale",
+        "calibration_changed"
+      ]
+    },
+    {
+      "seq": 12,
+      "at": "2026-12-12T02:00:01.200Z",
+      "type": "sketch",
+      "sketch": {
+        "format": "document-svg/robot-sketch",
+        "schemaVersion": "0.1",
+        "sessionId": "tray-01",
+        "taskId": "wipe-tray",
+        "sketchId": "tray-sketch",
+        "planRevision": 2,
+        "referenceObservationId": "top-0007",
+        "source": {
+          "kind": "camera-frame",
+          "contentHash": "sha256:a7ed4c449b8dfac4738e63227a999a81f96091a291bcc64aa5caad8f5c708551",
+          "fileName": "top.png"
+        },
+        "observation": {
+          "id": "top-0007",
+          "cameraId": "top-camera",
+          "frameId": "top_camera_optical",
+          "capturedAt": "2026-12-12T02:00:00.000Z",
+          "clockDomain": "recording-02",
+          "clockStatus": "synced",
+          "sequence": 7,
+          "width": 640,
+          "height": 480,
+          "calibrationId": "calib-table",
+          "calibrationRevision": "3"
+        },
+        "display": {
+          "displayAssetRevision": 2,
+          "viewportRevision": 2,
+          "imageToView": [
+            -1.25,
+            0,
+            0,
+            1.25,
+            700,
+            0
+          ],
+          "steps": [
+            {
+              "op": "crop",
+              "x": 80,
+              "y": 0,
+              "width": 480,
+              "height": 480
+            },
+            {
+              "op": "mirror",
+              "axis": "horizontal"
+            },
+            {
+              "op": "letterbox",
+              "width": 600,
+              "height": 600
+            }
+          ],
+          "viewport": {
+            "zoom": 3,
+            "pan": [
+              200,
+              120
+            ],
+            "devicePixelRatio": 1
+          }
+        },
+        "space": {
+          "kind": "image-pixel",
+          "origin": "top-left",
+          "unit": "px"
+        },
+        "primitives": [
+          {
+            "id": "sponge",
+            "kind": "box",
+            "xyxy": [
+              100,
+              100,
+              160,
+              140
+            ]
+          },
+          {
+            "id": "start",
+            "kind": "point",
+            "xy": [
+              130,
+              120
+            ]
+          },
+          {
+            "id": "end",
+            "kind": "point",
+            "xy": [
+              500,
+              300
+            ]
+          },
+          {
+            "id": "stroke",
+            "kind": "translation-arrow",
+            "fromPointId": "start",
+            "toPointId": "end"
+          },
+          {
+            "id": "wipe-path",
+            "kind": "path",
+            "points": [
+              [
+                200,
+                200
+              ],
+              [
+                300,
+                220
+              ],
+              [
+                400,
+                260
+              ],
+              [
+                450,
+                420
+              ]
+            ]
+          },
+          {
+            "id": "turn",
+            "kind": "rotation-cue",
+            "centerPointId": "end",
+            "axis": "z",
+            "axisFrame": "table",
+            "direction": "ccw",
+            "angleDeg": 90
+          }
+        ],
+        "relations": [
+          {
+            "id": "rel-grip",
+            "kind": "part-of",
+            "from": "start",
+            "to": "sponge"
+          },
+          {
+            "id": "rel-wipe",
+            "kind": "move-to",
+            "from": "sponge",
+            "to": "end"
+          }
+        ],
+        "intent": {
+          "operation": "wipe",
+          "targetRef": "sponge",
+          "destinationRef": "end",
+          "resolution": "image-only"
+        },
+        "provenance": {
+          "kind": "human-edit",
+          "parentRevision": 1,
+          "actor": "operator-b"
+        }
+      },
+      "expect": [
+        "valid"
+      ]
+    },
+    {
+      "seq": 13,
+      "at": "2026-12-12T02:00:01.300Z",
+      "type": "resolve",
+      "sketchId": "tray-sketch",
+      "calibration": "table-plane",
+      "expect": [
+        "stale-calibration"
+      ],
+      "note": "the plane is calibration revision 2"
+    },
+    {
+      "seq": 14,
+      "at": "2026-12-12T02:00:01.400Z",
+      "type": "validate",
+      "sketchId": "tray-sketch",
+      "expect": [
+        "valid",
+        "receipt_issued"
+      ]
+    },
+    {
+      "seq": 15,
+      "at": "2026-12-12T02:00:01.500Z",
+      "type": "sketch",
+      "sketch": {
+        "format": "document-svg/robot-sketch",
+        "schemaVersion": "0.1",
+        "sessionId": "tray-01",
+        "taskId": "wipe-tray",
+        "sketchId": "tray-sketch",
+        "planRevision": 3,
+        "referenceObservationId": "top-0008",
+        "source": {
+          "kind": "camera-frame",
+          "contentHash": "sha256:4d9c1978d10339f52ebd194a81d7f1cbc8badc4bf27b7c858a9615528bfe48f9",
+          "fileName": "top.png"
+        },
+        "observation": {
+          "id": "top-0008",
+          "cameraId": "top-camera",
+          "frameId": "top_camera_optical",
+          "capturedAt": "2026-12-12T02:00:00.000Z",
+          "clockDomain": "recording-02",
+          "clockStatus": "synced",
+          "sequence": 8,
+          "width": 640,
+          "height": 480,
+          "calibrationId": "calib-table",
+          "calibrationRevision": "3"
+        },
+        "display": {
+          "displayAssetRevision": 2,
+          "viewportRevision": 2,
+          "imageToView": [
+            -1.25,
+            0,
+            0,
+            1.25,
+            700,
+            0
+          ],
+          "steps": [
+            {
+              "op": "crop",
+              "x": 80,
+              "y": 0,
+              "width": 480,
+              "height": 480
+            },
+            {
+              "op": "mirror",
+              "axis": "horizontal"
+            },
+            {
+              "op": "letterbox",
+              "width": 600,
+              "height": 600
+            }
+          ],
+          "viewport": {
+            "zoom": 3,
+            "pan": [
+              200,
+              120
+            ],
+            "devicePixelRatio": 1
+          }
+        },
+        "space": {
+          "kind": "image-pixel",
+          "origin": "top-left",
+          "unit": "px"
+        },
+        "primitives": [
+          {
+            "id": "sponge",
+            "kind": "box",
+            "xyxy": [
+              100,
+              100,
+              160,
+              140
+            ]
+          },
+          {
+            "id": "start",
+            "kind": "point",
+            "xy": [
+              130,
+              120
+            ]
+          },
+          {
+            "id": "end",
+            "kind": "point",
+            "xy": [
+              500,
+              300
+            ]
+          },
+          {
+            "id": "stroke",
+            "kind": "translation-arrow",
+            "fromPointId": "start",
+            "toPointId": "end"
+          },
+          {
+            "id": "wipe-path",
+            "kind": "path",
+            "points": [
+              [
+                200,
+                200
+              ],
+              [
+                300,
+                220
+              ],
+              [
+                400,
+                260
+              ],
+              [
+                450,
+                420
+              ]
+            ]
+          },
+          {
+            "id": "turn",
+            "kind": "rotation-cue",
+            "centerPointId": "end",
+            "axis": "z",
+            "axisFrame": "table",
+            "direction": "ccw",
+            "angleDeg": 90
+          }
+        ],
+        "relations": [
+          {
+            "id": "rel-grip",
+            "kind": "part-of",
+            "from": "start",
+            "to": "sponge"
+          },
+          {
+            "id": "rel-wipe",
+            "kind": "move-to",
+            "from": "sponge",
+            "to": "end"
+          }
+        ],
+        "intent": {
+          "operation": "wipe",
+          "targetRef": "sponge",
+          "destinationRef": "end",
+          "resolution": "image-only"
+        },
+        "provenance": {
+          "kind": "human-edit",
+          "parentRevision": 2,
+          "actor": "operator-b"
+        }
+      },
+      "expect": [
+        "valid"
+      ],
+      "note": "the same file name top.png with other bytes"
+    },
+    {
+      "seq": 16,
+      "at": "2026-12-12T02:00:01.600Z",
+      "type": "check-receipt",
+      "sketchId": "tray-sketch",
+      "expect": [
+        "stale",
+        "plan_revised",
+        "observation_changed"
+      ]
+    },
+    {
+      "seq": 17,
+      "at": "2026-12-12T02:00:01.700Z",
+      "type": "validate",
+      "sketchId": "tray-sketch",
+      "expect": [
+        "valid",
+        "receipt_issued"
+      ]
+    },
+    {
+      "seq": 18,
+      "at": "2026-12-12T02:00:01.800Z",
+      "type": "sketch",
+      "sketch": {
+        "format": "document-svg/robot-sketch",
+        "schemaVersion": "0.1",
+        "sessionId": "tray-02",
+        "taskId": "wipe-tray",
+        "sketchId": "tray-sketch",
+        "planRevision": 3,
+        "referenceObservationId": "top-0008",
+        "source": {
+          "kind": "camera-frame",
+          "contentHash": "sha256:4d9c1978d10339f52ebd194a81d7f1cbc8badc4bf27b7c858a9615528bfe48f9",
+          "fileName": "top.png"
+        },
+        "observation": {
+          "id": "top-0008",
+          "cameraId": "top-camera",
+          "frameId": "top_camera_optical",
+          "capturedAt": "2026-12-12T02:00:00.000Z",
+          "clockDomain": "recording-02",
+          "clockStatus": "synced",
+          "sequence": 8,
+          "width": 640,
+          "height": 480,
+          "calibrationId": "calib-table",
+          "calibrationRevision": "3"
+        },
+        "display": {
+          "displayAssetRevision": 2,
+          "viewportRevision": 2,
+          "imageToView": [
+            -1.25,
+            0,
+            0,
+            1.25,
+            700,
+            0
+          ],
+          "steps": [
+            {
+              "op": "crop",
+              "x": 80,
+              "y": 0,
+              "width": 480,
+              "height": 480
+            },
+            {
+              "op": "mirror",
+              "axis": "horizontal"
+            },
+            {
+              "op": "letterbox",
+              "width": 600,
+              "height": 600
+            }
+          ],
+          "viewport": {
+            "zoom": 3,
+            "pan": [
+              200,
+              120
+            ],
+            "devicePixelRatio": 1
+          }
+        },
+        "space": {
+          "kind": "image-pixel",
+          "origin": "top-left",
+          "unit": "px"
+        },
+        "primitives": [
+          {
+            "id": "sponge",
+            "kind": "box",
+            "xyxy": [
+              100,
+              100,
+              160,
+              140
+            ]
+          },
+          {
+            "id": "start",
+            "kind": "point",
+            "xy": [
+              130,
+              120
+            ]
+          },
+          {
+            "id": "end",
+            "kind": "point",
+            "xy": [
+              500,
+              300
+            ]
+          },
+          {
+            "id": "stroke",
+            "kind": "translation-arrow",
+            "fromPointId": "start",
+            "toPointId": "end"
+          },
+          {
+            "id": "wipe-path",
+            "kind": "path",
+            "points": [
+              [
+                200,
+                200
+              ],
+              [
+                300,
+                220
+              ],
+              [
+                400,
+                260
+              ],
+              [
+                450,
+                420
+              ]
+            ]
+          },
+          {
+            "id": "turn",
+            "kind": "rotation-cue",
+            "centerPointId": "end",
+            "axis": "z",
+            "axisFrame": "table",
+            "direction": "ccw",
+            "angleDeg": 90
+          }
+        ],
+        "relations": [
+          {
+            "id": "rel-grip",
+            "kind": "part-of",
+            "from": "start",
+            "to": "sponge"
+          },
+          {
+            "id": "rel-wipe",
+            "kind": "move-to",
+            "from": "sponge",
+            "to": "end"
+          }
+        ],
+        "intent": {
+          "operation": "wipe",
+          "targetRef": "sponge",
+          "destinationRef": "end",
+          "resolution": "image-only"
+        },
+        "provenance": {
+          "kind": "human-edit",
+          "parentRevision": 2,
+          "actor": "operator-b"
+        }
+      },
+      "expect": [
+        "valid"
+      ],
+      "note": "the same camera and sketch id in another session"
+    },
+    {
+      "seq": 19,
+      "at": "2026-12-12T02:00:01.900Z",
+      "type": "check-receipt",
+      "sketchId": "tray-sketch",
+      "expect": [
+        "stale",
+        "session_mismatch"
+      ]
+    }
+  ]
+}
