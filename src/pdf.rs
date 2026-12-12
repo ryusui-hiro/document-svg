@@ -6147,20 +6147,6 @@ impl Interpreter<'_, '_> {
                     .ok()
                     .map(|object| self.resolve_color_space_object(object));
                 let components = pdf_color_component_count(self.document, color_space.as_ref());
-                let mut jpeg_cmyk_stream = stream.clone();
-                let normalization_stream = if has_dct
-                    && matches!(
-                        color_space.as_ref(),
-                        Some(Object::Name(value)) if value == b"DeviceCMYK" || value == b"CMYK"
-                    ) {
-                    // jpeg-decoder already resolves Adobe's inverted CMYK
-                    // convention. Applying the common PDF Decode [1 0 ...]
-                    // array again would invert the samples a second time.
-                    jpeg_cmyk_stream.dict.remove(b"Decode");
-                    &jpeg_cmyk_stream
-                } else {
-                    stream
-                };
                 if image_sample_bytes(width, height, bits as usize, components).is_some_and(
                     |needed| {
                         pixels.len() < needed
@@ -6173,7 +6159,7 @@ impl Interpreter<'_, '_> {
                     ));
                 }
                 let Some(pixels) = normalize_image_samples(
-                    normalization_stream,
+                    stream,
                     &pixels,
                     width,
                     height,
@@ -8302,9 +8288,11 @@ fn decode_pdf_jpeg_content(
         .map_err(|error| Error::InvalidInput(format!("cannot decode PDF JPEG: {error}")))?;
     Ok(match info.pixel_format {
         jpeg_decoder::PixelFormat::L8 | jpeg_decoder::PixelFormat::RGB24 => pixels,
-        // Four-component JPEG streams in PDF use Adobe's inverted CMYK
-        // convention. jpeg-decoder exposes those inverted samples, while PDF
-        // color-space evaluation expects ordinary ink coverage values.
+        // jpeg-decoder returns 255 minus each stored CMYK sample, whatever
+        // the Adobe marker says. PDF's DCTDecode output is the stored samples
+        // themselves, so undo that here. Files that store Adobe's inverted
+        // CMYK say so with `/Decode [1 0 1 0 1 0 1 0]`, which is then applied
+        // like any other Decode array, as poppler and pdf.js do.
         jpeg_decoder::PixelFormat::CMYK32 => {
             pixels.into_iter().map(|sample| 255 - sample).collect()
         }

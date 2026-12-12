@@ -2359,6 +2359,60 @@ fn normalizes_inverted_pdf_cmyk_jpeg_to_rgb() {
 }
 
 #[test]
+fn applies_the_decode_array_of_an_adobe_cmyk_jpeg_in_pdf() {
+    // Photoshop and Distiller store CMYK JPEG samples inverted and add
+    // `/Decode [1 0 1 0 1 0 1 0]` so that readers turn them back into ink.
+    // jpeg-encoder stores CMYK samples inverted, as Photoshop does, so the
+    // file below holds red ink (C0 M100 Y100 K0) in Adobe's convention.
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("adobe-cmyk.pdf");
+    let output = temporary.path().join("out");
+    let mut jpeg = Vec::new();
+    jpeg_encoder::Encoder::new(&mut jpeg, 100)
+        .encode(&[0, 255, 255, 0], 1, 1, jpeg_encoder::ColorType::Cmyk)
+        .unwrap();
+    let mut document = Document::with_version("1.7");
+    let image_id = document.add_object(Stream::new(
+        dictionary! {
+            "Type" => "XObject",
+            "Subtype" => "Image",
+            "Width" => 1,
+            "Height" => 1,
+            "ColorSpace" => "DeviceCMYK",
+            "BitsPerComponent" => 8,
+            "Filter" => "DCTDecode",
+            "Decode" => vec![1.into(), 0.into(), 1.into(), 0.into(), 1.into(), 0.into(), 1.into(), 0.into()],
+        },
+        jpeg,
+    ));
+    let resources_id = document.add_object(dictionary! {
+        "XObject" => dictionary! { "Cmyk" => Object::Reference(image_id) },
+    });
+    let content = Content {
+        operations: vec![Operation::new("Do", vec![Object::Name(b"Cmyk".to_vec())])],
+    };
+    save_single_page_pdf(&mut document, &input, resources_id, content);
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let encoded = svg
+        .split("data:image/jpeg;base64,")
+        .nth(1)
+        .and_then(|value| value.split('"').next())
+        .unwrap();
+    let jpeg = base64::engine::general_purpose::STANDARD
+        .decode(encoded)
+        .unwrap();
+    let mut decoder = jpeg_decoder::Decoder::new(std::io::Cursor::new(jpeg));
+    let pixels = decoder.decode().unwrap();
+    assert!(
+        pixels[0] > 200 && pixels[1] < 60 && pixels[2] < 60,
+        "expected red, got {pixels:?}"
+    );
+}
+
+#[test]
 fn draws_a_jpeg_image_whose_filter_chain_wraps_it_in_an_outer_flate_layer() {
     // Real-world regression (pdf.js's own comments.pdf): a stream's
     // /Filter can be an array that wraps an image codec filter in an
