@@ -17,7 +17,7 @@ const MAX_TRANSFORM_INPUT_BYTES: u64 = 512 * 1024 * 1024;
     name = "docsvg",
     version,
     about = "Convert documents, comic archives, diagrams, CAD/CAM/3D, simulation, raster, chart, and math inputs to SVG pages",
-    after_help = "Examples:\n  docsvg report.pdf --output preview/report\n  docsvg reverse preview/report --output report.pptx\n  docsvg transform diagram.svg --output small.svg --minify\n  docsvg formats pdf --details\nAlso: library prompt check media motion layered compose annotate condition web mcp capabilities\n\nFormats and fidelity notes: https://ryusui-hiro.github.io/document-svg/formats.html"
+    after_help = "Examples:\n  docsvg report.pdf --output preview/report\n  docsvg reverse preview/report --output report.pptx\n  docsvg transform diagram.svg --output small.svg --minify\n  docsvg formats pdf --details\nAlso: library prompt check media motion layered compose template annotate condition web mcp capabilities\n\nFormat notes: https://ryusui-hiro.github.io/document-svg/formats.html"
 )]
 struct Cli {
     /// Source document, diagram, image, data, or SVG file. See the format reference for details.
@@ -338,9 +338,88 @@ struct ComposeCli {
 
 #[derive(Debug, Parser)]
 #[command(
+    name = "docsvg template",
+    about = "Fill a production template from CSV or JSON rows and draw each record at every channel size (print, banner, social, slide) into SVG, PNG, PDF and PPTX, with a manifest of inputs, findings and what each format keeps editable",
+    after_help = "Examples:\n  docsvg template render card.json --data products.csv --output out\n  docsvg template render card.json --data products.csv --output out --channel square --record A-100\n  docsvg template render card.json --data products.csv --output out --changed\n  docsvg template check card.json --data products.csv\n  docsvg template extract sheet.svg --id badge --output badge.svg\n  docsvg template schema > template-1.0.schema.json\n\nPictures named by the template are read from its folder, pictures named by a record from the data's folder; nothing is fetched."
+)]
+struct TemplateCli {
+    #[command(subcommand)]
+    command: TemplateCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+enum TemplateCommand {
+    /// Draw every record (or those asked for) at every channel (or those asked
+    /// for) into OUTPUT/RECORD_ID/CHANNEL.* and write OUTPUT/manifest.json.
+    Render {
+        /// Template JSON file.
+        template: PathBuf,
+        /// Rows to fill it from: .csv with a header row, or .json records.
+        #[arg(long)]
+        data: PathBuf,
+        /// Folder that receives one folder per record and manifest.json.
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Channels to draw, comma separated. Default: all.
+        #[arg(long, value_delimiter = ',')]
+        channel: Vec<String>,
+        /// Record ids to draw, comma separated. Default: all.
+        #[arg(long, value_delimiter = ',')]
+        record: Vec<String>,
+        /// Formats to write, over each channel's own: svg, png, pdf, pptx.
+        #[arg(long, value_delimiter = ',')]
+        format: Vec<String>,
+        /// Draw only the records and channels whose inputs changed since the
+        /// manifest already in the output folder.
+        #[arg(long)]
+        changed: bool,
+        /// JSON copy candidates for generated text fields:
+        /// {"provider": "...", "records": {"ID": {"field": "text"}}}.
+        #[arg(long, value_name = "FILE")]
+        copy: Option<PathBuf>,
+        /// Exit 1 when any output has a missing field, cut text, dropped
+        /// list items, overflowing text, missing glyphs or an unresolved picture.
+        #[arg(long)]
+        strict: bool,
+        /// Write the manifest as JSON to standard output.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Check the template, and with --data every record, without drawing.
+    Check {
+        template: PathBuf,
+        #[arg(long)]
+        data: Option<PathBuf>,
+        #[arg(long, value_name = "FILE")]
+        copy: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Cut one element out of an SVG drawing as a standalone picture, with the
+    /// transforms of its groups and the gradients, clip paths, patterns and
+    /// other definitions it refers to.
+    Extract {
+        /// The SVG drawing.
+        source: PathBuf,
+        /// The id of the element to cut out.
+        #[arg(long)]
+        id: String,
+        /// The SVG file to write.
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Write the report as JSON to standard output.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print the JSON Schema of the template format.
+    Schema,
+}
+
+#[derive(Debug, Parser)]
+#[command(
     name = "docsvg mcp",
     about = "Serve docsvg to an AI agent over the Model Context Protocol (standard input and output)",
-    after_help = "Tools: convert_document, read_pages, check_svg, render_svg, play_media, animate_svg, layered_asset, compose_visual, web_page, library_search, capabilities,\nindex_document, validate_annotations, resolve_annotations, hit_test, draw_annotations,\nreanchor_annotations, condition_export, condition_composite.\nThe server uses only the folders given with --root (default: the folder it starts in)\nand the library. Register it with an agent, for example:\n  claude mcp add docsvg -- docsvg mcp\n  codex mcp add docsvg -- docsvg mcp"
+    after_help = "Tools: convert_document, read_pages, check_svg, render_svg, play_media, animate_svg, layered_asset, compose_visual, render_template, web_page, library_search, capabilities,\nindex_document, validate_annotations, resolve_annotations, hit_test, draw_annotations,\nreanchor_annotations, condition_export, condition_composite.\nThe server uses only the folders given with --root (default: the folder it starts in)\nand the library. Register it with an agent, for example:\n  claude mcp add docsvg -- docsvg mcp\n  codex mcp add docsvg -- docsvg mcp"
 )]
 struct McpCli {
     /// A folder the server may read and write in. Repeat for more.
@@ -727,6 +806,10 @@ fn main() -> anyhow::Result<()> {
         arguments.remove(1);
         arguments[0] = "docsvg compose".into();
         return compose(ComposeCli::parse_from(arguments));
+    } else if arguments.get(1).is_some_and(|arg| arg == "template") {
+        arguments.remove(1);
+        arguments[0] = "docsvg template".into();
+        return template(TemplateCli::parse_from(arguments));
     } else if arguments.get(1).is_some_and(|arg| arg == "capabilities") {
         arguments.remove(1);
         arguments[0] = "docsvg capabilities".into();
@@ -1215,6 +1298,250 @@ fn compose(cli: ComposeCli) -> anyhow::Result<()> {
     }
     print(&report.diagnostics);
     Ok(())
+}
+
+fn template(cli: TemplateCli) -> anyhow::Result<()> {
+    use document_svg::templates::{
+        CopySet, DataKind, NoCopy, RenderOptions, Status, check_records, check_template,
+        parse_template, read_data, render_files,
+    };
+    use document_svg::visual_spec::{Diagnostic, OutputFormat, Severity, has_errors};
+    let print = |diagnostics: &[Diagnostic]| {
+        for diagnostic in diagnostics {
+            eprintln!("{diagnostic}");
+        }
+    };
+    let read_copy = |path: &Option<PathBuf>| -> anyhow::Result<Option<CopySet>> {
+        let Some(path) = path else { return Ok(None) };
+        let text = std::fs::read_to_string(path)
+            .with_context(|| format!("failed to read {}", path.display()))?;
+        Ok(Some(CopySet::from_json(&text).with_context(|| {
+            format!("{} is not a copy set", path.display())
+        })?))
+    };
+    match cli.command {
+        TemplateCommand::Schema => {
+            print!("{}", document_svg::templates::SCHEMA);
+            Ok(())
+        }
+        TemplateCommand::Extract {
+            source,
+            id,
+            output,
+            json,
+        } => {
+            let bytes = std::fs::read(&source)
+                .with_context(|| format!("failed to read {}", source.display()))?;
+            let asset = document_svg::templates::extract_asset(&bytes, &id)
+                .with_context(|| format!("failed to cut {id:?} out of {}", source.display()))?;
+            std::fs::write(&output, asset.svg.as_bytes())
+                .with_context(|| format!("failed to write {}", output.display()))?;
+            if json {
+                return write_json_report(&asset);
+            }
+            let [x, y, width, height] = asset.view_box;
+            println!(
+                "cut {id:?} into {} ({width} x {height} at {x}, {y}); kept {} group(s) around it and {} definition(s): {}",
+                output.display(),
+                asset.wrapped_in,
+                asset.dependencies.len(),
+                asset
+                    .dependencies
+                    .iter()
+                    .map(|dependency| format!("{} <{}>", dependency.id, dependency.element))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+            for reference in &asset.external {
+                eprintln!(
+                    "warning: {reference:?} is a file or URL; it is kept as a reference and not copied"
+                );
+            }
+            for missing in &asset.missing {
+                eprintln!("warning: #{missing} is referred to but the drawing has no such id");
+            }
+            Ok(())
+        }
+        TemplateCommand::Check {
+            template,
+            data,
+            copy,
+            json,
+        } => {
+            let text = std::fs::read_to_string(&template)
+                .with_context(|| format!("failed to read {}", template.display()))?;
+            let copy = read_copy(&copy)?;
+            let provider: &dyn document_svg::templates::CopyProvider = match &copy {
+                Some(copy) => copy,
+                None => &NoCopy,
+            };
+            let mut diagnostics = match parse_template(&text) {
+                Ok(parsed) => match &data {
+                    None => check_template(&parsed),
+                    Some(data) => {
+                        let kind = DataKind::from_path(data)
+                            .with_context(|| format!("{} is not .csv or .json", data.display()))?;
+                        let rows = std::fs::read_to_string(data)
+                            .with_context(|| format!("failed to read {}", data.display()))?;
+                        match read_data(&rows, kind) {
+                            Ok(rows) => check_records(&parsed, &rows, provider),
+                            Err(problems) => problems,
+                        }
+                    }
+                },
+                Err(diagnostics) => diagnostics,
+            };
+            diagnostics.dedup();
+            if json {
+                write_json_report(&diagnostics)?;
+            } else {
+                print(&diagnostics);
+            }
+            if has_errors(&diagnostics) {
+                anyhow::bail!("{} has errors", template.display());
+            }
+            if !json {
+                let warnings = diagnostics
+                    .iter()
+                    .filter(|diagnostic| diagnostic.severity == Severity::Warning)
+                    .count();
+                println!(
+                    "{} is a valid template ({warnings} warning(s))",
+                    template.display()
+                );
+            }
+            Ok(())
+        }
+        TemplateCommand::Render {
+            template,
+            data,
+            output,
+            channel,
+            record,
+            format,
+            changed,
+            copy,
+            strict,
+            json,
+        } => {
+            let mut formats = Vec::new();
+            for name in &format {
+                formats.push(OutputFormat::from_name(name).with_context(|| {
+                    format!("unknown format {name:?}; choose from svg, png, pdf, pptx")
+                })?);
+            }
+            let copy = read_copy(&copy)?;
+            let provider: &dyn document_svg::templates::CopyProvider = match &copy {
+                Some(copy) => copy,
+                None => &NoCopy,
+            };
+            let manifest = match render_files(
+                &template,
+                &data,
+                &output,
+                &RenderOptions {
+                    channels: channel,
+                    records: record,
+                    formats,
+                    incremental: changed,
+                },
+                provider,
+            ) {
+                Ok(manifest) => manifest,
+                Err(rejected) => {
+                    print(&rejected.diagnostics);
+                    anyhow::bail!("failed to render {}", template.display());
+                }
+            };
+            if json {
+                write_json_report(&manifest)?;
+            } else {
+                let summary = &manifest.summary;
+                println!(
+                    "{} record(s), {} output(s): {} written, {} unchanged, {} skipped, {} failed; manifest {}",
+                    summary.records,
+                    summary.outputs,
+                    summary.written,
+                    summary.unchanged,
+                    summary.skipped,
+                    summary.failed,
+                    output
+                        .join(document_svg::templates::MANIFEST_FILE)
+                        .display()
+                );
+                for finding in &manifest.diagnostics {
+                    eprintln!("warning {}: {}", finding.code, finding.message);
+                }
+                for entry in &manifest.outputs {
+                    if entry.status == Status::Failed {
+                        for finding in &entry.diagnostics {
+                            eprintln!(
+                                "error: {} {}: {}",
+                                entry.record_id, entry.channel, finding.message
+                            );
+                        }
+                        continue;
+                    }
+                    if !entry.has_findings() {
+                        continue;
+                    }
+                    let mut notes = Vec::new();
+                    if !entry.missing_fields.is_empty() {
+                        notes.push(format!("missing {}", entry.missing_fields.join(", ")));
+                    }
+                    if !entry.truncated.is_empty() {
+                        notes.push(format!("{} text(s) cut", entry.truncated.len()));
+                    }
+                    let beyond = entry
+                        .dropped
+                        .iter()
+                        .filter(|d| d.kind == "beyond-max")
+                        .count();
+                    if beyond > 0 {
+                        notes.push(format!("{beyond} list(s) past their max"));
+                    }
+                    if !entry.overflow.is_empty() {
+                        notes.push(format!(
+                            "{} line(s) out of their frame",
+                            entry.overflow.len()
+                        ));
+                    }
+                    if !entry.missing_glyphs.is_empty() {
+                        notes.push(format!(
+                            "no font draws {}",
+                            entry
+                                .missing_glyphs
+                                .iter()
+                                .map(|missing| missing.characters.as_str())
+                                .collect::<String>()
+                        ));
+                    }
+                    if !entry.unresolved_assets.is_empty() {
+                        notes.push(format!(
+                            "picture(s) {} not found, placeholder drawn",
+                            entry.unresolved_assets.join(", ")
+                        ));
+                    }
+                    eprintln!(
+                        "warning: {} {}: {}",
+                        entry.record_id,
+                        entry.channel,
+                        notes.join("; ")
+                    );
+                }
+            }
+            if manifest.summary.failed > 0 {
+                anyhow::bail!("{} output(s) failed", manifest.summary.failed);
+            }
+            if strict && manifest.summary.with_findings > 0 {
+                anyhow::bail!(
+                    "{} output(s) have findings (--strict)",
+                    manifest.summary.with_findings
+                );
+            }
+            Ok(())
+        }
+    }
 }
 
 fn mcp(cli: McpCli) -> anyhow::Result<()> {

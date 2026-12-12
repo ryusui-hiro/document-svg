@@ -189,6 +189,7 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 | `check_svg` | Checks SVG it wrote, as `docsvg check` does |
 | `render_svg` | Draws SVG as a PNG image it can look at |
 | `compose_visual` | Draws a diagram from a [visual spec](compose.md) into SVG, PNG, PDF and PPTX, and says what each keeps editable |
+| `render_template` | Fills a [production template](templates.md) from CSV or JSON rows and draws every record at every channel size, with a manifest of what each output lost or kept editable |
 | `condition_export`, `condition_composite` | Turns an SVG layout into outline, mask and ID mask pictures for an image generation model, and puts protected text and logos back on what it draws: see [Layouts as conditions](conditions.md) |
 | `layered_asset` | Checks, previews, edits, extracts and exports a picture split into layers, and says which layers stay pictures: see [Layered assets from a picture](layered.md) |
 | `capabilities` | Lists what the server, or another runtime, can do, and why the rest is missing |
