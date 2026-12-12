@@ -27,6 +27,7 @@ src/
     simtest/  simtest_cli.rs                  simulation test contracts from a drawing
     counterexample/  counterexample_cli.rs    counterexample scenarios varied from a drawing
     fwtrace/  fwtrace_cli.rs                  drawing elements linked to firmware traces
+    kernel_eval/  kernel_eval_cli.rs          geometry kernel quality against cost
     work_ir/  work_cli.rs                     work plans for drawing and capture machines
     workcard/  workcard_cli.rs                robot work cards with evidence from documents
 ```
@@ -87,6 +88,8 @@ src/
 | `src/counterexample_cli.rs` | コマンドラインの `docsvg counterexample` サブコマンド |
 | `src/fwtrace/` | `docsvg trace` の土台となるファームウェアトレース索引。セッション・シンボル表・動作ログ・命令トレースの形式、上限付きの行読み取りとアダプターの境界(docsvg の JSON Lines、未検証の Renode テキスト)、別の実行・revision・ビルドを拒否して区間を ID の一致、次に範囲を限った時間窓で作業へ結ぶ対応付け、両方向の問い合わせ、動作の重ね描き |
 | `src/fwtrace_cli.rs` | コマンドラインの `docsvg trace` サブコマンド |
+| `src/kernel_eval/` | `docsvg kernel-eval` の土台となる kernel 評価。計画・レポート・比較のモデル、revision と物理スケールを固定した SVG ケース、計装した twin 付きの組み込み kernel、独立した基準形状と品質指標 (Hausdorff、面積・長さの誤差、トポロジー、ラスター IoU)、Pareto front、外部計測トレースの取り込み、2 つの kernel の比較 |
+| `src/kernel_eval_cli.rs` | コマンドラインの `docsvg kernel-eval` サブコマンド |
 | `src/condition/` | `docsvg condition` の土台。選んだ要素の輪郭・マスク・ID マスク画像と座標の manifest、保護した前景とその合成、画像生成モデルのアダプターとの契約 |
 | `src/mcp.rs` | `docsvg mcp` の土台になる Model Context Protocol サーバー。変換・読み取り・確認・描画のツールを、渡されたフォルダーの中だけで提供する |
 | `src/sdk/` | `docsvg manifest` と `docsvg annotate` の土台になるアンカーと注釈。変換した文書のマニフェストと要素の索引、セレクター、注釈の取り決め、位置の特定、ヒットテスト、新しい版への引き継ぎ、オーバーレイ、書き出し、実験的な時間とレイヤーのアンカー、テスト用文書での計測、注釈セッション（`session.rs`）、`docsvg recipe` の点検レシピ（`sdk/recipe/`） |

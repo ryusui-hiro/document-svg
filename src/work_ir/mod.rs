@@ -45,7 +45,7 @@
 
 pub mod document;
 pub mod gcode;
-mod geometry;
+pub(crate) mod geometry;
 pub mod model;
 pub mod plan;
 pub mod run;

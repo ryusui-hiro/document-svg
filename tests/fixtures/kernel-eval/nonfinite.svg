@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 10 10">
+  <path id="ok" d="M 1 1 L 9 1 L 9 4 Z" fill="#000"/>
+  <path id="huge" d="M 0 0 C 3e30 0 3e30 3e30 0 3e30 Z" fill="#000"/>
+</svg>

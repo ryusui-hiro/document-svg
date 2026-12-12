@@ -786,6 +786,115 @@ pub fn svg_outline(bytes: &[u8], flatten_tolerance: Option<f64>) -> Result<SvgOu
     })
 }
 
+/// One segment of an SVG path as the fabrication reader sees it, after every
+/// transform, in the drawing's user units.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum CurveSegment {
+    Line(geometry::Point),
+    Quad(geometry::Point, geometry::Point),
+    Cubic(geometry::Point, geometry::Point, geometry::Point),
+}
+
+/// One subpath of an SVG path before flattening.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CurveSubpath {
+    pub start: geometry::Point,
+    pub segments: Vec<CurveSegment>,
+    pub closed: bool,
+}
+
+/// One SVG path element (or shape) with its subpaths before flattening.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CurvePath {
+    /// The path's number in document order, from 0.
+    pub index: usize,
+    pub element_id: Option<String>,
+    pub subpaths: Vec<CurveSubpath>,
+}
+
+/// The curves of an SVG drawing before flattening, read the same way
+/// [`svg_outline`] reads them, with the unit the root declares.
+#[derive(Clone, Debug)]
+pub struct SvgCurves {
+    pub declared_unit: Option<String>,
+    pub declared_millimetres_per_unit: Option<f64>,
+    pub unit_evidence: String,
+    /// The root's map from user units to the canvas in CSS px,
+    /// `px = user * scale + offset`: `(sx, sy, tx, ty)`.
+    pub root_map: (f64, f64, f64, f64),
+    /// The canvas size in CSS px.
+    pub canvas: (f64, f64),
+    pub paths: Vec<CurvePath>,
+}
+
+/// Reads `bytes` as SVG into curves in user units without flattening them.
+///
+/// # Errors
+///
+/// When the SVG is malformed, has active content or cannot be parsed.
+pub fn svg_curves(bytes: &[u8]) -> Result<SvgCurves> {
+    let raw = extract::read_svg(bytes)?;
+    let paths = raw
+        .paths
+        .iter()
+        .map(|path| CurvePath {
+            index: path.source.index,
+            element_id: path.source.element_id.clone(),
+            subpaths: path
+                .subpaths
+                .iter()
+                .map(|subpath| CurveSubpath {
+                    start: subpath.start,
+                    closed: subpath.closed,
+                    segments: subpath
+                        .segs
+                        .iter()
+                        .filter_map(|seg| match seg {
+                            extract::Seg::Line(p) => Some(CurveSegment::Line(*p)),
+                            extract::Seg::Quad(c, p) => Some(CurveSegment::Quad(*c, *p)),
+                            extract::Seg::Cubic(a, b, p) => Some(CurveSegment::Cubic(*a, *b, *p)),
+                            // SVG paths reach here as lines and Béziers only.
+                            extract::Seg::Arc { .. } | extract::Seg::Ellipse { .. } => None,
+                        })
+                        .collect(),
+                })
+                .collect(),
+        })
+        .collect();
+    Ok(SvgCurves {
+        declared_unit: raw.declared_unit,
+        declared_millimetres_per_unit: raw.declared_millimetres_per_unit,
+        unit_evidence: raw.unit_evidence,
+        root_map: raw.root_map,
+        canvas: raw.canvas,
+        paths,
+    })
+}
+
+/// Flattens one subpath to chords within `tolerance` with the same code
+/// [`plan`] and [`svg_outline`] use, before any rounding or de-duplication:
+/// the start point, then every chord end.
+#[must_use]
+pub fn flatten_curve(subpath: &CurveSubpath, tolerance: f64) -> Vec<geometry::Point> {
+    let raw = extract::RawSubpath {
+        start: subpath.start,
+        segs: subpath
+            .segments
+            .iter()
+            .map(|segment| match *segment {
+                CurveSegment::Line(p) => extract::Seg::Line(p),
+                CurveSegment::Quad(c, p) => extract::Seg::Quad(c, p),
+                CurveSegment::Cubic(a, b, p) => extract::Seg::Cubic(a, b, p),
+            })
+            .collect(),
+        closed: subpath.closed,
+        circle: None,
+    };
+    let mut points = Vec::new();
+    extract::flatten_subpath(&raw, tolerance, &mut points);
+    points
+}
+
 /// Read the outline of `input` (SVG or DXF) and record the operations that
 /// make a plate of it. Geometry problems are not errors here: they are
 /// reported by [`evaluate`] and [`execute`], with the source reference.

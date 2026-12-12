@@ -197,6 +197,7 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 | `simtest` | Checks a simulation test contract before running, runs it on the built-in fake kinematic adapter or judges a recorded trace, read-only: see [Simulation tests](simtest.md) |
 | `counterexample` | Checks a counterexample specification or generates and judges its cases in memory on the built-in fake adapter, read-only: see [Counterexamples](counterexample.md) |
 | `firmware_trace` | Links SVG elements, an action log and firmware instruction traces of one run and answers element, operation, time and code queries, read-only; refuses another drawing revision or build: see [Drawing elements and firmware traces](firmware-trace.md) |
+| `kernel_eval` | Runs a kernel evaluation plan, compares two kernels or attaches an external measurement trace in memory, read-only: see [Kernel quality and cost](kernel-eval.md) |
 | `spatial_map` | Turns a calibrated SVG or DXF floor plan into a Nav2 occupancy map, keepout mask and zones file, and reads them back; refuses without a calibration; see [Floor plans to robot maps](spatial.md) |
 | `plan_work` | Plans drawing and capture work from an SVG for a calibrated two-axis machine and checks it against the machine, without sending or writing anything; see [Work plans](work-plans.md) |
 | `capabilities` | Lists what the server, or another runtime, can do, and why the rest is missing |
