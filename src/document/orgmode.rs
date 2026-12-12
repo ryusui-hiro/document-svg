@@ -137,6 +137,18 @@ fn parse_org_blocks_with_images(
             continue;
         }
 
+        // Comment lines (`# note`) and drawers (`:PROPERTIES:` ... `:END:`,
+        // `:LOGBOOK:`) are not exported by Org; they used to be drawn as
+        // paragraph text, private notes and property IDs included.
+        if is_comment_line(trimmed) {
+            i += 1;
+            continue;
+        }
+        if let Some(next) = drawer_end(&lines, i) {
+            i = next;
+            continue;
+        }
+
         if let Some(title) = keyword_value(trimmed, "#+TITLE:") {
             pending_caption = None;
             pending_image_width = None;
@@ -188,6 +200,7 @@ fn parse_org_blocks_with_images(
                         });
                     }
                 }
+                "COMMENT" => {}
                 "EXPORT" => push_warning(
                     &mut warnings,
                     "Org-mode raw/export blocks were omitted and not interpreted",
@@ -290,6 +303,11 @@ fn parse_org_blocks_with_images(
                 text: clean_org_inline(title),
             });
             i += 1;
+            // A planning line (SCHEDULED, DEADLINE, CLOSED) right under the
+            // headline is left out of an export by default.
+            if i < lines.len() && is_planning_line(lines[i].trim()) {
+                i += 1;
+            }
             continue;
         }
         if let Some((bullet, text)) = list_item(trimmed) {
@@ -309,7 +327,12 @@ fn parse_org_blocks_with_images(
         let mut paragraph = Vec::new();
         while i < lines.len() {
             let line = lines[i].trim();
+            if is_comment_line(line) {
+                i += 1;
+                continue;
+            }
             if line.is_empty()
+                || drawer_end(&lines, i).is_some()
                 || line.starts_with("#+")
                 || begin_block(line).is_some()
                 || headline(line).is_some()
@@ -332,6 +355,36 @@ fn parse_org_blocks_with_images(
         });
     }
     Ok((blocks, warnings))
+}
+
+/// `# text` or a lone `#`: an Org comment line. `#+KEYWORD` is not one.
+fn is_comment_line(trimmed: &str) -> bool {
+    trimmed == "#" || trimmed.starts_with("# ") || trimmed.starts_with("#\t")
+}
+
+/// When `lines[index]` opens a drawer (`:NAME:` alone on its line) that an
+/// `:END:` line closes, the index after that `:END:`.
+fn drawer_end(lines: &[&str], index: usize) -> Option<usize> {
+    let name = lines[index].trim().strip_prefix(':')?.strip_suffix(':')?;
+    if name.is_empty()
+        || name.eq_ignore_ascii_case("END")
+        || !name
+            .chars()
+            .all(|character| character.is_alphanumeric() || matches!(character, '_' | '-'))
+    {
+        return None;
+    }
+    lines[index + 1..]
+        .iter()
+        .take_while(|line| headline(line.trim()).is_none())
+        .position(|line| line.trim().eq_ignore_ascii_case(":END:"))
+        .map(|offset| index + offset + 2)
+}
+
+fn is_planning_line(trimmed: &str) -> bool {
+    ["SCHEDULED:", "DEADLINE:", "CLOSED:"]
+        .iter()
+        .any(|keyword| trimmed.starts_with(keyword))
 }
 
 fn begin_block(line: &str) -> Option<(&str, &str)> {
@@ -638,6 +691,36 @@ fn push_warning(warnings: &mut Vec<String>, warning: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn leaves_out_comments_drawers_and_planning_lines() {
+        let org = "* TODO Task\nSCHEDULED: <2026-12-12 Sat>\n:PROPERTIES:\n:ID: secret-id\n:END:\nVisible text.\n# private note\nMore text.\n#\n#+BEGIN_COMMENT\nhidden block\n#+END_COMMENT\n:LOGBOOK:\n- State \"DONE\" from \"TODO\"\n:END:\nTime 12:30: lunch.\n";
+        let (blocks, warnings) = parse_org_blocks_with_images(org, &HashMap::new()).unwrap();
+        let serialized = format!("{blocks:?}");
+        for hidden in [
+            "SCHEDULED",
+            "secret-id",
+            "PROPERTIES",
+            "private note",
+            "hidden block",
+            "LOGBOOK",
+            "State",
+        ] {
+            assert!(
+                !serialized.contains(hidden),
+                "{hidden} leaked: {serialized}"
+            );
+        }
+        assert!(
+            serialized.contains("Visible text. More text."),
+            "{serialized}"
+        );
+        assert!(serialized.contains("Time 12:30: lunch."), "{serialized}");
+        assert!(
+            warnings.iter().all(|warning| !warning.contains("COMMENT")),
+            "{warnings:?}"
+        );
+    }
 
     #[test]
     fn renders_outline_blocks_and_keeps_code_literal() {
