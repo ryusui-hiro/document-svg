@@ -67,6 +67,7 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/similarity.rs` | How close a drawn SVG is to the picture it should match, behind `docsvg check --reference`: pixel, structural (SSIM) and edge similarity, notes where pixel scores mislead, and an image of the differences |
 | `src/mcp.rs` | The Model Context Protocol server behind `docsvg mcp`: tools to convert, read, check and draw, limited to the folders it is given |
 | `src/local_resource.rs` | Resolving a file that an input refers to relative to itself, without leaving its folder |
+| `src/text_encoding.rs`, `src/text_metrics.rs` | Decoding text inputs saved as UTF-16 or a legacy code page; text widths estimated without fonts, for every target |
 
 > [!TIP]
 > To find the reader for an extension, search `src/convert.rs` for it in quotes, for example `"dxf" =>`. The arm of the `match format` in `convert_path_into` then names the reader's module.
@@ -78,6 +79,7 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/transform/` | `transform_svg`: minify, round numbers, recolour, make responsive; `docsvg transform` also reads and writes SVGZ through `src/svgz.rs` |
 | `src/reverse/` | `svg_to_document`: SVG pages into Office, PDF, draw.io, images and, through `src/cad/`, CAD and 3D files; `scene.rs` reads an SVG into shapes, text and pictures for `--editable`, and `pptx.rs`, `docx.rs`, `xlsx.rs` and `drawio_shapes.rs` write them |
 | `src/code/` | SVG into React (JSX or TSX), Vue, Svelte and HTML code, or a data URI |
+| `src/visual_spec/` | Diagrams from a visual spec behind `docsvg compose`: the versioned model, validation with reasons, layout, compilation into the page model, the sidecar, changes, the model-provider seam, and the PNG, PDF and PPTX export report |
 
 ## Outside src/ {#outside}
 

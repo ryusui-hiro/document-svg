@@ -288,3 +288,109 @@ pub fn convert_document(
     };
     serialize(&report)
 }
+
+/// Serialize with plain objects for maps, as `JSON.parse` would give.
+fn serialize_json<T: Serialize>(value: &T) -> Result<JsValue, JsValue> {
+    value
+        .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+        .map_err(|error| JsValue::from_str(&error.to_string()))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BrowserComposition {
+    ok: bool,
+    /// The spec as drawn, after the changes, as JSON text.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    spec: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    svg: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sidecar: Option<document_svg::visual_spec::Sidecar>,
+    diagnostics: Vec<document_svg::visual_spec::Diagnostic>,
+    placeholders: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    timings: Option<document_svg::visual_spec::ComposeTimings>,
+    /// SVG and the sidecar are drawn here; PNG, PDF and PPTX are reported
+    /// as native-only capabilities.
+    capabilities: Vec<document_svg::visual_spec::Capability>,
+}
+
+fn rejected(diagnostics: Vec<document_svg::visual_spec::Diagnostic>) -> BrowserComposition {
+    BrowserComposition {
+        ok: false,
+        spec: None,
+        svg: None,
+        sidecar: None,
+        diagnostics,
+        placeholders: Vec::new(),
+        timings: None,
+        capabilities: document_svg::visual_spec::capabilities(),
+    }
+}
+
+/// Check, lay out and draw a visual spec (JSON text) as SVG with its
+/// sidecar, for a browser preview. `options.changes` is a JSON array of
+/// changes applied first; `options.allowMissingAssets` draws placeholders for
+/// pictures that cannot be loaded. Pictures must be `data:` URIs here: the
+/// browser build reads no files and fetches nothing. A spec with errors comes
+/// back with `ok: false` and its diagnostics rather than as an exception.
+#[wasm_bindgen]
+pub fn compose_visual_spec(spec_json: &str, options: JsValue) -> Result<JsValue, JsValue> {
+    use document_svg::visual_spec::{
+        ComposeOptions, InlineAssetsOnly, apply_changes, compose, parse_changes, parse_spec,
+    };
+    console_error_panic_hook::set_once();
+    let changes_json = if options.is_undefined() || options.is_null() {
+        None
+    } else {
+        let value = js_sys::Reflect::get(&options, &JsValue::from_str("changes"))?;
+        if value.is_undefined() || value.is_null() {
+            None
+        } else {
+            Some(
+                value
+                    .as_string()
+                    .ok_or_else(|| JsValue::from_str("changes must be a JSON string"))?,
+            )
+        }
+    };
+    let compose_options = ComposeOptions {
+        allow_missing_assets: option_bool(&options, "allowMissingAssets", false)?,
+        include_metadata: option_bool(&options, "includeMetadata", true)?,
+        precision: usize::try_from(option_limit(&options, "precision", 3, 12)?)
+            .map_err(|_| JsValue::from_str("precision is outside this browser's integer range"))?,
+    };
+    let spec = match parse_spec(spec_json) {
+        Ok(spec) => spec,
+        Err(diagnostics) => return serialize_json(&rejected(diagnostics)),
+    };
+    let spec = match changes_json {
+        None => spec,
+        Some(text) => match parse_changes(&text).and_then(|changes| apply_changes(&spec, &changes))
+        {
+            Ok(spec) => spec,
+            Err(diagnostics) => return serialize_json(&rejected(diagnostics)),
+        },
+    };
+    let result = match compose(&spec, &InlineAssetsOnly, &compose_options) {
+        Ok(composition) => BrowserComposition {
+            ok: true,
+            spec: composition.spec.to_json().ok(),
+            svg: Some(composition.svg),
+            sidecar: Some(composition.sidecar),
+            diagnostics: composition.diagnostics,
+            placeholders: composition.placeholders,
+            timings: Some(composition.timings),
+            capabilities: document_svg::visual_spec::capabilities(),
+        },
+        Err(rejection) => rejected(rejection.diagnostics),
+    };
+    serialize_json(&result)
+}
+
+/// The JSON Schema of visual spec version 1.0, as text.
+#[wasm_bindgen]
+pub fn visual_spec_schema() -> String {
+    document_svg::visual_spec::SCHEMA.to_owned()
+}

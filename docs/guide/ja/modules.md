@@ -67,6 +67,7 @@ src/
 | `src/similarity.rs` | `docsvg check --reference` の土台。描いた SVG が目標の絵にどれだけ近いか。画素・構造（SSIM）・輪郭の類似度、画素の点数があてにならない場合の注意、差分の画像 |
 | `src/mcp.rs` | `docsvg mcp` の土台になる Model Context Protocol サーバー。変換・読み取り・確認・描画のツールを、渡されたフォルダーの中だけで提供する |
 | `src/local_resource.rs` | 入力が自分からの相対パスで指すファイルを、そのフォルダーの外に出ずに解決する処理 |
+| `src/text_encoding.rs`、`src/text_metrics.rs` | UTF-16 や従来のコードページで保存された文字入力の復号。フォントを使わない文字幅の見積もり（全ターゲット共通） |
 
 > [!TIP]
 > ある拡張子の読み込み処理を探すには、`src/convert.rs` でその拡張子を引用符付きで検索します。たとえば `"dxf" =>` です。そのあと、`convert_path_into` の `match format` の分岐が、読み込み処理のモジュール名を示します。
@@ -78,6 +79,7 @@ src/
 | `src/transform/` | `transform_svg`。縮小、数値の丸め、色の変更、レスポンシブ化。`docsvg transform` は `src/svgz.rs` を通して SVGZ の読み書きもします |
 | `src/reverse/` | `svg_to_document`。SVG のページを Office、PDF、draw.io、画像にします。`src/cad/` を通して CAD と 3D のファイルにもします。`scene.rs` は `--editable` のために SVG を図形、テキスト、画像に読み分け、`pptx.rs`、`docx.rs`、`xlsx.rs`、`drawio_shapes.rs` がそれを書き出します |
 | `src/code/` | SVG を React（JSX または TSX）、Vue、Svelte、HTML のコードや、データ URI にします |
+| `src/visual_spec/` | `docsvg compose` のビジュアル仕様からの作図：版付きのモデル、理由付きの検査、レイアウト、ページモデルへの変換、サイドカー、変更の適用、モデル接続の境界、PNG・PDF・PPTX 出力のレポート |
 
 ## src/ の外 {#outside}
 

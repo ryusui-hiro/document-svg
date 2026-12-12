@@ -165,6 +165,7 @@ impl Server {
             "render_svg" => self.render(arguments),
             "play_media" => self.play_media(arguments),
             "library_search" => self.library_search(arguments),
+            "compose_visual" => self.compose_visual(arguments),
             _ => Err(format!("unknown tool {name:?}")),
         };
         match outcome {
@@ -670,6 +671,137 @@ impl Server {
     }
 }
 
+impl Server {
+    /// Draws a visual spec into the formats asked for, or only checks it.
+    fn compose_visual(&self, arguments: &Value) -> Result<Value, String> {
+        use crate::visual_spec::{
+            ComposeOptions, Diagnostic, ExportOptions, FolderAssets, OutputFormat, apply_changes,
+            compose_spec_files, has_errors, parse_changes, parse_spec, validate,
+        };
+        let findings = |diagnostics: &[Diagnostic]| {
+            let mut text = format!(
+                "The visual spec was not drawn: {} finding(s). Fix the errors and call compose_visual again.\n",
+                diagnostics.len()
+            );
+            for diagnostic in diagnostics {
+                text.push_str(&format!("- {diagnostic}\n"));
+            }
+            text
+        };
+        let (spec_text, base) = match (&arguments["spec"], arguments["path"].as_str()) {
+            (Value::Object(_), _) => (arguments["spec"].to_string(), None),
+            (Value::String(text), _) => (text.clone(), None),
+            (Value::Null, Some(path)) => {
+                let path = self.allowed(path)?;
+                let text = std::fs::read_to_string(&path)
+                    .map_err(|problem| format!("{}: {problem}", path.display()))?;
+                (text, path.parent().map(Path::to_path_buf))
+            }
+            _ => {
+                return Err(
+                    "give spec (the visual spec as an object) or path (a spec file)".into(),
+                );
+            }
+        };
+        let base = match base.or_else(|| self.roots.first().cloned()) {
+            Some(base) => base,
+            None => return Err("the server has no folder to read pictures from".into()),
+        };
+        let resolver = FolderAssets::new(&base);
+        let spec = parse_spec(&spec_text).map_err(|diagnostics| findings(&diagnostics))?;
+        let changes = match &arguments["changes"] {
+            Value::Null => Vec::new(),
+            value => {
+                parse_changes(&value.to_string()).map_err(|diagnostics| findings(&diagnostics))?
+            }
+        };
+        let options = ComposeOptions {
+            allow_missing_assets: arguments["allow_missing_assets"].as_bool().unwrap_or(false),
+            ..ComposeOptions::default()
+        };
+        if arguments["check_only"].as_bool().unwrap_or(false) {
+            let spec =
+                apply_changes(&spec, &changes).map_err(|diagnostics| findings(&diagnostics))?;
+            let diagnostics = validate(&spec, &resolver, &options);
+            if has_errors(&diagnostics) {
+                return Err(findings(&diagnostics));
+            }
+            let mut text = format!(
+                "The visual spec is valid ({} warning(s)).",
+                diagnostics.len()
+            );
+            for diagnostic in &diagnostics {
+                text.push_str(&format!("\n- {diagnostic}"));
+            }
+            return Ok(json!([{"type": "text", "text": text}]));
+        }
+        let output = self.allowed(
+            arguments["output"]
+                .as_str()
+                .ok_or("output (a folder for the files) is required unless check_only is true")?,
+        )?;
+        let formats = match arguments["formats"].as_array() {
+            None => OutputFormat::ALL.to_vec(),
+            Some(names) => names
+                .iter()
+                .map(|name| {
+                    name.as_str()
+                        .and_then(OutputFormat::from_name)
+                        .ok_or_else(|| format!("formats are svg, png, pdf and pptx, not {name}"))
+                })
+                .collect::<Result<_, _>>()?,
+        };
+        let report = compose_spec_files(
+            &spec,
+            &resolver,
+            &output,
+            &changes,
+            &options,
+            &ExportOptions {
+                formats,
+                stem: arguments["name"].as_str().unwrap_or("diagram").to_owned(),
+            },
+        )
+        .map_err(|rejected| findings(&rejected.diagnostics))?;
+        let mut text = format!(
+            "Drew {} element(s) and {} connector(s) into {}.",
+            report.elements,
+            report.connectors,
+            output.display()
+        );
+        for item in &report.outputs {
+            let counts = item.editable;
+            text.push_str(&format!(
+                "\n- {:?} {} ({}): {} text, {} shapes, {} connectors, {} images editable; {} picture(s). {}",
+                item.format,
+                item.path,
+                item.fidelity,
+                counts.text,
+                counts.shapes,
+                counts.connectors,
+                counts.images,
+                counts.pictures,
+                item.connectors
+            ));
+        }
+        text.push_str(&format!(
+            "\nSidecar (ids, relations, connector ends, data): {}. Missing glyphs: {}; lines out of their frame: {}; unresolved assets: {}; warnings: {}.",
+            report.sidecar,
+            report.text.missing_glyphs.len(),
+            report.text.overflow.len(),
+            report.unresolved_assets.len(),
+            report.diagnostics.len()
+        ));
+        if !report.text.missing_glyphs.is_empty() || !report.text.overflow.is_empty() {
+            text.push_str(" Check the PNG with render_svg or fix the text the report names.");
+        }
+        Ok(json!([
+            {"type": "text", "text": text},
+            {"type": "text", "text": serde_json::to_string(&report).unwrap_or_default()}
+        ]))
+    }
+}
+
 fn string_list(value: &Value) -> Vec<String> {
     match value {
         Value::Array(items) => items
@@ -693,7 +825,8 @@ const MAX_FRAMES: usize = 8;
 const INSTRUCTIONS: &str = "docsvg turns PDF, Office, drawing and diagram files into SVG pages. \
 To read a document: convert_document, then read_pages with the id it returns (mode text is cheapest; \
 mode both adds the drawing). Before converting, library_search may already have it. After writing \
-SVG yourself, run check_svg and render_svg and fix what they show; for SVG that moves or speaks, \
+SVG yourself, run check_svg and render_svg and fix what they show; to make a diagram for SVG, PNG, \
+PDF and PPTX at once, write a visual spec and call compose_visual. For SVG that moves or speaks, \
 play_media shows frames at given seconds and when captions and sound happen. Conversion warnings mean the \
 pages are approximate.";
 
@@ -781,6 +914,25 @@ fn tools() -> Value {
             "annotations": read_only
         },
         {
+            "name": "compose_visual",
+            "title": "Draw a diagram from a visual spec",
+            "description": "Draw a one-page explanatory diagram from a visual spec (JSON: canvas, theme, assets, elements of type text, shape, image, group and connector, relations, placement, data; the schema is schemas/visual-spec-1.0.schema.json, also printed by `docsvg compose --schema`) into SVG, PNG, PDF and PPTX in the output folder, with a sidecar JSON of ids, relations, connector ends and data. Errors (undefined ids, unresolved assets, invalid coordinates) come back with where and why; fix them and call again. The report says per format what stayed editable text and shapes and what became a picture, and which characters no installed font draws and which lines run out of their frame. changes applies edits first (set_text, set_style, set_theme, add_element, remove_element, set_placement, set_data, set_relation, set_asset), so one edit regenerates every format.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "spec": {"type": "object", "description": "The visual spec. Asset paths are read relative to the first folder the server may use."},
+                    "path": {"type": "string", "description": "Or a spec file; asset paths are relative to its folder."},
+                    "output": {"type": "string", "description": "Folder for NAME.svg/.png/.pdf/.pptx, NAME.sidecar.json, NAME.spec.json and NAME.report.json. Files of the same names are replaced."},
+                    "formats": {"type": "array", "items": {"type": "string", "enum": ["svg", "png", "pdf", "pptx"]}, "description": "Default: all four."},
+                    "changes": {"type": "array", "items": {"type": "object"}, "description": "Edits to apply first, each {\"op\": ...}."},
+                    "name": {"type": "string", "description": "File name without extension. Default diagram."},
+                    "allow_missing_assets": {"type": "boolean", "description": "Draw a marked placeholder for a picture that cannot be loaded instead of refusing."},
+                    "check_only": {"type": "boolean", "description": "Only check the spec and the changes."}
+                }
+            },
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+        },
+        {
             "name": "library_search",
             "title": "Search converted documents",
             "description": "List documents already converted into the docsvg library, newest first, optionally only those whose title, tags or file name contain the query.",
@@ -858,6 +1010,7 @@ mod tests {
                 "check_svg",
                 "render_svg",
                 "play_media",
+                "compose_visual",
                 "library_search"
             ]
         );
@@ -920,6 +1073,73 @@ mod tests {
                 .as_str()
                 .unwrap()
                 .contains("outside the folders")
+        );
+    }
+
+    #[test]
+    fn composes_a_visual_spec_and_explains_a_bad_one() {
+        let folder = tempfile::tempdir().unwrap();
+        let spec = json!({
+            "version": "1.0",
+            "canvas": {"width": 300, "height": 120},
+            "elements": [
+                {"id": "a", "type": "shape", "text": "入力 Input"},
+                {"id": "b", "type": "shape", "text": "Output"},
+                {"id": "ab", "type": "connector", "from": "a", "to": "b"}
+            ],
+            "placement": {"a": {"x": 10, "y": 30}, "b": {"x": 190, "y": 30}}
+        });
+        let mut broken = spec.clone();
+        broken["elements"][2]["to"] = json!("nowhere");
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(
+                    1,
+                    "compose_visual",
+                    json!({"spec": spec, "output": "out", "formats": ["svg", "pptx"],
+                    "changes": [{"op": "set_text", "id": "b", "text": "出力"}]}),
+                ),
+                call(
+                    2,
+                    "compose_visual",
+                    json!({"spec": broken, "output": "out"}),
+                ),
+                call(
+                    3,
+                    "compose_visual",
+                    json!({"spec": spec, "output": "../elsewhere"}),
+                ),
+                call(
+                    4,
+                    "compose_visual",
+                    json!({"spec": spec, "check_only": true}),
+                ),
+            ],
+        );
+        let drawn = &replies[0]["result"];
+        assert_eq!(drawn["isError"], false, "{drawn}");
+        let svg = std::fs::read_to_string(folder.path().join("out/diagram.svg")).unwrap();
+        assert!(svg.contains("出力") && svg.contains("id=\"ab\""));
+        assert!(folder.path().join("out/diagram.pptx").is_file());
+        assert!(folder.path().join("out/diagram.sidecar.json").is_file());
+        let report: Value =
+            serde_json::from_str(drawn["content"][1]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(report["outputs"][1]["format"], "pptx");
+        let refused = &replies[1]["result"];
+        assert_eq!(refused["isError"], true);
+        let text = refused["content"][0]["text"].as_str().unwrap();
+        assert!(
+            text.contains("undefined-id") && text.contains("nowhere"),
+            "{text}"
+        );
+        assert_eq!(replies[2]["result"]["isError"], true);
+        assert!(
+            replies[3]["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("valid")
         );
     }
 

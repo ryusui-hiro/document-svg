@@ -68,6 +68,16 @@ spans/8 MiB, and the document at 1,000 pages. Hard limits prevent callers from
 raising those browser bounds without limit. PDF parallelism is disabled for
 the browser build.
 
+## Preview a visual spec
+
+`compose_visual_spec(specJson, options)` checks, lays out and draws a
+[visual spec](../../docs/guide/en/compose.md) as SVG with its sidecar (ids,
+relations, connector ends, data), in the Worker or on the page, without files
+or network access. Pictures must be `data:` URIs. `options.changes` is a JSON
+array of edits applied first. A spec with errors returns `ok: false` with its
+diagnostics. PNG, PDF and PPTX are listed in `capabilities` as native-only:
+`docsvg compose` writes them. `visual_spec_schema()` returns the JSON Schema.
+
 ## Conversion scope
 
 The browser build supports PDF, DOCX, XLSX, PPTX, and macro-enabled OOXML

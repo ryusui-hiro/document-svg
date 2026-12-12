@@ -53,10 +53,12 @@ pub mod svg;
 pub mod svgz;
 pub mod table;
 mod text_encoding;
+mod text_metrics;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod timeline;
 pub mod transform;
 pub mod vectorize;
+pub mod visual_spec;
 
 pub use convert::{
     ByteConversionReport, ByteConvertLimits, ConvertOptions, SourceFormat, SvgPage, TextSpan,

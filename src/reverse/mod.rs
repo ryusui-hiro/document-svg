@@ -915,7 +915,7 @@ pub fn svg_to_document(
     })
 }
 
-fn system_render_options() -> resvg::usvg::Options<'static> {
+pub(crate) fn system_render_options() -> resvg::usvg::Options<'static> {
     let mut options = resvg::usvg::Options::default();
     let db = SYSTEM_FONTDB.get_or_init(|| {
         let mut db = resvg::usvg::fontdb::Database::new();
