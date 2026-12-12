@@ -165,6 +165,7 @@ impl Server {
             "render_svg" => self.render(arguments),
             "play_media" => self.play_media(arguments),
             "animate_svg" => self.animate_svg(arguments),
+            "layered_asset" => self.layered_asset(arguments),
             "library_search" => self.library_search(arguments),
             "web_page" => self.web_page(arguments),
             "index_document" => self.index_document(arguments),
@@ -173,8 +174,15 @@ impl Server {
             "hit_test" => self.hit_test(arguments),
             "draw_annotations" => self.draw_annotations(arguments),
             "reanchor_annotations" => self.reanchor_annotations(arguments),
+            "read_session" => self.read_session(arguments),
+            "validate_session" => self.validate_session(arguments),
             "compose_visual" => self.compose_visual(arguments),
+            "workspace_render" => self.workspace_render(arguments),
+            "workspace_query" => self.workspace_query(arguments),
+            "workspace_apply" => self.workspace_apply(arguments),
             "render_template" => self.render_template(arguments),
+            "validate_recipe" => self.validate_recipe(arguments),
+            "plan_recipe" => self.plan_recipe(arguments),
             "fabricate_profile" => self.fabricate(arguments),
             "spatial_map" => self.spatial_map(arguments),
             "capabilities" => capabilities(arguments),
@@ -1273,6 +1281,189 @@ impl Server {
         Ok(Value::Array(content))
     }
 
+    /// Validate, review, preview, extract or export a layered design asset.
+    /// Nothing is written unless an export names an output inside the
+    /// server's folders; the source picture is never written.
+    fn layered_asset(&self, arguments: &Value) -> Result<Value, String> {
+        use crate::layered::{
+            self, DEFAULT_REVIEW_THRESHOLD, Edit, ExportFormat, Folder, LayerDocument,
+            LayeredAsset, Limits,
+        };
+        let limits = Limits::default();
+        let asset = match (&arguments["document"], arguments["path"].as_str()) {
+            (Value::Null, Some(path)) => {
+                let path = self.allowed(path)?;
+                LayeredAsset::open(&path, &limits).map_err(|problem| problem.to_string())?
+            }
+            (Value::Null, None) => return Err("give document (a layer document) or path".into()),
+            (document, _) => {
+                let text = match document {
+                    Value::String(text) => text.clone(),
+                    other => other.to_string(),
+                };
+                if text.len() > limits.max_document_bytes {
+                    return Err("the layer document is too large".into());
+                }
+                let document =
+                    LayerDocument::from_json(&text).map_err(|problem| problem.to_string())?;
+                let base = self
+                    .roots
+                    .first()
+                    .ok_or("the server has no folder to read assets from")?;
+                let mut asset = LayeredAsset::load(document, &Folder(base), &limits);
+                asset.base = Some(base.clone());
+                asset
+            }
+        };
+        let edits: Vec<Edit> = match &arguments["edits"] {
+            Value::Null => Vec::new(),
+            value => serde_json::from_value(value.clone())
+                .map_err(|problem| format!("edits: {problem}"))?,
+        };
+        let (asset, mut lines) = if edits.is_empty() {
+            (asset, Vec::new())
+        } else {
+            layered::apply(&asset, &edits, &limits).map_err(|problem| problem.to_string())?
+        };
+        let image = |png: &[u8]| {
+            json!({"type": "image", "mimeType": "image/png",
+                "data": base64::engine::general_purpose::STANDARD.encode(png)})
+        };
+        let pictures = |fully: bool, layers: &[String]| {
+            if fully {
+                "Every layer is vector art or text.".to_string()
+            } else {
+                format!(
+                    "Stays a picture (not vectorized): {}.",
+                    if layers.is_empty() {
+                        "the whole output".to_string()
+                    } else {
+                        layers.join(", ")
+                    }
+                )
+            }
+        };
+        let mut content = Vec::new();
+        match arguments["action"].as_str().unwrap_or("validate") {
+            "validate" => {
+                let report = asset.validate(&limits);
+                lines.insert(
+                    0,
+                    format!(
+                        "{} layer(s), {} structure; {}.",
+                        asset.document.walk().len(),
+                        asset.document.structure.name(),
+                        if report.ok() { "valid" } else { "not valid" }
+                    ),
+                );
+                lines.extend(report.issues.iter().map(ToString::to_string));
+            }
+            "review" => {
+                let threshold = arguments["threshold"]
+                    .as_f64()
+                    .unwrap_or(DEFAULT_REVIEW_THRESHOLD);
+                lines.push(
+                    serde_json::to_string(&layered::review(&asset, threshold))
+                        .map_err(|problem| problem.to_string())?,
+                );
+            }
+            "preview" => {
+                let preview =
+                    layered::preview(&asset, &limits).map_err(|problem| problem.to_string())?;
+                lines.insert(
+                    0,
+                    "The source (left) and the composed layers (right):".into(),
+                );
+                if let Some(m) = &preview.visual_match {
+                    lines.push(format!(
+                        "Looks like the source: pixels {:.3}, structure {:.3}, edges {:.3}.",
+                        m.pixels, m.structure, m.edges
+                    ));
+                }
+                lines.push(pictures(
+                    preview.composition.fully_vectorized,
+                    &preview.composition.picture_layers,
+                ));
+                lines.extend(
+                    preview
+                        .composition
+                        .notes
+                        .iter()
+                        .map(|n| format!("Note: {n}.")),
+                );
+                content.push(image(&preview.png));
+            }
+            "extract" => {
+                let id = arguments["id"]
+                    .as_str()
+                    .ok_or("extract needs the layer id")?;
+                let part = layered::extract(
+                    &asset,
+                    id,
+                    arguments["fit"].as_bool().unwrap_or(false),
+                    &limits,
+                )
+                .map_err(|problem| problem.to_string())?;
+                lines.insert(0, format!("{id} on its own, self-contained SVG:"));
+                lines.push(pictures(part.fully_vectorized, &part.picture_layers));
+                lines.extend(part.notes.iter().map(|n| format!("Note: {n}.")));
+                content.push(json!({"type": "text", "text": part.svg}));
+            }
+            "export" => {
+                let format = match arguments["format"].as_str() {
+                    Some(name) => Some(
+                        ExportFormat::from_name(name)
+                            .ok_or(format!("format {name:?} is not known"))?,
+                    ),
+                    None => None,
+                };
+                match arguments["output"].as_str() {
+                    Some(output) => {
+                        let output = self.allowed(output)?;
+                        let report = layered::export(&asset, &output, format, 1.0, &limits)
+                            .map_err(|problem| problem.to_string())?;
+                        lines.insert(0, format!("Wrote {}.", output.display()));
+                        lines.push(pictures(report.fully_vectorized, &report.picture_layers));
+                        lines.extend(report.notes.iter().map(|n| format!("Note: {n}.")));
+                    }
+                    None => {
+                        let composition = layered::compose(&asset, &limits)
+                            .map_err(|problem| problem.to_string())?;
+                        if format == Some(ExportFormat::Png) {
+                            let canvas = &asset.document.canvas;
+                            let png = layered::render_png(
+                                &composition.svg,
+                                canvas.width.round().max(1.0) as u32,
+                                canvas.height.round().max(1.0) as u32,
+                                &limits,
+                            )
+                            .map_err(|problem| problem.to_string())?;
+                            lines.insert(0, "PNG of the composed layers; PNG is a picture.".into());
+                            content.push(image(&png));
+                        } else if format.is_none() || format == Some(ExportFormat::Svg) {
+                            lines.insert(0, "SVG of the composed layers:".into());
+                            lines.push(pictures(
+                                composition.fully_vectorized,
+                                &composition.picture_layers,
+                            ));
+                            content.push(json!({"type": "text", "text": composition.svg}));
+                        } else {
+                            return Err("give output (a new file in the server's folders) for PPTX, DOCX, XLSX, draw.io or PDF".into());
+                        }
+                        lines.extend(composition.notes.iter().map(|n| format!("Note: {n}.")));
+                    }
+                }
+            }
+            other => {
+                return Err(format!(
+                    "action {other:?} is not one of validate, review, preview, extract, export"
+                ));
+            }
+        }
+        content.insert(0, json!({"type": "text", "text": lines.join("\n")}));
+        Ok(Value::Array(content))
+    }
+
     fn library_search(&self, arguments: &Value) -> Result<Value, String> {
         let query = arguments["query"].as_str().unwrap_or("");
         let entries = if query.is_empty() {
@@ -1553,6 +1744,336 @@ impl Server {
             results.len(),
             serde_json::to_string_pretty(&results).unwrap_or_default()
         )}]))
+    }
+}
+
+/// The session tools: read and check session JSON, and dry-run commands on a
+/// copy. A host applies commands with a runtime that has the reducer; these
+/// tools write nothing.
+impl Server {
+    /// JSON given as `key` (an object, an array or JSON text) or as a file
+    /// at `path_key` inside the roots.
+    fn json_argument(&self, arguments: &Value, key: &str, path_key: &str) -> Result<Value, String> {
+        match (&arguments[key], arguments[path_key].as_str()) {
+            (Value::String(text), _) => serde_json::from_str(text)
+                .map_err(|problem| format!("{key} is not JSON: {problem}")),
+            (Value::Null, Some(path)) => {
+                let path = self.allowed(path)?;
+                let bytes = crate::convert::read_limited_file(&path, MAX_LINE_BYTES as u64, key)
+                    .map_err(|problem| problem.to_string())?;
+                serde_json::from_slice(&bytes)
+                    .map_err(|problem| format!("{}: {problem}", path.display()))
+            }
+            (Value::Null, None) => Err(format!("give {key} or {path_key}")),
+            (value, _) => Ok(value.clone()),
+        }
+    }
+
+    /// The document given as `document` / `document_path` (the JSON
+    /// indexDocument returns), or the file at `input` indexed under the
+    /// session's document id.
+    fn session_document(
+        &self,
+        arguments: &Value,
+        document_id: Option<&str>,
+    ) -> Result<Option<crate::sdk::SessionDocument>, String> {
+        if !arguments["document"].is_null() || arguments["document_path"].is_string() {
+            let value = self.json_argument(arguments, "document", "document_path")?;
+            return crate::sdk::json::session_document(&value).map(Some);
+        }
+        if arguments["input"].as_str().is_none() {
+            return Ok(None);
+        }
+        let id = document_id.map(|id| json!({"documentId": id}));
+        let indexed = self.indexed(arguments, "input", id.as_ref(), false)?;
+        let indexes = indexed.indexes();
+        crate::sdk::SessionDocument::new(indexed.manifest, indexes).map(Some)
+    }
+
+    fn read_session(&self, arguments: &Value) -> Result<Value, String> {
+        use crate::sdk::session::{DocumentSession, OutcomeStatus, replay};
+        let value = self.json_argument(arguments, "session", "session_path")?;
+        let session: DocumentSession = serde_json::from_value(value)
+            .map_err(|problem| format!("not a session ({problem}); validate_session says why"))?;
+        let document = self.session_document(arguments, Some(&session.source.document_id))?;
+        let mut summary = json!({
+            "sessionId": session.session_id,
+            "status": session.status,
+            "source": session.source,
+            "displayRevision": session.display.display_revision,
+            "renditionId": session.display.rendition_id,
+            "permissions": session.permissions,
+            "capabilities": session.capabilities,
+            "snapshot": session.snapshot(),
+            "currentDecisions": session.current_decisions(),
+            "otherDecisions": session.decisions.iter()
+                .filter(|decision| decision.display_revision != session.display.display_revision)
+                .map(|decision| &decision.decision_id).collect::<Vec<_>>(),
+            "respecify": session.respecify,
+            "unsaved": session.unsaved(),
+            "recovered": session.recovered.len(),
+        });
+        let mut notes = Vec::new();
+        if let Some(document) = &document {
+            let same = document.display_revision == session.display.display_revision;
+            summary["documentDisplayRevision"] = json!(document.display_revision);
+            if !same {
+                notes.push("the document is another display than the session's: decisions are not in force on it; re-create the session on it (docsvg session reopen) to list what to specify again".to_string());
+            }
+        }
+        if !arguments["commands"].is_null() || arguments["commands_path"].is_string() {
+            let commands = self.json_argument(arguments, "commands", "commands_path")?;
+            let commands = commands
+                .get("commands")
+                .unwrap_or(&commands)
+                .as_array()
+                .cloned()
+                .ok_or("commands are a JSON array")?;
+            let (after, outcomes) = replay(&session, &commands, document.as_ref());
+            let rejected = outcomes
+                .iter()
+                .filter(|outcome| outcome.status == OutcomeStatus::Rejected)
+                .count();
+            notes.push(format!(
+                "dry run of {} command(s): {rejected} rejected; nothing was written",
+                outcomes.len()
+            ));
+            summary["dryRun"] = json!({"outcomes": outcomes, "snapshot": after.snapshot()});
+        }
+        let snapshot = session.snapshot();
+        Ok(json!([{"type": "text", "text": format!(
+            "Session {} is {} ({} access) at annotation revision {} (stored {}), {} decision(s), {} unsaved change(s), {} to specify again.{}\n{}",
+            session.session_id,
+            serde_json::to_value(session.status).ok().and_then(|value| value.as_str().map(str::to_string)).unwrap_or_default(),
+            session.permissions.level.name(),
+            snapshot.annotation_revision,
+            snapshot.persisted_revision,
+            snapshot.decisions,
+            snapshot.unsaved_changes,
+            snapshot.respecify.len(),
+            notes.iter().map(|note| format!("\n{note}")).collect::<String>(),
+            serde_json::to_string_pretty(&summary).unwrap_or_default()
+        )}]))
+    }
+
+    fn validate_session(&self, arguments: &Value) -> Result<Value, String> {
+        let value = self.json_argument(arguments, "value", "path")?;
+        let document_id = value["source"]["documentId"]
+            .as_str()
+            .or_else(|| value["documentId"].as_str())
+            .map(str::to_string);
+        let document = self.session_document(arguments, document_id.as_deref())?;
+        let report =
+            crate::sdk::session::validate(&value, arguments["kind"].as_str(), document.as_ref());
+        Ok(json!([{"type": "text", "text": format!(
+            "{} {}: {} issue(s).\n{}",
+            report.kind,
+            if report.valid { "is valid" } else { "is not valid" },
+            report.issues.len(),
+            serde_json::to_string_pretty(&report).unwrap_or_default()
+        )}]))
+    }
+}
+
+impl Server {
+    /// The workspace a call names: `workspace` inline (an object or JSON
+    /// text) or `path`, a file inside the roots.
+    fn workspace_input(
+        &self,
+        arguments: &Value,
+    ) -> Result<(crate::workspace::Workspace, Option<PathBuf>), String> {
+        use crate::workspace::parse_workspace;
+        let findings = |diagnostics: Vec<crate::visual_spec::Diagnostic>| {
+            let mut text = String::from("The workspace cannot be read:");
+            for diagnostic in diagnostics {
+                text.push_str(&format!("\n- {diagnostic}"));
+            }
+            text
+        };
+        match (&arguments["workspace"], arguments["path"].as_str()) {
+            (Value::Object(_), _) => Ok((
+                parse_workspace(&arguments["workspace"].to_string()).map_err(findings)?,
+                None,
+            )),
+            (Value::String(text), _) => Ok((parse_workspace(text).map_err(findings)?, None)),
+            (Value::Null, Some(path)) => {
+                let path = self.allowed(path)?;
+                let size = std::fs::metadata(&path)
+                    .map_err(|problem| format!("{}: {problem}", path.display()))?
+                    .len();
+                if size > crate::workspace::MAX_WORKSPACE_BYTES as u64 {
+                    return Err(format!("{} is too large to read", path.display()));
+                }
+                let text = std::fs::read_to_string(&path)
+                    .map_err(|problem| format!("{}: {problem}", path.display()))?;
+                Ok((parse_workspace(&text).map_err(findings)?, Some(path)))
+            }
+            _ => {
+                Err("give path (a workspace file) or workspace (the workspace as an object)".into())
+            }
+        }
+    }
+
+    /// Draws the scene and lists its structure. Changes nothing.
+    fn workspace_render(&self, arguments: &Value) -> Result<Value, String> {
+        use crate::workspace::{DEFAULT_ELEMENT_LIMIT, RenderOptions, render};
+        let (workspace, _) = self.workspace_input(arguments)?;
+        let region = match &arguments["region"] {
+            Value::Null => None,
+            value => Some(
+                serde_json::from_value::<crate::visual_spec::Frame>(value.clone())
+                    .map_err(|_| "region is {x, y, width, height} in the scene's units")?,
+            ),
+        };
+        let image = arguments["image"].as_str().unwrap_or("png");
+        if !["png", "svg", "none"].contains(&image) {
+            return Err("image is png, svg or none".into());
+        }
+        let options = RenderOptions {
+            region,
+            image: image != "none",
+            structure: arguments["structure"].as_bool().unwrap_or(true),
+            limit: arguments["limit"]
+                .as_u64()
+                .map_or(DEFAULT_ELEMENT_LIMIT, |limit| limit as usize),
+            ..RenderOptions::default()
+        };
+        let mut view = render(&workspace, &options).map_err(|diagnostics| {
+            let mut text = String::from("The scene was not drawn:");
+            for diagnostic in diagnostics {
+                text.push_str(&format!("\n- {diagnostic}"));
+            }
+            text
+        })?;
+        let svg = view.svg.take();
+        let mut content = Vec::new();
+        if let Some(svg) = svg {
+            if image == "png" {
+                let drawn = crate::review::render_png(
+                    svg.as_bytes(),
+                    &crate::review::RenderOptions::default(),
+                )
+                .map_err(|problem| format!("could not draw the scene: {problem}"))?;
+                content.push(json!({"type": "image", "mimeType": "image/png",
+                    "data": base64::engine::general_purpose::STANDARD.encode(drawn.png)}));
+            } else {
+                content.push(json!({"type": "text", "text": svg}));
+            }
+        }
+        let text = serde_json::to_string(&view).map_err(|problem| problem.to_string())?;
+        content.push(json!({"type": "text", "text": text}));
+        Ok(Value::Array(content))
+    }
+
+    /// Answers geometry queries. Changes nothing.
+    fn workspace_query(&self, arguments: &Value) -> Result<Value, String> {
+        let (workspace, _) = self.workspace_input(arguments)?;
+        let queries = match &arguments["queries"] {
+            Value::String(text) => text.clone(),
+            Value::Null => return Err("queries (a list of {\"query\": ...}) is required".into()),
+            value => value.to_string(),
+        };
+        let queries = crate::workspace::parse_queries(&queries).map_err(|diagnostics| {
+            diagnostics
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join("\n")
+        })?;
+        let answers = workspace.query(&queries).map_err(|diagnostics| {
+            diagnostics
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join("\n")
+        })?;
+        let text = serde_json::to_string(&answers).map_err(|problem| problem.to_string())?;
+        Ok(json!([{"type": "text", "text": format!(
+            "Revision {}. Measured by docsvg from the drawn geometry (exactness exact, approximate or unknown; reasons say why):\n{text}",
+            workspace.revision
+        )}]))
+    }
+
+    /// Applies one call on the revision it names.
+    fn workspace_apply(&self, arguments: &Value) -> Result<Value, String> {
+        use crate::workspace::{ApplyError, parse_request};
+        let (workspace, path) = self.workspace_input(arguments)?;
+        let call = match &arguments["call"] {
+            Value::String(text) => text.clone(),
+            Value::Null => {
+                return Err("call ({expected_revision, units, actor, ops}) is required".into());
+            }
+            value => value.to_string(),
+        };
+        let request = parse_request(&call).map_err(|diagnostics| {
+            diagnostics
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join("\n")
+        })?;
+        let refused = |error: ApplyError| {
+            format!(
+                "{error}\n{}",
+                serde_json::to_string(&error).unwrap_or_default()
+            )
+        };
+        let applied = workspace.apply(&request).map_err(refused)?;
+        let target = match arguments["output"].as_str() {
+            Some(output) => Some(self.allowed(output)?),
+            None => path.clone(),
+        };
+        let json_text = applied
+            .workspace
+            .to_json()
+            .map_err(|problem| problem.to_string())?;
+        if let Some(target) = &target {
+            if path.as_ref() == Some(target) {
+                // The file may have moved on since it was read.
+                let (now, _) = self.workspace_input(&json!({"path": target.to_string_lossy()}))?;
+                if now.revision != workspace.revision {
+                    return Err(refused(now.apply(&request).err().unwrap_or_else(|| {
+                        unreachable!("a call on an older revision is a conflict")
+                    })));
+                }
+            }
+            let folder = target.parent().unwrap_or(Path::new("."));
+            let mut file =
+                tempfile::NamedTempFile::new_in(folder).map_err(|problem| problem.to_string())?;
+            std::io::Write::write_all(&mut file, json_text.as_bytes())
+                .map_err(|problem| problem.to_string())?;
+            if let Ok(existing) = std::fs::metadata(target) {
+                std::fs::set_permissions(file.path(), existing.permissions())
+                    .map_err(|problem| problem.to_string())?;
+            }
+            file.persist(target)
+                .map_err(|problem| format!("{}: {problem}", target.display()))?;
+        }
+        let mut result = serde_json::to_value(&applied).map_err(|problem| problem.to_string())?;
+        if target.is_none() {
+            result["workspace"] =
+                serde_json::to_value(&applied.workspace).map_err(|problem| problem.to_string())?;
+        }
+        let summary = format!(
+            "Applied as revision {}{}: {} added, {} removed, {} changed.{}",
+            applied.revision,
+            target
+                .as_ref()
+                .map(|target| format!(" and written to {}", target.display()))
+                .unwrap_or_default(),
+            applied.diff.added.len(),
+            applied.diff.removed.len(),
+            applied.diff.changed.len(),
+            applied
+                .task
+                .as_ref()
+                .map(|task| format!(" Task solved: {}.", task.solved))
+                .unwrap_or_default()
+        );
+        Ok(json!([
+            {"type": "text", "text": summary},
+            {"type": "text", "text": result.to_string()}
+        ]))
     }
 }
 
@@ -2009,6 +2530,154 @@ fn string_list(value: &Value) -> Vec<String> {
     }
 }
 
+/// The recipe tools: check an inspection recipe and plan it as a dry run.
+/// Nothing is written and no model is called.
+impl Server {
+    fn recipe_value(&self, arguments: &Value) -> Result<Value, String> {
+        let value = match (&arguments["recipe"], arguments["recipe_path"].as_str()) {
+            (Value::Object(_), _) => arguments["recipe"].clone(),
+            (Value::String(text), _) => serde_json::from_str(text)
+                .map_err(|problem| format!("recipe is not JSON: {problem}"))?,
+            (_, Some(path)) => {
+                let path = self.allowed(path)?;
+                let bytes =
+                    crate::convert::read_limited_file(&path, MAX_LINE_BYTES as u64, "recipe")
+                        .map_err(|problem| problem.to_string())?;
+                serde_json::from_slice(&bytes)
+                    .map_err(|problem| format!("{}: {problem}", path.display()))?
+            }
+            _ => return Err("give recipe (the recipe JSON) or recipe_path".into()),
+        };
+        Ok(
+            if value["kind"].as_str() == Some(crate::sdk::recipe::definition::PACKAGE_KIND) {
+                value["recipe"].clone()
+            } else {
+                value
+            },
+        )
+    }
+
+    fn validate_recipe(&self, arguments: &Value) -> Result<Value, String> {
+        let recipe = self.recipe_value(arguments)?;
+        let variables = arguments.get("variables").filter(|value| value.is_object());
+        let (_, report) = crate::sdk::recipe::validate_value(&recipe, variables);
+        Ok(json!([{"type": "text", "text": format!(
+            "{}: {} error(s), {} warning(s).\n{}",
+            if report.valid { "valid" } else { "invalid" },
+            report.errors,
+            report.warnings,
+            serde_json::to_string_pretty(&report).unwrap_or_default()
+        )}]))
+    }
+
+    fn plan_recipe(&self, arguments: &Value) -> Result<Value, String> {
+        let recipe_value = self.recipe_value(arguments)?;
+        let (definition, report) = crate::sdk::recipe::validate_value(&recipe_value, None);
+        let Some(definition) = definition else {
+            return Err(format!(
+                "the recipe is invalid; validate_recipe says why.\n{}",
+                serde_json::to_string_pretty(&report).unwrap_or_default()
+            ));
+        };
+        let mut paths: Vec<(String, String)> = Vec::new();
+        if let Some(map) = arguments["documents"].as_object() {
+            for (role, path) in map {
+                let path = path.as_str().ok_or("documents are paths by role")?;
+                paths.push((role.clone(), path.to_string()));
+            }
+        }
+        if let Some(path) = arguments["input"].as_str() {
+            let role = definition
+                .annotated_role()
+                .unwrap_or("document")
+                .to_string();
+            paths.push((role, path.to_string()));
+        }
+        if paths.is_empty() {
+            return Err("give documents (paths by role) or input".into());
+        }
+        let sidecar = match self.sidecar(arguments) {
+            Ok(value) => Some(Self::annotation_set(value)?),
+            Err(_)
+                if arguments["annotations"].is_null()
+                    && arguments["annotations_path"].is_null() =>
+            {
+                None
+            }
+            Err(problem) => return Err(problem),
+        };
+        let mut documents = Vec::new();
+        for (role, path) in &paths {
+            let document = self.indexed(
+                &json!({"input": path}),
+                "input",
+                sidecar
+                    .as_ref()
+                    .filter(|_| Some(role.as_str()) == definition.annotated_role())
+                    .map(|set| json!({"documentId": set.document_id}))
+                    .as_ref(),
+                false,
+            )?;
+            let indexes = document.indexes();
+            documents.push((role.clone(), document.manifest, indexes));
+        }
+        let adapters: Vec<(String, crate::sdk::recipe::IndexedAdapter<'_>)> = documents
+            .iter()
+            .map(|(role, manifest, indexes)| {
+                (
+                    role.clone(),
+                    crate::sdk::recipe::IndexedAdapter::new(manifest, indexes),
+                )
+            })
+            .collect();
+        let roles: Vec<crate::sdk::recipe::RoleDocument<'_>> = adapters
+            .iter()
+            .map(|(role, adapter)| crate::sdk::recipe::RoleDocument {
+                role,
+                adapter: adapter as &dyn crate::sdk::recipe::DocumentAdapter,
+            })
+            .collect();
+        let options = crate::sdk::recipe::PlanOptions {
+            variables: match arguments.get("variables") {
+                Some(Value::Object(map)) => map.clone().into_iter().collect(),
+                _ => std::collections::BTreeMap::new(),
+            },
+            external: match arguments.get("external") {
+                Some(value @ Value::Array(_)) => serde_json::from_value(value.clone())
+                    .map_err(|problem| format!("external: {problem}"))?,
+                _ => Vec::new(),
+            },
+            run_id: None,
+            parent_run_id: None,
+        };
+        let run = crate::sdk::recipe::plan(&definition, &roles, sidecar.as_ref(), &options, None);
+        let set = sidecar.or_else(|| {
+            documents
+                .iter()
+                .find(|(role, _, _)| Some(role.as_str()) == definition.annotated_role())
+                .map(|(_, manifest, _)| crate::sdk::AnnotationSet::new(manifest))
+        });
+        let dry_run = set.map(|set| crate::sdk::recipe::dry_run(&run, &set));
+        let mut text = format!(
+            "{} {}: {} of {} target(s) resolved, {} finding(s), {} proposal(s); nothing was written.\n",
+            run.run_id,
+            run.status.name(),
+            run.summary.resolved,
+            run.summary.targets,
+            run.summary.findings,
+            run.summary.proposals
+        );
+        for reason in &run.reasons {
+            text.push_str(&format!("- {reason}\n"));
+        }
+        text.push_str(
+            &serde_json::to_string_pretty(&json!({"run": run, "dryRun": dry_run}))
+                .unwrap_or_default(),
+        );
+        Ok(json!([{"type": "text", "text": text}]))
+    }
+}
+
 /// Longest sound play_media returns.
 const MAX_AUDIO_SECONDS: f64 = 60.0;
 /// Most frames play_media draws in one call.
@@ -2018,10 +2687,16 @@ const INSTRUCTIONS: &str = "docsvg turns PDF, Office, drawing and diagram files 
 To read a document: convert_document, then read_pages with the id it returns (mode text is cheapest; \
 mode both adds the drawing). Before converting, library_search may already have it. After writing \
 SVG yourself, run check_svg and render_svg and fix what they show; to make a diagram for SVG, PNG, \
-PDF and PPTX at once, write a visual spec and call compose_visual; to fill one design from rows of data at several sizes, render_template. For SVG that moves or speaks, \
+PDF and PPTX at once, write a visual spec and call compose_visual; to fill one design from rows of data at several sizes, render_template. To reason with a layout, \
+keep a workspace: workspace_render to look, workspace_query to measure exactly, workspace_apply to change it on the revision you read. \
+For SVG that moves or speaks, \
 play_media shows frames at given seconds and when captions and sound happen. To make a still SVG move, write a motion document and use animate_svg to validate, draw frames and export it. \
+For a picture split into layers (a layer document), layered_asset checks, previews, edits, extracts and exports it and says which layers stay pictures. \
 To annotate a document: index_document gives page sizes, coordinate matrices and element ids; validate_annotations, \
 resolve_annotations, hit_test, draw_annotations and reanchor_annotations check annotations without any model. \
+read_session and validate_session read and check an annotation session a host keeps, and dry-run commands on it without writing. \
+An inspection recipe repeats a demonstrated check on documents of the same family: validate_recipe checks it, \
+plan_recipe resolves its targets, compares and proposes annotations as a dry run; applying is left to docsvg recipe apply. \
 To turn an SVG layout into conditions for an image generation model, condition_export writes outline, mask and ID mask \
 pictures with a manifest, and condition_composite puts protected text and logos back on a generated picture; \
 whether the model follows the layout is not guaranteed. \
@@ -2036,7 +2711,28 @@ capabilities says what each tool and runtime supports.";
 
 fn tools() -> Value {
     let read_only = json!({"readOnlyHint": true, "openWorldHint": false});
-    json!([
+    // Built on its own so the tool list stays within the macro recursion limit.
+    let layered = json!({
+        "name": "layered_asset",
+        "title": "Layered design asset from a picture",
+        "description": "Work with a layer document (docsvg layer asset 1.0: text, RGBA pictures and SVG fragments as layers with ids, paint order, transforms, opacity, clips and masks, made from one source picture whose hash it records; `docsvg layered schema` prints the schema). action validate checks it and its assets (undefined assets, malformed or active SVG, external references); review returns low-confidence text, fonts not installed, inferred layers and splits and painted-in regions; preview shows the source beside the composed layers with how alike they look; extract returns one layer as self-contained SVG; export returns SVG text or a PNG, or writes output (SVG, PNG, PPTX, DOCX, XLSX, draw.io, PDF) to a new file. Every answer says which layers stay pictures; an embedded PNG is never called vectorized. edits (move, hide, show, recolor, replaceText, trace) apply for this call only.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["validate", "review", "preview", "extract", "export"], "description": "Default validate."},
+                "path": {"type": "string", "description": "The layer document; asset paths are relative to its folder."},
+                "document": {"description": "Or the document itself, as an object or JSON text; asset paths are relative to the first folder the server may use.", "type": ["object", "string"]},
+                "edits": {"type": "array", "items": {"type": "object"}, "description": "Each {\"op\": \"move\", \"id\", \"dx\", \"dy\"}, {\"op\": \"hide\"|\"show\"|\"trace\", \"id\"}, {\"op\": \"recolor\", \"id\", \"from\"?, \"to\"} or {\"op\": \"replaceText\", \"id\", \"text\"}."},
+                "id": {"type": "string", "description": "The layer, for extract."},
+                "fit": {"type": "boolean", "description": "For extract: crop to the part."},
+                "format": {"type": "string", "enum": ["svg", "png", "pptx", "docx", "xlsx", "drawio", "pdf"], "description": "For export. Default svg, or from output's extension."},
+                "output": {"type": "string", "description": "For export: a new file inside the server's folders. Without it SVG comes back as text and PNG as an image."},
+                "threshold": {"type": "number", "minimum": 0, "maximum": 1, "description": "For review: text below this confidence is listed. Default 0.8."}
+            }
+        },
+        "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+    });
+    let mut tools = json!([
         {
             "name": "convert_document",
             "title": "Convert a document to SVG pages",
@@ -2145,6 +2841,7 @@ fn tools() -> Value {
             },
             "annotations": read_only
         },
+        layered,
         {
             "name": "compose_visual",
             "title": "Draw a diagram from a visual spec",
@@ -2317,6 +3014,74 @@ fn tools() -> Value {
             "annotations": read_only
         },
         {
+            "name": "read_session",
+            "title": "Read an annotation session",
+            "description": "Summarize an annotation session (schema 1.0 session JSON a host keeps): its status, permissions, source and display identities, annotation revision and what is stored, the decisions in force on its display and those made on other displays, what must be specified again, and the unsaved changes and decisions. With input, compares the document's display with the session's. With commands, applies them to a copy and returns every outcome (applied, duplicate or rejected with a code) without writing anything.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "session": {"type": ["object", "string"], "description": "The session JSON."},
+                    "session_path": {"type": "string", "description": "Or a path to it."},
+                    "input": {"type": "string", "description": "The document the session is on, to check its display and to resolve targets in a dry run."},
+                    "document": {"type": ["object", "string"], "description": "Or the document already indexed: {manifest, pages}."},
+                    "document_path": {"type": "string"},
+                    "commands": {"type": ["array", "string"], "description": "Commands to dry-run, in order."},
+                    "commands_path": {"type": "string"}
+                }
+            },
+            "annotations": read_only
+        },
+        {
+            "name": "validate_session",
+            "title": "Check session, command or event JSON",
+            "description": "Check a session, a command, a list of commands or an event against the session contract (schemas/1.0/session, command and event): that it parses and, for a session, that its revisions, decisions, pages and log agree. With input, also that the document is the session's display.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "value": {"type": ["object", "array", "string"], "description": "The JSON to check."},
+                    "path": {"type": "string", "description": "Or a path to it."},
+                    "kind": {"type": "string", "enum": ["session", "command", "commands", "event"]},
+                    "input": {"type": "string", "description": "The document, for a session."},
+                    "document": {"type": ["object", "string"], "description": "Or the document already indexed: {manifest, pages}."},
+                    "document_path": {"type": "string"}
+                }
+            },
+            "annotations": read_only
+        },
+        {
+            "name": "validate_recipe",
+            "title": "Check an inspection recipe",
+            "description": "Check an inspection recipe (schemas/1.0/recipe.schema.json): its shape, step types, references, value types, units and limits, and with variables the values given. A step type this version does not run makes the recipe invalid rather than being skipped. No model is used.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "recipe": {"type": ["object", "string"], "description": "The recipe JSON, or a package holding it."},
+                    "recipe_path": {"type": "string", "description": "Or a path to it."},
+                    "variables": {"type": "object", "description": "Variable values; a quantity as {value, unit}."}
+                }
+            },
+            "annotations": read_only
+        },
+        {
+            "name": "plan_recipe",
+            "title": "Plan an inspection recipe as a dry run",
+            "description": "Run an inspection recipe on documents of its family without changing anything: each target found by label, column heading, text or source reference (resolved, missing, ambiguous or unsupported, with candidates), the values read with their units, the comparisons, and the annotations it would propose with evidence. Returns the run record and what applying it to the sidecar would add, update or put beside a person's annotation. External (model) steps take the answers given in external; without them the run waits and lists the questions. Nothing is written; apply with docsvg recipe apply.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "recipe": {"type": ["object", "string"]},
+                    "recipe_path": {"type": "string"},
+                    "documents": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Path of each document by role, e.g. {\"report\": \"report.pdf\", \"spec\": \"spec.xlsx\"}."},
+                    "input": {"type": "string", "description": "Or the path of the one annotated document."},
+                    "annotations": {"type": ["object", "string"], "description": "The annotated document's sidecar, to report clashes and what would change."},
+                    "annotations_path": {"type": "string"},
+                    "variables": {"type": "object"},
+                    "external": {"type": "array", "items": {"type": "object"}, "description": "Answers of external steps: {stepId, modelId, inputsDigest, observation, output}."}
+                }
+            },
+            "annotations": read_only
+        },
+        {
             "name": "fabricate_profile",
             "title": "Make a plate from outlines",
             "description": "Turn the closed outlines of an SVG or DXF drawing into a plate of a given thickness with round through holes, in real units, and write fabrication.json (the operation history: source reference, unit, scale, axes, origin, tolerance, the outline, parameters, any proposal and the operations profile/extrude/hole/placement), a mesh (STL, OBJ), the 2D cutting profile as DXF and a preview SVG (picture only). Every mesh and DXF is read back and its width, thickness and hole positions and diameters compared with the specification. Open contours, self-intersections, crossing contours, holes off the material and walls thinner than min_feature are refused with reasons. The size is taken from the drawing only when it declares one (SVG width in mm/cm/in, DXF $INSUNITS); otherwise give scale or width. To change the part, call again with plan (the fabrication.json) and set, e.g. {\"thickness\": 5}: the drawing is not read again. A proposal is data; code in it is never run.",
@@ -2414,7 +3179,70 @@ fn tools() -> Value {
             },
             "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false}
         }
-    ])
+    ]);
+    let list = tools.as_array_mut().expect("the tools are a list");
+    let after = list
+        .iter()
+        .position(|tool| tool["name"] == "compose_visual")
+        .map_or(list.len(), |index| index + 1);
+    for (offset, tool) in workspace_tools(&read_only).into_iter().enumerate() {
+        list.insert(after + offset, tool);
+    }
+    tools
+}
+
+/// The workspace tools, listed after compose_visual.
+fn workspace_tools(read_only: &Value) -> Vec<Value> {
+    vec![
+        json!({
+            "name": "workspace_render",
+            "title": "Look at a workspace scene",
+            "description": "Draw a visual workspace (docsvg workspace 1.0: an editable one-page scene of rectangles, text, lines, groups and connectors with a revision, a log and an optional task) as a PNG (or SVG text), optionally cropped to a region, with its revision, the elements whose box meets the region (ids, types, frames, line points, exactness; at most limit) and the task's report. Read the revision here before workspace_apply. Changes nothing.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "A workspace file inside the folders the server may use."},
+                    "workspace": {"type": "object", "description": "Or the workspace itself."},
+                    "region": {"type": "object", "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "width": {"type": "number", "exclusiveMinimum": 0}, "height": {"type": "number", "exclusiveMinimum": 0}}, "required": ["x", "y", "width", "height"], "description": "Only this part of the canvas, in the scene's units."},
+                    "image": {"type": "string", "enum": ["png", "svg", "none"], "description": "Default png; none for the structure only."},
+                    "structure": {"type": "boolean", "description": "List elements and the task report. Default true."},
+                    "limit": {"type": "integer", "minimum": 0, "maximum": crate::workspace::MAX_ELEMENT_LIMIT, "description": "Most elements listed. Default 200."}
+                }
+            },
+            "annotations": read_only.clone()
+        }),
+        json!({
+            "name": "workspace_query",
+            "title": "Measure a workspace scene",
+            "description": "Answer geometry questions about a workspace scene exactly, from the drawn outlines, instead of estimating from a picture: bbox, distance (with nearest points), intersect (disjoint, touching, overlapping, crossing, contains, within, equal; overlap box and area for boxes), contains (with the margin on each side), angle between two straight lines (and where they meet), length, area, connected (through connectors and relations), overlaps (every overlapping pair), elements (in a region, limit at a time) and task (the task's report). Each answer says exact, approximate (ellipses, rounded corners, curves, text boxes, groups as boxes) or unknown, with the reasons. Lengths are in the scene's units; tolerance defaults to 0.001. Changes nothing.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "workspace": {"type": "object"},
+                    "queries": {"type": "array", "maxItems": crate::workspace::MAX_QUERIES_PER_CALL, "items": {"type": "object"}, "description": "Each {\"query\": \"distance\", \"a\": \"id1\", \"b\": \"id2\"} and so on; see schemas/workspace-1.0.schema.json $defs/query."}
+                },
+                "required": ["queries"]
+            },
+            "annotations": read_only.clone()
+        }),
+        json!({
+            "name": "workspace_apply",
+            "title": "Change a workspace scene",
+            "description": "Apply one call to a workspace: typed operations in order, all or none, deterministic. call is {expected_revision, units, actor, author, ops}: expected_revision is the revision you last read (a different one is refused as a conflict that lists who changed what since, and nothing is overwritten: read again and retry); units must be the scene's units; actor is ai for a model. ops: add_rect, add_text, add_line (auxiliary lines), connect, group, ungroup, move_by, move_to, resize, remove, set_text, set_style, snapshot, restore, set_task, note (a judgement you want kept; it is not a measurement). Coordinates are canvas coordinates, also inside groups. With path the file is updated in place (or output is written); with workspace the new workspace is returned. Returns the new revision, the diff by element id, layout warnings and the task's report. No code in the scene or the call is run.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "A workspace file inside the folders the server may use; it is updated in place unless output is given."},
+                    "workspace": {"type": "object", "description": "Or the workspace itself; the result then holds the new workspace."},
+                    "call": {"type": "object", "description": "{\"expected_revision\": 3, \"units\": \"px\", \"actor\": \"ai\", \"ops\": [{\"op\": \"move_to\", \"id\": \"a\", \"x\": 60, \"y\": 50}]}"},
+                    "output": {"type": "string", "description": "Write the new workspace here instead."}
+                },
+                "required": ["call"]
+            },
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
+        }),
+    ]
 }
 
 #[cfg(test)]
@@ -2480,7 +3308,11 @@ mod tests {
                 "render_svg",
                 "play_media",
                 "animate_svg",
+                "layered_asset",
                 "compose_visual",
+                "workspace_render",
+                "workspace_query",
+                "workspace_apply",
                 "render_template",
                 "web_page",
                 "library_search",
@@ -2490,6 +3322,10 @@ mod tests {
                 "hit_test",
                 "draw_annotations",
                 "reanchor_annotations",
+                "read_session",
+                "validate_session",
+                "validate_recipe",
+                "plan_recipe",
                 "fabricate_profile",
                 "spatial_map",
                 "capabilities",
@@ -2498,6 +3334,163 @@ mod tests {
             ]
         );
         assert_eq!(replies[2]["error"]["code"], -32601);
+    }
+
+    #[test]
+    fn works_with_a_layered_asset_inside_its_folders() {
+        let folder = tempfile::tempdir().unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/layered/icon");
+        for name in ["icon.layers.json", "icon.png", "ring.svg", "spark.png"] {
+            std::fs::copy(fixtures.join(name), folder.path().join(name)).unwrap();
+        }
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(1, "layered_asset", json!({"path": "icon.layers.json"})),
+                call(
+                    2,
+                    "layered_asset",
+                    json!({"path": "icon.layers.json", "action": "preview"}),
+                ),
+                call(
+                    3,
+                    "layered_asset",
+                    json!({"path": "icon.layers.json", "action": "extract", "id": "ring", "fit": true}),
+                ),
+                call(
+                    4,
+                    "layered_asset",
+                    json!({"path": "icon.layers.json", "action": "export", "output": "icon.pptx",
+                    "edits": [{"op": "recolor", "id": "plate", "to": "#073b4c"}]}),
+                ),
+                call(
+                    5,
+                    "layered_asset",
+                    json!({"path": "../outside.layers.json"}),
+                ),
+                call(
+                    6,
+                    "layered_asset",
+                    json!({"document": {"layerAsset": "1.0", "canvas": {"width": 4, "height": 4},
+                    "structure": "authored", "assets": {"far": {"kind": "raster", "href": "https://example.com/a.png", "role": "authored"}},
+                    "layers": [{"id": "a", "kind": "image", "asset": "far"}]}}),
+                ),
+            ],
+        );
+        let text = |i: usize| {
+            replies[i]["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string()
+        };
+        assert!(
+            text(0).contains("5 layer(s), inferred structure; valid"),
+            "{}",
+            text(0)
+        );
+        assert_eq!(replies[1]["result"]["content"][1]["type"], "image");
+        assert!(
+            text(1).contains("Stays a picture (not vectorized): spark"),
+            "{}",
+            text(1)
+        );
+        assert!(
+            replies[2]["result"]["content"][1]["text"]
+                .as_str()
+                .unwrap()
+                .contains("ring--fill")
+        );
+        assert!(text(3).contains("Wrote"), "{}", text(3));
+        assert!(folder.path().join("icon.pptx").exists());
+        assert_eq!(replies[4]["result"]["isError"], true);
+        assert!(text(5).contains("external-reference"), "{}", text(5));
+        // The source picture is untouched.
+        assert_eq!(
+            std::fs::read(folder.path().join("icon.png")).unwrap(),
+            std::fs::read(fixtures.join("icon.png")).unwrap()
+        );
+    }
+
+    #[test]
+    fn workspace_tools_look_measure_and_apply_on_a_revision() {
+        let folder = tempfile::tempdir().unwrap();
+        let scene = std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/workspace/sheet.scene.json"),
+        )
+        .unwrap();
+        let workspace = crate::workspace::Workspace::from_scene_json(&scene, None).unwrap();
+        let path = folder.path().join("plan.workspace.json");
+        std::fs::write(&path, workspace.to_json().unwrap()).unwrap();
+        let path = path.to_str().unwrap();
+        let call_on = |revision: u64, x: f64| {
+            json!({"expected_revision": revision, "units": "px", "actor": "ai",
+                   "ops": [{"op": "move_to", "id": "a", "x": x, "y": 50}]})
+        };
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(
+                    1,
+                    "workspace_render",
+                    json!({"path": path, "image": "none"}),
+                ),
+                call(
+                    2,
+                    "workspace_query",
+                    json!({"path": path, "queries": [
+                        {"query": "intersect", "a": "b", "b": "c"},
+                        {"query": "contains", "outer": "sheet", "inner": "a"}
+                    ]}),
+                ),
+                call(
+                    3,
+                    "workspace_apply",
+                    json!({"path": path, "call": call_on(0, 60.0)}),
+                ),
+                call(
+                    4,
+                    "workspace_apply",
+                    json!({"path": path, "call": call_on(0, 90.0)}),
+                ),
+                call(5, "workspace_render", json!({"path": path})),
+                call(
+                    6,
+                    "workspace_apply",
+                    json!({"path": "/etc/passwd", "call": call_on(0, 1.0)}),
+                ),
+            ],
+        );
+        let text = |reply: &Value, index: usize| {
+            reply["result"]["content"][index]["text"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned()
+        };
+        assert_eq!(replies[0]["result"]["isError"], false);
+        let view: Value = serde_json::from_str(&text(&replies[0], 0)).unwrap();
+        assert_eq!(view["revision"], 0);
+        assert!(view.get("svg").is_none());
+        assert_eq!(view["elements"].as_array().unwrap().len(), 4);
+        let measured = text(&replies[1], 0);
+        assert!(
+            measured.contains(r#""relation":"overlapping""#),
+            "{measured}"
+        );
+        assert!(measured.contains(r#""contains":false"#), "{measured}");
+        assert_eq!(replies[2]["result"]["isError"], false, "{}", replies[2]);
+        assert!(text(&replies[2], 0).contains("revision 1"));
+        // The second call was made on revision 0 too: a conflict, and the
+        // first call's move stays.
+        assert_eq!(replies[3]["result"]["isError"], true);
+        assert!(text(&replies[3], 0).contains("conflict"), "{}", replies[3]);
+        let saved =
+            crate::workspace::parse_workspace(&std::fs::read_to_string(path).unwrap()).unwrap();
+        assert_eq!(saved.revision, 1);
+        assert_eq!(saved.scene.placement["a"].x, Some(60.0));
+        assert_eq!(replies[4]["result"]["content"][0]["type"], "image");
+        assert_eq!(replies[5]["result"]["isError"], true);
     }
 
     #[test]
@@ -2545,6 +3538,73 @@ mod tests {
         assert_eq!(*picture.get_pixel(10, 8), image::Rgba([0, 170, 85, 255]));
         assert_eq!(*picture.get_pixel(100, 50), image::Rgba([9, 9, 9, 255]));
         assert_eq!(replies[2]["result"]["isError"], true);
+    }
+
+    #[test]
+    fn plans_a_recipe_as_a_dry_run_without_writing() {
+        let folder = tempfile::tempdir().unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/recipe");
+        for (from, to) in [
+            ("documents/report-b.pdf", "report.pdf"),
+            ("documents/spec.xlsx", "spec.xlsx"),
+            ("recipes/pump-inspection.recipe.json", "pump.recipe.json"),
+        ] {
+            std::fs::copy(fixtures.join(from), folder.path().join(to)).unwrap();
+        }
+        let before = std::fs::read_dir(folder.path()).unwrap().count();
+        let broken = json!({"schemaVersion": "1.0", "recipeId": "x", "revision": 1,
+            "confirmation": {"status": "draft"}, "documents": [{"role": "r", "family": "f"}],
+            "steps": [{"id": "s", "type": "script"}]});
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(
+                    1,
+                    "validate_recipe",
+                    json!({"recipe_path": "pump.recipe.json"}),
+                ),
+                call(2, "validate_recipe", json!({"recipe": broken})),
+                call(
+                    3,
+                    "plan_recipe",
+                    json!({"recipe_path": "pump.recipe.json",
+                           "documents": {"report": "report.pdf", "spec": "spec.xlsx"}}),
+                ),
+                call(
+                    4,
+                    "plan_recipe",
+                    json!({"recipe_path": "pump.recipe.json", "input": "report.pdf"}),
+                ),
+            ],
+        );
+        let text = |reply: &Value| {
+            reply["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap_or("")
+                .to_string()
+        };
+        assert!(
+            text(&replies[0]).starts_with("valid"),
+            "{}",
+            text(&replies[0])
+        );
+        assert!(text(&replies[1]).contains("unsupported_step"));
+        let planned = text(&replies[2]);
+        assert!(
+            planned.contains(" planned: 5 of 5 target(s) resolved"),
+            "{planned}"
+        );
+        assert!(planned.contains("\"0.38 MPa\""));
+        assert!(planned.contains("\"wouldAdd\""));
+        // Without the specification sheet the run is invalid, and says so.
+        assert!(
+            text(&replies[3]).contains("invalid"),
+            "{}",
+            text(&replies[3])
+        );
+        let after = std::fs::read_dir(folder.path()).unwrap().count();
+        assert_eq!(before, after);
     }
 
     #[test]
@@ -2864,6 +3924,76 @@ mod tests {
         );
         assert_eq!(replies[6]["result"]["isError"], true);
         assert!(text(&replies[6]).contains("outside the folders"));
+    }
+
+    #[test]
+    fn sessions_are_read_validated_and_dry_run_without_writing() {
+        let folder = tempfile::tempdir().unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sdk-session");
+        for name in [
+            "sessions/review.json",
+            "documents/layout-a.json",
+            "documents/layout-b.json",
+        ] {
+            let target = folder.path().join(name.replace('/', "-"));
+            std::fs::copy(fixtures.join(name), &target).unwrap();
+        }
+        let session: Value = serde_json::from_slice(
+            &std::fs::read(folder.path().join("sessions-review.json")).unwrap(),
+        )
+        .unwrap();
+        let before = std::fs::read(folder.path().join("sessions-review.json")).unwrap();
+        let display = session["display"]["displayRevision"].clone();
+        let replies = session_replies(
+            folder.path(),
+            &[
+                call(
+                    1,
+                    "read_session",
+                    json!({"session_path": "sessions-review.json",
+                    "document_path": "documents-layout-b.json",
+                    "commands": [
+                        {"schemaVersion": "1.0", "requestId": "m-1", "sessionId": "session-a",
+                         "documentId": "pump-record", "type": "read"},
+                        {"schemaVersion": "1.0", "requestId": "m-2", "sessionId": "session-a",
+                         "documentId": "pump-record", "type": "approve", "annotationId": "p-85",
+                         "expectedRevision": 4, "expectedDisplayRevision": display}
+                    ]}),
+                ),
+                call(
+                    2,
+                    "validate_session",
+                    json!({"value": session, "document_path": "documents-layout-a.json"}),
+                ),
+                call(
+                    3,
+                    "validate_session",
+                    json!({"value": {"sessionId": "x"}, "kind": "session"}),
+                ),
+                call(4, "read_session", json!({"session": {"not": "a session"}})),
+            ],
+        );
+        let text = replies[0]["result"]["content"][0]["text"].as_str().unwrap();
+        assert_eq!(replies[0]["result"]["isError"], false, "{text}");
+        assert!(
+            text.contains("review access") && text.contains("another display"),
+            "{text}"
+        );
+        assert!(text.contains("2 rejected; nothing was written"), "{text}");
+        assert!(text.contains("display_mismatch"), "{text}");
+        let valid = replies[1]["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(valid.starts_with("session is valid"), "{valid}");
+        let invalid = replies[2]["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(invalid.starts_with("session is not valid"), "{invalid}");
+        assert_eq!(replies[3]["result"]["isError"], true);
+        assert_eq!(
+            std::fs::read(folder.path().join("sessions-review.json")).unwrap(),
+            before
+        );
+    }
+
+    fn session_replies(root: &Path, requests: &[Value]) -> Vec<Value> {
+        session(root, &root.join("library"), requests)
     }
 
     #[test]

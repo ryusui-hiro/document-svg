@@ -114,7 +114,9 @@ native addon or Node.js module and exports `DocSvgViewer`, `errorCode`,
 runtime can), `build_info()`, `transform_svg()` and the annotation functions
 (`index_document`, `validate_annotations`, `resolve_annotations`, `hit_test`,
 `map_point`, `render_annotation_overlay`, `reanchor_annotations`,
-`export_annotations`, `merge_annotation_candidates`). The package stays
+`export_annotations`, `merge_annotation_candidates`) and the inspection
+recipe functions (`validate_recipe`, `plan_recipe`, `dry_run_recipe`,
+`apply_recipe`, `replay_recipe`, `export_recipe`, `recipe_metrics`). The package stays
 `private`: publishing it needs a maintainer decision.
 
 ## Preview a visual spec
@@ -126,6 +128,19 @@ or network access. Pictures must be `data:` URIs. `options.changes` is a JSON
 array of edits applied first. A spec with errors returns `ok: false` with its
 diagnostics. PNG, PDF and PPTX are listed in `capabilities` as native-only:
 `docsvg compose` writes them. `visual_spec_schema()` returns the JSON Schema.
+
+## Work in a visual workspace
+
+`workspace_apply(workspaceJson, callJson)` applies one call
+(`{expected_revision, units, actor, ops}`) to a
+[visual workspace](../../docs/guide/en/workspace.md), as `docsvg workspace
+apply` does: a person's edit in the page is a call with `actor: "manual"`, and a
+call made on an older revision returns `ok: false` with the conflict instead of
+overwriting it. `workspace_query` answers geometry queries with their
+exactness, `workspace_render` returns the SVG (optionally cropped) with the
+element list and the task report, `workspace_replay` checks the log, and
+`workspace_schema()` returns the JSON Schema. PNG is drawn by the native
+renderer only.
 
 ## Conversion scope
 

@@ -6,9 +6,12 @@ use clap::Parser;
 use document_svg::{ConvertOptions, ReverseOptions, convert_path, svg_to_document};
 use serde::{Deserialize, Serialize};
 
+mod layered_cli;
 mod motion_cli;
+mod recipe_cli;
 mod sdk_cli;
 mod spatial_cli;
+mod workspace_cli;
 
 const MAX_TRANSFORM_INPUT_BYTES: u64 = 512 * 1024 * 1024;
 
@@ -17,7 +20,7 @@ const MAX_TRANSFORM_INPUT_BYTES: u64 = 512 * 1024 * 1024;
     name = "docsvg",
     version,
     about = "Convert documents, comic archives, diagrams, CAD/CAM/3D, simulation, raster, chart, and math inputs to SVG pages",
-    after_help = "Examples:\n  docsvg report.pdf --output preview/report\n  docsvg reverse preview/report --output report.pptx\n  docsvg transform diagram.svg --output small.svg --minify\n  docsvg formats pdf --details\nAlso: library prompt check media motion compose template annotate condition web fabricate mcp capabilities\n\nFormat notes: https://ryusui-hiro.github.io/document-svg/formats.html"
+    after_help = "Examples:\n  docsvg report.pdf --output preview/report\n  docsvg reverse preview/report --output report.pptx\n  docsvg transform diagram.svg --output small.svg --minify\n  docsvg formats pdf --details\nAlso: library prompt check media motion compose template workspace annotate recipe condition web fabricate session mcp capabilities\n\nFormat notes: https://ryusui-hiro.github.io/document-svg/formats.html"
 )]
 struct Cli {
     /// Source document, diagram, image, data, or SVG file. See the format reference for details.
@@ -30,14 +33,14 @@ struct Cli {
     #[command(flatten)]
     convert: ConvertArgs,
 
-    /// Write the complete conversion report as JSON to standard output.
+    /// Print the complete conversion report as JSON.
     #[arg(long)]
     json: bool,
 }
 
 /// Options that decide how a file is converted, shared by `docsvg` and
 /// `docsvg library add`.
-#[derive(Debug, clap::Args)]
+#[derive(Clone, Debug, clap::Args)]
 struct ConvertArgs {
     /// PDF page worker count. Office XML stays page-streamed.
     #[arg(short = 'j', long, default_value_t = 1)]
@@ -63,7 +66,7 @@ struct ConvertArgs {
     #[arg(long)]
     no_metadata: bool,
 
-    /// Floating-point precision for SVG coordinates.
+    /// Decimal places for SVG coordinates.
     #[arg(long, default_value_t = 5)]
     precision: usize,
 
@@ -419,7 +422,7 @@ enum TemplateCommand {
 #[command(
     name = "docsvg mcp",
     about = "Serve docsvg to an AI agent over the Model Context Protocol (standard input and output)",
-    after_help = "Tools: convert_document, read_pages, check_svg, render_svg, play_media, animate_svg, compose_visual, render_template, web_page, fabricate_profile, spatial_map, library_search, capabilities,\nindex_document, validate_annotations, resolve_annotations, hit_test, draw_annotations,\nreanchor_annotations, condition_export, condition_composite.\nThe server uses only the folders given with --root (default: the folder it starts in)\nand the library. Register it with an agent, for example:\n  claude mcp add docsvg -- docsvg mcp\n  codex mcp add docsvg -- docsvg mcp"
+    after_help = "Tools: convert_document, read_pages, check_svg, render_svg, play_media, animate_svg, layered_asset, compose_visual, render_template, web_page, fabricate_profile, spatial_map, library_search, capabilities,\nindex_document, validate_annotations, resolve_annotations, hit_test, draw_annotations,\nreanchor_annotations, read_session, validate_session, validate_recipe, plan_recipe, condition_export, condition_composite,\nworkspace_render, workspace_query, workspace_apply.\nThe server uses only the folders given with --root (default: the folder it starts in)\nand the library. Register it with an agent, for example:\n  claude mcp add docsvg -- docsvg mcp\n  codex mcp add docsvg -- docsvg mcp"
 )]
 struct McpCli {
     /// A folder the server may read and write in. Repeat for more.
@@ -842,6 +845,62 @@ enum ConditionCommand {
 
 #[derive(Debug, Parser)]
 #[command(
+    name = "docsvg inspect-p21",
+    about = "Inspect SXF / AP202 sheet metadata and entity counts without rendering or certifying a drawing"
+)]
+struct InspectP21Cli {
+    /// One Part 21 drawing (ASSOCIATIVE_DRAUGHTING), at most 64 MiB.
+    input: PathBuf,
+    /// Write a machine-readable inventory instead of a summary.
+    #[arg(long)]
+    json: bool,
+}
+
+fn inspect_p21(cli: InspectP21Cli) -> anyhow::Result<()> {
+    use document_svg::cad::sxf;
+    let mut data = Vec::new();
+    std::fs::File::open(&cli.input)
+        .with_context(|| format!("cannot open {}", cli.input.display()))?
+        .take(sxf::MAX_P21_BYTES as u64 + 1)
+        .read_to_end(&mut data)?;
+    let report = sxf::inspect_p21(&data)?;
+    if cli.json {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+        return Ok(());
+    }
+    println!(
+        "{}: inventory only; rendering unsupported. No scale or visibility inferred.",
+        report.schema
+    );
+    println!(
+        "{} instances, {} sheets, {} layer assignments",
+        report.instances,
+        report.sheets.len(),
+        report
+            .components
+            .get("PRESENTATION_LAYER_ASSIGNMENT")
+            .copied()
+            .unwrap_or(0)
+    );
+    for sheet in report.sheets {
+        let extent = sheet.extent.map_or_else(
+            || "unknown extent".to_owned(),
+            |[x, y]| format!("{x} x {y}"),
+        );
+        println!(
+            "Sheet {}: {extent} {}",
+            sheet.id,
+            sheet.unit.unwrap_or("(unit unknown)")
+        );
+    }
+    println!(
+        "Use --json for component counts. For a preview, export PDF or DXF from a compatible viewer."
+    );
+    Ok(())
+}
+
+#[derive(Debug, Parser)]
+#[command(
     name = "docsvg formats",
     about = "Search supported formats and fidelity notes"
 )]
@@ -892,6 +951,10 @@ fn main() -> anyhow::Result<()> {
         arguments.remove(1);
         arguments[0] = "docsvg transform".into();
         return transform(TransformCli::parse_from(arguments));
+    } else if arguments.get(1).is_some_and(|arg| arg == "inspect-p21") {
+        arguments.remove(1);
+        arguments[0] = "docsvg inspect-p21".into();
+        return inspect_p21(InspectP21Cli::parse_from(arguments));
     } else if arguments.get(1).is_some_and(|arg| arg == "formats") {
         arguments.remove(1);
         arguments[0] = "docsvg formats".into();
@@ -924,6 +987,10 @@ fn main() -> anyhow::Result<()> {
         arguments.remove(1);
         arguments[0] = "docsvg media".into();
         return media(MediaCli::parse_from(arguments));
+    } else if arguments.get(1).is_some_and(|arg| arg == "layered") {
+        arguments.remove(1);
+        arguments[0] = "docsvg layered".into();
+        return layered_cli::run(layered_cli::LayeredCli::parse_from(arguments));
     } else if arguments.get(1).is_some_and(|arg| arg == "fabricate") {
         arguments.remove(1);
         arguments[0] = "docsvg fabricate".into();
@@ -948,6 +1015,18 @@ fn main() -> anyhow::Result<()> {
         arguments.remove(1);
         arguments[0] = "docsvg annotate".into();
         return sdk_cli::annotate(sdk_cli::AnnotateCli::parse_from(arguments));
+    } else if arguments.get(1).is_some_and(|arg| arg == "recipe") {
+        arguments.remove(1);
+        arguments[0] = "docsvg recipe".into();
+        return recipe_cli::recipe(recipe_cli::RecipeCli::parse_from(arguments));
+    } else if arguments.get(1).is_some_and(|arg| arg == "session") {
+        arguments.remove(1);
+        arguments[0] = "docsvg session".into();
+        return sdk_cli::session(sdk_cli::SessionCli::parse_from(arguments));
+    } else if arguments.get(1).is_some_and(|arg| arg == "workspace") {
+        arguments.remove(1);
+        arguments[0] = "docsvg workspace".into();
+        return workspace_cli::run(workspace_cli::WorkspaceCli::parse_from(arguments));
     } else if arguments.get(1).is_some_and(|arg| arg == "web") {
         arguments.remove(1);
         if arguments.get(1).is_some_and(|arg| arg == "validate") {

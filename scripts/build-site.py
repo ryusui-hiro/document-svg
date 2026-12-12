@@ -30,6 +30,8 @@ REPO = "https://github.com/ryusui-hiro/document-svg"
 REPO_RAW = REPO + "/blob/main/samples/source/"
 # Social preview card; assets/og.svg is its source.
 OG_IMAGE = BASE_URL + "assets/og.png"
+# The standalone browser viewer is staged separately and is currently English-only.
+VIEWER_URL = BASE_URL + "viewer/"
 # Google Search Console ownership token for the URL-prefix property above; public by design.
 GOOGLE_SITE_VERIFICATION = "sye-NAawOjxnr-8EcugowaQyv_USJT87rgJIHBKPo3w"
 
@@ -678,8 +680,11 @@ GUIDE_GROUPS = [
                ("quickstart", "quickstart.html")]),
     ("guides", [("cli", "guide-cli.html"), ("library", "guide-library.html"), ("python", "guide-python.html"), ("node", "guide-node.html"),
                 ("rust", "guide-rust.html"), ("web", "guide-web.html"), ("images", "guide-images.html"),
-                ("ai", "guide-ai.html"), ("annotations", "guide-annotations.html"), ("motion", "guide-motion.html"),
-                ("compose", "guide-compose.html"), ("conditions", "guide-conditions.html"),
+                ("ai", "guide-ai.html"), ("annotations", "guide-annotations.html"), ("sessions", "guide-sessions.html"),
+                ("inspection-recipes", "guide-inspection-recipes.html"),
+                ("motion", "guide-motion.html"), ("layered", "guide-layered.html"),
+                ("compose", "guide-compose.html"), ("workspace", "guide-workspace.html"),
+                ("conditions", "guide-conditions.html"),
                 ("templates", "guide-templates.html"), ("ci", "guide-ci.html")]),
     ("formats", [("office", "guide-office.html"), ("diagrams", "guide-diagrams.html"), ("cad", "guide-cad.html"),
                  ("fabrication", "guide-fabrication.html"), ("spatial", "guide-spatial.html")]),
@@ -1377,6 +1382,7 @@ def sitemap():
         alternates += f'\n    <xhtml:link rel="alternate" hreflang="x-default" href="{BASE_URL}{name}"/>'
         for lang in LANG_DIRS:
             entries.append(f"  <url>\n    <loc>{BASE_URL}{LANG_DIRS[lang]}{name}</loc>{alternates}\n  </url>")
+    entries.append(f"  <url>\n    <loc>{VIEWER_URL}</loc>\n  </url>")
     return ('<?xml version="1.0" encoding="UTF-8"?>\n'
             '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" '
             'xmlns:xhtml="http://www.w3.org/1999/xhtml">\n' + "\n".join(entries) + "\n</urlset>\n")

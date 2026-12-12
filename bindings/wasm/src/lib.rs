@@ -520,6 +520,120 @@ pub fn merge_annotation_candidates(
     json_out(&merged)
 }
 
+/// Check an inspection recipe: shape, step types, references, value types,
+/// units and limits, and with `variables` the values given.
+#[wasm_bindgen]
+pub fn validate_recipe(recipe: JsValue, variables: JsValue) -> Result<JsValue, JsValue> {
+    let variables = json_in(&variables, "variables")?;
+    let report = document_svg::sdk::recipe::json::validate(
+        &json_in(&recipe, "recipe")?,
+        (!variables.is_null()).then_some(&variables),
+    );
+    json_out(&report)
+}
+
+fn optional(value: serde_json::Value) -> Option<serde_json::Value> {
+    (!value.is_null()).then_some(value)
+}
+
+/// Plan an inspection recipe on documents indexed with `index_document`
+/// (one, or an object of role to document). Changes nothing.
+#[wasm_bindgen]
+pub fn plan_recipe(
+    recipe: JsValue,
+    documents: JsValue,
+    options: JsValue,
+) -> Result<JsValue, JsValue> {
+    let options = optional(json_in(&options, "options")?);
+    let run = document_svg::sdk::recipe::json::plan(
+        &json_in(&recipe, "recipe")?,
+        &json_in(&documents, "documents")?,
+        options.as_ref(),
+    )
+    .map_err(sdk_error)?;
+    json_out(&run)
+}
+
+/// `plan_recipe`, and what applying the run to `options.annotations` would
+/// change: `{run, dryRun}`.
+#[wasm_bindgen]
+pub fn dry_run_recipe(
+    recipe: JsValue,
+    documents: JsValue,
+    options: JsValue,
+) -> Result<JsValue, JsValue> {
+    let options = optional(json_in(&options, "options")?);
+    let result = document_svg::sdk::recipe::json::dry_run(
+        &json_in(&recipe, "recipe")?,
+        &json_in(&documents, "documents")?,
+        options.as_ref(),
+    )
+    .map_err(sdk_error)?;
+    json_out(&result)
+}
+
+/// Apply a planned run to a sidecar, each operation once, after checking
+/// the revisions the plan read: `{annotations, report}`.
+#[wasm_bindgen]
+pub fn apply_recipe(
+    run: JsValue,
+    annotations: JsValue,
+    documents: JsValue,
+    policy: JsValue,
+) -> Result<JsValue, JsValue> {
+    let policy = optional(json_in(&policy, "policy")?);
+    let result = document_svg::sdk::recipe::json::apply(
+        &json_in(&run, "run")?,
+        &json_in(&annotations, "annotations")?,
+        &json_in(&documents, "documents")?,
+        policy.as_ref(),
+    )
+    .map_err(sdk_error)?;
+    json_out(&result)
+}
+
+/// Plan a stored run again from what it recorded and compare.
+#[wasm_bindgen]
+pub fn replay_recipe(
+    run: JsValue,
+    recipe: JsValue,
+    documents: JsValue,
+) -> Result<JsValue, JsValue> {
+    let result = document_svg::sdk::recipe::json::replay(
+        &json_in(&run, "run")?,
+        &json_in(&recipe, "recipe")?,
+        &json_in(&documents, "documents")?,
+    )
+    .map_err(sdk_error)?;
+    json_out(&result)
+}
+
+/// A recipe package for sharing, without its demonstration logs unless
+/// `include_demonstrations`.
+#[wasm_bindgen]
+pub fn export_recipe(
+    recipe_package: JsValue,
+    include_demonstrations: Option<bool>,
+) -> Result<JsValue, JsValue> {
+    let result = document_svg::sdk::recipe::json::export(
+        &json_in(&recipe_package, "package")?,
+        include_demonstrations.unwrap_or(false),
+    )
+    .map_err(sdk_error)?;
+    json_out(&result)
+}
+
+/// Completion rate, unresolved targets, wrong targets and correction steps
+/// over runs.
+#[wasm_bindgen]
+pub fn recipe_metrics(runs: JsValue, options: JsValue) -> Result<JsValue, JsValue> {
+    let options = optional(json_in(&options, "options")?);
+    let result =
+        document_svg::sdk::recipe::json::metrics(&json_in(&runs, "runs")?, options.as_ref())
+            .map_err(sdk_error)?;
+    json_out(&result)
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct BrowserComposition {
@@ -619,6 +733,165 @@ pub fn visual_spec_schema() -> String {
     document_svg::visual_spec::SCHEMA.to_owned()
 }
 
+#[derive(Serialize)]
+struct BrowserWorkspaceResult {
+    ok: bool,
+    /// The workspace after the call, as JSON text, when it was applied.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    workspace: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    applied: Option<document_svg::workspace::Applied>,
+    /// Why nothing was changed: a conflict or the findings.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<document_svg::workspace::ApplyError>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    message: Option<String>,
+}
+
+fn workspace_findings(
+    diagnostics: Vec<document_svg::visual_spec::Diagnostic>,
+) -> BrowserWorkspaceResult {
+    let error = document_svg::workspace::ApplyError::Rejected { diagnostics };
+    BrowserWorkspaceResult {
+        ok: false,
+        workspace: None,
+        applied: None,
+        message: Some(error.to_string()),
+        error: Some(error),
+    }
+}
+
+/// Apply one call (`{expected_revision, units, actor, ops}` as JSON text)
+/// to a visual workspace (JSON text), as `docsvg workspace apply` does. A
+/// person's change in the browser is a call with `actor: "manual"`; a call
+/// made on an older revision comes back with `ok: false` and the conflict,
+/// and nothing changes. On success `workspace` is the new document.
+#[wasm_bindgen]
+pub fn workspace_apply(workspace_json: &str, call_json: &str) -> Result<JsValue, JsValue> {
+    use document_svg::workspace::{parse_request, parse_workspace};
+    console_error_panic_hook::set_once();
+    let workspace = match parse_workspace(workspace_json) {
+        Ok(workspace) => workspace,
+        Err(diagnostics) => return serialize_json(&workspace_findings(diagnostics)),
+    };
+    let request = match parse_request(call_json) {
+        Ok(request) => request,
+        Err(diagnostics) => return serialize_json(&workspace_findings(diagnostics)),
+    };
+    let result = match workspace.apply(&request) {
+        Ok(applied) => BrowserWorkspaceResult {
+            ok: true,
+            workspace: Some(
+                applied
+                    .workspace
+                    .to_json()
+                    .map_err(|error| JsValue::from_str(&error.to_string()))?,
+            ),
+            applied: Some(applied),
+            error: None,
+            message: None,
+        },
+        Err(error) => BrowserWorkspaceResult {
+            ok: false,
+            workspace: None,
+            applied: None,
+            message: Some(error.to_string()),
+            error: Some(error),
+        },
+    };
+    serialize_json(&result)
+}
+
+/// Answer geometry queries (a JSON array of `{query: ...}`) about a visual
+/// workspace. Each answer says whether it is exact, approximate or unknown.
+#[wasm_bindgen]
+pub fn workspace_query(workspace_json: &str, queries_json: &str) -> Result<JsValue, JsValue> {
+    use document_svg::workspace::{parse_queries, parse_workspace};
+    console_error_panic_hook::set_once();
+    let answers = parse_workspace(workspace_json)
+        .and_then(|workspace| {
+            parse_queries(queries_json).and_then(|queries| workspace.query(&queries))
+        })
+        .map_err(|diagnostics| {
+            JsValue::from_str(
+                &document_svg::workspace::ApplyError::Rejected { diagnostics }.to_string(),
+            )
+        })?;
+    serialize_json(&answers)
+}
+
+/// Draw a visual workspace as SVG with its element list and task report.
+/// Options: `region` ({x, y, width, height} in the scene's units),
+/// `image` and `structure` (booleans, default true), `limit`.
+#[wasm_bindgen]
+pub fn workspace_render(workspace_json: &str, options: JsValue) -> Result<JsValue, JsValue> {
+    use document_svg::workspace::{
+        DEFAULT_ELEMENT_LIMIT, MAX_ELEMENT_LIMIT, RenderOptions, parse_workspace, render,
+    };
+    console_error_panic_hook::set_once();
+    let region = if options.is_undefined() || options.is_null() {
+        None
+    } else {
+        let value = js_sys::Reflect::get(&options, &JsValue::from_str("region"))?;
+        if value.is_undefined() || value.is_null() {
+            None
+        } else {
+            let number = |name: &str| -> Result<f64, JsValue> {
+                js_sys::Reflect::get(&value, &JsValue::from_str(name))?
+                    .as_f64()
+                    .ok_or_else(|| JsValue::from_str("region is {x, y, width, height}"))
+            };
+            Some(document_svg::visual_spec::Frame {
+                x: number("x")?,
+                y: number("y")?,
+                width: number("width")?,
+                height: number("height")?,
+            })
+        }
+    };
+    let render_options = RenderOptions {
+        region,
+        image: option_bool(&options, "image", true)?,
+        structure: option_bool(&options, "structure", true)?,
+        limit: usize::try_from(option_limit(
+            &options,
+            "limit",
+            DEFAULT_ELEMENT_LIMIT as u64,
+            MAX_ELEMENT_LIMIT as u64,
+        )?)
+        .map_err(|_| JsValue::from_str("limit is outside this browser's integer range"))?,
+        ..RenderOptions::default()
+    };
+    let view = parse_workspace(workspace_json)
+        .and_then(|workspace| render(&workspace, &render_options))
+        .map_err(|diagnostics| {
+            JsValue::from_str(
+                &document_svg::workspace::ApplyError::Rejected { diagnostics }.to_string(),
+            )
+        })?;
+    serialize_json(&view)
+}
+
+/// Apply a workspace's log again to its base and report whether it gives
+/// the same scene and SVG.
+#[wasm_bindgen]
+pub fn workspace_replay(workspace_json: &str) -> Result<JsValue, JsValue> {
+    console_error_panic_hook::set_once();
+    let workspace =
+        document_svg::workspace::parse_workspace(workspace_json).map_err(|diagnostics| {
+            JsValue::from_str(
+                &document_svg::workspace::ApplyError::Rejected { diagnostics }.to_string(),
+            )
+        })?;
+    serialize_json(&document_svg::workspace::replay(&workspace))
+}
+
+/// The JSON Schema of visual workspace version 1.0, as text.
+#[wasm_bindgen]
+pub fn workspace_schema() -> String {
+    document_svg::workspace::SCHEMA.to_owned()
+}
+
 fn camel_case_keys(value: serde_json::Value) -> serde_json::Value {
     use serde_json::Value;
     match value {
@@ -691,6 +964,102 @@ pub fn build_info() -> Result<JsValue, JsValue> {
 /// empty groups, or move repeated attributes into classes. Options use the
 /// Node.js names (`minify`, `monochrome`, `responsive`, `precision`,
 /// `removeMetadata`, `cleanPaths`, `stripEmptyGroups`, `styleClasses`).
+/// A document's identities: source, rendition and display revision. The
+/// display revision is the hash of the layout; zoom, device pixel ratio and
+/// turning the page do not change it.
+#[wasm_bindgen]
+pub fn session_identity(document: JsValue) -> Result<JsValue, JsValue> {
+    let identity = document_svg::sdk::json::session_identity(&json_in(&document, "document")?)
+        .map_err(sdk_error)?;
+    json_out(&identity)
+}
+
+/// Open a document from `index_document_bytes` for a host page: `options`
+/// is `{ sessionId, permissions: { level, pages?, outputs? }, createdAt?,
+/// expiresAt?, runtime?, annotations? }`. The page keeps the returned
+/// session and stores it where it keeps annotations; nothing is sent
+/// anywhere.
+#[wasm_bindgen]
+pub fn open_session(document: JsValue, options: JsValue) -> Result<JsValue, JsValue> {
+    let session = document_svg::sdk::json::open_session(
+        &json_in(&document, "document")?,
+        &json_in(&options, "options")?,
+        document_svg::capabilities::Runtime::Wasm,
+    )
+    .map_err(sdk_error)?;
+    json_out(&session)
+}
+
+/// Apply one command: `{ session, outcome }`. A refused command is an
+/// outcome with a code, not an exception.
+#[wasm_bindgen]
+pub fn apply_session_command(
+    session: JsValue,
+    command: JsValue,
+    document: JsValue,
+) -> Result<JsValue, JsValue> {
+    let document = json_in(&document, "document")?;
+    let result = document_svg::sdk::json::apply_session(
+        &json_in(&session, "session")?,
+        &json_in(&command, "command")?,
+        Some(&document).filter(|value| !value.is_null()),
+    )
+    .map_err(sdk_error)?;
+    json_out(&result)
+}
+
+/// Apply commands in order: `{ session, outcomes }`.
+#[wasm_bindgen]
+pub fn replay_session(
+    session: JsValue,
+    commands: JsValue,
+    document: JsValue,
+) -> Result<JsValue, JsValue> {
+    let document = json_in(&document, "document")?;
+    let result = document_svg::sdk::json::replay_session(
+        &json_in(&session, "session")?,
+        &json_in(&commands, "commands")?,
+        Some(&document).filter(|value| !value.is_null()),
+    )
+    .map_err(sdk_error)?;
+    json_out(&result)
+}
+
+/// Re-create a session on a document: `{ session, report }`. Decisions made
+/// on another display are kept and listed for re-specifying, never applied.
+#[wasm_bindgen]
+pub fn reopen_session(
+    previous: JsValue,
+    document: JsValue,
+    options: JsValue,
+) -> Result<JsValue, JsValue> {
+    let result = document_svg::sdk::json::reopen_session(
+        &json_in(&previous, "previous")?,
+        &json_in(&document, "document")?,
+        &json_in(&options, "options")?,
+        document_svg::capabilities::Runtime::Wasm,
+    )
+    .map_err(sdk_error)?;
+    json_out(&result)
+}
+
+/// Check a session, command, list of commands or event.
+#[wasm_bindgen]
+pub fn validate_session(
+    value: JsValue,
+    kind: Option<String>,
+    document: JsValue,
+) -> Result<JsValue, JsValue> {
+    let document = json_in(&document, "document")?;
+    let report = document_svg::sdk::json::validate_session(
+        &json_in(&value, "value")?,
+        kind.as_deref(),
+        Some(&document).filter(|value| !value.is_null()),
+    )
+    .map_err(sdk_error)?;
+    json_out(&report)
+}
+
 #[wasm_bindgen]
 pub fn transform_svg(svg: &str, options: JsValue) -> Result<String, JsValue> {
     console_error_panic_hook::set_once();

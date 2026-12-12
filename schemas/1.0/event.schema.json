@@ -1,0 +1,437 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/1.0/event.schema.json",
+  "title": "docsvg session event",
+  "description": "What happened in a session. Events of applied commands carry a sequence; a commandRejected event has none, because a refused command changes nothing.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "sessionId",
+    "type",
+    "annotationRevision",
+    "displayRevision"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "pattern": "^1\\.[0-9]+$",
+      "description": "1.x: readers of 1.0 ignore fields they do not know."
+    },
+    "sessionId": {
+      "type": "string"
+    },
+    "sequence": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "requestId": {
+      "type": "string"
+    },
+    "annotationRevision": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "displayRevision": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "type": {
+      "enum": [
+        "sessionRead",
+        "viewChanged",
+        "selectionChanged",
+        "proposalChanged",
+        "decisionMade",
+        "saveRequested",
+        "saved",
+        "exported",
+        "permissionsChanged",
+        "sessionEnded",
+        "sessionExpired",
+        "sourceRevised",
+        "commandRejected"
+      ]
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "type": {
+          "const": "sessionRead"
+        },
+        "snapshot": {
+          "$ref": "#/$defs/snapshot"
+        }
+      },
+      "required": [
+        "type",
+        "snapshot"
+      ]
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "viewChanged"
+        },
+        "view": {
+          "$ref": "session.schema.json#/$defs/view"
+        }
+      },
+      "required": [
+        "type",
+        "view"
+      ]
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "selectionChanged"
+        },
+        "selectionRevision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "selection": {
+          "oneOf": [
+            {
+              "$ref": "session.schema.json#/$defs/selection"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "selectionRevision",
+        "selection"
+      ]
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "proposalChanged"
+        },
+        "change": {
+          "enum": [
+            "propose",
+            "edit",
+            "remove"
+          ]
+        },
+        "annotationIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "conflicts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "type",
+        "change",
+        "annotationIds"
+      ]
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "decisionMade"
+        },
+        "decision": {
+          "$ref": "session.schema.json#/$defs/decision"
+        }
+      },
+      "required": [
+        "type",
+        "decision"
+      ]
+    },
+    {
+      "description": "Store annotations atomically if the stored revision is still unsaved.baseRevision, then send confirmSave.",
+      "properties": {
+        "type": {
+          "const": "saveRequested"
+        },
+        "annotations": {
+          "$ref": "annotation.schema.json"
+        },
+        "unsaved": {
+          "$ref": "#/$defs/unsaved"
+        }
+      },
+      "required": [
+        "type",
+        "annotations",
+        "unsaved"
+      ]
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "saved"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "type",
+        "revision"
+      ]
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "exported"
+        },
+        "format": {
+          "type": "string"
+        },
+        "content": {
+          "type": "string"
+        },
+        "files": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "type",
+        "format",
+        "content"
+      ]
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "permissionsChanged"
+        },
+        "permissions": {
+          "$ref": "session.schema.json#/$defs/permissions"
+        },
+        "expiresAt": {
+          "type": "string",
+          "description": "RFC 3339, such as 2026-12-12T09:00:00Z. The session reads no clock; times come from the host."
+        }
+      },
+      "required": [
+        "type",
+        "permissions"
+      ]
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "sessionEnded"
+        },
+        "unsaved": {
+          "$ref": "#/$defs/unsaved"
+        }
+      },
+      "required": [
+        "type",
+        "unsaved"
+      ]
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "sessionExpired"
+        },
+        "unsaved": {
+          "$ref": "#/$defs/unsaved"
+        }
+      },
+      "required": [
+        "type",
+        "unsaved"
+      ]
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "sourceRevised"
+        },
+        "sourceSha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "unsaved": {
+          "$ref": "#/$defs/unsaved"
+        }
+      },
+      "required": [
+        "type",
+        "sourceSha256",
+        "unsaved"
+      ]
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "commandRejected"
+        },
+        "rejection": {
+          "$ref": "#/$defs/rejection"
+        }
+      },
+      "required": [
+        "type",
+        "rejection"
+      ]
+    }
+  ],
+  "$defs": {
+    "unsaved": {
+      "description": "What has not been stored: changes with the annotation before and after, and decisions.",
+      "type": "object",
+      "required": [
+        "baseRevision",
+        "revision",
+        "changes",
+        "decisions"
+      ],
+      "properties": {
+        "baseRevision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "$ref": "session.schema.json#/$defs/change"
+          }
+        },
+        "decisions": {
+          "type": "array",
+          "items": {
+            "$ref": "session.schema.json#/$defs/decision"
+          }
+        }
+      }
+    },
+    "snapshot": {
+      "type": "object",
+      "required": [
+        "status",
+        "level",
+        "annotationRevision",
+        "persistedRevision",
+        "selectionRevision",
+        "annotations",
+        "decisions",
+        "unsavedChanges",
+        "unsavedDecisions"
+      ],
+      "properties": {
+        "status": {
+          "$ref": "session.schema.json#/$defs/status"
+        },
+        "level": {
+          "enum": [
+            "read-only",
+            "select-only",
+            "review",
+            "edit"
+          ],
+          "description": "read-only: read, view, export; select-only: also select; review: also propose, approve, reject, save, confirmSave; edit: also edit. end, expire, renew and sourceRevised are the host's and need none."
+        },
+        "annotationRevision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "persistedRevision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "selectionRevision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "view": {
+          "$ref": "session.schema.json#/$defs/view"
+        },
+        "selection": {
+          "$ref": "session.schema.json#/$defs/selection"
+        },
+        "annotations": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "decisions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unsavedChanges": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unsavedDecisions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "respecify": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "rejection": {
+      "type": "object",
+      "required": [
+        "code",
+        "message"
+      ],
+      "properties": {
+        "code": {
+          "enum": [
+            "invalid_command",
+            "unsupported_version",
+            "session_mismatch",
+            "document_mismatch",
+            "request_conflict",
+            "session_closed",
+            "session_expired",
+            "permission_denied",
+            "page_out_of_range",
+            "output_not_allowed",
+            "revision_required",
+            "stale_revision",
+            "display_mismatch",
+            "document_required",
+            "target_unresolved",
+            "not_found",
+            "invalid_annotation"
+          ]
+        },
+        "message": {
+          "type": "string"
+        },
+        "expected": {},
+        "actual": {}
+      }
+    }
+  }
+}

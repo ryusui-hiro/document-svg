@@ -1,0 +1,24 @@
+{
+  "layerAsset": "1.0",
+  "canvas": {"width": 10, "height": 10},
+  "structure": "inferred",
+  "assets": {
+    "torn": {"kind": "svg", "href": "malformed.svg", "role": "generated"},
+    "remote": {"kind": "svg", "href": "external.svg", "role": "generated"},
+    "dangling": {"kind": "svg", "href": "undefined.svg", "role": "generated"},
+    "active": {"kind": "svg", "href": "script.svg", "role": "generated"},
+    "styled": {"kind": "svg", "href": "styled.svg", "role": "generated"},
+    "outside": {"kind": "raster", "href": "../icon/spark.png", "role": "matte"},
+    "fetched": {"kind": "raster", "href": "https://example.com/spark.png", "role": "matte"}
+  },
+  "layers": [
+    {"id": "a", "kind": "svg", "asset": "torn"},
+    {"id": "b", "kind": "svg", "asset": "remote"},
+    {"id": "c", "kind": "svg", "asset": "dangling"},
+    {"id": "d", "kind": "svg", "asset": "active"},
+    {"id": "e", "kind": "svg", "asset": "styled"},
+    {"id": "f", "kind": "image", "asset": "outside"},
+    {"id": "g", "kind": "image", "asset": "nowhere"},
+    {"id": "a", "kind": "text", "text": {"content": "twice", "font": {"family": "sans-serif", "size": 4}}}
+  ]
+}

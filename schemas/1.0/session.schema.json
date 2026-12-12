@@ -1,0 +1,697 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/1.0/session.schema.json",
+  "title": "docsvg annotation session",
+  "description": "One document opened for a host. Source identity (source.sourceSha256), display identity (display.displayRevision) and annotation revision (annotations.revision) are kept apart. It holds no source bytes, page SVG or credentials.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "sessionId",
+    "status",
+    "source",
+    "display",
+    "permissions",
+    "capabilities",
+    "annotations"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "pattern": "^1\\.[0-9]+$",
+      "description": "1.x: readers of 1.0 ignore fields they do not know."
+    },
+    "sessionId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "status": {
+      "$ref": "#/$defs/status"
+    },
+    "createdAt": {
+      "type": "string",
+      "description": "RFC 3339, such as 2026-12-12T09:00:00Z. The session reads no clock; times come from the host."
+    },
+    "expiresAt": {
+      "type": "string",
+      "description": "RFC 3339, such as 2026-12-12T09:00:00Z. The session reads no clock; times come from the host."
+    },
+    "closedAt": {
+      "type": "string",
+      "description": "RFC 3339, such as 2026-12-12T09:00:00Z. The session reads no clock; times come from the host."
+    },
+    "source": {
+      "$ref": "#/$defs/source"
+    },
+    "display": {
+      "$ref": "#/$defs/display"
+    },
+    "permissions": {
+      "$ref": "#/$defs/permissions"
+    },
+    "capabilities": {
+      "$ref": "#/$defs/capabilities"
+    },
+    "view": {
+      "$ref": "#/$defs/view"
+    },
+    "selectionRevision": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "selection": {
+      "$ref": "#/$defs/selection"
+    },
+    "annotations": {
+      "$ref": "annotation.schema.json",
+      "description": "The working annotation set; its revision is the annotation revision commands name."
+    },
+    "persistedRevision": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "The annotation revision the host last confirmed it stored."
+    },
+    "decisions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/decision"
+      }
+    },
+    "changes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/change"
+      }
+    },
+    "respecify": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/respecify"
+      }
+    },
+    "recovered": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/change"
+      },
+      "description": "Unsaved changes of an earlier session made on another display: kept, not applied."
+    },
+    "history": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/link"
+      }
+    },
+    "sequence": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "log": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/logEntry"
+      }
+    }
+  },
+  "$defs": {
+    "permissions": {
+      "description": "What the host grants. A running session can only narrow it (renew); a wider grant needs a new session.",
+      "type": "object",
+      "required": [
+        "level"
+      ],
+      "properties": {
+        "level": {
+          "enum": [
+            "read-only",
+            "select-only",
+            "review",
+            "edit"
+          ],
+          "description": "read-only: read, view, export; select-only: also select; review: also propose, approve, reject, save, confirmSave; edit: also edit. end, expire, renew and sourceRevised are the host's and need none."
+        },
+        "pages": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Pages the session may show and act on. Empty when opening means every page; the session records them."
+        },
+        "outputs": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "annotations",
+              "decisions",
+              "jsonl",
+              "w3c",
+              "coco",
+              "yolo"
+            ]
+          },
+          "description": "What export may write. Nothing unless granted."
+        }
+      }
+    },
+    "source": {
+      "description": "The source identity: which bytes.",
+      "type": "object",
+      "required": [
+        "documentId",
+        "sourceSha256",
+        "sourceName",
+        "sourceFormat"
+      ],
+      "properties": {
+        "documentId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sourceSha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "sourceName": {
+          "type": "string"
+        },
+        "sourceFormat": {
+          "type": "string"
+        }
+      }
+    },
+    "displayPage": {
+      "description": "A page of the display without its SVG; a host fetches the page by svgSha256 from where it keeps display assets.",
+      "type": "object",
+      "required": [
+        "pageId",
+        "number",
+        "width",
+        "height",
+        "elementCount"
+      ],
+      "properties": {
+        "pageId": {
+          "type": "string"
+        },
+        "number": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "height": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "svgSha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "elementCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "elementsTruncated": {
+          "type": "boolean"
+        }
+      }
+    },
+    "display": {
+      "description": "The display identity: the layout selectors and element ids were taken on.",
+      "type": "object",
+      "required": [
+        "displayRevision",
+        "renditionId",
+        "converter",
+        "pages"
+      ],
+      "properties": {
+        "displayRevision": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "Hash of the layout: page sizes, viewBox, SVG matrix, page text and every element's id, parent, type, role, box, quad, text, range and visibility. Not the converter version or options."
+        },
+        "renditionId": {
+          "type": "string"
+        },
+        "converter": {
+          "description": "Kept to trace a change; never proof that two layouts are the same.",
+          "type": "object",
+          "required": [
+            "name",
+            "version",
+            "optionsDigest"
+          ],
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "version": {
+              "type": "string"
+            },
+            "optionsDigest": {
+              "type": "string"
+            }
+          }
+        },
+        "pages": {
+          "type": "array",
+          "items": {
+            "$ref": "session.schema.json#/$defs/displayPage"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "capabilities": {
+      "description": "How the runtime that opened the session stands on operations a host needs beside it, by capability operation id.",
+      "type": "object",
+      "required": [
+        "runtime",
+        "operations"
+      ],
+      "properties": {
+        "runtime": {
+          "enum": [
+            "native",
+            "node",
+            "python",
+            "wasm",
+            "cli",
+            "mcp"
+          ]
+        },
+        "operations": {
+          "type": "object",
+          "additionalProperties": {
+            "enum": [
+              "supported",
+              "approximate",
+              "optional",
+              "unsupported",
+              "unverified"
+            ]
+          }
+        }
+      }
+    },
+    "viewport": {
+      "$ref": "selector.schema.json#/$defs/viewport"
+    },
+    "view": {
+      "description": "How a page is shown. Nothing in it changes what a selector points at.",
+      "type": "object",
+      "required": [
+        "pageId"
+      ],
+      "properties": {
+        "pageId": {
+          "type": "string"
+        },
+        "viewport": {
+          "$ref": "selector.schema.json#/$defs/viewport",
+          "description": "CSS size of the page as shown, after the turn, and the device pixel ratio."
+        },
+        "rotation": {
+          "enum": [
+            0,
+            90,
+            180,
+            270
+          ],
+          "description": "Degrees clockwise the viewer turned the page."
+        }
+      }
+    },
+    "region": {
+      "description": "A region drawn in a view; stored as a page-point selector.",
+      "type": "object",
+      "required": [
+        "points"
+      ],
+      "properties": {
+        "points": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "minItems": 1,
+          "description": "Device pixels of the shown page from its top-left corner, scroll added: one point, two corners of a rectangle, or a polygon."
+        },
+        "view": {
+          "$ref": "session.schema.json#/$defs/view"
+        }
+      }
+    },
+    "targetCheck": {
+      "description": "What a target resolved to on one display.",
+      "type": "object",
+      "required": [
+        "displayRevision",
+        "status"
+      ],
+      "properties": {
+        "displayRevision": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "status": {
+          "enum": [
+            "resolved",
+            "orphaned",
+            "ambiguous",
+            "stale",
+            "invalid",
+            "unsupported"
+          ],
+          "description": "orphaned is what the session contract calls missing."
+        },
+        "bbox": {
+          "type": "object",
+          "required": [
+            "x",
+            "y",
+            "width",
+            "height"
+          ],
+          "properties": {
+            "x": {
+              "type": "number"
+            },
+            "y": {
+              "type": "number"
+            },
+            "width": {
+              "type": "number"
+            },
+            "height": {
+              "type": "number"
+            }
+          }
+        },
+        "elementIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "text": {
+          "type": "string"
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "selection": {
+      "description": "The selection, in page points.",
+      "type": "object",
+      "required": [
+        "revision",
+        "pageId",
+        "selectors",
+        "displayRevision"
+      ],
+      "properties": {
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pageId": {
+          "type": "string"
+        },
+        "selectors": {
+          "type": "array",
+          "items": {
+            "$ref": "selector.schema.json"
+          }
+        },
+        "displayRevision": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "check": {
+          "$ref": "session.schema.json#/$defs/targetCheck"
+        },
+        "by": {
+          "type": "string"
+        },
+        "at": {
+          "type": "string",
+          "description": "RFC 3339, such as 2026-12-12T09:00:00Z. The session reads no clock; times come from the host."
+        }
+      }
+    },
+    "decision": {
+      "description": "A person's decision, made on one display. Never removed; not carried to another display.",
+      "type": "object",
+      "required": [
+        "decisionId",
+        "annotationId",
+        "status",
+        "requestId",
+        "sourceSha256",
+        "displayRevision",
+        "pageId",
+        "annotationRevision",
+        "targetRevision",
+        "selectors"
+      ],
+      "properties": {
+        "decisionId": {
+          "type": "string"
+        },
+        "annotationId": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "accepted",
+            "corrected",
+            "rejected"
+          ]
+        },
+        "requestId": {
+          "type": "string"
+        },
+        "by": {
+          "type": "string"
+        },
+        "at": {
+          "type": "string",
+          "description": "RFC 3339, such as 2026-12-12T09:00:00Z. The session reads no clock; times come from the host."
+        },
+        "note": {
+          "type": "string"
+        },
+        "sourceSha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "displayRevision": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "pageId": {
+          "type": "string"
+        },
+        "annotationRevision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "targetRevision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "selectors": {
+          "type": "array",
+          "items": {
+            "$ref": "selector.schema.json"
+          }
+        },
+        "evidence": {
+          "$ref": "session.schema.json#/$defs/targetCheck"
+        },
+        "persisted": {
+          "type": "boolean",
+          "description": "True once the host confirmed it stored the decision."
+        }
+      }
+    },
+    "change": {
+      "description": "One change of the annotation set with the annotation before and after, kept until the host confirms it stored it.",
+      "type": "object",
+      "required": [
+        "revision",
+        "requestId",
+        "kind",
+        "annotationId",
+        "displayRevision"
+      ],
+      "properties": {
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "requestId": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "propose",
+            "edit",
+            "remove",
+            "approve",
+            "reject",
+            "respecify"
+          ]
+        },
+        "annotationId": {
+          "type": "string"
+        },
+        "displayRevision": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "by": {
+          "type": "string"
+        },
+        "at": {
+          "type": "string",
+          "description": "RFC 3339, such as 2026-12-12T09:00:00Z. The session reads no clock; times come from the host."
+        },
+        "before": {
+          "$ref": "annotation.schema.json#/$defs/annotation"
+        },
+        "after": {
+          "$ref": "annotation.schema.json#/$defs/annotation"
+        },
+        "persisted": {
+          "type": "boolean"
+        }
+      }
+    },
+    "respecify": {
+      "description": "An annotation decided on another display: specify it again here. check is shown to a person and never applied.",
+      "type": "object",
+      "required": [
+        "annotationId",
+        "decisionIds",
+        "fromDisplayRevisions",
+        "reason"
+      ],
+      "properties": {
+        "annotationId": {
+          "type": "string"
+        },
+        "decisionIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "fromDisplayRevisions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$"
+          }
+        },
+        "evidenceText": {
+          "type": "string"
+        },
+        "check": {
+          "$ref": "session.schema.json#/$defs/targetCheck"
+        },
+        "reason": {
+          "type": "string"
+        }
+      }
+    },
+    "link": {
+      "type": "object",
+      "required": [
+        "sessionId",
+        "status",
+        "sourceSha256",
+        "displayRevision",
+        "annotationRevision",
+        "persistedRevision"
+      ],
+      "properties": {
+        "sessionId": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        },
+        "sourceSha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "displayRevision": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "annotationRevision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "persistedRevision": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "status": {
+      "enum": [
+        "open",
+        "ended",
+        "expired",
+        "superseded"
+      ]
+    },
+    "logEntry": {
+      "description": "An applied command, so the same request sent again returns the same events.",
+      "type": "object",
+      "required": [
+        "requestId",
+        "digest",
+        "type",
+        "events"
+      ],
+      "properties": {
+        "requestId": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "type": {
+          "type": "string"
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "event.schema.json"
+          }
+        }
+      }
+    }
+  }
+}

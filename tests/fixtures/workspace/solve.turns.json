@@ -1,0 +1,18 @@
+[
+  {
+    "calls": [
+      {"tool": "query", "query": {"query": "task"}},
+      {"tool": "apply", "request": {"expected_revision": 0, "units": "px", "actor": "ai", "author": "fake-agent",
+        "ops": [{"op": "move_to", "id": "a", "x": 60, "y": 50}]}}
+    ],
+    "usage": {"input_tokens": 1200, "output_tokens": 80, "cost_usd": 0.002}
+  },
+  {
+    "calls": [
+      {"tool": "apply", "request": {"expected_revision": 1, "units": "px", "actor": "ai", "author": "fake-agent",
+        "ops": [{"op": "move_to", "id": "b", "x": 60, "y": 120}, {"op": "move_by", "id": "c", "dx": 50, "dy": -80}]}}
+    ],
+    "done": true,
+    "usage": {"input_tokens": 1500, "output_tokens": 90, "cost_usd": 0.0025}
+  }
+]
