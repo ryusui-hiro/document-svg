@@ -4,7 +4,7 @@
 [Dimensions, annotations and SFC #366](https://github.com/ryusui-hiro/document-svg/issues/366) ·
 [Why conversion must not fall back to mechanical STEP #361](https://github.com/ryusui-hiro/document-svg/pull/361)
 
-**検査と、確認済み範囲の図面変換ができます。** `docsvg inspect-p21` は描かずに用紙・単位・要素数を調べます。通常の変換（`docsvg drawing.p21 --output out`）は、用紙寸法・用紙単位・描ける要素を解決できた SXF (P21) 図面だけを用紙寸法の SVG にし、範囲外の要素を `conversion.json` に種類・件数・用紙ごとに記録します。確認は自作 fixture のみで、公的サンプルとの比較は未確認です。SXF 準拠・OCF 認証・電子納品の適合を示すものではありません。以下のコマンドはリポジトリのルートで実行してください。
+**検査と、確認済み範囲の図面変換ができます。** `docsvg inspect-p21` は描かずに用紙・単位・要素数を調べます。通常の変換（`docsvg drawing.p21 --output out`）は、用紙寸法・用紙単位・描ける要素を解決できた SXF (P21) 図面だけを用紙寸法の SVG にし、範囲外の要素を `conversion.json` に種類・件数・用紙ごとに記録します。`inspect-p21 --polyline-preview` は用紙直下のポリラインだけを警告付きで描く限定的な検査用出力で、通常の変換とは別物です。確認は自作 fixture のみで、公的サンプルとの比較は未確認です。SXF 準拠・OCF 認証・電子納品の適合を示すものではありません。以下のコマンドはリポジトリのルートで実行してください。
 
 ## Try the native reader / 検査の手順 / 检查步骤
 
@@ -22,7 +22,7 @@ cargo test --test cli_sxf
 
 The hand-written fixture has sheet `#42` (210 × 297 mm), one layer assignment, one polyline and several unit records. It is not a conformance sample. In an installed build, check `docsvg inspect-p21 --help`. In Rust, pass bounded bytes to `document_svg::cad::sxf::inspect_p21(&bytes)?`. The core uses no filesystem or OS calls. That is not a promise of a JS binding or a tested browser viewer.
 
-- Exit 0 means **inspection only**. JSON: `schema`, `rendering: "unsupported"`, `warnings`, `instances`, `components` (sorted type → count), `sheets` (sorted by numeric ID). A complex instance contributes one instance but multiple components. Neither component counts nor `PRESENTATION_LAYER_ASSIGNMENT` counts imply visibility, unique layer names, scale or geometric coverage. Text literals stay opaque.
+- Exit 0 means **inspection only**. Default JSON: `schema`, `rendering: "unsupported"`, `warnings`, `instances`, `components` (sorted type → count), `sheets` (sorted by numeric ID). A complex instance contributes one instance but multiple components. Neither component counts nor `PRESENTATION_LAYER_ASSIGNMENT` counts imply visibility, unique layer names, scale or geometric coverage. Text literals stay opaque.
 - Each sheet has a string `id`, raw `extent: [x,y]` or `null`, and `unit: "mm" | "m" | null`. Match `PRESENTATION_SIZE` to the sheet ID and referenced `PLANAR_BOX`. Resolve length **only** through that sheet’s 2D representation context, `GLOBAL_UNIT_ASSIGNED_CONTEXT`, and SI length unit. A model unit elsewhere in the file is not evidence. Missing/ambiguous links leave fields unknown and emit a warning. Extent is not a placed or rotated page rectangle.
 - A rejected inspection returns nonzero and diagnostics on stderr, not a success JSON. Inspection never draws: `rendering` stays `"unsupported"` even for a file that ordinary conversion draws (below). No 3D wireframe fallback, no claim that AP202 uniquely identifies SXF.
 - Scope: ASCII / UTF-8, one `ASSOCIATIVE_DRAUGHTING` schema, one plain `DATA` section, simple and complex assignments. Not a general EXPRESS validator: it checks framing, balanced groups and duplicate IDs, not arbitrary parameter types, all references or authoring correctness. Unknown units and context remain unresolved. No SFC, P2Z/SFZ, SAF, raster links, write-back or electronic-delivery certification.
@@ -42,9 +42,10 @@ A Part 21 file whose header names `ASSOCIATIVE_DRAUGHTING` in `FILE_SCHEMA` (rea
 | `strings.rs` | Part 21 string escapes: `\X2\…\X0\` (UTF-16, surrogate pairs joined), `\X4\…\X0\`, `\X\HH`, `\S\c` in the alphabet `\PA\`…`\PI\` (ISO 8859-1 to -9), `\\`. Raw octets above 127 are not Part 21: they are read as UTF-8 or Shift_JIS (lead/trail pairs, so a `0x5C` trail byte is not an escape) only when they decode cleanly, and always reported; otherwise U+FFFD. Unknown escapes are kept as written and reported. |
 | `drawing.rs` | Sheet → view → styled item → geometry resolution into `ir::Page` / `Node` / `SourceMeta`, and the per-sheet report. |
 | `geometry.rs` | 2D affine maps. |
-| `inspect.rs` | `inspect_p21`, unchanged (gate 0). |
+| `inspect.rs` | `inspect_p21`, the inventory (gate 0), with its own statement lexer. |
+| `preview.rs` | `inspect_polylines`, the opt-in `--polyline-preview` diagnostic below: a visitor on `inspect.rs`'s statements. |
 
-Opt-in inspections that read records or literals (#376, #377) belong in this module and should reuse `part21::parse` for records and `strings::decode` for literals rather than a second lexer or decoder. `decode` returns the text and a list of problems; a strict caller that must not show partial text treats a non-empty list as "unresolved" and reports `null` with the reason. Those inspections stay separate commands: they never write `page-NNNN.svg` or `conversion.json`, and ordinary conversion never depends on them.
+Opt-in inspections that read records or literals (#376, #377) belong in this module. New ones should reuse `part21::parse` for records and `strings::decode` for literals rather than a third lexer or decoder. The polyline diagnostic (#376) predates the drawing reader and visits the inventory's own statement tokens; it reads no string literals and rejects every record outside its short list before writing anything, so it was left on that lexer rather than rewired. `decode` returns the text and a list of problems; a strict caller that must not show partial text treats a non-empty list as "unresolved" and reports `null` with the reason. Those inspections stay separate commands: they never write `page-NNNN.svg` or `conversion.json`, and ordinary conversion never depends on them.
 
 **Sheet.** `DRAWING_SHEET_REVISION` or `PRESENTATION_AREA` given a `PLANAR_BOX` by `PRESENTATION_SIZE`; the paper unit is the length unit of the sheet's own context (`GLOBAL_UNIT_ASSIGNED_CONTEXT`, SI with any prefix, or `CONVERSION_BASED_UNIT` through `*_MEASURE_WITH_UNIT`). The page is the box in millimetres × 72 / 25.4. A drawing number comes from `DRAWING_SHEET_REVISION_USAGE` → `DRAWING_REVISION` → `DRAWING_DEFINITION` when present.
 
@@ -63,11 +64,26 @@ Opt-in inspections that read records or literals (#376, #377) belong in this mod
 
 **Bounds.** 128 MiB input, 500,000 instances, 8,000,000 parameters, list nesting 32, 1 MiB per string, reference depth 16, 200,000 drawn elements, 2,000,000 points, 100,000 mapped-item placements. Header routing reads at most 256 KiB.
 
+## Optional diagnostic: direct sheet polylines only
+
+**限定ポリライン検査プレビューです。正式な図面ではありません。** 用紙が直接参照する 2D ポリラインだけを、専用ファイルに出力します。公的サンプル 4 件を含む対象外の図面は拒否します。通常の SVG 変換には影響しません。
+
+```sh
+cargo run --bin docsvg -- inspect-p21 tests/fixtures/ap202-direct.p21 --polyline-preview out/check --json
+cargo run --bin docsvg -- check out/check/p21-limited-polyline-inspection.svg --png out/check/inspection.png
+```
+
+This is an opt-in geometry diagnostic for a deliberately narrow synthetic case, **not** an SXF drawing preview. Use a fresh folder. It never replaces an existing file, never writes `page-0001.svg` or `conversion.json`, and does not change ordinary conversion. Ordinary conversion of the same fixture is the drawing reader above; `tests/cli_sxf.rs` checks that it puts the polyline on the same points, (36, 288) to (144, 216) pt, in its own `page-0001.svg` without the diagnostic's label. CLI JSON identifies `inspection: "limited_sheet_polylines"`, `rendering: "unsupported"`, a diagnostic filename, warnings, the sheet, source transform and component counts. The SVG has a title and description and a fixed vector warning below the sheet, outside the paper area, readable even on systems without fonts. Do not use the larger SVG canvas as a physical sheet size.
+
+- Rust: `let (inventory, page) = document_svg::cad::sxf::inspect_polylines(&bytes)?;` The inventory describes the input; the marked `ir::Page` is a separate diagnostic. `SourceMeta` carries polyline IDs. No other renderer is involved.
+- Only one unambiguous sheet, its paper box and direct 2D polylines. Require an explicit nonzero axis aligned with a coordinate axis, a resolvable length unit, distinct vertices, no off-sheet vertices, and no unreferenced polyline. Allow at most 4,096 polylines and 100,000 vertex references. Unsupported components, including invisibility, styles, callouts, mapped views, text and curves, stop inspection before output. Layer assignment records are counted, not styled or interpreted. Run without the flag to inventory such files.
+- [OCF's coordinate-system discussion](https://ocf.or.jp/pdf/referencebook/2017/reference_book_03_20170613.pdf#page=9) distinguishes lower-left, millimetre paper coordinates from subfigure coordinates. This test uses a translated paper origin (5, 10) mm on a 254 × 127 mm sheet. Subtract the origin, apply inverse placement, multiply by 72 / 25.4 and flip y once. In the 720 × 360 pt paper area, endpoints become (36, 288) and (144, 216) pt. A rotated control and a generic AP202 SI metre control produce the same path; metres are **not** an SXF profile claim. Synthetic geometry checks do not establish conformance or reproduce a real delivery drawing.
+
 ## Implementation gates
 
 | Gate | Code boundary and acceptance test |
 |---|---|
-| 0. Inventory (implemented) | `cad::sxf` lexes one record at a time, skipping comments and preserving quoted literals. Index IDs and selected metadata; resolve forward links after scanning. Maintain STEP AP203/214/242 and IFC routing. Repeat inspection for identical JSON, check missing units, duplicate sizes, complex SI records, misleading quoted text, malformed framing and normal conversion rejection. |
+| 0. Inventory (implemented) | `cad::sxf` lexes one record at a time, skipping comments and preserving quoted literals. Index IDs and selected metadata; resolve forward links after scanning. Maintain STEP AP203/214/242 and IFC routing. Repeat inspection for identical JSON, check missing units, duplicate sizes, complex SI records, misleading quoted text, malformed framing, and that ordinary conversion rejects a sheet with nothing drawable. |
 | 1. Placed sheet geometry (#365, implemented for the fixtures) | Separate record framing from typed references as the graph grows. Resolve sheet → representation membership → styled occurrence → bounded geometry, not every point in DATA. Use an asymmetric rectangle and a line crossing the origin. Reject dangling links, zero-length axes, non-finite values, cycles and ambiguous units. Verify paper extent and both endpoints, including a non-zero placement, not just the presence of an SVG. |
 | 2. Views, styles and layers (#365, implemented for the fixtures; clipping and repeated symbols not yet) | Build a shared feature layer with source IDs, model and paper units, explicit per-view scale, inverse placement and clipping. Resolve subfigure maps, nested rotation/reflection and layer usage/invisibility before painting. Normalize once: model → paper → points (mm × 72 / 25.4) → SVG y-down. A 90° view, two scales, hidden layer and repeated symbol must preserve order and placement. Distinguish helpers from visible geometry. |
 | 3. Coverage and IR (#365, implemented for the fixtures) | Resolve polyline, line/circle trims (sense and wrap), arcs, line type/weight, then text placement and Part 21 encoded Japanese. Emit existing `ir::Page` / `Node` / `SourceMeta` and use the ordinary SVG renderer. Check paths, text, provenance, bounds, page count and manifest side by side. Require labels and protected dimensions to be readable before treating a drawing as useful. |

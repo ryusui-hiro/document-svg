@@ -11,6 +11,7 @@ mod layered_cli;
 mod motion_cli;
 mod recipe_cli;
 mod sdk_cli;
+mod spatial_cli;
 mod workspace_cli;
 
 const MAX_TRANSFORM_INPUT_BYTES: u64 = 512 * 1024 * 1024;
@@ -422,7 +423,7 @@ enum TemplateCommand {
 #[command(
     name = "docsvg mcp",
     about = "Serve docsvg to an AI agent over the Model Context Protocol (standard input and output)",
-    after_help = "Tools: convert_document, read_pages, check_svg, render_svg, play_media, animate_svg, layered_asset, compose_visual, render_template, web_page, fabricate_profile, library_search, capabilities,\nindex_document, validate_annotations, resolve_annotations, hit_test, draw_annotations,\nreanchor_annotations, evaluate_bindings, read_session, validate_session, validate_recipe, plan_recipe, condition_export, condition_composite,\nworkspace_render, workspace_query, workspace_apply.\nThe server uses only the folders given with --root (default: the folder it starts in)\nand the library. Register it with an agent, for example:\n  claude mcp add docsvg -- docsvg mcp\n  codex mcp add docsvg -- docsvg mcp"
+    after_help = "Tools: convert_document, read_pages, check_svg, render_svg, play_media, animate_svg, layered_asset, compose_visual, render_template, web_page, fabricate_profile, spatial_map, library_search, capabilities,\nindex_document, validate_annotations, resolve_annotations, hit_test, draw_annotations,\nreanchor_annotations, evaluate_bindings, read_session, validate_session, validate_recipe, plan_recipe, condition_export, condition_composite,\nworkspace_render, workspace_query, workspace_apply.\nThe server uses only the folders given with --root (default: the folder it starts in)\nand the library. Register it with an agent, for example:\n  claude mcp add docsvg -- docsvg mcp\n  codex mcp add docsvg -- docsvg mcp"
 )]
 struct McpCli {
     /// A folder the server may read and write in. Repeat for more.
@@ -851,6 +852,9 @@ enum ConditionCommand {
 struct InspectP21Cli {
     /// One Part 21 drawing (ASSOCIATIVE_DRAUGHTING), at most 64 MiB.
     input: PathBuf,
+    /// Write a limited, visibly marked sheet polyline inspection (not a drawing).
+    #[arg(long, value_name = "DIR")]
+    polyline_preview: Option<PathBuf>,
     /// Write a machine-readable inventory instead of a summary.
     #[arg(long)]
     json: bool,
@@ -863,6 +867,38 @@ fn inspect_p21(cli: InspectP21Cli) -> anyhow::Result<()> {
         .with_context(|| format!("cannot open {}", cli.input.display()))?
         .take(sxf::MAX_P21_BYTES as u64 + 1)
         .read_to_end(&mut data)?;
+    if let Some(dir) = cli.polyline_preview {
+        const FILE: &str = "p21-limited-polyline-inspection.svg";
+        let (report, page) = sxf::inspect_polylines(&data)?;
+        std::fs::create_dir_all(&dir)?;
+        let mut temp = tempfile::NamedTempFile::new_in(&dir)?;
+        document_svg::svg::write_page(&page, temp.as_file_mut(), Default::default())?;
+        let dest = dir.join(FILE);
+        temp.persist_noclobber(&dest).with_context(|| {
+            format!(
+                "cannot create {}; choose a fresh output directory",
+                dest.display()
+            )
+        })?;
+        if cli.json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&serde_json::json!({
+                    "inspection":"limited_sheet_polylines",
+                    "rendering":"unsupported",
+                    "file":FILE,
+                    "warnings":page.warnings,
+                    "sheet":report.sheets[0],
+                    "source_space":page.source_space,
+                    "components":report.components,
+                }))?
+            );
+        } else {
+            println!("{}: {}", page.title, dest.display());
+            println!("{}", page.description);
+        }
+        return Ok(());
+    }
     let report = sxf::inspect_p21(&data)?;
     if cli.json {
         println!("{}", serde_json::to_string_pretty(&report)?);
@@ -995,6 +1031,10 @@ fn main() -> anyhow::Result<()> {
         arguments.remove(1);
         arguments[0] = "docsvg fabricate".into();
         return fabricate(FabricateCli::parse_from(arguments));
+    } else if arguments.get(1).is_some_and(|arg| arg == "spatial") {
+        arguments.remove(1);
+        arguments[0] = "docsvg spatial".into();
+        return spatial_cli::run(spatial_cli::SpatialCli::parse_from(arguments));
     } else if arguments.get(1).is_some_and(|arg| arg == "condition") {
         arguments.remove(1);
         arguments[0] = "docsvg condition".into();

@@ -125,7 +125,7 @@ PNG、JPEG、TIFF 等图像会被描摹为带有多个灰度级的平滑轮廓�
 
 - **从内存转换。** Node.js、Python、Rust 和浏览器无需临时文件即可从字节转换 PDF、Word、Excel、PowerPoint 和 Flat OPC（`convertBytes`、`convert_bytes`、`convert_document`）。其他格式需要路径，从内存传入时会以 `unsupported_input` 代码拒绝。
 - **文本位置。** 用 `textSpans` 或 `text_spans` 请求。从内存转换时位置来自转换器；`preview` 中的位置是从完成的 SVG 估算的。结果的 `provenance` 会说明是哪一种。
-- **浏览器。** WebAssembly 版本只从内存转换，不能检查、渲染或比较 SVG，不能生成提示词、播放媒体、读取库、制作零件或把观测绑定到图纸。它的表把这些标为 unsupported，并列出能做到的环境。
+- **浏览器。** WebAssembly 版本只从内存转换，不能检查、渲染或比较 SVG，不能生成提示词、播放媒体、读取库、制作零件、写出机器人地图或把观测绑定到图纸。它的表把这些标为 unsupported，并列出能做到的环境。
 - **检查和提示词。** Node.js 的 `checkSvg`、`renderSvg`、`svgSimilarity`、`prompt` 和 Python 的 `check_svg`、`render_svg`、`svg_similarity`、`prompt` 以值的形式返回与 `docsvg check`、`render`、`similarity`、`prompt` 相同的结果。
 
 错误保留原有类型，并且每个错误都有一个在所有环境中相同的稳定代码，例如 `unsupported_input` 或 `limit_exceeded`。文本位置或提示词页面等附加数据因上限而不完整时，结果会标记 `partial`，而不是失败。架构为 `schemas/sdk-capabilities.schema.json`，各环境的测试所检查的约定是 `tests/fixtures/sdk-capabilities/contract.json`。

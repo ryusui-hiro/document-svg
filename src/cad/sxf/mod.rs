@@ -14,6 +14,8 @@
 //! [`inspect_p21`] is the read-only inventory behind `docsvg inspect-p21`: it
 //! counts entities and resolves sheet sizes and units without drawing, and
 //! keeps its own JSON contract (`rendering: "unsupported"`).
+//! [`inspect_polylines`] is its opt-in `--polyline-preview` diagnostic: a
+//! marked overlay of direct sheet polylines, kept apart from conversion.
 //!
 //! The scope is what the hand-written fixtures in `tests/cli_sxf.rs` check.
 //! It is not a claim of SXF conformance, OCF certification or electronic
@@ -23,9 +25,11 @@ mod drawing;
 mod geometry;
 mod inspect;
 mod part21;
+mod preview;
 mod strings;
 
 pub use inspect::{Inventory, MAX_P21_BYTES, Sheet, inspect_p21};
+pub use preview::inspect_polylines;
 
 use std::io::Read;
 use std::path::Path;
