@@ -118,6 +118,21 @@ impl Transform2D {
     }
 }
 
+/// Parse the four finite values of an SVG viewBox, with XML/SVG whitespace and commas.
+pub(crate) fn parse_view_box(value: &str) -> Option<[f64; 4]> {
+    let value = quick_xml::escape::unescape(value).ok()?;
+    let mut numbers = svgtypes::NumberListParser::from(value.trim());
+    let mut bounds = [0.0; 4];
+    for coordinate in &mut bounds {
+        *coordinate = numbers.next()?.ok()?;
+    }
+    (numbers.next().is_none()
+        && bounds.iter().all(|value| value.is_finite())
+        && bounds[2] > 0.0
+        && bounds[3] > 0.0)
+        .then_some(bounds)
+}
+
 /// Parses an SVG `transform` attribute value into a `Transform2D` with zero heap allocation.
 pub fn parse_transform(s: &str) -> Transform2D {
     let mut tf = Transform2D::identity();

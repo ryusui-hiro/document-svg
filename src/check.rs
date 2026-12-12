@@ -18,8 +18,8 @@ use quick_xml::events::Event;
 use serde::Serialize;
 
 use crate::layers::{Layers, inspect};
-use crate::prompt::{attribute, estimate_width, text_lines};
-use crate::svg::geometry::{Point2D, Transform2D, parse_transform};
+use crate::prompt::{attribute, estimate_width, positioned_text_lines};
+use crate::svg::geometry::{Point2D, Transform2D, parse_transform, parse_view_box};
 use crate::svg::reader::decompose_svg_path;
 
 /// One problem found in an SVG.
@@ -197,8 +197,16 @@ pub fn check_svg(svg: &[u8]) -> CheckReport {
                 });
                 return report;
             }
-            let (width, height) = root_size(&element);
-            origin = root_origin(&element);
+            let (width, height) = if let Some([x, y, width, height]) =
+                attribute(&element, b"viewBox")
+                    .as_deref()
+                    .and_then(parse_view_box)
+            {
+                origin = (x, y);
+                (width, height)
+            } else {
+                root_size(&element)
+            };
             report.width = width;
             report.height = height;
             if width <= 0.0 || height <= 0.0 {
@@ -365,7 +373,8 @@ pub fn check_svg(svg: &[u8]) -> CheckReport {
         push_issue(&mut report, "caption-audio", message, Some(text));
     }
 
-    let lines = text_lines(&text, 2).unwrap_or_default();
+    let positioned = positioned_text_lines(&text, 2).unwrap_or_default();
+    let lines: Vec<_> = positioned.iter().map(|entry| &entry.line).collect();
     report.text_lines = lines.len();
     let boxes: Vec<Bounds> = lines
         .iter()
@@ -376,12 +385,15 @@ pub fn check_svg(svg: &[u8]) -> CheckReport {
             bottom: line.y + line.size * 0.2,
         })
         .collect();
-    for (line, bounds) in lines.iter().zip(&boxes) {
+    for (entry, bounds) in positioned.iter().zip(&boxes) {
+        let line = &entry.line;
         if page_width > 0.0
-            && (bounds.left < origin.0 - 0.5
-                || bounds.top < origin.1 - 0.5
-                || bounds.right > origin.0 + page_width + 0.5
-                || bounds.bottom > origin.1 + page_height + 0.5)
+            && entry.page_corners.iter().any(|corner| {
+                corner.x < origin.0 - 0.5
+                    || corner.y < origin.1 - 0.5
+                    || corner.x > origin.0 + page_width + 0.5
+                    || corner.y > origin.1 + page_height + 0.5
+            })
         {
             push_issue(
                 &mut report,
@@ -446,7 +458,7 @@ pub fn check_svg(svg: &[u8]) -> CheckReport {
     pairs.sort_unstable();
     for (first, second) in pairs {
         {
-            if takes_turns(&lines[first], &lines[second]) {
+            if takes_turns(lines[first], lines[second]) {
                 continue;
             }
             let overlap = boxes[first].intersection(&boxes[second]).area();
@@ -967,28 +979,7 @@ fn summarise_overflowing_kinds(report: &mut CheckReport) {
     report.issues = kept;
 }
 
-fn root_origin(element: &quick_xml::events::BytesStart<'_>) -> (f64, f64) {
-    attribute(element, b"viewBox")
-        .map(|view_box| {
-            view_box
-                .split([' ', ','])
-                .filter_map(|value| value.parse::<f64>().ok())
-                .collect::<Vec<_>>()
-        })
-        .filter(|values| values.len() == 4 && values[0].is_finite() && values[1].is_finite())
-        .map_or((0.0, 0.0), |values| (values[0], values[1]))
-}
-
 fn root_size(element: &quick_xml::events::BytesStart<'_>) -> (f64, f64) {
-    if let Some(view_box) = attribute(element, b"viewBox") {
-        let values: Vec<f64> = view_box
-            .split([' ', ','])
-            .filter_map(|value| value.parse().ok())
-            .collect();
-        if values.len() == 4 && values[2] > 0.0 && values[3] > 0.0 {
-            return (values[2], values[3]);
-        }
-    }
     let length = |name: &[u8]| {
         attribute(element, name)
             .filter(|value| !value.ends_with('%'))
