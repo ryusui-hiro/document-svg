@@ -1,0 +1,144 @@
+{
+  "$schema": "https://ryusui-hiro.github.io/document-svg/schemas/layer-asset-1.0.schema.json",
+  "layerAsset": "1.0",
+  "canvas": {
+    "width": 128,
+    "height": 128
+  },
+  "source": {
+    "href": "icon.png",
+    "sha256": "148c7408777d9485373ecb3f3c450af125ccd67cd9db73136dbe56c49ea9a936",
+    "width": 128,
+    "height": 128,
+    "mediaType": "image/png",
+    "kind": "flat-image"
+  },
+  "run": {
+    "adapter": "fixture",
+    "model": "hand-written stand-in for a decomposition model",
+    "date": "2026-12-12",
+    "settings": {
+      "note": "fake adapter output, written by hand"
+    }
+  },
+  "structure": "inferred",
+  "assets": {
+    "ring": {
+      "kind": "svg",
+      "href": "ring.svg",
+      "sha256": "c6f79450ee8320fbd6ea843ecd588adeba176d53f392809dd63e297f0dd9746c",
+      "role": "generated"
+    },
+    "spark": {
+      "kind": "raster",
+      "href": "spark.png",
+      "sha256": "ed45380e52213589ac2daa5e0eba45fe6a042d2495e14d41e0cd99cdb312664d",
+      "role": "matte"
+    }
+  },
+  "layers": [
+    {
+      "id": "plate",
+      "name": "Rounded plate",
+      "kind": "path",
+      "paths": [
+        {
+          "d": "M32 8H96A24 24 0 0 1 120 32V96A24 24 0 0 1 96 120H32A24 24 0 0 1 8 96V32A24 24 0 0 1 32 8Z",
+          "fill": "#118ab2"
+        }
+      ],
+      "provenance": {
+        "origin": "inferred",
+        "confidence": 0.97,
+        "method": "shape fit"
+      }
+    },
+    {
+      "id": "ring",
+      "name": "Gradient ring, clipped",
+      "kind": "svg",
+      "asset": "ring",
+      "opacity": 0.85,
+      "provenance": {
+        "origin": "inferred",
+        "confidence": 0.74,
+        "method": "vector fit"
+      }
+    },
+    {
+      "id": "mark",
+      "name": "Turned mark",
+      "kind": "group",
+      "transform": [
+        0.7071067811865476,
+        0.7071067811865476,
+        -0.7071067811865476,
+        0.7071067811865476,
+        64,
+        64
+      ],
+      "clip": {
+        "d": "M-14 0A14 14 0 1 0 14 0A14 14 0 1 0 -14 0Z"
+      },
+      "children": [
+        {
+          "id": "diamond",
+          "kind": "path",
+          "transform": [
+            2,
+            0,
+            0,
+            2,
+            0,
+            0
+          ],
+          "paths": [
+            {
+              "d": "M-6 -6H6V6H-6Z",
+              "fill": "#ffffff"
+            }
+          ],
+          "provenance": {
+            "origin": "inferred",
+            "confidence": 0.9
+          }
+        }
+      ],
+      "provenance": {
+        "origin": "inferred",
+        "confidence": 0.81
+      }
+    },
+    {
+      "id": "spark",
+      "name": "Soft spark",
+      "kind": "image",
+      "asset": "spark",
+      "x": 80,
+      "y": 80,
+      "width": 32,
+      "height": 32,
+      "opacity": 0.9,
+      "provenance": {
+        "origin": "inferred",
+        "confidence": 0.58,
+        "method": "matting"
+      }
+    }
+  ],
+  "inference": {
+    "splits": [
+      {
+        "layers": [
+          "ring",
+          "spark"
+        ],
+        "confidence": 0.6,
+        "reason": "the ring and the spark touch; separated by colour"
+      }
+    ],
+    "notes": [
+      "written by hand to stand in for an adapter's answer"
+    ]
+  }
+}

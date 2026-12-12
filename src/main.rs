@@ -6,6 +6,7 @@ use clap::Parser;
 use document_svg::{ConvertOptions, ReverseOptions, convert_path, svg_to_document};
 use serde::{Deserialize, Serialize};
 
+mod layered_cli;
 mod motion_cli;
 mod recipe_cli;
 mod sdk_cli;
@@ -420,7 +421,7 @@ enum TemplateCommand {
 #[command(
     name = "docsvg mcp",
     about = "Serve docsvg to an AI agent over the Model Context Protocol (standard input and output)",
-    after_help = "Tools: convert_document, read_pages, check_svg, render_svg, play_media, animate_svg, compose_visual, render_template, web_page, fabricate_profile, library_search, capabilities,\nindex_document, validate_annotations, resolve_annotations, hit_test, draw_annotations,\nreanchor_annotations, condition_export, condition_composite,\nworkspace_render, workspace_query, workspace_apply,\nvalidate_recipe, plan_recipe.\nThe server uses only the folders given with --root (default: the folder it starts in)\nand the library. Register it with an agent, for example:\n  claude mcp add docsvg -- docsvg mcp\n  codex mcp add docsvg -- docsvg mcp"
+    after_help = "Tools: convert_document, read_pages, check_svg, render_svg, play_media, animate_svg, layered_asset, compose_visual, render_template, web_page, fabricate_profile, library_search, capabilities,\nindex_document, validate_annotations, resolve_annotations, hit_test, draw_annotations,\nreanchor_annotations, condition_export, condition_composite,\nworkspace_render, workspace_query, workspace_apply,\nvalidate_recipe, plan_recipe.\nThe server uses only the folders given with --root (default: the folder it starts in)\nand the library. Register it with an agent, for example:\n  claude mcp add docsvg -- docsvg mcp\n  codex mcp add docsvg -- docsvg mcp"
 )]
 struct McpCli {
     /// A folder the server may read and write in. Repeat for more.
@@ -925,6 +926,10 @@ fn main() -> anyhow::Result<()> {
         arguments.remove(1);
         arguments[0] = "docsvg media".into();
         return media(MediaCli::parse_from(arguments));
+    } else if arguments.get(1).is_some_and(|arg| arg == "layered") {
+        arguments.remove(1);
+        arguments[0] = "docsvg layered".into();
+        return layered_cli::run(layered_cli::LayeredCli::parse_from(arguments));
     } else if arguments.get(1).is_some_and(|arg| arg == "fabricate") {
         arguments.remove(1);
         arguments[0] = "docsvg fabricate".into();
