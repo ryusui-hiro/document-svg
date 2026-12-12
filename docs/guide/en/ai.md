@@ -196,6 +196,7 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 | `fabricate_profile` | Makes a plate with through holes from the outlines of an SVG or DXF, in real units, and reads the files back; see [Fabrication](fabrication.md) |
 | `simtest` | Checks a simulation test contract before running, runs it on the built-in fake kinematic adapter or judges a recorded trace, read-only: see [Simulation tests](simtest.md) |
 | `spatial_map` | Turns a calibrated SVG or DXF floor plan into a Nav2 occupancy map, keepout mask and zones file, and reads them back; refuses without a calibration; see [Floor plans to robot maps](spatial.md) |
+| `plan_work` | Plans drawing and capture work from an SVG for a calibrated two-axis machine and checks it against the machine, without sending or writing anything; see [Work plans](work-plans.md) |
 | `capabilities` | Lists what the server, or another runtime, can do, and why the rest is missing |
 | `index_document`, `validate_annotations`, `resolve_annotations`, `hit_test`, `draw_annotations`, `reanchor_annotations` | Points at parts of a page and checks annotations without a model: see [Anchors and annotations](annotations.md) |
 | `evaluate_bindings` | Shows recorded field observations on the equipment drawing elements a binding document names, with stale, missing, unreadable, unit-mismatched and unresolved points told apart from values, and lists re-observation requests: see [Observations on equipment drawings](bindings.md) |

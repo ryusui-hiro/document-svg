@@ -109,7 +109,8 @@
             "observation_binding",
             "simtest",
             "spatial_map",
-            "work_cards"
+            "work_cards",
+            "work_plan"
           ]
         },
         "status": { "$ref": "#/$defs/support" },

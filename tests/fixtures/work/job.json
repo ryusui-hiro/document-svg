@@ -1,0 +1,16 @@
+{
+  "schemaVersion": "1.0",
+  "kind": "document-svg/work-job",
+  "jobId": "fixture-house",
+  "recipe": {"recipeId": "house-drawing", "revision": 1},
+  "confirmation": {"status": "confirmed", "by": "fixture"},
+  "surface": {"surfaceId": "desk-a3", "unit": "mm", "width": 420, "height": 297},
+  "placement": {"method": "declared", "origin": [20, 20]},
+  "toolId": "pen-black",
+  "capture": {"toolId": "camera", "elements": ["#target"]},
+  "flattening": {"tolerance": 0.05, "maxPointsPerOperation": 5000, "maxPoints": 100000},
+  "order": "nearest",
+  "duplicates": "skip",
+  "unsupported": "refuse",
+  "park": [5, 302]
+}

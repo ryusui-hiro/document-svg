@@ -440,6 +440,11 @@ const PARTIAL: &[(&str, Runtime, &str)] = &[
         "the MCP server validates a card against the current documents only; generating, reviewing, signing off, drawing and running are the Rust crate or docsvg workcard",
     ),
     (
+        "work_plan",
+        Runtime::Mcp,
+        "the MCP tool plans and checks against the machine only; simulating, writing G-code, resuming and reconciling runs are the Rust crate or docsvg work",
+    ),
+    (
         "workspace",
         Runtime::Wasm,
         "the browser build applies calls, answers queries, replays and draws SVG; PNG needs docsvg workspace render --png",
@@ -1199,6 +1204,45 @@ fn operation_specs() -> Vec<OperationSpec> {
             temporary_files: [false, false, false, false, true, false],
             approximate: Some(
                 "robot execution is only defined as an adapter boundary; the bundled adapter is a fake that reads fixed observations, so no motion, simulator or hardware is driven or verified",
+            ),
+            missing: [
+                None,
+                Some(CLI_ONLY_NODE),
+                Some(CLI_ONLY_PYTHON),
+                Some(NATIVE_ONLY),
+                None,
+                None,
+            ],
+        },
+        OperationSpec {
+            id: "work_plan",
+            inputs: &[
+                "path",
+                "work_job",
+                "machine_profile",
+                "work_run",
+                "machine_journal",
+            ],
+            outputs: &[
+                "motion_recipe",
+                "work_run",
+                "work_trace",
+                "svg_overlay",
+                "gcode",
+            ],
+            entry: [
+                Some(
+                    "document_svg::work_ir::plan / preflight / execute / reconcile / write_gcode / SimulationAdapter",
+                ),
+                None,
+                None,
+                None,
+                Some("docsvg work validate|plan|check|simulate|reconcile|gcode"),
+                Some("plan_work"),
+            ],
+            temporary_files: [false; 6],
+            approximate: Some(
+                "planned for a calibrated two-axis machine with a pen and a camera; simulated, not verified on hardware, and the machine plans its own motion beyond straight segments",
             ),
             missing: [
                 None,
@@ -2086,6 +2130,7 @@ mod tests {
             "simtest",
             "spatial_map",
             "work_cards",
+            "work_plan",
             "convert_path",
         ] {
             let operation = table.operation(id).unwrap();

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100">
+  <line id="edge" x1="10" y1="10" x2="90" y2="10" stroke="black"/>
+  <text id="label" x="10" y="50">Label</text>
+  <ellipse id="lens" cx="50" cy="75" rx="30" ry="10" fill="none" stroke="black"/>
+</svg>

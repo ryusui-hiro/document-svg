@@ -25,6 +25,7 @@ src/
     binding/  binding_cli.rs                  図面の要素に結び付けた現場の観測
     workspace/  workspace_cli.rs              a visual workspace for reasoning with geometry
     simtest/  simtest_cli.rs                  simulation test contracts from a drawing
+    work_ir/  work_cli.rs                     work plans for drawing and capture machines
     workcard/  workcard_cli.rs                robot work cards with evidence from documents
 ```
 
@@ -90,6 +91,7 @@ src/
 | `src/workspace_cli.rs` | `docsvg workspace` のサブコマンド |
 | `src/binding/` | `docsvg binding` の土台になる観測 binding。図面の要素と設備の計測点を結ぶ取り決め、観測を当てはめて状態と再観測要求を決める評価、単位換算、状態のオーバーレイ、図面の新しい版への引き継ぎ、要求の台帳、記録済みと偽の観測アダプタ |
 | `src/binding_cli.rs` | コマンドラインの `docsvg binding` サブコマンド |
+| `src/work_cli.rs` | `docsvg work` サブコマンド。検証、計画、検査、シミュレーション、突き合わせ、G-code の書き出し |
 | `src/capabilities.rs` | 各実行環境（Rust、Node.js、Python、ブラウザ、CLI、MCP）にできること。`docsvg capabilities` とすべての `capabilities()` の土台。操作、パスとメモリからのフォーマット、テキストの位置、上限、安定したエラーコードを、対応の段階と理由つきで示す |
 | `src/review.rs` | Node.js と Python のパッケージ向けに `check`、`render_png`、`similarity`、`prompt` を値として返す。完成した SVG から推定するテキストの範囲 |
 | `src/text_encoding.rs` | UTF-16、Shift_JIS、EUC-JP で保存したテキスト入力（CSV、TSV、Markdown、テキスト）。文字コードがはっきりわかるときだけ変換し、警告で知らせる |
@@ -109,6 +111,7 @@ src/
 | `src/templates/` | `docsvg template` の制作テンプレート：テンプレートのモデル、CSV と JSON のレコード、ロケールに従って書く型付きの値（数値・金額・日付）、差し込み、表示と繰り返しのルール、チャネルごとの仕様、全レコードを描いてマニフェストを書く処理 |
 | `src/web/` | `docsvg web`。文書の 1 ページをレスポンシブな Web のプロジェクトにします。`scene.rs` がページの中身を一覧にし、`structure.rs` が見出し、段落、図、パネル、リンク、操作を見つけ、`assets.rs` が図を SVG として切り出し、`html.rs` が組み込みのアダプター、`layout.rs` が各幅でのレイアウトを確かめ、`validate.rs` が任意の HTML をページと照らし合わせます |
 | `src/workspace/` | `docsvg workspace` の視覚ワークスペース：revision 付きのビジュアル仕様シーン、型付き操作とその差分、競合、スナップショット、分岐、再現、exactness 付きの正確な幾何クエリ、台紙への配置課題、切り抜きと上限付きのビュー、フェイクエージェントと実行指標を備えたエージェント接続の境界 |
+| `src/work_ir/` | `docsvg work`。SVG の線、図形、曲線を、校正済みの 2 軸の機械の作業計画（MotionRecipe）にします。SVG から作業面、機械への明示的な座標変換、物理的な許容差での平坦化、書き出す前の拒否、実行 ID・操作 ID・入力ダイジェストで識別して二度実行しない再開、トレースとオーバーレイ付きのシミュレーション、機械プロファイルに従う G-code |
 
 ## src/ の外 {#outside}
 

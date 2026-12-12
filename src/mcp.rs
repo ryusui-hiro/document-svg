@@ -188,6 +188,7 @@ impl Server {
             "fabricate_profile" => self.fabricate(arguments),
             "simtest" => self.simtest(arguments),
             "spatial_map" => self.spatial_map(arguments),
+            "plan_work" => self.plan_work(arguments),
             "capabilities" => capabilities(arguments),
             "condition_export" => self.condition_export(arguments),
             "condition_composite" => self.condition_composite(arguments),
@@ -856,6 +857,87 @@ impl Server {
             other => return Err(format!("action is check, run or evaluate, not {other:?}")),
         };
         Ok(json!([{"type": "text", "text": format!("{preface}\n{body}")}]))
+    }
+
+    /// A JSON object given inline under `key`, or read from `key_path`.
+    fn object_argument(&self, arguments: &Value, key: &str) -> Result<Value, String> {
+        match (&arguments[key], arguments[format!("{key}_path")].as_str()) {
+            (Value::Object(_), _) => Ok(arguments[key].clone()),
+            (Value::String(text), _) => serde_json::from_str(text)
+                .map_err(|problem| format!("{key} is not JSON: {problem}")),
+            (_, Some(path)) => {
+                let path = self.allowed(path)?;
+                let bytes = crate::convert::read_limited_file(&path, MAX_LINE_BYTES as u64, key)
+                    .map_err(|problem| problem.to_string())?;
+                serde_json::from_slice(&bytes)
+                    .map_err(|problem| format!("{} is not JSON: {problem}", path.display()))
+            }
+            _ => Err(format!("give {key} (the JSON) or {key}_path")),
+        }
+    }
+
+    /// Plans physical work from an SVG and checks it against the machine;
+    /// sends nothing and writes nothing.
+    fn plan_work(&self, arguments: &Value) -> Result<Value, String> {
+        use crate::work_ir::{self, MachineProfile, WorkDocument, WorkJob};
+        let input = self.allowed(
+            arguments["input"]
+                .as_str()
+                .ok_or("input is required: the SVG drawing")?,
+        )?;
+        let job: WorkJob = serde_json::from_value(self.object_argument(arguments, "job")?)
+            .map_err(|problem| format!("job is not a work job: {problem}"))?;
+        let profile: MachineProfile =
+            serde_json::from_value(self.object_argument(arguments, "profile")?)
+                .map_err(|problem| format!("profile is not a machine profile: {problem}"))?;
+        let document = WorkDocument::open(
+            &input,
+            arguments["document_id"].as_str().map(str::to_string),
+        )
+        .map_err(|problem| problem.to_string())?;
+        let plan = work_ir::plan(&document, &job, &profile);
+        let adapter = arguments["adapter"].as_str().unwrap_or("simulation");
+        let options = work_ir::ExecuteOptions {
+            display_revision: arguments["display_revision"].as_str().map(str::to_string),
+            allow_draft: adapter == "simulation",
+            ..work_ir::ExecuteOptions::default()
+        };
+        let check = if plan.status == crate::sdk::recipe::RunStatus::Planned {
+            let result = match adapter {
+                "gcode" => work_ir::preflight(
+                    &plan,
+                    &profile,
+                    &work_ir::gcode::GcodeCapabilities,
+                    &options,
+                ),
+                "simulation" => {
+                    let simulation = work_ir::SimulationAdapter::new(&profile, &plan, None);
+                    work_ir::preflight(&plan, &profile, &simulation, &options)
+                }
+                other => return Err(format!("adapter is simulation or gcode, not {other:?}")),
+            };
+            match result {
+                Ok(()) => format!("ready for {adapter}"),
+                Err(refusal) => format!("refused for {adapter}: {refusal}"),
+            }
+        } else {
+            format!("{}: {}", plan.status.name(), plan.reasons.join("; "))
+        };
+        let summary = &plan.summary;
+        Ok(json!([{"type": "text", "text": format!(
+            "{} {}; {check}. {} operation(s): {} trace(s) ({} closed), {} move(s), {} capture(s), {} skipped; largest flattening deviation {} {}. Simulate, write G-code and resume runs with docsvg work.\n{}",
+            plan.plan_id,
+            plan.status.name(),
+            summary.operations,
+            summary.traces,
+            summary.closed_contours,
+            summary.moves,
+            summary.captures,
+            summary.skipped,
+            summary.max_deviation,
+            plan.units.length,
+            serde_json::to_string_pretty(&plan).unwrap_or_default()
+        )}]))
     }
 
     /// Make a plate with through holes from the closed outlines of an SVG
@@ -3013,6 +3095,8 @@ kinematic adapter or judges a recorded trace, with pass, fail or unknown per exp
 spatial_map turns a calibrated SVG or DXF floor plan into a Nav2 occupancy map (PGM and YAML), a keepout mask and \
 zones.json, with elements chosen by id, group or layer; it refuses a missing, stale or inaccurate calibration and \
 never takes px as metres. No ROS is run. \
+plan_work turns an SVG's lines and points into a checked work plan for a calibrated two-axis machine (trace, move, capture), \
+with every operation tied to its element and segment; simulating, G-code and resuming runs are docsvg work. \
 capabilities says what each tool and runtime supports.";
 
 fn tools() -> Value {
@@ -3543,6 +3627,11 @@ fn tools() -> Value {
         }
     ]);
     let list = tools.as_array_mut().expect("the tools are a list");
+    let after_spatial = list
+        .iter()
+        .position(|tool| tool["name"] == "spatial_map")
+        .map_or(list.len(), |index| index + 1);
+    list.insert(after_spatial, plan_work_tool(&read_only));
     let after = list
         .iter()
         .position(|tool| tool["name"] == "compose_visual")
@@ -3551,6 +3640,30 @@ fn tools() -> Value {
         list.insert(after + offset, tool);
     }
     tools
+}
+
+/// The work plan tool, listed after spatial_map.
+fn plan_work_tool(read_only: &Value) -> Value {
+    json!({
+        "name": "plan_work",
+        "title": "Plan drawing and capture work from an SVG",
+        "description": "Turn the lines, circles and curves of an SVG into a work plan (a MotionRecipe: tracePath, moveWithoutDrawing and captureAtPoint operations in machine units for a calibrated two-axis machine, each with its operation id, the element id and segment it came from, tool state, speed, pre- and post-conditions and an input digest) and check it against the machine as it is now. The job places the drawing on the work surface by the size the SVG declares in mm, cm or in, by a scale or by measured points (document pt and px are never read as millimetres); the machine profile's calibration places the surface on the machine. Curves are flattened to the job's tolerance in machine units within a point limit; closed contours, duplicate lines and moves are told apart, and drawing order is kept beside work order. A missing physical size, another unit, a stale or poor calibration, an unknown tool, text or pictures, targets out of reach, too many points or a stale display revision give a blocked plan with reasons. Sends nothing and writes nothing: simulate, write G-code, resume and reconcile runs with docsvg work.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "input": {"type": "string", "description": "The SVG drawing, inside the folders the server may use."},
+                "job": {"type": "object", "description": "The work job (document-svg/work-job, schemas/1.0/work-recipe.schema.json#/$defs/job)."},
+                "job_path": {"type": "string"},
+                "profile": {"type": "object", "description": "The machine profile (document-svg/machine-profile): axes, tools, calibration."},
+                "profile_path": {"type": "string"},
+                "display_revision": {"type": "string", "description": "The display revision the application shows; a plan on another is refused."},
+                "adapter": {"type": "string", "enum": ["simulation", "gcode"], "description": "Whose tools to check. Default simulation."},
+                "document_id": {"type": "string"}
+            },
+            "required": ["input"]
+        },
+        "annotations": read_only
+    })
 }
 
 /// The workspace tools, listed after compose_visual.
@@ -3693,6 +3806,7 @@ mod tests {
                 "fabricate_profile",
                 "simtest",
                 "spatial_map",
+                "plan_work",
                 "capabilities",
                 "condition_export",
                 "condition_composite"
@@ -4784,6 +4898,49 @@ mod tests {
         );
         assert!(!folder.path().join("none/map.pgm").exists());
         assert_eq!(replies[2]["result"]["isError"], true);
+    }
+
+    #[test]
+    fn plan_work_plans_and_refuses_without_sending_anything() {
+        let folder = tempfile::tempdir().unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/work");
+        for name in ["drawing.svg", "drawing-px.svg", "job.json", "profile.json"] {
+            std::fs::copy(fixtures.join(name), folder.path().join(name)).unwrap();
+        }
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(
+                    1,
+                    "plan_work",
+                    json!({"input": "drawing.svg", "job_path": "job.json", "profile_path": "profile.json", "adapter": "gcode"}),
+                ),
+                call(
+                    2,
+                    "plan_work",
+                    json!({"input": "drawing-px.svg", "job_path": "job.json", "profile_path": "profile.json"}),
+                ),
+                call(
+                    3,
+                    "plan_work",
+                    json!({"input": "../elsewhere.svg", "job_path": "job.json", "profile_path": "profile.json"}),
+                ),
+            ],
+        );
+        let first = &replies[0]["result"];
+        assert_eq!(first["isError"], false, "{first}");
+        let text = first["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("planned; ready for gcode"), "{text}");
+        assert!(text.contains("\"elementId\": \"svg-line-1\""), "{text}");
+        let second = replies[1]["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(second.contains("unit_not_physical"), "{second}");
+        assert_eq!(replies[2]["result"]["isError"], true);
+        let names: Vec<_> = std::fs::read_dir(folder.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names.len(), 4, "plan_work writes nothing: {names:?}");
     }
 
     #[test]

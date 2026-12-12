@@ -13,6 +13,7 @@ mod recipe_cli;
 mod sdk_cli;
 mod simtest_cli;
 mod spatial_cli;
+mod work_cli;
 mod workcard_cli;
 mod workspace_cli;
 
@@ -425,7 +426,7 @@ enum TemplateCommand {
 #[command(
     name = "docsvg mcp",
     about = "Serve docsvg to an AI agent over the Model Context Protocol (standard input and output)",
-    after_help = "Tools: convert_document, read_pages, check_svg, render_svg, play_media, animate_svg, layered_asset, compose_visual, render_template, web_page, fabricate_profile, simtest, spatial_map, library_search, capabilities,\nindex_document, validate_annotations, resolve_annotations, hit_test, draw_annotations,\nreanchor_annotations, evaluate_bindings, read_session, validate_session, validate_recipe, plan_recipe, condition_export, condition_composite,\nworkspace_render, workspace_query, workspace_apply, validate_work_card.\nThe server uses only the folders given with --root (default: the folder it starts in)\nand the library. Register it with an agent, for example:\n  claude mcp add docsvg -- docsvg mcp\n  codex mcp add docsvg -- docsvg mcp"
+    after_help = "Tools: convert_document, read_pages, check_svg, render_svg, play_media, animate_svg, layered_asset, compose_visual, render_template, web_page, fabricate_profile, simtest, spatial_map, plan_work, library_search, capabilities,\nindex_document, validate_annotations, resolve_annotations, hit_test, draw_annotations,\nreanchor_annotations, evaluate_bindings, read_session, validate_session, validate_recipe, plan_recipe, condition_export, condition_composite,\nworkspace_render, workspace_query, workspace_apply, validate_work_card.\nThe server uses only the folders given with --root (default: the folder it starts in)\nand the library. Register it with an agent, for example:\n  claude mcp add docsvg -- docsvg mcp\n  codex mcp add docsvg -- docsvg mcp"
 )]
 struct McpCli {
     /// A folder the server may read and write in. Repeat for more.
@@ -1082,6 +1083,10 @@ fn main() -> anyhow::Result<()> {
         arguments.remove(1);
         arguments[0] = "docsvg simtest".into();
         return simtest_cli::run(simtest_cli::SimtestCli::parse_from(arguments));
+    } else if arguments.get(1).is_some_and(|arg| arg == "work") {
+        arguments.remove(1);
+        arguments[0] = "docsvg work".into();
+        return work_cli::run(work_cli::WorkCli::parse_from(arguments));
     } else if arguments.get(1).is_some_and(|arg| arg == "workspace") {
         arguments.remove(1);
         arguments[0] = "docsvg workspace".into();
