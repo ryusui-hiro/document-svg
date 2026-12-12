@@ -5435,6 +5435,131 @@ fn converts_legacy_word_complex_piece_table_text() {
     );
 }
 
+/// Word 6.0 and Word 95 files start their FIB with `0xA5DC` and keep one byte
+/// per character. Their FIB's language is the language Word was installed
+/// in, so the text's code page is read from the font table.
+#[test]
+fn converts_word6_and_word95_documents() {
+    fn write_word6_doc(path: &Path, pieces: &[&[u8]], fonts: &[(u8, &str)]) {
+        let mut word_document = vec![0u8; 0x300];
+        word_document[0..2].copy_from_slice(&0xA5DCu16.to_le_bytes());
+        word_document[2..4].copy_from_slice(&0x0065u16.to_le_bytes());
+        word_document[6..8].copy_from_slice(&0x0409u16.to_le_bytes());
+        let text_start = word_document.len();
+        let complex = pieces.len() > 1;
+        // A fast-saved file appends its edits: store the pieces in reverse
+        // so that only the piece table gives their order.
+        let mut piece_offsets = vec![0usize; pieces.len()];
+        for (index, piece) in pieces.iter().enumerate().rev() {
+            piece_offsets[index] = word_document.len();
+            word_document.extend_from_slice(piece);
+        }
+        let ccp_text: usize = pieces.iter().map(|piece| piece.len()).sum();
+        let text_end = word_document.len();
+        let mut fonts_table = vec![0u8; 2];
+        for (charset, name) in fonts {
+            let mut ffn = vec![0u8, 0x16, 0x90, 0x01, *charset, 0];
+            ffn.extend_from_slice(name.as_bytes());
+            ffn.push(0);
+            ffn[0] = (ffn.len() - 1) as u8;
+            fonts_table.extend_from_slice(&ffn);
+        }
+        let fonts_length = fonts_table.len() as u16;
+        fonts_table[0..2].copy_from_slice(&fonts_length.to_le_bytes());
+        let fonts_at = word_document.len();
+        word_document.extend_from_slice(&fonts_table);
+        let mut clx_at = 0usize;
+        let mut clx_length = 0usize;
+        if complex {
+            let mut plc = Vec::new();
+            let mut cp = 0u32;
+            plc.extend_from_slice(&cp.to_le_bytes());
+            for piece in pieces {
+                cp += piece.len() as u32;
+                plc.extend_from_slice(&cp.to_le_bytes());
+            }
+            for offset in &piece_offsets {
+                plc.extend_from_slice(&0u16.to_le_bytes());
+                plc.extend_from_slice(&(*offset as u32).to_le_bytes());
+                plc.extend_from_slice(&0u16.to_le_bytes());
+            }
+            let mut clx = vec![0x02];
+            clx.extend_from_slice(&(plc.len() as u32).to_le_bytes());
+            clx.extend_from_slice(&plc);
+            clx_at = word_document.len();
+            clx_length = clx.len();
+            word_document.extend_from_slice(&clx);
+            word_document[10..12].copy_from_slice(&0x0004u16.to_le_bytes());
+        }
+        let cb_mac = word_document.len() as u32;
+        for (offset, value) in [
+            (24, text_start as u32),
+            (28, text_end as u32),
+            (32, cb_mac),
+            (0x34, ccp_text as u32),
+            (0xD0, fonts_at as u32),
+            (0xD4, fonts_table.len() as u32),
+            (0x160, clx_at as u32),
+            (0x164, clx_length as u32),
+        ] {
+            word_document[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        let mut compound = cfb::CompoundFile::create(std::io::Cursor::new(Vec::new())).unwrap();
+        compound
+            .create_stream("WordDocument")
+            .unwrap()
+            .write_all(&word_document)
+            .unwrap();
+        fs::write(path, compound.into_inner().into_inner()).unwrap();
+    }
+
+    let temporary = TempDir::new().unwrap();
+    let simple = temporary.path().join("word6.doc");
+    write_word6_doc(
+        &simple,
+        &[b"The quick brown fox\r"],
+        &[(0, "Times New Roman"), (2, "Symbol")],
+    );
+    let report = convert_path(
+        &simple,
+        temporary.path().join("simple"),
+        &ConvertOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(report.source_format, SourceFormat::Doc);
+    let svg = fs::read_to_string(temporary.path().join("simple/page-0001.svg")).unwrap();
+    assert!(svg.contains("The quick brown fox"), "{svg}");
+
+    // "Привет, мир" in Windows-1251, typed with a Cyrillic font in an
+    // English Word, saved fast in two pieces.
+    let fast_saved = temporary.path().join("word95-cyrillic.doc");
+    write_word6_doc(
+        &fast_saved,
+        &[b"\xcf\xf0\xe8\xe2\xe5\xf2, ", b"\xec\xe8\xf0\r"],
+        &[
+            (0, "Times New Roman"),
+            (2, "Symbol"),
+            (204, "Times New Roman Cyr"),
+        ],
+    );
+    let report = convert_path(
+        &fast_saved,
+        temporary.path().join("fast-saved"),
+        &ConvertOptions::default(),
+    )
+    .unwrap();
+    let svg = fs::read_to_string(temporary.path().join("fast-saved/page-0001.svg")).unwrap();
+    assert!(svg.contains("Привет, мир"), "{svg}");
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("font table")),
+        "{:?}",
+        report.warnings
+    );
+}
+
 #[test]
 fn converts_xlsb_shared_strings_and_detects_binary_workbook_packages() {
     let temporary = TempDir::new().unwrap();
