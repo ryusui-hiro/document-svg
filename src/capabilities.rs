@@ -1136,6 +1136,31 @@ fn operation_specs() -> Vec<OperationSpec> {
                 None,
             ],
         },
+        OperationSpec {
+            id: "spatial_map",
+            inputs: &["path", "spatial_spec"],
+            outputs: &["spatial_manifest", "nav2_map", "keepout_mask", "zones"],
+            entry: [
+                Some("document_svg::spatial::build"),
+                None,
+                None,
+                None,
+                Some("docsvg spatial map <svg-or-dxf> --spec <spec.json> --output <directory>"),
+                Some("spatial_map"),
+            ],
+            temporary_files: [false; 6],
+            approximate: Some(
+                "regions rasterised at the given resolution by stated touch and centre rules; files follow the Nav2 map_server format but are not loaded in ROS, and no planning or robot run is made",
+            ),
+            missing: [
+                None,
+                Some(CLI_ONLY_NODE),
+                Some(CLI_ONLY_PYTHON),
+                Some(NATIVE_ONLY),
+                None,
+                None,
+            ],
+        },
     ]
 }
 
@@ -2011,6 +2036,7 @@ mod tests {
             "fabricate",
             "observation_binding",
             "simtest",
+            "spatial_map",
             "convert_path",
         ] {
             let operation = table.operation(id).unwrap();

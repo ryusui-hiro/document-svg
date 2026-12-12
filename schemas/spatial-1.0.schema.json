@@ -1,0 +1,1487 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ryusui-hiro/document-svg/schemas/spatial-1.0.schema.json",
+  "title": "document-svg spatial documents",
+  "description": "The documents of `docsvg spatial`: the specification a person writes (calibration, rules, map settings, robot), the manifest spatial.json and zones.json it writes beside a Nav2 map, and a planner path brought back for drawing. Map coordinates are metres in a ROS REP 103 frame (x forward, y left, z up); drawing coordinates are SVG user units (y down) or DXF drawing units (y up).",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/spec"
+    },
+    {
+      "$ref": "#/$defs/manifest"
+    },
+    {
+      "$ref": "#/$defs/zones"
+    },
+    {
+      "$ref": "#/$defs/path"
+    }
+  ],
+  "$defs": {
+    "point": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "matrix": {
+      "description": "[a, b, c, d, e, f]: x' = a x + c y + e, y' = b x + d y + f.",
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 6,
+      "maxItems": 6
+    },
+    "source_ref": {
+      "description": "The drawing element: SVG path (in document order, with its id and the ids of the groups around it) or DXF entity or chain of entities joined end to end on one layer.",
+      "type": "object",
+      "required": [
+        "kind",
+        "index"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "svg-path",
+            "svg-element",
+            "dxf-entity",
+            "dxf-chain",
+            "outline"
+          ]
+        },
+        "index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "element_id": {
+          "type": "string"
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "subpath": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "entity": {
+          "type": "string"
+        },
+        "layer": {
+          "type": "string"
+        },
+        "entities": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "region_class": {
+      "enum": [
+        "free",
+        "unknown",
+        "wall",
+        "opening",
+        "obstacle",
+        "keepout",
+        "work_cell",
+        "dock",
+        "waypoint"
+      ]
+    },
+    "rule": {
+      "description": "Which elements have this class: by id, id prefix, SVG group id or DXF layer. The first rule that matches an element decides; colour and stroke never do.",
+      "type": "object",
+      "required": [
+        "class"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "class": {
+          "$ref": "#/$defs/region_class"
+        },
+        "ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "id_prefixes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "layers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "thickness_m": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Walls and obstacles: the elements are centrelines this thick, in metres."
+        },
+        "yaw_deg": {
+          "type": "number",
+          "description": "Docks and waypoints: heading in the map frame, degrees counter-clockwise from +x."
+        },
+        "properties": {
+          "type": "object",
+          "description": "Copied to zones.json unchanged."
+        }
+      }
+    },
+    "calibration_spec": {
+      "type": "object",
+      "required": [
+        "revision"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "revision": {
+          "type": "string"
+        },
+        "source_sha256": {
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "control_points",
+            "declared"
+          ]
+        },
+        "model": {
+          "enum": [
+            "similarity",
+            "affine"
+          ]
+        },
+        "map_unit": {
+          "const": "m"
+        },
+        "control_points": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "drawing",
+              "map"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "drawing": {
+                "$ref": "#/$defs/point"
+              },
+              "map": {
+                "$ref": "#/$defs/point"
+              }
+            }
+          }
+        },
+        "max_residual_m": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "drawing_unit": {
+          "enum": [
+            "mm",
+            "cm",
+            "dm",
+            "m",
+            "in",
+            "inch",
+            "ft",
+            "yd"
+          ]
+        },
+        "drawing_scale": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "anchor": {
+          "type": "object",
+          "required": [
+            "drawing",
+            "map"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "drawing": {
+              "$ref": "#/$defs/point"
+            },
+            "map": {
+              "$ref": "#/$defs/point"
+            }
+          }
+        },
+        "rotation_deg": {
+          "type": "number"
+        }
+      }
+    },
+    "map_spec": {
+      "type": "object",
+      "required": [],
+      "additionalProperties": false,
+      "properties": {
+        "resolution": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "padding_m": {
+          "type": "number",
+          "minimum": 0
+        },
+        "outside": {
+          "enum": [
+            "unknown",
+            "free"
+          ]
+        },
+        "occupied_thresh": {
+          "type": "number",
+          "minimum": 0
+        },
+        "free_thresh": {
+          "type": "number",
+          "minimum": 0
+        },
+        "negate": {
+          "enum": [
+            0,
+            1
+          ]
+        },
+        "origin": {
+          "$ref": "#/$defs/point"
+        },
+        "size_m": {
+          "$ref": "#/$defs/point"
+        }
+      }
+    },
+    "robot": {
+      "type": "object",
+      "required": [],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "base_frame": {
+          "type": "string"
+        },
+        "footprint_radius_m": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "footprint": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/point"
+          },
+          "minItems": 3
+        }
+      }
+    },
+    "spec": {
+      "description": "The specification a person writes for `docsvg spatial map`.",
+      "type": "object",
+      "required": [
+        "schema",
+        "schema_version"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "const": "document-svg/spatial-spec"
+        },
+        "schema_version": {
+          "type": "string",
+          "pattern": "^1\\.0$"
+        },
+        "frame_id": {
+          "type": "string"
+        },
+        "calibration": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/calibration_spec"
+            }
+          ]
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/rule"
+          }
+        },
+        "map": {
+          "$ref": "#/$defs/map_spec"
+        },
+        "robot": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/robot"
+            }
+          ]
+        }
+      }
+    },
+    "check": {
+      "type": "object",
+      "required": [
+        "code",
+        "severity",
+        "message"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "error",
+            "warning",
+            "info"
+          ]
+        },
+        "message": {
+          "type": "string"
+        },
+        "region": {
+          "type": "string"
+        }
+      }
+    },
+    "revision": {
+      "type": "object",
+      "required": [
+        "source_sha256",
+        "spec_sha256",
+        "calibration_revision",
+        "geometry_revision"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "source_sha256": {
+          "type": "string"
+        },
+        "spec_sha256": {
+          "type": "string"
+        },
+        "calibration_revision": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "geometry_revision": {
+          "type": "string"
+        }
+      }
+    },
+    "drawn_contour": {
+      "type": "object",
+      "required": [
+        "closed",
+        "points"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "closed": {
+          "type": "boolean"
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/point"
+          }
+        }
+      }
+    },
+    "pixel_value": {
+      "type": "object",
+      "required": [
+        "pixel",
+        "occupancy"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "pixel": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "occupancy": {
+          "enum": [
+            0,
+            100,
+            -1
+          ]
+        }
+      }
+    },
+    "calibration": {
+      "description": "measured: more control points than the model needs, every residual within max_residual_allowed_m; unverified: exactly enough points, or the declared unit; refused: no map is written.",
+      "type": "object",
+      "required": [
+        "revision",
+        "method",
+        "model",
+        "status",
+        "basis",
+        "max_residual_allowed_m"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "revision": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "method": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "enum": [
+                "control_points",
+                "declared"
+              ]
+            }
+          ]
+        },
+        "model": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "enum": [
+                "similarity",
+                "affine"
+              ]
+            }
+          ]
+        },
+        "status": {
+          "enum": [
+            "measured",
+            "unverified",
+            "refused"
+          ]
+        },
+        "basis": {
+          "type": "string"
+        },
+        "scale_m_per_unit": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "anisotropy": {
+          "type": "number",
+          "minimum": 1
+        },
+        "rotation_deg": {
+          "type": "number"
+        },
+        "implied_drawing_scale": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "drawing",
+              "map",
+              "fitted",
+              "residual_m"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "drawing": {
+                "$ref": "#/$defs/point"
+              },
+              "map": {
+                "$ref": "#/$defs/point"
+              },
+              "fitted": {
+                "$ref": "#/$defs/point"
+              },
+              "residual_m": {
+                "type": "number",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "rms_residual_m": {
+          "type": "number",
+          "minimum": 0
+        },
+        "max_residual_m": {
+          "type": "number",
+          "minimum": 0
+        },
+        "max_residual_allowed_m": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      }
+    },
+    "raster": {
+      "description": "How the regions became cells: placement, the touch and centre rules, precedence (later wins), pixel values and cell counts.",
+      "type": "object",
+      "required": [
+        "resolution",
+        "origin",
+        "width",
+        "height",
+        "bounds_from",
+        "outside",
+        "cells",
+        "rules",
+        "precedence",
+        "values",
+        "counts",
+        "keepout_cells"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "resolution": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "origin": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "bounds_from": {
+          "enum": [
+            "regions",
+            "specification"
+          ]
+        },
+        "outside": {
+          "enum": [
+            "unknown",
+            "free"
+          ]
+        },
+        "cells": {
+          "type": "string"
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "precedence": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "values": {
+          "type": "object",
+          "required": [
+            "free",
+            "occupied",
+            "unknown"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "free": {
+              "$ref": "#/$defs/pixel_value"
+            },
+            "occupied": {
+              "$ref": "#/$defs/pixel_value"
+            },
+            "unknown": {
+              "$ref": "#/$defs/pixel_value"
+            }
+          }
+        },
+        "counts": {
+          "type": "object",
+          "required": [
+            "free",
+            "occupied",
+            "unknown"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "free": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "occupied": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "unknown": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "keepout_cells": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "nav2": {
+      "type": "object",
+      "required": [
+        "map_yaml",
+        "image",
+        "mode",
+        "negate",
+        "occupied_thresh",
+        "free_thresh",
+        "keepout",
+        "format",
+        "verified_with_ros",
+        "not_verified"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "map_yaml": {
+          "type": "string"
+        },
+        "image": {
+          "type": "string"
+        },
+        "mode": {
+          "const": "trinary"
+        },
+        "negate": {
+          "enum": [
+            0,
+            1
+          ]
+        },
+        "occupied_thresh": {
+          "type": "number"
+        },
+        "free_thresh": {
+          "type": "number"
+        },
+        "keepout": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "mask_yaml",
+                "image",
+                "filter_info",
+                "keepout",
+                "open"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "mask_yaml": {
+                  "type": "string"
+                },
+                "image": {
+                  "type": "string"
+                },
+                "filter_info": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "base",
+                    "multiplier"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "type": {
+                      "const": 0
+                    },
+                    "base": {
+                      "type": "number"
+                    },
+                    "multiplier": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "keepout": {
+                  "$ref": "#/$defs/pixel_value"
+                },
+                "open": {
+                  "$ref": "#/$defs/pixel_value"
+                }
+              }
+            }
+          ]
+        },
+        "format": {
+          "type": "string"
+        },
+        "verified_with_ros": {
+          "const": false
+        },
+        "not_verified": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "region": {
+      "description": "One drawing element, its class and its contours in drawing units.",
+      "type": "object",
+      "required": [
+        "id",
+        "class",
+        "rule",
+        "source",
+        "contours"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "class": {
+          "$ref": "#/$defs/region_class"
+        },
+        "rule": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "source": {
+          "$ref": "#/$defs/source_ref"
+        },
+        "thickness_m": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "contours": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/drawn_contour"
+          }
+        },
+        "area_m2": {
+          "type": "number",
+          "minimum": 0
+        },
+        "probe": {
+          "type": "object",
+          "required": [
+            "point",
+            "cell",
+            "expected"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "point": {
+              "$ref": "#/$defs/point"
+            },
+            "cell": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "expected": {
+              "enum": [
+                "free",
+                "occupied",
+                "unknown",
+                "keepout"
+              ]
+            }
+          }
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "manifest": {
+      "description": "spatial.json, written by `docsvg spatial map`, the MCP spatial_map tool and document_svg::spatial::build.",
+      "type": "object",
+      "required": [
+        "schema",
+        "schema_version",
+        "status",
+        "reasons",
+        "source",
+        "revision",
+        "frame",
+        "calibration",
+        "raster",
+        "nav2",
+        "robot",
+        "rules",
+        "regions",
+        "unassigned",
+        "ignored",
+        "checks",
+        "files",
+        "readback"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "const": "document-svg/spatial"
+        },
+        "schema_version": {
+          "type": "string",
+          "pattern": "^1\\.0$"
+        },
+        "status": {
+          "enum": [
+            "ok",
+            "refused",
+            "readback-failed"
+          ]
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "source": {
+          "type": "object",
+          "required": [
+            "path",
+            "format",
+            "sha256",
+            "bytes",
+            "coordinate_unit",
+            "y_axis",
+            "declared_unit",
+            "declared_millimetres_per_unit",
+            "unit_evidence",
+            "bounds"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "format": {
+              "enum": [
+                "svg",
+                "dxf"
+              ]
+            },
+            "sha256": {
+              "type": "string"
+            },
+            "bytes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "coordinate_unit": {
+              "enum": [
+                "svg user unit",
+                "dxf drawing unit"
+              ]
+            },
+            "y_axis": {
+              "enum": [
+                "down",
+                "up"
+              ]
+            },
+            "declared_unit": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "declared_millimetres_per_unit": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "unit_evidence": {
+              "type": "string"
+            },
+            "bounds": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 4,
+                  "maxItems": 4
+                }
+              ]
+            }
+          }
+        },
+        "revision": {
+          "$ref": "#/$defs/revision"
+        },
+        "frame": {
+          "type": "object",
+          "required": [
+            "frame_id",
+            "unit",
+            "axes",
+            "drawing_to_map",
+            "map_to_drawing"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "frame_id": {
+              "type": "string"
+            },
+            "unit": {
+              "const": "m"
+            },
+            "axes": {
+              "type": "object",
+              "required": [
+                "x",
+                "y",
+                "z"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "x": {
+                  "type": "string"
+                },
+                "y": {
+                  "type": "string"
+                },
+                "z": {
+                  "type": "string"
+                }
+              }
+            },
+            "drawing_to_map": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/$defs/matrix"
+                }
+              ]
+            },
+            "map_to_drawing": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/$defs/matrix"
+                }
+              ]
+            }
+          }
+        },
+        "calibration": {
+          "$ref": "#/$defs/calibration"
+        },
+        "raster": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/raster"
+            }
+          ]
+        },
+        "nav2": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/nav2"
+            }
+          ]
+        },
+        "robot": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/robot"
+            }
+          ]
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/rule"
+          }
+        },
+        "regions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/region"
+          }
+        },
+        "unassigned": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "source"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "source": {
+                "$ref": "#/$defs/source_ref"
+              }
+            }
+          }
+        },
+        "ignored": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "source",
+              "reason",
+              "accepted"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "source": {
+                "$ref": "#/$defs/source_ref"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "accepted": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/check"
+          }
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "path",
+              "kind",
+              "sha256",
+              "bytes"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "nav2-map-image",
+                  "nav2-map-yaml",
+                  "nav2-keepout-mask-image",
+                  "nav2-keepout-mask-yaml",
+                  "zones"
+                ]
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "readback": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "passed",
+                "comparisons"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "passed": {
+                  "type": "boolean"
+                },
+                "comparisons": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "name",
+                      "expected",
+                      "actual",
+                      "passed"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "expected": {
+                        "type": "string"
+                      },
+                      "actual": {
+                        "type": "string"
+                      },
+                      "passed": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "zone": {
+      "type": "object",
+      "required": [
+        "id",
+        "class",
+        "source",
+        "area_m2"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "class": {
+          "$ref": "#/$defs/region_class"
+        },
+        "source": {
+          "$ref": "#/$defs/source_ref"
+        },
+        "polygons": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/point"
+            }
+          }
+        },
+        "centrelines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/drawn_contour"
+          }
+        },
+        "thickness_m": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "area_m2": {
+          "type": "number",
+          "minimum": 0
+        },
+        "properties": {
+          "type": "object"
+        }
+      }
+    },
+    "pose": {
+      "type": "object",
+      "required": [
+        "id",
+        "class",
+        "source",
+        "position",
+        "yaw",
+        "yaw_source",
+        "cell",
+        "occupancy",
+        "in_keepout",
+        "footprint_clear"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "class": {
+          "enum": [
+            "dock",
+            "waypoint"
+          ]
+        },
+        "source": {
+          "$ref": "#/$defs/source_ref"
+        },
+        "position": {
+          "$ref": "#/$defs/point"
+        },
+        "yaw": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "yaw_source": {
+          "enum": [
+            "rule",
+            "drawn-direction",
+            "unspecified"
+          ]
+        },
+        "cell": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          ]
+        },
+        "occupancy": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "enum": [
+                "free",
+                "occupied",
+                "unknown"
+              ]
+            }
+          ]
+        },
+        "in_keepout": {
+          "type": "boolean"
+        },
+        "footprint_clear": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "footprint_note": {
+          "type": "string"
+        },
+        "properties": {
+          "type": "object"
+        }
+      }
+    },
+    "zones": {
+      "description": "zones.json: areas, work cells, docks and waypoints in metres in the map frame, each with the drawing element it came from.",
+      "type": "object",
+      "required": [
+        "schema",
+        "schema_version",
+        "frame_id",
+        "unit",
+        "revision",
+        "map_yaml",
+        "zones",
+        "work_cells",
+        "poses"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "const": "document-svg/spatial-zones"
+        },
+        "schema_version": {
+          "type": "string",
+          "pattern": "^1\\.0$"
+        },
+        "frame_id": {
+          "type": "string"
+        },
+        "unit": {
+          "const": "m"
+        },
+        "revision": {
+          "$ref": "#/$defs/revision"
+        },
+        "map_yaml": {
+          "type": "string"
+        },
+        "zones": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/zone"
+          }
+        },
+        "work_cells": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/zone"
+          }
+        },
+        "poses": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/pose"
+          }
+        }
+      }
+    },
+    "path": {
+      "description": "A planner's result for `docsvg spatial overlay`, in metres in the map frame. It is drawn only when status is succeeded with two or more poses and its frame and revisions match the map.",
+      "type": "object",
+      "required": [
+        "schema",
+        "frame_id",
+        "calibration_revision",
+        "status",
+        "poses"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "const": "document-svg/spatial-path"
+        },
+        "frame_id": {
+          "type": "string"
+        },
+        "calibration_revision": {
+          "type": "string"
+        },
+        "geometry_revision": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "description": "succeeded, or the planner's failure (failed, canceled, ...)."
+        },
+        "reason": {
+          "type": "string"
+        },
+        "planner": {
+          "type": "string"
+        },
+        "poses": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 2,
+                "maxItems": 3
+              },
+              {
+                "type": "object",
+                "required": [
+                  "x",
+                  "y"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "x": {
+                    "type": "number"
+                  },
+                  "y": {
+                    "type": "number"
+                  },
+                  "yaw": {
+                    "type": "number"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,96 @@
+{
+  "schema": "document-svg/spatial-spec",
+  "schema_version": "1.0",
+  "calibration": {
+    "revision": "floor1-px",
+    "source_sha256": "9cb3aed9146cd41a75d3313877d9555863d87bf45b72975eb8d8adb3163709fd",
+    "model": "affine",
+    "control_points": [
+      {
+        "id": "A",
+        "drawing": [
+          50,
+          850
+        ],
+        "map": [
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "B",
+        "drawing": [
+          1250,
+          850
+        ],
+        "map": [
+          12.0,
+          0.0
+        ]
+      },
+      {
+        "id": "C",
+        "drawing": [
+          1250,
+          50
+        ],
+        "map": [
+          12.0,
+          8.0
+        ]
+      },
+      {
+        "id": "D",
+        "drawing": [
+          50,
+          50
+        ],
+        "map": [
+          0.0,
+          8.0
+        ]
+      },
+      {
+        "id": "E",
+        "drawing": [
+          650,
+          450
+        ],
+        "map": [
+          6.0,
+          4.0
+        ]
+      }
+    ]
+  },
+  "rules": [
+    {
+      "class": "free",
+      "ids": [
+        "floor-main"
+      ]
+    },
+    {
+      "class": "wall",
+      "ids": [
+        "wall-outer",
+        "wall-inner"
+      ]
+    },
+    {
+      "class": "opening",
+      "ids": [
+        "door-1"
+      ]
+    },
+    {
+      "class": "keepout",
+      "ids": [
+        "keepout-1"
+      ]
+    }
+  ],
+  "map": {
+    "resolution": 0.025
+  }
+}

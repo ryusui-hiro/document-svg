@@ -688,7 +688,7 @@ GUIDE_GROUPS = [
                 ("conditions", "guide-conditions.html"),
                 ("templates", "guide-templates.html"), ("ci", "guide-ci.html")]),
     ("formats", [("office", "guide-office.html"), ("diagrams", "guide-diagrams.html"), ("cad", "guide-cad.html"),
-                 ("fabrication", "guide-fabrication.html")]),
+                 ("fabrication", "guide-fabrication.html"), ("spatial", "guide-spatial.html")]),
     ("recipes", [("recipes", "recipes.html"), ("recipe-fastapi", "recipe-fastapi.html"),
                  ("recipe-flask", "recipe-flask.html"), ("recipe-node-server", "recipe-node-server.html"),
                  ("recipe-docker", "recipe-docker.html"), ("recipe-serverless", "recipe-serverless.html"),

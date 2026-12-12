@@ -107,7 +107,8 @@
             "library",
             "fabricate",
             "observation_binding",
-            "simtest"
+            "simtest",
+            "spatial_map"
           ]
         },
         "status": { "$ref": "#/$defs/support" },

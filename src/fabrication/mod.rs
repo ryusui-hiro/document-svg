@@ -1240,6 +1240,80 @@ fn unique(formats: &[ExportFormat]) -> Vec<ExportFormat> {
     out
 }
 
+/// A drawing read the way fabrication reads it, for other parts of the
+/// crate that need its outlines with their source references and its
+/// declared unit (`docsvg spatial`). The curves are flattened later, at a
+/// tolerance the caller picks once it knows the scale.
+pub(crate) struct Drawing {
+    pub format: SourceFormat,
+    pub sha256: String,
+    pub bytes: u64,
+    /// The physical unit the source declares, if any.
+    pub declared_unit: Option<String>,
+    /// Millimetres per source unit, when declared. SVG px, pt and unitless
+    /// lengths never declare one.
+    pub declared_millimetres_per_unit: Option<f64>,
+    pub unit_evidence: String,
+    /// `[min_x, min_y, max_x, max_y]` of the drawn geometry, in source
+    /// units, when there is any.
+    pub bounds: Option<[f64; 4]>,
+    raw: extract::RawOutline,
+}
+
+impl Drawing {
+    /// Read an SVG or DXF drawing of at most [`MAX_SOURCE_BYTES`].
+    pub(crate) fn read(input: &Path) -> Result<Self> {
+        let metadata = std::fs::metadata(input)?;
+        if metadata.len() > MAX_SOURCE_BYTES {
+            return Err(Error::LimitExceeded(format!(
+                "{} is {} bytes; the most read is {MAX_SOURCE_BYTES}",
+                input.display(),
+                metadata.len()
+            )));
+        }
+        let bytes = std::fs::read(input)?;
+        let format = extract::detect(input, &bytes)?;
+        let raw = match format {
+            SourceFormat::Svg => extract::read_svg(&bytes)?,
+            SourceFormat::Dxf => extract::read_dxf(&bytes)?,
+        };
+        use sha2::{Digest, Sha256};
+        let sha256 = Sha256::digest(&bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        Ok(Self {
+            format,
+            sha256,
+            bytes: bytes.len() as u64,
+            declared_unit: raw.declared_unit.clone(),
+            declared_millimetres_per_unit: raw.declared_millimetres_per_unit,
+            unit_evidence: raw.unit_evidence.clone(),
+            bounds: raw.bounds.is_valid().then(|| {
+                [
+                    raw.bounds.min[0],
+                    raw.bounds.min[1],
+                    raw.bounds.max[0],
+                    raw.bounds.max[1],
+                ]
+            }),
+            raw,
+        })
+    }
+
+    /// The largest side of the drawing's bounds, in source units.
+    pub(crate) fn extent(&self) -> f64 {
+        self.raw.extent()
+    }
+
+    /// The outline with curves flattened to `tolerance` source units. Gaps
+    /// up to the tolerance are closed and DXF pieces are joined end to end,
+    /// but only within one layer.
+    pub(crate) fn outline(&self, tolerance: f64) -> Outline {
+        extract::flatten_with(&self.raw, tolerance, false, true)
+    }
+}
+
 /// Plan, optionally attach a proposal, and execute: one call for the
 /// command line and the MCP tool.
 pub fn fabricate(
