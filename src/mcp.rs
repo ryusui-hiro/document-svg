@@ -164,6 +164,7 @@ impl Server {
             "check_svg" => self.check(arguments),
             "render_svg" => self.render(arguments),
             "play_media" => self.play_media(arguments),
+            "animate_svg" => self.animate_svg(arguments),
             "library_search" => self.library_search(arguments),
             _ => Err(format!("unknown tool {name:?}")),
         };
@@ -666,6 +667,159 @@ impl Server {
         Ok(Value::Array(content))
     }
 
+    /// Validate, sample, draw or export editable motion for an SVG asset.
+    /// Nothing is written to disk: exports come back as text.
+    fn animate_svg(&self, arguments: &Value) -> Result<Value, String> {
+        use crate::motion::{self, Cancel, Edits, FrameOptions, Limits, Motion};
+        let (bytes, _) = self.svg_bytes(arguments)?;
+        let asset = String::from_utf8_lossy(&bytes).into_owned();
+        let text = match (&arguments["motion"], arguments["motion_path"].as_str()) {
+            (Value::String(text), _) => text.clone(),
+            (Value::Object(_), _) => arguments["motion"].to_string(),
+            (_, Some(path)) => {
+                let path = self.allowed(path)?;
+                std::fs::read_to_string(&path)
+                    .map_err(|problem| format!("{}: {problem}", path.display()))?
+            }
+            _ => return Err("give motion (a motion document) or motion_path".into()),
+        };
+        let document = Motion::from_json(&text).map_err(|problem| problem.to_string())?;
+        let pairs = |key: &str, a: &str, b: &str| -> Vec<(String, String)> {
+            arguments[key]
+                .as_array()
+                .map(|list| {
+                    list.iter()
+                        .filter_map(|item| {
+                            Some((item[a].as_str()?.to_string(), item[b].as_str()?.to_string()))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let edits = Edits {
+            speed: arguments["speed"].as_f64(),
+            amplitude: arguments["amplitude"].as_f64(),
+            recolor: pairs("recolor", "from", "to"),
+            text: pairs("text", "id", "text"),
+        };
+        let (document, asset, applied) = edits
+            .apply(&document, &asset)
+            .map_err(|problem| problem.to_string())?;
+        let limits = Limits::default();
+        let state = arguments["state"].as_str();
+        let action = arguments["action"].as_str().unwrap_or("validate");
+        let mut lines: Vec<String> = applied;
+        let mut content = Vec::new();
+        match action {
+            "validate" => {
+                let report = motion::validate(&document, &asset, &limits);
+                lines.insert(
+                    0,
+                    format!(
+                        "{} of {} binding(s) resolve{}.",
+                        report.resolved.len(),
+                        document.bindings.len(),
+                        if report.ok() {
+                            "; valid"
+                        } else {
+                            "; not valid"
+                        }
+                    ),
+                );
+                for issue in &report.issues {
+                    lines.push(format!(
+                        "{:?} {} {}: {}",
+                        issue.severity, issue.code, issue.path, issue.message
+                    ));
+                }
+            }
+            "sample" => {
+                let times = number_list(&arguments["at"]);
+                if times.is_empty() || times.len() > MAX_FRAMES * 8 {
+                    return Err(format!("at is 1 to {} times in seconds", MAX_FRAMES * 8));
+                }
+                let mut out = Vec::new();
+                for t in times {
+                    let samples = motion::sample(&document, state, t)
+                        .map_err(|problem| problem.to_string())?;
+                    out.push(json!({"seconds": t, "elements": samples}));
+                }
+                lines.push(Value::Array(out).to_string());
+            }
+            "frames" => {
+                let times = number_list(&arguments["at"]);
+                if times.is_empty() || times.len() > MAX_FRAMES {
+                    return Err(format!("at is 1 to {MAX_FRAMES} times in seconds from 0"));
+                }
+                let options = FrameOptions {
+                    state: state.map(str::to_string),
+                    times,
+                    width: arguments["width"].as_u64().map(|w| w.min(4096) as u32),
+                };
+                let report = motion::render_frames(
+                    &document,
+                    &asset,
+                    &options,
+                    &limits,
+                    &Cancel::new(),
+                    |frame| {
+                        content.push(json!({"type": "text", "text": format!("Frame at {} s:", frame.seconds)}));
+                        content.push(json!({"type": "image", "mimeType": "image/png",
+                            "data": base64::engine::general_purpose::STANDARD.encode(&frame.png)}));
+                        Ok(())
+                    },
+                )
+                .map_err(|problem| problem.to_string())?;
+                lines.insert(
+                    0,
+                    format!(
+                        "{} frame(s) of state {:?} at {} × {}, drawn from the animated SVG a browser plays.",
+                        report.frames, report.state, report.width, report.height
+                    ),
+                );
+                lines.extend(report.notes.into_iter().map(|n| format!("Note: {n}.")));
+            }
+            "export" => {
+                let lottie = arguments["format"].as_str() == Some("lottie");
+                let export = if lottie {
+                    motion::export_lottie(&document, &asset, state, &limits)
+                } else {
+                    motion::export_svg(&document, &asset, state, &limits)
+                }
+                .map_err(|problem| problem.to_string())?;
+                lines.insert(
+                    0,
+                    format!(
+                        "{} of state {:?}, moving {}.",
+                        if lottie {
+                            "Lottie JSON"
+                        } else {
+                            "Animated SVG (SMIL)"
+                        },
+                        export.report.state,
+                        export.report.moved.join(", ")
+                    ),
+                );
+                lines.extend(
+                    export
+                        .report
+                        .dropped
+                        .iter()
+                        .map(|d| format!("Dropped: {d}.")),
+                );
+                lines.extend(export.report.notes.iter().map(|n| format!("Note: {n}.")));
+                content.push(json!({"type": "text", "text": export.text}));
+            }
+            other => {
+                return Err(format!(
+                    "action {other:?} is not one of validate, sample, frames, export"
+                ));
+            }
+        }
+        content.insert(0, json!({"type": "text", "text": lines.join("\n")}));
+        Ok(Value::Array(content))
+    }
+
     fn library_search(&self, arguments: &Value) -> Result<Value, String> {
         let query = arguments["query"].as_str().unwrap_or("");
         let entries = if query.is_empty() {
@@ -781,6 +935,13 @@ fn protected_summary(report: &crate::check::ProtectedReport) -> String {
     text
 }
 
+fn number_list(value: &Value) -> Vec<f64> {
+    match value {
+        Value::Array(list) => list.iter().filter_map(Value::as_f64).collect(),
+        value => value.as_f64().into_iter().collect(),
+    }
+}
+
 fn string_list(value: &Value) -> Vec<String> {
     match value {
         Value::Array(items) => items
@@ -805,7 +966,8 @@ const INSTRUCTIONS: &str = "docsvg turns PDF, Office, drawing and diagram files 
 To read a document: convert_document, then read_pages with the id it returns (mode text is cheapest; \
 mode both adds the drawing). Before converting, library_search may already have it. After writing \
 SVG yourself, run check_svg and render_svg and fix what they show; for SVG that moves or speaks, \
-play_media shows frames at given seconds and when captions and sound happen. Conversion warnings mean the \
+play_media shows frames at given seconds and when captions and sound happen. To make a still SVG move, \
+write a motion document and use animate_svg to validate, draw frames and export it. Conversion warnings mean the \
 pages are approximate.";
 
 fn tools() -> Value {
@@ -895,6 +1057,31 @@ fn tools() -> Value {
             "annotations": read_only
         },
         {
+            "name": "animate_svg",
+            "title": "Editable motion for an SVG asset",
+            "description": "Work with a motion document (docsvg motion 1.0: element ids of a still SVG bound to translate, rotate, scale and opacity keyframes with easing, in app states such as idle and success). action validate checks it against the SVG and reports ids that do not resolve after a rename or asset swap; sample returns each bound element's values at given seconds; frames draws PNG frames at up to 8 seconds from the same animated SVG a browser plays; export returns one state as animated SVG (SMIL) or Lottie JSON with what was dropped. speed, amplitude, recolor and text change the motion or asset for this call only. Scripts in the SVG are never run.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["validate", "sample", "frames", "export"], "description": "Default validate."},
+                    "svg": {"type": "string", "description": "The asset's SVG markup."},
+                    "path": {"type": "string", "description": "Or a path to it."},
+                    "motion": {"description": "The motion document, as an object or JSON text.", "type": ["object", "string"]},
+                    "motion_path": {"type": "string", "description": "Or a path to it."},
+                    "state": {"type": "string", "description": "Default: the initial state."},
+                    "at": {"type": "array", "items": {"type": "number", "minimum": 0}, "description": "Seconds, for sample and frames (up to 8 frames)."},
+                    "width": {"type": "integer", "minimum": 1, "maximum": 4096, "description": "Frame width in pixels."},
+                    "format": {"type": "string", "enum": ["svg", "lottie"], "description": "For export. Default svg."},
+                    "speed": {"type": "number", "exclusiveMinimum": 0},
+                    "amplitude": {"type": "number", "minimum": 0},
+                    "recolor": {"type": "array", "items": {"type": "object", "properties": {"from": {"type": "string"}, "to": {"type": "string"}}, "required": ["from", "to"]}},
+                    "text": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "text": {"type": "string"}}, "required": ["id", "text"]}}
+                },
+                "required": ["motion"]
+            },
+            "annotations": read_only
+        },
+        {
             "name": "library_search",
             "title": "Search converted documents",
             "description": "List documents already converted into the docsvg library, newest first, optionally only those whose title, tags or file name contain the query.",
@@ -972,10 +1159,78 @@ mod tests {
                 "check_svg",
                 "render_svg",
                 "play_media",
+                "animate_svg",
                 "library_search"
             ]
         );
         assert_eq!(replies[2]["error"]["code"], -32601);
+    }
+
+    #[test]
+    fn animates_an_svg_without_writing_files() {
+        let folder = tempfile::tempdir().unwrap();
+        let svg = include_str!("../tests/fixtures/motion/logo.svg");
+        let motion = include_str!("../tests/fixtures/motion/logo.motion.json");
+        std::fs::write(folder.path().join("logo.svg"), svg).unwrap();
+        std::fs::write(folder.path().join("logo.motion.json"), motion).unwrap();
+        let renamed = svg.replace(r#"id="word""#, r#"id="words""#);
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(
+                    1,
+                    "animate_svg",
+                    json!({"path": "logo.svg", "motion_path": "logo.motion.json"}),
+                ),
+                call(2, "animate_svg", json!({"svg": renamed, "motion": motion})),
+                call(
+                    3,
+                    "animate_svg",
+                    json!({"action": "frames", "path": "logo.svg", "motion_path": "logo.motion.json", "at": [0, 2], "width": 60}),
+                ),
+                call(
+                    4,
+                    "animate_svg",
+                    json!({"action": "export", "format": "lottie", "path": "logo.svg", "motion": serde_json::from_str::<Value>(motion).unwrap(), "speed": 2}),
+                ),
+                call(
+                    5,
+                    "animate_svg",
+                    json!({"action": "sample", "path": "logo.svg", "motion_path": "logo.motion.json", "at": [1]}),
+                ),
+                call(
+                    6,
+                    "animate_svg",
+                    json!({"path": "logo.svg", "motion_path": "../outside.json"}),
+                ),
+            ],
+        );
+        let text = |i: usize| {
+            replies[i]["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        assert!(
+            text(0).contains("2 of 2 binding(s) resolve; valid"),
+            "{}",
+            text(0)
+        );
+        assert!(
+            text(1).contains("unresolved-id /bindings/word"),
+            "{}",
+            text(1)
+        );
+        let frames = replies[2]["result"]["content"].as_array().unwrap();
+        assert_eq!(frames.iter().filter(|c| c["type"] == "image").count(), 2);
+        let lottie: Value =
+            serde_json::from_str(replies[3]["result"]["content"][1]["text"].as_str().unwrap())
+                .unwrap();
+        assert_eq!(lottie["op"], 10.0);
+        assert!(text(4).contains("\"target\":\"mark\""));
+        assert_eq!(replies[5]["result"]["isError"], true);
+        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 2);
     }
 
     #[test]

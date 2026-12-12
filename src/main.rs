@@ -6,6 +6,8 @@ use clap::Parser;
 use document_svg::{ConvertOptions, ReverseOptions, convert_path, svg_to_document};
 use serde::{Deserialize, Serialize};
 
+mod motion_cli;
+
 const MAX_TRANSFORM_INPUT_BYTES: u64 = 512 * 1024 * 1024;
 
 #[derive(Debug, Parser)]
@@ -13,7 +15,7 @@ const MAX_TRANSFORM_INPUT_BYTES: u64 = 512 * 1024 * 1024;
     name = "docsvg",
     version,
     about = "Convert documents, comic archives, diagrams, CAD/CAM/3D, simulation, raster, chart, and math inputs to SVG pages; use 'reverse' to export SVG pages",
-    after_help = "Examples:\n  docsvg report.pdf --output preview/report\n  docsvg reverse preview/report --output report.pptx\n  docsvg transform diagram.svg --output small.svg --minify\n  docsvg formats pdf --details\nFor AI agents: library, prompt, check, media, mcp (<cmd> --help)\n\nAll supported formats and fidelity notes: https://ryusui-hiro.github.io/document-svg/formats.html"
+    after_help = "Examples:\n  docsvg report.pdf --output preview/report\n  docsvg reverse preview/report --output report.pptx\n  docsvg transform diagram.svg --output small.svg --minify\n  docsvg formats pdf --details\nFor agents: library, prompt, check, media, motion, mcp (<cmd> --help)\n\nAll supported formats and fidelity notes: https://ryusui-hiro.github.io/document-svg/formats.html"
 )]
 struct Cli {
     /// Source document, diagram, image, data, or SVG file. See the format reference for details.
@@ -288,7 +290,7 @@ enum LibraryCommand {
 #[command(
     name = "docsvg mcp",
     about = "Serve docsvg to an AI agent over the Model Context Protocol (standard input and output)",
-    after_help = "Tools: convert_document, read_pages, check_svg, render_svg, play_media, library_search.\nThe server uses only the folders given with --root (default: the folder it starts in)\nand the library. Register it with an agent, for example:\n  claude mcp add docsvg -- docsvg mcp\n  codex mcp add docsvg -- docsvg mcp"
+    after_help = "Tools: convert_document, read_pages, check_svg, render_svg, play_media, animate_svg, library_search.\nThe server uses only the folders given with --root (default: the folder it starts in)\nand the library. Register it with an agent, for example:\n  claude mcp add docsvg -- docsvg mcp\n  codex mcp add docsvg -- docsvg mcp"
 )]
 struct McpCli {
     /// A folder the server may read and write in. Repeat for more.
@@ -532,6 +534,10 @@ fn main() -> anyhow::Result<()> {
         arguments.remove(1);
         arguments[0] = "docsvg media".into();
         return media(MediaCli::parse_from(arguments));
+    } else if arguments.get(1).is_some_and(|arg| arg == "motion") {
+        arguments.remove(1);
+        arguments[0] = "docsvg motion".into();
+        return motion_cli::run(motion_cli::MotionCli::parse_from(arguments));
     } else if arguments.get(1).is_some_and(|arg| arg == "library") {
         arguments.remove(1);
         arguments[0] = "docsvg library".into();

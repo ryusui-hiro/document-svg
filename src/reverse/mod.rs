@@ -915,7 +915,7 @@ pub fn svg_to_document(
     })
 }
 
-fn system_render_options() -> resvg::usvg::Options<'static> {
+pub(crate) fn system_render_options() -> resvg::usvg::Options<'static> {
     let mut options = resvg::usvg::Options::default();
     let db = SYSTEM_FONTDB.get_or_init(|| {
         let mut db = resvg::usvg::fontdb::Database::new();
@@ -1683,6 +1683,43 @@ pub(crate) fn draw_page_for_comparison(bytes: &[u8]) -> Result<DrawnPage> {
         offset: (offset_x * to_pixels.0, offset_y * to_pixels.1),
         pixels: pixmap.take(),
     })
+}
+
+/// The pixel size PNG output gives the SVG page `bytes`.
+pub(crate) fn still_png_size(bytes: &[u8]) -> Result<(u32, u32)> {
+    let (width_points, height_points) = svg_dimensions(bytes)?;
+    Ok(fallback_pixel_size(width_points, height_points))
+}
+
+/// One still SVG page drawn as a PNG of `width` by `height` pixels with the
+/// checks, input limit, fonts and renderer PNG output uses: scripts,
+/// animation elements and external references are refused, never run or
+/// fetched. Where the page draws nothing the PNG stays transparent.
+pub(crate) fn draw_still_png(bytes: &[u8], width: u32, height: u32) -> Result<Vec<u8>> {
+    let limit = ReverseOptions::default().max_input_bytes;
+    if bytes.len() as u64 > limit {
+        return Err(Error::LimitExceeded(format!(
+            "SVG input is {} bytes; maximum is {limit} bytes",
+            bytes.len()
+        )));
+    }
+    validate_svg_document(bytes, 0)?;
+    let tree = resvg::usvg::Tree::from_data(bytes, &system_render_options())
+        .map_err(|error| Error::InvalidInput(format!("SVG parse failed: {error}")))?;
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(width, height).ok_or_else(|| {
+        Error::LimitExceeded(format!(
+            "raster allocation failed for {width}x{height} pixels"
+        ))
+    })?;
+    let size = tree.size();
+    let transform = resvg::tiny_skia::Transform::from_scale(
+        width as f32 / size.width(),
+        height as f32 / size.height(),
+    );
+    resvg::render(&tree, transform, &mut pixmap.as_mut());
+    pixmap
+        .encode_png()
+        .map_err(|error| Error::InvalidInput(format!("PNG encoding failed: {error}")))
 }
 
 /// The root `viewBox` and `preserveAspectRatio` as a scale and an offset
