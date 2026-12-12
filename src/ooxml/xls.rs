@@ -330,6 +330,14 @@ fn validate_biff_stream(stream: &[u8]) -> Result<()> {
             0x0809 if payload.len() < 2 => {
                 return Err(Error::InvalidInput("Excel BOF record is truncated".into()));
             }
+            // FilePass: every record after it is encrypted (XOR or RC4), so
+            // reading on would only report the ciphertext as broken records.
+            0x002f => {
+                return Err(Error::Unsupported(
+                    "encrypted legacy Excel workbooks are rejected; access controls are not bypassed"
+                        .into(),
+                ));
+            }
             0x0085 => {
                 if payload.len() < 6 {
                     return Err(Error::InvalidInput(
@@ -921,6 +929,22 @@ mod tests {
         let workbook = workbook_with_sheet(std::mem::take(&mut globals), sheet);
         let error = validate_biff_stream(&workbook).unwrap_err();
         assert!(format!("{error}").contains("text expands"));
+    }
+
+    #[test]
+    fn rejects_encrypted_workbooks_as_encrypted() {
+        // An XOR-obfuscated FilePass record followed by records that no
+        // longer parse.
+        let globals = vec![
+            record(0x002f, &[0, 0, 0x34, 0x12, 0x78, 0x56]),
+            record(0x00fc, &[0xff; 8]),
+        ];
+        let stream = workbook_with_sheet(globals, Vec::new());
+        let error = validate_biff_stream(&stream).unwrap_err();
+        assert!(
+            matches!(&error, Error::Unsupported(message) if message.contains("encrypted")),
+            "{error}"
+        );
     }
 
     #[test]
