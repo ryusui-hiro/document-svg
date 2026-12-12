@@ -207,6 +207,7 @@ pub mod spice;
 pub mod step;
 pub mod stl;
 pub mod svg_reader;
+pub mod sxf;
 pub mod threemf;
 pub(crate) mod vrml;
 pub(crate) mod x3d;
