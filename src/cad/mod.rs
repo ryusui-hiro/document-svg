@@ -48,6 +48,10 @@
 //!   axis-placed arcs and `B_SPLINE_CURVE`/`B_SPLINE_CURVE_WITH_KNOTS` NURBS edges
 //!   tessellated through [`nurbs`], and renders isometric wireframes.
 //!   Reverse packaging to standard ISO 10303-21 Part 21 models via [`step::writer`].
+//! - **SXF (P21) drawings** (`sxf`): Part 21 files in the AP202 schema
+//!   `ASSOCIATIVE_DRAUGHTING` are routed away from the mechanical reader and drawn
+//!   as sheets at paper size with their views, layers, lines, polylines, circles,
+//!   arcs and text. Items outside the checked scope are reported, never guessed.
 //! - **Industry Foundation Classes** ([`ifc`]): bounded IFC-SPF, buildingSMART IFCXML,
 //!   and IFCZIP previews for IFC4 tessellated faces and selected extruded profiles with
 //!   product/mapped-instance placements.

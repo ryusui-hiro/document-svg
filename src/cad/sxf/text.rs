@@ -1,6 +1,7 @@
 //! Opt-in access to source literals. No attempt to decide which annotation is
 //! visible, how it reads, or whether it occurs more than once on the sheet.
-use super::{Inventory, Parts, Result, limit, read_p21};
+use super::inspect::{Inventory, Parts, limit, read_p21};
+use crate::error::Result;
 use serde::Serialize;
 
 const MAX_LITERALS: usize = 16_384;

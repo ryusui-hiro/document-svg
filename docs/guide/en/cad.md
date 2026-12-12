@@ -54,6 +54,12 @@ DWG is read for real geometry only in the Release 11/12 (`AC1009`) format: lines
 
 Models are drawn as an isometric wireframe: the edges of each face, including circles, ellipses, trimmed and composite curves and NURBS. This shows the shape of a part clearly. It is not a shaded or hidden-line rendering, and colours and materials are not shown.
 
+## SXF (P21) drawings {#sxf}
+
+Part 21 files whose `FILE_SCHEMA` is `ASSOCIATIVE_DRAUGHTING` (AP202, the schema of SXF P21 drawings used for Japanese public-works electronic delivery) are drawings, not models. They are drawn as sheets at their paper size, never as a wireframe, whatever the extension (`.p21`, `.stp`, `.step`). Each view keeps its origin, rotation and scale, each layer becomes a group, and labels written with Part 21 escapes such as `\X2\...\X0\` come out as Japanese text.
+
+What is read has been checked against hand-written test drawings only, not against the SXF specification or the public sample drawings. Dimensions, symbols, hatching, ellipses, splines and anything else outside that scope are not drawn: `conversion.json` lists them by type, count and sheet, and the page is marked as a partial preview. A file without a readable sheet size, paper unit or anything to draw is refused and nothing is written. To see a drawing's sheets and entity counts without drawing it, run `docsvg inspect-p21 drawing.p21`. This is not a check of SXF conformance or electronic-delivery rules, and SFC files are not read.
+
 ## IFC {#ifc}
 
 IFC building models are drawn as a shaded isometric view of their elements: walls, slabs and other products with tessellated or extruded geometry, placed where the model puts them. The report says what is not shown:
@@ -80,7 +86,7 @@ Gerber (RS-274X) layers are drawn with their apertures and flashes, Excellon fil
 
 ## Units and scale {#units}
 
-Drawings are fitted to the page. Units declared in the file are not used for scale, so a 1:1 printout needs the scale worked out from the original. The aim is a view to look at, not a measured drawing. To make a part at its real size from a drawing's outlines, use [`docsvg fabricate`](fabrication.md).
+Drawings are fitted to the page, except SXF sheets, which keep their paper size (see [SXF (P21) drawings](#sxf)). Units declared in the file are not used for scale, so a 1:1 printout needs the scale worked out from the original. The aim is a view to look at, not a measured drawing. To make a part at its real size from a drawing's outlines, use [`docsvg fabricate`](fabrication.md).
 
 ## What is never done {#safety}
 
@@ -97,7 +103,7 @@ CAD files can reference other files and carry scripts. docsvg reads only the fil
 > [!WARNING]
 > **STEP and IGES are wireframes.** Edges and curves are drawn; shading, hidden lines, colours and materials are not.
 >
-> **SXF (P21) drawings are not mechanical STEP.** Part 21 drawings declaring the AP202 schema `ASSOCIATIVE_DRAUGHTING` are rejected. For a preview, export PDF or DXF from an application that supports the drawing.
+> **SXF (P21) drawings are not mechanical STEP.** Part 21 drawings declaring the AP202 schema `ASSOCIATIVE_DRAUGHTING` are drawn as sheets only within the checked scope; check `partial` in `conversion.json` before relying on one. See [SXF (P21) drawings](#sxf).
 
 > [!WARNING]
 > **Referenced files are not opened.** External references, linked models, images, libraries and macros are skipped. See [What is never done](#safety).

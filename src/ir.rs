@@ -335,6 +335,11 @@ pub struct Page {
     /// [`crate::sdk`] to turn source coordinates into page points and back.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source_space: Option<SourceSpace>,
+    /// Facts a reader records about the source page beyond what is drawn,
+    /// such as an SXF sheet's paper size, views, layers and the items it
+    /// could not draw. Copied into the page's entry in `conversion.json`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_report: Option<serde_json::Value>,
 }
 
 /// A coordinate space of the source document and the matrix that takes a
@@ -375,6 +380,7 @@ impl Page {
             warnings: Vec::new(),
             links: Vec::new(),
             source_space: None,
+            source_report: None,
         }
     }
 
