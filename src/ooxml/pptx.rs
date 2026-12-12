@@ -85,7 +85,37 @@ fn convert_package<R: Read + Seek>(
         .unwrap_or_default();
     let mut theme_cache = HashMap::from([(theme_part, theme.clone())]);
     let mut warnings = Vec::new();
+    // PowerPoint leaves hidden slides (`<p:sld show="0">`) out of a slide
+    // show, a print and a PDF export. Do the same, unless every slide is
+    // hidden, in which case there would be nothing to show.
+    let mut hidden_slides = Vec::new();
     for (index, relationship_id) in slide_ids.iter().enumerate() {
+        if let Some(slide_part) =
+            presentation_relationships.target(relationship_id, presentation_part)
+            && package
+                .read_optional(&slide_part)?
+                .is_some_and(|xml| slide_is_hidden(&xml))
+        {
+            hidden_slides.push(index + 1);
+        }
+    }
+    if hidden_slides.len() == slide_ids.len() {
+        hidden_slides.clear();
+    } else if !hidden_slides.is_empty() {
+        warnings.push(format!(
+            "PPTX hidden slide(s) {} were left out, as PowerPoint does when it prints or exports",
+            hidden_slides
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
+    let mut emitted_pages = 0usize;
+    for (index, relationship_id) in slide_ids.iter().enumerate() {
+        if hidden_slides.contains(&(index + 1)) {
+            continue;
+        }
         let Some(slide_part) =
             presentation_relationships.target(relationship_id, presentation_part)
         else {
@@ -248,6 +278,9 @@ fn convert_package<R: Read + Seek>(
                 slide_shows_layout: shows_inherited_shapes(&slide_xml),
             },
         );
+        let mut page = page;
+        emitted_pages += 1;
+        page.number = emitted_pages;
         warnings.extend(page.warnings.iter().cloned());
         sink.consume(page)?;
     }
@@ -1707,6 +1740,21 @@ fn node_meta_mut(node: &mut Node) -> &mut SourceMeta {
 /// hides the layout's and the master's. A template that repeats a footer on
 /// both the master and the layout relies on this: honouring it is the
 /// difference between one footer and two.
+fn slide_is_hidden(xml: &[u8]) -> bool {
+    let mut reader = Reader::from_reader(xml);
+    reader.config_mut().trim_text(true);
+    let mut buffer = Vec::new();
+    loop {
+        match reader.read_event_into(&mut buffer) {
+            Ok(Event::Start(start) | Event::Empty(start)) => {
+                return matches!(attribute(&start, b"show").as_deref(), Some("0" | "false"));
+            }
+            Ok(Event::Eof) | Err(_) => return false,
+            _ => buffer.clear(),
+        }
+    }
+}
+
 fn shows_inherited_shapes(xml: &[u8]) -> bool {
     let mut reader = Reader::from_reader(xml);
     reader.config_mut().trim_text(true);

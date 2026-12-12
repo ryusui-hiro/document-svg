@@ -2775,6 +2775,71 @@ fn converts_minimal_pptx() {
     assert!(svg.contains("#DDEEFF"));
 }
 
+/// PowerPoint leaves hidden slides out of a print or PDF export; they used to
+/// be drawn like any other slide.
+#[test]
+fn leaves_out_hidden_pptx_slides_unless_all_are_hidden() {
+    let deck = |second_hidden: &str, others_hidden: &str| {
+        let temporary = TempDir::new().unwrap();
+        let input = temporary.path().join("hidden.pptx");
+        let output = temporary.path().join("out");
+        make_zip(
+            &input,
+            &[
+                (
+                    "ppt/presentation.xml",
+                    r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/><p:sldId id="257" r:id="rId2"/><p:sldId id="258" r:id="rId3"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                ),
+                (
+                    "ppt/_rels/presentation.xml.rels",
+                    r#"<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide2.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide3.xml"/></Relationships>"#,
+                ),
+                (
+                    "ppt/slides/slide1.xml",
+                    &format!(
+                        r#"<p:sld xmlns:p="p" xmlns:a="a"{}><p:cSld><p:spTree><p:sp><p:nvSpPr><p:cNvPr id="1" name="T"/></p:nvSpPr><p:spPr><a:xfrm><a:off x="127000" y="127000"/><a:ext cx="2540000" cy="635000"/></a:xfrm></p:spPr><p:txBody><a:p><a:r><a:t>First</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>"#,
+                        others_hidden
+                    ),
+                ),
+                (
+                    "ppt/slides/slide2.xml",
+                    &format!(
+                        r#"<p:sld xmlns:p="p" xmlns:a="a"{}><p:cSld><p:spTree><p:sp><p:nvSpPr><p:cNvPr id="1" name="T"/></p:nvSpPr><p:spPr><a:xfrm><a:off x="127000" y="127000"/><a:ext cx="2540000" cy="635000"/></a:xfrm></p:spPr><p:txBody><a:p><a:r><a:t>Backup</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>"#,
+                        second_hidden
+                    ),
+                ),
+                (
+                    "ppt/slides/slide3.xml",
+                    &format!(
+                        r#"<p:sld xmlns:p="p" xmlns:a="a"{}><p:cSld><p:spTree><p:sp><p:nvSpPr><p:cNvPr id="1" name="T"/></p:nvSpPr><p:spPr><a:xfrm><a:off x="127000" y="127000"/><a:ext cx="2540000" cy="635000"/></a:xfrm></p:spPr><p:txBody><a:p><a:r><a:t>Last</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>"#,
+                        others_hidden
+                    ),
+                ),
+            ],
+        );
+        let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+        (temporary, output, report)
+    };
+
+    let (_temporary, output, report) = deck(r#" show="0""#, "");
+    assert_eq!(report.page_count, 2);
+    let first = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let second = fs::read_to_string(output.join("page-0002.svg")).unwrap();
+    assert!(first.contains("First") && second.contains("Last"));
+    assert!(!output.join("page-0003.svg").exists());
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("hidden slide(s) 2")),
+        "{:?}",
+        report.warnings
+    );
+
+    let (_temporary, _output, report) = deck(r#" show="0""#, r#" show="0""#);
+    assert_eq!(report.page_count, 3);
+}
+
 #[test]
 fn converts_pptx_outer_shadow_to_bounded_svg_filter() {
     let temporary = TempDir::new().unwrap();
