@@ -4,6 +4,8 @@
 
 use std::io::BufRead;
 
+use encoding_rs::SHIFT_JIS;
+
 use crate::cad::color::{aci_to_hex, truecolor_to_hex};
 use crate::cad::dxf::geometry::parse_cad_float;
 use crate::cad::dxf::polyline::{ClassicPolyline, ClassicVertex, expand_classic_polyline};
@@ -74,6 +76,7 @@ pub struct DxfReader<R> {
     reader: R,
     line_number: usize,
     raw_buffer: Vec<u8>,
+    declared_cp932: bool,
 }
 
 impl<R: BufRead> DxfReader<R> {
@@ -82,6 +85,7 @@ impl<R: BufRead> DxfReader<R> {
             reader,
             line_number: 0,
             raw_buffer: Vec::with_capacity(256),
+            declared_cp932: false,
         }
     }
 
@@ -120,7 +124,16 @@ impl<R: BufRead> DxfReader<R> {
         }
         self.line_number += 1;
 
-        let val_line = decode_bytes_to_string(&self.raw_buffer);
+        let val_line = if self.declared_cp932 {
+            // The declared page is authoritative for legacy DXF. Some
+            // Windows-932 byte sequences also happen to be valid UTF-8.
+            SHIFT_JIS
+                .decode_without_bom_handling(&self.raw_buffer)
+                .0
+                .into_owned()
+        } else {
+            decode_bytes_to_string(&self.raw_buffer)
+        };
         let trimmed_val = val_line
             .trim_end_matches(['\r', '\n'])
             .trim_start()
@@ -206,15 +219,28 @@ fn parse_header<R: BufRead>(
 ) -> Result<Option<DxfPair>> {
     let mut current_var = String::new();
     let mut x_val = 0.0;
+    let mut acad_version = None;
+    let mut cp932 = false;
 
     while let Some(pair) = current_pair {
         if pair.code == 0
             && (pair.value.eq_ignore_ascii_case("ENDSEC") || pair.value.eq_ignore_ascii_case("EOF"))
         {
+            // R2007 (AC1021) and later write UTF-8 even when they carry
+            // the older drawing's $DWGCODEPAGE value in the header.
+            reader.declared_cp932 = cp932 && acad_version.is_some_and(|version| version < 1021);
             return reader.next_pair();
         }
         if pair.code == 9 {
             current_var = pair.value.to_ascii_uppercase();
+        } else if current_var == "$ACADVER" && pair.code == 1 {
+            acad_version = pair
+                .value
+                .trim_end()
+                .strip_prefix("AC")
+                .and_then(|version| version.parse::<u16>().ok());
+        } else if current_var == "$DWGCODEPAGE" && pair.code == 3 {
+            cp932 = pair.value.trim_end().eq_ignore_ascii_case("ANSI_932");
         } else if current_var == "$EXTMIN" {
             if pair.code == 10 {
                 x_val = parse_f64(&pair.value);
