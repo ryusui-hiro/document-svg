@@ -233,7 +233,7 @@ drew late.png as the frame at 3.5 s, without its scripts and audio
 
 The same commands work on any SVG that animates with SMIL or CSS, not only on Qwen-SVG output. The MCP tools `read_pages` (with `keep_audio`), `check_svg`, `render_svg` (with `at`) and `play_media` do the same for agents.
 
-To give a still SVG motion of its own, bound to its element ids and exported as animated SVG or Lottie, see [Motion for SVG assets](motion.md).
+To give a still SVG motion of its own, bound to its element ids and exported as animated SVG or Lottie, see [Motion for SVG assets](motion.md). To turn a generated picture into layers you can edit and export, see [Layered assets from a picture](layered.md).
 
 ### Play it back without a browser {#media-playback}
 

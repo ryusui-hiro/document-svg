@@ -233,7 +233,7 @@ drew late.png as the frame at 3.5 s, without its scripts and audio
 
 同じコマンドは Qwen-SVG の出力に限らず、SMIL や CSS で動く SVG ならどれにも使えます。エージェント向けには、MCP ツールの `read_pages`（`keep_audio` 付き）、`check_svg`、`render_svg`（`at` 付き）、`play_media` が同じことをします。
 
-静止 SVG に要素 ID と結び付いた動きを付け、アニメーション SVG や Lottie に書き出すには、[SVG 素材のモーション](motion.md)を参照してください。
+静止 SVG に要素 ID と結び付いた動きを付け、アニメーション SVG や Lottie に書き出すには、[SVG 素材のモーション](motion.md)を参照してください。生成した画像を編集・書き出しできるレイヤーにするには、[画像から作るレイヤー素材](layered.md)を参照してください。
 
 ### ブラウザなしで再生する {#media-playback}
 

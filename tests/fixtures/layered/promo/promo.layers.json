@@ -1,0 +1,231 @@
+{
+  "$schema": "https://ryusui-hiro.github.io/document-svg/schemas/layer-asset-1.0.schema.json",
+  "layerAsset": "1.0",
+  "canvas": {
+    "width": 320,
+    "height": 180
+  },
+  "source": {
+    "href": "promo.png",
+    "sha256": "142a2676a3025360d452d29a41213422449da643ffa6b87ce23f9b5d1fa39c1f",
+    "width": 320,
+    "height": 180,
+    "mediaType": "image/png",
+    "kind": "flat-image"
+  },
+  "run": {
+    "adapter": "fixture",
+    "model": "hand-written stand-in for a decomposition model",
+    "date": "2026-12-12",
+    "settings": {
+      "textRecognition": "stand-in",
+      "inpainting": "stand-in"
+    }
+  },
+  "structure": "inferred",
+  "assets": {
+    "background": {
+      "kind": "raster",
+      "href": "background.png",
+      "sha256": "bf5d530dc41758b168884fafd9935a9f8026d557a4f70c531ba8f3ae16d9a482",
+      "role": "inpainted",
+      "generatedRegions": [
+        {
+          "x": 16,
+          "y": 24,
+          "width": 176,
+          "height": 72,
+          "method": "inpainted under the title and price"
+        },
+        {
+          "x": 176,
+          "y": 12,
+          "width": 136,
+          "height": 150,
+          "method": "inpainted under the product and badge"
+        },
+        {
+          "x": 16,
+          "y": 114,
+          "width": 128,
+          "height": 42,
+          "method": "inpainted under the button"
+        }
+      ]
+    },
+    "product": {
+      "kind": "raster",
+      "href": "product.png",
+      "sha256": "f26c4d530d5c1f3a0fb7db63f1cea5a62d28b85d7009f299c864b66aeafd95d9",
+      "role": "matte"
+    },
+    "badge": {
+      "kind": "svg",
+      "href": "badge.svg",
+      "sha256": "659449f86eba3343f613c7522a80439aae5ceb37ea30a293335144fd5658b166",
+      "role": "generated"
+    }
+  },
+  "layers": [
+    {
+      "id": "background",
+      "kind": "image",
+      "asset": "background",
+      "provenance": {
+        "origin": "generated",
+        "method": "inpainting stand-in"
+      }
+    },
+    {
+      "id": "title",
+      "kind": "text",
+      "text": {
+        "content": "SUMMER SALE",
+        "x": 20,
+        "y": 48,
+        "font": {
+          "family": "DejaVu Sans, Arial, sans-serif",
+          "size": 24,
+          "weight": 700
+        },
+        "fill": "#ffffff",
+        "recognition": {
+          "confidence": 0.96
+        }
+      },
+      "provenance": {
+        "origin": "inferred",
+        "confidence": 0.96,
+        "method": "text recognition"
+      }
+    },
+    {
+      "id": "price",
+      "kind": "text",
+      "text": {
+        "content": "¥1,980",
+        "x": 20,
+        "y": 84,
+        "font": {
+          "family": "DejaVu Sans, Arial, sans-serif",
+          "size": 24
+        },
+        "fill": "#ffd166",
+        "recognition": {
+          "confidence": 0.62,
+          "alternatives": [
+            "¥1.980",
+            "¥7,980"
+          ]
+        }
+      },
+      "provenance": {
+        "origin": "inferred",
+        "confidence": 0.62,
+        "method": "text recognition"
+      }
+    },
+    {
+      "id": "product",
+      "kind": "image",
+      "asset": "product",
+      "x": 210,
+      "y": 30,
+      "width": 96,
+      "height": 128,
+      "provenance": {
+        "origin": "inferred",
+        "confidence": 0.88,
+        "method": "matting"
+      }
+    },
+    {
+      "id": "badge",
+      "kind": "svg",
+      "asset": "badge",
+      "transform": [
+        0.9781476007338057,
+        -0.20791169081775934,
+        0.20791169081775934,
+        0.9781476007338057,
+        190.79033983655617,
+        20.433394522350703
+      ],
+      "provenance": {
+        "origin": "inferred",
+        "confidence": 0.7,
+        "method": "vector fit"
+      }
+    },
+    {
+      "id": "cta",
+      "kind": "group",
+      "transform": [
+        1,
+        0,
+        0,
+        1,
+        20,
+        118
+      ],
+      "opacity": 0.95,
+      "children": [
+        {
+          "id": "button",
+          "kind": "path",
+          "paths": [
+            {
+              "d": "M8 0H112A8 8 0 0 1 120 8V26A8 8 0 0 1 112 34H8A8 8 0 0 1 0 26V8A8 8 0 0 1 8 0Z",
+              "fill": "#ef476f"
+            }
+          ]
+        },
+        {
+          "id": "button-label",
+          "kind": "text",
+          "text": {
+            "content": "Shop now",
+            "x": 60,
+            "y": 22,
+            "font": {
+              "family": "Nonexistent Display, sans-serif",
+              "size": 14
+            },
+            "fill": "#ffffff",
+            "anchor": "middle",
+            "recognition": {
+              "confidence": 0.91
+            }
+          }
+        }
+      ],
+      "provenance": {
+        "origin": "inferred",
+        "confidence": 0.84
+      }
+    }
+  ],
+  "inference": {
+    "splits": [
+      {
+        "layers": [
+          "product",
+          "background"
+        ],
+        "confidence": 0.7,
+        "reason": "the product was matted out and the background painted in behind it"
+      },
+      {
+        "layers": [
+          "button",
+          "button-label"
+        ],
+        "confidence": 0.84,
+        "reason": "the button's label was read as text over a shape"
+      }
+    ],
+    "notes": [
+      "written by hand to stand in for an adapter's answer"
+    ]
+  }
+}

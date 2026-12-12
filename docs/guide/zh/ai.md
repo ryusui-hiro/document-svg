@@ -233,7 +233,7 @@ drew late.png as the frame at 3.5 s, without its scripts and audio
 
 这些命令适用于任何用 SMIL 或 CSS 做动画的 SVG，不只是 Qwen-SVG 的输出。面向智能体时，MCP 工具 `read_pages`（带 `keep_audio`）、`check_svg`、`render_svg`（带 `at`）和 `play_media` 做同样的事。
 
-要为静态 SVG 添加绑定到元素 ID 的动效，并导出为动画 SVG 或 Lottie，请参阅 [SVG 素材动效](motion.md)。
+要为静态 SVG 添加绑定到元素 ID 的动效，并导出为动画 SVG 或 Lottie，请参阅 [SVG 素材动效](motion.md)。要把生成的图片变成可编辑、可导出的图层，请参阅[由图片生成分层素材](layered.md)。
 
 ### 不用浏览器回放 {#media-playback}
 

@@ -151,7 +151,7 @@ ignore.
 ## Agents over MCP
 
 `docsvg mcp` serves the same work as tools (`convert_document`, `read_pages`,
-`check_svg`, `render_svg` with `at`, `play_media`, `animate_svg`, `compose_visual`,
+`check_svg`, `render_svg` with `at`, `play_media`, `animate_svg`, `layered_asset`, `compose_visual`,
 `library_search`, `capabilities`) to any MCP
 client. The Claude
 Code plugin starts it for you; elsewhere register `docsvg mcp` as a stdio
