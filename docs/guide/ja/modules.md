@@ -65,6 +65,7 @@ src/
 | `src/codeaudio.rs` | Qwen-SVG 形式の SVG にある `<cosine>` と `<band>` の音声コードを、Qwen-SVG のレポートどおりに音へ戻す。1ホップずつ重ねる MDCT のフレーム、まとまりとフレームのゲイン、帯域ノイズ。音が聞こえる区間を求め、WAV を書く。`docsvg media` と `caption-audio` の土台 |
 | `src/timeline.rs` | 動く SVG を、指定した秒の状態で描く。SMIL の `set`/`animate`/`animateTransform` と CSS の `@keyframes` をカスケード、タイミング関数、fill モードとともに当て、描画器が無視する CSS の transform を属性に焼き込み、字幕を表示される時間で区切る |
 | `src/similarity.rs` | `docsvg check --reference` の土台。描いた SVG が目標の絵にどれだけ近いか。画素・構造（SSIM）・輪郭の類似度、画素の点数があてにならない場合の注意、差分の画像 |
+| `src/condition/` | `docsvg condition` の土台。選んだ要素の輪郭・マスク・ID マスク画像と座標の manifest、保護した前景とその合成、画像生成モデルのアダプターとの契約 |
 | `src/mcp.rs` | `docsvg mcp` の土台になる Model Context Protocol サーバー。変換・読み取り・確認・描画のツールを、渡されたフォルダーの中だけで提供する |
 | `src/local_resource.rs` | 入力が自分からの相対パスで指すファイルを、そのフォルダーの外に出ずに解決する処理 |
 
