@@ -2575,7 +2575,9 @@ fn decode_named_or_numeric_entity(entity: &str) -> Option<String> {
         "middot" => "·",
         "rarr" => "→",
         "larr" => "←",
-        _ => return None,
+        // The rest of the HTML 4 names (`&eacute;`, `&frac12;`, `&alpha;`,
+        // `&hearts;`) used to be left as they were written.
+        _ => return crate::drawio::html_named_entity(entity).map(String::from),
     };
     Some(s.to_string())
 }
