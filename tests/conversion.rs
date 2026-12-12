@@ -2754,7 +2754,7 @@ fn converts_minimal_pptx() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -2788,7 +2788,7 @@ fn leaves_out_hidden_pptx_slides_unless_all_are_hidden() {
             &[
                 (
                     "ppt/presentation.xml",
-                    r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/><p:sldId id="257" r:id="rId2"/><p:sldId id="258" r:id="rId3"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                    r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/><p:sldId id="257" r:id="rId2"/><p:sldId id="258" r:id="rId3"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
                 ),
                 (
                     "ppt/_rels/presentation.xml.rels",
@@ -2850,7 +2850,7 @@ fn converts_pptx_outer_shadow_to_bounded_svg_filter() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -2886,7 +2886,7 @@ fn converts_pptx_connector_glow_to_bounded_svg_filter() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -2921,7 +2921,7 @@ fn converts_pptx_text_effects_but_ignores_hidden_compatibility_effects() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -2980,7 +2980,7 @@ fn inherits_pptx_layout_background_image() {
         vec![
             (
                 "ppt/presentation.xml",
-                br#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#.to_vec(),
+                br#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#.to_vec(),
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -3029,7 +3029,7 @@ fn resolves_pptx_effect_refs_from_each_slide_master_theme() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/><p:sldId id="257" r:id="rId2"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/><p:sldId id="257" r:id="rId2"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -3127,7 +3127,7 @@ fn pptx_placeholder_takes_paragraph_formatting_from_its_layout() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -3172,7 +3172,7 @@ fn recovers_pptx_placeholder_geometry_and_ignores_empty_zero_size_artifacts() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -3226,7 +3226,7 @@ fn converts_pptx_gradient_and_arrow_geometry() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -3260,7 +3260,7 @@ fn converts_pptx_svg_blip_and_common_presets() {
         vec![
             (
                 "ppt/presentation.xml",
-                br#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#.to_vec(),
+                br#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#.to_vec(),
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -3306,7 +3306,7 @@ fn selects_svg_choice_without_rendering_alternate_content_fallback() {
         vec![
             (
                 "ppt/presentation.xml",
-                br#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#.to_vec(),
+                br#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#.to_vec(),
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -3352,7 +3352,7 @@ fn warns_and_renders_placeholder_for_unsupported_emf_picture() {
         vec![
             (
                 "ppt/presentation.xml",
-                br#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#.to_vec(),
+                br#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#.to_vec(),
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -3393,7 +3393,7 @@ fn converts_pptx_src_rect_crop_with_rotation_group_and_negative_edges() {
         vec![
             (
                 "ppt/presentation.xml",
-                br#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#.to_vec(),
+                br#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#.to_vec(),
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -3447,7 +3447,7 @@ fn converts_pptx_image_color_effects_and_composes_crop_shadow() {
         vec![
             (
                 "ppt/presentation.xml",
-                br#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#.to_vec(),
+                br#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#.to_vec(),
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -3527,7 +3527,7 @@ fn converts_pptx_density_hatch_and_diamond_pattern_fills() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -3565,7 +3565,7 @@ fn converts_high_frequency_pptx_preset_geometries() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -3678,7 +3678,7 @@ fn converts_second_batch_pptx_preset_geometries() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -3718,7 +3718,7 @@ fn converts_pptx_adjustable_wedge_rect_callout() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -3751,7 +3751,7 @@ fn converts_pptx_custom_geometry_to_editable_svg_path() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -3785,7 +3785,7 @@ fn converts_pptx_cached_smartart_drawing() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="2540000" cy="1524000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="2540000" cy="1524000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -3832,7 +3832,7 @@ fn converts_pptx_native_table_cells_text_and_merges() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -3882,7 +3882,7 @@ fn recovers_pptx_zero_height_table_rows_from_frame_extent() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -3922,7 +3922,7 @@ fn applies_pptx_group_coordinate_transform() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -3960,7 +3960,7 @@ fn renders_pptx_embedded_video_as_static_poster() {
         vec![
             (
                 "ppt/presentation.xml",
-                br#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#.to_vec(),
+                br#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#.to_vec(),
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -4000,7 +4000,7 @@ fn preserves_pptx_ole_frame_as_static_placeholder_without_preview() {
         vec![
             (
                 "ppt/presentation.xml",
-                br#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#.to_vec(),
+                br#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#.to_vec(),
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -4046,7 +4046,7 @@ fn preserves_pptx_ole_static_preview_without_duplicate_placeholder() {
         vec![
             (
                 "ppt/presentation.xml",
-                br#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#.to_vec(),
+                br#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#.to_vec(),
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -4087,7 +4087,7 @@ fn converts_pptx_cached_line_chart() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -4126,7 +4126,7 @@ fn converts_pptx_scatter_as_xy_and_area_as_filled_chart() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -6442,6 +6442,93 @@ fn converts_iso_strict_ooxml_word_workbook_and_presentation_packages() {
     }
 }
 
+/// Copy a package, passing one part through `rewrite`.
+fn rewrite_zip_part(source: &Path, target: &Path, part: &str, rewrite: impl Fn(&str) -> String) {
+    let mut archive = zip::ZipArchive::new(File::open(source).unwrap()).unwrap();
+    let mut entries = Vec::new();
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index).unwrap();
+        let name = entry.name().unwrap().into_owned();
+        let mut data = Vec::new();
+        std::io::Read::read_to_end(&mut entry, &mut data).unwrap();
+        if name == part {
+            data = rewrite(std::str::from_utf8(&data).unwrap()).into_bytes();
+        }
+        entries.push((name, data));
+    }
+    make_zip_bytes(
+        target,
+        entries
+            .iter()
+            .map(|(name, data)| (name.as_str(), data.clone()))
+            .collect(),
+    );
+}
+
+#[test]
+fn reads_slide_references_whatever_prefix_binds_the_relationships_namespace() {
+    let temporary = TempDir::new().unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sample_strict.pptx");
+    let pages = |input: &Path, output: &Path| {
+        let report = convert_path(input, output, &ConvertOptions::default()).unwrap();
+        assert_eq!(report.source_format, SourceFormat::Pptx);
+        report
+            .pages
+            .iter()
+            .map(|page| fs::read_to_string(output.join(&page.svg)).unwrap())
+            .collect::<Vec<_>>()
+    };
+    let original = pages(&fixture, &temporary.path().join("original"));
+    assert_eq!(original.len(), 2);
+
+    // Same namespace URI, same targets and IDs; only the prefix changes.
+    // The file keeps its name so nothing but the prefix differs.
+    let alias_dir = temporary.path().join("alias");
+    fs::create_dir(&alias_dir).unwrap();
+    let alias = alias_dir.join("sample_strict.pptx");
+    rewrite_zip_part(&fixture, &alias, "ppt/presentation.xml", |xml| {
+        assert!(xml.contains(r#"<p:sldId id="256" r:id="rId2"/>"#));
+        xml.replace("xmlns:r=", "xmlns:rel=")
+            .replace(" r:id=", " rel:id=")
+    });
+    assert_eq!(pages(&alias, &alias_dir.join("out")), original);
+
+    // An `id` in an unrelated namespace, listed first and naming the other
+    // slide, must not be taken for the slide reference.
+    let decoy_dir = temporary.path().join("decoy");
+    fs::create_dir(&decoy_dir).unwrap();
+    let decoy = decoy_dir.join("sample_strict.pptx");
+    rewrite_zip_part(&fixture, &decoy, "ppt/presentation.xml", |xml| {
+        xml.replace("xmlns:r=", r#"xmlns:o="urn:example:other" xmlns:rel="#)
+            .replace(
+                r#"id="256" r:id="rId2""#,
+                r#"id="256" o:id="rId3" rel:id="rId2""#,
+            )
+            .replace(
+                r#"id="257" r:id="rId3""#,
+                r#"id="257" o:id="rId2" rel:id="rId3""#,
+            )
+            .replace(" r:id=", " rel:id=")
+    });
+    assert_eq!(pages(&decoy, &decoy_dir.join("out")), original);
+
+    // With the references only in an unrelated namespace there are no slides.
+    let unrelated = temporary.path().join("unrelated.pptx");
+    rewrite_zip_part(&fixture, &unrelated, "ppt/presentation.xml", |xml| {
+        xml.replace(
+            r#"xmlns:r="http://purl.oclc.org/ooxml/officeDocument/relationships""#,
+            r#"xmlns:r="urn:example:other""#,
+        )
+    });
+    let error = convert_path(
+        &unrelated,
+        temporary.path().join("unrelated"),
+        &ConvertOptions::default(),
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("declares no slides"), "{error}");
+}
+
 #[test]
 fn converts_microsoft_project_xml_to_a_bounded_gantt_preview() {
     let temporary = TempDir::new().unwrap();
@@ -7234,7 +7321,7 @@ fn keeps_bullet_and_paragraph_end_colors_out_of_the_shape_fill() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<presentation xmlns:r="r"><sldSz cx="9144000" cy="6858000"/><sldIdLst><sldId id="256" r:id="rId1"/></sldIdLst></presentation>"#,
+                r#"<presentation xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sldSz cx="9144000" cy="6858000"/><sldIdLst><sldId id="256" r:id="rId1"/></sldIdLst></presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -7403,7 +7490,7 @@ fn make_master_layout_pptx(path: &Path) {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -8880,7 +8967,7 @@ fn names_the_empty_slide_list_in_a_slideless_pptx() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst/><p:sldSz cx="12192000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst/><p:sldSz cx="12192000" cy="6858000"/></p:presentation>"#,
             ),
             ("ppt/_rels/presentation.xml.rels", r#"<Relationships/>"#),
         ],
@@ -8973,7 +9060,7 @@ fn resolves_pptx_slide_number_fields_to_the_page_number() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/><p:sldId id="257" r:id="rId2"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/><p:sldId id="257" r:id="rId2"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -9160,7 +9247,7 @@ fn keeps_xml_entities_in_pptx_shape_and_table_text() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -9424,7 +9511,7 @@ fn renders_a_pptx_gradient_slide_background_as_a_gradient() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -9460,7 +9547,7 @@ fn honours_show_master_sp_when_a_layout_hides_master_shapes() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -9517,7 +9604,7 @@ fn grows_pptx_table_rows_to_fit_wrapped_cell_text() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -9562,7 +9649,7 @@ fn resolves_xml_entities_in_pptx_attribute_values() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -9662,7 +9749,7 @@ fn draws_a_horizontal_bar_chart_with_its_category_names() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -9791,7 +9878,7 @@ fn labels_line_chart_categories_under_their_points() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -9850,7 +9937,7 @@ fn draws_a_pptx_paragraphs_own_bullet_at_its_hanging_indent() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -9911,7 +9998,7 @@ fn draws_curved_connectors_as_curves_not_boxes() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -26108,7 +26195,7 @@ fn reads_pptx_table_spans_insets_and_borders_from_their_drawingml_attributes() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="2540000" cy="254000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="2540000" cy="254000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -26211,7 +26298,7 @@ fn lays_out_pptx_text_with_line_spacing_and_vertical_anchors() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
