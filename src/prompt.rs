@@ -228,22 +228,65 @@ pub fn parse_pages(spec: &str) -> Result<Vec<usize>> {
     Ok(pages)
 }
 
-/// The SVG pages of a docsvg output folder, in page order: the pages its
-/// `conversion.json` lists, or every `.svg` and `.svgz` file by name.
+/// The SVG pages of a docsvg output folder, in manifest order. Fall back to
+/// sorting SVG/SVGZ files by name only when there is no conversion manifest.
 pub fn page_files(directory: &Path) -> Result<Vec<PathBuf>> {
-    if let Ok(text) = std::fs::read_to_string(directory.join("conversion.json"))
-        && let Ok(report) = serde_json::from_str::<serde_json::Value>(&text)
-        && let Some(pages) = report["pages"].as_array()
-    {
-        let files: Vec<PathBuf> = pages
-            .iter()
-            .filter_map(|page| page["svg"].as_str())
-            .filter(|name| !name.contains(['/', '\\']) && *name != ".." && *name != ".")
-            .map(|name| directory.join(name))
-            .filter(|path| inside(directory, path))
-            .collect();
-        if !files.is_empty() {
+    let manifest = directory.join("conversion.json");
+    match std::fs::read_to_string(&manifest) {
+        Ok(text) => {
+            let invalid =
+                |problem: &str| Error::InvalidInput(format!("{}: {problem}", manifest.display()));
+            let report: serde_json::Value =
+                serde_json::from_str(&text).map_err(|err| invalid(&err.to_string()))?;
+            let pages = report["pages"]
+                .as_array()
+                .filter(|pages| !pages.is_empty())
+                .ok_or_else(|| invalid("expected a nonempty pages list"))?;
+            if let Some(count) = report.get("page_count")
+                && count.as_u64() != Some(pages.len() as u64)
+            {
+                return Err(invalid("page_count does not match the pages list"));
+            }
+            let mut seen = std::collections::HashSet::new();
+            let mut files = Vec::with_capacity(pages.len());
+            for (index, page) in pages.iter().enumerate() {
+                let number = index + 1;
+                if let Some(reported) = page.get("number")
+                    && reported.as_u64() != Some(number as u64)
+                {
+                    return Err(invalid(&format!(
+                        "expected page {number}, found {reported}"
+                    )));
+                }
+                let name = page["svg"]
+                    .as_str()
+                    .filter(|name| {
+                        !name.contains(['/', '\\'])
+                            && Path::new(name).extension().is_some_and(|extension| {
+                                extension.eq_ignore_ascii_case("svg")
+                                    || extension.eq_ignore_ascii_case("svgz")
+                            })
+                    })
+                    .ok_or_else(|| invalid(&format!("page {number} has no valid SVG filename")))?;
+                if !seen.insert(name) {
+                    return Err(invalid(&format!("page {number} repeats SVG file {name:?}")));
+                }
+                let path = directory.join(name);
+                if !inside(directory, &path) {
+                    return Err(invalid(&format!(
+                        "page {number} SVG file {name:?} is missing or not a regular file in the folder"
+                    )));
+                }
+                files.push(path);
+            }
             return Ok(files);
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => {
+            return Err(Error::InvalidInput(format!(
+                "could not read {}: {err}",
+                manifest.display()
+            )));
         }
     }
     let mut files: Vec<PathBuf> = std::fs::read_dir(directory)?
