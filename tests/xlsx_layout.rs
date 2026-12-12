@@ -305,6 +305,19 @@ fn fit_to_page_without_page_counts_means_one_page() {
 }
 
 #[test]
+fn page_counts_are_ignored_when_fit_to_page_is_turned_off() {
+    // LibreOffice saves every sheet with `fitToWidth="1" fitToHeight="1"`
+    // next to `fitToPage="false"`; Excel prints such a sheet at 100 %.
+    let sheet = long_sheet(
+        r#"<pageSetup paperSize="9" orientation="portrait" scale="100" fitToWidth="1" fitToHeight="1"/>"#,
+    )
+    .replace(r#"fitToPage="1""#, r#"fitToPage="false""#);
+    let converted = convert(&[("Long", &sheet)], &[]);
+    assert!(converted.report.page_count > 1, "{:?}", converted.report.warnings);
+    assert_eq!(region_scale(&converted.pages[0]), 1.0);
+}
+
+#[test]
 fn fitting_to_a_page_never_enlarges_a_small_sheet() {
     let sheet = r#"<worksheet><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Small</t></is></c></row></sheetData><pageMargins left="0.5" right="0.5" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" fitToWidth="1" fitToHeight="1"/></worksheet>"#;
     let converted = convert(&[("Small", sheet)], &[]);
