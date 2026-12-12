@@ -4,7 +4,7 @@
   <rect width="595" height="842" fill="#FFFFFF" data-role="page-background"/>
   <path id="page_bg_1" d="M0 0h595v842H0Z" fill-rule="evenodd" fill="#ffffff"/>
   <text id="heading_1_1" x="54" y="96.7" data-semantic-role="heading-1"><tspan font-size="22" font-weight="700" fill="#0f172a">Cloud Compute Instance Offerings</tspan></text>
-  <path id="tbl_hdr_bg_1_2" d="M54 126h487v26H54Z" fill-rule="evenodd" fill="#f1f5f9" stroke="#cbd5e1" stroke-miterlimit="0"/>
+  <path id="tbl_hdr_bg_1_2" d="M54 126h487v26H54Z" fill-rule="evenodd" fill="#f1f5f9" stroke="#cbd5e1"/>
   <text id="tbl_hdr_txt_1_3" x="62" y="142.9" data-semantic-role="table-header"><tspan font-size="10" font-weight="700" fill="#0f172a">Instance F…</tspan></text>
   <text id="tbl_hdr_txt_1_4" x="159.56427" y="142.9" text-anchor="middle" data-semantic-role="table-header"><tspan font-size="10" font-weight="700" fill="#0f172a">vC…</tspan></text>
   <text id="tbl_hdr_txt_1_5" x="213.40263" y="142.9" text-anchor="middle" data-semantic-role="table-header"><tspan font-size="10" font-weight="700" fill="#0f172a">Memory …</tspan></text>
@@ -12,7 +12,7 @@
   <text id="tbl_hdr_txt_1_7" x="377.20132" y="142.9" text-anchor="middle" data-semantic-role="table-header"><tspan font-size="10" font-weight="700" fill="#0f172a">Network Band…</tspan></text>
   <text id="tbl_hdr_txt_1_8" x="481.2741" y="142.9" text-anchor="end" data-semantic-role="table-header"><tspan font-size="10" font-weight="700" fill="#0f172a">Hourly…</tspan></text>
   <text id="tbl_hdr_txt_1_9" x="515.13705" y="142.9" text-anchor="middle" data-semantic-role="table-header"><tspan font-size="10" font-weight="700" fill="#0f172a">Stat…</tspan></text>
-  <path id="tbl_row_bg_1_10" d="M54 152h487v24H54Z" fill-rule="evenodd" fill="#ffffff" stroke="#e2e8f0" stroke-width="0.75" stroke-miterlimit="0"/>
+  <path id="tbl_row_bg_1_10" d="M54 152h487v24H54Z" fill-rule="evenodd" fill="#ffffff" stroke="#e2e8f0" stroke-width="0.75"/>
   <text id="tbl_cell_1_11" x="62" y="167.6" data-semantic-role="table-cell"><tspan fill="#334155">c7g.large</tspan></text>
   <text id="tbl_cell_1_12" x="159.56427" y="167.6" text-anchor="middle" data-semantic-role="table-cell"><tspan fill="#334155">2</tspan></text>
   <text id="tbl_cell_1_13" x="213.40263" y="167.6" text-anchor="middle" data-semantic-role="table-cell"><tspan fill="#334155">4.0</tspan></text>
@@ -20,7 +20,7 @@
   <text id="tbl_cell_1_15" x="377.20132" y="167.6" text-anchor="middle" data-semantic-role="table-cell"><tspan fill="#334155">Up to 12.5 Gb…</tspan></text>
   <text id="tbl_cell_1_16" x="481.2741" y="167.6" text-anchor="end" data-semantic-role="table-cell"><tspan fill="#334155">$0.0725</tspan></text>
   <text id="tbl_cell_1_17" x="515.13705" y="167.6" text-anchor="middle" data-semantic-role="table-cell"><tspan fill="#334155">Active</tspan></text>
-  <path id="tbl_row_bg_1_18" d="M54 176h487v24H54Z" fill-rule="evenodd" fill="#f8fafc" stroke="#e2e8f0" stroke-width="0.75" stroke-miterlimit="0"/>
+  <path id="tbl_row_bg_1_18" d="M54 176h487v24H54Z" fill-rule="evenodd" fill="#f8fafc" stroke="#e2e8f0" stroke-width="0.75"/>
   <text id="tbl_cell_1_19" x="62" y="191.6" data-semantic-role="table-cell"><tspan fill="#334155">c7g.xlarge</tspan></text>
   <text id="tbl_cell_1_20" x="159.56427" y="191.6" text-anchor="middle" data-semantic-role="table-cell"><tspan fill="#334155">4</tspan></text>
   <text id="tbl_cell_1_21" x="213.40263" y="191.6" text-anchor="middle" data-semantic-role="table-cell"><tspan fill="#334155">8.0</tspan></text>
@@ -28,7 +28,7 @@
   <text id="tbl_cell_1_23" x="377.20132" y="191.6" text-anchor="middle" data-semantic-role="table-cell"><tspan fill="#334155">Up to 12.5 Gb…</tspan></text>
   <text id="tbl_cell_1_24" x="481.2741" y="191.6" text-anchor="end" data-semantic-role="table-cell"><tspan fill="#334155">$0.1450</tspan></text>
   <text id="tbl_cell_1_25" x="515.13705" y="191.6" text-anchor="middle" data-semantic-role="table-cell"><tspan fill="#334155">Active</tspan></text>
-  <path id="tbl_row_bg_1_26" d="M54 200h487v24H54Z" fill-rule="evenodd" fill="#ffffff" stroke="#e2e8f0" stroke-width="0.75" stroke-miterlimit="0"/>
+  <path id="tbl_row_bg_1_26" d="M54 200h487v24H54Z" fill-rule="evenodd" fill="#ffffff" stroke="#e2e8f0" stroke-width="0.75"/>
   <text id="tbl_cell_1_27" x="62" y="215.6" data-semantic-role="table-cell"><tspan fill="#334155">m7g.xlarge</tspan></text>
   <text id="tbl_cell_1_28" x="159.56427" y="215.6" text-anchor="middle" data-semantic-role="table-cell"><tspan fill="#334155">4</tspan></text>
   <text id="tbl_cell_1_29" x="213.40263" y="215.6" text-anchor="middle" data-semantic-role="table-cell"><tspan fill="#334155">16.0</tspan></text>
@@ -36,7 +36,7 @@
   <text id="tbl_cell_1_31" x="377.20132" y="215.6" text-anchor="middle" data-semantic-role="table-cell"><tspan fill="#334155">Up to 12.5 Gb…</tspan></text>
   <text id="tbl_cell_1_32" x="481.2741" y="215.6" text-anchor="end" data-semantic-role="table-cell"><tspan fill="#334155">$0.1632</tspan></text>
   <text id="tbl_cell_1_33" x="515.13705" y="215.6" text-anchor="middle" data-semantic-role="table-cell"><tspan fill="#334155">Active</tspan></text>
-  <path id="tbl_row_bg_1_34" d="M54 224h487v24H54Z" fill-rule="evenodd" fill="#f8fafc" stroke="#e2e8f0" stroke-width="0.75" stroke-miterlimit="0"/>
+  <path id="tbl_row_bg_1_34" d="M54 224h487v24H54Z" fill-rule="evenodd" fill="#f8fafc" stroke="#e2e8f0" stroke-width="0.75"/>
   <text id="tbl_cell_1_35" x="62" y="239.6" data-semantic-role="table-cell"><tspan fill="#334155">r7g.2xlarge</tspan></text>
   <text id="tbl_cell_1_36" x="159.56427" y="239.6" text-anchor="middle" data-semantic-role="table-cell"><tspan fill="#334155">8</tspan></text>
   <text id="tbl_cell_1_37" x="213.40263" y="239.6" text-anchor="middle" data-semantic-role="table-cell"><tspan fill="#334155">64.0</tspan></text>
@@ -44,7 +44,7 @@
   <text id="tbl_cell_1_39" x="377.20132" y="239.6" text-anchor="middle" data-semantic-role="table-cell"><tspan fill="#334155">15 Gbps</tspan></text>
   <text id="tbl_cell_1_40" x="481.2741" y="239.6" text-anchor="end" data-semantic-role="table-cell"><tspan fill="#334155">$0.4352</tspan></text>
   <text id="tbl_cell_1_41" x="515.13705" y="239.6" text-anchor="middle" data-semantic-role="table-cell"><tspan fill="#334155">Active</tspan></text>
-  <path id="tbl_row_bg_1_42" d="M54 248h487v24H54Z" fill-rule="evenodd" fill="#ffffff" stroke="#e2e8f0" stroke-width="0.75" stroke-miterlimit="0"/>
+  <path id="tbl_row_bg_1_42" d="M54 248h487v24H54Z" fill-rule="evenodd" fill="#ffffff" stroke="#e2e8f0" stroke-width="0.75"/>
   <text id="tbl_cell_1_43" x="62" y="263.6" data-semantic-role="table-cell"><tspan fill="#334155">g5g.4xlarge</tspan></text>
   <text id="tbl_cell_1_44" x="159.56427" y="263.6" text-anchor="middle" data-semantic-role="table-cell"><tspan fill="#334155">16</tspan></text>
   <text id="tbl_cell_1_45" x="213.40263" y="263.6" text-anchor="middle" data-semantic-role="table-cell"><tspan fill="#334155">64.0</tspan></text>
@@ -52,7 +52,7 @@
   <text id="tbl_cell_1_47" x="377.20132" y="263.6" text-anchor="middle" data-semantic-role="table-cell"><tspan fill="#334155">25 Gbps</tspan></text>
   <text id="tbl_cell_1_48" x="481.2741" y="263.6" text-anchor="end" data-semantic-role="table-cell"><tspan fill="#334155">$1.1760</tspan></text>
   <text id="tbl_cell_1_49" x="515.13705" y="263.6" text-anchor="middle" data-semantic-role="table-cell"><tspan fill="#334155">Beta</tspan></text>
-  <path id="tbl_row_bg_1_50" d="M54 272h487v24H54Z" fill-rule="evenodd" fill="#f8fafc" stroke="#e2e8f0" stroke-width="0.75" stroke-miterlimit="0"/>
+  <path id="tbl_row_bg_1_50" d="M54 272h487v24H54Z" fill-rule="evenodd" fill="#f8fafc" stroke="#e2e8f0" stroke-width="0.75"/>
   <text id="tbl_cell_1_51" x="62" y="287.6" data-semantic-role="table-cell"><tspan fill="#334155">p5.48xlarge</tspan></text>
   <text id="tbl_cell_1_52" x="159.56427" y="287.6" text-anchor="middle" data-semantic-role="table-cell"><tspan fill="#334155">192</tspan></text>
   <text id="tbl_cell_1_53" x="213.40263" y="287.6" text-anchor="middle" data-semantic-role="table-cell"><tspan fill="#334155">2048.0</tspan></text>

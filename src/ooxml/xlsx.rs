@@ -230,12 +230,7 @@ fn convert_package<R: Read + Seek>(
                 .windows(b"inlineStr".len())
                 .any(|window| window == b"inlineStr")
         {
-            sheet.rich_text = parse_rich_cells(
-                &xml,
-                &rich_shared_strings,
-                parse_cell_reference,
-                options.max_xml_events,
-            )?;
+            sheet.rich_text = parse_rich_cells(&xml, &rich_shared_strings, options.max_xml_events)?;
         }
         if xml
             .windows(b"sparklineGroup".len())
@@ -1299,6 +1294,9 @@ fn parse_shared_strings(xml: &[u8], max_events: usize) -> Result<Vec<String>> {
     let mut current = String::new();
     let mut in_item = false;
     let mut in_text = false;
+    // Phonetic guides (`rPh`, furigana typed through a Japanese IME) are not
+    // part of the string's text.
+    let mut in_phonetic = false;
     let mut events = 0usize;
     loop {
         events += 1;
@@ -1313,7 +1311,8 @@ fn parse_shared_strings(xml: &[u8], max_events: usize) -> Result<Vec<String>> {
                     current.clear();
                     in_item = true;
                 }
-                b"t" if in_item => in_text = true,
+                b"rPh" => in_phonetic = true,
+                b"t" if in_item && !in_phonetic => in_text = true,
                 _ => {}
             },
             Event::Text(text) if in_text => {
@@ -1324,6 +1323,7 @@ fn parse_shared_strings(xml: &[u8], max_events: usize) -> Result<Vec<String>> {
             }
             Event::End(end) => match local_name(end.name().as_ref()) {
                 b"t" => in_text = false,
+                b"rPh" => in_phonetic = false,
                 b"si" => {
                     result.push(std::mem::take(&mut current));
                     in_item = false;
@@ -1707,7 +1707,7 @@ fn format_number(value: f64, format_code: &str) -> String {
     }
     let upper = section.to_ascii_uppercase();
     if upper.contains("E+") || upper.contains("E-") {
-        return format!("{sign}{value:.*E}", number_format_decimals(section).max(1));
+        return format!("{sign}{}", format_scientific(value, section));
     }
     let mut tokens = Vec::new();
     let mut pattern = String::new();
@@ -1918,6 +1918,41 @@ fn apply_differential_style_event(
     }
 }
 
+/// Formats `value` like Excel's `0.00E+00`: the mantissa takes the decimals
+/// of the pattern before `E`, and the exponent at least as many digits as the
+/// zeros after it, with a `+` for a positive exponent when the pattern has
+/// `E+`. Rust's `{:E}` wrote `1.23E-4` and `1.23E3`.
+fn format_scientific(value: f64, section: &str) -> String {
+    let upper = section.to_ascii_uppercase();
+    let Some(position) = upper.find("E+").or_else(|| upper.find("E-")) else {
+        return format!("{value:E}");
+    };
+    let decimals = number_format_decimals(&section[..position]);
+    let always_sign = upper[position..].starts_with("E+");
+    let exponent_digits = section[position + 2..]
+        .chars()
+        .take_while(|character| matches!(character, '0' | '#' | '?'))
+        .count()
+        .max(1);
+    let formatted = format!("{value:.decimals$e}");
+    let Some((mantissa, exponent)) = formatted.split_once('e') else {
+        return formatted;
+    };
+    let exponent = exponent.parse::<i32>().unwrap_or(0);
+    let exponent_sign = if exponent < 0 {
+        "-"
+    } else if always_sign {
+        "+"
+    } else {
+        ""
+    };
+    format!(
+        "{mantissa}E{exponent_sign}{:0width$}",
+        exponent.unsigned_abs(),
+        width = exponent_digits
+    )
+}
+
 fn number_format_decimals(format_code: &str) -> usize {
     format_code
         .split('.')
@@ -1984,11 +2019,17 @@ fn format_excel_datetime(value: f64, format_code: &str, date_1904: bool) -> Stri
     if !value.is_finite() || !(MIN_SERIAL..=MAX_SERIAL).contains(&value) {
         return format!("{value}");
     }
-    let serial_day = value.floor() as i64;
-    let fraction = value - value.floor();
-    let seconds_value = fraction * 86_400.0;
-    let total_seconds = seconds_value.floor() as i64;
-    let fractional_second_digit = (seconds_value.fract() * 10.0).round() as i64 % 10;
+    // Round to the precision the format shows, as Excel does, before taking
+    // the value apart. Flooring 13:05 (0.545138...) gave 13:04, because the
+    // serial is stored a hair below the exact minute.
+    let tenths = format_code.contains(".0");
+    let ticks_per_second: i64 = if tenths { 10 } else { 1 };
+    let ticks_per_day = 86_400 * ticks_per_second;
+    let ticks = (value * ticks_per_day as f64).round() as i64;
+    let serial_day = ticks.div_euclid(ticks_per_day);
+    let day_ticks = ticks.rem_euclid(ticks_per_day);
+    let total_seconds = day_ticks / ticks_per_second;
+    let fractional_second_digit = day_ticks % ticks_per_second;
     let hour = total_seconds.div_euclid(3_600).rem_euclid(24) as u32;
     let minute = total_seconds.div_euclid(60).rem_euclid(60) as u32;
     let second = total_seconds.rem_euclid(60) as u32;
@@ -2045,7 +2086,7 @@ fn format_excel_datetime(value: f64, format_code: &str, date_1904: bool) -> Stri
             if let Some(end) = end {
                 let content = characters[index + 1..end].iter().collect::<String>();
                 if content.eq_ignore_ascii_case("h") {
-                    output.push_str(&format!("{}", (value * 24.0).floor() as i64));
+                    output.push_str(&format!("{}", ticks.div_euclid(3_600 * ticks_per_second)));
                     previous_token = 'h';
                 }
                 index = end + 1;
@@ -2585,8 +2626,10 @@ fn parse_sheet(
         file_name: None,
         rich_text: HashMap::new(),
     };
+    let mut cursor = CellCursor::default();
     let mut current_cell = None::<Cell>;
     let mut capture = None::<String>;
+    let mut in_phonetic = false;
     let mut text = String::new();
     let mut inline_text = String::new();
     let mut events = 0usize;
@@ -2600,10 +2643,7 @@ fn parse_sheet(
         match reader.read_event_into(&mut buffer)? {
             Event::Start(start) => match local_name(start.name().as_ref()) {
                 b"c" => {
-                    let reference = attribute(&start, b"r").unwrap_or_default();
-                    let (row, column) =
-                        parse_cell_reference(&reference).unwrap_or((sheet.max_row, 1));
-                    current_cell = Some(Cell {
+                    current_cell = cursor.cell(&start).map(|(row, column)| Cell {
                         row,
                         column,
                         style_id: parse_i64(attribute(&start, b"s"), 0).max(0) as usize,
@@ -2613,19 +2653,26 @@ fn parse_sheet(
                     });
                     inline_text.clear();
                 }
-                b"v" | b"t" | b"f" if current_cell.is_some() => {
+                b"rPh" if current_cell.is_some() => in_phonetic = true,
+                b"v" | b"t" | b"f" if current_cell.is_some() && !in_phonetic => {
                     capture = Some(
                         String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned(),
                     );
                     text.clear();
                 }
-                b"row" => apply_row(&start, &mut sheet),
+                b"row" => {
+                    let row = cursor.start_row(&start);
+                    apply_row(&start, row, &mut sheet)
+                }
                 b"col" => apply_column(&start, &mut sheet),
                 b"sheetView" => apply_sheet_view(&start, &mut sheet),
                 _ => {}
             },
             Event::Empty(start) => match local_name(start.name().as_ref()) {
-                b"row" => apply_row(&start, &mut sheet),
+                b"row" => {
+                    let row = cursor.start_row(&start);
+                    apply_row(&start, row, &mut sheet)
+                }
                 b"col" => apply_column(&start, &mut sheet),
                 b"sheetView" => apply_sheet_view(&start, &mut sheet),
                 b"picture" => {
@@ -2634,10 +2681,10 @@ fn parse_sheet(
                 // `<c r="B4" s="3"/>`: an empty cell that still carries a
                 // fill or borders. An unstyled one draws nothing.
                 b"c" => {
+                    let position = cursor.cell(&start);
                     let style_id = parse_i64(attribute(&start, b"s"), 0).max(0) as usize;
                     if style_id > 0
-                        && let Some((row, column)) =
-                            attribute(&start, b"r").and_then(|value| parse_cell_reference(&value))
+                        && let Some((row, column)) = position
                     {
                         sheet.max_row = sheet.max_row.max(row);
                         sheet.max_column = sheet.max_column.max(column);
@@ -2693,7 +2740,8 @@ fn parse_sheet(
                     }
                     capture = None;
                 }
-                b"t" => {
+                b"rPh" => in_phonetic = false,
+                b"t" if !in_phonetic => {
                     if inline_text.is_empty() {
                         std::mem::swap(&mut inline_text, &mut text);
                     } else {
@@ -2840,8 +2888,10 @@ fn read_selected_sheet_values(
     let mut reader = Reader::from_reader(xml);
     reader.config_mut().trim_text(false);
     let mut buffer = Vec::new();
+    let mut cursor = CellCursor::default();
     let mut current = None::<((usize, usize), String, usize)>;
     let mut capture = false;
+    let mut in_phonetic = false;
     let mut text = String::new();
     let mut inline_text = String::new();
     let mut output = HashMap::new();
@@ -2854,9 +2904,17 @@ fn read_selected_sheet_values(
             ));
         }
         match reader.read_event_into(&mut buffer)? {
+            Event::Start(start) if local_name(start.name().as_ref()) == b"row" => {
+                cursor.start_row(&start);
+            }
+            Event::Empty(start) if local_name(start.name().as_ref()) == b"row" => {
+                cursor.start_row(&start);
+            }
+            Event::Empty(start) if local_name(start.name().as_ref()) == b"c" => {
+                cursor.cell(&start);
+            }
             Event::Start(start) if local_name(start.name().as_ref()) == b"c" => {
-                let position =
-                    attribute(&start, b"r").and_then(|reference| parse_cell_reference(&reference));
+                let position = cursor.cell(&start);
                 current = position
                     .filter(|position| positions.contains(position))
                     .map(|position| {
@@ -2869,7 +2927,13 @@ fn read_selected_sheet_values(
                 inline_text.clear();
             }
             Event::Start(start)
+                if current.is_some() && local_name(start.name().as_ref()) == b"rPh" =>
+            {
+                in_phonetic = true;
+            }
+            Event::Start(start)
                 if current.is_some()
+                    && !in_phonetic
                     && matches!(local_name(start.name().as_ref()), b"v" | b"t") =>
             {
                 capture = true;
@@ -2890,7 +2954,8 @@ fn read_selected_sheet_values(
                     }
                     capture = false;
                 }
-                b"t" => {
+                b"rPh" => in_phonetic = false,
+                b"t" if !in_phonetic => {
                     inline_text.push_str(&text);
                     capture = false;
                 }
@@ -4442,8 +4507,7 @@ fn finish_conditional_rule(
     }
 }
 
-fn apply_row(start: &quick_xml::events::BytesStart<'_>, sheet: &mut Sheet) {
-    let row = parse_i64(attribute(start, b"r"), 1).max(1) as usize;
+fn apply_row(start: &quick_xml::events::BytesStart<'_>, row: usize, sheet: &mut Sheet) {
     if let Some(height) = attribute(start, b"ht").and_then(|value| value.parse::<f64>().ok()) {
         sheet.row_heights.insert(row, height.max(0.0));
     }
@@ -6412,6 +6476,44 @@ fn merged_populated_cells(
     Ok(hidden)
 }
 
+/// Tracks where a worksheet's next `<row>` and `<c>` sit. ECMA-376 makes
+/// `r` optional on both: a row without it follows the previous row, and a
+/// cell without it follows the previous cell in its row. Some generators
+/// (streaming writers, older converters) leave every `r` out.
+#[derive(Default)]
+pub(super) struct CellCursor {
+    row: usize,
+    column: usize,
+}
+
+impl CellCursor {
+    pub(super) fn start_row(&mut self, start: &quick_xml::events::BytesStart<'_>) -> usize {
+        self.row = attribute(start, b"r")
+            .and_then(|value| value.trim().parse::<usize>().ok())
+            .filter(|row| (1..=MAX_SHEET_ROW).contains(row))
+            .unwrap_or_else(|| (self.row + 1).min(MAX_SHEET_ROW));
+        self.column = 0;
+        self.row
+    }
+
+    /// The cell's position: its own `r` when that is a valid reference,
+    /// otherwise the next column of the current row. `None` only past the
+    /// sheet's last column.
+    pub(super) fn cell(
+        &mut self,
+        start: &quick_xml::events::BytesStart<'_>,
+    ) -> Option<(usize, usize)> {
+        let position = attribute(start, b"r")
+            .and_then(|reference| parse_cell_reference(&reference))
+            .or_else(|| {
+                let column = self.column + 1;
+                (column <= MAX_SHEET_COLUMN).then_some((self.row.max(1), column))
+            })?;
+        self.column = position.1;
+        Some(position)
+    }
+}
+
 fn parse_cell_reference(value: &str) -> Option<(usize, usize)> {
     let value = value.replace('$', "");
     let split = value.find(|character: char| character.is_ascii_digit())?;
@@ -6562,6 +6664,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn phonetic_guides_are_not_part_of_cell_text() {
+        let shared = r#"<sst><si><t>Plain</t><rPh sb="0" eb="1"><t>ふりがな</t></rPh><phoneticPr fontId="1"/></si><si><r><t>東京</t></r><rPh sb="0" eb="2"><t>トウキョウ</t></rPh></si></sst>"#;
+        assert_eq!(
+            parse_shared_strings(shared.as_bytes(), 1_000).unwrap(),
+            ["Plain", "東京"]
+        );
+
+        let sheet = r#"<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>大阪</t><rPh sb="0" eb="2"><t>オオサカ</t></rPh></is></c></row></sheetData></worksheet>"#;
+        let parsed = parse_sheet(
+            sheet.as_bytes(),
+            "Sheet1",
+            &[],
+            &Styles::default(),
+            &Relationships::default(),
+            "xl/worksheets/sheet1.xml",
+            Vec::new(),
+            PrintTitles::default(),
+            1_000,
+        )
+        .unwrap();
+        assert_eq!(parsed.cells[&(1, 1)].value, "大阪");
+    }
+
+    #[test]
     fn parses_excel_cell_references() {
         assert_eq!(parse_cell_reference("A1"), Some((1, 1)));
         assert_eq!(parse_cell_reference("$AA$42"), Some((42, 27)));
@@ -6578,6 +6704,15 @@ mod tests {
         assert_eq!(styles.format_value("45292", &style(14)), "1/1/24");
         assert_eq!(styles.format_value("0.5", &style(18)), "12:00 PM");
         assert_eq!(styles.format_value("1.5", &style(46)), "36:00:00");
+        // 13:05 and 23:59:59.6 as Excel stores them, a hair off the exact time.
+        assert_eq!(
+            styles.format_value("0.54513888888888884", &style(18)),
+            "1:05 PM"
+        );
+        assert_eq!(
+            styles.format_value("0.99999537037037035", &style(21)),
+            "0:00:00"
+        );
 
         let mut styles_1904 = Styles {
             date_1904: true,
@@ -6598,7 +6733,10 @@ mod tests {
         assert_eq!(styles.format_value("12345.6", &style(4)), "12,345.60");
         assert_eq!(styles.format_value("12345.6", &style(200)), "¥12,345.60");
         assert_eq!(styles.format_value("0.125", &style(10)), "12.50%");
-        assert_eq!(styles.format_value("1234", &style(11)), "1.23E3");
+        assert_eq!(styles.format_value("1234", &style(11)), "1.23E+03");
+        assert_eq!(styles.format_value("0.000123", &style(11)), "1.23E-04");
+        styles.custom_number_formats.insert(201, "0.0E-0".into());
+        assert_eq!(styles.format_value("98765", &style(201)), "9.9E4");
         assert_eq!(styles.format_value("-1234", &style(37)), "(1,234)");
     }
 

@@ -163,6 +163,85 @@ struct HtmlImageBudget {
     pixels: u64,
 }
 
+/// Reads an HTML file's bytes as text. UTF-8 (with or without a BOM) is
+/// used as is; anything else is decoded with the encoding that a BOM, a
+/// `<meta charset>` / `http-equiv` declaration or an XML declaration names in
+/// the first 1024 bytes, as browsers do. Older Japanese and European pages are
+/// often Shift_JIS, EUC-JP or windows-1252 and say so only there.
+fn decode_html_bytes(bytes: Vec<u8>) -> Result<(String, Option<String>)> {
+    let bytes = match String::from_utf8(bytes) {
+        Ok(text) => return Ok((text, None)),
+        Err(error) => error.into_bytes(),
+    };
+    let (encoding, source) = if let Some((encoding, _)) = encoding_rs::Encoding::for_bom(&bytes) {
+        (encoding, "byte order mark")
+    } else if let Some(encoding) = declared_html_charset(&bytes) {
+        (encoding, "declared charset")
+    } else {
+        return Err(Error::InvalidInput(
+            "HTML file is not valid UTF-8 and declares no charset".into(),
+        ));
+    };
+    let (text, _, had_errors) = encoding.decode(&bytes);
+    let mut warning = format!(
+        "HTML text was decoded as {} from its {source}",
+        encoding.name()
+    );
+    if had_errors {
+        warning.push_str("; bytes invalid in that encoding were replaced");
+    }
+    Ok((text.into_owned(), Some(warning)))
+}
+
+/// Finds the charset an HTML document declares in its first 1024 bytes, in a
+/// `<meta>` tag or an XML declaration. UTF-16 labels are ignored there, as
+/// browsers ignore them: such a file would have needed a byte order mark.
+fn declared_html_charset(bytes: &[u8]) -> Option<&'static encoding_rs::Encoding> {
+    let head: String = bytes[..bytes.len().min(1024)]
+        .iter()
+        .map(|byte| byte.to_ascii_lowercase() as char)
+        .collect();
+    let mut candidates = Vec::new();
+    if let Some(rest) = head.strip_prefix("<?xml")
+        && let Some(end) = rest.find("?>")
+    {
+        candidates.push(&rest[..end]);
+    }
+    let mut search = head.as_str();
+    while let Some(start) = search.find("<meta") {
+        let tag = &search[start..];
+        let end = tag.find('>').unwrap_or(tag.len());
+        candidates.push(&tag[..end]);
+        search = &tag[end..];
+    }
+    for candidate in candidates {
+        for key in ["charset", "encoding"] {
+            let mut rest = candidate;
+            while let Some(position) = rest.find(key) {
+                rest = &rest[position + key.len()..];
+                let value = rest.trim_start();
+                let Some(value) = value.strip_prefix('=') else {
+                    continue;
+                };
+                let value = value.trim_start().trim_start_matches(['"', '\'']);
+                let label: String = value
+                    .chars()
+                    .take_while(|c| {
+                        !matches!(c, '"' | '\'' | ';' | '/' | '>') && !c.is_whitespace()
+                    })
+                    .collect();
+                if let Some(encoding) = encoding_rs::Encoding::for_label(label.as_bytes()) {
+                    if encoding == encoding_rs::UTF_16LE || encoding == encoding_rs::UTF_16BE {
+                        return Some(encoding_rs::UTF_8);
+                    }
+                    return Some(encoding);
+                }
+            }
+        }
+    }
+    None
+}
+
 pub(crate) fn convert(
     path: &Path,
     options: &ConvertOptions,
@@ -177,8 +256,7 @@ pub(crate) fn convert(
             options.max_input_bytes
         )));
     }
-    let text = String::from_utf8(bytes)
-        .map_err(|e| Error::InvalidInput(format!("HTML file is not valid UTF-8: {e}")))?;
+    let (text, encoding_warning) = decode_html_bytes(bytes)?;
     let parent = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
@@ -200,6 +278,9 @@ pub(crate) fn convert(
             &mut warnings,
             "HTML image layout, CSS sizing, and inline wrapping are approximated as centered flow blocks",
         );
+    }
+    if let Some(warning) = encoding_warning {
+        warnings.insert(0, warning);
     }
     let (blocks, parser_warnings, _) = parse_html_blocks_with_inline_images(
         &text,
@@ -2449,7 +2530,7 @@ pub fn decode_html_entities(input: &str) -> String {
     out
 }
 
-fn decode_named_or_numeric_entity(entity: &str) -> Option<String> {
+pub(crate) fn decode_named_or_numeric_entity(entity: &str) -> Option<String> {
     if let Some(stripped) = entity.strip_prefix('#') {
         let codepoint = if let Some(hex) = stripped
             .strip_prefix('x')
@@ -2495,7 +2576,9 @@ fn decode_named_or_numeric_entity(entity: &str) -> Option<String> {
         "middot" => "·",
         "rarr" => "→",
         "larr" => "←",
-        _ => return None,
+        // The rest of the HTML 4 names (`&eacute;`, `&frac12;`, `&alpha;`,
+        // `&hearts;`) used to be left as they were written.
+        _ => return crate::drawio::html_named_entity(entity).map(String::from),
     };
     Some(s.to_string())
 }
@@ -2564,6 +2647,29 @@ mod tests {
         );
         // A break between two CJK characters adds no space.
         assert_eq!(wrap_text("日本語 abc", 30.0, 5.0), ["日本語", "abc"]);
+    }
+
+    #[test]
+    fn decodes_html_in_the_charset_it_declares() {
+        let shift_jis = b"<html><head><meta charset=\"Shift_JIS\"></head><body><p>\x89\xef\x8b\x63</p></body></html>".to_vec();
+        let (text, warning) = decode_html_bytes(shift_jis).unwrap();
+        assert!(text.contains("<p>会議</p>"), "{text}");
+        assert!(warning.unwrap().contains("Shift_JIS"));
+
+        let euc_jp = b"<HTML><HEAD><META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=EUC-JP\"></HEAD><P>\xb2\xf1\xb5\xc4</P>".to_vec();
+        assert!(decode_html_bytes(euc_jp).unwrap().0.contains("会議"));
+
+        let xhtml =
+            b"<?xml version=\"1.0\" encoding='windows-1252'?><html><p>caf\xe9</p></html>".to_vec();
+        assert!(decode_html_bytes(xhtml).unwrap().0.contains("café"));
+
+        let utf8 = "<meta charset=\"windows-1252\"><p>café</p>"
+            .as_bytes()
+            .to_vec();
+        let (text, warning) = decode_html_bytes(utf8).unwrap();
+        assert!(text.contains("café") && warning.is_none());
+
+        assert!(decode_html_bytes(b"<p>\x89\xef</p>".to_vec()).is_err());
     }
 
     #[derive(Default)]

@@ -5,7 +5,7 @@
   <rect width="1200" height="1085.14286" fill="#FFFFFF" data-role="page-background"/>
   <path id="slice-background" d="M0 0h1200v1085.143H0Z" fill="#0f172a" data-semantic-role="stl:background"/>
   <g id="slice-contours" opacity="0.85" data-semantic-role="stl:slice">
-    <path id="" d="M385.714 790.286h428.572L600 419.143 385.714 790.286Z" fill-rule="evenodd" fill="#0284c7" stroke="#38bdf8" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M385.714 790.286h428.572L600 419.143 385.714 790.286Z" fill-rule="evenodd" fill="#0284c7" stroke="#38bdf8" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
   <text id="slice-label" x="20" y="1065.14286"><tspan font-family="monospace, monospace" font-size="14" font-weight="700" fill="#94a3b8">STL Slicer | Z-Height: 20.00 mm | Triangles: 4</tspan></text>
 </svg>

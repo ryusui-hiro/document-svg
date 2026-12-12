@@ -6147,20 +6147,6 @@ impl Interpreter<'_, '_> {
                     .ok()
                     .map(|object| self.resolve_color_space_object(object));
                 let components = pdf_color_component_count(self.document, color_space.as_ref());
-                let mut jpeg_cmyk_stream = stream.clone();
-                let normalization_stream = if has_dct
-                    && matches!(
-                        color_space.as_ref(),
-                        Some(Object::Name(value)) if value == b"DeviceCMYK" || value == b"CMYK"
-                    ) {
-                    // jpeg-decoder already resolves Adobe's inverted CMYK
-                    // convention. Applying the common PDF Decode [1 0 ...]
-                    // array again would invert the samples a second time.
-                    jpeg_cmyk_stream.dict.remove(b"Decode");
-                    &jpeg_cmyk_stream
-                } else {
-                    stream
-                };
                 if image_sample_bytes(width, height, bits as usize, components).is_some_and(
                     |needed| {
                         pixels.len() < needed
@@ -6173,7 +6159,7 @@ impl Interpreter<'_, '_> {
                     ));
                 }
                 let Some(pixels) = normalize_image_samples(
-                    normalization_stream,
+                    stream,
                     &pixels,
                     width,
                     height,
@@ -8302,9 +8288,11 @@ fn decode_pdf_jpeg_content(
         .map_err(|error| Error::InvalidInput(format!("cannot decode PDF JPEG: {error}")))?;
     Ok(match info.pixel_format {
         jpeg_decoder::PixelFormat::L8 | jpeg_decoder::PixelFormat::RGB24 => pixels,
-        // Four-component JPEG streams in PDF use Adobe's inverted CMYK
-        // convention. jpeg-decoder exposes those inverted samples, while PDF
-        // color-space evaluation expects ordinary ink coverage values.
+        // jpeg-decoder returns 255 minus each stored CMYK sample, whatever
+        // the Adobe marker says. PDF's DCTDecode output is the stored samples
+        // themselves, so undo that here. Files that store Adobe's inverted
+        // CMYK say so with `/Decode [1 0 1 0 1 0 1 0]`, which is then applied
+        // like any other Decode array, as poppler and pdf.js do.
         jpeg_decoder::PixelFormat::CMYK32 => {
             pixels.into_iter().map(|sample| 255 - sample).collect()
         }
@@ -8557,7 +8545,11 @@ fn build_font_decoder(
         })
         .map(Arc::<[u8]>::from)
     });
-    let requires_outline = embedded && !is_browser_font_family(&family);
+    // A font whose /BaseFont is missing or not a name (some generators write
+    // a string there) has no family to match: the Arial stack above is only
+    // a stand-in, so its embedded program is the one to draw with.
+    let mut requires_outline =
+        embedded && (base_font.is_empty() || !is_browser_font_family(&family));
     let glyph_names = pdf_encoding_glyph_names(document, dictionary);
     let fallback_kind = if subtype == b"Type0" {
         FontFallback::Utf16Be
@@ -8573,12 +8565,20 @@ fn build_font_decoder(
         .unwrap_or_default();
     if unicode_map.is_empty() && subtype != b"Type0" {
         if let Ok(encoding) = dictionary.get_font_encoding_with_limit(document, content_limit) {
+            let mut encoded = HashMap::new();
             for code in 0u8..=u8::MAX {
                 if let Ok(value) = encoding.bytes_to_string(&[code])
                     && !value.is_empty()
                 {
-                    unicode_map.insert(vec![code], value);
+                    encoded.insert(vec![code], value);
                 }
+            }
+            // An encoding that decodes no code to a character (lopdf's answer
+            // for a font it has no encoding for) says nothing: leave the map
+            // empty so the codes read as Latin-1 rather than every one as a
+            // replacement character.
+            if encoded.values().any(|value| value != "\u{fffd}") {
+                unicode_map.extend(encoded);
             }
         }
         // lopdf falls back to StandardEncoding for the whole font when one
@@ -8636,12 +8636,6 @@ fn build_font_decoder(
             }
             default_width *= scale;
         }
-    }
-    if unicode_map.is_empty() && subtype == b"Type0" {
-        page.warn(format!(
-            "Type0 font {} has no usable ToUnicode map; text may require replacement glyphs",
-            String::from_utf8_lossy(name)
-        ));
     }
     if subtype == b"Type0"
         && let Ok(encoding_obj) = dictionary.get_deref(b"Encoding", document)
@@ -8707,6 +8701,28 @@ fn build_font_decoder(
             })
             .collect();
         code_lengths = vec![2];
+    }
+    // An embedded CID font shown through Identity-H/V with no usable
+    // ToUnicode map: its codes are CIDs, i.e. glyph indices, not UTF-16, so
+    // reading them as text in the named family drew unrelated characters
+    // ("LINE UP" came out as "/,1( 83"). Draw its own glyphs, and recover the
+    // text from the font program's cmap where it has one, as pdf.js does.
+    if identity_cid
+        && unicode_map.is_empty()
+        && cid_cmap.is_none()
+        && let Some(data) = font_data.as_deref()
+    {
+        requires_outline = true;
+        unicode_map = embedded_cid_unicode_map(data, cid_to_gid_map.as_deref());
+        if !unicode_map.is_empty() {
+            code_lengths = vec![2];
+        }
+    }
+    if unicode_map.is_empty() && subtype == b"Type0" {
+        page.warn(format!(
+            "Type0 font {} has no usable ToUnicode map; text may require replacement glyphs",
+            String::from_utf8_lossy(name)
+        ));
     }
     let vertical = (subtype == b"Type0")
         .then(|| {
@@ -9131,6 +9147,57 @@ fn unicode_from_bytes(bytes: &[u8]) -> Option<String> {
             .map(|item| item.unwrap_or('\u{fffd}'))
             .collect(),
     )
+}
+
+/// Text for the CIDs of an embedded Identity-H/V font with no ToUnicode,
+/// read backwards from the font program's own cmap: each glyph's lowest
+/// non-private-use code point, keyed by the two-byte CID that names it.
+fn embedded_cid_unicode_map(
+    data: &[u8],
+    cid_to_gid_map: Option<&[u8]>,
+) -> HashMap<Vec<u8>, String> {
+    let Ok(face) = FontRef::from_index(data, 0) else {
+        return HashMap::new();
+    };
+    // A CID-keyed CFF names glyphs by its charset, not by CID; leave it.
+    if face.data_for_tag(Tag::new(b"CFF ")).is_some() {
+        return HashMap::new();
+    }
+    let mut by_glyph: HashMap<u32, char> = HashMap::new();
+    for (code_point, glyph) in face.charmap().mappings() {
+        let Some(character) = char::from_u32(code_point) else {
+            continue;
+        };
+        if glyph == skrifa::GlyphId::NOTDEF
+            || character.is_control()
+            || ('\u{e000}'..='\u{f8ff}').contains(&character)
+        {
+            continue;
+        }
+        by_glyph
+            .entry(glyph.to_u32())
+            .and_modify(|existing| *existing = (*existing).min(character))
+            .or_insert(character);
+    }
+    let mut map = HashMap::new();
+    match cid_to_gid_map {
+        Some(cid_to_gid) => {
+            for (cid, pair) in cid_to_gid.chunks_exact(2).enumerate().take(0x1_0000) {
+                let glyph = u32::from(u16::from_be_bytes([pair[0], pair[1]]));
+                if let (Some(character), Ok(cid)) = (by_glyph.get(&glyph), u16::try_from(cid)) {
+                    map.insert(cid.to_be_bytes().to_vec(), character.to_string());
+                }
+            }
+        }
+        None => {
+            for (glyph, character) in &by_glyph {
+                if let Ok(cid) = u16::try_from(*glyph) {
+                    map.insert(cid.to_be_bytes().to_vec(), character.to_string());
+                }
+            }
+        }
+    }
+    map
 }
 
 fn bytes_to_u32(bytes: &[u8]) -> u32 {
@@ -13849,6 +13916,32 @@ fn pdf_font_stack(family: &str) -> String {
         }
         base = rest.trim_end();
     }
+    // The standard 14 families (ISO 32000-1 9.6.2.2) are often not
+    // installed under their PostScript names (Helvetica, Times and Courier
+    // are absent on Windows and most Linux systems), so a stack without
+    // a generic family fell back to the browser's default serif face:
+    // Helvetica-Bold came out as a bold serif and Courier as proportional
+    // text. Their metric-compatible stand-ins and generic family follow.
+    let generic = {
+        let base = base.to_ascii_lowercase();
+        if base.starts_with("helvetica") {
+            Some("Helvetica, Arial, 'Liberation Sans', sans-serif")
+        } else if base.starts_with("times") {
+            Some("'Times New Roman', Times, 'Liberation Serif', serif")
+        } else if base.starts_with("courier") {
+            Some("'Courier New', Courier, 'Liberation Mono', monospace")
+        } else {
+            None
+        }
+    };
+    if let Some(generic) = generic {
+        let rest = generic
+            .split(", ")
+            .filter(|entry| !entry.trim_matches('\'').eq_ignore_ascii_case(family.trim()))
+            .collect::<Vec<_>>()
+            .join(", ");
+        return format!("'{family}', {rest}");
+    }
     if base != family.trim() && !base.is_empty() {
         return format!("'{family}', '{base}'");
     }
@@ -15089,6 +15182,22 @@ mod tests {
             "'Garamond Bold Italic', 'Garamond'"
         );
         assert_eq!(pdf_font_stack("Bold"), "Bold");
+    }
+
+    #[test]
+    fn gives_the_standard_fonts_a_generic_family() {
+        assert_eq!(
+            pdf_font_stack("Helvetica Bold"),
+            "'Helvetica Bold', Helvetica, Arial, 'Liberation Sans', sans-serif"
+        );
+        assert_eq!(
+            pdf_font_stack("Times Roman"),
+            "'Times Roman', 'Times New Roman', Times, 'Liberation Serif', serif"
+        );
+        assert_eq!(
+            pdf_font_stack("Courier"),
+            "'Courier', 'Courier New', 'Liberation Mono', monospace"
+        );
     }
 
     #[test]

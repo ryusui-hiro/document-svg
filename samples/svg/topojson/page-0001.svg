@@ -4,6 +4,6 @@
   <desc>TopoJSON Map Preview map with 2 features, 4 geometries, and 11 positions</desc>
   <metadata id="docsvg-metadata">{"page":1,"nodes":2,"warnings":["TopoJSON object properties, identifiers, bounding boxes, and topology metadata are omitted","TopoJSON coordinates are treated as WGS 84 longitude/latitude; no CRS metadata or reprojection is available","TopoJSON longitude/latitude is projected with Web Mercator; altitude and custom CRS transforms are not applied"]}</metadata>
   <rect width="1200" height="800" fill="#FFFFFF" data-role="page-background"/>
-  <path id="topojson-polygons" d="M40 743.94h560V56.06H40v687.88Zm560 0h560V56.06H600v687.88Z" fill-rule="evenodd" fill="#BFDBFE" stroke="#2563EB" stroke-width="1.5" stroke-miterlimit="0" data-content-kind="topojson-polygon" data-semantic-role="topojson:polygon"/>
-  <path id="topojson-points" d="M876 401.07a4 4 0 1 0 8 0 4 4 0 1 0-8 0" fill="#DC2626" stroke="#FFFFFF" stroke-miterlimit="0" data-content-kind="topojson-point" data-semantic-role="topojson:point"/>
+  <path id="topojson-polygons" d="M40 743.94h560V56.06H40v687.88Zm560 0h560V56.06H600v687.88Z" fill-rule="evenodd" fill="#BFDBFE" stroke="#2563EB" stroke-width="1.5" data-content-kind="topojson-polygon" data-semantic-role="topojson:polygon"/>
+  <path id="topojson-points" d="M876 401.07a4 4 0 1 0 8 0 4 4 0 1 0-8 0" fill="#DC2626" stroke="#FFFFFF" data-content-kind="topojson-point" data-semantic-role="topojson:point"/>
 </svg>

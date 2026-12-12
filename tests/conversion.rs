@@ -2359,6 +2359,60 @@ fn normalizes_inverted_pdf_cmyk_jpeg_to_rgb() {
 }
 
 #[test]
+fn applies_the_decode_array_of_an_adobe_cmyk_jpeg_in_pdf() {
+    // Photoshop and Distiller store CMYK JPEG samples inverted and add
+    // `/Decode [1 0 1 0 1 0 1 0]` so that readers turn them back into ink.
+    // jpeg-encoder stores CMYK samples inverted, as Photoshop does, so the
+    // file below holds red ink (C0 M100 Y100 K0) in Adobe's convention.
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("adobe-cmyk.pdf");
+    let output = temporary.path().join("out");
+    let mut jpeg = Vec::new();
+    jpeg_encoder::Encoder::new(&mut jpeg, 100)
+        .encode(&[0, 255, 255, 0], 1, 1, jpeg_encoder::ColorType::Cmyk)
+        .unwrap();
+    let mut document = Document::with_version("1.7");
+    let image_id = document.add_object(Stream::new(
+        dictionary! {
+            "Type" => "XObject",
+            "Subtype" => "Image",
+            "Width" => 1,
+            "Height" => 1,
+            "ColorSpace" => "DeviceCMYK",
+            "BitsPerComponent" => 8,
+            "Filter" => "DCTDecode",
+            "Decode" => vec![1.into(), 0.into(), 1.into(), 0.into(), 1.into(), 0.into(), 1.into(), 0.into()],
+        },
+        jpeg,
+    ));
+    let resources_id = document.add_object(dictionary! {
+        "XObject" => dictionary! { "Cmyk" => Object::Reference(image_id) },
+    });
+    let content = Content {
+        operations: vec![Operation::new("Do", vec![Object::Name(b"Cmyk".to_vec())])],
+    };
+    save_single_page_pdf(&mut document, &input, resources_id, content);
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let encoded = svg
+        .split("data:image/jpeg;base64,")
+        .nth(1)
+        .and_then(|value| value.split('"').next())
+        .unwrap();
+    let jpeg = base64::engine::general_purpose::STANDARD
+        .decode(encoded)
+        .unwrap();
+    let mut decoder = jpeg_decoder::Decoder::new(std::io::Cursor::new(jpeg));
+    let pixels = decoder.decode().unwrap();
+    assert!(
+        pixels[0] > 200 && pixels[1] < 60 && pixels[2] < 60,
+        "expected red, got {pixels:?}"
+    );
+}
+
+#[test]
 fn draws_a_jpeg_image_whose_filter_chain_wraps_it_in_an_outer_flate_layer() {
     // Real-world regression (pdf.js's own comments.pdf): a stream's
     // /Filter can be an array that wraps an image codec filter in an
@@ -2719,6 +2773,71 @@ fn converts_minimal_pptx() {
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     assert!(svg.contains("Hello PPTX"));
     assert!(svg.contains("#DDEEFF"));
+}
+
+/// PowerPoint leaves hidden slides out of a print or PDF export; they used to
+/// be drawn like any other slide.
+#[test]
+fn leaves_out_hidden_pptx_slides_unless_all_are_hidden() {
+    let deck = |second_hidden: &str, others_hidden: &str| {
+        let temporary = TempDir::new().unwrap();
+        let input = temporary.path().join("hidden.pptx");
+        let output = temporary.path().join("out");
+        make_zip(
+            &input,
+            &[
+                (
+                    "ppt/presentation.xml",
+                    r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/><p:sldId id="257" r:id="rId2"/><p:sldId id="258" r:id="rId3"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                ),
+                (
+                    "ppt/_rels/presentation.xml.rels",
+                    r#"<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide2.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide3.xml"/></Relationships>"#,
+                ),
+                (
+                    "ppt/slides/slide1.xml",
+                    &format!(
+                        r#"<p:sld xmlns:p="p" xmlns:a="a"{}><p:cSld><p:spTree><p:sp><p:nvSpPr><p:cNvPr id="1" name="T"/></p:nvSpPr><p:spPr><a:xfrm><a:off x="127000" y="127000"/><a:ext cx="2540000" cy="635000"/></a:xfrm></p:spPr><p:txBody><a:p><a:r><a:t>First</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>"#,
+                        others_hidden
+                    ),
+                ),
+                (
+                    "ppt/slides/slide2.xml",
+                    &format!(
+                        r#"<p:sld xmlns:p="p" xmlns:a="a"{}><p:cSld><p:spTree><p:sp><p:nvSpPr><p:cNvPr id="1" name="T"/></p:nvSpPr><p:spPr><a:xfrm><a:off x="127000" y="127000"/><a:ext cx="2540000" cy="635000"/></a:xfrm></p:spPr><p:txBody><a:p><a:r><a:t>Backup</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>"#,
+                        second_hidden
+                    ),
+                ),
+                (
+                    "ppt/slides/slide3.xml",
+                    &format!(
+                        r#"<p:sld xmlns:p="p" xmlns:a="a"{}><p:cSld><p:spTree><p:sp><p:nvSpPr><p:cNvPr id="1" name="T"/></p:nvSpPr><p:spPr><a:xfrm><a:off x="127000" y="127000"/><a:ext cx="2540000" cy="635000"/></a:xfrm></p:spPr><p:txBody><a:p><a:r><a:t>Last</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>"#,
+                        others_hidden
+                    ),
+                ),
+            ],
+        );
+        let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+        (temporary, output, report)
+    };
+
+    let (_temporary, output, report) = deck(r#" show="0""#, "");
+    assert_eq!(report.page_count, 2);
+    let first = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let second = fs::read_to_string(output.join("page-0002.svg")).unwrap();
+    assert!(first.contains("First") && second.contains("Last"));
+    assert!(!output.join("page-0003.svg").exists());
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("hidden slide(s) 2")),
+        "{:?}",
+        report.warnings
+    );
+
+    let (_temporary, _output, report) = deck(r#" show="0""#, r#" show="0""#);
+    assert_eq!(report.page_count, 3);
 }
 
 #[test]
@@ -5219,7 +5338,7 @@ fn converts_kicad_pcb_tracks_pads_zone_and_sniffs_extensionless_boards() {
 
 #[test]
 fn converts_legacy_word_complex_piece_table_text() {
-    fn write_complex_doc(path: &Path, text: &str, one_table: bool, encrypted: bool) {
+    fn write_complex_doc(path: &Path, text: &str, one_table: bool, encrypted: bool, complex: bool) {
         let text_offset = 1024usize;
         let text_bytes = text.as_bytes();
         let mut word_document = vec![0u8; text_offset + text_bytes.len()];
@@ -5227,8 +5346,9 @@ fn converts_legacy_word_complex_piece_table_text() {
         word_document[0..2].copy_from_slice(&0xA5ECu16.to_le_bytes());
         word_document[2..4].copy_from_slice(&0x00C1u16.to_le_bytes());
         word_document[6..8].copy_from_slice(&0x0409u16.to_le_bytes());
-        let flags: u16 =
-            0x0004 | if one_table { 0x0200 } else { 0 } | if encrypted { 0x0100 } else { 0 };
+        let flags: u16 = if complex { 0x0004 } else { 0 }
+            | if one_table { 0x0200 } else { 0 }
+            | if encrypted { 0x0100 } else { 0 };
         word_document[10..12].copy_from_slice(&flags.to_le_bytes());
         word_document[32..34].copy_from_slice(&14u16.to_le_bytes()); // csw
         let cslw_offset = 34 + 14 * 2;
@@ -5277,7 +5397,7 @@ fn converts_legacy_word_complex_piece_table_text() {
             .path()
             .join(format!("complex-piece-table-{name}.doc"));
         let output = temporary.path().join(format!("out-{name}"));
-        write_complex_doc(&input, "Complex piece-table text\r", one_table, false);
+        write_complex_doc(&input, "Complex piece-table text\r", one_table, false, true);
         let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
         assert_eq!(report.source_format, SourceFormat::Doc);
         assert_eq!(report.page_count, 1);
@@ -5286,7 +5406,23 @@ fn converts_legacy_word_complex_piece_table_text() {
     }
 
     let encrypted = temporary.path().join("encrypted-legacy-word.doc");
-    write_complex_doc(&encrypted, "Secret text\r", false, true);
+    // Word 97 and later write a piece table even when fComplex is clear, and
+    // the FIB's old fcMin/fcMac range (left at zero here) is then not where
+    // the text is.
+    let not_complex = temporary.path().join("piece-table-not-complex.doc");
+    write_complex_doc(
+        &not_complex,
+        "Text found by its piece\r",
+        true,
+        false,
+        false,
+    );
+    let output = temporary.path().join("out-not-complex");
+    convert_path(&not_complex, &output, &ConvertOptions::default()).unwrap();
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(svg.contains("Text found by its piece"));
+
+    write_complex_doc(&encrypted, "Secret text\r", false, true, true);
     let error = convert_path(
         &encrypted,
         temporary.path().join("encrypted-out"),
@@ -5488,6 +5624,55 @@ fn evaluates_xlsx_formulas_when_cached_values_are_missing() {
     assert!(!svg.contains("data-source-id=\"Formula!C4\""));
     assert!(svg.contains("data-source-id=\"Formula!C5\""));
     assert!(svg.contains(">Result B</tspan>"));
+}
+
+#[test]
+fn places_xlsx_rows_and_cells_that_leave_out_their_reference() {
+    // `r` is optional on `<row>` and `<c>`: a row follows the previous row
+    // and a cell the previous cell. Streaming writers often leave it out.
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("no-ref.xlsx");
+    let output = temporary.path().join("out");
+    make_zip(
+        &input,
+        &[
+            (
+                "xl/workbook.xml",
+                r#"<workbook xmlns:r="r"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>"#,
+            ),
+            (
+                "xl/_rels/workbook.xml.rels",
+                r#"<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#,
+            ),
+            (
+                "xl/worksheets/sheet1.xml",
+                r#"<worksheet><sheetData><row><c t="inlineStr"><is><t>Name</t></is></c><c t="inlineStr"><is><t>Qty</t></is></c></row><row><c t="inlineStr"><is><t>Apple</t></is></c><c><v>3</v></c></row><row r="5"><c t="inlineStr"><is><t>Pear</t></is></c><c r="D5"><v>4</v></c><c><f>B2+D5</f></c></row></sheetData></worksheet>"#,
+            ),
+        ],
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    for (cell, text) in [
+        ("A1", "Name"),
+        ("B1", "Qty"),
+        ("A2", "Apple"),
+        ("B2", "3"),
+        ("A5", "Pear"),
+        ("D5", "4"),
+        ("E5", "7"),
+    ] {
+        let marker = format!("data-source-id=\"S!{cell}\"");
+        let position = svg
+            .find(&marker)
+            .unwrap_or_else(|| panic!("{cell} missing"));
+        let element = &svg[position..];
+        let element = &element[..element.find("</text>").unwrap()];
+        assert!(
+            element.contains(&format!(">{text}</tspan>")),
+            "{cell}: {element}"
+        );
+    }
 }
 
 #[test]
@@ -8489,6 +8674,40 @@ fn keeps_xml_entities_in_docx_text() {
         svg.contains("Research &amp; Development \u{2014} Q&amp;A"),
         "{svg}"
     );
+}
+
+/// Word does not print hidden text (`w:vanish`), prints `w:caps` text in
+/// capitals and keeps `w:noBreakHyphen` as a hyphen. The hidden text used to be
+/// drawn, the capitals were lower case and the hyphen was dropped.
+#[test]
+fn hides_vanished_docx_text_and_applies_caps_and_non_breaking_hyphens() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("hidden.docx");
+    let output = temporary.path().join("out");
+    make_zip(
+        &input,
+        &[
+            (
+                "word/styles.xml",
+                r#"<w:styles xmlns:w="w"><w:style w:type="character" w:styleId="Secret"><w:rPr><w:vanish/></w:rPr></w:style></w:styles>"#,
+            ),
+            (
+                "word/document.xml",
+                r#"<w:document xmlns:w="w"><w:body><w:p><w:pPr><w:rPr><w:vanish/></w:rPr></w:pPr><w:r><w:t xml:space="preserve">Shown </w:t></w:r><w:r><w:rPr><w:vanish/></w:rPr><w:t>DirectHidden</w:t></w:r><w:r><w:rPr><w:rStyle w:val="Secret"/></w:rPr><w:t>StyleHidden</w:t></w:r><w:r><w:rPr><w:vanish w:val="0"/></w:rPr><w:t xml:space="preserve"> kept </w:t></w:r><w:r><w:rPr><w:caps/></w:rPr><w:t>loud</w:t></w:r><w:r><w:t xml:space="preserve"> e</w:t><w:noBreakHyphen/><w:t>mail</w:t></w:r></w:p></w:body></w:document>"#,
+            ),
+        ],
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(
+        !svg.contains("DirectHidden") && !svg.contains("StyleHidden"),
+        "{svg}"
+    );
+    assert!(svg.contains("Shown") && svg.contains("kept"), "{svg}");
+    assert!(svg.contains("LOUD") && !svg.contains("loud"), "{svg}");
+    assert!(svg.contains("e\u{2011}mail"), "{svg}");
 }
 
 /// `a14:hiddenFill` and `a14:hiddenLine` hold the colours Word would restore if
@@ -17158,6 +17377,41 @@ fn converts_eml_html_alternative_without_fetching_remote_resources_or_attachment
 }
 
 #[test]
+fn decodes_japanese_legacy_charsets_in_eml_headers_and_bodies() {
+    // Japanese mail is still commonly sent as ISO-2022-JP, and older clients
+    // use Shift_JIS or EUC-JP. Each must come out as text, not escape codes.
+    let temporary = TempDir::new().unwrap();
+    let iso_2022_jp = concat!(
+        "From: a@example.test\r\n",
+        "Subject: =?iso-2022-jp?b?GyRCMnE1RCRON28bKEI=?=\r\n",
+        "MIME-Version: 1.0\r\n",
+        "Content-Type: text/plain; charset=iso-2022-jp\r\n\r\n",
+        "\x1b$B$3$s$K$A$O!#2q5D$OL@F|$N\x1b(B10\x1b$B;~$G$9!#\x1b(B\r\n",
+    )
+    .as_bytes()
+    .to_vec();
+    let mut shift_jis = b"From: a@example.test\r\nSubject: sjis\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=shift_jis\r\n\r\n".to_vec();
+    shift_jis.extend_from_slice(b"\x89\xef\x8b\x63\x82\xcd\x96\xbe\x93\xfa\r\n");
+    for (name, message, expected) in [
+        (
+            "jis",
+            iso_2022_jp,
+            &["会議の件", "こんにちは。会議は明日の10時です。"][..],
+        ),
+        ("sjis", shift_jis, &["会議は明日"][..]),
+    ] {
+        let input = temporary.path().join(format!("{name}.eml"));
+        fs::write(&input, message).unwrap();
+        let output = temporary.path().join(format!("{name}-out"));
+        convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+        let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+        for text in expected {
+            assert!(svg.contains(text), "{name}: {text} missing");
+        }
+    }
+}
+
+#[test]
 fn unfolds_rfc3676_flowed_plain_text_and_space_stuffing() {
     let temporary = TempDir::new().unwrap();
     let input = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/flowed_message.eml");
@@ -17223,6 +17477,39 @@ fn converts_eml_cid_inline_png_as_a_safe_html_image() {
     assert_eq!(svg.matches("href=\"#docsvg-image-1\"").count(), 2);
     assert!(!svg.contains("example.invalid"));
     assert!(!svg.contains("must not render"));
+}
+
+/// Japanese, Chinese and Korean mail is usually sent as ISO-2022-JP,
+/// Shift_JIS, GBK, Big5 or EUC-KR. Without the parser's multibyte decoders the
+/// bytes were read as UTF-8, so headers and bodies came out as escape residue
+/// or replacement characters.
+#[test]
+fn decodes_eml_headers_and_bodies_in_multibyte_charsets() {
+    let temporary = TempDir::new().unwrap();
+    let cases: [(&str, &[u8], &str); 3] = [
+        ("ISO-2022-JP", b"\x1b$B$3$s$K$A$O\x1b(B", "こんにちは"),
+        ("Shift_JIS", b"\x82\xa0\x82\xa2\x82\xa4", "あいう"),
+        ("EUC-KR", b"\xc7\xd1\xb1\xb9", "한국"),
+    ];
+    for (index, (charset, body, expected)) in cases.into_iter().enumerate() {
+        let mut message = format!(
+            "From: =?ISO-2022-JP?B?GyRCRnxLXDhsGyhC?= <sender@example.invalid>\r\nTo: reader@example.invalid\r\nSubject: =?Shift_JIS?B?k/qWe4zq?=\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset={charset}\r\nContent-Transfer-Encoding: 8bit\r\n\r\n"
+        )
+        .into_bytes();
+        message.extend_from_slice(body);
+        message.extend_from_slice(b"\r\n");
+        let input = temporary.path().join(format!("message-{index}.eml"));
+        fs::write(&input, message).unwrap();
+        let output = temporary.path().join(format!("out-{index}"));
+
+        convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+        let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+        assert!(svg.contains(expected), "{charset}: {svg}");
+        assert!(svg.contains("<title>日本語</title>"), "{charset}: {svg}");
+        assert!(svg.matches("日本語").count() >= 3, "sender name: {svg}");
+        assert!(!svg.contains("$B") && !svg.contains('\u{fffd}'), "{svg}");
+    }
 }
 
 #[test]
@@ -17520,6 +17807,27 @@ fn parses_standard_html_void_tags_and_warns_when_image_resources_are_omitted() {
     assert!(svg.contains("before"));
     assert!(svg.contains("after"));
     assert!(!svg.contains("example.invalid"));
+}
+
+/// Every HTML 4 named reference is text, not only the few dozen the HTML
+/// reader listed: `&eacute;` and `&frac12;` used to be drawn as written.
+#[test]
+fn decodes_the_html_4_named_character_references() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("entities.html");
+    fs::write(
+        &input,
+        "<!doctype html><html><body><p>&Eacute;t&eacute; &frac12; &alpha;&hearts; &AElig;</p><table><tr><td>&uuml;ber</td></tr></table></body></html>",
+    )
+    .unwrap();
+    let output = temporary.path().join("html-entities-out");
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(svg.contains("Été ½ α♥ Æ"), "{svg}");
+    assert!(svg.contains("über"), "{svg}");
+    assert!(!svg.contains("eacute") && !svg.contains("uuml"), "{svg}");
 }
 
 #[test]

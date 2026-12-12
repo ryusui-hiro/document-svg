@@ -22,11 +22,13 @@ mod shapes;
 mod stencil;
 mod table;
 
+// Shared with the HTML document reader, which knew only a few dozen names.
 use artwork::*;
 use bpmn::*;
 use edge::*;
 use flowchart::*;
 use geometry::*;
+pub(crate) use label::named_entity as html_named_entity;
 use label::*;
 use shapes::*;
 use table::*;

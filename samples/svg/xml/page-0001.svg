@@ -8,46 +8,46 @@
   <text id="project-range" x="32" y="54" data-semantic-role="office:project-metadata"><tspan xml:space="preserve" font-size="9" fill="#475569">2026-09-01 – 2026-09-14  ·  6 tasks</tspan></text>
   <text id="task-column-heading" x="32" y="91" data-semantic-role="office:project-column-heading"><tspan font-size="9" font-weight="700" fill="#334155">Task</tspan></text>
   <text id="progress-column-heading" x="251" y="91" data-semantic-role="office:project-column-heading"><tspan font-size="9" font-weight="700" fill="#334155">%</tspan></text>
-  <path id="timeline-grid-0" d="M296 105v431" fill="none" stroke="#CBD5E1" stroke-width="0.55" stroke-miterlimit="0"/>
+  <path id="timeline-grid-0" d="M296 105v431" fill="none" stroke="#CBD5E1" stroke-width="0.55"/>
   <text id="timeline-label-0" x="296" y="91" data-semantic-role="office:project-date-label"><tspan fill="#475569">2026-09-01</tspan></text>
-  <path id="timeline-grid-1" d="M412 105v431" fill="none" stroke="#CBD5E1" stroke-width="0.55" stroke-miterlimit="0"/>
+  <path id="timeline-grid-1" d="M412 105v431" fill="none" stroke="#CBD5E1" stroke-width="0.55"/>
   <text id="timeline-label-1" x="387" y="91" data-semantic-role="office:project-date-label"><tspan fill="#475569">2026-09-04</tspan></text>
-  <path id="timeline-grid-2" d="M528 105v431" fill="none" stroke="#CBD5E1" stroke-width="0.55" stroke-miterlimit="0"/>
+  <path id="timeline-grid-2" d="M528 105v431" fill="none" stroke="#CBD5E1" stroke-width="0.55"/>
   <text id="timeline-label-2" x="503" y="91" data-semantic-role="office:project-date-label"><tspan fill="#475569">2026-09-08</tspan></text>
-  <path id="timeline-grid-3" d="M644 105v431" fill="none" stroke="#CBD5E1" stroke-width="0.55" stroke-miterlimit="0"/>
+  <path id="timeline-grid-3" d="M644 105v431" fill="none" stroke="#CBD5E1" stroke-width="0.55"/>
   <text id="timeline-label-3" x="619" y="91" data-semantic-role="office:project-date-label"><tspan fill="#475569">2026-09-11</tspan></text>
-  <path id="timeline-grid-4" d="M760 105v431" fill="none" stroke="#CBD5E1" stroke-width="0.55" stroke-miterlimit="0"/>
+  <path id="timeline-grid-4" d="M760 105v431" fill="none" stroke="#CBD5E1" stroke-width="0.55"/>
   <text id="timeline-label-4" x="735" y="91" data-semantic-role="office:project-date-label"><tspan fill="#475569">2026-09-14</tspan></text>
-  <path id="dependency-1-0" d="M378.39252 136h6v17h15.68225" fill="none" stroke="#64748B" stroke-width="0.75" stroke-miterlimit="0" data-semantic-role="office:project-dependency"/>
+  <path id="dependency-1-0" d="M378.39252 136h6v17h15.68225" fill="none" stroke="#64748B" stroke-width="0.75" data-semantic-role="office:project-dependency"/>
   <path id="dependency-1-0-arrow" d="M400.07477 153l-3-3v6Z" fill="#64748B" data-semantic-role="office:project-dependency-arrow"/>
-  <path id="dependency-1-1" d="M551.85047 153h-6v17h-7.00935" fill="none" stroke="#64748B" stroke-width="0.75" stroke-miterlimit="0" data-semantic-role="office:project-dependency"/>
+  <path id="dependency-1-1" d="M551.85047 153h-6v17h-7.00935" fill="none" stroke="#64748B" stroke-width="0.75" data-semantic-role="office:project-dependency"/>
   <path id="dependency-1-1-arrow" d="M538.84112 170l3-3v6Z" fill="#64748B" data-semantic-role="office:project-dependency-arrow"/>
-  <path id="dependency-1-2" d="M690.61682 170h6v17h51.81932" fill="none" stroke="#64748B" stroke-width="0.75" stroke-miterlimit="0" data-semantic-role="office:project-dependency"/>
+  <path id="dependency-1-2" d="M690.61682 170h6v17h51.81932" fill="none" stroke="#64748B" stroke-width="0.75" data-semantic-role="office:project-dependency"/>
   <path id="dependency-1-2-arrow" d="M748.43614 187l-3-3v6Z" fill="#64748B" data-semantic-role="office:project-dependency-arrow"/>
-  <path id="task-row-1-0" d="M32 128h728" fill="none" stroke="#E2E8F0" stroke-width="0.45" stroke-miterlimit="0"/>
+  <path id="task-row-1-0" d="M32 128h728" fill="none" stroke="#E2E8F0" stroke-width="0.45"/>
   <text id="task-label-1-0" x="32" y="123" data-semantic-role="office:project-task"><tspan font-size="8.5" font-weight="700" fill="#1E293B">Website Refresh</tspan></text>
   <text id="task-progress-1-0" x="251" y="123" data-semantic-role="office:project-progress"><tspan fill="#475569">45%</tspan></text>
-  <path id="summary-bar-1-0" d="M296 119v5m0-5h464m0 0v5" fill="none" stroke="#334155" stroke-width="1.8" stroke-miterlimit="0" data-semantic-role="office:project-summary-bar"/>
-  <path id="task-row-1-1" d="M32 145h728" fill="none" stroke="#E2E8F0" stroke-width="0.45" stroke-miterlimit="0"/>
+  <path id="summary-bar-1-0" d="M296 119v5m0-5h464m0 0v5" fill="none" stroke="#334155" stroke-width="1.8" data-semantic-role="office:project-summary-bar"/>
+  <path id="task-row-1-1" d="M32 145h728" fill="none" stroke="#E2E8F0" stroke-width="0.45"/>
   <text id="task-label-1-1" x="39" y="140" data-semantic-role="office:project-task"><tspan font-size="8.5" fill="#334155">User &amp; stakeholder discovery</tspan></text>
   <text id="task-progress-1-1" x="251" y="140" data-semantic-role="office:project-progress"><tspan fill="#475569">100%</tspan></text>
   <path id="task-bar-1-1" d="M296 132.5h82.39252v7H296Z" fill="#60A5FA" data-semantic-role="office:project-task-bar"/>
   <path id="task-progress-bar-1-1" d="M296 132.5h82.39252v7H296Z" fill="#2563EB" data-semantic-role="office:project-task-bar"/>
-  <path id="task-row-1-2" d="M32 162h728" fill="none" stroke="#E2E8F0" stroke-width="0.45" stroke-miterlimit="0"/>
+  <path id="task-row-1-2" d="M32 162h728" fill="none" stroke="#E2E8F0" stroke-width="0.45"/>
   <text id="task-label-1-2" x="39" y="157" data-semantic-role="office:project-task"><tspan font-size="8.5" fill="#334155">Visual design</tspan></text>
   <text id="task-progress-1-2" x="251" y="157" data-semantic-role="office:project-progress"><tspan fill="#475569">70%</tspan></text>
   <path id="task-bar-1-2" d="M400.07477 149.5h151.7757v7h-151.7757Z" fill="#60A5FA" data-semantic-role="office:project-task-bar"/>
   <path id="task-progress-bar-1-2" d="M400.07477 149.5h106.24299v7H400.07477Z" fill="#2563EB" data-semantic-role="office:project-task-bar"/>
-  <path id="task-row-1-3" d="M32 179h728" fill="none" stroke="#E2E8F0" stroke-width="0.45" stroke-miterlimit="0"/>
+  <path id="task-row-1-3" d="M32 179h728" fill="none" stroke="#E2E8F0" stroke-width="0.45"/>
   <text id="task-label-1-3" x="39" y="174" data-semantic-role="office:project-task"><tspan font-size="8.5" fill="#334155">Prototype and review</tspan></text>
   <text id="task-progress-1-3" x="251" y="174" data-semantic-role="office:project-progress"><tspan fill="#475569">20%</tspan></text>
   <path id="task-bar-1-3" d="M538.84112 166.5h151.7757v7h-151.7757Z" fill="#60A5FA" data-semantic-role="office:project-task-bar"/>
   <path id="task-progress-bar-1-3" d="M538.84112 166.5h30.35514v7h-30.35514Z" fill="#2563EB" data-semantic-role="office:project-task-bar"/>
-  <path id="task-row-1-4" d="M32 196h728" fill="none" stroke="#E2E8F0" stroke-width="0.45" stroke-miterlimit="0"/>
+  <path id="task-row-1-4" d="M32 196h728" fill="none" stroke="#E2E8F0" stroke-width="0.45"/>
   <text id="task-label-1-4" x="39" y="191" data-semantic-role="office:project-task"><tspan font-size="8.5" fill="#334155">Launch</tspan></text>
   <text id="task-progress-1-4" x="251" y="191" data-semantic-role="office:project-progress"><tspan fill="#475569">0%</tspan></text>
   <path id="milestone-1-4" d="M748.43614 183l4 4-4 4-4-4Z" fill="#DC2626" data-semantic-role="office:project-milestone"/>
-  <path id="task-row-1-5" d="M32 213h728" fill="none" stroke="#E2E8F0" stroke-width="0.45" stroke-miterlimit="0"/>
+  <path id="task-row-1-5" d="M32 213h728" fill="none" stroke="#E2E8F0" stroke-width="0.45"/>
   <text id="task-label-1-5" x="39" y="208" data-semantic-role="office:project-task"><tspan font-size="8.5" fill="#334155">Unscheduled follow-up</tspan></text>
   <text id="task-progress-1-5" x="251" y="208" data-semantic-role="office:project-progress"><tspan fill="#475569">0%</tspan></text>
 </svg>
