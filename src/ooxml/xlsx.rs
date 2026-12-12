@@ -1345,6 +1345,8 @@ struct FontStyle {
     color: String,
     bold: bool,
     italic: bool,
+    underline: bool,
+    strike: bool,
 }
 
 impl Default for FontStyle {
@@ -1355,6 +1357,8 @@ impl Default for FontStyle {
             color: "#000000".into(),
             bold: false,
             italic: false,
+            underline: false,
+            strike: false,
         }
     }
 }
@@ -2466,6 +2470,18 @@ fn style_event(
         "i" if in_fonts => {
             if let Some(font) = font.as_mut() {
                 font.italic = true;
+            }
+        }
+        // `<u/>` is a single line; every value but `none` underlines.
+        "u" if in_fonts => {
+            if let Some(font) = font.as_mut() {
+                font.underline = attribute(start, b"val").as_deref() != Some("none");
+            }
+        }
+        "strike" if in_fonts => {
+            if let Some(font) = font.as_mut() {
+                font.strike =
+                    attribute(start, b"val").is_none_or(|value| value != "0" && value != "false");
             }
         }
         "color" if in_fonts => {
@@ -5992,6 +6008,8 @@ impl Sheet {
                                 baseline_shift: 0.0,
                                 glyph_x_offsets: Vec::new(),
                                 target_advance: None,
+                                underline: run.underline.unwrap_or(font.underline),
+                                line_through: run.strike.unwrap_or(font.strike),
                             })
                             .collect(),
                         None => vec![TextRun {
@@ -6004,6 +6022,8 @@ impl Sheet {
                             baseline_shift: 0.0,
                             glyph_x_offsets: Vec::new(),
                             target_advance: None,
+                            underline: font.underline,
+                            line_through: font.strike,
                         }],
                     };
                     let text = Node::Text {

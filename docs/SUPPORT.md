@@ -147,6 +147,7 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 | custom geometry | guide式、move/line/quad/cubic/arc/closeをeditable SVG pathへ変換。未解釈式だけbounding box＋警告 |
 | line ends / custom dash | `a:ln`の`a:headEnd`／`a:tailEnd`（`triangle`、`stealth`、`arrow`、`oval`、`diamond`と`w`/`len`の`sm`=線幅の2倍、`med`=3倍、`lg`=5倍）を線の端に線の色で描く。`arrow`は開いた「V」の線。閉じた形と`none`には描かない。`a:custDash`の`a:ds`（`d`/`sp`は線幅の1/1000 %）を破線にする |
 | solid/gradient alpha | fill、stroke、text、gradient stopで対応 |
+| underline / strikethrough | `a:rPr`の`u`（`none`以外）と`strike`（`noStrike`以外）を、下線・取り消し線としてSVGの`text-decoration`に出す（二重線も1本） |
 | preset pattern fill | `pct5`、`pct90`、`narHorz`、`narVert`、`wdUpDiag`、`wdDnDiag`、`dkUpDiag`、`openDmnd`を前景/背景色・alpha付きcompact vector tileへ変換 |
 | cached bar / line / pie / doughnut / area / XY scatter chart | 簡易native SVG previewとして対応。カテゴリと疎なpoint indexを保持し、負値はzero axisをまたいで表示。areaはfill、doughnutはhole、XY scatterは数値x/yとmarker/line styleを反映。chartにlegendがある場合は`c:legendPos`どおり右（既定）・右上・左へ最大16項目、上・下へは折り返した行で配置。値軸はExcelの自動目盛り（0起点、5%の余白、1・2・5刻み）または`c:min`/`c:max`で目盛りラベル・`majorGridlines`・軸タイトル・`numFmt`（%、桁区切り）を描き、横棒は第1項目を下に置く（`maxMin`で反転）。bar・line・areaの組み合わせ（combo chart）は同じ項目軸に重ね、別の値軸を使うgroupは右側の第2軸で描く。lineは`crossBetween`どおり項目の中央（`between`、既定）または端（`midCat`）に置き、`c:smooth`は曲線、markerを描く。`c:dLbls`の値・パーセント・項目名・系列名のdata label、系列の`spPr`の色（srgbClr、accent1–6）に対応。bubble、pieとの組み合わせ、その他のchart typeは未対応placeholder。個別のlegend entry削除、個別のdLbl書式、chart styling、3D効果は再現しない。仕様: [ECMA-376 Part 1](https://dev.ecma-international.org/publications-and-standards/standards/ecma-376/) |
 | native table | column/row実寸、cell fill、run書式、alignment、clip、gridSpan/rowSpan、header/band fallbackをeditable SVGへ変換。結合（`gridSpan`/`rowSpan`/`hMerge`/`vMerge`）は`a:tc`の属性、余白と縦位置は`a:tcPr`の`marL`/`marR`/`marT`/`marB`/`anchor`属性からも読む。セル自身の`a:lnL`の色と太さ（`noFill`なら線なし）で枠を描き、指定がなければ既定の濃い0.75 ptの線。10 pt未満の文字も実寸で行送りする。row/column metricが0ならframe extentと有効metric平均から有限復元 |
@@ -170,6 +171,7 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 | general numeric alignment / number format | percent、桁区切り、通貨、科学表記、日付・時刻・経過時間、1900/1904 date systemに対応。日本語版Excelが書式文字列なしで保存する組み込み27–36・50–58（`2023年3月15日`、`R5.3.15`、`令和5年3月15日`、`12時00分`など）、和暦の`g`/`gg`/`ggg`/`e`/`ee`、`G/標準`（`G/標準"個"`のような文字付きも）に対応。中国語・韓国語版の同じ番号も日本語版の形で表示する（漢数字の`[DBNum1]`は算用数字のまま）。sectionの`[Red]`等の色名と`[Color1]`–`[Color56]`で値を着色（組み込み38/40を含む） |
 | rich text / shrink to fit | 共有文字列・inline文字列の`<r><rPr>`（太字、斜体、色rgb、サイズ、フォント名）を1行のセルではrunごとに描画。折り返し・回転のあるrich textはセルのフォントで描く。`shrinkToFit`は列幅に収まらない1行を縮小フォントで描き、隣のセルへはみ出さない |
 | cell text clipping | 対応 |
+| underline / strikethrough | セルのfontと`<r><rPr>`の`u`（`none`以外の線種はすべて1本の下線）と`strike`を、SVGの`text-decoration`として出す |
 | wrap text / vertical alignment | `wrapText`のセルは単語境界（長い単語は文字単位）で列幅・結合範囲幅に折り返し、`vertical` top/center/bottom（既定bottom）で配置。`ht`を持たない行は折り返し行数や大きいフォントに合わせて高さを広げる（Excelがファイルを開くときと同じ。結合セルは対象外） |
 | text rotation / vertical text | `textRotation` 1–90は反時計回り、91–180は時計回り（値−90度）にセル中心の配置どおり回転し、セル範囲でclip。255は1文字ずつ縦に積む。`ht`を持たない行は回転後の高さ・縦積みの高さに合わせて広げる |
 | formula value | 保存済みcached valueを優先。欠落時はNumber/Text/Blank、文字列比較、current/cross-sheet参照、単一cell definedName、算術・範囲、SUM/AVERAGE/MIN/MAX/COUNT/COUNTA、COUNTIF(S)、SUMIF(S)、AVERAGEIF(S)、exact VLOOKUP、IF/ROUND/ABS等をbounded fallback評価 |
@@ -220,6 +222,7 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 |---|---|
 | multi-section page size / orientation / margins | sectPr block境界でpageを確定し、sectionごとのPageSetupへ切替 |
 | paragraph / run / basic style | docDefaults→bounded basedOn chain→paragraph direct rPr→run direct rPrの順で継承 |
+| underline / strikethrough | `w:u`（`none`以外の線種はすべて1本の下線）と`w:strike`・`w:dstrike`（二重線も1本）を、style・character style（Hyperlinkなど）・runの順に継承し、SVGの`text-decoration`として出す |
 | mixed Japanese/Latin wrapping | 空白区切りwordを保持し、幅を超える長語だけ文字分割。ascii/hAnsiを先頭、eastAsiaをfallbackにしたfont stackを使用 |
 | superscript / subscript | font縮小とbaseline shiftとして対応 |
 | right-to-left paragraph (`w:bidi`) | アラビア語・ヘブライ語の段落を右から組む。`w:jc`の`left`/`start`は右端、`right`/`end`は左端として扱い、1行目の字下げも右から取る。各行を右から左への埋め込み（U+202B〜U+202C）で囲み、句読点や括弧、混在する欧文を正しい側に置く。右から左へ並ぶtab stopと左右の`w:ind`の入れ替えは未対応 |

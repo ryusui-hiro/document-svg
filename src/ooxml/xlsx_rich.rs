@@ -19,6 +19,8 @@ pub(super) struct RichRun {
     pub color: Option<String>,
     pub size: Option<f64>,
     pub family: Option<String>,
+    pub underline: Option<bool>,
+    pub strike: Option<bool>,
 }
 
 /// Collects the runs of one `<si>` or `<is>`. Phonetic guides (`rPh`) are
@@ -83,6 +85,8 @@ impl RunCollector {
                     || run.color.is_some()
                     || run.size.is_some()
                     || run.family.is_some()
+                    || run.underline.is_some()
+                    || run.strike.is_some()
             })
             .then_some(runs)
     }
@@ -93,6 +97,9 @@ fn apply_property(run: &mut RichRun, name: &[u8], start: &BytesStart<'_>) {
     match name {
         b"b" => run.bold = Some(on()),
         b"i" => run.italic = Some(on()),
+        // Every underline but `none`: single, double and the accounting ones.
+        b"u" => run.underline = Some(attribute(start, b"val").as_deref() != Some("none")),
+        b"strike" => run.strike = Some(on()),
         b"sz" => run.size = attribute(start, b"val").and_then(|value| value.parse().ok()),
         b"rFont" => run.family = attribute(start, b"val"),
         b"color" => {

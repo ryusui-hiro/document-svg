@@ -339,6 +339,8 @@ fn apply_note_run_property(
         }
         "b" => run.bold = toggle_value(start),
         "i" => run.italic = toggle_value(start),
+        "u" => run.underline = underline_value(start),
+        "strike" | "dstrike" => run.line_through = toggle_value(start),
         "vertAlign" => apply_docx_vertical_alignment(
             run,
             attribute(start, b"val").as_deref().unwrap_or_default(),
@@ -515,6 +517,10 @@ struct ParagraphStyle {
     font_size: Option<f64>,
     bold: Option<bool>,
     italic: Option<bool>,
+    /// `<w:u>`: any underline but `none`.
+    underline: Option<bool>,
+    /// `<w:strike>` or `<w:dstrike>`.
+    strike: Option<bool>,
     color: Option<String>,
     alignment: Option<TextAnchor>,
     space_before: Option<f64>,
@@ -605,6 +611,8 @@ impl ParagraphStyle {
         inherit!(font_size);
         inherit!(bold);
         inherit!(italic);
+        inherit!(underline);
+        inherit!(strike);
         inherit!(color);
         inherit!(alignment);
         inherit!(space_before);
@@ -1045,6 +1053,14 @@ fn apply_style_property(
         }
         "b" => style.bold = Some(toggle_value(start)),
         "i" => style.italic = Some(toggle_value(start)),
+        "u" if stack.iter().any(|item| item == "rPr") && !in_paragraph_mark(stack) => {
+            style.underline = Some(underline_value(start));
+        }
+        "strike" | "dstrike"
+            if stack.iter().any(|item| item == "rPr") && !in_paragraph_mark(stack) =>
+        {
+            style.strike = Some(toggle_value(start));
+        }
         "vanish" if stack.iter().any(|item| item == "rPr") && !in_paragraph_mark(stack) => {
             style.hidden = Some(toggle_value(start));
         }
@@ -2374,6 +2390,16 @@ fn apply_document_property(
                 run.italic = toggle_value(start);
             }
         }
+        "u" if stack.iter().any(|item| item == "rPr") => {
+            if let Some(run) = run.as_mut() {
+                run.underline = underline_value(start);
+            }
+        }
+        "strike" | "dstrike" if stack.iter().any(|item| item == "rPr") => {
+            if let Some(run) = run.as_mut() {
+                run.line_through = toggle_value(start);
+            }
+        }
         "vertAlign" if stack.iter().any(|item| item == "rPr") => {
             if let Some(run) = run.as_mut() {
                 apply_docx_vertical_alignment(
@@ -2570,6 +2596,12 @@ fn apply_run_style(run: &mut TextRun, style: &ParagraphStyle) {
     if let Some(italic) = style.italic {
         run.italic = italic;
     }
+    if let Some(underline) = style.underline {
+        run.underline = underline;
+    }
+    if let Some(strike) = style.strike {
+        run.line_through = strike;
+    }
     if let Some(color) = &style.color {
         run.fill = Paint::solid(color);
     }
@@ -2588,6 +2620,12 @@ fn apply_docx_vertical_alignment(run: &mut TextRun, alignment: &str) {
         }
         _ => {}
     }
+}
+
+/// `<w:u w:val="…">`: every kind of line underlines but `none`. With no
+/// value Word draws a single line.
+fn underline_value(start: &quick_xml::events::BytesStart<'_>) -> bool {
+    attribute(start, b"val").as_deref() != Some("none")
 }
 
 fn toggle_value(start: &quick_xml::events::BytesStart<'_>) -> bool {
@@ -4653,6 +4691,8 @@ fn same_run_style(left: &TextRun, right: &TextRun) -> bool {
         && (left.font_size - right.font_size).abs() < 1e-9
         && left.bold == right.bold
         && left.italic == right.italic
+        && left.underline == right.underline
+        && left.line_through == right.line_through
         && left.fill == right.fill
         && (left.baseline_shift - right.baseline_shift).abs() < 1e-9
 }

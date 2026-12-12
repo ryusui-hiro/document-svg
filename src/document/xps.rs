@@ -644,6 +644,8 @@ impl FixedPageState {
                 baseline_shift: 0.0,
                 glyph_x_offsets: Vec::new(),
                 target_advance: None,
+                underline: false,
+                line_through: false,
             }],
             anchor: TextAnchor::Start,
             transform: glyphs.transform,
