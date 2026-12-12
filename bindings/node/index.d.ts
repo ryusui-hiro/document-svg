@@ -9,6 +9,219 @@
  */
 export declare const __napiBindingTarget: 'native' | 'wasm32-wasi' | 'wasm32-wasip1'
 
+/** What `convertBytes` produced. */
+export interface BytesConversionReport {
+  converter: string
+  version: string
+  source: string
+  sourceFormat: 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'flat-opc'
+  elapsedMs: number
+  inputBytes: number
+  pageCount: number
+  largestPageIrBytes: number
+  pages: Array<BytesPage>
+  warnings: Array<string>
+  /** True when the document or any page has a conversion warning. */
+  needsReview: boolean
+  /**
+   * True when a text-span limit left some text out of `textSpans`; the
+   * pages themselves are complete.
+   */
+  partial: boolean
+  provenance: Provenance
+}
+
+/**
+ * Options for `convertBytes`. Conversion limits match `ConvertOptions`; the
+ * output limits bound the SVG and text geometry kept in memory.
+ */
+export interface BytesConvertOptions {
+  maxInputBytes?: number
+  maxZipEntryBytes?: number
+  maxPages?: number
+  maxXmlEvents?: number
+  includeMetadata?: boolean
+  precision?: number
+  jobs?: number
+  outlineEmbeddedPdfText?: boolean
+  /** Gray levels a traced raster image keeps, black included (1-16, default 8). */
+  rasterTones?: number
+  rasterFidelity?: 'standard' | 'high'
+  /** Maximum UTF-8 byte length of one page's SVG. Default: 64 MiB. */
+  maxPageSvgBytes?: number
+  /** Maximum UTF-8 byte length of all pages' SVG. Default: 256 MiB. */
+  maxTotalSvgBytes?: number
+  /** Maximum text spans kept per page. Default: 5,000. */
+  maxPageTextSpans?: number
+  /** Maximum text spans kept for the document. Default: 50,000. */
+  maxTotalTextSpans?: number
+  /** Maximum UTF-8 bytes of span text kept for the document. Default: 8 MiB. */
+  maxTotalTextBytes?: number
+  /** Return each page's text geometry as `textSpans` (default false). */
+  textSpans?: boolean
+}
+
+/** One page converted in memory. */
+export interface BytesPage {
+  number: number
+  /** Complete UTF-8 SVG markup. */
+  svg: string
+  widthPoints: number
+  heightPoints: number
+  /** The SVG viewBox `[minX, minY, width, height]`, in points. */
+  viewBox: [number, number, number, number]
+  nodeCount: number
+  warningCount: number
+  warnings: Array<string>
+  estimatedIrBytes: number
+  /** Present when `textSpans` was set. */
+  textSpans?: Array<TextSpan>
+  /** A text-span limit cut this page's `textSpans` short. */
+  textSpansTruncated: boolean
+}
+
+/**
+ * What this package can do in Node.js: operations and the function that
+ * runs each, input formats read by path and from memory, output formats,
+ * limits and error codes, with a reason for everything unsupported.
+ */
+export declare function capabilities(): Capabilities
+
+/** What this package can do: see `docs/guide/en/capabilities.md`. */
+export interface Capabilities {
+  schema: string
+  schemaVersion: string
+  runtime: 'native' | 'node' | 'python' | 'wasm' | 'cli' | 'mcp'
+  package: CapabilityComponent
+  core: CapabilityCore
+  operations: Array<CapabilityOperation>
+  inputFormats: Array<CapabilityInputFormat>
+  unlistedInputFormats: 'supported' | 'approximate' | 'optional' | 'unsupported' | 'unverified'
+  outputFormats: Array<CapabilityOutputFormat>
+  limits: Array<CapabilityLimit>
+  errorCodes: Array<CapabilityErrorCode>
+  notes: Array<string>
+}
+
+/** A package or library and its version. */
+export interface CapabilityComponent {
+  name: string
+  version: string
+}
+
+/** The Rust core the package was built from. */
+export interface CapabilityCore {
+  name: string
+  version: string
+  /** Source revision of the build, or `"unknown"`. */
+  buildRevision: string
+  /** `env:DOCSVG_BUILD_REVISION` or `unknown`. */
+  revisionSource: string
+}
+
+/** One error code every runtime reports the same way. */
+export interface CapabilityErrorCode {
+  code: string
+  messagePrefix?: string
+  description: string
+}
+
+/** One input format and what a conversion of it yields. */
+export interface CapabilityInputFormat {
+  id: string
+  label: string
+  extensions: Array<string>
+  category: string
+  tier?: string
+  routes: CapabilityRoutes
+  convertible: 'supported' | 'approximate' | 'optional' | 'unsupported' | 'unverified'
+  textPositions: 'supported' | 'approximate' | 'optional' | 'unsupported' | 'unverified'
+  semanticInfo: 'supported' | 'approximate' | 'optional' | 'unsupported' | 'unverified'
+  reasons: Array<string>
+}
+
+/**
+ * A bound applied before memory or time runs out. `name` is the
+ * `snake_case` option name; the Node.js option is its camelCase form.
+ */
+export interface CapabilityLimit {
+  name: string
+  default: number
+  hardMaximum?: number
+  unit: string
+  appliesTo: Array<string>
+}
+
+/** One operation and how this runtime reaches it. */
+export interface CapabilityOperation {
+  id: string
+  status: 'supported' | 'approximate' | 'optional' | 'unsupported' | 'unverified'
+  access: 'direct' | 'command' | 'tool' | 'none'
+  /** The function, command or tool to call; absent when unsupported. */
+  entryPoint?: string
+  inputs: Array<string>
+  outputs: Array<string>
+  /** Whether it writes temporary files although its result is in memory. */
+  temporaryFiles: boolean
+  /** Why it is unsupported or approximate. */
+  reason?: string
+  /** Runtimes that offer it. */
+  alternatives: Array<'native' | 'node' | 'python' | 'wasm' | 'cli' | 'mcp'>
+}
+
+/** One output format and how it carries the drawing. */
+export interface CapabilityOutputFormat {
+  id: string
+  extensions: Array<string>
+  operation: string
+  kind: string
+  status: 'supported' | 'approximate' | 'optional' | 'unsupported' | 'unverified'
+  outputAsImage: 'supported' | 'approximate' | 'optional' | 'unsupported' | 'unverified'
+  outputAsEditableShapes: 'supported' | 'approximate' | 'optional' | 'unsupported' | 'unverified'
+  reasons: Array<string>
+}
+
+/** Whether an input format is read from a path and from memory. */
+export interface CapabilityRoutes {
+  path: 'supported' | 'approximate' | 'optional' | 'unsupported' | 'unverified'
+  bytes: 'supported' | 'approximate' | 'optional' | 'unsupported' | 'unverified'
+}
+
+/**
+ * Check SVG markup (a string, or SVG/SVGZ bytes) for what generated SVG
+ * gets wrong, as `docsvg check` does: markup that does not parse, no page
+ * size, active content, external references, shapes and text off the page,
+ * text that overflows or overlaps. With `before`, also list what an edit
+ * changed. Text widths are estimated: findings are places to look.
+ */
+export declare function checkSvg(svg: string | Uint8Array, options?: CheckSvgOptions | undefined | null): Promise<SvgCheck>
+
+/** Options for `checkSvg`. */
+export interface CheckSvgOptions {
+  /** The SVG before an edit, to list what the edit changed, element by id. */
+  before?: string
+  /**
+   * With `before`: the ids the edit was meant to change. Any other change
+   * is reported as an `unexpected-edit` issue.
+   */
+  allow?: Array<string>
+  /**
+   * With `before`: draw both versions and count the pixels that changed
+   * outside `approve`, as `docsvg check --protect` does (default false).
+   */
+  protect?: boolean
+  /**
+   * With `protect`: the regions the edit may change. None protects the
+   * whole page.
+   */
+  approve?: Array<PageRect>
+  /**
+   * With `protect`: how far (0-255) a pixel may move before it counts as
+   * changed (default 0).
+   */
+  protectTolerance?: number
+}
+
 export interface ConversionReport {
   converter: string
   version: string
@@ -24,6 +237,17 @@ export interface ConversionReport {
 }
 
 export declare function convert(inputPath: string, outputDirectory: string, options?: ConvertOptions | undefined | null): Promise<ConversionReport>
+
+/**
+ * Convert a PDF, DOCX, XLSX, PPTX (and their macro and template variants)
+ * or Flat OPC document from memory, without writing any file. Other formats
+ * are refused with an `unsupported input` error rather than written to a
+ * temporary file; use `preview` or `convert` with a path for them.
+ *
+ * Runs on a libuv worker. The pages are returned together once conversion
+ * ends; `maxTotalSvgBytes` bounds the memory they take.
+ */
+export declare function convertBytes(fileName: string, bytes: Uint8Array, options?: BytesConvertOptions | undefined | null): Promise<BytesConversionReport>
 
 export interface ConvertOptions {
   maxInputBytes?: number
@@ -67,6 +291,28 @@ export interface EditableSummary {
   pagesWithPictures: number[]
   pictureReasons: Record<string, number>
   approximations: Record<string, number>
+}
+
+/**
+ * The stable error code of an error thrown by this package, read from its
+ * message: `limit_exceeded`, `unsupported_input`, ..., or `internal`.
+ */
+export declare function errorCode(message: string): string
+
+/**
+ * Rewrite the keys of a JSON-like value in `camel` case (this package's
+ * convention) or `snake` case (the canonical form `docsvg ... --json`, the
+ * MCP server and Python use). Values, such as ids and error codes, are left
+ * alone.
+ */
+export declare function normalizeKeys(value: unknown, style: 'camel' | 'snake'): unknown
+
+/** A rectangle on the page, in the SVG's user units. */
+export interface PageRect {
+  x: number
+  y: number
+  width: number
+  height: number
 }
 
 export interface PageReport {
@@ -117,6 +363,17 @@ export interface PreviewOptions {
   maxSvgBytes?: number
   /** Maximum UTF-8 byte length of all returned SVG pages. Default: 256 MiB. */
   maxTotalSvgBytes?: number
+  /**
+   * Return each page's text geometry as `textSpans`, read back from the
+   * SVG text with estimated widths (default false).
+   */
+  textSpans?: boolean
+  /** Maximum text spans kept per page. Default: 5,000. */
+  maxPageTextSpans?: number
+  /** Maximum text spans kept for the document. Default: 50,000. */
+  maxTotalTextSpans?: number
+  /** Maximum UTF-8 bytes of span text kept for the document. Default: 8 MiB. */
+  maxTotalTextBytes?: number
 }
 
 export interface PreviewPage {
@@ -129,6 +386,13 @@ export interface PreviewPage {
   warningCount: number
   warnings: Array<string>
   estimatedIrBytes: number
+  /**
+   * Present when `textSpans` was set: text boxes read back from the SVG,
+   * with estimated widths.
+   */
+  textSpans?: Array<TextSpan>
+  /** Present when `textSpans` was set: a limit cut this page's spans short. */
+  textSpansTruncated?: boolean
 }
 
 export interface PreviewReport {
@@ -144,6 +408,108 @@ export interface PreviewReport {
   warnings: Array<string>
   /** True when the document or any page has a conversion warning. */
   needsReview: boolean
+  /** Present when `textSpans` was set: a text-span limit left some text out. */
+  partial?: boolean
+  /** Present when `textSpans` was set: how the spans were made. */
+  provenance?: Provenance
+}
+
+/**
+ * Read the pages of a file (one SVG or SVGZ, a folder of pages, or any
+ * document docsvg converts) for a language model's prompt, as
+ * `docsvg prompt` does: text with positions, shrunk SVG, or both, within a
+ * token budget. A document is converted into a temporary folder first.
+ */
+export declare function prompt(inputPath: string, options?: PromptOptions | undefined | null): Promise<PromptResult>
+
+/** Options for `prompt`. */
+export interface PromptOptions {
+  /** What each page contributes (default 'both'). */
+  mode?: 'both' | 'svg' | 'text' | 'outline'
+  /** Also return the bundle written as text in this layout. */
+  format?: 'xml' | 'markdown' | 'json'
+  /** Decimal places kept in the SVG and text positions, 0-6 (default 1). */
+  precision?: number
+  /** Pages to include, such as "1,3-5", or page numbers. Default: all. */
+  pages?: string | number[]
+  /** Stop adding pages once the estimated tokens would pass this. */
+  maxTokens?: number
+  /** Keep audio coefficients of an SVG that plays sound as code. */
+  keepAudio?: boolean
+  maxInputBytes?: number
+  maxPages?: number
+}
+
+/** The pages of a file for a model's prompt. */
+export interface PromptResult {
+  source: string
+  sourceFormat?: string
+  pageCount: number
+  mode: string
+  pages: Array<{ number: number; width: number; height: number; svg?: string; text?: Array<{ text: string; x: number; y: number; size: number }>; media?: string; timeline?: Array<{ text: string; start: number; end: number }>; outline?: Array<{ depth: number; element: string; id: string; bounds?: [number, number, number, number]; shapes: number; texts: number }>; outlineTruncated?: boolean; approxTokens: number }>
+  /** Pages asked for but left out to fit `maxTokens`. */
+  omitted: Array<number>
+  warnings: Array<string>
+  approxTokens: number
+  /** True when `omitted` is not empty. */
+  partial: boolean
+  /** The bundle written as `format`, when one was asked for. */
+  text?: string
+  provenance: Provenance
+}
+
+/** Where a result came from. */
+export interface Provenance {
+  converter: string
+  version: string
+  /** Source revision of the build, or `"unknown"`. */
+  buildRevision: string
+  runtime: 'native' | 'node' | 'python' | 'wasm' | 'cli' | 'mcp'
+  schemaVersion: string
+  /**
+   * SHA-256 of the source bytes, to identify the original apart from how
+   * it was laid out or shown.
+   */
+  sourceSha256?: string
+  /**
+   * How `textSpans` were made: `converter` (from the converter's text
+   * runs) or `svg-estimate` (read back from the SVG text), when asked for.
+   */
+  textSpanOrigin?: 'converter' | 'svg-estimate'
+}
+
+/** The moment an SVG that moves was drawn at. */
+export interface RenderedFrame {
+  atSeconds: number
+  notes: Array<string>
+}
+
+/** An SVG drawn as a PNG. */
+export interface RenderedSvg {
+  png: Buffer
+  width: number
+  height: number
+  /**
+   * Present when the SVG was drawn as one still frame, without scripts
+   * or audio.
+   */
+  frame?: RenderedFrame
+}
+
+/**
+ * Draw SVG markup (a string, or SVG/SVGZ bytes) as a PNG with the bundled
+ * renderer, as the MCP tool `render_svg` does. Uses a private temporary
+ * folder that is removed before the promise settles.
+ */
+export declare function renderSvg(svg: string | Uint8Array, options?: RenderSvgOptions | undefined | null): Promise<RenderedSvg>
+
+/** Options for `renderSvg`. */
+export interface RenderSvgOptions {
+  /**
+   * For an SVG that moves: draw the frame a browser shows this many
+   * seconds in. Default: the start.
+   */
+  at?: number
 }
 
 /**
@@ -175,6 +541,81 @@ export interface ReverseReport {
   warnings: Array<string>
   /** Present when `editable` was set: what was rebuilt and what stayed a picture. */
   editable?: EditableSummary
+}
+
+/**
+ * What `checkSvg` found. `ok` means no issue was found, not that the
+ * drawing is right: see `limitations`.
+ */
+export interface SvgCheck {
+  ok: boolean
+  report: { width: number; height: number; elements: number; textLines: number; layers: Record<string, unknown>; issues: Array<{ kind: string; message: string; subject?: string }> }
+  /**
+   * What changed since `before`, when it was given. `changed` pairs an id
+   * with the attributes that changed.
+   */
+  edits?: { added: string[]; removed: string[]; changed: Array<[string, string[]]>; unchanged: number; duplicates?: string[]; comparisonIssue?: string }
+  /** Ids changed, added or removed that `allow` did not name. */
+  unexpectedEdits: Array<string>
+  /**
+   * The protected render check, when `protect` was set with `before`.
+   * `status` 'unverified' is never a pass.
+   */
+  protected?: { status: 'preserved' | 'changed' | 'unverified'; unverified?: string; approved: PageRect[]; tolerance: number; page?: PageRect; width: number; height: number; preservation?: { pixels: number; changedPixels: number; damage?: PageRect; damagePixels?: [number, number, number, number] }; requestedChange?: { pixels: number; changedPixels: number; damage?: PageRect; damagePixels?: [number, number, number, number] }; notes: string[] }
+  limitations: Array<string>
+  provenance: Provenance
+}
+
+/**
+ * Draw SVG markup and compare the drawing with a PNG or JPEG it should look
+ * like (a path, or the picture's bytes): pixel, structure (SSIM) and edge
+ * similarity over white and opacity before compositing, as
+ * `docsvg check --reference` does.
+ */
+export declare function svgSimilarity(svg: string | Uint8Array, reference: string | Uint8Array, options?: SvgSimilarityOptions | undefined | null): Promise<SvgSimilarity>
+
+/**
+ * How close the drawing of an SVG is to a reference picture. Scores run
+ * from 0 (unrelated) to 1 (identical); read `notes` before trusting them.
+ */
+export interface SvgSimilarity {
+  pixels: number
+  alpha: number
+  structure: number
+  edges: number
+  notes: Array<string>
+  width: number
+  height: number
+  /** Estimated tokens of the SVG markup (characters / 3). */
+  svgTokens: number
+  frame?: RenderedFrame
+  drawingPng: Buffer
+  differencePng?: Buffer
+  limitations: Array<string>
+}
+
+/** Options for `svgSimilarity`. */
+export interface SvgSimilarityOptions {
+  /** For an SVG that moves: compare the frame at this many seconds. */
+  at?: number
+  /** Also return `differencePng`, the differences in red (default false). */
+  differenceImage?: boolean
+}
+
+/**
+ * Approximate text geometry of one run of text on a page. `x`, `y`,
+ * `width` and `height` are in the text's own space and `transform` (SVG
+ * matrix `[a, b, c, d, e, f]`) maps them onto the page, in SVG user units,
+ * which are PDF points. A span's index is not a stable identifier.
+ */
+export interface TextSpan {
+  text: string
+  x: number
+  y: number
+  width: number
+  height: number
+  fontSize: number
+  transform: [number, number, number, number, number, number]
 }
 
 /** Transform and optimize an SVG string (minify, monochrome, responsive scaling, precision rounding, and metadata stripping). */

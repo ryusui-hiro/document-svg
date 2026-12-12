@@ -66,6 +66,9 @@ src/
 | `src/timeline.rs` | 動く SVG を、指定した秒の状態で描く。SMIL の `set`/`animate`/`animateTransform` と CSS の `@keyframes` をカスケード、タイミング関数、fill モードとともに当て、描画器が無視する CSS の transform を属性に焼き込み、字幕を表示される時間で区切る |
 | `src/similarity.rs` | `docsvg check --reference` の土台。描いた SVG が目標の絵にどれだけ近いか。画素・構造（SSIM）・輪郭の類似度、画素の点数があてにならない場合の注意、差分の画像 |
 | `src/mcp.rs` | `docsvg mcp` の土台になる Model Context Protocol サーバー。変換・読み取り・確認・描画のツールを、渡されたフォルダーの中だけで提供する |
+| `src/capabilities.rs` | 各実行環境（Rust、Node.js、Python、ブラウザ、CLI、MCP）にできること。`docsvg capabilities` とすべての `capabilities()` の土台。操作、パスとメモリからのフォーマット、テキストの位置、上限、安定したエラーコードを、対応の段階と理由つきで示す |
+| `src/review.rs` | Node.js と Python のパッケージ向けに `check`、`render_png`、`similarity`、`prompt` を値として返す。完成した SVG から推定するテキストの範囲 |
+| `src/text_encoding.rs` | UTF-16、Shift_JIS、EUC-JP で保存したテキスト入力（CSV、TSV、Markdown、テキスト）。文字コードがはっきりわかるときだけ変換し、警告で知らせる |
 | `src/local_resource.rs` | 入力が自分からの相対パスで指すファイルを、そのフォルダーの外に出ずに解決する処理 |
 
 > [!TIP]

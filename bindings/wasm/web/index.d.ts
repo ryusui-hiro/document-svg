@@ -51,11 +51,19 @@ export interface BrowserTextSpan {
   transform: [number, number, number, number, number, number]
 }
 
+/**
+ * The formats `convert_document` reads from memory, as its report names them:
+ * PDF, Word, Excel and PowerPoint packages (including their macro-enabled and
+ * template variants) and Flat OPC single-XML Office files. Every other format
+ * needs a native runtime; `capabilities()` says which.
+ */
+export type BrowserSourceFormat = 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'flat-opc'
+
 export interface BrowserConversionReport {
   converter: string
   version: string
   source: string
-  sourceFormat: 'pdf' | 'docx' | 'xlsx' | 'pptx'
+  sourceFormat: BrowserSourceFormat
   elapsedMs: number
   inputBytes: number
   pageCount: number
@@ -75,3 +83,219 @@ export declare function convert_document(
   options: BrowserConvertOptions,
   onPage: PageCallback,
 ): BrowserConversionReport
+
+/** Support levels used throughout the capability table. */
+export type CapabilitySupport = 'supported' | 'approximate' | 'optional' | 'unsupported' | 'unverified'
+
+/** Runtimes the capability table describes. */
+export type CapabilityRuntime = 'native' | 'node' | 'python' | 'wasm' | 'cli' | 'mcp'
+
+/**
+ * What the browser build can do. The same table as `docsvg capabilities
+ * --runtime wasm --json`, with camelCase keys; see
+ * `schemas/sdk-capabilities.schema.json`.
+ */
+export interface BrowserCapabilities {
+  schema: 'document-svg/capabilities'
+  schemaVersion: string
+  runtime: 'wasm'
+  package: { name: string; version: string }
+  core: { name: string; version: string; buildRevision: string; revisionSource: string }
+  operations: Array<{
+    id: string
+    status: CapabilitySupport
+    access: 'direct' | 'command' | 'tool' | 'none'
+    entryPoint: string | null
+    inputs: string[]
+    outputs: string[]
+    temporaryFiles: boolean
+    reason: string | null
+    alternatives: CapabilityRuntime[]
+  }>
+  inputFormats: Array<{
+    id: string
+    label: string
+    extensions: string[]
+    category: string
+    tier: string | null
+    routes: { path: CapabilitySupport; bytes: CapabilitySupport }
+    convertible: CapabilitySupport
+    textPositions: CapabilitySupport
+    semanticInfo: CapabilitySupport
+    reasons: string[]
+  }>
+  unlistedInputFormats: CapabilitySupport
+  outputFormats: Array<{
+    id: string
+    extensions: string[]
+    operation: string
+    kind: string
+    status: CapabilitySupport
+    outputAsImage: CapabilitySupport
+    outputAsEditableShapes: CapabilitySupport
+    reasons: string[]
+  }>
+  limits: Array<{ name: string; default: number; hardMaximum: number | null; unit: string; appliesTo: string[] }>
+  errorCodes: Array<{ code: BrowserErrorCode; messagePrefix: string | null; description: string }>
+  notes: string[]
+}
+
+/** Versions of the WebAssembly module and the core it was built from. */
+export interface BrowserBuildInfo {
+  packageName: string
+  packageVersion: string
+  coreVersion: string
+  /** Source revision of the build, or `"unknown"`. */
+  buildRevision: string
+  schemaVersion: string
+}
+
+/** Exported by the generated WASM module: the capability table. */
+export declare function capabilities(): BrowserCapabilities
+
+/** Exported by the generated WASM module: versions to check against the glue. */
+export declare function build_info(): BrowserBuildInfo
+
+export interface BrowserTransformOptions {
+  minify?: boolean
+  monochrome?: string
+  responsive?: boolean
+  /** Decimal places, 0 to 12. */
+  precision?: number
+  removeMetadata?: boolean
+  cleanPaths?: boolean
+  stripEmptyGroups?: boolean
+  styleClasses?: boolean
+}
+
+/** Exported by the generated WASM module: `docsvg transform` for one SVG string. */
+export declare function transform_svg(svg: string, options?: BrowserTransformOptions): string
+
+/** Stable error codes, the same in every runtime. */
+export type BrowserErrorCode =
+  | 'invalid_input'
+  | 'unsupported_input'
+  | 'limit_exceeded'
+  | 'io'
+  | 'pdf'
+  | 'xml'
+  | 'zip'
+  | 'json'
+  | 'invalid_argument'
+  | 'unsupported_operation'
+  | 'callback_failed'
+  | 'cancelled'
+  | 'version_mismatch'
+  | 'internal'
+
+/** Where the viewer finds its worker and WebAssembly files. */
+export interface DocSvgAssetConfig {
+  /**
+   * Base URL the files are served under, such as `/static/docsvg/web/`.
+   * `workerUrl` defaults to `<basePath>docsvg-worker.js` and `wasmUrl` to
+   * `<basePath>pkg/document_svg_wasm_bg.wasm`. Default: the folder of
+   * `docsvg-viewer.js`.
+   */
+  basePath?: string | URL
+  /** URL of `docsvg-worker.js`; it must be same-origin. */
+  workerUrl?: string | URL
+  /** URL of `document_svg_wasm_bg.wasm`, served as `application/wasm`. */
+  wasmUrl?: string | URL
+}
+
+/** `detail` of the `docsvg-ready` event: the worker loaded the module. */
+export interface DocSvgReadyDetail {
+  source: string
+  versions: BrowserBuildInfo
+}
+
+/** `detail` of the `docsvg-page` event: one page is shown. */
+export interface DocSvgPageDetail {
+  source: string
+  number: number
+  widthPoints: number
+  heightPoints: number
+  warnings: string[]
+  textSpanCount: number
+}
+
+/** `detail` of the `docsvg-done` event. */
+export interface DocSvgDoneDetail {
+  source: string
+  report: BrowserConversionReport
+}
+
+/** `detail` of the `docsvg-error` event. */
+export interface DocSvgErrorDetail {
+  source: string | null
+  code: BrowserErrorCode
+  message: string
+  /** Pages already shown before the failure. */
+  pagesShown: number
+}
+
+/**
+ * `detail` of the `docsvg-close` event: the document was released. With
+ * `reason: 'disconnected'` the element has already left the document, so the
+ * event reaches listeners on the element itself, not on `document`.
+ */
+export interface DocSvgCloseDetail {
+  source: string | null
+  reason: 'closed' | 'disconnected'
+  /** True when conversion was still running. */
+  cancelled: boolean
+}
+
+/** `detail` of the `docsvg-replace` event: a new document replaced one. */
+export interface DocSvgReplaceDetail {
+  previous: string | null
+  source: string
+  /** True when the previous conversion was still running. */
+  cancelled: boolean
+}
+
+/** Events `<docsvg-viewer>` dispatches; they bubble and cross the shadow root. */
+export interface DocSvgViewerEventMap {
+  'docsvg-ready': CustomEvent<DocSvgReadyDetail>
+  'docsvg-page': CustomEvent<DocSvgPageDetail>
+  'docsvg-done': CustomEvent<DocSvgDoneDetail>
+  'docsvg-error': CustomEvent<DocSvgErrorDetail>
+  'docsvg-close': CustomEvent<DocSvgCloseDetail>
+  'docsvg-replace': CustomEvent<DocSvgReplaceDetail>
+}
+
+/** The `<docsvg-viewer>` element. */
+export declare class DocSvgViewer extends HTMLElement {
+  /** Conversion options; see `BrowserConvertOptions`. */
+  options: BrowserConvertOptions
+  /** Where the worker and WebAssembly files are. Set before `openFile`. */
+  assets: DocSvgAssetConfig
+  /** Convert and show a document, replacing the current one. */
+  openFile(file: File | Blob & { name: string }): Promise<void>
+  /** Stop any conversion and release the document's pages and Blob URLs. */
+  close(): void
+  addEventListener<K extends keyof DocSvgViewerEventMap>(
+    type: K,
+    listener: (this: DocSvgViewer, event: DocSvgViewerEventMap[K]) => unknown,
+    options?: boolean | AddEventListenerOptions,
+  ): void
+  addEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions): void
+}
+
+/** Version of this browser package: the glue expects a module and core of this version. */
+export declare const BROWSER_PACKAGE_VERSION: string
+
+/** The formats read from memory, in the order the capability table lists them. */
+export declare const BROWSER_SOURCE_FORMATS: readonly BrowserSourceFormat[]
+
+/** The stable error code of an error message (by the prefix the core writes), or `internal`. */
+export declare function errorCode(message: string): BrowserErrorCode
+
+/** Rewrite keys in `camel` case (browser and Node.js) or `snake` case (CLI, MCP and Python). */
+export declare function normalizeKeys<T = unknown>(value: unknown, style: 'camel' | 'snake'): T
+
+/** Compare the glue's version with what the module reports. */
+export declare function checkVersions(
+  expected: string,
+  info: BrowserBuildInfo,
+): { ok: boolean; mismatches: Array<{ component: 'package' | 'core'; expected: string; actual: string }> }

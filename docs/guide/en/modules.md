@@ -66,6 +66,9 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/timeline.rs` | Draws an SVG that moves as it stands at a given second: applies SMIL `set`/`animate`/`animateTransform` and CSS `@keyframes` with the cascade, timing functions and fill modes, bakes CSS transforms the renderer ignores, and times captions by when they are shown |
 | `src/similarity.rs` | How close a drawn SVG is to the picture it should match, behind `docsvg check --reference`: pixel, structural (SSIM) and edge similarity, notes where pixel scores mislead, and an image of the differences |
 | `src/mcp.rs` | The Model Context Protocol server behind `docsvg mcp`: tools to convert, read, check and draw, limited to the folders it is given |
+| `src/capabilities.rs` | What each runtime (Rust, Node.js, Python, browser, CLI, MCP) can do, behind `docsvg capabilities` and every `capabilities()`: operations, formats by path and from memory, text positions, limits and stable error codes, each with a support level and a reason |
+| `src/review.rs` | `check`, `render_png`, `similarity` and `prompt` as values for the Node.js and Python packages, and text spans estimated from finished SVG |
+| `src/text_encoding.rs` | Plain-text inputs (CSV, TSV, Markdown, text) saved as UTF-16, Shift_JIS or EUC-JP, decoded only when the encoding is clear, with a warning naming it |
 | `src/local_resource.rs` | Resolving a file that an input refers to relative to itself, without leaving its folder |
 
 > [!TIP]

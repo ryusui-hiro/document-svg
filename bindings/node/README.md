@@ -153,6 +153,52 @@ const smaller = transform(svg, { minify: true, removeMetadata: true })
 `transform()` can also recolour to one colour, make the SVG scale to its
 container, and clean up paths and empty groups.
 
+## Convert from memory
+
+```js
+const { convertBytes, errorCode } = require("document-svg")
+
+const report = await convertBytes("upload.pdf", buffer, { textSpans: true })
+for (const page of report.pages) {
+  // page.svg, page.viewBox and, with textSpans, page.textSpans
+}
+```
+
+`convertBytes()` reads PDF, Word, Excel, PowerPoint (with their macro-enabled
+and template variants) and Flat OPC from a `Buffer` or `Uint8Array` without
+temporary files. Any other format is refused with a message that
+`errorCode()` maps to `unsupported_input`: give `preview()` a path instead.
+With `textSpans: true` each page lists its text with a box and a transform
+onto the page in points. The text limits (`maxPageTextSpans`,
+`maxTotalTextSpans`, `maxTotalTextBytes`) cut the list short and set
+`partial`; the SVG limits fail the call. `preview(path, { textSpans: true })`
+adds the same list, estimated from the finished SVG.
+
+## Check, draw and compare SVG
+
+```js
+const { checkSvg, renderSvg, svgSimilarity, prompt } = require("document-svg")
+
+const check = await checkSvg(edited, { before: original, allow: ["title"], protect: true })
+const { png } = await renderSvg(edited)
+const score = await svgSimilarity(edited, "target.png")
+const forModel = await prompt("report.pdf", { mode: "text", format: "markdown" })
+```
+
+These return what `docsvg check`, `render`, `similarity` and `prompt` print,
+as values, and run on a worker thread. `check.ok` is not proof of correctness;
+read `check.limitations` and `score.notes`.
+
+## What this package can do
+
+`capabilities()` lists the operations, formats, limits and error codes of
+this package, each `supported`, `approximate`, `optional`, `unsupported` or
+`unverified`, with the reason. Every result above carries `provenance`
+(converter version, build revision, runtime and, for bytes, the SHA-256 of the
+input). Errors keep their usual form; `errorCode(error.message)` gives the
+code shared with Python, the browser and the command line, and
+`normalizeKeys(value, "snake")` turns a result into the snake_case those use.
+
 ## Which files work?
 
 PDF, Word, Excel and PowerPoint (current and older formats), OpenDocument,
