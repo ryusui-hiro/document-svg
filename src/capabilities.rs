@@ -416,6 +416,14 @@ struct OperationSpec {
     missing: [Option<&'static str>; 6],
 }
 
+/// Operations a runtime offers only in part, with what it leaves out. The
+/// status there is approximate whatever the operation's own status is.
+const PARTIAL: &[(&str, Runtime, &str)] = &[(
+    "compose_visual",
+    Runtime::Wasm,
+    "the browser build draws SVG and the sidecar only, with pictures from data: URIs; PNG, PDF and PPTX need docsvg compose",
+)];
+
 const NATIVE_ONLY: &str = "native-only: the module is not built for wasm32, so the browser build cannot offer it; use a native runtime";
 const NO_FILESYSTEM: &str =
     "the browser has no file system; read the file into memory and use convert_bytes";
@@ -668,6 +676,36 @@ fn operation_specs() -> Vec<OperationSpec> {
             ],
         },
         OperationSpec {
+            id: "compose_visual",
+            inputs: &["visual_spec"],
+            outputs: &[
+                "svg",
+                "png",
+                "pdf",
+                "pptx",
+                "visual_spec_sidecar",
+                "compose_report",
+            ],
+            entry: [
+                Some("document_svg::visual_spec::compose_spec_files"),
+                None,
+                None,
+                Some("compose_visual_spec"),
+                Some("docsvg compose <spec.json> --output <directory>"),
+                Some("compose_visual"),
+            ],
+            temporary_files: [true, false, false, false, true, true],
+            approximate: None,
+            missing: [
+                None,
+                Some("not exposed by the Node.js binding; run docsvg compose"),
+                Some("not exposed by the Python binding; run docsvg compose"),
+                None,
+                None,
+                None,
+            ],
+        },
+        OperationSpec {
             id: "index_document",
             inputs: &["path", "bytes"],
             outputs: &["manifest", "element_index"],
@@ -770,8 +808,13 @@ fn operations(runtime: Runtime) -> Vec<Operation> {
                 (Some(_), Runtime::Mcp) => Access::Tool,
                 (Some(_), _) => Access::Direct,
             };
+            let partial = PARTIAL
+                .iter()
+                .find(|(id, only, _)| *id == spec.id && *only == runtime)
+                .map(|(_, _, reason)| *reason);
             let (status, reason) = match entry {
                 None => (Support::Unsupported, spec.missing[index]),
+                Some(_) if partial.is_some() => (Support::Approximate, partial),
                 Some(_) => match spec.approximate {
                     Some(reason) => (Support::Approximate, Some(reason)),
                     None => (Support::Supported, None),

@@ -14,8 +14,8 @@ const MAX_TRANSFORM_INPUT_BYTES: u64 = 512 * 1024 * 1024;
 #[command(
     name = "docsvg",
     version,
-    about = "Convert documents, comic archives, diagrams, CAD/CAM/3D, simulation, raster, chart, and math inputs to SVG pages; use 'reverse' to export SVG pages",
-    after_help = "Examples:\n  docsvg report.pdf --output preview/report\n  docsvg reverse preview/report --output report.pptx\n  docsvg transform diagram.svg --output small.svg --minify\n  docsvg formats pdf --details\nAlso: library prompt check media annotate mcp capabilities\n\nAll supported formats and fidelity notes: https://ryusui-hiro.github.io/document-svg/formats.html"
+    about = "Convert documents, comic archives, diagrams, CAD/CAM/3D, simulation, raster, chart, and math inputs to SVG pages",
+    after_help = "Examples:\n  docsvg report.pdf --output preview/report\n  docsvg reverse preview/report --output report.pptx\n  docsvg transform diagram.svg --output small.svg --minify\n  docsvg formats pdf --details\nAlso: library prompt check media compose annotate mcp capabilities\n\nFormats and fidelity notes: https://ryusui-hiro.github.io/document-svg/formats.html"
 )]
 struct Cli {
     /// Source document, diagram, image, data, or SVG file. See the format reference for details.
@@ -288,9 +288,57 @@ enum LibraryCommand {
 
 #[derive(Debug, Parser)]
 #[command(
+    name = "docsvg compose",
+    about = "Draw a visual spec (a one-page diagram as JSON) into SVG, PNG, PDF and PPTX, with a sidecar of its ids, relations and data and a report of what each format keeps editable",
+    after_help = "Examples:\n  docsvg compose diagram.json --output out\n  docsvg compose diagram.json --output out --format svg,pptx --change edits.json\n  docsvg compose diagram.json --check\n  docsvg compose --schema > visual-spec-1.0.schema.json\n\nPictures named by path are read from the spec's folder; nothing is fetched."
+)]
+struct ComposeCli {
+    /// Visual spec JSON file.
+    #[arg(required_unless_present = "schema")]
+    input: Option<PathBuf>,
+
+    /// Folder that receives NAME.svg/.png/.pdf/.pptx, NAME.sidecar.json,
+    /// NAME.spec.json (the spec as drawn) and NAME.report.json.
+    #[arg(short, long, required_unless_present_any = ["schema", "check"])]
+    output: Option<PathBuf>,
+
+    /// Formats to write, comma separated: svg, png, pdf, pptx.
+    #[arg(long, value_delimiter = ',', default_value = "svg,png,pdf,pptx")]
+    format: Vec<String>,
+
+    /// JSON file of changes to apply to the spec first: an array of
+    /// {"op": "set_text" | "set_theme" | "add_element" | ...}. Repeatable.
+    #[arg(long = "change", value_name = "FILE")]
+    changes: Vec<PathBuf>,
+
+    /// File name of the outputs, without extension.
+    #[arg(long, default_value = "diagram")]
+    name: String,
+
+    /// Draw a marked placeholder for a picture that cannot be loaded, and
+    /// report it, instead of refusing the spec.
+    #[arg(long)]
+    allow_missing_assets: bool,
+
+    /// Only check the spec and the changes, list the findings, and exit 1
+    /// when there is an error.
+    #[arg(long)]
+    check: bool,
+
+    /// Print the JSON Schema of the spec and exit.
+    #[arg(long)]
+    schema: bool,
+
+    /// Write the report as JSON to standard output.
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Debug, Parser)]
+#[command(
     name = "docsvg mcp",
     about = "Serve docsvg to an AI agent over the Model Context Protocol (standard input and output)",
-    after_help = "Tools: convert_document, read_pages, check_svg, render_svg, play_media, library_search, capabilities,\nindex_document, validate_annotations, resolve_annotations, hit_test, draw_annotations,\nreanchor_annotations.\nThe server uses only the folders given with --root (default: the folder it starts in)\nand the library. Register it with an agent, for example:\n  claude mcp add docsvg -- docsvg mcp\n  codex mcp add docsvg -- docsvg mcp"
+    after_help = "Tools: convert_document, read_pages, check_svg, render_svg, play_media, compose_visual, library_search, capabilities,\nindex_document, validate_annotations, resolve_annotations, hit_test, draw_annotations,\nreanchor_annotations.\nThe server uses only the folders given with --root (default: the folder it starts in)\nand the library. Register it with an agent, for example:\n  claude mcp add docsvg -- docsvg mcp\n  codex mcp add docsvg -- docsvg mcp"
 )]
 struct McpCli {
     /// A folder the server may read and write in. Repeat for more.
@@ -535,6 +583,10 @@ fn main() -> anyhow::Result<()> {
         arguments.remove(1);
         arguments[0] = "docsvg formats".into();
         return formats(FormatsCli::parse_from(arguments));
+    } else if arguments.get(1).is_some_and(|arg| arg == "compose") {
+        arguments.remove(1);
+        arguments[0] = "docsvg compose".into();
+        return compose(ComposeCli::parse_from(arguments));
     } else if arguments.get(1).is_some_and(|arg| arg == "capabilities") {
         arguments.remove(1);
         arguments[0] = "docsvg capabilities".into();
@@ -746,6 +798,159 @@ fn reverse(cli: ReverseCli) -> anyhow::Result<()> {
             eprintln!("warning: {warning}");
         }
     }
+    Ok(())
+}
+
+fn compose(cli: ComposeCli) -> anyhow::Result<()> {
+    use document_svg::visual_spec::{
+        ComposeOptions, Diagnostic, ExportOptions, FolderAssets, OutputFormat, Severity,
+        apply_changes, compose_files, has_errors, parse_changes, parse_spec, validate,
+    };
+    if cli.schema {
+        print!("{}", document_svg::visual_spec::SCHEMA);
+        return Ok(());
+    }
+    let input = cli.input.expect("clap requires the input without --schema");
+    let print = |diagnostics: &[Diagnostic]| {
+        for diagnostic in diagnostics {
+            eprintln!("{diagnostic}");
+        }
+    };
+    let mut changes = Vec::new();
+    for path in &cli.changes {
+        let text = std::fs::read_to_string(path)
+            .with_context(|| format!("failed to read {}", path.display()))?;
+        match parse_changes(&text) {
+            Ok(mut list) => changes.append(&mut list),
+            Err(diagnostics) => {
+                print(&diagnostics);
+                anyhow::bail!("{} is not a list of changes", path.display());
+            }
+        }
+    }
+    let options = ComposeOptions {
+        allow_missing_assets: cli.allow_missing_assets,
+        ..ComposeOptions::default()
+    };
+    if cli.check {
+        let text = std::fs::read_to_string(&input)
+            .with_context(|| format!("failed to read {}", input.display()))?;
+        let diagnostics = match parse_spec(&text).and_then(|spec| apply_changes(&spec, &changes)) {
+            Ok(spec) => {
+                let base = input
+                    .parent()
+                    .filter(|parent| !parent.as_os_str().is_empty())
+                    .unwrap_or(std::path::Path::new("."));
+                validate(&spec, &FolderAssets::new(base), &options)
+            }
+            Err(diagnostics) => diagnostics,
+        };
+        if cli.json {
+            write_json_report(&diagnostics)?;
+        } else {
+            print(&diagnostics);
+        }
+        if has_errors(&diagnostics) {
+            anyhow::bail!("{} has errors", input.display());
+        }
+        if !cli.json {
+            let warnings = diagnostics
+                .iter()
+                .filter(|diagnostic| diagnostic.severity == Severity::Warning)
+                .count();
+            println!(
+                "{} is a valid visual spec ({warnings} warning(s))",
+                input.display()
+            );
+        }
+        return Ok(());
+    }
+    let mut formats = Vec::new();
+    for name in &cli.format {
+        formats.push(OutputFormat::from_name(name).with_context(|| {
+            format!("unknown format {name:?}; choose from svg, png, pdf, pptx")
+        })?);
+    }
+    let output = cli
+        .output
+        .expect("clap requires --output without --schema or --check");
+    let report = match compose_files(
+        &input,
+        &output,
+        &changes,
+        &options,
+        &ExportOptions {
+            formats,
+            stem: cli.name,
+        },
+    ) {
+        Ok(report) => report,
+        Err(rejected) => {
+            print(&rejected.diagnostics);
+            anyhow::bail!("failed to compose {}", input.display());
+        }
+    };
+    if cli.json {
+        return write_json_report(&report);
+    }
+    println!(
+        "composed {} element(s) ({} connector(s)) into {} in {:.0} ms",
+        report.elements,
+        report.connectors,
+        output.display(),
+        report.timings.validate_ms
+            + report.timings.layout_ms
+            + report.timings.svg_ms
+            + report.export_ms
+    );
+    for item in &report.outputs {
+        let counts = item.editable;
+        println!(
+            "  {:<4} {} ({} bytes, {}): {} text, {} shapes, {} connectors, {} images, {} pictures",
+            format!("{:?}", item.format).to_uppercase(),
+            item.path,
+            item.bytes,
+            item.fidelity,
+            counts.text,
+            counts.shapes,
+            counts.connectors,
+            counts.images,
+            counts.pictures
+        );
+    }
+    println!("  sidecar {}", report.sidecar);
+    for missing in &report.text.missing_glyphs {
+        eprintln!(
+            "warning: no installed font draws {} in {:?}",
+            missing.codepoints.join(" "),
+            missing.element
+        );
+    }
+    let mut overflowing: Vec<(&str, &str, usize)> = Vec::new();
+    for finding in &report.text.overflow {
+        match overflowing.last_mut() {
+            Some((element, kind, count))
+                if *element == finding.element && *kind == finding.kind =>
+            {
+                *count += 1;
+            }
+            _ => overflowing.push((&finding.element, &finding.kind, 1)),
+        }
+    }
+    for (element, kind, count) in overflowing {
+        eprintln!(
+            "warning: {count} line(s) of {element:?} {} with the installed fonts",
+            if kind == "clipped" {
+                "are cut off at its frame"
+            } else {
+                "run out of its frame"
+            }
+        );
+    }
+    for id in &report.unresolved_assets {
+        eprintln!("warning: asset {id:?} could not be loaded; a placeholder was drawn");
+    }
+    print(&report.diagnostics);
     Ok(())
 }
 

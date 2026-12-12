@@ -188,6 +188,7 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 | `read_pages` | 在令牌预算内，以带位置的文本或附带 SVG 的形式读取页面 |
 | `check_svg` | 像 `docsvg check` 一样检查自己写出的 SVG |
 | `render_svg` | 把 SVG 绘制成 PNG 图片并查看 |
+| `compose_visual` | 根据[可视化规格](compose.md)把图绘制为 SVG、PNG、PDF 和 PPTX，并说明每种格式中哪些部分仍可编辑 |
 | `capabilities` | 列出服务器或其他运行环境能做什么，以及其余功能缺失的原因 |
 | `index_document`、`validate_annotations`、`resolve_annotations`、`hit_test`、`draw_annotations`、`reanchor_annotations` | 指向页面的部分，不用模型检查标注：参见[锚点与标注](annotations.md) |
 

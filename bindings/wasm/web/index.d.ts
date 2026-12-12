@@ -84,6 +84,63 @@ export declare function convert_document(
   onPage: PageCallback,
 ): BrowserConversionReport
 
+export interface VisualSpecComposeOptions {
+  /** A JSON array of changes ({"op": "set_text" | "set_theme" | "add_element" | ...}) applied first. */
+  changes?: string
+  /** Draw a marked placeholder for a picture that cannot be loaded instead of refusing the spec. */
+  allowMissingAssets?: boolean
+  includeMetadata?: boolean
+  /** SVG coordinate precision from 1 to 12. Defaults to 3. */
+  precision?: number
+}
+
+export interface VisualSpecDiagnostic {
+  severity: 'error' | 'warning'
+  /** Such as undefined-id, unresolved-asset, invalid-coordinate, text-overflow. */
+  code: string
+  /** JSON Pointer into the spec, or "line L column C". */
+  path: string
+  element?: string
+  message: string
+  hint?: string
+}
+
+export interface VisualSpecCapability {
+  format: 'svg' | 'sidecar' | 'png' | 'pdf' | 'pptx'
+  /** False here for png, pdf and pptx: they are written by the native exporter. */
+  available: boolean
+  runs: 'everywhere' | 'native'
+  fidelity: string
+  editable: string
+  note: string
+}
+
+export interface VisualSpecComposition {
+  ok: boolean
+  /** The spec as drawn, after the changes, as JSON text. */
+  spec?: string
+  svg?: string
+  /** Ids, frames, text, relations, connector ends, assets and input data. */
+  sidecar?: Record<string, unknown>
+  diagnostics: VisualSpecDiagnostic[]
+  /** Image elements drawn as placeholders. */
+  placeholders: string[]
+  timings?: { validate_ms: number; layout_ms: number; svg_ms: number }
+  capabilities: VisualSpecCapability[]
+}
+
+/**
+ * Check, lay out and draw a visual spec as SVG with its sidecar. Pictures
+ * must be data: URIs in the browser. A spec with errors returns ok: false.
+ */
+export declare function compose_visual_spec(
+  specJson: string,
+  options?: VisualSpecComposeOptions,
+): VisualSpecComposition
+
+/** The JSON Schema of visual spec version 1.0. */
+export declare function visual_spec_schema(): string
+
 /** Support levels used throughout the capability table. */
 export type CapabilitySupport = 'supported' | 'approximate' | 'optional' | 'unsupported' | 'unverified'
 

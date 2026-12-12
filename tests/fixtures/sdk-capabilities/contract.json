@@ -50,6 +50,7 @@
     "svg_similarity",
     "prompt",
     "media",
+    "compose_visual",
     "index_document",
     "annotations",
     "library"
