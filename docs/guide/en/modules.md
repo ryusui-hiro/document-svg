@@ -60,7 +60,7 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/spatial/` | `docsvg spatial`: SVG or DXF floor plans calibrated to metres by control points or a declared unit and scale, regions picked by id, group or layer, rasterised to a Nav2 occupancy map (PGM + map_server YAML), keepout mask and zones file, and read back by an independent reader |
 | `src/spatial_cli.rs` | The `docsvg spatial` subcommands (`map`, `verify`, `locate`, `overlay`, `schema`) |
 | `src/diagram/` | Graphviz DOT, Mermaid, D2, PlantUML and Excalidraw, with a layered layout |
-| `src/cad/` | DXF, DWG, STEP, IGES, IFC, meshes, PCB, G-code and simulation formats, and CAD output for `reverse` |
+| `src/cad/` | DXF, DWG, STEP, SXF (P21) drawings in `sxf/`, IGES, IFC, meshes, PCB, G-code and simulation formats, and CAD output for `reverse` |
 | `src/geospatial/` | GeoJSON, Shapefile, GeoPackage, KML, GPX and other GIS formats; the bounded XML tree `xml_tree.rs` |
 | `src/metafile/` | Windows EMF and WMF |
 | `src/chart/`, `src/table/`, `src/math/`, `src/qr/` | Shared renderers for charts, paginated tables, LaTeX formulas, and QR codes and barcodes |
