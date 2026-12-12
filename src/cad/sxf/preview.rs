@@ -1,9 +1,9 @@
 //! A diagnostic overlay, never a normal conversion. Keep the accepted list
 //! deliberately small: unknown presentation can change what should be visible.
-use super::{
-    BTreeMap, Error, HashMap, HashSet, Inventory, Result, Tokens, invalid, limit, reference,
-};
+use super::inspect::{Inventory, Tokens, invalid, limit, reference};
+use crate::error::{Error, Result};
 use crate::ir::{IDENTITY, Node, Page, Paint, SourceMeta, SourceSpace, Stroke};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write;
 
 const LABEL: &str = "LIMITED POLYLINE INSPECTION / NOT A DRAWING";
@@ -297,7 +297,7 @@ fn inspection_stamp(width: f64, height: f64) -> Node {
 /// Returns the unmodified inventory and a visibly marked inspection page.
 pub fn inspect_polylines(bytes: &[u8]) -> Result<(Inventory, Page)> {
     let mut geometry = Geometry::default();
-    let report = super::read_p21(bytes, |id, parts| geometry.add(id, parts))?;
+    let report = super::inspect::read_p21(bytes, |id, parts| geometry.add(id, parts))?;
     let page = geometry.page(&report)?;
     Ok((report, page))
 }

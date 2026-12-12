@@ -1,11 +1,6 @@
 //! Read-only inventory of a single AP202 DATA section. This is neither an SXF
 //! conformance check nor a renderer. No file access, CAD kernel or native SDK.
 
-mod preview;
-mod text;
-pub use preview::inspect_polylines;
-pub use text::{SourceLiteral, TextInspection, inspect_text};
-
 use crate::error::{Error, Result};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -39,11 +34,11 @@ pub struct Inventory {
     pub sheets: Vec<Sheet>,
 }
 
-fn invalid(reason: &str) -> Error {
+pub(super) fn invalid(reason: &str) -> Error {
     Error::InvalidInput(format!("P21: {reason}"))
 }
 
-fn limit(reason: &str) -> Error {
+pub(super) fn limit(reason: &str) -> Error {
     Error::LimitExceeded(format!("P21: {reason}"))
 }
 
@@ -104,8 +99,8 @@ fn record<'a>(source: &mut &'a str, tokens: &mut Vec<&'a str>) -> Result<bool> {
     Ok(false)
 }
 
-type Parts<'a> = BTreeMap<String, Tokens<'a>>;
-type Tokens<'a> = &'a [&'a str];
+pub(super) type Parts<'a> = BTreeMap<String, Tokens<'a>>;
+pub(super) type Tokens<'a> = &'a [&'a str];
 
 /// Consume one balanced parameter list without recursive descent.
 fn group<'a>(tokens: &mut Tokens<'a>) -> Result<Tokens<'a>> {
@@ -135,7 +130,7 @@ fn group<'a>(tokens: &mut Tokens<'a>) -> Result<Tokens<'a>> {
     Err(invalid("unclosed parameter list"))
 }
 
-fn reference(s: &str) -> Option<u64> {
+pub(super) fn reference(s: &str) -> Option<u64> {
     let digits = s.strip_prefix('#')?;
     if !digits.bytes().all(|b| b.is_ascii_digit()) {
         return None;
@@ -328,7 +323,7 @@ pub fn inspect_p21(bytes: &[u8]) -> Result<Inventory> {
     read_p21(bytes, |_, _| Ok(()))
 }
 
-fn read_p21(
+pub(super) fn read_p21(
     bytes: &[u8],
     mut visitor: impl FnMut(u64, &Parts<'_>) -> Result<()>,
 ) -> Result<Inventory> {
