@@ -1194,6 +1194,9 @@ struct Paragraph {
 #[derive(Clone, Debug)]
 struct InlineImage {
     href: String,
+    /// A chart (`<c:chart>` in the drawing) drawn from its cached values in
+    /// place of a picture; `href` is then empty.
+    chart: Option<crate::ooxml::chart::ChartData>,
     /// `behindDoc`: drawn under the text and the other drawings.
     behind: bool,
     width: f64,
@@ -1481,6 +1484,7 @@ fn parse_document(
     let mut row = None::<TableRow>;
     let mut cell = None::<TableCell>;
     let mut image_relationship_id = String::new();
+    let mut chart_relationship_id = String::new();
     let mut image_width = 0.0;
     let mut image_height = 0.0;
     let mut image_alt_text = String::new();
@@ -1803,6 +1807,11 @@ fn parse_document(
                     "bodyPr" if stack.iter().any(|item| item == "wsp") => {
                         apply_text_box_insets(&start, text_box.as_mut(), paragraph.as_mut());
                     }
+                    "chart" if stack.iter().any(|item| item == "graphicData") => {
+                        if let Some(id) = attribute(&start, b"id").filter(|id| !id.is_empty()) {
+                            chart_relationship_id = id;
+                        }
+                    }
                     "srgbClr" | "noFill" | "ln"
                         if text_box.is_some()
                             && stack.iter().any(|item| item == "spPr")
@@ -2044,7 +2053,50 @@ fn parse_document(
                         }
                     }
                     b"drawing" | b"pict" => {
-                        if !image_relationship_id.is_empty() {
+                        if relationships
+                            .relationship_type(&chart_relationship_id)
+                            .is_some_and(|kind| kind.ends_with("/chartEx"))
+                        {
+                            // Word puts a picture or a note in the
+                            // `mc:Fallback` beside it, which is read instead.
+                            warnings.push(
+                                "a chart uses an Office 2016 chart type (chartex), which is not rendered"
+                                    .into(),
+                            );
+                            chart_relationship_id.clear();
+                        }
+                        if !chart_relationship_id.is_empty() {
+                            match relationships.target(&chart_relationship_id, document_part) {
+                                Some(part) => match package.read_optional(&part)?.map(|chart_xml| {
+                                    crate::ooxml::chart::parse_chart(&chart_xml, max_events)
+                                }) {
+                                    Some(Ok(chart)) => paragraph
+                                        .get_or_insert_with(Paragraph::default)
+                                        .images
+                                        .push(InlineImage {
+                                            href: String::new(),
+                                            chart: Some(chart),
+                                            behind: image_behind,
+                                            width: image_width.max(1.0),
+                                            height: image_height.max(1.0),
+                                            alt_text: image_alt_text.clone(),
+                                            floating: image_floating,
+                                            x: image_x,
+                                            y: image_y,
+                                            horizontal_relative: image_horizontal_relative.clone(),
+                                            vertical_relative: image_vertical_relative.clone(),
+                                        }),
+                                    Some(Err(error)) => warnings.push(format!(
+                                        "chart part {part} is not rendered: {error}"
+                                    )),
+                                    None => warnings.push(format!("chart part {part} is missing")),
+                                },
+                                None => warnings.push(format!(
+                                    "chart relationship {chart_relationship_id} is missing"
+                                )),
+                            }
+                            chart_relationship_id.clear();
+                        } else if !image_relationship_id.is_empty() {
                             if let Some(part) =
                                 relationships.target(&image_relationship_id, document_part)
                             {
@@ -2060,6 +2112,7 @@ fn parse_document(
                                         .images
                                         .push(InlineImage {
                                             href,
+                                            chart: None,
                                             behind: image_behind,
                                             width: image_width.max(1.0),
                                             height: image_height.max(1.0),
@@ -3551,27 +3604,38 @@ impl Layout<'_> {
             (left, self.y)
         };
         self.node_counter += 1;
-        self.page.nodes.push(Node::Image {
-            id: format!("docx-image-{}", self.node_counter),
-            href: image.href.clone(),
-            x: image_x,
-            y: image_y,
-            width: displayed_width,
-            height: displayed_height,
-            transform: IDENTITY,
-            opacity: 1.0,
-            clip_id: None,
-            meta: SourceMeta {
-                kind: if image.floating {
-                    "floating-image"
-                } else {
-                    "image"
-                }
-                .into(),
-                alt_text: image.alt_text.clone(),
-                ..SourceMeta::default()
-            },
-        });
+        if let Some(chart) = &image.chart {
+            self.page.nodes.extend(crate::ooxml::chart::render_chart(
+                chart,
+                image_x,
+                image_y,
+                displayed_width,
+                displayed_height,
+                &format!("docx-chart-{}", self.node_counter),
+            ));
+        } else {
+            self.page.nodes.push(Node::Image {
+                id: format!("docx-image-{}", self.node_counter),
+                href: image.href.clone(),
+                x: image_x,
+                y: image_y,
+                width: displayed_width,
+                height: displayed_height,
+                transform: IDENTITY,
+                opacity: 1.0,
+                clip_id: None,
+                meta: SourceMeta {
+                    kind: if image.floating {
+                        "floating-image"
+                    } else {
+                        "image"
+                    }
+                    .into(),
+                    alt_text: image.alt_text.clone(),
+                    ..SourceMeta::default()
+                },
+            });
+        }
         if !image.floating {
             self.y += displayed_height + 4.0;
         }

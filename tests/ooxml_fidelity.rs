@@ -714,6 +714,31 @@ fn docx_list_text_starts_at_the_hanging_indent() {
 }
 
 #[test]
+fn docx_draws_a_chart_from_its_cached_values() {
+    let chart = r#"<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart><c:plotArea><c:barChart><c:barDir val="col"/><c:ser><c:idx val="0"/><c:tx><c:strRef><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>Sales</c:v></c:pt></c:strCache></c:strRef></c:tx><c:cat><c:strRef><c:strCache><c:ptCount val="2"/><c:pt idx="0"><c:v>Alpha</c:v></c:pt><c:pt idx="1"><c:v>Beta</c:v></c:pt></c:strCache></c:strRef></c:cat><c:val><c:numRef><c:numCache><c:ptCount val="2"/><c:pt idx="0"><c:v>3</c:v></c:pt><c:pt idx="1"><c:v>5</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser></c:barChart></c:plotArea></c:chart></c:chartSpace>"#;
+    let svg = docx(
+        r#"<w:p><w:r><w:t>Before</w:t></w:r></w:p><w:p><w:r><w:drawing><wp:inline xmlns:wp="wp"><wp:extent cx="3657600" cy="2286000"/><wp:docPr id="1" name="Chart 1"/><a:graphic xmlns:a="a"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="c" xmlns:r="r" r:id="rIdChart"/></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p><w:p><w:r><w:t>After</w:t></w:r></w:p>"#,
+        &[
+            (
+                "word/_rels/document.xml.rels",
+                r#"<Relationships><Relationship Id="rIdChart" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="charts/chart1.xml"/></Relationships>"#,
+            ),
+            ("word/charts/chart1.xml", chart),
+        ],
+    );
+    assert!(svg.contains("docx-chart-"), "{svg}");
+    let texts = texts(&svg);
+    let before = text(&texts, "Before").y;
+    let alpha = text(&texts, "Alpha").y;
+    let after = text(&texts, "After").y;
+    // The chart takes its 288 x 180 pt extent in the flow, between the two
+    // paragraphs.
+    assert!(before < alpha && alpha < after, "{before} {alpha} {after}");
+    assert!(after - before > 180.0, "{before} {after}");
+    assert!(texts.iter().any(|text| text.content == "Beta"));
+}
+
+#[test]
 fn docx_page_field_takes_its_result_run_formatting() {
     let footer = format!(
         r#"<w:ftr {W}><w:p><w:r><w:t xml:space="preserve">Page </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:rPr><w:b/><w:color w:val="13807A"/><w:sz w:val="16"/></w:rPr><w:t>9</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p><w:p><w:fldSimple w:instr=" PAGE "><w:r><w:rPr><w:color w:val="C00000"/></w:rPr><w:t>9</w:t></w:r></w:fldSimple></w:p></w:ftr>"#
