@@ -1,0 +1,62 @@
+{
+  "motion": "1.0",
+  "timeBase": "seconds",
+  "units": {"time": "s", "length": "user", "angle": "deg"},
+  "fps": 20,
+  "bindings": {
+    "badge": {"origin": "center"},
+    "ring": {"origin": [32, 32]},
+    "check": {"origin": [32, 32]}
+  },
+  "initial": "idle",
+  "states": {
+    "idle": {
+      "duration": 2,
+      "loop": true,
+      "tracks": [
+        {"target": "badge", "property": "scale", "keyframes": [
+          {"time": 0, "value": 1, "easing": "ease-in-out"},
+          {"time": 1, "value": 1.05, "easing": "ease-in-out"},
+          {"time": 2, "value": 1}
+        ]},
+        {"target": "ring", "property": "rotate", "keyframes": [
+          {"time": 0, "value": 0},
+          {"time": 2, "value": 90}
+        ]}
+      ]
+    },
+    "success": {
+      "duration": 0.6,
+      "next": "idle",
+      "tracks": [
+        {"target": "check", "property": "scale", "keyframes": [
+          {"time": 0, "value": 0, "easing": "ease-out"},
+          {"time": 0.4, "value": 1.2, "easing": "ease-in"},
+          {"time": 0.6, "value": 1}
+        ]}
+      ]
+    },
+    "error": {
+      "duration": 0.4,
+      "next": "idle",
+      "tracks": [
+        {"target": "badge", "property": "translate", "keyframes": [
+          {"time": 0, "value": [0, 0], "easing": "hold"},
+          {"time": 0.1, "value": [-4, 0], "easing": "hold"},
+          {"time": 0.2, "value": [4, 0], "easing": "hold"},
+          {"time": 0.3, "value": [0, 0]}
+        ]},
+        {"target": "check", "property": "opacity", "keyframes": [
+          {"time": 0, "value": 1},
+          {"time": 0.2, "value": 0.25},
+          {"time": 0.4, "value": 1}
+        ]}
+      ]
+    }
+  },
+  "transitions": [
+    {"from": "idle", "event": "succeed", "to": "success"},
+    {"from": "idle", "event": "fail", "to": "error"},
+    {"from": "*", "event": "reset", "to": "idle"}
+  ]
+}

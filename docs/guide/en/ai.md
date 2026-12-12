@@ -233,6 +233,8 @@ drew late.png as the frame at 3.5 s, without its scripts and audio
 
 The same commands work on any SVG that animates with SMIL or CSS, not only on Qwen-SVG output. The MCP tools `read_pages` (with `keep_audio`), `check_svg`, `render_svg` (with `at`) and `play_media` do the same for agents.
 
+To give a still SVG motion of its own, bound to its element ids and exported as animated SVG or Lottie, see [Motion for SVG assets](motion.md).
+
 ### Play it back without a browser {#media-playback}
 
 `docsvg media` does what a browser and the file's script would, without running the script: it decodes the `<cosine>` and `<band>` code into sound the way the Qwen-SVG report describes (an MDCT with a sine window, coefficients scaled by `10^(gain/20)·(q/9)²`, frames overlapped by one hop, band noise between the knots), and draws the picture as it stands at any second, with SMIL `<set>`, `<animate>` and `<animateTransform>` and CSS `@keyframes` (timing functions, `steps()`, delays, directions and fill modes) applied.

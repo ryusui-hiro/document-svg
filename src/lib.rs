@@ -41,6 +41,8 @@ pub mod math;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mcp;
 pub mod metafile;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod motion;
 mod ooxml;
 mod pdf;
 mod pdf_base14;

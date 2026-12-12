@@ -233,6 +233,8 @@ drew late.png as the frame at 3.5 s, without its scripts and audio
 
 这些命令适用于任何用 SMIL 或 CSS 做动画的 SVG，不只是 Qwen-SVG 的输出。面向智能体时，MCP 工具 `read_pages`（带 `keep_audio`）、`check_svg`、`render_svg`（带 `at`）和 `play_media` 做同样的事。
 
+要为静态 SVG 添加绑定到元素 ID 的动效，并导出为动画 SVG 或 Lottie，请参阅 [SVG 素材动效](motion.md)。
+
 ### 不用浏览器回放 {#media-playback}
 
 `docsvg media` 做浏览器和文件内脚本会做的事，但不运行脚本：按 Qwen-SVG 报告描述的方式把 `<cosine>` 和 `<band>` 代码解码成声音（正弦窗 MDCT、系数乘以 `10^(gain/20)·(q/9)²`、相邻帧错开一个跳步叠加、在节点之间插值的频带噪声），并在任意秒数套用 SMIL `<set>`、`<animate>`、`<animateTransform>` 和 CSS `@keyframes`（时间函数、`steps()`、延迟、方向和填充模式）后绘制画面。
