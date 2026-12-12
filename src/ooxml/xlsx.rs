@@ -1294,6 +1294,9 @@ fn parse_shared_strings(xml: &[u8], max_events: usize) -> Result<Vec<String>> {
     let mut current = String::new();
     let mut in_item = false;
     let mut in_text = false;
+    // Phonetic guides (`rPh`, furigana typed through a Japanese IME) are not
+    // part of the string's text.
+    let mut in_phonetic = false;
     let mut events = 0usize;
     loop {
         events += 1;
@@ -1308,7 +1311,8 @@ fn parse_shared_strings(xml: &[u8], max_events: usize) -> Result<Vec<String>> {
                     current.clear();
                     in_item = true;
                 }
-                b"t" if in_item => in_text = true,
+                b"rPh" => in_phonetic = true,
+                b"t" if in_item && !in_phonetic => in_text = true,
                 _ => {}
             },
             Event::Text(text) if in_text => {
@@ -1319,6 +1323,7 @@ fn parse_shared_strings(xml: &[u8], max_events: usize) -> Result<Vec<String>> {
             }
             Event::End(end) => match local_name(end.name().as_ref()) {
                 b"t" => in_text = false,
+                b"rPh" => in_phonetic = false,
                 b"si" => {
                     result.push(std::mem::take(&mut current));
                     in_item = false;
@@ -2624,6 +2629,7 @@ fn parse_sheet(
     let mut cursor = CellCursor::default();
     let mut current_cell = None::<Cell>;
     let mut capture = None::<String>;
+    let mut in_phonetic = false;
     let mut text = String::new();
     let mut inline_text = String::new();
     let mut events = 0usize;
@@ -2647,7 +2653,8 @@ fn parse_sheet(
                     });
                     inline_text.clear();
                 }
-                b"v" | b"t" | b"f" if current_cell.is_some() => {
+                b"rPh" if current_cell.is_some() => in_phonetic = true,
+                b"v" | b"t" | b"f" if current_cell.is_some() && !in_phonetic => {
                     capture = Some(
                         String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned(),
                     );
@@ -2733,7 +2740,8 @@ fn parse_sheet(
                     }
                     capture = None;
                 }
-                b"t" => {
+                b"rPh" => in_phonetic = false,
+                b"t" if !in_phonetic => {
                     if inline_text.is_empty() {
                         std::mem::swap(&mut inline_text, &mut text);
                     } else {
@@ -2883,6 +2891,7 @@ fn read_selected_sheet_values(
     let mut cursor = CellCursor::default();
     let mut current = None::<((usize, usize), String, usize)>;
     let mut capture = false;
+    let mut in_phonetic = false;
     let mut text = String::new();
     let mut inline_text = String::new();
     let mut output = HashMap::new();
@@ -2918,7 +2927,13 @@ fn read_selected_sheet_values(
                 inline_text.clear();
             }
             Event::Start(start)
+                if current.is_some() && local_name(start.name().as_ref()) == b"rPh" =>
+            {
+                in_phonetic = true;
+            }
+            Event::Start(start)
                 if current.is_some()
+                    && !in_phonetic
                     && matches!(local_name(start.name().as_ref()), b"v" | b"t") =>
             {
                 capture = true;
@@ -2939,7 +2954,8 @@ fn read_selected_sheet_values(
                     }
                     capture = false;
                 }
-                b"t" => {
+                b"rPh" => in_phonetic = false,
+                b"t" if !in_phonetic => {
                     inline_text.push_str(&text);
                     capture = false;
                 }
@@ -6646,6 +6662,30 @@ fn deduplicate(values: Vec<String>) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn phonetic_guides_are_not_part_of_cell_text() {
+        let shared = r#"<sst><si><t>Plain</t><rPh sb="0" eb="1"><t>ふりがな</t></rPh><phoneticPr fontId="1"/></si><si><r><t>東京</t></r><rPh sb="0" eb="2"><t>トウキョウ</t></rPh></si></sst>"#;
+        assert_eq!(
+            parse_shared_strings(shared.as_bytes(), 1_000).unwrap(),
+            ["Plain", "東京"]
+        );
+
+        let sheet = r#"<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>大阪</t><rPh sb="0" eb="2"><t>オオサカ</t></rPh></is></c></row></sheetData></worksheet>"#;
+        let parsed = parse_sheet(
+            sheet.as_bytes(),
+            "Sheet1",
+            &[],
+            &Styles::default(),
+            &Relationships::default(),
+            "xl/worksheets/sheet1.xml",
+            Vec::new(),
+            PrintTitles::default(),
+            1_000,
+        )
+        .unwrap();
+        assert_eq!(parsed.cells[&(1, 1)].value, "大阪");
+    }
 
     #[test]
     fn parses_excel_cell_references() {
