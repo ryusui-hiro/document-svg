@@ -110,7 +110,8 @@
             "simtest",
             "spatial_map",
             "work_cards",
-            "work_plan"
+            "work_plan",
+            "counterexample"
           ]
         },
         "status": { "$ref": "#/$defs/support" },

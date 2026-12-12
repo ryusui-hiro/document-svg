@@ -195,6 +195,7 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 | `layered_asset` | 检查、预览、编辑、取出部件并导出拆成图层的图片，报告哪些图层仍是图片：见[由图片生成分层素材](layered.md) |
 | `fabricate_profile` | 以真实单位根据 SVG 或 DXF 的轮廓制作带通孔的板，并读回文件检查；参见[制作](fabrication.md) |
 | `simtest` | 在运行前检查仿真测试契约，用内置的伪运动学适配器运行，或判定已记录的轨迹（只读）；参见[由图纸生成仿真测试](simtest.md) |
+| `counterexample` | 检查反例规格，或在内存中生成用例并用内置伪适配器判定（只读）；参见[由图纸生成反例](counterexample.md) |
 | `spatial_map` | 把经过标定的 SVG 或 DXF 平面图转换为 Nav2 占用栅格地图、禁行掩码和区域文件并读回；没有标定时拒绝；参见[从平面图到机器人地图](spatial.md) |
 | `plan_work` | 根据 SVG 为已校准的双轴机器计划绘制与拍摄作业，并对照机器检查，不发送也不写入任何内容；参见[作业计划](work-plans.md) |
 | `capabilities` | 列出服务器或其他运行环境能做什么，以及其余功能缺失的原因 |

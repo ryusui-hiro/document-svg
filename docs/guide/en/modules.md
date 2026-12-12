@@ -25,6 +25,7 @@ src/
     binding/  binding_cli.rs                  field observations bound to drawing elements
     workspace/  workspace_cli.rs              a visual workspace for reasoning with geometry
     simtest/  simtest_cli.rs                  simulation test contracts from a drawing
+    counterexample/  counterexample_cli.rs    counterexample scenarios varied from a drawing
     work_ir/  work_cli.rs                     work plans for drawing and capture machines
     workcard/  workcard_cli.rs                robot work cards with evidence from documents
 ```
@@ -81,6 +82,8 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/similarity.rs` | How close a drawn SVG is to the picture it should match, behind `docsvg check --reference`: pixel, structural (SSIM) and edge similarity, notes where pixel scores mislead, and an image of the differences |
 | `src/simtest/` | Simulation test contracts behind `docsvg simtest`: conditions bound to SVG elements with the drawing's revisions, checks that refuse unit, frame, calibration and stale-drawing mismatches and unsupported inputs before running, the adapter seam with a fake kinematic adapter, the coordinator that steps virtual time, the trace reader and evaluator, and the result overlay |
 | `src/simtest_cli.rs` | The `docsvg simtest` subcommands |
+| `src/counterexample/` | Counterexample scenarios behind `docsvg counterexample`: the specification of a base scene and a declarative variation space, checks that refuse unit, frame and calibration mismatches, stale drawings, contracts and assets, unsupported parameters and physical properties, the one-at-a-time, grid and seeded random generator, placement checks, runs on a simtest adapter, the shrinking search, the dataset with its manifest and overlays, and replay |
+| `src/counterexample_cli.rs` | The `docsvg counterexample` subcommands |
 | `src/condition/` | Spatial conditions for image generation behind `docsvg condition`: outline, mask and ID mask pictures of selected elements with a manifest of coordinates, the protected foreground and its composite, and the contract for model adapters |
 | `src/mcp.rs` | The Model Context Protocol server behind `docsvg mcp`: tools to convert, read, check and draw, limited to the folders it is given |
 | `src/sdk/` | Anchors and annotations behind `docsvg manifest`, `docsvg annotate` and `docsvg session`: the manifest and element index of a converted document, selectors, the annotation contract, resolution, hit testing, re-anchoring, overlays, exports, experimental time and layer anchors, the fixture benchmark, annotation sessions (`session.rs`), and the inspection recipes (`sdk/recipe/`) behind `docsvg recipe` |

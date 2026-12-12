@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="100mm" viewBox="0 0 200 100">
+  <title>Warehouse aisle: a robot drives from the dock between two shelves, past a pallet, to the goal</title>
+  <rect id="floor" x="0" y="0" width="200" height="100" fill="none" stroke="#8c959f"/>
+  <rect id="shelf-a" x="30" y="10" width="140" height="25" fill="#f6f8fa" stroke="#57606a"/>
+  <rect id="shelf-b" x="30" y="65" width="140" height="25" fill="#f6f8fa" stroke="#57606a"/>
+  <rect id="pallet" x="95" y="39" width="10" height="6" fill="#fff8c5" stroke="#9a6700"/>
+  <rect id="dock" x="5" y="40" width="20" height="20" fill="#e6f4ea" stroke="#1a7f37"/>
+  <polyline id="route" points="15,50 185,50" fill="none" stroke="#0969da"/>
+  <circle id="goal" cx="185" cy="50" r="3" fill="none" stroke="#1f2328"/>
+</svg>

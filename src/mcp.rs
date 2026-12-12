@@ -187,6 +187,7 @@ impl Server {
             "validate_work_card" => self.validate_work_card(arguments),
             "fabricate_profile" => self.fabricate(arguments),
             "simtest" => self.simtest(arguments),
+            "counterexample" => self.counterexample(arguments),
             "spatial_map" => self.spatial_map(arguments),
             "plan_work" => self.plan_work(arguments),
             "capabilities" => capabilities(arguments),
@@ -857,6 +858,77 @@ impl Server {
             other => return Err(format!("action is check, run or evaluate, not {other:?}")),
         };
         Ok(json!([{"type": "text", "text": format!("{preface}\n{body}")}]))
+    }
+
+    /// Checks a counterexample specification against its scene, or
+    /// generates and judges its cases in memory and returns the manifest
+    /// and the cases. Nothing is written.
+    fn counterexample(&self, arguments: &Value) -> Result<Value, String> {
+        use crate::counterexample::{Inputs, MAX_SPEC_BYTES, check, generate, parse_spec};
+        use crate::simtest::KinematicAdapter;
+        let read = |path: &Path, limit: u64| -> Result<Vec<u8>, String> {
+            let size = std::fs::metadata(path)
+                .map_err(|problem| format!("{}: {problem}", path.display()))?
+                .len();
+            if size > limit {
+                return Err(format!("{} is too large to read", path.display()));
+            }
+            std::fs::read(path).map_err(|problem| format!("{}: {problem}", path.display()))
+        };
+        let spec_path = self.allowed(
+            arguments["path"]
+                .as_str()
+                .ok_or("give path, a counterexample specification file")?,
+        )?;
+        let text = String::from_utf8(read(&spec_path, MAX_SPEC_BYTES as u64)?)
+            .map_err(|_| "the specification is not UTF-8".to_string())?;
+        let spec = parse_spec(&text).map_err(|refusal| refusal.to_string())?;
+        let folder = spec_path.parent().unwrap_or(Path::new("."));
+        let beside = |relative: &str| -> Result<PathBuf, String> {
+            self.allowed(&folder.join(relative).to_string_lossy())
+        };
+        let limit = crate::fabrication::MAX_SOURCE_BYTES;
+        let mut inputs = Inputs {
+            drawing: read(&beside(&spec.scene.drawing.path)?, limit)?,
+            contract: read(
+                &beside(&spec.scene.contract.path)?,
+                crate::simtest::MAX_DOCUMENT_BYTES as u64,
+            )?,
+            assets: std::collections::BTreeMap::new(),
+        };
+        for asset in &spec.scene.assets {
+            if let Ok(path) = beside(&asset.path)
+                && let Ok(bytes) = read(&path, limit)
+            {
+                inputs.assets.insert(asset.id.clone(), bytes);
+            }
+        }
+        let adapter = KinematicAdapter::new();
+        match arguments["action"].as_str().unwrap_or("check") {
+            "check" => {
+                let body = match check(&spec, &inputs, &adapter) {
+                    Ok(prepared) => {
+                        json!({"ok": true, "scene": prepared.scene, "omitted": prepared.omitted, "refusals": []})
+                    }
+                    Err(refusals) => json!({"ok": false, "refusals": refusals}),
+                };
+                Ok(
+                    json!([{"type": "text", "text": format!("Checked against the scene; nothing was generated or run.\n{body}")}]),
+                )
+            }
+            "generate" => {
+                let body = match generate(&spec, &inputs, &adapter) {
+                    Ok(dataset) => {
+                        json!({"ok": true, "manifest": dataset.manifest, "cases": dataset.cases})
+                    }
+                    Err(refusals) => json!({"ok": false, "refusals": refusals}),
+                };
+                Ok(
+                    json!([{"type": "text", "text": format!("Cases generated and run in memory on the built-in kinematic adapter, a fake in virtual time; nothing was written (docsvg counterexample generate writes the dataset).\n{body}")}]),
+                )
+            }
+            other => Err(format!("action is check or generate, not {other:?}")),
+        }
     }
 
     /// A JSON object given inline under `key`, or read from `key_path`.
@@ -3092,6 +3164,9 @@ through holes in real units (operation history, STL/OBJ mesh, DXF cutting profil
 checked; it refuses open or crossing outlines and an unknown scale instead of guessing. \
 simtest checks a simulation test contract whose conditions come from SVG elements, runs it on a built-in fake \
 kinematic adapter or judges a recorded trace, with pass, fail or unknown per expectation in virtual time. \
+counterexample checks a specification that varies a simtest scene (shelf spacing, object placement, start, \
+sensor dropout, noise, delay, speed) or generates its cases in memory, runs them on the fake adapter, counts pass, fail, \
+invalid, excluded and incomplete, and shrinks each failure to a boundary; nothing is written. \
 spatial_map turns a calibrated SVG or DXF floor plan into a Nav2 occupancy map (PGM and YAML), a keepout mask and \
 zones.json, with elements chosen by id, group or layer; it refuses a missing, stale or inaccurate calibration and \
 never takes px as metres. No ROS is run. \
@@ -3558,6 +3633,20 @@ fn tools() -> Value {
             "annotations": read_only
         },
         {
+            "name": "counterexample",
+            "title": "Counterexample scenarios from an SVG scene",
+            "description": "Work with a counterexample specification (docsvg counterexample 1.0: a base scene of an SVG drawing and a docsvg simtest contract made from it, the frame its numbers are in, declarative parameters translate, gap, initial_offset, sensor_dropout, sensor_noise, sensor_delay, controller_speed and run_seed with ranges or levels, a generator strategy and seed, placement constraints, proposed cases and physical properties; `docsvg counterexample schema` prints the schema). action check refuses before generating: unit, frame or calibration mismatches, a stale drawing or contract, missing or changed assets, unsupported parameters or required physical properties. generate enumerates the cases, checks each placement, runs the valid ones on the built-in kinematic adapter (a fake in virtual time), judges them with the contract's expectations, shrinks the first failure of each falsified expectation to a boundary and returns the manifest and cases: pass, fail, invalid, excluded and incomplete all counted. Nothing is written; the dataset files and overlays are written by `docsvg counterexample generate`.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["check", "generate"], "description": "Default check."},
+                    "path": {"type": "string", "description": "The specification file inside the folders the server may use; the drawing, contract and assets it names are read beside it."}
+                },
+                "required": ["path"]
+            },
+            "annotations": read_only
+        },
+        {
             "name": "spatial_map",
             "title": "Floor plan to a Nav2 map",
             "description": "Turn a calibrated SVG or DXF floor plan into a Nav2 occupancy map (map.pgm + map.yaml for map_server, trinary), a keepout filter mask, zones.json (zones, work cells, docks and waypoints in metres in the map frame, each with its drawing element) and spatial.json (source hash, calibration with residuals, transform, rasterisation rules, checks, read-back). The specification (schema document-svg/spatial-spec) gives the calibration (control points, or the drawing's declared unit with a drawing scale and an anchor) and rules that pick elements by id, id prefix, SVG group or DXF layer as free, unknown, wall, opening, obstacle, keepout, work_cell, dock or waypoint; colours never decide. A missing, stale or insufficient calibration, residuals above the limit, unit mismatches, open outlines used as areas and oversized maps are refused with reasons and no map is written. Every file is read back by an independent parser and probe cells traced back to their drawing elements. Nothing is loaded in ROS or Nav2.",
@@ -3805,6 +3894,7 @@ mod tests {
                 "plan_recipe",
                 "fabricate_profile",
                 "simtest",
+                "counterexample",
                 "spatial_map",
                 "plan_work",
                 "capabilities",
@@ -4748,6 +4838,55 @@ mod tests {
         assert!(text(2).contains("\"pass\":5"), "{}", text(2));
         assert!(text(3).contains("\"pass\":5"), "{}", text(3));
         assert_eq!(replies[4]["result"]["isError"], true);
+        // Nothing was written.
+        assert_eq!(names(), before);
+    }
+
+    #[test]
+    fn counterexample_checks_and_generates_without_writing() {
+        let folder = tempfile::tempdir().unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/counterexample");
+        for name in ["aisle.json", "warehouse.svg", "warehouse.json"] {
+            std::fs::copy(fixtures.join(name), folder.path().join(name)).unwrap();
+        }
+        let mut metres: Value =
+            serde_json::from_str(&std::fs::read_to_string(fixtures.join("aisle.json")).unwrap())
+                .unwrap();
+        metres["scene"]["frame"]["unit"] = "m".into();
+        std::fs::write(folder.path().join("metres.json"), metres.to_string()).unwrap();
+        let names = || {
+            let mut names: Vec<_> = std::fs::read_dir(folder.path())
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .filter(|name| name != "library")
+                .collect();
+            names.sort();
+            names
+        };
+        let before = names();
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(1, "counterexample", json!({"path": "aisle.json"})),
+                call(2, "counterexample", json!({"path": "metres.json"})),
+                call(
+                    3,
+                    "counterexample",
+                    json!({"action": "generate", "path": "aisle.json"}),
+                ),
+                call(4, "counterexample", json!({"path": "../outside.json"})),
+            ],
+        );
+        let text = |index: usize| {
+            let result = &replies[index]["result"];
+            result["content"][0]["text"].as_str().unwrap().to_string()
+        };
+        assert!(text(0).contains("\"ok\":true"), "{}", text(0));
+        assert!(text(1).contains("unit_mismatch"), "{}", text(1));
+        assert!(text(2).contains("\"total\":20"), "{}", text(2));
+        assert!(text(2).contains("\"minimal\""), "{}", text(2));
+        assert_eq!(replies[3]["result"]["isError"], true);
         // Nothing was written.
         assert_eq!(names(), before);
     }

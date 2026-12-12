@@ -25,6 +25,7 @@ src/
     binding/  binding_cli.rs                  図面の要素に結び付けた現場の観測
     workspace/  workspace_cli.rs              a visual workspace for reasoning with geometry
     simtest/  simtest_cli.rs                  simulation test contracts from a drawing
+    counterexample/  counterexample_cli.rs    counterexample scenarios varied from a drawing
     work_ir/  work_cli.rs                     work plans for drawing and capture machines
     workcard/  workcard_cli.rs                robot work cards with evidence from documents
 ```
@@ -81,6 +82,8 @@ src/
 | `src/similarity.rs` | `docsvg check --reference` の土台。描いた SVG が目標の絵にどれだけ近いか。画素・構造（SSIM）・輪郭の類似度、画素の点数があてにならない場合の注意、差分の画像 |
 | `src/simtest/` | `docsvg simtest` の土台となるシミュレーションテスト契約。図面の revision 付きで SVG 要素に結び付けた条件、単位・座標枠・calibration の不一致や古い図面、未対応の入力を実行前に拒否する検査、アダプターの境界と疑似の運動学アダプター、仮想時間を進めるコーディネーター、トレースの読み取りと判定、結果のオーバーレイ |
 | `src/simtest_cli.rs` | コマンドラインの `docsvg simtest` サブコマンド |
+| `src/counterexample/` | `docsvg counterexample` の土台となる反例生成。基準の場面と宣言的な変種空間の仕様、単位・座標枠・calibration の不一致、古い図面・契約・asset、未対応のパラメーターと物性を拒否する検査、one-at-a-time・grid・seed 付き random の生成器、配置の検査、simtest アダプターでの実行、縮小探索、manifest とオーバーレイ付きのデータセット、replay |
+| `src/counterexample_cli.rs` | コマンドラインの `docsvg counterexample` サブコマンド |
 | `src/condition/` | `docsvg condition` の土台。選んだ要素の輪郭・マスク・ID マスク画像と座標の manifest、保護した前景とその合成、画像生成モデルのアダプターとの契約 |
 | `src/mcp.rs` | `docsvg mcp` の土台になる Model Context Protocol サーバー。変換・読み取り・確認・描画のツールを、渡されたフォルダーの中だけで提供する |
 | `src/sdk/` | `docsvg manifest` と `docsvg annotate` の土台になるアンカーと注釈。変換した文書のマニフェストと要素の索引、セレクター、注釈の取り決め、位置の特定、ヒットテスト、新しい版への引き継ぎ、オーバーレイ、書き出し、実験的な時間とレイヤーのアンカー、テスト用文書での計測、注釈セッション（`session.rs`）、`docsvg recipe` の点検レシピ（`sdk/recipe/`） |

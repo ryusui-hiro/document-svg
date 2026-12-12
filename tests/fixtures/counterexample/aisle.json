@@ -1,0 +1,31 @@
+{
+  "$schema": "../../../schemas/counterexample-1.0.schema.json",
+  "format": "document-svg/counterexample-spec",
+  "version": "1.0",
+  "id": "aisle-sweep",
+  "title": "Which shelf spacing, pallet position, sensor dropout and speed make the aisle run fail",
+  "scene": {
+    "drawing": {"path": "warehouse.svg"},
+    "contract": {"path": "warehouse.json"},
+    "frame": {"id": "aisle", "unit": "mm", "y_axis": "down"}
+  },
+  "generator": {"strategy": "one_at_a_time", "seed": 317},
+  "parameters": [
+    {"id": "aisle-gap", "kind": "gap", "condition": "shelf-b", "from": "shelf-a", "axis": "y", "unit": "mm", "range": [10, 45], "levels": [10, 15, 18, 22, 25, 35, 40, 45], "resolution": 0.5, "note": "shelf spacing: shelf-b moves, shelf-a stays"},
+    {"id": "pallet-y", "kind": "translate", "condition": "pallet", "axis": "y", "unit": "mm", "range": [-6, 6], "levels": [-6, -3, 3, 6], "resolution": 0.25},
+    {"id": "x-dropout", "kind": "sensor_dropout", "channel": "x-encoder", "at": 1.0, "unit": "samples", "range": [0, 8], "levels": [2, 4, 8]},
+    {"id": "speed", "kind": "controller_speed", "unit": "mm/s", "range": [30, 60], "levels": [30, 40, 60], "resolution": 0.5}
+  ],
+  "constraints": [
+    {"type": "inside", "condition": "shelf-b", "region": "floor"},
+    {"type": "clear", "condition": "pallet", "of": "shelf-a", "min": 0.5},
+    {"type": "clear", "condition": "pallet", "of": "goal", "min": 5}
+  ],
+  "proposals": [
+    {"id": "narrow-and-shifted", "origin": "ai", "by": "a model asked for cases near the failures", "note": "a slightly narrower aisle with the pallet a little closer", "values": {"aisle-gap": 19, "pallet-y": 1}}
+  ],
+  "physics": [
+    {"name": "friction", "value": 0.6, "required": false}
+  ],
+  "search": {"shrink": true, "max_trials": 120, "max_steps": 12}
+}

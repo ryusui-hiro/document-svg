@@ -1,0 +1,606 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/counterexample-1.0.schema.json",
+  "title": "document-svg counterexample specification and dataset 1.0",
+  "description": "A specification for generating counterexample scenarios from an SVG spatial scene: the base scene (a drawing, a docsvg simtest contract made from it and the frame every number is in), a declarative variation space with a seed, placement constraints, proposed cases kept apart from adopted values, physical properties asked for, and a falsification search. The $defs also describe a generated case (case, one line of cases.jsonl), the dataset manifest (manifest, manifest.json) and a replay report (replay_report). Lengths are in the frame's unit, times in seconds of virtual time.",
+  "type": "object",
+  "required": ["format", "version", "id", "scene", "generator", "parameters"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {"type": "string"},
+    "format": {"const": "document-svg/counterexample-spec"},
+    "version": {"const": "1.0"},
+    "id": {"$ref": "#/$defs/id"},
+    "title": {"type": "string"},
+    "scene": {"$ref": "#/$defs/scene"},
+    "generator": {"$ref": "#/$defs/generator"},
+    "parameters": {"type": "array", "items": {"$ref": "#/$defs/parameter"}},
+    "constraints": {"type": "array", "items": {"$ref": "#/$defs/constraint"}},
+    "proposals": {"type": "array", "items": {"$ref": "#/$defs/proposal"}},
+    "physics": {"type": "array", "items": {"$ref": "#/$defs/physics_property"}},
+    "search": {"$ref": "#/$defs/search"}
+  },
+  "$defs": {
+    "id": {"description": "Letters, digits, '-', '_' and '.', not starting with '.'; used in file names.", "type": "string", "minLength": 1, "maxLength": 64},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "point": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+    "range": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+    "calibration": {
+      "type": "object",
+      "required": ["id", "version"],
+      "additionalProperties": false,
+      "properties": {"id": {"type": "string", "minLength": 1}, "version": {"type": "string", "minLength": 1}}
+    },
+    "asset_ref": {
+      "type": "object",
+      "required": ["path"],
+      "additionalProperties": false,
+      "properties": {
+        "path": {"description": "Relative to the specification's folder.", "type": "string", "minLength": 1},
+        "sha256": {"description": "Pins the file's revision; another revision is refused (stale_document, stale_contract).", "$ref": "#/$defs/sha256"}
+      }
+    },
+    "asset": {
+      "description": "Another file the evaluation depends on, such as a robot profile. A missing one is refused (missing_asset), a changed one too (stale_asset); neither is replaced by a default.",
+      "type": "object",
+      "required": ["id", "path"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "path": {"type": "string", "minLength": 1},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "role": {"type": "string"}
+      }
+    },
+    "scene": {
+      "description": "The base scene (ScenarioSpec). The contract may be a draft, bound to the drawing on generation, or already bound, then checked against the drawing's revisions.",
+      "type": "object",
+      "required": ["drawing", "contract", "frame"],
+      "additionalProperties": false,
+      "properties": {
+        "drawing": {"$ref": "#/$defs/asset_ref"},
+        "contract": {"$ref": "#/$defs/asset_ref"},
+        "frame": {"$ref": "#/$defs/scene_frame"},
+        "scale": {"description": "Frame units per SVG user unit, for a drawing that declares no physical size.", "type": "number", "exclusiveMinimum": 0},
+        "assets": {"type": "array", "items": {"$ref": "#/$defs/asset"}}
+      }
+    },
+    "scene_frame": {
+      "description": "The frame the specification's numbers are in. It must be the base contract's frame: another unit, frame id, direction of +y or calibration is refused, never converted.",
+      "type": "object",
+      "required": ["id", "unit", "y_axis"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "unit": {"enum": ["mm", "cm", "m", "in"]},
+        "y_axis": {"enum": ["down", "up"]},
+        "calibration": {"$ref": "#/$defs/calibration"}
+      }
+    },
+    "generator": {
+      "type": "object",
+      "required": ["strategy", "seed"],
+      "additionalProperties": false,
+      "properties": {
+        "strategy": {"description": "one_at_a_time: the base case, then each parameter through its levels with the others at their base value. grid: every combination. random: count cases drawn from each parameter's grid by the seed. The base case always comes first.", "enum": ["one_at_a_time", "grid", "random"]},
+        "seed": {"type": "integer", "minimum": 0},
+        "count": {"description": "For random only.", "type": "integer", "minimum": 1},
+        "max_cases": {"description": "More planned cases are refused (too_many_cases). Default 1000, at most 10000.", "type": "integer", "minimum": 1}
+      }
+    },
+    "parameter": {
+      "description": "One declarative parameter (VariantSpec axis). translate moves a region, keep-out or target along axis; gap sets the space between two areas along axis by moving condition, from stays; initial_offset moves the start; sensor_dropout makes a channel's readings missing for that many samples from at; sensor_noise sets a channel's noise deviation; sensor_delay delays a channel's readings by that many seconds from at; controller_speed sets the controller's speed; run_seed sets the run's seed. Any other kind, such as friction or mass, is refused as unsupported_parameter. A value equal to the base leaves the contract unchanged.",
+      "type": "object",
+      "required": ["id", "kind", "range"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "kind": {"type": "string"},
+        "condition": {"type": "string"},
+        "from": {"type": "string"},
+        "axis": {"enum": ["x", "y"]},
+        "channel": {"type": "string"},
+        "at": {"type": "number", "minimum": 0},
+        "range": {"$ref": "#/$defs/range"},
+        "steps": {"type": "integer", "minimum": 1},
+        "levels": {"type": "array", "items": {"type": "number"}, "minItems": 1},
+        "resolution": {"type": "number", "exclusiveMinimum": 0},
+        "unit": {"description": "Checked, never converted: the frame unit for lengths, <unit>/s for speed, s for delay, samples for dropout, the channel's unit for noise, 1 for a seed.", "type": "string"},
+        "note": {"type": "string"}
+      }
+    },
+    "on_violation": {"description": "invalid (default): the scene cannot be made as asked. exclude: left out on purpose. Both are counted.", "enum": ["invalid", "exclude"]},
+    "constraint": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["type", "condition", "region"],
+          "additionalProperties": false,
+          "properties": {
+            "type": {"const": "inside"},
+            "condition": {"type": "string"},
+            "region": {"type": "string"},
+            "on_violation": {"$ref": "#/$defs/on_violation"}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "condition", "of", "min"],
+          "additionalProperties": false,
+          "properties": {
+            "type": {"const": "clear"},
+            "condition": {"type": "string"},
+            "of": {"type": "string"},
+            "min": {"type": "number", "minimum": 0},
+            "on_violation": {"$ref": "#/$defs/on_violation"}
+          }
+        }
+      ]
+    },
+    "proposal_origin": {"enum": ["ai", "person"]},
+    "proposal": {
+      "description": "A case proposed by a model or a person. Its values are adopted only if they fit the parameters' ranges; the proposed values are kept apart from the adopted ones.",
+      "type": "object",
+      "required": ["id", "origin", "values"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "origin": {"$ref": "#/$defs/proposal_origin"},
+        "by": {"type": "string"},
+        "note": {"type": "string"},
+        "values": {"type": "object", "additionalProperties": {"type": "number"}}
+      }
+    },
+    "physics_property": {
+      "description": "A physical property asked for. The simtest adapters model none beyond the contract's kinematic limits: a required one refuses the specification (unsupported_property), an optional one is listed as omitted.",
+      "type": "object",
+      "required": ["name", "value"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {"type": "string", "minLength": 1},
+        "value": {},
+        "unit": {"type": "string"},
+        "required": {"type": "boolean"}
+      }
+    },
+    "search": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "shrink": {"description": "Shrink the first failing case of each falsified expectation towards the base. Default true.", "type": "boolean"},
+        "max_trials": {"description": "Runs the shrinking may make in all. Default 200.", "type": "integer", "minimum": 0},
+        "max_steps": {"description": "Bisection steps per parameter. Default 16.", "type": "integer", "minimum": 0},
+        "expectations": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "refusal": {
+      "type": "object",
+      "required": ["code", "message"],
+      "additionalProperties": false,
+      "properties": {
+        "code": {"description": "A refusal of the specification (invalid_spec, unsupported_parameter, unsupported_property, missing_asset, stale_asset, stale_document, stale_display, stale_geometry, stale_contract, unit_mismatch, frame_mismatch, calibration_mismatch, missing_condition, missing_channel, too_many_cases, or a docsvg simtest code), a case violation (outside_range, not_integer, constraint_inside, constraint_clear, start_in_keep_out, target_in_keep_out, invalid_placement, or a simtest preflight code), or a replay refusal (missing_file, stale_file, invalid_dataset).", "type": "string", "minLength": 1},
+        "subject": {"type": "string"},
+        "message": {"type": "string"}
+      }
+    },
+    "case_status": {"description": "pass and fail: ran to the end. invalid: the scene could not be made as asked; nothing ran. excluded: left out on purpose; nothing ran. incomplete: ran but stopped early or left an expectation unknown.", "enum": ["pass", "fail", "invalid", "excluded", "incomplete"]},
+    "case_value": {
+      "type": "object",
+      "required": ["parameter", "kind", "effect", "unit", "base", "adopted", "varied"],
+      "additionalProperties": false,
+      "properties": {
+        "parameter": {"type": "string"},
+        "kind": {"type": "string"},
+        "effect": {"description": "No kind changes only how the scene looks.", "enum": ["geometry", "sensing", "timing", "seed"]},
+        "unit": {"type": "string"},
+        "base": {"type": "number"},
+        "adopted": {"description": "The value the case was made with; null when it was not adopted.", "type": ["number", "null"]},
+        "proposed": {"description": "The value a proposal asked for.", "type": "number"},
+        "varied": {"type": "boolean"}
+      }
+    },
+    "change": {
+      "description": "A difference from the base contract at a JSON Pointer; no from is an addition, no to a removal.",
+      "type": "object",
+      "required": ["path"],
+      "additionalProperties": false,
+      "properties": {"path": {"type": "string"}, "from": {}, "to": {}}
+    },
+    "provenance": {
+      "type": "object",
+      "required": ["parameter", "target", "id"],
+      "additionalProperties": false,
+      "properties": {
+        "parameter": {"type": "string"},
+        "target": {"enum": ["condition", "channel", "initial", "controller", "run"]},
+        "id": {"type": "string"},
+        "element_id": {"type": "string"},
+        "selector": {"description": "An SDK selector in the drawing's source space.", "type": "object"}
+      }
+    },
+    "proposal_info": {
+      "type": "object",
+      "required": ["id", "origin"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string"},
+        "origin": {"$ref": "#/$defs/proposal_origin"},
+        "by": {"type": "string"},
+        "note": {"type": "string"}
+      }
+    },
+    "boundary": {
+      "type": "object",
+      "required": ["parameter", "passing", "failing", "unit"],
+      "additionalProperties": false,
+      "properties": {
+        "parameter": {"type": "string"},
+        "passing": {"description": "The value nearest the failing one at which the expectation did not fail.", "type": ["number", "null"]},
+        "failing": {"type": "number"},
+        "unit": {"type": "string"}
+      }
+    },
+    "shrink": {
+      "type": "object",
+      "required": ["from", "expectation", "trials", "reset", "boundaries", "exhausted"],
+      "additionalProperties": false,
+      "properties": {
+        "from": {"type": "string"},
+        "expectation": {"type": "string"},
+        "trials": {"type": "integer", "minimum": 0},
+        "reset": {"type": "array", "items": {"type": "string"}},
+        "boundaries": {"type": "array", "items": {"$ref": "#/$defs/boundary"}},
+        "exhausted": {"type": "boolean"}
+      }
+    },
+    "run_status": {"enum": ["complete", "partial", "refused"]},
+    "case_run": {
+      "type": "object",
+      "required": ["origin", "run_id", "status", "steps", "end_time", "trace_sha256", "result_sha256"],
+      "additionalProperties": false,
+      "properties": {
+        "origin": {"description": "run: made on the adapter when the dataset was generated.", "enum": ["run", "replay", "external"]},
+        "run_id": {"type": "string"},
+        "status": {"$ref": "#/$defs/run_status"},
+        "reason": {"type": "string"},
+        "steps": {"type": "integer", "minimum": 0},
+        "end_time": {"type": "number"},
+        "stop": {"$ref": "#/$defs/point"},
+        "final_state": {"type": "string"},
+        "trace_sha256": {"$ref": "#/$defs/sha256"},
+        "result_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "case_assertion": {
+      "type": "object",
+      "required": ["id", "type", "verdict", "reason"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string"},
+        "type": {"type": "string"},
+        "verdict": {"enum": ["pass", "fail", "unknown"]},
+        "reason": {"type": "string"},
+        "t": {"type": "number"},
+        "position": {"$ref": "#/$defs/point"},
+        "elements": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "case_files": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "contract": {"type": "string"},
+        "trace": {"type": "string"},
+        "result": {"type": "string"},
+        "overlay": {"type": "string"}
+      }
+    },
+    "case": {
+      "description": "One generated case: a line of cases.jsonl.",
+      "type": "object",
+      "required": ["id", "index", "origin", "values", "fixed", "changes", "provenance", "expected", "status", "files"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string"},
+        "index": {"type": "integer", "minimum": 0},
+        "origin": {"enum": ["generator", "proposal", "shrink"]},
+        "proposal": {"$ref": "#/$defs/proposal_info"},
+        "shrink": {"$ref": "#/$defs/shrink"},
+        "values": {"type": "array", "items": {"$ref": "#/$defs/case_value"}},
+        "fixed": {"type": "array", "items": {"type": "string"}},
+        "changes": {"type": "array", "items": {"$ref": "#/$defs/change"}},
+        "provenance": {"type": "array", "items": {"$ref": "#/$defs/provenance"}},
+        "expected": {"const": "pass"},
+        "contract_sha256": {"$ref": "#/$defs/sha256"},
+        "status": {"$ref": "#/$defs/case_status"},
+        "violations": {"type": "array", "items": {"$ref": "#/$defs/refusal"}},
+        "run": {"$ref": "#/$defs/case_run"},
+        "assertions": {"type": "array", "items": {"$ref": "#/$defs/case_assertion"}},
+        "falsified": {"type": "array", "items": {"type": "string"}},
+        "files": {"$ref": "#/$defs/case_files"}
+      }
+    },
+    "clock": {
+      "type": "object",
+      "required": ["kind", "unit", "step"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {"const": "virtual"},
+        "unit": {"const": "s"},
+        "step": {"type": "number", "exclusiveMinimum": 0},
+        "max_lag": {"type": "number", "minimum": 0}
+      }
+    },
+    "participant": {
+      "type": "object",
+      "required": ["role", "name", "version"],
+      "additionalProperties": false,
+      "properties": {"role": {"enum": ["controller", "plant"]}, "name": {"type": "string"}, "version": {"type": "string"}}
+    },
+    "adapter": {
+      "type": "object",
+      "required": ["name", "version", "participants", "deterministic"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {"type": "string"},
+        "version": {"type": "string"},
+        "participants": {"type": "array", "items": {"$ref": "#/$defs/participant"}},
+        "deterministic": {"type": "boolean"},
+        "reproducibility_limits": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "pose": {
+      "type": "object",
+      "required": ["x", "y", "heading"],
+      "additionalProperties": false,
+      "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "heading": {"type": "number"}}
+    },
+    "omitted": {
+      "type": "object",
+      "required": ["name", "reason"],
+      "additionalProperties": false,
+      "properties": {"name": {"type": "string"}, "reason": {"type": "string"}}
+    },
+    "asset_info": {
+      "type": "object",
+      "required": ["id", "path", "sha256"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string"},
+        "path": {"type": "string"},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "role": {"type": "string"}
+      }
+    },
+    "environment": {
+      "description": "What the runs were made on (EnvironmentManifest): the adapter, the policy under test, the physical model with what it models and what it omits, the initial state, the clock, the output formats, the assets with their hashes and how outcomes are judged.",
+      "type": "object",
+      "required": ["adapter", "policy", "physics", "initial", "clock", "output_formats", "assets", "evaluation"],
+      "additionalProperties": false,
+      "properties": {
+        "adapter": {"$ref": "#/$defs/adapter"},
+        "policy": {
+          "type": "object",
+          "required": ["kind", "firmware", "build"],
+          "additionalProperties": false,
+          "properties": {"kind": {"type": "string"}, "firmware": {"type": "string"}, "build": {"type": "string"}}
+        },
+        "physics": {
+          "type": "object",
+          "required": ["model", "modelled", "omitted"],
+          "additionalProperties": false,
+          "properties": {
+            "model": {"type": "string"},
+            "model_version": {"type": "string"},
+            "modelled": {"type": "array", "items": {"type": "string"}},
+            "omitted": {"type": "array", "items": {"$ref": "#/$defs/omitted"}}
+          }
+        },
+        "initial": {"$ref": "#/$defs/pose"},
+        "clock": {"$ref": "#/$defs/clock"},
+        "output_formats": {"type": "array", "items": {"type": "string"}},
+        "assets": {"type": "array", "items": {"$ref": "#/$defs/asset_info"}},
+        "evaluation": {
+          "type": "object",
+          "required": ["expectations", "judged_by", "visual_similarity"],
+          "additionalProperties": false,
+          "properties": {
+            "expectations": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["id", "type"],
+                "additionalProperties": false,
+                "properties": {"id": {"type": "string"}, "type": {"type": "string"}}
+              }
+            },
+            "judged_by": {"type": "string"},
+            "visual_similarity": {"description": "Always false: no picture or visual similarity decides an outcome.", "const": false}
+          }
+        }
+      }
+    },
+    "parameter_info": {
+      "type": "object",
+      "required": ["id", "kind", "effect", "unit", "base", "range", "levels", "resolution", "integer"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string"},
+        "kind": {"type": "string"},
+        "effect": {"enum": ["geometry", "sensing", "timing", "seed"]},
+        "unit": {"type": "string"},
+        "base": {"type": "number"},
+        "range": {"$ref": "#/$defs/range"},
+        "levels": {"type": "array", "items": {"type": "number"}},
+        "resolution": {"type": "number", "exclusiveMinimum": 0},
+        "integer": {"type": "boolean"}
+      }
+    },
+    "expectation_count": {
+      "type": "object",
+      "required": ["pass", "fail", "unknown", "not_run"],
+      "additionalProperties": false,
+      "properties": {
+        "pass": {"type": "integer", "minimum": 0},
+        "fail": {"type": "integer", "minimum": 0},
+        "unknown": {"type": "integer", "minimum": 0},
+        "not_run": {"type": "integer", "minimum": 0}
+      }
+    },
+    "summary": {
+      "description": "Counts over the generated and proposed cases, each once: pass + fail + invalid + excluded + incomplete = total. Shrunk cases are counted apart.",
+      "type": "object",
+      "required": ["total", "generated", "proposed", "pass", "fail", "invalid", "excluded", "incomplete", "runs", "expectations", "shrunk"],
+      "additionalProperties": false,
+      "properties": {
+        "total": {"type": "integer", "minimum": 0},
+        "generated": {"type": "integer", "minimum": 0},
+        "proposed": {"type": "integer", "minimum": 0},
+        "pass": {"type": "integer", "minimum": 0},
+        "fail": {"type": "integer", "minimum": 0},
+        "invalid": {"type": "integer", "minimum": 0},
+        "excluded": {"type": "integer", "minimum": 0},
+        "incomplete": {"type": "integer", "minimum": 0},
+        "runs": {"type": "integer", "minimum": 0},
+        "expectations": {"type": "object", "additionalProperties": {"$ref": "#/$defs/expectation_count"}},
+        "shrunk": {"type": "integer", "minimum": 0}
+      }
+    },
+    "falsification": {
+      "type": "object",
+      "required": ["expectation", "type", "cases", "parameters"],
+      "additionalProperties": false,
+      "properties": {
+        "expectation": {"type": "string"},
+        "type": {"type": "string"},
+        "cases": {"type": "array", "items": {"type": "string"}},
+        "parameters": {"type": "array", "items": {"type": "string"}},
+        "minimal": {"type": "string"}
+      }
+    },
+    "manifest": {
+      "description": "manifest.json of a dataset.",
+      "type": "object",
+      "required": ["format", "version", "spec_id", "spec_sha256", "generator", "scene", "environment", "parameters", "summary", "falsifications", "search", "files", "reproducibility"],
+      "additionalProperties": false,
+      "properties": {
+        "format": {"const": "document-svg/counterexample-dataset"},
+        "version": {"const": "1.0"},
+        "spec_id": {"type": "string"},
+        "title": {"type": "string"},
+        "spec_sha256": {"$ref": "#/$defs/sha256"},
+        "generator": {
+          "type": "object",
+          "required": ["name", "version", "build", "strategy", "seed"],
+          "additionalProperties": false,
+          "properties": {
+            "name": {"type": "string"},
+            "version": {"type": "string"},
+            "build": {"type": "string"},
+            "strategy": {"enum": ["one_at_a_time", "grid", "random"]},
+            "seed": {"type": "integer", "minimum": 0},
+            "count": {"type": "integer", "minimum": 1}
+          }
+        },
+        "scene": {
+          "type": "object",
+          "required": ["drawing_sha256", "rendition", "contract_file_sha256", "contract_sha256", "frame_id", "unit", "y_axis", "scale"],
+          "additionalProperties": false,
+          "properties": {
+            "drawing_sha256": {"$ref": "#/$defs/sha256"},
+            "rendition": {"type": "string", "pattern": "^rend-[0-9a-f]{16}$"},
+            "contract_file_sha256": {"$ref": "#/$defs/sha256"},
+            "contract_sha256": {"$ref": "#/$defs/sha256"},
+            "frame_id": {"type": "string"},
+            "unit": {"enum": ["mm", "cm", "m", "in"]},
+            "y_axis": {"enum": ["down", "up"]},
+            "scale": {"type": "number", "exclusiveMinimum": 0},
+            "calibration": {"$ref": "#/$defs/calibration"}
+          }
+        },
+        "environment": {"$ref": "#/$defs/environment"},
+        "parameters": {"type": "array", "items": {"$ref": "#/$defs/parameter_info"}},
+        "summary": {"$ref": "#/$defs/summary"},
+        "falsifications": {"type": "array", "items": {"$ref": "#/$defs/falsification"}},
+        "search": {
+          "type": "object",
+          "required": ["shrink", "max_trials", "max_steps", "trials", "note"],
+          "additionalProperties": false,
+          "properties": {
+            "shrink": {"type": "boolean"},
+            "max_trials": {"type": "integer", "minimum": 0},
+            "max_steps": {"type": "integer", "minimum": 0},
+            "trials": {"type": "integer", "minimum": 0},
+            "note": {"type": "string"}
+          }
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["path", "sha256", "bytes"],
+            "additionalProperties": false,
+            "properties": {"path": {"type": "string"}, "sha256": {"$ref": "#/$defs/sha256"}, "bytes": {"type": "integer", "minimum": 0}}
+          }
+        },
+        "reproducibility": {
+          "type": "object",
+          "required": ["requires", "limits"],
+          "additionalProperties": false,
+          "properties": {
+            "requires": {"type": "array", "items": {"type": "string"}},
+            "limits": {"type": "array", "items": {"type": "string"}}
+          }
+        }
+      }
+    },
+    "replay_case": {
+      "type": "object",
+      "required": ["id", "recorded_status", "origin", "contract", "changes_match", "result"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string"},
+        "recorded_status": {"$ref": "#/$defs/case_status"},
+        "origin": {"enum": ["replay", "external", "not_run"]},
+        "contract": {"enum": ["same", "different", "not_made"]},
+        "changes_match": {"type": "boolean"},
+        "status": {"$ref": "#/$defs/case_status"},
+        "result": {"enum": ["same", "different", "compared_verdicts", "missing_trace", "not_run"]},
+        "trace_sha256": {"$ref": "#/$defs/sha256"},
+        "verdicts_changed": {"type": "array", "items": {"type": "string"}},
+        "refusals": {"type": "array", "items": {"$ref": "#/$defs/refusal"}}
+      }
+    },
+    "replay_report": {
+      "description": "A dataset read back: file hashes, the drawing's revision, each case's contract made again, and recorded (replay) or another runner's (external) traces judged again. Nothing is run.",
+      "type": "object",
+      "required": ["format", "version", "spec_id", "manifest_sha256", "origin", "scene_check", "files_checked", "refusals", "cases", "summary", "note"],
+      "additionalProperties": false,
+      "properties": {
+        "format": {"const": "document-svg/counterexample-replay"},
+        "version": {"const": "1.0"},
+        "spec_id": {"type": "string"},
+        "manifest_sha256": {"$ref": "#/$defs/sha256"},
+        "origin": {"enum": ["replay", "external"]},
+        "scene_check": {"enum": ["checked", "not_checked"]},
+        "files_checked": {"type": "integer", "minimum": 0},
+        "refusals": {"type": "array", "items": {"$ref": "#/$defs/refusal"}},
+        "cases": {"type": "array", "items": {"$ref": "#/$defs/replay_case"}},
+        "summary": {
+          "type": "object",
+          "required": ["cases", "judged", "same", "different", "not_run", "missing_trace"],
+          "additionalProperties": false,
+          "properties": {
+            "cases": {"type": "integer", "minimum": 0},
+            "judged": {"type": "integer", "minimum": 0},
+            "same": {"type": "integer", "minimum": 0},
+            "different": {"type": "integer", "minimum": 0},
+            "not_run": {"type": "integer", "minimum": 0},
+            "missing_trace": {"type": "integer", "minimum": 0}
+          }
+        },
+        "note": {"type": "string"}
+      }
+    }
+  }
+}
