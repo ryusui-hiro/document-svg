@@ -2267,7 +2267,14 @@ pub(crate) fn wrap_styled_text(
             } else if character.is_whitespace() {
                 wrapper.flush_word();
                 if !wrapper.line.is_empty() {
-                    wrapper.pending_space = Some(run.style.clone());
+                    // Sources that already collapse whitespace (HTML) pass a
+                    // single space; runs of spaces that a document stores on
+                    // purpose (ODF `text:s`, tabs) keep their width.
+                    let width = if character == '\t' { TAB_SPACES } else { 1 };
+                    let (_, count) = wrapper
+                        .pending_space
+                        .get_or_insert_with(|| (run.style.clone(), 0));
+                    *count = count.saturating_add(width).min(MAX_KEPT_SPACES);
                 }
             } else if is_cjk_char(character) {
                 wrapper.flush_word();
@@ -2292,10 +2299,17 @@ struct StyledTextWrapper {
     line_width: f64,
     word: Vec<HtmlTextRun>,
     word_width: f64,
-    pending_space: Option<HtmlTextStyle>,
+    /// Whitespace between the last word and the next: its style and how many
+    /// spaces wide it is.
+    pending_space: Option<(HtmlTextStyle, usize)>,
     max_width: f64,
     default_font_size: f64,
 }
+
+/// A tab inside a paragraph is drawn as this many spaces.
+const TAB_SPACES: usize = 4;
+/// Longest run of spaces kept between two words.
+const MAX_KEPT_SPACES: usize = 64;
 
 impl StyledTextWrapper {
     fn append_word_character(&mut self, character: char, style: &HtmlTextStyle) {
@@ -2312,7 +2326,9 @@ impl StyledTextWrapper {
         let space_style = self.pending_space.take();
         let space_width = space_style
             .as_ref()
-            .map(|style| styled_char_width(' ', style, self.default_font_size))
+            .map(|(style, count)| {
+                styled_char_width(' ', style, self.default_font_size) * *count as f64
+            })
             .unwrap_or(0.0);
         let closing_cjk_punctuation = word
             .iter()
@@ -2323,10 +2339,10 @@ impl StyledTextWrapper {
             && !closing_cjk_punctuation
         {
             self.flush_line();
-        } else if let Some(style) = space_style
+        } else if let Some((style, count)) = space_style
             && !self.line.is_empty()
         {
-            append_html_text_run(&mut self.line, " ", &style);
+            append_html_text_run(&mut self.line, &" ".repeat(count), &style);
             self.line_width += space_width;
         }
 
