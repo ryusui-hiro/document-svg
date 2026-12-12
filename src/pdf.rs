@@ -5160,21 +5160,6 @@ impl Interpreter<'_, '_> {
             if !self.xobject_oc_visible(annot_dict) {
                 continue;
             }
-            if subtype == b"Link" {
-                // A Link's own /AP, when it has one, is still never drawn --
-                // a Link is conventionally just an invisible active area --
-                // but one with no appearance at all may still fall back to
-                // a synthesized border below.
-                let has_appearance = annot_dict
-                    .get_deref(b"AP", self.document)
-                    .ok()
-                    .and_then(|o| o.as_dict().ok())
-                    .is_some();
-                if !has_appearance {
-                    self.draw_link_annotation_border(annot_dict);
-                }
-                continue;
-            }
             let normal_ap = annot_dict
                 .get_deref(b"AP", self.document)
                 .ok()
@@ -5220,6 +5205,17 @@ impl Interpreter<'_, '_> {
                     } else {
                         self.draw_annotation_appearance(&stream, &rect)?;
                     }
+                }
+            } else if subtype == b"Link" {
+                // Links without an explicit appearance keep the existing
+                // border-only fallback. Destinations and actions stay inert.
+                let has_appearance = annot_dict
+                    .get_deref(b"AP", self.document)
+                    .ok()
+                    .and_then(|o| o.as_dict().ok())
+                    .is_some();
+                if !has_appearance {
+                    self.draw_link_annotation_border(annot_dict);
                 }
             } else if subtype == b"FreeText" {
                 self.draw_freetext_annotation_fallback(annot_dict)?;
