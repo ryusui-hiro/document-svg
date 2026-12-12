@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="120" viewBox="0 0 480 120">
+  <defs>
+    <clipPath id="label-window">
+      <rect x="24" y="22" width="400" height="76" rx="10"/>
+    </clipPath>
+  </defs>
+  <g id="bar">
+    <rect id="plate" x="16" y="16" width="416" height="88" rx="14" fill="#14213d" fill-opacity="0.82"/>
+    <rect id="accent" x="16" y="16" width="10" height="88" fill="#fca311"/>
+    <g clip-path="url(#label-window)">
+      <g id="label">
+        <text id="name" x="44" y="60" font-family="Hiragino Sans, Noto Sans CJK JP, Yu Gothic, sans-serif" font-size="30" font-weight="bold" fill="#ffffff">山田 花子</text>
+        <text id="role" x="44" y="88" font-family="Hiragino Sans, Noto Sans CJK JP, Yu Gothic, sans-serif" font-size="18" fill="#e5e5e5" opacity="0.9">ライブ配信中・ゲスト</text>
+      </g>
+    </g>
+  </g>
+</svg>

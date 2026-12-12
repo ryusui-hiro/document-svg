@@ -106,6 +106,30 @@ PNG、JPEG、TIFF 等图像会被描摹为带有多个灰度级的平滑轮廓�
 | 拉取请求和 CI | GitHub Action | [CI](ci.md) |
 | 生成式 AI 的提示词 | 把转换后的页面作为文本示例 | [AI 提示词](ai.md) |
 
+## 询问运行环境能做什么 {#runtime-capabilities}
+
+调用 document-svg 的每个环境都能说明自己支持什么，程序无需尝试就能做出选择。各处给出的是同一张表，只是键名遵循各语言的习惯：
+
+| 环境 | 询问方式 |
+|---|---|
+| 终端 | `docsvg capabilities`（摘要）或 `docsvg capabilities --json`；`--runtime node`、`python`、`wasm` 或 `mcp` 输出其他环境的表 |
+| AI 代理 | `docsvg mcp` 的 `capabilities` 工具 |
+| Python | `document_svg.capabilities()` |
+| Node.js | `capabilities()` |
+| Rust | `document_svg::capabilities(Runtime::Native)` |
+| 浏览器 | WebAssembly 模块的 `capabilities()` |
+
+表中列出操作、输入和输出格式、上限和错误代码。每一项属于五个级别之一：**supported**（支持）、**approximate**（可用，但结果是估计值，原因说明哪里不同）、**optional**（通过默认关闭的选项提供）、**unsupported**（附原因以及提供该功能的环境）和 **unverified**（未经检查，按不支持对待）。对每种输入格式，分别说明文件能否转换、文本是否带位置、源应用程序的结构是否保留。对每种输出格式，说明结果是图片，还是可以成为可编辑的形状。
+
+有些方面因环境而异：
+
+- **从内存转换。** Node.js、Python、Rust 和浏览器无需临时文件即可从字节转换 PDF、Word、Excel、PowerPoint 和 Flat OPC（`convertBytes`、`convert_bytes`、`convert_document`）。其他格式需要路径，从内存传入时会以 `unsupported_input` 代码拒绝。
+- **文本位置。** 用 `textSpans` 或 `text_spans` 请求。从内存转换时位置来自转换器；`preview` 中的位置是从完成的 SVG 估算的。结果的 `provenance` 会说明是哪一种。
+- **浏览器。** WebAssembly 版本只从内存转换，不能检查、渲染或比较 SVG，不能生成提示词、播放媒体或读取库。它的表把这些标为 unsupported，并列出能做到的环境。
+- **检查和提示词。** Node.js 的 `checkSvg`、`renderSvg`、`svgSimilarity`、`prompt` 和 Python 的 `check_svg`、`render_svg`、`svg_similarity`、`prompt` 以值的形式返回与 `docsvg check`、`render`、`similarity`、`prompt` 相同的结果。
+
+错误保留原有类型，并且每个错误都有一个在所有环境中相同的稳定代码，例如 `unsupported_input` 或 `limit_exceeded`。文本位置或提示词页面等附加数据因上限而不完整时，结果会标记 `partial`，而不是失败。架构为 `schemas/sdk-capabilities.schema.json`，各环境的测试所检查的约定是 `tests/fixtures/sdk-capabilities/contract.json`。
+
 ## 它不做什么 {#limits}
 
 - 它不运行文件中的任何内容：宏、脚本、表单动作和链接都保持惰性。

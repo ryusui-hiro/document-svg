@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::ir::{Node, Page, Paint, TextAnchor};
 
-use super::scene::{Leaf, TextInfo, char_width, is_wide, round2, text_info};
+use super::scene::{Leaf, TextInfo, estimate_width, is_wide, round2, text_info};
 use super::types::{
     ActionBehavior, AltText, BehaviorSpec, Block, Certainty, Column, Inline, ItemRole, LinkOrigin,
     Rect, Row, SceneLink, TextStyle, Theme, Unimplemented, Unresolved, WebPage,
@@ -2168,7 +2168,7 @@ pub(crate) fn css_font_stack(family: &str) -> String {
 
 /// Estimated width of text in CSS pixels at `size_px`.
 pub(crate) fn text_width_px(text: &str, size_px: f64) -> f64 {
-    text.chars().map(|c| char_width(c) * size_px).sum()
+    estimate_width(text, size_px)
 }
 
 #[cfg(test)]

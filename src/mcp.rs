@@ -164,8 +164,17 @@ impl Server {
             "check_svg" => self.check(arguments),
             "render_svg" => self.render(arguments),
             "play_media" => self.play_media(arguments),
+            "animate_svg" => self.animate_svg(arguments),
             "library_search" => self.library_search(arguments),
             "web_page" => self.web_page(arguments),
+            "index_document" => self.index_document(arguments),
+            "validate_annotations" => self.validate_annotations(arguments),
+            "resolve_annotations" => self.resolve_annotations(arguments),
+            "hit_test" => self.hit_test(arguments),
+            "draw_annotations" => self.draw_annotations(arguments),
+            "reanchor_annotations" => self.reanchor_annotations(arguments),
+            "compose_visual" => self.compose_visual(arguments),
+            "capabilities" => capabilities(arguments),
             _ => Err(format!("unknown tool {name:?}")),
         };
         match outcome {
@@ -735,6 +744,159 @@ impl Server {
         Ok(Value::Array(content))
     }
 
+    /// Validate, sample, draw or export editable motion for an SVG asset.
+    /// Nothing is written to disk: exports come back as text.
+    fn animate_svg(&self, arguments: &Value) -> Result<Value, String> {
+        use crate::motion::{self, Cancel, Edits, FrameOptions, Limits, Motion};
+        let (bytes, _) = self.svg_bytes(arguments)?;
+        let asset = String::from_utf8_lossy(&bytes).into_owned();
+        let text = match (&arguments["motion"], arguments["motion_path"].as_str()) {
+            (Value::String(text), _) => text.clone(),
+            (Value::Object(_), _) => arguments["motion"].to_string(),
+            (_, Some(path)) => {
+                let path = self.allowed(path)?;
+                std::fs::read_to_string(&path)
+                    .map_err(|problem| format!("{}: {problem}", path.display()))?
+            }
+            _ => return Err("give motion (a motion document) or motion_path".into()),
+        };
+        let document = Motion::from_json(&text).map_err(|problem| problem.to_string())?;
+        let pairs = |key: &str, a: &str, b: &str| -> Vec<(String, String)> {
+            arguments[key]
+                .as_array()
+                .map(|list| {
+                    list.iter()
+                        .filter_map(|item| {
+                            Some((item[a].as_str()?.to_string(), item[b].as_str()?.to_string()))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let edits = Edits {
+            speed: arguments["speed"].as_f64(),
+            amplitude: arguments["amplitude"].as_f64(),
+            recolor: pairs("recolor", "from", "to"),
+            text: pairs("text", "id", "text"),
+        };
+        let (document, asset, applied) = edits
+            .apply(&document, &asset)
+            .map_err(|problem| problem.to_string())?;
+        let limits = Limits::default();
+        let state = arguments["state"].as_str();
+        let action = arguments["action"].as_str().unwrap_or("validate");
+        let mut lines: Vec<String> = applied;
+        let mut content = Vec::new();
+        match action {
+            "validate" => {
+                let report = motion::validate(&document, &asset, &limits);
+                lines.insert(
+                    0,
+                    format!(
+                        "{} of {} binding(s) resolve{}.",
+                        report.resolved.len(),
+                        document.bindings.len(),
+                        if report.ok() {
+                            "; valid"
+                        } else {
+                            "; not valid"
+                        }
+                    ),
+                );
+                for issue in &report.issues {
+                    lines.push(format!(
+                        "{:?} {} {}: {}",
+                        issue.severity, issue.code, issue.path, issue.message
+                    ));
+                }
+            }
+            "sample" => {
+                let times = number_list(&arguments["at"]);
+                if times.is_empty() || times.len() > MAX_FRAMES * 8 {
+                    return Err(format!("at is 1 to {} times in seconds", MAX_FRAMES * 8));
+                }
+                let mut out = Vec::new();
+                for t in times {
+                    let samples = motion::sample(&document, state, t)
+                        .map_err(|problem| problem.to_string())?;
+                    out.push(json!({"seconds": t, "elements": samples}));
+                }
+                lines.push(Value::Array(out).to_string());
+            }
+            "frames" => {
+                let times = number_list(&arguments["at"]);
+                if times.is_empty() || times.len() > MAX_FRAMES {
+                    return Err(format!("at is 1 to {MAX_FRAMES} times in seconds from 0"));
+                }
+                let options = FrameOptions {
+                    state: state.map(str::to_string),
+                    times,
+                    width: arguments["width"].as_u64().map(|w| w.min(4096) as u32),
+                };
+                let report = motion::render_frames(
+                    &document,
+                    &asset,
+                    &options,
+                    &limits,
+                    &Cancel::new(),
+                    |frame| {
+                        content.push(json!({"type": "text", "text": format!("Frame at {} s:", frame.seconds)}));
+                        content.push(json!({"type": "image", "mimeType": "image/png",
+                            "data": base64::engine::general_purpose::STANDARD.encode(&frame.png)}));
+                        Ok(())
+                    },
+                )
+                .map_err(|problem| problem.to_string())?;
+                lines.insert(
+                    0,
+                    format!(
+                        "{} frame(s) of state {:?} at {} × {}, drawn from the animated SVG a browser plays.",
+                        report.frames, report.state, report.width, report.height
+                    ),
+                );
+                lines.extend(report.notes.into_iter().map(|n| format!("Note: {n}.")));
+            }
+            "export" => {
+                let lottie = arguments["format"].as_str() == Some("lottie");
+                let export = if lottie {
+                    motion::export_lottie(&document, &asset, state, &limits)
+                } else {
+                    motion::export_svg(&document, &asset, state, &limits)
+                }
+                .map_err(|problem| problem.to_string())?;
+                lines.insert(
+                    0,
+                    format!(
+                        "{} of state {:?}, moving {}.",
+                        if lottie {
+                            "Lottie JSON"
+                        } else {
+                            "Animated SVG (SMIL)"
+                        },
+                        export.report.state,
+                        export.report.moved.join(", ")
+                    ),
+                );
+                lines.extend(
+                    export
+                        .report
+                        .dropped
+                        .iter()
+                        .map(|d| format!("Dropped: {d}.")),
+                );
+                lines.extend(export.report.notes.iter().map(|n| format!("Note: {n}.")));
+                content.push(json!({"type": "text", "text": export.text}));
+            }
+            other => {
+                return Err(format!(
+                    "action {other:?} is not one of validate, sample, frames, export"
+                ));
+            }
+        }
+        content.insert(0, json!({"type": "text", "text": lines.join("\n")}));
+        Ok(Value::Array(content))
+    }
+
     fn library_search(&self, arguments: &Value) -> Result<Value, String> {
         let query = arguments["query"].as_str().unwrap_or("");
         let entries = if query.is_empty() {
@@ -763,6 +925,389 @@ impl Server {
             if entries.len() == 1 { "y" } else { "ies" },
             serde_json::to_string_pretty(&rows).unwrap_or_default()
         )}]))
+    }
+}
+
+/// The annotation tools: anchors and annotations on a document, checked
+/// without any model. Each call converts the document again; nothing is
+/// written.
+impl Server {
+    /// The sidecar given as `annotations` (an object or JSON text) or
+    /// `annotations_path`.
+    fn sidecar(&self, arguments: &Value) -> Result<Value, String> {
+        match (
+            &arguments["annotations"],
+            arguments["annotations_path"].as_str(),
+        ) {
+            (Value::Object(_), _) => Ok(arguments["annotations"].clone()),
+            (Value::String(text), _) => serde_json::from_str(text)
+                .map_err(|problem| format!("annotations is not JSON: {problem}")),
+            (_, Some(path)) => {
+                let path = self.allowed(path)?;
+                let bytes =
+                    crate::convert::read_limited_file(&path, MAX_LINE_BYTES as u64, "annotations")
+                        .map_err(|problem| problem.to_string())?;
+                serde_json::from_slice(&bytes)
+                    .map_err(|problem| format!("{}: {problem}", path.display()))
+            }
+            _ => Err("give annotations (the sidecar JSON) or annotations_path".into()),
+        }
+    }
+
+    /// The document at `key`, indexed under the id given, the sidecar's,
+    /// or the default.
+    fn indexed(
+        &self,
+        arguments: &Value,
+        key: &str,
+        sidecar: Option<&Value>,
+        include_svg: bool,
+    ) -> Result<crate::sdk::IndexedDocument, String> {
+        let input = self.allowed(arguments[key].as_str().unwrap_or(""))?;
+        if !input.is_file() {
+            return Err(format!("{} is not a file", input.display()));
+        }
+        let document_id = arguments["document_id"]
+            .as_str()
+            .or_else(|| sidecar.and_then(|value| value["documentId"].as_str()))
+            .map(str::to_string);
+        crate::sdk::index_path(
+            &input,
+            &self.options.convert,
+            crate::sdk::IndexOptions {
+                document_id,
+                include_svg,
+                ..crate::sdk::IndexOptions::default()
+            },
+        )
+        .map_err(|problem| format!("could not index {}: {problem}", input.display()))
+    }
+
+    fn annotation_set(sidecar: Value) -> Result<crate::sdk::AnnotationSet, String> {
+        serde_json::from_value(sidecar).map_err(|problem| {
+            format!("not an annotation sidecar ({problem}); validate_annotations says why")
+        })
+    }
+
+    fn index_document(&self, arguments: &Value) -> Result<Value, String> {
+        let document = self.indexed(arguments, "input", None, false)?;
+        let mut text = format!(
+            "{} page(s) of {} ({}); coordinates are page points from the top left, y down.\n{}",
+            document.manifest.page_count,
+            document.manifest.source_name,
+            document.manifest.source_format,
+            serde_json::to_string_pretty(&document.manifest).unwrap_or_default()
+        );
+        if let Some(page) = arguments["page"].as_str().map(str::to_string).or_else(|| {
+            arguments["page"]
+                .as_u64()
+                .map(|number| crate::sdk::manifest::page_id(number as usize))
+        }) {
+            let page_index = document
+                .pages
+                .iter()
+                .find(|indexed| indexed.elements.page_id == page)
+                .ok_or_else(|| format!("the document has no page {page}"))?;
+            let limit = arguments["max_elements"]
+                .as_u64()
+                .unwrap_or(300)
+                .clamp(1, 20_000) as usize;
+            let mut elements = page_index.elements.clone();
+            let total = elements.elements.len();
+            if total > limit {
+                elements.elements.truncate(limit);
+                elements.truncated = true;
+            }
+            text.push_str(&format!(
+                "\n\nElement index of {page}: {} of {total} element(s).\n{}",
+                elements.elements.len(),
+                serde_json::to_string(&elements).unwrap_or_default()
+            ));
+        }
+        Ok(json!([{"type": "text", "text": text}]))
+    }
+
+    fn validate_annotations(&self, arguments: &Value) -> Result<Value, String> {
+        let sidecar = self.sidecar(arguments)?;
+        let document = match arguments["input"].as_str() {
+            Some(_) => Some(self.indexed(arguments, "input", Some(&sidecar), false)?),
+            None => None,
+        };
+        let indexes = document
+            .as_ref()
+            .map(crate::sdk::IndexedDocument::indexes)
+            .unwrap_or_default();
+        let report = crate::sdk::validate(
+            &sidecar,
+            document.as_ref().map(|document| &document.manifest),
+            &indexes,
+        );
+        Ok(json!([{"type": "text", "text": format!(
+            "{} annotation(s): {} error(s), {} warning(s){}.\n{}",
+            report.annotations,
+            report.errors,
+            report.warnings,
+            if document.is_none() { "; give input to check the targets exist" } else { "" },
+            serde_json::to_string_pretty(&report).unwrap_or_default()
+        )}]))
+    }
+
+    fn resolve_annotations(&self, arguments: &Value) -> Result<Value, String> {
+        let sidecar = self.sidecar(arguments)?;
+        let document = self.indexed(arguments, "input", Some(&sidecar), false)?;
+        let set = Self::annotation_set(sidecar)?;
+        let resolutions = crate::sdk::resolve_all(&set, &document.manifest, &document.indexes());
+        let resolved = resolutions
+            .iter()
+            .filter(|resolution| resolution.status == crate::sdk::ResolutionStatus::Resolved)
+            .count();
+        Ok(json!([{"type": "text", "text": format!(
+            "{resolved} of {} annotation(s) resolved; boxes are page points.\n{}",
+            resolutions.len(),
+            serde_json::to_string_pretty(&resolutions).unwrap_or_default()
+        )}]))
+    }
+
+    fn hit_test(&self, arguments: &Value) -> Result<Value, String> {
+        let document = self.indexed(arguments, "input", None, false)?;
+        let page = arguments["page"].as_str().unwrap_or("page-0001");
+        let manifest_page = document
+            .manifest
+            .page(page)
+            .ok_or_else(|| format!("the document has no page {page}"))?;
+        let index = &document
+            .pages
+            .iter()
+            .find(|indexed| indexed.elements.page_id == page)
+            .ok_or_else(|| format!("the document has no page {page}"))?
+            .elements;
+        let (Some(x), Some(y)) = (arguments["x"].as_f64(), arguments["y"].as_f64()) else {
+            return Err("x and y are required".into());
+        };
+        let space: crate::sdk::CoordinateSpace =
+            serde_json::from_value(arguments.get("space").cloned().unwrap_or(json!("page-pt")))
+                .map_err(|problem| format!("space: {problem}"))?;
+        let viewport: Option<crate::sdk::Viewport> = match arguments.get("viewport") {
+            None | Some(Value::Null) => None,
+            Some(value) => Some(
+                serde_json::from_value(value.clone())
+                    .map_err(|problem| format!("viewport: {problem}"))?,
+            ),
+        };
+        let matrix = crate::sdk::space_to_page(manifest_page, space, viewport.as_ref())?;
+        let at = crate::sdk::geometry::apply(matrix, [x, y]);
+        let hits = crate::sdk::hit_test(index, at, &crate::sdk::HitTestOptions::default());
+        Ok(json!([{"type": "text", "text": format!(
+            "{} element(s) at {:.2}, {:.2} pt on {page}, topmost first.\n{}",
+            hits.len(),
+            at[0],
+            at[1],
+            serde_json::to_string_pretty(&hits).unwrap_or_default()
+        )}]))
+    }
+
+    fn draw_annotations(&self, arguments: &Value) -> Result<Value, String> {
+        let sidecar = self.sidecar(arguments)?;
+        let document = self.indexed(arguments, "input", Some(&sidecar), true)?;
+        let set = Self::annotation_set(sidecar)?;
+        let page = arguments["page"].as_str().unwrap_or("page-0001");
+        let position = document
+            .manifest
+            .pages
+            .iter()
+            .position(|candidate| candidate.page_id == page)
+            .ok_or_else(|| format!("the document has no page {page}"))?;
+        let indexes = document.indexes();
+        let resolutions = crate::sdk::resolve_all(&set, &document.manifest, &indexes);
+        let annotations: Vec<_> = set.annotations.iter().collect();
+        let page_svg = document.pages[position].svg.clone().unwrap_or_default();
+        let composed = crate::sdk::compose(
+            &document.manifest.pages[position],
+            page_svg.as_bytes(),
+            &annotations,
+            &resolutions,
+            &crate::sdk::OverlayOptions::default(),
+        );
+        let folder = tempfile::tempdir().map_err(|problem| problem.to_string())?;
+        let svg = folder.path().join("overlay.svg");
+        let png = folder.path().join("overlay.png");
+        std::fs::write(&svg, &composed).map_err(|problem| problem.to_string())?;
+        crate::svg_to_document(&svg, &png, &crate::ReverseOptions::default())
+            .map_err(|problem| format!("could not draw the overlay: {problem}"))?;
+        let image = std::fs::read(&png).map_err(|problem| problem.to_string())?;
+        let on_page: Vec<_> = resolutions
+            .iter()
+            .filter(|resolution| resolution.page_id == page)
+            .collect();
+        let drawn = on_page
+            .iter()
+            .filter(|resolution| resolution.status == crate::sdk::ResolutionStatus::Resolved)
+            .count();
+        Ok(json!([
+            {"type": "image", "mimeType": "image/png",
+             "data": base64::engine::general_purpose::STANDARD.encode(image)},
+            {"type": "text", "text": format!(
+                "{page} with {drawn} of {} annotation(s) drawn over it: manual in blue, model proposals in amber, undecided ones dashed. Unresolved annotations are not drawn; resolve_annotations says why.",
+                on_page.len()
+            )}
+        ]))
+    }
+
+    fn reanchor_annotations(&self, arguments: &Value) -> Result<Value, String> {
+        let sidecar = self.sidecar(arguments)?;
+        let before = self.indexed(arguments, "before", Some(&sidecar), false)?;
+        let after = self.indexed(arguments, "after", Some(&sidecar), false)?;
+        let set = Self::annotation_set(sidecar)?;
+        let results = crate::sdk::reanchor_all(
+            &set,
+            (&before.manifest, &before.indexes()),
+            (&after.manifest, &after.indexes()),
+        );
+        let count = |status: crate::sdk::ResolutionStatus| {
+            results
+                .iter()
+                .filter(|result| result.status == status)
+                .count()
+        };
+        Ok(json!([{"type": "text", "text": format!(
+            "{} resolved, {} orphaned, {} ambiguous of {}. Resolved annotations come back retargeted to the new revision; orphaned and ambiguous ones need a person.\n{}",
+            count(crate::sdk::ResolutionStatus::Resolved),
+            count(crate::sdk::ResolutionStatus::Orphaned),
+            count(crate::sdk::ResolutionStatus::Ambiguous),
+            results.len(),
+            serde_json::to_string_pretty(&results).unwrap_or_default()
+        )}]))
+    }
+}
+
+impl Server {
+    /// Draws a visual spec into the formats asked for, or only checks it.
+    fn compose_visual(&self, arguments: &Value) -> Result<Value, String> {
+        use crate::visual_spec::{
+            ComposeOptions, Diagnostic, ExportOptions, FolderAssets, OutputFormat, apply_changes,
+            compose_spec_files, has_errors, parse_changes, parse_spec, validate,
+        };
+        let findings = |diagnostics: &[Diagnostic]| {
+            let mut text = format!(
+                "The visual spec was not drawn: {} finding(s). Fix the errors and call compose_visual again.\n",
+                diagnostics.len()
+            );
+            for diagnostic in diagnostics {
+                text.push_str(&format!("- {diagnostic}\n"));
+            }
+            text
+        };
+        let (spec_text, base) = match (&arguments["spec"], arguments["path"].as_str()) {
+            (Value::Object(_), _) => (arguments["spec"].to_string(), None),
+            (Value::String(text), _) => (text.clone(), None),
+            (Value::Null, Some(path)) => {
+                let path = self.allowed(path)?;
+                let text = std::fs::read_to_string(&path)
+                    .map_err(|problem| format!("{}: {problem}", path.display()))?;
+                (text, path.parent().map(Path::to_path_buf))
+            }
+            _ => {
+                return Err(
+                    "give spec (the visual spec as an object) or path (a spec file)".into(),
+                );
+            }
+        };
+        let base = match base.or_else(|| self.roots.first().cloned()) {
+            Some(base) => base,
+            None => return Err("the server has no folder to read pictures from".into()),
+        };
+        let resolver = FolderAssets::new(&base);
+        let spec = parse_spec(&spec_text).map_err(|diagnostics| findings(&diagnostics))?;
+        let changes = match &arguments["changes"] {
+            Value::Null => Vec::new(),
+            value => {
+                parse_changes(&value.to_string()).map_err(|diagnostics| findings(&diagnostics))?
+            }
+        };
+        let options = ComposeOptions {
+            allow_missing_assets: arguments["allow_missing_assets"].as_bool().unwrap_or(false),
+            ..ComposeOptions::default()
+        };
+        if arguments["check_only"].as_bool().unwrap_or(false) {
+            let spec =
+                apply_changes(&spec, &changes).map_err(|diagnostics| findings(&diagnostics))?;
+            let diagnostics = validate(&spec, &resolver, &options);
+            if has_errors(&diagnostics) {
+                return Err(findings(&diagnostics));
+            }
+            let mut text = format!(
+                "The visual spec is valid ({} warning(s)).",
+                diagnostics.len()
+            );
+            for diagnostic in &diagnostics {
+                text.push_str(&format!("\n- {diagnostic}"));
+            }
+            return Ok(json!([{"type": "text", "text": text}]));
+        }
+        let output = self.allowed(
+            arguments["output"]
+                .as_str()
+                .ok_or("output (a folder for the files) is required unless check_only is true")?,
+        )?;
+        let formats = match arguments["formats"].as_array() {
+            None => OutputFormat::ALL.to_vec(),
+            Some(names) => names
+                .iter()
+                .map(|name| {
+                    name.as_str()
+                        .and_then(OutputFormat::from_name)
+                        .ok_or_else(|| format!("formats are svg, png, pdf and pptx, not {name}"))
+                })
+                .collect::<Result<_, _>>()?,
+        };
+        let report = compose_spec_files(
+            &spec,
+            &resolver,
+            &output,
+            &changes,
+            &options,
+            &ExportOptions {
+                formats,
+                stem: arguments["name"].as_str().unwrap_or("diagram").to_owned(),
+            },
+        )
+        .map_err(|rejected| findings(&rejected.diagnostics))?;
+        let mut text = format!(
+            "Drew {} element(s) and {} connector(s) into {}.",
+            report.elements,
+            report.connectors,
+            output.display()
+        );
+        for item in &report.outputs {
+            let counts = item.editable;
+            text.push_str(&format!(
+                "\n- {:?} {} ({}): {} text, {} shapes, {} connectors, {} images editable; {} picture(s). {}",
+                item.format,
+                item.path,
+                item.fidelity,
+                counts.text,
+                counts.shapes,
+                counts.connectors,
+                counts.images,
+                counts.pictures,
+                item.connectors
+            ));
+        }
+        text.push_str(&format!(
+            "\nSidecar (ids, relations, connector ends, data): {}. Missing glyphs: {}; lines out of their frame: {}; unresolved assets: {}; warnings: {}.",
+            report.sidecar,
+            report.text.missing_glyphs.len(),
+            report.text.overflow.len(),
+            report.unresolved_assets.len(),
+            report.diagnostics.len()
+        ));
+        if !report.text.missing_glyphs.is_empty() || !report.text.overflow.is_empty() {
+            text.push_str(" Check the PNG with render_svg or fix the text the report names.");
+        }
+        Ok(json!([
+            {"type": "text", "text": text},
+            {"type": "text", "text": serde_json::to_string(&report).unwrap_or_default()}
+        ]))
     }
 }
 
@@ -850,6 +1395,27 @@ fn protected_summary(report: &crate::check::ProtectedReport) -> String {
     text
 }
 
+fn number_list(value: &Value) -> Vec<f64> {
+    match value {
+        Value::Array(list) => list.iter().filter_map(Value::as_f64).collect(),
+        value => value.as_f64().into_iter().collect(),
+    }
+}
+
+/// The capability table, for the MCP server unless another runtime is asked
+/// for.
+fn capabilities(arguments: &Value) -> Result<Value, String> {
+    use crate::capabilities::Runtime;
+    let runtime = match arguments["runtime"].as_str() {
+        Some(name) => Runtime::from_name(name)
+            .ok_or_else(|| format!("runtime is one of {}", Runtime::NAMES.join(", ")))?,
+        None => Runtime::Mcp,
+    };
+    let table = crate::capabilities::capabilities(runtime);
+    let text = serde_json::to_string(&table).map_err(|problem| problem.to_string())?;
+    Ok(json!([{"type": "text", "text": text}]))
+}
+
 fn string_list(value: &Value) -> Vec<String> {
     match value {
         Value::Array(items) => items
@@ -873,9 +1439,12 @@ const MAX_FRAMES: usize = 8;
 const INSTRUCTIONS: &str = "docsvg turns PDF, Office, drawing and diagram files into SVG pages. \
 To read a document: convert_document, then read_pages with the id it returns (mode text is cheapest; \
 mode both adds the drawing). Before converting, library_search may already have it. After writing \
-SVG yourself, run check_svg and render_svg and fix what they show; for SVG that moves or speaks, \
-play_media shows frames at given seconds and when captions and sound happen. Conversion warnings mean the \
-pages are approximate.";
+SVG yourself, run check_svg and render_svg and fix what they show; to make a diagram for SVG, PNG, \
+PDF and PPTX at once, write a visual spec and call compose_visual. For SVG that moves or speaks, \
+play_media shows frames at given seconds and when captions and sound happen. To make a still SVG move, write a motion document and use animate_svg to validate, draw frames and export it. \
+To annotate a document: index_document gives page sizes, coordinate matrices and element ids; validate_annotations, \
+resolve_annotations, hit_test, draw_annotations and reanchor_annotations check annotations without any model. \
+Conversion warnings mean the pages are approximate. capabilities says what each tool and runtime supports.";
 
 fn tools() -> Value {
     let read_only = json!({"readOnlyHint": true, "openWorldHint": false});
@@ -964,6 +1533,50 @@ fn tools() -> Value {
             "annotations": read_only
         },
         {
+            "name": "animate_svg",
+            "title": "Editable motion for an SVG asset",
+            "description": "Work with a motion document (docsvg motion 1.0: element ids of a still SVG bound to translate, rotate, scale and opacity keyframes with easing, in app states such as idle and success). action validate checks it against the SVG and reports ids that do not resolve after a rename or asset swap; sample returns each bound element's values at given seconds; frames draws PNG frames at up to 8 seconds from the same animated SVG a browser plays; export returns one state as animated SVG (SMIL) or Lottie JSON with what was dropped. speed, amplitude, recolor and text change the motion or asset for this call only. Scripts in the SVG are never run.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["validate", "sample", "frames", "export"], "description": "Default validate."},
+                    "svg": {"type": "string", "description": "The asset's SVG markup."},
+                    "path": {"type": "string", "description": "Or a path to it."},
+                    "motion": {"description": "The motion document, as an object or JSON text.", "type": ["object", "string"]},
+                    "motion_path": {"type": "string", "description": "Or a path to it."},
+                    "state": {"type": "string", "description": "Default: the initial state."},
+                    "at": {"type": "array", "items": {"type": "number", "minimum": 0}, "description": "Seconds, for sample and frames (up to 8 frames)."},
+                    "width": {"type": "integer", "minimum": 1, "maximum": 4096, "description": "Frame width in pixels."},
+                    "format": {"type": "string", "enum": ["svg", "lottie"], "description": "For export. Default svg."},
+                    "speed": {"type": "number", "exclusiveMinimum": 0},
+                    "amplitude": {"type": "number", "minimum": 0},
+                    "recolor": {"type": "array", "items": {"type": "object", "properties": {"from": {"type": "string"}, "to": {"type": "string"}}, "required": ["from", "to"]}},
+                    "text": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "text": {"type": "string"}}, "required": ["id", "text"]}}
+                },
+                "required": ["motion"]
+            },
+            "annotations": read_only
+        },
+        {
+            "name": "compose_visual",
+            "title": "Draw a diagram from a visual spec",
+            "description": "Draw a one-page explanatory diagram from a visual spec (JSON: canvas, theme, assets, elements of type text, shape, image, group and connector, relations, placement, data; the schema is schemas/visual-spec-1.0.schema.json, also printed by `docsvg compose --schema`) into SVG, PNG, PDF and PPTX in the output folder, with a sidecar JSON of ids, relations, connector ends and data. Errors (undefined ids, unresolved assets, invalid coordinates) come back with where and why; fix them and call again. The report says per format what stayed editable text and shapes and what became a picture, and which characters no installed font draws and which lines run out of their frame. changes applies edits first (set_text, set_style, set_theme, add_element, remove_element, set_placement, set_data, set_relation, set_asset), so one edit regenerates every format.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "spec": {"type": "object", "description": "The visual spec. Asset paths are read relative to the first folder the server may use."},
+                    "path": {"type": "string", "description": "Or a spec file; asset paths are relative to its folder."},
+                    "output": {"type": "string", "description": "Folder for NAME.svg/.png/.pdf/.pptx, NAME.sidecar.json, NAME.spec.json and NAME.report.json. Files of the same names are replaced."},
+                    "formats": {"type": "array", "items": {"type": "string", "enum": ["svg", "png", "pdf", "pptx"]}, "description": "Default: all four."},
+                    "changes": {"type": "array", "items": {"type": "object"}, "description": "Edits to apply first, each {\"op\": ...}."},
+                    "name": {"type": "string", "description": "File name without extension. Default diagram."},
+                    "allow_missing_assets": {"type": "boolean", "description": "Draw a marked placeholder for a picture that cannot be loaded instead of refusing."},
+                    "check_only": {"type": "boolean", "description": "Only check the spec and the changes."}
+                }
+            },
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+        },
+        {
             "name": "web_page",
             "title": "Build a responsive web page from a document page",
             "description": "Turn one page of a PDF, PPTX, DOCX or other supported document into a web project: native HTML headings, paragraphs, lists, links and figures (no script), a mobile-first style sheet that reflows into the source's columns where they fit, the document's pictures and drawings as assets, and web.json with the scene manifest (text, shapes, colours, images, positions; what is missing or estimated), the page structure, layouts checked at each width, unresolved items and a check of the code. Buttons whose behaviour is unknown are shown as text and listed as unimplemented unless behavior says what they do. Nothing in the document is run or fetched.",
@@ -991,6 +1604,117 @@ fn tools() -> Value {
                 "properties": {
                     "query": {"type": "string"},
                     "limit": {"type": "integer", "minimum": 1, "maximum": 200}
+                }
+            },
+            "annotations": read_only
+        },
+        {
+            "name": "index_document",
+            "title": "Describe a document for anchoring",
+            "description": "Convert a file and return its manifest: source SHA-256, converter version and options digest, each page's size, viewBox and the matrices between page points, normalized 0..1, SVG user units and the source's own space, warnings, and which source references (cell ids, shape names, sheet cells) exist. With page, also that page's element index: stable element ids, parents, paint order, roles, source ids, boxes in page points and text. Point annotations at element ids or page points from here.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "input": {"type": "string", "description": "Path to the document."},
+                    "page": {"type": ["string", "integer"], "description": "page-0001 or 1: include its element index."},
+                    "max_elements": {"type": "integer", "minimum": 1, "maximum": 20000, "description": "Most elements returned. Default 300."},
+                    "document_id": {"type": "string", "description": "Document id to record. Default: doc- and the start of the source hash."}
+                },
+                "required": ["input"]
+            },
+            "annotations": read_only
+        },
+        {
+            "name": "validate_annotations",
+            "title": "Check an annotation sidecar",
+            "description": "Check annotations (schema 1.0 sidecar JSON) and, with input, that their document, pages, element ids, text ranges and regions exist. Every bad annotation is reported, not only the first. No model is used.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "annotations": {"type": ["object", "string"], "description": "The sidecar JSON."},
+                    "annotations_path": {"type": "string", "description": "Or a path to it."},
+                    "input": {"type": "string", "description": "The document the annotations are on."},
+                    "document_id": {"type": "string"}
+                }
+            },
+            "annotations": read_only
+        },
+        {
+            "name": "resolve_annotations",
+            "title": "Find annotations on their pages",
+            "description": "Resolve each annotation's selectors on the document: its box in page points and the elements it covers, or why it is orphaned (not found), ambiguous (found in several places, or its alternative selectors disagree) or stale (made on another revision).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "input": {"type": "string", "description": "Path to the document."},
+                    "annotations": {"type": ["object", "string"]},
+                    "annotations_path": {"type": "string"},
+                    "document_id": {"type": "string"}
+                },
+                "required": ["input"]
+            },
+            "annotations": read_only
+        },
+        {
+            "name": "hit_test",
+            "title": "What is at a point",
+            "description": "The elements under a point of a page, topmost first, with their ids, roles, source ids, boxes and text. The point is in page points unless space says normalized (0..1), svg-user, source, or pixel (give the viewport: the CSS size of the rendered page and devicePixelRatio).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "input": {"type": "string"},
+                    "page": {"type": "string", "description": "Default page-0001."},
+                    "x": {"type": "number"},
+                    "y": {"type": "number"},
+                    "space": {"type": "string", "enum": ["page-pt", "normalized", "svg-user", "pixel", "source"]},
+                    "viewport": {"type": "object", "properties": {"width": {"type": "number"}, "height": {"type": "number"}, "devicePixelRatio": {"type": "number"}}}
+                },
+                "required": ["input", "x", "y"]
+            },
+            "annotations": read_only
+        },
+        {
+            "name": "draw_annotations",
+            "title": "Draw annotations over a page",
+            "description": "Draw a page with its resolved annotations over it as a PNG, to see whether they sit where they should. The page itself is not changed.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "input": {"type": "string"},
+                    "page": {"type": "string", "description": "Default page-0001."},
+                    "annotations": {"type": ["object", "string"]},
+                    "annotations_path": {"type": "string"},
+                    "document_id": {"type": "string"}
+                },
+                "required": ["input"]
+            },
+            "annotations": read_only
+        },
+        {
+            "name": "reanchor_annotations",
+            "title": "Carry annotations to a new revision",
+            "description": "Carry annotations made on one revision of a document to another by source ids, element ids, text and unchanged geometry, in that order. Each comes back resolved (retargeted), orphaned or ambiguous with candidates; nothing is guessed and nothing is written.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "before": {"type": "string", "description": "Path to the revision the annotations were made on."},
+                    "after": {"type": "string", "description": "Path to the new revision."},
+                    "annotations": {"type": ["object", "string"]},
+                    "annotations_path": {"type": "string"},
+                    "document_id": {"type": "string"}
+                },
+                "required": ["before", "after"]
+            },
+            "annotations": read_only
+        },
+        {
+            "name": "capabilities",
+            "title": "What this server can do",
+            "description": "The capability table as JSON: operations and the tool or function that runs each, input formats read by path or from memory, output formats written as a picture or as editable shapes, limits and error codes, with a reason for everything unsupported. Defaults to this MCP server; runtime asks about another (native, node, python, wasm, cli).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "runtime": {"type": "string", "enum": crate::capabilities::Runtime::NAMES}
                 }
             },
             "annotations": read_only
@@ -1060,11 +1784,87 @@ mod tests {
                 "check_svg",
                 "render_svg",
                 "play_media",
+                "animate_svg",
+                "compose_visual",
                 "web_page",
-                "library_search"
+                "library_search",
+                "index_document",
+                "validate_annotations",
+                "resolve_annotations",
+                "hit_test",
+                "draw_annotations",
+                "reanchor_annotations",
+                "capabilities"
             ]
         );
         assert_eq!(replies[2]["error"]["code"], -32601);
+    }
+
+    #[test]
+    fn animates_an_svg_without_writing_files() {
+        let folder = tempfile::tempdir().unwrap();
+        let svg = include_str!("../tests/fixtures/motion/logo.svg");
+        let motion = include_str!("../tests/fixtures/motion/logo.motion.json");
+        std::fs::write(folder.path().join("logo.svg"), svg).unwrap();
+        std::fs::write(folder.path().join("logo.motion.json"), motion).unwrap();
+        let renamed = svg.replace(r#"id="word""#, r#"id="words""#);
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(
+                    1,
+                    "animate_svg",
+                    json!({"path": "logo.svg", "motion_path": "logo.motion.json"}),
+                ),
+                call(2, "animate_svg", json!({"svg": renamed, "motion": motion})),
+                call(
+                    3,
+                    "animate_svg",
+                    json!({"action": "frames", "path": "logo.svg", "motion_path": "logo.motion.json", "at": [0, 2], "width": 60}),
+                ),
+                call(
+                    4,
+                    "animate_svg",
+                    json!({"action": "export", "format": "lottie", "path": "logo.svg", "motion": serde_json::from_str::<Value>(motion).unwrap(), "speed": 2}),
+                ),
+                call(
+                    5,
+                    "animate_svg",
+                    json!({"action": "sample", "path": "logo.svg", "motion_path": "logo.motion.json", "at": [1]}),
+                ),
+                call(
+                    6,
+                    "animate_svg",
+                    json!({"path": "logo.svg", "motion_path": "../outside.json"}),
+                ),
+            ],
+        );
+        let text = |i: usize| {
+            replies[i]["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        assert!(
+            text(0).contains("2 of 2 binding(s) resolve; valid"),
+            "{}",
+            text(0)
+        );
+        assert!(
+            text(1).contains("unresolved-id /bindings/word"),
+            "{}",
+            text(1)
+        );
+        let frames = replies[2]["result"]["content"].as_array().unwrap();
+        assert_eq!(frames.iter().filter(|c| c["type"] == "image").count(), 2);
+        let lottie: Value =
+            serde_json::from_str(replies[3]["result"]["content"][1]["text"].as_str().unwrap())
+                .unwrap();
+        assert_eq!(lottie["op"], 10.0);
+        assert!(text(4).contains("\"target\":\"mark\""));
+        assert_eq!(replies[5]["result"]["isError"], true);
+        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 2);
     }
 
     #[test]
@@ -1097,6 +1897,37 @@ mod tests {
     }
 
     #[test]
+    fn capabilities_describe_the_server() {
+        let folder = tempfile::tempdir().unwrap();
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(1, "capabilities", json!({})),
+                call(2, "capabilities", json!({"runtime": "wasm"})),
+                call(3, "capabilities", json!({"runtime": "nope"})),
+            ],
+        );
+        let table: Value =
+            serde_json::from_str(replies[0]["result"]["content"][0]["text"].as_str().unwrap())
+                .unwrap();
+        assert_eq!(table["runtime"], "mcp");
+        let check = table["operations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|operation| operation["id"] == "check_svg")
+            .unwrap();
+        assert_eq!(check["access"], "tool");
+        assert_eq!(check["entry_point"], "check_svg");
+        let wasm: Value =
+            serde_json::from_str(replies[1]["result"]["content"][0]["text"].as_str().unwrap())
+                .unwrap();
+        assert_eq!(wasm["runtime"], "wasm");
+        assert_eq!(replies[2]["result"]["isError"], true);
+    }
+
+    #[test]
     fn paths_outside_the_roots_are_refused() {
         let folder = tempfile::tempdir().unwrap();
         let root = folder.path().join("work");
@@ -1124,6 +1955,168 @@ mod tests {
                 .unwrap()
                 .contains("outside the folders")
         );
+    }
+
+    #[test]
+    fn composes_a_visual_spec_and_explains_a_bad_one() {
+        let folder = tempfile::tempdir().unwrap();
+        let spec = json!({
+            "version": "1.0",
+            "canvas": {"width": 300, "height": 120},
+            "elements": [
+                {"id": "a", "type": "shape", "text": "入力 Input"},
+                {"id": "b", "type": "shape", "text": "Output"},
+                {"id": "ab", "type": "connector", "from": "a", "to": "b"}
+            ],
+            "placement": {"a": {"x": 10, "y": 30}, "b": {"x": 190, "y": 30}}
+        });
+        let mut broken = spec.clone();
+        broken["elements"][2]["to"] = json!("nowhere");
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(
+                    1,
+                    "compose_visual",
+                    json!({"spec": spec, "output": "out", "formats": ["svg", "pptx"],
+                    "changes": [{"op": "set_text", "id": "b", "text": "出力"}]}),
+                ),
+                call(
+                    2,
+                    "compose_visual",
+                    json!({"spec": broken, "output": "out"}),
+                ),
+                call(
+                    3,
+                    "compose_visual",
+                    json!({"spec": spec, "output": "../elsewhere"}),
+                ),
+                call(
+                    4,
+                    "compose_visual",
+                    json!({"spec": spec, "check_only": true}),
+                ),
+            ],
+        );
+        let drawn = &replies[0]["result"];
+        assert_eq!(drawn["isError"], false, "{drawn}");
+        let svg = std::fs::read_to_string(folder.path().join("out/diagram.svg")).unwrap();
+        assert!(svg.contains("出力") && svg.contains("id=\"ab\""));
+        assert!(folder.path().join("out/diagram.pptx").is_file());
+        assert!(folder.path().join("out/diagram.sidecar.json").is_file());
+        let report: Value =
+            serde_json::from_str(drawn["content"][1]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(report["outputs"][1]["format"], "pptx");
+        let refused = &replies[1]["result"];
+        assert_eq!(refused["isError"], true);
+        let text = refused["content"][0]["text"].as_str().unwrap();
+        assert!(
+            text.contains("undefined-id") && text.contains("nowhere"),
+            "{text}"
+        );
+        assert_eq!(replies[2]["result"]["isError"], true);
+        assert!(
+            replies[3]["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("valid")
+        );
+    }
+
+    #[test]
+    fn annotations_are_indexed_resolved_and_drawn_inside_the_roots() {
+        let folder = tempfile::tempdir().unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sdk");
+        std::fs::copy(
+            fixtures.join("documents/report-v1.pdf"),
+            folder.path().join("v1.pdf"),
+        )
+        .unwrap();
+        std::fs::copy(
+            fixtures.join("documents/report-v2.pdf"),
+            folder.path().join("v2.pdf"),
+        )
+        .unwrap();
+        let sidecar: Value = serde_json::from_slice(
+            &std::fs::read(fixtures.join("annotations/report-v1.json")).unwrap(),
+        )
+        .unwrap();
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(1, "index_document", json!({"input": "v1.pdf", "page": 1})),
+                call(
+                    2,
+                    "validate_annotations",
+                    json!({"input": "v1.pdf", "annotations": sidecar}),
+                ),
+                call(
+                    3,
+                    "resolve_annotations",
+                    json!({"input": "v1.pdf", "annotations": sidecar}),
+                ),
+                call(
+                    4,
+                    "hit_test",
+                    json!({"input": "v1.pdf", "x": 0.1, "y": 0.135, "space": "normalized"}),
+                ),
+                call(
+                    5,
+                    "draw_annotations",
+                    json!({"input": "v1.pdf", "annotations": sidecar}),
+                ),
+                call(
+                    6,
+                    "reanchor_annotations",
+                    json!({"before": "v1.pdf", "after": "v2.pdf", "annotations": sidecar}),
+                ),
+                call(
+                    7,
+                    "index_document",
+                    json!({"input": fixtures.join("documents/report-v1.pdf")}),
+                ),
+            ],
+        );
+        let text = |reply: &Value| {
+            reply["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap_or("")
+                .to_string()
+        };
+        assert!(
+            text(&replies[0]).contains("\"elementId\":\"pdf-text-1-4\""),
+            "{}",
+            text(&replies[0])
+        );
+        assert!(
+            text(&replies[1]).starts_with("5 annotation(s): 0 error(s)"),
+            "{}",
+            text(&replies[1])
+        );
+        assert!(
+            text(&replies[2]).starts_with("5 of 5 annotation(s) resolved"),
+            "{}",
+            text(&replies[2])
+        );
+        assert!(
+            text(&replies[3]).contains("Pump P-7"),
+            "{}",
+            text(&replies[3])
+        );
+        assert_eq!(
+            replies[4]["result"]["content"][0]["type"], "image",
+            "{}",
+            replies[4]
+        );
+        assert!(
+            text(&replies[5]).starts_with("3 resolved, 1 orphaned, 1 ambiguous of 5"),
+            "{}",
+            text(&replies[5])
+        );
+        assert_eq!(replies[6]["result"]["isError"], true);
+        assert!(text(&replies[6]).contains("outside the folders"));
     }
 
     #[test]

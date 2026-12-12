@@ -311,6 +311,13 @@ fn render_page(
     );
     let mut page = Page::new(page_number, width, height, "pdf");
     page.description = format!("PDF page {page_number} converted from content operators");
+    page.source_space = Some(crate::ir::SourceSpace {
+        name: "pdf-user-space".into(),
+        unit: "pt".into(),
+        to_page: page_matrix,
+        visible_box: Some(box_values),
+        rotation,
+    });
     if let Some(warning) = user_unit_warning {
         page.warn(warning);
     }

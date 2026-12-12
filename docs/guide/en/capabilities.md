@@ -106,6 +106,30 @@ PNG, JPEG, TIFF and other images are traced into smooth outlines with several gr
 | Pull requests and CI | GitHub Action | [CI](ci.md) |
 | Prompts for generative AI | Converted pages as text examples | [AI prompts](ai.md) |
 
+## Asking a runtime what it can do {#runtime-capabilities}
+
+Each place you call document-svg from can say what it supports, so a program can choose without trying. The answer is the same table everywhere, with keys in that language's style:
+
+| Where | Ask with |
+|---|---|
+| Terminal | `docsvg capabilities` (summary) or `docsvg capabilities --json`; `--runtime node`, `python`, `wasm` or `mcp` prints another runtime's table |
+| AI agents | the `capabilities` tool of `docsvg mcp` |
+| Python | `document_svg.capabilities()` |
+| Node.js | `capabilities()` |
+| Rust | `document_svg::capabilities(Runtime::Native)` |
+| Browser | `capabilities()` from the WebAssembly module |
+
+The table lists operations, input and output formats, limits and error codes. Every entry has one of five levels: **supported**, **approximate** (works, but the result is an estimate and the reasons say where), **optional** (behind an option that is off by default), **unsupported** (with the reason and the runtimes that do offer it) and **unverified** (not checked; treat it as unsupported). For each input format it says separately whether the file converts, whether text comes with positions, and whether the source application's structure survives. For each output format it says whether the result is a picture and whether it can be editable shapes.
+
+Some things differ by runtime:
+
+- **From memory.** Node.js, Python, Rust and the browser convert PDF, Word, Excel, PowerPoint and Flat OPC from bytes without temporary files (`convertBytes`, `convert_bytes`, `convert_document`). Other formats need a path and are refused from memory with the `unsupported_input` code.
+- **Text positions.** Ask for them with `textSpans` or `text_spans`. From memory they come from the converter; from `preview` they are estimated from the finished SVG. The result's `provenance` says which.
+- **The browser.** The WebAssembly build converts from memory only and cannot check, render or compare SVG, write prompts, play media or read the library. Its table marks these unsupported and names the runtimes that can.
+- **Checks and prompts.** `checkSvg`, `renderSvg`, `svgSimilarity` and `prompt` in Node.js, and `check_svg`, `render_svg`, `svg_similarity` and `prompt` in Python, return the same results as `docsvg check`, `render`, `similarity` and `prompt`, as values.
+
+Errors keep their types, and each also has a stable code such as `unsupported_input` or `limit_exceeded`, the same in every runtime. A result cut short by a limit on optional data, such as text spans or prompt pages, says `partial` rather than failing. The schema is `schemas/sdk-capabilities.schema.json`, and `tests/fixtures/sdk-capabilities/contract.json` is the contract the tests of every runtime check.
+
 ## What it does not do {#limits}
 
 - It does not run anything inside a file: macros, scripts, form actions and links stay inert.

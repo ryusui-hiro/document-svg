@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="120" viewBox="0 0 240 120">
+  <title>Logo: a mark and a word bar</title>
+  <g id="mark">
+    <circle cx="60" cy="60" r="40" fill="#3454d1"/>
+    <path d="M44 78 L60 38 L76 78 Z" fill="#ffffff"/>
+  </g>
+  <g id="word" transform="translate(120 44)">
+    <rect width="96" height="14" rx="3" fill="#3454d1"/>
+    <rect y="20" width="64" height="10" rx="3" fill="#8a9be8"/>
+  </g>
+</svg>

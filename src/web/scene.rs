@@ -228,24 +228,13 @@ fn local_box(node: &Node) -> (Rect, Certainty) {
     }
 }
 
-/// A text's width in a typical sans-serif face: half an em for most
-/// characters, a full em for East Asian ones.
+/// A text's width without font metrics: the estimate the SVG checks and the
+/// prompt text positions use.
 pub(crate) fn estimate_width(text: &str, size: f64) -> f64 {
-    text.chars().map(|c| char_width(c) * size).sum()
+    crate::svg::estimate_text_width(text, size)
 }
 
-pub(crate) fn char_width(c: char) -> f64 {
-    if is_wide(c) {
-        1.0
-    } else if c == ' ' || "il.,:;'!|ftrj".contains(c) {
-        0.3
-    } else if c.is_ascii_uppercase() || "mwMW@%".contains(c) {
-        0.68
-    } else {
-        0.53
-    }
-}
-
+/// East Asian characters, which set without spaces between words.
 pub(crate) fn is_wide(c: char) -> bool {
     matches!(c as u32,
         0x1100..=0x115F | 0x2E80..=0xA4CF | 0xAC00..=0xD7A3 | 0xF900..=0xFAFF

@@ -1,0 +1,206 @@
+[
+  {
+    "annotationId": "header",
+    "bbox": {
+      "height": 34.0,
+      "width": 538.0,
+      "x": 38.0,
+      "y": 20.0
+    },
+    "elementIds": [
+      "pdf-path-1-1",
+      "pdf-text-1-2"
+    ],
+    "pageId": "page-0001",
+    "selectors": [
+      {
+        "bbox": {
+          "height": 34.0,
+          "width": 538.0,
+          "x": 38.0,
+          "y": 20.0
+        },
+        "closed": true,
+        "elementIds": [
+          "pdf-path-1-1",
+          "pdf-text-1-2"
+        ],
+        "outline": [
+          [
+            38.0,
+            20.0
+          ],
+          [
+            576.0,
+            20.0
+          ],
+          [
+            576.0,
+            54.0
+          ],
+          [
+            38.0,
+            54.0
+          ]
+        ],
+        "selectorType": "RectSelector",
+        "status": "resolved"
+      }
+    ],
+    "status": "resolved"
+  },
+  {
+    "annotationId": "pump",
+    "bbox": {
+      "height": 16.2,
+      "width": 131.388,
+      "x": 50.0,
+      "y": 105.8
+    },
+    "elementIds": [
+      "pdf-text-1-4"
+    ],
+    "pageId": "page-0001",
+    "selectors": [
+      {
+        "bbox": {
+          "height": 16.2,
+          "width": 131.388,
+          "x": 50.0,
+          "y": 105.8
+        },
+        "closed": true,
+        "elementIds": [
+          "pdf-text-1-4"
+        ],
+        "outline": [
+          [
+            50.0,
+            105.8
+          ],
+          [
+            181.388,
+            105.8
+          ],
+          [
+            181.388,
+            122.0
+          ],
+          [
+            50.0,
+            122.0
+          ]
+        ],
+        "selectorType": "ElementSelector",
+        "status": "resolved",
+        "textRange": [
+          46,
+          70
+        ]
+      }
+    ],
+    "status": "resolved"
+  },
+  {
+    "annotationId": "site",
+    "bbox": {
+      "height": 16.2,
+      "width": 86.04,
+      "x": 50.0,
+      "y": 81.8
+    },
+    "elementIds": [
+      "pdf-text-1-3"
+    ],
+    "pageId": "page-0001",
+    "selectors": [
+      {
+        "bbox": {
+          "height": 16.2,
+          "width": 86.04,
+          "x": 50.0,
+          "y": 81.8
+        },
+        "closed": false,
+        "elementIds": [
+          "pdf-text-1-3"
+        ],
+        "selectorType": "TextQuoteSelector",
+        "status": "resolved",
+        "textRange": [
+          28,
+          45
+        ]
+      }
+    ],
+    "status": "resolved"
+  },
+  {
+    "annotationId": "valve",
+    "bbox": {
+      "height": 16.2,
+      "width": 110.052,
+      "x": 50.0,
+      "y": 129.8
+    },
+    "elementIds": [
+      "pdf-text-1-5"
+    ],
+    "pageId": "page-0001",
+    "selectors": [
+      {
+        "bbox": {
+          "height": 16.2,
+          "width": 110.052,
+          "x": 50.0,
+          "y": 129.8
+        },
+        "closed": false,
+        "elementIds": [
+          "pdf-text-1-5"
+        ],
+        "selectorType": "TextQuoteSelector",
+        "status": "resolved",
+        "textRange": [
+          71,
+          91
+        ]
+      }
+    ],
+    "status": "resolved"
+  },
+  {
+    "annotationId": "total",
+    "bbox": {
+      "height": 16.2,
+      "width": 84.708,
+      "x": 50.0,
+      "y": 153.8
+    },
+    "elementIds": [
+      "pdf-text-1-6"
+    ],
+    "pageId": "page-0001",
+    "selectors": [
+      {
+        "bbox": {
+          "height": 16.2,
+          "width": 84.708,
+          "x": 50.0,
+          "y": 153.8
+        },
+        "closed": false,
+        "elementIds": [
+          "pdf-text-1-6"
+        ],
+        "selectorType": "TextQuoteSelector",
+        "status": "resolved",
+        "textRange": [
+          92,
+          109
+        ]
+      }
+    ],
+    "status": "resolved"
+  }
+]

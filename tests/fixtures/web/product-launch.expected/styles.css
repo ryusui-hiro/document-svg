@@ -33,6 +33,6 @@ a { color: #0563C1; text-underline-offset: 0.15em; }
 @media (min-width: 548px) {
   .row-2 { grid-template-columns: minmax(0, 420fr) minmax(0, 400fr); }
 }
-@media (min-width: 688px) {
-  .row-1 { grid-template-columns: minmax(0, 64fr) minmax(0, 395.6fr); }
+@media (min-width: 720px) {
+  .row-1 { grid-template-columns: minmax(0, 64fr) minmax(0, 418.4fr); }
 }

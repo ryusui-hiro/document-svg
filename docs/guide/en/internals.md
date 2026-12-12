@@ -102,7 +102,7 @@ Most new formats are small. A Java `.properties` reader, `src/document/propertie
 
    Return document-level warnings; add page-level ones with `page.warn`. Return `Error::InvalidInput` for a file that is not the format, and `Error::LimitExceeded` when a limit is hit.
 2. **Detect it.** Add a `SourceFormat` variant and teach `SourceFormat::detect` the extension. If the extension is shared with another format (`.dat`, `.xml`, `.sch`), check the contents instead.
-3. **Dispatch it.** Add the arm to the `match format` in `convert_path_into`. For the browser, also add it to `convert_bytes` and `detect_in_memory_format`.
+3. **Dispatch it.** Add the arm to the `match format` in `convert_path_with`. For the browser, also add it to `convert_bytes` and `detect_in_memory_format`.
 4. **List it.** Add an entry to `site/assets/data/formats.json` with its extensions, tier and a note in English, Japanese and Chinese, and a row in `docs/FORMATS.md`.
 5. **Give it a sample.** Add a `build_<name>` function to `scripts/make_samples.py` that writes a small synthetic file, so the site can show it. Never commit someone else's file as a sample.
 6. **Test it.** Add a test in `tests/` that converts a tiny input and checks the page count, a piece of the SVG and the warnings. Add one that feeds a broken or oversized input and expects an error.
