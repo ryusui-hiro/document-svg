@@ -58,6 +58,7 @@
     "index_document",
     "annotations",
     "session",
+    "workspace",
     "library",
     "fabricate"
   ],

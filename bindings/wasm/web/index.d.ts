@@ -141,6 +141,57 @@ export declare function compose_visual_spec(
 /** The JSON Schema of visual spec version 1.0. */
 export declare function visual_spec_schema(): string
 
+/** How far a workspace measurement can be trusted. */
+export type WorkspaceExactness = 'exact' | 'approximate' | 'unknown'
+
+export interface WorkspaceApplyResult {
+  ok: boolean
+  /** The workspace after the call, as JSON text, when it was applied. */
+  workspace?: string
+  /** The new revision, the diff by element id, layout warnings and the task report. */
+  applied?: {
+    revision: number
+    diff: Record<string, unknown>
+    diagnostics: VisualSpecDiagnostic[]
+    task?: Record<string, unknown>
+  }
+  /** Why nothing changed: {error: 'conflict', expected_revision, revision, since} or {error: 'rejected', diagnostics}. */
+  error?: Record<string, unknown>
+  message?: string
+}
+
+/**
+ * Apply one call ({expected_revision, units, actor, ops} as JSON text) to a
+ * visual workspace (JSON text). A call on another revision is a conflict and
+ * changes nothing.
+ */
+export declare function workspace_apply(workspaceJson: string, callJson: string): WorkspaceApplyResult
+
+/** Answer geometry queries (a JSON array of {query: ...}); each says its exactness. */
+export declare function workspace_query(
+  workspaceJson: string,
+  queriesJson: string,
+): Array<Record<string, unknown> & { query: string; exactness: WorkspaceExactness; units: string }>
+
+/** Draw the scene as SVG with its element list and task report. */
+export declare function workspace_render(
+  workspaceJson: string,
+  options?: {
+    region?: { x: number; y: number; width: number; height: number }
+    image?: boolean
+    structure?: boolean
+    limit?: number
+  },
+): Record<string, unknown> & { revision: number; svg?: string }
+
+/** Apply the log again to its base and say whether the scene and SVG are the same. */
+export declare function workspace_replay(
+  workspaceJson: string,
+): { matches: boolean; steps: number; revision: number; divergence?: Record<string, unknown> }
+
+/** The JSON Schema of visual workspace version 1.0. */
+export declare function workspace_schema(): string
+
 /** Support levels used throughout the capability table. */
 export type CapabilitySupport = 'supported' | 'approximate' | 'optional' | 'unsupported' | 'unverified'
 

@@ -429,6 +429,11 @@ const PARTIAL: &[(&str, Runtime, &str)] = &[
         Runtime::Mcp,
         "the MCP server reads and validates sessions (a dry run of commands applies nothing); a host applies commands with the Rust crate, Node.js, the browser build or docsvg session",
     ),
+    (
+        "workspace",
+        Runtime::Wasm,
+        "the browser build applies calls, answers queries, replays and draws SVG; PNG needs docsvg workspace render --png",
+    ),
 ];
 
 const NATIVE_ONLY: &str = "native-only: the module is not built for wasm32, so the browser build cannot offer it; use a native runtime";
@@ -909,6 +914,39 @@ fn operation_specs() -> Vec<OperationSpec> {
                 None,
                 None,
                 Some("not exposed by the Python binding; run docsvg session"),
+                None,
+                None,
+                None,
+            ],
+        },
+        OperationSpec {
+            id: "workspace",
+            inputs: &["workspace", "workspace_call", "workspace_queries"],
+            outputs: &[
+                "workspace",
+                "workspace_diff",
+                "measurements",
+                "task_report",
+                "svg",
+                "png",
+                "replay_report",
+            ],
+            entry: [
+                Some(
+                    "document_svg::workspace::Workspace::apply / Workspace::query / document_svg::workspace::render / replay",
+                ),
+                None,
+                None,
+                Some("workspace_apply / workspace_query / workspace_render / workspace_replay"),
+                Some("docsvg workspace init|apply|query|render|replay|fork|run"),
+                Some("workspace_apply / workspace_query / workspace_render"),
+            ],
+            temporary_files: [false, false, false, false, true, true],
+            approximate: None,
+            missing: [
+                None,
+                Some("not exposed by the Node.js binding; run docsvg workspace"),
+                Some("not exposed by the Python binding; run docsvg workspace"),
                 None,
                 None,
                 None,
