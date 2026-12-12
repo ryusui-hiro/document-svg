@@ -75,8 +75,8 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/similarity.rs` | How close a drawn SVG is to the picture it should match, behind `docsvg check --reference`: pixel, structural (SSIM) and edge similarity, notes where pixel scores mislead, and an image of the differences |
 | `src/condition/` | Spatial conditions for image generation behind `docsvg condition`: outline, mask and ID mask pictures of selected elements with a manifest of coordinates, the protected foreground and its composite, and the contract for model adapters |
 | `src/mcp.rs` | The Model Context Protocol server behind `docsvg mcp`: tools to convert, read, check and draw, limited to the folders it is given |
-| `src/sdk/` | Anchors and annotations behind `docsvg manifest` and `docsvg annotate`: the manifest and element index of a converted document, selectors, the annotation contract, resolution, hit testing, re-anchoring, overlays, exports, experimental time and layer anchors, and the fixture benchmark |
-| `src/sdk_cli.rs` | The `docsvg manifest` and `docsvg annotate` subcommands |
+| `src/sdk/` | Anchors and annotations behind `docsvg manifest`, `docsvg annotate` and `docsvg session`: the manifest and element index of a converted document, selectors, the annotation contract, resolution, hit testing, re-anchoring, overlays, exports, experimental time and layer anchors, the fixture benchmark, and annotation sessions (`session.rs`) |
+| `src/sdk_cli.rs` | The `docsvg manifest`, `docsvg annotate` and `docsvg session` subcommands |
 | `src/workspace_cli.rs` | The `docsvg workspace` subcommands |
 | `src/capabilities.rs` | What each runtime (Rust, Node.js, Python, browser, CLI, MCP) can do, behind `docsvg capabilities` and every `capabilities()`: operations, formats by path and from memory, text positions, limits and stable error codes, each with a support level and a reason |
 | `src/review.rs` | `check`, `render_png`, `similarity` and `prompt` as values for the Node.js and Python packages, and text spans estimated from finished SVG |

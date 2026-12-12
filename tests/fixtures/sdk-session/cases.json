@@ -1,0 +1,360 @@
+{
+  "description": "Annotation session conformance: every runtime (Rust, the docsvg command, Node.js, WebAssembly) opens the sessions below, applies the commands in order and must report the outcome given for each request id: applied, duplicate, or the rejection code. A request id listed with several outcomes is sent that many times. Written by scripts/generate-session-fixtures.py.",
+  "documentId": "pump-record",
+  "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828",
+  "renditionId": "rendition-fixture-1",
+  "displayRevisions": {
+    "layout-a": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+    "layout-b": "sha256:b854afdf672226d98cae9e0e6991c01c45a25769d7626d51fef25b43bba7424a"
+  },
+  "scenarios": {
+    "read-only": {
+      "document": "documents/layout-a.json",
+      "open": {
+        "sessionId": "session-a",
+        "createdAt": "2026-12-12T09:00:00Z",
+        "expiresAt": "2026-12-12T18:00:00Z",
+        "permissions": {
+          "level": "read-only",
+          "outputs": [
+            "annotations"
+          ]
+        },
+        "annotations": "annotations/proposals.json",
+        "runtime": "native"
+      },
+      "commands": "commands/read-only.json",
+      "expected": {
+        "ro-1": "applied",
+        "ro-2": "applied",
+        "ro-3": "permission_denied",
+        "ro-4": "applied",
+        "ro-5": "output_not_allowed",
+        "ro-6": "permission_denied"
+      },
+      "session": "sessions/read-only.json"
+    },
+    "review": {
+      "document": "documents/layout-a.json",
+      "open": {
+        "sessionId": "session-a",
+        "createdAt": "2026-12-12T09:00:00Z",
+        "expiresAt": "2026-12-12T18:00:00Z",
+        "permissions": {
+          "level": "review",
+          "outputs": [
+            "annotations",
+            "decisions",
+            "w3c"
+          ]
+        },
+        "annotations": "annotations/proposals.json",
+        "runtime": "native"
+      },
+      "commands": "commands/review.json",
+      "expected": {
+        "rv-1": "applied",
+        "rv-2": "applied",
+        "rv-3": "applied",
+        "rv-4": "applied",
+        "rv-5": "applied",
+        "rv-6": [
+          "applied",
+          "duplicate",
+          "request_conflict"
+        ],
+        "rv-7": "stale_revision",
+        "rv-8": "applied",
+        "rv-9": "applied",
+        "rv-10": "session_mismatch",
+        "rv-11": "document_mismatch",
+        "rv-12": "permission_denied",
+        "rv-13": "applied",
+        "rv-14": "applied",
+        "rv-15": "applied",
+        "rv-16": "display_mismatch",
+        "rv-17": "applied"
+      },
+      "session": "sessions/review.json"
+    },
+    "edit": {
+      "document": "documents/layout-a.json",
+      "open": {
+        "sessionId": "session-a",
+        "createdAt": "2026-12-12T09:00:00Z",
+        "permissions": {
+          "level": "edit",
+          "outputs": [
+            "annotations",
+            "jsonl"
+          ]
+        },
+        "runtime": "native"
+      },
+      "commands": "commands/edit.json",
+      "expected": {
+        "ed-1": "applied",
+        "ed-2": "invalid_annotation",
+        "ed-3": "target_unresolved",
+        "ed-4": "applied",
+        "ed-5": "applied",
+        "ed-6": "applied",
+        "ed-7": "applied",
+        "ed-8": "applied",
+        "ed-9": "applied",
+        "ed-10": "applied",
+        "ed-11": "session_closed"
+      },
+      "session": "sessions/edit.json"
+    },
+    "lifecycle": {
+      "document": "documents/layout-a.json",
+      "open": {
+        "sessionId": "session-a",
+        "createdAt": "2026-12-12T09:00:00Z",
+        "expiresAt": "2026-12-12T12:00:00Z",
+        "permissions": {
+          "level": "review",
+          "outputs": [
+            "annotations"
+          ]
+        },
+        "annotations": "annotations/proposals.json",
+        "runtime": "native"
+      },
+      "commands": "commands/lifecycle.json",
+      "expected": {
+        "lc-1": "applied",
+        "lc-2": "permission_denied",
+        "lc-3": "applied",
+        "lc-4": "output_not_allowed",
+        "lc-5": "invalid_command",
+        "lc-6": "session_expired",
+        "lc-7": "applied"
+      },
+      "session": "sessions/lifecycle.json"
+    }
+  },
+  "layoutChange": {
+    "description": "The review session ends on layout A with every decision stored. Re-created on layout B (same source, page size, converter and rendition), no decision is carried over: each decided annotation is listed to specify again, with what its selectors find on B, and set back to needs_review, while the decisions made on A stay in the session. Requests made on A are refused on B. Re-created on A again, the annotations are exactly as they were on A.",
+    "reopenOnB": {
+      "from": "sessions/review.json",
+      "document": "documents/layout-b.json",
+      "options": {
+        "sessionId": "session-b",
+        "createdAt": "2026-12-13T09:00:00Z",
+        "permissions": {
+          "level": "edit",
+          "outputs": [
+            "annotations",
+            "decisions"
+          ]
+        },
+        "runtime": "native"
+      },
+      "expected": "expected/review-on-b.json",
+      "report": {
+        "sameSource": true,
+        "sameDisplay": false,
+        "needsRespecify": [
+          "p-110-rect",
+          "p-110-cell",
+          "p-85"
+        ],
+        "restored": [],
+        "recovered": 0
+      }
+    },
+    "commandsOnB": {
+      "session": "expected/review-on-b.json",
+      "document": "documents/layout-b.json",
+      "commands": [
+        {
+          "schemaVersion": "1.0",
+          "requestId": "rv-6",
+          "sessionId": "session-a",
+          "documentId": "pump-record",
+          "type": "approve",
+          "actor": {
+            "id": "reviewer-1",
+            "kind": "person"
+          },
+          "at": "2026-12-12T09:00:00Z",
+          "expectedRevision": 1,
+          "expectedDisplayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+          "annotationId": "p-110-rect",
+          "note": "row checked against the sheet"
+        },
+        {
+          "schemaVersion": "1.0",
+          "requestId": "lb-1",
+          "sessionId": "session-b",
+          "documentId": "pump-record",
+          "type": "approve",
+          "actor": {
+            "id": "reviewer-1",
+            "kind": "person"
+          },
+          "at": "2026-12-12T09:00:00Z",
+          "expectedRevision": 5,
+          "expectedDisplayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+          "annotationId": "p-110-rect"
+        },
+        {
+          "schemaVersion": "1.0",
+          "requestId": "lb-2",
+          "sessionId": "session-b",
+          "documentId": "pump-record",
+          "type": "save",
+          "actor": {
+            "id": "reviewer-1",
+            "kind": "person"
+          },
+          "at": "2026-12-12T09:00:00Z",
+          "expectedRevision": 5,
+          "expectedDisplayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7"
+        },
+        {
+          "schemaVersion": "1.0",
+          "requestId": "lb-3",
+          "sessionId": "session-b",
+          "documentId": "pump-record",
+          "type": "edit",
+          "actor": {
+            "id": "editor-1",
+            "kind": "person"
+          },
+          "at": "2026-12-12T09:00:00Z",
+          "expectedRevision": 5,
+          "expectedDisplayRevision": "sha256:b854afdf672226d98cae9e0e6991c01c45a25769d7626d51fef25b43bba7424a",
+          "annotation": {
+            "schemaVersion": "1.0",
+            "id": "p-110-rect",
+            "target": {
+              "documentId": "pump-record",
+              "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828",
+              "renditionId": "rendition-fixture-1",
+              "pageId": "page-0001",
+              "selectors": [
+                {
+                  "type": "RectSelector",
+                  "x": 50.0,
+                  "y": 266.0,
+                  "width": 400.0,
+                  "height": 20.0
+                }
+              ]
+            },
+            "body": {
+              "kind": "label",
+              "label": "pressure-reading"
+            },
+            "origin": {
+              "type": "ai",
+              "provider": "fixture",
+              "model": "fake-reader",
+              "runId": "run-1",
+              "promptVersion": "1",
+              "confidence": null
+            },
+            "review": {
+              "status": "needs_review",
+              "requiresReview": true
+            },
+            "revision": 1
+          }
+        },
+        {
+          "schemaVersion": "1.0",
+          "requestId": "lb-4",
+          "sessionId": "session-b",
+          "documentId": "pump-record",
+          "type": "approve",
+          "actor": {
+            "id": "reviewer-1",
+            "kind": "person"
+          },
+          "at": "2026-12-12T09:00:00Z",
+          "expectedRevision": 6,
+          "expectedDisplayRevision": "sha256:b854afdf672226d98cae9e0e6991c01c45a25769d7626d51fef25b43bba7424a",
+          "annotationId": "p-110-rect",
+          "note": "row moved in this layout; checked again"
+        }
+      ],
+      "final": "expected/review-on-b-after.json",
+      "expected": {
+        "rv-6": "session_mismatch",
+        "lb-1": "display_mismatch",
+        "lb-2": "display_mismatch",
+        "lb-3": "applied",
+        "lb-4": "applied"
+      }
+    },
+    "reopenOnA": {
+      "from": "expected/review-on-b.json",
+      "document": "documents/layout-a.json",
+      "options": {
+        "sessionId": "session-a2",
+        "createdAt": "2026-12-14T09:00:00Z",
+        "permissions": {
+          "level": "review",
+          "outputs": [
+            "annotations",
+            "decisions"
+          ]
+        },
+        "runtime": "native"
+      },
+      "expected": "expected/review-back-on-a.json",
+      "sameAnnotationsAs": "sessions/review.json",
+      "report": {
+        "sameSource": true,
+        "sameDisplay": false,
+        "needsRespecify": [],
+        "restored": [],
+        "recovered": 0
+      }
+    }
+  },
+  "zoomInvariant": {
+    "description": "rv-2, rv-4 and rv-5 draw the same row at zoom 1, at zoom 1.5 with a device pixel ratio of 1.25, and on a page turned by 90 degrees: the selection is the same page-point selector and resolves to the same elements.",
+    "requests": [
+      "rv-2",
+      "rv-4",
+      "rv-5"
+    ],
+    "selector": {
+      "type": "RectSelector",
+      "x": 50.0,
+      "y": 176.0,
+      "width": 400.0,
+      "height": 20.0,
+      "space": "page-pt"
+    },
+    "elementIds": [
+      "cell-r1-item",
+      "cell-r1-value"
+    ]
+  },
+  "capabilities": {
+    "description": "What each runtime reports for the operations a session host needs beside the session. A host checks these instead of assuming.",
+    "node": {
+      "session": "supported",
+      "render_svg": "approximate",
+      "media": "unsupported",
+      "index_document": "approximate"
+    },
+    "wasm": {
+      "session": "supported",
+      "render_svg": "unsupported",
+      "media": "unsupported",
+      "index_document": "approximate"
+    },
+    "mcp": {
+      "session": "approximate",
+      "render_svg": "approximate",
+      "media": "approximate",
+      "index_document": "approximate"
+    }
+  }
+}

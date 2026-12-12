@@ -850,6 +850,102 @@ pub fn build_info() -> Result<JsValue, JsValue> {
 /// empty groups, or move repeated attributes into classes. Options use the
 /// Node.js names (`minify`, `monochrome`, `responsive`, `precision`,
 /// `removeMetadata`, `cleanPaths`, `stripEmptyGroups`, `styleClasses`).
+/// A document's identities: source, rendition and display revision. The
+/// display revision is the hash of the layout; zoom, device pixel ratio and
+/// turning the page do not change it.
+#[wasm_bindgen]
+pub fn session_identity(document: JsValue) -> Result<JsValue, JsValue> {
+    let identity = document_svg::sdk::json::session_identity(&json_in(&document, "document")?)
+        .map_err(sdk_error)?;
+    json_out(&identity)
+}
+
+/// Open a document from `index_document_bytes` for a host page: `options`
+/// is `{ sessionId, permissions: { level, pages?, outputs? }, createdAt?,
+/// expiresAt?, runtime?, annotations? }`. The page keeps the returned
+/// session and stores it where it keeps annotations; nothing is sent
+/// anywhere.
+#[wasm_bindgen]
+pub fn open_session(document: JsValue, options: JsValue) -> Result<JsValue, JsValue> {
+    let session = document_svg::sdk::json::open_session(
+        &json_in(&document, "document")?,
+        &json_in(&options, "options")?,
+        document_svg::capabilities::Runtime::Wasm,
+    )
+    .map_err(sdk_error)?;
+    json_out(&session)
+}
+
+/// Apply one command: `{ session, outcome }`. A refused command is an
+/// outcome with a code, not an exception.
+#[wasm_bindgen]
+pub fn apply_session_command(
+    session: JsValue,
+    command: JsValue,
+    document: JsValue,
+) -> Result<JsValue, JsValue> {
+    let document = json_in(&document, "document")?;
+    let result = document_svg::sdk::json::apply_session(
+        &json_in(&session, "session")?,
+        &json_in(&command, "command")?,
+        Some(&document).filter(|value| !value.is_null()),
+    )
+    .map_err(sdk_error)?;
+    json_out(&result)
+}
+
+/// Apply commands in order: `{ session, outcomes }`.
+#[wasm_bindgen]
+pub fn replay_session(
+    session: JsValue,
+    commands: JsValue,
+    document: JsValue,
+) -> Result<JsValue, JsValue> {
+    let document = json_in(&document, "document")?;
+    let result = document_svg::sdk::json::replay_session(
+        &json_in(&session, "session")?,
+        &json_in(&commands, "commands")?,
+        Some(&document).filter(|value| !value.is_null()),
+    )
+    .map_err(sdk_error)?;
+    json_out(&result)
+}
+
+/// Re-create a session on a document: `{ session, report }`. Decisions made
+/// on another display are kept and listed for re-specifying, never applied.
+#[wasm_bindgen]
+pub fn reopen_session(
+    previous: JsValue,
+    document: JsValue,
+    options: JsValue,
+) -> Result<JsValue, JsValue> {
+    let result = document_svg::sdk::json::reopen_session(
+        &json_in(&previous, "previous")?,
+        &json_in(&document, "document")?,
+        &json_in(&options, "options")?,
+        document_svg::capabilities::Runtime::Wasm,
+    )
+    .map_err(sdk_error)?;
+    json_out(&result)
+}
+
+/// Check a session, command, list of commands or event.
+#[wasm_bindgen]
+pub fn validate_session(
+    value: JsValue,
+    kind: Option<String>,
+    document: JsValue,
+) -> Result<JsValue, JsValue> {
+    let document = json_in(&document, "document")?;
+    let report = document_svg::sdk::json::validate_session(
+        &json_in(&value, "value")?,
+        kind.as_deref(),
+        Some(&document).filter(|value| !value.is_null()),
+    )
+    .map_err(sdk_error)?;
+    json_out(&report)
+}
+
 #[wasm_bindgen]
 pub fn transform_svg(svg: &str, options: JsValue) -> Result<String, JsValue> {
     console_error_panic_hook::set_once();
