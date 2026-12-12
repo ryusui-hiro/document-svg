@@ -1329,6 +1329,27 @@ impl TableBorders {
 #[derive(Clone, Debug, Default)]
 struct TableRow {
     cells: Vec<TableCell>,
+    /// `<w:trHeight>`: the row's height in points, and whether it is exact
+    /// rather than a minimum.
+    height: Option<(f64, bool)>,
+}
+
+/// `<w:vMerge>`: a cell merged with the cells below it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum VerticalMerge {
+    /// The top cell of the merged block, which holds its text.
+    Restart,
+    /// A cell under it, which Word leaves blank.
+    Continue,
+}
+
+/// `<w:vAlign>`: where the text sits in a cell taller than it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum CellAlign {
+    #[default]
+    Top,
+    Center,
+    Bottom,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1339,6 +1360,8 @@ struct TableCell {
     grid_span: usize,
     /// `<w:tcBorders>`, which win over the table's own borders.
     borders: TableBorders,
+    vertical_merge: Option<VerticalMerge>,
+    vertical_align: CellAlign,
 }
 
 #[derive(Clone, Debug)]
@@ -1716,6 +1739,11 @@ fn parse_document(
                             page_field_pending = true;
                         }
                     }
+                    "trHeight" if nested_tables == 0 => {
+                        if let Some(row) = row.as_mut() {
+                            row.height = row_height_rule(&start);
+                        }
+                    }
                     "footnoteReference" | "endnoteReference" | "commentReference" => {
                         append_note_reference(&start, &name, &mut run, styles)
                     }
@@ -1840,6 +1868,11 @@ fn parse_document(
                             run_effects.hidden = value;
                         } else {
                             run_effects.caps = value;
+                        }
+                    }
+                    "trHeight" if nested_tables == 0 => {
+                        if let Some(row) = row.as_mut() {
+                            row.height = row_height_rule(&start);
                         }
                     }
                     "footnoteReference" | "endnoteReference" | "commentReference" => {
@@ -2399,6 +2432,23 @@ fn apply_document_property(
         "gridSpan" => {
             if let Some(cell) = cell.as_mut() {
                 cell.grid_span = parse_i64(attribute(start, b"val"), 1).max(1) as usize;
+            }
+        }
+        "vMerge" if stack.iter().any(|item| item == "tcPr") => {
+            if let Some(cell) = cell.as_mut() {
+                cell.vertical_merge = Some(match attribute(start, b"val").as_deref() {
+                    Some("restart") => VerticalMerge::Restart,
+                    _ => VerticalMerge::Continue,
+                });
+            }
+        }
+        "vAlign" if stack.iter().any(|item| item == "tcPr") => {
+            if let Some(cell) = cell.as_mut() {
+                cell.vertical_align = match attribute(start, b"val").as_deref() {
+                    Some("center") => CellAlign::Center,
+                    Some("bottom") => CellAlign::Bottom,
+                    _ => CellAlign::Top,
+                };
             }
         }
         "shd" => {
@@ -3692,14 +3742,16 @@ impl Layout<'_> {
         } else {
             vec![available / column_count as f64; column_count]
         };
+        let row_spans = vertical_spans(table, &widths);
+        let row_heights = table_row_heights(table, &widths, &row_spans);
         for (row_index, row) in table.rows.iter().enumerate() {
-            let row_height = table_row_height(row, &widths);
+            let row_height = row_heights[row_index];
             if self.y + row_height > self.bottom() {
                 self.flush_page(true)?;
             }
             let mut x = self.setup.margin_left;
             let mut column_index = 0usize;
-            for cell in &row.cells {
+            for (cell_index, cell) in row.cells.iter().enumerate() {
                 if column_index >= widths.len() {
                     break;
                 }
@@ -3707,6 +3759,17 @@ impl Layout<'_> {
                 let width = widths[column_index..column_index + span]
                     .iter()
                     .sum::<f64>();
+                let rows_covered = row_spans[row_index][cell_index];
+                // Whether the row below continues this cell's merged block.
+                let merged_below = row_spans
+                    .get(row_index + 1)
+                    .zip(table.rows.get(row_index + 1))
+                    .is_some_and(|(spans, below)| {
+                        placed_cells(below, &widths)
+                            .iter()
+                            .zip(spans)
+                            .any(|(&(start, _, _), &covered)| start == column_index && covered == 0)
+                    });
                 self.node_counter += 1;
                 self.page.nodes.push(Node::Path {
                     id: format!("docx-table-cell-{}", self.node_counter),
@@ -3745,7 +3808,7 @@ impl Layout<'_> {
                         ..SourceMeta::default()
                     },
                 });
-                let edges = cell_edges(
+                let mut edges = cell_edges(
                     &table.borders,
                     &cell.borders,
                     row_index == 0,
@@ -3753,6 +3816,13 @@ impl Layout<'_> {
                     column_index == 0,
                     column_index + span >= widths.len(),
                 );
+                // Cells merged down several rows draw no line between them.
+                if rows_covered == 0 {
+                    edges[0] = None;
+                }
+                if merged_below {
+                    edges[2] = None;
+                }
                 self.push_cell_borders(
                     edges,
                     x,
@@ -3762,7 +3832,34 @@ impl Layout<'_> {
                     "table-border",
                     &format!("R{}C{}", row_index + 1, column_index + 1),
                 );
-                let mut cell_y = self.y + CELL_BORDER / 2.0;
+                if rows_covered == 0 {
+                    // Word shows nothing of a cell merged into the one above.
+                    x += width;
+                    column_index += span;
+                    continue;
+                }
+                // A merged block's text sits in the whole block when the
+                // block fits on this page.
+                let block_height = if rows_covered > 1 {
+                    let height: f64 = row_heights[row_index..row_index + rows_covered]
+                        .iter()
+                        .sum();
+                    if self.y + height <= self.bottom() {
+                        height
+                    } else {
+                        row_height
+                    }
+                } else {
+                    row_height
+                };
+                let free = (block_height - cell_content_height(cell, width)).max(0.0);
+                let mut cell_y = self.y
+                    + CELL_BORDER / 2.0
+                    + match cell.vertical_align {
+                        CellAlign::Top => 0.0,
+                        CellAlign::Center => free / 2.0,
+                        CellAlign::Bottom => free,
+                    };
                 for paragraph in &cell.paragraphs {
                     let numbered_runs = self.numbered_runs(paragraph);
                     let materialized = self.materialize_fields(&numbered_runs);
@@ -4560,45 +4657,173 @@ fn same_run_style(left: &TextRun, right: &TextRun) -> bool {
         && (left.baseline_shift - right.baseline_shift).abs() < 1e-9
 }
 
+/// `<w:trHeight>`: `atLeast`, the default, makes the height a minimum;
+/// `auto` leaves the row to its text.
+fn row_height_rule(start: &quick_xml::events::BytesStart<'_>) -> Option<(f64, bool)> {
+    let height = parse_i64(attribute(start, b"val"), 0).clamp(0, 31_680) as f64 / TWIPS_PER_POINT;
+    match attribute(start, b"hRule").as_deref() {
+        Some("auto") => None,
+        _ if height <= 0.0 => None,
+        Some("exact") => Some((height, true)),
+        _ => Some((height, false)),
+    }
+}
+
 fn table_row_height(row: &TableRow, widths: &[f64]) -> f64 {
-    let mut column_index = 0usize;
-    row.cells
+    let content = placed_cells(row, widths)
         .iter()
-        .map(|cell| {
-            let remaining = widths.len().saturating_sub(column_index);
-            let span = cell.grid_span.max(1).min(remaining.max(1));
-            let width = if remaining == 0 {
-                72.0
-            } else {
-                widths[column_index..column_index + span].iter().sum()
-            };
-            column_index = column_index.saturating_add(span);
-            let width = (width - 2.0 * CELL_MARGIN).max(6.0);
-            cell.paragraphs
-                .iter()
-                .map(|paragraph| {
-                    let spacing = paragraph
-                        .style
-                        .line_spacing
-                        .unwrap_or(LineSpacing::Multiple(1.0));
-                    // Body cells wrap inside the paragraph's left indent.
-                    let indent = paragraph.style.left_indent.unwrap_or(0.0).max(0.0);
-                    let lines = wrap_runs(&paragraph.runs, (width - indent).max(6.0))
-                        .into_iter()
-                        .filter(|runs| !runs.is_empty())
-                        .map(|runs| {
-                            let (font, family) = line_font(&runs);
-                            line_metrics(spacing, font.max(1.0), family).0
-                        })
-                        .sum::<f64>();
-                    paragraph.style.space_before.unwrap_or(0.0)
-                        + lines
-                        + paragraph.style.space_after.unwrap_or(0.0)
+        .zip(&row.cells)
+        .map(|(&(_, _, width), cell)| cell_content_height(cell, width))
+        .fold(CELL_BORDER + 1.0, f64::max);
+    apply_row_height_rule(row, content)
+}
+
+/// The grid column, the number of columns and the width of each cell of a
+/// row, in order. Cells past the last grid column are left out.
+fn placed_cells(row: &TableRow, widths: &[f64]) -> Vec<(usize, usize, f64)> {
+    let mut placed = Vec::with_capacity(row.cells.len());
+    let mut column_index = 0usize;
+    for cell in &row.cells {
+        if column_index >= widths.len() {
+            break;
+        }
+        let span = cell.grid_span.max(1).min(widths.len() - column_index);
+        let width = widths[column_index..column_index + span].iter().sum();
+        placed.push((column_index, span, width));
+        column_index += span;
+    }
+    placed
+}
+
+fn apply_row_height_rule(row: &TableRow, content: f64) -> f64 {
+    match row.height {
+        Some((height, true)) => height,
+        Some((height, false)) => content.max(height),
+        None => content,
+    }
+}
+
+/// How tall a cell's text is, with its paragraph spacing and borders.
+fn cell_content_height(cell: &TableCell, width: f64) -> f64 {
+    let width = (width - 2.0 * CELL_MARGIN).max(6.0);
+    cell.paragraphs
+        .iter()
+        .map(|paragraph| {
+            let spacing = paragraph
+                .style
+                .line_spacing
+                .unwrap_or(LineSpacing::Multiple(1.0));
+            // Body cells wrap inside the paragraph's left indent.
+            let indent = paragraph.style.left_indent.unwrap_or(0.0).max(0.0);
+            let lines = wrap_runs(&paragraph.runs, (width - indent).max(6.0))
+                .into_iter()
+                .filter(|runs| !runs.is_empty())
+                .map(|runs| {
+                    let (font, family) = line_font(&runs);
+                    line_metrics(spacing, font.max(1.0), family).0
                 })
-                .sum::<f64>()
-                + CELL_BORDER
+                .sum::<f64>();
+            paragraph.style.space_before.unwrap_or(0.0)
+                + lines
+                + paragraph.style.space_after.unwrap_or(0.0)
         })
-        .fold(CELL_BORDER + 1.0, f64::max)
+        .sum::<f64>()
+        + CELL_BORDER
+}
+
+/// How many rows each cell covers: 1 for a plain cell, more for the top of
+/// a `w:vMerge` block, and 0 for a cell merged into the one above it.
+fn vertical_spans(table: &Table, widths: &[f64]) -> Vec<Vec<usize>> {
+    let placed: Vec<_> = table
+        .rows
+        .iter()
+        .map(|row| placed_cells(row, widths))
+        .collect();
+    let continues = |row_index: usize, column: usize| {
+        table.rows.get(row_index).is_some_and(|row| {
+            placed[row_index]
+                .iter()
+                .zip(&row.cells)
+                .any(|(&(start, _, _), cell)| {
+                    start == column && cell.vertical_merge == Some(VerticalMerge::Continue)
+                })
+        })
+    };
+    table
+        .rows
+        .iter()
+        .enumerate()
+        .map(|(row_index, row)| {
+            placed[row_index]
+                .iter()
+                .zip(&row.cells)
+                .map(|(&(column, _, _), cell)| match cell.vertical_merge {
+                    // A continuing cell with nothing above it to join stays
+                    // a cell of its own.
+                    Some(VerticalMerge::Continue)
+                        if row_index > 0
+                            && placed[row_index - 1]
+                                .iter()
+                                .any(|&(start, _, _)| start == column) =>
+                    {
+                        0
+                    }
+                    _ => {
+                        let mut span = 1;
+                        while continues(row_index + span, column) {
+                            span += 1;
+                        }
+                        span
+                    }
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// The height of each row of a table: its tallest cell, at least its
+/// `w:trHeight`, and tall enough together for each merged block's text.
+fn table_row_heights(table: &Table, widths: &[f64], spans: &[Vec<usize>]) -> Vec<f64> {
+    let placed: Vec<_> = table
+        .rows
+        .iter()
+        .map(|row| placed_cells(row, widths))
+        .collect();
+    let mut heights: Vec<f64> = table
+        .rows
+        .iter()
+        .enumerate()
+        .map(|(row_index, row)| {
+            let content = placed[row_index]
+                .iter()
+                .zip(&row.cells)
+                .zip(&spans[row_index])
+                .filter(|(_, span)| **span == 1)
+                .map(|((&(_, _, width), cell), _)| cell_content_height(cell, width))
+                .fold(CELL_BORDER + 1.0, f64::max);
+            apply_row_height_rule(row, content)
+        })
+        .collect();
+    for (row_index, row) in table.rows.iter().enumerate() {
+        for ((&(_, _, width), cell), &span) in placed[row_index]
+            .iter()
+            .zip(&row.cells)
+            .zip(&spans[row_index])
+        {
+            if span < 2 {
+                continue;
+            }
+            let last = row_index + span - 1;
+            let have: f64 = heights[row_index..=last].iter().sum();
+            let need = cell_content_height(cell, width);
+            // Word grows the block's last row to fit its text, unless that
+            // row's height is exact.
+            if need > have && !matches!(table.rows[last].height, Some((_, true))) {
+                heights[last] += need - have;
+            }
+        }
+    }
+    heights
 }
 
 fn mime_type(path: &str) -> &'static str {

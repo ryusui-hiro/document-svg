@@ -227,6 +227,7 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 | paragraph line spacing / tab stops | `w:spacing`の`lineRule`（`auto`/`exact`/`atLeast`）と`w:tabs`（left/center/right/decimal、既定は36 pt間隔）に対応。1行の高さはArial・Times系で1.15 em（Calibriは1.22 em）、`auto`の倍率分は文字の下、`exact`/`atLeast`の増分は上に入れる（LibreOfficeの配置で確認）。tab stopの定義自体はtextに`\t`を加えない |
 | table grid / cell fill / cell text | 対応。Wordの既定セル余白（左右108 twip、上下0）とcell段落の行間・段落前後の間隔から行の高さを決め、表の後に余分な間隔を入れない。sample文書の1ページ目はLibreOfficeの配置と1 pt以内で一致 |
 | inline image | 対応 |
+| table row height / vertical merge / cell vertical alignment | `w:trHeight`（`atLeast`は最小、`exact`は固定の高さ）、`w:vMerge`（結合したセルの間に線を引かず、続きのセルの文字は表示しない。結合したブロックの文字が収まらなければ最後の行を伸ばす）、`w:vAlign`（上・中央・下）に対応。ページをまたぐ結合ブロックでは、文字は最初の行の中で配置。ヘッダー・フッター内の表は行の高さだけ対応 |
 | header / footer | section別default/first/even storyを選択・継承し、paragraph、image、tableを各pageへ繰返し対応 |
 | PAGE field | 生成ページ番号をmaterialize |
 | floating image（page/margin/paragraph offset） | 対応。anchor画像は本文幅に縮めず`wp:extent`の大きさのまま。`svgBlip`があればSVGを優先 |
