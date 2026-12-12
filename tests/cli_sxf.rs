@@ -945,3 +945,99 @@ fn sxf_nested_subfigures_share_the_mapped_item_depth_budget() {
             .contains("nested deeper")
     );
 }
+
+#[test]
+fn sxf_subfigure_placed_inside_itself_through_another_occurrence_is_drawn_once() {
+    // #28 places itself through a second occurrence #70, not the one (#41)
+    // that placed it: the cycle is cut at the representation, before #24 is
+    // drawn again at a nested position.
+    let input = SUBFIGURE
+        .replace("(#22,#24,#27)", "(#22,#24,#27,#70)")
+        .replace(
+            "#50=ANNOTATION_SYMBOL",
+            "#70=ANNOTATION_SUBFIGURE_OCCURRENCE('',(#12),#71);\n\
+         #71=ANNOTATION_SYMBOL('inner',#29,#44);\n#50=ANNOTATION_SYMBOL",
+        );
+    let (report, svg) = subfigure_result(&input);
+    assert_eq!(report["partial"], true, "{report}");
+    assert_eq!(report["drawn"]["lines"], 3);
+    assert_eq!(report["drawn"]["texts"], 2);
+    assert_eq!(svg.matches(r##"data-source-id="#24""##).count(), 2);
+    assert!(svg.contains("M28.3465 226.7717L170.0787 226.7717"), "{svg}");
+    let issues = report["subfigure_issues"].as_array().unwrap();
+    assert_eq!(issues.len(), 1, "{report}");
+    let message = issues[0].as_str().unwrap();
+    assert!(
+        message.contains("ANNOTATION_SUBFIGURE_OCCURRENCE #70")
+            && message.contains("#28 is placed inside itself"),
+        "{message}"
+    );
+}
+
+#[test]
+fn a_sheet_whose_only_body_is_an_undrawable_subfigure_is_not_converted() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    for (index, (from, to)) in [
+        ("0.05,0.05", "0.05,0.02"),
+        (
+            "#29=SYMBOL_REPRESENTATION_MAP(#22,#28)",
+            "#29=SYMBOL_REPRESENTATION_MAP(#22,#999)",
+        ),
+        (
+            "GLOBAL_UNIT_ASSIGNED_CONTEXT((#2))",
+            "GLOBAL_UNIT_ASSIGNED_CONTEXT(())",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let input = SUBFIGURE
+            .replace("(#11,#41,#51)", "(#41)")
+            .replace(from, to);
+        let dest = format!("out-{index}");
+        let output = convert(root, &format!("only-{index}.p21"), &input, &dest);
+        assert!(!output.status.success(), "{to}");
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(error.contains("nothing this reader draws"), "{error}");
+        assert!(!root.join(&dest).join("page-0001.svg").exists());
+        assert!(!root.join(&dest).join("conversion.json").exists());
+    }
+}
+
+#[test]
+fn sxf_subfigure_inspections_stay_separate_from_conversion() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let output = convert(root, "subfigure.p21", SUBFIGURE, "out");
+    assert!(output.status.success());
+    assert!(root.join("out/page-0001.svg").exists());
+    assert!(!root.join("out").join(DIAGNOSTIC).exists());
+    // Source literals: the one TEXT_LITERAL once, however often it is placed.
+    let text = Command::new(env!("CARGO_BIN_EXE_docsvg"))
+        .args(["inspect-p21", "subfigure.p21", "--text", "--json"])
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(text.status.success());
+    let text: serde_json::Value = serde_json::from_slice(&text.stdout).unwrap();
+    assert_eq!(text["inspection"], "source_text_literals");
+    assert_eq!(text["rendering"], "unsupported");
+    assert_eq!(text["literals"].as_array().unwrap().len(), 1);
+    assert_eq!(text["literals"][0]["text"], "A");
+    // The direct-polyline diagnostic does not expand subfigures: it refuses
+    // and writes nothing, beside a conversion that drew them.
+    let diagnostic = Command::new(env!("CARGO_BIN_EXE_docsvg"))
+        .args([
+            "inspect-p21",
+            "subfigure.p21",
+            "--polyline-preview",
+            "check",
+            "--json",
+        ])
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(!diagnostic.status.success() && diagnostic.stdout.is_empty());
+    assert!(!root.join("check").exists());
+}
