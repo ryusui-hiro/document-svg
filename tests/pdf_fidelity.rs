@@ -2136,3 +2136,165 @@ fn draws_an_embedded_font_whose_base_font_is_not_a_name() {
     assert_eq!(outline_transforms(&svg).len(), 1, "{svg}");
     assert!(!svg.contains('\u{fffd}'), "{svg}");
 }
+
+/// A two-page, 200 x 140 document whose first page carries one Link
+/// annotation, `/Subtype /Link /Rect [30 60 130 88] /Border [0 0 0]` plus
+/// `link_extra`, that jumps to the second page. `{appearance}` and
+/// `{page2}` in `link_extra` name the blue 100 x 28 appearance form and the
+/// second page.
+fn link_document(link_extra: &str) -> Vec<u8> {
+    let mut pdf = PdfBuilder::new();
+    let appearance = pdf.stream(
+        "/Type /XObject /Subtype /Form /BBox [0 0 100 28]",
+        b"0 0.3 0.8 rg 0 0 100 28 re f",
+    );
+    // Objects that follow: the annotation, both pages' contents and
+    // dictionaries, the page tree and the catalog.
+    let annotation = appearance + 1;
+    let first_content = annotation + 1;
+    let first_page = first_content + 1;
+    let second_content = first_page + 1;
+    let second_page = second_content + 1;
+    let pages = second_page + 1;
+    let link_extra = link_extra
+        .replace("{appearance}", &appearance.to_string())
+        .replace("{page2}", &second_page.to_string());
+    assert_eq!(
+        pdf.add(format!(
+            "<< /Type /Annot /Subtype /Link /Rect [30 60 130 88] /Border [0 0 0] {link_extra} >>"
+        )),
+        annotation
+    );
+    assert_eq!(pdf.stream("", b""), first_content);
+    assert_eq!(
+        pdf.add(format!(
+            "<< /Type /Page /Parent {pages} 0 R /MediaBox [0 0 200 140] /Resources << >> /Contents {first_content} 0 R /Annots [{annotation} 0 R] >>"
+        )),
+        first_page
+    );
+    assert_eq!(pdf.stream("", b""), second_content);
+    assert_eq!(
+        pdf.add(format!(
+            "<< /Type /Page /Parent {pages} 0 R /MediaBox [0 0 200 140] /Resources << >> /Contents {second_content} 0 R >>"
+        )),
+        second_page
+    );
+    pdf.add(format!(
+        "<< /Type /Pages /Kids [{first_page} 0 R {second_page} 0 R] /Count 2 >>"
+    ));
+    let root = pdf.add(format!("<< /Type /Catalog /Pages {pages} 0 R >>"));
+    pdf.serialize(root)
+}
+
+/// The fill colour `0 0.3 0.8 rg` of the link appearance.
+const LINK_BLUE: &str = "fill=\"#004DCC\"";
+
+/// The SVG elements of `svg` that carry `marker`, each from its `<` to its
+/// closing `>`.
+fn elements_with<'a>(svg: &'a str, marker: &str) -> Vec<&'a str> {
+    svg.match_indices(marker)
+        .map(|(at, _)| {
+            let start = svg[..at].rfind('<').unwrap();
+            let end = at + svg[at..].find('>').unwrap() + 1;
+            &svg[start..end]
+        })
+        .collect()
+}
+
+/// A Link annotation that carries an explicit normal appearance (here a
+/// badge pointing to the next page) used to be skipped outright, so the
+/// badge vanished. Its `/AP /N` is now drawn at its `/Rect` like any other
+/// annotation's (ISO 32000-1 12.5.5); the link itself is not followed.
+#[test]
+fn draws_a_link_annotations_explicit_normal_appearance() {
+    let converted = convert(&link_document(
+        "/Dest [{page2} 0 R /Fit] /F 4 /AP << /N {appearance} 0 R >>",
+    ));
+    assert!(converted.warnings.is_empty(), "{:?}", converted.warnings);
+    let svg = &converted.svg;
+    let badges = elements_with(svg, LINK_BLUE);
+    assert_eq!(badges.len(), 1, "{svg}");
+    // The 100 x 28 form box lands on the 100 x 28 /Rect at (30, 60): in
+    // SVG page coordinates on the 140-point page, x 30..130 and y 52..80.
+    let badge = common::absolute(badges[0]);
+    assert!(
+        badge.contains(" d=\"M 30 80 L 130 80 L 130 52 L 30 52 Z\""),
+        "{badge}"
+    );
+    assert!(!badge.contains("transform="), "{badge}");
+}
+
+/// A Link with no appearance stream still draws nothing unless it states
+/// both a border width and a colour.
+#[test]
+fn keeps_a_link_without_an_appearance_undrawn() {
+    let plain = convert(&link_document("/Dest [{page2} 0 R /Fit] /F 4"));
+    assert!(plain.warnings.is_empty(), "{:?}", plain.warnings);
+    assert!(!plain.svg.contains("<path id=\"pdf-"), "{}", plain.svg);
+    assert!(!plain.svg.contains(LINK_BLUE), "{}", plain.svg);
+}
+
+/// The Hidden flag (bit 2 of /F) keeps a Link's appearance off the page.
+#[test]
+fn hides_a_hidden_link_appearance() {
+    let converted = convert(&link_document(
+        "/Dest [{page2} 0 R /Fit] /F 6 /AP << /N {appearance} 0 R >>",
+    ));
+    assert!(!converted.svg.contains(LINK_BLUE), "{}", converted.svg);
+    assert!(
+        !converted.svg.contains("<path id=\"pdf-"),
+        "{}",
+        converted.svg
+    );
+}
+
+/// A Link in a hidden optional content group stays hidden, appearance or
+/// not.
+#[test]
+fn hides_a_link_appearance_in_a_hidden_optional_content_group() {
+    let mut pdf = PdfBuilder::new();
+    let group = pdf.add("<< /Type /OCG /Name (Hidden) >>");
+    let appearance = pdf.stream(
+        "/Type /XObject /Subtype /Form /BBox [0 0 100 28]",
+        b"0 0.3 0.8 rg 0 0 100 28 re f",
+    );
+    let link = pdf.add(format!(
+        "<< /Type /Annot /Subtype /Link /Rect [30 60 130 88] /F 4 /OC {group} 0 R /AP << /N {appearance} 0 R >> >>"
+    ));
+    let bytes = pdf.finish_page(
+        "",
+        "",
+        &format!("/Annots [{link} 0 R]"),
+        &format!("/OCProperties << /OCGs [{group} 0 R] /D << /OFF [{group} 0 R] >> >>"),
+    );
+    let svg = convert(&bytes).svg;
+    assert!(!svg.contains(LINK_BLUE), "{svg}");
+}
+
+/// Drawing a Link's appearance carries over none of the link itself: no
+/// anchor, no target and no action reach the SVG.
+#[test]
+fn draws_a_link_appearance_without_its_target_or_action() {
+    for link in [
+        "/Dest [{page2} 0 R /Fit] /F 4 /AP << /N {appearance} 0 R >>",
+        "/A << /S /URI /URI (https://example.com/next) >> /F 4 /AP << /N {appearance} 0 R >>",
+        "/A << /S /JavaScript /JS (app.alert\\(1\\)) >> /F 4 /AP << /N {appearance} 0 R >>",
+        "/A << /S /GoTo /D [{page2} 0 R /Fit] >> /F 4 /AP << /N {appearance} 0 R >>",
+    ] {
+        let svg = convert(&link_document(link)).svg;
+        assert_eq!(svg.matches(LINK_BLUE).count(), 1, "{link}: {svg}");
+        for absent in [
+            "<a",
+            "href",
+            "example.com",
+            "URI",
+            "alert",
+            "GoTo",
+            "Dest",
+            "onclick",
+            "<script",
+        ] {
+            assert!(!svg.contains(absent), "{absent} in {link}: {svg}");
+        }
+    }
+}

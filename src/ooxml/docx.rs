@@ -1420,6 +1420,9 @@ struct TableRow {
     /// `<w:trHeight>`: the row's height in points, and whether it is exact
     /// rather than a minimum.
     height: Option<(f64, bool)>,
+    /// `<w:tblHeader>`: the row repeats at the top of each page the table
+    /// continues on, when it is one of the table's leading rows.
+    header: bool,
 }
 
 /// `<w:vMerge>`: a cell merged with the cells below it.
@@ -1946,6 +1949,11 @@ fn parse_document(
                             row.height = row_height_rule(&start);
                         }
                     }
+                    "tblHeader" if nested_tables == 0 => {
+                        if let Some(row) = row.as_mut() {
+                            row.header = toggle_value(&start);
+                        }
+                    }
                     "footnoteReference" | "endnoteReference" | "commentReference" => {
                         append_note_reference(&start, &name, &mut run, styles)
                     }
@@ -2100,6 +2108,11 @@ fn parse_document(
                     "trHeight" if nested_tables == 0 => {
                         if let Some(row) = row.as_mut() {
                             row.height = row_height_rule(&start);
+                        }
+                    }
+                    "tblHeader" if nested_tables == 0 => {
+                        if let Some(row) = row.as_mut() {
+                            row.header = toggle_value(&start);
                         }
                     }
                     "footnoteReference" | "endnoteReference" | "commentReference" => {
@@ -4459,227 +4472,279 @@ impl Layout<'_> {
         }
         let row_spans = vertical_spans(table, &widths);
         let row_heights = table_row_heights(table, &widths, &row_spans, room);
-        for (row_index, row) in table.rows.iter().enumerate() {
-            let row_height = row_heights[row_index];
-            if self.y + row_height > self.bottom() {
+        // `<w:tblHeader>` on the table's leading rows repeats them at the top
+        // of every page the table continues on. Word repeats only the unbroken
+        // run of flagged rows that starts the table; a flagged row after an
+        // unflagged one is an ordinary row.
+        let header_rows = table.rows.iter().take_while(|row| row.header).count();
+        let header_height: f64 = row_heights[..header_rows].iter().sum();
+        for row_index in 0..table.rows.len() {
+            if self.y + row_heights[row_index] > self.bottom() {
                 self.flush_page(true)?;
-            }
-            let mut x = self.setup.margin_left;
-            let mut column_index = 0usize;
-            for (cell_index, cell) in row.cells.iter().enumerate() {
-                if column_index >= widths.len() {
-                    break;
-                }
-                let span = cell.grid_span.max(1).min(widths.len() - column_index);
-                let width = widths[column_index..column_index + span]
-                    .iter()
-                    .sum::<f64>();
-                let rows_covered = row_spans[row_index][cell_index];
-                // Whether the row below continues this cell's merged block.
-                let merged_below = row_spans
-                    .get(row_index + 1)
-                    .zip(table.rows.get(row_index + 1))
-                    .is_some_and(|(spans, below)| {
-                        placed_cells(below, &widths)
-                            .iter()
-                            .zip(spans)
-                            .any(|(&(start, _, _), &covered)| start == column_index && covered == 0)
-                    });
-                self.node_counter += 1;
-                self.page.nodes.push(Node::Path {
-                    id: format!("docx-table-cell-{}", self.node_counter),
-                    // A fill reaches a quarter point into the next cell and
-                    // row, which paint over it, so anti-aliasing leaves no
-                    // light seam between two shaded cells.
-                    d: format!(
-                        "M {} {} H {} V {} H {} Z",
-                        fmt(x),
-                        fmt(self.y),
-                        fmt(x
-                            + width
-                            + if column_index + span < widths.len() {
-                                0.25
-                            } else {
-                                0.0
-                            }),
-                        fmt(self.y
-                            + row_height
-                            + if row_index + 1 < table.rows.len() {
-                                0.25
-                            } else {
-                                0.0
-                            }),
-                        fmt(x)
-                    ),
-                    fill_rule: "nonzero".into(),
-                    fill: cell.fill.as_deref().map_or(Paint::None, Paint::solid),
-                    stroke: Stroke::default(),
-                    transform: IDENTITY,
-                    clip_id: None,
-                    meta: SourceMeta {
-                        kind: "table-cell".into(),
-                        source_id: format!("R{}C{}", row_index + 1, column_index + 1),
-                        semantic_role: "cell".into(),
-                        ..SourceMeta::default()
-                    },
-                });
-                let mut edges = cell_edges(
-                    &table.borders,
-                    &cell.borders,
-                    row_index == 0,
-                    row_index + 1 == table.rows.len(),
-                    column_index == 0,
-                    column_index + span >= widths.len(),
-                );
-                // Cells merged down several rows draw no line between them.
-                if rows_covered == 0 {
-                    edges[0] = None;
-                }
-                if merged_below {
-                    edges[2] = None;
-                }
-                self.push_cell_borders(
-                    edges,
-                    x,
-                    self.y,
-                    width,
-                    row_height,
-                    "table-border",
-                    &format!("R{}C{}", row_index + 1, column_index + 1),
-                );
-                if rows_covered == 0 {
-                    // Word shows nothing of a cell merged into the one above.
-                    x += width;
-                    column_index += span;
-                    continue;
-                }
-                // A merged block's text sits in the whole block when the
-                // block fits on this page.
-                let block_height = if rows_covered > 1 {
-                    let height: f64 = row_heights[row_index..row_index + rows_covered]
-                        .iter()
-                        .sum();
-                    if self.y + height <= self.bottom() {
-                        height
-                    } else {
-                        row_height
-                    }
-                } else {
-                    row_height
-                };
-                // A vertical cell is laid out in its frame turned on its side,
-                // from (0, 0), and turned onto the page afterwards: its lines
-                // run along the cell's height and stack across its width.
-                let flow = cell.flow(room);
-                let (origin_x, origin_y, frame_width, frame_height, inset_x, inset_y) =
-                    if !flow.turned() {
-                        (
-                            x,
-                            self.y,
-                            width,
-                            block_height,
-                            CELL_MARGIN,
-                            CELL_BORDER / 2.0,
-                        )
-                    } else {
-                        (
-                            0.0,
-                            0.0,
-                            block_height,
-                            width,
-                            CELL_BORDER / 2.0,
-                            CELL_MARGIN,
-                        )
-                    };
-                let first_node = self.page.nodes.len();
-                let stack = cell_stack_height(cell, (frame_width - 2.0 * inset_x).max(6.0));
-                let free = (frame_height - stack - 2.0 * inset_y).max(0.0);
-                let mut cell_y = origin_y
-                    + inset_y
-                    + match cell.vertical_align {
-                        CellAlign::Top => 0.0,
-                        CellAlign::Center => free / 2.0,
-                        CellAlign::Bottom => free,
-                    };
-                for paragraph in &cell.paragraphs {
-                    let numbered_runs = self.numbered_runs(paragraph);
-                    let materialized = self.materialize_fields(&numbered_runs);
-                    let spacing = paragraph
-                        .style
-                        .line_spacing
-                        .unwrap_or(LineSpacing::Multiple(1.0));
-                    cell_y += paragraph.style.space_before.unwrap_or(0.0);
-                    let left_indent = paragraph.style.left_indent.unwrap_or(0.0).max(0.0);
-                    let lines = wrap_runs(
-                        &materialized,
-                        (frame_width - 2.0 * inset_x - left_indent).max(6.0),
-                    );
-                    // `w:jc` on a cell paragraph aligns it within the cell.
-                    let anchor = paragraph.style.anchor();
-                    for (line_index, runs) in lines.into_iter().enumerate() {
-                        if runs.is_empty() {
-                            continue;
-                        }
-                        let first_indent = if line_index == 0 {
-                            paragraph.style.first_line_indent.unwrap_or(0.0)
-                        } else {
-                            0.0
-                        };
-                        let text_x = match anchor {
-                            TextAnchor::Start => (origin_x + inset_x + left_indent + first_indent)
-                                .max(origin_x + inset_x),
-                            TextAnchor::Middle => origin_x + frame_width / 2.0,
-                            TextAnchor::End => origin_x + frame_width - inset_x,
-                        };
-                        let (font, family) = line_font(&runs);
-                        let (line_height, ascent) = line_metrics(spacing, font.max(1.0), family);
-                        let baseline = line_baseline(
-                            flow,
-                            cell_y,
-                            line_height,
-                            ascent,
-                            (origin_y, origin_y + frame_height),
-                        );
-                        cell_y += line_height;
-                        let mut segments = place_tabbed_line(
-                            runs,
-                            text_x,
-                            anchor,
-                            origin_x + inset_x,
-                            &paragraph.style.tabs,
-                            (first_indent < 0.0).then_some(origin_x + inset_x + left_indent),
-                            self.default_tab,
-                        );
-                        if paragraph.style.right_to_left() {
-                            embed_right_to_left(&mut segments);
-                        }
-                        self.push_line_segments(
-                            segments,
-                            baseline,
-                            "docx-table-text",
-                            &SourceMeta {
-                                kind: "table-text".into(),
-                                semantic_role: "cell".into(),
-                                ..SourceMeta::default()
-                            },
-                            None,
+                // Header rows taller than the page are not repeated, as in
+                // Word, so they cannot push every row off its page.
+                if row_index >= header_rows
+                    && header_rows > 0
+                    && self.y + header_height <= self.bottom()
+                {
+                    for header_index in 0..header_rows {
+                        self.table_row(
+                            table,
+                            &widths,
+                            &row_spans,
+                            &row_heights,
+                            header_index,
+                            header_rows,
+                            room,
                         );
                     }
-                    cell_y += paragraph.style.space_after.unwrap_or(0.0);
                 }
-                self.turn_laid_out_text(
-                    first_node,
-                    flow,
-                    flow.cell_matrix(x, self.y, width, block_height),
-                );
-                x += width;
-                column_index += span;
             }
-            self.y += row_height;
+            self.table_row(
+                table,
+                &widths,
+                &row_spans,
+                &row_heights,
+                row_index,
+                table.rows.len(),
+                room,
+            );
         }
         // The paragraph after a table starts at its bottom border; its own
         // spacing before is the only gap.
         Ok(())
+    }
+
+    /// Draws one table row at `self.y` and moves below it. `drawn_rows` ends
+    /// the run of rows drawn together: a merged block is cut off there, so a
+    /// repeated header row does not reach into the data rows under it.
+    #[allow(clippy::too_many_arguments)]
+    fn table_row(
+        &mut self,
+        table: &Table,
+        widths: &[f64],
+        row_spans: &[Vec<usize>],
+        row_heights: &[f64],
+        row_index: usize,
+        drawn_rows: usize,
+        room: CellRoom,
+    ) {
+        let row = &table.rows[row_index];
+        let row_height = row_heights[row_index];
+        let mut x = self.setup.margin_left;
+        let mut column_index = 0usize;
+        for (cell_index, cell) in row.cells.iter().enumerate() {
+            if column_index >= widths.len() {
+                break;
+            }
+            let span = cell.grid_span.max(1).min(widths.len() - column_index);
+            let width = widths[column_index..column_index + span]
+                .iter()
+                .sum::<f64>();
+            let rows_covered = row_spans[row_index][cell_index];
+            // Whether the row below continues this cell's merged block.
+            let merged_below = row_index + 1 < drawn_rows
+                && row_spans
+                    .get(row_index + 1)
+                    .zip(table.rows.get(row_index + 1))
+                    .is_some_and(|(spans, below)| {
+                        placed_cells(below, widths)
+                            .iter()
+                            .zip(spans)
+                            .any(|(&(start, _, _), &covered)| start == column_index && covered == 0)
+                    });
+            self.node_counter += 1;
+            self.page.nodes.push(Node::Path {
+                id: format!("docx-table-cell-{}", self.node_counter),
+                // A fill reaches a quarter point into the next cell and
+                // row, which paint over it, so anti-aliasing leaves no
+                // light seam between two shaded cells.
+                d: format!(
+                    "M {} {} H {} V {} H {} Z",
+                    fmt(x),
+                    fmt(self.y),
+                    fmt(x
+                        + width
+                        + if column_index + span < widths.len() {
+                            0.25
+                        } else {
+                            0.0
+                        }),
+                    fmt(self.y
+                        + row_height
+                        + if row_index + 1 < table.rows.len() {
+                            0.25
+                        } else {
+                            0.0
+                        }),
+                    fmt(x)
+                ),
+                fill_rule: "nonzero".into(),
+                fill: cell.fill.as_deref().map_or(Paint::None, Paint::solid),
+                stroke: Stroke::default(),
+                transform: IDENTITY,
+                clip_id: None,
+                meta: SourceMeta {
+                    kind: "table-cell".into(),
+                    source_id: format!("R{}C{}", row_index + 1, column_index + 1),
+                    semantic_role: "cell".into(),
+                    ..SourceMeta::default()
+                },
+            });
+            let mut edges = cell_edges(
+                &table.borders,
+                &cell.borders,
+                row_index == 0,
+                row_index + 1 == table.rows.len(),
+                column_index == 0,
+                column_index + span >= widths.len(),
+            );
+            // Cells merged down several rows draw no line between them.
+            if rows_covered == 0 {
+                edges[0] = None;
+            }
+            if merged_below {
+                edges[2] = None;
+            }
+            self.push_cell_borders(
+                edges,
+                x,
+                self.y,
+                width,
+                row_height,
+                "table-border",
+                &format!("R{}C{}", row_index + 1, column_index + 1),
+            );
+            if rows_covered == 0 {
+                // Word shows nothing of a cell merged into the one above.
+                x += width;
+                column_index += span;
+                continue;
+            }
+            // A merged block's text sits in the whole block when the
+            // block fits on this page.
+            let rows_covered = rows_covered.min(drawn_rows - row_index);
+            let block_height = if rows_covered > 1 {
+                let height: f64 = row_heights[row_index..row_index + rows_covered]
+                    .iter()
+                    .sum();
+                if self.y + height <= self.bottom() {
+                    height
+                } else {
+                    row_height
+                }
+            } else {
+                row_height
+            };
+            // A vertical cell is laid out in its frame turned on its side,
+            // from (0, 0), and turned onto the page afterwards: its lines
+            // run along the cell's height and stack across its width.
+            let flow = cell.flow(room);
+            let (origin_x, origin_y, frame_width, frame_height, inset_x, inset_y) =
+                if !flow.turned() {
+                    (
+                        x,
+                        self.y,
+                        width,
+                        block_height,
+                        CELL_MARGIN,
+                        CELL_BORDER / 2.0,
+                    )
+                } else {
+                    (
+                        0.0,
+                        0.0,
+                        block_height,
+                        width,
+                        CELL_BORDER / 2.0,
+                        CELL_MARGIN,
+                    )
+                };
+            let first_node = self.page.nodes.len();
+            let stack = cell_stack_height(cell, (frame_width - 2.0 * inset_x).max(6.0));
+            let free = (frame_height - stack - 2.0 * inset_y).max(0.0);
+            let mut cell_y = origin_y
+                + inset_y
+                + match cell.vertical_align {
+                    CellAlign::Top => 0.0,
+                    CellAlign::Center => free / 2.0,
+                    CellAlign::Bottom => free,
+                };
+            for paragraph in &cell.paragraphs {
+                let numbered_runs = self.numbered_runs(paragraph);
+                let materialized = self.materialize_fields(&numbered_runs);
+                let spacing = paragraph
+                    .style
+                    .line_spacing
+                    .unwrap_or(LineSpacing::Multiple(1.0));
+                cell_y += paragraph.style.space_before.unwrap_or(0.0);
+                let left_indent = paragraph.style.left_indent.unwrap_or(0.0).max(0.0);
+                let lines = wrap_runs(
+                    &materialized,
+                    (frame_width - 2.0 * inset_x - left_indent).max(6.0),
+                );
+                // `w:jc` on a cell paragraph aligns it within the cell.
+                let anchor = paragraph.style.anchor();
+                for (line_index, runs) in lines.into_iter().enumerate() {
+                    if runs.is_empty() {
+                        continue;
+                    }
+                    let first_indent = if line_index == 0 {
+                        paragraph.style.first_line_indent.unwrap_or(0.0)
+                    } else {
+                        0.0
+                    };
+                    let text_x = match anchor {
+                        TextAnchor::Start => (origin_x + inset_x + left_indent + first_indent)
+                            .max(origin_x + inset_x),
+                        TextAnchor::Middle => origin_x + frame_width / 2.0,
+                        TextAnchor::End => origin_x + frame_width - inset_x,
+                    };
+                    let (font, family) = line_font(&runs);
+                    let (line_height, ascent) = line_metrics(spacing, font.max(1.0), family);
+                    let baseline = line_baseline(
+                        flow,
+                        cell_y,
+                        line_height,
+                        ascent,
+                        (origin_y, origin_y + frame_height),
+                    );
+                    cell_y += line_height;
+                    let mut segments = place_tabbed_line(
+                        runs,
+                        text_x,
+                        anchor,
+                        origin_x + inset_x,
+                        &paragraph.style.tabs,
+                        (first_indent < 0.0).then_some(origin_x + inset_x + left_indent),
+                        self.default_tab,
+                    );
+                    if paragraph.style.right_to_left() {
+                        embed_right_to_left(&mut segments);
+                    }
+                    self.push_line_segments(
+                        segments,
+                        baseline,
+                        "docx-table-text",
+                        &SourceMeta {
+                            kind: "table-text".into(),
+                            semantic_role: "cell".into(),
+                            ..SourceMeta::default()
+                        },
+                        None,
+                    );
+                }
+                cell_y += paragraph.style.space_after.unwrap_or(0.0);
+            }
+            self.turn_laid_out_text(
+                first_node,
+                flow,
+                flow.cell_matrix(x, self.y, width, block_height),
+            );
+            x += width;
+            column_index += span;
+        }
+        self.y += row_height;
     }
 
     fn estimated_note_height(&self) -> f64 {
