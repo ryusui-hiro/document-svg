@@ -1,0 +1,204 @@
+{
+  "schemaVersion": "1.0",
+  "documentId": "fixture-viewbox",
+  "sourceSha256": "3c5234ab652d883b5594094421421113517c9751c7992480977d85f7dfff6862",
+  "revision": 5,
+  "annotations": [
+    {
+      "schemaVersion": "1.0",
+      "id": "red",
+      "target": {
+        "documentId": "fixture-viewbox",
+        "sourceSha256": "3c5234ab652d883b5594094421421113517c9751c7992480977d85f7dfff6862",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "RectSelector",
+            "space": "source",
+            "x": 120,
+            "y": 70,
+            "width": 60,
+            "height": 40
+          }
+        ]
+      },
+      "body": {
+        "kind": "label",
+        "label": "shape"
+      },
+      "origin": {
+        "type": "manual",
+        "author": "fixture-reviewer"
+      },
+      "review": {
+        "status": "accepted",
+        "requiresReview": false
+      },
+      "revision": 1,
+      "created": "2026-01-01T00:00:00Z"
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "turned",
+      "target": {
+        "documentId": "fixture-viewbox",
+        "sourceSha256": "3c5234ab652d883b5594094421421113517c9751c7992480977d85f7dfff6862",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "PolygonSelector",
+            "space": "source",
+            "points": [
+              [
+                285,
+                195
+              ],
+              [
+                350,
+                195
+              ],
+              [
+                350,
+                250
+              ],
+              [
+                285,
+                250
+              ]
+            ]
+          }
+        ]
+      },
+      "body": {
+        "kind": "label",
+        "label": "shape"
+      },
+      "origin": {
+        "type": "manual",
+        "author": "fixture-reviewer"
+      },
+      "review": {
+        "status": "accepted",
+        "requiresReview": false
+      },
+      "revision": 1,
+      "created": "2026-01-01T00:00:00Z"
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "scaled",
+      "target": {
+        "documentId": "fixture-viewbox",
+        "sourceSha256": "3c5234ab652d883b5594094421421113517c9751c7992480977d85f7dfff6862",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "ElementSelector",
+            "id": "svg-rect-3"
+          }
+        ]
+      },
+      "body": {
+        "kind": "label",
+        "label": "shape"
+      },
+      "origin": {
+        "type": "ai",
+        "provider": "fixture",
+        "model": "fixture-model",
+        "runId": "run-1",
+        "promptVersion": "p1",
+        "confidence": 0.8,
+        "evidence": [
+          {
+            "kind": "text",
+            "note": "synthetic"
+          }
+        ]
+      },
+      "review": {
+        "status": "needs_review",
+        "requiresReview": true
+      },
+      "revision": 1,
+      "created": "2026-01-01T00:00:00Z"
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "label",
+      "target": {
+        "documentId": "fixture-viewbox",
+        "sourceSha256": "3c5234ab652d883b5594094421421113517c9751c7992480977d85f7dfff6862",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "TextQuoteSelector",
+            "exact": "Nested label"
+          }
+        ]
+      },
+      "body": {
+        "kind": "label",
+        "label": "text"
+      },
+      "origin": {
+        "type": "ai",
+        "provider": "fixture",
+        "model": "fixture-model",
+        "runId": "run-1",
+        "promptVersion": "p1",
+        "confidence": 0.8,
+        "evidence": [
+          {
+            "kind": "text",
+            "note": "synthetic"
+          }
+        ]
+      },
+      "review": {
+        "status": "needs_review",
+        "requiresReview": true
+      },
+      "revision": 1,
+      "created": "2026-01-01T00:00:00Z"
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "leader",
+      "target": {
+        "documentId": "fixture-viewbox",
+        "sourceSha256": "3c5234ab652d883b5594094421421113517c9751c7992480977d85f7dfff6862",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "PolylineSelector",
+            "points": [
+              [
+                20,
+                20
+              ],
+              [
+                220,
+                160
+              ]
+            ]
+          }
+        ]
+      },
+      "body": {
+        "kind": "label",
+        "label": "leader"
+      },
+      "origin": {
+        "type": "manual",
+        "author": "fixture-reviewer"
+      },
+      "review": {
+        "status": "accepted",
+        "requiresReview": false
+      },
+      "revision": 1,
+      "created": "2026-01-01T00:00:00Z"
+    }
+  ]
+}

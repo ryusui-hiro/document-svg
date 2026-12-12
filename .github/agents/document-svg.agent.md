@@ -48,6 +48,10 @@ the same work is available as `cargo run --bin docsvg -- <command>`.
    what the image of differences shows. When you edit an existing SVG, call
    `check_svg` with `before_path` and `allow` set to the ids you meant to
    change, and undo anything it reports as unexpected.
+6. To make a still SVG move, write a motion document (`docsvg motion schema`)
+   that binds its element ids, and use `animate_svg` to validate it, draw
+   frames and export animated SVG or Lottie. Report the `dropped` lines of an
+   export; neither format is a full copy.
 
 ## Limits
 

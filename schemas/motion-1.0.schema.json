@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/motion-1.0.schema.json",
+  "title": "docsvg motion 1.0",
+  "description": "Editable motion for a still SVG asset. The asset (the SVG), the motion (tracks of keyframes bound to element ids) and the app states (idle, success, ...) are kept apart: recolouring the asset or replacing its text keeps every binding as long as the ids stay. Time is in seconds from the start of a state. A keyframe holds from its own time up to the next one; at a keyframe's exact time its own value is shown. Before the first keyframe the first value holds, after the last the last value holds. A looping state shows at second t what it shows at t modulo its duration, so at exactly the duration it shows its start again; a state that does not loop holds its value at the duration from then on. Times before 0 are not part of a state.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["motion", "timeBase", "units", "bindings", "initial", "states"],
+  "properties": {
+    "$schema": {"type": "string"},
+    "motion": {"const": "1.0", "description": "The version of this format."},
+    "asset": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The still SVG the motion was written for. Optional: the asset is given to the tools separately, and a different file with the same ids works.",
+      "properties": {
+        "href": {"type": "string", "description": "Path of the SVG, relative to this file."},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "SHA-256 of the SVG it was written for. A different file is reported as swapped, not refused: what counts is whether its ids resolve."}
+      }
+    },
+    "timeBase": {"const": "seconds", "description": "Keyframe times, durations and frame times are seconds from the start of a state."},
+    "units": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["time", "length", "angle"],
+      "description": "Units, written out so a reader never guesses. Scale is a factor (1 = as drawn) and opacity runs from 0 (transparent) to 1.",
+      "properties": {
+        "time": {"const": "s"},
+        "length": {"const": "user", "description": "Translate and origin are in the user units of the element's own content, inside its transform attribute."},
+        "angle": {"const": "deg", "description": "Rotation in degrees; positive turns clockwise on screen (SVG's y axis points down)."}
+      }
+    },
+    "fps": {"type": "number", "exclusiveMinimum": 0, "maximum": 120, "default": 30, "description": "Frames per second for drawn frames and Lottie export. It does not change when keyframes happen."},
+    "bindings": {
+      "type": "object",
+      "description": "The elements that move, by their id in the asset, each with the point it turns and scales about.",
+      "minProperties": 1,
+      "propertyNames": {"pattern": "^[^\\s#]+$"},
+      "additionalProperties": {"$ref": "#/$defs/binding"}
+    },
+    "initial": {"type": "string", "description": "The state shown first."},
+    "states": {
+      "type": "object",
+      "minProperties": 1,
+      "description": "App states such as idle, success and error, each its own clip. The host moves between them with events; the asset never runs code.",
+      "additionalProperties": {"$ref": "#/$defs/state"}
+    },
+    "transitions": {
+      "type": "array",
+      "description": "Which host event moves from which state to which. Events are passed in by the host (a click, a finished upload); nothing in the SVG is run to raise them.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["from", "event", "to"],
+        "properties": {
+          "from": {"type": "string", "description": "A state, or * for any state."},
+          "event": {"type": "string", "minLength": 1},
+          "to": {"type": "string"}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "origin": {
+          "description": "The point rotate and scale turn about, in the element's content units, or center for the middle of its box as drawn when the motion is exported (with text, that depends on the fonts present; give numbers for text). Default [0, 0].",
+          "oneOf": [
+            {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+            {"const": "center"}
+          ]
+        },
+        "label": {"type": "string", "description": "What the part is, for people and models."}
+      }
+    },
+    "state": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["duration", "tracks"],
+      "properties": {
+        "duration": {"type": "number", "exclusiveMinimum": 0, "maximum": 600},
+        "loop": {"type": "boolean", "default": false},
+        "next": {"type": "string", "description": "For a state that does not loop: the state that follows when it ends."},
+        "tracks": {"type": "array", "items": {"$ref": "#/$defs/track"}}
+      }
+    },
+    "track": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target", "property", "keyframes"],
+      "properties": {
+        "target": {"type": "string", "description": "A key of bindings."},
+        "property": {"enum": ["translate", "rotate", "scale", "opacity"]},
+        "keyframes": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/keyframe"}}
+      }
+    },
+    "keyframe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["time", "value"],
+      "properties": {
+        "time": {"type": "number", "minimum": 0, "description": "Seconds from the start of the state, from 0 to its duration, each later than the one before."},
+        "value": {
+          "description": "translate: [x, y]; rotate: degrees; scale: a factor or [x, y] factors; opacity: 0 to 1. It replaces the element's own opacity.",
+          "oneOf": [
+            {"type": "number"},
+            {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}
+          ]
+        },
+        "easing": {
+          "description": "How the value moves from this keyframe to the next. hold keeps this value until the next keyframe. Default linear.",
+          "default": "linear",
+          "oneOf": [
+            {"enum": ["linear", "ease", "ease-in", "ease-out", "ease-in-out", "hold"]},
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["cubicBezier"],
+              "properties": {
+                "cubicBezier": {"type": "array", "items": {"type": "number", "minimum": 0, "maximum": 1}, "minItems": 4, "maxItems": 4, "description": "x1, y1, x2, y2 as in CSS cubic-bezier() and SMIL keySplines, all from 0 to 1: SMIL cannot carry a curve that overshoots."}
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

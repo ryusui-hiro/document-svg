@@ -1,0 +1,166 @@
+{
+  "schemaVersion": "1.0",
+  "documentId": "fixture-report",
+  "sourceSha256": "a578e5b02ff314b51078837509b573af295584307f92b18646f579567411ef32",
+  "revision": 5,
+  "annotations": [
+    {
+      "schemaVersion": "1.0",
+      "id": "header",
+      "target": {
+        "documentId": "fixture-report",
+        "sourceSha256": "a578e5b02ff314b51078837509b573af295584307f92b18646f579567411ef32",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "RectSelector",
+            "x": 38,
+            "y": 20,
+            "width": 538,
+            "height": 34
+          }
+        ]
+      },
+      "body": {
+        "kind": "label",
+        "label": "header"
+      },
+      "origin": {
+        "type": "manual",
+        "author": "fixture-reviewer"
+      },
+      "review": {
+        "status": "accepted",
+        "requiresReview": false
+      },
+      "revision": 1,
+      "created": "2026-01-01T00:00:00Z"
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "pump",
+      "target": {
+        "documentId": "fixture-report",
+        "sourceSha256": "a578e5b02ff314b51078837509b573af295584307f92b18646f579567411ef32",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "ElementSelector",
+            "id": "pdf-text-1-4"
+          }
+        ]
+      },
+      "body": {
+        "kind": "label",
+        "label": "finding"
+      },
+      "origin": {
+        "type": "manual",
+        "author": "fixture-reviewer"
+      },
+      "review": {
+        "status": "accepted",
+        "requiresReview": false
+      },
+      "revision": 1,
+      "created": "2026-01-01T00:00:00Z"
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "site",
+      "target": {
+        "documentId": "fixture-report",
+        "sourceSha256": "a578e5b02ff314b51078837509b573af295584307f92b18646f579567411ef32",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "TextQuoteSelector",
+            "exact": "Site: North plant"
+          }
+        ]
+      },
+      "body": {
+        "kind": "label",
+        "label": "site"
+      },
+      "origin": {
+        "type": "manual",
+        "author": "fixture-reviewer"
+      },
+      "review": {
+        "status": "accepted",
+        "requiresReview": false
+      },
+      "revision": 1,
+      "created": "2026-01-01T00:00:00Z"
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "valve",
+      "target": {
+        "documentId": "fixture-report",
+        "sourceSha256": "a578e5b02ff314b51078837509b573af295584307f92b18646f579567411ef32",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "TextQuoteSelector",
+            "exact": "Valve V-101: leaking"
+          }
+        ]
+      },
+      "body": {
+        "kind": "label",
+        "label": "finding"
+      },
+      "origin": {
+        "type": "ai",
+        "provider": "fixture",
+        "model": "fixture-model",
+        "runId": "run-1",
+        "promptVersion": "p1",
+        "confidence": 0.8,
+        "evidence": [
+          {
+            "kind": "text",
+            "note": "synthetic"
+          }
+        ]
+      },
+      "review": {
+        "status": "needs_review",
+        "requiresReview": true
+      },
+      "revision": 1,
+      "created": "2026-01-01T00:00:00Z"
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "total",
+      "target": {
+        "documentId": "fixture-report",
+        "sourceSha256": "a578e5b02ff314b51078837509b573af295584307f92b18646f579567411ef32",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "TextQuoteSelector",
+            "exact": "Total findings: 2"
+          }
+        ]
+      },
+      "body": {
+        "kind": "label",
+        "label": "total"
+      },
+      "origin": {
+        "type": "manual",
+        "author": "fixture-reviewer"
+      },
+      "review": {
+        "status": "accepted",
+        "requiresReview": false
+      },
+      "revision": 1,
+      "created": "2026-01-01T00:00:00Z"
+    }
+  ]
+}

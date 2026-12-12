@@ -6,14 +6,17 @@ use clap::Parser;
 use document_svg::{ConvertOptions, ReverseOptions, convert_path, svg_to_document};
 use serde::{Deserialize, Serialize};
 
+mod motion_cli;
+mod sdk_cli;
+
 const MAX_TRANSFORM_INPUT_BYTES: u64 = 512 * 1024 * 1024;
 
 #[derive(Debug, Parser)]
 #[command(
     name = "docsvg",
     version,
-    about = "Convert documents, comic archives, diagrams, CAD/CAM/3D, simulation, raster, chart, and math inputs to SVG pages; use 'reverse' to export SVG pages",
-    after_help = "Examples:\n  docsvg report.pdf --output preview/report\n  docsvg reverse preview/report --output report.pptx\n  docsvg transform diagram.svg --output small.svg --minify\n  docsvg formats pdf --details\nAlso: library, prompt, check, media, fabricate, mcp, capabilities (<cmd> --help)\n\nFormats and fidelity notes: https://ryusui-hiro.github.io/document-svg/formats.html"
+    about = "Convert documents, comic archives, diagrams, CAD/CAM/3D, simulation, raster, chart, and math inputs to SVG pages",
+    after_help = "Examples:\n  docsvg report.pdf --output preview/report\n  docsvg reverse preview/report --output report.pptx\n  docsvg transform diagram.svg --output small.svg --minify\n  docsvg formats pdf --details\nAlso: library prompt check media motion compose annotate condition fabricate mcp capabilities\n\nFormats and fidelity notes: https://ryusui-hiro.github.io/document-svg/formats.html"
 )]
 struct Cli {
     /// Source document, diagram, image, data, or SVG file. See the format reference for details.
@@ -286,9 +289,57 @@ enum LibraryCommand {
 
 #[derive(Debug, Parser)]
 #[command(
+    name = "docsvg compose",
+    about = "Draw a visual spec (a one-page diagram as JSON) into SVG, PNG, PDF and PPTX, with a sidecar of its ids, relations and data and a report of what each format keeps editable",
+    after_help = "Examples:\n  docsvg compose diagram.json --output out\n  docsvg compose diagram.json --output out --format svg,pptx --change edits.json\n  docsvg compose diagram.json --check\n  docsvg compose --schema > visual-spec-1.0.schema.json\n\nPictures named by path are read from the spec's folder; nothing is fetched."
+)]
+struct ComposeCli {
+    /// Visual spec JSON file.
+    #[arg(required_unless_present = "schema")]
+    input: Option<PathBuf>,
+
+    /// Folder that receives NAME.svg/.png/.pdf/.pptx, NAME.sidecar.json,
+    /// NAME.spec.json (the spec as drawn) and NAME.report.json.
+    #[arg(short, long, required_unless_present_any = ["schema", "check"])]
+    output: Option<PathBuf>,
+
+    /// Formats to write, comma separated: svg, png, pdf, pptx.
+    #[arg(long, value_delimiter = ',', default_value = "svg,png,pdf,pptx")]
+    format: Vec<String>,
+
+    /// JSON file of changes to apply to the spec first: an array of
+    /// {"op": "set_text" | "set_theme" | "add_element" | ...}. Repeatable.
+    #[arg(long = "change", value_name = "FILE")]
+    changes: Vec<PathBuf>,
+
+    /// File name of the outputs, without extension.
+    #[arg(long, default_value = "diagram")]
+    name: String,
+
+    /// Draw a marked placeholder for a picture that cannot be loaded, and
+    /// report it, instead of refusing the spec.
+    #[arg(long)]
+    allow_missing_assets: bool,
+
+    /// Only check the spec and the changes, list the findings, and exit 1
+    /// when there is an error.
+    #[arg(long)]
+    check: bool,
+
+    /// Print the JSON Schema of the spec and exit.
+    #[arg(long)]
+    schema: bool,
+
+    /// Write the report as JSON to standard output.
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Debug, Parser)]
+#[command(
     name = "docsvg mcp",
     about = "Serve docsvg to an AI agent over the Model Context Protocol (standard input and output)",
-    after_help = "Tools: convert_document, read_pages, check_svg, render_svg, play_media, fabricate_profile, library_search, capabilities.\nThe server uses only the folders given with --root (default: the folder it starts in)\nand the library. Register it with an agent, for example:\n  claude mcp add docsvg -- docsvg mcp\n  codex mcp add docsvg -- docsvg mcp"
+    after_help = "Tools: convert_document, read_pages, check_svg, render_svg, play_media, animate_svg, compose_visual, fabricate_profile, library_search, capabilities,\nindex_document, validate_annotations, resolve_annotations, hit_test, draw_annotations,\nreanchor_annotations, condition_export, condition_composite.\nThe server uses only the folders given with --root (default: the folder it starts in)\nand the library. Register it with an agent, for example:\n  claude mcp add docsvg -- docsvg mcp\n  codex mcp add docsvg -- docsvg mcp"
 )]
 struct McpCli {
     /// A folder the server may read and write in. Repeat for more.
@@ -573,6 +624,82 @@ struct CapabilitiesCli {
 
 #[derive(Debug, Parser)]
 #[command(
+    name = "docsvg condition",
+    about = "Turn an SVG layout into spatial conditions for image generation (outline, mask, ID mask, protected foreground) and put the protected parts back on a generated picture",
+    after_help = "Examples:\n  docsvg condition export layout.svg --output cond --select heading,product \\\n      --region price-space=640,470,220,140 --protect price,logo --size 1024x768\n  docsvg condition composite generated.png --conditions cond --output final.png\n\nNo model is called. How closely a generated picture follows the conditions\ndepends on the model and is not checked; ID mask values index manifest.json's\nregions and are not semantic class labels."
+)]
+struct ConditionCli {
+    #[command(subcommand)]
+    command: ConditionCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+enum ConditionCommand {
+    /// Draw outline.png, mask.png, id-mask.png, foreground.png and manifest.json.
+    Export {
+        /// The layout: one still SVG or SVGZ page.
+        input: PathBuf,
+        /// Folder that receives the pictures and manifest.json.
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Ids of the elements that become regions, in the order of their
+        /// mask values. Without ids or --region, the whole page is one region.
+        #[arg(long, value_name = "IDS", value_delimiter = ',')]
+        select: Vec<String>,
+        /// A rectangle region in the SVG's viewBox units, kept whatever is
+        /// painted there, as name=x,y,width,height. Repeat for more.
+        #[arg(long, value_name = "NAME=X,Y,W,H")]
+        region: Vec<document_svg::condition::RectRegion>,
+        /// Ids of the elements (text, logos, prices) drawn into the
+        /// protected foreground layer that composite puts back.
+        #[arg(long, value_name = "IDS", value_delimiter = ',')]
+        protect: Vec<String>,
+        /// Picture size in pixels, as WIDTHxHEIGHT.
+        #[arg(long, value_name = "WxH", default_value = "1024x1024")]
+        size: String,
+        /// How the page is placed in a frame of other proportions.
+        #[arg(long, default_value = "contain",
+              value_parser = clap::builder::PossibleValuesParser::new(document_svg::condition::Fit::NAMES))]
+        fit: String,
+        /// Draw only this part of the page, as x,y,width,height in viewBox units.
+        #[arg(long, value_name = "X,Y,W,H")]
+        crop: Option<document_svg::check::PageRect>,
+        /// viewBox units added around the page or the crop on every side.
+        #[arg(long, value_name = "UNITS", default_value_t = 0.0)]
+        padding: f64,
+        /// Opacity (1-255) from which a pixel counts as covered.
+        #[arg(long, value_name = "N", default_value_t = 128,
+              value_parser = clap::value_parser!(u8).range(1..=255))]
+        threshold: u8,
+        /// Print the manifest as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Lay the protected foreground over a generated PNG or JPEG.
+    Composite {
+        /// The generated picture.
+        generated: PathBuf,
+        /// The exported folder, or its manifest.json.
+        #[arg(long, value_name = "PATH")]
+        conditions: PathBuf,
+        /// The layout SVG. Default: the path the manifest records.
+        #[arg(long, value_name = "FILE")]
+        svg: Option<PathBuf>,
+        /// Where the composite PNG is written.
+        #[arg(short, long)]
+        output: PathBuf,
+        /// How the layout sits on a picture of other proportions: contain
+        /// (letterbox), cover (crop) or stretch. Required when they differ.
+        #[arg(long, value_parser = clap::builder::PossibleValuesParser::new(document_svg::condition::Fit::NAMES))]
+        fit: Option<String>,
+        /// Print the report as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Debug, Parser)]
+#[command(
     name = "docsvg formats",
     about = "Search supported formats and fidelity notes"
 )]
@@ -627,6 +754,10 @@ fn main() -> anyhow::Result<()> {
         arguments.remove(1);
         arguments[0] = "docsvg formats".into();
         return formats(FormatsCli::parse_from(arguments));
+    } else if arguments.get(1).is_some_and(|arg| arg == "compose") {
+        arguments.remove(1);
+        arguments[0] = "docsvg compose".into();
+        return compose(ComposeCli::parse_from(arguments));
     } else if arguments.get(1).is_some_and(|arg| arg == "capabilities") {
         arguments.remove(1);
         arguments[0] = "docsvg capabilities".into();
@@ -651,6 +782,22 @@ fn main() -> anyhow::Result<()> {
         arguments.remove(1);
         arguments[0] = "docsvg fabricate".into();
         return fabricate(FabricateCli::parse_from(arguments));
+    } else if arguments.get(1).is_some_and(|arg| arg == "condition") {
+        arguments.remove(1);
+        arguments[0] = "docsvg condition".into();
+        return condition(ConditionCli::parse_from(arguments));
+    } else if arguments.get(1).is_some_and(|arg| arg == "motion") {
+        arguments.remove(1);
+        arguments[0] = "docsvg motion".into();
+        return motion_cli::run(motion_cli::MotionCli::parse_from(arguments));
+    } else if arguments.get(1).is_some_and(|arg| arg == "manifest") {
+        arguments.remove(1);
+        arguments[0] = "docsvg manifest".into();
+        return sdk_cli::manifest(sdk_cli::ManifestCli::parse_from(arguments));
+    } else if arguments.get(1).is_some_and(|arg| arg == "annotate") {
+        arguments.remove(1);
+        arguments[0] = "docsvg annotate".into();
+        return sdk_cli::annotate(sdk_cli::AnnotateCli::parse_from(arguments));
     } else if arguments.get(1).is_some_and(|arg| arg == "library") {
         arguments.remove(1);
         arguments[0] = "docsvg library".into();
@@ -834,6 +981,159 @@ fn reverse(cli: ReverseCli) -> anyhow::Result<()> {
             eprintln!("warning: {warning}");
         }
     }
+    Ok(())
+}
+
+fn compose(cli: ComposeCli) -> anyhow::Result<()> {
+    use document_svg::visual_spec::{
+        ComposeOptions, Diagnostic, ExportOptions, FolderAssets, OutputFormat, Severity,
+        apply_changes, compose_files, has_errors, parse_changes, parse_spec, validate,
+    };
+    if cli.schema {
+        print!("{}", document_svg::visual_spec::SCHEMA);
+        return Ok(());
+    }
+    let input = cli.input.expect("clap requires the input without --schema");
+    let print = |diagnostics: &[Diagnostic]| {
+        for diagnostic in diagnostics {
+            eprintln!("{diagnostic}");
+        }
+    };
+    let mut changes = Vec::new();
+    for path in &cli.changes {
+        let text = std::fs::read_to_string(path)
+            .with_context(|| format!("failed to read {}", path.display()))?;
+        match parse_changes(&text) {
+            Ok(mut list) => changes.append(&mut list),
+            Err(diagnostics) => {
+                print(&diagnostics);
+                anyhow::bail!("{} is not a list of changes", path.display());
+            }
+        }
+    }
+    let options = ComposeOptions {
+        allow_missing_assets: cli.allow_missing_assets,
+        ..ComposeOptions::default()
+    };
+    if cli.check {
+        let text = std::fs::read_to_string(&input)
+            .with_context(|| format!("failed to read {}", input.display()))?;
+        let diagnostics = match parse_spec(&text).and_then(|spec| apply_changes(&spec, &changes)) {
+            Ok(spec) => {
+                let base = input
+                    .parent()
+                    .filter(|parent| !parent.as_os_str().is_empty())
+                    .unwrap_or(std::path::Path::new("."));
+                validate(&spec, &FolderAssets::new(base), &options)
+            }
+            Err(diagnostics) => diagnostics,
+        };
+        if cli.json {
+            write_json_report(&diagnostics)?;
+        } else {
+            print(&diagnostics);
+        }
+        if has_errors(&diagnostics) {
+            anyhow::bail!("{} has errors", input.display());
+        }
+        if !cli.json {
+            let warnings = diagnostics
+                .iter()
+                .filter(|diagnostic| diagnostic.severity == Severity::Warning)
+                .count();
+            println!(
+                "{} is a valid visual spec ({warnings} warning(s))",
+                input.display()
+            );
+        }
+        return Ok(());
+    }
+    let mut formats = Vec::new();
+    for name in &cli.format {
+        formats.push(OutputFormat::from_name(name).with_context(|| {
+            format!("unknown format {name:?}; choose from svg, png, pdf, pptx")
+        })?);
+    }
+    let output = cli
+        .output
+        .expect("clap requires --output without --schema or --check");
+    let report = match compose_files(
+        &input,
+        &output,
+        &changes,
+        &options,
+        &ExportOptions {
+            formats,
+            stem: cli.name,
+        },
+    ) {
+        Ok(report) => report,
+        Err(rejected) => {
+            print(&rejected.diagnostics);
+            anyhow::bail!("failed to compose {}", input.display());
+        }
+    };
+    if cli.json {
+        return write_json_report(&report);
+    }
+    println!(
+        "composed {} element(s) ({} connector(s)) into {} in {:.0} ms",
+        report.elements,
+        report.connectors,
+        output.display(),
+        report.timings.validate_ms
+            + report.timings.layout_ms
+            + report.timings.svg_ms
+            + report.export_ms
+    );
+    for item in &report.outputs {
+        let counts = item.editable;
+        println!(
+            "  {:<4} {} ({} bytes, {}): {} text, {} shapes, {} connectors, {} images, {} pictures",
+            format!("{:?}", item.format).to_uppercase(),
+            item.path,
+            item.bytes,
+            item.fidelity,
+            counts.text,
+            counts.shapes,
+            counts.connectors,
+            counts.images,
+            counts.pictures
+        );
+    }
+    println!("  sidecar {}", report.sidecar);
+    for missing in &report.text.missing_glyphs {
+        eprintln!(
+            "warning: no installed font draws {} in {:?}",
+            missing.codepoints.join(" "),
+            missing.element
+        );
+    }
+    let mut overflowing: Vec<(&str, &str, usize)> = Vec::new();
+    for finding in &report.text.overflow {
+        match overflowing.last_mut() {
+            Some((element, kind, count))
+                if *element == finding.element && *kind == finding.kind =>
+            {
+                *count += 1;
+            }
+            _ => overflowing.push((&finding.element, &finding.kind, 1)),
+        }
+    }
+    for (element, kind, count) in overflowing {
+        eprintln!(
+            "warning: {count} line(s) of {element:?} {} with the installed fonts",
+            if kind == "clipped" {
+                "are cut off at its frame"
+            } else {
+                "run out of its frame"
+            }
+        );
+    }
+    for id in &report.unresolved_assets {
+        eprintln!("warning: asset {id:?} could not be loaded; a placeholder was drawn");
+    }
+    print(&report.diagnostics);
     Ok(())
 }
 
@@ -1686,6 +1986,122 @@ fn fabricate(cli: FabricateCli) -> anyhow::Result<()> {
     let status = document.result.as_ref().map(|result| result.status);
     if status != Some(Status::Ok) {
         std::process::exit(1);
+    }
+    Ok(())
+}
+
+fn read_svg_page(path: &std::path::Path) -> anyhow::Result<Vec<u8>> {
+    let bytes =
+        std::fs::read(path).with_context(|| format!("failed to read {}", path.display()))?;
+    if document_svg::svgz::is_compressed(&bytes) {
+        return Ok(document_svg::svgz::decompress(
+            &bytes,
+            MAX_TRANSFORM_INPUT_BYTES,
+        )?);
+    }
+    Ok(bytes)
+}
+
+fn condition(cli: ConditionCli) -> anyhow::Result<()> {
+    use document_svg::condition::{
+        CompositeOptions, ConditionOptions, Fit, MANIFEST_FILE, Manifest, composite, export,
+    };
+    match cli.command {
+        ConditionCommand::Export {
+            input,
+            output,
+            select,
+            region,
+            protect,
+            size,
+            fit,
+            crop,
+            padding,
+            threshold,
+            json,
+        } => {
+            let (width, height) = size
+                .split_once(['x', 'X'])
+                .and_then(|(w, h)| Some((w.trim().parse().ok()?, h.trim().parse().ok()?)))
+                .ok_or_else(|| anyhow::anyhow!("--size {size:?} is not WIDTHxHEIGHT"))?;
+            let svg = read_svg_page(&input)?;
+            let options = ConditionOptions {
+                select,
+                regions: region,
+                protect,
+                width,
+                height,
+                fit: Fit::from_name(&fit).expect("the argument parser accepts only known fits"),
+                crop,
+                padding,
+                threshold,
+            };
+            let set = export(&svg, &options, Some(&input.to_string_lossy()))
+                .with_context(|| format!("failed to export conditions from {}", input.display()))?;
+            set.write(&output)
+                .with_context(|| format!("failed to write {}", output.display()))?;
+            if json {
+                write_json_report(&set.manifest)?;
+            } else {
+                println!(
+                    "wrote {} region(s) at {} x {} to {}",
+                    set.manifest.regions.len(),
+                    width,
+                    height,
+                    output.display()
+                );
+                for warning in &set.manifest.warnings {
+                    eprintln!("warning: {warning}");
+                }
+            }
+        }
+        ConditionCommand::Composite {
+            generated,
+            conditions,
+            svg,
+            output,
+            fit,
+            json,
+        } => {
+            let manifest_path = if conditions.is_dir() {
+                conditions.join(MANIFEST_FILE)
+            } else {
+                conditions.clone()
+            };
+            let manifest = Manifest::from_json(
+                &std::fs::read_to_string(&manifest_path)
+                    .with_context(|| format!("failed to read {}", manifest_path.display()))?,
+            )?;
+            let svg_path = match svg.or_else(|| manifest.source.path.as_ref().map(PathBuf::from)) {
+                Some(path) => path,
+                None => anyhow::bail!("the manifest records no SVG path; pass --svg"),
+            };
+            let svg = read_svg_page(&svg_path)?;
+            let picture = document_svg::similarity::open_reference(&generated)
+                .map_err(|problem| anyhow::anyhow!(problem))?;
+            let options = CompositeOptions {
+                fit: fit.as_deref().and_then(Fit::from_name),
+            };
+            let result = composite(&svg, &manifest, &picture, &options)?;
+            result
+                .image
+                .save_with_format(&output, image::ImageFormat::Png)
+                .with_context(|| format!("failed to write {}", output.display()))?;
+            if json {
+                write_json_report(&result.report)?;
+            } else {
+                println!(
+                    "laid {} protected element(s) over {} x {} into {}",
+                    result.report.protected.len(),
+                    result.report.width,
+                    result.report.height,
+                    output.display()
+                );
+                for warning in &result.report.warnings {
+                    eprintln!("warning: {warning}");
+                }
+            }
+        }
     }
     Ok(())
 }

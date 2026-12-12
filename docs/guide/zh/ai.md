@@ -188,8 +188,11 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 | `read_pages` | 在令牌预算内，以带位置的文本或附带 SVG 的形式读取页面 |
 | `check_svg` | 像 `docsvg check` 一样检查自己写出的 SVG |
 | `render_svg` | 把 SVG 绘制成 PNG 图片并查看 |
+| `compose_visual` | 根据[可视化规格](compose.md)把图绘制为 SVG、PNG、PDF 和 PPTX，并说明每种格式中哪些部分仍可编辑 |
+| `condition_export`、`condition_composite` | 把 SVG 版式变成供图像生成模型使用的轮廓、蒙版和 ID 蒙版图像，并把受保护的文字和标志放回生成结果上：参见[把版式用作图像生成的条件](conditions.md) |
 | `fabricate_profile` | 以真实单位根据 SVG 或 DXF 的轮廓制作带通孔的板，并读回文件检查；参见[制作](fabrication.md) |
 | `capabilities` | 列出服务器或其他运行环境能做什么，以及其余功能缺失的原因 |
+| `index_document`、`validate_annotations`、`resolve_annotations`、`hit_test`、`draw_annotations`、`reanchor_annotations` | 指向页面的部分，不用模型检查标注：参见[锚点与标注](annotations.md) |
 
 服务器只在它启动时所在的文件夹（或用 `--root` 指定的文件夹）和库中读写：代理调用工具时不会每次都征求你的同意，所以这些范围之外的路径会被拒绝。各代理的连接方法见[安装](installation.md#assistants)。
 
@@ -232,6 +235,8 @@ drew late.png as the frame at 3.5 s, without its scripts and audio
 - **交给别人时。** `docsvg reverse` 以及任何 PNG、PDF、Office 副本都只保留一帧静止画面。要保留动作和声音，请保留 SVG。
 
 这些命令适用于任何用 SMIL 或 CSS 做动画的 SVG，不只是 Qwen-SVG 的输出。面向智能体时，MCP 工具 `read_pages`（带 `keep_audio`）、`check_svg`、`render_svg`（带 `at`）和 `play_media` 做同样的事。
+
+要为静态 SVG 添加绑定到元素 ID 的动效，并导出为动画 SVG 或 Lottie，请参阅 [SVG 素材动效](motion.md)。
 
 ### 不用浏览器回放 {#media-playback}
 

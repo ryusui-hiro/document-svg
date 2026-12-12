@@ -151,9 +151,13 @@ ignore.
 ## Agents over MCP
 
 `docsvg mcp` serves the same work as tools (`convert_document`, `read_pages`,
-`check_svg`, `render_svg` with `at`, `play_media`, `fabricate_profile`,
-`library_search`, `capabilities`) to any MCP
-client. The Claude
+`check_svg`, `render_svg` with `at`, `play_media`, `animate_svg`, `compose_visual`,
+`fabricate_profile`, `library_search`, `capabilities`) to any MCP client, and annotation tools that
+need no model (`index_document` for page sizes, coordinate matrices and element
+ids; `validate_annotations`, `resolve_annotations`, `hit_test`,
+`draw_annotations`, `reanchor_annotations`), and `condition_export` and
+`condition_composite`, which turn an SVG layout into outline and mask pictures
+for an image generation model and put protected text back on its result. The Claude
 Code plugin starts it for you; elsewhere register `docsvg mcp` as a stdio
 server. It reads and writes only under the folder it starts in (or `--root`)
 and the library.

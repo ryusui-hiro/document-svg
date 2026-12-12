@@ -1,0 +1,47 @@
+{
+  "$schema": "../../../schemas/motion-1.0.schema.json",
+  "motion": "1.0",
+  "timeBase": "seconds",
+  "units": {"time": "s", "length": "user", "angle": "deg"},
+  "fps": 10,
+  "bindings": {
+    "mark": {"origin": [60, 60], "label": "round mark"},
+    "word": {"label": "word bars"}
+  },
+  "initial": "assemble",
+  "states": {
+    "assemble": {
+      "duration": 2,
+      "next": "idle",
+      "tracks": [
+        {"target": "mark", "property": "scale", "keyframes": [
+          {"time": 0, "value": 0, "easing": "ease-out"},
+          {"time": 1, "value": 1}
+        ]},
+        {"target": "mark", "property": "rotate", "keyframes": [
+          {"time": 0, "value": -90, "easing": {"cubicBezier": [0.2, 0, 0.2, 1]}},
+          {"time": 1, "value": 0}
+        ]},
+        {"target": "word", "property": "translate", "keyframes": [
+          {"time": 0.5, "value": [-30, 0], "easing": "ease-out"},
+          {"time": 1.5, "value": [0, 0]}
+        ]},
+        {"target": "word", "property": "opacity", "keyframes": [
+          {"time": 0.5, "value": 0},
+          {"time": 1.5, "value": 1}
+        ]}
+      ]
+    },
+    "idle": {
+      "duration": 2,
+      "loop": true,
+      "tracks": [
+        {"target": "mark", "property": "rotate", "keyframes": [
+          {"time": 0, "value": 0, "easing": "ease-in-out"},
+          {"time": 1, "value": 10, "easing": "ease-in-out"},
+          {"time": 2, "value": 0}
+        ]}
+      ]
+    }
+  }
+}

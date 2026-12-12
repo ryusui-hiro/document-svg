@@ -47,7 +47,7 @@ This is what `convert_path` in `src/convert.rs` does with one file, in order. Th
 2. **Open a staging folder.** Pages are written to a hidden `.docsvg-…` folder next to the output, so a failed conversion leaves no half-written pages behind.
 3. **Check the input.** It must be a regular file no larger than `max_input_bytes`, and `jobs` must be at least 1.
 4. **Detect the format** with `SourceFormat::detect`: the file name first, then the first bytes for shared extensions.
-5. **Run the reader.** The `match format` in `convert_path_into` calls one reader's `convert(input, options, &mut sink)`, which hands over pages one at a time and returns the document's warnings.
+5. **Run the reader.** The `match format` in `convert_path_with` calls one reader's `convert(input, options, sink)`, which hands over pages one at a time and returns the document's warnings.
 6. **Write each page** as it arrives. `PageSink::consume` checks `max_pages`, writes `page-NNNN.svg` (or `.svgz`) with `write_page`, records the page in the report and drops it.
 7. **Write the report.** `conversion.json` gets the format, the timing, every page and the warnings.
 8. **Publish.** The staging folder becomes the output folder in one rename. In an existing empty folder the pages are moved in first and `conversion.json` last, so its presence means the conversion finished.

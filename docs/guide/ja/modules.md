@@ -21,6 +21,7 @@ src/
 ├── vectorize/  jpeg2000.rs  local_resource.rs raster tracing and shared helpers
 └── transform/  reverse/  code/  library.rs    after conversion: tidy, go back, generate code, keep
     prompt.rs  check.rs  mcp.rs               for AI: prompt pages, check SVG, MCP server
+    sdk/  sdk_cli.rs                          anchors and annotations on converted pages
 ```
 
 各読み込み処理は、そのファミリーのフォルダーにあり、`convert` 関数を 1 つ公開します。この関数は[フォーマットを追加する](contributing-format.md#entry)で順にたどっています。
@@ -61,19 +62,25 @@ src/
 | `src/jpeg2000.rs` | JPEG 2000 の画像のヘッダーを、上限の範囲で読む処理 |
 | `src/library.rs` | `docsvg library` の土台になる、変換結果のライブラリ。エントリーのフォルダ、元ファイルの SHA-256 と描画の設定から決める ID、タイトル・タグ・中身での検索 |
 | `src/prompt.rs` | `docsvg prompt` の土台。ページをモデルのプロンプト向けにする。読む順の位置付きテキスト、縮小した SVG、おおよそのトークン数、ページの予算 |
-| `src/check.rs` | `docsvg check` の土台。人やモデルが書いた SVG の確認。マークアップ、危険な内容、ページ外の図形、箱からはみ出す文字や重なる文字 |
+| `src/check.rs`、`src/check/` | `docsvg check` の土台。人やモデルが書いた SVG の確認。マークアップ、危険な内容、ページ外の図形（`<use>` は描かれる位置で）、箱からはみ出す文字や重なる文字（字幕は表示時刻で） |
 | `src/layers.rs` | SVG が描くもの・動くもの・書くもの・鳴らすものを、Qwen-SVG のようなコードとしてのメディアの4つの役割で数える。図形、動く秒数、文字、`<cosine>`/`<band>` の音声の窓。音声を外す処理と、音声・スクリプト・アニメーションを外して静止画にする処理 |
 | `src/codeaudio.rs` | Qwen-SVG 形式の SVG にある `<cosine>` と `<band>` の音声コードを、Qwen-SVG のレポートどおりに音へ戻す。1ホップずつ重ねる MDCT のフレーム、まとまりとフレームのゲイン、帯域ノイズ。音が聞こえる区間を求め、WAV を書く。`docsvg media` と `caption-audio` の土台 |
 | `src/timeline.rs` | 動く SVG を、指定した秒の状態で描く。SMIL の `set`/`animate`/`animateTransform` と CSS の `@keyframes` をカスケード、タイミング関数、fill モードとともに当て、描画器が無視する CSS の transform を属性に焼き込み、字幕を表示される時間で区切る |
+| `src/motion/` | `docsvg motion` の土台。静止 SVG 素材に編集できる動きを付ける。版付きのモーション形式、素材の ID との照合、値の評価とアプリの状態、`timeline.rs` を通したコマの描画、落とした効果を報告するアニメーション SVG（SMIL）と Lottie の書き出し、再配色と文字の差し替え、上限、モデルが作る動きのアダプターのインターフェース |
+| `src/motion_cli.rs` | コマンドラインの `docsvg motion` サブコマンド |
+| `src/text_encoding.rs` | UTF-16、Shift_JIS、EUC-JP で保存された CSV・TSV・Markdown・テキストを、文字コードを確かに見分けられるときに読む |
 | `src/similarity.rs` | `docsvg check --reference` の土台。描いた SVG が目標の絵にどれだけ近いか。画素・構造（SSIM）・輪郭の類似度、画素の点数があてにならない場合の注意、差分の画像 |
+| `src/condition/` | `docsvg condition` の土台。選んだ要素の輪郭・マスク・ID マスク画像と座標の manifest、保護した前景とその合成、画像生成モデルのアダプターとの契約 |
 | `src/mcp.rs` | `docsvg mcp` の土台になる Model Context Protocol サーバー。変換・読み取り・確認・描画のツールを、渡されたフォルダーの中だけで提供する |
+| `src/sdk/` | `docsvg manifest` と `docsvg annotate` の土台になるアンカーと注釈。変換した文書のマニフェストと要素の索引、セレクター、注釈の取り決め、位置の特定、ヒットテスト、新しい版への引き継ぎ、オーバーレイ、書き出し、実験的な時間とレイヤーのアンカー、テスト用文書での計測 |
+| `src/sdk_cli.rs` | `docsvg manifest` と `docsvg annotate` のサブコマンド |
 | `src/capabilities.rs` | 各実行環境（Rust、Node.js、Python、ブラウザ、CLI、MCP）にできること。`docsvg capabilities` とすべての `capabilities()` の土台。操作、パスとメモリからのフォーマット、テキストの位置、上限、安定したエラーコードを、対応の段階と理由つきで示す |
 | `src/review.rs` | Node.js と Python のパッケージ向けに `check`、`render_png`、`similarity`、`prompt` を値として返す。完成した SVG から推定するテキストの範囲 |
 | `src/text_encoding.rs` | UTF-16、Shift_JIS、EUC-JP で保存したテキスト入力（CSV、TSV、Markdown、テキスト）。文字コードがはっきりわかるときだけ変換し、警告で知らせる |
 | `src/local_resource.rs` | 入力が自分からの相対パスで指すファイルを、そのフォルダーの外に出ずに解決する処理 |
 
 > [!TIP]
-> ある拡張子の読み込み処理を探すには、`src/convert.rs` でその拡張子を引用符付きで検索します。たとえば `"dxf" =>` です。そのあと、`convert_path_into` の `match format` の分岐が、読み込み処理のモジュール名を示します。
+> ある拡張子の読み込み処理を探すには、`src/convert.rs` でその拡張子を引用符付きで検索します。たとえば `"dxf" =>` です。そのあと、`convert_path_with` の `match format` の分岐が、読み込み処理のモジュール名を示します。
 
 ## 変換のあと {#after}
 
@@ -82,6 +89,7 @@ src/
 | `src/transform/` | `transform_svg`。縮小、数値の丸め、色の変更、レスポンシブ化。`docsvg transform` は `src/svgz.rs` を通して SVGZ の読み書きもします |
 | `src/reverse/` | `svg_to_document`。SVG のページを Office、PDF、draw.io、画像にします。`src/cad/` を通して CAD と 3D のファイルにもします。`scene.rs` は `--editable` のために SVG を図形、テキスト、画像に読み分け、`pptx.rs`、`docx.rs`、`xlsx.rs`、`drawio_shapes.rs` がそれを書き出します |
 | `src/code/` | SVG を React（JSX または TSX）、Vue、Svelte、HTML のコードや、データ URI にします |
+| `src/visual_spec/` | `docsvg compose` のビジュアル仕様からの作図：版付きのモデル、理由付きの検査、レイアウト、ページモデルへの変換、サイドカー、変更の適用、モデル接続の境界、PNG・PDF・PPTX 出力のレポート |
 
 ## src/ の外 {#outside}
 

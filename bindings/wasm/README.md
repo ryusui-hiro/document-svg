@@ -111,8 +111,21 @@ native addon or Node.js module and exports `DocSvgViewer`, `errorCode`,
 `normalizeKeys`, `checkVersions`, `BROWSER_PACKAGE_VERSION` and
 `BROWSER_SOURCE_FORMATS`. The generated module exports `convert_document`,
 `capabilities()` (what the browser can do, and for the rest, why not and which
-runtime can), `build_info()` and `transform_svg()`. The package stays
+runtime can), `build_info()`, `transform_svg()` and the annotation functions
+(`index_document`, `validate_annotations`, `resolve_annotations`, `hit_test`,
+`map_point`, `render_annotation_overlay`, `reanchor_annotations`,
+`export_annotations`, `merge_annotation_candidates`). The package stays
 `private`: publishing it needs a maintainer decision.
+
+## Preview a visual spec
+
+`compose_visual_spec(specJson, options)` checks, lays out and draws a
+[visual spec](../../docs/guide/en/compose.md) as SVG with its sidecar (ids,
+relations, connector ends, data), in the Worker or on the page, without files
+or network access. Pictures must be `data:` URIs. `options.changes` is a JSON
+array of edits applied first. A spec with errors returns `ok: false` with its
+diagnostics. PNG, PDF and PPTX are listed in `capabilities` as native-only:
+`docsvg compose` writes them. `visual_spec_schema()` returns the JSON Schema.
 
 ## Conversion scope
 

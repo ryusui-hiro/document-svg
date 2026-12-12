@@ -915,7 +915,7 @@ pub fn svg_to_document(
     })
 }
 
-fn system_render_options() -> resvg::usvg::Options<'static> {
+pub(crate) fn system_render_options() -> resvg::usvg::Options<'static> {
     let mut options = resvg::usvg::Options::default();
     let db = SYSTEM_FONTDB.get_or_init(|| {
         let mut db = resvg::usvg::fontdb::Database::new();
@@ -1683,6 +1683,108 @@ pub(crate) fn draw_page_for_comparison(bytes: &[u8]) -> Result<DrawnPage> {
         offset: (offset_x * to_pixels.0, offset_y * to_pixels.1),
         pixels: pixmap.take(),
     })
+}
+
+/// The pixel size PNG output gives the SVG page `bytes`.
+pub(crate) fn still_png_size(bytes: &[u8]) -> Result<(u32, u32)> {
+    let (width_points, height_points) = svg_dimensions(bytes)?;
+    Ok(fallback_pixel_size(width_points, height_points))
+}
+
+/// One still SVG page drawn as a PNG of `width` by `height` pixels with the
+/// checks, input limit, fonts and renderer PNG output uses: scripts,
+/// animation elements and external references are refused, never run or
+/// fetched. Where the page draws nothing the PNG stays transparent.
+pub(crate) fn draw_still_png(bytes: &[u8], width: u32, height: u32) -> Result<Vec<u8>> {
+    let limit = ReverseOptions::default().max_input_bytes;
+    if bytes.len() as u64 > limit {
+        return Err(Error::LimitExceeded(format!(
+            "SVG input is {} bytes; maximum is {limit} bytes",
+            bytes.len()
+        )));
+    }
+    validate_svg_document(bytes, 0)?;
+    let tree = resvg::usvg::Tree::from_data(bytes, &system_render_options())
+        .map_err(|error| Error::InvalidInput(format!("SVG parse failed: {error}")))?;
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(width, height).ok_or_else(|| {
+        Error::LimitExceeded(format!(
+            "raster allocation failed for {width}x{height} pixels"
+        ))
+    })?;
+    let size = tree.size();
+    let transform = resvg::tiny_skia::Transform::from_scale(
+        width as f32 / size.width(),
+        height as f32 / size.height(),
+    );
+    resvg::render(&tree, transform, &mut pixmap.as_mut());
+    pixmap
+        .encode_png()
+        .map_err(|error| Error::InvalidInput(format!("PNG encoding failed: {error}")))
+}
+
+/// One still SVG page parsed with the checks, input limit and fonts PNG
+/// output uses, and the map from its root user units to the tree's own
+/// units, ready to be drawn at any size by [`draw_parsed_page`].
+pub(crate) struct ParsedPage {
+    pub tree: resvg::usvg::Tree,
+    /// Tree units per user unit across and down.
+    pub scale: (f64, f64),
+    /// Where user point (0, 0) falls, in tree units.
+    pub offset: (f64, f64),
+}
+
+/// Parse one still SVG page as [`draw_page_for_comparison`] does: scripts,
+/// animation elements and external references are refused, never run or
+/// fetched.
+pub(crate) fn parse_page_for_drawing(bytes: &[u8]) -> Result<ParsedPage> {
+    let limit = ReverseOptions::default().max_input_bytes;
+    if bytes.len() as u64 > limit {
+        return Err(Error::LimitExceeded(format!(
+            "SVG input is {} bytes; maximum is {limit} bytes",
+            bytes.len()
+        )));
+    }
+    validate_svg_document(bytes, 0)?;
+    let tree = resvg::usvg::Tree::from_data(bytes, &system_render_options())
+        .map_err(|error| Error::InvalidInput(format!("SVG parse failed: {error}")))?;
+    let size = tree.size();
+    let (scale, offset) =
+        root_view_box_map(bytes, f64::from(size.width()), f64::from(size.height()));
+    Ok(ParsedPage {
+        tree,
+        scale,
+        offset,
+    })
+}
+
+/// Draw a parsed page into a transparent picture of `width` by `height`
+/// pixels, with user point (x, y) landing on pixel
+/// (a·x + c·y + e, b·x + d·y + f) for `page_to_pixel` = [a, b, c, d, e, f].
+pub(crate) fn draw_parsed_page(
+    page: &ParsedPage,
+    width: u32,
+    height: u32,
+    page_to_pixel: [f64; 6],
+) -> Result<resvg::tiny_skia::Pixmap> {
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(width, height).ok_or_else(|| {
+        Error::LimitExceeded(format!(
+            "SVG raster allocation failed for {width}x{height} pixels"
+        ))
+    })?;
+    let [a, b, c, d, e, f] = page_to_pixel.map(|value| value as f32);
+    let ((scale_x, scale_y), (offset_x, offset_y)) = (page.scale, page.offset);
+    let tree_to_page = resvg::tiny_skia::Transform::from_row(
+        (1.0 / scale_x) as f32,
+        0.0,
+        0.0,
+        (1.0 / scale_y) as f32,
+        (-offset_x / scale_x) as f32,
+        (-offset_y / scale_y) as f32,
+    );
+    let transform =
+        resvg::tiny_skia::Transform::from_row(a, b, c, d, e, f).pre_concat(tree_to_page);
+    resvg::render(&page.tree, transform, &mut pixmap.as_mut());
+    Ok(pixmap)
 }
 
 /// The root `viewBox` and `preserveAspectRatio` as a scale and an offset

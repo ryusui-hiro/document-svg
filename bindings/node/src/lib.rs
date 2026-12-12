@@ -755,3 +755,234 @@ impl From<CorePreviewReport> for PreviewReport {
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// Anchors and annotations (document_svg::sdk). Values are plain objects in
+// the shapes of the JSON Schemas in schemas/1.0.
+
+/// Options for `indexDocument`.
+#[napi(object)]
+pub struct IndexDocumentOptions {
+    /// Document id to record. Default: `doc-` and the start of the source hash.
+    pub document_id: Option<String>,
+    /// Keep each page's SVG in `pages[i].svg` (default false), for
+    /// `renderAnnotationOverlay` with `compose`.
+    pub include_svg: Option<bool>,
+    /// Most elements indexed per page (default 200000).
+    pub max_elements_per_page: Option<f64>,
+    pub convert: Option<ConvertOptions>,
+}
+
+pub struct IndexTask {
+    input_path: String,
+    convert: CoreConvertOptions,
+    options: document_svg::sdk::IndexOptions,
+}
+
+impl Task for IndexTask {
+    type Output = serde_json::Value;
+    type JsValue = napi::Unknown<'static>;
+
+    fn compute(&mut self) -> Result<Self::Output> {
+        let document = document_svg::sdk::index_path(
+            std::path::Path::new(&self.input_path),
+            &self.convert,
+            self.options.clone(),
+        )
+        .map_err(document_error)?;
+        Ok(document_svg::sdk::json::document_value(&document))
+    }
+
+    fn resolve(&mut self, env: Env, value: Self::Output) -> Result<Self::JsValue> {
+        env.to_js_value(&value)
+    }
+}
+
+fn sdk_error(message: String) -> Error {
+    Error::new(Status::InvalidArg, message)
+}
+
+/// Convert a file and describe it for anchoring annotations:
+/// `{ manifest, pages: [{ elements, svg? }] }`. The manifest has the source
+/// hash, converter version and options digest, page sizes and the matrices
+/// between coordinate spaces; each element index lists stable element ids,
+/// parents, paint order, roles, source ids, boxes in page points and text.
+#[napi(
+    ts_return_type = "Promise<{ manifest: Record<string, unknown>; pages: Array<{ elements: Record<string, unknown>; svg?: string }> }>"
+)]
+pub fn index_document(
+    input_path: String,
+    options: Option<IndexDocumentOptions>,
+) -> Result<AsyncTask<IndexTask>> {
+    let mut index = document_svg::sdk::IndexOptions::default();
+    let mut convert = CoreConvertOptions::default();
+    if let Some(options) = options {
+        index.document_id = options.document_id;
+        index.include_svg = options.include_svg.unwrap_or(false);
+        if let Some(number) = options.max_elements_per_page {
+            index.max_elements_per_page = number_to_usize("maxElementsPerPage", number)?.max(1);
+        }
+        if let Some(options) = options.convert {
+            convert = CoreConvertOptions::try_from(options)?;
+        }
+    }
+    Ok(AsyncTask::new(IndexTask {
+        input_path,
+        convert,
+        options: index,
+    }))
+}
+
+/// Check an annotation sidecar against schema 1.0 and, with a document from
+/// `indexDocument`, that its pages, element ids, text ranges and regions
+/// exist. Every bad annotation is reported.
+#[napi(
+    ts_return_type = "{ valid: boolean; annotations: number; errors: number; warnings: number; issues: Array<Record<string, unknown>> }"
+)]
+pub fn validate_annotations(
+    annotations: serde_json::Value,
+    document: Option<serde_json::Value>,
+) -> Result<serde_json::Value> {
+    document_svg::sdk::json::validate(&annotations, document.as_ref()).map_err(sdk_error)
+}
+
+/// Resolve each annotation on the document: its box in page points and its
+/// elements, or why it is orphaned, ambiguous, stale or invalid.
+#[napi(ts_return_type = "Array<Record<string, unknown>>")]
+pub fn resolve_annotations(
+    annotations: serde_json::Value,
+    document: serde_json::Value,
+) -> Result<serde_json::Value> {
+    document_svg::sdk::json::resolve(&annotations, &document).map_err(sdk_error)
+}
+
+/// Options for `hitTest` and `mapPoint`.
+#[napi(object)]
+pub struct PointOptions {
+    /// Space of the point: page-pt (default), normalized, svg-user, pixel or source.
+    #[napi(ts_type = "'page-pt' | 'normalized' | 'svg-user' | 'pixel' | 'source'")]
+    pub space: Option<String>,
+    /// For pixel coordinates: the CSS size of the drawn page and the device pixel ratio.
+    #[napi(ts_type = "{ width: number; height: number; devicePixelRatio?: number }")]
+    pub viewport: Option<serde_json::Value>,
+    /// Also report groups (hitTest).
+    pub include_groups: Option<bool>,
+}
+
+/// The elements under a point of a page, topmost first.
+#[napi(
+    ts_return_type = "{ page: string; point: [number, number]; hits: Array<Record<string, unknown>> }"
+)]
+pub fn hit_test(
+    document: serde_json::Value,
+    page_id: String,
+    x: f64,
+    y: f64,
+    options: Option<PointOptions>,
+) -> Result<serde_json::Value> {
+    let (space, viewport, groups): (Option<String>, Option<serde_json::Value>, bool) = match options
+    {
+        Some(options) => (
+            options.space,
+            options.viewport,
+            options.include_groups.unwrap_or(false),
+        ),
+        None => (None, None, false),
+    };
+    document_svg::sdk::json::hit_test(
+        &document,
+        &page_id,
+        [x, y],
+        space.as_deref(),
+        viewport.as_ref(),
+        groups,
+    )
+    .map_err(sdk_error)
+}
+
+/// A point of a page taken from one coordinate space to another.
+#[napi(ts_return_type = "[number, number]")]
+pub fn map_point(
+    document: serde_json::Value,
+    page_id: String,
+    x: f64,
+    y: f64,
+    #[napi(ts_arg_type = "'page-pt' | 'normalized' | 'svg-user' | 'pixel' | 'source'")]
+    from: String,
+    #[napi(ts_arg_type = "'page-pt' | 'normalized' | 'svg-user' | 'pixel' | 'source'")] to: String,
+    options: Option<PointOptions>,
+) -> Result<Vec<f64>> {
+    let viewport = options.and_then(|options| options.viewport);
+    document_svg::sdk::json::map_point(&document, &page_id, [x, y], &from, &to, viewport.as_ref())
+        .map(|point| point.to_vec())
+        .map_err(sdk_error)
+}
+
+/// Options for `renderAnnotationOverlay`.
+#[napi(object)]
+pub struct OverlayRenderOptions {
+    /// Put the page itself, embedded unchanged, under the overlay (needs `includeSvg`).
+    pub compose: Option<bool>,
+    /// Write labels beside annotations (default true).
+    pub labels: Option<bool>,
+}
+
+/// An SVG of one page's resolved annotations, separate from the page.
+/// Labels are escaped; nothing from an annotation is copied in as markup.
+#[napi]
+pub fn render_annotation_overlay(
+    document: serde_json::Value,
+    page_id: String,
+    annotations: serde_json::Value,
+    options: Option<OverlayRenderOptions>,
+) -> Result<String> {
+    let (compose, labels) = options.map_or((false, true), |options| {
+        (
+            options.compose.unwrap_or(false),
+            options.labels.unwrap_or(true),
+        )
+    });
+    document_svg::sdk::json::render_overlay(&document, &page_id, &annotations, compose, labels)
+        .map_err(sdk_error)
+}
+
+/// Carry annotations made on the document `before` to `after`: each is
+/// resolved (and retargeted), orphaned, or ambiguous with candidates.
+#[napi(ts_return_type = "Array<Record<string, unknown>>")]
+pub fn reanchor_annotations(
+    annotations: serde_json::Value,
+    before: serde_json::Value,
+    after: serde_json::Value,
+) -> Result<serde_json::Value> {
+    document_svg::sdk::json::reanchor(&annotations, &before, &after).map_err(sdk_error)
+}
+
+/// Export annotations as JSON Lines, W3C Web Annotation, COCO or YOLO, with
+/// warnings saying what the format cannot hold.
+#[napi(
+    ts_return_type = "{ format: string; content: string; files?: Record<string, string>; warnings: string[] }"
+)]
+pub fn export_annotations(
+    annotations: serde_json::Value,
+    document: serde_json::Value,
+    #[napi(ts_arg_type = "'jsonl' | 'w3c' | 'coco' | 'yolo'")] format: String,
+) -> Result<serde_json::Value> {
+    document_svg::sdk::json::export(&annotations, &document, &format).map_err(sdk_error)
+}
+
+/// Add proposals from a model or rule to a sidecar without overwriting what
+/// a person made or decided. Fails when the sidecar is no longer at
+/// `expectedRevision`.
+#[napi(
+    ts_return_type = "{ annotations: Record<string, unknown>; report: Record<string, unknown> }"
+)]
+pub fn merge_annotation_candidates(
+    annotations: serde_json::Value,
+    candidates: serde_json::Value,
+    expected_revision: Option<f64>,
+) -> Result<serde_json::Value> {
+    let expected = expected_revision
+        .map(|number| number_to_u64("expectedRevision", number))
+        .transpose()?;
+    document_svg::sdk::json::merge(&annotations, &candidates, expected).map_err(sdk_error)
+}

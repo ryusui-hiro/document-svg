@@ -1,0 +1,42 @@
+{
+  "motion": "1.0",
+  "timeBase": "seconds",
+  "units": {"time": "s", "length": "user", "angle": "deg"},
+  "fps": 25,
+  "bindings": {
+    "bar": {"label": "caption plate"},
+    "label": {"label": "name and role, clipped to the plate"}
+  },
+  "initial": "in",
+  "states": {
+    "in": {
+      "duration": 1.2,
+      "tracks": [
+        {"target": "bar", "property": "translate", "keyframes": [
+          {"time": 0, "value": [-460, 0], "easing": "ease-out"},
+          {"time": 0.5, "value": [0, 0]}
+        ]},
+        {"target": "label", "property": "translate", "keyframes": [
+          {"time": 0.4, "value": [0, 80], "easing": "ease-out"},
+          {"time": 1, "value": [0, 0]}
+        ]},
+        {"target": "label", "property": "opacity", "keyframes": [
+          {"time": 0.4, "value": 0},
+          {"time": 1, "value": 1}
+        ]}
+      ]
+    },
+    "out": {
+      "duration": 0.5,
+      "tracks": [
+        {"target": "bar", "property": "opacity", "keyframes": [
+          {"time": 0, "value": 1, "easing": "ease-in"},
+          {"time": 0.5, "value": 0}
+        ]}
+      ]
+    }
+  },
+  "transitions": [
+    {"from": "in", "event": "dismiss", "to": "out"}
+  ]
+}

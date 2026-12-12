@@ -84,6 +84,63 @@ export declare function convert_document(
   onPage: PageCallback,
 ): BrowserConversionReport
 
+export interface VisualSpecComposeOptions {
+  /** A JSON array of changes ({"op": "set_text" | "set_theme" | "add_element" | ...}) applied first. */
+  changes?: string
+  /** Draw a marked placeholder for a picture that cannot be loaded instead of refusing the spec. */
+  allowMissingAssets?: boolean
+  includeMetadata?: boolean
+  /** SVG coordinate precision from 1 to 12. Defaults to 3. */
+  precision?: number
+}
+
+export interface VisualSpecDiagnostic {
+  severity: 'error' | 'warning'
+  /** Such as undefined-id, unresolved-asset, invalid-coordinate, text-overflow. */
+  code: string
+  /** JSON Pointer into the spec, or "line L column C". */
+  path: string
+  element?: string
+  message: string
+  hint?: string
+}
+
+export interface VisualSpecCapability {
+  format: 'svg' | 'sidecar' | 'png' | 'pdf' | 'pptx'
+  /** False here for png, pdf and pptx: they are written by the native exporter. */
+  available: boolean
+  runs: 'everywhere' | 'native'
+  fidelity: string
+  editable: string
+  note: string
+}
+
+export interface VisualSpecComposition {
+  ok: boolean
+  /** The spec as drawn, after the changes, as JSON text. */
+  spec?: string
+  svg?: string
+  /** Ids, frames, text, relations, connector ends, assets and input data. */
+  sidecar?: Record<string, unknown>
+  diagnostics: VisualSpecDiagnostic[]
+  /** Image elements drawn as placeholders. */
+  placeholders: string[]
+  timings?: { validate_ms: number; layout_ms: number; svg_ms: number }
+  capabilities: VisualSpecCapability[]
+}
+
+/**
+ * Check, lay out and draw a visual spec as SVG with its sidecar. Pictures
+ * must be data: URIs in the browser. A spec with errors returns ok: false.
+ */
+export declare function compose_visual_spec(
+  specJson: string,
+  options?: VisualSpecComposeOptions,
+): VisualSpecComposition
+
+/** The JSON Schema of visual spec version 1.0. */
+export declare function visual_spec_schema(): string
+
 /** Support levels used throughout the capability table. */
 export type CapabilitySupport = 'supported' | 'approximate' | 'optional' | 'unsupported' | 'unverified'
 
@@ -170,6 +227,92 @@ export interface BrowserTransformOptions {
 
 /** Exported by the generated WASM module: `docsvg transform` for one SVG string. */
 export declare function transform_svg(svg: string, options?: BrowserTransformOptions): string
+
+/**
+ * Exported by the generated WASM module: a PDF, DOCX, XLSX or PPTX from
+ * memory described for anchoring annotations (see the "Anchors and
+ * annotations" guide and schemas/1.0). Options are those of
+ * `convert_document` plus `documentId`, `includeSvg` and `maxElementsPerPage`.
+ */
+export declare function index_document(
+  fileName: string,
+  bytes: Uint8Array,
+  options?: BrowserConvertOptions & { documentId?: string; includeSvg?: boolean; maxElementsPerPage?: number },
+): BrowserIndexedDocument
+
+/** What `index_document` returns: the manifest and one element index per page. */
+export interface BrowserIndexedDocument {
+  manifest: Record<string, unknown>
+  pages: Array<{ elements: Record<string, unknown>; svg?: string }>
+}
+
+/** A coordinate space of a page. */
+export type AnnotationSpace = 'page-pt' | 'normalized' | 'svg-user' | 'pixel' | 'source'
+
+/** The CSS size of a drawn page and its device pixel ratio, for pixel coordinates. */
+export interface AnnotationViewport {
+  width: number
+  height: number
+  devicePixelRatio?: number
+}
+
+/** Exported by the generated WASM module: an annotation sidecar checked against schema 1.0 and, with a document, its targets. */
+export declare function validate_annotations(
+  annotations: unknown,
+  document?: BrowserIndexedDocument | null,
+): { valid: boolean; annotations: number; errors: number; warnings: number; issues: Array<Record<string, unknown>> }
+
+/** Exported by the generated WASM module: each annotation resolved, orphaned, ambiguous, stale or invalid. */
+export declare function resolve_annotations(annotations: unknown, document: BrowserIndexedDocument): Array<Record<string, unknown>>
+
+/** Exported by the generated WASM module: the elements under a point of a page, topmost first. */
+export declare function hit_test(
+  document: BrowserIndexedDocument,
+  pageId: string,
+  x: number,
+  y: number,
+  options?: { space?: AnnotationSpace; viewport?: AnnotationViewport; includeGroups?: boolean },
+): { page: string; point: [number, number]; hits: Array<Record<string, unknown>> }
+
+/** Exported by the generated WASM module: a point taken from one coordinate space of a page to another. */
+export declare function map_point(
+  document: BrowserIndexedDocument,
+  pageId: string,
+  x: number,
+  y: number,
+  from: AnnotationSpace,
+  to: AnnotationSpace,
+  options?: { viewport?: AnnotationViewport },
+): [number, number]
+
+/** Exported by the generated WASM module: an SVG of one page's resolved annotations, separate from the page. */
+export declare function render_annotation_overlay(
+  document: BrowserIndexedDocument,
+  pageId: string,
+  annotations: unknown,
+  options?: { compose?: boolean; labels?: boolean },
+): string
+
+/** Exported by the generated WASM module: annotations carried from one revision to another. */
+export declare function reanchor_annotations(
+  annotations: unknown,
+  before: BrowserIndexedDocument,
+  after: BrowserIndexedDocument,
+): Array<Record<string, unknown>>
+
+/** Exported by the generated WASM module: annotations as JSON Lines, W3C Web Annotation, COCO or YOLO. */
+export declare function export_annotations(
+  annotations: unknown,
+  document: BrowserIndexedDocument,
+  format: 'jsonl' | 'w3c' | 'coco' | 'yolo',
+): { format: string; content: string; files?: Record<string, string>; warnings: string[] }
+
+/** Exported by the generated WASM module: model or rule proposals added without overwriting what a person made or decided. */
+export declare function merge_annotation_candidates(
+  annotations: unknown,
+  candidates: unknown,
+  expectedRevision?: number,
+): { annotations: Record<string, unknown>; report: Record<string, unknown> }
 
 /** Stable error codes, the same in every runtime. */
 export type BrowserErrorCode =

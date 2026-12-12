@@ -1,0 +1,18 @@
+{
+  "version": "1.0",
+  "units": "pt",
+  "canvas": {"width": 360, "height": 200},
+  "assets": {"missing": {"src": "assets/not-here.png"}},
+  "elements": [
+    {"id": "glyphs", "type": "text", "text": "Unassigned ͸ code point"},
+    {"id": "tight", "type": "shape", "shape": "rect", "text": "A label far too long to fit in this small box even after shrinking it", "style": {"overflow": "visible"}},
+    {"id": "cut", "type": "shape", "shape": "rect", "text": "Clipped label that cannot fit inside", "style": {"overflow": "clip"}},
+    {"id": "hole", "type": "image", "asset": "missing", "alt": "A picture that is not there"}
+  ],
+  "placement": {
+    "glyphs": {"x": 10, "y": 10},
+    "tight": {"x": 10, "y": 50, "width": 60, "height": 24},
+    "cut": {"x": 100, "y": 50, "width": 60, "height": 24},
+    "hole": {"x": 200, "y": 50, "width": 100, "height": 80}
+  }
+}

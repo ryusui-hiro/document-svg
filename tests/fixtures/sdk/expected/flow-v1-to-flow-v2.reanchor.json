@@ -1,0 +1,135 @@
+[
+  {
+    "annotation": {
+      "body": {
+        "kind": "label",
+        "label": "pump"
+      },
+      "created": "2026-01-01T00:00:00Z",
+      "id": "pump",
+      "origin": {
+        "author": "fixture-reviewer",
+        "confidence": null,
+        "type": "manual"
+      },
+      "reanchored": {
+        "fromPageId": "page-0001",
+        "fromRenditionId": "(removed)",
+        "method": "source-id"
+      },
+      "review": {
+        "requiresReview": false,
+        "status": "accepted"
+      },
+      "revision": 1,
+      "schemaVersion": "1.0",
+      "target": {
+        "documentId": "fixture-flow",
+        "pageId": "page-0001",
+        "renditionId": "(removed)",
+        "selectors": [
+          {
+            "id": "drawio-pump-1",
+            "type": "ElementSelector"
+          }
+        ],
+        "sourceSha256": "(removed)"
+      }
+    },
+    "annotationId": "pump",
+    "method": "source-id",
+    "status": "resolved"
+  },
+  {
+    "annotationId": "valve",
+    "candidates": [
+      {
+        "bbox": {
+          "height": 12.15,
+          "width": 24.75,
+          "x": 160.125,
+          "y": 25.05
+        },
+        "elementIds": [
+          "drawio-valve-2-label-0"
+        ],
+        "pageId": "page-0001",
+        "textRange": [
+          5,
+          10
+        ]
+      },
+      {
+        "bbox": {
+          "height": 12.15,
+          "width": 24.75,
+          "x": 160.125,
+          "y": 145.05
+        },
+        "elementIds": [
+          "drawio-valve-3-label-0"
+        ],
+        "pageId": "page-0001",
+        "textRange": [
+          11,
+          16
+        ]
+      }
+    ],
+    "method": "text",
+    "notes": [
+      "text matches 2 places",
+      "what lies in the annotated region changed, so its geometry is not carried over"
+    ],
+    "status": "ambiguous"
+  },
+  {
+    "annotation": {
+      "body": {
+        "kind": "label",
+        "label": "tank"
+      },
+      "created": "2026-01-01T00:00:00Z",
+      "id": "tank",
+      "origin": {
+        "author": "fixture-reviewer",
+        "confidence": null,
+        "type": "manual"
+      },
+      "reanchored": {
+        "fromPageId": "page-0001",
+        "fromRenditionId": "(removed)",
+        "method": "source-id"
+      },
+      "review": {
+        "requiresReview": false,
+        "status": "accepted"
+      },
+      "revision": 1,
+      "schemaVersion": "1.0",
+      "target": {
+        "documentId": "fixture-flow",
+        "pageId": "page-0001",
+        "renditionId": "(removed)",
+        "selectors": [
+          {
+            "sourceId": "tank-1",
+            "type": "SourceSelector"
+          }
+        ],
+        "sourceSha256": "(removed)"
+      }
+    },
+    "annotationId": "tank",
+    "method": "source-id",
+    "status": "resolved"
+  },
+  {
+    "annotationId": "gauge",
+    "method": "none",
+    "notes": [
+      "what lies in the annotated region changed, so its geometry is not carried over"
+    ],
+    "status": "orphaned"
+  }
+]
