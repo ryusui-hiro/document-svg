@@ -137,6 +137,7 @@ pub(crate) fn convert(
         ));
     }
 
+    let bytes = super::cfb_fat::free_end_of_chain_entries_past_end(&bytes).unwrap_or(bytes);
     let mut compound = CompoundFile::open(Cursor::new(bytes.as_slice())).map_err(|error| {
         Error::InvalidInput(format!("legacy Word compound file is invalid: {error}"))
     })?;

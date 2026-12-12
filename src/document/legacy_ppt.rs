@@ -114,6 +114,7 @@ pub(crate) fn convert(
             "legacy PowerPoint input is not a Compound File Binary document".into(),
         ));
     }
+    let bytes = super::cfb_fat::free_end_of_chain_entries_past_end(&bytes).unwrap_or(bytes);
     let mut compound = CompoundFile::open(Cursor::new(bytes.as_slice())).map_err(|error| {
         Error::InvalidInput(format!(
             "legacy PowerPoint compound file is invalid: {error}"

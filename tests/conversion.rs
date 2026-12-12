@@ -5429,6 +5429,31 @@ fn converts_legacy_word_complex_piece_table_text() {
         assert!(svg.contains("Complex piece-table text"));
     }
 
+    // Some writers end the FAT with end-of-chain markers for sectors past the
+    // end of the file (Apache POI test file 47950). Word opens these files;
+    // the compound file reader used to refuse them as a malformed FAT.
+    let padded = temporary.path().join("end-of-chain-fat-padding.doc");
+    write_complex_doc(&padded, "Padded FAT text\r", true, false, true);
+    let mut bytes = fs::read(&padded).unwrap();
+    let sector_len = 1usize << u16::from_le_bytes([bytes[0x1E], bytes[0x1F]]);
+    let num_sectors = (bytes.len() - sector_len).div_ceil(sector_len);
+    let fat_sector = u32::from_le_bytes(bytes[0x4C..0x50].try_into().unwrap()) as usize;
+    let fat_start = (fat_sector + 1) * sector_len;
+    for entry in num_sectors..sector_len / 4 {
+        let at = fat_start + entry * 4;
+        bytes[at..at + 4].copy_from_slice(&0xFFFF_FFFEu32.to_le_bytes());
+    }
+    fs::write(&padded, &bytes).unwrap();
+    let report = convert_path(
+        &padded,
+        &temporary.path().join("out-padded"),
+        &ConvertOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(report.page_count, 1);
+    let svg = fs::read_to_string(temporary.path().join("out-padded/page-0001.svg")).unwrap();
+    assert!(svg.contains("Padded FAT text"));
+
     let encrypted = temporary.path().join("encrypted-legacy-word.doc");
     // Word 97 and later write a piece table even when fComplex is clear, and
     // the FIB's old fcMin/fcMac range (left at zero here) is then not where
