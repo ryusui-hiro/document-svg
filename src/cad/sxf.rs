@@ -1,6 +1,9 @@
 //! Read-only inventory of a single AP202 DATA section. This is neither an SXF
 //! conformance check nor a renderer. No file access, CAD kernel or native SDK.
 
+mod preview;
+pub use preview::inspect_polylines;
+
 use crate::error::{Error, Result};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -154,7 +157,11 @@ struct Graph {
 }
 
 impl Graph {
-    fn add(&mut self, statement: Tokens<'_>) -> Result<()> {
+    fn add(
+        &mut self,
+        statement: Tokens<'_>,
+        geometry: Option<&mut preview::Geometry>,
+    ) -> Result<()> {
         let [key, "=", body @ ..] = statement else {
             return Err(invalid("expected #id=entity"));
         };
@@ -198,6 +205,9 @@ impl Graph {
         }
         if parts.is_empty() {
             return Err(invalid("empty instance"));
+        }
+        if let Some(visitor) = geometry {
+            visitor.add(id, &parts)?;
         }
         if let Some(&args) = parts.get("DRAWING_SHEET_REVISION") {
             if self.sheets.len() == MAX_SHEETS {
@@ -314,6 +324,10 @@ impl Graph {
 /// # Ok::<(), document_svg::Error>(())
 /// ```
 pub fn inspect_p21(bytes: &[u8]) -> Result<Inventory> {
+    read_p21(bytes, None)
+}
+
+fn read_p21(bytes: &[u8], mut geometry: Option<&mut preview::Geometry>) -> Result<Inventory> {
     if bytes.len() > MAX_P21_BYTES {
         return Err(limit("input exceeds 64 MiB"));
     }
@@ -378,7 +392,7 @@ pub fn inspect_p21(bytes: &[u8]) -> Result<Inventory> {
         if tokens == ["ENDSEC"] {
             break;
         }
-        graph.add(&tokens)?;
+        graph.add(&tokens, geometry.as_deref_mut())?;
     }
     if !record(&mut source, &mut tokens)?
         || tokens != ["END-ISO-10303-21"]
