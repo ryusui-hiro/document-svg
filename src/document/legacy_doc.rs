@@ -227,13 +227,26 @@ fn parse_fib(word_document: &[u8]) -> Result<Fib> {
         ));
     }
     let version = read_u16(word_document, 2).unwrap_or_default();
-    if !matches!(version, 0x00C1 | 0x00D9 | 0x0101 | 0x010C | 0x0112) {
+    // Some Word 97 builds wrote 0x00C0 or 0x00C2 rather than 0x00C1; their
+    // FIB has the Word 97 layout, which the fc/lcb count below checks.
+    if !matches!(
+        version,
+        0x00C0 | 0x00C1 | 0x00C2 | 0x00D9 | 0x0101 | 0x010C | 0x0112
+    ) {
         return Err(Error::Unsupported(format!(
             "legacy Word binary version 0x{version:04X} is outside the Word 97–2007 subset"
         )));
     }
     let flags = read_u16(word_document, 10).unwrap_or_default();
     let encrypted = flags & 0x0100 != 0;
+    // Everything after the first 68 bytes of an encrypted FIB is encrypted
+    // too, so its counts are noise: say that the file is encrypted rather
+    // than that it breaks a limit.
+    if encrypted {
+        return Err(Error::Unsupported(
+            "encrypted or obfuscated legacy Word documents are rejected; access controls are not bypassed".into(),
+        ));
+    }
     let which_table_stream = flags & 0x0200 != 0;
     let complex = flags & 0x0004 != 0;
     let is_template = flags & 0x0001 != 0;
@@ -951,8 +964,7 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn recognizes_an_encryption_flag_in_the_fib() {
+    fn synthetic_word97_fib(version: u16, flags: u16) -> Vec<u8> {
         let fib_base_len = 32;
         let csw = 14usize;
         let fib_rg_lw_count = 22usize;
@@ -960,9 +972,9 @@ mod tests {
         let mut word_document =
             vec![0u8; fib_base_len + 2 + csw * 2 + 2 + fib_rg_lw_count * 4 + 2 + fc_lcb_count * 8];
         word_document[0..2].copy_from_slice(&WORD_MAGIC.to_le_bytes());
-        word_document[2..4].copy_from_slice(&0x00C1u16.to_le_bytes());
+        word_document[2..4].copy_from_slice(&version.to_le_bytes());
         word_document[6..8].copy_from_slice(&0x0409u16.to_le_bytes());
-        word_document[10..12].copy_from_slice(&0x4101u16.to_le_bytes());
+        word_document[10..12].copy_from_slice(&flags.to_le_bytes());
         word_document[32..34].copy_from_slice(&(csw as u16).to_le_bytes());
         let cslw_offset = 34 + csw * 2;
         word_document[cslw_offset..cslw_offset + 2]
@@ -970,9 +982,44 @@ mod tests {
         let cb_rg_fc_lcb_offset = cslw_offset + 2 + fib_rg_lw_count * 4;
         word_document[cb_rg_fc_lcb_offset..cb_rg_fc_lcb_offset + 2]
             .copy_from_slice(&(fc_lcb_count as u16).to_le_bytes());
-        let fib = parse_fib(&word_document).unwrap();
-        assert!(fib.encrypted);
+        word_document
+    }
+
+    #[test]
+    fn reads_template_and_far_east_flags_in_the_fib() {
+        let fib = parse_fib(&synthetic_word97_fib(0x00C1, 0x4001)).unwrap();
+        assert!(!fib.encrypted);
         assert!(fib.is_template);
         assert!(fib.far_east);
+    }
+
+    /// An encrypted FIB is encrypted after its first 68 bytes, so its story
+    /// counts are noise. The file is reported as encrypted, not as one that
+    /// declares billions of characters.
+    #[test]
+    fn rejects_an_encrypted_fib_before_reading_its_encrypted_counts() {
+        let mut word_document = synthetic_word97_fib(0x00C1, 0x4101);
+        let fib_rg_lw = 34 + 14 * 2 + 2;
+        word_document[fib_rg_lw + 12..fib_rg_lw + 16]
+            .copy_from_slice(&(-1_440_056_007i32).to_le_bytes());
+        assert!(matches!(
+            parse_fib(&word_document),
+            Err(Error::Unsupported(message)) if message.contains("encrypted")
+        ));
+    }
+
+    /// Some Word 97 builds wrote nFib 0x00C0 or 0x00C2 with the Word 97 FIB.
+    #[test]
+    fn accepts_word97_fibs_with_neighbouring_version_numbers() {
+        for version in [0x00C0, 0x00C1, 0x00C2] {
+            assert!(
+                parse_fib(&synthetic_word97_fib(version, 0)).is_ok(),
+                "{version:#x}"
+            );
+        }
+        assert!(matches!(
+            parse_fib(&synthetic_word97_fib(0x00C3, 0)),
+            Err(Error::Unsupported(_))
+        ));
     }
 }
