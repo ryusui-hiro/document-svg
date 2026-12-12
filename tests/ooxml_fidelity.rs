@@ -553,3 +553,36 @@ fn docx_page_field_takes_its_result_run_formatting() {
     );
     assert!(!svg.contains(">9<"), "the cached result is replaced");
 }
+
+/// Word's default bullet is `U+F0B7` in Symbol and PowerPoint templates often
+/// use Wingdings `§` or `Ø`. They used to come out as an empty box or as the
+/// letter itself.
+#[test]
+fn symbol_and_wingdings_bullets_show_the_character_they_draw() {
+    let numbering = format!(
+        r#"<w:numbering {W}><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/><w:lvlText w:val="&#xF0B7;"/><w:rPr><w:rFonts w:ascii="Symbol" w:hAnsi="Symbol" w:hint="default"/></w:rPr></w:lvl></w:abstractNum><w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/><w:lvlText w:val="Ø"/><w:rPr><w:rFonts w:ascii="Wingdings" w:hAnsi="Wingdings"/></w:rPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num></w:numbering>"#
+    );
+    let svg = docx(
+        r#"<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>Symbol item</w:t></w:r></w:p><w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>Arrow item</w:t></w:r></w:p><w:p><w:r><w:sym w:font="Wingdings" w:char="F0FC"/><w:t xml:space="preserve"> Done</w:t></w:r></w:p>"#,
+        &[("word/numbering.xml", &numbering)],
+    );
+    let words = texts(&svg);
+    text(&words, "•");
+    text(&words, "➢");
+    text(&words, "✓ Done");
+    assert!(!svg.contains('\u{F0B7}'));
+
+    let svg = pptx(&format!(
+        "<a:p><a:pPr marL=\"228600\" indent=\"-228600\"><a:buFont typeface=\"Wingdings\"/><a:buChar char=\"§\"/></a:pPr>{}</a:p>\
+         <a:p><a:pPr marL=\"228600\" indent=\"-228600\"><a:buFont typeface=\"Wingdings\" pitchFamily=\"2\" charset=\"2\"/><a:buChar char=\"&#xF06C;\"/></a:pPr>{}</a:p>\
+         <a:p><a:pPr marL=\"228600\" indent=\"-228600\"><a:buFont typeface=\"Arial\"/><a:buChar char=\"§\"/></a:pPr>{}</a:p>",
+        pptx_run("Square", "000000"),
+        pptx_run("Dot", "000000"),
+        pptx_run("Section", "000000"),
+    ));
+    let words = texts(&svg);
+    text(&words, "▪");
+    text(&words, "●");
+    // In an ordinary font `§` is a section sign.
+    text(&words, "§");
+}

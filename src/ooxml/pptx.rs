@@ -16,6 +16,7 @@ use crate::ir::{
 };
 use crate::ooxml::chart::{parse_chart, render_chart};
 use crate::ooxml::line_end::{LineEnd, end_shapes};
+use crate::ooxml::symbol_font::symbol_font_bullet;
 use crate::ooxml::{
     Relationships, ZipPackage, attribute, color_from_hex, decode_xml_reference, local_name,
     parse_i64, qualified_attribute, sniff_image_mime, text_advance_factor,
@@ -2257,6 +2258,7 @@ fn apply_master_text_style_event(
         }
         "spcPct" | "spcPts" => style.spacing.apply(start, name, stack),
         "buChar" => style.bullet = attribute(start, b"char").unwrap_or_default(),
+        "buFont" => style.bullet_font = attribute(start, b"typeface"),
         "buNone" => style.bullet.clear(),
         _ => {}
     }
@@ -2447,6 +2449,8 @@ struct Paragraph {
     /// `<a:buChar>` or `<a:buNone>` written on the paragraph itself, which
     /// overrides whatever the master's text style for this level says.
     bullet: Option<String>,
+    /// `<a:buFont>` written on the paragraph itself.
+    bullet_font: Option<String>,
     /// `marL`: where the paragraph's text starts, in points.
     margin_left: Option<f64>,
     /// `indent`: the first line's offset from `marL`. Negative for the hanging
@@ -2536,6 +2540,8 @@ struct PptxTextStyle {
     alignment: Option<TextAnchor>,
     margin_left: f64,
     bullet: String,
+    /// `<a:buFont>`: the font the bullet is drawn in, such as Wingdings.
+    bullet_font: Option<String>,
     bullet_color: Option<Paint>,
     spacing: ParagraphSpacing,
 }
@@ -3874,6 +3880,11 @@ fn apply_start(
         "buChar" if stack.iter().any(|item| item == "pPr") => {
             if let Some(paragraph) = current_paragraph {
                 paragraph.bullet = attribute(start, b"char");
+            }
+        }
+        "buFont" if stack.iter().any(|item| item == "pPr") => {
+            if let Some(paragraph) = current_paragraph {
+                paragraph.bullet_font = attribute(start, b"typeface");
             }
         }
         "buNone" if stack.iter().any(|item| item == "pPr") => {
@@ -5307,10 +5318,18 @@ fn append_shape(
             anchor,
             margin_left,
             indent: paragraph.indent.unwrap_or(0.0),
-            bullet: paragraph
-                .bullet
-                .clone()
-                .unwrap_or_else(|| style.bullet.clone()),
+            // A Wingdings or Symbol bullet as the character it draws:
+            // Wingdings `§` is a small square, not a section sign.
+            bullet: symbol_font_bullet(
+                paragraph
+                    .bullet_font
+                    .as_deref()
+                    .or(style.bullet_font.as_deref()),
+                &paragraph
+                    .bullet
+                    .clone()
+                    .unwrap_or_else(|| style.bullet.clone()),
+            ),
             bullet_fill,
             style,
             lines,

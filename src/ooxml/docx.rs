@@ -9,6 +9,7 @@ use quick_xml::events::Event;
 use crate::convert::{ConvertOptions, PageConsumer};
 use crate::error::{Error, Result};
 use crate::ir::{IDENTITY, LineCap, Node, Page, Paint, SourceMeta, Stroke, TextAnchor, TextRun};
+use crate::ooxml::symbol_font::{symbol_font_bullet, symbol_font_text};
 use crate::ooxml::{
     Relationships, ZipPackage, attribute, color_from_hex, decode_xml_reference, local_name,
     parse_f64, parse_i64, qualified_attribute, sniff_image_mime, text_advance_factor,
@@ -789,6 +790,9 @@ struct NumberLevel {
     start: usize,
     left_indent: Option<f64>,
     hanging_indent: Option<f64>,
+    /// The font of the level's `<w:rPr>`, which draws a bullet such as
+    /// Word's default Symbol `U+F0B7`.
+    font: Option<String>,
     /// `<w:suff>`: what follows the number. Word's default is a tab, which
     /// takes the text to the hanging indent.
     suffix: &'static str,
@@ -802,6 +806,7 @@ impl Default for NumberLevel {
             start: 1,
             left_indent: None,
             hanging_indent: None,
+            font: None,
             suffix: "\t",
         }
     }
@@ -861,6 +866,12 @@ impl Numbering {
                                 level.hanging_indent = attribute(&start, b"hanging")
                                     .and_then(|value| value.parse::<f64>().ok())
                                     .map(|value| value / TWIPS_PER_POINT);
+                            }
+                        }
+                        b"rFonts" => {
+                            if let Some((_, level)) = level.as_mut() {
+                                level.font = attribute(&start, b"ascii")
+                                    .or_else(|| attribute(&start, b"hAnsi"));
                             }
                         }
                         b"suff" => {
@@ -925,7 +936,10 @@ impl Numbering {
             .or_insert(specification.start.saturating_sub(1));
         *counter += 1;
         if specification.format == "bullet" {
-            return Some(specification.text.clone());
+            return Some(symbol_font_bullet(
+                specification.font.as_deref(),
+                &specification.text,
+            ));
         }
         let mut marker = specification.text.clone();
         for referenced_level in 0..9 {
@@ -1739,6 +1753,21 @@ fn parse_document(
                         run.get_or_insert_with(|| default_text_run(styles))
                             .text
                             .push('\u{2011}');
+                    }
+                    // `<w:sym w:font="Wingdings" w:char="F0FC"/>`: a character
+                    // from a symbol font, here a check mark. It used to be
+                    // dropped.
+                    "sym" => {
+                        if let Some(character) = attribute(&start, b"char")
+                            .and_then(|code| u32::from_str_radix(&code, 16).ok())
+                            .and_then(char::from_u32)
+                        {
+                            let text = character.to_string();
+                            let font = attribute(&start, b"font").unwrap_or_default();
+                            run.get_or_insert_with(|| default_text_run(styles))
+                                .text
+                                .push_str(&symbol_font_text(&font, &text).unwrap_or(text));
+                        }
                     }
                     "br" => append_document_break(&start, &mut run, styles),
                     "fldChar" => apply_field_character(
