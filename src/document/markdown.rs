@@ -218,7 +218,7 @@ fn parse_markdown_blocks_inner(
                 }
             }
             blocks.push(HtmlBlock::Paragraph {
-                text: clean_markdown_inline(&quote_lines.join(" ")),
+                text: clean_markdown_inline(&join_soft_lines(&quote_lines)),
             });
             continue;
         }
@@ -243,26 +243,23 @@ fn parse_markdown_blocks_inner(
             } else {
                 (format!("{indent_prefix}• "), rest)
             };
+            i += 1;
+            let text = list_item_text(text, &lines, &mut i);
             blocks.push(HtmlBlock::ListItem {
                 bullet,
-                text: clean_markdown_inline(text),
+                text: clean_markdown_inline(&text),
             });
-            i += 1;
             continue;
         }
 
-        if let Some(dot_pos) = trimmed.find(". ") {
-            let prefix = &trimmed[..dot_pos];
-            if prefix.chars().all(|c| c.is_ascii_digit()) && !prefix.is_empty() {
-                let num = prefix;
-                let text = trimmed[dot_pos + 2..].trim();
-                blocks.push(HtmlBlock::ListItem {
-                    bullet: format!("{indent_prefix}{num}. "),
-                    text: clean_markdown_inline(text),
-                });
-                i += 1;
-                continue;
-            }
+        if let Some((num, delimiter, text)) = ordered_list_marker(trimmed) {
+            i += 1;
+            let text = list_item_text(text, &lines, &mut i);
+            blocks.push(HtmlBlock::ListItem {
+                bullet: format!("{indent_prefix}{num}{delimiter} "),
+                text: clean_markdown_inline(&text),
+            });
+            continue;
         }
 
         // 7. Definition list definition line (: Definition description)
@@ -333,11 +330,11 @@ fn parse_markdown_blocks_inner(
         if is_setext {
             blocks.push(HtmlBlock::Heading {
                 level: setext_level,
-                text: clean_markdown_inline(&para_lines.join(" ")),
+                text: clean_markdown_inline(&join_soft_lines(&para_lines)),
             });
         } else if !para_lines.is_empty() {
             push_markdown_paragraph_with_images(
-                &para_lines.join(" "),
+                &join_soft_lines(&para_lines),
                 inline_images,
                 &mut warnings,
                 &mut blocks,
@@ -491,6 +488,95 @@ fn parse_markdown_reference_definition(line: &str) -> Option<(String, String)> {
         destination = destination.split_whitespace().next()?;
     }
     (!label.is_empty() && !destination.is_empty()).then(|| (label, destination.to_owned()))
+}
+
+/// Joins the lines of one paragraph. A line break between two East Asian
+/// characters is dropped, as CSS does: Japanese and Chinese put no space
+/// between words, so a space there would show in the middle of a sentence.
+/// Korean, which spaces its words, keeps it.
+fn join_soft_lines(lines: &[&str]) -> String {
+    let mut joined = String::new();
+    for line in lines {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if let (Some(before), Some(after)) = (joined.chars().last(), line.chars().next())
+            && !(is_unspaced_east_asian(before) && is_unspaced_east_asian(after))
+        {
+            joined.push(' ');
+        }
+        joined.push_str(line);
+    }
+    joined
+}
+
+fn is_unspaced_east_asian(character: char) -> bool {
+    matches!(
+        u32::from(character),
+        0x2e80..=0x303f // CJK radicals and punctuation
+            | 0x3040..=0x30ff // kana
+            | 0x31f0..=0x31ff
+            | 0x3400..=0x4dbf
+            | 0x4e00..=0x9fff
+            | 0xf900..=0xfaff
+            | 0xfe30..=0xfe4f
+            | 0xff01..=0xff60 // full-width forms
+            | 0x20000..=0x3ffff
+    )
+}
+
+/// `1. ` or `1) `: the number, the delimiter and the item's text.
+fn ordered_list_marker(line: &str) -> Option<(&str, char, &str)> {
+    let digits = line.find(|character: char| !character.is_ascii_digit())?;
+    // CommonMark allows at most nine digits.
+    if digits == 0 || digits > 9 {
+        return None;
+    }
+    let delimiter = line[digits..].chars().next()?;
+    if !matches!(delimiter, '.' | ')') {
+        return None;
+    }
+    let rest = &line[digits + 1..];
+    if !rest.starts_with([' ', '\t']) {
+        return None;
+    }
+    Some((&line[..digits], delimiter, rest.trim()))
+}
+
+/// The text of a list item and the lines that continue it: lines indented
+/// under it, or plain lines that run on before a blank line, as long as they
+/// start no new block or item.
+fn list_item_text(first: &str, lines: &[&str], index: &mut usize) -> String {
+    let mut parts = vec![first];
+    while let Some(line) = lines.get(*index) {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || starts_markdown_block(trimmed) {
+            break;
+        }
+        parts.push(trimmed);
+        *index += 1;
+    }
+    join_soft_lines(&parts)
+}
+
+fn starts_markdown_block(line: &str) -> bool {
+    line.starts_with('#')
+        || line.starts_with("```")
+        || line.starts_with("~~~")
+        || line.starts_with('>')
+        || line.starts_with('|')
+        || line.starts_with(": ")
+        || line.starts_with("[^")
+        || line.starts_with("![")
+        || ["- ", "* ", "+ "]
+            .iter()
+            .any(|marker| line.starts_with(marker))
+        || ordered_list_marker(line).is_some()
+        || (line.len() >= 3
+            && line
+                .chars()
+                .all(|character| matches!(character, '-' | '*' | '_' | ' ')))
 }
 
 fn normalize_markdown_reference_label(label: &str) -> String {
@@ -1032,6 +1118,33 @@ mod tests {
         assert!(expanded.contains("![direct](assets/direct.png)"));
         assert!(expanded.contains("![code][diagram]"));
         assert!(!expanded.contains("[diagram]:"));
+    }
+
+    #[test]
+    fn joins_wrapped_lines_of_paragraphs_and_list_items() {
+        let markdown = "日本語の段落は\n途中で改行しても\n続く。\n\nEnglish lines\njoin with a space.\n\n- 項目が長いので\n  次の行に続く\n- wraps\n  here\n  - nested\n\n1) かっこ付き\n2) 二つ目\n3. dot";
+        let (blocks, _) = parse_markdown_blocks_with_images(markdown, &HashMap::new()).unwrap();
+        let shown: Vec<String> = blocks
+            .iter()
+            .map(|block| match block {
+                HtmlBlock::Paragraph { text } => text.clone(),
+                HtmlBlock::ListItem { bullet, text } => format!("{bullet}{text}"),
+                other => format!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                "日本語の段落は途中で改行しても続く。",
+                "English lines join with a space.",
+                "• 項目が長いので次の行に続く",
+                "• wraps here",
+                "  • nested",
+                "1) かっこ付き",
+                "2) 二つ目",
+                "3. dot",
+            ]
+        );
     }
 
     #[test]
