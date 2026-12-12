@@ -18,6 +18,7 @@ pub mod bpmn;
 pub mod cbz;
 pub mod cda;
 pub mod cellml;
+pub(crate) mod cfb_fat;
 pub mod cif;
 pub mod citygml;
 pub mod cityjson;
