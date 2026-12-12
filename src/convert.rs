@@ -1412,7 +1412,10 @@ impl SourceFormat {
                 "ods" | "ots" | "fods" | "sxc" => return Ok(Self::Ods),
                 "odp" | "otp" | "fodp" | "sxi" | "sti" => return Ok(Self::Odp),
                 "odg" | "otg" | "fodg" | "sxd" | "std" => return Ok(Self::Odg),
-                "md" | "markdown" | "mdown" | "mkd" | "mkdn" | "mdwn" | "mdx" | "txt" | "text" => {
+                // `.txt` and `.text` are plain text (see `document::plaintext`),
+                // not Markdown: a memo's line breaks and its `#` and `*` are
+                // kept as written.
+                "md" | "markdown" | "mdown" | "mkd" | "mkdn" | "mdwn" | "mdx" => {
                     return Ok(Self::Markdown);
                 }
                 "adoc" | "asciidoc" => return Ok(Self::Asciidoc),

@@ -2226,14 +2226,14 @@ def test_unsupported_extension_is_reported_as_value_error(tmp_path: Path) -> Non
         convert(source, tmp_path / "out")
 
 
-def test_plain_text_file_is_converted_as_a_markdown_document(tmp_path: Path) -> None:
+def test_plain_text_file_is_converted_as_written(tmp_path: Path) -> None:
     source = tmp_path / "notes.txt"
     output = tmp_path / "out"
     source.write_text("Release notes\n\nThis build contains plain text.", encoding="utf-8")
 
     report = convert(source, output)
 
-    assert report["source_format"] == "markdown"
+    assert report["source_format"] == "text"
     assert report["page_count"] == 1
     svg = (output / report["pages"][0]["svg"]).read_text(encoding="utf-8")
     assert "This build contains plain text." in svg

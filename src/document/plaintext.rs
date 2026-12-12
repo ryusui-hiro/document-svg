@@ -1,5 +1,6 @@
 //! Bounded previews of plain-text files that have no markup of their own:
-//! logs, configuration files, SQL scripts, patches and source code.
+//! `.txt` notes, logs, configuration files, SQL scripts, patches and source
+//! code.
 //!
 //! The text is shown exactly as written, in a monospace block, so indentation
 //! and characters such as `#`, `*` and `_` are not read as Markdown. Nothing
@@ -17,7 +18,9 @@ const MAX_TEXT_LINE_BYTES: usize = 1024 * 1024;
 
 /// File extensions, in lower case, that are read as plain text.
 pub(crate) const PLAIN_TEXT_EXTENSIONS: &[&str] = &[
-    // Logs, settings and data scripts.
+    // Plain text. Markdown is read from `.md`, never from `.txt`, so a memo
+    // keeps its line breaks and its `#` and `*`.
+    "txt", "text", // Logs, settings and data scripts.
     "log", "ini", "cfg", "conf", "sql", "diff", "patch", // Shell and build scripts.
     "sh", "bash", "zsh", "ps1", "psm1", "bat", "cmd", "cmake", "gradle", // Source code.
     "py", "rs", "js", "mjs", "cjs", "jsx", "tsx", "c", "h", "cc", "cpp", "cxx", "hpp", "hh",
@@ -183,6 +186,8 @@ mod tests {
         assert!(is_plain_text_name("main.rs", "rs"));
         assert!(is_plain_text_name("makefile", ""));
         assert!(is_plain_text_name(".gitignore", ""));
+        assert!(is_plain_text_name("memo.txt", "txt"));
+        assert!(is_plain_text_name("memo.text", "text"));
         assert!(!is_plain_text_name("notes.md", "md"));
         assert!(!is_plain_text_name("clip.ts", "ts"));
     }
