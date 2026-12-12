@@ -1,0 +1,24 @@
+ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('Synthetic preflight fixture; not a certified drawing'),'2;1');
+FILE_NAME('inventory.p21','2026-01-01T00:00:00',('test'),('test'),'','','');
+FILE_SCHEMA(('ASSOCIATIVE_DRAUGHTING'));
+ENDSEC;
+DATA;
+/* Forward references; two unrelated units, one context per sheet. */
+#42=DRAWING_SHEET_REVISION('test''s ; /* #99=LINE(); */',(#12),#7,'A');
+#20=PRESENTATION_SIZE(#42,#12); #12=PLANAR_BOX('paper',210.,297.,#13);
+#13=AXIS2_PLACEMENT_2D('',#14,#15);
+#14=CARTESIAN_POINT('',(0.,0.));
+#15=DIRECTION('',(1.,0.));
+#7=(GEOMETRIC_REPRESENTATION_CONTEXT(2)
+    GLOBAL_UNIT_ASSIGNED_CONTEXT((#8,#9))
+    REPRESENTATION_CONTEXT('test','2D'));
+#8=(NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.));
+#9=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));
+#10=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT($,.METRE.));
+#16=CARTESIAN_POINT('',(10.,20.));
+#17=POLYLINE('',(#14,#16));
+#18=PRESENTATION_LAYER_ASSIGNMENT('outline','',(#17));
+ENDSEC;
+END-ISO-10303-21;
