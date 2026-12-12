@@ -860,8 +860,9 @@ fn page_size(svg: &str) -> (f64, f64) {
 
 /// Every line of text on the page, in reading order: top to bottom, then left
 /// to right. A `<tspan>` with its own position starts a new line.
+/// Converter-labeled glyph paths contribute their original text when present.
 pub fn text_lines(svg: &str, precision: usize) -> Result<Vec<TextLine>> {
-    Ok(positioned_text_lines(svg, precision)?
+    Ok(extract_positioned_text(svg, precision, true)?
         .into_iter()
         .map(|positioned| positioned.line)
         .collect())
@@ -891,6 +892,45 @@ struct PendingTextLine {
 pub(crate) fn positioned_text_lines(
     svg: &str,
     precision: usize,
+) -> Result<Vec<PositionedTextLine>> {
+    extract_positioned_text(svg, precision, false)
+}
+
+// The PDF converter paints some embedded fonts as glyph paths and records the
+// decoded text on those paths. Do not treat general SVG accessibility labels
+// as document text or pass outline-derived estimates to geometry checks.
+fn outlined_text(
+    element: &BytesStart<'_>,
+    index: usize,
+    transform: Transform2D,
+) -> Option<PendingTextLine> {
+    if element.local_name().as_ref() != b"path"
+        || attribute(element, b"data-content-kind").as_deref() != Some("text-outline")
+        || attribute(element, b"data-semantic-role").as_deref() != Some("text")
+    {
+        return None;
+    }
+    let raw = attribute(element, b"aria-label")?;
+    let text = quick_xml::escape::unescape(&raw).ok()?.into_owned();
+    Some(PendingTextLine {
+        element: index,
+        text_element: index,
+        origin: transform.apply(Point2D::new(0.0, 0.0)),
+        // Font outlines use a one-em glyph space with positive Y up.
+        transform: transform.multiply(&Transform2D {
+            d: -1.0,
+            ..Transform2D::identity()
+        }),
+        size: 1.0,
+        anchor: 0,
+        text,
+    })
+}
+
+fn extract_positioned_text(
+    svg: &str,
+    precision: usize,
+    include_outlines: bool,
 ) -> Result<Vec<PositionedTextLine>> {
     let mut reader = Reader::from_str(svg);
     reader.config_mut().trim_text(false);
@@ -986,6 +1026,9 @@ pub(crate) fn positioned_text_lines(
                     skip += 1;
                     continue;
                 }
+                if include_outlines && in_text == 0 {
+                    finish(&mut outlined_text(&element, index, transform), &mut lines);
+                }
                 let inherited = font_sizes.last().copied().unwrap_or(12.0);
                 let size = attribute(&element, b"font-size")
                     .and_then(|value| {
@@ -1037,7 +1080,22 @@ pub(crate) fn positioned_text_lines(
                     }
                 }
             }
-            Event::Empty(_) => count += 1,
+            Event::Empty(element) => {
+                let index = count;
+                count += 1;
+                if include_outlines
+                    && in_text == 0
+                    && skip == 0
+                    && element.local_name().as_ref() == b"path"
+                {
+                    let parent = stack
+                        .last()
+                        .map_or(Transform2D::identity(), |entry| entry.1);
+                    let transform = attribute(&element, b"transform")
+                        .map_or(parent, |value| parent.multiply(&parse_transform(&value)));
+                    finish(&mut outlined_text(&element, index, transform), &mut lines);
+                }
+            }
             Event::Text(text) if skip == 0 && in_text > 0 => {
                 if let Some(line) = current.as_mut() {
                     // The size of the first characters is the line's size,

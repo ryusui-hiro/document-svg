@@ -42,6 +42,42 @@ fn prompt_text_mode_is_compact_and_ordered() {
 }
 
 #[test]
+fn prompt_keeps_embedded_font_outline_labels_but_not_diagram_labels() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("inspection.svg");
+    std::fs::write(&input, r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 80">
+      <text x="5" y="15">Inspection</text>
+      <g transform="translate(20 30)">
+        <path d="M0 0L1 1" transform="matrix(10 0 0 -10 13 0)" data-content-kind="text-outline" data-semantic-role="text" aria-label="±"/>
+        <path d="M0 0L1 1" transform="matrix(10 0 0 -10 0 0)" data-content-kind="text-outline" data-semantic-role="text" aria-label="公差 &amp; 検査"></path>
+        <path d="M0 0L1 1" aria-label="Decorative diagram label"/>
+      </g>
+      <defs><path d="M0 0L1 1" data-content-kind="text-outline" data-semantic-role="text" aria-label="Definition only"/></defs>
+    </svg>"#).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_docsvg"))
+        .arg("prompt")
+        .arg(&input)
+        .args(["--mode", "text", "--format", "json"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let text = json["pages"][0]["text"].as_array().unwrap();
+    assert_eq!(text.len(), 3, "{text:?}");
+    assert_eq!(text[0]["text"], "Inspection");
+    assert_eq!(text[1]["text"], "公差 & 検査");
+    assert_eq!(text[1]["x"], 20.0);
+    assert_eq!(text[1]["y"], 30.0);
+    assert_eq!(text[1]["size"], 10.0);
+    assert_eq!(text[2]["text"], "±");
+    assert_eq!(text[2]["x"], 33.0);
+}
+
+#[test]
 fn prompt_budget_and_pages() {
     let output = docsvg(
         &[
