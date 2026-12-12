@@ -22,13 +22,15 @@
 //!
 //! The scope is what the hand-written fixtures in `tests/cli_sxf.rs` check.
 //! It is not a claim of SXF conformance, OCF certification or electronic
-//! delivery compliance; SFC files and writing SXF are not supported.
+//! delivery compliance. SFC files (the feature-comment physical file) are
+//! read by [`sfc`] into the same drawing path; writing SXF is not supported.
 
 mod drawing;
 mod geometry;
 mod inspect;
 mod part21;
 mod preview;
+pub(crate) mod sfc;
 mod strings;
 mod text;
 
@@ -55,6 +57,14 @@ pub(crate) fn declares_draughting(path: &Path) -> Result<bool> {
     let mut bytes = Vec::new();
     Read::take(std::fs::File::open(path)?, HEADER_SNIFF_BYTES).read_to_end(&mut bytes)?;
     Ok(crate::cad::step::header_declares_draughting(&bytes))
+}
+
+/// Whether the Part 21 file at `path` is an SFC file: a draughting header
+/// and SXF feature comments in its DATA section.
+pub(crate) fn declares_sfc(path: &Path) -> Result<bool> {
+    let mut bytes = Vec::new();
+    Read::take(std::fs::File::open(path)?, HEADER_SNIFF_BYTES).read_to_end(&mut bytes)?;
+    Ok(crate::cad::step::header_declares_draughting(&bytes) && sfc::looks_like_sfc_prefix(&bytes))
 }
 
 fn refuse(reason: impl std::fmt::Display) -> Error {

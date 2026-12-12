@@ -1,0 +1,340 @@
+//! SXF SFC input: the feature-comment physical file, drawn through the same
+//! path as SXF P21. The fixtures are hand-written; see `docs/SXF.md` for what
+//! was not checked against real SFC files or the specification text.
+use std::fs;
+use std::path::Path;
+use std::process::{Command, Output};
+
+const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/sxf");
+
+fn run(root: &Path, name: &str, contents: &[u8], output: &str) -> Output {
+    fs::write(root.join(name), contents).unwrap();
+    Command::new(env!("CARGO_BIN_EXE_docsvg"))
+        .args([name, "--output", output, "--json"])
+        .current_dir(root)
+        .output()
+        .unwrap()
+}
+
+struct Result {
+    manifest: serde_json::Value,
+    svg: String,
+}
+
+fn converted(root: &Path, name: &str, contents: &[u8], output: &str) -> Result {
+    let result = run(root, name, contents, output);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    Result {
+        manifest: serde_json::from_slice(
+            &fs::read(root.join(output).join("conversion.json")).unwrap(),
+        )
+        .unwrap(),
+        svg: fs::read_to_string(root.join(output).join("page-0001.svg")).unwrap(),
+    }
+}
+
+fn refused(root: &Path, name: &str, contents: &[u8], output: &str) -> String {
+    let result = run(root, name, contents, output);
+    assert!(!result.status.success(), "{name} converted");
+    assert!(result.stdout.is_empty());
+    assert!(!root.join(output).join("page-0001.svg").exists());
+    String::from_utf8_lossy(&result.stderr).into_owned()
+}
+
+fn fixture(name: &str) -> Vec<u8> {
+    fs::read(Path::new(FIXTURES).join(name)).unwrap()
+}
+
+/// Instance ids differ between the two files wherever SFC has no feature
+/// id of its own (helper points, styles, mapped items): compare without them.
+fn without_ids(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        out.push(c);
+        if c == '#' {
+            while chars.peek().is_some_and(char::is_ascii_digit) {
+                chars.next();
+            }
+        }
+    }
+    out
+}
+
+fn page(manifest: &serde_json::Value) -> &serde_json::Value {
+    &manifest["pages"][0]
+}
+
+const SHEET: &str = "/*SXF\n#100 = drawing_sheet_feature('plan','3','1','0','0')\nSXF*/\n";
+
+fn sfc(version: &str, body: &str) -> Vec<u8> {
+    format!(
+        "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('SCADEC level2 feature_mode'),'2;1');\nFILE_NAME('t.sfc','2026-12-13T00:00:00',('a'),('o'),'{version}','t','');\nFILE_SCHEMA(('ASSOCIATIVE_DRAUGHTING'));\nENDSEC;\nDATA;\n{body}ENDSEC;\nEND-ISO-10303-21;\n"
+    )
+    .into_bytes()
+}
+
+#[test]
+fn an_sfc_file_and_its_p21_counterpart_draw_the_same_sheet() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let sfc = converted(root, "pair.sfc", &fixture("pair.sfc"), "sfc");
+    let p21 = converted(root, "pair.p21", &fixture("pair.p21"), "p21");
+    assert_eq!(sfc.manifest["source_format"], "sfc");
+    assert_eq!(p21.manifest["source_format"], "sxf");
+
+    // The drawing: every path, text, colour, width, dash and group, the same
+    // once instance ids are left out. Only the format named in the header
+    // lines differs.
+    let body = |svg: &str| {
+        without_ids(svg)
+            .lines()
+            .filter(|line| {
+                !line.contains("<svg ") && !line.contains("<title>") && !line.contains("<desc>")
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    assert_eq!(body(&sfc.svg), body(&p21.svg));
+    assert!(sfc.svg.contains(r#"data-source-format="sfc""#));
+    assert!(
+        sfc.svg
+            .contains("<title>SXF (SFC) sheet plan (partial preview)</title>")
+    );
+    assert!(
+        sfc.svg
+            .contains("SXF (SFC) drawing_sheet_feature #100, 420 x 297 mm")
+    );
+
+    // The report: coordinates, shapes, texts, numbers and drawing warnings.
+    let report = |manifest: &serde_json::Value| {
+        let mut report = page(manifest)["source_report"].clone();
+        report.as_object_mut().unwrap().remove("sfc");
+        without_ids(&report.to_string())
+    };
+    assert_eq!(report(&sfc.manifest), report(&p21.manifest));
+    let warnings =
+        |manifest: &serde_json::Value| without_ids(&page(manifest)["warnings"].to_string());
+    assert_eq!(warnings(&sfc.manifest), warnings(&p21.manifest));
+    assert_eq!(sfc.manifest["warnings"], p21.manifest["warnings"]);
+
+    // And what those agree on, stated once.
+    let source = &page(&sfc.manifest)["source_report"];
+    assert_eq!(source["sheet"]["id"], "#100");
+    assert_eq!(source["sheet"]["width_mm"], 420.0);
+    assert_eq!(source["sheet"]["height_mm"], 297.0);
+    assert_eq!(
+        source["drawn"],
+        serde_json::json!({"arcs": 2, "circles": 3, "composite_curves": 0, "lines": 3, "polylines": 1, "texts": 2})
+    );
+    assert_eq!(source["hidden_elements"], 1);
+    let layers: Vec<(&str, &str, bool)> = source["layers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|layer| {
+            (
+                layer["id"].as_str().unwrap(),
+                layer["name"].as_str().unwrap(),
+                layer["visible"].as_bool().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        layers,
+        [
+            ("#10", "outline", true),
+            ("#20", "注記", true),
+            ("#30", "hidden", false)
+        ]
+    );
+    let texts = source["texts"].as_array().unwrap();
+    assert_eq!(texts[0]["text"], "注記 A");
+    assert_eq!(texts[0]["x_mm"], 50.0);
+    assert_eq!(texts[0]["y_mm"], 250.0);
+    assert_eq!(texts[0]["height_mm"], 5.0);
+    assert_eq!(texts[1]["text"], "It's centred");
+    assert_eq!(texts[1]["rotation_degrees"], 30.0);
+    assert_eq!(texts[1]["alignment"], "centre centre");
+    let views = source["views"].as_array().unwrap();
+    assert_eq!(views.len(), 2);
+    assert_eq!(views[1]["subfigure_occurrence"], "#120");
+    assert_eq!(views[1]["origin_mm"], serde_json::json!([150.0, 200.0]));
+    assert_eq!(views[1]["rotation_degrees"], 45.0);
+    assert_eq!(views[1]["scale"], 2.0);
+    assert_eq!(
+        source["unsupported"],
+        serde_json::json!([{"count": 1, "entity": "ELLIPSE", "sheet": "#100"}])
+    );
+    assert_eq!(source["partial"], true);
+    assert!(sfc.svg.contains(r##"data-source-id="#112""##));
+    assert!(sfc.svg.contains("#0080FF"), "user-defined colour 17");
+
+    let added = &source["sfc"];
+    assert_eq!(added["kind"], "sfc");
+    assert_eq!(added["version"], "3.0");
+    assert_eq!(added["features"], 21);
+    assert_eq!(added["by_feature"]["text_string_feature"], 3);
+    assert_eq!(added["problem_count"], 0);
+}
+
+#[test]
+fn sfc_is_recognised_by_content_as_well_as_by_extension() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    for (index, name) in ["drawing.p21", "drawing.stp", "drawing"]
+        .into_iter()
+        .enumerate()
+    {
+        let result = converted(root, name, &fixture("pair.sfc"), &format!("out-{index}"));
+        assert_eq!(result.manifest["source_format"], "sfc", "{name}");
+    }
+    let formats = Command::new(env!("CARGO_BIN_EXE_docsvg"))
+        .args(["formats", "sfc", "--details"])
+        .output()
+        .unwrap();
+    assert!(formats.status.success());
+    let text = String::from_utf8_lossy(&formats.stdout);
+    assert!(text.contains(".sfc"), "{text}");
+}
+
+#[test]
+fn sfc_conversion_is_deterministic() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let first = converted(root, "pair.sfc", &fixture("pair.sfc"), "one");
+    let second = converted(root, "pair.sfc", &fixture("pair.sfc"), "two");
+    assert_eq!(first.svg, second.svg);
+    assert_eq!(first.manifest["pages"], second.manifest["pages"]);
+    assert_eq!(first.manifest["warnings"], second.manifest["warnings"]);
+}
+
+#[test]
+fn unreadable_sfc_and_unknown_versions_are_not_converted() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let line = "/*SXF\n#110 = line_feature('1','1','1','4','0','0','10','0')\nSXF*/\n";
+    let layer = "/*SXF\n#10 = layer_feature('a','1')\nSXF*/\n";
+    let good = format!("{layer}{SHEET}{line}");
+    // The control converts.
+    converted(root, "good.sfc", &sfc("SXF_Ver3.1", &good), "good");
+    for (index, (contents, expected)) in [
+        (sfc("SXF_Ver4.0", &good), "SXF version 4.0"),
+        (sfc("SXF_Ver1.0", &good), "SXF version 1.0"),
+        (sfc("hand-written", &good), "does not state an SXF version"),
+        (
+            sfc(
+                "SXF_Ver3.0",
+                &format!("{SHEET}/*SXF\n#110 = line_feature('1','1'\nSXF*/\n"),
+            ),
+            "unterminated argument list",
+        ),
+        (
+            sfc(
+                "SXF_Ver3.0",
+                &format!("{SHEET}/*SXF\n#110 = line_feature('1') */\n"),
+            ),
+            "must end with SXF*/",
+        ),
+        (
+            sfc("SXF_Ver3.0", &format!("{layer}{line}")),
+            "no drawing_sheet_feature",
+        ),
+        (
+            sfc(
+                "SXF_Ver3.0",
+                &format!(
+                    "{SHEET}/*SXF\n#101 = drawing_sheet_feature('b','3','1','0','0')\nSXF*/\n{line}"
+                ),
+            ),
+            "more than one drawing_sheet_feature",
+        ),
+        (
+            sfc(
+                "SXF_Ver3.0",
+                "/*SXF\n#100 = drawing_sheet_feature('plan','7','1','0','0')\nSXF*/\n",
+            ),
+            "sheet type 7",
+        ),
+        (sfc("SXF_Ver3.0", ""), "no /*SXF ... SXF*/ feature comments"),
+        (sfc("SXF_Ver3.0", SHEET), "has nothing this reader draws"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let error = refused(root, "bad.sfc", &contents, &format!("bad-{index}"));
+        assert!(
+            error.contains("SXF (SFC) drawing was not converted"),
+            "{error}"
+        );
+        assert!(error.contains(expected), "{expected}: {error}");
+    }
+    let mut not_draughting = sfc("SXF_Ver3.0", &good);
+    let text = String::from_utf8(not_draughting.clone()).unwrap();
+    not_draughting = text
+        .replace("ASSOCIATIVE_DRAUGHTING", "CONFIG_CONTROL_DESIGN")
+        .into_bytes();
+    let error = refused(root, "model.sfc", &not_draughting, "model");
+    assert!(error.contains("not ASSOCIATIVE_DRAUGHTING"), "{error}");
+}
+
+#[test]
+fn sfc_features_that_are_not_drawn_are_reported() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let body = format!(
+        "/*SXF\n#10 = layer_feature('a','1')\nSXF*/\n\
+         /*SXF\n#20 = sfig_org_feature('survey','2')\nSXF*/\n\
+         /*SXF\n#21 = line_feature('1','1','1','4','0','0','1','0')\nSXF*/\n\
+         {SHEET}\
+         /*SXF\n#110 = line_feature('1','1','1','4','0','0','10','0')\nSXF*/\n\
+         /*SXF\n#111 = linear_dim_feature('1','1','1','4')\nSXF*/\n\
+         /*SXF\n#112 = mystery_feature('1')\nSXF*/\n\
+         /*SXF\n#113 = line_feature('9','99','1','40','0','5','10','5')\nSXF*/\n\
+         /*SXF\n#114 = sfig_locate_feature('1','survey','10','10','0','1','1')\nSXF*/\n\
+         /*SXF\n#115 = sfig_locate_feature('1','missing','10','10','0','1','1')\nSXF*/\n\
+         /*SXF\n#116 = text_string_feature('1','1','1','vertical','10','100','3','3','0','0','0','1','2')\nSXF*/\n\
+         /*SXF\n#117 = polyline_feature('1','1','1','4','3',(0,1),(0,1))\nSXF*/\n\
+         /*SXF\n#118 = drawing_attribute_feature('name')\nSXF*/\n"
+    );
+    let result = converted(root, "partial.sfc", &sfc("SXF_Ver3.0", &body), "out");
+    let page = page(&result.manifest);
+    let source = &page["source_report"];
+    assert_eq!(source["partial"], true);
+    let added = &source["sfc"];
+    assert_eq!(added["not_drawn"]["linear_dim_feature"], 1);
+    assert_eq!(added["not_drawn"]["mystery_feature"], 1);
+    assert_eq!(added["not_read"]["drawing_attribute_feature"], 1);
+    let problems = added["problems"].to_string();
+    for expected in [
+        "mystery_feature #112: not a feature this reader knows",
+        "line_feature #113: layer 9 is not declared",
+        "line_feature #113: colour 99 is not declared",
+        "line_feature #113: line width 40 is not declared",
+        "sfig_locate_feature #114: subfigure \\\"survey\\\" (sfig_org_feature #20) is in survey coordinates",
+        "sfig_locate_feature #115: subfigure \\\"missing\\\" is not defined",
+        "polyline_feature #117: 3 points stated, 2 x and 2 y given",
+    ] {
+        assert!(problems.contains(expected), "{expected}: {problems}");
+    }
+    assert!(problems.contains("text_string_feature #116: text font 1 is not declared"));
+    assert_eq!(added["problem_count"], 8, "{problems}");
+    let unsupported = source["unsupported"].to_string();
+    assert!(unsupported.contains("LINEAR_DIM_FEATURE"), "{unsupported}");
+    assert!(unsupported.contains("MYSTERY_FEATURE"), "{unsupported}");
+    let warnings = format!("{} {}", page["warnings"], result.manifest["warnings"]);
+    assert!(warnings.contains("text path .DOWN."), "{warnings}");
+    assert!(warnings.contains("SFC: mystery_feature #112"), "{warnings}");
+    assert!(
+        warnings.contains("drawing_attribute_feature(s) (attributes) are not read"),
+        "{warnings}"
+    );
+    assert!(result.svg.contains("(partial preview)</title>"));
+    // The drawable lines still draw, the one with bad table numbers black at
+    // 0.25 mm without a layer.
+    assert_eq!(source["drawn"]["lines"], 2);
+}
