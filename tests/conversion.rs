@@ -6353,6 +6353,25 @@ fn renders_docx_superscript_and_subscript_runs() {
 }
 
 #[test]
+fn draws_docx_ruby_readings_after_their_base_text() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("ruby.docx");
+    let output = temporary.path().join("out");
+    make_zip(
+        &input,
+        &[(
+            "word/document.xml",
+            r#"<w:document xmlns:w="w"><w:body><w:p><w:r><w:ruby><w:rubyPr><w:hps w:val="10"/><w:hpsBaseText w:val="21"/></w:rubyPr><w:rt><w:r><w:t>かんじ</w:t></w:r></w:rt><w:rubyBase><w:r><w:t>漢字</w:t></w:r></w:rubyBase></w:ruby></w:r><w:r><w:t>を読む</w:t></w:r></w:p></w:body></w:document>"#,
+        )],
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(svg.contains("漢字（かんじ）を読む"), "{svg}");
+}
+
+#[test]
 fn renders_docx_omml_fraction_scripts_and_radical() {
     let temporary = TempDir::new().unwrap();
     let input = temporary.path().join("math.docx");
