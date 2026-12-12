@@ -946,6 +946,120 @@ fn sxf_nested_subfigures_share_the_mapped_item_depth_budget() {
     );
 }
 
+/// Only references to #71 are shared. #72 is a separate occurrence of the
+/// same literal. No geometric meaning can be inferred from the literal.
+fn callouts_fixture() -> String {
+    SUBFIGURE.replace("(#22,#24,#27)", "(#22,#24,#73,#74,#75)").replace(
+        "#50=ANNOTATION_SYMBOL",
+        "#70=TEXT_LITERAL('','NOT-A-MEASUREMENT',#22,'baseline left',.RIGHT.,#26);\n\
+         #71=(ANNOTATION_OCCURRENCE()ANNOTATION_TEXT_OCCURRENCE()DRAUGHTING_ANNOTATION_OCCURRENCE()GEOMETRIC_REPRESENTATION_ITEM()REPRESENTATION_ITEM('')STYLED_ITEM((#12),#70));\n\
+         #72=ANNOTATION_TEXT_OCCURRENCE('',(#12),#70);\n\
+         #73=(DRAUGHTING_CALLOUT((#71))DRAUGHTING_ELEMENTS()GEOMETRIC_REPRESENTATION_ITEM()REPRESENTATION_ITEM('')STRUCTURED_DIMENSION_CALLOUT());\n\
+         #74=(DIMENSION_CURVE_DIRECTED_CALLOUT()DRAUGHTING_CALLOUT((#71,#24))DRAUGHTING_ELEMENTS()GEOMETRIC_REPRESENTATION_ITEM()LINEAR_DIMENSION()REPRESENTATION_ITEM(''));\n\
+         #75=(DRAUGHTING_CALLOUT((#72))DRAUGHTING_ELEMENTS()GEOMETRIC_REPRESENTATION_ITEM()LEADER_DIRECTED_CALLOUT()REPRESENTATION_ITEM(''));\n\
+         #50=ANNOTATION_SYMBOL",
+    )
+}
+
+#[test]
+fn sxf_callout_links_share_an_occurrence_but_not_a_literal_or_placement() {
+    let input = callouts_fixture();
+    let (report, svg) = subfigure_result(&input);
+    assert_eq!(report["partial"], true);
+    let links = &report["callout_text_references"];
+    assert_eq!(links["truncated"], false);
+    let rows = links["references"].as_array().unwrap();
+    assert_eq!(rows.len(), 4);
+    for (pair, placement) in rows.chunks_exact(2).zip(["#41", "#51"]) {
+        for row in pair {
+            assert_eq!(row["placement"], serde_json::json!([placement]));
+            assert_eq!(row["literal"], "#70");
+        }
+        assert_eq!(pair[0]["occurrence"], "#71");
+        assert_eq!(
+            pair[0]["callouts"],
+            serde_json::json!([
+                {"id":"#73","entity":"STRUCTURED_DIMENSION_CALLOUT"},
+                {"id":"#74","entity":"LINEAR_DIMENSION"}
+            ])
+        );
+        assert_eq!(pair[1]["occurrence"], "#72");
+        assert_eq!(
+            pair[1]["callouts"],
+            serde_json::json!([
+                {"id":"#75","entity":"LEADER_DIRECTED_CALLOUT"}
+            ])
+        );
+    }
+    // Links do not change drawn counts, imply visible labels, or expose
+    // values that were previously accessible only via explicit inspection.
+    assert_eq!(report["drawn"]["lines"], 3);
+    assert_eq!(report["drawn"]["texts"], 0);
+    assert!(report["texts"].as_array().unwrap().is_empty());
+    assert!(!svg.contains("NOT-A-MEASUREMENT"));
+    assert!(!report.to_string().contains("NOT-A-MEASUREMENT"));
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("links.p21"), input).unwrap();
+    let inspected = Command::new(env!("CARGO_BIN_EXE_docsvg"))
+        .args(["inspect-p21", "links.p21", "--text", "--json"])
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    assert!(inspected.status.success());
+    let inventory: serde_json::Value = serde_json::from_slice(&inspected.stdout).unwrap();
+    assert!(
+        inventory["literals"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["id"] == rows[0]["literal"] && item["text"] == "NOT-A-MEASUREMENT")
+    );
+}
+
+#[test]
+fn sxf_callout_links_skip_hidden_or_missing_targets_and_unwrap_sheet_items() {
+    let input = callouts_fixture()
+        .replace("(#11,#41,#51)", "(#11,#80,#41,#51)")
+        .replace(
+            "#75=",
+            "#80=STYLED_ITEM('',(#12),#75);\n#81=INVISIBILITY((#41,#73));\n#75=",
+        )
+        .replace("(#71,#24)", "(#71,#24,#999)");
+    let (report, _) = subfigure_result(&input);
+    let rows = report["callout_text_references"]["references"]
+        .as_array()
+        .unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0]["placement"], serde_json::json!([]));
+    assert_eq!(rows[0]["occurrence"], "#72");
+    assert_eq!(rows[0]["callouts"][0]["id"], "#75");
+    assert_eq!(rows[1]["placement"], serde_json::json!(["#51"]));
+    assert_eq!(rows[1]["callouts"].as_array().unwrap().len(), 1);
+    assert_eq!(rows[1]["callouts"][0]["id"], "#74");
+    assert_eq!(rows[2]["occurrence"], "#72");
+    let (hidden, _) = subfigure_result(&input.replace("(#41,#73)", "(#41,#73,#70)"));
+    assert!(hidden.get("callout_text_references").is_none());
+    assert_eq!(hidden["partial"], true);
+}
+
+#[test]
+fn sxf_callout_link_limit_is_shared_by_placements_but_does_not_cut_off_geometry() {
+    let input =
+        callouts_fixture().replace("(#71,#24)", &format!("({})", vec!["#71"; 600].join(",")));
+    let (report, _) = subfigure_result(&input);
+    let links = &report["callout_text_references"];
+    assert_eq!(links["truncated"], true);
+    let owners: usize = links["references"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["callouts"].as_array().unwrap().len())
+        .sum();
+    assert_eq!(owners, 1000);
+    assert_eq!(report["drawn"]["lines"], 3);
+    assert_eq!(report["views"][1]["elements"], 1);
+}
+
 #[test]
 fn sxf_subfigure_placed_inside_itself_through_another_occurrence_is_drawn_once() {
     // #28 places itself through a second occurrence #70, not the one (#41)

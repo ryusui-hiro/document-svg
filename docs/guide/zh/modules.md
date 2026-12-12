@@ -26,6 +26,7 @@ src/
     workspace/  workspace_cli.rs              a visual workspace for reasoning with geometry
     simtest/  simtest_cli.rs                  simulation test contracts from a drawing
     counterexample/  counterexample_cli.rs    counterexample scenarios varied from a drawing
+    fwtrace/  fwtrace_cli.rs                  drawing elements linked to firmware traces
     work_ir/  work_cli.rs                     work plans for drawing and capture machines
     workcard/  workcard_cli.rs                robot work cards with evidence from documents
 ```
@@ -84,6 +85,8 @@ src/
 | `src/simtest_cli.rs` | 命令行的 `docsvg simtest` 子命令 |
 | `src/counterexample/` | `docsvg counterexample` 背后的反例生成：基准场景与声明式变体空间的规格，拒绝单位、坐标系、标定不一致，过期图纸、契约和资源，不支持的参数和物理属性的检查，one-at-a-time、grid 和带 seed 的 random 生成器，摆放检查，在 simtest 适配器上运行，缩小搜索，带 manifest 和叠加图的数据集，以及 replay |
 | `src/counterexample_cli.rs` | 命令行的 `docsvg counterexample` 子命令 |
+| `src/fwtrace/` | `docsvg trace` 背后的固件跟踪索引：会话、符号表、动作日志和指令跟踪的格式，带上限的逐行读取和适配器接口（docsvg 的 JSON Lines、未验证的 Renode 文本），拒绝其他运行、版本或构建并先按 ID 精确匹配、再按有界时间窗口把片段对应到作业的关联器，双向查询，以及活动叠加图 |
+| `src/fwtrace_cli.rs` | 命令行的 `docsvg trace` 子命令 |
 | `src/condition/` | `docsvg condition` 背后的图像生成空间条件：选中元素的轮廓、蒙版和 ID 蒙版图像及坐标 manifest、受保护的前景及其合成，以及模型适配器的约定 |
 | `src/mcp.rs` | `docsvg mcp` 背后的 Model Context Protocol 服务器：提供转换、阅读、检查和绘制工具，只在给定的文件夹内工作 |
 | `src/sdk/` | `docsvg manifest` 和 `docsvg annotate` 背后的锚点与标注：转换后文档的清单和元素索引、选择器、标注约定、定位、命中测试、迁移到新版本、叠加层、导出、实验性的时间和图层锚点、基于测试文档的测量、标注会话（`session.rs`），以及 `docsvg recipe` 背后的检查配方（`sdk/recipe/`） |

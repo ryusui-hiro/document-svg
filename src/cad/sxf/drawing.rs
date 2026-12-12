@@ -23,6 +23,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::Serialize;
 
+mod callouts;
+use callouts::CalloutText;
+
 use super::geometry::{self as g, IDENTITY};
 use super::part21::{Exchange, Instance, Param};
 use super::strings;
@@ -248,6 +251,9 @@ pub(crate) struct SheetReport {
     pub(crate) hidden_elements: usize,
     pub(crate) texts: Vec<TextReport>,
     pub(crate) texts_truncated: bool,
+    /// Source links only; not drawn text, dimensions, or measurements.
+    #[serde(skip_serializing_if = "CalloutText::is_empty")]
+    callout_text_references: CalloutText,
     pub(crate) unsupported: Vec<UnsupportedReport>,
     /// First 50 distinct problems with occurrence and, when known, definition ids.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -879,6 +885,7 @@ struct Walk<'a> {
     hidden: usize,
     texts: Vec<TextReport>,
     texts_truncated: bool,
+    callout_text: CalloutText,
     unsupported: BTreeMap<String, usize>,
     subfigure: Option<Subfigure>,
     subfigure_issues: Vec<String>,
@@ -888,6 +895,9 @@ struct Walk<'a> {
     notes: Vec<String>,
     encoding: BTreeMap<String, Vec<u64>>,
     stack: Vec<u64>,
+    /// Mapped representations being drawn, outermost first; kept apart from
+    /// `stack`, which is the item path callouts report as a placement.
+    representations: Vec<u64>,
     budget: &'a mut Budget,
     visited: &'a mut HashSet<u64>,
     next_id: usize,
@@ -898,6 +908,8 @@ pub(crate) struct Budget {
     drawn: usize,
     points: usize,
     expansions: usize,
+    callout_members: usize,
+    callout_links: usize,
 }
 
 impl<'a> Walk<'a> {
@@ -1012,6 +1024,9 @@ impl<'a> Walk<'a> {
             return;
         };
         let items = ref_list(params.get(1));
+        // A structured and a directed callout can own the same text.
+        // This index lives for one placement, never a whole definition.
+        let mut placed = HashMap::new();
         for item in items {
             if self.stack.contains(&item) {
                 self.issue(Issue::Unresolved(format!(
@@ -1021,7 +1036,8 @@ impl<'a> Walk<'a> {
             }
             self.stack.push(item);
             let parent = self.subfigure;
-            if let Err(issue) = self.item(item, to_mm, units, bucket, inherited, depth) {
+            if let Err(issue) = self.item(item, to_mm, units, bucket, inherited, depth, &mut placed)
+            {
                 self.issue(issue);
             }
             self.subfigure = parent;
@@ -1038,9 +1054,11 @@ impl<'a> Walk<'a> {
         bucket: usize,
         inherited: Option<usize>,
         depth: usize,
+        placed: &mut HashMap<u64, usize>,
     ) -> Found<()> {
         let instance = self.r.get(id)?;
         if let Some(name) = name_in(instance, CALLOUTS) {
+            self.callout_links(id, instance, inherited, placed);
             return Err(Issue::Unsupported(name.into()));
         }
         // A complex occurrence also contains ANNOTATION_SYMBOL_OCCURRENCE.
@@ -1111,6 +1129,12 @@ impl<'a> Walk<'a> {
             if self.hidden_by(&[id, geometry], layer) {
                 self.hidden += 1;
                 return Ok(());
+            }
+            // Sheet-level callouts may be wrapped in a STYLED_ITEM.
+            if let Ok(child) = self.r.get(geometry)
+                && child.has("DRAUGHTING_CALLOUT")
+            {
+                self.callout_links(geometry, child, layer, placed);
             }
             let style_ids = self.style_ids(styles);
             return self.geometry(geometry, &style_ids, to_mm, units, bucket, layer, depth, id);
@@ -1212,7 +1236,7 @@ impl<'a> Walk<'a> {
         }
         // A representation placed inside itself, through any chain of
         // occurrences, is cut off before its items are drawn a second time.
-        if self.stack.contains(&child) {
+        if self.representations.contains(&child) {
             return Err(Issue::Unresolved(format!(
                 "reference cycle: #{child} is placed inside itself"
             )));
@@ -1318,7 +1342,7 @@ impl<'a> Walk<'a> {
         } else {
             bucket
         };
-        self.stack.push(child);
+        self.representations.push(child);
         self.walk(
             child,
             child_to_mm,
@@ -1327,7 +1351,7 @@ impl<'a> Walk<'a> {
             layer,
             depth + 1,
         );
-        self.stack.pop();
+        self.representations.pop();
         Ok(())
     }
 
@@ -2116,6 +2140,8 @@ pub(crate) fn draw(ex: &Exchange) -> std::result::Result<Drawing, String> {
         drawn: 0,
         points: 0,
         expansions: 0,
+        callout_members: 0,
+        callout_links: 0,
     };
     let mut visited = HashSet::new();
     let mut pages = Vec::new();
@@ -2295,6 +2321,7 @@ fn draw_sheet(
         hidden: 0,
         texts: Vec::new(),
         texts_truncated: false,
+        callout_text: CalloutText::default(),
         unsupported: BTreeMap::new(),
         subfigure: None,
         subfigure_issues: Vec::new(),
@@ -2304,6 +2331,7 @@ fn draw_sheet(
         notes: Vec::new(),
         encoding: BTreeMap::new(),
         stack: vec![id],
+        representations: vec![id],
         budget,
         visited,
         next_id: 0,
@@ -2498,6 +2526,7 @@ fn draw_sheet(
         hidden_elements: walk.hidden,
         texts: std::mem::take(&mut walk.texts),
         texts_truncated: walk.texts_truncated,
+        callout_text_references: walk.callout_text,
         unsupported,
         subfigure_issues: walk.subfigure_issues,
         unresolved_references: walk.unresolved.clone(),

@@ -70,6 +70,18 @@ The synthetic `subfigure.p21` places the same 1 m segment twice: from (10,20) to
 
 **Bounds.** 128 MiB input, 500,000 instances, 8,000,000 parameters, list nesting 32, 1 MiB per string, reference depth 16, 200,000 drawn elements, 2,000,000 points, 100,000 mapped-item placements. Header routing reads at most 256 KiB.
 
+## Dimension and leader source links / 寸法・引出線の参照 (#366)
+
+**参照の診断だけです。** 寸法・引出線の文字を単独で描くと、どの線の値かを誤解するおそれがあります。通常変換では、図面に描いた文字と、未対応の寸法・引出線が参照する文字を分けます。後者はIDだけを記録し、値・単位・公差や表示位置を推測しません。
+
+A [draughting callout](https://ap238.org/SMRL_v8_final/data/resource_docs/draughting/sys/5_schema.htm) can refer to an annotation text occurrence also used by a second callout. To review these links without drawing a detached dimension label:
+
+1. Convert normally and inspect the optional `pages[].source_report.callout_text_references` in `conversion.json`. Its `references` rows are grouped by **placement and text occurrence**, not by literal, label value or definition. `placement` lists enclosing occurrence/mapped-item IDs from outer to inner (`[]` on paper); `callouts` preserves source references and their entity types. A structured dimension and a linear dimension referencing the same occurrence produce one row with two owners. Reusing the same subfigure produces another row.
+2. Only if the source text is needed, run `docsvg inspect-p21 FILE --text --json` on **the same file** and match each row's `literal` to `literals[].id`. Treat `null` or a missing ID as unresolved; never recover a measurement from geometry or assume that a label is visible. Keep the text listing private.
+3. Do **not** add these rows to `drawn.texts`. A callout remains unsupported and the page partial; a link is not a rendered value or a guarantee that an occurrence is absent from other drawing paths.
+
+Scope: direct `DRAUGHTING_CALLOUT` contents (including complex instances and styled wrappers), through `ANNOTATION_TEXT_OCCURRENCE` to `TEXT_LITERAL` or `TEXT_LITERAL_WITH_EXTENT`. Known invisible links, missing targets, indirect contents and unsupported forms are skipped. A missing section does not prove the absence of dimensions. Per file, inspect at most 50,000 member slots and retain at most 1,000 links; affected sections have `truncated: true`. The diagnostic does not consume the geometry budget. Run `cargo test --test cli_sxf sxf_callout` for the hand-written controls.
+
 ## Optional source text inspection
 
 **文字列の取り出しは既定でオフです。** 次のコマンドでは、非表示要素や未使用の文字列も含まれる場合があります。画面上の文字、読み順、OCR 結果ではありません。実ファイルの出力を不用意に共有したり CI ログに残したりしないでください。

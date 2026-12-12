@@ -11,14 +11,14 @@ use crate::error::{Error, Result};
 /// The id of the group the result is drawn in.
 pub const OVERLAY_GROUP_ID: &str = "docsvg-simtest";
 
-struct Root {
-    width: Option<String>,
-    height: Option<String>,
-    view_box: Option<[f64; 4]>,
-    aspect: Option<String>,
+pub(crate) struct Root {
+    pub(crate) width: Option<String>,
+    pub(crate) height: Option<String>,
+    pub(crate) view_box: Option<[f64; 4]>,
+    pub(crate) aspect: Option<String>,
 }
 
-fn read_root(svg: &[u8]) -> Result<Root> {
+pub(crate) fn read_root(svg: &[u8]) -> Result<Root> {
     use quick_xml::Reader;
     use quick_xml::events::Event;
     let mut reader = Reader::from_reader(svg);
@@ -315,7 +315,7 @@ pub fn overlay(
     Ok(out)
 }
 
-fn number(value: f64) -> String {
+pub(crate) fn number(value: f64) -> String {
     if !value.is_finite() {
         return "0".into();
     }
@@ -324,7 +324,7 @@ fn number(value: f64) -> String {
     if text == "-0" { "0".into() } else { text }
 }
 
-fn escape(value: &str) -> String {
+pub(crate) fn escape(value: &str) -> String {
     let mut escaped = String::with_capacity(value.len());
     for character in value.chars() {
         match character {
