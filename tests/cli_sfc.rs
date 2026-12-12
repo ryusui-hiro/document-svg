@@ -1,6 +1,6 @@
 //! SXF SFC input: the feature-comment physical file, drawn through the same
-//! path as SXF P21. The fixtures are hand-written; see `docs/SXF.md` for what
-//! was not checked against real SFC files or the specification text.
+//! path as SXF P21. The fixtures are hand-written; see `docs/SXF.md` for the
+//! separate checks against public examples and the remaining limits.
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
@@ -225,6 +225,10 @@ fn unreadable_sfc_and_unknown_versions_are_not_converted() {
     for (index, (contents, expected)) in [
         (sfc("SXF_Ver4.0", &good), "SXF version 4.0"),
         (sfc("SXF_Ver1.0", &good), "SXF version 1.0"),
+        (
+            sfc("SCADEC_API_Ver3.10", &good),
+            "does not state an SXF version",
+        ),
         (sfc("hand-written", &good), "does not state an SXF version"),
         (
             sfc(
@@ -337,4 +341,100 @@ fn sfc_features_that_are_not_drawn_are_reported() {
     // The drawable lines still draw, the one with bad table numbers black at
     // 0.25 mm without a layer.
     assert_eq!(source["drawn"]["lines"], 2);
+}
+
+#[test]
+fn sfc_text_and_postfix_definitions_reach_their_own_placements() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    // Hand-written. 表 ends in the Shift_JIS byte 0x5c, immediately
+    // followed by a delimiter in the name and a literal slash in the text.
+    let body = r"/*SXF
+#1 = layer_feature(\'outline\', '1')
+#2 = text_font_feature(\'ISO 3098\')
+#3 = line_feature('1','1','1','1','0','0','100','0')
+#4 = text_string_feature('1','1','1',\'A,表\\B's\','20','0','8','8','0','0','0','1','1')
+#5 = sfig_org_feature(\'表\','1')
+#6 = circle_feature('1','1','1','1','0','0','10')
+#7 = sfig_org_feature(\'other\','1')
+#8 = sfig_locate_feature('1',\'表\','60','30','90','0.5','0.5')
+#9 = sfig_locate_feature('1',\'other\','40','20','0','1','1')
+#10 = text_string_feature('1','1','1',\'paper\','5','6','3','3','0','0','0','1','1')
+SXF*/
+/*SXF3 #11 = drawing_attribute_feature(\'\') SXF3*/
+/*SXF3.1 #12 = clothoid_feature('1') SXF3.1*/
+/*SXF #13 = drawing_sheet_feature(\'A1\','1','1','841','594') SXF*/
+";
+    let encode = |version: &str| {
+        let input = String::from_utf8(sfc(version, body))
+            .unwrap()
+            .replace("t.sfc", "Ver4.0.sfc");
+        let (bytes, _, errors) = encoding_rs::SHIFT_JIS.encode(&input);
+        assert!(!errors);
+        bytes.into_owned()
+    };
+    for version in ["3.0", "3.1"] {
+        let converted = converted(
+            root,
+            "quoted.sfc",
+            &encode(&format!("SCADEC_API_Ver3.10$${version}")),
+            version,
+        );
+        let source = &page(&converted.manifest)["source_report"];
+        assert_eq!(source["sfc"]["version"], version);
+        assert_eq!(source["sheet"]["width_mm"], 841.0);
+        assert_eq!(source["sheet"]["height_mm"], 594.0);
+        assert_eq!(source["drawn"]["lines"], 1);
+        assert_eq!(source["drawn"]["circles"], 1);
+        assert_eq!(
+            source["views"][0]["origin_mm"],
+            serde_json::json!([60.0, 30.0])
+        );
+        assert_eq!(source["views"][0]["scale"], 0.5);
+        assert_eq!(source["views"][1]["scale"], 1.0);
+        let texts = source["texts"].as_array().unwrap();
+        assert_eq!(texts.len(), 2);
+        assert_eq!(texts[0]["text"], r"A,表\B's");
+        assert_eq!(texts[0]["x_mm"], 60.0);
+        assert_eq!(texts[0]["y_mm"], 40.0);
+        assert_eq!(texts[0]["height_mm"], 4.0);
+        assert_eq!(texts[1]["text"], "paper");
+        assert_eq!(texts[1]["x_mm"], 5.0);
+        assert_eq!(source["sfc"]["not_read"]["drawing_attribute_feature"], 1);
+        assert_eq!(source["sfc"]["not_drawn"]["clothoid_feature"], 1);
+        assert_eq!(source["partial"], true);
+        assert!(converted.svg.contains("(partial preview)</title>"));
+    }
+    let bad = refused(
+        root,
+        "future.sfc",
+        &encode("SCADEC_API_Ver3.10$$4.0"),
+        "bad",
+    );
+    assert!(bad.contains("SXF version 4.0"), "{bad}");
+}
+
+#[test]
+fn composite_members_and_trailing_items_do_not_leak_onto_an_sfc_sheet() {
+    let dir = tempfile::tempdir().unwrap();
+    let body = r"/*SXF
+#1 = layer_feature(\'visible\','1')
+#2 = line_feature('1','1','1','1','0','0','200','0')
+#3 = composite_curve_org_feature('1','1','1','0')
+#4 = line_feature('1','1','1','1','0','0','25','0')
+#5 = drawing_sheet_feature(\'paper\','1','1','841','594')
+#6 = line_feature('1','1','1','1','0','0','300','0')
+SXF*/
+";
+    let result = converted(
+        dir.path(),
+        "boundary.sfc",
+        &sfc("SCADEC_API_Ver3.10$$3.0", body),
+        "out",
+    );
+    let source = &page(&result.manifest)["source_report"];
+    assert_eq!(source["drawn"]["lines"], 1);
+    assert!(result.svg.contains(r##"data-source-id="#4""##));
+    assert_eq!(source["sfc"]["not_drawn"]["line_feature"], 2);
+    assert_eq!(source["partial"], true);
 }
