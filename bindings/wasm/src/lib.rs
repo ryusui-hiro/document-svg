@@ -733,6 +733,165 @@ pub fn visual_spec_schema() -> String {
     document_svg::visual_spec::SCHEMA.to_owned()
 }
 
+#[derive(Serialize)]
+struct BrowserWorkspaceResult {
+    ok: bool,
+    /// The workspace after the call, as JSON text, when it was applied.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    workspace: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    applied: Option<document_svg::workspace::Applied>,
+    /// Why nothing was changed: a conflict or the findings.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<document_svg::workspace::ApplyError>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    message: Option<String>,
+}
+
+fn workspace_findings(
+    diagnostics: Vec<document_svg::visual_spec::Diagnostic>,
+) -> BrowserWorkspaceResult {
+    let error = document_svg::workspace::ApplyError::Rejected { diagnostics };
+    BrowserWorkspaceResult {
+        ok: false,
+        workspace: None,
+        applied: None,
+        message: Some(error.to_string()),
+        error: Some(error),
+    }
+}
+
+/// Apply one call (`{expected_revision, units, actor, ops}` as JSON text)
+/// to a visual workspace (JSON text), as `docsvg workspace apply` does. A
+/// person's change in the browser is a call with `actor: "manual"`; a call
+/// made on an older revision comes back with `ok: false` and the conflict,
+/// and nothing changes. On success `workspace` is the new document.
+#[wasm_bindgen]
+pub fn workspace_apply(workspace_json: &str, call_json: &str) -> Result<JsValue, JsValue> {
+    use document_svg::workspace::{parse_request, parse_workspace};
+    console_error_panic_hook::set_once();
+    let workspace = match parse_workspace(workspace_json) {
+        Ok(workspace) => workspace,
+        Err(diagnostics) => return serialize_json(&workspace_findings(diagnostics)),
+    };
+    let request = match parse_request(call_json) {
+        Ok(request) => request,
+        Err(diagnostics) => return serialize_json(&workspace_findings(diagnostics)),
+    };
+    let result = match workspace.apply(&request) {
+        Ok(applied) => BrowserWorkspaceResult {
+            ok: true,
+            workspace: Some(
+                applied
+                    .workspace
+                    .to_json()
+                    .map_err(|error| JsValue::from_str(&error.to_string()))?,
+            ),
+            applied: Some(applied),
+            error: None,
+            message: None,
+        },
+        Err(error) => BrowserWorkspaceResult {
+            ok: false,
+            workspace: None,
+            applied: None,
+            message: Some(error.to_string()),
+            error: Some(error),
+        },
+    };
+    serialize_json(&result)
+}
+
+/// Answer geometry queries (a JSON array of `{query: ...}`) about a visual
+/// workspace. Each answer says whether it is exact, approximate or unknown.
+#[wasm_bindgen]
+pub fn workspace_query(workspace_json: &str, queries_json: &str) -> Result<JsValue, JsValue> {
+    use document_svg::workspace::{parse_queries, parse_workspace};
+    console_error_panic_hook::set_once();
+    let answers = parse_workspace(workspace_json)
+        .and_then(|workspace| {
+            parse_queries(queries_json).and_then(|queries| workspace.query(&queries))
+        })
+        .map_err(|diagnostics| {
+            JsValue::from_str(
+                &document_svg::workspace::ApplyError::Rejected { diagnostics }.to_string(),
+            )
+        })?;
+    serialize_json(&answers)
+}
+
+/// Draw a visual workspace as SVG with its element list and task report.
+/// Options: `region` ({x, y, width, height} in the scene's units),
+/// `image` and `structure` (booleans, default true), `limit`.
+#[wasm_bindgen]
+pub fn workspace_render(workspace_json: &str, options: JsValue) -> Result<JsValue, JsValue> {
+    use document_svg::workspace::{
+        DEFAULT_ELEMENT_LIMIT, MAX_ELEMENT_LIMIT, RenderOptions, parse_workspace, render,
+    };
+    console_error_panic_hook::set_once();
+    let region = if options.is_undefined() || options.is_null() {
+        None
+    } else {
+        let value = js_sys::Reflect::get(&options, &JsValue::from_str("region"))?;
+        if value.is_undefined() || value.is_null() {
+            None
+        } else {
+            let number = |name: &str| -> Result<f64, JsValue> {
+                js_sys::Reflect::get(&value, &JsValue::from_str(name))?
+                    .as_f64()
+                    .ok_or_else(|| JsValue::from_str("region is {x, y, width, height}"))
+            };
+            Some(document_svg::visual_spec::Frame {
+                x: number("x")?,
+                y: number("y")?,
+                width: number("width")?,
+                height: number("height")?,
+            })
+        }
+    };
+    let render_options = RenderOptions {
+        region,
+        image: option_bool(&options, "image", true)?,
+        structure: option_bool(&options, "structure", true)?,
+        limit: usize::try_from(option_limit(
+            &options,
+            "limit",
+            DEFAULT_ELEMENT_LIMIT as u64,
+            MAX_ELEMENT_LIMIT as u64,
+        )?)
+        .map_err(|_| JsValue::from_str("limit is outside this browser's integer range"))?,
+        ..RenderOptions::default()
+    };
+    let view = parse_workspace(workspace_json)
+        .and_then(|workspace| render(&workspace, &render_options))
+        .map_err(|diagnostics| {
+            JsValue::from_str(
+                &document_svg::workspace::ApplyError::Rejected { diagnostics }.to_string(),
+            )
+        })?;
+    serialize_json(&view)
+}
+
+/// Apply a workspace's log again to its base and report whether it gives
+/// the same scene and SVG.
+#[wasm_bindgen]
+pub fn workspace_replay(workspace_json: &str) -> Result<JsValue, JsValue> {
+    console_error_panic_hook::set_once();
+    let workspace =
+        document_svg::workspace::parse_workspace(workspace_json).map_err(|diagnostics| {
+            JsValue::from_str(
+                &document_svg::workspace::ApplyError::Rejected { diagnostics }.to_string(),
+            )
+        })?;
+    serialize_json(&document_svg::workspace::replay(&workspace))
+}
+
+/// The JSON Schema of visual workspace version 1.0, as text.
+#[wasm_bindgen]
+pub fn workspace_schema() -> String {
+    document_svg::workspace::SCHEMA.to_owned()
+}
+
 fn camel_case_keys(value: serde_json::Value) -> serde_json::Value {
     use serde_json::Value;
     match value {

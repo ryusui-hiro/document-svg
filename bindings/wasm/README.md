@@ -129,6 +129,19 @@ array of edits applied first. A spec with errors returns `ok: false` with its
 diagnostics. PNG, PDF and PPTX are listed in `capabilities` as native-only:
 `docsvg compose` writes them. `visual_spec_schema()` returns the JSON Schema.
 
+## Work in a visual workspace
+
+`workspace_apply(workspaceJson, callJson)` applies one call
+(`{expected_revision, units, actor, ops}`) to a
+[visual workspace](../../docs/guide/en/workspace.md), as `docsvg workspace
+apply` does: a person's edit in the page is a call with `actor: "manual"`, and a
+call made on an older revision returns `ok: false` with the conflict instead of
+overwriting it. `workspace_query` answers geometry queries with their
+exactness, `workspace_render` returns the SVG (optionally cropped) with the
+element list and the task report, `workspace_replay` checks the log, and
+`workspace_schema()` returns the JSON Schema. PNG is drawn by the native
+renderer only.
+
 ## Conversion scope
 
 The browser build supports PDF, DOCX, XLSX, PPTX, the macro-enabled and

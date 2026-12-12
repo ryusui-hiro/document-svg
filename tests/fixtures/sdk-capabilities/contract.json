@@ -58,6 +58,7 @@
     "index_document",
     "annotations",
     "recipes",
+    "workspace",
     "library",
     "fabricate"
   ],
