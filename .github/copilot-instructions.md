@@ -70,10 +70,11 @@ These are correctness requirements, not style preferences.
 
 The [`document-svg` custom agent](agents/document-svg.agent.md) starts
 `docsvg mcp`, which offers `convert_document`, `read_pages`, `check_svg`,
-`render_svg`, `play_media`, `animate_svg`, `compose_visual`, `render_template`, `web_page`, `fabricate_profile`, `library_search` and `capabilities`,
+`render_svg`, `play_media`, `animate_svg`, `layered_asset`, `compose_visual`, `render_template`, `web_page`, `fabricate_profile`, `library_search` and `capabilities`,
 and the annotation tools `index_document`, `validate_annotations`, `resolve_annotations`,
 `hit_test`, `draw_annotations` and `reanchor_annotations`, `evaluate_bindings` for field observations on equipment drawings, and `condition_export` and
-`condition_composite` for image generation conditions. Without it, the same work is on the CLI:
+`condition_composite` for image generation conditions, `read_session` and `validate_session` for annotation sessions, and `workspace_render`, `workspace_query` and
+`workspace_apply` for a visual workspace measured exactly. Without it, the same work is on the CLI:
 
 ```bash
 cargo run --bin docsvg -- prompt report.pdf --mode text --max-tokens 20000

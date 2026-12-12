@@ -5,14 +5,22 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; worker-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'">
     <meta name="color-scheme" content="light dark">
-    <title>Document SVG · Private browser viewer</title>
+    <title>Private PDF &amp; Office Viewer in Your Browser | document-svg</title>
+    <meta name="description" content="Open PDF, DOCX, XLSX, and PPTX files in your browser without uploading them. document-svg renders pages locally and reports unsupported features.">
+    <link rel="canonical" href="https://ryusui-hiro.github.io/document-svg/viewer/">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://ryusui-hiro.github.io/document-svg/viewer/">
+    <meta property="og:title" content="Private PDF &amp; Office Viewer in Your Browser | document-svg">
+    <meta property="og:description" content="Open PDF, DOCX, XLSX, and PPTX files in your browser without uploading them. document-svg renders pages locally and reports unsupported features.">
+    <meta property="og:image" content="https://ryusui-hiro.github.io/document-svg/assets/og.png">
+    <meta name="twitter:card" content="summary_large_image">
     <link rel="icon" href="./favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="./styles.css">
     <script type="module" src="./app.js?v=browser-viewer-5"></script>
   </head>
   <body>
     <header class="site-header">
-      <a class="brand" href="./" aria-label="Document SVG home">
+      <a class="brand" href="https://ryusui-hiro.github.io/document-svg/" aria-label="Document SVG home">
         <span class="brand-mark" aria-hidden="true">D</span>
         <span>document-svg</span>
       </a>
@@ -21,11 +29,13 @@
     <main>
       <section class="intro" aria-labelledby="title">
         <p class="eyebrow">LOCAL DOCUMENT PREVIEW</p>
-        <h1 id="title">One viewer for PDF and Office files.</h1>
+        <h1 id="title">Open PDF and Office files without uploading them.</h1>
         <p>Open a PDF, Word, Excel, or PowerPoint document. The WebAssembly converter runs inside a worker on this device; the document is not uploaded.</p>
       </section>
+      <noscript><p>The interactive preview needs JavaScript and WebAssembly. You can still read the integration guide below.</p></noscript>
       <docsvg-viewer thumbnails></docsvg-viewer>
       <p class="footnote">Supports PDF, DOCX, XLSX, and PPTX. Rendering approximations and unsupported document features appear as warnings.</p>
+      <p class="footnote"><a href="https://ryusui-hiro.github.io/document-svg/guide-web.html">Integrate the viewer into your own site</a> · <a href="https://github.com/ryusui-hiro/document-svg">View document-svg on GitHub</a></p>
     </main>
   </body>
 </html>

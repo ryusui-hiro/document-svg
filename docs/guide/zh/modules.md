@@ -23,6 +23,7 @@ src/
     prompt.rs  check.rs  mcp.rs               for AI: prompt pages, check SVG, MCP server
     sdk/  sdk_cli.rs                          anchors and annotations on converted pages
     binding/  binding_cli.rs                  绑定到图纸元素的现场观测
+    workspace/  workspace_cli.rs              a visual workspace for reasoning with geometry
 ```
 
 每个读取器位于其所属格式族的文件夹中，并公开一个 `convert` 函数，[添加一种格式](contributing-format.md#entry)逐步讲解了它。
@@ -64,6 +65,8 @@ src/
 | `src/library.rs` | `docsvg library` 背后的转换结果资料库：条目文件夹、由原文件 SHA-256 和绘制选项生成的 ID，以及按标题、标签或内容查找 |
 | `src/prompt.rs` | `docsvg prompt` 背后的提示词页面：按阅读顺序的带位置文本、压缩的 SVG、粗略的令牌数和页面预算 |
 | `src/check.rs`、`src/check/` | `docsvg check` 背后的检查：针对人或模型写出的 SVG，检查标记、不安全内容、页面外的图形（`<use>` 按其绘制位置）、溢出框或重叠的文字（字幕按显示时间） |
+| `src/layered/` | `docsvg layered` 背后由一张图片生成的可编辑分层素材：带版本的图层素材格式、经由共用 SVG 检查的读取与验证、带图层 ID 的合成、连同定义取出单个部件、与源图片并排的预览、移动/隐藏/换色/改字/描摹编辑、报告哪些仍是图片的 SVG/PNG/Office 导出、低置信度文字/未解析字体/推断拆分的审阅、导入源文档自身的分组、评估，以及推断结构的适配器接口 |
+| `src/layered_cli.rs` | 命令行的 `docsvg layered` 子命令 |
 | `src/layers.rs` | 按 Qwen-SVG 等"代码即媒体" SVG 的四种角色，统计 SVG 画了什么、怎么动、写了什么、播放什么：图形、动作时长、文字、`<cosine>`/`<band>` 音频窗口；去掉音频，或去掉音频、脚本和动画得到静止画面 |
 | `src/codeaudio.rs` | 按 Qwen-SVG 报告把 Qwen-SVG 风格 SVG 中的 `<cosine>` 和 `<band>` 音频代码解码成声音：错开一个跳步叠加的 MDCT 帧、分段和帧增益、频带噪声；找出能听到声音的时间并写出 WAV，是 `docsvg media` 和 `caption-audio` 的基础 |
 | `src/timeline.rs` | 绘制会动的 SVG 在指定秒数时的样子：按层叠、时间函数和填充模式套用 SMIL `set`/`animate`/`animateTransform` 和 CSS `@keyframes`，把渲染器忽略的 CSS transform 写进属性，并按显示时间划分字幕 |
@@ -73,8 +76,9 @@ src/
 | `src/similarity.rs` | `docsvg check --reference` 背后的比较：绘制出的 SVG 与目标图片有多接近，包括像素、结构（SSIM）和轮廓相似度、像素分数会误导时的提示，以及差异图 |
 | `src/condition/` | `docsvg condition` 背后的图像生成空间条件：选中元素的轮廓、蒙版和 ID 蒙版图像及坐标 manifest、受保护的前景及其合成，以及模型适配器的约定 |
 | `src/mcp.rs` | `docsvg mcp` 背后的 Model Context Protocol 服务器：提供转换、阅读、检查和绘制工具，只在给定的文件夹内工作 |
-| `src/sdk/` | `docsvg manifest` 和 `docsvg annotate` 背后的锚点与标注：转换后文档的清单和元素索引、选择器、标注约定、定位、命中测试、迁移到新版本、叠加层、导出、实验性的时间和图层锚点，以及基于测试文档的测量 |
-| `src/sdk_cli.rs` | `docsvg manifest` 和 `docsvg annotate` 子命令 |
+| `src/sdk/` | `docsvg manifest` 和 `docsvg annotate` 背后的锚点与标注：转换后文档的清单和元素索引、选择器、标注约定、定位、命中测试、迁移到新版本、叠加层、导出、实验性的时间和图层锚点、基于测试文档的测量，以及标注会话（`session.rs`） |
+| `src/sdk_cli.rs` | `docsvg manifest`、`docsvg annotate` 和 `docsvg session` 子命令 |
+| `src/workspace_cli.rs` | `docsvg workspace` 子命令 |
 | `src/binding/` | `docsvg binding` 背后的观测绑定：图纸元素与设备测点之间的约定、套用观测并确定状态和重新观测请求的评估、单位换算、状态叠加层、迁移到图纸新版本、请求台账，以及记录的和假的观测适配器 |
 | `src/binding_cli.rs` | 命令行的 `docsvg binding` 子命令 |
 | `src/capabilities.rs` | 每个运行环境（Rust、Node.js、Python、浏览器、CLI、MCP）能做什么，是 `docsvg capabilities` 和所有 `capabilities()` 的基础：操作、按路径和从内存读取的格式、文本位置、上限和稳定的错误代码，每项都带支持级别和原因 |
@@ -95,6 +99,7 @@ src/
 | `src/visual_spec/` | `docsvg compose` 背后的可视化规格作图：带版本的模型、附原因的检查、布局、编译为页面模型、旁注文件、变更、模型提供方接口，以及 PNG、PDF、PPTX 导出报告 |
 | `src/templates/` | `docsvg template` 背后的制作模板：模板模型、CSV 和 JSON 记录、按区域设置书写的类型化值（数字、金额、日期）、绑定、显示和重复规则、每个渠道的规格，以及绘制所有记录并写出清单的运行流程 |
 | `src/web/` | `docsvg web`：把文档的一页变成响应式网页项目。`scene.rs` 列出页面内容，`structure.rs` 找出标题、段落、图、面板、链接和操作，`assets.rs` 把图裁成 SVG，`html.rs` 是内置适配器，`layout.rs` 检查各宽度下的布局，`validate.rs` 把任意 HTML 与页面对照 |
+| `src/workspace/` | `docsvg workspace` 背后的可视化工作区：带 revision 的可视化规格场景、带类型的操作及其差异、冲突、快照、分支与重放、附 exactness 的精确几何查询、纸张排布任务、可裁剪且有上限的视图，以及带假代理和运行指标的代理接口 |
 
 ## src/ 之外 {#outside}
 

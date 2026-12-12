@@ -1,0 +1,106 @@
+[
+  {
+    "schemaVersion": "1.0",
+    "requestId": "lc-1",
+    "sessionId": "session-a",
+    "documentId": "pump-record",
+    "type": "approve",
+    "actor": {
+      "id": "reviewer-1",
+      "kind": "person"
+    },
+    "at": "2026-12-12T09:00:00Z",
+    "expectedRevision": 1,
+    "expectedDisplayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+    "annotationId": "p-110-cell"
+  },
+  {
+    "schemaVersion": "1.0",
+    "requestId": "lc-2",
+    "sessionId": "session-a",
+    "documentId": "pump-record",
+    "type": "renew",
+    "actor": {
+      "id": "host",
+      "kind": "person"
+    },
+    "at": "2026-12-12T09:00:00Z",
+    "expiresAt": "2026-12-12T13:00:00Z",
+    "permissions": {
+      "level": "edit",
+      "outputs": [
+        "annotations"
+      ]
+    }
+  },
+  {
+    "schemaVersion": "1.0",
+    "requestId": "lc-3",
+    "sessionId": "session-a",
+    "documentId": "pump-record",
+    "type": "renew",
+    "actor": {
+      "id": "host",
+      "kind": "person"
+    },
+    "at": "2026-12-12T09:00:00Z",
+    "expiresAt": "2026-12-12T13:00:00Z",
+    "permissions": {
+      "level": "review",
+      "outputs": []
+    }
+  },
+  {
+    "schemaVersion": "1.0",
+    "requestId": "lc-4",
+    "sessionId": "session-a",
+    "documentId": "pump-record",
+    "type": "export",
+    "actor": {
+      "id": "reviewer-1",
+      "kind": "person"
+    },
+    "at": "2026-12-12T09:00:00Z",
+    "format": "annotations"
+  },
+  {
+    "schemaVersion": "1.0",
+    "requestId": "lc-5",
+    "sessionId": "session-a",
+    "documentId": "pump-record",
+    "type": "renew",
+    "actor": {
+      "id": "host",
+      "kind": "person"
+    },
+    "at": "2026-12-12T09:00:00Z",
+    "expiresAt": "not a time"
+  },
+  {
+    "schemaVersion": "1.0",
+    "requestId": "lc-6",
+    "sessionId": "session-a",
+    "documentId": "pump-record",
+    "type": "approve",
+    "actor": {
+      "id": "reviewer-1",
+      "kind": "person"
+    },
+    "at": "2026-12-12T13:00:00Z",
+    "expectedRevision": 2,
+    "expectedDisplayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+    "annotationId": "p-85"
+  },
+  {
+    "schemaVersion": "1.0",
+    "requestId": "lc-7",
+    "sessionId": "session-a",
+    "documentId": "pump-record",
+    "type": "read",
+    "actor": {
+      "id": "reviewer-1",
+      "kind": "person"
+    },
+    "at": "2026-12-12T13:30:00Z"
+  }
+]

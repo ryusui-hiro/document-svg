@@ -1,0 +1,584 @@
+{
+  "manifest": {
+    "schemaVersion": "1.0",
+    "documentId": "pump-record",
+    "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828",
+    "sourceName": "pump-p7-record.pdf",
+    "sourceFormat": "pdf",
+    "sourceBytes": 4096,
+    "renditionId": "rendition-fixture-1",
+    "converter": {
+      "name": "document-svg",
+      "version": "fixture",
+      "optionsDigest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "options": {
+        "includeMetadata": true,
+        "precision": 5,
+        "outlineEmbeddedPdfText": false,
+        "embedDrawioSource": false,
+        "rasterTones": 8,
+        "rasterFidelity": "standard",
+        "stencils": []
+      }
+    },
+    "coordinateSystem": {
+      "unit": "pt",
+      "origin": "top-left",
+      "yAxis": "down",
+      "matrix": "[a, b, c, d, e, f] maps (x, y) to (a*x + c*y + e, b*x + d*y + f)",
+      "normalized": "x / page width and y / page height, 0..1, top-left origin"
+    },
+    "pageCount": 1,
+    "pages": [
+      {
+        "pageId": "page-0001",
+        "number": 1,
+        "width": 595.0,
+        "height": 842.0,
+        "viewBox": [
+          0.0,
+          0.0,
+          595.0,
+          842.0
+        ],
+        "svg": "page-0001.svg",
+        "elements": "page-0001.elements.json",
+        "transforms": {
+          "pageToNormalized": [
+            0.0016806722689075631,
+            0.0,
+            0.0,
+            0.0011876484560570072,
+            0.0,
+            0.0
+          ],
+          "svgUserToPage": [
+            1.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0
+          ]
+        },
+        "elementCount": 10,
+        "elementsTruncated": false,
+        "textLength": 92,
+        "warnings": []
+      }
+    ],
+    "warnings": [],
+    "sourceLocators": {
+      "format": "pdf",
+      "available": false,
+      "granularity": [
+        "pdf-page",
+        "pdf-resource"
+      ],
+      "elementsWithLocator": 0,
+      "elementsTotal": 10,
+      "notes": "synthetic fixture: no source references; elements are located by page geometry and text"
+    }
+  },
+  "pages": [
+    {
+      "elements": {
+        "schemaVersion": "1.0",
+        "documentId": "pump-record",
+        "pageId": "page-0001",
+        "pageNumber": 1,
+        "width": 595.0,
+        "height": 842.0,
+        "text": "Pump P-7 test record\nItem\nValue\nInlet pressure\n110 kPa\nOutlet temperature\n85 °C\nFlow\n12 m3/h",
+        "truncated": false,
+        "elements": [
+          {
+            "elementId": "table-grid",
+            "svgId": "table-grid",
+            "depth": 0,
+            "paintOrder": 0,
+            "nodeType": "path",
+            "role": "path",
+            "contentKind": "vector",
+            "bbox": {
+              "x": 50.0,
+              "y": 136.0,
+              "width": 400.0,
+              "height": 160.0
+            },
+            "transform": [
+              1.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0
+            ],
+            "visible": true,
+            "opacity": 1.0,
+            "approximate": false
+          },
+          {
+            "elementId": "t-title",
+            "svgId": "t-title",
+            "depth": 0,
+            "paintOrder": 1,
+            "nodeType": "text",
+            "role": "text",
+            "contentKind": "text",
+            "bbox": {
+              "x": 56.0,
+              "y": 44.0,
+              "width": 160.0,
+              "height": 20.0
+            },
+            "quad": [
+              [
+                56.0,
+                44.0
+              ],
+              [
+                216.0,
+                44.0
+              ],
+              [
+                216.0,
+                64.0
+              ],
+              [
+                56.0,
+                64.0
+              ]
+            ],
+            "transform": [
+              1.0,
+              0.0,
+              0.0,
+              1.0,
+              56.0,
+              60.0
+            ],
+            "visible": true,
+            "opacity": 1.0,
+            "approximate": true,
+            "approximation": "text box estimated from the font size and advances, not from glyph outlines",
+            "text": "Pump P-7 test record",
+            "textRange": [
+              0,
+              20
+            ],
+            "fontSize": 16.0
+          },
+          {
+            "elementId": "cell-h-item",
+            "svgId": "cell-h-item",
+            "depth": 0,
+            "paintOrder": 2,
+            "nodeType": "text",
+            "role": "text",
+            "contentKind": "text",
+            "bbox": {
+              "x": 56.0,
+              "y": 138.0,
+              "width": 24.0,
+              "height": 16.0
+            },
+            "quad": [
+              [
+                56.0,
+                138.0
+              ],
+              [
+                80.0,
+                138.0
+              ],
+              [
+                80.0,
+                154.0
+              ],
+              [
+                56.0,
+                154.0
+              ]
+            ],
+            "transform": [
+              1.0,
+              0.0,
+              0.0,
+              1.0,
+              56.0,
+              150.0
+            ],
+            "visible": true,
+            "opacity": 1.0,
+            "approximate": true,
+            "approximation": "text box estimated from the font size and advances, not from glyph outlines",
+            "text": "Item",
+            "textRange": [
+              21,
+              25
+            ],
+            "fontSize": 12.0
+          },
+          {
+            "elementId": "cell-h-value",
+            "svgId": "cell-h-value",
+            "depth": 0,
+            "paintOrder": 3,
+            "nodeType": "text",
+            "role": "text",
+            "contentKind": "text",
+            "bbox": {
+              "x": 300.0,
+              "y": 138.0,
+              "width": 30.0,
+              "height": 16.0
+            },
+            "quad": [
+              [
+                300.0,
+                138.0
+              ],
+              [
+                330.0,
+                138.0
+              ],
+              [
+                330.0,
+                154.0
+              ],
+              [
+                300.0,
+                154.0
+              ]
+            ],
+            "transform": [
+              1.0,
+              0.0,
+              0.0,
+              1.0,
+              300.0,
+              150.0
+            ],
+            "visible": true,
+            "opacity": 1.0,
+            "approximate": true,
+            "approximation": "text box estimated from the font size and advances, not from glyph outlines",
+            "text": "Value",
+            "textRange": [
+              26,
+              31
+            ],
+            "fontSize": 12.0
+          },
+          {
+            "elementId": "cell-r1-item",
+            "svgId": "cell-r1-item",
+            "depth": 0,
+            "paintOrder": 4,
+            "nodeType": "text",
+            "role": "text",
+            "contentKind": "text",
+            "bbox": {
+              "x": 56.0,
+              "y": 178.0,
+              "width": 84.0,
+              "height": 16.0
+            },
+            "quad": [
+              [
+                56.0,
+                178.0
+              ],
+              [
+                140.0,
+                178.0
+              ],
+              [
+                140.0,
+                194.0
+              ],
+              [
+                56.0,
+                194.0
+              ]
+            ],
+            "transform": [
+              1.0,
+              0.0,
+              0.0,
+              1.0,
+              56.0,
+              190.0
+            ],
+            "visible": true,
+            "opacity": 1.0,
+            "approximate": true,
+            "approximation": "text box estimated from the font size and advances, not from glyph outlines",
+            "text": "Inlet pressure",
+            "textRange": [
+              32,
+              46
+            ],
+            "fontSize": 12.0
+          },
+          {
+            "elementId": "cell-r1-value",
+            "svgId": "cell-r1-value",
+            "depth": 0,
+            "paintOrder": 5,
+            "nodeType": "text",
+            "role": "text",
+            "contentKind": "text",
+            "bbox": {
+              "x": 300.0,
+              "y": 178.0,
+              "width": 42.0,
+              "height": 16.0
+            },
+            "quad": [
+              [
+                300.0,
+                178.0
+              ],
+              [
+                342.0,
+                178.0
+              ],
+              [
+                342.0,
+                194.0
+              ],
+              [
+                300.0,
+                194.0
+              ]
+            ],
+            "transform": [
+              1.0,
+              0.0,
+              0.0,
+              1.0,
+              300.0,
+              190.0
+            ],
+            "visible": true,
+            "opacity": 1.0,
+            "approximate": true,
+            "approximation": "text box estimated from the font size and advances, not from glyph outlines",
+            "text": "110 kPa",
+            "textRange": [
+              47,
+              54
+            ],
+            "fontSize": 12.0
+          },
+          {
+            "elementId": "cell-r2-item",
+            "svgId": "cell-r2-item",
+            "depth": 0,
+            "paintOrder": 6,
+            "nodeType": "text",
+            "role": "text",
+            "contentKind": "text",
+            "bbox": {
+              "x": 56.0,
+              "y": 208.0,
+              "width": 108.0,
+              "height": 16.0
+            },
+            "quad": [
+              [
+                56.0,
+                208.0
+              ],
+              [
+                164.0,
+                208.0
+              ],
+              [
+                164.0,
+                224.0
+              ],
+              [
+                56.0,
+                224.0
+              ]
+            ],
+            "transform": [
+              1.0,
+              0.0,
+              0.0,
+              1.0,
+              56.0,
+              220.0
+            ],
+            "visible": true,
+            "opacity": 1.0,
+            "approximate": true,
+            "approximation": "text box estimated from the font size and advances, not from glyph outlines",
+            "text": "Outlet temperature",
+            "textRange": [
+              55,
+              73
+            ],
+            "fontSize": 12.0
+          },
+          {
+            "elementId": "cell-r2-value",
+            "svgId": "cell-r2-value",
+            "depth": 0,
+            "paintOrder": 7,
+            "nodeType": "text",
+            "role": "text",
+            "contentKind": "text",
+            "bbox": {
+              "x": 300.0,
+              "y": 208.0,
+              "width": 30.0,
+              "height": 16.0
+            },
+            "quad": [
+              [
+                300.0,
+                208.0
+              ],
+              [
+                330.0,
+                208.0
+              ],
+              [
+                330.0,
+                224.0
+              ],
+              [
+                300.0,
+                224.0
+              ]
+            ],
+            "transform": [
+              1.0,
+              0.0,
+              0.0,
+              1.0,
+              300.0,
+              220.0
+            ],
+            "visible": true,
+            "opacity": 1.0,
+            "approximate": true,
+            "approximation": "text box estimated from the font size and advances, not from glyph outlines",
+            "text": "85 °C",
+            "textRange": [
+              74,
+              79
+            ],
+            "fontSize": 12.0
+          },
+          {
+            "elementId": "cell-r3-item",
+            "svgId": "cell-r3-item",
+            "depth": 0,
+            "paintOrder": 8,
+            "nodeType": "text",
+            "role": "text",
+            "contentKind": "text",
+            "bbox": {
+              "x": 56.0,
+              "y": 238.0,
+              "width": 24.0,
+              "height": 16.0
+            },
+            "quad": [
+              [
+                56.0,
+                238.0
+              ],
+              [
+                80.0,
+                238.0
+              ],
+              [
+                80.0,
+                254.0
+              ],
+              [
+                56.0,
+                254.0
+              ]
+            ],
+            "transform": [
+              1.0,
+              0.0,
+              0.0,
+              1.0,
+              56.0,
+              250.0
+            ],
+            "visible": true,
+            "opacity": 1.0,
+            "approximate": true,
+            "approximation": "text box estimated from the font size and advances, not from glyph outlines",
+            "text": "Flow",
+            "textRange": [
+              80,
+              84
+            ],
+            "fontSize": 12.0
+          },
+          {
+            "elementId": "cell-r3-value",
+            "svgId": "cell-r3-value",
+            "depth": 0,
+            "paintOrder": 9,
+            "nodeType": "text",
+            "role": "text",
+            "contentKind": "text",
+            "bbox": {
+              "x": 300.0,
+              "y": 238.0,
+              "width": 42.0,
+              "height": 16.0
+            },
+            "quad": [
+              [
+                300.0,
+                238.0
+              ],
+              [
+                342.0,
+                238.0
+              ],
+              [
+                342.0,
+                254.0
+              ],
+              [
+                300.0,
+                254.0
+              ]
+            ],
+            "transform": [
+              1.0,
+              0.0,
+              0.0,
+              1.0,
+              300.0,
+              250.0
+            ],
+            "visible": true,
+            "opacity": 1.0,
+            "approximate": true,
+            "approximation": "text box estimated from the font size and advances, not from glyph outlines",
+            "text": "12 m3/h",
+            "textRange": [
+              85,
+              92
+            ],
+            "fontSize": 12.0
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -283,3 +283,182 @@ pub fn merge(
         .map_err(|error| error.to_string())?;
     Ok(json!({"annotations": set, "report": report}))
 }
+
+// ---------------------------------------------------------------------------
+// Sessions (super::session), with the same JSON in every runtime.
+
+/// What a host chooses when it opens a session, as JSON.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OpenValue {
+    session_id: String,
+    permissions: super::session::Permissions,
+    #[serde(default)]
+    created_at: Option<String>,
+    #[serde(default)]
+    expires_at: Option<String>,
+    /// The runtime whose capabilities the session reports; default the
+    /// caller's.
+    #[serde(default)]
+    runtime: Option<String>,
+    #[serde(default)]
+    annotations: Option<AnnotationSet>,
+}
+
+fn open_options(
+    options: &Value,
+    runtime: crate::capabilities::Runtime,
+) -> Result<super::session::OpenOptions, String> {
+    let options: OpenValue = parse(options, "options")?;
+    let runtime = match options.runtime.as_deref() {
+        Some(name) => crate::capabilities::Runtime::from_name(name).ok_or_else(|| {
+            format!(
+                "runtime is one of {}",
+                crate::capabilities::Runtime::NAMES.join(", ")
+            )
+        })?,
+        None => runtime,
+    };
+    Ok(super::session::OpenOptions {
+        session_id: options.session_id,
+        permissions: options.permissions,
+        created_at: options.created_at,
+        expires_at: options.expires_at,
+        runtime,
+        annotations: options.annotations,
+    })
+}
+
+/// A document value (`{"manifest", "pages"}`) as a session uses it.
+///
+/// # Errors
+///
+/// When it is not a document or a page has no element index.
+pub fn session_document(document: &Value) -> Result<super::session::SessionDocument, String> {
+    let document: DocumentValue = parse(document, "document")?;
+    let indexes = document.indexes();
+    super::session::SessionDocument::new(document.manifest, indexes)
+}
+
+fn optional_document(
+    document: Option<&Value>,
+) -> Result<Option<super::session::SessionDocument>, String> {
+    document
+        .filter(|value| !value.is_null())
+        .map(session_document)
+        .transpose()
+}
+
+fn parse_session(session: &Value) -> Result<super::session::DocumentSession, String> {
+    parse(session, "session")
+}
+
+/// The identities of a document: source, rendition and display revision.
+///
+/// # Errors
+///
+/// When it is not a document.
+pub fn session_identity(document: &Value) -> Result<Value, String> {
+    let document = session_document(document)?;
+    let manifest = &document.manifest;
+    Ok(json!({
+        "documentId": manifest.document_id,
+        "sourceSha256": manifest.source_sha256,
+        "renditionId": manifest.rendition_id,
+        "displayRevision": document.display_revision,
+        "converter": {
+            "name": manifest.converter.name,
+            "version": manifest.converter.version,
+            "optionsDigest": manifest.converter.options_digest,
+        },
+        "pages": manifest.pages.iter().map(|page| page.page_id.clone()).collect::<Vec<_>>(),
+    }))
+}
+
+/// [`super::session::DocumentSession::open`].
+///
+/// # Errors
+///
+/// When a value does not parse or the options are refused.
+pub fn open_session(
+    document: &Value,
+    options: &Value,
+    runtime: crate::capabilities::Runtime,
+) -> Result<Value, String> {
+    let document = session_document(document)?;
+    let session =
+        super::session::DocumentSession::open(&document, open_options(options, runtime)?)?;
+    to_value(&session)
+}
+
+/// [`super::session::DocumentSession::apply`]: `{"session", "outcome"}`. A
+/// command that does not parse is an `invalid_command` outcome, not an
+/// error.
+///
+/// # Errors
+///
+/// When the session or the document does not parse.
+pub fn apply_session(
+    session: &Value,
+    command: &Value,
+    document: Option<&Value>,
+) -> Result<Value, String> {
+    let mut session = parse_session(session)?;
+    let document = optional_document(document)?;
+    let outcome = session.apply_value(command, document.as_ref());
+    Ok(json!({"session": to_value(&session)?, "outcome": to_value(&outcome)?}))
+}
+
+/// [`super::session::replay`]: `{"session", "outcomes"}`. `commands` is an
+/// array, or an object with a `commands` array.
+///
+/// # Errors
+///
+/// When the session, the commands list or the document does not parse.
+pub fn replay_session(
+    session: &Value,
+    commands: &Value,
+    document: Option<&Value>,
+) -> Result<Value, String> {
+    let session = parse_session(session)?;
+    let document = optional_document(document)?;
+    let commands = commands
+        .get("commands")
+        .unwrap_or(commands)
+        .as_array()
+        .ok_or("commands are a JSON array")?;
+    let (session, outcomes) = super::session::replay(&session, commands, document.as_ref());
+    Ok(json!({"session": to_value(&session)?, "outcomes": to_value(&outcomes)?}))
+}
+
+/// [`super::session::DocumentSession::reopen`]: `{"session", "report"}`.
+///
+/// # Errors
+///
+/// When a value does not parse or the session cannot be re-created on the
+/// document.
+pub fn reopen_session(
+    previous: &Value,
+    document: &Value,
+    options: &Value,
+    runtime: crate::capabilities::Runtime,
+) -> Result<Value, String> {
+    let previous = parse_session(previous)?;
+    let document = session_document(document)?;
+    let (session, report) = previous.reopen(&document, open_options(options, runtime)?)?;
+    Ok(json!({"session": to_value(&session)?, "report": to_value(&report)?}))
+}
+
+/// [`super::session::validate`].
+///
+/// # Errors
+///
+/// When the document does not parse.
+pub fn validate_session(
+    value: &Value,
+    kind: Option<&str>,
+    document: Option<&Value>,
+) -> Result<Value, String> {
+    let document = optional_document(document)?;
+    to_value(&super::session::validate(value, kind, document.as_ref()))
+}

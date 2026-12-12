@@ -189,12 +189,15 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 | `check_svg` | 像 `docsvg check` 一样检查自己写出的 SVG |
 | `render_svg` | 把 SVG 绘制成 PNG 图片并查看 |
 | `compose_visual` | 根据[可视化规格](compose.md)把图绘制为 SVG、PNG、PDF 和 PPTX，并说明每种格式中哪些部分仍可编辑 |
+| `workspace_render`、`workspace_query`、`workspace_apply` | 查看场景、精确测量，并在读取到的 revision 上修改；不覆盖而是返回冲突：参见[可视化工作区](workspace.md) |
 | `render_template` | 把 CSV 或 JSON 的行填入[制作模板](templates.md)，按每个渠道的尺寸绘制所有记录，并在清单中写明每个输出缺了什么、哪些仍可编辑 |
 | `condition_export`、`condition_composite` | 把 SVG 版式变成供图像生成模型使用的轮廓、蒙版和 ID 蒙版图像，并把受保护的文字和标志放回生成结果上：参见[把版式用作图像生成的条件](conditions.md) |
+| `layered_asset` | 检查、预览、编辑、取出部件并导出拆成图层的图片，报告哪些图层仍是图片：见[由图片生成分层素材](layered.md) |
 | `fabricate_profile` | 以真实单位根据 SVG 或 DXF 的轮廓制作带通孔的板，并读回文件检查；参见[制作](fabrication.md) |
 | `capabilities` | 列出服务器或其他运行环境能做什么，以及其余功能缺失的原因 |
 | `index_document`、`validate_annotations`、`resolve_annotations`、`hit_test`、`draw_annotations`、`reanchor_annotations` | 指向页面的部分，不用模型检查标注：参见[锚点与标注](annotations.md) |
 | `evaluate_bindings` | 在 binding 文档指定的设备图元素上显示记录的现场观测，把过旧、缺失、无法读取、单位不符和未解析的测点与数值区分开，并列出重新观测请求：参见[在设备图上显示现场观测](bindings.md) |
+| `read_session`、`validate_session` | 读取并检查应用在查看器周围保存的会话，在副本上试运行命令而不写入：参见[标注会话](sessions.md) |
 | `web_page` | 根据文档的一页生成响应式网页，并把结构和未解决的项目写入 `web.json` |
 
 服务器只在它启动时所在的文件夹（或用 `--root` 指定的文件夹）和库中读写：代理调用工具时不会每次都征求你的同意，所以这些范围之外的路径会被拒绝。各代理的连接方法见[安装](installation.md#assistants)。
@@ -239,7 +242,7 @@ drew late.png as the frame at 3.5 s, without its scripts and audio
 
 这些命令适用于任何用 SMIL 或 CSS 做动画的 SVG，不只是 Qwen-SVG 的输出。面向智能体时，MCP 工具 `read_pages`（带 `keep_audio`）、`check_svg`、`render_svg`（带 `at`）和 `play_media` 做同样的事。
 
-要为静态 SVG 添加绑定到元素 ID 的动效，并导出为动画 SVG 或 Lottie，请参阅 [SVG 素材动效](motion.md)。
+要为静态 SVG 添加绑定到元素 ID 的动效，并导出为动画 SVG 或 Lottie，请参阅 [SVG 素材动效](motion.md)。要把生成的图片变成可编辑、可导出的图层，请参阅[由图片生成分层素材](layered.md)。
 
 ### 不用浏览器回放 {#media-playback}
 

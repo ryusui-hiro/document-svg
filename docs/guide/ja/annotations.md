@@ -214,3 +214,4 @@ python3 scripts/benchmark-annotations.py
 - [AI プロンプト向けの SVG](ai.md)：`check` と、モデルが変えてよい編集範囲。
 - [Node.js](node.md)：これらの関数が入っている Node.js パッケージ。
 - [変換結果を保存して参照する](library.md)：エージェントのツールが使うライブラリ。
+- [注釈セッション](sessions.md)：アプリや MCP ホストがビューアのまわりで持つ選択・判断・未保存の変更。

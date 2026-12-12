@@ -23,6 +23,7 @@ src/
     prompt.rs  check.rs  mcp.rs               for AI: prompt pages, check SVG, MCP server
     sdk/  sdk_cli.rs                          anchors and annotations on converted pages
     binding/  binding_cli.rs                  図面の要素に結び付けた現場の観測
+    workspace/  workspace_cli.rs              a visual workspace for reasoning with geometry
 ```
 
 各読み込み処理は、そのファミリーのフォルダーにあり、`convert` 関数を 1 つ公開します。この関数は[フォーマットを追加する](contributing-format.md#entry)で順にたどっています。
@@ -64,6 +65,8 @@ src/
 | `src/library.rs` | `docsvg library` の土台になる、変換結果のライブラリ。エントリーのフォルダ、元ファイルの SHA-256 と描画の設定から決める ID、タイトル・タグ・中身での検索 |
 | `src/prompt.rs` | `docsvg prompt` の土台。ページをモデルのプロンプト向けにする。読む順の位置付きテキスト、縮小した SVG、おおよそのトークン数、ページの予算 |
 | `src/check.rs`、`src/check/` | `docsvg check` の土台。人やモデルが書いた SVG の確認。マークアップ、危険な内容、ページ外の図形（`<use>` は描かれる位置で）、箱からはみ出す文字や重なる文字（字幕は表示時刻で） |
+| `src/layered/` | `docsvg layered` の土台。1 枚の画像から作る編集できるレイヤー素材。版付きのレイヤー素材形式、共通の SVG 検査を通した読み込みと検証、レイヤー ID 付きの合成、定義ごとの部品の取り出し、元画像との並列プレビュー、移動・非表示・再配色・文字・トレースの編集、画像のまま残るものを報告する SVG・PNG・Office 出力、低信頼の文字・未解決フォント・推定した分割のレビュー、元文書のグループの取り込み、評価、推定構造のアダプターのインターフェース |
+| `src/layered_cli.rs` | コマンドラインの `docsvg layered` サブコマンド |
 | `src/layers.rs` | SVG が描くもの・動くもの・書くもの・鳴らすものを、Qwen-SVG のようなコードとしてのメディアの4つの役割で数える。図形、動く秒数、文字、`<cosine>`/`<band>` の音声の窓。音声を外す処理と、音声・スクリプト・アニメーションを外して静止画にする処理 |
 | `src/codeaudio.rs` | Qwen-SVG 形式の SVG にある `<cosine>` と `<band>` の音声コードを、Qwen-SVG のレポートどおりに音へ戻す。1ホップずつ重ねる MDCT のフレーム、まとまりとフレームのゲイン、帯域ノイズ。音が聞こえる区間を求め、WAV を書く。`docsvg media` と `caption-audio` の土台 |
 | `src/timeline.rs` | 動く SVG を、指定した秒の状態で描く。SMIL の `set`/`animate`/`animateTransform` と CSS の `@keyframes` をカスケード、タイミング関数、fill モードとともに当て、描画器が無視する CSS の transform を属性に焼き込み、字幕を表示される時間で区切る |
@@ -73,8 +76,9 @@ src/
 | `src/similarity.rs` | `docsvg check --reference` の土台。描いた SVG が目標の絵にどれだけ近いか。画素・構造（SSIM）・輪郭の類似度、画素の点数があてにならない場合の注意、差分の画像 |
 | `src/condition/` | `docsvg condition` の土台。選んだ要素の輪郭・マスク・ID マスク画像と座標の manifest、保護した前景とその合成、画像生成モデルのアダプターとの契約 |
 | `src/mcp.rs` | `docsvg mcp` の土台になる Model Context Protocol サーバー。変換・読み取り・確認・描画のツールを、渡されたフォルダーの中だけで提供する |
-| `src/sdk/` | `docsvg manifest` と `docsvg annotate` の土台になるアンカーと注釈。変換した文書のマニフェストと要素の索引、セレクター、注釈の取り決め、位置の特定、ヒットテスト、新しい版への引き継ぎ、オーバーレイ、書き出し、実験的な時間とレイヤーのアンカー、テスト用文書での計測 |
-| `src/sdk_cli.rs` | `docsvg manifest` と `docsvg annotate` のサブコマンド |
+| `src/sdk/` | `docsvg manifest` と `docsvg annotate` の土台になるアンカーと注釈。変換した文書のマニフェストと要素の索引、セレクター、注釈の取り決め、位置の特定、ヒットテスト、新しい版への引き継ぎ、オーバーレイ、書き出し、実験的な時間とレイヤーのアンカー、テスト用文書での計測、注釈セッション（`session.rs`） |
+| `src/sdk_cli.rs` | `docsvg manifest`、`docsvg annotate`、`docsvg session` のサブコマンド |
+| `src/workspace_cli.rs` | `docsvg workspace` のサブコマンド |
 | `src/binding/` | `docsvg binding` の土台になる観測 binding。図面の要素と設備の計測点を結ぶ取り決め、観測を当てはめて状態と再観測要求を決める評価、単位換算、状態のオーバーレイ、図面の新しい版への引き継ぎ、要求の台帳、記録済みと偽の観測アダプタ |
 | `src/binding_cli.rs` | コマンドラインの `docsvg binding` サブコマンド |
 | `src/capabilities.rs` | 各実行環境（Rust、Node.js、Python、ブラウザ、CLI、MCP）にできること。`docsvg capabilities` とすべての `capabilities()` の土台。操作、パスとメモリからのフォーマット、テキストの位置、上限、安定したエラーコードを、対応の段階と理由つきで示す |
@@ -95,6 +99,7 @@ src/
 | `src/visual_spec/` | `docsvg compose` のビジュアル仕様からの作図：版付きのモデル、理由付きの検査、レイアウト、ページモデルへの変換、サイドカー、変更の適用、モデル接続の境界、PNG・PDF・PPTX 出力のレポート |
 | `src/templates/` | `docsvg template` の制作テンプレート：テンプレートのモデル、CSV と JSON のレコード、ロケールに従って書く型付きの値（数値・金額・日付）、差し込み、表示と繰り返しのルール、チャネルごとの仕様、全レコードを描いてマニフェストを書く処理 |
 | `src/web/` | `docsvg web`。文書の 1 ページをレスポンシブな Web のプロジェクトにします。`scene.rs` がページの中身を一覧にし、`structure.rs` が見出し、段落、図、パネル、リンク、操作を見つけ、`assets.rs` が図を SVG として切り出し、`html.rs` が組み込みのアダプター、`layout.rs` が各幅でのレイアウトを確かめ、`validate.rs` が任意の HTML をページと照らし合わせます |
+| `src/workspace/` | `docsvg workspace` の視覚ワークスペース：revision 付きのビジュアル仕様シーン、型付き操作とその差分、競合、スナップショット、分岐、再現、exactness 付きの正確な幾何クエリ、台紙への配置課題、切り抜きと上限付きのビュー、フェイクエージェントと実行指標を備えたエージェント接続の境界 |
 
 ## src/ の外 {#outside}
 

@@ -1,0 +1,328 @@
+[
+  {
+    "schemaVersion": "1.0",
+    "requestId": "rv-1",
+    "sessionId": "session-a",
+    "documentId": "pump-record",
+    "type": "view",
+    "actor": {
+      "id": "reviewer-1",
+      "kind": "person"
+    },
+    "at": "2026-12-12T09:00:00Z",
+    "view": {
+      "pageId": "page-0001",
+      "viewport": {
+        "width": 595.0,
+        "height": 842.0,
+        "devicePixelRatio": 1.0
+      },
+      "rotation": 0
+    }
+  },
+  {
+    "schemaVersion": "1.0",
+    "requestId": "rv-2",
+    "sessionId": "session-a",
+    "documentId": "pump-record",
+    "type": "select",
+    "actor": {
+      "id": "reviewer-1",
+      "kind": "person"
+    },
+    "at": "2026-12-12T09:00:00Z",
+    "pageId": "page-0001",
+    "region": {
+      "points": [
+        [
+          50.0,
+          176.0
+        ],
+        [
+          450.0,
+          196.0
+        ]
+      ]
+    }
+  },
+  {
+    "schemaVersion": "1.0",
+    "requestId": "rv-3",
+    "sessionId": "session-a",
+    "documentId": "pump-record",
+    "type": "view",
+    "actor": {
+      "id": "reviewer-1",
+      "kind": "person"
+    },
+    "at": "2026-12-12T09:00:00Z",
+    "view": {
+      "pageId": "page-0001",
+      "viewport": {
+        "width": 892.5,
+        "height": 1263.0,
+        "devicePixelRatio": 1.25
+      },
+      "rotation": 0
+    }
+  },
+  {
+    "schemaVersion": "1.0",
+    "requestId": "rv-4",
+    "sessionId": "session-a",
+    "documentId": "pump-record",
+    "type": "select",
+    "actor": {
+      "id": "reviewer-1",
+      "kind": "person"
+    },
+    "at": "2026-12-12T09:00:00Z",
+    "pageId": "page-0001",
+    "region": {
+      "points": [
+        [
+          93.75,
+          330.0
+        ],
+        [
+          843.75,
+          367.5
+        ]
+      ]
+    }
+  },
+  {
+    "schemaVersion": "1.0",
+    "requestId": "rv-5",
+    "sessionId": "session-a",
+    "documentId": "pump-record",
+    "type": "select",
+    "actor": {
+      "id": "reviewer-1",
+      "kind": "person"
+    },
+    "at": "2026-12-12T09:00:00Z",
+    "pageId": "page-0001",
+    "region": {
+      "points": [
+        [
+          1292.0,
+          100.0
+        ],
+        [
+          1332.0,
+          900.0
+        ]
+      ],
+      "view": {
+        "pageId": "page-0001",
+        "viewport": {
+          "width": 842.0,
+          "height": 595.0,
+          "devicePixelRatio": 2.0
+        },
+        "rotation": 90
+      }
+    }
+  },
+  {
+    "schemaVersion": "1.0",
+    "requestId": "rv-6",
+    "sessionId": "session-a",
+    "documentId": "pump-record",
+    "type": "approve",
+    "actor": {
+      "id": "reviewer-1",
+      "kind": "person"
+    },
+    "at": "2026-12-12T09:00:00Z",
+    "expectedRevision": 1,
+    "expectedDisplayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+    "annotationId": "p-110-rect",
+    "note": "row checked against the sheet"
+  },
+  {
+    "schemaVersion": "1.0",
+    "requestId": "rv-6",
+    "sessionId": "session-a",
+    "documentId": "pump-record",
+    "type": "approve",
+    "actor": {
+      "id": "reviewer-1",
+      "kind": "person"
+    },
+    "at": "2026-12-12T09:00:00Z",
+    "expectedRevision": 1,
+    "expectedDisplayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+    "annotationId": "p-110-rect",
+    "note": "row checked against the sheet"
+  },
+  {
+    "schemaVersion": "1.0",
+    "requestId": "rv-7",
+    "sessionId": "session-a",
+    "documentId": "pump-record",
+    "type": "reject",
+    "actor": {
+      "id": "reviewer-2",
+      "kind": "person"
+    },
+    "at": "2026-12-12T09:00:00Z",
+    "expectedRevision": 1,
+    "expectedDisplayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+    "annotationId": "p-85"
+  },
+  {
+    "schemaVersion": "1.0",
+    "requestId": "rv-6",
+    "sessionId": "session-a",
+    "documentId": "pump-record",
+    "type": "approve",
+    "actor": {
+      "id": "reviewer-1",
+      "kind": "person"
+    },
+    "at": "2026-12-12T09:00:00Z",
+    "expectedRevision": 2,
+    "expectedDisplayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+    "annotationId": "p-85"
+  },
+  {
+    "schemaVersion": "1.0",
+    "requestId": "rv-8",
+    "sessionId": "session-a",
+    "documentId": "pump-record",
+    "type": "approve",
+    "actor": {
+      "id": "reviewer-1",
+      "kind": "person"
+    },
+    "at": "2026-12-12T09:00:00Z",
+    "expectedRevision": 2,
+    "expectedDisplayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+    "annotationId": "p-110-cell"
+  },
+  {
+    "schemaVersion": "1.0",
+    "requestId": "rv-9",
+    "sessionId": "session-a",
+    "documentId": "pump-record",
+    "type": "reject",
+    "actor": {
+      "id": "reviewer-1",
+      "kind": "person"
+    },
+    "at": "2026-12-12T09:00:00Z",
+    "expectedRevision": 3,
+    "expectedDisplayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+    "annotationId": "p-85",
+    "note": "the reading is from the old sheet"
+  },
+  {
+    "schemaVersion": "1.0",
+    "requestId": "rv-10",
+    "sessionId": "session-other",
+    "documentId": "pump-record",
+    "type": "select",
+    "actor": {
+      "id": "reviewer-1",
+      "kind": "person"
+    },
+    "at": "2026-12-12T09:00:00Z",
+    "pageId": "page-0001"
+  },
+  {
+    "schemaVersion": "1.0",
+    "requestId": "rv-11",
+    "sessionId": "session-a",
+    "documentId": "another-document",
+    "type": "read",
+    "actor": {
+      "id": "reviewer-1",
+      "kind": "person"
+    },
+    "at": "2026-12-12T09:00:00Z"
+  },
+  {
+    "schemaVersion": "1.0",
+    "requestId": "rv-12",
+    "sessionId": "session-a",
+    "documentId": "pump-record",
+    "type": "edit",
+    "actor": {
+      "id": "reviewer-1",
+      "kind": "person"
+    },
+    "at": "2026-12-12T09:00:00Z",
+    "expectedRevision": 4,
+    "expectedDisplayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+    "remove": "p-85"
+  },
+  {
+    "schemaVersion": "1.0",
+    "requestId": "rv-13",
+    "sessionId": "session-a",
+    "documentId": "pump-record",
+    "type": "save",
+    "actor": {
+      "id": "reviewer-1",
+      "kind": "person"
+    },
+    "at": "2026-12-12T09:00:00Z",
+    "expectedRevision": 4,
+    "expectedDisplayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7"
+  },
+  {
+    "schemaVersion": "1.0",
+    "requestId": "rv-14",
+    "sessionId": "session-a",
+    "documentId": "pump-record",
+    "type": "confirmSave",
+    "actor": {
+      "id": "reviewer-1",
+      "kind": "person"
+    },
+    "at": "2026-12-12T09:00:00Z",
+    "revision": 4
+  },
+  {
+    "schemaVersion": "1.0",
+    "requestId": "rv-15",
+    "sessionId": "session-a",
+    "documentId": "pump-record",
+    "type": "export",
+    "actor": {
+      "id": "reviewer-1",
+      "kind": "person"
+    },
+    "at": "2026-12-12T09:00:00Z",
+    "format": "decisions"
+  },
+  {
+    "schemaVersion": "1.0",
+    "requestId": "rv-16",
+    "sessionId": "session-a",
+    "documentId": "pump-record",
+    "type": "approve",
+    "actor": {
+      "id": "reviewer-1",
+      "kind": "person"
+    },
+    "at": "2026-12-12T09:00:00Z",
+    "expectedRevision": 4,
+    "expectedDisplayRevision": "sha256:b854afdf672226d98cae9e0e6991c01c45a25769d7626d51fef25b43bba7424a",
+    "annotationId": "p-85"
+  },
+  {
+    "schemaVersion": "1.0",
+    "requestId": "rv-17",
+    "sessionId": "session-a",
+    "documentId": "pump-record",
+    "type": "read",
+    "actor": {
+      "id": "reviewer-1",
+      "kind": "person"
+    },
+    "at": "2026-12-12T09:00:00Z"
+  }
+]
