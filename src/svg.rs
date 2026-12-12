@@ -1571,17 +1571,28 @@ struct Escaped<'a> {
 impl std::fmt::Display for Escaped<'_> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let attribute = self.attribute;
-        let needs_escaping = self.value.bytes().any(|byte| {
+        let bytes = self.value.as_bytes();
+        let needs_escaping = bytes.iter().enumerate().any(|(index, &byte)| {
             matches!(byte, b'&' | b'<' | b'>' | 0..=8 | 11 | 12 | 14..=31)
                 || (attribute && matches!(byte, b'"' | b'\'' | b'\t' | b'\n' | b'\r'))
+                || is_noncharacter_at(bytes, index)
         });
         if !needs_escaping {
             return formatter.write_str(self.value);
         }
         let mut start = 0;
-        // Every byte that needs escaping is ASCII, so it never falls inside
-        // a multi-byte character and the slices between them stay valid.
-        for (index, byte) in self.value.bytes().enumerate() {
+        let mut index = 0;
+        // Every byte that needs escaping is ASCII, or the lead byte of
+        // U+FFFE or U+FFFF, so it never falls inside a multi-byte character
+        // and the slices between them stay valid.
+        while index < bytes.len() {
+            let byte = bytes[index];
+            if is_noncharacter_at(bytes, index) {
+                formatter.write_str(&self.value[start..index])?;
+                index += 3;
+                start = index;
+                continue;
+            }
             let replacement = match byte {
                 b'&' => "&amp;",
                 b'<' => "&lt;",
@@ -1591,16 +1602,28 @@ impl std::fmt::Display for Escaped<'_> {
                 b'\t' if attribute => "&#9;",
                 b'\n' if attribute => "&#10;",
                 b'\r' if attribute => "&#13;",
-                b'\t' | b'\n' | b'\r' => continue,
-                0..=31 => "",
-                _ => continue,
+                0..=8 | 11 | 12 | 14..=31 => "",
+                _ => {
+                    index += 1;
+                    continue;
+                }
             };
             formatter.write_str(&self.value[start..index])?;
             formatter.write_str(replacement)?;
-            start = index + 1;
+            index += 1;
+            start = index;
         }
         formatter.write_str(&self.value[start..])
     }
+}
+
+/// Whether `bytes[index..]` starts with U+FFFE or U+FFFF (`EF BF BE` or
+/// `EF BF BF` in UTF-8). XML 1.0 does not allow either character anywhere
+/// in a document, so a reader refuses the whole page if one is written.
+fn is_noncharacter_at(bytes: &[u8], index: usize) -> bool {
+    bytes[index] == 0xEF
+        && bytes.get(index + 1) == Some(&0xBF)
+        && matches!(bytes.get(index + 2), Some(0xBE | 0xBF))
 }
 
 /// The escaping rules as a value, kept as the reference the streaming
@@ -1613,7 +1636,7 @@ fn escape_xml(value: &str, attribute: bool) -> Cow<'_, str> {
     let needs_escaping = value.bytes().any(|byte| {
         matches!(byte, b'&' | b'<' | b'>' | 0..=8 | 11 | 12 | 14..=31)
             || (attribute && matches!(byte, b'"' | b'\'' | b'\t' | b'\n' | b'\r'))
-    });
+    }) || value.contains(['\u{fffe}', '\u{ffff}']);
     if !needs_escaping {
         return Cow::Borrowed(value);
     }
@@ -1632,6 +1655,8 @@ fn escape_xml(value: &str, attribute: bool) -> Cow<'_, str> {
             '\n' if attribute => escaped.push_str("&#10;"),
             '\r' if attribute => escaped.push_str("&#13;"),
             '\t' | '\n' | '\r' => escaped.push(character),
+            // Not XML characters: a reader refuses the whole document.
+            '\u{fffe}' | '\u{ffff}' => {}
             value if value >= ' ' => escaped.push(value),
             _ => {}
         }
@@ -1853,6 +1878,10 @@ mod tests {
             escape_xml("中文<&>\"'\u{b}\n", true),
             "中文&lt;&amp;&gt;&quot;&apos;&#10;"
         );
+        assert_eq!(
+            escape_xml("A\u{fffe}B\u{ffff}C\u{fffd}", false),
+            "ABC\u{fffd}"
+        );
         assert!(matches!(
             escape_xml("data:image/png;base64,AAAA", true),
             Cow::Borrowed(_)
@@ -1869,6 +1898,9 @@ mod tests {
             "&&<<>>",
             "",
             "a\u{1}b\u{1f}c",
+            "a\u{fffe}b\u{ffff}c\u{fffd}\u{10ffff}",
+            "\u{ffff}",
+            "\u{fffe}<\u{ffef}",
         ] {
             for attribute in [false, true] {
                 let streamed = Escaped { value, attribute }.to_string();
