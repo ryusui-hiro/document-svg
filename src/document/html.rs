@@ -2104,9 +2104,9 @@ pub(crate) fn wrap_text(text: &str, max_width: f64, char_width: f64) -> Vec<Stri
         let mut current_line = String::new();
         let mut current_line_width = 0.0;
 
-        for token in tokens {
+        for (token, space_before) in tokens {
             let token_width = estimate_token_width(&token, char_width);
-            let needs_space = needs_space_between(&current_line, &token);
+            let needs_space = space_before && !current_line.is_empty();
             let space_width = if needs_space { char_width } else { 0.0 };
 
             if !current_line.is_empty()
@@ -2337,19 +2337,16 @@ fn estimate_token_width(token: &str, char_width: f64) -> f64 {
     width
 }
 
-fn needs_space_between(prev: &str, next: &str) -> bool {
-    if prev.is_empty() {
-        return false;
-    }
-    let last_char = prev.chars().last().unwrap_or(' ');
-    let first_char = next.chars().next().unwrap_or(' ');
-
-    !is_cjk_char(last_char) && !is_cjk_char(first_char) && !last_char.is_whitespace()
-}
-
-fn tokenize_for_wrapping(text: &str) -> Vec<String> {
+/// Splits text into the pieces a line may break between: runs of non-CJK
+/// characters, and single CJK characters with any closing punctuation after
+/// them. Each piece says whether whitespace came before it in the source, so
+/// `Hello 日本語 world` keeps its spaces and `日本語` stays unspaced. Deciding
+/// from the characters alone dropped every space next to a CJK character.
+fn tokenize_for_wrapping(text: &str) -> Vec<(String, bool)> {
     let mut tokens = Vec::new();
     let mut current_latin = String::new();
+    let mut latin_space_before = false;
+    let mut space_pending = false;
     let chars: Vec<char> = text.chars().collect();
     let mut i = 0;
 
@@ -2357,15 +2354,16 @@ fn tokenize_for_wrapping(text: &str) -> Vec<String> {
         let c = chars[i];
         if c.is_whitespace() {
             if !current_latin.is_empty() {
-                tokens.push(std::mem::take(&mut current_latin));
+                tokens.push((std::mem::take(&mut current_latin), latin_space_before));
             }
+            space_pending = true;
             i += 1;
             continue;
         }
 
         if is_cjk_char(c) {
             if !current_latin.is_empty() {
-                tokens.push(std::mem::take(&mut current_latin));
+                tokens.push((std::mem::take(&mut current_latin), latin_space_before));
             }
 
             let mut cjk_token = String::new();
@@ -2374,15 +2372,18 @@ fn tokenize_for_wrapping(text: &str) -> Vec<String> {
                 i += 1;
                 cjk_token.push(chars[i]);
             }
-            tokens.push(cjk_token);
+            tokens.push((cjk_token, std::mem::take(&mut space_pending)));
         } else {
+            if current_latin.is_empty() {
+                latin_space_before = std::mem::take(&mut space_pending);
+            }
             current_latin.push(c);
         }
         i += 1;
     }
 
     if !current_latin.is_empty() {
-        tokens.push(current_latin);
+        tokens.push((current_latin, latin_space_before));
     }
 
     tokens
@@ -2550,6 +2551,20 @@ pub(crate) fn expand_tab_stops(text: &str, tab_size: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keeps_spaces_next_to_cjk_text_when_wrapping() {
+        assert_eq!(
+            wrap_text("Hello 日本語 world and 東京 2026.", 1_000.0, 5.0),
+            ["Hello 日本語 world and 東京 2026."]
+        );
+        assert_eq!(
+            wrap_text("日本語の文章。English", 1_000.0, 5.0),
+            ["日本語の文章。English"]
+        );
+        // A break between two CJK characters adds no space.
+        assert_eq!(wrap_text("日本語 abc", 30.0, 5.0), ["日本語", "abc"]);
+    }
 
     #[derive(Default)]
     struct TestPages(Vec<Page>);
