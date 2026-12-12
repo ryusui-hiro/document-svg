@@ -261,6 +261,35 @@ fn accumulate_entity_bbox(
                 bbox.update(pt.0, pt.1);
             }
         }
+        Entity::MText {
+            text,
+            insert,
+            height,
+            rotation_deg,
+            ..
+        } if text.contains("\\S") || text.contains("\\s") => {
+            // These labels are longer in the inline preview than in the source
+            // layout. Include their approximate width rather than clipping the
+            // restored values to the usual two-character MTEXT bounds.
+            let (preview, stacks) = decode_dxf_text(text);
+            if !stacks.inline && !stacks.malformed {
+                bbox.update(insert.0, insert.1);
+                bbox.update(insert.0 + height * 2.0, insert.1 + height);
+                return;
+            }
+            let height = height.max(0.0);
+            let advance = preview
+                .split('\n')
+                .map(|line| crate::prompt::estimate_width(line, height))
+                .fold(0.0, f64::max)
+                * 1.15;
+            let (sin, cos) = deg_to_rad(*rotation_deg).sin_cos();
+            for x in [0.0, advance.max(2.0 * height)] {
+                for y in [-height, height] {
+                    bbox.update(insert.0 + x * cos - y * sin, insert.1 + x * sin + y * cos);
+                }
+            }
+        }
         Entity::Text { insert, height, .. } | Entity::MText { insert, height, .. } => {
             bbox.update(insert.0, insert.1);
             bbox.update(insert.0 + height * 2.0, insert.1 + height);
@@ -775,7 +804,7 @@ fn render_entity(
                     IDENTITY
                 };
                 let run = TextRun {
-                    text: clean_dxf_text(text),
+                    text: clean_dxf_text(text, warnings),
                     font_family: "sans-serif, Arial, 'Hiragino Sans'".into(),
                     font_size,
                     bold: false,
@@ -829,7 +858,7 @@ fn render_entity(
                     IDENTITY
                 };
                 let run = TextRun {
-                    text: clean_dxf_text(text),
+                    text: clean_dxf_text(text, warnings),
                     font_family: "sans-serif, Arial, 'Hiragino Sans'".into(),
                     font_size,
                     bold: false,
@@ -953,7 +982,7 @@ fn render_entity(
                 let (x, y) = map_pt(insert.0, insert.1);
                 let color_hex = resolve_color(color, layer);
                 let run = TextRun {
-                    text: clean_dxf_text(text),
+                    text: clean_dxf_text(text, warnings),
                     font_family: "sans-serif, Arial, 'Hiragino Sans'".into(),
                     font_size: 9.0,
                     bold: false,
@@ -1092,8 +1121,34 @@ fn render_entity(
 }
 
 /// Cleans DXF MTEXT formatting codes (e.g. `\P`, `\A1;`, `\C1;`, `%%c`, `%%d`, `%%p`).
-fn clean_dxf_text(s: &str) -> String {
+fn clean_dxf_text(s: &str, warnings: &mut Vec<String>) -> String {
+    let (text, stacks) = decode_dxf_text(s);
+    for (applies, message) in [
+        (
+            stacks.inline,
+            "DXF stacked tolerances and fractions are shown inline; original vertical layout is not reproduced",
+        ),
+        (
+            stacks.malformed,
+            "DXF malformed text stack was left as literal text",
+        ),
+    ] {
+        if applies && !warnings.iter().any(|warning| warning == message) {
+            warnings.push(message.into());
+        }
+    }
+    text
+}
+
+#[derive(Default)]
+struct StackStatus {
+    inline: bool,
+    malformed: bool,
+}
+
+fn decode_dxf_text(s: &str) -> (String, StackStatus) {
     let mut out = String::with_capacity(s.len());
+    let mut stacks = StackStatus::default();
     let mut chars = s.chars().peekable();
 
     while let Some(c) = chars.next() {
@@ -1132,7 +1187,42 @@ fn clean_dxf_text(s: &str) -> String {
                 // Formatting toggles for underline, overline, strikethrough
                 chars.next();
                 continue;
-            } else if matches!(upper, 'A' | 'C' | 'H' | 'W' | 'T' | 'Q' | 'F' | 'S') {
+            } else if upper == 'S' {
+                chars.next();
+                // Probe without committing the input; malformed stacks must not
+                // consume the following label or commands.
+                let mut stack = chars.clone();
+                if let Some((top, delimiter, bottom)) = read_dxf_stack(&mut stack) {
+                    chars = stack;
+                    stacks.inline = true;
+                    if delimiter == '^' {
+                        out.push_str("(upper ");
+                        out.push_str(top.trim());
+                        out.push_str("; lower ");
+                        out.push_str(bottom.trim());
+                        out.push(')');
+                    } else {
+                        // Keep a mixed number distinct from an adjacent
+                        // inline fraction, even without a source space.
+                        let adjacent_digit = out.ends_with(|c: char| c.is_ascii_digit())
+                            || chars.peek().is_some_and(char::is_ascii_digit);
+                        if adjacent_digit {
+                            out.push('(');
+                        }
+                        append_fraction_operand(&mut out, top.trim());
+                        out.push('/');
+                        append_fraction_operand(&mut out, bottom.trim());
+                        if adjacent_digit {
+                            out.push(')');
+                        }
+                    }
+                } else {
+                    stacks.malformed = true;
+                    out.push('\\');
+                    out.push(next_c);
+                }
+                continue;
+            } else if matches!(upper, 'A' | 'C' | 'H' | 'W' | 'T' | 'Q' | 'F') {
                 // Skip until ';'
                 chars.next();
                 for inner in chars.by_ref() {
@@ -1148,7 +1238,52 @@ fn clean_dxf_text(s: &str) -> String {
         }
     }
 
-    out
+    (out, stacks)
+}
+
+fn append_fraction_operand(out: &mut String, text: &str) {
+    // Escaped slashes inside an operand must not make its boundary ambiguous.
+    if text.contains('/') {
+        out.push('(');
+        out.push_str(text);
+        out.push(')');
+    } else {
+        out.push_str(text);
+    }
+}
+
+fn read_dxf_stack(chars: &mut impl Iterator<Item = char>) -> Option<(String, char, String)> {
+    let mut top = String::new();
+    let mut bottom = String::new();
+    let mut delimiter = None;
+    while let Some(character) = chars.next() {
+        let literal = match character {
+            ';' => {
+                let delimiter = delimiter?;
+                return (!(top.trim().is_empty() && bottom.trim().is_empty()))
+                    .then_some((top, delimiter, bottom));
+            }
+            // No ordinary formatting directives are valid inside a stack.
+            // Stop on a new command or group boundary so malformed inputs
+            // do not cause repeated scans of the remaining document.
+            '{' | '}' | '\r' | '\n' => return None,
+            '\\' => match chars.next()? {
+                escaped @ (';' | '/' | '#' | '^' | '{' | '}' | '\\') => escaped,
+                _ => return None,
+            },
+            separator @ ('/' | '#' | '^') if delimiter.is_none() => {
+                delimiter = Some(separator);
+                continue;
+            }
+            literal => literal,
+        };
+        if delimiter.is_some() {
+            bottom.push(literal);
+        } else {
+            top.push(literal);
+        }
+    }
+    None
 }
 
 #[cfg(test)]
@@ -1211,6 +1346,7 @@ EOF
 
     #[test]
     fn cleans_dxf_text_formatting() {
+        let clean_dxf_text = |text| decode_dxf_text(text).0;
         assert_eq!(clean_dxf_text(r"\A1;Hello\PWorld"), "Hello\nWorld");
         assert_eq!(clean_dxf_text("%%c50.0"), "Ø50.0");
         assert_eq!(clean_dxf_text("45%%d"), "45°");
