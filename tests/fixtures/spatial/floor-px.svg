@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1300" height="900" viewBox="0 0 1300 900">
+  <rect id="floor-main" x="50" y="50" width="1200" height="800" fill="#f4f4f4"/>
+  <path id="wall-outer" fill-rule="evenodd" d="M50 50 H1250 V850 H50 Z M70 70 V830 H1230 V70 Z"/>
+  <rect id="wall-inner" x="645" y="70" width="10" height="760"/>
+  <rect id="door-1" x="635" y="400" width="30" height="100" fill="#fff"/>
+  <rect id="keepout-1" x="900" y="600" width="200" height="150" fill="#f88"/>
+</svg>

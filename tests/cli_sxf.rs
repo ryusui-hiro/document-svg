@@ -93,3 +93,375 @@ fn ifc_still_uses_its_own_reader() {
     assert_eq!(json["source_format"], "ifc");
     assert_eq!(json["page_count"], 1);
 }
+
+const INVENTORY: &str = include_str!("fixtures/ap202-inventory.p21");
+
+#[test]
+fn inspect_is_explicit_and_never_reports_a_conversion() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let output = convert(root, "test.p21", INVENTORY, "out");
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("inspect-p21"));
+    assert!(!root.join("out/conversion.json").exists());
+    assert!(!root.join("out/page-0001.svg").exists());
+
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_docsvg"))
+            .args(["inspect-p21", "test.p21"])
+            .args(args)
+            .current_dir(root)
+            .output()
+            .unwrap()
+    };
+    let output = run(&["--json"]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let j: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(j["rendering"], "unsupported");
+    assert!(j["warnings"][0].as_str().unwrap().contains("no SVG"));
+    assert_eq!(j["instances"], 13);
+    assert_eq!(j["components"]["SI_UNIT"], 3);
+    assert_eq!(j["components"]["POLYLINE"], 1);
+    assert_eq!(j["components"]["PRESENTATION_LAYER_ASSIGNMENT"], 1);
+    assert!(j["components"].get("LINE").is_none());
+    assert_eq!(
+        j["sheets"],
+        serde_json::json!([{"id":"#42","extent":[210.,297.],"unit":"mm"}])
+    );
+    assert_eq!(output.stdout, run(&["--json"]).stdout);
+    let summary = run(&[]);
+    assert!(summary.status.success());
+    let text = String::from_utf8(summary.stdout).unwrap();
+    assert!(text.contains("Sheet #42: 210 x 297 mm"));
+    assert!(text.contains("rendering unsupported"));
+    assert!(!root.join("page-0001.svg").exists());
+    assert!(!root.join("conversion.json").exists());
+}
+
+#[test]
+fn unknown_or_ambiguous_units_and_extents_are_not_guessed() {
+    use document_svg::cad::sxf::inspect_p21;
+    for change in ["#8,#404", "#8,#9,#10", "#8"] {
+        let source = INVENTORY.replace("#8,#9", change);
+        let report = inspect_p21(source.as_bytes()).unwrap();
+        assert_eq!(report.sheets[0].unit, None);
+        assert!(report.warnings.iter().any(|w| w.contains("Sheet #42")));
+    }
+    let metres = INVENTORY.replace("#8,#9", "#8,#10");
+    assert_eq!(
+        inspect_p21(metres.as_bytes()).unwrap().sheets[0].unit,
+        Some("m")
+    );
+    for source in [
+        INVENTORY.replace("#42,#12", "#42,#999"),
+        INVENTORY.replace("210.", "-210."),
+        INVENTORY.replace("210.", "1E999"),
+        INVENTORY.replace("#20=", "#21=PRESENTATION_SIZE(#42,#12);#20="),
+    ] {
+        assert_eq!(
+            inspect_p21(source.as_bytes()).unwrap().sheets[0].extent,
+            None
+        );
+    }
+}
+
+#[test]
+fn no_inventory_for_another_schema_or_incomplete_part21() {
+    use document_svg::cad::sxf::inspect_p21;
+    for source in [
+        INVENTORY.replace("ASSOCIATIVE_DRAUGHTING", "CONFIG_CONTROL_DESIGN"),
+        INVENTORY.replace("ASSOCIATIVE_DRAUGHTING", "IFC4"),
+        INVENTORY.replace(
+            "FILE_SCHEMA(('ASSOCIATIVE_DRAUGHTING'));",
+            "/* FILE_SCHEMA(('ASSOCIATIVE_DRAUGHTING')); */",
+        ),
+        INVENTORY.replace("#20=", "#42="),
+        INVENTORY.replace("END-ISO-10303-21;", ""),
+        INVENTORY.replace("END-ISO-10303-21;", "DATA;ENDSEC;END-ISO-10303-21;"),
+        INVENTORY.replace("'outline'", "'outline"),
+        INVENTORY.replace("END-ISO-10303-21;", "END-ISO-10303-21; /* open"),
+        INVENTORY.replace(
+            "DATA;",
+            &format!("DATA;#90=X({}1{});", "(".repeat(64), ")".repeat(64)),
+        ),
+    ] {
+        assert!(inspect_p21(source.as_bytes()).is_err());
+    }
+}
+
+#[test]
+fn inspect_errors_are_not_json_success_and_ids_are_deterministic() {
+    let directory = tempfile::tempdir().unwrap();
+    fs::write(
+        directory.path().join("other.p21"),
+        INVENTORY.replace("ASSOCIATIVE_DRAUGHTING", "IFC4"),
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_docsvg"))
+        .args(["inspect-p21", "other.p21", "--json"])
+        .current_dir(directory.path())
+        .output()
+        .unwrap();
+    assert!(!output.status.success() && output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("AP202"));
+    let drawing = INVENTORY.replace("#20=", "#9007199254740993=DRAWING_SHEET_REVISION('',(#12),#7,'B');#3=DRAWING_SHEET_REVISION('',(#12),#7,'C');#20=");
+    let report = document_svg::cad::sxf::inspect_p21(drawing.as_bytes()).unwrap();
+    assert_eq!(
+        report
+            .sheets
+            .iter()
+            .map(|s| s.id.as_str())
+            .collect::<Vec<_>>(),
+        ["#3", "#42", "#9007199254740993"]
+    );
+}
+
+const DIRECT: &str = include_str!("fixtures/ap202-direct.p21");
+const DIAGNOSTIC: &str = "p21-limited-polyline-inspection.svg";
+
+fn preview(root: &Path, contents: &str) -> Output {
+    fs::write(root.join("test.p21"), contents).unwrap();
+    Command::new(env!("CARGO_BIN_EXE_docsvg"))
+        .args([
+            "inspect-p21",
+            "test.p21",
+            "--polyline-preview",
+            "out",
+            "--json",
+        ])
+        .current_dir(root)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn explicit_diagnostic_is_labelled_distinct_and_does_not_replace_output() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let output = preview(root, DIRECT);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let j: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(j["inspection"], "limited_sheet_polylines");
+    assert_eq!(j["rendering"], "unsupported");
+    assert_eq!(j["file"], DIAGNOSTIC);
+    assert_eq!(j["sheet"]["unit"], "mm");
+    assert!(
+        j["warnings"][0]
+            .as_str()
+            .unwrap()
+            .contains("Direct sheet polylines only")
+    );
+    let path = root.join("out").join(DIAGNOSTIC);
+    let svg = fs::read_to_string(&path).unwrap();
+    assert!(svg.contains("p21-polyline-17"), "{svg}");
+    assert!(svg.contains("<title>LIMITED POLYLINE INSPECTION / NOT A DRAWING</title>"));
+    assert!(svg.contains("<desc>Direct sheet polylines only."));
+    assert!(svg.contains("p21-inspection-label") && svg.contains("p21-stamp-0"));
+    // Verify actual pixels, not just a string: headless hosts may have no fonts.
+    let png = root.join("check.png");
+    let check = Command::new(env!("CARGO_BIN_EXE_docsvg"))
+        .arg("check")
+        .arg(&path)
+        .arg("--png")
+        .arg(&png)
+        .output()
+        .unwrap();
+    assert!(
+        check.status.success(),
+        "{}",
+        String::from_utf8_lossy(&check.stdout)
+    );
+    let image = image::open(png).unwrap().to_rgb8();
+    let mut red = 0;
+    for (_, y, pixel) in image.enumerate_pixels() {
+        let [r, g, b] = pixel.0;
+        if r > 110 && g < 120 && b < 120 && r > g {
+            assert!(y >= 480, "stamp must not cover the sheet");
+            red += 1;
+        }
+    }
+    assert!(red > 100, "missing rendered warning");
+    assert!(!root.join("out/page-0001.svg").exists());
+    assert!(!root.join("out/conversion.json").exists());
+    fs::write(&path, "existing").unwrap();
+    assert!(!preview(root, DIRECT).status.success());
+    assert_eq!(fs::read_to_string(path).unwrap(), "existing");
+    assert!(
+        !convert(root, "normal.p21", DIRECT, "normal")
+            .status
+            .success()
+    );
+    assert!(!root.join("normal/page-0001.svg").exists());
+}
+
+#[test]
+fn inspection_resolves_physical_units_origin_and_rotated_paper_before_flipping_y() {
+    use document_svg::cad::sxf::inspect_polylines;
+    use document_svg::ir::Node;
+    let rotated = DIRECT
+        .replace("(1.,0.)", "(0.,2.)")
+        .replace("(17.7,35.4)", "(-20.4,22.7)")
+        .replace("(55.8,60.8)", "(-45.8,60.8)");
+    let metres = DIRECT
+        .replace(".MILLI.", "$")
+        .replace("254.,127.", "0.254,0.127")
+        .replace("(5.,10.)", "(0.005,0.010)")
+        .replace("(17.7,35.4)", "(0.0177,0.0354)")
+        .replace("(55.8,60.8)", "(0.0558,0.0608)");
+    for (source, unit, rotation, x, y) in [
+        (DIRECT, "mm", 0, 17.7, 35.4),
+        (rotated.as_str(), "mm", 90, -20.4, 22.7),
+        (metres.as_str(), "m", 0, 0.0177, 0.0354),
+    ] {
+        let (_, page) = inspect_polylines(source.as_bytes()).unwrap();
+        assert!((page.width - 720.).abs() < 1e-8 && page.height > 360.);
+        let space = page.source_space.unwrap();
+        assert_eq!(space.unit, unit);
+        assert_eq!(space.rotation, rotation);
+        let [a, b, c, d, e, f] = space.to_page;
+        assert!((a * x + c * y + e - 36.).abs() < 1e-8);
+        assert!((b * x + d * y + f - 288.).abs() < 1e-8);
+        let Node::Path { d, meta, .. } = &page.nodes[0] else {
+            panic!("expected a path")
+        };
+        assert_eq!(d, "M36.000000 288.000000L144.000000 216.000000");
+        assert_eq!(meta.source_id, "#17");
+    }
+}
+
+#[test]
+fn no_diagnostic_for_unsupported_presentation_or_ambiguous_geometry() {
+    for source in [
+        INVENTORY.to_string(), // helper geometry, not a sheet member
+        DIRECT.replace("(1.,0.)", "(0.,0.)"),
+        DIRECT.replace("#16,#18", "#16,#999"),
+        DIRECT.replace("#16,#18", "#16,#16"),
+        DIRECT.replace("#12,#17", "#12,#17,#17"),
+        DIRECT.replace("17.7,35.4", "-2.,35.4"),
+        DIRECT.replace(".MILLI.", ".CENTI."),
+        DIRECT.replace("#42=", "#31=INVISIBILITY((#17));#42="),
+        DIRECT.replace("#42=", "#31=TRIMMED_CURVE('unsupported');#42="),
+    ] {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let out = preview(root, &source);
+        assert!(!out.status.success() && out.stdout.is_empty());
+        assert!(!root.join("out").exists());
+    }
+}
+
+const TEXT_P21: &str = include_str!("fixtures/ap202-text.p21");
+
+#[test]
+fn text_is_opt_in_json_only_and_does_not_claim_visible_reading_order() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    fs::write(root.join("test.p21"), TEXT_P21).unwrap();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_docsvg"))
+            .args(["inspect-p21", "test.p21"])
+            .args(args)
+            .current_dir(root)
+            .output()
+            .unwrap()
+    };
+    for options in [&[][..], &["--json"][..]] {
+        let default = run(options);
+        assert!(default.status.success());
+        let s = String::from_utf8(default.stdout).unwrap();
+        assert!(
+            !s.contains("Valve")
+                && !s.contains("未使用")
+                && !s.contains("東京")
+                && !s.contains("67714EAC")
+        );
+    }
+    for args in [
+        &["--text"][..],
+        &["--json", "--text", "--polyline-preview", "out"][..],
+    ] {
+        let rejected = run(args);
+        assert!(!rejected.status.success() && rejected.stdout.is_empty());
+        assert!(!root.join("out").exists());
+    }
+    let out = run(&["--text", "--json"]);
+    assert!(out.status.success() && out.stderr.is_empty());
+    assert!(!String::from_utf8_lossy(&out.stdout).contains("do-not-emit"));
+    let j: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(j["inspection"], "source_text_literals");
+    assert_eq!(j["rendering"], "unsupported");
+    assert_eq!(j["decoded_count"], 5);
+    assert_eq!(j["unresolved_count"], 0);
+    assert_eq!(j["literals"][0]["id"], "#12");
+    assert_eq!(j["literals"][0]["text"], "Valve 'A'; /* literal */");
+    assert_eq!(j["literals"][1]["text"], "東京 24 V");
+    assert_eq!(j["literals"][2]["text"], "A\\B ± 😀");
+    assert_eq!(j["literals"][3]["text"], "");
+    assert_eq!(j["literals"][4]["text"], "未使用");
+    assert!(
+        j["warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s.as_str().unwrap().contains("hidden"))
+    );
+}
+
+#[test]
+fn invalid_directives_leave_the_whole_source_literal_unresolved() {
+    for (replacement, reason) in [
+        (r"prefix\X2\4E\X0\", "invalid_hex_length"),
+        (r"\X2\12ZZ\X0\", "invalid_hex"),
+        (r"\X2\1234", "missing_terminator"),
+        (r"\X2\D800\X0\", "invalid_code_point"),
+        (r"\X4\00110000\X0\", "invalid_code_point"),
+        (r"\S\A", "unsupported_directive"),
+        (r"\X\中", "invalid_hex"),
+    ] {
+        let source = TEXT_P21.replace("未使用", replacement);
+        let report = document_svg::cad::sxf::inspect_text(source.as_bytes()).unwrap();
+        assert_eq!(report.decoded_count, 4);
+        assert_eq!(report.unresolved_count, 1);
+        assert_eq!(report.literals[4].text, None);
+        assert_eq!(report.literals[4].issue, Some(reason));
+        assert!(
+            report
+                .inventory
+                .warnings
+                .last()
+                .unwrap()
+                .contains("could not be decoded")
+        );
+    }
+}
+
+#[test]
+fn text_inspection_has_its_own_record_and_byte_budgets() {
+    use document_svg::cad::sxf::inspect_text;
+    let edge = TEXT_P21.replace("未使用", &"A".repeat(32767));
+    assert!(inspect_text(edge.as_bytes()).is_ok());
+    let too_long = TEXT_P21.replace("未使用", &"A".repeat(32768));
+    assert!(matches!(
+        inspect_text(too_long.as_bytes()),
+        Err(document_svg::Error::LimitExceeded(_))
+    ));
+    for (count, size) in [(16_384, 1), (129, 32766)] {
+        let value = "B".repeat(size);
+        let records = (100..100 + count)
+            .map(|i| format!("#{i}=TEXT_LITERAL('','{value}',#1,'a',.RIGHT.,#2);\n"))
+            .collect::<String>();
+        let source = TEXT_P21.replace("DATA;", &format!("DATA;{records}"));
+        assert!(matches!(
+            inspect_text(source.as_bytes()),
+            Err(document_svg::Error::LimitExceeded(_))
+        ));
+    }
+}

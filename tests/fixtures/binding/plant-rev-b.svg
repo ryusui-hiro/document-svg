@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="300" viewBox="0 0 480 300">
+  <title>Synthetic pump skid, revision B (test fixture, not a real plant)</title>
+  <rect id="frame" x="4" y="4" width="472" height="292" fill="none" stroke="#333" stroke-width="1"/>
+  <text id="title" x="12" y="22" font-family="sans-serif" font-size="12">PUMP SKID 1 REV B</text>
+  <path id="line-suction" d="M40 160 H120" fill="none" stroke="#000" stroke-width="2"/>
+  <path id="line-discharge" d="M180 160 H300 V100 H400" fill="none" stroke="#000" stroke-width="2"/>
+  <g id="P-101">
+    <circle cx="150" cy="160" r="30" fill="#fff" stroke="#000" stroke-width="2"/>
+    <text x="136" y="205" font-family="sans-serif" font-size="11">P-101</text>
+  </g>
+  <g id="PG-101">
+    <circle cx="270" cy="70" r="18" fill="#fff" stroke="#000" stroke-width="1.5"/>
+    <text x="256" y="74" font-family="sans-serif" font-size="9">PG-101</text>
+  </g>
+  <g id="T-201">
+    <rect x="360" y="120" width="70" height="120" fill="#fff" stroke="#000" stroke-width="2"/>
+    <text x="378" y="255" font-family="sans-serif" font-size="11">T-201</text>
+  </g>
+  <g id="TI-301">
+    <rect x="300" y="200" width="56" height="26" fill="#fff" stroke="#000" stroke-width="1.5"/>
+    <text x="308" y="217" font-family="sans-serif" font-size="9">TI-301</text>
+  </g>
+  <g id="XV-401A">
+    <path d="M60 150 L80 160 L60 170 Z M100 150 L80 160 L100 170 Z" fill="#fff" stroke="#000" stroke-width="1.5"/>
+    <text x="62" y="140" font-family="sans-serif" font-size="9">XV-401</text>
+  </g>
+  <g id="XV-401B">
+    <path d="M60 230 L80 240 L60 250 Z M100 230 L80 240 L100 250 Z" fill="#fff" stroke="#000" stroke-width="1.5"/>
+    <text x="62" y="222" font-family="sans-serif" font-size="9">XV-401</text>
+  </g>
+</svg>

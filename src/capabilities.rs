@@ -336,7 +336,7 @@ fn notes(runtime: Runtime) -> Vec<&'static str> {
     ];
     match runtime {
         Runtime::Wasm => notes.push(
-            "The browser build reads PDF, OOXML and Flat OPC from memory only; every other format, and the check, render, similarity, prompt, reverse, media, motion, layered asset, template, web page and library operations, need a native runtime.",
+            "The browser build reads PDF, OOXML and Flat OPC from memory only; every other format, and the check, render, similarity, prompt, reverse, media, motion, layered asset, template, web page, library and simulation test operations, need a native runtime.",
         ),
         Runtime::Node | Runtime::Python => notes.push(
             "preview converts by path into a private temporary folder and reads the pages back; convert_bytes keeps PDF, OOXML and Flat OPC in memory and refuses other formats instead of writing them to disk.",
@@ -1067,6 +1067,90 @@ fn operation_specs() -> Vec<OperationSpec> {
             temporary_files: [false; 6],
             approximate: Some(
                 "closed outlines extruded into a plate with round through holes; no B-rep (STEP) solid, and the size is refused rather than guessed when the drawing declares none",
+            ),
+            missing: [
+                None,
+                Some(CLI_ONLY_NODE),
+                Some(CLI_ONLY_PYTHON),
+                Some(NATIVE_ONLY),
+                None,
+                None,
+            ],
+        },
+        OperationSpec {
+            id: "observation_binding",
+            inputs: &["binding_document", "observations", "path"],
+            outputs: &[
+                "binding_state",
+                "overlay_svg",
+                "reobserve_requests",
+                "annotations",
+                "reanchor_report",
+                "reobserve_ledger",
+            ],
+            entry: [
+                Some("document_svg::binding::evaluate / reanchor_bindings / reconcile"),
+                None,
+                None,
+                None,
+                Some("docsvg binding check|evaluate|reanchor|reconcile|schema"),
+                Some("evaluate_bindings"),
+            ],
+            temporary_files: [false, false, false, false, false, true],
+            approximate: Some(
+                "recorded or fake observations only: no robot, camera or reading model is connected, and re-observation requests are data that never command equipment",
+            ),
+            missing: [
+                None,
+                Some("not exposed by the Node.js binding; run docsvg binding"),
+                Some("not exposed by the Python binding; run docsvg binding"),
+                Some(NATIVE_ONLY),
+                None,
+                None,
+            ],
+        },
+        OperationSpec {
+            id: "simtest",
+            inputs: &["simtest_contract", "svg", "simtest_trace"],
+            outputs: &["simtest_contract", "simtest_trace", "simtest_result", "svg"],
+            entry: [
+                Some(
+                    "document_svg::simtest::bind / preflight / run / evaluate / overlay (SimAdapter, KinematicAdapter)",
+                ),
+                None,
+                None,
+                None,
+                Some("docsvg simtest bind|check|run|evaluate|adapters|schema"),
+                Some("simtest"),
+            ],
+            temporary_files: [false; 6],
+            approximate: Some(
+                "the built-in kinematic adapter is a fake (waypoint follower, point or differential-drive kinematics) in virtual time; no virtual MCU or physics engine adapter ships",
+            ),
+            missing: [
+                None,
+                Some(CLI_ONLY_NODE),
+                Some(CLI_ONLY_PYTHON),
+                Some(NATIVE_ONLY),
+                None,
+                None,
+            ],
+        },
+        OperationSpec {
+            id: "spatial_map",
+            inputs: &["path", "spatial_spec"],
+            outputs: &["spatial_manifest", "nav2_map", "keepout_mask", "zones"],
+            entry: [
+                Some("document_svg::spatial::build"),
+                None,
+                None,
+                None,
+                Some("docsvg spatial map <svg-or-dxf> --spec <spec.json> --output <directory>"),
+                Some("spatial_map"),
+            ],
+            temporary_files: [false; 6],
+            approximate: Some(
+                "regions rasterised at the given resolution by stated touch and centre rules; files follow the Nav2 map_server format but are not loaded in ROS, and no planning or robot run is made",
             ),
             missing: [
                 None,
@@ -1989,6 +2073,9 @@ mod tests {
             "media",
             "library",
             "fabricate",
+            "observation_binding",
+            "simtest",
+            "spatial_map",
             "work_plan",
             "convert_path",
         ] {

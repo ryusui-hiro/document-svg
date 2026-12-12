@@ -1,0 +1,593 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/simtest-1.0.schema.json",
+  "title": "document-svg simulation test contract 1.0",
+  "description": "A test contract that connects conditions drawn in an SVG (regions, keep-out areas, targets and paths, by element id and drawing revision) to a scenario run on a virtual MCU and a physical model, with the expected observations judged pass, fail or unknown. Every length is in the frame's unit; every time is virtual time in seconds. The $defs also describe a trace line (trace_record, JSON Lines, header first), a result (result) and what an adapter declares it can run (capabilities).",
+  "type": "object",
+  "required": ["format", "version", "id", "source", "frame", "conditions", "scenario", "expectations", "simulator", "run"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {"type": "string"},
+    "format": {"const": "document-svg/simtest"},
+    "version": {"const": "1.0"},
+    "id": {"$ref": "#/$defs/id"},
+    "title": {"type": "string"},
+    "source": {"$ref": "#/$defs/source"},
+    "frame": {"$ref": "#/$defs/frame"},
+    "conditions": {"type": "array", "items": {"$ref": "#/$defs/condition"}},
+    "channels": {"type": "array", "items": {"$ref": "#/$defs/channel"}},
+    "scenario": {"$ref": "#/$defs/scenario"},
+    "expectations": {"type": "array", "items": {"$ref": "#/$defs/expectation"}},
+    "simulator": {"$ref": "#/$defs/simulator"},
+    "run": {"$ref": "#/$defs/run"}
+  },
+  "$defs": {
+    "id": {"type": "string", "minLength": 1, "maxLength": 128},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "number": {"type": "number"},
+    "non_negative": {"type": "number", "minimum": 0},
+    "positive": {"type": "number", "exclusiveMinimum": 0},
+    "point": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+    "unit": {"description": "A length unit of the frame.", "enum": ["mm", "cm", "m", "in"]},
+    "source": {
+      "description": "The drawing the conditions were taken from. bind records both revisions; a drawing that no longer matches them is refused as stale before anything runs.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": {"description": "The drawing's file name as given; informational.", "type": "string"},
+        "sha256": {"description": "The document revision: SHA-256 of the SVG bytes.", "$ref": "#/$defs/sha256"},
+        "rendition": {"description": "The display revision: the SDK rendition id of the drawing (source, converter version and default options), as docsvg manifest reports it.", "type": "string", "pattern": "^rend-[0-9a-f]{16}$"}
+      }
+    },
+    "calibration": {
+      "type": "object",
+      "required": ["id", "version"],
+      "additionalProperties": false,
+      "properties": {"id": {"type": "string", "minLength": 1}, "version": {"type": "string", "minLength": 1}}
+    },
+    "frame": {
+      "description": "The frame every length is written in: the SVG's user space scaled to unit, origin at the SVG origin. A trace, an adapter or a reading in another unit, frame or calibration is refused, never converted.",
+      "type": "object",
+      "required": ["id", "unit", "y_axis"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "unit": {"$ref": "#/$defs/unit"},
+        "y_axis": {"description": "down: as in the SVG. up: frame y is minus SVG y times the scale.", "enum": ["down", "up"]},
+        "scale": {"description": "Frame units per SVG user unit. Set by bind.", "$ref": "#/$defs/positive"},
+        "scale_status": {"description": "declared: the SVG root gives its size in mm, cm or in. specified: a person gave the scale. A size is never guessed from px.", "enum": ["declared", "specified"]},
+        "calibration": {"$ref": "#/$defs/calibration"}
+      }
+    },
+    "geometry": {
+      "description": "Geometry in frame units, as bind read it from the element.",
+      "oneOf": [
+        {"type": "object", "required": ["type", "points"], "additionalProperties": false,
+         "properties": {"type": {"const": "polygon"}, "points": {"type": "array", "minItems": 3, "items": {"$ref": "#/$defs/point"}}}},
+        {"type": "object", "required": ["type", "points"], "additionalProperties": false,
+         "properties": {"type": {"const": "polyline"}, "points": {"type": "array", "minItems": 2, "items": {"$ref": "#/$defs/point"}}}},
+        {"type": "object", "required": ["type", "point"], "additionalProperties": false,
+         "properties": {"type": {"const": "point"}, "point": {"$ref": "#/$defs/point"}}}
+      ]
+    },
+    "condition": {
+      "description": "A condition taken from one SVG element. region and keep_out need a closed shape (polygon), path any line (polyline), target a circle or closed shape (its centre, a point).",
+      "type": "object",
+      "required": ["id", "kind", "source"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "kind": {"enum": ["region", "keep_out", "target", "path"]},
+        "source": {
+          "type": "object",
+          "required": ["element_id"],
+          "additionalProperties": false,
+          "properties": {
+            "element_id": {"description": "The element's id in the SVG.", "type": "string", "minLength": 1},
+            "selector": {"description": "The same geometry as an SDK selector (schemas/1.0/selector.schema.json) in the drawing's source space, so annotation tools resolve it on the drawing's manifest.", "type": "object"}
+          }
+        },
+        "geometry": {"$ref": "#/$defs/geometry"},
+        "tolerance": {"description": "How close counts, frame units. Default run.tolerance.", "$ref": "#/$defs/non_negative"},
+        "label": {"type": "string"}
+      }
+    },
+    "reading": {
+      "description": "A value with its unit, or explicitly missing. A missing reading is never written as 0.",
+      "oneOf": [
+        {"type": "object", "required": ["value", "unit"], "additionalProperties": false,
+         "properties": {"value": {"type": "number"}, "unit": {"type": "string", "minLength": 1}}},
+        {"type": "object", "required": ["missing"], "additionalProperties": false,
+         "properties": {"missing": {"const": true}}}
+      ]
+    },
+    "channel": {
+      "description": "An input or output of the controller. position_x and position_y are in the frame's unit, heading in rad.",
+      "type": "object",
+      "required": ["id", "quantity", "unit", "range", "interface", "direction"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "quantity": {"type": "string", "minLength": 1, "examples": ["position_x", "position_y", "heading"]},
+        "unit": {"type": "string", "minLength": 1},
+        "range": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+        "interface": {"description": "Where the controller sees it, such as adc0 or encoder1. An interface the adapter does not offer is refused.", "type": "string", "minLength": 1},
+        "direction": {"enum": ["sensor", "actuator"]},
+        "noise": {"description": "Standard deviation of the seeded noise added to each reading, in unit.", "$ref": "#/$defs/non_negative"}
+      }
+    },
+    "scenario": {
+      "type": "object",
+      "required": ["model", "controller", "initial"],
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "description": "The physical model and its version.",
+          "type": "object",
+          "required": ["kind", "max_speed"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {"enum": ["point", "differential_drive"]},
+            "version": {"type": "string"},
+            "max_speed": {"description": "Frame units per second.", "$ref": "#/$defs/positive"},
+            "max_turn_rate": {"description": "rad/s, for differential_drive. Default 4.", "$ref": "#/$defs/positive"}
+          }
+        },
+        "controller": {
+          "description": "The firmware's behaviour, the build under test and its settings.",
+          "type": "object",
+          "required": ["kind", "firmware", "path", "speed", "arrive_tolerance", "sensors"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {"type": "string", "examples": ["waypoint_follower"]},
+            "firmware": {
+              "type": "object",
+              "required": ["name", "build"],
+              "additionalProperties": false,
+              "properties": {"name": {"type": "string"}, "build": {"type": "string"}, "sha256": {"$ref": "#/$defs/sha256"}}
+            },
+            "path": {"description": "The path condition to follow.", "$ref": "#/$defs/id"},
+            "speed": {"$ref": "#/$defs/positive"},
+            "arrive_tolerance": {"$ref": "#/$defs/positive"},
+            "sensors": {"description": "Sensor channels the controller reads its position (and, for differential_drive, heading) from.", "type": "array", "items": {"$ref": "#/$defs/id"}},
+            "watchdog_samples": {"description": "Consecutive missing readings after which the controller stops. Default 1.", "type": "integer", "minimum": 1}
+          }
+        },
+        "initial": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "at": {"description": "A target or region condition to start on.", "$ref": "#/$defs/id"},
+            "position": {"$ref": "#/$defs/point"},
+            "heading": {"description": "rad from +x towards +y. Default 0.", "type": "number"}
+          },
+          "oneOf": [{"required": ["at"]}, {"required": ["position"]}]
+        },
+        "events": {"type": "array", "items": {"$ref": "#/$defs/event"}}
+      }
+    },
+    "trigger": {
+      "description": "Checked at the synchronisation boundaries of virtual time only. at: the first boundary at or after time. enter/exit: the first boundary inside (edge included) after being outside, or the reverse. after: the first boundary delay seconds or more after another event.",
+      "oneOf": [
+        {"type": "object", "required": ["type", "time"], "additionalProperties": false,
+         "properties": {"type": {"const": "at"}, "time": {"$ref": "#/$defs/non_negative"}}},
+        {"type": "object", "required": ["type", "region"], "additionalProperties": false,
+         "properties": {"type": {"enum": ["enter", "exit"]}, "region": {"$ref": "#/$defs/id"}}},
+        {"type": "object", "required": ["type", "event", "delay"], "additionalProperties": false,
+         "properties": {"type": {"const": "after"}, "event": {"$ref": "#/$defs/id"}, "delay": {"$ref": "#/$defs/non_negative"}}}
+      ]
+    },
+    "action": {
+      "oneOf": [
+        {"description": "Replace a sensor's reading for samples boundaries (default 1).",
+         "type": "object", "required": ["type", "channel", "reading"], "additionalProperties": false,
+         "properties": {"type": {"const": "set_sensor"}, "channel": {"$ref": "#/$defs/id"}, "reading": {"$ref": "#/$defs/reading"}, "samples": {"type": "integer", "minimum": 1}}},
+        {"description": "Deliver a sensor's readings delay seconds late for samples boundaries (default: to the end).",
+         "type": "object", "required": ["type", "channel", "delay"], "additionalProperties": false,
+         "properties": {"type": {"const": "delay_response"}, "channel": {"$ref": "#/$defs/id"}, "delay": {"$ref": "#/$defs/positive"}, "samples": {"type": "integer", "minimum": 1}}},
+        {"description": "Record a labelled observation in the trace.",
+         "type": "object", "required": ["type", "label"], "additionalProperties": false,
+         "properties": {"type": {"const": "observe"}, "label": {"type": "string"}}}
+      ]
+    },
+    "event": {
+      "description": "Events due at the same boundary apply in ascending priority, then in the order listed; events made due by another at the same boundary come after it.",
+      "type": "object",
+      "required": ["id", "trigger", "actions"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "trigger": {"$ref": "#/$defs/trigger"},
+        "actions": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/action"}},
+        "priority": {"type": "integer"}
+      }
+    },
+    "expectation": {
+      "description": "Judged pass, fail or unknown. Between boundaries the model is taken to move in a straight line.",
+      "oneOf": [
+        {"type": "object", "required": ["type", "id", "target"], "additionalProperties": false,
+         "properties": {"type": {"const": "reach"}, "id": {"$ref": "#/$defs/id"}, "target": {"$ref": "#/$defs/id"}, "within": {"$ref": "#/$defs/non_negative"}, "tolerance": {"$ref": "#/$defs/non_negative"}}},
+        {"type": "object", "required": ["type", "id", "keep_out"], "additionalProperties": false,
+         "properties": {"type": {"const": "avoid"}, "id": {"$ref": "#/$defs/id"}, "keep_out": {"$ref": "#/$defs/id"}, "clearance": {"$ref": "#/$defs/non_negative"}}},
+        {"type": "object", "required": ["type", "id", "region"], "additionalProperties": false,
+         "properties": {"type": {"const": "stay_within"}, "id": {"$ref": "#/$defs/id"}, "region": {"$ref": "#/$defs/id"}}},
+        {"type": "object", "required": ["type", "id", "region"], "additionalProperties": false,
+         "properties": {"type": {"const": "enter"}, "id": {"$ref": "#/$defs/id"}, "region": {"$ref": "#/$defs/id"}, "within": {"$ref": "#/$defs/non_negative"}}},
+        {"type": "object", "required": ["type", "id", "path", "tolerance"], "additionalProperties": false,
+         "properties": {"type": {"const": "follow"}, "id": {"$ref": "#/$defs/id"}, "path": {"$ref": "#/$defs/id"}, "tolerance": {"$ref": "#/$defs/non_negative"}}},
+        {"type": "object", "required": ["type", "id", "state"], "additionalProperties": false,
+         "properties": {"type": {"const": "state"}, "id": {"$ref": "#/$defs/id"}, "state": {"type": "string", "minLength": 1}, "after": {"$ref": "#/$defs/id"}, "within": {"$ref": "#/$defs/non_negative"}, "never": {"type": "boolean"}}}
+      ]
+    },
+    "role": {"enum": ["controller", "plant"]},
+    "simulator": {
+      "type": "object",
+      "required": ["adapter"],
+      "additionalProperties": false,
+      "properties": {
+        "adapter": {"description": "The adapter that may run the contract, such as kinematic (the built-in fake).", "type": "string", "minLength": 1},
+        "version": {"type": "string"},
+        "faults": {
+          "description": "Faults the adapter injects, to test how a run that does not complete is recorded. Only an adapter with fault_injection takes them.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["participant", "step", "kind"],
+            "additionalProperties": false,
+            "properties": {
+              "participant": {"$ref": "#/$defs/role"},
+              "step": {"type": "integer", "minimum": 0},
+              "kind": {"enum": ["stop", "timeout", "lag"]},
+              "by": {"description": "For lag: seconds behind.", "$ref": "#/$defs/positive"}
+            }
+          }
+        }
+      }
+    },
+    "clock": {
+      "description": "Virtual time only. Host time and hardware measurements are other kinds of result and are refused here.",
+      "type": "object",
+      "required": ["kind", "unit", "step"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {"const": "virtual"},
+        "unit": {"const": "s"},
+        "step": {"description": "Seconds between synchronisation boundaries.", "$ref": "#/$defs/positive"},
+        "max_lag": {"description": "How far behind a participant may report its clock at a boundary, seconds. Default 0.", "$ref": "#/$defs/non_negative"}
+      }
+    },
+    "run": {
+      "type": "object",
+      "required": ["seed", "clock", "limits", "tolerance"],
+      "additionalProperties": false,
+      "properties": {
+        "seed": {"type": "integer", "minimum": 0},
+        "clock": {"$ref": "#/$defs/clock"},
+        "limits": {
+          "type": "object",
+          "required": ["duration", "max_steps"],
+          "additionalProperties": false,
+          "properties": {
+            "duration": {"description": "Seconds of virtual time the scenario lasts.", "$ref": "#/$defs/positive"},
+            "max_steps": {"description": "Most boundaries run; reaching it first ends the run as partial.", "type": "integer", "minimum": 1}
+          }
+        },
+        "tolerance": {"description": "Default distance, frame units, within which positions count as equal.", "$ref": "#/$defs/non_negative"}
+      }
+    },
+    "participant": {
+      "type": "object",
+      "required": ["role", "name", "version"],
+      "additionalProperties": false,
+      "properties": {"role": {"$ref": "#/$defs/role"}, "name": {"type": "string"}, "version": {"type": "string"}}
+    },
+    "capabilities": {
+      "description": "What an adapter declares it can run, before anything runs. preflight refuses a contract that needs anything else.",
+      "type": "object",
+      "required": ["adapter", "version", "participants", "models", "controllers", "units", "y_axes", "channels", "triggers", "actions", "clock", "min_step", "max_steps", "deterministic", "fault_injection"],
+      "additionalProperties": false,
+      "properties": {
+        "adapter": {"type": "string"},
+        "version": {"type": "string"},
+        "participants": {"type": "array", "items": {"$ref": "#/$defs/participant"}},
+        "models": {"type": "array", "items": {"type": "string"}},
+        "controllers": {"type": "array", "items": {"type": "string"}},
+        "units": {"type": "array", "items": {"type": "string"}},
+        "y_axes": {"type": "array", "items": {"enum": ["down", "up"]}},
+        "frames": {"description": "Frame ids it takes; empty for any.", "type": "array", "items": {"type": "string"}},
+        "calibration": {"$ref": "#/$defs/calibration"},
+        "channels": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["quantity", "direction", "units", "interfaces"],
+            "additionalProperties": false,
+            "properties": {
+              "quantity": {"type": "string"},
+              "direction": {"enum": ["sensor", "actuator"]},
+              "units": {"type": "array", "items": {"type": "string"}},
+              "interfaces": {"type": "array", "items": {"type": "string"}}
+            }
+          }
+        },
+        "triggers": {"type": "array", "items": {"enum": ["at", "enter", "exit", "after"]}},
+        "actions": {"type": "array", "items": {"enum": ["set_sensor", "delay_response", "observe"]}},
+        "clock": {"const": "virtual"},
+        "min_step": {"$ref": "#/$defs/positive"},
+        "max_steps": {"type": "integer", "minimum": 1},
+        "deterministic": {"type": "boolean"},
+        "fault_injection": {"type": "boolean"},
+        "reproducibility_limits": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "trace_frame": {
+      "type": "object",
+      "required": ["id", "unit", "y_axis"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string"},
+        "unit": {"type": "string"},
+        "y_axis": {"type": "string"},
+        "calibration": {"$ref": "#/$defs/calibration"}
+      }
+    },
+    "trace_adapter": {
+      "type": "object",
+      "required": ["name", "version", "participants", "deterministic"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {"type": "string"},
+        "version": {"type": "string"},
+        "participants": {"type": "array", "items": {"$ref": "#/$defs/participant"}},
+        "deterministic": {"type": "boolean"},
+        "reproducibility_limits": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "pose": {
+      "type": "object",
+      "required": ["x", "y", "heading"],
+      "additionalProperties": false,
+      "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "heading": {"type": "number"}}
+    },
+    "command": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "velocity": {"$ref": "#/$defs/point"},
+        "speed": {"type": "number"},
+        "turn_rate": {"type": "number"}
+      }
+    },
+    "stamp": {
+      "description": "Every record after the header. Records are put in simulation order by epoch, then sequence, never by the order of the lines; only the last epoch (after the last restart) is judged; identical repeats are dropped and a repeated sequence with other content is refused. t must be the virtual time of step.",
+      "required": ["record", "run_id", "stream", "epoch", "sequence", "step", "t"],
+      "properties": {
+        "run_id": {"type": "string"},
+        "stream": {"enum": ["scenario", "controller", "plant", "coordinator"]},
+        "epoch": {"type": "integer", "minimum": 0},
+        "sequence": {"type": "integer", "minimum": 0},
+        "step": {"type": "integer", "minimum": 0},
+        "t": {"$ref": "#/$defs/non_negative"}
+      }
+    },
+    "trace_record": {
+      "description": "One line of a trace (JSON Lines). The first line is the header.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["record", "format", "version", "run_id", "contract_id", "contract_sha256", "seed", "clock", "frame", "adapter"],
+          "additionalProperties": false,
+          "properties": {
+            "record": {"const": "header"},
+            "format": {"const": "document-svg/simtest-trace"},
+            "version": {"const": "1.0"},
+            "run_id": {"type": "string"},
+            "contract_id": {"type": "string"},
+            "contract_sha256": {"$ref": "#/$defs/sha256"},
+            "seed": {"type": "integer", "minimum": 0},
+            "clock": {"$ref": "#/$defs/clock"},
+            "frame": {"$ref": "#/$defs/trace_frame"},
+            "adapter": {"$ref": "#/$defs/trace_adapter"}
+          }
+        },
+        {
+          "type": "object",
+          "$ref": "#/$defs/stamp",
+          "required": ["pose", "state"],
+          "unevaluatedProperties": false,
+          "properties": {
+            "record": {"const": "sample"},
+            "pose": {"$ref": "#/$defs/pose"},
+            "state": {"type": "string"},
+            "readings": {"type": "object", "additionalProperties": {"$ref": "#/$defs/reading"}},
+            "command": {"$ref": "#/$defs/command"}
+          }
+        },
+        {
+          "type": "object",
+          "$ref": "#/$defs/stamp",
+          "required": ["event", "action"],
+          "unevaluatedProperties": false,
+          "properties": {
+            "record": {"const": "event"},
+            "event": {"type": "string"},
+            "action": {"enum": ["set_sensor", "delay_response", "observe"]},
+            "channel": {"type": "string"},
+            "label": {"type": "string"}
+          }
+        },
+        {
+          "type": "object",
+          "$ref": "#/$defs/stamp",
+          "required": ["participant", "kind", "message"],
+          "unevaluatedProperties": false,
+          "properties": {
+            "record": {"const": "fault"},
+            "participant": {"$ref": "#/$defs/role"},
+            "kind": {"type": "string"},
+            "message": {"type": "string"}
+          }
+        },
+        {
+          "type": "object",
+          "$ref": "#/$defs/stamp",
+          "required": ["status"],
+          "unevaluatedProperties": false,
+          "properties": {
+            "record": {"const": "end"},
+            "status": {"enum": ["complete", "partial"]},
+            "reason": {"type": "string"}
+          }
+        }
+      ]
+    },
+    "refusal": {
+      "type": "object",
+      "required": ["code", "message"],
+      "additionalProperties": false,
+      "properties": {
+        "code": {"enum": ["invalid_contract", "invalid_source", "unbound", "scale_required", "missing_element", "ambiguous_element", "open_region", "invalid_path", "unit_mismatch", "frame_mismatch", "calibration_mismatch", "stale_document", "stale_display", "stale_geometry", "unsupported_adapter", "unsupported_model", "unsupported_controller", "unsupported_channel", "unsupported_trigger", "unsupported_action", "unsupported_clock", "unsupported_capability", "out_of_range", "trace_mismatch", "invalid_trace"]},
+        "subject": {"type": "string"},
+        "message": {"type": "string"}
+      }
+    },
+    "moment": {
+      "type": "object",
+      "required": ["step", "t", "sequence", "position"],
+      "additionalProperties": false,
+      "properties": {
+        "step": {"type": "integer", "minimum": 0},
+        "t": {"type": "number"},
+        "sequence": {"type": "integer", "minimum": 0},
+        "position": {"$ref": "#/$defs/point"}
+      }
+    },
+    "assertion": {
+      "type": "object",
+      "required": ["id", "type", "verdict", "reason", "evidence"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string"},
+        "type": {"enum": ["reach", "avoid", "stay_within", "enter", "follow", "state"]},
+        "verdict": {"enum": ["pass", "fail", "unknown"]},
+        "reason": {"type": "string"},
+        "evidence": {
+          "type": "object",
+          "required": ["sources"],
+          "additionalProperties": false,
+          "properties": {
+            "sources": {
+              "description": "The conditions and SVG elements the assertion is about.",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["condition", "element_id"],
+                "additionalProperties": false,
+                "properties": {"condition": {"type": "string"}, "element_id": {"type": "string"}, "selector": {"type": "object"}}
+              }
+            },
+            "at": {"$ref": "#/$defs/moment"},
+            "measured": {
+              "type": "object",
+              "required": ["quantity", "value", "unit"],
+              "additionalProperties": false,
+              "properties": {"quantity": {"enum": ["distance", "time"]}, "value": {"type": "number"}, "unit": {"type": "string"}}
+            },
+            "events": {"type": "array", "items": {"type": "string"}}
+          }
+        }
+      }
+    },
+    "result": {
+      "description": "The judgement of one run. status complete means both participants confirmed every boundary to the scenario's duration; partial runs leave unknown what their trace does not settle; refused means nothing ran and refusals say why.",
+      "type": "object",
+      "required": ["format", "version", "contract_id", "contract_sha256", "source", "source_check", "frame", "run", "measurement", "summary", "assertions", "events", "trace_checks", "reproducibility"],
+      "additionalProperties": false,
+      "properties": {
+        "format": {"const": "document-svg/simtest-result"},
+        "version": {"const": "1.0"},
+        "contract_id": {"type": "string"},
+        "contract_sha256": {"$ref": "#/$defs/sha256"},
+        "source": {"$ref": "#/$defs/source"},
+        "source_check": {"description": "checked: the drawing was compared with the contract's revisions before running.", "enum": ["checked", "not_checked"]},
+        "frame": {"$ref": "#/$defs/trace_frame"},
+        "run": {
+          "type": "object",
+          "required": ["status", "seed", "steps", "end_time"],
+          "additionalProperties": false,
+          "properties": {
+            "run_id": {"type": "string"},
+            "status": {"enum": ["complete", "partial", "refused"]},
+            "reason": {"type": "string"},
+            "seed": {"type": "integer", "minimum": 0},
+            "steps": {"type": "integer", "minimum": 0},
+            "end_time": {"type": "number"},
+            "adapter": {"$ref": "#/$defs/trace_adapter"},
+            "trace_sha256": {"$ref": "#/$defs/sha256"}
+          }
+        },
+        "measurement": {
+          "type": "object",
+          "required": ["clock", "step", "unit", "host_time", "hardware", "note"],
+          "additionalProperties": false,
+          "properties": {
+            "clock": {"const": "virtual"},
+            "step": {"type": "number"},
+            "unit": {"const": "s"},
+            "host_time": {"const": false},
+            "hardware": {"const": false},
+            "note": {"type": "string"}
+          }
+        },
+        "summary": {
+          "type": "object",
+          "required": ["pass", "fail", "unknown"],
+          "additionalProperties": false,
+          "properties": {"pass": {"type": "integer", "minimum": 0}, "fail": {"type": "integer", "minimum": 0}, "unknown": {"type": "integer", "minimum": 0}}
+        },
+        "assertions": {"type": "array", "items": {"$ref": "#/$defs/assertion"}},
+        "events": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["event", "action", "step", "t", "sequence", "position"],
+            "additionalProperties": false,
+            "properties": {
+              "event": {"type": "string"},
+              "action": {"type": "string"},
+              "step": {"type": "integer", "minimum": 0},
+              "t": {"type": "number"},
+              "sequence": {"type": "integer", "minimum": 0},
+              "position": {"$ref": "#/$defs/point"},
+              "label": {"type": "string"}
+            }
+          }
+        },
+        "faults": {"type": "array", "items": {"type": "string"}},
+        "trace_checks": {
+          "type": "object",
+          "required": ["records", "duplicates", "reordered", "discarded_epochs", "epoch"],
+          "additionalProperties": false,
+          "properties": {
+            "records": {"type": "integer", "minimum": 0},
+            "duplicates": {"type": "integer", "minimum": 0},
+            "reordered": {"type": "integer", "minimum": 0},
+            "discarded_epochs": {"type": "integer", "minimum": 0},
+            "epoch": {"type": "integer", "minimum": 0}
+          }
+        },
+        "reproducibility": {
+          "type": "object",
+          "required": ["replayable", "requires", "limits"],
+          "additionalProperties": false,
+          "properties": {
+            "replayable": {"type": "boolean"},
+            "requires": {"type": "array", "items": {"type": "string"}},
+            "limits": {"type": "array", "items": {"type": "string"}}
+          }
+        },
+        "refusals": {"type": "array", "items": {"$ref": "#/$defs/refusal"}}
+      }
+    }
+  }
+}

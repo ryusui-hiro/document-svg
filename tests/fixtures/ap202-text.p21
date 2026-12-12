@@ -1,0 +1,16 @@
+ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('Synthetic strings only; not a conformance sample'),'2;1');
+FILE_NAME('text.p21','2026-01-01T00:00:00',('test'),('test'),'','','');
+FILE_SCHEMA(('ASSOCIATIVE_DRAUGHTING'));
+ENDSEC;
+DATA;
+/* No sheet is required for lexical inspection. Never emit other attributes. */
+#12=TEXT_LITERAL_WITH_EXTENT('do-not-emit','Valve ''A''; /* literal */',#1,'baseline left',.RIGHT.,#2,#3);
+#7=TEXT_LITERAL_WITH_EXTENT('','\X2\67714EAC\X0\ 24 V',#1,'baseline left',.RIGHT.,#2,#3);
+#10=TEXT_LITERAL('','A\\B \X\B1 \X4\0001F600\X0\',#1,'baseline left',.RIGHT.,#2);
+#18=TEXT_LITERAL('','',#1,'baseline left',.RIGHT.,#2);
+#20=TEXT_LITERAL('','未使用',#1,'baseline left',.RIGHT.,#2);
+#21=INVISIBILITY((#20));
+ENDSEC;
+END-ISO-10303-21;
