@@ -1800,7 +1800,11 @@ pub(crate) fn render_blocks_to_pages(
                 let font_size = 10.0;
                 let line_height = 14.0;
                 let pad_y = 8.0;
-                let lines: Vec<&str> = expanded_code.lines().collect();
+                let columns = code_block_columns(font_size);
+                let lines: Vec<&str> = expanded_code
+                    .lines()
+                    .flat_map(|line| wrap_code_line(line, columns))
+                    .collect();
                 let mut line_idx = 0;
 
                 while line_idx < lines.len() {
@@ -2701,6 +2705,46 @@ fn fit_text_to_width(text: &str, max_width: f64, char_width: f64) -> String {
     result
 }
 
+/// How many monospace columns fit across a code block: the content width
+/// less the block's padding, at about 0.6 em for each narrow character.
+fn code_block_columns(font_size: f64) -> usize {
+    ((CONTENT_WIDTH - 20.0) / (font_size * 0.61))
+        .floor()
+        .max(8.0) as usize
+}
+
+/// Splits a code line that is wider than the block into rows of at most
+/// `columns` columns, counting East Asian wide characters as two. Code is
+/// not re-flowed at spaces, so each row keeps its exact characters.
+fn wrap_code_line(line: &str, columns: usize) -> Vec<&str> {
+    let mut rows = Vec::new();
+    let mut start = 0usize;
+    let mut width = 0usize;
+    for (index, character) in line.char_indices() {
+        let character_width = if is_wide_code_character(character) {
+            2
+        } else {
+            1
+        };
+        if width + character_width > columns && index > start {
+            rows.push(&line[start..index]);
+            start = index;
+            width = 0;
+        }
+        width += character_width;
+    }
+    rows.push(&line[start..]);
+    rows
+}
+
+fn is_wide_code_character(character: char) -> bool {
+    matches!(u32::from(character),
+        0x1100..=0x115F | 0x2E80..=0x303E | 0x3041..=0x33FF | 0x3400..=0x4DBF
+        | 0x4E00..=0x9FFF | 0xA000..=0xA4CF | 0xAC00..=0xD7A3 | 0xF900..=0xFAFF
+        | 0xFE30..=0xFE4F | 0xFF00..=0xFF60 | 0xFFE0..=0xFFE6 | 0x1F300..=0x1FAFF
+        | 0x20000..=0x3FFFD)
+}
+
 pub(crate) fn expand_tab_stops(text: &str, tab_size: usize) -> String {
     let mut out = String::with_capacity(text.len());
     let mut col = 0;
@@ -2726,6 +2770,21 @@ pub(crate) fn expand_tab_stops(text: &str, tab_size: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wraps_code_lines_wider_than_the_block_without_changing_them() {
+        assert_eq!(wrap_code_line("", 4), vec![""]);
+        assert_eq!(wrap_code_line("abcd", 4), vec!["abcd"]);
+        assert_eq!(wrap_code_line("abcdefghij", 4), vec!["abcd", "efgh", "ij"]);
+        // Wide characters take two columns and are never split.
+        assert_eq!(wrap_code_line("ab日本語", 4), vec!["ab日", "本語"]);
+        assert_eq!(wrap_code_line("日", 1), vec!["日"]);
+        let line = "x".repeat(200);
+        let rows = wrap_code_line(&line, code_block_columns(10.0));
+        assert_eq!(rows.concat(), line);
+        assert!(rows.iter().all(|row| row.len() <= code_block_columns(10.0)));
+        assert!(code_block_columns(10.0) as f64 * 10.0 * 0.61 <= CONTENT_WIDTH - 20.0);
+    }
 
     #[test]
     fn draws_ruby_readings_in_parentheses_after_their_base() {
