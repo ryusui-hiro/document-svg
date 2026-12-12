@@ -252,6 +252,62 @@ fn ids_are_checked_before_they_name_a_folder() {
 }
 
 #[test]
+fn an_entry_json_naming_another_id_is_not_used() {
+    // `remove` and `edit` find the folder from the id inside entry.json, so
+    // a copied-in entry claiming "../../victim" used to delete that folder.
+    let fixture = Fixture::new();
+    let input = fixture.file("fruit.csv", TABLE);
+    let added = fixture.add(&input, &[]);
+    let directory = PathBuf::from(added["directory"].as_str().unwrap());
+    let victim = fixture.root.join("victim");
+    std::fs::create_dir(&victim).unwrap();
+    std::fs::write(victim.join("keep.txt"), "keep").unwrap();
+
+    let mut entry: Value =
+        serde_json::from_str(&std::fs::read_to_string(directory.join("entry.json")).unwrap())
+            .unwrap();
+    entry["id"] = Value::from("../../victim");
+    let foreign = fixture.library.join("entries").join("0123456789abcdef");
+    std::fs::create_dir(&foreign).unwrap();
+    std::fs::write(foreign.join("entry.json"), entry.to_string()).unwrap();
+
+    for arguments in [
+        vec!["remove", "0123456789abcdef"],
+        vec!["edit", "0123456789abcdef", "--title", "x"],
+        vec!["show", "0123456789abcdef"],
+    ] {
+        let output = fixture.run(&arguments);
+        assert!(!output.status.success(), "{arguments:?} was accepted");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("was not used"),
+            "{arguments:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    assert_eq!(
+        std::fs::read_to_string(victim.join("keep.txt")).unwrap(),
+        "keep"
+    );
+    assert!(foreign.join("entry.json").exists());
+}
+
+#[test]
+fn refresh_replaces_an_unreadable_entry() {
+    let fixture = Fixture::new();
+    let input = fixture.file("fruit.csv", TABLE);
+    let added = fixture.add(&input, &[]);
+    let id = added["entry"]["id"].as_str().unwrap().to_string();
+    let directory = PathBuf::from(added["directory"].as_str().unwrap());
+    std::fs::write(directory.join("entry.json"), "not json").unwrap();
+
+    let refreshed = fixture.add(&input, &["--refresh"]);
+    assert_eq!(refreshed["reused"], false);
+    assert_eq!(refreshed["entry"]["id"], id.as_str());
+    assert_eq!(refreshed["entry"]["title"], "fruit.csv");
+    fixture.ok(&["show", &id]);
+}
+
+#[test]
 fn unreadable_and_foreign_folders_are_skipped() {
     let fixture = Fixture::new();
     let input = fixture.file("fruit.csv", TABLE);
