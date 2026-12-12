@@ -17,7 +17,7 @@ const MAX_TRANSFORM_INPUT_BYTES: u64 = 512 * 1024 * 1024;
     name = "docsvg",
     version,
     about = "Convert documents, comic archives, diagrams, CAD/CAM/3D, simulation, raster, chart, and math inputs to SVG pages",
-    after_help = "Examples:\n  docsvg report.pdf --output preview/report\n  docsvg reverse preview/report --output report.pptx\n  docsvg transform diagram.svg --output small.svg --minify\n  docsvg formats pdf --details\nAlso: library prompt check media motion compose template workspace annotate condition web mcp capabilities\n\nFormat notes: https://ryusui-hiro.github.io/document-svg/formats.html"
+    after_help = "Examples:\n  docsvg report.pdf --output preview/report\n  docsvg reverse preview/report --output report.pptx\n  docsvg transform diagram.svg --output small.svg --minify\n  docsvg formats pdf --details\nAlso: library prompt check media motion compose template workspace annotate condition web fabricate mcp capabilities\n\nFormat notes: https://ryusui-hiro.github.io/document-svg/formats.html"
 )]
 struct Cli {
     /// Source document, diagram, image, data, or SVG file. See the format reference for details.
@@ -419,7 +419,7 @@ enum TemplateCommand {
 #[command(
     name = "docsvg mcp",
     about = "Serve docsvg to an AI agent over the Model Context Protocol (standard input and output)",
-    after_help = "Tools: convert_document, read_pages, check_svg, render_svg, play_media, animate_svg, compose_visual, render_template, web_page, library_search, capabilities,\nindex_document, validate_annotations, resolve_annotations, hit_test, draw_annotations,\nreanchor_annotations, condition_export, condition_composite,\nworkspace_render, workspace_query, workspace_apply.\nThe server uses only the folders given with --root (default: the folder it starts in)\nand the library. Register it with an agent, for example:\n  claude mcp add docsvg -- docsvg mcp\n  codex mcp add docsvg -- docsvg mcp"
+    after_help = "Tools: convert_document, read_pages, check_svg, render_svg, play_media, animate_svg, compose_visual, render_template, web_page, fabricate_profile, library_search, capabilities,\nindex_document, validate_annotations, resolve_annotations, hit_test, draw_annotations,\nreanchor_annotations, condition_export, condition_composite,\nworkspace_render, workspace_query, workspace_apply.\nThe server uses only the folders given with --root (default: the folder it starts in)\nand the library. Register it with an agent, for example:\n  claude mcp add docsvg -- docsvg mcp\n  codex mcp add docsvg -- docsvg mcp"
 )]
 struct McpCli {
     /// A folder the server may read and write in. Repeat for more.
@@ -590,6 +590,100 @@ struct MediaCli {
 
 /// Most frames `docsvg media` draws in one run.
 const MAX_FRAMES: usize = 600;
+
+#[derive(Debug, Parser)]
+#[command(
+    name = "docsvg fabricate",
+    about = "Make a plate with through holes from the closed outlines of an SVG or DXF drawing, in real units: the operation history (fabrication.json), a mesh (STL, OBJ), a DXF cutting profile and a preview, each read back and checked",
+    after_help = "Examples:\n  docsvg fabricate plate.svg --output out --thickness 3 --hole 20,20,6\n  docsvg fabricate logo.svg --output out --width 120 --thickness 5 --formats stl,obj,dxf\n  docsvg fabricate part.dxf --output out --thickness 2 --unit mm\n  docsvg fabricate --plan out/fabrication.json --set thickness=5 --output out-5mm\n\nThe size comes from the drawing only when it declares one (an SVG root width in mm,\ncm or in; DXF $INSUNITS). Otherwise give --scale or --width: px and pt are not\ntaken as physical lengths unless --assume-css-units, which marks the size estimated.\nOpen contours, self-intersections, crossing contours, holes off the material and\nwalls thinner than --min-feature stop the part, with the reason in fabrication.json.\nA proposal is data (profile, extrude, hole and placement operations); code in it is\nnever run.\n\nExit status 0 when every file was written and read back within the tolerance,\n1 when the part was refused or a read-back failed."
+)]
+struct FabricateCli {
+    /// SVG or DXF drawing whose closed outlines make the profile. Not used with --plan.
+    #[arg(required_unless_present = "plan")]
+    input: Option<PathBuf>,
+
+    /// Folder that receives fabrication.json and the requested files.
+    #[arg(short, long)]
+    output: PathBuf,
+
+    /// Make the part again from a fabrication.json (or the folder that holds
+    /// it); the drawing is not read again.
+    #[arg(long, value_name = "FILE", conflicts_with = "input")]
+    plan: Option<PathBuf>,
+
+    /// Change a parameter, such as thickness=5, width=150 or hole1.diameter=4.
+    /// Repeat for more.
+    #[arg(long = "set", value_name = "NAME=VALUE")]
+    set: Vec<String>,
+
+    /// Unit of the part.
+    #[arg(long, default_value = "mm", conflicts_with = "plan",
+          value_parser = clap::builder::PossibleValuesParser::new(document_svg::fabrication::Unit::NAMES))]
+    unit: String,
+
+    /// Part units per drawing unit.
+    #[arg(long, conflicts_with_all = ["width", "plan"])]
+    scale: Option<f64>,
+
+    /// Scale the profile uniformly to this width, in part units.
+    #[arg(long, conflicts_with = "plan")]
+    width: Option<f64>,
+
+    /// Take an SVG drawn in px, pt or unitless lengths at 96 px per inch.
+    /// The size is then marked estimated.
+    #[arg(long, conflicts_with = "plan")]
+    assume_css_units: bool,
+
+    /// Plate thickness, in part units.
+    #[arg(long, default_value_t = 3.0, conflicts_with = "plan")]
+    thickness: f64,
+
+    /// A round through hole at X,Y (part frame, from the origin) of diameter D.
+    /// Repeat for more.
+    #[arg(long = "hole", value_name = "X,Y,D", conflicts_with = "plan")]
+    holes: Vec<document_svg::fabrication::HoleSpec>,
+
+    /// Which point of the profile is the origin.
+    #[arg(long, default_value = "bbox-min", conflicts_with = "plan",
+          value_parser = clap::builder::PossibleValuesParser::new(document_svg::fabrication::Origin::NAMES))]
+    origin: String,
+
+    /// Largest deviation accepted, in part units. Default 0.01 mm.
+    #[arg(long, conflicts_with = "plan")]
+    tolerance: Option<f64>,
+
+    /// Thinnest wall, narrowest gap and smallest hole accepted, in part units;
+    /// 0 turns the check off. Default 0.5 mm.
+    #[arg(long, conflicts_with = "plan")]
+    min_feature: Option<f64>,
+
+    /// Turn the finished part this many degrees about +z.
+    #[arg(long, value_name = "DEGREES", conflicts_with = "plan")]
+    rotate: Option<f64>,
+
+    /// Leave out open contours, text, images, splines and blocks, listing them,
+    /// instead of refusing.
+    #[arg(long, conflicts_with = "plan")]
+    skip_unusable: bool,
+
+    /// Files to write: stl, stl-ascii, obj, dxf, svg. Default stl,dxf,svg.
+    #[arg(long, value_delimiter = ',',
+          value_parser = clap::builder::PossibleValuesParser::new(document_svg::fabrication::ExportFormat::NAMES))]
+    formats: Vec<String>,
+
+    /// A proposal (JSON: origin, prompt, summary, parameters, operations) to
+    /// record beside the plan.
+    #[arg(long, value_name = "FILE")]
+    proposal: Option<PathBuf>,
+
+    /// Use the proposal's parameters and operations instead of the plan's.
+    #[arg(long, requires = "proposal")]
+    accept_proposal: bool,
+
+    /// Write the whole fabrication document as JSON.
+    #[arg(long)]
+    json: bool,
+}
 
 #[derive(Debug, Parser)]
 #[command(
@@ -830,6 +924,10 @@ fn main() -> anyhow::Result<()> {
         arguments.remove(1);
         arguments[0] = "docsvg media".into();
         return media(MediaCli::parse_from(arguments));
+    } else if arguments.get(1).is_some_and(|arg| arg == "fabricate") {
+        arguments.remove(1);
+        arguments[0] = "docsvg fabricate".into();
+        return fabricate(FabricateCli::parse_from(arguments));
     } else if arguments.get(1).is_some_and(|arg| arg == "condition") {
         arguments.remove(1);
         arguments[0] = "docsvg condition".into();
@@ -2321,6 +2419,78 @@ fn library(cli: LibraryCli) -> anyhow::Result<()> {
             let entry = library.remove(&id)?;
             println!("removed {}", describe(&entry));
         }
+    }
+    Ok(())
+}
+
+fn fabricate(cli: FabricateCli) -> anyhow::Result<()> {
+    use document_svg::fabrication::{self, ExportFormat, Origin, PlanOptions, Status, Unit};
+    let formats: Vec<ExportFormat> = cli
+        .formats
+        .iter()
+        .map(|name| {
+            ExportFormat::from_name(name).expect("the argument parser accepts only known formats")
+        })
+        .collect();
+    let mut document = if let Some(plan) = &cli.plan {
+        fabrication::load(&fabrication::document_path(plan))
+            .with_context(|| format!("failed to read the plan {}", plan.display()))?
+    } else {
+        let input = cli
+            .input
+            .as_ref()
+            .expect("the argument parser requires an input");
+        let mut options = PlanOptions {
+            unit: Unit::from_name(&cli.unit).expect("the argument parser accepts only known units"),
+            scale: cli.scale,
+            width: cli.width,
+            assume_css_units: cli.assume_css_units,
+            thickness: cli.thickness,
+            holes: cli.holes.clone(),
+            origin: Origin::from_name(&cli.origin)
+                .expect("the argument parser accepts only known origins"),
+            tolerance: cli.tolerance,
+            min_feature: cli.min_feature,
+            rotate_deg: cli.rotate,
+            skip_unusable: cli.skip_unusable,
+            ..PlanOptions::default()
+        };
+        if !formats.is_empty() {
+            options.exports = formats.clone();
+        }
+        fabrication::plan(input, &options)
+            .with_context(|| format!("failed to read the outline of {}", input.display()))?
+    };
+    if cli.plan.is_some() && !formats.is_empty() {
+        document.exports = formats;
+    }
+    if let Some(path) = &cli.proposal {
+        let text = std::fs::read_to_string(path)
+            .with_context(|| format!("failed to read the proposal {}", path.display()))?;
+        let value: serde_json::Value = serde_json::from_str(&text)
+            .with_context(|| format!("{} is not JSON", path.display()))?;
+        fabrication::attach_proposal(&mut document, &value, cli.accept_proposal)?;
+    }
+    for assignment in &cli.set {
+        let (name, value) = assignment
+            .split_once('=')
+            .ok_or_else(|| anyhow::anyhow!("--set takes NAME=VALUE, not {assignment:?}"))?;
+        let value: f64 = value
+            .trim()
+            .parse()
+            .map_err(|_| anyhow::anyhow!("--set {name}: {value:?} is not a number"))?;
+        fabrication::set_parameter(&mut document, name.trim(), value)?;
+    }
+    let document = fabrication::execute(&document, &cli.output)
+        .with_context(|| format!("failed to write into {}", cli.output.display()))?;
+    if cli.json {
+        write_json_report(&document)?;
+    } else {
+        println!("{}", fabrication::describe(&document));
+    }
+    let status = document.result.as_ref().map(|result| result.status);
+    if status != Some(Status::Ok) {
+        std::process::exit(1);
     }
     Ok(())
 }

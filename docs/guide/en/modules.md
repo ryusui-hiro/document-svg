@@ -53,6 +53,7 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/ooxml/` | PowerPoint, Excel and Word, including legacy `.xls` and binary `.xlsb`; the ZIP package reader `package.rs` |
 | `src/document/` | About 200 smaller formats: HTML, EPUB, data and config files, BPMN, scientific and medical formats |
 | `src/drawio/` | draw.io diagrams, their shapes, labels, edges and stencils |
+| `src/fabrication/` | `docsvg fabricate`: closed outlines from SVG or DXF in real units, checked, extruded into a plate with through holes by recorded operations, written as STL, OBJ, DXF and a preview, and read back |
 | `src/diagram/` | Graphviz DOT, Mermaid, D2, PlantUML and Excalidraw, with a layered layout |
 | `src/cad/` | DXF, DWG, STEP, IGES, IFC, meshes, PCB, G-code and simulation formats, and CAD output for `reverse` |
 | `src/geospatial/` | GeoJSON, Shapefile, GeoPackage, KML, GPX and other GIS formats; the bounded XML tree `xml_tree.rs` |

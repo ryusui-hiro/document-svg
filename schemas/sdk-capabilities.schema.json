@@ -101,7 +101,8 @@
             "index_document",
             "annotations",
             "workspace",
-            "library"
+            "library",
+            "fabricate"
           ]
         },
         "status": { "$ref": "#/$defs/support" },
