@@ -4,6 +4,7 @@
 
 [日本語](README.ja.md) · [简体中文](README.zh-CN.md) ·
 [Project site](https://ryusui-hiro.github.io/document-svg/) ·
+[Try the PDF & Office viewer](https://ryusui-hiro.github.io/document-svg/viewer/) ·
 [Samples](https://ryusui-hiro.github.io/document-svg/samples.html) ·
 [Releases](https://github.com/ryusui-hiro/document-svg/releases)
 
