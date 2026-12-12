@@ -1544,6 +1544,11 @@ fn parse_document(
                     ));
                 }
                 apply_section_story_property(&start, &name, &stack, &mut section_stories);
+                if name == "textDirection"
+                    && let Some(warning) = text_direction_warning(&start, &stack)
+                {
+                    warnings.push(warning);
+                }
                 if name == "AlternateContent" {
                     alternate_choices.push(false);
                 } else if name == "Choice"
@@ -1797,6 +1802,11 @@ fn parse_document(
             Event::Empty(start) => {
                 let name = String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
                 apply_section_story_property(&start, &name, &stack, &mut section_stories);
+                if name == "textDirection"
+                    && let Some(warning) = text_direction_warning(&start, &stack)
+                {
+                    warnings.push(warning);
+                }
                 if alternate_choices.last().copied().unwrap_or(false)
                     && stack.iter().any(|item| item == "Fallback")
                 {
@@ -2340,6 +2350,31 @@ fn push_section_range(
         setup,
         stories,
     });
+}
+
+/// Word lays out a section, table cell or text frame top to bottom when its
+/// `w:textDirection` asks for it: Japanese and Chinese vertical writing
+/// (`tbRl`) and cells turned sideways (`btLr`). The layout here only writes
+/// lines left to right, so say so instead of silently printing the text
+/// horizontally.
+fn text_direction_warning(
+    start: &quick_xml::events::BytesStart<'_>,
+    stack: &[String],
+) -> Option<String> {
+    let value = attribute(start, b"val")?;
+    // `lrTb` (`lr` in strict files) is the ordinary horizontal direction.
+    if matches!(value.as_str(), "lrTb" | "lr") {
+        return None;
+    }
+    let place = stack.iter().rev().find_map(|item| match item.as_str() {
+        "sectPr" => Some("section"),
+        "tcPr" => Some("table cell"),
+        "pPr" => Some("paragraph"),
+        _ => None,
+    })?;
+    Some(format!(
+        "DOCX {place} text direction {value} is not supported; its text is laid out horizontally"
+    ))
 }
 
 fn apply_section_story_property(
