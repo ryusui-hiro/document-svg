@@ -26663,6 +26663,224 @@ fn shows_logs_settings_and_source_code_as_written() {
     assert!(error.to_string().contains("binary"), "{error}");
 }
 
+const ODF_FORMULA_MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.4">
+ <manifest:file-entry manifest:full-path="/" manifest:version="1.4" manifest:media-type="application/vnd.oasis.opendocument.formula"/>
+ <manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/>
+ <manifest:file-entry manifest:full-path="settings.xml" manifest:media-type="text/xml"/>
+ <manifest:file-entry manifest:full-path="meta.xml" manifest:media-type="text/xml"/>
+</manifest:manifest>"#;
+
+fn make_odf_formula(path: &Path, mimetype: &str, content: Option<&str>) {
+    let mut entries = vec![
+        ("mimetype", mimetype),
+        ("META-INF/manifest.xml", ODF_FORMULA_MANIFEST),
+        (
+            "meta.xml",
+            r#"<office:document-meta xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0"><office:meta><meta:generator>LibreOfficeDev/26.8</meta:generator></office:meta></office:document-meta>"#,
+        ),
+        (
+            "settings.xml",
+            r#"<office:document-settings xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"><office:settings/></office:document-settings>"#,
+        ),
+    ];
+    if let Some(content) = content {
+        entries.push(("content.xml", content));
+    }
+    make_zip(path, &entries);
+}
+
+const ODF_FORMULA_FRACTION: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+ <semantics>
+  <mfrac>
+   <mi>a</mi>
+   <mi>b</mi>
+  </mfrac>
+  <annotation encoding="StarMath 5.0">a over b</annotation>
+ </semantics>
+</math>"#;
+
+#[test]
+fn converts_a_libreoffice_math_odf_formula_through_mathml() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("fraction.odf");
+    make_odf_formula(
+        &input,
+        "application/vnd.oasis.opendocument.formula",
+        Some(ODF_FORMULA_FRACTION),
+    );
+    assert_eq!(
+        SourceFormat::detect(&input).unwrap(),
+        SourceFormat::OdfFormula
+    );
+    let output = temporary.path().join("fraction-out");
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    assert_eq!(report.source_format, SourceFormat::OdfFormula);
+    assert_eq!(report.page_count, 1);
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(svg.contains("(a)/(b)"), "fraction a/b is missing");
+    assert!(svg.contains("OpenDocument Formula"));
+    assert!(!svg.contains("a over b"), "StarMath annotation was drawn");
+    assert!(
+        !svg.contains("LibreOfficeDev"),
+        "package metadata was drawn"
+    );
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("styles") && warning.contains("metadata")),
+        "{:?}",
+        report.warnings
+    );
+
+    let extensionless = temporary.path().join("formula-package");
+    fs::copy(&input, &extensionless).unwrap();
+    assert_eq!(
+        SourceFormat::detect(&extensionless).unwrap(),
+        SourceFormat::OdfFormula
+    );
+}
+
+#[test]
+fn reads_a_prefixed_odf_formula_with_the_legacy_math_doctype() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("legacy.odf");
+    make_odf_formula(
+        &input,
+        "application/vnd.oasis.opendocument.formula",
+        Some(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE math:math PUBLIC "-//OpenOffice.org//DTD Modified W3C MathML 1.01//EN" "math.dtd">
+<math:math xmlns:math="http://www.w3.org/1998/Math/MathML"><math:semantics><math:msup><math:mi>x</math:mi><math:mn>2</math:mn></math:msup><math:annotation math:encoding="StarMath 5.0">x^2</math:annotation></math:semantics></math:math>"#,
+        ),
+    );
+    let output = temporary.path().join("legacy-out");
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    assert_eq!(report.source_format, SourceFormat::OdfFormula);
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(svg.contains("x^(2)"));
+
+    let entities = temporary.path().join("entities.odf");
+    make_odf_formula(
+        &entities,
+        "application/vnd.oasis.opendocument.formula",
+        Some(
+            r#"<?xml version="1.0"?><!DOCTYPE math [<!ENTITY x "xxxxxxxx">]><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>&x;</mi></math>"#,
+        ),
+    );
+    let error = convert_path(
+        &entities,
+        temporary.path().join("entities-out"),
+        &ConvertOptions::default(),
+    )
+    .unwrap_err();
+    assert!(
+        error.to_string().contains("document type declarations"),
+        "{error}"
+    );
+}
+
+#[test]
+fn converts_a_flat_fodf_formula() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("fraction.fodf");
+    fs::write(
+        &input,
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:math="http://www.w3.org/1998/Math/MathML" office:version="1.4" office:mimetype="application/vnd.oasis.opendocument.formula">
+ <office:meta><meta:generator xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0">LibreOfficeDev</meta:generator></office:meta>
+ <office:body><office:formula><math:math><math:mfrac><math:mi>a</math:mi><math:mi>b</math:mi></math:mfrac></math:math></office:formula></office:body>
+</office:document>"#,
+    )
+    .unwrap();
+    assert_eq!(
+        SourceFormat::detect(&input).unwrap(),
+        SourceFormat::OdfFormula
+    );
+    let output = temporary.path().join("fodf-out");
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    assert_eq!(report.page_count, 1);
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(svg.contains("(a)/(b)"));
+    assert!(!svg.contains("LibreOfficeDev"));
+}
+
+#[test]
+fn an_odf_named_omex_archive_is_still_read_as_omex() {
+    let temporary = TempDir::new().unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sample.omex");
+    let input = temporary.path().join("model.odf");
+    fs::copy(&fixture, &input).unwrap();
+    assert_eq!(SourceFormat::detect(&input).unwrap(), SourceFormat::Omex);
+    let output = temporary.path().join("omex-out");
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    assert_eq!(report.source_format, SourceFormat::Omex);
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(svg.contains("COMBINE/OMEX archive"));
+}
+
+#[test]
+fn rejects_a_malformed_odf_formula_package_with_a_clear_error() {
+    let temporary = TempDir::new().unwrap();
+    let mimetype = "application/vnd.oasis.opendocument.formula";
+
+    let missing = temporary.path().join("missing.odf");
+    make_odf_formula(&missing, mimetype, None);
+    assert_eq!(
+        SourceFormat::detect(&missing).unwrap(),
+        SourceFormat::OdfFormula
+    );
+    let error = convert_path(
+        &missing,
+        temporary.path().join("missing-out"),
+        &ConvertOptions::default(),
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(
+        error.contains("OpenDocument Formula") && error.contains("content.xml"),
+        "{error}"
+    );
+    assert!(!error.contains("OMEX"), "{error}");
+
+    let no_math = temporary.path().join("no-math.odf");
+    make_odf_formula(
+        &no_math,
+        mimetype,
+        Some(
+            r#"<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"><office:body><office:formula/></office:body></office:document-content>"#,
+        ),
+    );
+    let error = convert_path(
+        &no_math,
+        temporary.path().join("no-math-out"),
+        &ConvertOptions::default(),
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(
+        error.contains("OpenDocument Formula") && error.contains("MathML"),
+        "{error}"
+    );
+
+    let broken = temporary.path().join("broken.odf");
+    make_odf_formula(
+        &broken,
+        mimetype,
+        Some("<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><mi>a</mi>"),
+    );
+    let error = convert_path(
+        &broken,
+        temporary.path().join("broken-out"),
+        &ConvertOptions::default(),
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(error.contains("OpenDocument Formula"), "{error}");
+}
+
 #[test]
 fn reads_txt_and_text_files_as_plain_text_not_markdown() {
     // A memo that is not Markdown: every line, and the `*` and `#` in it,

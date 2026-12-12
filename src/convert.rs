@@ -38,6 +38,9 @@ pub enum SourceFormat {
     LandXml,
     #[serde(rename = "mathml")]
     Mathml,
+    /// OpenDocument Formula (LibreOffice Math `.odf`, flat `.fodf`).
+    #[serde(rename = "odf")]
+    OdfFormula,
     #[serde(rename = "xmp")]
     Xmp,
     #[serde(rename = "xdp")]
@@ -1412,6 +1415,14 @@ impl SourceFormat {
                 "ods" | "ots" | "fods" | "sxc" => return Ok(Self::Ods),
                 "odp" | "otp" | "fodp" | "sxi" | "sti" => return Ok(Self::Odp),
                 "odg" | "otg" | "fodg" | "sxd" | "std" => return Ok(Self::Odg),
+                "fodf" => return Ok(Self::OdfFormula),
+                // `.odf` is LibreOffice Math's own extension, but its package
+                // carries META-INF/manifest.xml like an OMEX archive does.
+                // Only the formula mimetype makes it a formula; anything else
+                // falls through to content sniffing, as before.
+                "odf" if crate::document::odf_formula::looks_like_package(path) => {
+                    return Ok(Self::OdfFormula);
+                }
                 // `.txt` and `.text` are plain text (see `document::plaintext`),
                 // not Markdown: a memo's line breaks and its `#` and `*` are
                 // kept as written.
@@ -1605,6 +1616,9 @@ impl SourceFormat {
         }
         if crate::document::threedxml::looks_like_archive(path) {
             return Ok(Self::ThreeDXml);
+        }
+        if crate::document::odf_formula::looks_like_package(path) {
+            return Ok(Self::OdfFormula);
         }
         if crate::document::omex::looks_like_archive(path) {
             return Ok(Self::Omex);
@@ -2942,6 +2956,7 @@ impl std::fmt::Display for SourceFormat {
             Self::Xfdf => "XFDF",
             Self::LandXml => "LANDXML",
             Self::Mathml => "MATHML",
+            Self::OdfFormula => "ODF",
             Self::Xmp => "XMP",
             Self::Xdp => "XDP",
             Self::Spreadsheetml => "SPREADSHEETML",
@@ -3477,6 +3492,9 @@ pub(crate) fn convert_path_into(
         SourceFormat::Xfdf => crate::document::xfdf::convert(input, options, &mut sink)?,
         SourceFormat::LandXml => crate::document::landxml::convert(input, options, &mut sink)?,
         SourceFormat::Mathml => crate::document::mathml::convert(input, options, &mut sink)?,
+        SourceFormat::OdfFormula => {
+            crate::document::odf_formula::convert(input, options, &mut sink)?
+        }
         SourceFormat::Xmp => crate::document::xmp::convert(input, options, &mut sink)?,
         SourceFormat::Xdp => crate::document::xdp::convert(input, options, &mut sink)?,
         SourceFormat::Spreadsheetml => {
