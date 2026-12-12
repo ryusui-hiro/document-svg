@@ -86,6 +86,7 @@ at &quot;Closed&quot;.</code></pre></div>
 <p>終了コードは、何も見つからなければ 0、指摘があれば 1、読めない・描けないファイルがあれば 2 です。文字の幅はフォントサイズからの推定なので、指摘は「見るべき場所」です。判断は PNG を開いて行ってください。次の繰り返しがうまくいきます。</p>
 <ol class="bullets"><li>モデルが SVG を書く。</li><li><code>docsvg check answer.svg --png answer.png --json</code> を実行する。</li><li>指摘と PNG をモデルに返し、画像で確かめられたものだけ直させる。</li><li>最大 3 回まで繰り返す。</li></ol>
 <p><code>&lt;use&gt;</code> は実際に描かれる場所で確かめます。参照先の図形・グループ・symbol・入れ子の <code>&lt;svg&gt;</code> を、その要素自身の座標に use の <code>x</code> と <code>y</code> を足した位置に、use と祖先の変換をかけて置きます。ファイルにない id を指す use や、たどると自分に戻る use は何も描かないので <code>broken-reference</code> として報告します。別ファイルを指す use は <code>external-reference</code> で、取りには行きません。</p>
+<p>属性または <code>style</code> の <code>display=&quot;none&quot;</code> で隠した部分は描かれないので、重なり・はみ出し・ページ外の判定から外します。中のスクリプト・リンク・マークアップは引き続き確かめます。スタイルシートが <code>display</code> を指定しているときの <code>display</code> 属性、スタイルシートに <code>!important</code> があるときのインラインスタイル、アニメーションで変わる <code>display</code> は、隠しているとはみなしません。</p>
 <p>できたものは次のように渡します。</p>
 <div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">docsvg</span> reverse answer.svg <span class="hl-o">--output</span> answer.pptx    <span class="hl-c"># PowerPoint を使う人へ</span>
 <span class="hl-f">docsvg</span> reverse answer.svg <span class="hl-o">--output</span> answer.drawio  <span class="hl-c"># draw.io で編集を続ける</span></code></pre></div>

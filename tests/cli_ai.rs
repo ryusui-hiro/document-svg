@@ -1337,3 +1337,52 @@ fn check_places_a_use_where_its_referenced_shape_is_drawn() {
     assert_eq!(reply["report"]["issues"][0]["kind"], "outside-page");
     assert_eq!(reply["report"]["issues"][0]["subject"], "instance");
 }
+
+#[test]
+fn check_leaves_out_a_layer_hidden_with_display_none() {
+    let folder = tempfile::tempdir().unwrap();
+    let page = |layer: &str| {
+        format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 50"><text x="10" y="18" font-family="DejaVu Sans" font-size="8">Stay</text>{layer}</svg>"#
+        )
+    };
+    let layer = |tag: &str| {
+        format!(
+            r#"{tag}<text x="10" y="18" font-family="DejaVu Sans" font-size="8">Hidden</text><rect id="shape" x="80" y="30" width="10" height="10"/></g>"#
+        )
+    };
+    let draw = |svg: &str| {
+        let result = check_with_png(folder.path(), svg, 60.0);
+        let png = std::fs::read(folder.path().join("output.png")).unwrap();
+        (result.0, result.1, png)
+    };
+
+    let (code, kinds, hidden_png) = draw(&page(&layer(r#"<g display="none">"#)));
+    assert_eq!((code, kinds), (Some(0), Vec::<String>::new()));
+    // The control without the layer draws the same picture and passes too.
+    let (code, kinds, removed_png) = draw(&page(""));
+    assert_eq!((code, kinds), (Some(0), Vec::<String>::new()));
+    assert_eq!(hidden_png, removed_png);
+    // Shown, the lines really overlap and the shape is off the page.
+    let (code, kinds, _) = draw(&page(&layer("<g>")));
+    assert_eq!(code, Some(1));
+    assert!(kinds.contains(&"text-overlap".to_string()), "{kinds:?}");
+    assert!(kinds.contains(&"outside-page".to_string()), "{kinds:?}");
+
+    // The MCP tool agrees.
+    std::fs::write(
+        folder.path().join("hidden.svg"),
+        page(&layer(r#"<g display="none">"#)),
+    )
+    .unwrap();
+    let calls = mcp_replies(
+        folder.path(),
+        &[
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}),
+            json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"check_svg","arguments":{"path":"hidden.svg"}}}),
+        ],
+    );
+    let reply: Value =
+        serde_json::from_str(calls[1]["result"]["content"][1]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(reply["report"]["issues"], json!([]));
+}

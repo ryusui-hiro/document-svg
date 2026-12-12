@@ -826,11 +826,15 @@ pub fn text_lines(svg: &str, precision: usize) -> Result<Vec<TextLine>> {
 
 pub(crate) struct PositionedTextLine {
     pub line: TextLine,
+    /// The `<text>` or `<tspan>` that starts the line, numbered in document
+    /// order among all elements.
+    pub element: usize,
     /// Approximate glyph rectangle in the line's local space, transformed to page space.
     pub page_corners: [Point2D; 4],
 }
 
 struct PendingTextLine {
+    element: usize,
     origin: Point2D,
     transform: Transform2D,
     size: f64,
@@ -852,9 +856,12 @@ pub(crate) fn positioned_text_lines(
     let mut skip = 0usize;
     let mut font_sizes: Vec<f64> = Vec::new();
     let mut anchors: Vec<u8> = Vec::new();
+    // Elements read so far, empty ones included.
+    let mut count = 0usize;
 
     let finish = |current: &mut Option<PendingTextLine>, lines: &mut Vec<PositionedTextLine>| {
         let Some(PendingTextLine {
+            element,
             origin,
             transform,
             size,
@@ -900,6 +907,7 @@ pub(crate) fn positioned_text_lines(
                 size: size * scale,
                 anchor_x: origin.x,
             },
+            element,
             page_corners,
         });
     };
@@ -910,6 +918,8 @@ pub(crate) fn positioned_text_lines(
             .map_err(|error| Error::InvalidInput(format!("SVG is not well-formed: {error}")))?;
         match event {
             Event::Start(element) => {
+                let index = count;
+                count += 1;
                 let name = element.local_name().as_ref().to_vec();
                 let parent = stack
                     .last()
@@ -965,6 +975,7 @@ pub(crate) fn positioned_text_lines(
                             transform.apply(local)
                         };
                         current = Some(PendingTextLine {
+                            element: index,
                             origin: point,
                             transform,
                             size,
@@ -974,7 +985,7 @@ pub(crate) fn positioned_text_lines(
                     }
                 }
             }
-            Event::Empty(_) => {}
+            Event::Empty(_) => count += 1,
             Event::Text(text) if skip == 0 && in_text > 0 => {
                 if let Some(line) = current.as_mut() {
                     // The size of the first characters is the line's size,

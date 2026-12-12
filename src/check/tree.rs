@@ -28,6 +28,16 @@ pub(super) struct Node {
 pub(super) struct Tree {
     pub(super) nodes: Vec<Node>,
     ids: HashMap<String, usize>,
+    /// The text of every `<style>` element.
+    sheet: String,
+}
+
+/// Which elements `display: none` keeps from being drawn, by element number.
+pub(super) struct Hidden {
+    /// Hidden by its own `display`: a `<use>` of it draws nothing.
+    pub(super) own: Vec<bool>,
+    /// Hidden by its own `display` or an ancestor's.
+    pub(super) effective: Vec<bool>,
 }
 
 impl Tree {
@@ -37,12 +47,25 @@ impl Tree {
         let mut nodes: Vec<Node> = Vec::new();
         let mut ids = HashMap::new();
         let mut open: Vec<usize> = Vec::new();
+        let mut sheet = String::new();
+        let in_style = |nodes: &[Node], open: &[usize]| {
+            open.last()
+                .is_some_and(|&at| nodes[at].element.local_name().as_ref() == b"style")
+        };
         loop {
             let (element, empty) = match reader.read_event() {
                 Ok(Event::Start(element)) => (element.into_owned(), false),
                 Ok(Event::Empty(element)) => (element.into_owned(), true),
                 Ok(Event::End(_)) => {
                     open.pop();
+                    continue;
+                }
+                Ok(Event::Text(text)) if in_style(&nodes, &open) => {
+                    sheet.push_str(&String::from_utf8_lossy(&text));
+                    continue;
+                }
+                Ok(Event::CData(text)) if in_style(&nodes, &open) => {
+                    sheet.push_str(&String::from_utf8_lossy(&text));
                     continue;
                 }
                 Ok(Event::Eof) | Err(_) => break,
@@ -66,7 +89,54 @@ impl Tree {
                 open.push(index);
             }
         }
-        Self { nodes, ids }
+        Self { nodes, ids, sheet }
+    }
+
+    /// Which elements `display: none` hides, as far as that is decided
+    /// without a full CSS cascade. Only an explicit `display` counts: an
+    /// inline style, or a `display` attribute when no style sheet sets
+    /// `display` (its rules come before presentation attributes). An inline
+    /// style loses to an `!important` rule in a style sheet, and an element
+    /// whose `display` is animated may be shown, so neither is taken as
+    /// hidden.
+    pub(super) fn hidden(&self) -> Hidden {
+        let sheet = self.sheet.to_ascii_lowercase();
+        let sheet_sets = sheet.contains("display");
+        let sheet_important = sheet_sets && sheet.contains("!important");
+        let mut animated = vec![false; self.nodes.len()];
+        for (index, node) in self.nodes.iter().enumerate() {
+            if !matches!(self.name(index), b"set" | b"animate")
+                || attribute(&node.element, b"attributeName")
+                    .is_none_or(|name| name.trim() != "display")
+            {
+                continue;
+            }
+            let target = match attribute(&node.element, b"href") {
+                Some(href) => href
+                    .trim()
+                    .strip_prefix('#')
+                    .and_then(|id| self.ids.get(id).copied()),
+                None => node.parent,
+            };
+            if let Some(target) = target {
+                animated[target] = true;
+            }
+        }
+        let mut own = vec![false; self.nodes.len()];
+        let mut effective = vec![false; self.nodes.len()];
+        for (index, node) in self.nodes.iter().enumerate() {
+            own[index] = !animated[index]
+                && match inline_display(&node.element) {
+                    Some((value, important)) => (important || !sheet_important) && value == "none",
+                    None => {
+                        !sheet_sets
+                            && attribute(&node.element, b"display")
+                                .is_some_and(|value| value.trim().eq_ignore_ascii_case("none"))
+                    }
+                };
+            effective[index] = own[index] || node.parent.is_some_and(|parent| effective[parent]);
+        }
+        Hidden { own, effective }
     }
 
     pub(super) fn name(&self, index: usize) -> &[u8] {
@@ -335,6 +405,24 @@ fn length(element: &BytesStart<'_>, name: &[u8], full: f64) -> Option<f64> {
         .parse::<f64>()
         .ok()
         .filter(|v| v.is_finite())
+}
+
+/// The last `display` in an element's `style`, lower case, and whether it is
+/// `!important`.
+fn inline_display(element: &BytesStart<'_>) -> Option<(String, bool)> {
+    let style = attribute(element, b"style")?;
+    style.split(';').rev().find_map(|declaration| {
+        let (property, value) = declaration.split_once(':')?;
+        if !property.trim().eq_ignore_ascii_case("display") {
+            return None;
+        }
+        let value = value.trim().to_ascii_lowercase();
+        let (value, important) = match value.strip_suffix("!important") {
+            Some(value) => (value.trim().to_string(), true),
+            None => (value, false),
+        };
+        Some((value, important))
+    })
 }
 
 /// The content of a symbol or `<svg>` shows outside its viewport only when

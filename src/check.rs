@@ -140,6 +140,7 @@ pub fn check_svg(svg: &[u8]) -> CheckReport {
     let mut origin = (0.0, 0.0);
     // Every element, to look up what a <use> refers to.
     let elements = tree::Tree::read(&text);
+    let hidden = elements.hidden();
     // Uses that draw nothing because of what they refer to.
     let mut broken: Vec<(usize, tree::Broken)> = Vec::new();
     let mut instances: Option<tree::Instances> = None;
@@ -239,11 +240,15 @@ pub fn check_svg(svg: &[u8]) -> CheckReport {
             }
             continue;
         }
+        // A part display hides is not drawn, so its place is not checked.
+        if hidden.effective.get(index).copied().unwrap_or(false) {
+            continue;
+        }
 
         if name == b"use" {
             let page = (report.width, report.height);
             let instances =
-                instances.get_or_insert_with(|| tree::Instances::new(&elements, &[], page));
+                instances.get_or_insert_with(|| tree::Instances::new(&elements, &hidden.own, page));
             match instances.of_use(index, transform) {
                 // A use whose size is only partly known is not called off
                 // the page from the part that is.
@@ -410,9 +415,17 @@ pub fn check_svg(svg: &[u8]) -> CheckReport {
         push_issue(&mut report, "caption-audio", message, Some(text));
     }
 
-    let positioned = positioned_text_lines(&text, 2).unwrap_or_default();
+    let mut positioned = positioned_text_lines(&text, 2).unwrap_or_default();
+    report.text_lines = positioned.len();
+    // Text display hides is neither drawn on anything nor off the page.
+    positioned.retain(|entry| {
+        !hidden
+            .effective
+            .get(entry.element)
+            .copied()
+            .unwrap_or(false)
+    });
     let lines: Vec<_> = positioned.iter().map(|entry| &entry.line).collect();
-    report.text_lines = lines.len();
     let boxes: Vec<Bounds> = lines
         .iter()
         .map(|line| Bounds {
@@ -1851,6 +1864,135 @@ mod tests {
         }
         chain.push_str(r##"</defs><use href="#u39" x="80"/>"##);
         assert!(found(&page(&chain), "outside-page").is_empty());
+    }
+
+    /// The issue's file: a visible line, and a hidden layer holding a line
+    /// at the same spot and a shape off the page. `layer` is the group's
+    /// opening tag.
+    fn layered(layer: &str) -> String {
+        page(&format!(
+            r#"<text x="10" y="18" font-family="DejaVu Sans" font-size="8">Stay</text>
+            {layer}<text x="10" y="18" font-family="DejaVu Sans" font-size="8">Hidden</text>
+            <rect id="shape" x="80" y="30" width="10" height="10"/></g>"#
+        ))
+    }
+
+    #[test]
+    fn a_layer_with_display_none_is_not_drawn_and_not_measured() {
+        for hidden in [
+            r#"<g display="none">"#,
+            r#"<g display=" none ">"#,
+            r#"<g style="display: none">"#,
+            r#"<g style="fill:red; display:none !important">"#,
+            // The inline style wins over a style sheet's normal declaration.
+            r#"<style>g { display: inline }</style><g style="display:none">"#,
+            // A child cannot show itself inside a hidden parent.
+            r#"<g display="none"><g display="inline">"#,
+        ] {
+            let svg = layered(hidden);
+            let svg = if hidden.matches("<g").count() == 2 {
+                svg.replace("</g>", "</g></g>")
+            } else {
+                svg
+            };
+            assert!(
+                check_svg(svg.as_bytes()).ok(),
+                "{hidden}: {:?}",
+                kinds(&svg)
+            );
+        }
+        // Shown again, the lines overlap and the shape is off the page.
+        for shown in [
+            "<g>",
+            r#"<g display="inline">"#,
+            r#"<g display="none" style="display:inline">"#,
+        ] {
+            let found = kinds(&layered(shown));
+            assert!(found.contains(&"text-overlap"), "{shown}: {found:?}");
+            assert!(found.contains(&"outside-page"), "{shown}: {found:?}");
+        }
+    }
+
+    #[test]
+    fn display_is_not_decided_against_the_css_cascade() {
+        for undecided in [
+            // A style sheet may show what the attribute hides: its rules come
+            // before presentation attributes.
+            r#"<style>g { display: inline }</style><g display="none">"#,
+            r#"<style>.layer { display: block }</style><g class="layer" display="none">"#,
+            // An !important rule beats the inline style.
+            r#"<style>g { display: inline !important }</style><g style="display:none">"#,
+        ] {
+            let found = kinds(&layered(undecided));
+            assert!(found.contains(&"text-overlap"), "{undecided}: {found:?}");
+            assert!(found.contains(&"outside-page"), "{undecided}: {found:?}");
+        }
+        // An animation may show it later, by its parent or by an href.
+        let animated =
+            layered(r#"<g display="none"><set attributeName="display" to="inline" begin="1s"/>"#);
+        assert!(kinds(&animated).contains(&"outside-page"));
+        let targeted = layered(r#"<g id="later" display="none">"#).replace(
+            "</svg>",
+            r##"<set href="#later" attributeName="display" to="inline" begin="2s"/></svg>"##,
+        );
+        assert!(kinds(&targeted).contains(&"outside-page"));
+    }
+
+    #[test]
+    fn hidden_layers_are_still_checked_for_safety_and_markup() {
+        let svg = page(
+            r##"<g display="none"><script>alert(1)</script>
+            <image id="pic" href="https://example.com/a.png" x="80" width="5" height="5"/>
+            <rect id="twice" x="90" width="5" height="5"/><rect id="twice" width="5" height="5"/></g>"##,
+        );
+        let found = kinds(&svg);
+        for kind in ["active-content", "external-reference", "duplicate-id"] {
+            assert!(found.contains(&kind), "{kind} missing from {found:?}");
+        }
+        assert!(!found.contains(&"outside-page"), "{found:?}");
+        assert!(kinds(&page(r#"<g display="none"><rect></g>"#)).contains(&"malformed"));
+    }
+
+    #[test]
+    fn hidden_boxes_hold_no_text_and_hidden_text_runs_nowhere() {
+        let label = r#"<text x="12" y="25" font-size="6">Long label</text>"#;
+        let boxed = |group: &str| {
+            page(&format!(
+                r#"{group}<rect x="10" y="15" width="12" height="15"/></g>{label}"#
+            ))
+        };
+        assert!(kinds(&boxed("<g>")).contains(&"text-overflow"));
+        assert!(check_svg(boxed(r#"<g display="none">"#).as_bytes()).ok());
+        let off = |group: &str| {
+            page(&format!(
+                r#"{group}<text x="50" y="25" font-size="8">Off the edge</text></g>"#
+            ))
+        };
+        assert!(kinds(&off("<g>")).contains(&"text-outside-page"));
+        assert!(check_svg(off(r#"<g display="none">"#).as_bytes()).ok());
+    }
+
+    #[test]
+    fn a_use_of_a_hidden_element_draws_nothing() {
+        // The referenced element's own display hides every use of it.
+        let own = page(
+            r##"<defs><rect id="tile" display="none" width="20" height="10"/></defs>
+            <use id="instance" href="#tile" x="80" y="5"/>"##,
+        );
+        assert!(check_svg(own.as_bytes()).ok(), "{:?}", kinds(&own));
+        // A hidden group around the use hides it.
+        let around = page(
+            r##"<defs><rect id="tile" width="20" height="10"/></defs>
+            <g display="none"><use id="instance" href="#tile" x="80" y="5"/></g>"##,
+        );
+        assert!(check_svg(around.as_bytes()).ok(), "{:?}", kinds(&around));
+        // A hidden group around the referenced element does not: the use
+        // draws a copy of the element, not of its parent.
+        let parent = page(
+            r##"<g display="none"><rect id="tile" width="20" height="10"/></g>
+            <use id="instance" href="#tile" x="80" y="5"/>"##,
+        );
+        assert_eq!(found(&parent, "outside-page").len(), 1);
     }
 
     #[test]

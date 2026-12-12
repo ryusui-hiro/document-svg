@@ -126,6 +126,8 @@ answer.svg: text-overflow: text at (390, 253) runs about 30 units past the edge 
 
 `<use>` 按它实际绘制的位置检查：它引用的图形、组、symbol 或嵌套 `<svg>`，放在该元素自身坐标加上 use 的 `x` 和 `y` 的位置，并套用 use 及其祖先的变换。引用文件中不存在的 id、或绕回自身的 use 什么也不画，报告为 `broken-reference`；引用其他文件的 use 是 `external-reference`，不会去获取。
 
+用属性或 `style` 中的 `display="none"` 隐藏的部分不会被绘制，因此不参与重叠、溢出和页面外的检查；其中的脚本、链接和标记仍会检查。样式表设置了 `display` 时的 `display` 属性、样式表含 `!important` 规则时的内联样式，以及由动画改变的 `display`，都不视为隐藏。
+
 然后交付结果：
 
 ```bash

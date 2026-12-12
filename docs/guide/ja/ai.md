@@ -126,6 +126,8 @@ answer.svg: text-overflow: text at (390, 253) runs about 30 units past the edge 
 
 `<use>` は実際に描かれる場所で確かめます。参照先の図形・グループ・symbol・入れ子の `<svg>` を、その要素自身の座標に use の `x` と `y` を足した位置に、use と祖先の変換をかけて置きます。ファイルにない id を指す use や、たどると自分に戻る use は何も描かないので `broken-reference` として報告します。別ファイルを指す use は `external-reference` で、取りには行きません。
 
+属性または `style` の `display="none"` で隠した部分は描かれないので、重なり・はみ出し・ページ外の判定から外します。中のスクリプト・リンク・マークアップは引き続き確かめます。スタイルシートが `display` を指定しているときの `display` 属性、スタイルシートに `!important` があるときのインラインスタイル、アニメーションで変わる `display` は、隠しているとはみなしません。
+
 できたものは次のように渡します。
 
 ```bash
