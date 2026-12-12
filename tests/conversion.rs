@@ -17479,6 +17479,39 @@ fn converts_eml_cid_inline_png_as_a_safe_html_image() {
     assert!(!svg.contains("must not render"));
 }
 
+/// Japanese, Chinese and Korean mail is usually sent as ISO-2022-JP,
+/// Shift_JIS, GBK, Big5 or EUC-KR. Without the parser's multibyte decoders the
+/// bytes were read as UTF-8, so headers and bodies came out as escape residue
+/// or replacement characters.
+#[test]
+fn decodes_eml_headers_and_bodies_in_multibyte_charsets() {
+    let temporary = TempDir::new().unwrap();
+    let cases: [(&str, &[u8], &str); 3] = [
+        ("ISO-2022-JP", b"\x1b$B$3$s$K$A$O\x1b(B", "こんにちは"),
+        ("Shift_JIS", b"\x82\xa0\x82\xa2\x82\xa4", "あいう"),
+        ("EUC-KR", b"\xc7\xd1\xb1\xb9", "한국"),
+    ];
+    for (index, (charset, body, expected)) in cases.into_iter().enumerate() {
+        let mut message = format!(
+            "From: =?ISO-2022-JP?B?GyRCRnxLXDhsGyhC?= <sender@example.invalid>\r\nTo: reader@example.invalid\r\nSubject: =?Shift_JIS?B?k/qWe4zq?=\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset={charset}\r\nContent-Transfer-Encoding: 8bit\r\n\r\n"
+        )
+        .into_bytes();
+        message.extend_from_slice(body);
+        message.extend_from_slice(b"\r\n");
+        let input = temporary.path().join(format!("message-{index}.eml"));
+        fs::write(&input, message).unwrap();
+        let output = temporary.path().join(format!("out-{index}"));
+
+        convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+        let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+        assert!(svg.contains(expected), "{charset}: {svg}");
+        assert!(svg.contains("<title>日本語</title>"), "{charset}: {svg}");
+        assert!(svg.matches("日本語").count() >= 3, "sender name: {svg}");
+        assert!(!svg.contains("$B") && !svg.contains('\u{fffd}'), "{svg}");
+    }
+}
+
 #[test]
 fn converts_emlx_only_within_declared_message_bytes_and_sniffs_extensionless_input() {
     let temporary = TempDir::new().unwrap();
