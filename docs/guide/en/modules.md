@@ -22,6 +22,7 @@ src/
 └── transform/  reverse/  code/  web/  library.rs  after conversion: tidy, go back, code, web, keep
     prompt.rs  check.rs  mcp.rs               for AI: prompt pages, check SVG, MCP server
     sdk/  sdk_cli.rs  recipe_cli.rs           anchors, annotations and inspection recipes
+    binding/  binding_cli.rs                  field observations bound to drawing elements
     workspace/  workspace_cli.rs              a visual workspace for reasoning with geometry
 ```
 
@@ -81,6 +82,8 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/sdk_cli.rs` | The `docsvg manifest`, `docsvg annotate` and `docsvg session` subcommands |
 | `src/recipe_cli.rs` | The `docsvg recipe` subcommand: validate, plan, dry-run, apply and replay inspection recipes |
 | `src/workspace_cli.rs` | The `docsvg workspace` subcommands |
+| `src/binding/` | Observation bindings behind `docsvg binding`: the binding contract between drawing elements and equipment data points, the evaluator that applies observations and works out states and re-observation requests, unit conversion, the state overlay, re-anchoring to a new drawing revision, the request ledger, and the recorded and fake observation adapters |
+| `src/binding_cli.rs` | The `docsvg binding` subcommands |
 | `src/capabilities.rs` | What each runtime (Rust, Node.js, Python, browser, CLI, MCP) can do, behind `docsvg capabilities` and every `capabilities()`: operations, formats by path and from memory, text positions, limits and stable error codes, each with a support level and a reason |
 | `src/review.rs` | `check`, `render_png`, `similarity` and `prompt` as values for the Node.js and Python packages, and text spans estimated from finished SVG |
 | `src/text_encoding.rs` | Plain-text inputs (CSV, TSV, Markdown, text) saved as UTF-16, Shift_JIS or EUC-JP, decoded only when the encoding is clear, with a warning naming it |

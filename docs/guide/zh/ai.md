@@ -197,6 +197,7 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 | `spatial_map` | 把经过标定的 SVG 或 DXF 平面图转换为 Nav2 占用栅格地图、禁行掩码和区域文件并读回；没有标定时拒绝；参见[从平面图到机器人地图](spatial.md) |
 | `capabilities` | 列出服务器或其他运行环境能做什么，以及其余功能缺失的原因 |
 | `index_document`、`validate_annotations`、`resolve_annotations`、`hit_test`、`draw_annotations`、`reanchor_annotations` | 指向页面的部分，不用模型检查标注：参见[锚点与标注](annotations.md) |
+| `evaluate_bindings` | 在 binding 文档指定的设备图元素上显示记录的现场观测，把过旧、缺失、无法读取、单位不符和未解析的测点与数值区分开，并列出重新观测请求：参见[在设备图上显示现场观测](bindings.md) |
 | `read_session`、`validate_session` | 读取并检查应用在查看器周围保存的会话，在副本上试运行命令而不写入：参见[标注会话](sessions.md) |
 | `web_page` | 根据文档的一页生成响应式网页，并把结构和未解决的项目写入 `web.json` |
 | `validate_recipe`、`plan_recipe` | 检查检查配方，并不用模型以试运行方式计划：参见[检查配方](inspection-recipes.md) |

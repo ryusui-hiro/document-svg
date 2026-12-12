@@ -156,7 +156,8 @@ ignore.
 need no model (`index_document` for page sizes, coordinate matrices and element
 ids; `validate_annotations`, `resolve_annotations`, `hit_test`,
 `draw_annotations`, `reanchor_annotations`; `read_session` and
-`validate_session` read and dry-run an annotation session without writing), `condition_export` and
+`validate_session` read and dry-run an annotation session without writing), `evaluate_bindings` for field observations on
+equipment drawings, `condition_export` and
 `condition_composite`, which turn an SVG layout into outline and mask pictures
 for an image generation model and put protected text back on its result,
 `workspace_render`, `workspace_query` and `workspace_apply`, which keep a visual

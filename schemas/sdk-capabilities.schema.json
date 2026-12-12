@@ -106,6 +106,7 @@
             "workspace",
             "library",
             "fabricate",
+            "observation_binding",
             "spatial_map"
           ]
         },

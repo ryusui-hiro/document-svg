@@ -19,6 +19,8 @@
 #![recursion_limit = "256"]
 #![cfg_attr(target_arch = "wasm32", allow(dead_code, unused_imports))]
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod binding;
 pub mod cad;
 pub mod capabilities;
 pub mod chart;

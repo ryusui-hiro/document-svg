@@ -63,9 +63,10 @@
     "workspace",
     "library",
     "fabricate",
+    "observation_binding",
     "spatial_map"
   ],
-  "native_only_operations": ["check_svg", "render_svg", "svg_similarity", "prompt", "reverse", "media", "motion", "layered", "template", "condition", "web_page", "library", "fabricate", "spatial_map"],
+  "native_only_operations": ["check_svg", "render_svg", "svg_similarity", "prompt", "reverse", "media", "motion", "layered", "template", "condition", "web_page", "library", "fabricate", "observation_binding", "spatial_map"],
   "bytes_formats": [
     {"source_format": "pdf", "extensions": ["pdf"]},
     {"source_format": "docx", "extensions": ["docx", "docm", "dotx", "dotm"]},

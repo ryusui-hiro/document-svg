@@ -197,6 +197,7 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 | `spatial_map` | 校正した SVG や DXF の平面図から Nav2 の占有格子地図、進入禁止マスク、ゾーンのファイルを作って読み戻す。校正がなければ作りません。[平面図からロボットの地図へ](spatial.md)を見てください |
 | `capabilities` | サーバーや別の実行環境にできることと、できないことの理由を一覧する |
 | `index_document`、`validate_annotations`、`resolve_annotations`、`hit_test`、`draw_annotations`、`reanchor_annotations` | ページの部分を指し、モデルを使わずに注釈を確認する。[アンカーと注釈](annotations.md)を見てください |
+| `evaluate_bindings` | binding 文書が指す設備図の要素に記録済みの現場観測を表示し、古い・無い・読めない・単位が合わない・見つからない計測点を値と区別して、再観測要求を挙げる。[設備図に現場の観測を重ねる](bindings.md)を見てください |
 | `read_session`、`validate_session` | アプリがビューアのまわりで持つセッションを読んで確かめ、書き込まずにコピーの上でコマンドを試す。[注釈セッション](sessions.md)を見てください |
 | `web_page` | 文書の 1 ページからレスポンシブな Web ページを作り、構造と未解決の項目を `web.json` に残す |
 | `validate_recipe`、`plan_recipe` | 点検レシピを確かめ、モデルを使わずにドライランで計画する。[点検レシピ](inspection-recipes.md)を見てください |
