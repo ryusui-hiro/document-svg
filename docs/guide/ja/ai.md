@@ -194,6 +194,7 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 | `condition_export`、`condition_composite` | SVG のレイアウトを画像生成モデル向けの輪郭・マスク・ID マスク画像にし、生成結果に保護した文字とロゴを戻す。[レイアウトを画像生成の条件にする](conditions.md)を参照 |
 | `layered_asset` | レイヤーに分けた画像を検査・プレビュー・編集・部品の取り出し・書き出しし、画像のまま残るレイヤーを報告する。[画像から作るレイヤー素材](layered.md)を参照 |
 | `fabricate_profile` | SVG や DXF の輪郭から貫通穴のある板を実寸で作り、ファイルを読み戻して確かめる。[製作](fabrication.md)を見てください |
+| `simtest` | シミュレーションテスト契約を実行前に検査し、内蔵の疑似運動学アダプターで実行するか記録済みトレースを判定する（読み取りのみ）。[図面からのシミュレーションテスト](simtest.md)を見てください |
 | `spatial_map` | 校正した SVG や DXF の平面図から Nav2 の占有格子地図、進入禁止マスク、ゾーンのファイルを作って読み戻す。校正がなければ作りません。[平面図からロボットの地図へ](spatial.md)を見てください |
 | `capabilities` | サーバーや別の実行環境にできることと、できないことの理由を一覧する |
 | `index_document`、`validate_annotations`、`resolve_annotations`、`hit_test`、`draw_annotations`、`reanchor_annotations` | ページの部分を指し、モデルを使わずに注釈を確認する。[アンカーと注釈](annotations.md)を見てください |

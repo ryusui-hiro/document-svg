@@ -107,6 +107,7 @@
             "library",
             "fabricate",
             "observation_binding",
+            "simtest",
             "spatial_map"
           ]
         },

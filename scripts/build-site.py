@@ -684,7 +684,7 @@ GUIDE_GROUPS = [
                 ("sessions", "guide-sessions.html"),
                 ("inspection-recipes", "guide-inspection-recipes.html"),
                 ("motion", "guide-motion.html"), ("layered", "guide-layered.html"),
-                ("compose", "guide-compose.html"), ("workspace", "guide-workspace.html"),
+                ("compose", "guide-compose.html"), ("workspace", "guide-workspace.html"), ("simtest", "guide-simtest.html"),
                 ("conditions", "guide-conditions.html"),
                 ("templates", "guide-templates.html"), ("ci", "guide-ci.html")]),
     ("formats", [("office", "guide-office.html"), ("diagrams", "guide-diagrams.html"), ("cad", "guide-cad.html"),

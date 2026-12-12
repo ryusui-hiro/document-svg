@@ -747,6 +747,45 @@ impl Default for PlanOptions {
     }
 }
 
+/// The outlines of an SVG drawing in its own user units (y down, every
+/// transform applied), read the same way [`plan`] reads them, for other
+/// modules that need element geometry with a reference back to the element.
+#[derive(Clone, Debug)]
+pub struct SvgOutline {
+    /// The physical unit the root `width`/`height` declare, if any.
+    pub declared_unit: Option<String>,
+    /// Millimetres per user unit, when the root declares a physical size.
+    pub declared_millimetres_per_unit: Option<f64>,
+    /// What the declaration (or its absence) was, in words.
+    pub unit_evidence: String,
+    /// Every path and shape as contours, open ones included, with the id of
+    /// the element and the groups around it.
+    pub outline: Outline,
+}
+
+/// Reads `bytes` as SVG and flattens its paths and shapes to contours
+/// within `flatten_tolerance` user units (default: a ten-thousandth of the
+/// drawing's extent).
+///
+/// # Errors
+///
+/// When the SVG is malformed, has active content or cannot be parsed.
+pub fn svg_outline(bytes: &[u8], flatten_tolerance: Option<f64>) -> Result<SvgOutline> {
+    let raw = extract::read_svg(bytes)?;
+    let extent = raw.extent().max(f64::MIN_POSITIVE);
+    let tolerance = flatten_tolerance
+        .filter(|value| value.is_finite() && *value > 0.0)
+        .unwrap_or(extent * 1e-4)
+        .max(extent * 1e-9);
+    let outline = extract::flatten(&raw, tolerance, false);
+    Ok(SvgOutline {
+        declared_unit: raw.declared_unit,
+        declared_millimetres_per_unit: raw.declared_millimetres_per_unit,
+        unit_evidence: raw.unit_evidence,
+        outline,
+    })
+}
+
 /// Read the outline of `input` (SVG or DXF) and record the operations that
 /// make a plate of it. Geometry problems are not errors here: they are
 /// reported by [`evaluate`] and [`execute`], with the source reference.
