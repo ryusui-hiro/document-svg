@@ -11,22 +11,22 @@
   <text id="p_1_5" x="54" y="231.35" data-semantic-role="paragraph"><tspan font-size="11" fill="#334155">Requires inputData: Credit score</tspan></text>
   <text id="p_1_6" x="54" y="257.35" data-semantic-role="paragraph"><tspan font-size="11" fill="#334155">Decision table — hit policy: FIRST. Expressions are shown as text; FEEL is</tspan></text>
   <text id="p_1_7" x="54" y="273.35" data-semantic-role="paragraph"><tspan font-size="11" fill="#334155">not evaluated.</tspan></text>
-  <path id="tbl_hdr_bg_1_8" d="M54 298h487v26H54Z" fill-rule="evenodd" fill="#f1f5f9" stroke="#cbd5e1" stroke-miterlimit="0"/>
+  <path id="tbl_hdr_bg_1_8" d="M54 298h487v26H54Z" fill-rule="evenodd" fill="#f1f5f9" stroke="#cbd5e1"/>
   <text id="tbl_hdr_txt_1_9" x="62" y="314.9" data-semantic-role="table-header"><tspan font-size="10" font-weight="700" fill="#0f172a">Age</tspan></text>
   <text id="tbl_hdr_txt_1_10" x="107.09259" y="314.9" data-semantic-role="table-header"><tspan font-size="10" font-weight="700" fill="#0f172a">Score</tspan></text>
   <text id="tbl_hdr_txt_1_11" x="161.2037" y="314.9" data-semantic-role="table-header"><tspan font-size="10" font-weight="700" fill="#0f172a">Approval</tspan></text>
   <text id="tbl_hdr_txt_1_12" x="296.48148" y="314.9" data-semantic-role="table-header"><tspan font-size="10" font-weight="700" fill="#0f172a">Reason</tspan></text>
-  <path id="tbl_row_bg_1_13" d="M54 324h487v24H54Z" fill-rule="evenodd" fill="#ffffff" stroke="#e2e8f0" stroke-width="0.75" stroke-miterlimit="0"/>
+  <path id="tbl_row_bg_1_13" d="M54 324h487v24H54Z" fill-rule="evenodd" fill="#ffffff" stroke="#e2e8f0" stroke-width="0.75"/>
   <text id="tbl_cell_1_14" x="62" y="339.6" data-semantic-role="table-cell"><tspan fill="#334155">&lt; 18</tspan></text>
   <text id="tbl_cell_1_15" x="107.09259" y="339.6" data-semantic-role="table-cell"><tspan fill="#334155">-</tspan></text>
   <text id="tbl_cell_1_16" x="161.2037" y="339.6" data-semantic-role="table-cell"><tspan fill="#334155">"declined"</tspan></text>
   <text id="tbl_cell_1_17" x="296.48148" y="339.6" data-semantic-role="table-cell"><tspan fill="#334155">"Applicant is a minor"</tspan></text>
-  <path id="tbl_row_bg_1_18" d="M54 348h487v24H54Z" fill-rule="evenodd" fill="#f8fafc" stroke="#e2e8f0" stroke-width="0.75" stroke-miterlimit="0"/>
+  <path id="tbl_row_bg_1_18" d="M54 348h487v24H54Z" fill-rule="evenodd" fill="#f8fafc" stroke="#e2e8f0" stroke-width="0.75"/>
   <text id="tbl_cell_1_19" x="62" y="363.6" data-semantic-role="table-cell"><tspan fill="#334155">&gt;= 18</tspan></text>
   <text id="tbl_cell_1_20" x="107.09259" y="363.6" data-semantic-role="table-cell"><tspan fill="#334155">&gt;= 700</tspan></text>
   <text id="tbl_cell_1_21" x="161.2037" y="363.6" data-semantic-role="table-cell"><tspan fill="#334155">"approved"</tspan></text>
   <text id="tbl_cell_1_22" x="296.48148" y="363.6" data-semantic-role="table-cell"><tspan fill="#334155">"Score meets threshold"</tspan></text>
-  <path id="tbl_row_bg_1_23" d="M54 372h487v24H54Z" fill-rule="evenodd" fill="#ffffff" stroke="#e2e8f0" stroke-width="0.75" stroke-miterlimit="0"/>
+  <path id="tbl_row_bg_1_23" d="M54 372h487v24H54Z" fill-rule="evenodd" fill="#ffffff" stroke="#e2e8f0" stroke-width="0.75"/>
   <text id="tbl_cell_1_24" x="62" y="387.6" data-semantic-role="table-cell"><tspan fill="#334155">&gt;= 18</tspan></text>
   <text id="tbl_cell_1_25" x="107.09259" y="387.6" data-semantic-role="table-cell"><tspan fill="#334155">&lt; 700</tspan></text>
   <text id="tbl_cell_1_26" x="161.2037" y="387.6" data-semantic-role="table-cell"><tspan fill="#334155">"manual review"</tspan></text>

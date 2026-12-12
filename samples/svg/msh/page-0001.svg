@@ -5,7 +5,7 @@
   <rect width="1200" height="969.6" fill="#FFFFFF" data-role="page-background"/>
   <path id="sim-background" d="M0 0h1200v969.6H0Z" fill="#090d16" data-semantic-role="simulation:background"/>
   <g id="mesh-cells" data-semantic-role="simulation:mesh">
-    <path id="" d="M24 945.6h1152V24Z" fill="#1e293b" stroke="#94a3b8" stroke-width="0.75" stroke-linecap="round" stroke-linejoin="round"/>
-    <path id="" d="M24 945.6 1176 24H24Z" fill="#1e293b" stroke="#94a3b8" stroke-width="0.75" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M24 945.6h1152V24Z" fill="#1e293b" stroke="#94a3b8" stroke-width="0.75" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M24 945.6 1176 24H24Z" fill="#1e293b" stroke="#94a3b8" stroke-width="0.75" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
 </svg>

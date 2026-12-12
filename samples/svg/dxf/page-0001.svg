@@ -4,21 +4,21 @@
   <metadata id="docsvg-metadata">{"page":1,"nodes":4,"warnings":[]}</metadata>
   <rect width="1200" height="927.27273" fill="#FFFFFF" data-role="page-background"/>
   <g id="layer-DOORS" data-semantic-role="cad:layer:DOORS">
-    <path id="" d="M463.63636 654.54545l109.09091-109.0909" fill="none" stroke="#ff0000" stroke-width="1.93271" stroke-linecap="round" stroke-linejoin="round"/>
-    <path id="" d="M572.72727 654.54545a109.09091 109.09091 0 0 0-109.09091-109.0909" fill="none" stroke="#ff0000" stroke-width="1.93271" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M463.63636 654.54545l109.09091-109.0909" fill="none" stroke="#ff0000" stroke-width="1.93271" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M572.72727 654.54545a109.09091 109.09091 0 0 0-109.09091-109.0909" fill="none" stroke="#ff0000" stroke-width="1.93271" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
   <g id="layer-FURNITURE" data-semantic-role="cad:layer:FURNITURE">
-    <path id="" d="M695.45455 463.63636a122.72727 122.72727 0 1 0 245.45454 0 122.72727 122.72727 0 1 0-245.45454 0Z" fill="none" stroke="#00ff00" stroke-width="1.93271" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M695.45455 463.63636a122.72727 122.72727 0 1 0 245.45454 0 122.72727 122.72727 0 1 0-245.45454 0Z" fill="none" stroke="#00ff00" stroke-width="1.93271" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
   <g id="layer-TEXT" data-semantic-role="cad:layer:TEXT">
-    <text id="" x="190.90909" y="436.36364"><tspan fill="#00ffff">CONFERENCE ROOM</tspan></text>
-    <text id="" x="681.81818" y="190.90909"><tspan fill="#00ffff">OFFICE 101</tspan></text>
+    <text x="190.90909" y="436.36364"><tspan fill="#00ffff">CONFERENCE ROOM</tspan></text>
+    <text x="681.81818" y="190.90909"><tspan fill="#00ffff">OFFICE 101</tspan></text>
   </g>
   <g id="layer-WALLS" data-semantic-role="cad:layer:WALLS">
-    <path id="" d="M54.54545 872.72727h1090.9091" fill="none" stroke="#000000" stroke-width="1.93271" stroke-linecap="round" stroke-linejoin="round"/>
-    <path id="" d="M1145.45455 872.72727V54.54545" fill="none" stroke="#000000" stroke-width="1.93271" stroke-linecap="round" stroke-linejoin="round"/>
-    <path id="" d="M1145.45455 54.54545H54.54545" fill="none" stroke="#000000" stroke-width="1.93271" stroke-linecap="round" stroke-linejoin="round"/>
-    <path id="" d="M54.54545 54.54545v818.18182" fill="none" stroke="#000000" stroke-width="1.93271" stroke-linecap="round" stroke-linejoin="round"/>
-    <path id="" d="M463.63636 872.72727V54.54545" fill="none" stroke="#000000" stroke-width="1.93271" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M54.54545 872.72727h1090.9091" fill="none" stroke="#000000" stroke-width="1.93271" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M1145.45455 872.72727V54.54545" fill="none" stroke="#000000" stroke-width="1.93271" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M1145.45455 54.54545H54.54545" fill="none" stroke="#000000" stroke-width="1.93271" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M54.54545 54.54545v818.18182" fill="none" stroke="#000000" stroke-width="1.93271" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M463.63636 872.72727V54.54545" fill="none" stroke="#000000" stroke-width="1.93271" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
 </svg>

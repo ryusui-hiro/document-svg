@@ -7,22 +7,22 @@
   <text id="heading_1_1" x="54" y="96.7" data-semantic-role="heading-1"><tspan font-size="22" font-weight="700" fill="#0f172a">Vehicle braking requirements</tspan></text>
   <text id="p_1_2" x="54" y="127.35" data-semantic-role="paragraph"><tspan font-size="11" fill="#334155">ReqIF exchange version: 1.0.1</tspan></text>
   <text id="heading_1_3" x="54" y="178.45" data-semantic-role="heading-2"><tspan font-size="17" font-weight="700" fill="#0f172a">Brake system requirements</tspan></text>
-  <path id="tbl_hdr_bg_1_4" d="M54 204h487v26H54Z" fill-rule="evenodd" fill="#f1f5f9" stroke="#cbd5e1" stroke-miterlimit="0"/>
+  <path id="tbl_hdr_bg_1_4" d="M54 204h487v26H54Z" fill-rule="evenodd" fill="#f1f5f9" stroke="#cbd5e1"/>
   <text id="tbl_hdr_txt_1_5" x="62" y="220.9" data-semantic-role="table-header"><tspan font-size="10" font-weight="700" fill="#0f172a">Lv</tspan></text>
   <text id="tbl_hdr_txt_1_6" x="101.57626" y="220.9" data-semantic-role="table-header"><tspan font-size="10" font-weight="700" fill="#0f172a">Identifier</tspan></text>
   <text id="tbl_hdr_txt_1_7" x="213.43219" y="220.9" data-semantic-role="table-header"><tspan font-size="10" font-weight="700" fill="#0f172a">Requirement</tspan></text>
   <text id="tbl_hdr_txt_1_8" x="359.70534" y="220.9" data-semantic-role="table-header"><tspan font-size="10" font-weight="700" fill="#0f172a">Type</tspan></text>
-  <path id="tbl_row_bg_1_9" d="M54 230h487v24H54Z" fill-rule="evenodd" fill="#ffffff" stroke="#e2e8f0" stroke-width="0.75" stroke-miterlimit="0"/>
+  <path id="tbl_row_bg_1_9" d="M54 230h487v24H54Z" fill-rule="evenodd" fill="#ffffff" stroke="#e2e8f0" stroke-width="0.75"/>
   <text id="tbl_cell_1_10" x="62" y="245.6" data-semantic-role="table-cell"><tspan fill="#334155">0</tspan></text>
   <text id="tbl_cell_1_11" x="101.57626" y="245.6" data-semantic-role="table-cell"><tspan fill="#334155">REQ-BRAKE-001</tspan></text>
   <text id="tbl_cell_1_12" x="213.43219" y="245.6" data-semantic-role="table-cell"><tspan fill="#334155">Stopping distance</tspan></text>
   <text id="tbl_cell_1_13" x="359.70534" y="245.6" data-semantic-role="table-cell"><tspan fill="#334155">Functional requirement</tspan></text>
-  <path id="tbl_row_bg_1_14" d="M54 254h487v24H54Z" fill-rule="evenodd" fill="#f8fafc" stroke="#e2e8f0" stroke-width="0.75" stroke-miterlimit="0"/>
+  <path id="tbl_row_bg_1_14" d="M54 254h487v24H54Z" fill-rule="evenodd" fill="#f8fafc" stroke="#e2e8f0" stroke-width="0.75"/>
   <text id="tbl_cell_1_15" x="62" y="269.6" data-semantic-role="table-cell"><tspan fill="#334155">1</tspan></text>
   <text id="tbl_cell_1_16" x="101.57626" y="269.6" data-semantic-role="table-cell"><tspan fill="#334155">REQ-BRAKE-002</tspan></text>
   <text id="tbl_cell_1_17" x="213.43219" y="269.6" data-semantic-role="table-cell"><tspan fill="#334155">Wear warning</tspan></text>
   <text id="tbl_cell_1_18" x="359.70534" y="269.6" data-semantic-role="table-cell"><tspan fill="#334155">Functional requirement</tspan></text>
-  <path id="tbl_row_bg_1_19" d="M54 278h487v24H54Z" fill-rule="evenodd" fill="#ffffff" stroke="#e2e8f0" stroke-width="0.75" stroke-miterlimit="0"/>
+  <path id="tbl_row_bg_1_19" d="M54 278h487v24H54Z" fill-rule="evenodd" fill="#ffffff" stroke="#e2e8f0" stroke-width="0.75"/>
   <text id="tbl_cell_1_20" x="62" y="293.6" data-semantic-role="table-cell"><tspan fill="#334155">1</tspan></text>
   <text id="tbl_cell_1_21" x="101.57626" y="293.6" data-semantic-role="table-cell"><tspan fill="#334155">REQ-BRAKE-003</tspan></text>
   <text id="tbl_cell_1_22" x="213.43219" y="293.6" data-semantic-role="table-cell"><tspan fill="#334155">Brake diagnostics</tspan></text>
@@ -39,12 +39,12 @@
   <text id="p_1_33" x="54" y="543.35" data-semantic-role="paragraph"><tspan font-size="11" fill="#334155">to service tools.</tspan></text>
   <text id="p_1_34" x="54" y="569.35" data-semantic-role="paragraph"><tspan font-size="11" fill="#334155">REQ-BRAKE-003 attributes: Requirement text: Provide status. diagnostic</tspan></text>
   <text id="heading_1_35" x="54" y="620.45" data-semantic-role="heading-2"><tspan font-size="17" font-weight="700" fill="#0f172a">Relations</tspan></text>
-  <path id="tbl_hdr_bg_1_36" d="M54 646h487v26H54Z" fill-rule="evenodd" fill="#f1f5f9" stroke="#cbd5e1" stroke-miterlimit="0"/>
+  <path id="tbl_hdr_bg_1_36" d="M54 646h487v26H54Z" fill-rule="evenodd" fill="#f1f5f9" stroke="#cbd5e1"/>
   <text id="tbl_hdr_txt_1_37" x="62" y="662.9" data-semantic-role="table-header"><tspan font-size="10" font-weight="700" fill="#0f172a">Identifier</tspan></text>
   <text id="tbl_hdr_txt_1_38" x="199.63043" y="662.9" data-semantic-role="table-header"><tspan font-size="10" font-weight="700" fill="#0f172a">Type</tspan></text>
   <text id="tbl_hdr_txt_1_39" x="273.73913" y="662.9" data-semantic-role="table-header"><tspan font-size="10" font-weight="700" fill="#0f172a">Source</tspan></text>
   <text id="tbl_hdr_txt_1_40" x="411.36957" y="662.9" data-semantic-role="table-header"><tspan font-size="10" font-weight="700" fill="#0f172a">Target</tspan></text>
-  <path id="tbl_row_bg_1_41" d="M54 672h487v24H54Z" fill-rule="evenodd" fill="#ffffff" stroke="#e2e8f0" stroke-width="0.75" stroke-miterlimit="0"/>
+  <path id="tbl_row_bg_1_41" d="M54 672h487v24H54Z" fill-rule="evenodd" fill="#ffffff" stroke="#e2e8f0" stroke-width="0.75"/>
   <text id="tbl_cell_1_42" x="62" y="687.6" data-semantic-role="table-cell"><tspan fill="#334155">REL-BRAKE-001</tspan></text>
   <text id="tbl_cell_1_43" x="199.63043" y="687.6" data-semantic-role="table-cell"><tspan fill="#334155">Derives</tspan></text>
   <text id="tbl_cell_1_44" x="273.73913" y="687.6" data-semantic-role="table-cell"><tspan fill="#334155">REQ-BRAKE-001</tspan></text>
