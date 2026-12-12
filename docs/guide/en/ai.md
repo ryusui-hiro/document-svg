@@ -124,6 +124,8 @@ Exit status 0 means nothing was found, 1 means findings, 2 means a file could no
 3. Give the findings and the PNG back to the model and ask it to fix only what the picture confirms.
 4. Repeat, at most three times.
 
+A `<use>` is checked where it draws: the shape, group, symbol or nested `<svg>` it refers to, at that element's own coordinates moved by the use's `x` and `y`, under the transforms of the use and its ancestors. A use that names an id the file does not have, or that leads back to itself, draws nothing and is reported as `broken-reference`; a use of another file is an `external-reference` and is not fetched.
+
 Then hand the result on:
 
 ```bash

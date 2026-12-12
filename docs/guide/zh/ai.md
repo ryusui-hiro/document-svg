@@ -124,6 +124,8 @@ answer.svg: text-overflow: text at (390, 253) runs about 30 units past the edge 
 3. 把发现的问题和 PNG 交回模型，让它只修正图片能证实的问题。
 4. 重复，最多三次。
 
+`<use>` 按它实际绘制的位置检查：它引用的图形、组、symbol 或嵌套 `<svg>`，放在该元素自身坐标加上 use 的 `x` 和 `y` 的位置，并套用 use 及其祖先的变换。引用文件中不存在的 id、或绕回自身的 use 什么也不画，报告为 `broken-reference`；引用其他文件的 use 是 `external-reference`，不会去获取。
+
 然后交付结果：
 
 ```bash

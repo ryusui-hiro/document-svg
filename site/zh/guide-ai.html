@@ -85,6 +85,7 @@ at &quot;Closed&quot;.</code></pre></div>
 <div class="code-block"><span class="lang-tag">text</span><pre><code class="language-text">answer.svg: text-overflow: text at (390, 253) runs about 30 units past the edge of its box [Send item back]</code></pre></div>
 <p>退出状态 0 表示没有发现问题，1 表示有发现，2 表示有文件无法读取或绘制。文字宽度是根据字号估算的，所以发现的问题只是&quot;值得查看的地方&quot;：请打开 PNG 判断。下面的循环很有效：</p>
 <ol class="bullets"><li>模型写出 SVG。</li><li>运行 <code>docsvg check answer.svg --png answer.png --json</code>。</li><li>把发现的问题和 PNG 交回模型，让它只修正图片能证实的问题。</li><li>重复，最多三次。</li></ol>
+<p><code>&lt;use&gt;</code> 按它实际绘制的位置检查：它引用的图形、组、symbol 或嵌套 <code>&lt;svg&gt;</code>，放在该元素自身坐标加上 use 的 <code>x</code> 和 <code>y</code> 的位置，并套用 use 及其祖先的变换。引用文件中不存在的 id、或绕回自身的 use 什么也不画，报告为 <code>broken-reference</code>；引用其他文件的 use 是 <code>external-reference</code>，不会去获取。</p>
 <p>然后交付结果：</p>
 <div class="code-block"><span class="lang-tag">bash</span><pre><code class="language-bash"><span class="hl-f">docsvg</span> reverse answer.svg <span class="hl-o">--output</span> answer.pptx    <span class="hl-c"># 给使用 PowerPoint 的人</span>
 <span class="hl-f">docsvg</span> reverse answer.svg <span class="hl-o">--output</span> answer.drawio  <span class="hl-c"># 在 draw.io 中继续编辑</span></code></pre></div>

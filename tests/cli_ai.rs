@@ -1224,3 +1224,116 @@ fn check_rejects_a_reordered_caption_even_when_the_balloon_edit_is_allowed() {
     .unwrap();
     assert_eq!(result["unexpected_edits"], json!(["caption"]));
 }
+
+/// Checks `svg` with `--png --json` in `folder`: the exit code, the issue
+/// kinds, and the box (in page units of a `page_width` wide page) of the dark
+/// pixels drawn, if any.
+fn check_with_png(
+    folder: &Path,
+    svg: &str,
+    page_width: f64,
+) -> (Option<i32>, Vec<String>, Option<[f64; 4]>) {
+    std::fs::write(folder.join("input.svg"), svg).unwrap();
+    // check does not draw over a picture that is already there.
+    let _ = std::fs::remove_file(folder.join("output.png"));
+    let output = docsvg(
+        &["check", "input.svg", "--png", "output.png", "--json"],
+        folder,
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let kinds = report[0]["report"]["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|issue| issue["kind"].as_str().unwrap().to_string())
+        .collect();
+    let picture = image::open(folder.join("output.png")).unwrap().to_rgba8();
+    let scale = f64::from(picture.width()) / page_width;
+    let mut drawn: Option<[f64; 4]> = None;
+    for (x, y, pixel) in picture.enumerate_pixels() {
+        if pixel[3] > 128 && pixel[0] < 128 {
+            let (x, y) = (f64::from(x) / scale, f64::from(y) / scale);
+            drawn = Some(match drawn {
+                None => [x, y, x, y],
+                Some([l, t, r, b]) => [l.min(x), t.min(y), r.max(x), b.max(y)],
+            });
+        }
+    }
+    (output.status.code(), kinds, drawn)
+}
+
+#[test]
+fn check_places_a_use_where_its_referenced_shape_is_drawn() {
+    let folder = tempfile::tempdir().unwrap();
+    let page = |body: &str| {
+        format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 50">{body}</svg>"#)
+    };
+    let tile = r#"<defs><rect id="tile" width="20" height="10"/></defs>"#;
+
+    // Nothing reaches the picture: the tile is drawn at 80..100.
+    let (code, kinds, drawn) = check_with_png(
+        folder.path(),
+        &page(&format!(
+            r##"{tile}<use id="instance" href="#tile" x="80" y="5"/>"##
+        )),
+        60.0,
+    );
+    assert_eq!(drawn, None);
+    assert_eq!((code, kinds), (Some(1), vec!["outside-page".to_string()]));
+
+    // The control: a 20 × 10 tile at (10, 5), and no finding.
+    let (code, kinds, drawn) = check_with_png(
+        folder.path(),
+        &page(&format!(
+            r##"{tile}<use id="instance" href="#tile" x="10" y="5"/>"##
+        )),
+        60.0,
+    );
+    let [left, top, right, bottom] = drawn.expect("the tile is drawn");
+    assert!(
+        (left - 10.0).abs() < 1.0 && (top - 5.0).abs() < 1.0,
+        "{drawn:?}"
+    );
+    assert!(
+        (right - 30.0).abs() < 1.5 && (bottom - 15.0).abs() < 1.5,
+        "{drawn:?}"
+    );
+    assert_eq!((code, kinds), (Some(0), Vec::<String>::new()));
+
+    // The rect's own x of -90 and the use's x of 100 put the whole tile at
+    // (10, 5): drawn, and not off the page.
+    let (code, kinds, drawn) = check_with_png(
+        folder.path(),
+        &page(
+            r##"<defs><rect id="tile" x="-90" width="20" height="10"/></defs>
+            <use id="instance" href="#tile" x="100" y="5" width="20" height="10"/>"##,
+        ),
+        60.0,
+    );
+    let [left, top, ..] = drawn.expect("the tile is drawn");
+    assert!(
+        (left - 10.0).abs() < 1.0 && (top - 5.0).abs() < 1.0,
+        "{drawn:?}"
+    );
+    assert_eq!((code, kinds), (Some(0), Vec::<String>::new()));
+
+    // The MCP tool says the same as the command line.
+    std::fs::write(
+        folder.path().join("lost.svg"),
+        page(&format!(
+            r##"{tile}<use id="instance" href="#tile" x="80" y="5"/>"##
+        )),
+    )
+    .unwrap();
+    let calls = mcp_replies(
+        folder.path(),
+        &[
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}),
+            json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"check_svg","arguments":{"path":"lost.svg"}}}),
+        ],
+    );
+    let reply: Value =
+        serde_json::from_str(calls[1]["result"]["content"][1]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(reply["report"]["issues"][0]["kind"], "outside-page");
+    assert_eq!(reply["report"]["issues"][0]["subject"], "instance");
+}

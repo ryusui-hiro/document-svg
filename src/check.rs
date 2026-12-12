@@ -22,13 +22,15 @@ use crate::prompt::{attribute, estimate_width, positioned_text_lines};
 use crate::svg::geometry::{Point2D, Transform2D, parse_transform, parse_view_box};
 use crate::svg::reader::decompose_svg_path;
 
+mod tree;
+
 /// One problem found in an SVG.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct CheckIssue {
     /// `malformed`, `no-size`, `active-content`, `external-reference`,
     /// `embedded-image`, `embedded-media`, `outside-page`, `text-outside-page`, `text-overflow`, `text-overlap`,
-    /// `audio-code`, `caption-audio`, `animation-transform`,
-    /// `animation-origin` or `animation-conflict`.
+    /// `broken-reference`, `audio-code`, `caption-audio`,
+    /// `animation-transform`, `animation-origin` or `animation-conflict`.
     pub kind: &'static str,
     pub message: String,
     /// The element's id, or the text it concerns, when there is one.
@@ -136,6 +138,11 @@ pub fn check_svg(svg: &[u8]) -> CheckReport {
     let mut containers: Vec<Container> = Vec::new();
     // The top left corner of the page: the view box's min-x and min-y.
     let mut origin = (0.0, 0.0);
+    // Every element, to look up what a <use> refers to.
+    let elements = tree::Tree::read(&text);
+    // Uses that draw nothing because of what they refer to.
+    let mut broken: Vec<(usize, tree::Broken)> = Vec::new();
+    let mut instances: Option<tree::Instances> = None;
 
     loop {
         let event = match reader.read_event() {
@@ -176,6 +183,8 @@ pub fn check_svg(svg: &[u8]) -> CheckReport {
             _ => continue,
         };
         let name = element.local_name().as_ref().to_vec();
+        // The element's number in document order, as the tree counts it.
+        let index = report.elements;
         report.elements += 1;
         let parent = stack.last().copied().unwrap_or(Transform2D::identity());
         let transform = attribute(&element, b"transform")
@@ -231,6 +240,29 @@ pub fn check_svg(svg: &[u8]) -> CheckReport {
             continue;
         }
 
+        if name == b"use" {
+            let page = (report.width, report.height);
+            let instances =
+                instances.get_or_insert_with(|| tree::Instances::new(&elements, &[], page));
+            match instances.of_use(index, transform) {
+                // A use whose size is only partly known is not called off
+                // the page from the part that is.
+                Ok(extent) if !extent.partial && !extent.bounds.is_empty() => {
+                    let page = Bounds {
+                        left: origin.0,
+                        top: origin.1,
+                        right: origin.0 + report.width,
+                        bottom: origin.1 + report.height,
+                    };
+                    if report.width > 0.0 && extent.bounds.intersection(&page).is_empty() {
+                        shapes.push((id.clone(), extent.bounds));
+                    }
+                }
+                Ok(_) => {}
+                Err(problem) => broken.push((index, problem)),
+            }
+            continue;
+        }
         if let Some(bounds) = shape_bounds(&name, &element, transform)
             && !bounds.is_empty()
         {
@@ -274,6 +306,11 @@ pub fn check_svg(svg: &[u8]) -> CheckReport {
             id,
         );
     }
+
+    if let Some(instances) = instances {
+        broken.extend(instances.nested);
+    }
+    report_broken_references(&mut report, &elements, broken);
 
     for mut issue in scan_content(&text, 0) {
         if issue.message.starts_with("<script>") && report.layers.has_audio() {
@@ -932,6 +969,27 @@ pub fn compare_edits(before: &str, after: &str) -> EditReport {
     report
 }
 
+/// A `<use>` that names an id not in the file, or that leads back to
+/// itself, draws nothing.
+fn report_broken_references(
+    report: &mut CheckReport,
+    elements: &tree::Tree,
+    mut broken: Vec<(usize, tree::Broken)>,
+) {
+    // A use inside others may be reached more than once.
+    broken.sort_by_key(|(index, _)| *index);
+    broken.dedup_by_key(|(index, _)| *index);
+    for (index, problem) in broken {
+        let (href, why) = match problem {
+            tree::Broken::Missing(href) => (href, "is not in the file"),
+            tree::Broken::Circular(href) => (href, "leads back to itself"),
+        };
+        let message = format!("a <use> refers to {href}, which {why}, so it draws nothing");
+        let subject = attribute(&elements.nodes[index].element, b"id").or(Some(href));
+        push_issue(report, "broken-reference", message, subject);
+    }
+}
+
 fn push_issue(
     report: &mut CheckReport,
     kind: &'static str,
@@ -1014,7 +1072,7 @@ fn shape_bounds(
     let mut bounds = Bounds::empty();
     let mut add = |x: f64, y: f64| bounds.add(transform.apply(Point2D::new(x, y)));
     match name {
-        b"rect" | b"image" | b"use" => {
+        b"rect" | b"image" => {
             let (x, y) = (number(element, b"x"), number(element, b"y"));
             let (w, h) = (number(element, b"width"), number(element, b"height"));
             if w <= 0.0 || h <= 0.0 {
@@ -1603,6 +1661,196 @@ mod tests {
         assert!(kinds("<svg><g></svg>").contains(&"malformed"));
         assert_eq!(kinds("<html/>"), ["malformed"]);
         assert!(kinds(r#"<svg xmlns="http://www.w3.org/2000/svg"/>"#).contains(&"no-size"));
+    }
+
+    /// The issues of `kind` that `svg` gets, as (subject, message).
+    fn found(svg: &str, kind: &str) -> Vec<(Option<String>, String)> {
+        check_svg(svg.as_bytes())
+            .issues
+            .into_iter()
+            .filter(|issue| issue.kind == kind)
+            .map(|issue| (issue.subject, issue.message))
+            .collect()
+    }
+
+    fn page(body: &str) -> String {
+        format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 50">{body}</svg>"#)
+    }
+
+    #[test]
+    fn use_is_placed_where_its_referenced_rect_is_drawn() {
+        let tile = r#"<defs><rect id="tile" width="20" height="10"/></defs>"#;
+        // The use has no size of its own: the rect it draws gives one.
+        let lost = page(&format!(
+            r##"{tile}<use id="instance" href="#tile" x="80" y="5"/>"##
+        ));
+        let outside = found(&lost, "outside-page");
+        assert_eq!(outside.len(), 1, "{outside:?}");
+        assert_eq!(outside[0].0.as_deref(), Some("instance"));
+        assert!(outside[0].1.contains("(80, 5)–(100, 15)"), "{outside:?}");
+        let shown = page(&format!(
+            r##"{tile}<use id="instance" href="#tile" x="10" y="5"/>"##
+        ));
+        assert!(check_svg(shown.as_bytes()).ok(), "{:?}", kinds(&shown));
+        // xlink:href reads the same.
+        let xlink = lost.replace("href=", "xlink:href=").replace(
+            "<svg ",
+            r#"<svg xmlns:xlink="http://www.w3.org/1999/xlink" "#,
+        );
+        assert_eq!(found(&xlink, "outside-page").len(), 1);
+    }
+
+    #[test]
+    fn use_adds_its_offset_to_the_referenced_rect_coordinates() {
+        // The rect sits at -90; the use moves it by 100, to 10..30. A use's
+        // width and height do not size a rect.
+        let svg = page(
+            r##"<defs><rect id="tile" x="-90" width="20" height="10"/></defs>
+            <use id="instance" href="#tile" x="100" y="5" width="20" height="10"/>"##,
+        );
+        assert!(check_svg(svg.as_bytes()).ok(), "{:?}", kinds(&svg));
+        let gone = svg.replace(r#"x="100""#, r#"x="20""#);
+        let outside = found(&gone, "outside-page");
+        assert_eq!(outside.len(), 1, "{outside:?}");
+        assert!(outside[0].1.contains("(-70, 5)–(-50, 15)"), "{outside:?}");
+    }
+
+    #[test]
+    fn use_follows_its_own_and_its_ancestors_transforms() {
+        let tile = r#"<defs><rect id="tile" width="20" height="10"/></defs>"#;
+        // translate(100) on the use moves an otherwise visible tile off.
+        let moved = page(&format!(
+            r##"{tile}<use id="instance" href="#tile" x="10" y="5" transform="translate(100 0)"/>"##
+        ));
+        assert_eq!(found(&moved, "outside-page").len(), 1);
+        // An ancestor's translate(-100) brings a use at 110 back on.
+        let back = page(&format!(
+            r##"{tile}<g transform="translate(-100 0)"><use id="instance" href="#tile" x="110" y="5"/></g>"##
+        ));
+        assert!(check_svg(back.as_bytes()).ok(), "{:?}", kinds(&back));
+        // The referenced element's own transform applies inside the use.
+        let own = page(
+            r##"<defs><rect id="tile" width="20" height="10" transform="translate(200 0)"/></defs>
+            <use id="instance" href="#tile" x="10" y="5"/>"##,
+        );
+        assert_eq!(found(&own, "outside-page").len(), 1);
+        // A scale on the ancestor scales the offset as well as the shape.
+        let scaled = page(&format!(
+            r##"{tile}<g transform="scale(0.5)"><use id="instance" href="#tile" x="80" y="5"/></g>"##
+        ));
+        assert!(check_svg(scaled.as_bytes()).ok(), "{:?}", kinds(&scaled));
+    }
+
+    #[test]
+    fn use_of_a_group_is_the_union_of_its_children() {
+        let pair = r##"<defs><g id="pair" transform="translate(5 0)">
+            <rect width="10" height="10"/><circle cx="40" cy="5" r="5"/></g></defs>"##;
+        // The pair spans 5..50; at x 20 its circle still reaches the page.
+        let partly = page(&format!(
+            r##"{pair}<use id="both" href="#pair" x="20" y="5"/>"##
+        ));
+        assert!(check_svg(partly.as_bytes()).ok(), "{:?}", kinds(&partly));
+        let off = page(&format!(
+            r##"{pair}<use id="both" href="#pair" x="60" y="5"/>"##
+        ));
+        let outside = found(&off, "outside-page");
+        assert_eq!(outside.len(), 1, "{outside:?}");
+        assert!(outside[0].1.contains("(65, 5)–(110, 15)"), "{outside:?}");
+        // A use of a use is followed too.
+        let twice = page(&format!(
+            r##"{pair}<defs><use id="inner" href="#pair" x="30"/></defs><use id="outer" href="#inner" x="30" y="5"/>"##
+        ));
+        assert_eq!(found(&twice, "outside-page").len(), 1);
+        // A group whose text cannot be measured is not called off the page
+        // from its shapes alone.
+        let labelled = page(
+            r##"<defs><g id="tag"><rect x="100" width="10" height="10"/><text x="-90" y="10">Tag</text></g></defs>
+            <use href="#tag" x="0" y="5"/>"##,
+        );
+        assert!(found(&labelled, "outside-page").is_empty());
+    }
+
+    #[test]
+    fn use_of_a_symbol_fills_the_viewport_the_use_gives() {
+        let symbol = r##"<defs><symbol id="mark" viewBox="0 0 10 10"><rect width="10" height="10"/></symbol></defs>"##;
+        // The symbol's 10 × 10 view box fills 100 × 100 from -50: on the page.
+        let large = page(&format!(
+            r##"{symbol}<use id="big" href="#mark" x="-50" y="-50" width="100" height="100"/>"##
+        ));
+        assert!(check_svg(large.as_bytes()).ok(), "{:?}", kinds(&large));
+        // Placed at 70, its 20 × 20 viewport is past the 60 wide page.
+        let off = page(&format!(
+            r##"{symbol}<use id="small" href="#mark" x="70" y="5" width="20" height="20"/>"##
+        ));
+        let outside = found(&off, "outside-page");
+        assert_eq!(outside.len(), 1, "{outside:?}");
+        assert!(outside[0].1.contains("(70, 5)–(90, 25)"), "{outside:?}");
+        // Without a size the viewport is the whole page, and the rect fills it.
+        let full = page(&format!(r##"{symbol}<use href="#mark" x="5"/>"##));
+        assert!(check_svg(full.as_bytes()).ok(), "{:?}", kinds(&full));
+        // Content outside the symbol's view box is clipped away, so nothing
+        // is drawn, and nothing lies off the page.
+        let clipped = page(
+            r##"<defs><symbol id="mark" viewBox="0 0 10 10"><rect x="20" width="10" height="10"/></symbol></defs>
+            <use href="#mark" x="55" width="10" height="10"/>"##,
+        );
+        assert!(found(&clipped, "outside-page").is_empty());
+        // preserveAspectRatio="xMaxYMid" with a wide viewport puts the
+        // square at the right end: 100..110, off the page.
+        let aligned = page(
+            r##"<defs><symbol id="mark" viewBox="0 0 10 10" preserveAspectRatio="xMaxYMid"><rect width="10" height="10"/></symbol></defs>
+            <use href="#mark" x="0" y="0" width="110" height="10"/>"##,
+        );
+        let outside = found(&aligned, "outside-page");
+        assert_eq!(outside.len(), 1, "{outside:?}");
+        assert!(outside[0].1.contains("(100, 0)–(110, 10)"), "{outside:?}");
+    }
+
+    #[test]
+    fn missing_and_circular_references_are_told_apart() {
+        let missing = page(r##"<use id="lost" href="#nowhere" x="10" y="5"/>"##);
+        let broken = found(&missing, "broken-reference");
+        assert_eq!(broken.len(), 1, "{broken:?}");
+        assert_eq!(broken[0].0.as_deref(), Some("lost"));
+        assert!(broken[0].1.contains("#nowhere"), "{broken:?}");
+        assert!(broken[0].1.contains("not in the file"), "{broken:?}");
+        assert!(found(&missing, "outside-page").is_empty());
+
+        // A use inside the group it refers to, and two groups that refer to
+        // each other, both loop.
+        for svg in [
+            page(
+                r##"<g id="loop"><rect width="5" height="5"/><use id="again" href="#loop" x="80"/></g>"##,
+            ),
+            page(
+                r##"<defs><g id="a"><use href="#b"/></g><g id="b"><use href="#a"/></g></defs>
+                <use id="again" href="#a" x="80"/>"##,
+            ),
+        ] {
+            let broken = found(&svg, "broken-reference");
+            assert_eq!(broken.len(), 1, "{broken:?}");
+            assert_eq!(broken[0].0.as_deref(), Some("again"));
+            assert!(broken[0].1.contains("back to itself"), "{broken:?}");
+            assert!(!broken[0].1.contains("not in the file"), "{broken:?}");
+            assert!(found(&svg, "outside-page").is_empty(), "{svg}");
+        }
+
+        // Another file's shapes are not fetched: the link is reported as
+        // external, with no guess at where it draws.
+        let external = page(r#"<use href="shapes.svg#tile" x="80"/>"#);
+        assert_eq!(kinds(&external), ["external-reference"]);
+
+        // Many uses of one deep chain stay within a work limit.
+        let mut chain = String::from(r#"<defs><rect id="u0" width="1" height="1"/>"#);
+        for level in 1..40 {
+            chain.push_str(&format!(
+                r##"<g id="u{level}"><use href="#u{}"/><use href="#u{}" x="1"/></g>"##,
+                level - 1,
+                level - 1
+            ));
+        }
+        chain.push_str(r##"</defs><use href="#u39" x="80"/>"##);
+        assert!(found(&page(&chain), "outside-page").is_empty());
     }
 
     #[test]
