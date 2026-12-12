@@ -365,6 +365,19 @@ impl OdfVisualKind {
         }
     }
 
+    fn accepts_mimetype(self, mimetype: &str) -> bool {
+        [false, true].into_iter().any(|template| {
+            mimetype == self.mimetype(template) || mimetype == self.legacy_mimetype(template)
+        })
+    }
+
+    fn other(self) -> Self {
+        match self {
+            Self::Presentation => Self::Drawing,
+            Self::Drawing => Self::Presentation,
+        }
+    }
+
     fn document_label(self) -> &'static str {
         match self {
             Self::Presentation => "Presentation",
@@ -400,8 +413,9 @@ fn convert_odf_visual(
     path: &Path,
     options: &ConvertOptions,
     sink: &mut dyn PageConsumer,
-    kind: OdfVisualKind,
+    mut kind: OdfVisualKind,
 ) -> Result<Vec<String>> {
+    let mut mismatch_warning = None;
     let is_flat = path
         .extension()
         .and_then(|extension| extension.to_str())
@@ -415,15 +429,21 @@ fn convert_odf_visual(
         let mimetype = std::str::from_utf8(&mimetype)
             .map_err(|error| Error::InvalidInput(format!("ODP mimetype is not UTF-8: {error}")))?
             .trim();
-        if mimetype != kind.mimetype(false)
-            && mimetype != kind.mimetype(true)
-            && mimetype != kind.legacy_mimetype(false)
-            && mimetype != kind.legacy_mimetype(true)
-        {
-            return Err(Error::InvalidInput(format!(
-                "unsupported OpenDocument {} mimetype '{mimetype}'",
-                kind.document_label().to_ascii_lowercase()
-            )));
+        if !kind.accepts_mimetype(mimetype) {
+            // Impress saves "ODF Drawing (Impress)" as a .odg that still says
+            // it is a presentation, and Draw can do the reverse. The two share
+            // one reader, so follow the mimetype rather than the extension.
+            if !kind.other().accepts_mimetype(mimetype) {
+                return Err(Error::InvalidInput(format!(
+                    "unsupported OpenDocument {} mimetype '{mimetype}'",
+                    kind.document_label().to_ascii_lowercase()
+                )));
+            }
+            mismatch_warning = Some(format!(
+                "the file's mimetype says it is an OpenDocument {}; it was read as one",
+                kind.other().document_label().to_ascii_lowercase()
+            ));
+            kind = kind.other();
         }
         let content = zip_package.read("content.xml")?;
         let styles = zip_package.read_optional("styles.xml")?;
@@ -435,7 +455,7 @@ fn convert_odf_visual(
         Error::InvalidInput(format!("OpenDocument content is not UTF-8: {error}"))
     })?;
     let mut definitions = OdpDefinitions::default();
-    let mut warnings = Vec::new();
+    let mut warnings: Vec<String> = mismatch_warning.into_iter().collect();
     if let Some(styles) = styles {
         let styles = String::from_utf8(styles)
             .map_err(|error| Error::InvalidInput(format!("ODP styles are not UTF-8: {error}")))?;
