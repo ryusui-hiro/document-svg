@@ -58,9 +58,10 @@
     "index_document",
     "annotations",
     "session",
-    "library"
+    "library",
+    "fabricate"
   ],
-  "native_only_operations": ["check_svg", "render_svg", "svg_similarity", "prompt", "reverse", "media", "motion", "template", "condition", "web_page", "library"],
+  "native_only_operations": ["check_svg", "render_svg", "svg_similarity", "prompt", "reverse", "media", "motion", "template", "condition", "web_page", "library", "fabricate"],
   "bytes_formats": [
     {"source_format": "pdf", "extensions": ["pdf"]},
     {"source_format": "docx", "extensions": ["docx", "docm", "dotx", "dotm"]},

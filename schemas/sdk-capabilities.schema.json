@@ -101,7 +101,8 @@
             "index_document",
             "annotations",
             "session",
-            "library"
+            "library",
+            "fabricate"
           ]
         },
         "status": { "$ref": "#/$defs/support" },

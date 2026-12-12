@@ -80,7 +80,7 @@ Gerber（RS-274X）图层按其光圈和闪光绘制，Excellon 文件绘制为�
 
 ## 单位与比例 {#units}
 
-图纸会缩放到适合页面的大小。文件中声明的单位不用于确定比例，因此要按 1:1 打印，需要根据原文件计算比例。目标是一个用于查看的视图，而不是可测量的图纸。
+图纸会缩放到适合页面的大小。文件中声明的单位不用于确定比例，因此要按 1:1 打印，需要根据原文件计算比例。目标是一个用于查看的视图，而不是可测量的图纸。要根据图纸的轮廓按真实尺寸制作零件，请使用 [`docsvg fabricate`](fabrication.md)。
 
 ## 从不做的事 {#safety}
 
@@ -104,5 +104,6 @@ CAD 文件可能引用其他文件，也可能带有脚本。docsvg 只读取传
 
 - [支持的格式](https://ryusui-hiro.github.io/document-svg/formats.html): 每种 CAD、CAM、3D 和仿真格式及其评级。
 - [命令行](cli.md#reverse): 把 SVG 写回 DXF、STEP、STL 或 G-code。
+- [制作](fabrication.md): 根据轮廓按真实尺寸制作带孔的板，并检查和读回。
 - [document-svg 的工作原理](concepts.md): 为什么每种格式都会变成同一类 SVG。
 - [安全与上限](https://ryusui-hiro.github.io/document-svg/safety.html): 适用于每个文件的大小上限。

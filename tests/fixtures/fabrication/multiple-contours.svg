@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="90mm" height="30mm" viewBox="0 0 90 30">
+  <title>Two plates: the left one has a square hole with an island in it</title>
+  <g id="left">
+    <path id="left-outline" d="M0 0H40V30H0Z M10 5H30V25H10Z" fill-rule="evenodd"/>
+    <rect id="island" x="15" y="10" width="10" height="10"/>
+  </g>
+  <rect id="right" x="50" y="0" width="40" height="30"/>
+</svg>
