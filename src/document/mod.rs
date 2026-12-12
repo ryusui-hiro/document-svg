@@ -122,6 +122,7 @@ pub mod nifti;
 pub mod oaipmh;
 pub mod ocel;
 pub mod ocel_xml;
+pub mod odf_formula;
 pub mod odg;
 pub mod odp;
 pub mod ods;

@@ -386,6 +386,26 @@ struct CheckCli {
     #[arg(long, value_name = "IDS", requires = "before", value_delimiter = ',')]
     allow: Vec<String>,
 
+    /// With --before, also draw both still SVGs at the same page size and
+    /// scale and count the pixels that changed outside the --approve regions
+    /// (protected-change), apart from the requested change inside them. A
+    /// different page, motion, a script or a drawing that fails leaves the
+    /// check unverified (protection-unverified), never passed.
+    #[arg(long, requires = "before")]
+    protect: bool,
+
+    /// With --protect, a region the edit may change, as x,y,width,height in
+    /// the SVG's viewBox units (the boxes `prompt --mode outline` shows).
+    /// Repeat it for more regions; without it the whole page is protected.
+    #[arg(long, value_name = "X,Y,W,H", requires = "protect")]
+    approve: Vec<document_svg::check::PageRect>,
+
+    /// With --protect, how far (0 to 255) a pixel's colour or opacity may
+    /// move before it counts as changed. Default 0: the same renderer draws an
+    /// unchanged pixel identically.
+    #[arg(long, value_name = "N", requires = "protect", default_value_t = 0)]
+    protect_tolerance: u8,
+
     /// For an SVG that moves: draw and compare it as a browser shows it this
     /// many seconds in, instead of at the start.
     #[arg(long, value_name = "SECONDS")]
@@ -747,11 +767,11 @@ fn check(cli: CheckCli) -> anyhow::Result<()> {
             }
         }
     }
-    let edits = match &cli.before {
-        Some(before) => {
-            let old = read_svg_text(before)?;
+    let old = cli.before.as_deref().map(read_svg_text).transpose()?;
+    let edits = match &old {
+        Some(old) => {
             let new = first.clone().unwrap_or_default();
-            let edits = document_svg::check::compare_edits(&old, &new);
+            let edits = document_svg::check::compare_edits(old, &new);
             if let Some(Some(report)) = results.first_mut().map(|(_, report)| report.as_mut()) {
                 // The new file's repeated ids are already findings; the old
                 // file's are worth a word, since only its first was compared.
@@ -808,6 +828,50 @@ fn check(cli: CheckCli) -> anyhow::Result<()> {
         }
         None => None,
     };
+    let protected = match (&old, cli.protect) {
+        (Some(old), true) => {
+            let report = document_svg::check::compare_protected(
+                old,
+                first.as_deref().unwrap_or_default(),
+                &document_svg::check::ProtectOptions {
+                    approved: cli.approve.clone(),
+                    tolerance: cli.protect_tolerance,
+                },
+            );
+            if let Some(Some(findings)) = results.first_mut().map(|(_, report)| report.as_mut()) {
+                use document_svg::check::Preservation;
+                match (&report.status, &report.preservation) {
+                    (Preservation::Unverified, _) => {
+                        findings.issues.push(document_svg::check::CheckIssue {
+                            kind: "protection-unverified",
+                            message: report
+                                .unverified
+                                .clone()
+                                .unwrap_or_else(|| "the render check was not made".into()),
+                            subject: None,
+                        });
+                    }
+                    (Preservation::Changed, Some(kept)) => {
+                        findings.issues.push(document_svg::check::CheckIssue {
+                            kind: "protected-change",
+                            message: format!(
+                                "{} of {} protected pixel(s) changed outside the approved regions{}",
+                                kept.changed_pixels,
+                                kept.pixels,
+                                kept.damage
+                                    .map(|rect| format!(", within {}", describe_rect(&rect)))
+                                    .unwrap_or_default()
+                            ),
+                            subject: None,
+                        });
+                    }
+                    _ => {}
+                }
+            }
+            Some(report)
+        }
+        _ => None,
+    };
     let issues: usize = results
         .iter()
         .filter_map(|(_, report)| report.as_ref())
@@ -858,6 +922,9 @@ fn check(cli: CheckCli) -> anyhow::Result<()> {
                 let mut item = serde_json::json!({"file": file, "report": report});
                 if let Some(edits) = &edits {
                     item["edits"] = serde_json::to_value(edits).unwrap_or_default();
+                }
+                if let Some(protected) = &protected {
+                    item["protected"] = serde_json::to_value(protected).unwrap_or_default();
                 }
                 if let Some((score, alpha)) = &similarity {
                     item["similarity"] = serde_json::json!({
@@ -963,6 +1030,50 @@ fn check(cli: CheckCli) -> anyhow::Result<()> {
         );
     }
     if !cli.json
+        && let (Some(protected), Some(before)) = (&protected, &cli.before)
+    {
+        use document_svg::check::Preservation;
+        let name = files[0].display();
+        let verdict = match (&protected.status, &protected.preservation) {
+            (Preservation::Unverified, _) | (_, None) => format!(
+                "unverified: {}",
+                protected.unverified.as_deref().unwrap_or("not checked")
+            ),
+            (status, Some(kept)) => format!(
+                "{}: {} of {} protected pixel(s) changed{} (tolerance {})",
+                if *status == Preservation::Preserved {
+                    "preserved"
+                } else {
+                    "changed"
+                },
+                kept.changed_pixels,
+                kept.pixels,
+                kept.damage
+                    .map(|rect| format!(" within {}", describe_rect(&rect)))
+                    .unwrap_or_default(),
+                protected.tolerance
+            ),
+        };
+        println!(
+            "{name}: protected render check against {}: {verdict}",
+            before.display()
+        );
+        if let Some(requested) = &protected.requested_change {
+            println!(
+                "{name}: requested change: {} of {} approved pixel(s) changed{}",
+                requested.changed_pixels,
+                requested.pixels,
+                requested
+                    .damage
+                    .map(|rect| format!(" within {}", describe_rect(&rect)))
+                    .unwrap_or_default()
+            );
+        }
+        for note in &protected.notes {
+            println!("{name}: protect note: {note}");
+        }
+    }
+    if !cli.json
         && let Some((score, _)) = &similarity
     {
         if let Some((_, notes)) = &still {
@@ -1008,6 +1119,11 @@ fn check(cli: CheckCli) -> anyhow::Result<()> {
         std::process::exit(1);
     }
     Ok(())
+}
+
+/// A page rectangle as x,y,width,height, as --approve takes it.
+fn describe_rect(rect: &document_svg::check::PageRect) -> String {
+    format!("{},{},{},{}", rect.x, rect.y, rect.width, rect.height)
 }
 
 /// An SVG or SVGZ file as text.

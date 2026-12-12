@@ -1,6 +1,14 @@
 use quick_xml::XmlVersion;
 use quick_xml::events::BytesStart;
 use quick_xml::events::attributes::Attribute;
+use quick_xml::name::{Namespace, NamespaceResolver, ResolveResult};
+
+/// The relationships namespace of Transitional OOXML (ECMA-376 / ISO 29500-4).
+pub(crate) const RELATIONSHIPS_NAMESPACE: &[u8] =
+    b"http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+/// The relationships namespace of Strict OOXML (ISO/IEC 29500-1).
+pub(crate) const STRICT_RELATIONSHIPS_NAMESPACE: &[u8] =
+    b"http://purl.oclc.org/ooxml/officeDocument/relationships";
 
 pub(crate) fn local_name(name: &[u8]) -> &[u8] {
     name.rsplit(|byte| *byte == b':').next().unwrap_or(name)
@@ -33,6 +41,32 @@ pub(crate) fn qualified_attribute(start: &BytesStart<'_>, name: &[u8]) -> Option
         .with_checks(false)
         .flatten()
         .find_map(|item| (item.key.as_ref() == name).then(|| attribute_text(&item)))
+}
+
+/// An attribute in the OOXML relationships namespace, such as `r:id`, found
+/// by namespace and local name rather than by its prefix.
+///
+/// A document may bind the relationships namespace to any prefix (`rel:id` is
+/// as valid as `r:id`), so the prefix says nothing. An unprefixed `id` or an
+/// `id` in some other namespace is a different attribute and is not returned.
+pub(crate) fn relationship_attribute(
+    resolver: &NamespaceResolver,
+    start: &BytesStart<'_>,
+    local: &[u8],
+) -> Option<String> {
+    start
+        .attributes()
+        .with_checks(false)
+        .flatten()
+        .find_map(|item| {
+            let (namespace, name) = resolver.resolve_attribute(item.key);
+            let in_relationships = matches!(
+                namespace,
+                ResolveResult::Bound(Namespace(uri))
+                    if uri == RELATIONSHIPS_NAMESPACE || uri == STRICT_RELATIONSHIPS_NAMESPACE
+            );
+            (in_relationships && name.as_ref() == local).then(|| attribute_text(&item))
+        })
 }
 
 pub(crate) fn parse_i64(value: Option<String>, default: i64) -> i64 {

@@ -5160,25 +5160,12 @@ impl Interpreter<'_, '_> {
             if !self.xobject_oc_visible(annot_dict) {
                 continue;
             }
-            if subtype == b"Link" {
-                // A Link's own /AP, when it has one, is still never drawn --
-                // a Link is conventionally just an invisible active area --
-                // but one with no appearance at all may still fall back to
-                // a synthesized border below.
-                let has_appearance = annot_dict
-                    .get_deref(b"AP", self.document)
-                    .ok()
-                    .and_then(|o| o.as_dict().ok())
-                    .is_some();
-                if !has_appearance {
-                    self.draw_link_annotation_border(annot_dict);
-                }
-                continue;
-            }
-            let normal_ap = annot_dict
+            let appearance_dict = annot_dict
                 .get_deref(b"AP", self.document)
                 .ok()
-                .and_then(|object| object.as_dict().ok())
+                .and_then(|object| object.as_dict().ok());
+            let has_appearance = appearance_dict.is_some();
+            let normal_ap = appearance_dict
                 .and_then(|appearance| appearance.get_deref(b"N", self.document).ok());
             let stream = normal_ap.and_then(|normal_ap| match normal_ap {
                 Object::Stream(stream) => Some(stream.clone()),
@@ -5207,6 +5194,18 @@ impl Interpreter<'_, '_> {
                 }
                 _ => None,
             });
+            // A Link is drawn only from its own explicit normal appearance
+            // (ISO 32000-1 12.5.5), through the same path as any other
+            // annotation; its destination and action are never followed or
+            // written out. One with no /AP at all may still fall back to a
+            // synthesized border; one whose /AP has no usable /N draws
+            // nothing.
+            if subtype == b"Link" && stream.is_none() {
+                if !has_appearance {
+                    self.draw_link_annotation_border(annot_dict);
+                }
+                continue;
+            }
             if let Some(stream) = stream {
                 let rect = annot_dict
                     .get_deref(b"Rect", self.document)

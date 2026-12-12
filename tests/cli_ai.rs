@@ -503,6 +503,234 @@ fn check_never_approves_an_ambiguous_edit_comparison() {
     }
 }
 
+/// A 512 × 512 page with an 8 × 8 prop and a balloon, as in issue #121.
+const PROTECTED_SCENE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><g id="art"><g><rect x="20" y="80" width="8" height="8"/></g></g><g id="balloon"><rect x="200" y="200" width="80" height="35" fill="#e63946"/></g></svg>"##;
+
+#[test]
+fn check_protect_reports_pixels_changed_outside_the_approved_region() {
+    let folder = tempfile::tempdir().unwrap();
+    let resized = PROTECTED_SCENE.replace("width=\"80\"", "width=\"84\"");
+    let spill = resized.replace("x=\"20\" y=", "x=\"52\" y=");
+    std::fs::write(folder.path().join("before.svg"), PROTECTED_SCENE).unwrap();
+    let run = |after: &str, extra: &[&str]| {
+        std::fs::write(folder.path().join("after.svg"), after).unwrap();
+        let mut arguments = vec![
+            "check",
+            "after.svg",
+            "--before",
+            "before.svg",
+            "--protect",
+            "--approve",
+            "190,190,110,60",
+        ];
+        arguments.extend_from_slice(extra);
+        docsvg(&arguments, folder.path())
+    };
+
+    let output = run(&resized, &["--json"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let protected = &report[0]["protected"];
+    assert_eq!(protected["status"], "preserved");
+    assert_eq!(protected["preservation"]["changed_pixels"], 0);
+    assert_eq!(protected["requested_change"]["changed_pixels"], 4 * 35);
+    assert_eq!(
+        protected["requested_change"]["damage"],
+        json!({"x": 280.0, "y": 200.0, "width": 4.0, "height": 35.0})
+    );
+    assert_eq!(
+        protected["approved"],
+        json!([{"x": 190.0, "y": 190.0, "width": 110.0, "height": 60.0}])
+    );
+
+    let output = run(&spill, &["--json"]);
+    assert_eq!(output.status.code(), Some(1));
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let protected = &report[0]["protected"];
+    assert_eq!(protected["status"], "changed");
+    assert_eq!(protected["preservation"]["changed_pixels"], 128);
+    assert_eq!(
+        protected["preservation"]["damage_pixels"],
+        json!([20, 80, 40, 8])
+    );
+    assert_eq!(protected["tolerance"], 0);
+    assert!(
+        report[0]["report"]["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| issue["kind"] == "protected-change")
+    );
+
+    let output = run(&spill, &[]);
+    assert_eq!(output.status.code(), Some(1));
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        text.contains("after.svg: protected render check against before.svg: changed: 128 of "),
+        "{text}"
+    );
+    assert!(text.contains("within 20,80,40,8"), "{text}");
+    assert!(
+        text.contains("after.svg: requested change: 140 of "),
+        "{text}"
+    );
+}
+
+#[test]
+fn check_protect_never_passes_what_it_could_not_compare() {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(folder.path().join("before.svg"), PROTECTED_SCENE).unwrap();
+    let bigger = PROTECTED_SCENE.replace(
+        "width=\"512\" height=\"512\"",
+        "width=\"600\" height=\"600\"",
+    );
+    let moving = PROTECTED_SCENE.replace(
+        "</svg>",
+        "<style>@keyframes s { to { opacity: 0 } } #art { animation: s 1s }</style></svg>",
+    );
+    let external = PROTECTED_SCENE.replace(
+        "</svg>",
+        r#"<image href="https://example.com/a.png" width="5" height="5"/></svg>"#,
+    );
+    for (after, reason) in [
+        (PROTECTED_SCENE.to_string(), None),
+        (bigger, Some("page size or coordinates differ")),
+        (moving, Some("not still")),
+        (external, Some("could not be drawn")),
+    ] {
+        std::fs::write(folder.path().join("after.svg"), &after).unwrap();
+        let output = docsvg(
+            &[
+                "check",
+                "after.svg",
+                "--before",
+                "before.svg",
+                "--protect",
+                "--json",
+            ],
+            folder.path(),
+        );
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let protected = &report[0]["protected"];
+        let Some(reason) = reason else {
+            assert_eq!(protected["status"], "preserved", "{protected}");
+            assert_eq!(output.status.code(), Some(0));
+            continue;
+        };
+        assert_ne!(output.status.code(), Some(0), "{protected}");
+        assert_eq!(protected["status"], "unverified");
+        assert!(protected["preservation"].is_null());
+        assert!(
+            protected["unverified"].as_str().unwrap().contains(reason),
+            "{protected}"
+        );
+        assert!(
+            report[0]["report"]["issues"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|issue| issue["kind"] == "protection-unverified")
+        );
+    }
+    let refused = docsvg(
+        &["check", "before.svg", "--approve", "1,2,3,4"],
+        folder.path(),
+    );
+    assert_eq!(refused.status.code(), Some(2));
+    let refused = docsvg(
+        &[
+            "check",
+            "before.svg",
+            "--before",
+            "before.svg",
+            "--protect",
+            "--approve",
+            "1,2,0,4",
+        ],
+        folder.path(),
+    );
+    assert_eq!(refused.status.code(), Some(2));
+}
+
+#[test]
+fn mcp_check_svg_protects_pixels_outside_the_approved_regions() {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(folder.path().join("before.svg"), PROTECTED_SCENE).unwrap();
+    let resized = PROTECTED_SCENE.replace("width=\"80\"", "width=\"84\"");
+    let spill = resized.replace("x=\"20\" y=", "x=\"52\" y=");
+    let balloon = json!([{"x": 190, "y": 190, "width": 110, "height": 60}]);
+    let call = |id: u64, arguments: Value| {
+        json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
+               "params": {"name": "check_svg", "arguments": arguments}})
+    };
+    let replies = mcp_replies(
+        folder.path(),
+        &[
+            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                   "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                              "clientInfo": {"name": "test", "version": "1"}}}),
+            call(
+                2,
+                json!({"svg": resized, "before_path": "before.svg", "protect": true, "approve": balloon}),
+            ),
+            call(
+                3,
+                json!({"svg": spill, "before_path": "before.svg", "protect": true, "approve": [[190, 190, 110, 60]]}),
+            ),
+            call(
+                4,
+                json!({"svg": PROTECTED_SCENE.replace("512", "600"), "before_path": "before.svg", "protect": true}),
+            ),
+            call(5, json!({"svg": resized, "protect": true})),
+            call(
+                6,
+                json!({"svg": resized, "before_path": "before.svg", "protect": true, "approve": [{"x": 1, "y": 2, "width": -3, "height": 4}]}),
+            ),
+            call(
+                7,
+                json!({"svg": resized, "before_path": "before.svg", "approve": [[190, 190, 110, 60]]}),
+            ),
+        ],
+    );
+    let content = |index: usize| replies[index]["result"]["content"].clone();
+    let structured = |index: usize| -> Value {
+        serde_json::from_str(content(index)[1]["text"].as_str().unwrap()).unwrap()
+    };
+
+    let text = content(1)[0]["text"].as_str().unwrap().to_string();
+    assert!(text.contains("preserved: 0 of "), "{text}");
+    assert!(text.contains("Requested change: 140 of "), "{text}");
+    assert!(
+        text.find("Edits by id").unwrap() < text.find("Preservation").unwrap(),
+        "{text}"
+    );
+    assert_eq!(structured(1)["protected"]["status"], "preserved");
+
+    let text = content(2)[0]["text"].as_str().unwrap().to_string();
+    assert!(text.contains("changed: 128 of "), "{text}");
+    assert!(
+        text.contains("within x 20, y 80, width 40, height 8"),
+        "{text}"
+    );
+    assert_eq!(
+        structured(2)["protected"]["preservation"]["changed_pixels"],
+        128
+    );
+
+    let text = content(3)[0]["text"].as_str().unwrap().to_string();
+    assert!(
+        text.contains("Preservation UNVERIFIED (this is not a pass)"),
+        "{text}"
+    );
+    assert_eq!(structured(3)["protected"]["status"], "unverified");
+
+    assert_eq!(replies[4]["result"]["isError"], true);
+    assert_eq!(replies[5]["result"]["isError"], true);
+    let text = content(5)[0]["text"].as_str().unwrap().to_string();
+    assert!(text.contains("approve[0]"), "{text}");
+    assert_eq!(replies[6]["result"]["isError"], true);
+}
+
 #[test]
 fn prompt_outline_names_the_parts() {
     let output = docsvg(&["prompt", CODE_MEDIA, "--mode", "outline"], repository());
