@@ -844,6 +844,7 @@ fn apply_pptx_table_event(
                 if let Some(italic) = attribute(start, b"i") {
                     run.italic = drawingml_toggle(Some(italic));
                 }
+                apply_drawingml_text_lines(run, start);
             }
         }
         "outerShdw"
@@ -3838,6 +3839,7 @@ fn apply_start(
                 if let Some(italic) = attribute(start, b"i") {
                     run.italic = italic == "1" || italic == "true";
                 }
+                apply_drawingml_text_lines(run, start);
             }
         }
         "latin" | "ea" | "cs" => {
@@ -5373,6 +5375,8 @@ fn append_shape(
                         baseline_shift: 0.0,
                         glyph_x_offsets: Vec::new(),
                         target_advance: None,
+                        underline: false,
+                        line_through: false,
                     }],
                     anchor: TextAnchor::Start,
                     transform: text_transform,
@@ -5674,6 +5678,8 @@ fn same_pptx_run_style(left: &TextRun, right: &TextRun) -> bool {
         && (left.font_size - right.font_size).abs() < 1e-9
         && left.bold == right.bold
         && left.italic == right.italic
+        && left.underline == right.underline
+        && left.line_through == right.line_through
         && left.fill == right.fill
         && (left.baseline_shift - right.baseline_shift).abs() < 1e-9
 }
@@ -7465,4 +7471,15 @@ fn deduplicate(values: Vec<String>) -> Vec<String> {
         }
     }
     result
+}
+
+/// DrawingML `u` (any underline but `none`) and `strike` (`sngStrike` or
+/// `dblStrike`) on `<a:rPr>` and `<a:defRPr>`.
+fn apply_drawingml_text_lines(run: &mut TextRun, start: &quick_xml::events::BytesStart<'_>) {
+    if let Some(underline) = attribute(start, b"u") {
+        run.underline = underline != "none";
+    }
+    if let Some(strike) = attribute(start, b"strike") {
+        run.line_through = strike != "noStrike";
+    }
 }

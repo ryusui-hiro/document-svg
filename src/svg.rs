@@ -950,6 +950,12 @@ fn write_node<W: Write>(
                 if run.italic {
                     write!(output, " font-style=\"italic\"")?;
                 }
+                match (run.underline, run.line_through) {
+                    (true, true) => write!(output, " text-decoration=\"underline line-through\"")?,
+                    (true, false) => write!(output, " text-decoration=\"underline\"")?,
+                    (false, true) => write!(output, " text-decoration=\"line-through\"")?,
+                    (false, false) => {}
+                }
                 write_unless_default(
                     output,
                     "baseline-shift",

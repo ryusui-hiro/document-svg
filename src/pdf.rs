@@ -4616,6 +4616,8 @@ impl Interpreter<'_, '_> {
                     .unwrap_or_default(),
                 target_advance: (target_advance.is_finite() && target_advance > 0.0)
                     .then_some(target_advance),
+                underline: false,
+                line_through: false,
             }],
             anchor: TextAnchor::Start,
             transform,

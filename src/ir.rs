@@ -169,6 +169,10 @@ pub struct TextRun {
     /// browser fallback font. SVG `textLength` keeps the editable text aligned
     /// to the source document without forcing all text to outlines.
     pub target_advance: Option<f64>,
+    /// Draws a line under the run (`text-decoration: underline`).
+    pub underline: bool,
+    /// Draws a line through the run (`text-decoration: line-through`).
+    pub line_through: bool,
 }
 
 impl Default for TextRun {
@@ -183,6 +187,8 @@ impl Default for TextRun {
             baseline_shift: 0.0,
             glyph_x_offsets: Vec::new(),
             target_advance: None,
+            underline: false,
+            line_through: false,
         }
     }
 }

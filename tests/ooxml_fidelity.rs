@@ -174,6 +174,48 @@ fn pptx_bullet_takes_bu_clr_and_otherwise_its_text_colour() {
     assert_eq!(text(&texts, "-").fill, "#C00000");
 }
 
+/// The `text-decoration` of the `<tspan>` that holds `content`.
+fn decoration(svg: &str, content: &str) -> Option<String> {
+    let end = svg.find(&format!(">{content}</tspan>"))?;
+    let start = svg[..end].rfind("<tspan")?;
+    attribute(&svg[start..=end], "text-decoration")
+}
+
+#[test]
+fn underline_and_strikethrough_reach_the_svg_from_word_powerpoint_and_excel() {
+    let word = docx(
+        r#"<w:p><w:r><w:t xml:space="preserve">plain </w:t></w:r><w:r><w:rPr><w:u w:val="single"/></w:rPr><w:t>under</w:t></w:r><w:r><w:rPr><w:strike/></w:rPr><w:t>struck</w:t></w:r><w:r><w:rPr><w:u w:val="double"/><w:dstrike/></w:rPr><w:t>both</w:t></w:r><w:r><w:rPr><w:u w:val="none"/></w:rPr><w:t>none</w:t></w:r></w:p>"#,
+        &[],
+    );
+    assert_eq!(decoration(&word, "plain "), None);
+    assert_eq!(decoration(&word, "under").as_deref(), Some("underline"));
+    assert_eq!(decoration(&word, "struck").as_deref(), Some("line-through"));
+    assert_eq!(
+        decoration(&word, "both").as_deref(),
+        Some("underline line-through")
+    );
+    assert_eq!(decoration(&word, "none"), None);
+
+    let slide = pptx(
+        r#"<a:p><a:r><a:rPr sz="1200" u="sng"/><a:t>link</a:t></a:r><a:r><a:rPr sz="1200" strike="sngStrike"/><a:t>old</a:t></a:r><a:r><a:rPr sz="1200" u="none" strike="noStrike"/><a:t>kept</a:t></a:r></a:p>"#,
+    );
+    assert_eq!(decoration(&slide, "link").as_deref(), Some("underline"));
+    assert_eq!(decoration(&slide, "old").as_deref(), Some("line-through"));
+    assert_eq!(decoration(&slide, "kept"), None);
+
+    let sheet = xlsx(
+        r#"<styleSheet><fonts count="3"><font><sz val="10"/></font><font><sz val="10"/><u/></font><font><sz val="10"/><strike/></font></fonts><fills count="1"><fill/></fills><borders count="1"><border/></borders><cellXfs count="3"><xf/><xf fontId="1"/><xf fontId="2"/></cellXfs></styleSheet>"#,
+        r#"<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr" s="1"><is><t>Linked</t></is></c><c r="B1" t="inlineStr" s="2"><is><t>Cancelled</t></is></c><c r="C1" t="inlineStr"><is><r><t xml:space="preserve">rich </t></r><r><rPr><u val="double"/></rPr><t>part</t></r></is></c></row></sheetData></worksheet>"#,
+    );
+    assert_eq!(decoration(&sheet, "Linked").as_deref(), Some("underline"));
+    assert_eq!(
+        decoration(&sheet, "Cancelled").as_deref(),
+        Some("line-through")
+    );
+    assert_eq!(decoration(&sheet, "part").as_deref(), Some("underline"));
+    assert_eq!(decoration(&sheet, "rich "), None);
+}
+
 // ---------------------------------------------------------------- XLSX
 
 fn xlsx(styles: &str, sheet: &str) -> String {
