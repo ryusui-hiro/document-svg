@@ -50,12 +50,13 @@
     "svg_similarity",
     "prompt",
     "media",
+    "motion",
     "compose_visual",
     "index_document",
     "annotations",
     "library"
   ],
-  "native_only_operations": ["check_svg", "render_svg", "svg_similarity", "prompt", "reverse", "media", "library"],
+  "native_only_operations": ["check_svg", "render_svg", "svg_similarity", "prompt", "reverse", "media", "motion", "library"],
   "bytes_formats": [
     {"source_format": "pdf", "extensions": ["pdf"]},
     {"source_format": "docx", "extensions": ["docx", "docm", "dotx", "dotm"]},

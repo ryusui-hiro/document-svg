@@ -11,7 +11,7 @@
 //!
 //! What is followed: SMIL `begin` (numeric offsets), `dur`, `end`,
 //! `repeatCount`, `repeatDur`, `fill`, `values`, `keyTimes`, `from`/`to`/`by`,
-//! `calcMode` discrete; `animateTransform` of translate, scale, rotate and
+//! `calcMode` discrete and spline (with `keySplines`); `animateTransform` of translate, scale, rotate and
 //! skew, replacing or adding to the element's own transform; CSS animation
 //! shorthands and longhands (duration, delay, iteration count, direction,
 //! fill mode, `linear`, `ease*`, `cubic-bezier()`, `steps()`), keyframe
@@ -20,7 +20,7 @@
 //! element's box. Values that interpolate: numbers and lengths, colours,
 //! transform lists with the same functions, and `visibility` and `display`
 //! as browsers do. What is not: event-based begins (`click`), `animateMotion`
-//! along a path, `spline` and `paced` modes (read as linear), CSS selectors
+//! along a path, `paced` mode (read as linear), CSS selectors
 //! with pseudo-classes, and properties other than the drawn ones listed in
 //! [`ANIMATED`]. Each is named in the frame's notes.
 
@@ -2143,6 +2143,20 @@ fn smil_value(element: &Element, seconds: f64, notes: &mut Vec<String>) -> Optio
     } else {
         1.0
     };
+    let local = if mode == "spline" {
+        match key_spline(element, before, values.len()) {
+            Some(curve) => curve.apply(local),
+            None => {
+                let note = "keySplines that do not give one curve of four numbers from 0 to 1 per interval are read as linear".to_string();
+                if !notes.contains(&note) {
+                    notes.push(note);
+                }
+                local
+            }
+        }
+    } else {
+        local
+    };
     let (from, to) = (&values[before], &values[after]);
     if element.local() == "animateTransform" {
         let a: Vec<f64> = numbers(from);
@@ -2159,6 +2173,42 @@ fn smil_value(element: &Element, seconds: f64, notes: &mut Vec<String>) -> Optio
     }
     let name = element.get("attributeName").unwrap_or("");
     Some(mix(name, from, to, local))
+}
+
+/// The `keySplines` curve of interval `index` of a SMIL animation with
+/// `count` values, or `None` when the list is not one curve of four numbers
+/// in 0-1 per interval, which SMIL makes an error.
+fn key_spline(element: &Element, index: usize, count: usize) -> Option<Timing> {
+    let curves: Vec<Vec<f64>> = element
+        .get("keySplines")?
+        .split(';')
+        .map(str::trim)
+        .filter(|curve| !curve.is_empty())
+        .map(numbers)
+        .collect();
+    if curves.len() + 1 != count
+        || curves
+            .iter()
+            .any(|c| c.len() != 4 || c.iter().any(|n| !(0.0..=1.0).contains(n)))
+    {
+        return None;
+    }
+    let c = curves.get(index)?;
+    Some(Timing::Bezier(c[0], c[1], c[2], c[3]))
+}
+
+/// How far an eased change has gone at `x` (0-1) along the cubic Bézier
+/// `[x1, y1, x2, y2]`, as CSS `cubic-bezier()` and SMIL `keySplines` define
+/// it. The same curve is used for frames, so anything else that reads
+/// motion with it agrees with them.
+pub(crate) fn cubic_bezier(curve: [f64; 4], x: f64) -> f64 {
+    Timing::Bezier(
+        curve[0].clamp(0.0, 1.0),
+        curve[1],
+        curve[2].clamp(0.0, 1.0),
+        curve[3],
+    )
+    .apply(x.clamp(0.0, 1.0))
 }
 
 fn numbers(text: &str) -> Vec<f64> {
@@ -2255,6 +2305,24 @@ mod tests {
         assert!(scene.frame(2.0).svg.contains(r#"r="3""#));
         assert!(scene.frame(9.0).svg.contains(r#"r="5""#));
         assert!(scene.frame(0.5).svg.contains(r#"r="1""#));
+    }
+
+    #[test]
+    fn spline_mode_eases_each_interval_by_its_key_spline() {
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"><animate attributeName="x" values="0;100;100" keyTimes="0;0.5;1" calcMode="spline" keySplines="0.42 0 1 1;0 0 1 1" dur="2s"/></rect><circle r="1"><animate attributeName="r" values="0;10" calcMode="spline" keySplines="0 0 2 1" dur="1s"/></circle></svg>"#;
+        let scene = Scene::parse(svg).unwrap();
+        let eased = cubic_bezier([0.42, 0.0, 1.0, 1.0], 0.5) * 100.0;
+        assert!(eased < 40.0);
+        let frame = scene.frame(0.5);
+        assert!(
+            frame.svg.contains(&format!(r#"x="{}""#, number(eased))),
+            "{}",
+            frame.svg
+        );
+        assert!(scene.frame(1.0).svg.contains(r#"x="100""#));
+        // A curve out of range is an error in SMIL: read as linear, and said.
+        assert!(frame.svg.contains(r#"r="5""#), "{}", frame.svg);
+        assert!(frame.notes.iter().any(|n| n.contains("keySplines")));
     }
 
     #[test]
