@@ -121,6 +121,10 @@ pub struct PageReport {
     pub warning_count: f64,
     pub warnings: Vec<String>,
     pub estimated_ir_bytes: f64,
+    /// Optional source diagnostics, with the same keys as conversion.json's
+    /// source_report. For SXF, partial means drawing elements were left out.
+    #[napi(ts_type = "Record<string, unknown> & { kind?: string; partial?: boolean }")]
+    pub source_report: Option<serde_json::Value>,
 }
 
 #[napi(object, object_from_js = false)]
@@ -217,6 +221,10 @@ pub struct PreviewPage {
     pub warning_count: f64,
     pub warnings: Vec<String>,
     pub estimated_ir_bytes: f64,
+    /// Optional source diagnostics, with the same keys as conversion.json's
+    /// source_report. For SXF, partial means drawing elements were left out.
+    #[napi(ts_type = "Record<string, unknown> & { kind?: string; partial?: boolean }")]
+    pub source_report: Option<serde_json::Value>,
     /// Present when `textSpans` was set: text boxes read back from the SVG,
     /// with estimated widths.
     pub text_spans: Option<Vec<direct::TextSpan>>,
@@ -669,6 +677,7 @@ impl From<CorePageReport> for PageReport {
             warning_count: report.warning_count as f64,
             warnings: report.warnings,
             estimated_ir_bytes: report.estimated_ir_bytes as f64,
+            source_report: report.source_report,
         }
     }
 }
@@ -733,6 +742,7 @@ impl From<CorePreviewReport> for PreviewReport {
                 warning_count: page.warning_count as f64,
                 warnings: page.warnings,
                 estimated_ir_bytes: page.estimated_ir_bytes as f64,
+                source_report: page.source_report,
                 text_spans_truncated: page_spans.as_ref().map(|(_, truncated)| *truncated),
                 text_spans: page_spans
                     .map(|(spans, _)| spans.into_iter().map(Into::into).collect()),

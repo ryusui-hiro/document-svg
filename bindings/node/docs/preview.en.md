@@ -129,6 +129,11 @@ the original before relying on them. Even with no warnings, the pages are not
 guaranteed to match Office pixel for pixel: text, for example, uses the fonts
 available where it is shown.
 
+For SXF drawings, check `page.sourceReport?.partial` for elements left out.
+The optional report keeps the keys from `conversion.json` (for example,
+`unresolved_references`). The separate `result.partial` only reports text
+span truncation when you ask for `textSpans`.
+
 ## Add a copy button
 
 ```js

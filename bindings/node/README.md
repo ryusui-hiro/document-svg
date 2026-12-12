@@ -121,6 +121,26 @@ as a substituted font or an unsupported fill. Finishing without an error is not
 the same as perfect. When there are warnings (`needsReview` is true for
 `preview()`), have a person look at the pages.
 
+For SXF drawings, `convert()` and `preview()` return the sheet diagnostics
+on each page. `sourceReport` is optional: if the reader has no report, the
+property is absent. Its contents match `pages[i].source_report` in
+`conversion.json`, including the original snake_case keys.
+
+```ts
+const drawing = await preview("sheet.p21")
+for (const page of drawing.pages) {
+  const info = page.sourceReport
+  if (info?.kind === "sxf-sheet" && info.partial) {
+    console.warn(page.number, info['unsupported'], info['unresolved_references'], info['limits_reached'])
+  }
+}
+```
+
+A sheet can be missing geometry even if every text span was returned.
+`drawing.partial` only reports text-span truncation when you request
+`textSpans`. Keep checking `needsReview` and the warnings: a sheet with
+`sourceReport.partial === false` can still use substitute fonts.
+
 Text uses the fonts available where the SVG is shown, so it can look slightly
 different on another computer.
 

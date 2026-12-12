@@ -115,6 +115,10 @@ if (result.needsReview) {
 ページごとの警告は `page.warnings` にあります。大事な文書は、元のファイルと見比べてから使ってください。
 警告がゼロでも、Office で開いたときと1ピクセル単位で同じになる保証はありません。たとえば文字は、表示する環境にあるフォントで描かれます。
 
+SXF 図面で描けなかった要素があるかは `page.sourceReport?.partial` で確認できます。
+このレポートは形式によっては返されません。項目名は `unresolved_references` など、`conversion.json` と同じです。
+一方、`result.partial` は `textSpans` を指定したときに、文字範囲が上限で打ち切られたかだけを示します。
+
 ## コピーボタンを付ける
 
 ```js
