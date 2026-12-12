@@ -8748,6 +8748,45 @@ fn names_the_empty_sheet_list_in_a_sheetless_xlsx() {
     );
 }
 
+/// Word opens a document with an empty body as one blank page. The converter
+/// used to drop that page like any empty trailing page and then fail with
+/// "input contains no renderable pages", so blank templates and documents
+/// whose only content Word draws from elsewhere could not be converted.
+#[test]
+fn writes_one_blank_page_for_a_docx_with_an_empty_body() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("blank.docx");
+    let output = temporary.path().join("out");
+    make_zip(
+        &input,
+        &[(
+            "word/document.xml",
+            r#"<w:document xmlns:w="w"><w:body><w:p/><w:sectPr><w:pgSz w:w="4000" w:h="6000"/></w:sectPr></w:body></w:document>"#,
+        )],
+    );
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    assert_eq!(report.pages.len(), 1);
+    assert_eq!(report.pages[0].node_count, 0);
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(svg.contains(r#"width="200""#), "{svg}");
+    assert!(svg.contains(r#"height="300""#), "{svg}");
+
+    // An empty page after a trailing page break is still left out.
+    let input = temporary.path().join("trailing-break.docx");
+    let output = temporary.path().join("out-break");
+    make_zip(
+        &input,
+        &[(
+            "word/document.xml",
+            r#"<w:document xmlns:w="w"><w:body><w:p><w:r><w:t>Only page</w:t><w:br w:type="page"/></w:r></w:p></w:body></w:document>"#,
+        )],
+    );
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    assert_eq!(report.pages.len(), 1);
+}
+
 /// PowerPoint stores `<#>` as the cached text of a slide-number field and
 /// substitutes the real number when it renders. Emitting the cached text puts a
 /// literal `<#>` on every slide of the roughly one deck in three that numbers
