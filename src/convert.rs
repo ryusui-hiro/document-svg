@@ -131,6 +131,9 @@ pub enum SourceFormat {
     Step,
     /// SXF (P21) drawings: Part 21 in the AP202 `ASSOCIATIVE_DRAUGHTING` schema.
     Sxf,
+    /// SXF (SFC) drawings: Part 21 whose DATA section carries SXF feature
+    /// comments.
+    Sfc,
     Obj,
     Ply,
     Pcd,
@@ -1255,12 +1258,15 @@ impl SourceFormat {
                 "ifcxml" => return Ok(Self::IfcXml),
                 "ifczip" => return Ok(Self::IfcZip),
                 "step" | "stp" | "p21" | "stpnc" => {
-                    return Ok(if crate::cad::sxf::declares_draughting(path)? {
+                    return Ok(if crate::cad::sxf::declares_sfc(path)? {
+                        Self::Sfc
+                    } else if crate::cad::sxf::declares_draughting(path)? {
                         Self::Sxf
                     } else {
                         Self::Step
                     });
                 }
+                "sfc" => return Ok(Self::Sfc),
                 "iges" | "igs" => return Ok(Self::Iges),
                 "obj" => return Ok(Self::Obj),
                 "unv" => return Ok(Self::Unv),
@@ -2222,7 +2228,9 @@ impl SourceFormat {
             return Ok(Self::Ifc);
         }
         if buf.starts_with(b"ISO-10303-21;") || buf.windows(13).any(|w| w == b"ISO-10303-21;") {
-            return Ok(if crate::cad::sxf::declares_draughting(path)? {
+            return Ok(if crate::cad::sxf::declares_sfc(path)? {
+                Self::Sfc
+            } else if crate::cad::sxf::declares_draughting(path)? {
                 Self::Sxf
             } else {
                 Self::Step
@@ -3020,6 +3028,7 @@ impl std::fmt::Display for SourceFormat {
             Self::Stl => "STL",
             Self::Step => "STEP",
             Self::Sxf => "SXF",
+            Self::Sfc => "SXF (SFC)",
             Self::Obj => "OBJ",
             Self::Ply => "PLY",
             Self::Pcd => "PCD",
@@ -3566,6 +3575,7 @@ pub(crate) fn convert_path_with(
         }
         SourceFormat::IfcZip => crate::cad::ifc::convert_ifczip(input, options, sink)?,
         SourceFormat::Sxf => crate::cad::sxf::convert(input, options, sink)?,
+        SourceFormat::Sfc => crate::cad::sxf::sfc::convert(input, options, sink)?,
         SourceFormat::Dxf
         | SourceFormat::Gerber
         | SourceFormat::Hpgl

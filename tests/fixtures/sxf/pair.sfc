@@ -1,0 +1,75 @@
+ISO-10303-21;
+/* Hand-written SFC, the same drawing as pair.p21. Strings are Shift_JIS.
+   Written from the SXF Ver.3 feature descriptions as understood by
+   document-svg; not produced by an SXF application. */
+HEADER;
+FILE_DESCRIPTION(('SCADEC level2 feature_mode'),'2;1');
+FILE_NAME('pair.sfc','2026-12-13T00:00:00',('document-svg'),('document-svg'),'SXF_Ver3.0 hand-written','hand-written','');
+FILE_SCHEMA(('ASSOCIATIVE_DRAUGHTING'));
+ENDSEC;
+DATA;
+/*SXF
+#10 = layer_feature('outline','1')
+SXF*/
+/*SXF
+#20 = layer_feature('íçãL','1')
+SXF*/
+/*SXF
+#30 = layer_feature('hidden','0')
+SXF*/
+/*SXF
+#40 = user_defined_colour_feature('0','128','255')
+SXF*/
+/*SXF
+#50 = width_feature('0.5')
+SXF*/
+/*SXF
+#60 = text_font_feature('ISO 3098')
+SXF*/
+/*SXF
+#70 = sfig_org_feature('bolt','1')
+SXF*/
+/*SXF
+#71 = circle_feature('1','1','1','4','0.0','0.0','2.0')
+SXF*/
+/*SXF
+#72 = line_feature('1','1','1','4','-3.0','0.0','3.0','0.0')
+SXF*/
+/*SXF
+#100 = drawing_sheet_feature('plan','3','1','0','0')
+SXF*/
+/*SXF
+#110 = line_feature('1','1','1','6','10.0','10.0','410.0','10.0')
+SXF*/
+/*SXF
+#111 = polyline_feature('1','2','2','4','4',(20.0,60.0,60.0,20.0),(20.0,20.0,60.0,60.0))
+SXF*/
+/*SXF
+#112 = circle_feature('1','17','1','10','100.0','100.0','25.0')
+SXF*/
+/*SXF
+#113 = arc_feature('1','3','1','4','200.0','100.0','30.0','0','0.0','90.0')
+SXF*/
+/*SXF
+#114 = arc_feature('1','4','1','4','300.0','100.0','30.0','1','0.0','90.0')
+SXF*/
+/*SXF
+#115 = text_string_feature('2','1','1','íçãL A','50.0','250.0','5.0','5.0','0.0','0.0','0.0','1','1')
+SXF*/
+/*SXF
+#116 = text_string_feature('2','2','1','It''s centred','210.0','280.0','7.0','7.0','0.0','30.0','0.0','5','1')
+SXF*/
+/*SXF
+#117 = text_string_feature('3','1','1','hidden note','10.0','290.0','3.0','3.0','0.0','0.0','0.0','1','1')
+SXF*/
+/*SXF
+#118 = ellipse_feature('1','1','1','4','350.0','250.0','20.0','10.0','0.0')
+SXF*/
+/*SXF
+#119 = sfig_locate_feature('1','bolt','100.0','200.0','0.0','1.0','1.0')
+SXF*/
+/*SXF
+#120 = sfig_locate_feature('1','bolt','150.0','200.0','45.0','2.0','2.0')
+SXF*/
+ENDSEC;
+END-ISO-10303-21;
