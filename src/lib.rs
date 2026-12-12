@@ -44,6 +44,8 @@ mod geospatial;
 pub mod ir;
 mod jpeg2000;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod kernel_eval;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod layered;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod layers;

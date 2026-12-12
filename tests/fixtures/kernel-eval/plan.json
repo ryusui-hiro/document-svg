@@ -1,0 +1,135 @@
+{
+  "format": "document-svg/kernel-eval-plan",
+  "version": "1.0",
+  "id": "geometry-kernels",
+  "unit": "mm",
+  "reference": {
+    "flatten_tolerance": {
+      "value": 0.001,
+      "unit": "mm"
+    },
+    "raster_pitch": {
+      "value": 0.05,
+      "unit": "mm"
+    }
+  },
+  "cases": [
+    {
+      "id": "small",
+      "purpose": "small",
+      "svg": "small.svg",
+      "sha256": "c1f26879ffadd071d45c566d481dc2376686db1bf511d953497f76ca376013a9"
+    },
+    {
+      "id": "boundary",
+      "purpose": "boundary",
+      "svg": "boundary.svg",
+      "sha256": "d14abc364939089d7ed87b8c1a708376f1ca353019821a70c55a285167ef56e9"
+    },
+    {
+      "id": "dense",
+      "purpose": "dense",
+      "svg": "dense.svg",
+      "sha256": "90c559bb38faeade68de3ac4f0fdb6f6df4962fd21bd2b2ba1af1777ccbe2fef"
+    }
+  ],
+  "kernels": [
+    {
+      "id": "flatten.adaptive",
+      "version": "1",
+      "sweep": {
+        "tolerance": {
+          "values": [
+            0.005,
+            0.02,
+            0.05,
+            0.2
+          ],
+          "unit": "mm"
+        }
+      }
+    },
+    {
+      "id": "flatten.uniform",
+      "version": "1",
+      "sweep": {
+        "steps": {
+          "values": [
+            2,
+            4,
+            8,
+            16
+          ]
+        }
+      }
+    },
+    {
+      "id": "flatten.work_ir",
+      "version": "1",
+      "sweep": {
+        "tolerance": {
+          "values": [
+            0.02,
+            0.2
+          ],
+          "unit": "mm"
+        }
+      }
+    },
+    {
+      "id": "simplify.rdp",
+      "version": "1",
+      "sweep": {
+        "epsilon": {
+          "values": [
+            0.01,
+            0.05,
+            0.2
+          ],
+          "unit": "mm"
+        }
+      }
+    },
+    {
+      "id": "compact.path_data",
+      "version": "1",
+      "sweep": {
+        "precision": {
+          "values": [
+            0,
+            1,
+            2,
+            3
+          ]
+        }
+      }
+    },
+    {
+      "id": "raster.resvg",
+      "version": "1",
+      "sweep": {
+        "pitch": {
+          "values": [
+            0.05,
+            0.1,
+            0.25
+          ],
+          "unit": "mm"
+        }
+      }
+    }
+  ],
+  "acceptance": {
+    "max_hausdorff": {
+      "value": 0.05,
+      "unit": "mm"
+    },
+    "max_area_error_ratio": 0.01,
+    "min_raster_iou": 0.98,
+    "max_topology_changes": 0
+  },
+  "measurement": {
+    "min_samples": 5,
+    "outlier_mad": 3.5
+  }
+}

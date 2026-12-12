@@ -70,6 +70,11 @@ pub(super) struct RawOutline {
     /// Coordinates come from single-precision numbers (usvg): round them.
     pub single_precision: bool,
     pub bounds: Bounds,
+    /// SVG only: the root's map from user units to the canvas in CSS px,
+    /// `px = user * scale + offset` per axis: `(sx, sy, tx, ty)`, and the
+    /// canvas size in px.
+    pub root_map: (f64, f64, f64, f64),
+    pub canvas: (f64, f64),
 }
 
 impl RawOutline {
@@ -279,6 +284,8 @@ pub(super) fn read_svg(bytes: &[u8]) -> Result<RawOutline> {
     let px_mm = 25.4 / 96.0;
     let mut outline = RawOutline {
         single_precision: true,
+        root_map: (sx, sy, tx, ty),
+        canvas: (width, height),
         ..RawOutline::default()
     };
     let describe = |text: &Option<String>| text.clone().unwrap_or_else(|| "absent".into());
@@ -817,7 +824,7 @@ fn bulge_segment(a: Point, b: Point, bulge: f64) -> Seg {
 // ---------------------------------------------------------------------------
 // Flattening.
 
-fn flatten_subpath(subpath: &RawSubpath, tolerance: f64, out: &mut Vec<Point>) {
+pub(super) fn flatten_subpath(subpath: &RawSubpath, tolerance: f64, out: &mut Vec<Point>) {
     out.push(subpath.start);
     let mut current = subpath.start;
     for seg in &subpath.segs {

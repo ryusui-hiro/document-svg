@@ -152,7 +152,7 @@ ignore.
 
 `docsvg mcp` serves the same work as tools (`convert_document`, `read_pages`,
 `check_svg`, `render_svg` with `at`, `play_media`, `animate_svg`, `layered_asset`, `compose_visual`, `render_template`, `web_page`,
-`fabricate_profile`, `simtest`, `counterexample`, `spatial_map`, `plan_work`, `library_search`, `capabilities`) to any MCP client, and annotation tools that
+`fabricate_profile`, `simtest`, `counterexample`, `kernel_eval`, `spatial_map`, `plan_work`, `library_search`, `capabilities`) to any MCP client, and annotation tools that
 need no model (`index_document` for page sizes, coordinate matrices and element
 ids; `validate_annotations`, `resolve_annotations`, `hit_test`,
 `draw_annotations`, `reanchor_annotations`; `read_session` and

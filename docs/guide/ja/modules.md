@@ -26,6 +26,7 @@ src/
     workspace/  workspace_cli.rs              a visual workspace for reasoning with geometry
     simtest/  simtest_cli.rs                  simulation test contracts from a drawing
     counterexample/  counterexample_cli.rs    counterexample scenarios varied from a drawing
+    kernel_eval/  kernel_eval_cli.rs          geometry kernel quality against cost
     work_ir/  work_cli.rs                     work plans for drawing and capture machines
     workcard/  workcard_cli.rs                robot work cards with evidence from documents
 ```
@@ -84,6 +85,8 @@ src/
 | `src/simtest_cli.rs` | コマンドラインの `docsvg simtest` サブコマンド |
 | `src/counterexample/` | `docsvg counterexample` の土台となる反例生成。基準の場面と宣言的な変種空間の仕様、単位・座標枠・calibration の不一致、古い図面・契約・asset、未対応のパラメーターと物性を拒否する検査、one-at-a-time・grid・seed 付き random の生成器、配置の検査、simtest アダプターでの実行、縮小探索、manifest とオーバーレイ付きのデータセット、replay |
 | `src/counterexample_cli.rs` | コマンドラインの `docsvg counterexample` サブコマンド |
+| `src/kernel_eval/` | `docsvg kernel-eval` の土台となる kernel 評価。計画・レポート・比較のモデル、revision と物理スケールを固定した SVG ケース、計装した twin 付きの組み込み kernel、独立した基準形状と品質指標 (Hausdorff、面積・長さの誤差、トポロジー、ラスター IoU)、Pareto front、外部計測トレースの取り込み、2 つの kernel の比較 |
+| `src/kernel_eval_cli.rs` | コマンドラインの `docsvg kernel-eval` サブコマンド |
 | `src/condition/` | `docsvg condition` の土台。選んだ要素の輪郭・マスク・ID マスク画像と座標の manifest、保護した前景とその合成、画像生成モデルのアダプターとの契約 |
 | `src/mcp.rs` | `docsvg mcp` の土台になる Model Context Protocol サーバー。変換・読み取り・確認・描画のツールを、渡されたフォルダーの中だけで提供する |
 | `src/sdk/` | `docsvg manifest` と `docsvg annotate` の土台になるアンカーと注釈。変換した文書のマニフェストと要素の索引、セレクター、注釈の取り決め、位置の特定、ヒットテスト、新しい版への引き継ぎ、オーバーレイ、書き出し、実験的な時間とレイヤーのアンカー、テスト用文書での計測、注釈セッション（`session.rs`）、`docsvg recipe` の点検レシピ（`sdk/recipe/`） |

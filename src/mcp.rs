@@ -188,6 +188,7 @@ impl Server {
             "fabricate_profile" => self.fabricate(arguments),
             "simtest" => self.simtest(arguments),
             "counterexample" => self.counterexample(arguments),
+            "kernel_eval" => self.kernel_eval(arguments),
             "spatial_map" => self.spatial_map(arguments),
             "plan_work" => self.plan_work(arguments),
             "capabilities" => capabilities(arguments),
@@ -928,6 +929,94 @@ impl Server {
                 )
             }
             other => Err(format!("action is check or generate, not {other:?}")),
+        }
+    }
+
+    /// Runs a kernel evaluation plan, compares two kernels or attaches an
+    /// external measurement trace, returning the result without writing.
+    fn kernel_eval(&self, arguments: &Value) -> Result<Value, String> {
+        use crate::kernel_eval::{
+            ImportOptions, MAX_DOCUMENT_BYTES, builtin_kernels, compare, evaluate_with,
+            import_trace, parse_report, to_json,
+        };
+        let read = |path: &Path, limit: u64| -> Result<Vec<u8>, String> {
+            let size = std::fs::metadata(path)
+                .map_err(|problem| format!("{}: {problem}", path.display()))?
+                .len();
+            if size > limit {
+                return Err(format!("{} is too large to read", path.display()));
+            }
+            std::fs::read(path).map_err(|problem| format!("{}: {problem}", path.display()))
+        };
+        let text_of = |key: &str| -> Result<String, String> {
+            let path = self.allowed(
+                arguments[key]
+                    .as_str()
+                    .ok_or(format!("give {key}, a file"))?,
+            )?;
+            String::from_utf8(read(&path, MAX_DOCUMENT_BYTES as u64)?)
+                .map_err(|_| format!("{key} is not UTF-8"))
+        };
+        let report_of = |key: &str| -> Result<crate::kernel_eval::Report, String> {
+            parse_report(&text_of(key)?).map_err(|refusal| refusal.to_string())
+        };
+        let refused = |refusals: &[crate::kernel_eval::Refusal]| json!([{"type": "text", "text": format!("Refused; nothing was run, imported or ranked:\n{}", json!({"ok": false, "refusals": refusals}))}]);
+        match arguments["action"].as_str().unwrap_or("run") {
+            "run" => {
+                let plan_path = self.allowed(
+                    arguments["path"]
+                        .as_str()
+                        .ok_or("give path, a kernel evaluation plan file")?,
+                )?;
+                let text = String::from_utf8(read(&plan_path, MAX_DOCUMENT_BYTES as u64)?)
+                    .map_err(|_| "the plan is not UTF-8".to_string())?;
+                let folder = plan_path.parent().unwrap_or(Path::new(".")).to_path_buf();
+                let case = |relative: &str| -> Result<Vec<u8>, String> {
+                    let path = self.allowed(&folder.join(relative).to_string_lossy())?;
+                    read(&path, crate::fabrication::MAX_SOURCE_BYTES)
+                };
+                Ok(match evaluate_with(&text, &case, &builtin_kernels()) {
+                    Ok(report) => {
+                        json!([{"type": "text", "text": format!("Evaluated in memory; costs are counted by docsvg (abstract instructions, points, bytes, pixels), not measured on a CPU. Nothing was written (docsvg kernel-eval run writes report.json and pareto.svg).\n{}", to_json(&report))}])
+                    }
+                    Err(refusals) => refused(&refusals),
+                })
+            }
+            "compare" => {
+                let base = report_of("report")?;
+                let candidate = if arguments["candidate"].is_string() {
+                    report_of("candidate")?
+                } else {
+                    base.clone()
+                };
+                Ok(
+                    match compare(
+                        &base,
+                        &candidate,
+                        arguments["base_kernel"].as_str(),
+                        arguments["candidate_kernel"].as_str(),
+                    ) {
+                        Ok(comparison) => {
+                            json!([{"type": "text", "text": format!("Quality is judged first: a candidate that is cheaper only by losing quality is rejected.\n{}", to_json(&comparison))}])
+                        }
+                        Err(refusals) => refused(&refusals),
+                    },
+                )
+            }
+            "import" => {
+                let report = report_of("report")?;
+                let trace = text_of("trace")?;
+                let options = ImportOptions {
+                    expected_build: arguments["expect_build"].as_str().map(str::to_string),
+                };
+                Ok(match import_trace(&report, &trace, &options) {
+                    Ok(updated) => {
+                        json!([{"type": "text", "text": format!("Imported in memory; the numbers are the trace's own, not verified by docsvg. Nothing was written.\n{}", to_json(&updated))}])
+                    }
+                    Err(refusals) => refused(&refusals),
+                })
+            }
+            other => Err(format!("action is run, compare or import, not {other:?}")),
         }
     }
 
@@ -3172,6 +3261,9 @@ zones.json, with elements chosen by id, group or layer; it refuses a missing, st
 never takes px as metres. No ROS is run. \
 plan_work turns an SVG's lines and points into a checked work plan for a calibrated two-axis machine (trace, move, capture), \
 with every operation tied to its element and segment; simulating, G-code and resuming runs are docsvg work. \
+kernel_eval runs a plan that sweeps geometry kernels (curve flattening, simplification, path compaction, rendering) over \
+SVG cases and returns quality against counted cost with Pareto fronts, compares a candidate kernel with a baseline \
+(quality first) or attaches an external measurement trace; no CPU is measured and nothing is written. \
 capabilities says what each tool and runtime supports.";
 
 fn tools() -> Value {
@@ -3647,6 +3739,25 @@ fn tools() -> Value {
             "annotations": read_only
         },
         {
+            "name": "kernel_eval",
+            "title": "Kernel output quality against cost",
+            "description": "Evaluate geometry kernels (docsvg kernel-eval 1.0; `docsvg kernel-eval schema` prints the schema). action run reads a plan file: SVG cases pinned to their SHA-256, kernels (flatten.adaptive, flatten.uniform, flatten.work_ir, simplify.rdp, compact.path_data, raster.resvg) with parameter sweeps (tolerance, steps, epsilon, precision, pitch) in the plan's physical unit, the reference and acceptance limits; it returns the report: per row and per element the Hausdorff distance, area and length error, topology changes, raster IoU and non-finite coordinates against an independent reference, deterministic costs (abstract instructions from instrumented twins checked against the kernel, points, bytes, pixels), and Pareto fronts with the cheapest passing row. Stale cases, unit mismatches, unknown kernels, versions or builds are refused before anything runs. action compare (report, optional candidate, base_kernel, candidate_kernel as ID@VERSION) judges a candidate kernel against a baseline: a candidate cheaper only by losing quality is rejected; external times are ranked only on the same target, clock and tool. action import (report, trace, expect_build) attaches a JSON Lines trace of measured, virtual or static_estimate numbers, keeping every sample, outliers and an unsupported CPU model, and refusing another build, kernel version, case revision or unit. No CPU is measured here and nothing is written.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["run", "compare", "import"], "description": "Default run."},
+                    "path": {"type": "string", "description": "For run: the plan file; its cases are read beside it."},
+                    "report": {"type": "string", "description": "For compare and import: a report written by docsvg kernel-eval run."},
+                    "candidate": {"type": "string", "description": "For compare: the candidate's report (default: the same report)."},
+                    "base_kernel": {"type": "string", "description": "ID@VERSION of the baseline."},
+                    "candidate_kernel": {"type": "string", "description": "ID@VERSION of the candidate."},
+                    "trace": {"type": "string", "description": "For import: a JSON Lines measurement trace."},
+                    "expect_build": {"type": "string", "description": "For import: refuse a trace of another build."}
+                }
+            },
+            "annotations": read_only
+        },
+        {
             "name": "spatial_map",
             "title": "Floor plan to a Nav2 map",
             "description": "Turn a calibrated SVG or DXF floor plan into a Nav2 occupancy map (map.pgm + map.yaml for map_server, trinary), a keepout filter mask, zones.json (zones, work cells, docks and waypoints in metres in the map frame, each with its drawing element) and spatial.json (source hash, calibration with residuals, transform, rasterisation rules, checks, read-back). The specification (schema document-svg/spatial-spec) gives the calibration (control points, or the drawing's declared unit with a drawing scale and an anchor) and rules that pick elements by id, id prefix, SVG group or DXF layer as free, unknown, wall, opening, obstacle, keepout, work_cell, dock or waypoint; colours never decide. A missing, stale or insufficient calibration, residuals above the limit, unit mismatches, open outlines used as areas and oversized maps are refused with reasons and no map is written. Every file is read back by an independent parser and probe cells traced back to their drawing elements. Nothing is loaded in ROS or Nav2.",
@@ -3895,6 +4006,7 @@ mod tests {
                 "fabricate_profile",
                 "simtest",
                 "counterexample",
+                "kernel_eval",
                 "spatial_map",
                 "plan_work",
                 "capabilities",
@@ -4839,6 +4951,72 @@ mod tests {
         assert!(text(3).contains("\"pass\":5"), "{}", text(3));
         assert_eq!(replies[4]["result"]["isError"], true);
         // Nothing was written.
+        assert_eq!(names(), before);
+    }
+
+    #[test]
+    fn kernel_eval_runs_compares_and_imports_without_writing() {
+        let folder = tempfile::tempdir().unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/kernel-eval");
+        for name in ["small.svg", "boundary.svg", "dense.svg"] {
+            std::fs::copy(fixtures.join(name), folder.path().join(name)).unwrap();
+        }
+        let mut plan: Value =
+            serde_json::from_str(&std::fs::read_to_string(fixtures.join("plan.json")).unwrap())
+                .unwrap();
+        plan["kernels"] = json!([
+            {"id": "flatten.adaptive", "version": "1", "sweep": {"tolerance": {"values": [0.02], "unit": "mm"}}},
+            {"id": "flatten.uniform", "version": "1", "sweep": {"steps": {"values": [8], "unit": "count"}}}
+        ]);
+        std::fs::write(folder.path().join("plan.json"), plan.to_string()).unwrap();
+        plan["kernels"][0]["sweep"]["tolerance"]["unit"] = "in".into();
+        std::fs::write(folder.path().join("inches.json"), plan.to_string()).unwrap();
+        let report = crate::kernel_eval::evaluate(
+            &std::fs::read_to_string(folder.path().join("plan.json")).unwrap(),
+            folder.path(),
+        )
+        .unwrap();
+        std::fs::write(
+            folder.path().join("report.json"),
+            crate::kernel_eval::to_json(&report),
+        )
+        .unwrap();
+        let names = || {
+            let mut names: Vec<_> = std::fs::read_dir(folder.path())
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .filter(|name| name != "library")
+                .collect();
+            names.sort();
+            names
+        };
+        let before = names();
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(1, "kernel_eval", json!({"path": "plan.json"})),
+                call(2, "kernel_eval", json!({"path": "inches.json"})),
+                call(
+                    3,
+                    "kernel_eval",
+                    json!({"action": "compare", "report": "report.json", "base_kernel": "flatten.uniform@1", "candidate_kernel": "flatten.adaptive@1"}),
+                ),
+                call(4, "kernel_eval", json!({"path": "../outside.json"})),
+            ],
+        );
+        let text = |index: usize| {
+            let result = &replies[index]["result"];
+            result["content"][0]["text"].as_str().unwrap().to_string()
+        };
+        assert!(text(0).contains(&report.digest), "{}", text(0));
+        assert!(text(1).contains("unit_mismatch"), "{}", text(1));
+        assert!(
+            text(2).contains("\"mode\": \"at_equal_quality\""),
+            "{}",
+            text(2)
+        );
+        assert_eq!(replies[3]["result"]["isError"], true);
         assert_eq!(names(), before);
     }
 

@@ -1,0 +1,1818 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/kernel-eval-1.0.schema.json",
+  "title": "document-svg kernel evaluation 1.0",
+  "description": "Output quality against cost for geometry kernels: a plan (cases pinned to their SVG revision, kernels with parameter sweeps, the reference and acceptance limits), the report docsvg writes (quality and deterministic cost per row, Pareto fronts, imported external measurements kept apart by kind), a comparison of a candidate kernel with a baseline, and the two line types of an external measurement trace. A document is exactly one of them.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/plan"
+    },
+    {
+      "$ref": "#/$defs/report"
+    },
+    {
+      "$ref": "#/$defs/comparison"
+    },
+    {
+      "$ref": "#/$defs/trace_header"
+    },
+    {
+      "$ref": "#/$defs/trace_sample"
+    }
+  ],
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "unit": {
+      "description": "The plan's physical unit. Lengths in another unit are refused, never converted.",
+      "enum": [
+        "mm",
+        "cm",
+        "m",
+        "in"
+      ]
+    },
+    "quantity": {
+      "type": "object",
+      "description": "A number with its unit.",
+      "required": [
+        "value",
+        "unit"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "type": "number"
+        },
+        "unit": {
+          "type": "string"
+        }
+      }
+    },
+    "quality_metric": {
+      "description": "hausdorff (distance in the plan's unit), area_error, length_error (ratios) or raster_iou_loss (1 - IoU); smaller is better.",
+      "enum": [
+        "hausdorff",
+        "area_error",
+        "length_error",
+        "raster_iou_loss"
+      ]
+    },
+    "cost_metric": {
+      "description": "abstract_ops (counted by an instrumented twin), points_out, segments_out, bytes_out or pixels.",
+      "enum": [
+        "abstract_ops",
+        "points_out",
+        "segments_out",
+        "bytes_out",
+        "pixels"
+      ]
+    },
+    "objective": {
+      "type": "object",
+      "description": "What a Pareto front trades.",
+      "required": [
+        "quality",
+        "cost"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "quality": {
+          "$ref": "#/$defs/quality_metric"
+        },
+        "cost": {
+          "$ref": "#/$defs/cost_metric"
+        }
+      }
+    },
+    "reference": {
+      "type": "object",
+      "description": "How the reference every output is judged against is made.",
+      "required": [
+        "flatten_tolerance",
+        "raster_pitch"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "flatten_tolerance": {
+          "$ref": "#/$defs/quantity",
+          "description": "The reference flattens curves by de Casteljau subdivision within this distance; deviations below it are not resolved."
+        },
+        "raster_pitch": {
+          "$ref": "#/$defs/quantity",
+          "description": "The edge of one pixel of the reference raster."
+        }
+      }
+    },
+    "case": {
+      "type": "object",
+      "description": "One input case. Give svg or svg_inline.",
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "purpose": {
+          "type": "string",
+          "description": "Why the case is in the set: small, boundary, dense, non_finite or free text."
+        },
+        "svg": {
+          "type": "string",
+          "description": "The SVG file, relative to the plan."
+        },
+        "svg_inline": {
+          "type": "string",
+          "description": "Or the SVG itself."
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256",
+          "description": "The document revision the plan was written for; another revision is refused as stale_case."
+        },
+        "elements": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "description": "Element ids to evaluate (a path without an id is #N in document order); every path when left out."
+        },
+        "scale": {
+          "$ref": "#/$defs/quantity",
+          "description": "Plan units per SVG user unit when the drawing declares no size in mm, cm or in; in the plan's unit."
+        }
+      }
+    },
+    "sweep": {
+      "type": "object",
+      "description": "The values of one parameter.",
+      "required": [
+        "values"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 1,
+          "maxItems": 64
+        },
+        "unit": {
+          "type": "string",
+          "description": "The plan's unit for a length parameter; count or nothing for a count."
+        }
+      }
+    },
+    "kernel_spec": {
+      "type": "object",
+      "description": "A kernel and the parameter values to sweep.",
+      "required": [
+        "id",
+        "version",
+        "sweep"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "flatten.adaptive, flatten.uniform, flatten.work_ir, simplify.rdp, compact.path_data, raster.resvg, or a kernel registered through the Rust API."
+        },
+        "version": {
+          "type": "string"
+        },
+        "expected_build": {
+          "type": "string",
+          "description": "The build the plan was written for; another is refused as build_mismatch."
+        },
+        "sweep": {
+          "type": "object",
+          "description": "Parameter name to values: tolerance, steps, epsilon, precision or pitch, as the kernel declares.",
+          "additionalProperties": {
+            "$ref": "#/$defs/sweep"
+          }
+        }
+      }
+    },
+    "acceptance": {
+      "type": "object",
+      "description": "What a row must reach to pass. A cheaper row that misses a limit fails; a limit that could not be measured makes it unknown.",
+      "required": [],
+      "additionalProperties": false,
+      "properties": {
+        "max_hausdorff": {
+          "$ref": "#/$defs/quantity"
+        },
+        "max_area_error_ratio": {
+          "type": "number",
+          "minimum": 0
+        },
+        "max_length_error_ratio": {
+          "type": "number",
+          "minimum": 0
+        },
+        "min_raster_iou": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "max_topology_changes": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "measurement_policy": {
+      "type": "object",
+      "required": [],
+      "additionalProperties": false,
+      "properties": {
+        "min_samples": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Fewer successful samples than this is insufficient (default 5)."
+        },
+        "outlier_mad": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Samples further than this many median absolute deviations from the median are listed as outliers, never dropped (default 3.5)."
+        }
+      }
+    },
+    "plan": {
+      "type": "object",
+      "description": "What to evaluate.",
+      "required": [
+        "format",
+        "version",
+        "id",
+        "unit",
+        "reference",
+        "cases",
+        "kernels"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "format": {
+          "const": "document-svg/kernel-eval-plan"
+        },
+        "version": {
+          "const": "1.0"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "unit": {
+          "$ref": "#/$defs/unit"
+        },
+        "reference": {
+          "$ref": "#/$defs/reference"
+        },
+        "cases": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/case"
+          },
+          "minItems": 1,
+          "maxItems": 64
+        },
+        "kernels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/kernel_spec"
+          },
+          "minItems": 1
+        },
+        "acceptance": {
+          "$ref": "#/$defs/acceptance"
+        },
+        "objectives": {
+          "type": "object",
+          "description": "Objective by kernel family (flatten, simplify, compact, raster).",
+          "additionalProperties": {
+            "$ref": "#/$defs/objective"
+          }
+        },
+        "measurement": {
+          "$ref": "#/$defs/measurement_policy"
+        }
+      }
+    },
+    "generator": {
+      "type": "object",
+      "required": [
+        "name",
+        "version",
+        "counter_model"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "counter_model": {
+          "type": "string",
+          "description": "The abstract instruction model: each floating-point operation, comparison, conversion and point store counts one."
+        }
+      }
+    },
+    "parameter_info": {
+      "type": "object",
+      "required": [
+        "name",
+        "kind",
+        "description"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "length",
+            "count"
+          ]
+        },
+        "description": {
+          "type": "string"
+        }
+      }
+    },
+    "kernel_info": {
+      "type": "object",
+      "required": [
+        "id",
+        "version",
+        "family",
+        "build_id",
+        "implementation",
+        "parameters",
+        "counters",
+        "objective"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "family": {
+          "type": "string"
+        },
+        "build_id": {
+          "type": "string"
+        },
+        "implementation": {
+          "type": "string",
+          "description": "Where the code that ran lives."
+        },
+        "parameters": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/parameter_info"
+          }
+        },
+        "counters": {
+          "enum": [
+            "instrumented_twin",
+            "io_only"
+          ]
+        },
+        "objective": {
+          "$ref": "#/$defs/objective"
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "element_info": {
+      "type": "object",
+      "required": [
+        "element",
+        "index",
+        "subpaths",
+        "closed_subpaths",
+        "line_segments",
+        "curve_segments",
+        "geometry_sha256",
+        "reference_points",
+        "reference_length",
+        "reference_area",
+        "reference_self_intersections"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "element": {
+          "type": "string",
+          "description": "The element id, or #N."
+        },
+        "index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "subpaths": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "closed_subpaths": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "line_segments": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "curve_segments": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "geometry_sha256": {
+          "$ref": "#/$defs/sha256",
+          "description": "The element's geometry revision: SHA-256 of its segments in the plan's unit."
+        },
+        "reference_points": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reference_length": {
+          "type": "number"
+        },
+        "reference_area": {
+          "type": "number"
+        },
+        "reference_self_intersections": {
+          "type": "boolean"
+        }
+      }
+    },
+    "case_info": {
+      "type": "object",
+      "required": [
+        "id",
+        "source",
+        "sha256",
+        "scale",
+        "scale_status",
+        "unit_evidence",
+        "elements",
+        "non_finite_input"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "purpose": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "scale": {
+          "type": "number"
+        },
+        "scale_status": {
+          "enum": [
+            "declared",
+            "specified"
+          ]
+        },
+        "unit_evidence": {
+          "type": "string"
+        },
+        "elements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/element_info"
+          }
+        },
+        "non_finite_input": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "quality": {
+      "type": "object",
+      "required": [
+        "hausdorff",
+        "max_deviation",
+        "area_error_ratio",
+        "length_error_ratio",
+        "point_count",
+        "segment_count",
+        "topology_changes",
+        "raster_iou",
+        "non_finite",
+        "resolution"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "hausdorff": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Largest distance between output and reference in either direction, in the plan's unit; null when not measured."
+        },
+        "hausdorff_element": {
+          "type": "string"
+        },
+        "max_deviation": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "area_error_ratio": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "length_error_ratio": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "point_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "segment_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "topology_changes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "topology_notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "raster_iou": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "non_finite": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "resolution": {
+          "type": "number"
+        }
+      }
+    },
+    "element_quality": {
+      "type": "object",
+      "required": [
+        "element",
+        "hausdorff",
+        "area_error_ratio",
+        "length_error_ratio",
+        "raster_iou",
+        "point_count",
+        "topology_changes",
+        "non_finite"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "element": {
+          "type": "string"
+        },
+        "hausdorff": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "area_error_ratio": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "length_error_ratio": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "raster_iou": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "point_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "topology_changes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "non_finite": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "verdict": {
+      "type": "object",
+      "required": [
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "pass",
+            "fail",
+            "unknown"
+          ]
+        },
+        "failures": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "unknown": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "ops": {
+      "type": "object",
+      "description": "Abstract instructions by kind; not cycles.",
+      "required": [
+        "add",
+        "mul",
+        "div",
+        "sqrt",
+        "trig",
+        "cmp",
+        "conv",
+        "store",
+        "total"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "add": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "mul": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "div": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sqrt": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "trig": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cmp": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "conv": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "store": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "counters": {
+      "type": "object",
+      "description": "Deterministic counters, independent of the machine.",
+      "required": [
+        "points_in",
+        "segments_in",
+        "points_out",
+        "segments_out",
+        "bytes_in",
+        "bytes_out",
+        "pixels",
+        "allocations",
+        "allocated_bytes",
+        "ops"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "points_in": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "segments_in": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "points_out": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "segments_out": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "bytes_in": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "bytes_out": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pixels": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "allocations": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Vec growth events in the instrumented twin."
+        },
+        "allocated_bytes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "ops": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/ops"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ops_unavailable": {
+          "type": "string"
+        }
+      }
+    },
+    "element_cost": {
+      "type": "object",
+      "required": [
+        "element",
+        "points_in",
+        "points_out",
+        "ops_total",
+        "share"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "element": {
+          "type": "string"
+        },
+        "points_in": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "points_out": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "ops_total": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "share": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      }
+    },
+    "cost": {
+      "type": "object",
+      "required": [
+        "method",
+        "twin_verified",
+        "counters",
+        "per_element",
+        "attribution"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "enum": [
+            "instrumented_twin",
+            "io_only"
+          ]
+        },
+        "twin_verified": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Whether the twin's output equalled the kernel's bit for bit; null without a twin."
+        },
+        "counters": {
+          "$ref": "#/$defs/counters"
+        },
+        "per_element": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/element_cost"
+          }
+        },
+        "attribution": {
+          "enum": [
+            "exact",
+            "whole_document"
+          ]
+        }
+      }
+    },
+    "row": {
+      "type": "object",
+      "required": [
+        "id",
+        "kernel",
+        "kernel_version",
+        "family",
+        "case",
+        "parameters",
+        "status",
+        "quality",
+        "elements",
+        "acceptance",
+        "cost"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "KERNEL@VERSION/CASE/NAME=VALUE,..."
+        },
+        "kernel": {
+          "type": "string"
+        },
+        "kernel_version": {
+          "type": "string"
+        },
+        "family": {
+          "type": "string"
+        },
+        "case": {
+          "type": "string"
+        },
+        "parameters": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
+          }
+        },
+        "status": {
+          "enum": [
+            "ok",
+            "failed",
+            "not_applicable"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        },
+        "quality": {
+          "$ref": "#/$defs/quality"
+        },
+        "elements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/element_quality"
+          }
+        },
+        "acceptance": {
+          "$ref": "#/$defs/verdict"
+        },
+        "cost": {
+          "$ref": "#/$defs/cost"
+        },
+        "output_sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "front_point": {
+      "type": "object",
+      "required": [
+        "rows",
+        "kernel",
+        "parameters",
+        "quality",
+        "cost",
+        "acceptance"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        },
+        "kernel": {
+          "type": "string"
+        },
+        "parameters": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
+          }
+        },
+        "quality": {
+          "type": "number"
+        },
+        "cost": {
+          "type": "number"
+        },
+        "acceptance": {
+          "enum": [
+            "pass",
+            "fail",
+            "unknown"
+          ]
+        }
+      }
+    },
+    "front": {
+      "type": "object",
+      "required": [
+        "family",
+        "quality",
+        "cost",
+        "points",
+        "dominated"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "family": {
+          "type": "string"
+        },
+        "case": {
+          "type": "string",
+          "description": "Absent for the front over every case (cost summed, worst quality)."
+        },
+        "quality": {
+          "$ref": "#/$defs/quality_metric"
+        },
+        "cost": {
+          "$ref": "#/$defs/cost_metric"
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/front_point"
+          }
+        },
+        "dominated": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "recommended": {
+          "type": "string",
+          "description": "The cheapest row that passes acceptance."
+        }
+      }
+    },
+    "target": {
+      "type": "object",
+      "description": "The machine measured or modelled.",
+      "required": [
+        "cpu"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "cpu": {
+          "type": "string"
+        },
+        "isa": {
+          "type": "string"
+        },
+        "os": {
+          "type": "string"
+        },
+        "runtime": {
+          "type": "string"
+        },
+        "compiler": {
+          "type": "string"
+        },
+        "flags": {
+          "type": "string"
+        },
+        "threads": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "clock": {
+      "type": "object",
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "hz": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      }
+    },
+    "tool": {
+      "type": "object",
+      "required": [
+        "name",
+        "version"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "cpu_model": {
+          "type": "string"
+        },
+        "model_supported": {
+          "type": "boolean"
+        }
+      }
+    },
+    "metric_decl": {
+      "type": "object",
+      "required": [
+        "name",
+        "unit"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "unit": {
+          "enum": [
+            "cycles",
+            "instructions",
+            "ns",
+            "us",
+            "ms",
+            "bytes"
+          ]
+        }
+      }
+    },
+    "metric_summary": {
+      "type": "object",
+      "required": [
+        "unit",
+        "samples",
+        "count",
+        "min",
+        "median",
+        "p90",
+        "max",
+        "mad",
+        "outliers"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "unit": {
+          "type": "string"
+        },
+        "samples": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "Every successful non-warm-up sample in iteration order."
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "min": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "median": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "p90": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "max": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mad": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "outliers": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "attribution": {
+      "type": "object",
+      "required": [
+        "method",
+        "metric",
+        "note"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "enum": [
+            "abstract_ops_share",
+            "points_out_share"
+          ]
+        },
+        "metric": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        }
+      }
+    },
+    "element_estimate": {
+      "type": "object",
+      "required": [
+        "element",
+        "share",
+        "median",
+        "low",
+        "high"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "element": {
+          "type": "string"
+        },
+        "share": {
+          "type": "number"
+        },
+        "median": {
+          "type": "number"
+        },
+        "low": {
+          "type": "number"
+        },
+        "high": {
+          "type": "number"
+        }
+      }
+    },
+    "row_measurement": {
+      "type": "object",
+      "required": [
+        "row",
+        "status",
+        "warmup",
+        "failed",
+        "timeouts",
+        "metrics"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "row": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "ok",
+            "insufficient",
+            "failed",
+            "unsupported"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        },
+        "warmup": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "failed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "timeouts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "metrics": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/metric_summary"
+          }
+        },
+        "per_element": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/element_estimate"
+          }
+        },
+        "attribution": {
+          "$ref": "#/$defs/attribution"
+        }
+      }
+    },
+    "measurement_set": {
+      "type": "object",
+      "description": "Numbers from one external trace.",
+      "required": [
+        "kind",
+        "trace_sha256",
+        "kernel",
+        "kernel_version",
+        "build_id",
+        "target",
+        "metrics",
+        "status",
+        "rows"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "measured",
+            "virtual",
+            "static_estimate"
+          ]
+        },
+        "trace_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "kernel": {
+          "type": "string"
+        },
+        "kernel_version": {
+          "type": "string"
+        },
+        "build_id": {
+          "type": "string"
+        },
+        "target": {
+          "$ref": "#/$defs/target"
+        },
+        "clock": {
+          "$ref": "#/$defs/clock"
+        },
+        "tool": {
+          "$ref": "#/$defs/tool"
+        },
+        "instrument": {
+          "type": "string"
+        },
+        "code_size_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "metrics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/metric_decl"
+          }
+        },
+        "status": {
+          "enum": [
+            "ok",
+            "unsupported"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/row_measurement"
+          }
+        }
+      }
+    },
+    "report": {
+      "type": "object",
+      "description": "The quality-versus-cost table of a plan.",
+      "required": [
+        "format",
+        "version",
+        "plan_id",
+        "plan_sha256",
+        "generator",
+        "unit",
+        "reference",
+        "acceptance",
+        "measurement",
+        "kernels",
+        "cases",
+        "rows",
+        "fronts",
+        "measurements",
+        "not_verified",
+        "digest"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "format": {
+          "const": "document-svg/kernel-eval-report"
+        },
+        "version": {
+          "const": "1.0"
+        },
+        "plan_id": {
+          "type": "string"
+        },
+        "plan_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "generator": {
+          "$ref": "#/$defs/generator"
+        },
+        "unit": {
+          "$ref": "#/$defs/unit"
+        },
+        "reference": {
+          "$ref": "#/$defs/reference"
+        },
+        "acceptance": {
+          "$ref": "#/$defs/acceptance"
+        },
+        "measurement": {
+          "$ref": "#/$defs/measurement_policy"
+        },
+        "kernels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/kernel_info"
+          }
+        },
+        "cases": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/case_info"
+          }
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/row"
+          }
+        },
+        "fronts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/front"
+          }
+        },
+        "measurements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/measurement_set"
+          }
+        },
+        "not_verified": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "digest": {
+          "$ref": "#/$defs/sha256",
+          "description": "SHA-256 of the report's canonical JSON with this field empty."
+        }
+      }
+    },
+    "side": {
+      "type": "object",
+      "required": [
+        "report_digest",
+        "kernel",
+        "kernel_version",
+        "build_id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "report_digest": {
+          "$ref": "#/$defs/sha256"
+        },
+        "kernel": {
+          "type": "string"
+        },
+        "kernel_version": {
+          "type": "string"
+        },
+        "build_id": {
+          "type": "string"
+        }
+      }
+    },
+    "delta": {
+      "type": "object",
+      "required": [
+        "base",
+        "candidate",
+        "ratio"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "base": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "candidate": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "ratio": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      }
+    },
+    "measured_delta": {
+      "type": "object",
+      "required": [
+        "kind",
+        "metric",
+        "comparable"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "metric": {
+          "type": "string"
+        },
+        "comparable": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "base_median": {
+          "type": "number"
+        },
+        "candidate_median": {
+          "type": "number"
+        },
+        "ratio": {
+          "type": "number"
+        },
+        "base_code_size_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "candidate_code_size_bytes": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "pair": {
+      "type": "object",
+      "required": [
+        "case",
+        "base_row",
+        "verdict",
+        "quality",
+        "cost"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "case": {
+          "type": "string"
+        },
+        "base_row": {
+          "type": "string"
+        },
+        "candidate_row": {
+          "type": "string"
+        },
+        "verdict": {
+          "enum": [
+            "improved",
+            "unchanged",
+            "costlier",
+            "lower_quality",
+            "faster_but_lower_quality",
+            "fails_acceptance",
+            "no_candidate_at_this_quality",
+            "unpaired"
+          ]
+        },
+        "quality": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/delta"
+          }
+        },
+        "cost": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/delta"
+          }
+        },
+        "measured": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/measured_delta"
+          }
+        }
+      }
+    },
+    "comparison": {
+      "type": "object",
+      "description": "A candidate kernel against a baseline: quality first.",
+      "required": [
+        "format",
+        "version",
+        "base",
+        "candidate",
+        "mode",
+        "status",
+        "reasons",
+        "pairs"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "format": {
+          "const": "document-svg/kernel-eval-comparison"
+        },
+        "version": {
+          "const": "1.0"
+        },
+        "base": {
+          "$ref": "#/$defs/side"
+        },
+        "candidate": {
+          "$ref": "#/$defs/side"
+        },
+        "mode": {
+          "enum": [
+            "paired",
+            "at_equal_quality"
+          ]
+        },
+        "status": {
+          "enum": [
+            "accepted",
+            "rejected",
+            "no_change"
+          ]
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "pairs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/pair"
+          }
+        }
+      }
+    },
+    "trace_header": {
+      "type": "object",
+      "description": "The first line of an external measurement trace (JSON Lines).",
+      "required": [
+        "record",
+        "format",
+        "version",
+        "kind",
+        "kernel",
+        "kernel_version",
+        "build_id",
+        "target",
+        "metrics"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "record": {
+          "const": "header"
+        },
+        "format": {
+          "const": "document-svg/kernel-trace"
+        },
+        "version": {
+          "const": "1.0"
+        },
+        "kind": {
+          "enum": [
+            "measured",
+            "virtual",
+            "static_estimate"
+          ],
+          "description": "measured (hardware), virtual (an emulator or virtual MCU) or static_estimate (a static analyser such as llvm-mca); never mixed."
+        },
+        "kernel": {
+          "type": "string"
+        },
+        "kernel_version": {
+          "type": "string"
+        },
+        "build_id": {
+          "type": "string",
+          "description": "The binary measured; a report does not mix builds of one kernel, kind and target."
+        },
+        "plan_id": {
+          "type": "string"
+        },
+        "target": {
+          "$ref": "#/$defs/target"
+        },
+        "clock": {
+          "$ref": "#/$defs/clock",
+          "description": "Required with cycles (except for a static estimate)."
+        },
+        "tool": {
+          "$ref": "#/$defs/tool",
+          "description": "Required for a static estimate, with cpu_model and model_supported."
+        },
+        "instrument": {
+          "type": "string"
+        },
+        "code_size_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "metrics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/metric_decl"
+          },
+          "minItems": 1
+        }
+      }
+    },
+    "trace_sample": {
+      "type": "object",
+      "description": "One sample of one report row.",
+      "required": [
+        "record",
+        "case",
+        "case_sha256",
+        "parameters",
+        "iteration",
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "record": {
+          "const": "sample"
+        },
+        "case": {
+          "type": "string"
+        },
+        "case_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "parameters": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
+          }
+        },
+        "iteration": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "warmup": {
+          "type": "boolean"
+        },
+        "status": {
+          "enum": [
+            "ok",
+            "failed",
+            "timeout"
+          ]
+        },
+        "values": {
+          "type": "object",
+          "description": "Metric name (declared in the header) to value.",
+          "additionalProperties": {
+            "type": "number",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "refusal": {
+      "type": "object",
+      "description": "Why a plan, trace or comparison was refused; nothing runs or is imported then.",
+      "required": [
+        "code",
+        "at",
+        "message"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "at": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

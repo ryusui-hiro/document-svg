@@ -111,7 +111,8 @@
             "spatial_map",
             "work_cards",
             "work_plan",
-            "counterexample"
+            "counterexample",
+            "kernel_eval"
           ]
         },
         "status": { "$ref": "#/$defs/support" },
