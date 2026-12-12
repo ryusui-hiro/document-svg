@@ -1,0 +1,584 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/fwtrace-1.0.schema.json",
+  "title": "document-svg firmware trace index 1.0",
+  "description": "A trace session that ties one run of a machine to the SVG drawing it worked on (document and display revision), the robot, the firmware build (build id, binary and symbol digests, ISA, target), the geometry frame and calibration, the clock domains (simulation, device monotonic, host receive, with offset, drift, error bound and intervals of lost synchronisation to one reference clock) and the streams. The $defs also describe a symbol table (symbols), a line of an action log (action_record, JSON Lines, header first), a line of an instruction trace (instruction_record, JSON Lines, header first), the index that links SVG elements to action-log operations to firmware instruction spans (index), and the answer to a query of it (query_result). Links carry a method (exact_id, time_window, inferred), a status (confirmed, probable, ambiguous), a fixed-rule confidence and their evidence; they are correspondences, not causes.",
+  "type": "object",
+  "required": ["format", "version", "run_id", "robot", "firmware", "source", "geometry", "clocks", "streams"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {"type": "string"},
+    "format": {"const": "document-svg/fwtrace-session"},
+    "version": {"const": "1.0"},
+    "run_id": {"$ref": "#/$defs/id"},
+    "title": {"type": "string"},
+    "robot": {"$ref": "#/$defs/robot"},
+    "firmware": {"$ref": "#/$defs/firmware"},
+    "source": {"$ref": "#/$defs/source"},
+    "scene_revision": {"type": "string"},
+    "geometry": {"$ref": "#/$defs/geometry"},
+    "clocks": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/clock"}},
+    "streams": {"type": "array", "items": {"$ref": "#/$defs/stream"}},
+    "correlation": {"$ref": "#/$defs/correlation"},
+    "limits": {"$ref": "#/$defs/limits"}
+  },
+  "$defs": {
+    "id": {"type": "string", "minLength": 1, "maxLength": 256},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "address": {"description": "A code address as lower- or upper-case hexadecimal with 0x, such as 0x80000104 (a string, so 64-bit values survive JSON readers).", "type": "string", "pattern": "^0[xX][0-9a-fA-F_]{1,16}$"},
+    "time": {"description": "Seconds on the clock named by the stream or interval.", "type": "number"},
+    "time_pair": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+    "count_pair": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 2, "maxItems": 2},
+    "epoch": {"description": "Raised by one each time the device or simulation restarts; times of different epochs are not compared.", "type": "integer", "minimum": 0},
+    "sequence": {"description": "Position within the stream and epoch, rising by one per record; a missing number is a gap. It orders one stream and says nothing about the order of two streams.", "type": "integer", "minimum": 0},
+    "source": {
+      "description": "The drawing, as docsvg simtest bind records it: a log made on another revision is not joined.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": {"description": "The drawing's file name as given; informational.", "type": "string"},
+        "sha256": {"description": "The document revision: SHA-256 of the SVG bytes.", "$ref": "#/$defs/sha256"},
+        "rendition": {"description": "The display revision: the SDK rendition id of the drawing with this converter and the default options.", "type": "string", "pattern": "^rend-[0-9a-f]{16}$"}
+      }
+    },
+    "calibration": {
+      "type": "object",
+      "required": ["id", "version"],
+      "additionalProperties": false,
+      "properties": {"id": {"type": "string", "minLength": 1}, "version": {"type": "string", "minLength": 1}}
+    },
+    "robot": {
+      "type": "object",
+      "required": ["model"],
+      "additionalProperties": false,
+      "properties": {"model": {"type": "string", "minLength": 1}, "id": {"type": "string"}}
+    },
+    "firmware": {
+      "type": "object",
+      "required": ["build_id", "isa"],
+      "additionalProperties": false,
+      "properties": {
+        "build_id": {"description": "An instruction trace or symbol table of another build is refused or not used: the same address in another build is other code.", "$ref": "#/$defs/id"},
+        "binary_sha256": {"$ref": "#/$defs/sha256"},
+        "symbols_sha256": {"description": "SHA-256 of the symbol table file; a table with other bytes names no functions.", "$ref": "#/$defs/sha256"},
+        "isa": {"description": "Such as riscv32 or armv7e-m.", "type": "string", "minLength": 1},
+        "target": {"type": "string"}
+      }
+    },
+    "geometry": {
+      "type": "object",
+      "required": ["frame_id"],
+      "additionalProperties": false,
+      "properties": {
+        "frame_id": {"description": "The frame positions in the action log are in.", "type": "string", "minLength": 1},
+        "unit": {"type": "string"},
+        "transform": {"description": "A reference to the source → display → world transform, such as a simtest contract id; informational. Positions are not drawn over the drawing without one.", "type": "string"},
+        "calibration": {"$ref": "#/$defs/calibration"}
+      }
+    },
+    "clock_kind": {"enum": ["simulation", "device_monotonic", "host_receive"]},
+    "sync_status": {"enum": ["synced", "estimated", "unsynced"]},
+    "clock": {
+      "description": "A clock domain. Exactly one clock has no sync: the reference clock. A host receive clock cannot be the reference clock or the clock of a stream; host receive times are kept as host_t and never used for order.",
+      "type": "object",
+      "required": ["id", "kind"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "kind": {"$ref": "#/$defs/clock_kind"},
+        "unit": {"const": "s"},
+        "sync": {
+          "description": "to_time = offset + time × (1 + drift_ppm × 10⁻⁶), within ± error seconds, except inside lost.",
+          "type": "object",
+          "required": ["to", "status"],
+          "additionalProperties": false,
+          "properties": {
+            "to": {"type": "string"},
+            "status": {"$ref": "#/$defs/sync_status"},
+            "offset": {"type": "number"},
+            "drift_ppm": {"type": "number"},
+            "error": {"type": "number", "minimum": 0},
+            "method": {"type": "string"},
+            "lost": {"description": "Intervals of this clock's time without synchronisation.", "type": "array", "items": {"$ref": "#/$defs/time_pair"}}
+          }
+        }
+      }
+    },
+    "stream_kind": {"enum": ["action", "instruction"]},
+    "stream": {
+      "type": "object",
+      "required": ["id", "kind", "clock"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "kind": {"$ref": "#/$defs/stream_kind"},
+        "clock": {"type": "string"},
+        "core": {"type": "string"},
+        "format": {"description": "The adapter that reads it: jsonl (default) or another name docsvg trace adapters lists.", "type": "string"},
+        "build_id": {"description": "For formats that record no build id: declared here, and the index says so.", "type": "string"}
+      }
+    },
+    "correlation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "window": {"description": "Seconds of the reference clock allowed on both sides of an operation's interval, beside the clocks' error bounds.", "type": "number", "minimum": 0}
+      }
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_input_bytes": {"type": "integer", "minimum": 0},
+        "max_records": {"type": "integer", "minimum": 0},
+        "max_spans": {"type": "integer", "minimum": 0},
+        "max_results": {"type": "integer", "minimum": 0}
+      }
+    },
+    "symbols": {
+      "description": "A symbol table exported from the firmware's ELF (for example with llvm-objdump, nm and addr2line). docsvg never reads the binary or runs a tool.",
+      "type": "object",
+      "required": ["format", "version", "build_id"],
+      "additionalProperties": false,
+      "properties": {
+        "$schema": {"type": "string"},
+        "format": {"const": "document-svg/fwtrace-symbols"},
+        "version": {"const": "1.0"},
+        "build_id": {"$ref": "#/$defs/id"},
+        "binary_sha256": {"$ref": "#/$defs/sha256"},
+        "stripped": {"type": "boolean"},
+        "symbols": {"type": "array", "items": {"$ref": "#/$defs/symbol"}}
+      }
+    },
+    "symbol": {
+      "description": "A function from start (inclusive) to end (exclusive).",
+      "type": "object",
+      "required": ["name", "start", "end"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {"type": "string", "minLength": 1},
+        "start": {"$ref": "#/$defs/address"},
+        "end": {"$ref": "#/$defs/address"},
+        "file": {"type": "string"},
+        "line": {"type": "integer", "minimum": 0},
+        "lines": {"type": "array", "items": {
+          "type": "object",
+          "required": ["start", "end", "file", "line"],
+          "additionalProperties": false,
+          "properties": {"start": {"$ref": "#/$defs/address"}, "end": {"$ref": "#/$defs/address"}, "file": {"type": "string"}, "line": {"type": "integer", "minimum": 0}}
+        }},
+        "inlined": {"type": "array", "items": {
+          "type": "object",
+          "required": ["name", "start", "end"],
+          "additionalProperties": false,
+          "properties": {"name": {"type": "string"}, "start": {"$ref": "#/$defs/address"}, "end": {"$ref": "#/$defs/address"}, "file": {"type": "string"}, "line": {"type": "integer", "minimum": 0}}
+        }}
+      }
+    },
+    "path_interval": {
+      "description": "A part of an element's path as fractions of its length.",
+      "type": "object",
+      "required": ["from", "to"],
+      "additionalProperties": false,
+      "properties": {"from": {"type": "number", "minimum": 0}, "to": {"type": "number", "minimum": 0}}
+    },
+    "operation_status": {"enum": ["done", "stopped", "aborted", "running"]},
+    "action_record": {
+      "description": "A line of an action log. Lines are put in order by epoch, then sequence; host_t is kept and never used for order.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["record", "format", "version", "run_id", "stream", "clock", "source"],
+          "additionalProperties": false,
+          "properties": {
+            "record": {"const": "header"},
+            "format": {"const": "document-svg/fwtrace-actions"},
+            "version": {"const": "1.0"},
+            "run_id": {"$ref": "#/$defs/id"},
+            "stream": {"$ref": "#/$defs/id"},
+            "clock": {"type": "string"},
+            "source": {"$ref": "#/$defs/source"},
+            "frame_id": {"type": "string"},
+            "calibration": {"$ref": "#/$defs/calibration"},
+            "scene_revision": {"type": "string"}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["record", "epoch", "sequence", "operation_id", "start", "status"],
+          "additionalProperties": false,
+          "properties": {
+            "record": {"const": "operation"},
+            "epoch": {"$ref": "#/$defs/epoch"},
+            "sequence": {"$ref": "#/$defs/sequence"},
+            "operation_id": {"$ref": "#/$defs/id"},
+            "element_id": {"description": "The SVG element's id.", "type": "string"},
+            "path": {"$ref": "#/$defs/path_interval"},
+            "kind": {"type": "string"},
+            "start": {"$ref": "#/$defs/time"},
+            "end": {"description": "Absent while the operation is running: it then links only by exact id.", "$ref": "#/$defs/time"},
+            "status": {"$ref": "#/$defs/operation_status"},
+            "host_t": {"type": "number"}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["record", "epoch", "sequence", "kind", "t"],
+          "additionalProperties": false,
+          "properties": {
+            "record": {"const": "event"},
+            "epoch": {"$ref": "#/$defs/epoch"},
+            "sequence": {"$ref": "#/$defs/sequence"},
+            "kind": {"description": "Such as stop, pen_up or a sensor trip.", "type": "string"},
+            "t": {"$ref": "#/$defs/time"},
+            "operation_id": {"type": "string"},
+            "element_id": {"type": "string"},
+            "path_at": {"description": "Where along the element's path, as a fraction of its length: the overlay places the event there.", "type": "number", "minimum": 0},
+            "position": {"description": "Where in the session's frame; not drawn over the drawing.", "type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+            "label": {"type": "string"},
+            "host_t": {"type": "number"}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["record", "epoch", "sequence", "from", "to"],
+          "additionalProperties": false,
+          "properties": {
+            "record": {"const": "gap"},
+            "epoch": {"$ref": "#/$defs/epoch"},
+            "sequence": {"$ref": "#/$defs/sequence"},
+            "from": {"$ref": "#/$defs/time"},
+            "to": {"$ref": "#/$defs/time"},
+            "reason": {"type": "string"}
+          }
+        }
+      ]
+    },
+    "instruction_record": {
+      "description": "A line of docsvg's JSON Lines instruction trace. A time is recorded only when the tracer recorded one; none is made up.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["record", "format", "version", "run_id", "stream", "build_id"],
+          "additionalProperties": false,
+          "properties": {
+            "record": {"const": "header"},
+            "format": {"const": "document-svg/fwtrace-instructions"},
+            "version": {"const": "1.0"},
+            "run_id": {"$ref": "#/$defs/id"},
+            "stream": {"$ref": "#/$defs/id"},
+            "core": {"type": "string"},
+            "build_id": {"$ref": "#/$defs/id"},
+            "clock": {"type": "string"},
+            "isa": {"type": "string"}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["record", "epoch", "sequence", "pc"],
+          "additionalProperties": false,
+          "properties": {
+            "record": {"const": "insn"},
+            "epoch": {"$ref": "#/$defs/epoch"},
+            "sequence": {"$ref": "#/$defs/sequence"},
+            "pc": {"$ref": "#/$defs/address"},
+            "opcode": {"type": "string"},
+            "t": {"$ref": "#/$defs/time"},
+            "cycle": {"type": "integer", "minimum": 0},
+            "instret": {"type": "integer", "minimum": 0}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["record", "epoch", "sequence", "operation_id", "edge"],
+          "additionalProperties": false,
+          "properties": {
+            "record": {"const": "marker"},
+            "epoch": {"$ref": "#/$defs/epoch"},
+            "sequence": {"$ref": "#/$defs/sequence"},
+            "operation_id": {"description": "The id the firmware was given for the operation: the basis of an exact link.", "$ref": "#/$defs/id"},
+            "edge": {"enum": ["begin", "end"]},
+            "t": {"$ref": "#/$defs/time"}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["record", "epoch", "sequence"],
+          "additionalProperties": false,
+          "properties": {
+            "record": {"const": "gap"},
+            "epoch": {"$ref": "#/$defs/epoch"},
+            "sequence": {"$ref": "#/$defs/sequence"},
+            "lost": {"type": "integer", "minimum": 0},
+            "reason": {"type": "string"}
+          }
+        }
+      ]
+    },
+    "read_status": {"enum": ["complete", "partial", "cancelled"]},
+    "stream_report": {
+      "description": "One input stream as it was read: what was skipped, lost or omitted.",
+      "type": "object",
+      "required": ["stream", "kind", "adapter", "verified", "clock", "sha256", "lines", "records", "status"],
+      "additionalProperties": false,
+      "properties": {
+        "stream": {"type": "string"},
+        "kind": {"$ref": "#/$defs/stream_kind"},
+        "adapter": {"type": "string"},
+        "verified": {"description": "Whether the adapter was checked against real output of its tool.", "type": "boolean"},
+        "core": {"type": "string"},
+        "build_id": {"type": "string"},
+        "build_id_source": {"enum": ["trace", "declared"]},
+        "clock": {"type": "string"},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "lines": {"type": "integer", "minimum": 0},
+        "records": {"type": "integer", "minimum": 0},
+        "status": {"$ref": "#/$defs/read_status"},
+        "duplicates": {"type": "integer", "minimum": 0},
+        "reordered": {"type": "integer", "minimum": 0},
+        "corrupt": {"type": "array", "items": {
+          "type": "object", "required": ["line", "reason"], "additionalProperties": false,
+          "properties": {"line": {"type": "integer", "minimum": 1}, "reason": {"type": "string"}}
+        }},
+        "omitted": {
+          "type": "object", "required": ["from_line", "reason"], "additionalProperties": false,
+          "properties": {"from_line": {"type": "integer", "minimum": 1}, "reason": {"description": "max_input_bytes, max_records, cancelled, truncated or a read error.", "type": "string"}}
+        },
+        "sequence_gaps": {"type": "array", "items": {"$ref": "#/$defs/count_pair"}}
+      }
+    },
+    "interval": {
+      "description": "An interval on a clock and, when it maps, on the reference clock with the mapping's error bound.",
+      "type": "object",
+      "required": ["basis", "clock", "mapping"],
+      "additionalProperties": false,
+      "properties": {
+        "basis": {"description": "measured: every record carries a time; anchored: bounded by the nearest timed records before and after it in the stream; none: no time.", "enum": ["measured", "anchored", "none"]},
+        "clock": {"type": "string"},
+        "from": {"type": "number"},
+        "to": {"type": "number"},
+        "mapping": {"enum": ["reference", "synced", "estimated", "unsynced"]},
+        "reference": {"$ref": "#/$defs/time_pair"},
+        "error": {"type": "number", "minimum": 0}
+      }
+    },
+    "symbol_status": {"enum": ["resolved", "inlined", "unknown_symbol", "stripped", "symbols_mismatch", "no_symbols"]},
+    "source_line": {
+      "type": "object", "required": ["file", "line"], "additionalProperties": false,
+      "properties": {"file": {"type": "string"}, "line": {"type": "integer", "minimum": 0}}
+    },
+    "span": {
+      "description": "A run of instructions of one stream in one function and one operation context, with no gap inside.",
+      "type": "object",
+      "required": ["id", "stream", "build_id", "epoch", "sequence", "instructions", "pc", "pcs", "pcs_truncated", "symbol", "time", "partial"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"description": "STREAM:EPOCH:FIRST_SEQUENCE.", "type": "string"},
+        "stream": {"type": "string"},
+        "core": {"type": "string"},
+        "build_id": {"type": "string"},
+        "epoch": {"$ref": "#/$defs/epoch"},
+        "sequence": {"$ref": "#/$defs/count_pair"},
+        "instructions": {"type": "integer", "minimum": 1},
+        "pc": {"type": "array", "items": {"$ref": "#/$defs/address"}, "minItems": 2, "maxItems": 2},
+        "pcs": {"description": "Distinct addresses executed, ascending, up to 256.", "type": "array", "items": {"$ref": "#/$defs/address"}},
+        "pcs_truncated": {"type": "boolean"},
+        "function": {"description": "Absent when no symbol names the address; never made up.", "type": "string"},
+        "symbol": {"$ref": "#/$defs/symbol_status"},
+        "inlined": {"type": "array", "items": {"type": "string"}},
+        "source": {"type": "array", "items": {"$ref": "#/$defs/source_line"}},
+        "operation_id": {"description": "The operation the firmware marked the span with.", "type": "string"},
+        "cycles": {"$ref": "#/$defs/count_pair"},
+        "instret": {"$ref": "#/$defs/count_pair"},
+        "time": {"$ref": "#/$defs/interval"},
+        "partial": {"description": "Next to lost or corrupt records: the span may be cut short.", "type": "boolean"}
+      }
+    },
+    "chunk": {
+      "type": "object",
+      "required": ["stream", "epoch", "first_span", "span_count", "sequence"],
+      "additionalProperties": false,
+      "properties": {
+        "stream": {"type": "string"},
+        "epoch": {"$ref": "#/$defs/epoch"},
+        "first_span": {"type": "integer", "minimum": 0},
+        "span_count": {"type": "integer", "minimum": 1},
+        "sequence": {"$ref": "#/$defs/count_pair"},
+        "reference": {"$ref": "#/$defs/time_pair"}
+      }
+    },
+    "operation": {
+      "type": "object",
+      "required": ["operation_id", "epoch", "sequence", "status", "time"],
+      "additionalProperties": false,
+      "properties": {
+        "operation_id": {"type": "string"},
+        "element_id": {"type": "string"},
+        "path": {"$ref": "#/$defs/path_interval"},
+        "kind": {"type": "string"},
+        "epoch": {"$ref": "#/$defs/epoch"},
+        "sequence": {"$ref": "#/$defs/sequence"},
+        "status": {"$ref": "#/$defs/operation_status"},
+        "time": {"$ref": "#/$defs/interval"}
+      }
+    },
+    "event": {
+      "type": "object",
+      "required": ["kind", "epoch", "sequence", "time"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {"type": "string"},
+        "epoch": {"$ref": "#/$defs/epoch"},
+        "sequence": {"$ref": "#/$defs/sequence"},
+        "operation_id": {"type": "string"},
+        "element_id": {"type": "string"},
+        "path_at": {"type": "number"},
+        "position": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+        "label": {"type": "string"},
+        "time": {"$ref": "#/$defs/interval"}
+      }
+    },
+    "element": {
+      "type": "object",
+      "required": ["element_id", "operations"],
+      "additionalProperties": false,
+      "properties": {
+        "element_id": {"type": "string"},
+        "in_drawing": {"description": "Whether the drawing has the id; absent when no drawing was given.", "type": "boolean"},
+        "operations": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "link": {
+      "description": "An SVG element ↔ operation ↔ firmware span correspondence. exact_id links are confirmed with confidence 1. time_window links (measured span time inside exactly one operation's interval) are probable with 0.8, or 0.6 when the clocks' error and the window were needed; inferred links (span time only bounded by anchors) 0.4 or 0.3; an estimated clock mapping lowers either by 0.2. A span that fits several operations, or the place where the action log lost records, gives ambiguous links with confidence 0 and no choice.",
+      "type": "object",
+      "required": ["operation_id", "span_id", "method", "status", "confidence", "time_check", "provenance"],
+      "additionalProperties": false,
+      "properties": {
+        "element_id": {"type": "string"},
+        "operation_id": {"type": "string"},
+        "span_id": {"type": "string"},
+        "method": {"enum": ["exact_id", "time_window", "inferred"]},
+        "status": {"enum": ["confirmed", "probable", "ambiguous"]},
+        "confidence": {"type": "number", "minimum": 0},
+        "time_check": {"description": "For an exact link: whether the span's time agrees with the operation's interval within the error bounds.", "enum": ["consistent", "inconsistent", "not_checked"]},
+        "provenance": {
+          "type": "object",
+          "required": ["evidence"],
+          "additionalProperties": false,
+          "properties": {
+            "evidence": {"type": "string"},
+            "window": {"type": "number", "minimum": 0},
+            "error": {"type": "number", "minimum": 0},
+            "alternatives": {"description": "The other candidates of an ambiguous link; action_log_gap stands for records the action log lost.", "type": "array", "items": {"type": "string"}}
+          }
+        }
+      }
+    },
+    "unresolved": {
+      "type": "object",
+      "required": ["subject_kind", "subject", "reason", "message"],
+      "additionalProperties": false,
+      "properties": {
+        "subject_kind": {"enum": ["span", "operation", "element", "marker"]},
+        "subject": {"type": "string"},
+        "reason": {"description": "Such as clock_unsynced, no_time, no_operation_in_window, action_log_gap, epoch_mismatch, operation_not_in_log, no_trace, open_operation or missing_element.", "type": "string"},
+        "message": {"type": "string"}
+      }
+    },
+    "flag": {
+      "type": "object",
+      "required": ["code", "message"],
+      "additionalProperties": false,
+      "properties": {
+        "code": {"description": "Such as clock_unsynced, sync_lost, stream_partial, reordered, host_order_differs, symbols_mismatch, stripped, no_symbols, declared_build_id, unverified_adapter, spans_omitted, marker_unmatched or cancelled.", "type": "string"},
+        "subject": {"type": "string"},
+        "message": {"type": "string"}
+      }
+    },
+    "index": {
+      "description": "The index of one run.",
+      "type": "object",
+      "required": ["format", "version", "run_id", "status", "source", "geometry", "robot", "firmware", "reference_clock", "clocks", "source_check", "inputs", "streams", "elements", "operations", "events", "spans", "chunks", "links", "unresolved", "flags", "correlation", "limits"],
+      "additionalProperties": false,
+      "properties": {
+        "format": {"const": "document-svg/fwtrace-index"},
+        "version": {"const": "1.0"},
+        "run_id": {"type": "string"},
+        "status": {"$ref": "#/$defs/read_status"},
+        "source": {"$ref": "#/$defs/source"},
+        "scene_revision": {"type": "string"},
+        "geometry": {"$ref": "#/$defs/geometry"},
+        "robot": {"$ref": "#/$defs/robot"},
+        "firmware": {"$ref": "#/$defs/firmware"},
+        "reference_clock": {"type": "string"},
+        "clocks": {"type": "array", "items": {"$ref": "#/$defs/clock"}},
+        "source_check": {"enum": ["checked", "not_checked"]},
+        "inputs": {"type": "array", "items": {
+          "type": "object", "required": ["role", "sha256"], "additionalProperties": false,
+          "properties": {"role": {"enum": ["session", "symbols", "drawing", "actions", "instructions"]}, "stream": {"type": "string"}, "sha256": {"$ref": "#/$defs/sha256"}}
+        }},
+        "streams": {"type": "array", "items": {"$ref": "#/$defs/stream_report"}},
+        "elements": {"type": "array", "items": {"$ref": "#/$defs/element"}},
+        "operations": {"type": "array", "items": {"$ref": "#/$defs/operation"}},
+        "events": {"type": "array", "items": {"$ref": "#/$defs/event"}},
+        "action_gaps": {"type": "array", "items": {"$ref": "#/$defs/interval"}},
+        "spans": {"type": "array", "items": {"$ref": "#/$defs/span"}},
+        "chunks": {"type": "array", "items": {"$ref": "#/$defs/chunk"}},
+        "links": {"type": "array", "items": {"$ref": "#/$defs/link"}},
+        "unresolved": {"type": "array", "items": {"$ref": "#/$defs/unresolved"}},
+        "flags": {"type": "array", "items": {"$ref": "#/$defs/flag"}},
+        "correlation": {"$ref": "#/$defs/correlation"},
+        "limits": {"$ref": "#/$defs/limits"}
+      }
+    },
+    "query": {
+      "oneOf": [
+        {"type": "object", "required": ["kind", "element_id"], "additionalProperties": false,
+         "properties": {"kind": {"const": "element"}, "element_id": {"type": "string"}}},
+        {"type": "object", "required": ["kind", "operation_id"], "additionalProperties": false,
+         "properties": {"kind": {"const": "operation"}, "operation_id": {"type": "string"}}},
+        {"type": "object", "required": ["kind", "from", "to"], "additionalProperties": false,
+         "properties": {"kind": {"const": "time"}, "clock": {"type": "string"}, "from": {"type": "number"}, "to": {"type": "number"}}},
+        {"type": "object", "required": ["kind"], "additionalProperties": false,
+         "properties": {"kind": {"const": "code"}, "pc": {"$ref": "#/$defs/address"},
+                        "range": {"type": "array", "items": {"$ref": "#/$defs/address"}, "minItems": 2, "maxItems": 2},
+                        "function": {"type": "string"}, "line": {"$ref": "#/$defs/source_line"}, "build_id": {"type": "string"}}}
+      ]
+    },
+    "query_result": {
+      "description": "Related records and the evidence for each relation. An empty answer gives its reasons and never offers something near instead. Spans are paged: total, returned, omitted and next_cursor.",
+      "type": "object",
+      "required": ["format", "version", "run_id", "query", "status", "elements", "operations", "events", "spans", "links", "total", "returned", "omitted"],
+      "additionalProperties": false,
+      "properties": {
+        "format": {"const": "document-svg/fwtrace-query"},
+        "version": {"const": "1.0"},
+        "run_id": {"type": "string"},
+        "query": {"$ref": "#/$defs/query"},
+        "status": {"enum": ["found", "empty", "refused"]},
+        "reasons": {"type": "array", "items": {
+          "type": "object", "required": ["code", "message"], "additionalProperties": false,
+          "properties": {"code": {"type": "string"}, "subject": {"type": "string"}, "message": {"type": "string"}}
+        }},
+        "refusals": {"type": "array", "items": {"$ref": "#/$defs/refusal"}},
+        "elements": {"type": "array", "items": {"type": "string"}},
+        "operations": {"type": "array", "items": {"$ref": "#/$defs/operation"}},
+        "events": {"type": "array", "items": {"$ref": "#/$defs/event"}},
+        "spans": {"type": "array", "items": {"$ref": "#/$defs/span"}},
+        "links": {"type": "array", "items": {"$ref": "#/$defs/link"}},
+        "total": {"type": "integer", "minimum": 0},
+        "returned": {"type": "integer", "minimum": 0},
+        "omitted": {"type": "integer", "minimum": 0},
+        "next_cursor": {"type": "integer", "minimum": 0},
+        "partial_streams": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "refusal": {
+      "description": "Why something was not joined or answered: invalid_session, invalid_symbols, invalid_index, invalid_trace, run_mismatch, revision_mismatch, calibration_mismatch, frame_mismatch, build_id_mismatch, clock_mismatch, host_clock_order, unknown_stream, duplicate_stream, stream_mismatch, stream_required, build_id_required, unsupported_format, conflicting_record, duplicate_operation, stale_document, stale_display, invalid_source, unknown_clock, clock_unsynced, invalid_query or cancelled.",
+      "type": "object",
+      "required": ["code", "message"],
+      "additionalProperties": false,
+      "properties": {"code": {"type": "string"}, "subject": {"type": "string"}, "message": {"type": "string"}}
+    }
+  }
+}

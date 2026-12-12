@@ -336,7 +336,7 @@ fn notes(runtime: Runtime) -> Vec<&'static str> {
     ];
     match runtime {
         Runtime::Wasm => notes.push(
-            "The browser build reads PDF, OOXML and Flat OPC from memory only; every other format, and the check, render, similarity, prompt, reverse, media, motion, layered asset, template, web page, library, simulation test and kernel evaluation operations, need a native runtime.",
+            "The browser build reads PDF, OOXML and Flat OPC from memory only; every other format, and the check, render, similarity, prompt, reverse, media, motion, layered asset, template, web page, library, simulation test, firmware trace and kernel evaluation operations, need a native runtime.",
         ),
         Runtime::Node | Runtime::Python => notes.push(
             "preview converts by path into a private temporary folder and reads the pages back; convert_bytes keeps PDF, OOXML and Flat OPC in memory and refuses other formats instead of writing them to disk.",
@@ -1297,6 +1297,40 @@ fn operation_specs() -> Vec<OperationSpec> {
             ],
         },
         OperationSpec {
+            id: "firmware_trace",
+            inputs: &[
+                "fwtrace_session",
+                "fwtrace_actions",
+                "fwtrace_instructions",
+                "fwtrace_symbols",
+                "svg",
+                "fwtrace_index",
+            ],
+            outputs: &["fwtrace_index", "fwtrace_query", "svg"],
+            entry: [
+                Some(
+                    "document_svg::fwtrace::build_index / correlate / query / overlay (InstructionAdapter, JsonlAdapter, RenodeTextAdapter)",
+                ),
+                None,
+                None,
+                None,
+                Some("docsvg trace index|query|overlay|import|adapters|schema"),
+                Some("firmware_trace"),
+            ],
+            temporary_files: [false; 6],
+            approximate: Some(
+                "links by time are correlations within declared clock error bounds, not causes; the Renode text adapter is unverified and no ITM/SWO, ETM or QEMU adapter ships",
+            ),
+            missing: [
+                None,
+                Some(CLI_ONLY_NODE),
+                Some(CLI_ONLY_PYTHON),
+                Some(NATIVE_ONLY),
+                None,
+                None,
+            ],
+        },
+        OperationSpec {
             id: "kernel_eval",
             inputs: &[
                 "kernel_eval_plan",
@@ -2207,6 +2241,7 @@ mod tests {
             "work_cards",
             "work_plan",
             "counterexample",
+            "firmware_trace",
             "kernel_eval",
             "convert_path",
         ] {

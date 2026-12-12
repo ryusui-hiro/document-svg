@@ -112,6 +112,7 @@
             "work_cards",
             "work_plan",
             "counterexample",
+            "firmware_trace",
             "kernel_eval"
           ]
         },

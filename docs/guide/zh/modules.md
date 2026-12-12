@@ -26,6 +26,7 @@ src/
     workspace/  workspace_cli.rs              a visual workspace for reasoning with geometry
     simtest/  simtest_cli.rs                  simulation test contracts from a drawing
     counterexample/  counterexample_cli.rs    counterexample scenarios varied from a drawing
+    fwtrace/  fwtrace_cli.rs                  drawing elements linked to firmware traces
     kernel_eval/  kernel_eval_cli.rs          geometry kernel quality against cost
     work_ir/  work_cli.rs                     work plans for drawing and capture machines
     workcard/  workcard_cli.rs                robot work cards with evidence from documents
@@ -85,6 +86,8 @@ src/
 | `src/simtest_cli.rs` | 命令行的 `docsvg simtest` 子命令 |
 | `src/counterexample/` | `docsvg counterexample` 背后的反例生成：基准场景与声明式变体空间的规格，拒绝单位、坐标系、标定不一致，过期图纸、契约和资源，不支持的参数和物理属性的检查，one-at-a-time、grid 和带 seed 的 random 生成器，摆放检查，在 simtest 适配器上运行，缩小搜索，带 manifest 和叠加图的数据集，以及 replay |
 | `src/counterexample_cli.rs` | 命令行的 `docsvg counterexample` 子命令 |
+| `src/fwtrace/` | `docsvg trace` 背后的固件跟踪索引：会话、符号表、动作日志和指令跟踪的格式，带上限的逐行读取和适配器接口（docsvg 的 JSON Lines、未验证的 Renode 文本），拒绝其他运行、版本或构建并先按 ID 精确匹配、再按有界时间窗口把片段对应到作业的关联器，双向查询，以及活动叠加图 |
+| `src/fwtrace_cli.rs` | 命令行的 `docsvg trace` 子命令 |
 | `src/kernel_eval/` | `docsvg kernel-eval` 背后的 kernel 评估：计划、报告和比较的模型，按版本和物理比例固定的 SVG 用例，带插桩 twin 的内置 kernel，独立的参考几何与质量指标（Hausdorff、面积和长度误差、拓扑、栅格 IoU），Pareto front，外部测量 trace 的导入，以及两个 kernel 的比较 |
 | `src/kernel_eval_cli.rs` | 命令行的 `docsvg kernel-eval` 子命令 |
 | `src/condition/` | `docsvg condition` 背后的图像生成空间条件：选中元素的轮廓、蒙版和 ID 蒙版图像及坐标 manifest、受保护的前景及其合成，以及模型适配器的约定 |

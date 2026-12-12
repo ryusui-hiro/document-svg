@@ -4,7 +4,7 @@
 [Dimensions, annotations and SFC #366](https://github.com/ryusui-hiro/document-svg/issues/366) ·
 [Why conversion must not fall back to mechanical STEP #361](https://github.com/ryusui-hiro/document-svg/pull/361)
 
-**検査と、確認済み範囲の図面変換ができます。** `docsvg inspect-p21` は描かずに用紙・単位・要素数を調べます。通常の変換（`docsvg drawing.p21 --output out`）は、用紙寸法・用紙単位・描ける要素を解決できた SXF (P21) 図面だけを用紙寸法の SVG にし、範囲外の要素を `conversion.json` に種類・件数・用紙ごとに記録します。`inspect-p21 --polyline-preview` は用紙直下のポリラインだけを警告付きで描く限定的な検査用出力で、通常の変換とは別物です。確認は自作 fixture のみで、公的サンプルとの比較は未確認です。SXF 準拠・OCF 認証・電子納品の適合を示すものではありません。以下のコマンドはリポジトリのルートで実行してください。
+**検査と、確認済み範囲の図面変換ができます。** `docsvg inspect-p21` は描かずに用紙・単位・要素数を調べます。通常の変換（`docsvg drawing.p21 --output out`）は、用紙寸法・用紙単位・描ける要素を解決できた SXF (P21) 図面だけを用紙寸法の SVG にし、範囲外の要素を `conversion.json` に種類・件数・用紙ごとに記録します。`inspect-p21 --polyline-preview` は用紙直下のポリラインだけを警告付きで描く限定的な検査用出力で、通常の変換とは別物です。部分図は2次元の配置と正の均一縮尺に対応します。国交省の公開例4件で用紙・配置・一部の線の座標を照合しましたが、4件とも部分変換（`partial: true`）です。元のCAD表示との一致は未確認です。SXF 準拠・OCF 認証・電子納品の適合を示すものではありません。以下のコマンドはリポジトリのルートで実行してください。
 
 ## Try the native reader / 検査の手順 / 检查步骤
 
@@ -31,6 +31,7 @@ The hand-written fixture has sheet `#42` (210 × 297 mm), one layer assignment, 
 
 ```sh
 cargo run --bin docsvg -- tests/fixtures/sxf/sheet_views.p21 --output out --json
+cargo run --bin docsvg -- tests/fixtures/sxf/subfigure.p21 --output out-detail --json
 cargo run --bin docsvg -- tests/fixtures/sxf/partial.p21 --output out-partial --json
 ```
 
@@ -52,6 +53,10 @@ Opt-in inspections that read records or literals (#376, #377) belong in this mod
 
 **Views.** A `MAPPED_ITEM` on the sheet whose `REPRESENTATION_MAP` maps a `DRAUGHTING_MODEL`, `PRESENTATION_VIEW` (or another representation) with its own context and length unit (the drawing unit). The target is an `AXIS2_PLACEMENT_2D` or a `CARTESIAN_TRANSFORMATION_OPERATOR_2D` (last four attributes: axis1, axis2 — only its side, for mirroring — local origin, scale; scale must be positive). Model → paper is `target · scale(model unit / parent unit) · origin⁻¹`, composed with the sheet box placement and paper unit into one matrix per view, then the fixed paper (y up) → page (y down) map; every point goes through it once. A non-uniform or sheared result is not drawn. Nested mapped items are followed to depth 16; a representation that maps itself is cut off as a reference cycle.
 
+**Subfigures / 部分図 ([#382](https://github.com/ryusui-hiro/document-svg/issues/382)).** Follow an `ANNOTATION_SUBFIGURE_OCCURRENCE` through its styled item to an `ANNOTATION_SYMBOL`, then a `SYMBOL_REPRESENTATION_MAP` with its origin in a `DRAUGHTING_SUBFIGURE_REPRESENTATION`. Both simple and complex occurrences are covered. The [symbol target](https://ap238.org/SMRL_v8_final/data/resource_docs/visual_presentation/sys/5_schema.htm) must supply an `AXIS2_PLACEMENT_2D` and equal positive x/y ratios. It scales the local axes, not the target translation. A parent mapping can reflect geometry; mirrored text stays readable with a warning. Negative or unequal ratios are not treated as mirrors or circles stretched into ellipses. Unsupported targets, missing references, ambiguous units and cycles leave a partial sheet when other items are drawable.
+
+The synthetic `subfigure.p21` places the same 1 m segment twice: from (10,20) to (60,20) mm at 1:20, then from (150,30) to (150,55) mm at 1:40. In `source_report.views`, `id` identifies the reused definition, `mapped_item` the symbol and `subfigure_occurrence` the placement. Nested geometry counts toward the outer view. A view with zero `elements` is **not** evidence of a drawn body. Check `partial`, `unsupported` and `subfigure_issues` (first 50 distinct messages, with occurrence and definition IDs where available). Generic symbols and dimension callouts are not expanded.
+
 **Items.** `ANNOTATION_CURVE_OCCURRENCE`, `ANNOTATION_TEXT_OCCURRENCE`, `ANNOTATION_OCCURRENCE`, `DRAUGHTING_ANNOTATION_OCCURRENCE`, `STYLED_ITEM`, `OVER_RIDING_STYLED_ITEM` (simple or complex) with:
 
 - `POLYLINE`; `TRIMMED_CURVE` of a `LINE` or `CIRCLE`, trimmed by `CARTESIAN_POINT` or `PARAMETER_VALUE` (circle parameters in the context's plane angle unit; without one the item is unresolved), honouring sense agreement; `CIRCLE`; `COMPOSITE_CURVE` of those.
@@ -59,11 +64,23 @@ Opt-in inspections that read records or literals (#376, #377) belong in this mod
 - `TEXT_LITERAL` and its `_WITH_EXTENT`/`_WITH_DELINEATION`/… subtypes, `COMPOSITE_TEXT`: placement direction × view rotation, `BOX_HEIGHT` (or the extent's height) × view scale, alignment (`baseline`/`bottom`, `centre`, `top` × `left`, `centre`, `right`), colour from `TEXT_STYLE_FOR_DEFINED_FONT`. Fonts are substitutes (reported); slant, box rotation and paths other than `.RIGHT.` are reported.
 - Layers from `PRESENTATION_LAYER_ASSIGNMENT` become groups (`data-semantic-role="cad:layer:NAME"`) in sheet and view groups (`sxf:sheet`, `sxf:view`, with the view's scale, rotation and origin in `aria-label`); `INVISIBILITY` of a layer or item hides it and is counted.
 
-**Report.** Each page entry in `conversion.json` has `source_report` (`kind: "sxf-sheet"`): `verified_scope`, `partial`, `sheet` (id, name, revision, drawing and sheet number, paper unit, size in mm), `views` (scale, `scale_ratio`, `paper_per_model`, rotation, `origin_mm`, model unit, mirrored), `layers`, `drawn` counts, `hidden_elements`, `texts` (paper mm, rotation, height; first 1,000), `unsupported` (`entity`, `count`, `sheet`), `unresolved_references`, `limits_reached`, `notes`. Anything unsupported, unresolved or cut off by a limit makes the sheet partial: the report, a page warning and the SVG `<title>` say so. Dimensions and callouts, symbols, fill areas, ellipses, splines, 3D points, camera images and everything else are counted, never guessed (#366 for dimensions).
+**Report.** Each page entry in `conversion.json` has `source_report` (`kind: "sxf-sheet"`): `verified_scope`, `partial`, `sheet` (id, name, revision, drawing and sheet number, paper unit, size in mm), `views` (scale, `scale_ratio`, `paper_per_model`, rotation, `origin_mm`, model unit, mirrored), `layers`, `drawn` counts, `hidden_elements`, `texts` (paper mm, rotation, height; first 1,000), `unsupported` (`entity`, `count`, `sheet`), `unresolved_references`, `limits_reached`, `notes`. Anything unsupported, unresolved or cut off by a limit makes the sheet partial: the report, a page warning and the SVG `<title>` say so. Dimensions and callouts, other symbols, fill areas, ellipses, splines, 3D points, camera images and everything else are counted, never guessed (#366 for dimensions).
 
 **Failure.** Malformed Part 21, no sheet with a size, no resolvable paper unit, or no drawable item on any sheet is an error naming the reason; nothing is written. A sheet that cannot be drawn beside one that can is skipped with a document warning.
 
 **Bounds.** 128 MiB input, 500,000 instances, 8,000,000 parameters, list nesting 32, 1 MiB per string, reference depth 16, 200,000 drawn elements, 2,000,000 points, 100,000 mapped-item placements. Header routing reads at most 256 KiB.
+
+## Dimension and leader source links / 寸法・引出線の参照 (#366)
+
+**参照の診断だけです。** 寸法・引出線の文字を単独で描くと、どの線の値かを誤解するおそれがあります。通常変換では、図面に描いた文字と、未対応の寸法・引出線が参照する文字を分けます。後者はIDだけを記録し、値・単位・公差や表示位置を推測しません。
+
+A [draughting callout](https://ap238.org/SMRL_v8_final/data/resource_docs/draughting/sys/5_schema.htm) can refer to an annotation text occurrence also used by a second callout. To review these links without drawing a detached dimension label:
+
+1. Convert normally and inspect the optional `pages[].source_report.callout_text_references` in `conversion.json`. Its `references` rows are grouped by **placement and text occurrence**, not by literal, label value or definition. `placement` lists enclosing occurrence/mapped-item IDs from outer to inner (`[]` on paper); `callouts` preserves source references and their entity types. A structured dimension and a linear dimension referencing the same occurrence produce one row with two owners. Reusing the same subfigure produces another row.
+2. Only if the source text is needed, run `docsvg inspect-p21 FILE --text --json` on **the same file** and match each row's `literal` to `literals[].id`. Treat `null` or a missing ID as unresolved; never recover a measurement from geometry or assume that a label is visible. Keep the text listing private.
+3. Do **not** add these rows to `drawn.texts`. A callout remains unsupported and the page partial; a link is not a rendered value or a guarantee that an occurrence is absent from other drawing paths.
+
+Scope: direct `DRAUGHTING_CALLOUT` contents (including complex instances and styled wrappers), through `ANNOTATION_TEXT_OCCURRENCE` to `TEXT_LITERAL` or `TEXT_LITERAL_WITH_EXTENT`. Known invisible links, missing targets, indirect contents and unsupported forms are skipped. A missing section does not prove the absence of dimensions. Per file, inspect at most 50,000 member slots and retain at most 1,000 links; affected sections have `truncated: true`. The diagnostic does not consume the geometry budget. Run `cargo test --test cli_sxf sxf_callout` for the hand-written controls.
 
 ## Optional source text inspection
 
@@ -100,7 +117,7 @@ This is an opt-in geometry diagnostic for a deliberately narrow synthetic case, 
 |---|---|
 | 0. Inventory (implemented) | `cad::sxf` lexes one record at a time, skipping comments and preserving quoted literals. Index IDs and selected metadata; resolve forward links after scanning. Maintain STEP AP203/214/242 and IFC routing. Repeat inspection for identical JSON, check missing units, duplicate sizes, complex SI records, misleading quoted text, malformed framing, and that ordinary conversion rejects a sheet with nothing drawable. |
 | 1. Placed sheet geometry (#365, implemented for the fixtures) | Separate record framing from typed references as the graph grows. Resolve sheet → representation membership → styled occurrence → bounded geometry, not every point in DATA. Use an asymmetric rectangle and a line crossing the origin. Reject dangling links, zero-length axes, non-finite values, cycles and ambiguous units. Verify paper extent and both endpoints, including a non-zero placement, not just the presence of an SVG. |
-| 2. Views, styles and layers (#365, implemented for the fixtures; clipping and repeated symbols not yet) | Build a shared feature layer with source IDs, model and paper units, explicit per-view scale, inverse placement and clipping. Resolve subfigure maps, nested rotation/reflection and layer usage/invisibility before painting. Normalize once: model → paper → points (mm × 72 / 25.4) → SVG y-down. A 90° view, two scales, hidden layer and repeated symbol must preserve order and placement. Distinguish helpers from visible geometry. |
+| 2. Views, styles and layers (#365, implemented for the fixtures; uniform subfigure reuse in #382, not clipping or general symbols) | Build a shared feature layer with source IDs, model and paper units, explicit per-view scale, inverse placement and clipping. Resolve subfigure maps, nested rotation/reflection and layer usage/invisibility before painting. Normalize once: model → paper → points (mm × 72 / 25.4) → SVG y-down. A 90° view, two scales, hidden layer and repeated symbol must preserve order and placement. Distinguish helpers from visible geometry. |
 | 3. Coverage and IR (#365, implemented for the fixtures) | Resolve polyline, line/circle trims (sense and wrap), arcs, line type/weight, then text placement and Part 21 encoded Japanese. Emit existing `ir::Page` / `Node` / `SourceMeta` and use the ordinary SVG renderer. Check paths, text, provenance, bounds, page count and manifest side by side. Require labels and protected dimensions to be readable before treating a drawing as useful. |
 | 4. Reporting and release gate (#365, CLI and library; partial results are returned with warnings rather than behind an opt-in; Wasm and bindings not checked, `convert_bytes` does not read Part 21) | Track exact/approximate/omitted features by sheet, type, count and bounded source-ID examples. A missing sheet, unresolved physical units or no drawable feature is a hard failure before publishing any page. Require explicit opt-in for partial results, warnings in both page and manifest and distinct partial/complete states in all exposed APIs. Verify CLI, library, Wasm and applicable bindings before advertising support. |
 | 5. Dimensions and alternate encoding (#366) | Check displayed vs extracted dimensions, units, upper/lower tolerance, leader, rotation, symbols and Japanese reading order against known references. Then add a separate SFC reader into the same feature layer. Compare paired P21/SFC synthetic cases for geometry, text and omissions; do not route SFC through STEP. |
@@ -113,9 +130,11 @@ Inspection accepts at most 64 MiB, 500,000 instances, 65,536 tokens per statemen
 2. Locally extract P21 from [MLIT example drawings](https://www.cals-ed.go.jp/cri_ex_drawing/) D0PL001Z, D0SS003Z, D1SW002Z and D2VP001Z. Run inspection twice; independently check the declared sheet, size, context and length links. Check normal conversion rejects each in a fresh directory. Keep originals and derived drawings out of Git and CI.
 3. In the initial local check, all four declared one 841 × 594 mm sheet; layer assignments were 15, 16, 13 and 15 respectively. D1SW002Z had only 8 POLYLINE records versus 1,217 TRIMMED_CURVE and 730 TEXT_LITERAL_WITH_EXTENT records. These **source** counts explain why a few rendered lines cannot establish visual coverage. No independent visual match is claimed. Future comparison needs a documented viewer/version, page crop, scale and font setup, per-feature geometric and text checks, and a list of unverified regions.
 
-## Local comparison with the public samples (unverified)
+## Local comparison with the public samples (visual fidelity unverified)
 
-The four MLIT example drawings D0SS003Z, D0PL001Z, D1SW002Z and D2VP001Z have **not** been converted with the drawing reader; nothing in this repository claims they draw correctly. To compare locally, outside Git and CI:
+A local CLI comparison for #382 against main at `791482b` found zero views before this change. Afterward all four MLIT examples still give **partial** pages: callouts and fills remain unsupported. An independent check of direct sheet placements used source references, scale, origin and rotation. For direct subfigure polylines and lines trimmed by Cartesian points, the transformed coordinates agreed with SVG path vertices to within 0.0001 pt (2,780 paths, 12,494 vertices). This does not verify arcs, text, visibility, clipping, dimensions, or agreement with an SXF viewer. The counts below are observations, not a coverage percentage or a conformance test.
+
+To repeat the comparison locally, outside Git and CI:
 
 1. Download the archives yourself from the [CALS/EC example drawings page](https://www.cals-ed.go.jp/cri_ex_drawing/) into a folder outside the checkout and extract the `.p21` files. Do not commit them or anything made from them.
 2. Run `docsvg inspect-p21 FILE --json` and keep the sheet size, unit and component counts.
@@ -125,7 +144,7 @@ The four MLIT example drawings D0SS003Z, D0PL001Z, D1SW002Z and D2VP001Z have **
 
 | Sample | Inspection (gate 0, local) | Drawing reader |
 |---|---|---|
-| D0SS003Z | one 841 × 594 mm sheet | unverified |
-| D0PL001Z | one 841 × 594 mm sheet | unverified |
-| D1SW002Z | one 841 × 594 mm sheet | unverified |
-| D2VP001Z | one 841 × 594 mm sheet | unverified |
+| D0SS003Z | one 841 × 594 mm sheet | partial: 2 placements, 1 nonempty; visual match unverified |
+| D0PL001Z | one 841 × 594 mm sheet | partial: 3 placements, 2 nonempty; visual match unverified |
+| D1SW002Z | one 841 × 594 mm sheet | partial: 5 placements, 4 nonempty; visual match unverified |
+| D2VP001Z | one 841 × 594 mm sheet | partial: 2 placements, 1 nonempty; visual match unverified |

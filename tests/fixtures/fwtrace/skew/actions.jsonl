@@ -1,0 +1,5 @@
+{"record":"header","format":"document-svg/fwtrace-actions","version":"1.0","run_id":"plot-skew","stream":"actions","clock":"sim","source":{"path":"plot.svg","sha256":"0368f9ec22ae4ae88be14ef2b66ab331229b4c11bd63566d414727565f226eaf","rendition":"rend-af91299e29c6b6cd"},"frame_id":"plotter","calibration":{"id":"xy-bench","version":"2"}}
+{"record":"operation","epoch":0,"sequence":0,"operation_id":"op-1","element_id":"stroke-a","path":{"from":0.0,"to":1.0},"kind":"draw","start":1.0,"end":2.0,"status":"done","host_t":10.0}
+{"record":"operation","epoch":0,"sequence":1,"operation_id":"op-2","element_id":"stroke-b","path":{"from":0.0,"to":1.0},"kind":"draw","start":2.5,"end":3.5,"status":"done","host_t":9.0}
+{"record":"operation","epoch":0,"sequence":2,"operation_id":"op-3","element_id":"stroke-c","path":{"from":0.0,"to":1.0},"kind":"draw","start":4.0,"end":5.0,"status":"done","host_t":8.0}
+{"record":"gap","epoch":0,"sequence":3,"from":3.6,"to":3.9,"reason":"radio dropout"}

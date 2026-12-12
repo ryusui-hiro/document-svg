@@ -687,6 +687,7 @@ GUIDE_GROUPS = [
                 ("motion", "guide-motion.html"), ("layered", "guide-layered.html"),
                 ("compose", "guide-compose.html"), ("workspace", "guide-workspace.html"), ("simtest", "guide-simtest.html"),
                 ("counterexample", "guide-counterexample.html"),
+                ("firmware-trace", "guide-firmware-trace.html"),
                 ("kernel-eval", "guide-kernel-eval.html"),
                 ("conditions", "guide-conditions.html"),
                 ("templates", "guide-templates.html"), ("ci", "guide-ci.html")]),

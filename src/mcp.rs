@@ -188,6 +188,7 @@ impl Server {
             "fabricate_profile" => self.fabricate(arguments),
             "simtest" => self.simtest(arguments),
             "counterexample" => self.counterexample(arguments),
+            "firmware_trace" => self.firmware_trace(arguments),
             "kernel_eval" => self.kernel_eval(arguments),
             "spatial_map" => self.spatial_map(arguments),
             "plan_work" => self.plan_work(arguments),
@@ -761,6 +762,131 @@ impl Server {
         }
         content.insert(0, json!({"type": "text", "text": text}));
         Ok(Value::Array(content))
+    }
+
+    /// Builds an index between SVG elements, an action log and firmware
+    /// instruction traces in memory, or reads one, and answers a query of
+    /// it. Nothing is written and nothing is run.
+    fn firmware_trace(&self, arguments: &Value) -> Result<Value, String> {
+        use crate::fwtrace::{
+            IndexSources, MAX_DOCUMENT_BYTES, Query, QueryOptions, TraceInput, build_index,
+            check_index, parse_index, query,
+        };
+        let read = |path: &str| -> Result<Vec<u8>, String> {
+            let path = self.allowed(path)?;
+            let size = std::fs::metadata(&path)
+                .map_err(|problem| format!("{}: {problem}", path.display()))?
+                .len();
+            if size > MAX_DOCUMENT_BYTES as u64 {
+                return Err(format!("{} is too large to read", path.display()));
+            }
+            std::fs::read(&path).map_err(|problem| format!("{}: {problem}", path.display()))
+        };
+        let svg = arguments["svg"].as_str().map(read).transpose()?;
+        let index = if let Some(path) = arguments["index"].as_str() {
+            let text = String::from_utf8(read(path)?).map_err(|_| "the index is not UTF-8")?;
+            let index = parse_index(&text).map_err(|refusal| refusal.to_string())?;
+            let refusals = check_index(&index, svg.as_deref(), None);
+            if !refusals.is_empty() {
+                return Ok(json!([{"type": "text", "text": format!(
+                    "Refused: the index is not of this drawing:\n{}",
+                    json!({"ok": false, "refusals": refusals})
+                )}]));
+            }
+            index
+        } else {
+            let session = read(
+                arguments["session"]
+                    .as_str()
+                    .ok_or("give index (an index file) or session, actions and instructions")?,
+            )?;
+            let actions = read(arguments["actions"].as_str().ok_or("actions is required")?)?;
+            let symbols = arguments["symbols"].as_str().map(read).transpose()?;
+            let given: Vec<String> = match &arguments["instructions"] {
+                Value::String(one) => vec![one.clone()],
+                Value::Array(many) => many
+                    .iter()
+                    .map(|v| {
+                        v.as_str()
+                            .map(str::to_string)
+                            .ok_or("instructions are paths")
+                    })
+                    .collect::<Result<_, _>>()?,
+                _ => {
+                    return Err(
+                        "instructions is required: a path or a list of [STREAM=]paths".into(),
+                    );
+                }
+            };
+            let mut traces = Vec::new();
+            for item in &given {
+                let (stream, path) = match item.split_once('=') {
+                    Some((stream, path)) if !stream.is_empty() && !stream.contains('/') => {
+                        (Some(stream.to_string()), path)
+                    }
+                    _ => (None, item.as_str()),
+                };
+                traces.push((stream, read(path)?));
+            }
+            match build_index(&IndexSources {
+                session: &session,
+                actions: &actions,
+                instructions: traces
+                    .iter()
+                    .map(|(stream, bytes)| TraceInput {
+                        stream: stream.as_deref(),
+                        bytes,
+                    })
+                    .collect(),
+                symbols: symbols.as_deref(),
+                svg: svg.as_deref(),
+                cancel: None,
+            }) {
+                Ok(index) => index,
+                Err(refusals) => {
+                    return Ok(json!([{"type": "text", "text": format!(
+                        "Refused: the logs are not joined (another run, revision, calibration, frame or build):\n{}",
+                        json!({"ok": false, "refusals": refusals})
+                    )}]));
+                }
+            }
+        };
+        if arguments["query"].is_null() {
+            let count = |status: crate::fwtrace::LinkStatus| {
+                index.links.iter().filter(|l| l.status == status).count()
+            };
+            let summary = json!({
+                "run_id": index.run_id,
+                "status": index.status,
+                "source_check": index.source_check,
+                "build_id": index.firmware.build_id,
+                "elements": index.elements,
+                "operations": index.operations.len(),
+                "spans": index.spans.len(),
+                "links": {
+                    "confirmed": count(crate::fwtrace::LinkStatus::Confirmed),
+                    "probable": count(crate::fwtrace::LinkStatus::Probable),
+                    "ambiguous": count(crate::fwtrace::LinkStatus::Ambiguous),
+                },
+                "unresolved": index.unresolved,
+                "flags": index.flags,
+                "streams": index.streams,
+            });
+            return Ok(json!([{"type": "text", "text": format!(
+                "The index of the run (links are correspondences with evidence, not causes); give query to ask it:\n{summary}"
+            )}]));
+        }
+        let question: Query = serde_json::from_value(arguments["query"].clone())
+            .map_err(|problem| format!("query: {problem}"))?;
+        let options = QueryOptions {
+            limit: arguments["limit"].as_u64().map(|n| n as usize),
+            cursor: arguments["cursor"].as_u64().unwrap_or(0) as usize,
+        };
+        let result = query(&index, &question, &options);
+        let body = serde_json::to_value(&result).map_err(|problem| problem.to_string())?;
+        Ok(json!([{"type": "text", "text": format!(
+            "Related records with each link's method, status, confidence and evidence; an empty answer says why:\n{body}"
+        )}]))
     }
 
     /// Checks a simulation test contract before running, runs it on the
@@ -3256,6 +3382,9 @@ kinematic adapter or judges a recorded trace, with pass, fail or unknown per exp
 counterexample checks a specification that varies a simtest scene (shelf spacing, object placement, start, \
 sensor dropout, noise, delay, speed) or generates its cases in memory, runs them on the fake adapter, counts pass, fail, \
 invalid, excluded and incomplete, and shrinks each failure to a boundary; nothing is written. \
+firmware_trace links SVG elements, an action log and firmware instruction traces of one run (exact operation ids \
+first, then bounded time windows; ambiguous matches are not chosen) and answers element, operation, time and \
+address/function/line queries; it refuses logs of another drawing revision or firmware build and runs nothing. \
 spatial_map turns a calibrated SVG or DXF floor plan into a Nav2 occupancy map (PGM and YAML), a keepout mask and \
 zones.json, with elements chosen by id, group or layer; it refuses a missing, stale or inaccurate calibration and \
 never takes px as metres. No ROS is run. \
@@ -3739,6 +3868,26 @@ fn tools() -> Value {
             "annotations": read_only
         },
         {
+            "name": "firmware_trace",
+            "title": "Link SVG elements to firmware instruction traces",
+            "description": "Index one run of a machine (docsvg trace 1.0, `docsvg trace schema`): a session (drawing revisions, robot, firmware build id, frame, calibration, clock domains with offset, drift, error and lost intervals, streams), an action log of operations on SVG element ids, JSON Lines instruction traces (or another adapter's format bound as STREAM=path) and a symbol table. Spans of instructions link to operations by the ids the firmware marked (exact_id, confirmed), else by a bounded time window on the reference clock (time_window or inferred, probable); a span that fits several operations or a lost part of the log is ambiguous and none is chosen; unsynced clocks, missing time and missing symbols are reported, never filled in. Logs of another run, drawing revision, calibration, frame or build are refused. Without query: a summary. query is {kind: element, element_id} | {kind: operation, operation_id} | {kind: time, from, to, clock?} | {kind: code, pc | range | function | line: {file, line}, build_id?}; spans are paged with limit and cursor; an empty answer says why. Nothing is written or executed; the overlay is in `docsvg trace overlay`.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "index": {"type": "string", "description": "An index file written by docsvg trace index."},
+                    "session": {"type": "string", "description": "Or a session file, to build the index in memory."},
+                    "actions": {"type": "string", "description": "The action log (JSON Lines)."},
+                    "instructions": {"description": "Instruction traces: a path or a list of [STREAM=]paths.", "type": ["string", "array"], "items": {"type": "string"}},
+                    "symbols": {"type": "string", "description": "The symbol table."},
+                    "svg": {"type": "string", "description": "The drawing, to refuse another revision of it."},
+                    "query": {"type": "object", "description": "The question; omit for a summary."},
+                    "limit": {"type": "integer", "minimum": 1},
+                    "cursor": {"type": "integer", "minimum": 0}
+                }
+            },
+            "annotations": read_only
+        },
+        {
             "name": "kernel_eval",
             "title": "Kernel output quality against cost",
             "description": "Evaluate geometry kernels (docsvg kernel-eval 1.0; `docsvg kernel-eval schema` prints the schema). action run reads a plan file: SVG cases pinned to their SHA-256, kernels (flatten.adaptive, flatten.uniform, flatten.work_ir, simplify.rdp, compact.path_data, raster.resvg) with parameter sweeps (tolerance, steps, epsilon, precision, pitch) in the plan's physical unit, the reference and acceptance limits; it returns the report: per row and per element the Hausdorff distance, area and length error, topology changes, raster IoU and non-finite coordinates against an independent reference, deterministic costs (abstract instructions from instrumented twins checked against the kernel, points, bytes, pixels), and Pareto fronts with the cheapest passing row. Stale cases, unit mismatches, unknown kernels, versions or builds are refused before anything runs. action compare (report, optional candidate, base_kernel, candidate_kernel as ID@VERSION) judges a candidate kernel against a baseline: a candidate cheaper only by losing quality is rejected; external times are ranked only on the same target, clock and tool. action import (report, trace, expect_build) attaches a JSON Lines trace of measured, virtual or static_estimate numbers, keeping every sample, outliers and an unsupported CPU model, and refusing another build, kernel version, case revision or unit. No CPU is measured here and nothing is written.",
@@ -4006,6 +4155,7 @@ mod tests {
                 "fabricate_profile",
                 "simtest",
                 "counterexample",
+                "firmware_trace",
                 "kernel_eval",
                 "spatial_map",
                 "plan_work",
@@ -5066,6 +5216,80 @@ mod tests {
         assert!(text(2).contains("\"minimal\""), "{}", text(2));
         assert_eq!(replies[3]["result"]["isError"], true);
         // Nothing was written.
+        assert_eq!(names(), before);
+    }
+
+    #[test]
+    fn firmware_trace_indexes_and_queries_without_writing() {
+        let folder = tempfile::tempdir().unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fwtrace");
+        for (from, to) in [
+            ("stop/session.json", "session.json"),
+            ("stop/actions.jsonl", "actions.jsonl"),
+            ("stop/cpu0.jsonl", "cpu0.jsonl"),
+            ("normal/cpu0-other-build.jsonl", "other.jsonl"),
+            ("symbols.json", "symbols.json"),
+            ("plot.svg", "plot.svg"),
+        ] {
+            std::fs::copy(fixtures.join(from), folder.path().join(to)).unwrap();
+        }
+        let names = || {
+            let mut names: Vec<_> = std::fs::read_dir(folder.path())
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .filter(|name| name != "library")
+                .collect();
+            names.sort();
+            names
+        };
+        let before = names();
+        let inputs = json!({"session": "session.json", "actions": "actions.jsonl", "instructions": ["cpu0.jsonl"], "symbols": "symbols.json", "svg": "plot.svg"});
+        let with = |extra: Value| {
+            let mut arguments = inputs.clone();
+            for (key, value) in extra.as_object().unwrap() {
+                arguments[key] = value.clone();
+            }
+            arguments
+        };
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(1, "firmware_trace", inputs.clone()),
+                call(
+                    2,
+                    "firmware_trace",
+                    with(json!({"query": {"kind": "code", "function": "limit_switch_isr"}})),
+                ),
+                call(
+                    3,
+                    "firmware_trace",
+                    with(json!({"query": {"kind": "element", "element_id": "stroke-c"}})),
+                ),
+                call(
+                    4,
+                    "firmware_trace",
+                    with(json!({"instructions": "other.jsonl"})),
+                ),
+                call(5, "firmware_trace", json!({"query": {"kind": "element"}})),
+            ],
+        );
+        let text = |index: usize| {
+            let result = &replies[index]["result"];
+            result["content"][0]["text"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string()
+        };
+        assert!(text(0).contains("\"confirmed\":6"), "{}", text(0));
+        assert!(
+            text(1).contains("\"elements\":[\"stroke-b\"]"),
+            "{}",
+            text(1)
+        );
+        assert!(text(2).contains("\"status\":\"empty\""), "{}", text(2));
+        assert!(text(3).contains("build_id_mismatch"), "{}", text(3));
+        assert_eq!(replies[4]["result"]["isError"], true);
         assert_eq!(names(), before);
     }
 

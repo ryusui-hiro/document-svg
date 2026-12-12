@@ -1,0 +1,7 @@
+{"record":"header","format":"document-svg/fwtrace-actions","version":"1.0","run_id":"plot-normal","stream":"actions","clock":"sim","source":{"path":"plot.svg","sha256":"0368f9ec22ae4ae88be14ef2b66ab331229b4c11bd63566d414727565f226eaf","rendition":"rend-af91299e29c6b6cd"},"frame_id":"plotter","calibration":{"id":"xy-bench","version":"2"}}
+{"record":"operation","epoch":0,"sequence":2,"operation_id":"op-2","element_id":"stroke-b","path":{"from":0.0,"to":1.0},"kind":"draw","start":2.5,"end":3.5,"status":"done","host_t":3.55}
+{"record":"event","epoch":0,"sequence":3,"kind":"pen_up","t":3.5,"operation_id":"op-2","element_id":"stroke-b","path_at":1.0,"host_t":3.56}
+{"record":"operation","epoch":0,"sequence":0,"operation_id":"op-1","element_id":"stroke-a","path":{"from":0.0,"to":1.0},"kind":"draw","start":1.0,"end":2.0,"status":"done","host_t":2.05}
+{"record":"event","epoch":0,"sequence":1,"kind":"pen_up","t":2.0,"operation_id":"op-1","element_id":"stroke-a","path_at":1.0,"host_t":2.06}
+{"record":"operation","epoch":0,"sequence":4,"operation_id":"op-3","element_id":"stroke-c","path":{"from":0.0,"to":1.0},"kind":"draw","start":4.0,"end":5.0,"status":"done","host_t":5.05}
+{"record":"event","epoch":0,"sequence":5,"kind":"pen_up","t":5.0,"operation_id":"op-3","element_id":"stroke-c","path_at":1.0,"host_t":5.06}

@@ -1,0 +1,71 @@
+{
+  "format": "document-svg/fwtrace-symbols",
+  "version": "1.0",
+  "build_id": "fw-xy-1.3.9+ffff00",
+  "symbols": [
+    {
+      "name": "main",
+      "start": "0x80000000",
+      "end": "0x80000040",
+      "file": "src/main.c",
+      "line": 10
+    },
+    {
+      "name": "plot_line",
+      "start": "0x80000100",
+      "end": "0x80000180",
+      "file": "src/motion.c",
+      "line": 42,
+      "lines": [
+        {
+          "start": "0x80000100",
+          "end": "0x80000120",
+          "file": "src/motion.c",
+          "line": 44
+        },
+        {
+          "start": "0x80000120",
+          "end": "0x80000140",
+          "file": "src/motion.c",
+          "line": 51
+        },
+        {
+          "start": "0x80000150",
+          "end": "0x80000180",
+          "file": "src/motion.c",
+          "line": 58
+        }
+      ],
+      "inlined": [
+        {
+          "name": "clamp_step",
+          "start": "0x80000140",
+          "end": "0x80000150",
+          "file": "src/motion.h",
+          "line": 12
+        }
+      ]
+    },
+    {
+      "name": "step_axis",
+      "start": "0x80000200",
+      "end": "0x80000240",
+      "file": "src/stepper.c",
+      "line": 20
+    },
+    {
+      "name": "limit_switch_isr",
+      "start": "0x80000300",
+      "end": "0x80000330",
+      "file": "src/isr.c",
+      "line": 8
+    },
+    {
+      "name": "halt_axes",
+      "start": "0x80000400",
+      "end": "0x80000420",
+      "file": "src/stepper.c",
+      "line": 77
+    }
+  ]
+}

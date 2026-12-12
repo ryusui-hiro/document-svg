@@ -725,3 +725,337 @@ fn text_inspection_has_its_own_record_and_byte_budgets() {
         ));
     }
 }
+
+const SUBFIGURE: &str = include_str!("fixtures/sxf/subfigure.p21");
+
+fn subfigure_result(contents: &str) -> (serde_json::Value, String) {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let output = convert(root, "subfigure.p21", contents, "out");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(root.join("out/conversion.json")).unwrap()).unwrap();
+    let svg = fs::read_to_string(root.join("out/page-0001.svg")).unwrap();
+    (manifest["pages"][0]["source_report"].clone(), svg)
+}
+
+#[test]
+fn sxf_subfigure_reuses_model_geometry_at_two_scales_and_rotations() {
+    let (report, svg) = subfigure_result(SUBFIGURE);
+    assert_eq!(report["partial"], false, "{report}");
+    assert_eq!(report["drawn"]["lines"], 3);
+    assert_eq!(report["drawn"]["texts"], 2);
+    let views = report["views"].as_array().unwrap();
+    assert_eq!(views.len(), 2);
+    for (i, occurrence, symbol, ratio, rotation, x, y) in [
+        (0, "#41", "#40", "1:20", -90., 10., 20.),
+        (1, "#51", "#50", "1:40", 0., 150., 30.),
+    ] {
+        let v = &views[i];
+        assert_eq!(v["id"], "#28");
+        assert_eq!(v["entity"], "DRAUGHTING_SUBFIGURE_REPRESENTATION");
+        assert_eq!(v["subfigure_occurrence"], occurrence);
+        assert_eq!(v["mapped_item"], symbol);
+        assert_eq!(v["scale_ratio"], ratio);
+        assert_eq!(v["mirrored"], false);
+        assert!(close(&v["rotation_degrees"], rotation));
+        assert!(close(&v["model_unit_mm"], 1000.));
+        assert!(close(&v["origin_mm"][0], x) && close(&v["origin_mm"][1], y));
+        assert_eq!(v["elements"], 2);
+        let label = &report["texts"][i];
+        assert!(close(&label["x_mm"], x) && close(&label["y_mm"], y));
+        assert!(close(&label["rotation_degrees"], rotation + 90.));
+    }
+    // 1 m becomes 50 mm to the right and 25 mm up. Check actual path
+    // coordinates in page points after the single y flip, not just metadata.
+    assert!(svg.contains("M28.3465 226.7717L170.0787 226.7717"), "{svg}");
+    assert!(
+        svg.contains("M425.1969 198.4252L425.1969 127.5591"),
+        "{svg}"
+    );
+    assert_eq!(svg.matches(r##"data-source-id="#24""##).count(), 2);
+}
+
+#[test]
+fn sxf_subfigure_rejects_unknown_or_unequal_targets_without_losing_its_sibling() {
+    for (from, to, reason) in [
+        ("0.05,0.05", "0.05,0.02", "SYMBOL_TARGET"),
+        ("0.05,0.05", "-0.05,0.05", "SYMBOL_TARGET"),
+        ("0.05,0.05", "0.,0.", "SYMBOL_TARGET"),
+        ("0.05,0.05", "$,$", "SYMBOL_TARGET"),
+        ("#32=SYMBOL_TARGET", "#32=OTHER_TARGET", "OTHER_TARGET"),
+        ("#31,0.05", "#999,0.05", "#999"),
+        ("#30,$", "#30,*", "AXIS2_PLACEMENT_2D"),
+    ] {
+        let (report, svg) = subfigure_result(&SUBFIGURE.replace(from, to));
+        assert_eq!(report["partial"], true, "{to}: {report}");
+        assert_eq!(report["views"].as_array().unwrap().len(), 1);
+        assert_eq!(report["views"][0]["mapped_item"], "#50");
+        let details = &report["subfigure_issues"].as_array().unwrap();
+        assert_eq!(details.len(), 1);
+        let message = details[0].as_str().unwrap();
+        assert!(
+            message.contains("#41") && message.contains("#28") && message.contains(reason),
+            "{message}"
+        );
+        assert!(!svg.contains("L170.0787 226.7717"));
+        assert!(svg.contains("L425.1969 127.5591") && svg.contains("partial preview"));
+    }
+}
+
+#[test]
+fn sxf_subfigure_scopes_cycle_and_unsupported_child_diagnostics() {
+    let input = SUBFIGURE
+        .replace("(#11,#41,#51)", "(#11,#41)")
+        .replace("(#22,#24,#27)", "(#22,#24,#27,#41,#63,#999)")
+        .replace(
+            "#50=ANNOTATION_SYMBOL",
+            "#63=ELLIPSE('',#22,2.,1.);\n#50=ANNOTATION_SYMBOL",
+        );
+    let (report, _) = subfigure_result(&input);
+    assert_eq!(report["partial"], true);
+    assert_eq!(report["drawn"]["lines"], 2);
+    let details = report["subfigure_issues"].as_array().unwrap();
+    for reason in ["reference cycle", "ELLIPSE", "#999"] {
+        assert!(
+            details.iter().any(|entry| {
+                let message = entry.as_str().unwrap();
+                message.contains("#41") && message.contains("#28") && message.contains(reason)
+            }),
+            "{report}"
+        );
+    }
+}
+
+#[test]
+fn sxf_hidden_subfigure_is_not_expanded_and_plain_symbols_are_not_views() {
+    let input = SUBFIGURE.replace("#51=ANNOTATION_SUBFIGURE_OCCURRENCE",
+        "#60=PRESENTATION_LAYER_ASSIGNMENT('hidden','',(#41));\n#61=INVISIBILITY((#60));\n#51=ANNOTATION_SYMBOL_OCCURRENCE");
+    let (report, svg) = subfigure_result(&input);
+    assert_eq!(report["hidden_elements"], 1);
+    assert!(report["views"].as_array().unwrap().is_empty());
+    assert_eq!(report["drawn"]["lines"], 1);
+    assert_eq!(
+        report["unsupported"][0]["entity"],
+        "ANNOTATION_SYMBOL_OCCURRENCE"
+    );
+    assert!(!svg.contains(r##"data-source-id="#24""##));
+}
+
+#[test]
+fn sxf_nested_subfigure_inherits_one_mirror_from_a_parent_mapping() {
+    let input = SUBFIGURE.replace("(#11,#41,#51)", "(#11,#65)").replace(
+        "#50=ANNOTATION_SYMBOL",
+        "#60=DRAUGHTING_MODEL('parent',(#41),#3);\n\
+         #61=REPRESENTATION_MAP(#7,#60);\n\
+         #62=CARTESIAN_POINT('',(0.,100.));\n\
+         #63=DIRECTION('',(0.,-1.));\n\
+         #64=CARTESIAN_TRANSFORMATION_OPERATOR_2D('','',$,#63,#62,1.);\n\
+         #65=MAPPED_ITEM('mirror',#61,#64);\n#50=ANNOTATION_SYMBOL",
+    );
+    let (report, svg) = subfigure_result(&input);
+    assert_eq!(report["partial"], false, "{report}");
+    assert_eq!(report["views"][0]["mirrored"], true);
+    assert_eq!(report["views"][0]["elements"], 2);
+    // The parent mirrors the y=20 mm segment to y=80 mm on paper.
+    assert!(svg.contains("M28.3465 56.6929L170.0787 56.6929"), "{svg}");
+    assert!(
+        report["notes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s.as_str().unwrap().contains("unmirrored"))
+    );
+}
+
+#[test]
+fn sxf_subfigure_requires_an_unambiguous_context_typed_chain_and_body() {
+    for (from, to) in [
+        ("(#22,#24,#27)", "(#22)"),
+        ("(#22,#24,#27)", "(#22,$,#27)"),
+        ("(#22,#24,#27)", "(#24,#27)"),
+        (
+            "GLOBAL_UNIT_ASSIGNED_CONTEXT((#2))",
+            "GLOBAL_UNIT_ASSIGNED_CONTEXT((#1,#2))",
+        ),
+        (
+            "GLOBAL_UNIT_ASSIGNED_CONTEXT((#2))",
+            "GLOBAL_UNIT_ASSIGNED_CONTEXT(())",
+        ),
+        ("#29=SYMBOL_REPRESENTATION_MAP", "#29=REPRESENTATION_MAP"),
+        (
+            "#28=DRAUGHTING_SUBFIGURE_REPRESENTATION",
+            "#28=DRAUGHTING_MODEL",
+        ),
+        (
+            "#29=SYMBOL_REPRESENTATION_MAP(#22,#28)",
+            "#29=SYMBOL_REPRESENTATION_MAP(#22,#999)",
+        ),
+    ] {
+        let (report, _) = subfigure_result(&SUBFIGURE.replace(from, to));
+        assert_eq!(report["partial"], true, "{to}: {report}");
+        assert_eq!(report["drawn"]["lines"], 1);
+        assert_eq!(report["drawn"]["texts"], 0);
+        assert!(report["views"].as_array().unwrap().is_empty());
+        let issues = report["subfigure_issues"].as_array().unwrap();
+        assert_eq!(issues.len(), 2);
+        assert!(issues[0].as_str().unwrap().contains("#41"));
+        assert!(issues[1].as_str().unwrap().contains("#51"));
+    }
+}
+
+#[test]
+fn sxf_nested_subfigures_share_the_mapped_item_depth_budget() {
+    let mut chain = String::new();
+    let mut item = 41;
+    for n in 0..17 {
+        let id = 100 + n * 4;
+        let (map, symbol, next) = (id + 1, id + 2, id + 3);
+        chain.push_str(&format!(
+            "#{id}=DRAUGHTING_SUBFIGURE_REPRESENTATION('',(#7,#{item}),#3);\n\
+             #{map}=SYMBOL_REPRESENTATION_MAP(#7,#{id});\n\
+             #{symbol}=ANNOTATION_SYMBOL('',#{map},#80);\n\
+             #{next}=ANNOTATION_SUBFIGURE_OCCURRENCE('',(#12),#{symbol});\n"
+        ));
+        item = next;
+    }
+    let input = SUBFIGURE
+        .replace("(#11,#41,#51)", &format!("(#11,#{item})"))
+        .replace(
+            "#50=ANNOTATION_SYMBOL",
+            &format!("{chain}#80=SYMBOL_TARGET('',#7,1.,1.);\n#50=ANNOTATION_SYMBOL"),
+        );
+    let (report, _) = subfigure_result(&input);
+    assert_eq!(report["partial"], true);
+    assert_eq!(report["drawn"]["lines"], 1);
+    assert!(
+        report["limits_reached"][0]
+            .as_str()
+            .unwrap()
+            .contains("nested deeper")
+    );
+    assert!(
+        report["subfigure_issues"][0]
+            .as_str()
+            .unwrap()
+            .contains("nested deeper")
+    );
+}
+
+/// Only references to #71 are shared. #72 is a separate occurrence of the
+/// same literal. No geometric meaning can be inferred from the literal.
+fn callouts_fixture() -> String {
+    SUBFIGURE.replace("(#22,#24,#27)", "(#22,#24,#73,#74,#75)").replace(
+        "#50=ANNOTATION_SYMBOL",
+        "#70=TEXT_LITERAL('','NOT-A-MEASUREMENT',#22,'baseline left',.RIGHT.,#26);\n\
+         #71=(ANNOTATION_OCCURRENCE()ANNOTATION_TEXT_OCCURRENCE()DRAUGHTING_ANNOTATION_OCCURRENCE()GEOMETRIC_REPRESENTATION_ITEM()REPRESENTATION_ITEM('')STYLED_ITEM((#12),#70));\n\
+         #72=ANNOTATION_TEXT_OCCURRENCE('',(#12),#70);\n\
+         #73=(DRAUGHTING_CALLOUT((#71))DRAUGHTING_ELEMENTS()GEOMETRIC_REPRESENTATION_ITEM()REPRESENTATION_ITEM('')STRUCTURED_DIMENSION_CALLOUT());\n\
+         #74=(DIMENSION_CURVE_DIRECTED_CALLOUT()DRAUGHTING_CALLOUT((#71,#24))DRAUGHTING_ELEMENTS()GEOMETRIC_REPRESENTATION_ITEM()LINEAR_DIMENSION()REPRESENTATION_ITEM(''));\n\
+         #75=(DRAUGHTING_CALLOUT((#72))DRAUGHTING_ELEMENTS()GEOMETRIC_REPRESENTATION_ITEM()LEADER_DIRECTED_CALLOUT()REPRESENTATION_ITEM(''));\n\
+         #50=ANNOTATION_SYMBOL",
+    )
+}
+
+#[test]
+fn sxf_callout_links_share_an_occurrence_but_not_a_literal_or_placement() {
+    let input = callouts_fixture();
+    let (report, svg) = subfigure_result(&input);
+    assert_eq!(report["partial"], true);
+    let links = &report["callout_text_references"];
+    assert_eq!(links["truncated"], false);
+    let rows = links["references"].as_array().unwrap();
+    assert_eq!(rows.len(), 4);
+    for (pair, placement) in rows.chunks_exact(2).zip(["#41", "#51"]) {
+        for row in pair {
+            assert_eq!(row["placement"], serde_json::json!([placement]));
+            assert_eq!(row["literal"], "#70");
+        }
+        assert_eq!(pair[0]["occurrence"], "#71");
+        assert_eq!(
+            pair[0]["callouts"],
+            serde_json::json!([
+                {"id":"#73","entity":"STRUCTURED_DIMENSION_CALLOUT"},
+                {"id":"#74","entity":"LINEAR_DIMENSION"}
+            ])
+        );
+        assert_eq!(pair[1]["occurrence"], "#72");
+        assert_eq!(
+            pair[1]["callouts"],
+            serde_json::json!([
+                {"id":"#75","entity":"LEADER_DIRECTED_CALLOUT"}
+            ])
+        );
+    }
+    // Links do not change drawn counts, imply visible labels, or expose
+    // values that were previously accessible only via explicit inspection.
+    assert_eq!(report["drawn"]["lines"], 3);
+    assert_eq!(report["drawn"]["texts"], 0);
+    assert!(report["texts"].as_array().unwrap().is_empty());
+    assert!(!svg.contains("NOT-A-MEASUREMENT"));
+    assert!(!report.to_string().contains("NOT-A-MEASUREMENT"));
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("links.p21"), input).unwrap();
+    let inspected = Command::new(env!("CARGO_BIN_EXE_docsvg"))
+        .args(["inspect-p21", "links.p21", "--text", "--json"])
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    assert!(inspected.status.success());
+    let inventory: serde_json::Value = serde_json::from_slice(&inspected.stdout).unwrap();
+    assert!(
+        inventory["literals"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["id"] == rows[0]["literal"] && item["text"] == "NOT-A-MEASUREMENT")
+    );
+}
+
+#[test]
+fn sxf_callout_links_skip_hidden_or_missing_targets_and_unwrap_sheet_items() {
+    let input = callouts_fixture()
+        .replace("(#11,#41,#51)", "(#11,#80,#41,#51)")
+        .replace(
+            "#75=",
+            "#80=STYLED_ITEM('',(#12),#75);\n#81=INVISIBILITY((#41,#73));\n#75=",
+        )
+        .replace("(#71,#24)", "(#71,#24,#999)");
+    let (report, _) = subfigure_result(&input);
+    let rows = report["callout_text_references"]["references"]
+        .as_array()
+        .unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0]["placement"], serde_json::json!([]));
+    assert_eq!(rows[0]["occurrence"], "#72");
+    assert_eq!(rows[0]["callouts"][0]["id"], "#75");
+    assert_eq!(rows[1]["placement"], serde_json::json!(["#51"]));
+    assert_eq!(rows[1]["callouts"].as_array().unwrap().len(), 1);
+    assert_eq!(rows[1]["callouts"][0]["id"], "#74");
+    assert_eq!(rows[2]["occurrence"], "#72");
+    let (hidden, _) = subfigure_result(&input.replace("(#41,#73)", "(#41,#73,#70)"));
+    assert!(hidden.get("callout_text_references").is_none());
+    assert_eq!(hidden["partial"], true);
+}
+
+#[test]
+fn sxf_callout_link_limit_is_shared_by_placements_but_does_not_cut_off_geometry() {
+    let input =
+        callouts_fixture().replace("(#71,#24)", &format!("({})", vec!["#71"; 600].join(",")));
+    let (report, _) = subfigure_result(&input);
+    let links = &report["callout_text_references"];
+    assert_eq!(links["truncated"], true);
+    let owners: usize = links["references"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["callouts"].as_array().unwrap().len())
+        .sum();
+    assert_eq!(owners, 1000);
+    assert_eq!(report["drawn"]["lines"], 3);
+    assert_eq!(report["views"][1]["elements"], 1);
+}
