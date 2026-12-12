@@ -6683,6 +6683,27 @@ fn positions_docx_floating_image() {
 }
 
 #[test]
+fn keeps_the_outer_docx_table_when_a_cell_holds_another_table() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("nested.docx");
+    let output = temporary.path().join("out");
+    make_zip(
+        &input,
+        &[(
+            "word/document.xml",
+            r#"<w:document xmlns:w="w"><w:body><w:tbl><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>HeadA</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>HeadB</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:p><w:r><w:t>Outer</w:t></w:r></w:p><w:tbl><w:tblGrid><w:gridCol w:w="500"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:gridSpan w:val="4"/></w:tcPr><w:p><w:r><w:t>Inner</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/></w:tc><w:tc><w:p><w:r><w:t>Right</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p><w:r><w:t>After</w:t></w:r></w:p></w:body></w:document>"#,
+        )],
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    for text in ["HeadA", "HeadB", "Outer", "Inner", "Right", "After"] {
+        assert!(svg.contains(text), "{text} is missing: {svg}");
+    }
+}
+
+#[test]
 fn does_not_expose_internal_page_break_markers_from_docx_tables() {
     let temporary = TempDir::new().unwrap();
     let input = temporary.path().join("table-break.docx");
