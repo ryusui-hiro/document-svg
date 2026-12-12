@@ -44,7 +44,7 @@ image = { version = "0.25.10", default-features = false, features = ["jpeg", "pn
 jpeg-decoder = "0.3.2"
 jpeg-encoder = "0.6.1"
 lopdf = { version = "0.44.0", default-features = false }
-mail-parser = "0.11.9"
+mail-parser = { version = "0.11.9", features = ["full_encoding"] }
 png = "0.18.1"
 quick-xml = "0.41.0"
 resvg = "0.48.1"
