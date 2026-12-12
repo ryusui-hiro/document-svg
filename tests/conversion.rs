@@ -5588,6 +5588,19 @@ fn converts_xlsb_shared_strings_and_detects_binary_workbook_packages() {
 }
 
 #[test]
+fn shows_xlsb_date_and_duration_cells_instead_of_serial_numbers() {
+    let temporary = TempDir::new().unwrap();
+    let input = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/calamine_date.xlsb");
+    let output = temporary.path().join("xlsb-dates");
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    for expected in [">2021-01-01<", ">2021-01-02<", ">255:10:10<"] {
+        assert!(svg.contains(expected), "missing {expected}");
+    }
+    assert!(!svg.contains(">44197<"));
+}
+
+#[test]
 fn formats_xlsx_dates_currency_and_percent_values() {
     let temporary = TempDir::new().unwrap();
     let input = temporary.path().join("formatted.xlsx");

@@ -9,7 +9,7 @@ use std::io::{Cursor, Read};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
-use calamine::{Data, Reader, SheetVisible};
+use calamine::{Data, ExcelDateTime, ExcelDateTimeType, Reader, SheetVisible};
 
 use crate::convert::{ConvertOptions, PageConsumer, read_limited_file};
 use crate::error::{Error, Result};
@@ -201,7 +201,65 @@ const MAX_XLS_CELL_TEXT_BYTES: usize = 64 * 1024;
 fn excel_value(cell: &Data) -> String {
     match cell {
         Data::Empty => String::new(),
+        Data::DateTime(datetime) => excel_datetime_text(datetime),
         value => value.to_string(),
+    }
+}
+
+const SECONDS_PER_DAY: i64 = 86_400;
+/// 9999-12-31, the last day Excel can show, in either date system.
+const MAX_EXCEL_SERIAL_DAY: f64 = 2_958_466.0;
+
+/// Shows a cell that has a date, time or duration number format as a date,
+/// a time or a duration instead of its serial number. Calamine knows the
+/// cell is a date but not the cell's exact format, so the date is written in
+/// ISO form and the time is shown only when the cell has one.
+pub(crate) fn excel_datetime_text(datetime: &ExcelDateTime) -> String {
+    let value = datetime.as_f64();
+    if !value.is_finite() {
+        return value.to_string();
+    }
+    if datetime.is_duration() {
+        if value.abs() >= MAX_EXCEL_SERIAL_DAY {
+            return value.to_string();
+        }
+        let seconds = (value * SECONDS_PER_DAY as f64).round() as i64;
+        let sign = if seconds < 0 { "-" } else { "" };
+        let seconds = seconds.abs();
+        return format!(
+            "{sign}{}:{:02}:{:02}",
+            seconds / 3_600,
+            seconds / 60 % 60,
+            seconds % 60
+        );
+    }
+    if !(0.0..MAX_EXCEL_SERIAL_DAY).contains(&value) {
+        return value.to_string();
+    }
+    // Round to whole seconds first, so 13:05 stored a hair below the minute
+    // is not shown as 13:04:59.
+    let seconds = (value * SECONDS_PER_DAY as f64).round() as i64;
+    let day = seconds / SECONDS_PER_DAY;
+    let time = seconds % SECONDS_PER_DAY;
+    let clock = if time % 60 == 0 {
+        format!("{:02}:{:02}", time / 3_600, time / 60 % 60)
+    } else {
+        format!("{:02}:{:02}:{:02}", time / 3_600, time / 60 % 60, time % 60)
+    };
+    // Day 0 holds the cells that only have a time of day.
+    if day == 0 {
+        return clock;
+    }
+    // The date system is kept inside the value, so build the whole day with
+    // the same one.
+    let uses_1904 = *datetime != ExcelDateTime::new(value, ExcelDateTimeType::DateTime, false);
+    let (year, month, day_of_month, ..) =
+        ExcelDateTime::new(day as f64, ExcelDateTimeType::DateTime, uses_1904).to_ymd_hms_milli();
+    let date = format!("{year:04}-{month:02}-{day_of_month:02}");
+    if time == 0 {
+        date
+    } else {
+        format!("{date} {clock}")
     }
 }
 
@@ -1094,6 +1152,39 @@ mod tests {
             matches!(&error, Error::Unsupported(message) if message.contains("encrypted")),
             "{error}"
         );
+    }
+
+    #[test]
+    fn shows_date_time_and_duration_cells_instead_of_serial_numbers() {
+        let date = |value, uses_1904| {
+            excel_datetime_text(&ExcelDateTime::new(
+                value,
+                ExcelDateTimeType::DateTime,
+                uses_1904,
+            ))
+        };
+        assert_eq!(date(44197.0, false), "2021-01-01");
+        assert_eq!(date(44198.5, false), "2021-01-02 12:00");
+        // 13:05 stored a hair below the minute.
+        assert_eq!(date(44197.545_138_888, false), "2021-01-01 13:05");
+        assert_eq!(
+            date(44197.0 + 3_661.0 / 86_400.0, false),
+            "2021-01-01 01:01:01"
+        );
+        assert_eq!(date(0.75, false), "18:00");
+        assert_eq!(date(35064.0, true), "2000-01-01");
+        assert_eq!(date(36526.0, false), "2000-01-01");
+        assert_eq!(date(60.0, false), "1900-02-29");
+        assert_eq!(date(-1.0, false), "-1");
+        let duration = |value| {
+            excel_datetime_text(&ExcelDateTime::new(
+                value,
+                ExcelDateTimeType::TimeDelta,
+                false,
+            ))
+        };
+        assert_eq!(duration(10.632_060_185_185_2), "255:10:10");
+        assert_eq!(duration(-0.5), "-12:00:00");
     }
 
     #[test]
