@@ -36,7 +36,7 @@ impl CalloutText {
 }
 
 /// Complex instances store the inherited part in a separate STYLED_ITEM.
-fn text_item(instance: &Instance) -> Option<u64> {
+pub(super) fn text_item(instance: &Instance) -> Option<u64> {
     if !instance.has("ANNOTATION_TEXT_OCCURRENCE") {
         return None;
     }

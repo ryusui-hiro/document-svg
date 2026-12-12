@@ -24,6 +24,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use serde::Serialize;
 
 mod callouts;
+mod dimensions;
 use callouts::CalloutText;
 
 use super::geometry::{self as g, IDENTITY};
@@ -49,7 +50,7 @@ const FALLBACK_TEXT_HEIGHT_MM: f64 = 2.5;
 const DEFAULT_LINE_WIDTH_MM: f64 = 0.25;
 
 /// What this reader has checked, stated in every sheet report.
-pub(crate) const VERIFIED_SCOPE: &str = "checked against hand-written fixtures; local CALS/EC checks cover sheet size and selected placements and vertices, not CAD visual fidelity, SXF conformance or OCF test data: sheet size from PRESENTATION_SIZE/PLANAR_BOX, SI and conversion-based length units, views as MAPPED_ITEM with AXIS2_PLACEMENT_2D or CARTESIAN_TRANSFORMATION_OPERATOR_2D, subfigures with uniform 2D SYMBOL_TARGET, layers, INVISIBILITY, POLYLINE, LINE and CIRCLE trimmed by points or parameters, CIRCLE, COMPOSITE_CURVE, TEXT_LITERAL and COMPOSITE_TEXT with box height, alignment and Part 21 string escapes";
+pub(crate) const VERIFIED_SCOPE: &str = "checked against hand-written fixtures; local CALS/EC checks cover sheet size and selected placements and vertices, not CAD visual fidelity, SXF conformance or OCF test data: sheet size from PRESENTATION_SIZE/PLANAR_BOX, SI and conversion-based length units, views as MAPPED_ITEM with AXIS2_PLACEMENT_2D or CARTESIAN_TRANSFORMATION_OPERATOR_2D, subfigures with uniform 2D SYMBOL_TARGET, layers, INVISIBILITY, POLYLINE, LINE and CIRCLE trimmed by points or parameters, CIRCLE, COMPOSITE_CURVE, TEXT_LITERAL and COMPOSITE_TEXT with box height, alignment and Part 21 string escapes, dimension and leader callouts whose text has one owner (pre-defined terminators approximated)";
 
 const REPRESENTATIONS: &[&str] = &[
     "DRAWING_SHEET_REVISION",
@@ -202,6 +203,13 @@ pub(crate) struct Counts {
     pub(crate) arcs: usize,
     pub(crate) composite_curves: usize,
     pub(crate) texts: usize,
+    /// Pre-defined terminator symbols of drawn callouts (approximate).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub(crate) terminators: usize,
+}
+
+fn is_zero(value: &usize) -> bool {
+    *value == 0
 }
 
 impl Counts {
@@ -225,6 +233,9 @@ pub(crate) struct TextReport {
     pub(crate) layer: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) view: Option<String>,
+    /// The dimension or leader callout that owns this text.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) callout: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -254,6 +265,9 @@ pub(crate) struct SheetReport {
     /// Source links only; not drawn text, dimensions, or measurements.
     #[serde(skip_serializing_if = "CalloutText::is_empty")]
     callout_text_references: CalloutText,
+    /// Dimension and leader callouts: drawn (text with one owner) or why not.
+    #[serde(skip_serializing_if = "dimensions::Callouts::is_empty")]
+    callouts: dimensions::Callouts,
     pub(crate) unsupported: Vec<UnsupportedReport>,
     /// First 50 distinct problems with occurrence and, when known, definition ids.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -295,6 +309,7 @@ struct Index {
     invisible: HashSet<u64>,
     usage: HashMap<u64, (Option<String>, Option<u64>)>,
     styled: Vec<u64>,
+    ownership: dimensions::Ownership,
 }
 
 fn name_in(instance: &Instance, names: &[&'static str]) -> Option<&'static str> {
@@ -759,6 +774,28 @@ impl<'a> Resolver<'a> {
     }
 }
 
+/// Dash pattern in paper millimetres for an SXF pre-defined line type name
+/// that AP202 does not name itself: long dash 6, dash 3, dot 0.5, gap 1.
+fn sxf_line_type(name: &str) -> Option<Vec<f64>> {
+    const LONG: [f64; 2] = [6.0, 1.0];
+    const DASH: [f64; 2] = [3.0, 1.0];
+    const DOT: [f64; 2] = [0.5, 1.0];
+    let parts: &[[f64; 2]] = match name {
+        "dashed spaced" => &[[3.0, 3.0]],
+        "long dashed dotted" => &[LONG, DOT],
+        "long dashed double-dotted" => &[LONG, DOT, DOT],
+        "long dashed triplicate-dotted" => &[LONG, DOT, DOT, DOT],
+        "dashed dotted" => &[DASH, DOT],
+        "double-dashed dotted" => &[DASH, DASH, DOT],
+        "dashed double-dotted" => &[DASH, DOT, DOT],
+        "double-dashed double-dotted" => &[DASH, DASH, DOT, DOT],
+        "dashed triplicate-dotted" => &[DASH, DOT, DOT, DOT],
+        "double-dashed triplicate-dotted" => &[DASH, DASH, DOT, DOT, DOT],
+        _ => return None,
+    };
+    Some(parts.iter().flatten().copied().collect())
+}
+
 fn push_unique(list: &mut Vec<String>, value: String) {
     if !list.contains(&value) {
         list.push(value);
@@ -773,6 +810,7 @@ fn build_index(ex: &Exchange, notes: &mut Vec<String>) -> Index {
         invisible: HashSet::new(),
         usage: HashMap::new(),
         styled: Vec::new(),
+        ownership: dimensions::ownership(ex),
     };
     let mut invisible_lists = Vec::new();
     for &id in &ex.order {
@@ -886,6 +924,13 @@ struct Walk<'a> {
     texts: Vec<TextReport>,
     texts_truncated: bool,
     callout_text: CalloutText,
+    callouts: dimensions::Callouts,
+    callout_warnings: Vec<String>,
+    /// Semantic role of the nodes drawn for a callout member.
+    role: Option<&'static str>,
+    /// The callout whose text is being drawn, and the strings it drew.
+    callout_owner: Option<u64>,
+    captured: Option<Vec<String>>,
     unsupported: BTreeMap<String, usize>,
     subfigure: Option<Subfigure>,
     subfigure_issues: Vec<String>,
@@ -1027,6 +1072,7 @@ impl<'a> Walk<'a> {
         // A structured and a directed callout can own the same text.
         // This index lives for one placement, never a whole definition.
         let mut placed = HashMap::new();
+        let mut drawn_members = HashSet::new();
         for item in items {
             if self.stack.contains(&item) {
                 self.issue(Issue::Unresolved(format!(
@@ -1036,8 +1082,16 @@ impl<'a> Walk<'a> {
             }
             self.stack.push(item);
             let parent = self.subfigure;
-            if let Err(issue) = self.item(item, to_mm, units, bucket, inherited, depth, &mut placed)
-            {
+            if let Err(issue) = self.item(
+                item,
+                to_mm,
+                units,
+                bucket,
+                inherited,
+                depth,
+                &mut placed,
+                &mut drawn_members,
+            ) {
                 self.issue(issue);
             }
             self.subfigure = parent;
@@ -1055,11 +1109,22 @@ impl<'a> Walk<'a> {
         inherited: Option<usize>,
         depth: usize,
         placed: &mut HashMap<u64, usize>,
+        drawn_members: &mut HashSet<u64>,
     ) -> Found<()> {
         let instance = self.r.get(id)?;
         if let Some(name) = name_in(instance, CALLOUTS) {
             self.callout_links(id, instance, inherited, placed);
-            return Err(Issue::Unsupported(name.into()));
+            return self.callout(
+                id,
+                instance,
+                name,
+                to_mm,
+                units,
+                bucket,
+                inherited,
+                depth,
+                drawn_members,
+            );
         }
         // A complex occurrence also contains ANNOTATION_SYMBOL_OCCURRENCE.
         // Enter only this subtype, never arbitrary annotation symbols.
@@ -1135,6 +1200,18 @@ impl<'a> Walk<'a> {
                 && child.has("DRAUGHTING_CALLOUT")
             {
                 self.callout_links(geometry, child, layer, placed);
+                let name = name_in(child, CALLOUTS).unwrap_or("DRAUGHTING_CALLOUT");
+                return self.callout(
+                    geometry,
+                    child,
+                    name,
+                    to_mm,
+                    units,
+                    bucket,
+                    layer,
+                    depth,
+                    drawn_members,
+                );
             }
             let style_ids = self.style_ids(styles);
             return self.geometry(geometry, &style_ids, to_mm, units, bucket, layer, depth, id);
@@ -1432,13 +1509,19 @@ impl<'a> Walk<'a> {
                         "chain" => vec![6.0, 1.0, 0.5, 1.0],
                         "chain double dash" => vec![6.0, 1.0, 0.5, 1.0, 0.5, 1.0],
                         "dotted" => vec![0.5, 1.0],
-                        other => {
-                            push_unique(
-                                &mut self.notes,
-                                format!("curve font {other:?} is not known; drawn continuous"),
-                            );
-                            Vec::new()
-                        }
+                        // The other SXF pre-defined line type names, built
+                        // from the same 6 (long dash), 3 (dash), 0.5 (dot)
+                        // and 1 mm (gap) pieces.
+                        other => match sxf_line_type(other) {
+                            Some(pattern) => pattern,
+                            None => {
+                                push_unique(
+                                    &mut self.notes,
+                                    format!("curve font {other:?} is not known; drawn continuous"),
+                                );
+                                Vec::new()
+                            }
+                        },
                     };
                     if !style.dash_mm.is_empty() {
                         push_unique(
@@ -1588,7 +1671,9 @@ impl<'a> Walk<'a> {
             clip_id: None,
             meta: SourceMeta {
                 source_id: format!("#{source}"),
-                semantic_role: format!("sxf:{}", kind.role()),
+                semantic_role: self
+                    .role
+                    .map_or_else(|| format!("sxf:{}", kind.role()), str::to_string),
                 ..SourceMeta::default()
             },
         };
@@ -2073,9 +2158,13 @@ impl<'a> Walk<'a> {
                 font: font.filter(|f| !f.is_empty()),
                 layer: layer_name,
                 view: view_name,
+                callout: self.callout_owner.map(|id| format!("#{id}")),
             });
         } else {
             self.texts_truncated = true;
+        }
+        if let Some(captured) = self.captured.as_mut() {
+            captured.push(literal.clone());
         }
         let node = Node::Text {
             id: self.node_id(),
@@ -2094,7 +2183,7 @@ impl<'a> Walk<'a> {
             clip_id: None,
             meta: SourceMeta {
                 source_id: format!("#{source}"),
-                semantic_role: "sxf:text".into(),
+                semantic_role: self.role.unwrap_or("sxf:text").into(),
                 ..SourceMeta::default()
             },
         };
@@ -2322,6 +2411,11 @@ fn draw_sheet(
         texts: Vec::new(),
         texts_truncated: false,
         callout_text: CalloutText::default(),
+        callouts: dimensions::Callouts::default(),
+        callout_warnings: Vec::new(),
+        role: None,
+        callout_owner: None,
+        captured: None,
         unsupported: BTreeMap::new(),
         subfigure: None,
         subfigure_issues: Vec::new(),
@@ -2477,6 +2571,9 @@ fn draw_sheet(
     for limit in &walk.limits {
         page.warn(format!("SXF sheet {sheet_label}: safety limit: {limit}"));
     }
+    for warning in &walk.callout_warnings {
+        page.warn(format!("SXF sheet {sheet_label}: {warning}"));
+    }
     let mut notes = std::mem::take(&mut walk.notes);
     for (warning, ids) in &walk.encoding {
         let shown: Vec<String> = ids.iter().take(5).map(|id| format!("#{id}")).collect();
@@ -2527,6 +2624,7 @@ fn draw_sheet(
         texts: std::mem::take(&mut walk.texts),
         texts_truncated: walk.texts_truncated,
         callout_text_references: walk.callout_text,
+        callouts: walk.callouts,
         unsupported,
         subfigure_issues: walk.subfigure_issues,
         unresolved_references: walk.unresolved.clone(),
