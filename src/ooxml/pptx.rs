@@ -2267,6 +2267,10 @@ fn text_level(name: &str) -> Option<usize> {
 
 #[derive(Clone, Debug, Default)]
 struct Shape {
+    /// Paragraph formatting per level from the `<a:lstStyle>` of this
+    /// placeholder on the layout and master, applied over the master's
+    /// title/body/other text styles.
+    list_style: Vec<LevelOverride>,
     kind: ShapeKind,
     id: String,
     name: String,
@@ -2430,6 +2434,76 @@ struct ShapeGeometry {
     preset: String,
     vertical_anchor: String,
     text_vertical: String,
+    list_style: Vec<LevelOverride>,
+}
+
+/// One level (`<a:lvlNpPr>`) of a placeholder's `<a:lstStyle>`. Only what
+/// the level sets is kept, so a layout can change the alignment of a level
+/// and still take its size from the master.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct LevelOverride {
+    alignment: Option<TextAnchor>,
+    margin_left: Option<f64>,
+    /// `Some("")` is `<a:buNone>`.
+    bullet: Option<String>,
+    font_size: Option<f64>,
+    bold: Option<bool>,
+    italic: Option<bool>,
+}
+
+impl LevelOverride {
+    /// Fills what this level leaves unset from `base`, the same level one
+    /// step further up the layout → master chain.
+    fn inherit(&mut self, base: &LevelOverride) {
+        if self.alignment.is_none() {
+            self.alignment = base.alignment;
+        }
+        if self.margin_left.is_none() {
+            self.margin_left = base.margin_left;
+        }
+        if self.bullet.is_none() {
+            self.bullet.clone_from(&base.bullet);
+        }
+        if self.font_size.is_none() {
+            self.font_size = base.font_size;
+        }
+        if self.bold.is_none() {
+            self.bold = base.bold;
+        }
+        if self.italic.is_none() {
+            self.italic = base.italic;
+        }
+    }
+
+    fn apply_to(&self, style: &mut PptxTextStyle) {
+        if self.alignment.is_some() {
+            style.alignment = self.alignment;
+        }
+        if let Some(margin_left) = self.margin_left {
+            style.margin_left = margin_left;
+        }
+        if let Some(bullet) = &self.bullet {
+            style.bullet.clone_from(bullet);
+        }
+        if let Some(font_size) = self.font_size {
+            style.font_size = font_size;
+        }
+        if let Some(bold) = self.bold {
+            style.bold = bold;
+        }
+        if let Some(italic) = self.italic {
+            style.italic = italic;
+        }
+    }
+}
+
+fn inherit_list_style(list_style: &mut Vec<LevelOverride>, base: &[LevelOverride]) {
+    if list_style.len() < base.len() {
+        list_style.resize(base.len(), LevelOverride::default());
+    }
+    for (level, inherited) in list_style.iter_mut().zip(base) {
+        level.inherit(inherited);
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -4587,6 +4661,54 @@ fn inherit_shape_geometry(
     if shape.text_vertical.is_empty() {
         shape.text_vertical.clone_from(&geometry.text_vertical);
     }
+    inherit_list_style(&mut shape.list_style, &geometry.list_style);
+}
+
+/// Reads one event inside a placeholder's `<a:lstStyle>` on a layout or
+/// master into the level it belongs to.
+fn apply_list_style_event(
+    start: &quick_xml::events::BytesStart<'_>,
+    name: &str,
+    stack: &[String],
+    list_style: &mut Vec<LevelOverride>,
+) {
+    let level = text_level(name).or_else(|| stack.iter().rev().find_map(|item| text_level(item)));
+    let Some(level) = level.filter(|level| *level < 9) else {
+        return;
+    };
+    if list_style.len() <= level {
+        list_style.resize(level + 1, LevelOverride::default());
+    }
+    let style = &mut list_style[level];
+    if text_level(name).is_some() {
+        if let Some(alignment) = attribute(start, b"algn") {
+            style.alignment = Some(match alignment.as_str() {
+                "ctr" => TextAnchor::Middle,
+                "r" => TextAnchor::End,
+                _ => TextAnchor::Start,
+            });
+        }
+        if let Some(margin_left) = attribute(start, b"marL") {
+            style.margin_left = Some(parse_i64(Some(margin_left), 0) as f64 / EMU_PER_POINT);
+        }
+        return;
+    }
+    match name {
+        "buNone" => style.bullet = Some(String::new()),
+        "buChar" => style.bullet = Some(attribute(start, b"char").unwrap_or_default()),
+        "defRPr" => {
+            if let Some(size) = attribute(start, b"sz") {
+                style.font_size = Some(size.parse::<f64>().unwrap_or(0.0) / 100.0);
+            }
+            if let Some(bold) = attribute(start, b"b") {
+                style.bold = Some(bold == "1" || bold == "true");
+            }
+            if let Some(italic) = attribute(start, b"i") {
+                style.italic = Some(italic == "1" || italic == "true");
+            }
+        }
+        _ => {}
+    }
 }
 
 fn parse_placeholder_geometries(
@@ -4637,6 +4759,7 @@ fn parse_placeholder_geometries(
                         preset: shape.preset,
                         vertical_anchor: shape.vertical_anchor,
                         text_vertical: shape.text_vertical,
+                        list_style: shape.list_style,
                     };
                     if matches!(
                         shape.placeholder_type.as_str(),
@@ -4695,6 +4818,9 @@ fn apply_placeholder_geometry_event(
             if let Some(vertical) = attribute(start, b"vert") {
                 shape.text_vertical = vertical;
             }
+        }
+        _ if stack.iter().any(|item| item == "lstStyle") => {
+            apply_list_style_event(start, name, stack, &mut shape.list_style);
         }
         _ => {}
     }
@@ -5238,7 +5364,10 @@ fn append_shape(
     let mut laid_out = Vec::<LaidOutParagraph>::new();
     let mut block_height = 0.0f64;
     for (paragraph_index, mut paragraph) in shape.paragraphs.drain(..).enumerate() {
-        let style = text_styles.style(&shape.placeholder_key, paragraph.level);
+        let mut style = text_styles.style(&shape.placeholder_key, paragraph.level);
+        if let Some(level) = shape.list_style.get(paragraph.level) {
+            level.apply_to(&mut style);
+        }
         let paragraph_spacing = paragraph.spacing.or(style.spacing);
         let line_spacing = paragraph_spacing.line;
         let style_size = if style.font_size > 0.0 {

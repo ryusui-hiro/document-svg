@@ -136,7 +136,7 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 | slide order / size | 対応 |
 | per-master theme color / major-minor font | slide→layout→master→theme relationshipを解決し、theme partをcacheして対応。runの`+mj-…`/`+mn-…`はthemeのmajor/minor fontへ解決し、`<a:cs>`（アラビア語・ヘブライ語・タイ語などのcomplex script用font）は`<a:latin>`・`<a:ea>`のfontを置き換えない |
 | master → layout → slide装飾・背景layer | 対応 |
-| placeholder geometry / level text style / vertical anchor | idxを優先し、unique title/footer/date/slide-number typeへfallback。geometry欠落footer/date/slide番号はbounded既定位置へ配置 |
+| placeholder geometry / level text style / vertical anchor | idxを優先し、unique title/footer/date/slide-number typeへfallback。layout・masterのplaceholderの`lstStyle`（各レベルの`algn`、`marL`、`buNone`/`buChar`、`defRPr`のサイズ・太字・斜体）をmasterの文字スタイルの上に重ねて引き継ぐ（文字色は未対応）。geometry欠落footer/date/slide番号はbounded既定位置へ配置 |
 | rect / roundRect / ellipse / polygon / arrows / chevron / star / seals / braces / brackets / arc / can / cube / moon / donut / wave / flowchart / bentConnector2/3 / straightConnector / wedge rect/round/ellipse callout / borderCallout等 | 対応。主要presetはadjustmentを解決 |
 | solid / linear-radial gradient / line / dash / rotation | 対応 |
 | nested group transform | off/ext/chOff/chExt、rotation、flipをaffine合成してshape/image/textへ適用 |
