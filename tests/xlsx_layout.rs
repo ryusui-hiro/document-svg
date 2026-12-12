@@ -313,7 +313,11 @@ fn page_counts_are_ignored_when_fit_to_page_is_turned_off() {
     )
     .replace(r#"fitToPage="1""#, r#"fitToPage="false""#);
     let converted = convert(&[("Long", &sheet)], &[]);
-    assert!(converted.report.page_count > 1, "{:?}", converted.report.warnings);
+    assert!(
+        converted.report.page_count > 1,
+        "{:?}",
+        converted.report.warnings
+    );
     assert_eq!(region_scale(&converted.pages[0]), 1.0);
 }
 

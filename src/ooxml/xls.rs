@@ -1166,7 +1166,7 @@ mod tests {
         assert_eq!(date(44197.0, false), "2021-01-01");
         assert_eq!(date(44198.5, false), "2021-01-02 12:00");
         // 13:05 stored a hair below the minute.
-        assert_eq!(date(44197.545_138_888, false), "2021-01-01 13:05");
+        assert_eq!(date(44_197.545_138_888, false), "2021-01-01 13:05");
         assert_eq!(
             date(44197.0 + 3_661.0 / 86_400.0, false),
             "2021-01-01 01:01:01"

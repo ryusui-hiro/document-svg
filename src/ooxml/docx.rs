@@ -1822,10 +1822,8 @@ fn parse_document(
             Event::GeneralRef(reference)
                 if stack.last().is_some_and(|name| name == "instrText") =>
             {
-                fields.push_instruction(&decode_xml_reference(
-                    &reference,
-                    "DOCX field instruction",
-                )?);
+                fields
+                    .push_instruction(&decode_xml_reference(&reference, "DOCX field instruction")?);
             }
             Event::Text(value) if stack.last().is_some_and(|name| name == "posOffset") => {
                 position_text.push_str(&value.decode().map_err(|error| {
