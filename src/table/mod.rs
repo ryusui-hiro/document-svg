@@ -48,8 +48,7 @@ pub(crate) fn convert(
         options.max_input_bytes.min(MAX_DELIMITED_INPUT_BYTES),
         "table input",
     )?;
-    let text = String::from_utf8(bytes)
-        .map_err(|e| Error::InvalidInput(format!("table file is not valid UTF-8: {e}")))?;
+    let (text, encoding_note) = crate::text_encoding::decode_text_input(bytes, "table file")?;
 
     let ext = path
         .extension()
@@ -66,6 +65,7 @@ pub(crate) fn convert(
     };
     if let Some(delimiter) = delimiter {
         let (mut table, mut warnings) = parse_delimited_table_with_warnings(&text, delimiter)?;
+        warnings.splice(0..0, encoding_note);
         if table.raw_source.is_empty() {
             warnings.push("the full CSV/TSV source was not embedded because it spans multiple preview pages or exceeds 8 MiB".into());
         }
@@ -76,7 +76,7 @@ pub(crate) fn convert(
     let table = parse_markdown_table(&text)?;
     let page = layout_and_render_table(&table, options)?;
     sink.consume(page)?;
-    Ok(Vec::new())
+    Ok(encoding_note.into_iter().collect())
 }
 
 /// Parses CSV or TSV text into a bounded table model.
