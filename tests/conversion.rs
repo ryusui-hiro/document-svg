@@ -17158,6 +17158,41 @@ fn converts_eml_html_alternative_without_fetching_remote_resources_or_attachment
 }
 
 #[test]
+fn decodes_japanese_legacy_charsets_in_eml_headers_and_bodies() {
+    // Japanese mail is still commonly sent as ISO-2022-JP, and older clients
+    // use Shift_JIS or EUC-JP. Each must come out as text, not escape codes.
+    let temporary = TempDir::new().unwrap();
+    let iso_2022_jp = concat!(
+        "From: a@example.test\r\n",
+        "Subject: =?iso-2022-jp?b?GyRCMnE1RCRON28bKEI=?=\r\n",
+        "MIME-Version: 1.0\r\n",
+        "Content-Type: text/plain; charset=iso-2022-jp\r\n\r\n",
+        "\x1b$B$3$s$K$A$O!#2q5D$OL@F|$N\x1b(B10\x1b$B;~$G$9!#\x1b(B\r\n",
+    )
+    .as_bytes()
+    .to_vec();
+    let mut shift_jis = b"From: a@example.test\r\nSubject: sjis\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=shift_jis\r\n\r\n".to_vec();
+    shift_jis.extend_from_slice(b"\x89\xef\x8b\x63\x82\xcd\x96\xbe\x93\xfa\r\n");
+    for (name, message, expected) in [
+        (
+            "jis",
+            iso_2022_jp,
+            &["会議の件", "こんにちは。会議は明日の10時です。"][..],
+        ),
+        ("sjis", shift_jis, &["会議は明日"][..]),
+    ] {
+        let input = temporary.path().join(format!("{name}.eml"));
+        fs::write(&input, message).unwrap();
+        let output = temporary.path().join(format!("{name}-out"));
+        convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+        let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+        for text in expected {
+            assert!(svg.contains(text), "{name}: {text} missing");
+        }
+    }
+}
+
+#[test]
 fn unfolds_rfc3676_flowed_plain_text_and_space_stuffing() {
     let temporary = TempDir::new().unwrap();
     let input = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/flowed_message.eml");
