@@ -8617,6 +8617,75 @@ fn materializes_a_docx_page_field_that_has_no_separate_marker() {
     assert!(second.contains("Page 2"), "{second}");
 }
 
+/// Word keeps the last calculated result of every field between `separate`
+/// and `end`: a table of contents, a cross-reference, the author or a date.
+/// Only the field code before `separate` is hidden, including the results of
+/// fields nested inside that code, and a `PAGE` result is replaced by the
+/// page number.
+#[test]
+fn shows_cached_docx_field_results_but_not_field_codes() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("fields.docx");
+    let output = temporary.path().join("out");
+    let begin = r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r>"#;
+    let separate = r#"<w:r><w:fldChar w:fldCharType="separate"/></w:r>"#;
+    let end = r#"<w:r><w:fldChar w:fldCharType="end"/></w:r>"#;
+    let code = |text: &str| format!(r#"<w:r><w:instrText xml:space="preserve">{text}</w:instrText></w:r>"#);
+    let text = |text: &str| format!(r#"<w:r><w:t xml:space="preserve">{text}</w:t></w:r>"#);
+    let body = [
+        // A table of contents spans paragraphs, with page references
+        // nested in its result.
+        format!(
+            "<w:p>{begin}{}{separate}{}{begin}{}{separate}{}{end}</w:p>",
+            code(r#" TOC \o "1-3" \h "#),
+            text("Introduction "),
+            code(" PAGEREF _Toc1 \\h "),
+            text("3"),
+        ),
+        format!("<w:p>{}{end}</w:p>", text("Results 7")),
+        format!(
+            "<w:p>{}{begin}{}{separate}{}{end}</w:p>",
+            text("Author: "),
+            code(r#" AUTHOR \* Upper "#),
+            text("ANTONI"),
+        ),
+        // The code of an IF field holds a nested field whose result is part
+        // of the condition, not of the text.
+        format!(
+            "<w:p>{begin}{}{begin}{}{separate}{}{end}{}{separate}{}{end}</w:p>",
+            code(" IF "),
+            code(" DOCPROPERTY Status "),
+            text("Draft"),
+            code(r#" = "Draft" "Not final" "Final" "#),
+            text("Not final"),
+        ),
+        format!(
+            "<w:p>{}{begin}{}{separate}{}{end}</w:p>",
+            text("Page "),
+            code(" PAGE "),
+            text("99"),
+        ),
+    ]
+    .concat();
+    make_zip(
+        &input,
+        &[(
+            "word/document.xml",
+            &format!(r#"<w:document xmlns:w="w"><w:body>{body}</w:body></w:document>"#),
+        )],
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    for shown in ["Introduction 3", "Results 7", "Author: ANTONI", "Not final", "Page 1"] {
+        assert!(svg.contains(shown), "missing {shown:?}: {svg}");
+    }
+    for hidden in ["TOC", "PAGEREF", "AUTHOR", "DOCPROPERTY", "Draft", "99"] {
+        assert!(!svg.contains(hidden), "showed {hidden:?}: {svg}");
+    }
+}
+
 /// quick-xml reports `&amp;` as `Event::GeneralRef`, not as text. A parser that
 /// only handles `Event::Text` drops every ampersand, so "R&D" reached the SVG
 /// as "RD". This held for PPTX shape text, PPTX table text, DOCX body text and

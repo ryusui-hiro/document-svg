@@ -1365,9 +1365,12 @@ fn parse_document(
     let mut image_vertical_relative = String::new();
     let mut position_capture = None::<bool>;
     let mut position_text = String::new();
-    let mut field_active = false;
-    let mut field_separated = false;
-    let mut field_instruction = String::new();
+    // Complex fields open so far, innermost last. Text shows only in the
+    // cached result of every open field: what comes before `separate` is the
+    // field code, and that includes the results of fields nested in it.
+    let mut fields = FieldStack::default();
+    // A `<w:fldSimple w:instr="PAGE">` with a cached result inside it.
+    let mut simple_page_field = false;
     // A PAGE field's number is placed in the first run of its cached result,
     // so it takes that run's formatting rather than the field code's.
     let mut page_field_pending = false;
@@ -1597,12 +1600,9 @@ fn parse_document(
                     }
                     "t" => text.clear(),
                     "br" => append_document_break(&start, &mut run, styles),
-                    "instrText" => field_instruction.clear(),
                     "fldChar" => apply_field_character(
                         &start,
-                        &mut field_active,
-                        &mut field_separated,
-                        &mut field_instruction,
+                        &mut fields,
                         &mut page_field_pending,
                         &mut run,
                         styles,
@@ -1610,8 +1610,7 @@ fn parse_document(
                     "fldSimple" => {
                         let instruction = attribute(&start, b"instr").unwrap_or_default();
                         if instruction.split_whitespace().any(|item| item == "PAGE") {
-                            field_active = true;
-                            field_separated = true;
+                            simple_page_field = true;
                             page_field_pending = true;
                         }
                     }
@@ -1676,9 +1675,7 @@ fn parse_document(
                     "br" => append_document_break(&start, &mut run, styles),
                     "fldChar" => apply_field_character(
                         &start,
-                        &mut field_active,
-                        &mut field_separated,
-                        &mut field_instruction,
+                        &mut fields,
                         &mut page_field_pending,
                         &mut run,
                         styles,
@@ -1742,15 +1739,17 @@ fn parse_document(
                 }
             }
             Event::Text(value) if stack.last().is_some_and(|name| name == "instrText") => {
-                field_instruction.push_str(&value.decode().map_err(|error| {
+                fields.push_instruction(&value.decode().map_err(|error| {
                     Error::InvalidInput(format!("invalid DOCX field instruction: {error}"))
                 })?);
             }
             Event::GeneralRef(reference)
                 if stack.last().is_some_and(|name| name == "instrText") =>
             {
-                field_instruction
-                    .push_str(&decode_xml_reference(&reference, "DOCX field instruction")?);
+                fields.push_instruction(&decode_xml_reference(
+                    &reference,
+                    "DOCX field instruction",
+                )?);
             }
             Event::Text(value) if stack.last().is_some_and(|name| name == "posOffset") => {
                 position_text.push_str(&value.decode().map_err(|error| {
@@ -1759,7 +1758,7 @@ fn parse_document(
             }
             Event::Text(value)
                 if stack.last().is_some_and(|name| name == "t")
-                    && !(field_active && field_separated) =>
+                    && !(simple_page_field || fields.hides_text()) =>
             {
                 text.push_str(
                     &value.decode().map_err(|error| {
@@ -1769,7 +1768,7 @@ fn parse_document(
             }
             Event::GeneralRef(reference)
                 if stack.last().is_some_and(|name| name == "t")
-                    && !(field_active && field_separated) =>
+                    && !(simple_page_field || fields.hides_text()) =>
             {
                 text.push_str(&decode_xml_reference(&reference, "DOCX text")?);
             }
@@ -1791,7 +1790,7 @@ fn parse_document(
                         }
                     }
                     b"t" => {
-                        if !(field_active && field_separated) {
+                        if !(simple_page_field || fields.hides_text()) {
                             run.get_or_insert_with(|| default_text_run(styles))
                                 .text
                                 .push_str(&text);
@@ -1813,8 +1812,7 @@ fn parse_document(
                             number.text = PAGE_FIELD_MARKER.into();
                             paragraph.runs.push(number);
                         }
-                        field_active = false;
-                        field_separated = false;
+                        simple_page_field = false;
                     }
                     b"txbxContent" => {
                         if let Some((saved_paragraph, saved_run, saved_style, saved_style_id)) =
@@ -2395,11 +2393,60 @@ fn toggle_value(start: &quick_xml::events::BytesStart<'_>) -> bool {
     )
 }
 
+/// Complex fields (`fldChar` begin / separate / end) open at this point of a
+/// story. Fields nest: the code of an `IF` or a `TOC` can hold other fields.
+#[derive(Default)]
+struct FieldStack {
+    open: Vec<ComplexField>,
+    /// `begin`s past [`MAX_OPEN_FIELDS`], matched by `end`s before any field
+    /// on the stack closes.
+    overflow: usize,
+}
+
+#[derive(Default)]
+struct ComplexField {
+    instruction: String,
+    separated: bool,
+    page: bool,
+}
+
+/// Word nests fields a few levels deep; a file that opens more is cut off
+/// rather than grown without bound.
+const MAX_OPEN_FIELDS: usize = 64;
+/// The longest field code kept. Only its first words are ever read.
+const MAX_FIELD_INSTRUCTION_BYTES: usize = 4096;
+
+impl FieldStack {
+    /// Whether text here belongs to a field code, or to a `PAGE` result that
+    /// the page number replaces. Every other cached result shows as Word
+    /// last calculated it: a table of contents, a cross-reference, a date.
+    fn hides_text(&self) -> bool {
+        self.overflow > 0 || self.open.iter().any(|field| !field.separated || field.page)
+    }
+
+    fn push_instruction(&mut self, text: &str) {
+        if self.overflow > 0 {
+            return;
+        }
+        if let Some(field) = self.open.last_mut()
+            && !field.separated
+            && field.instruction.len() + text.len() <= MAX_FIELD_INSTRUCTION_BYTES
+        {
+            field.instruction.push_str(text);
+        }
+    }
+}
+
+fn is_page_field(instruction: &str) -> bool {
+    instruction
+        .split_whitespace()
+        .next()
+        .is_some_and(|name| name.eq_ignore_ascii_case("PAGE"))
+}
+
 fn apply_field_character(
     start: &quick_xml::events::BytesStart<'_>,
-    active: &mut bool,
-    separated: &mut bool,
-    instruction: &mut String,
+    fields: &mut FieldStack,
     page_pending: &mut bool,
     run: &mut Option<TextRun>,
     styles: &Styles,
@@ -2409,33 +2456,48 @@ fn apply_field_character(
         .as_deref()
     {
         Some("begin") => {
-            *active = true;
-            *separated = false;
+            if fields.overflow > 0 || fields.open.len() >= MAX_OPEN_FIELDS {
+                fields.overflow += 1;
+            } else {
+                fields.open.push(ComplexField::default());
+            }
             *page_pending = false;
-            instruction.clear();
         }
         Some("separate") => {
+            if fields.overflow > 0 {
+                return;
+            }
             // The number goes into the first cached-result text, which
             // carries the formatting Word shows; see the `t` end handler.
-            *page_pending = *active && instruction.split_whitespace().any(|item| item == "PAGE");
-            *separated = true;
+            if let Some(field) = fields.open.last_mut() {
+                field.page = is_page_field(&field.instruction);
+                field.separated = true;
+                *page_pending = field.page;
+            }
         }
         Some("end") => {
+            if fields.overflow > 0 {
+                fields.overflow -= 1;
+                return;
+            }
+            let Some(field) = fields.open.pop() else {
+                return;
+            };
             // `separate` is optional: a field Word has never calculated runs
             // begin -> instrText -> end with no cached result. Without this the
             // page number in such a footer is simply missing. A result that
             // had no text leaves the number pending too.
-            if *active
-                && (std::mem::take(page_pending)
-                    || !*separated && instruction.split_whitespace().any(|item| item == "PAGE"))
-            {
+            let page = if field.separated {
+                std::mem::take(page_pending)
+            } else {
+                is_page_field(&field.instruction)
+            };
+            if page && !fields.hides_text() {
                 run.get_or_insert_with(|| default_text_run(styles))
                     .text
                     .push_str(PAGE_FIELD_MARKER);
             }
-            *active = false;
-            *separated = false;
-            instruction.clear();
+            *page_pending = false;
         }
         _ => {}
     }
