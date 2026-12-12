@@ -142,6 +142,7 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 | nested group transform | off/ext/chOff/chExt、rotation、flipをaffine合成してshape/image/textへ適用 |
 | paragraphs / runs / bold / italic / alignment / bullet / wrap | 空白区切りwordを保持し、cell/shape幅を超える長語は文字単位に分割 |
 | line spacing / spacing before-after / vertical anchor | LibreOfficeと同じ行の寸法で配置。1行の高さは1.2 em、最初のbaselineは行の上端から1 em。`lnSpc`の`spcPct`/`spcPts`、`spcBef`/`spcAft`をparagraphとmasterのlevel styleから読み、増減分は行の上側に入れる。`ctr`/`b`のanchorはtext block全体の高さで位置を決める。sample deckのtextはLibreOfficeの配置と0.1 pt以内で一致 |
+| vertical text (`<a:bodyPr vert>`) | `vert`は上から下、`vert270`は下から上へ、箱を横にして組んでから回転する。`eaVert`（縦書き）は行を右から左へ並べ、かな・漢字・全角文字を1文字ずつ正立させ、句読点を字面の右上へ寄せる。括弧・長音・欧文は行と一緒に回す。縦中横、ルビ、禁則の縦書き用調整は未対応 |
 | embedded raster / SVG image / EMF・WMF / crop / color effect | `blip`とOffice SVG extensionの`svgBlip` relationshipを解決してdata URI化。EMF・WMFは12MiB上限内でSVGへ変換し、失敗時だけ警告付きplaceholderへfallback。`srcRect`の正・負cropを画像座標＋回転/group対応clipへ変換。duotone、grayscale、brightness/contrast、exact color-change transparencyをordered SVG filter化し、通常raster画像byteは再encodeしない |
 | custom geometry | guide式、move/line/quad/cubic/arc/closeをeditable SVG pathへ変換。未解釈式だけbounding box＋警告 |
 | line ends / custom dash | `a:ln`の`a:headEnd`／`a:tailEnd`（`triangle`、`stealth`、`arrow`、`oval`、`diamond`と`w`/`len`の`sm`=線幅の2倍、`med`=3倍、`lg`=5倍）を線の端に線の色で描く。`arrow`は開いた「V」の線。閉じた形と`none`には描かない。`a:custDash`の`a:ds`（`d`/`sp`は線幅の1/1000 %）を破線にする |

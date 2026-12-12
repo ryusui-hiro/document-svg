@@ -174,6 +174,62 @@ fn pptx_bullet_takes_bu_clr_and_otherwise_its_text_colour() {
     assert_eq!(text(&texts, "-").fill, "#C00000");
 }
 
+/// The `transform` of the `<text>` element whose text is `content`.
+fn text_transform(svg: &str, content: &str) -> String {
+    let end = svg
+        .find(&format!(">{content}</tspan>"))
+        .unwrap_or_else(|| panic!("no text {content:?}"));
+    let start = svg[..end].rfind("<text ").unwrap();
+    attribute(&svg[start..end], "transform").unwrap_or_default()
+}
+
+/// `<a:bodyPr vert>` used to be ignored, so vertical text was set across the
+/// tall box a few characters to a line.
+#[test]
+fn pptx_sets_vertical_text_down_the_box() {
+    let shape = |id: u32, vertical: &str, text: &str| {
+        format!(
+            r#"<p:sp><p:nvSpPr><p:cNvPr id="{id}" name="V{id}"/></p:nvSpPr><p:spPr><a:xfrm><a:off x="{x}" y="0"/><a:ext cx="500000" cy="2540000"/></a:xfrm><a:prstGeom prst="rect"/></p:spPr><p:txBody><a:bodyPr vert="{vertical}"/><a:p><a:r><a:rPr sz="1200"/><a:t>{text}</a:t></a:r></a:p></p:txBody></p:sp>"#,
+            x = (id - 2) * 600_000
+        )
+    };
+    let slide = format!(
+        r#"<p:sld xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree>{}{}{}</p:spTree></p:cSld></p:sld>"#,
+        shape(2, "vert", "Turned line"),
+        shape(3, "vert270", "Upward line"),
+        shape(4, "eaVert", "縦書きAB"),
+    );
+    let svg = first_page(
+        "vertical.pptx",
+        &[
+            (
+                "ppt/presentation.xml",
+                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="2540000" cy="2540000"/></p:presentation>"#,
+            ),
+            (
+                "ppt/_rels/presentation.xml.rels",
+                r#"<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/></Relationships>"#,
+            ),
+            ("ppt/slides/slide1.xml", &slide),
+        ],
+    );
+    // One line each, turned a quarter clockwise or anticlockwise.
+    assert!(text_transform(&svg, "Turned line").starts_with("matrix(0 1 -1 0 "));
+    assert!(text_transform(&svg, "Upward line").starts_with("matrix(0 -1 1 0 "));
+    // eaVert stands each Japanese character upright and turns the Latin ones.
+    for character in ["縦", "書", "き"] {
+        assert!(
+            text_transform(&svg, character).starts_with("translate("),
+            "{character}"
+        );
+    }
+    assert!(text_transform(&svg, "AB").starts_with("matrix(0 1 -1 0 "));
+    // The characters run down the box, one under the other.
+    let words = texts(&svg);
+    let (first, second) = (text(&words, "縦"), text(&words, "書"));
+    assert!(second.x > first.x, "{first:?} {second:?}");
+}
+
 // ---------------------------------------------------------------- XLSX
 
 fn xlsx(styles: &str, sheet: &str) -> String {
