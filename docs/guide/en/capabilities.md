@@ -125,7 +125,7 @@ Some things differ by runtime:
 
 - **From memory.** Node.js, Python, Rust and the browser convert PDF, Word, Excel, PowerPoint and Flat OPC from bytes without temporary files (`convertBytes`, `convert_bytes`, `convert_document`). Other formats need a path and are refused from memory with the `unsupported_input` code.
 - **Text positions.** Ask for them with `textSpans` or `text_spans`. From memory they come from the converter; from `preview` they are estimated from the finished SVG. The result's `provenance` says which.
-- **The browser.** The WebAssembly build converts from memory only and cannot check, render or compare SVG, write prompts, play media, read the library or make fabrication parts. Its table marks these unsupported and names the runtimes that can.
+- **The browser.** The WebAssembly build converts from memory only and cannot check, render or compare SVG, write prompts, play media, read the library, make fabrication parts or bind observations to drawings. Its table marks these unsupported and names the runtimes that can.
 - **Checks and prompts.** `checkSvg`, `renderSvg`, `svgSimilarity` and `prompt` in Node.js, and `check_svg`, `render_svg`, `svg_similarity` and `prompt` in Python, return the same results as `docsvg check`, `render`, `similarity` and `prompt`, as values.
 
 Errors keep their types, and each also has a stable code such as `unsupported_input` or `limit_exceeded`, the same in every runtime. A result cut short by a limit on optional data, such as text spans or prompt pages, says `partial` rather than failing. The schema is `schemas/sdk-capabilities.schema.json`, and `tests/fixtures/sdk-capabilities/contract.json` is the contract the tests of every runtime check.
