@@ -756,26 +756,26 @@ fn ass_dialogue_text(input: &str) -> (String, bool) {
     let mut drawing = false;
     let mut rest = input;
     while let Some(character) = rest.chars().next() {
-        if character == '{' {
-            if let Some(end) = rest.find('}') {
-                let block = &rest[1..end];
-                if block.contains('\\') {
-                    had_markup = true;
-                    for tag in block.split('\\') {
-                        if let Some(level) = tag.trim().strip_prefix('p') {
-                            if let Ok(level) = level.trim().parse::<u32>() {
-                                drawing = level > 0;
-                            }
-                        }
+        if character == '{'
+            && let Some(end) = rest.find('}')
+        {
+            let block = &rest[1..end];
+            if block.contains('\\') {
+                had_markup = true;
+                for tag in block.split('\\') {
+                    if let Some(level) = tag.trim().strip_prefix('p')
+                        && let Ok(level) = level.trim().parse::<u32>()
+                    {
+                        drawing = level > 0;
                     }
-                } else if !drawing {
-                    // Plain braces hold translator notes; they are not shown
-                    // on screen either.
-                    had_markup = true;
                 }
-                rest = &rest[end + 1..];
-                continue;
+            } else if !drawing {
+                // Plain braces hold translator notes; they are not shown
+                // on screen either.
+                had_markup = true;
             }
+            rest = &rest[end + 1..];
+            continue;
         }
         if character == '\\' {
             match rest[1..].chars().next() {
