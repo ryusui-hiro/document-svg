@@ -59,7 +59,9 @@ pub(crate) fn convert(
     preflight_biff(&bytes)?;
     let source_format = "xls";
     let mut workbook = catch_unwind(AssertUnwindSafe(|| {
-        calamine::open_workbook_auto_from_rs(Cursor::new(Arc::<[u8]>::from(bytes)))
+        calamine::open_workbook_from_rs::<calamine::Xls<_>, _>(Cursor::new(Arc::<[u8]>::from(
+            bytes,
+        )))
     }))
     .map_err(|_| Error::InvalidInput("Excel parser rejected a malformed BIFF record".into()))?
     .map_err(|error| Error::InvalidInput(format!("invalid Excel workbook: {error}")))?;
