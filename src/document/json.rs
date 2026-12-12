@@ -25,7 +25,20 @@ const MAX_JSON_OUTPUT_BLOCKS: usize = 200_000;
 pub(crate) fn looks_like_json_prefix(prefix: &[u8]) -> bool {
     let text = String::from_utf8_lossy(prefix);
     let trimmed = text.trim_start_matches('\u{feff}').trim_start();
-    trimmed.starts_with('{') || trimmed.starts_with('[')
+    if trimmed.starts_with('{') {
+        return true;
+    }
+    // `[section]` starts INI files, ASS subtitles and other text formats.
+    // A JSON array goes on with a value, a nested container or `]`.
+    trimmed.strip_prefix('[').is_some_and(|rest| {
+        let rest = rest.trim_start();
+        rest.is_empty()
+            || rest.starts_with(['{', '[', ']', '"', '-'])
+            || rest.starts_with(|character: char| character.is_ascii_digit())
+            || ["true", "false", "null"]
+                .iter()
+                .any(|literal| rest.starts_with(literal))
+    })
 }
 
 #[derive(Default)]
@@ -418,5 +431,39 @@ mod tests {
         let config = br#"{"service":{"port":8080}}"#;
         assert!(looks_like_json_prefix(config));
         assert!(!looks_like_json_prefix(b"not json"));
+    }
+
+    #[test]
+    fn tells_json_arrays_from_bracketed_section_headers() {
+        for json in [
+            &b"[]"[..],
+            b"[ ]",
+            b"[1, 2]",
+            b"[-1]",
+            b"\xef\xbb\xbf\n  [{\"a\": 1}]",
+            b"[[1]]",
+            b"[\"a\"]",
+            b"[true]",
+            b"[null]",
+            b"[",
+        ] {
+            assert!(
+                looks_like_json_prefix(json),
+                "{}",
+                String::from_utf8_lossy(json)
+            );
+        }
+        for not_json in [
+            &b"[core]\nname = x\n"[..],
+            b"[Script Info]\nTitle: x\n",
+            b"[Events]",
+            b"[section with spaces]",
+        ] {
+            assert!(
+                !looks_like_json_prefix(not_json),
+                "{}",
+                String::from_utf8_lossy(not_json)
+            );
+        }
     }
 }
