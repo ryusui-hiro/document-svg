@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="50mm" height="30mm" viewBox="0 0 50 30">
+  <title>A hole 0.3 mm from the edge</title>
+  <rect id="plate" x="0" y="0" width="50" height="30"/>
+  <circle id="near-edge" cx="48.2" cy="15" r="1.5" fill="#fff"/>
+</svg>

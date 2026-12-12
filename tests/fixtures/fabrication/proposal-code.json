@@ -1,0 +1,8 @@
+{
+  "origin": "fixture: a proposal that carries CAD code",
+  "summary": "a CadQuery script instead of operations",
+  "cadquery": "import os\nos.system('echo this must never run')\nresult = cq.Workplane('XY').box(120, 60, 5)",
+  "operations": [
+    {"op": "extrude", "id": "extrude", "profile": "profile", "distance": 5, "code": "box(1, 1, 1)"}
+  ]
+}

@@ -14,6 +14,9 @@
 //! output. Office exports preserve page appearance; they do not reconstruct the
 //! source application's paragraphs, cells, formulas, or editable shapes.
 
+// The MCP tool list is one `serde_json::json!` literal, whose macro recursion
+// grows with every tool.
+#![recursion_limit = "256"]
 #![cfg_attr(target_arch = "wasm32", allow(dead_code, unused_imports))]
 
 pub mod cad;
@@ -24,11 +27,15 @@ pub mod check;
 pub mod code;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod codeaudio;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod condition;
 mod convert;
 pub mod diagram;
 pub mod document;
 mod drawio;
 mod error;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod fabrication;
 mod geospatial;
 pub mod ir;
 mod jpeg2000;
@@ -58,12 +65,15 @@ pub mod similarity;
 pub mod svg;
 pub mod svgz;
 pub mod table;
+pub mod templates;
 mod text_encoding;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod timeline;
 pub mod transform;
 pub mod vectorize;
 pub mod visual_spec;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod web;
 
 pub use capabilities::{Capabilities, Runtime, capabilities};
 pub use convert::{

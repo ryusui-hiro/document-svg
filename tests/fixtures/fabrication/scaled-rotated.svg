@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300">
+  <title>A 60 x 40 plate with a hole of radius 5, scaled by 2 and turned 90 degrees, in px</title>
+  <g id="turned" transform="translate(200 150) rotate(90) scale(2)">
+    <rect id="body" x="-30" y="-20" width="60" height="40"/>
+    <circle id="bore" cx="15" cy="0" r="5" fill="#fff"/>
+  </g>
+</svg>

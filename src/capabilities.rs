@@ -336,7 +336,7 @@ fn notes(runtime: Runtime) -> Vec<&'static str> {
     ];
     match runtime {
         Runtime::Wasm => notes.push(
-            "The browser build reads PDF, OOXML and Flat OPC from memory only; every other format, and the check, render, similarity, prompt, reverse, media, motion and library operations, need a native runtime.",
+            "The browser build reads PDF, OOXML and Flat OPC from memory only; every other format, and the check, render, similarity, prompt, reverse, media, motion, template, web page and library operations, need a native runtime.",
         ),
         Runtime::Node | Runtime::Python => notes.push(
             "preview converts by path into a private temporary folder and reads the pages back; convert_bytes keeps PDF, OOXML and Flat OPC in memory and refuses other formats instead of writing them to disk.",
@@ -736,6 +736,91 @@ fn operation_specs() -> Vec<OperationSpec> {
             ],
         },
         OperationSpec {
+            id: "template",
+            inputs: &["template", "csv", "json", "svg"],
+            outputs: &[
+                "svg",
+                "png",
+                "pdf",
+                "pptx",
+                "visual_spec",
+                "compose_report",
+                "template_manifest",
+            ],
+            entry: [
+                Some(
+                    "document_svg::templates::render_files / document_svg::templates::check_template / document_svg::templates::extract_asset",
+                ),
+                None,
+                None,
+                None,
+                Some("docsvg template render|check|extract|schema"),
+                Some("render_template"),
+            ],
+            temporary_files: [true, false, false, false, true, true],
+            approximate: None,
+            missing: [
+                None,
+                Some("not exposed by the Node.js binding; run docsvg template"),
+                Some("not exposed by the Python binding; run docsvg template"),
+                Some(
+                    "native-only: template rendering is not built for wasm32; run docsvg template",
+                ),
+                None,
+                None,
+            ],
+        },
+        OperationSpec {
+            id: "condition",
+            inputs: &["svg", "png", "jpeg", "condition_manifest"],
+            outputs: &["png", "condition_manifest", "composite_report"],
+            entry: [
+                Some("document_svg::condition::export / document_svg::condition::composite"),
+                None,
+                None,
+                None,
+                Some("docsvg condition export|composite"),
+                Some("condition_export / condition_composite"),
+            ],
+            temporary_files: [false; 6],
+            approximate: None,
+            missing: [
+                None,
+                Some("not exposed by the Node.js binding; run docsvg condition"),
+                Some("not exposed by the Python binding; run docsvg condition"),
+                Some(
+                    "native-only: the condition module is not built for wasm32; run docsvg condition",
+                ),
+                None,
+                None,
+            ],
+        },
+        OperationSpec {
+            id: "web_page",
+            inputs: &["path", "behavior_spec"],
+            outputs: &["html", "css", "svg", "web_project"],
+            entry: [
+                Some("document_svg::web::generate"),
+                None,
+                None,
+                None,
+                Some("docsvg web <input> --output <directory>"),
+                Some("web_page"),
+            ],
+            temporary_files: [false; 6],
+            approximate: Some(
+                "headings, paragraphs, columns and text widths are estimated from positions and font sizes and marked so in web.json; the layout check is a model of the CSS, not a browser",
+            ),
+            missing: [
+                None,
+                Some("not exposed by the Node.js binding; run docsvg web"),
+                Some("not exposed by the Python binding; run docsvg web"),
+                Some("native-only: the web module is not built for wasm32; run docsvg web"),
+                None,
+                None,
+            ],
+        },
+        OperationSpec {
             id: "index_document",
             inputs: &["path", "bytes"],
             outputs: &["manifest", "element_index"],
@@ -844,6 +929,36 @@ fn operation_specs() -> Vec<OperationSpec> {
             ],
             temporary_files: [false; 6],
             approximate: None,
+            missing: [
+                None,
+                Some(CLI_ONLY_NODE),
+                Some(CLI_ONLY_PYTHON),
+                Some(NATIVE_ONLY),
+                None,
+                None,
+            ],
+        },
+        OperationSpec {
+            id: "fabricate",
+            inputs: &["path"],
+            outputs: &[
+                "fabrication_document",
+                "mesh_files",
+                "dxf_profile",
+                "svg_preview",
+            ],
+            entry: [
+                Some("document_svg::fabrication::fabricate"),
+                None,
+                None,
+                None,
+                Some("docsvg fabricate <svg-or-dxf> --output <directory>"),
+                Some("fabricate_profile"),
+            ],
+            temporary_files: [false; 6],
+            approximate: Some(
+                "closed outlines extruded into a plate with round through holes; no B-rep (STEP) solid, and the size is refused rather than guessed when the drawing declares none",
+            ),
             missing: [
                 None,
                 Some(CLI_ONLY_NODE),
@@ -1725,6 +1840,7 @@ mod tests {
             "reverse",
             "media",
             "library",
+            "fabricate",
             "convert_path",
         ] {
             let operation = table.operation(id).unwrap();

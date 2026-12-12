@@ -166,6 +166,7 @@ impl Server {
             "play_media" => self.play_media(arguments),
             "animate_svg" => self.animate_svg(arguments),
             "library_search" => self.library_search(arguments),
+            "web_page" => self.web_page(arguments),
             "index_document" => self.index_document(arguments),
             "validate_annotations" => self.validate_annotations(arguments),
             "resolve_annotations" => self.resolve_annotations(arguments),
@@ -175,7 +176,11 @@ impl Server {
             "validate_recipe" => self.validate_recipe(arguments),
             "plan_recipe" => self.plan_recipe(arguments),
             "compose_visual" => self.compose_visual(arguments),
+            "render_template" => self.render_template(arguments),
+            "fabricate_profile" => self.fabricate(arguments),
             "capabilities" => capabilities(arguments),
+            "condition_export" => self.condition_export(arguments),
+            "condition_composite" => self.condition_composite(arguments),
             _ => Err(format!("unknown tool {name:?}")),
         };
         match outcome {
@@ -283,6 +288,74 @@ impl Server {
             entry.warning_count,
             if entry.warning_count > 0 { "; the pages are approximate where the warnings say so" } else { "" },
             entry.id,
+            serde_json::to_string_pretty(&summary).unwrap_or_default()
+        )}]))
+    }
+
+    fn web_page(&self, arguments: &Value) -> Result<Value, String> {
+        let input = self.allowed(arguments["input"].as_str().unwrap_or(""))?;
+        if !input.is_file() {
+            return Err(format!("{} is not a file", input.display()));
+        }
+        let output = self.allowed(arguments["output"].as_str().ok_or("output is required")?)?;
+        let mut options = crate::web::WebOptions {
+            convert: self.options.convert.clone(),
+            ..crate::web::WebOptions::default()
+        };
+        if let Some(widths) = arguments["widths"].as_array() {
+            options.widths = widths
+                .iter()
+                .map(|width| {
+                    width
+                        .as_u64()
+                        .and_then(|width| u32::try_from(width).ok())
+                        .ok_or_else(|| "widths are whole numbers of CSS pixels".to_owned())
+                })
+                .collect::<Result<_, _>>()?;
+        }
+        if let Some(page) = arguments["page"].as_u64() {
+            options.page = usize::try_from(page).map_err(|_| "page is too large".to_owned())?;
+        }
+        options.lang = arguments["lang"].as_str().map(str::to_owned);
+        options.title = arguments["title"].as_str().map(str::to_owned);
+        if !arguments["behavior"].is_null() {
+            options.behavior =
+                serde_json::from_value(arguments["behavior"].clone()).map_err(|problem| {
+                    format!("behavior is not a behaviour specification: {problem}")
+                })?;
+        }
+        let project = crate::web::generate(&input, &output, &options).map_err(|problem| {
+            format!(
+                "could not build a web page from {}: {problem}",
+                input.display()
+            )
+        })?;
+        let layouts = project
+            .project
+            .layouts
+            .iter()
+            .map(|layout| {
+                json!({
+                    "width": layout.width,
+                    "columns": layout.rows.iter().map(|row| row.columns).collect::<Vec<_>>(),
+                    "horizontal_overflow": layout.horizontal_overflow,
+                    "overlaps": layout.overlaps.len(),
+                })
+            })
+            .collect::<Vec<_>>();
+        let summary = json!({
+            "folder": output,
+            "files": project.project.files,
+            "components": project.project.components,
+            "unimplemented": project.page.unimplemented.iter().map(|item| &item.label).collect::<Vec<_>>(),
+            "unresolved": project.project.unresolved.iter().map(|item| format!("{}: {}", item.kind, item.message)).collect::<Vec<_>>(),
+            "layouts": layouts,
+            "validation": project.validation,
+            "warnings": project.warnings,
+        });
+        Ok(json!([{"type": "text", "text": format!(
+            "Wrote index.html, styles.css, assets and web.json into {}. Buttons listed as unimplemented are shown as text until a behavior gives what they do. web.json has the scene manifest, the page structure and what is left open.\n{}",
+            output.display(),
             serde_json::to_string_pretty(&summary).unwrap_or_default()
         )}]))
     }
@@ -675,6 +748,319 @@ impl Server {
         }
         content.insert(0, json!({"type": "text", "text": text}));
         Ok(Value::Array(content))
+    }
+
+    /// Make a plate with through holes from the closed outlines of an SVG
+    /// or DXF drawing, or again from a fabrication.json with changed
+    /// parameters. A proposal is recorded, and applied only on request; code
+    /// in it is never run.
+    fn fabricate(&self, arguments: &Value) -> Result<Value, String> {
+        use crate::fabrication::{self, ExportFormat, HoleSpec, Origin, PlanOptions, Status, Unit};
+        let output = self.allowed(
+            arguments["output"]
+                .as_str()
+                .ok_or("output is required: the folder for fabrication.json and the files")?,
+        )?;
+        let formats = match &arguments["formats"] {
+            Value::Null => None,
+            Value::Array(list) => Some(
+                list.iter()
+                    .map(|item| {
+                        item.as_str()
+                            .and_then(ExportFormat::from_name)
+                            .ok_or_else(|| {
+                                format!("formats are among {}", ExportFormat::NAMES.join(", "))
+                            })
+                    })
+                    .collect::<Result<Vec<_>, String>>()?,
+            ),
+            _ => return Err("formats is a list such as [\"stl\", \"dxf\"]".into()),
+        };
+        let number = |key: &str| -> Result<Option<f64>, String> {
+            match &arguments[key] {
+                Value::Null => Ok(None),
+                value => value
+                    .as_f64()
+                    .filter(|v| v.is_finite())
+                    .map(Some)
+                    .ok_or_else(|| format!("{key} is a number")),
+            }
+        };
+        let mut document = if let Some(plan) = arguments["plan"].as_str() {
+            let plan = self.allowed(plan)?;
+            let mut document = fabrication::load(&fabrication::document_path(&plan))
+                .map_err(|problem| format!("could not read the plan: {problem}"))?;
+            if let Some(formats) = formats {
+                document.exports = formats;
+            }
+            document
+        } else {
+            let input = self.allowed(
+                arguments["input"]
+                    .as_str()
+                    .ok_or("give input (an SVG or DXF drawing) or plan (a fabrication.json)")?,
+            )?;
+            let mut options = PlanOptions::default();
+            if let Some(unit) = arguments["unit"].as_str() {
+                options.unit = Unit::from_name(unit)
+                    .ok_or_else(|| format!("unit is one of {}", Unit::NAMES.join(", ")))?;
+            }
+            if let Some(origin) = arguments["origin"].as_str() {
+                options.origin = Origin::from_name(origin)
+                    .ok_or_else(|| format!("origin is one of {}", Origin::NAMES.join(", ")))?;
+            }
+            options.scale = number("scale")?;
+            options.width = number("width")?;
+            options.tolerance = number("tolerance")?;
+            options.min_feature = number("min_feature")?;
+            options.rotate_deg = number("rotate_deg")?;
+            if let Some(thickness) = number("thickness")? {
+                options.thickness = thickness;
+            }
+            options.assume_css_units = arguments["assume_css_units"].as_bool().unwrap_or(false);
+            options.skip_unusable = arguments["skip_unusable"].as_bool().unwrap_or(false);
+            if let Some(list) = arguments["holes"].as_array() {
+                for (index, hole) in list.iter().enumerate() {
+                    let field = |key: &str| hole[key].as_f64().filter(|v| v.is_finite());
+                    let (Some(x), Some(y), Some(diameter)) =
+                        (field("x"), field("y"), field("diameter"))
+                    else {
+                        return Err(format!("holes[{index}] is not {{x, y, diameter}}"));
+                    };
+                    options.holes.push(HoleSpec { x, y, diameter });
+                }
+            }
+            if let Some(formats) = formats {
+                options.exports = formats;
+            }
+            fabrication::plan(&input, &options).map_err(|problem| {
+                format!(
+                    "could not read the outline of {}: {problem}",
+                    input.display()
+                )
+            })?
+        };
+        if let Some(proposal) = arguments.get("proposal").filter(|value| !value.is_null()) {
+            let apply = arguments["accept_proposal"].as_bool().unwrap_or(false);
+            fabrication::attach_proposal(&mut document, proposal, apply)
+                .map_err(|problem| problem.to_string())?;
+        }
+        if let Some(changes) = arguments["set"].as_object() {
+            for (name, value) in changes {
+                let value = value
+                    .as_f64()
+                    .ok_or_else(|| format!("set.{name} is not a number"))?;
+                fabrication::set_parameter(&mut document, name, value)
+                    .map_err(|problem| problem.to_string())?;
+            }
+        }
+        let document = fabrication::execute(&document, &output)
+            .map_err(|problem| format!("could not write into {}: {problem}", output.display()))?;
+        let result = document.result.as_ref().ok_or("no result")?;
+        let summary = json!({
+            "status": result.status,
+            "reasons": result.reasons,
+            "folder": output,
+            "frame": {"unit": document.frame.unit, "scale_status": document.frame.scale_status, "scale_basis": document.frame.scale_basis},
+            "model": result.model,
+            "outputs": result.outputs.iter().map(|out| json!({
+                "path": out.path, "capability": out.capability, "editable": out.editable,
+                "readback_passed": out.readback.as_ref().map(|r| r.passed),
+            })).collect::<Vec<_>>(),
+            "parameters": document.parameters,
+            "proposal": document.proposal.as_ref().map(|p| json!({"status": p.status, "reasons": p.reasons})),
+        });
+        let text = format!(
+            "{}\nChange a parameter and make the part again with plan {:?} and set.\n{}",
+            fabrication::describe(&document),
+            output.join("fabrication.json"),
+            serde_json::to_string_pretty(&summary).unwrap_or_default()
+        );
+        if result.status == Status::Ok {
+            Ok(json!([{"type": "text", "text": text}]))
+        } else {
+            Err(text)
+        }
+    }
+
+    /// Draw an SVG layout's conditions for image generation into a folder.
+    fn condition_export(&self, arguments: &Value) -> Result<Value, String> {
+        use crate::condition::{ConditionOptions, Fit, RectRegion, export};
+        let (bytes, path) = self.svg_bytes(arguments)?;
+        let output = self.allowed(
+            arguments["output"]
+                .as_str()
+                .ok_or("output (a folder) is required")?,
+        )?;
+        let defaults = ConditionOptions::default();
+        let size = |name: &str, default: u32| match &arguments[name] {
+            Value::Null => Ok(default),
+            value => value
+                .as_u64()
+                .filter(|value| (1..=u64::from(crate::condition::MAX_SIDE)).contains(value))
+                .map(|value| value as u32)
+                .ok_or(format!(
+                    "{name} is a number of pixels from 1 to {}",
+                    crate::condition::MAX_SIDE
+                )),
+        };
+        let regions = match &arguments["regions"] {
+            Value::Null => Vec::new(),
+            Value::Array(items) => items
+                .iter()
+                .map(|item| {
+                    let name = item["name"].as_str().ok_or("each region needs a name")?;
+                    let rect = page_rect(item)?;
+                    Ok(RectRegion {
+                        name: name.to_string(),
+                        rect,
+                    })
+                })
+                .collect::<Result<Vec<_>, String>>()?,
+            _ => return Err("regions is a list of {name, x, y, width, height}".into()),
+        };
+        let fit = match arguments["fit"].as_str() {
+            Some(name) => Fit::from_name(name)
+                .ok_or_else(|| format!("fit is one of {}", Fit::NAMES.join(", ")))?,
+            None => Fit::Contain,
+        };
+        let crop = match &arguments["crop"] {
+            Value::Null => None,
+            value => Some(page_rect(value)?),
+        };
+        let options = ConditionOptions {
+            select: string_list(&arguments["select"]),
+            regions,
+            protect: string_list(&arguments["protect"]),
+            width: size("width", defaults.width)?,
+            height: size("height", defaults.height)?,
+            fit,
+            crop,
+            padding: arguments["padding"].as_f64().unwrap_or(0.0),
+            threshold: match &arguments["threshold"] {
+                Value::Null => defaults.threshold,
+                value => value
+                    .as_u64()
+                    .filter(|value| (1..=255).contains(value))
+                    .ok_or("threshold is from 1 to 255")? as u8,
+            },
+        };
+        let source = path
+            .as_ref()
+            .map(|path| path.to_string_lossy().into_owned());
+        let set =
+            export(&bytes, &options, source.as_deref()).map_err(|problem| problem.to_string())?;
+        set.write(&output).map_err(|problem| problem.to_string())?;
+        let manifest = &set.manifest;
+        let mut text = format!(
+            "Wrote outline.png, mask.png, id-mask.png{} and manifest.json ({} x {}) to {}. ID mask values: {}.",
+            if manifest.foreground.is_some() {
+                ", foreground.png"
+            } else {
+                ""
+            },
+            manifest.frame.width,
+            manifest.frame.height,
+            output.display(),
+            manifest
+                .regions
+                .iter()
+                .map(|region| format!(
+                    "{} = {}",
+                    region.value,
+                    region.id.as_deref().unwrap_or("page")
+                ))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        text.push_str(
+            " These are conditions for a model, not a guarantee that its picture follows them.",
+        );
+        for warning in &manifest.warnings {
+            text.push_str(&format!("\nWarning: {warning}"));
+        }
+        let outline =
+            crate::condition::encode_png(&set.outline).map_err(|problem| problem.to_string())?;
+        Ok(json!([
+            {"type": "text", "text": text},
+            {"type": "image", "mimeType": "image/png",
+             "data": base64::engine::general_purpose::STANDARD.encode(outline)},
+            {"type": "text", "text": serde_json::to_string(manifest).unwrap_or_default()}
+        ]))
+    }
+
+    /// Lay the protected foreground over a generated picture.
+    fn condition_composite(&self, arguments: &Value) -> Result<Value, String> {
+        use crate::condition::{CompositeOptions, Fit, MANIFEST_FILE, Manifest, composite};
+        let conditions = self.allowed(
+            arguments["conditions"]
+                .as_str()
+                .ok_or("conditions (the exported folder or its manifest.json) is required")?,
+        )?;
+        let manifest_path = if conditions.is_dir() {
+            conditions.join(MANIFEST_FILE)
+        } else {
+            conditions
+        };
+        let manifest = Manifest::from_json(
+            &std::fs::read_to_string(&manifest_path)
+                .map_err(|problem| format!("{}: {problem}", manifest_path.display()))?,
+        )
+        .map_err(|problem| problem.to_string())?;
+        let svg_path = match arguments["svg"]
+            .as_str()
+            .or(manifest.source.path.as_deref())
+        {
+            Some(path) => self.allowed(path)?,
+            None => return Err("the manifest records no SVG path; give svg".into()),
+        };
+        let svg = std::fs::read(&svg_path)
+            .map_err(|problem| format!("{}: {problem}", svg_path.display()))?;
+        let svg = if crate::svgz::is_compressed(&svg) {
+            crate::svgz::decompress(&svg, crate::prompt::MAX_EXPANDED_PAGE)
+                .map_err(|problem| problem.to_string())?
+        } else {
+            svg
+        };
+        let generated = self.allowed(
+            arguments["generated"]
+                .as_str()
+                .ok_or("generated (a PNG or JPEG) is required")?,
+        )?;
+        let picture = crate::similarity::open_reference(&generated)?;
+        let output = self.allowed(
+            arguments["output"]
+                .as_str()
+                .ok_or("output (a PNG path) is required")?,
+        )?;
+        let fit = match arguments["fit"].as_str() {
+            Some(name) => Some(
+                Fit::from_name(name)
+                    .ok_or_else(|| format!("fit is one of {}", Fit::NAMES.join(", ")))?,
+            ),
+            None => None,
+        };
+        let result = composite(&svg, &manifest, &picture, &CompositeOptions { fit })
+            .map_err(|problem| problem.to_string())?;
+        result
+            .image
+            .save_with_format(&output, image::ImageFormat::Png)
+            .map_err(|problem| format!("{}: {problem}", output.display()))?;
+        let mut text = format!(
+            "Laid {} protected element(s) over the {} x {} picture ({:?}) into {}.",
+            result.report.protected.len(),
+            result.report.width,
+            result.report.height,
+            result.report.fit,
+            output.display()
+        );
+        for warning in &result.report.warnings {
+            text.push_str(&format!("\nWarning: {warning}"));
+        }
+        Ok(json!([
+            {"type": "text", "text": text},
+            {"type": "text", "text": serde_json::to_string(&result.report).unwrap_or_default()}
+        ]))
     }
 
     /// Validate, sample, draw or export editable motion for an SVG asset.
@@ -1328,6 +1714,21 @@ fn protected_summary(report: &crate::check::ProtectedReport) -> String {
     text
 }
 
+/// A `{x, y, width, height}` object as a page rectangle.
+fn page_rect(value: &Value) -> Result<crate::check::PageRect, String> {
+    let number = |name: &str| {
+        value[name]
+            .as_f64()
+            .ok_or(format!("a rectangle needs a number {name}"))
+    };
+    crate::check::PageRect::new(
+        number("x")?,
+        number("y")?,
+        number("width")?,
+        number("height")?,
+    )
+}
+
 fn number_list(value: &Value) -> Vec<f64> {
     match value {
         Value::Array(list) => list.iter().filter_map(Value::as_f64).collect(),
@@ -1347,6 +1748,193 @@ fn capabilities(arguments: &Value) -> Result<Value, String> {
     let table = crate::capabilities::capabilities(runtime);
     let text = serde_json::to_string(&table).map_err(|problem| problem.to_string())?;
     Ok(json!([{"type": "text", "text": text}]))
+}
+
+impl Server {
+    /// Fills a production template from data and draws every record and
+    /// channel, or only checks them.
+    fn render_template(&self, arguments: &Value) -> Result<Value, String> {
+        use crate::templates::{
+            CopyProvider, CopySet, DataKind, NoCopy, RenderOptions, SourceInfo, Sources,
+            check_records, check_template, parse_template, read_data, read_json_value, render,
+            sha256_hex,
+        };
+        use crate::visual_spec::{Diagnostic, OutputFormat, has_errors};
+        let findings = |diagnostics: &[Diagnostic]| {
+            let mut text = format!(
+                "The template was not drawn: {} finding(s). Fix the errors and call render_template again.\n",
+                diagnostics.len()
+            );
+            for diagnostic in diagnostics {
+                text.push_str(&format!("- {diagnostic}\n"));
+            }
+            text
+        };
+        let first_root = || {
+            self.roots
+                .first()
+                .cloned()
+                .ok_or_else(|| "the server has no folder to read pictures from".to_owned())
+        };
+        let folder = |path: &Path| {
+            path.parent()
+                .map_or_else(|| PathBuf::from("."), Path::to_path_buf)
+        };
+        let (template_text, template_info, template_folder) = match &arguments["template"] {
+            Value::String(path) => {
+                let path = self.allowed(path)?;
+                let bytes = std::fs::read(&path)
+                    .map_err(|problem| format!("{}: {problem}", path.display()))?;
+                (
+                    String::from_utf8_lossy(&bytes).into_owned(),
+                    SourceInfo {
+                        path: path.to_string_lossy().into_owned(),
+                        sha256: sha256_hex(&bytes),
+                    },
+                    folder(&path),
+                )
+            }
+            Value::Object(_) => {
+                let text = arguments["template"].to_string();
+                let info = SourceInfo {
+                    path: "(inline)".into(),
+                    sha256: sha256_hex(text.as_bytes()),
+                };
+                (text, info, first_root()?)
+            }
+            _ => {
+                return Err(
+                    "template (a template file, or the template as an object) is required".into(),
+                );
+            }
+        };
+        let template =
+            parse_template(&template_text).map_err(|diagnostics| findings(&diagnostics))?;
+        let copy = match &arguments["copy"] {
+            Value::Null => None,
+            value => Some(
+                serde_json::from_value::<CopySet>(value.clone())
+                    .map_err(|problem| format!("copy is not a copy set: {problem}"))?,
+            ),
+        };
+        let provider: &dyn CopyProvider = match &copy {
+            Some(copy) => copy,
+            None => &NoCopy,
+        };
+        let data = match &arguments["data"] {
+            Value::Null => None,
+            Value::String(path) => {
+                let path = self.allowed(path)?;
+                let kind = DataKind::from_path(&path)
+                    .ok_or_else(|| format!("{} is not .csv or .json", path.display()))?;
+                let bytes = std::fs::read(&path)
+                    .map_err(|problem| format!("{}: {problem}", path.display()))?;
+                let text = String::from_utf8(bytes.clone())
+                    .map_err(|_| format!("{} is not UTF-8 text", path.display()))?;
+                let rows = read_data(&text, kind).map_err(|diagnostics| findings(&diagnostics))?;
+                let info = SourceInfo {
+                    path: path.to_string_lossy().into_owned(),
+                    sha256: sha256_hex(&bytes),
+                };
+                Some((rows, info, kind, folder(&path)))
+            }
+            value => {
+                let text = value.to_string();
+                let rows =
+                    read_json_value(value.clone()).map_err(|diagnostics| findings(&diagnostics))?;
+                let info = SourceInfo {
+                    path: "(inline)".into(),
+                    sha256: sha256_hex(text.as_bytes()),
+                };
+                Some((rows, info, DataKind::Json, template_folder.clone()))
+            }
+        };
+        if arguments["check_only"].as_bool().unwrap_or(false) {
+            let diagnostics = match &data {
+                Some((rows, ..)) => check_records(&template, rows, provider),
+                None => check_template(&template),
+            };
+            if has_errors(&diagnostics) {
+                return Err(findings(&diagnostics));
+            }
+            let mut text = format!("The template is valid ({} warning(s)).", diagnostics.len());
+            for diagnostic in &diagnostics {
+                text.push_str(&format!("\n- {diagnostic}"));
+            }
+            return Ok(json!([{"type": "text", "text": text}]));
+        }
+        let Some((rows, data_info, data_kind, data_folder)) = data else {
+            return Err("data (a .csv or .json file, or the records as an array) is required unless check_only is true".into());
+        };
+        let output = self.allowed(
+            arguments["output"]
+                .as_str()
+                .ok_or("output (a folder for the files) is required unless check_only is true")?,
+        )?;
+        let formats = match arguments["formats"].as_array() {
+            None => Vec::new(),
+            Some(names) => names
+                .iter()
+                .map(|name| {
+                    name.as_str()
+                        .and_then(OutputFormat::from_name)
+                        .ok_or_else(|| format!("formats are svg, png, pdf and pptx, not {name}"))
+                })
+                .collect::<Result<_, _>>()?,
+        };
+        let manifest = render(
+            &template,
+            &Sources {
+                template: template_info,
+                template_folder,
+                data: data_info,
+                data_kind,
+                data_folder,
+            },
+            &rows,
+            &output,
+            &RenderOptions {
+                channels: string_list(&arguments["channels"]),
+                records: string_list(&arguments["records"]),
+                formats,
+                incremental: arguments["changed"].as_bool().unwrap_or(false),
+            },
+            provider,
+        )
+        .map_err(|rejected| findings(&rejected.diagnostics))?;
+        let summary = &manifest.summary;
+        let mut text = format!(
+            "{} record(s), {} output(s): {} written, {} unchanged, {} skipped, {} failed, {} with findings. Manifest: {}.",
+            summary.records,
+            summary.outputs,
+            summary.written,
+            summary.unchanged,
+            summary.skipped,
+            summary.failed,
+            summary.with_findings,
+            output.join(crate::templates::MANIFEST_FILE).display()
+        );
+        for entry in manifest.outputs.iter().filter(|entry| entry.has_findings()) {
+            text.push_str(&format!(
+                "\n- {} {} ({:?}): missing fields {:?}, cut text {}, dropped list items {}, lines out of their frame {}, missing glyphs {}, unresolved pictures {:?}, errors {}",
+                entry.record_id,
+                entry.channel,
+                entry.status,
+                entry.missing_fields,
+                entry.truncated.len(),
+                entry.dropped.iter().filter(|d| d.kind == "beyond-max").count(),
+                entry.overflow.len(),
+                entry.missing_glyphs.len(),
+                entry.unresolved_assets,
+                entry.diagnostics.iter().filter(|d| d.severity == crate::visual_spec::Severity::Error).count()
+            ));
+        }
+        text.push_str("\nSVG and PPTX keep text and shapes editable; PNG and PDF keep the appearance only (one picture per page).");
+        Ok(json!([
+            {"type": "text", "text": text},
+            {"type": "text", "text": serde_json::to_string(&manifest).unwrap_or_default()}
+        ]))
+    }
 }
 
 fn string_list(value: &Value) -> Vec<String> {
@@ -1521,13 +2109,20 @@ const INSTRUCTIONS: &str = "docsvg turns PDF, Office, drawing and diagram files 
 To read a document: convert_document, then read_pages with the id it returns (mode text is cheapest; \
 mode both adds the drawing). Before converting, library_search may already have it. After writing \
 SVG yourself, run check_svg and render_svg and fix what they show; to make a diagram for SVG, PNG, \
-PDF and PPTX at once, write a visual spec and call compose_visual. For SVG that moves or speaks, \
+PDF and PPTX at once, write a visual spec and call compose_visual; to fill one design from rows of data at several sizes, render_template. For SVG that moves or speaks, \
 play_media shows frames at given seconds and when captions and sound happen. To make a still SVG move, write a motion document and use animate_svg to validate, draw frames and export it. \
 To annotate a document: index_document gives page sizes, coordinate matrices and element ids; validate_annotations, \
 resolve_annotations, hit_test, draw_annotations and reanchor_annotations check annotations without any model. \
 An inspection recipe repeats a demonstrated check on documents of the same family: validate_recipe checks it, \
 plan_recipe resolves its targets, compares and proposes annotations as a dry run; applying is left to docsvg recipe apply. \
-Conversion warnings mean the pages are approximate. capabilities says what each tool and runtime supports.";
+To turn an SVG layout into conditions for an image generation model, condition_export writes outline, mask and ID mask \
+pictures with a manifest, and condition_composite puts protected text and logos back on a generated picture; \
+whether the model follows the layout is not guaranteed. \
+Conversion warnings mean the pages are approximate. \
+fabricate_profile turns the closed outlines of an SVG or DXF drawing into a plate with \
+through holes in real units (operation history, STL/OBJ mesh, DXF cutting profile, preview), each read back and \
+checked; it refuses open or crossing outlines and an unknown scale instead of guessing. \
+capabilities says what each tool and runtime supports.";
 
 fn tools() -> Value {
     let read_only = json!({"readOnlyHint": true, "openWorldHint": false});
@@ -1658,6 +2253,46 @@ fn tools() -> Value {
                 }
             },
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+        },
+        {
+            "name": "render_template",
+            "title": "Fill a production template from data",
+            "description": "Fill a production template (JSON: a visual spec with {{field}} bindings, typed fields for text, numbers, money, dates, booleans, pictures and lists, declarative rules for visibility, repeats and text limits, and channels such as an A4 flyer, a banner, a square card and a 16:9 slide; the schema is schemas/template-1.0.schema.json, also printed by `docsvg template schema`) from CSV or JSON rows, and draw every record at every channel into OUTPUT/RECORD_ID/CHANNEL.svg/.png/.pdf/.pptx with a sidecar, plus OUTPUT/manifest.json: input hashes, template revision, pictures, fonts, locale, what each format keeps editable (SVG, PPTX) or only shows (PNG, PDF), and per output the missing fields, dropped elements and list items, cut, shrunk or overflowing text, missing glyphs and unresolved pictures. A record missing a required field or with a value of the wrong type is not drawn and says why. changed draws only records whose inputs changed. Prices, codes and dates always come from the data; copy gives candidates for generated text fields.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "template": {"description": "A template file, or the template as an object (pictures then read from the first folder the server may use)."},
+                    "data": {"description": "A .csv or .json file, or the records as an array of objects."},
+                    "output": {"type": "string", "description": "Folder for one folder per record and manifest.json. Files of the same names are replaced."},
+                    "channels": {"type": "array", "items": {"type": "string"}, "description": "Default: every channel."},
+                    "records": {"type": "array", "items": {"type": "string"}, "description": "Record ids. Default: every record."},
+                    "formats": {"type": "array", "items": {"type": "string", "enum": ["svg", "png", "pdf", "pptx"]}, "description": "Over each channel's own formats."},
+                    "changed": {"type": "boolean", "description": "Draw only what changed since the manifest in the output folder."},
+                    "copy": {"type": "object", "description": "Copy candidates: {\"provider\": \"...\", \"records\": {\"ID\": {\"field\": \"text\"}}}."},
+                    "check_only": {"type": "boolean", "description": "Only check the template and, with data, every record."}
+                },
+                "required": ["template"]
+            },
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+        },
+        {
+            "name": "web_page",
+            "title": "Build a responsive web page from a document page",
+            "description": "Turn one page of a PDF, PPTX, DOCX or other supported document into a web project: native HTML headings, paragraphs, lists, links and figures (no script), a mobile-first style sheet that reflows into the source's columns where they fit, the document's pictures and drawings as assets, and web.json with the scene manifest (text, shapes, colours, images, positions; what is missing or estimated), the page structure, layouts checked at each width, unresolved items and a check of the code. Buttons whose behaviour is unknown are shown as text and listed as unimplemented unless behavior says what they do. Nothing in the document is run or fetched.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "input": {"type": "string", "description": "Path to the document, inside the folders the server may use."},
+                    "output": {"type": "string", "description": "Folder to write the project into; it must not exist or be empty."},
+                    "page": {"type": "integer", "minimum": 1, "description": "Page of the document. Default 1."},
+                    "widths": {"type": "array", "items": {"type": "integer", "minimum": 200, "maximum": 4000}, "minItems": 1, "maxItems": 8, "description": "Viewport widths in CSS pixels to lay out and check at. Default [375, 1280]."},
+                    "behavior": {"type": "object", "description": "Behaviour specification (schemas/web-page-1.0.schema.json#/$defs/behavior): actions [{target, type: link|button|form, href | event | action, method, fields, submit_label}] and alt [{target, alt}]."},
+                    "lang": {"type": "string", "description": "Language of the text, such as en or ja. Detected when omitted."},
+                    "title": {"type": "string", "description": "Page title."}
+                },
+                "required": ["input", "output"]
+            },
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
         },
         {
             "name": "library_search",
@@ -1805,6 +2440,36 @@ fn tools() -> Value {
             "annotations": read_only
         },
         {
+            "name": "fabricate_profile",
+            "title": "Make a plate from outlines",
+            "description": "Turn the closed outlines of an SVG or DXF drawing into a plate of a given thickness with round through holes, in real units, and write fabrication.json (the operation history: source reference, unit, scale, axes, origin, tolerance, the outline, parameters, any proposal and the operations profile/extrude/hole/placement), a mesh (STL, OBJ), the 2D cutting profile as DXF and a preview SVG (picture only). Every mesh and DXF is read back and its width, thickness and hole positions and diameters compared with the specification. Open contours, self-intersections, crossing contours, holes off the material and walls thinner than min_feature are refused with reasons. The size is taken from the drawing only when it declares one (SVG width in mm/cm/in, DXF $INSUNITS); otherwise give scale or width. To change the part, call again with plan (the fabrication.json) and set, e.g. {\"thickness\": 5}: the drawing is not read again. A proposal is data; code in it is never run.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "input": {"type": "string", "description": "SVG or DXF drawing, inside the folders the server may use."},
+                    "plan": {"type": "string", "description": "Instead of input: a fabrication.json, or the folder that holds it, to make again."},
+                    "output": {"type": "string", "description": "Folder for fabrication.json and the files."},
+                    "unit": {"type": "string", "enum": crate::fabrication::Unit::NAMES},
+                    "scale": {"type": "number", "exclusiveMinimum": 0, "description": "Part units per drawing unit."},
+                    "width": {"type": "number", "exclusiveMinimum": 0, "description": "Scale the profile uniformly to this width, in part units."},
+                    "assume_css_units": {"type": "boolean", "description": "Take px/pt/unitless SVG lengths at 96 px per inch; the size is marked estimated."},
+                    "thickness": {"type": "number", "exclusiveMinimum": 0, "description": "Default 3."},
+                    "holes": {"type": "array", "items": {"type": "object", "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "diameter": {"type": "number", "exclusiveMinimum": 0}}, "required": ["x", "y", "diameter"]}, "description": "Round through holes, in part units from the origin (default: lower left of the profile, +y up)."},
+                    "origin": {"type": "string", "enum": crate::fabrication::Origin::NAMES},
+                    "tolerance": {"type": "number", "exclusiveMinimum": 0, "description": "Default 0.01 mm."},
+                    "min_feature": {"type": "number", "minimum": 0, "description": "Thinnest wall or gap accepted. Default 0.5 mm; 0 turns the check off."},
+                    "rotate_deg": {"type": "number", "description": "Turn the finished part about +z."},
+                    "skip_unusable": {"type": "boolean", "description": "Leave out open contours, text, images, splines and blocks (listed) instead of refusing."},
+                    "formats": {"type": "array", "items": {"type": "string", "enum": crate::fabrication::ExportFormat::NAMES}, "description": "Default stl, dxf, svg."},
+                    "set": {"type": "object", "additionalProperties": {"type": "number"}, "description": "Parameters to change, such as thickness, width, scale, hole1.diameter."},
+                    "proposal": {"type": "object", "description": "A proposal to record: origin, prompt, summary, parameters, operations (profile, extrude, hole, placement)."},
+                    "accept_proposal": {"type": "boolean", "description": "Use the proposal's parameters and operations."}
+                },
+                "required": ["output"]
+            },
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+        },
+        {
             "name": "capabilities",
             "title": "What this server can do",
             "description": "The capability table as JSON: operations and the tool or function that runs each, input formats read by path or from memory, output formats written as a picture or as editable shapes, limits and error codes, with a reason for everything unsupported. Defaults to this MCP server; runtime asks about another (native, node, python, wasm, cli).",
@@ -1815,6 +2480,47 @@ fn tools() -> Value {
                 }
             },
             "annotations": read_only
+        },
+        {
+            "name": "condition_export",
+            "title": "Make image generation conditions from an SVG layout",
+            "description": "Draw chosen elements of an SVG layout (by id, or the whole page) as spatial conditions for an image generation model, into a folder: outline.png (edges), mask.png (binary), id-mask.png (one value per element or named rectangle) and, for protected ids such as a product name, price or logo, foreground.png, with manifest.json recording the size, viewBox, crop, padding, the page-to-pixel matrix and the id-to-value table. No model is called; how closely a generated picture follows the conditions is not guaranteed. ID mask values are not semantic class labels.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "svg": {"type": "string", "description": "SVG markup."},
+                    "path": {"type": "string", "description": "Or a path to an SVG file (recorded in the manifest for condition_composite)."},
+                    "output": {"type": "string", "description": "Folder to write the pictures and manifest.json into."},
+                    "select": {"type": "array", "items": {"type": "string"}, "description": "Ids of the elements that become regions, in value order. None and no regions: the whole page."},
+                    "regions": {"type": "array", "maxItems": 255, "items": {"type": "object", "properties": {"name": {"type": "string"}, "x": {"type": "number"}, "y": {"type": "number"}, "width": {"type": "number", "exclusiveMinimum": 0}, "height": {"type": "number", "exclusiveMinimum": 0}}, "required": ["name", "x", "y", "width", "height"]}, "description": "Named rectangles in viewBox units that become regions whatever is painted there, such as room left for a price."},
+                    "protect": {"type": "array", "items": {"type": "string"}, "description": "Ids drawn into the protected foreground that condition_composite puts back."},
+                    "width": {"type": "integer", "minimum": 1, "maximum": crate::condition::MAX_SIDE, "description": "Pixels. Default 1024."},
+                    "height": {"type": "integer", "minimum": 1, "maximum": crate::condition::MAX_SIDE, "description": "Pixels. Default 1024."},
+                    "fit": {"type": "string", "enum": crate::condition::Fit::NAMES, "description": "Placing the page in a frame of other proportions. Default contain (letterbox)."},
+                    "crop": {"type": "object", "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "width": {"type": "number", "exclusiveMinimum": 0}, "height": {"type": "number", "exclusiveMinimum": 0}}, "required": ["x", "y", "width", "height"], "description": "Draw only this part of the page, in viewBox units."},
+                    "padding": {"type": "number", "minimum": 0, "description": "viewBox units added around the page or crop."},
+                    "threshold": {"type": "integer", "minimum": 1, "maximum": 255, "description": "Opacity from which a pixel counts as covered. Default 128."}
+                },
+                "required": ["output"]
+            },
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+        },
+        {
+            "name": "condition_composite",
+            "title": "Put protected text and logos back on a generated picture",
+            "description": "Draw the protected elements of a condition_export again from the SVG at a generated picture's resolution and lay them over it, so names, prices and logos are exact. A picture of other proportions than the conditions needs fit: contain (letterbox), cover (crop) or stretch. Reports where each element landed, any that were cut off, and fonts or pictures that could not be drawn.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "generated": {"type": "string", "description": "Path to the generated PNG or JPEG."},
+                    "conditions": {"type": "string", "description": "The folder condition_export wrote, or its manifest.json."},
+                    "svg": {"type": "string", "description": "Path to the layout SVG. Default: the path the manifest records."},
+                    "output": {"type": "string", "description": "Path of the composite PNG to write."},
+                    "fit": {"type": "string", "enum": crate::condition::Fit::NAMES}
+                },
+                "required": ["generated", "conditions", "output"]
+            },
+            "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false}
         }
     ])
 }
@@ -1883,6 +2589,8 @@ mod tests {
                 "play_media",
                 "animate_svg",
                 "compose_visual",
+                "render_template",
+                "web_page",
                 "library_search",
                 "index_document",
                 "validate_annotations",
@@ -1892,10 +2600,60 @@ mod tests {
                 "reanchor_annotations",
                 "validate_recipe",
                 "plan_recipe",
-                "capabilities"
+                "fabricate_profile",
+                "capabilities",
+                "condition_export",
+                "condition_composite"
             ]
         );
         assert_eq!(replies[2]["error"]["code"], -32601);
+    }
+
+    #[test]
+    fn exports_conditions_and_composites_inside_the_roots() {
+        let folder = tempfile::tempdir().unwrap();
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><rect id="product" x="40" y="10" width="20" height="30" fill="#963"/><rect id="logo" x="2" y="2" width="10" height="6" fill="#0a5"/></svg>"##;
+        std::fs::write(folder.path().join("layout.svg"), svg).unwrap();
+        image::RgbaImage::from_pixel(200, 100, image::Rgba([9, 9, 9, 255]))
+            .save(folder.path().join("generated.png"))
+            .unwrap();
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(
+                    1,
+                    "condition_export",
+                    json!({"path": "layout.svg", "output": "cond", "select": ["product"],
+                     "regions": [{"name": "margin", "x": 70, "y": 30, "width": 25, "height": 15}],
+                     "protect": ["logo"], "width": 100, "height": 50}),
+                ),
+                call(
+                    2,
+                    "condition_composite",
+                    json!({"generated": "generated.png", "conditions": "cond", "output": "final.png"}),
+                ),
+                call(
+                    3,
+                    "condition_export",
+                    json!({"path": "layout.svg", "output": "/elsewhere/cond"}),
+                ),
+            ],
+        );
+        let export = &replies[0]["result"];
+        assert_eq!(export["isError"], false, "{export}");
+        let text = export["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("1 = product, 2 = margin"), "{text}");
+        assert_eq!(export["content"][1]["type"], "image");
+        assert!(folder.path().join("cond/id-mask.png").is_file());
+        let composite = &replies[1]["result"];
+        assert_eq!(composite["isError"], false, "{composite}");
+        let picture = image::open(folder.path().join("final.png"))
+            .unwrap()
+            .to_rgba8();
+        assert_eq!(*picture.get_pixel(10, 8), image::Rgba([0, 170, 85, 255]));
+        assert_eq!(*picture.get_pixel(100, 50), image::Rgba([9, 9, 9, 255]));
+        assert_eq!(replies[2]["result"]["isError"], true);
     }
 
     #[test]
@@ -2282,6 +3040,151 @@ mod tests {
         );
         assert_eq!(replies[6]["result"]["isError"], true);
         assert!(text(&replies[6]).contains("outside the folders"));
+    }
+
+    #[test]
+    fn builds_a_web_page_inside_the_roots_only() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().join("work");
+        std::fs::create_dir(&root).unwrap();
+        let fixture =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/web/event-flyer.pdf");
+        std::fs::copy(&fixture, root.join("flyer.pdf")).unwrap();
+        let replies = session(
+            &root,
+            &folder.path().join("library"),
+            &[
+                call(
+                    1,
+                    "web_page",
+                    json!({"input": "flyer.pdf", "output": "site", "widths": [360, 1024],
+                           "behavior": {"alt": []}}),
+                ),
+                call(
+                    2,
+                    "web_page",
+                    json!({"input": "flyer.pdf", "output": "../elsewhere"}),
+                ),
+                call(
+                    3,
+                    "web_page",
+                    json!({"input": "flyer.pdf", "output": "site2", "behavior": {"actions": 3}}),
+                ),
+            ],
+        );
+        let first = &replies[0]["result"];
+        assert_eq!(first["isError"], false, "{first}");
+        let text = first["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("\"passed\": true"), "{text}");
+        assert!(root.join("site/index.html").is_file());
+        assert!(root.join("site/web.json").is_file());
+        assert_eq!(replies[1]["result"]["isError"], true);
+        assert!(!folder.path().join("elsewhere").exists());
+        assert_eq!(replies[2]["result"]["isError"], true);
+    }
+
+    #[test]
+    fn renders_a_production_template_from_records() {
+        let folder = tempfile::tempdir().unwrap();
+        let template = json!({
+            "template_version": "1.0", "id": "card", "record_id": "sku", "locale": "en-US",
+            "fields": {"sku": {"required": true}, "name": {}, "price": {"type": "money", "currency": "USD", "required": true}},
+            "spec": {"version": "1.0", "elements": [
+                {"id": "name", "type": "text", "text": "{{name}}"},
+                {"id": "price", "type": "text", "text": "{{price}}"}
+            ], "placement": {"name": {"x": 10, "y": 10, "width": 200, "height": 30}, "price": {"x": 10, "y": 50, "width": 200, "height": 30}}},
+            "channels": {"square": {"canvas": {"width": 300, "height": 300}, "formats": ["svg"]}}
+        });
+        let records = json!([{"sku": "A-1", "name": "Tea", "price": 3.5}, {"sku": "A-2", "name": "No price"}]);
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(
+                    1,
+                    "render_template",
+                    json!({"template": template, "data": records, "output": "out"}),
+                ),
+                call(
+                    2,
+                    "render_template",
+                    json!({"template": template, "data": records, "check_only": true}),
+                ),
+                call(
+                    3,
+                    "render_template",
+                    json!({"template": template, "data": records, "output": "../elsewhere"}),
+                ),
+            ],
+        );
+        let drawn = &replies[0]["result"];
+        assert_eq!(drawn["isError"], false, "{drawn}");
+        let svg = std::fs::read_to_string(folder.path().join("out/A-1/square.svg")).unwrap();
+        assert!(svg.contains("$3.50"));
+        assert!(!folder.path().join("out/A-2").exists());
+        let manifest: Value =
+            serde_json::from_str(drawn["content"][1]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(manifest["summary"]["written"], 1);
+        assert_eq!(manifest["summary"]["failed"], 1);
+        let checked = &replies[1]["result"];
+        assert_eq!(checked["isError"], true);
+        assert!(
+            checked["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("missing-field")
+        );
+        assert_eq!(replies[2]["result"]["isError"], true);
+    }
+
+    #[test]
+    fn fabricate_profile_makes_and_regenerates_a_plate() {
+        let folder = tempfile::tempdir().unwrap();
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="20mm" viewBox="0 0 40 20"><rect width="40" height="20"/></svg>"#;
+        std::fs::write(folder.path().join("plate.svg"), svg).unwrap();
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(
+                    1,
+                    "fabricate_profile",
+                    json!({"input": "plate.svg", "output": "out", "thickness": 2,
+                           "holes": [{"x": 10, "y": 10, "diameter": 4}], "formats": ["stl", "dxf"]}),
+                ),
+                call(
+                    2,
+                    "fabricate_profile",
+                    json!({"plan": "out", "output": "out5", "set": {"thickness": 5}}),
+                ),
+                call(
+                    3,
+                    "fabricate_profile",
+                    json!({"input": "plate.svg", "output": "out-code",
+                           "proposal": {"origin": "test", "code": "import os"}, "accept_proposal": true}),
+                ),
+            ],
+        );
+        let first = &replies[0]["result"];
+        assert_eq!(first["isError"], false, "{first}");
+        let text = first["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("40.0000 x 20.0000 x 2.0000 mm"), "{text}");
+        let second = &replies[1]["result"];
+        assert_eq!(second["isError"], false, "{second}");
+        assert!(
+            second["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("x 5.0000 mm")
+        );
+        assert_eq!(replies[2]["result"]["isError"], true);
+        assert!(
+            replies[2]["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("never runs CAD code")
+        );
+        assert!(folder.path().join("out5/part.stl").is_file());
     }
 
     #[test]

@@ -1204,6 +1204,11 @@ fn decode_dxf_text(s: &str) -> (String, StackStatus) {
                 chars.next();
                 out.push(next_c);
                 continue;
+            } else if upper == 'U'
+                && let Some(decoded) = read_dxf_unicode_escape(&mut chars)
+            {
+                out.push(decoded);
+                continue;
             } else if matches!(upper, 'L' | 'O' | 'K') {
                 // Formatting toggles for underline, overline, strikethrough
                 chars.next();
@@ -1260,6 +1265,26 @@ fn decode_dxf_text(s: &str) -> (String, StackStatus) {
     }
 
     (out, stacks)
+}
+
+/// Read a documented four-digit DXF escape, with the backslash already
+/// consumed. Preserve malformed escapes literally without eating their suffix.
+fn read_dxf_unicode_escape(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> Option<char> {
+    let mut probe = chars.clone();
+    if !matches!(probe.next(), Some('U' | 'u')) || probe.next()? != '+' {
+        return None;
+    }
+    let mut value = 0u32;
+    for _ in 0..4 {
+        value = value * 16 + probe.next()?.to_digit(16)?;
+    }
+    let ch = char::from_u32(value)?;
+    // Disallow control characters and non-XML BMP code points in labels.
+    if ch.is_control() || matches!(ch, '\u{fffe}' | '\u{ffff}') {
+        return None;
+    }
+    *chars = probe;
+    Some(ch)
 }
 
 fn append_fraction_operand(out: &mut String, text: &str) {
@@ -1363,6 +1388,19 @@ EOF
         assert!(page.height >= 400.0);
         // Groups for layer "Walls" and "Columns"
         assert!(!page.nodes.is_empty());
+    }
+
+    #[test]
+    fn renders_explicit_dxf_unicode_in_visible_text() {
+        assert_eq!(
+            decode_dxf_text(r"配\U+7ba1 / \U+0158ez / \U+0394 / \U+2220").0,
+            "配管 / Řez / Δ / ∠",
+        );
+        assert_eq!(
+            decode_dxf_text(r"\U+0000 \U+D800 \U+FFFF \U+12Z tail").0,
+            r"\U+0000 \U+D800 \U+FFFF \U+12Z tail",
+        );
+        assert_eq!(decode_dxf_text(r"\\U+2220 %%p").0, r"\U+2220 ±");
     }
 
     #[test]

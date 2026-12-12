@@ -19,9 +19,9 @@ use skrifa::{FontRef, MetadataProvider, Tag};
 use crate::convert::{ConvertOptions, PageConsumer, read_limited_file};
 use crate::error::{Error, Result};
 use crate::ir::{
-    GradientStop, IDENTITY, LineCap, LineJoin, LinearGradient, Matrix, Node, Page, Paint,
-    RadialGradient, SourceMeta, Stroke, TextAnchor, TextRun, TilingPatternDefinition, compose,
-    transform_point,
+    GradientStop, Hyperlink, IDENTITY, LineCap, LineJoin, LinearGradient, Matrix, Node, Page,
+    Paint, RadialGradient, SourceMeta, Stroke, TextAnchor, TextRun, TilingPatternDefinition,
+    compose, transform_point,
 };
 use crate::jpeg2000::{jpx_media_type, parse_jpx_header};
 use crate::pdf_base14::standard_metrics;
@@ -5207,6 +5207,9 @@ impl Interpreter<'_, '_> {
             // written out. One with no /AP at all may still fall back to a
             // synthesized border; one whose /AP has no usable /N draws
             // nothing.
+            if subtype == b"Link" {
+                self.record_link_annotation(annot_dict);
+            }
             if subtype == b"Link" && stream.is_none() {
                 if !has_appearance {
                     self.draw_link_annotation_border(annot_dict);
@@ -5255,6 +5258,66 @@ impl Interpreter<'_, '_> {
     /// is a Link with neither set at all (most real documents rely on the
     /// *absence* of a visible border here), and drawing one regardless would
     /// put a spurious box around ordinary hyperlinks everywhere.
+    /// Records a Link annotation's URI action as a page link with its area
+    /// on the page. The target is recorded as written: it is never followed
+    /// or opened, and the SVG does not carry it.
+    fn record_link_annotation(&mut self, annot_dict: &Dictionary) {
+        let Some(action) = annot_dict
+            .get_deref(b"A", self.document)
+            .ok()
+            .and_then(|object| object.as_dict().ok())
+        else {
+            return;
+        };
+        let is_uri = action
+            .get_deref(b"S", self.document)
+            .ok()
+            .and_then(|object| object.as_name().ok())
+            == Some(b"URI".as_slice());
+        let uri = action
+            .get_deref(b"URI", self.document)
+            .ok()
+            .and_then(|object| string_bytes(Some(object)));
+        let (true, Some(uri)) = (is_uri, uri) else {
+            return;
+        };
+        let href = String::from_utf8_lossy(uri).trim().to_owned();
+        if href.is_empty() || self.page.links.len() >= MAX_PDF_ANNOTATIONS_PER_PAGE {
+            return;
+        }
+        let rect = annotation_rect(annot_dict, self.document).map(|rect| {
+            let corners = [
+                transform_point(self.page_matrix, rect[0], rect[1]),
+                transform_point(self.page_matrix, rect[2], rect[1]),
+                transform_point(self.page_matrix, rect[0], rect[3]),
+                transform_point(self.page_matrix, rect[2], rect[3]),
+            ];
+            let left = corners
+                .iter()
+                .map(|point| point.0)
+                .fold(f64::INFINITY, f64::min);
+            let right = corners
+                .iter()
+                .map(|point| point.0)
+                .fold(f64::NEG_INFINITY, f64::max);
+            let top = corners
+                .iter()
+                .map(|point| point.1)
+                .fold(f64::INFINITY, f64::min);
+            let bottom = corners
+                .iter()
+                .map(|point| point.1)
+                .fold(f64::NEG_INFINITY, f64::max);
+            [left, top, right - left, bottom - top]
+        });
+        self.page.links.push(Hyperlink {
+            href,
+            text: String::new(),
+            source_id: format!("page:{}:annotation:link", self.page.number),
+            rect,
+        });
+    }
+
     fn draw_link_annotation_border(&mut self, annot_dict: &Dictionary) {
         let Ok(rect) = annot_dict
             .get_deref(b"Rect", self.document)

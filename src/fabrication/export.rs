@@ -1,0 +1,318 @@
+//! Files written from a model: a closed triangle mesh (binary or ASCII STL,
+//! OBJ), the 2D cutting profile as DXF R12, and a top-view SVG to look at.
+
+use std::fmt::Write as _;
+
+use super::evaluate::Model;
+use super::geometry::Point;
+use super::triangulate::triangulate;
+
+/// A closed, consistently wound triangle mesh, placed.
+#[derive(Clone, Debug)]
+pub struct Mesh {
+    pub vertices: Vec<[f64; 3]>,
+    /// Counter-clockwise seen from outside.
+    pub triangles: Vec<[usize; 3]>,
+}
+
+impl Mesh {
+    /// Extrude every region of the model: a bottom face at z = 0, a top face
+    /// at the thickness, and a wall along every ring.
+    #[must_use]
+    pub fn build(model: &Model) -> Self {
+        let mut mesh = Self {
+            vertices: Vec::new(),
+            triangles: Vec::new(),
+        };
+        let t = model.thickness;
+        for region in &model.regions {
+            let mut ring_points: Vec<Point> = region.outer.clone();
+            for hole in &region.holes {
+                ring_points.extend_from_slice(hole);
+            }
+            let base = mesh.vertices.len();
+            let n = ring_points.len();
+            for p in &ring_points {
+                mesh.vertices.push(model.place([p[0], p[1], 0.0]));
+            }
+            for p in &ring_points {
+                mesh.vertices.push(model.place([p[0], p[1], t]));
+            }
+            for [a, b, c] in triangulate(&region.outer, &region.holes) {
+                mesh.triangles
+                    .push([base + n + a, base + n + b, base + n + c]);
+                mesh.triangles.push([base + a, base + c, base + b]);
+            }
+            // Walls: the outer ring runs counter-clockwise and holes run
+            // clockwise, so material is always on the left.
+            let mut start = 0;
+            for ring in std::iter::once(&region.outer).chain(region.holes.iter()) {
+                let len = ring.len();
+                for k in 0..len {
+                    let a = base + start + k;
+                    let b = base + start + (k + 1) % len;
+                    mesh.triangles.push([a, b, b + n]);
+                    mesh.triangles.push([a, b + n, a + n]);
+                }
+                start += len;
+            }
+        }
+        mesh
+    }
+
+    fn normal(&self, triangle: &[usize; 3]) -> [f64; 3] {
+        let [a, b, c] = triangle.map(|i| self.vertices[i]);
+        let u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        let v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+        let n = [
+            u[1] * v[2] - u[2] * v[1],
+            u[2] * v[0] - u[0] * v[2],
+            u[0] * v[1] - u[1] * v[0],
+        ];
+        let length = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+        if length > 0.0 {
+            [n[0] / length, n[1] / length, n[2] / length]
+        } else {
+            [0.0, 0.0, 0.0]
+        }
+    }
+
+    #[must_use]
+    pub fn to_binary_stl(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(84 + self.triangles.len() * 50);
+        let mut header = [b' '; 80];
+        let label = b"document-svg fabrication: units as in fabrication.json";
+        header[..label.len()].copy_from_slice(label);
+        out.extend_from_slice(&header);
+        out.extend_from_slice(&(self.triangles.len() as u32).to_le_bytes());
+        for triangle in &self.triangles {
+            for value in self.normal(triangle) {
+                out.extend_from_slice(&(value as f32).to_le_bytes());
+            }
+            for &i in triangle {
+                for value in self.vertices[i] {
+                    out.extend_from_slice(&(value as f32).to_le_bytes());
+                }
+            }
+            out.extend_from_slice(&0u16.to_le_bytes());
+        }
+        out
+    }
+
+    #[must_use]
+    pub fn to_ascii_stl(&self) -> String {
+        let mut out = String::from("solid part\n");
+        for triangle in &self.triangles {
+            let n = self.normal(triangle);
+            let _ = writeln!(out, "  facet normal {} {} {}", n[0], n[1], n[2]);
+            out.push_str("    outer loop\n");
+            for &i in triangle {
+                let v = self.vertices[i];
+                let _ = writeln!(out, "      vertex {} {} {}", v[0], v[1], v[2]);
+            }
+            out.push_str("    endloop\n  endfacet\n");
+        }
+        out.push_str("endsolid part\n");
+        out
+    }
+
+    #[must_use]
+    pub fn to_obj(&self) -> String {
+        let mut out =
+            String::from("# document-svg fabrication: units as in fabrication.json\no part\n");
+        for v in &self.vertices {
+            let _ = writeln!(out, "v {} {} {}", v[0], v[1], v[2]);
+        }
+        for [a, b, c] in &self.triangles {
+            let _ = writeln!(out, "f {} {} {}", a + 1, b + 1, c + 1);
+        }
+        out
+    }
+}
+
+/// Numbers for text formats: enough digits, no exponent.
+fn num(value: f64) -> String {
+    let rounded = (value * 1e9).round() / 1e9;
+    let text = format!("{rounded:.9}");
+    let text = text.trim_end_matches('0').trim_end_matches('.');
+    if text == "-0" {
+        "0".to_string()
+    } else {
+        text.to_string()
+    }
+}
+
+/// The 2D profile in the part frame (before placement) as DXF R12: round
+/// holes as CIRCLE, every other ring as a closed POLYLINE, outer rings on
+/// layer CUT_OUTER and holes on CUT_INNER.
+#[must_use]
+pub fn profile_dxf(model: &Model) -> String {
+    let mut out = String::new();
+    let pair = |out: &mut String, code: u16, value: &str| {
+        let _ = write!(out, "{code}\r\n{value}\r\n");
+    };
+    pair(&mut out, 0, "SECTION");
+    pair(&mut out, 2, "HEADER");
+    pair(&mut out, 9, "$ACADVER");
+    pair(&mut out, 1, "AC1009");
+    pair(&mut out, 9, "$INSUNITS");
+    pair(&mut out, 70, &model.unit.dxf_code().to_string());
+    pair(&mut out, 9, "$MEASUREMENT");
+    pair(
+        &mut out,
+        70,
+        if model.unit == super::Unit::In {
+            "0"
+        } else {
+            "1"
+        },
+    );
+    pair(&mut out, 9, "$EXTMIN");
+    pair(&mut out, 10, &num(model.bounds.min[0]));
+    pair(&mut out, 20, &num(model.bounds.min[1]));
+    pair(&mut out, 9, "$EXTMAX");
+    pair(&mut out, 10, &num(model.bounds.max[0]));
+    pair(&mut out, 20, &num(model.bounds.max[1]));
+    pair(&mut out, 0, "ENDSEC");
+    pair(&mut out, 0, "SECTION");
+    pair(&mut out, 2, "TABLES");
+    pair(&mut out, 0, "TABLE");
+    pair(&mut out, 2, "LAYER");
+    pair(&mut out, 70, "2");
+    for (name, color) in [("CUT_OUTER", "7"), ("CUT_INNER", "1")] {
+        pair(&mut out, 0, "LAYER");
+        pair(&mut out, 2, name);
+        pair(&mut out, 70, "0");
+        pair(&mut out, 62, color);
+        pair(&mut out, 6, "CONTINUOUS");
+    }
+    pair(&mut out, 0, "ENDTAB");
+    pair(&mut out, 0, "ENDSEC");
+    pair(&mut out, 0, "SECTION");
+    pair(&mut out, 2, "ENTITIES");
+    let round_holes: std::collections::HashMap<&str, (Point, f64)> = model
+        .holes
+        .iter()
+        .filter_map(|hole| {
+            hole.diameter
+                .map(|d| (hole.from.as_str(), (hole.center, d / 2.0)))
+        })
+        .collect();
+    for region in &model.regions {
+        let rings = std::iter::once((&region.outer, &region.outer_from, "CUT_OUTER")).chain(
+            region
+                .holes
+                .iter()
+                .zip(&region.hole_from)
+                .map(|(ring, from)| (ring, from, "CUT_INNER")),
+        );
+        for (ring, from, layer) in rings {
+            if layer == "CUT_INNER"
+                && let Some((center, radius)) = round_holes.get(from.as_str())
+            {
+                pair(&mut out, 0, "CIRCLE");
+                pair(&mut out, 8, layer);
+                pair(&mut out, 10, &num(center[0]));
+                pair(&mut out, 20, &num(center[1]));
+                pair(&mut out, 30, "0");
+                pair(&mut out, 40, &num(*radius));
+                continue;
+            }
+            pair(&mut out, 0, "POLYLINE");
+            pair(&mut out, 8, layer);
+            pair(&mut out, 66, "1");
+            pair(&mut out, 10, "0");
+            pair(&mut out, 20, "0");
+            pair(&mut out, 30, "0");
+            pair(&mut out, 70, "1");
+            for p in ring {
+                pair(&mut out, 0, "VERTEX");
+                pair(&mut out, 8, layer);
+                pair(&mut out, 10, &num(p[0]));
+                pair(&mut out, 20, &num(p[1]));
+                pair(&mut out, 30, "0");
+            }
+            pair(&mut out, 0, "SEQEND");
+            pair(&mut out, 8, layer);
+        }
+    }
+    pair(&mut out, 0, "ENDSEC");
+    pair(&mut out, 0, "EOF");
+    out
+}
+
+/// A top view of the profile in real units, with its size written on it.
+/// It is a picture to look at, not a manufacturing file.
+#[must_use]
+pub fn preview_svg(model: &Model) -> String {
+    let b = model.bounds;
+    let margin = (b.width().max(b.height()) * 0.08).max(model.tolerance * 10.0);
+    let (x0, y0) = (b.min[0] - margin, -b.max[1] - margin);
+    let (w, h) = (b.width() + 2.0 * margin, b.height() + 3.0 * margin);
+    let unit = model.unit.name();
+    let mut path = String::new();
+    let ring = |path: &mut String, points: &[Point]| {
+        for (k, p) in points.iter().enumerate() {
+            let _ = write!(
+                path,
+                "{}{} {}",
+                if k == 0 { "M" } else { "L" },
+                num(p[0]),
+                num(-p[1])
+            );
+        }
+        path.push('Z');
+    };
+    for region in &model.regions {
+        ring(&mut path, &region.outer);
+        for hole in &region.holes {
+            ring(&mut path, hole);
+        }
+    }
+    let font = (margin * 0.45).max(model.tolerance);
+    let label = format!(
+        "{} x {} {unit}, {} {unit} thick, {} hole(s): preview only",
+        num(b.width()),
+        num(b.height()),
+        num(model.thickness),
+        model.holes.len()
+    );
+    let mut marks = String::new();
+    for hole in &model.holes {
+        let r = hole
+            .diameter
+            .map(|d| d / 2.0)
+            .unwrap_or(margin * 0.1)
+            .min(margin);
+        let _ = write!(
+            marks,
+            "<path d=\"M{} {}h{}M{} {}v{}\" stroke=\"#c0392b\" stroke-width=\"{}\"/>",
+            num(hole.center[0] - r * 0.6),
+            num(-hole.center[1]),
+            num(r * 1.2),
+            num(hole.center[0]),
+            num(-hole.center[1] - r * 0.6),
+            num(r * 1.2),
+            num(font * 0.08)
+        );
+    }
+    let area = model.area();
+    format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}{unit}\" height=\"{}{unit}\" viewBox=\"{} {} {} {}\" data-capability=\"visual-preview\">\
+<title>Fabrication preview</title>\
+<desc>Visual preview only: not a manufacturing file. Cut from profile.dxf or print from the mesh. Area {} {unit}^2.</desc>\
+<path d=\"{path}\" fill=\"#d5dde6\" fill-rule=\"evenodd\" stroke=\"#1f2d3a\" stroke-width=\"{}\"/>{marks}\
+<text x=\"{}\" y=\"{}\" font-family=\"sans-serif\" font-size=\"{}\" fill=\"#1f2d3a\">{label}</text></svg>\n",
+        num(w),
+        num(h),
+        num(x0),
+        num(y0),
+        num(w),
+        num(h),
+        num(area),
+        num(font * 0.06),
+        num(b.min[0]),
+        num(-b.min[1] + margin * 1.2),
+        num(font)
+    )
+}

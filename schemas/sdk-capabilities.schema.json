@@ -95,10 +95,14 @@
             "media",
             "motion",
             "compose_visual",
+            "template",
+            "condition",
+            "web_page",
             "index_document",
             "annotations",
             "recipes",
-            "library"
+            "library",
+            "fabricate"
           ]
         },
         "status": { "$ref": "#/$defs/support" },

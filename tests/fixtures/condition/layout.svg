@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="100 50 800 600">
+  <title>Advert layout: product in the centre, heading top left, room for the price bottom right</title>
+  <defs>
+    <clipPath id="round"><circle cx="500" cy="350" r="110"/></clipPath>
+  </defs>
+  <rect id="backdrop" x="100" y="50" width="800" height="600" fill="#f4efe6"/>
+  <g id="heading" transform="translate(140 90)">
+    <rect id="heading-band" x="0" y="0" width="320" height="70" fill="#e2d6c2"/>
+    <text id="title" x="16" y="50" font-family="sans-serif" font-size="40" fill="#1a1a1a">Autumn Blend</text>
+  </g>
+  <g id="product" clip-path="url(#round)">
+    <g transform="translate(500 350)">
+      <g transform="rotate(30)">
+        <g transform="scale(2)">
+          <rect id="product-box" x="-50" y="-60" width="100" height="120" fill="#7a4b2a"/>
+        </g>
+      </g>
+    </g>
+  </g>
+  <g id="badge" transform="translate(300 450) rotate(45)">
+    <rect x="-40" y="-40" width="80" height="80" fill="#cc3333"/>
+  </g>
+  <path id="frame" fill="#333333" fill-rule="evenodd" d="M120 470 h160 v140 h-160 z M160 510 h80 v60 h-80 z"/>
+  <rect id="price-space" x="640" y="470" width="220" height="140" fill="#ffffff" fill-opacity="0"/>
+  <text id="price" x="660" y="560" font-family="sans-serif" font-size="48" fill="#111111">¥1,980</text>
+  <g id="logo" transform="translate(760 80) scale(1.5)">
+    <rect width="60" height="40" fill="#00aa55"/>
+    <circle cx="30" cy="20" r="12" fill="#ffffff"/>
+  </g>
+</svg>

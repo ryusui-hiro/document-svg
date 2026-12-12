@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e8f5e9"/>
+      <stop offset="1" stop-color="#2e7d32"/>
+    </linearGradient>
+    <radialGradient id="steam" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.9"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="cup-clip">
+      <rect x="120" y="120" width="160" height="130" rx="24"/>
+    </clipPath>
+  </defs>
+  <rect width="400" height="300" fill="url(#sky)"/>
+  <g transform="translate(200 150) rotate(-8) translate(-200 -150)">
+    <g clip-path="url(#cup-clip)">
+      <rect x="100" y="100" width="200" height="160" fill="#fafafa"/>
+      <rect x="100" y="150" width="200" height="110" fill="#7cb342"/>
+    </g>
+    <path d="M280 150 q40 10 0 60" fill="none" stroke="#fafafa" stroke-width="12"/>
+  </g>
+  <ellipse cx="190" cy="80" rx="60" ry="40" fill="url(#steam)"/>
+</svg>

@@ -3947,6 +3947,46 @@ pub(crate) fn convert_path_into(
     Ok(report)
 }
 
+/// The pages of a document as the page model, before they are written as SVG.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) struct ConvertedPages {
+    pub(crate) source_format: SourceFormat,
+    pub(crate) pages: Vec<Page>,
+    pub(crate) warnings: Vec<String>,
+}
+
+/// Reads `input` into the page model through [`convert_path_with`], with the
+/// same readers and limits as [`convert_path`], keeping the pages in memory
+/// instead of writing SVG.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn convert_path_to_pages(
+    input: &Path,
+    options: &ConvertOptions,
+) -> Result<ConvertedPages> {
+    let max_pages = options.max_pages;
+    let mut pages = Vec::new();
+    let mut sink = FnPageConsumer(|page: Page| {
+        if pages.len() >= max_pages {
+            return Err(Error::LimitExceeded(format!(
+                "page count exceeds {max_pages}"
+            )));
+        }
+        pages.push(page);
+        Ok(())
+    });
+    let (source_format, _, warnings) = convert_path_with(input, options, &mut sink)?;
+    if pages.is_empty() {
+        return Err(Error::InvalidInput(
+            "input contains no renderable pages".into(),
+        ));
+    }
+    Ok(ConvertedPages {
+        source_format,
+        pages,
+        warnings,
+    })
+}
+
 /// The page warning [`convert_bytes`] adds when a text-span limit stopped the
 /// page's text layer short: the page is complete, its `text_spans` are not.
 pub const TEXT_LAYER_LIMIT_WARNING: &str = "browser text selection/search layer reached its safety limit; later text may not be searchable or selectable";

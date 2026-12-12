@@ -1,0 +1,374 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/template-1.0.schema.json",
+  "title": "document-svg production template 1.0",
+  "description": "A visual spec with data bindings, filled from rows of data (CSV or JSON) and drawn at several channel sizes. Bindings, rules and placement are declarative: no template code runs. docsvg template render draws one output set per record and channel and writes manifest.json.",
+  "type": "object",
+  "required": [
+    "template_version",
+    "id",
+    "record_id",
+    "fields",
+    "spec",
+    "channels"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "template_version": {
+      "const": "1.0"
+    },
+    "id": {
+      "$ref": "#/$defs/id",
+      "description": "The template's name."
+    },
+    "revision": {
+      "type": "string",
+      "description": "The template's own version, written into every manifest."
+    },
+    "title": {
+      "type": "string"
+    },
+    "locale": {
+      "type": "string",
+      "default": "en",
+      "description": "BCP 47 locale numbers, money and dates are written for, such as ja-JP, en-US or de-DE."
+    },
+    "record_id": {
+      "type": "string",
+      "description": "The field that identifies a record. Outputs go to a folder of that name, so it must be letters, digits, _, - and ."
+    },
+    "fields": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/id"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/field"
+      },
+      "description": "The fields a record holds, by name."
+    },
+    "brand": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "confirmed",
+            "candidate"
+          ],
+          "default": "confirmed",
+          "description": "candidate: read out of an existing document and not yet confirmed by a person; reported as a warning."
+        },
+        "source": {
+          "type": "string"
+        },
+        "theme": {
+          "$ref": "https://ryusui-hiro.github.io/document-svg/schemas/visual-spec-1.0.schema.json#/$defs/theme"
+        }
+      }
+    },
+    "fonts": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Font families the design needs; a family that is not installed is reported."
+    },
+    "spec": {
+      "type": "object",
+      "description": "A visual spec 1.0 document (schemas/visual-spec-1.0.schema.json). Its element text and alt, asset src and meta title and description may hold {{field}} bindings; inside a repeated element also {{item}}, {{item.KEY}} and {{index}}. canvas may be left out when every channel sets one."
+    },
+    "rules": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/id"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/rule"
+      },
+      "description": "Rules by element id."
+    },
+    "channels": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "pattern": "^[^.][\\p{L}\\p{N}_.-]{0,127}$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/channel"
+      },
+      "description": "The sizes the template is drawn at, by channel id (also the file name of its outputs)."
+    },
+    "example": {
+      "type": "object",
+      "description": "A record to check the template with when no data is given."
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[\\p{L}\\p{N}_-]{1,128}$"
+    },
+    "field": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": [
+            "text",
+            "number",
+            "money",
+            "date",
+            "boolean",
+            "image",
+            "list"
+          ],
+          "default": "text"
+        },
+        "required": {
+          "type": "boolean",
+          "default": false,
+          "description": "A record without it is not drawn."
+        },
+        "default": {
+          "description": "Used when the record has no value; reported as defaulted."
+        },
+        "source": {
+          "enum": [
+            "data",
+            "generated"
+          ],
+          "default": "data",
+          "description": "generated: a copy candidate is used when the data has no value. Only text fields may be generated."
+        },
+        "label": {
+          "type": "string"
+        },
+        "locale": {
+          "type": "string"
+        },
+        "max_chars": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "For text: a longer value is reported, not cut."
+        },
+        "single_line": {
+          "type": "boolean",
+          "description": "For text: line breaks become spaces, and that is reported."
+        },
+        "decimals": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 12,
+          "description": "For number and money: digits after the decimal mark, rounded half away from zero. Money defaults to the currency's minor unit."
+        },
+        "grouping": {
+          "type": "boolean",
+          "default": true
+        },
+        "prefix": {
+          "type": "string"
+        },
+        "suffix": {
+          "type": "string"
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$",
+          "description": "For money: the ISO 4217 code of every amount."
+        },
+        "currency_field": {
+          "type": "string",
+          "description": "For money: the text field holding each record's ISO 4217 code."
+        },
+        "display": {
+          "enum": [
+            "symbol",
+            "code"
+          ],
+          "default": "symbol"
+        },
+        "pattern": {
+          "type": "string",
+          "description": "For money: with {amount}, {symbol} and {code}, such as {amount}円."
+        },
+        "format": {
+          "type": "string",
+          "description": "For dates: YYYY, MM, M, DD, D, MMM, MMMM; text in [...] is literal. Default YYYY-MM-DD."
+        },
+        "labels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "For booleans: the text for true and for false."
+        },
+        "separator": {
+          "type": "string",
+          "description": "For lists given as text. Default |."
+        },
+        "join": {
+          "type": "string",
+          "description": "For lists written into text. Default ', '."
+        }
+      }
+    },
+    "condition": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "field with one of present, equals, not_equals, in, greater_than and less_than; or one of all, any and not.",
+      "properties": {
+        "field": {
+          "type": "string"
+        },
+        "present": {
+          "type": "boolean"
+        },
+        "equals": {},
+        "not_equals": {},
+        "in": {
+          "type": "array"
+        },
+        "greater_than": {
+          "type": "number"
+        },
+        "less_than": {
+          "type": "number"
+        },
+        "all": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/condition"
+          }
+        },
+        "any": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/condition"
+          }
+        },
+        "not": {
+          "$ref": "#/$defs/condition"
+        }
+      }
+    },
+    "rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "visible_when": {
+          "$ref": "#/$defs/condition"
+        },
+        "repeat": {
+          "type": "object",
+          "required": [
+            "field"
+          ],
+          "additionalProperties": false,
+          "description": "One copy per item of a list field, named ID-1, ID-2, ... and placed by its group's layout.",
+          "properties": {
+            "field": {
+              "type": "string"
+            },
+            "max": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Items past it are dropped and reported."
+            }
+          }
+        },
+        "max_chars": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Cut the text to this many characters ending with …, and report it."
+        }
+      }
+    },
+    "channel": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "canvas": {
+          "type": "object",
+          "required": [
+            "width",
+            "height"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "width": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "height": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "background": {
+              "type": "string"
+            }
+          }
+        },
+        "units": {
+          "enum": [
+            "px",
+            "pt",
+            "mm",
+            "in"
+          ]
+        },
+        "theme": {
+          "$ref": "https://ryusui-hiro.github.io/document-svg/schemas/visual-spec-1.0.schema.json#/$defs/theme"
+        },
+        "placement": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "https://ryusui-hiro.github.io/document-svg/schemas/visual-spec-1.0.schema.json#/$defs/placement"
+          },
+          "description": "By element id; each entry replaces the spec's."
+        },
+        "styles": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "https://ryusui-hiro.github.io/document-svg/schemas/visual-spec-1.0.schema.json#/$defs/style"
+          },
+          "description": "By element id, laid over the element's own style."
+        },
+        "rules": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/rule"
+          },
+          "description": "By element id, laid over the template's."
+        },
+        "hide": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Elements not drawn in this channel; each is reported as dropped."
+        },
+        "formats": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "svg",
+              "png",
+              "pdf",
+              "pptx"
+            ]
+          },
+          "description": "Default svg, png and pdf."
+        }
+      }
+    }
+  }
+}

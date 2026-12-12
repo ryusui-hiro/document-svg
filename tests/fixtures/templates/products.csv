@@ -1,0 +1,5 @@
+sku,name,name_en,tagline,price,currency,weight,release,image,features,on_sale,note
+A-100,有機緑茶 ティーバッグ 20包,Organic Green Tea 20 bags,,1980,JPY,0.04,2026-04-01,images/tea.svg,国産茶葉|個包装|カフェインレス,true,
+B-200,Ceramic Pour-Over Coffee Dripper Set with an Extra-Long Product Name That Has to Wrap,,"Slow mornings, better coffee.",34.5,USD,1.25,2026-11-20,images/dripper.png,Dishwasher safe|Fits most mugs|Includes 40 paper filters|Gift box,false,"Handle with care.
+Not for stovetop use."
+C-300,シュトーレン Stollen,Christmas Stollen ͸,,1234.5,EUR,0.75,2026-12-01,images/tea.svg,,yes,
