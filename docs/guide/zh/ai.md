@@ -312,7 +312,26 @@ edited.svg: unexpected-edit: kite-tail changed (stroke) but was not to be edited
 edited.svg: edits since original.svg: changed kite-sail (fill), kite-tail (stroke); 5 unchanged
 ```
 
-元素按 ID 匹配。没有 ID 的路径或字幕 `tspan` 的改动计入最近的有 ID 祖先；有自己 ID 的子元素单独检查。这是源代码比较，不能证明其它区域的像素不变：所有有 ID 元素之外的改动记为 `(document)`，但共享样式和命名元素的绘制顺序仍可能改变显示效果。需要保护外观时，请同时检查渲染差异。如果 SVG 格式有误或 ID 重复，比较结果为未验证，不能把空的改动列表视为通过。不加 `--allow` 时只列出改动。通过 MCP 时，`check_svg` 接受 `before_svg` 或 `before_path`，以及 `allow`。
+元素按 ID 匹配。没有 ID 的路径或字幕 `tspan` 的改动计入最近的有 ID 祖先；有自己 ID 的子元素单独检查。这是源代码比较，不能证明其它区域的像素不变：所有有 ID 元素之外的改动记为 `(document)`，但共享样式和命名元素的绘制顺序仍可能改变显示效果。需要保护外观时，请同时加上 `--protect`（见下一节）。如果 SVG 格式有误或 ID 重复，比较结果为未验证，不能把空的改动列表视为通过。不加 `--allow` 时只列出改动。通过 MCP 时，`check_svg` 接受 `before_svg` 或 `before_path`，以及 `allow`。
+
+### 检查编辑范围之外的像素 {#protect}
+
+```bash
+docsvg check edited.svg --before original.svg --protect --approve 190,190,110,60
+```
+
+```text
+edited.svg: protected-change: 128 of 255544 protected pixel(s) changed outside the approved regions, within 20,80,40,8
+edited.svg: edits since original.svg: changed art (content), balloon (content); 0 unchanged
+edited.svg: protected render check against original.svg: changed: 128 of 255544 protected pixel(s) changed within 20,80,40,8 (tolerance 0)
+edited.svg: requested change: 140 of 6600 approved pixel(s) changed within 280,200,4,35
+```
+
+`--protect` 用与 `--png` 相同的渲染器，以相同的页面大小和缩放绘制两个文件（不运行脚本，也不读取外部内容），并统计 `--approve` 矩形之外改变的像素。矩形按 SVG 的 `viewBox` 单位写成 `x,y,宽,高`，与 `--mode outline` 给出的框使用同一单位；重复 `--approve` 可指定多个区域，省略则保护整个页面。矩形碰到的像素都算作已批准，因此请求的修改边缘的抗锯齿不会被计入。上例中气球在矩形内变宽了 4 个单位，而矩形外一个 8 × 8 的小物件移动了：128 个像素，不到页面的 0.05 %，整页相似度分数会把它四舍五入掉。
+
+保持情况与请求的修改分开报告：先是受保护的像素中有多少改变、它们所在的框（`damage`），再是已批准区域内改变的像素数量和位置，因此在区域内什么也没画出的编辑也能看出来。`--protect-tolerance N`（0 到 255，默认 0）允许像素的颜色或不透明度变化不超过 N 而不算改变；同一渲染器对未改变的像素绘制结果完全相同，所以默认是 0。共享样式、继承的定义以及重叠图形的绘制顺序的改动，即使上面的源代码比较没有点名任何部件（或只给出 `(document)`），在这里也会显现。
+
+此检查只针对静止的 SVG。`width`、`height`、`viewBox` 或 `preserveAspectRatio` 不同、有动画或声音、有脚本，或渲染器拒绝的文件（外部引用、格式错误的标记）都记为 `protection-unverified`，绝不算通过；受保护的像素改变时记为 `protected-change`。两者的退出状态都是 1。JSON 中的 `protected` 包含 `status`（`preserved`、`changed` 或 `unverified`）、`unverified`（原因）、`preservation` 和 `requested_change`（各含 `pixels`、`changed_pixels`、`damage` 和 `damage_pixels`）、`tolerance`、`approved`、`page` 以及像素尺寸；无法比较时没有 `preservation`。通过 MCP 时，`check_svg` 在 `before_svg` 或 `before_path` 之外接受 `protect`、`approve`（`{x, y, width, height}` 的列表）和 `protect_tolerance`。在 Rust 中为 `document_svg::check::compare_protected`。
 
 ## 这些功能背后的研究 {#research}
 
