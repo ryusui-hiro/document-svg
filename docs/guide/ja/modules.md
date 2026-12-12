@@ -90,6 +90,7 @@ src/
 | `src/reverse/` | `svg_to_document`。SVG のページを Office、PDF、draw.io、画像にします。`src/cad/` を通して CAD と 3D のファイルにもします。`scene.rs` は `--editable` のために SVG を図形、テキスト、画像に読み分け、`pptx.rs`、`docx.rs`、`xlsx.rs`、`drawio_shapes.rs` がそれを書き出します |
 | `src/code/` | SVG を React（JSX または TSX）、Vue、Svelte、HTML のコードや、データ URI にします |
 | `src/visual_spec/` | `docsvg compose` のビジュアル仕様からの作図：版付きのモデル、理由付きの検査、レイアウト、ページモデルへの変換、サイドカー、変更の適用、モデル接続の境界、PNG・PDF・PPTX 出力のレポート |
+| `src/templates/` | `docsvg template` の制作テンプレート：テンプレートのモデル、CSV と JSON のレコード、ロケールに従って書く型付きの値（数値・金額・日付）、差し込み、表示と繰り返しのルール、チャネルごとの仕様、全レコードを描いてマニフェストを書く処理 |
 | `src/web/` | `docsvg web`。文書の 1 ページをレスポンシブな Web のプロジェクトにします。`scene.rs` がページの中身を一覧にし、`structure.rs` が見出し、段落、図、パネル、リンク、操作を見つけ、`assets.rs` が図を SVG として切り出し、`html.rs` が組み込みのアダプター、`layout.rs` が各幅でのレイアウトを確かめ、`validate.rs` が任意の HTML をページと照らし合わせます |
 
 ## src/ の外 {#outside}

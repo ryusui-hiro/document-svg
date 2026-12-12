@@ -189,6 +189,7 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 | `check_svg` | 像 `docsvg check` 一样检查自己写出的 SVG |
 | `render_svg` | 把 SVG 绘制成 PNG 图片并查看 |
 | `compose_visual` | 根据[可视化规格](compose.md)把图绘制为 SVG、PNG、PDF 和 PPTX，并说明每种格式中哪些部分仍可编辑 |
+| `render_template` | 把 CSV 或 JSON 的行填入[制作模板](templates.md)，按每个渠道的尺寸绘制所有记录，并在清单中写明每个输出缺了什么、哪些仍可编辑 |
 | `condition_export`、`condition_composite` | 把 SVG 版式变成供图像生成模型使用的轮廓、蒙版和 ID 蒙版图像，并把受保护的文字和标志放回生成结果上：参见[把版式用作图像生成的条件](conditions.md) |
 | `fabricate_profile` | 以真实单位根据 SVG 或 DXF 的轮廓制作带通孔的板，并读回文件检查；参见[制作](fabrication.md) |
 | `capabilities` | 列出服务器或其他运行环境能做什么，以及其余功能缺失的原因 |

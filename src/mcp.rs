@@ -174,6 +174,7 @@ impl Server {
             "draw_annotations" => self.draw_annotations(arguments),
             "reanchor_annotations" => self.reanchor_annotations(arguments),
             "compose_visual" => self.compose_visual(arguments),
+            "render_template" => self.render_template(arguments),
             "fabricate_profile" => self.fabricate(arguments),
             "capabilities" => capabilities(arguments),
             "condition_export" => self.condition_export(arguments),
@@ -1747,6 +1748,193 @@ fn capabilities(arguments: &Value) -> Result<Value, String> {
     Ok(json!([{"type": "text", "text": text}]))
 }
 
+impl Server {
+    /// Fills a production template from data and draws every record and
+    /// channel, or only checks them.
+    fn render_template(&self, arguments: &Value) -> Result<Value, String> {
+        use crate::templates::{
+            CopyProvider, CopySet, DataKind, NoCopy, RenderOptions, SourceInfo, Sources,
+            check_records, check_template, parse_template, read_data, read_json_value, render,
+            sha256_hex,
+        };
+        use crate::visual_spec::{Diagnostic, OutputFormat, has_errors};
+        let findings = |diagnostics: &[Diagnostic]| {
+            let mut text = format!(
+                "The template was not drawn: {} finding(s). Fix the errors and call render_template again.\n",
+                diagnostics.len()
+            );
+            for diagnostic in diagnostics {
+                text.push_str(&format!("- {diagnostic}\n"));
+            }
+            text
+        };
+        let first_root = || {
+            self.roots
+                .first()
+                .cloned()
+                .ok_or_else(|| "the server has no folder to read pictures from".to_owned())
+        };
+        let folder = |path: &Path| {
+            path.parent()
+                .map_or_else(|| PathBuf::from("."), Path::to_path_buf)
+        };
+        let (template_text, template_info, template_folder) = match &arguments["template"] {
+            Value::String(path) => {
+                let path = self.allowed(path)?;
+                let bytes = std::fs::read(&path)
+                    .map_err(|problem| format!("{}: {problem}", path.display()))?;
+                (
+                    String::from_utf8_lossy(&bytes).into_owned(),
+                    SourceInfo {
+                        path: path.to_string_lossy().into_owned(),
+                        sha256: sha256_hex(&bytes),
+                    },
+                    folder(&path),
+                )
+            }
+            Value::Object(_) => {
+                let text = arguments["template"].to_string();
+                let info = SourceInfo {
+                    path: "(inline)".into(),
+                    sha256: sha256_hex(text.as_bytes()),
+                };
+                (text, info, first_root()?)
+            }
+            _ => {
+                return Err(
+                    "template (a template file, or the template as an object) is required".into(),
+                );
+            }
+        };
+        let template =
+            parse_template(&template_text).map_err(|diagnostics| findings(&diagnostics))?;
+        let copy = match &arguments["copy"] {
+            Value::Null => None,
+            value => Some(
+                serde_json::from_value::<CopySet>(value.clone())
+                    .map_err(|problem| format!("copy is not a copy set: {problem}"))?,
+            ),
+        };
+        let provider: &dyn CopyProvider = match &copy {
+            Some(copy) => copy,
+            None => &NoCopy,
+        };
+        let data = match &arguments["data"] {
+            Value::Null => None,
+            Value::String(path) => {
+                let path = self.allowed(path)?;
+                let kind = DataKind::from_path(&path)
+                    .ok_or_else(|| format!("{} is not .csv or .json", path.display()))?;
+                let bytes = std::fs::read(&path)
+                    .map_err(|problem| format!("{}: {problem}", path.display()))?;
+                let text = String::from_utf8(bytes.clone())
+                    .map_err(|_| format!("{} is not UTF-8 text", path.display()))?;
+                let rows = read_data(&text, kind).map_err(|diagnostics| findings(&diagnostics))?;
+                let info = SourceInfo {
+                    path: path.to_string_lossy().into_owned(),
+                    sha256: sha256_hex(&bytes),
+                };
+                Some((rows, info, kind, folder(&path)))
+            }
+            value => {
+                let text = value.to_string();
+                let rows =
+                    read_json_value(value.clone()).map_err(|diagnostics| findings(&diagnostics))?;
+                let info = SourceInfo {
+                    path: "(inline)".into(),
+                    sha256: sha256_hex(text.as_bytes()),
+                };
+                Some((rows, info, DataKind::Json, template_folder.clone()))
+            }
+        };
+        if arguments["check_only"].as_bool().unwrap_or(false) {
+            let diagnostics = match &data {
+                Some((rows, ..)) => check_records(&template, rows, provider),
+                None => check_template(&template),
+            };
+            if has_errors(&diagnostics) {
+                return Err(findings(&diagnostics));
+            }
+            let mut text = format!("The template is valid ({} warning(s)).", diagnostics.len());
+            for diagnostic in &diagnostics {
+                text.push_str(&format!("\n- {diagnostic}"));
+            }
+            return Ok(json!([{"type": "text", "text": text}]));
+        }
+        let Some((rows, data_info, data_kind, data_folder)) = data else {
+            return Err("data (a .csv or .json file, or the records as an array) is required unless check_only is true".into());
+        };
+        let output = self.allowed(
+            arguments["output"]
+                .as_str()
+                .ok_or("output (a folder for the files) is required unless check_only is true")?,
+        )?;
+        let formats = match arguments["formats"].as_array() {
+            None => Vec::new(),
+            Some(names) => names
+                .iter()
+                .map(|name| {
+                    name.as_str()
+                        .and_then(OutputFormat::from_name)
+                        .ok_or_else(|| format!("formats are svg, png, pdf and pptx, not {name}"))
+                })
+                .collect::<Result<_, _>>()?,
+        };
+        let manifest = render(
+            &template,
+            &Sources {
+                template: template_info,
+                template_folder,
+                data: data_info,
+                data_kind,
+                data_folder,
+            },
+            &rows,
+            &output,
+            &RenderOptions {
+                channels: string_list(&arguments["channels"]),
+                records: string_list(&arguments["records"]),
+                formats,
+                incremental: arguments["changed"].as_bool().unwrap_or(false),
+            },
+            provider,
+        )
+        .map_err(|rejected| findings(&rejected.diagnostics))?;
+        let summary = &manifest.summary;
+        let mut text = format!(
+            "{} record(s), {} output(s): {} written, {} unchanged, {} skipped, {} failed, {} with findings. Manifest: {}.",
+            summary.records,
+            summary.outputs,
+            summary.written,
+            summary.unchanged,
+            summary.skipped,
+            summary.failed,
+            summary.with_findings,
+            output.join(crate::templates::MANIFEST_FILE).display()
+        );
+        for entry in manifest.outputs.iter().filter(|entry| entry.has_findings()) {
+            text.push_str(&format!(
+                "\n- {} {} ({:?}): missing fields {:?}, cut text {}, dropped list items {}, lines out of their frame {}, missing glyphs {}, unresolved pictures {:?}, errors {}",
+                entry.record_id,
+                entry.channel,
+                entry.status,
+                entry.missing_fields,
+                entry.truncated.len(),
+                entry.dropped.iter().filter(|d| d.kind == "beyond-max").count(),
+                entry.overflow.len(),
+                entry.missing_glyphs.len(),
+                entry.unresolved_assets,
+                entry.diagnostics.iter().filter(|d| d.severity == crate::visual_spec::Severity::Error).count()
+            ));
+        }
+        text.push_str("\nSVG and PPTX keep text and shapes editable; PNG and PDF keep the appearance only (one picture per page).");
+        Ok(json!([
+            {"type": "text", "text": text},
+            {"type": "text", "text": serde_json::to_string(&manifest).unwrap_or_default()}
+        ]))
+    }
+}
+
 fn string_list(value: &Value) -> Vec<String> {
     match value {
         Value::Array(items) => items
@@ -1771,7 +1959,7 @@ const INSTRUCTIONS: &str = "docsvg turns PDF, Office, drawing and diagram files 
 To read a document: convert_document, then read_pages with the id it returns (mode text is cheapest; \
 mode both adds the drawing). Before converting, library_search may already have it. After writing \
 SVG yourself, run check_svg and render_svg and fix what they show; to make a diagram for SVG, PNG, \
-PDF and PPTX at once, write a visual spec and call compose_visual. For SVG that moves or speaks, \
+PDF and PPTX at once, write a visual spec and call compose_visual; to fill one design from rows of data at several sizes, render_template. For SVG that moves or speaks, \
 play_media shows frames at given seconds and when captions and sound happen. To make a still SVG move, write a motion document and use animate_svg to validate, draw frames and export it. \
 To annotate a document: index_document gives page sizes, coordinate matrices and element ids; validate_annotations, \
 resolve_annotations, hit_test, draw_annotations and reanchor_annotations check annotations without any model. \
@@ -1911,6 +2099,27 @@ fn tools() -> Value {
                     "allow_missing_assets": {"type": "boolean", "description": "Draw a marked placeholder for a picture that cannot be loaded instead of refusing."},
                     "check_only": {"type": "boolean", "description": "Only check the spec and the changes."}
                 }
+            },
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+        },
+        {
+            "name": "render_template",
+            "title": "Fill a production template from data",
+            "description": "Fill a production template (JSON: a visual spec with {{field}} bindings, typed fields for text, numbers, money, dates, booleans, pictures and lists, declarative rules for visibility, repeats and text limits, and channels such as an A4 flyer, a banner, a square card and a 16:9 slide; the schema is schemas/template-1.0.schema.json, also printed by `docsvg template schema`) from CSV or JSON rows, and draw every record at every channel into OUTPUT/RECORD_ID/CHANNEL.svg/.png/.pdf/.pptx with a sidecar, plus OUTPUT/manifest.json: input hashes, template revision, pictures, fonts, locale, what each format keeps editable (SVG, PPTX) or only shows (PNG, PDF), and per output the missing fields, dropped elements and list items, cut, shrunk or overflowing text, missing glyphs and unresolved pictures. A record missing a required field or with a value of the wrong type is not drawn and says why. changed draws only records whose inputs changed. Prices, codes and dates always come from the data; copy gives candidates for generated text fields.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "template": {"description": "A template file, or the template as an object (pictures then read from the first folder the server may use)."},
+                    "data": {"description": "A .csv or .json file, or the records as an array of objects."},
+                    "output": {"type": "string", "description": "Folder for one folder per record and manifest.json. Files of the same names are replaced."},
+                    "channels": {"type": "array", "items": {"type": "string"}, "description": "Default: every channel."},
+                    "records": {"type": "array", "items": {"type": "string"}, "description": "Record ids. Default: every record."},
+                    "formats": {"type": "array", "items": {"type": "string", "enum": ["svg", "png", "pdf", "pptx"]}, "description": "Over each channel's own formats."},
+                    "changed": {"type": "boolean", "description": "Draw only what changed since the manifest in the output folder."},
+                    "copy": {"type": "object", "description": "Copy candidates: {\"provider\": \"...\", \"records\": {\"ID\": {\"field\": \"text\"}}}."},
+                    "check_only": {"type": "boolean", "description": "Only check the template and, with data, every record."}
+                },
+                "required": ["template"]
             },
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
         },
@@ -2195,6 +2404,7 @@ mod tests {
                 "play_media",
                 "animate_svg",
                 "compose_visual",
+                "render_template",
                 "web_page",
                 "library_search",
                 "index_document",
@@ -2616,6 +2826,60 @@ mod tests {
         assert!(root.join("site/web.json").is_file());
         assert_eq!(replies[1]["result"]["isError"], true);
         assert!(!folder.path().join("elsewhere").exists());
+        assert_eq!(replies[2]["result"]["isError"], true);
+    }
+
+    #[test]
+    fn renders_a_production_template_from_records() {
+        let folder = tempfile::tempdir().unwrap();
+        let template = json!({
+            "template_version": "1.0", "id": "card", "record_id": "sku", "locale": "en-US",
+            "fields": {"sku": {"required": true}, "name": {}, "price": {"type": "money", "currency": "USD", "required": true}},
+            "spec": {"version": "1.0", "elements": [
+                {"id": "name", "type": "text", "text": "{{name}}"},
+                {"id": "price", "type": "text", "text": "{{price}}"}
+            ], "placement": {"name": {"x": 10, "y": 10, "width": 200, "height": 30}, "price": {"x": 10, "y": 50, "width": 200, "height": 30}}},
+            "channels": {"square": {"canvas": {"width": 300, "height": 300}, "formats": ["svg"]}}
+        });
+        let records = json!([{"sku": "A-1", "name": "Tea", "price": 3.5}, {"sku": "A-2", "name": "No price"}]);
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(
+                    1,
+                    "render_template",
+                    json!({"template": template, "data": records, "output": "out"}),
+                ),
+                call(
+                    2,
+                    "render_template",
+                    json!({"template": template, "data": records, "check_only": true}),
+                ),
+                call(
+                    3,
+                    "render_template",
+                    json!({"template": template, "data": records, "output": "../elsewhere"}),
+                ),
+            ],
+        );
+        let drawn = &replies[0]["result"];
+        assert_eq!(drawn["isError"], false, "{drawn}");
+        let svg = std::fs::read_to_string(folder.path().join("out/A-1/square.svg")).unwrap();
+        assert!(svg.contains("$3.50"));
+        assert!(!folder.path().join("out/A-2").exists());
+        let manifest: Value =
+            serde_json::from_str(drawn["content"][1]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(manifest["summary"]["written"], 1);
+        assert_eq!(manifest["summary"]["failed"], 1);
+        let checked = &replies[1]["result"];
+        assert_eq!(checked["isError"], true);
+        assert!(
+            checked["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("missing-field")
+        );
         assert_eq!(replies[2]["result"]["isError"], true);
     }
 
