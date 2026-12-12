@@ -1702,7 +1702,7 @@ fn format_number(value: f64, format_code: &str) -> String {
     }
     let upper = section.to_ascii_uppercase();
     if upper.contains("E+") || upper.contains("E-") {
-        return format!("{sign}{value:.*E}", number_format_decimals(section).max(1));
+        return format!("{sign}{}", format_scientific(value, section));
     }
     let mut tokens = Vec::new();
     let mut pattern = String::new();
@@ -1913,6 +1913,41 @@ fn apply_differential_style_event(
     }
 }
 
+/// Formats `value` like Excel's `0.00E+00`: the mantissa takes the decimals
+/// of the pattern before `E`, and the exponent at least as many digits as the
+/// zeros after it, with a `+` for a positive exponent when the pattern has
+/// `E+`. Rust's `{:E}` wrote `1.23E-4` and `1.23E3`.
+fn format_scientific(value: f64, section: &str) -> String {
+    let upper = section.to_ascii_uppercase();
+    let Some(position) = upper.find("E+").or_else(|| upper.find("E-")) else {
+        return format!("{value:E}");
+    };
+    let decimals = number_format_decimals(&section[..position]);
+    let always_sign = upper[position..].starts_with("E+");
+    let exponent_digits = section[position + 2..]
+        .chars()
+        .take_while(|character| matches!(character, '0' | '#' | '?'))
+        .count()
+        .max(1);
+    let formatted = format!("{value:.decimals$e}");
+    let Some((mantissa, exponent)) = formatted.split_once('e') else {
+        return formatted;
+    };
+    let exponent = exponent.parse::<i32>().unwrap_or(0);
+    let exponent_sign = if exponent < 0 {
+        "-"
+    } else if always_sign {
+        "+"
+    } else {
+        ""
+    };
+    format!(
+        "{mantissa}E{exponent_sign}{:0width$}",
+        exponent.unsigned_abs(),
+        width = exponent_digits
+    )
+}
+
 fn number_format_decimals(format_code: &str) -> usize {
     format_code
         .split('.')
@@ -1979,11 +2014,17 @@ fn format_excel_datetime(value: f64, format_code: &str, date_1904: bool) -> Stri
     if !value.is_finite() || !(MIN_SERIAL..=MAX_SERIAL).contains(&value) {
         return format!("{value}");
     }
-    let serial_day = value.floor() as i64;
-    let fraction = value - value.floor();
-    let seconds_value = fraction * 86_400.0;
-    let total_seconds = seconds_value.floor() as i64;
-    let fractional_second_digit = (seconds_value.fract() * 10.0).round() as i64 % 10;
+    // Round to the precision the format shows, as Excel does, before taking
+    // the value apart. Flooring 13:05 (0.545138...) gave 13:04, because the
+    // serial is stored a hair below the exact minute.
+    let tenths = format_code.contains(".0");
+    let ticks_per_second: i64 = if tenths { 10 } else { 1 };
+    let ticks_per_day = 86_400 * ticks_per_second;
+    let ticks = (value * ticks_per_day as f64).round() as i64;
+    let serial_day = ticks.div_euclid(ticks_per_day);
+    let day_ticks = ticks.rem_euclid(ticks_per_day);
+    let total_seconds = day_ticks / ticks_per_second;
+    let fractional_second_digit = day_ticks % ticks_per_second;
     let hour = total_seconds.div_euclid(3_600).rem_euclid(24) as u32;
     let minute = total_seconds.div_euclid(60).rem_euclid(60) as u32;
     let second = total_seconds.rem_euclid(60) as u32;
@@ -2040,7 +2081,7 @@ fn format_excel_datetime(value: f64, format_code: &str, date_1904: bool) -> Stri
             if let Some(end) = end {
                 let content = characters[index + 1..end].iter().collect::<String>();
                 if content.eq_ignore_ascii_case("h") {
-                    output.push_str(&format!("{}", (value * 24.0).floor() as i64));
+                    output.push_str(&format!("{}", ticks.div_euclid(3_600 * ticks_per_second)));
                     previous_token = 'h';
                 }
                 index = end + 1;
@@ -6623,6 +6664,15 @@ mod tests {
         assert_eq!(styles.format_value("45292", &style(14)), "1/1/24");
         assert_eq!(styles.format_value("0.5", &style(18)), "12:00 PM");
         assert_eq!(styles.format_value("1.5", &style(46)), "36:00:00");
+        // 13:05 and 23:59:59.6 as Excel stores them, a hair off the exact time.
+        assert_eq!(
+            styles.format_value("0.54513888888888884", &style(18)),
+            "1:05 PM"
+        );
+        assert_eq!(
+            styles.format_value("0.99999537037037035", &style(21)),
+            "0:00:00"
+        );
 
         let mut styles_1904 = Styles {
             date_1904: true,
@@ -6643,7 +6693,10 @@ mod tests {
         assert_eq!(styles.format_value("12345.6", &style(4)), "12,345.60");
         assert_eq!(styles.format_value("12345.6", &style(200)), "¥12,345.60");
         assert_eq!(styles.format_value("0.125", &style(10)), "12.50%");
-        assert_eq!(styles.format_value("1234", &style(11)), "1.23E3");
+        assert_eq!(styles.format_value("1234", &style(11)), "1.23E+03");
+        assert_eq!(styles.format_value("0.000123", &style(11)), "1.23E-04");
+        styles.custom_number_formats.insert(201, "0.0E-0".into());
+        assert_eq!(styles.format_value("98765", &style(201)), "9.9E4");
         assert_eq!(styles.format_value("-1234", &style(37)), "(1,234)");
     }
 
