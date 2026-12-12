@@ -39,6 +39,18 @@ package, a Python package, a Rust library and a command-line tool (`docsvg`).
 
 Every image above is an unretouched conversion of a sample file in this repository.
 
+## PDF to SVG and DXF to SVG, locally
+
+With the CLI installed, run these from a repository checkout using fresh output folders:
+
+```bash
+docsvg samples/source/sample.pdf --output out/pdf --json
+docsvg samples/source/sample.dxf --output out/dxf --json
+```
+
+- **PDF:** Compare the [two-page PDF](https://github.com/ryusui-hiro/document-svg/blob/main/samples/source/sample.pdf) with [page 1](https://github.com/ryusui-hiro/document-svg/blob/main/samples/svg/pdf/page-0001.svg) and [page 2](https://github.com/ryusui-hiro/document-svg/blob/main/samples/svg/pdf/page-0002.svg). The [conversion report](https://github.com/ryusui-hiro/document-svg/blob/main/samples/svg/pdf/conversion.json) lists two 612 × 792 pt pages with no warnings. That is not a visual match test. Image-only scans do not gain searchable text.
+- **DXF:** Open the [floor plan](https://github.com/ryusui-hiro/document-svg/blob/main/samples/source/sample.dxf) and its [SVG](https://github.com/ryusui-hiro/document-svg/blob/main/samples/svg/dxf/page-0001.svg). Find `id="layer-WALLS"` in the SVG source to isolate the walls. Check the [DXF report](https://github.com/ryusui-hiro/document-svg/blob/main/samples/svg/dxf/conversion.json) for page warnings.
+
 ## Why use it
 
 - **Your files stay with you.** Conversion runs on your computer or your own

@@ -853,6 +853,9 @@ enum ConditionCommand {
 struct InspectP21Cli {
     /// One Part 21 drawing (ASSOCIATIVE_DRAUGHTING), at most 64 MiB.
     input: PathBuf,
+    /// Write a limited, visibly marked sheet polyline inspection (not a drawing).
+    #[arg(long, value_name = "DIR")]
+    polyline_preview: Option<PathBuf>,
     /// Write a machine-readable inventory instead of a summary.
     #[arg(long)]
     json: bool,
@@ -865,6 +868,38 @@ fn inspect_p21(cli: InspectP21Cli) -> anyhow::Result<()> {
         .with_context(|| format!("cannot open {}", cli.input.display()))?
         .take(sxf::MAX_P21_BYTES as u64 + 1)
         .read_to_end(&mut data)?;
+    if let Some(dir) = cli.polyline_preview {
+        const FILE: &str = "p21-limited-polyline-inspection.svg";
+        let (report, page) = sxf::inspect_polylines(&data)?;
+        std::fs::create_dir_all(&dir)?;
+        let mut temp = tempfile::NamedTempFile::new_in(&dir)?;
+        document_svg::svg::write_page(&page, temp.as_file_mut(), Default::default())?;
+        let dest = dir.join(FILE);
+        temp.persist_noclobber(&dest).with_context(|| {
+            format!(
+                "cannot create {}; choose a fresh output directory",
+                dest.display()
+            )
+        })?;
+        if cli.json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&serde_json::json!({
+                    "inspection":"limited_sheet_polylines",
+                    "rendering":"unsupported",
+                    "file":FILE,
+                    "warnings":page.warnings,
+                    "sheet":report.sheets[0],
+                    "source_space":page.source_space,
+                    "components":report.components,
+                }))?
+            );
+        } else {
+            println!("{}: {}", page.title, dest.display());
+            println!("{}", page.description);
+        }
+        return Ok(());
+    }
     let report = sxf::inspect_p21(&data)?;
     if cli.json {
         println!("{}", serde_json::to_string_pretty(&report)?);
