@@ -70,7 +70,7 @@ These are correctness requirements, not style preferences.
 
 The [`document-svg` custom agent](agents/document-svg.agent.md) starts
 `docsvg mcp`, which offers `convert_document`, `read_pages`, `check_svg`,
-`render_svg`, `play_media`, `animate_svg`, `layered_asset`, `compose_visual`, `render_template`, `web_page`, `fabricate_profile`, `simtest`, `counterexample`, `firmware_trace`, `spatial_map`, `plan_work`, `library_search` and `capabilities`,
+`render_svg`, `play_media`, `animate_svg`, `layered_asset`, `compose_visual`, `render_template`, `web_page`, `fabricate_profile`, `simtest`, `counterexample`, `firmware_trace`, `kernel_eval`, `spatial_map`, `plan_work`, `library_search` and `capabilities`,
 and the annotation tools `index_document`, `validate_annotations`, `resolve_annotations`,
 `hit_test`, `draw_annotations` and `reanchor_annotations`, `evaluate_bindings` for field observations on equipment drawings, `condition_export` and
 `condition_composite` for image generation conditions, `read_session` and `validate_session` for annotation sessions, `workspace_render`, `workspace_query` and

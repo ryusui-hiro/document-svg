@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="20mm" viewBox="0 0 40 20">
+  <path id="shallow" d="M 2 10 C 12 10.2 28 10.2 38 10 L 38 14 L 2 14 Z" fill="#000"/>
+  <path id="sliver" d="M 4 4 C 14 4.06 26 4.06 36 4 C 26 3.98 14 3.98 4 4 Z" fill="#000"/>
+  <path id="point" d="M 20 17 C 20 17 20 17 20 17 L 20.5 17 L 20 17.5 Z" fill="#000"/>
+</svg>

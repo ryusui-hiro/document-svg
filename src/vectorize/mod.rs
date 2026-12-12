@@ -11,7 +11,7 @@ use crate::convert::{ConvertOptions, PageConsumer};
 use crate::error::{Error, Result};
 use crate::ir::{IDENTITY, Node, Page, Paint, SourceMeta, Stroke};
 
-mod contour;
+pub(crate) mod contour;
 
 const MAX_RASTER_PIXELS: usize = 20_000_000;
 const MAX_RASTER_DIMENSION: usize = 100_000;

@@ -197,6 +197,7 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 | `simtest` | 在运行前检查仿真测试契约，用内置的伪运动学适配器运行，或判定已记录的轨迹（只读）；参见[由图纸生成仿真测试](simtest.md) |
 | `counterexample` | 检查反例规格，或在内存中生成用例并用内置伪适配器判定（只读）；参见[由图纸生成反例](counterexample.md) |
 | `firmware_trace` | 把一次运行的 SVG 元素、动作日志和固件指令跟踪联系起来，回答元素、作业、时间和代码查询（只读）；拒绝其他图纸版本或构建；参见[图纸元素与固件跟踪](firmware-trace.md) |
+| `kernel_eval` | 在内存中运行 kernel 评估计划、比较两个 kernel 或导入外部测量 trace（只读）；参见[kernel 的质量与成本](kernel-eval.md) |
 | `spatial_map` | 把经过标定的 SVG 或 DXF 平面图转换为 Nav2 占用栅格地图、禁行掩码和区域文件并读回；没有标定时拒绝；参见[从平面图到机器人地图](spatial.md) |
 | `plan_work` | 根据 SVG 为已校准的双轴机器计划绘制与拍摄作业，并对照机器检查，不发送也不写入任何内容；参见[作业计划](work-plans.md) |
 | `capabilities` | 列出服务器或其他运行环境能做什么，以及其余功能缺失的原因 |

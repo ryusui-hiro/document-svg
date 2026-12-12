@@ -1,0 +1,86 @@
+{
+  "format": "document-svg/kernel-eval-plan",
+  "version": "1.0",
+  "id": "non-finite-input",
+  "unit": "mm",
+  "reference": {
+    "flatten_tolerance": {
+      "value": 0.001,
+      "unit": "mm"
+    },
+    "raster_pitch": {
+      "value": 0.05,
+      "unit": "mm"
+    }
+  },
+  "cases": [
+    {
+      "id": "nonfinite",
+      "purpose": "non_finite",
+      "svg": "nonfinite.svg",
+      "sha256": "bf48f5e7b8ab26567cb28839db2bebef0dbcfb7a63c9edc8f9e07652bb3eb151",
+      "scale": {
+        "value": 1e+290,
+        "unit": "mm"
+      }
+    }
+  ],
+  "kernels": [
+    {
+      "id": "flatten.adaptive",
+      "version": "1",
+      "sweep": {
+        "tolerance": {
+          "values": [
+            0.005,
+            0.02,
+            0.05,
+            0.2
+          ],
+          "unit": "mm"
+        }
+      }
+    },
+    {
+      "id": "compact.path_data",
+      "version": "1",
+      "sweep": {
+        "precision": {
+          "values": [
+            0,
+            1,
+            2,
+            3
+          ]
+        }
+      }
+    },
+    {
+      "id": "raster.resvg",
+      "version": "1",
+      "sweep": {
+        "pitch": {
+          "values": [
+            0.05,
+            0.1,
+            0.25
+          ],
+          "unit": "mm"
+        }
+      }
+    }
+  ],
+  "acceptance": {
+    "max_hausdorff": {
+      "value": 0.05,
+      "unit": "mm"
+    },
+    "max_area_error_ratio": 0.01,
+    "min_raster_iou": 0.98,
+    "max_topology_changes": 0
+  },
+  "measurement": {
+    "min_samples": 5,
+    "outlier_mad": 3.5
+  }
+}

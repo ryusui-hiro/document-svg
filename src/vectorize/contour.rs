@@ -460,7 +460,7 @@ pub(crate) fn fit_loop(points: &[Point], tolerance: f64, writer: &mut PathWriter
 /// a subset of the originals and every dropped one lies within `tolerance` of
 /// the result. The loop is anchored at its first vertex and the vertex
 /// farthest from it, so it can never collapse below a sliver.
-fn simplify_closed(points: &[Point], tolerance: f64) -> Vec<Point> {
+pub(crate) fn simplify_closed(points: &[Point], tolerance: f64) -> Vec<Point> {
     let n = points.len();
     let far = (1..n)
         .max_by(|&a, &b| {
