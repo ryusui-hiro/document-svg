@@ -17,7 +17,7 @@ const MAX_TRANSFORM_INPUT_BYTES: u64 = 512 * 1024 * 1024;
     name = "docsvg",
     version,
     about = "Convert documents, comic archives, diagrams, CAD/CAM/3D, simulation, raster, chart, and math inputs to SVG pages",
-    after_help = "Examples:\n  docsvg report.pdf --output preview/report\n  docsvg reverse preview/report --output report.pptx\n  docsvg transform diagram.svg --output small.svg --minify\n  docsvg formats pdf --details\nAlso: library prompt check media motion compose template workspace annotate condition web fabricate mcp capabilities\n\nFormat notes: https://ryusui-hiro.github.io/document-svg/formats.html"
+    after_help = "Examples:\n  docsvg report.pdf --output preview/report\n  docsvg reverse preview/report --output report.pptx\n  docsvg transform diagram.svg --output small.svg --minify\n  docsvg formats pdf --details\nAlso: inspect-p21 library prompt check media motion compose template workspace annotate condition web fabricate mcp capabilities\n\nFormat notes: https://ryusui-hiro.github.io/document-svg/formats.html"
 )]
 struct Cli {
     /// Source document, diagram, image, data, or SVG file. See the format reference for details.
@@ -842,6 +842,62 @@ enum ConditionCommand {
 
 #[derive(Debug, Parser)]
 #[command(
+    name = "docsvg inspect-p21",
+    about = "Inspect SXF / AP202 sheet metadata and entity counts without rendering or certifying a drawing"
+)]
+struct InspectP21Cli {
+    /// One Part 21 drawing (ASSOCIATIVE_DRAUGHTING), at most 64 MiB.
+    input: PathBuf,
+    /// Write a machine-readable inventory instead of a summary.
+    #[arg(long)]
+    json: bool,
+}
+
+fn inspect_p21(cli: InspectP21Cli) -> anyhow::Result<()> {
+    use document_svg::cad::sxf;
+    let mut data = Vec::new();
+    std::fs::File::open(&cli.input)
+        .with_context(|| format!("cannot open {}", cli.input.display()))?
+        .take(sxf::MAX_P21_BYTES as u64 + 1)
+        .read_to_end(&mut data)?;
+    let report = sxf::inspect_p21(&data)?;
+    if cli.json {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+        return Ok(());
+    }
+    println!(
+        "{}: inventory only; rendering unsupported. No scale or visibility inferred.",
+        report.schema
+    );
+    println!(
+        "{} instances, {} sheets, {} layer assignments",
+        report.instances,
+        report.sheets.len(),
+        report
+            .components
+            .get("PRESENTATION_LAYER_ASSIGNMENT")
+            .copied()
+            .unwrap_or(0)
+    );
+    for sheet in report.sheets {
+        let extent = sheet.extent.map_or_else(
+            || "unknown extent".to_owned(),
+            |[x, y]| format!("{x} x {y}"),
+        );
+        println!(
+            "Sheet {}: {extent} {}",
+            sheet.id,
+            sheet.unit.unwrap_or("(unit unknown)")
+        );
+    }
+    println!(
+        "Use --json for component counts. For a preview, export PDF or DXF from a compatible viewer."
+    );
+    Ok(())
+}
+
+#[derive(Debug, Parser)]
+#[command(
     name = "docsvg formats",
     about = "Search supported formats and fidelity notes"
 )]
@@ -892,6 +948,10 @@ fn main() -> anyhow::Result<()> {
         arguments.remove(1);
         arguments[0] = "docsvg transform".into();
         return transform(TransformCli::parse_from(arguments));
+    } else if arguments.get(1).is_some_and(|arg| arg == "inspect-p21") {
+        arguments.remove(1);
+        arguments[0] = "docsvg inspect-p21".into();
+        return inspect_p21(InspectP21Cli::parse_from(arguments));
     } else if arguments.get(1).is_some_and(|arg| arg == "formats") {
         arguments.remove(1);
         arguments[0] = "docsvg formats".into();

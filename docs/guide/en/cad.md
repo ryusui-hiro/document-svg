@@ -54,6 +54,17 @@ DWG is read for real geometry only in the Release 11/12 (`AC1009`) format: lines
 
 Models are drawn as an isometric wireframe: the edges of each face, including circles, ellipses, trimmed and composite curves and NURBS. This shows the shape of a part clearly. It is not a shaded or hidden-line rendering, and colours and materials are not shown.
 
+## SXF / AP202: inspect a P21 drawing without CAD {#p21}
+
+Use a build that lists `inspect-p21` in `docsvg --help`. From a checkout, try the synthetic drawing below, then replace its path with your file.
+
+```bash
+docsvg inspect-p21 tests/fixtures/ap202-inventory.p21
+docsvg inspect-p21 tests/fixtures/ap202-inventory.p21 --json
+```
+
+Look for sheet `#42`, 210 × 297 mm and one layer assignment. The JSON lists entity components, not visible shapes. A missing or ambiguous size or unit is `null`. Scale and visibility are not inferred. This **does not produce an SVG**, certify SXF or read SFC. For a preview, export PDF or DXF from a compatible viewer.
+
 ## IFC {#ifc}
 
 IFC building models are drawn as a shaded isometric view of their elements: walls, slabs and other products with tessellated or extruded geometry, placed where the model puts them. The report says what is not shown:
@@ -97,7 +108,7 @@ CAD files can reference other files and carry scripts. docsvg reads only the fil
 > [!WARNING]
 > **STEP and IGES are wireframes.** Edges and curves are drawn; shading, hidden lines, colours and materials are not.
 >
-> **SXF (P21) drawings are not mechanical STEP.** Part 21 drawings declaring the AP202 schema `ASSOCIATIVE_DRAUGHTING` are rejected. For a preview, export PDF or DXF from an application that supports the drawing.
+> **SXF (P21) drawings are not mechanical STEP.** Part 21 drawings declaring the AP202 schema `ASSOCIATIVE_DRAUGHTING` are rejected by conversion. For a preview, export PDF or DXF from an application that supports the drawing.
 
 > [!WARNING]
 > **Referenced files are not opened.** External references, linked models, images, libraries and macros are skipped. See [What is never done](#safety).

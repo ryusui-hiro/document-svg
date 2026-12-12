@@ -229,7 +229,7 @@ pub(crate) fn convert<R: Read>(
 
         if !in_data && header.declares_draughting(&raw_line) {
             return Err(Error::Unsupported(
-                "SXF (P21) / STEP AP202 drawings (ASSOCIATIVE_DRAUGHTING) are not supported; export a PDF or DXF from a viewer that supports the drawing"
+                "SXF (P21) / STEP AP202 drawings (ASSOCIATIVE_DRAUGHTING) are not supported; use docsvg inspect-p21 FILE for an inventory or export a PDF or DXF from a viewer that supports the drawing"
                     .into(),
             ));
         }
