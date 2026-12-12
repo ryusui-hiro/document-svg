@@ -5,10 +5,10 @@
   <rect width="1200" height="969.80036" fill="#FFFFFF" data-role="page-background"/>
   <path id="obj-background" d="M0 0h1200v969.8H0Z" fill="#0f172a" data-semantic-role="obj:background"/>
   <g id="obj-mesh" data-semantic-role="obj:mesh">
-    <path id="" d="M600 292.45l500 288.675L600 100Z" fill="#0f304f" stroke="#38bdf8" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round"/>
-    <path id="" d="M100 581.125 600 292.45V100Z" fill="#2677c4" stroke="#38bdf8" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round"/>
-    <path id="" d="M600 292.45l500 288.675L600 869.8 100 581.125Z" fill="#236fb6" stroke="#38bdf8" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round"/>
-    <path id="" d="M1100 581.125 600 869.8V100Z" fill="#0f304f" stroke="#38bdf8" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round"/>
-    <path id="" d="M600 869.8 100 581.125 600 100Z" fill="#2677c4" stroke="#38bdf8" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M600 292.45l500 288.675L600 100Z" fill="#0f304f" stroke="#38bdf8" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M100 581.125 600 292.45V100Z" fill="#2677c4" stroke="#38bdf8" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M600 292.45l500 288.675L600 869.8 100 581.125Z" fill="#236fb6" stroke="#38bdf8" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M1100 581.125 600 869.8V100Z" fill="#0f304f" stroke="#38bdf8" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M600 869.8 100 581.125 600 100Z" fill="#2677c4" stroke="#38bdf8" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
 </svg>

@@ -497,6 +497,15 @@ impl Server {
                 alpha,
                 crate::prompt::approx_tokens(&String::from_utf8_lossy(&bytes))
             );
+            if still {
+                text.push_str(&format!(
+                    " The comparison uses the drawn frame at {} s, without scripts or audio.",
+                    at.unwrap_or(0.0)
+                ));
+                for note in &frame_notes {
+                    text.push_str(&format!(" Frame note: {note}."));
+                }
+            }
             for note in &score.notes {
                 text.push_str(&format!(" Note: {note}."));
             }

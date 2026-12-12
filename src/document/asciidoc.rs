@@ -63,7 +63,8 @@ fn parse_asciidoc_blocks_inner(
 ) -> Result<(Vec<HtmlBlock>, Vec<String>)> {
     let mut blocks = Vec::new();
     let mut warnings = Vec::new();
-    let lines: Vec<&str> = text.lines().collect();
+    let substituted = substitute_asciidoc_attributes(text);
+    let lines: Vec<&str> = substituted.iter().map(String::as_str).collect();
     let mut i = 0;
     let mut ordered_counter = 1usize;
 
@@ -77,10 +78,42 @@ fn parse_asciidoc_blocks_inner(
             continue;
         }
 
-        // Document attributes configure subsequent macros and are not content
-        // paragraphs. The image loader currently honors the bounded
-        // `:imagesdir:` attribute below.
-        if trimmed.starts_with(":imagesdir:") {
+        // Comments (`// note`, and `////` blocks) are never content; they
+        // used to be drawn as paragraphs, drafts and private notes included.
+        if is_comment_delimiter(trimmed) {
+            i += 1;
+            while i < lines.len() && !is_comment_delimiter(lines[i].trim()) {
+                i += 1;
+            }
+            i += 1;
+            continue;
+        }
+        if is_line_comment(trimmed) {
+            i += 1;
+            continue;
+        }
+
+        // Attribute entries (`:toc:`, `:author: Jane`, `:imagesdir: img`)
+        // configure the document and are not content paragraphs. The image
+        // loader honors the bounded `:imagesdir:` attribute.
+        if is_attribute_entry(trimmed) {
+            i += 1;
+            continue;
+        }
+
+        // A block anchor (`[[id]]`) or attribute list (`[source,python]`,
+        // `[cols="1,2"]`, `[quote, Author]`) describes the block after it.
+        // Admonition styles stay, since the delimited block below reads them.
+        if is_block_attribute_line(trimmed) && admonition_block_tag(trimmed).is_none() {
+            i += 1;
+            continue;
+        }
+
+        // A block title (`.Results`) names the block after it.
+        if let Some(title) = block_title(trimmed) {
+            blocks.push(HtmlBlock::Paragraph {
+                text: clean_asciidoc_inline(title),
+            });
             i += 1;
             continue;
         }
@@ -222,11 +255,31 @@ fn parse_asciidoc_blocks_inner(
 
         // 3. Section Headings (= Title, == Section, === Sub-section, etc.)
         if let Some((level, title)) = asciidoc_heading(trimmed) {
+            let document_title = level == 1 && blocks.is_empty();
             blocks.push(HtmlBlock::Heading {
                 level,
                 text: clean_asciidoc_inline(title),
             });
             i += 1;
+            // The document header: the lines right under the document title
+            // are its author and revision lines, not a paragraph.
+            if document_title {
+                let mut header_lines = 0;
+                while i < lines.len() && header_lines < 2 {
+                    let header = lines[i].trim();
+                    if header.is_empty()
+                        || header.starts_with(['=', '[', '.', '*', '-', '|', '_'])
+                        || header.starts_with("image::")
+                        || is_attribute_entry(header)
+                        || is_line_comment(header)
+                        || is_comment_delimiter(header)
+                    {
+                        break;
+                    }
+                    header_lines += 1;
+                    i += 1;
+                }
+            }
             continue;
         }
 
@@ -286,7 +339,12 @@ fn parse_asciidoc_blocks_inner(
         let mut para_lines = Vec::new();
         while i < lines.len() {
             let pl = lines[i].trim();
+            if is_line_comment(pl) {
+                i += 1;
+                continue;
+            }
             if pl.is_empty()
+                || is_comment_delimiter(pl)
                 || asciidoc_heading(pl).is_some()
                 || is_delimiter_run(pl, '=')
                 || is_delimiter_run(pl, '*')
@@ -552,6 +610,129 @@ fn is_delimiter_run(trimmed: &str, marker: char) -> bool {
 /// bare `====` block delimiter) match the paragraph loop's old looser
 /// `starts_with('=')` check without matching the dispatch above it, so
 /// neither side consumed the line and the outer parse loop spun on it forever.
+/// `////` (four or more slashes) opens or closes a comment block.
+fn is_comment_delimiter(trimmed: &str) -> bool {
+    trimmed.len() >= 4 && trimmed.bytes().all(|byte| byte == b'/')
+}
+
+/// `// text` is a line comment; `///` and longer runs are not.
+fn is_line_comment(trimmed: &str) -> bool {
+    trimmed.starts_with("//") && !trimmed.starts_with("///")
+}
+
+/// `:name: value`, `:name!:` or `:!name:` on a line of its own.
+fn is_attribute_entry(trimmed: &str) -> bool {
+    let Some(rest) = trimmed.strip_prefix(':') else {
+        return false;
+    };
+    let Some((name, value)) = rest.split_once(':') else {
+        return false;
+    };
+    let name = name.strip_prefix('!').unwrap_or(name);
+    let name = name.strip_suffix('!').unwrap_or(name);
+    !name.is_empty()
+        && name
+            .chars()
+            .all(|character| character.is_alphanumeric() || matches!(character, '_' | '-'))
+        && name.chars().next().is_some_and(|first| first != '-')
+        && (value.is_empty() || value.starts_with([' ', '\t']))
+}
+
+/// A block anchor `[[id]]` or a block attribute list such as
+/// `[source,python]`, `[#id.role]` or `[cols="1,2"]` (Asciidoctor's rule:
+/// a word character or one of `#.%,"'{` after the bracket).
+fn is_block_attribute_line(trimmed: &str) -> bool {
+    let Some(inner) = trimmed
+        .strip_prefix('[')
+        .and_then(|rest| rest.strip_suffix(']'))
+    else {
+        return false;
+    };
+    match inner.chars().next() {
+        None => true,
+        Some(first) => {
+            first.is_alphanumeric()
+                || matches!(first, '_' | '[' | '#' | '.' | '%' | ',' | '"' | '\'' | '{')
+        }
+    }
+}
+
+/// `.Title` names the next block; `. item` and `..` lines are lists.
+fn block_title(trimmed: &str) -> Option<&str> {
+    let title = trimmed.strip_prefix('.')?;
+    title
+        .chars()
+        .next()
+        .is_some_and(|first| !first.is_whitespace() && first != '.')
+        .then_some(title)
+}
+
+/// Lines with each `{name}` reference to an attribute defined earlier by an
+/// attribute entry replaced by its value, outside listing and literal blocks
+/// and comments, as Asciidoctor's default substitutions do. References to
+/// attributes the document does not define stay as written.
+const MAX_SUBSTITUTED_LINE_BYTES: usize = 64 * 1024;
+
+fn substitute_asciidoc_attributes(text: &str) -> Vec<String> {
+    let mut attributes = HashMap::<String, String>::new();
+    let mut verbatim: Option<&str> = None;
+    let mut lines = Vec::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if let Some(delimiter) = verbatim {
+            if trimmed.starts_with(delimiter) {
+                verbatim = None;
+            }
+            lines.push(line.to_owned());
+            continue;
+        }
+        if trimmed.starts_with("----") {
+            verbatim = Some("----");
+        } else if trimmed.starts_with("....") {
+            verbatim = Some("....");
+        } else if is_comment_delimiter(trimmed) {
+            verbatim = Some("////");
+        } else if is_attribute_entry(trimmed) {
+            let rest = &trimmed[1..];
+            if let Some((name, value)) = rest.split_once(':')
+                && !name.contains('!')
+            {
+                attributes.insert(name.to_ascii_lowercase(), value.trim().to_owned());
+            } else if let Some((name, _)) = rest.split_once(':') {
+                attributes.remove(&name.replace('!', "").to_ascii_lowercase());
+            }
+        }
+        if attributes.is_empty() || !line.contains('{') {
+            lines.push(line.to_owned());
+            continue;
+        }
+        let mut out = String::with_capacity(line.len());
+        let mut rest = line;
+        while let Some(open) = rest.find('{') {
+            out.push_str(&rest[..open]);
+            let after = &rest[open + 1..];
+            match after.find('}').map(|close| (close, &after[..close])) {
+                // A bounded expansion: a line of references to a long value
+                // must not grow without limit.
+                Some((close, name))
+                    if out.len() < MAX_SUBSTITUTED_LINE_BYTES
+                        && attributes.contains_key(&name.to_ascii_lowercase()) =>
+                {
+                    out.push_str(&attributes[&name.to_ascii_lowercase()]);
+                    rest = &after[close + 1..];
+                }
+                _ => {
+                    out.push('{');
+                    rest = after;
+                }
+            }
+        }
+        out.push_str(rest);
+        lines.push(out);
+    }
+    lines
+}
+
 fn asciidoc_heading(trimmed: &str) -> Option<(u8, &str)> {
     if !trimmed.starts_with('=') {
         return None;
@@ -715,6 +896,33 @@ pub fn clean_asciidoc_inline(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn texts(source: &str) -> Vec<String> {
+        parse_asciidoc_blocks(source)
+            .unwrap()
+            .into_iter()
+            .filter_map(|block| match block {
+                HtmlBlock::Heading { text, .. }
+                | HtmlBlock::Paragraph { text }
+                | HtmlBlock::CodeBlock { text } => Some(text),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn leaves_out_comments_header_lines_and_block_attributes() {
+        let source = "= Doc Title\nJane Doe <jane@example.com>\nv1.0, 2026-01-01\n:toc:\n:author: Jane\n\n// a private note\n////\nblock comment\n////\n\n[[anchor-id]]\n.Example\n[source,python]\n----\nprint('{author}')\n----\n\n[cols=\"1,1\"]\n|===\n|a|b\n|===\n\nWritten by {author}, {unknown}.\n// trailing note\nSecond line.\n";
+        assert_eq!(
+            texts(source),
+            [
+                "Doc Title",
+                "Example",
+                "print('{author}')",
+                "Written by Jane, {unknown}. Second line.",
+            ]
+        );
+    }
 
     /// A bare block delimiter (====, ****, ____) used to make the outer parse
     /// loop spin forever: the heading dispatch rejected it (no space follows

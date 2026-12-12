@@ -488,6 +488,10 @@ struct ParagraphStyle {
     tabs: Vec<TabStop>,
     /// `<w:framePr>`: the paragraph sits in a frame at its own place.
     frame: Option<Frame>,
+    /// `<w:vanish>`: hidden text, which Word does not print.
+    hidden: Option<bool>,
+    /// `<w:caps>` or `<w:smallCaps>`: lower-case letters print as capitals.
+    caps: Option<bool>,
 }
 
 /// Where a framed paragraph sits, in points, and what the position is
@@ -552,6 +556,8 @@ impl ParagraphStyle {
         inherit!(right_indent);
         inherit!(first_line_indent);
         inherit!(frame);
+        inherit!(hidden);
+        inherit!(caps);
         for stop in &other.tabs {
             self.tabs
                 .retain(|existing| (existing.position - stop.position).abs() > 0.05);
@@ -967,6 +973,12 @@ fn apply_style_property(
         }
         "b" => style.bold = Some(toggle_value(start)),
         "i" => style.italic = Some(toggle_value(start)),
+        "vanish" if stack.iter().any(|item| item == "rPr") && !in_paragraph_mark(stack) => {
+            style.hidden = Some(toggle_value(start));
+        }
+        "caps" | "smallCaps" if stack.iter().any(|item| item == "rPr") => {
+            style.caps = Some(toggle_value(start));
+        }
         "color" => {
             if let Some(value) = attribute(start, b"val")
                 && value != "auto"
@@ -1335,6 +1347,7 @@ fn parse_document(
     let mut paragraph = None::<Paragraph>;
     let mut run = None::<TextRun>;
     let mut direct_paragraph_style = ParagraphStyle::default();
+    let mut run_effects = RunEffects::default();
     let mut style_id = String::new();
     let mut text = String::new();
     let mut table = None::<Table>;
@@ -1426,6 +1439,7 @@ fn parse_document(
                         style_id.clear();
                     }
                     "r" => {
+                        run_effects = styles.resolve(&style_id).into();
                         let mut math_run =
                             paragraph_text_run(styles, &style_id, &direct_paragraph_style);
                         if stack.iter().any(|item| item == "sub") {
@@ -1564,7 +1578,21 @@ fn parse_document(
                         if let (Some(run), Some(style_id)) =
                             (run.as_mut(), attribute(&start, b"val"))
                         {
-                            apply_run_style(run, &styles.resolve(&style_id));
+                            let character_style = styles.resolve(&style_id);
+                            run_effects.apply(&character_style);
+                            apply_run_style(run, &character_style);
+                        }
+                    }
+                    "vanish" | "caps" | "smallCaps"
+                        if run.is_some()
+                            && stack.last().is_some_and(|item| item == "rPr")
+                            && !in_paragraph_mark(&stack) =>
+                    {
+                        let value = Some(toggle_value(&start));
+                        if name == "vanish" {
+                            run_effects.hidden = value;
+                        } else {
+                            run_effects.caps = value;
                         }
                     }
                     "t" => text.clear(),
@@ -1638,6 +1666,13 @@ fn parse_document(
                             .text
                             .push('\t');
                     }
+                    // A hyphen that does not break the line; it used to be
+                    // dropped, joining the two words.
+                    "noBreakHyphen" => {
+                        run.get_or_insert_with(|| default_text_run(styles))
+                            .text
+                            .push('\u{2011}');
+                    }
                     "br" => append_document_break(&start, &mut run, styles),
                     "fldChar" => apply_field_character(
                         &start,
@@ -1668,7 +1703,21 @@ fn parse_document(
                         if let (Some(run), Some(style_id)) =
                             (run.as_mut(), attribute(&start, b"val"))
                         {
-                            apply_run_style(run, &styles.resolve(&style_id));
+                            let character_style = styles.resolve(&style_id);
+                            run_effects.apply(&character_style);
+                            apply_run_style(run, &character_style);
+                        }
+                    }
+                    "vanish" | "caps" | "smallCaps"
+                        if run.is_some()
+                            && stack.last().is_some_and(|item| item == "rPr")
+                            && !in_paragraph_mark(&stack) =>
+                    {
+                        let value = Some(toggle_value(&start));
+                        if name == "vanish" {
+                            run_effects.hidden = value;
+                        } else {
+                            run_effects.caps = value;
                         }
                     }
                     "footnoteReference" | "endnoteReference" | "commentReference" => {
@@ -1785,7 +1834,13 @@ fn parse_document(
                         text_box_has_content = false;
                     }
                     b"r" => {
-                        if let (Some(paragraph), Some(run)) = (paragraph.as_mut(), run.take()) {
+                        let effects = std::mem::take(&mut run_effects);
+                        if let (Some(paragraph), Some(mut run)) = (paragraph.as_mut(), run.take())
+                            && effects.hidden != Some(true)
+                        {
+                            if effects.caps == Some(true) {
+                                run.text = run.text.to_uppercase();
+                            }
                             paragraph.runs.push(run);
                         }
                     }
@@ -2219,6 +2274,43 @@ fn apply_document_property(
         }
         _ => {}
     }
+}
+
+/// Run properties the IR has no field for, applied when the run ends.
+#[derive(Clone, Copy, Debug, Default)]
+struct RunEffects {
+    hidden: Option<bool>,
+    caps: Option<bool>,
+}
+
+impl RunEffects {
+    fn apply(&mut self, style: &ParagraphStyle) {
+        if style.hidden.is_some() {
+            self.hidden = style.hidden;
+        }
+        if style.caps.is_some() {
+            self.caps = style.caps;
+        }
+    }
+}
+
+impl From<ParagraphStyle> for RunEffects {
+    fn from(style: ParagraphStyle) -> Self {
+        Self {
+            hidden: style.hidden,
+            caps: style.caps,
+        }
+    }
+}
+
+/// `<w:pPr><w:rPr>` formats the paragraph mark, not the text.
+fn in_paragraph_mark(stack: &[String]) -> bool {
+    stack
+        .iter()
+        .rev()
+        .skip_while(|item| *item != "rPr")
+        .nth(1)
+        .is_some_and(|item| item == "pPr")
 }
 
 fn default_text_run(styles: &Styles) -> TextRun {

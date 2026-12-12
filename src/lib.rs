@@ -52,6 +52,7 @@ pub mod similarity;
 pub mod svg;
 pub mod svgz;
 pub mod table;
+mod text_encoding;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod timeline;
 pub mod transform;

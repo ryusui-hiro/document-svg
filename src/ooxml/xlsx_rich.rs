@@ -7,6 +7,7 @@ use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 
 use crate::error::{Error, Result};
+use crate::ooxml::xlsx::CellCursor;
 use crate::ooxml::{attribute, decode_xml_reference, local_name};
 
 /// One run of a rich-text cell. A property left `None` is the cell font's.
@@ -169,13 +170,13 @@ pub(super) fn parse_shared_rich_runs(
 pub(super) fn parse_rich_cells(
     xml: &[u8],
     shared: &HashMap<usize, Vec<RichRun>>,
-    parse_cell: impl Fn(&str) -> Option<(usize, usize)>,
     max_events: usize,
 ) -> Result<HashMap<(usize, usize), Vec<RichRun>>> {
     let mut reader = Reader::from_reader(xml);
     reader.config_mut().trim_text(false);
     let mut buffer = Vec::new();
     let mut collector = RunCollector::default();
+    let mut cursor = CellCursor::default();
     let mut cell = None::<((usize, usize), String)>;
     let mut in_inline = false;
     let mut in_value = false;
@@ -192,9 +193,12 @@ pub(super) fn parse_rich_cells(
         let event = reader.read_event_into(&mut buffer)?;
         match &event {
             Event::Start(start) => match local_name(start.name().as_ref()) {
+                b"row" => {
+                    cursor.start_row(start);
+                }
                 b"c" => {
-                    cell = attribute(start, b"r")
-                        .and_then(|reference| parse_cell(&reference))
+                    cell = cursor
+                        .cell(start)
                         .map(|position| (position, attribute(start, b"t").unwrap_or_default()));
                 }
                 b"is" if cell.is_some() => in_inline = true,
@@ -208,6 +212,15 @@ pub(super) fn parse_rich_cells(
             Event::Empty(start) if in_inline => {
                 collector.start(local_name(start.name().as_ref()), start)
             }
+            Event::Empty(start) => match local_name(start.name().as_ref()) {
+                b"row" => {
+                    cursor.start_row(start);
+                }
+                b"c" => {
+                    cursor.cell(start);
+                }
+                _ => {}
+            },
             Event::End(end) => match local_name(end.name().as_ref()) {
                 b"is" => {
                     in_inline = false;
