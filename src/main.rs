@@ -365,13 +365,13 @@ struct CheckCli {
     png: Option<PathBuf>,
 
     /// Compare the (single) input, drawn, with this PNG or JPEG it should look
-    /// like: pixel and structural (SSIM) similarity from 0 to 1, and the size of
-    /// the SVG in tokens. For SVG traced or redrawn from a picture.
+    /// like: pixels, structure (SSIM) and edges over white, and opacity before
+    /// compositing (all from 0 to 1), plus the SVG size in tokens.
     #[arg(long, value_name = "IMAGE")]
     reference: Option<PathBuf>,
 
     /// With --reference, write a PNG that shows in red where the drawing and
-    /// the reference differ.
+    /// the reference differ in colour on white or in opacity.
     #[arg(long, value_name = "FILE", requires = "reference")]
     diff: Option<PathBuf>,
 
@@ -775,10 +775,11 @@ fn check(cli: CheckCli) -> anyhow::Result<()> {
                 if let Some(edits) = &edits {
                     item["edits"] = serde_json::to_value(edits).unwrap_or_default();
                 }
-                if let Some(score) = &similarity {
+                if let Some((score, alpha)) = &similarity {
                     item["similarity"] = serde_json::json!({
                         "reference": cli.reference,
                         "pixels": score.pixels,
+                        "alpha": alpha,
                         "structure": score.structure,
                         "edges": score.edges,
                         "notes": score.notes,
@@ -823,15 +824,16 @@ fn check(cli: CheckCli) -> anyhow::Result<()> {
         }
     }
     if !cli.json
-        && let (Some(score), Some(reference)) = (&similarity, &cli.reference)
+        && let (Some((score, alpha)), Some(reference)) = (&similarity, &cli.reference)
     {
         println!(
-            "{}: similarity to {}: pixels {:.3}, structure {:.3}, edges {:.3} at {} x {}; the SVG is about {} tokens{}",
+            "{}: similarity to {}: pixels {:.3}, structure {:.3}, edges {:.3}, alpha {:.3} at {} x {}; the SVG is about {} tokens{}",
             files[0].display(),
             reference.display(),
             score.pixels,
             score.structure,
             score.edges,
+            alpha,
             score.width,
             score.height,
             svg_tokens.unwrap_or(0),
@@ -871,7 +873,7 @@ fn check(cli: CheckCli) -> anyhow::Result<()> {
         );
     }
     if !cli.json
-        && let Some(score) = &similarity
+        && let Some((score, _)) = &similarity
     {
         for note in &score.notes {
             println!("{}: note: {note}", files[0].display());
@@ -908,7 +910,7 @@ fn compare_with_reference(
     svg: &std::path::Path,
     reference: &std::path::Path,
     diff: Option<&std::path::Path>,
-) -> anyhow::Result<document_svg::similarity::Similarity> {
+) -> anyhow::Result<(document_svg::similarity::Similarity, f64)> {
     let target = image::open(reference)
         .with_context(|| format!("failed to read {}", reference.display()))?
         .to_rgba8();
@@ -917,7 +919,7 @@ fn compare_with_reference(
     svg_to_document(svg, &png, &ReverseOptions::default())
         .with_context(|| format!("failed to draw {}", svg.display()))?;
     let drawing = image::open(&png)?.to_rgba8();
-    let score = document_svg::similarity::compare(&drawing, &target)
+    let score = document_svg::similarity::compare_with_alpha(&drawing, &target)
         .context("one of the pictures is empty")?;
     if let Some(diff) = diff {
         document_svg::similarity::difference_image(&drawing, &target)
