@@ -10,9 +10,9 @@ use quick_xml::{NsReader, Reader};
 use crate::convert::{ConvertOptions, PageConsumer};
 use crate::error::{Error, Result};
 use crate::ir::{
-    ClipPath, GlowEffect, GradientStop, IDENTITY, ImageColorEffect, LineJoin, LinearGradient,
-    MaskDefinition, Matrix, Node, OuterShadow, Page, Paint, RadialGradient, SourceMeta, Stroke,
-    TextAnchor, TextRun, TilingPatternDefinition, compose,
+    ClipPath, GlowEffect, GradientStop, Hyperlink, IDENTITY, ImageColorEffect, LineJoin,
+    LinearGradient, MaskDefinition, Matrix, Node, OuterShadow, Page, Paint, RadialGradient,
+    SourceMeta, Stroke, TextAnchor, TextRun, TilingPatternDefinition, compose,
 };
 use crate::ooxml::chart::{parse_chart, render_chart};
 use crate::ooxml::line_end::{LineEnd, end_shapes};
@@ -2298,6 +2298,8 @@ struct Shape {
     paragraphs: Vec<Paragraph>,
     picture_relationship_id: String,
     media_relationship_id: String,
+    /// The outside target of the shape's own `<a:hlinkClick>`, never followed.
+    link_target: String,
     media_kind: String,
     embedded_object_preview: bool,
     alt_text: String,
@@ -2737,6 +2739,10 @@ fn parse_slide(
     let mut current_paragraph: Option<Paragraph> = None;
     let mut text_buffer = String::new();
     let mut slide_number_field = false;
+    // A run's `<a:hlinkClick>` target, and whether the run before it in the
+    // paragraph was linked, so one link split over runs stays one link.
+    let mut run_link: Option<String> = None;
+    let mut previous_run_linked = false;
     let mut events = 0usize;
     let mut shape_counter = 0usize;
     let mut background = None::<String>;
@@ -2795,6 +2801,16 @@ fn parse_slide(
                     stack.push(name);
                     buffer.clear();
                     continue;
+                }
+                if name == "hlinkClick" {
+                    note_hyperlink(
+                        &start,
+                        &stack,
+                        relationships,
+                        shape.as_mut(),
+                        current_run.is_some(),
+                        &mut run_link,
+                    );
                 }
                 if name == "grpSp" {
                     group_stack.push(GroupTransform::default());
@@ -2890,6 +2906,16 @@ fn parse_slide(
                     buffer.clear();
                     continue;
                 }
+                if name == "hlinkClick" {
+                    note_hyperlink(
+                        &start,
+                        &stack,
+                        relationships,
+                        shape.as_mut(),
+                        current_run.is_some(),
+                        &mut run_link,
+                    );
+                }
                 if shape.is_none()
                     && let Some(group) = group_stack.last_mut()
                 {
@@ -2983,6 +3009,18 @@ fn parse_slide(
                     }
                     "r" | "fld" => {
                         slide_number_field = false;
+                        let link = run_link.take();
+                        if let (Some(href), Some(run)) = (link.as_ref(), current_run.as_ref()) {
+                            let source_id = shape.as_ref().map(shape_source_id).unwrap_or_default();
+                            record_run_link(
+                                &mut page,
+                                href,
+                                &run.text,
+                                source_id,
+                                previous_run_linked,
+                            );
+                        }
+                        previous_run_linked = link.is_some();
                         if let (Some(paragraph), Some(run)) =
                             (current_paragraph.as_mut(), current_run.take())
                         {
@@ -2990,6 +3028,7 @@ fn parse_slide(
                         }
                     }
                     "p" => {
+                        previous_run_linked = false;
                         if let Some(run) = current_run.take() {
                             current_paragraph
                                 .get_or_insert_with(Paragraph::default)
@@ -3009,6 +3048,26 @@ fn parse_slide(
                     }
                     "sp" | "pic" | "cxnSp" => {
                         if let Some(mut finished) = shape.take() {
+                            if !finished.link_target.is_empty() {
+                                let text = finished
+                                    .paragraphs
+                                    .iter()
+                                    .map(|paragraph| {
+                                        paragraph
+                                            .runs
+                                            .iter()
+                                            .map(|run| run.text.as_str())
+                                            .collect::<String>()
+                                    })
+                                    .collect::<Vec<_>>()
+                                    .join("\n");
+                                page.links.push(Hyperlink {
+                                    href: std::mem::take(&mut finished.link_target),
+                                    text: text.trim().to_owned(),
+                                    source_id: shape_source_id(&finished),
+                                    rect: None,
+                                });
+                            }
                             inherit_shape_geometry(&mut finished, inherited_placeholders);
                             append_shape(
                                 &mut page,
@@ -3988,6 +4047,63 @@ fn apply_start(
         }
         _ => {}
     }
+}
+
+/// Records the outside target of an `<a:hlinkClick>`: on a run it waits in
+/// `run_link` until the run ends; on a shape's `<p:cNvPr>` it is kept on the
+/// shape. The target is recorded as written and never followed; a link to
+/// another slide or a PowerPoint action has no outside target and is left out.
+fn note_hyperlink(
+    start: &quick_xml::events::BytesStart<'_>,
+    stack: &[String],
+    relationships: &Relationships,
+    shape: Option<&mut Shape>,
+    in_run: bool,
+    run_link: &mut Option<String>,
+) {
+    let Some(target) = attribute(start, b"id")
+        .and_then(|id| relationships.external_target(&id).map(str::to_owned))
+    else {
+        return;
+    };
+    if in_run {
+        *run_link = Some(target);
+    } else if let Some(shape) = shape
+        && stack.last().is_some_and(|item| item == "cNvPr")
+    {
+        shape.link_target = target;
+    }
+}
+
+/// The name a shape's nodes carry as [`SourceMeta::source_id`].
+fn shape_source_id(shape: &Shape) -> String {
+    if shape.name.is_empty() {
+        shape.id.clone()
+    } else {
+        shape.name.clone()
+    }
+}
+
+/// Adds a linked run to the page's links, joining it to the link before it
+/// when the previous run carried the same target.
+fn record_run_link(page: &mut Page, href: &str, text: &str, source_id: String, joined: bool) {
+    if text.is_empty() {
+        return;
+    }
+    if joined
+        && let Some(last) = page.links.last_mut()
+        && last.href == href
+        && last.source_id == source_id
+    {
+        last.text.push_str(text);
+        return;
+    }
+    page.links.push(Hyperlink {
+        href: href.to_owned(),
+        text: text.to_owned(),
+        source_id,
+        rect: None,
+    });
 }
 
 fn active_outer_shadow_mut<'a>(

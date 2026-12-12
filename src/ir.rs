@@ -287,6 +287,23 @@ pub struct TilingPatternDefinition {
     pub nodes: Vec<Node>,
 }
 
+/// A hyperlink the source document attaches to text, a picture or a shape.
+///
+/// Readers record the target as the document writes it and never follow it.
+/// `text` is the linked text, empty for a linked picture or a shape without
+/// text; `source_id` names the source shape, as in [`SourceMeta::source_id`]
+/// of the nodes drawn from it; `rect` is the clickable area as
+/// `[x, y, width, height]` in page coordinates when the source gives one, as
+/// a PDF link annotation does.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Hyperlink {
+    pub href: String,
+    pub text: String,
+    pub source_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rect: Option<[f64; 4]>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Page {
     pub number: usize,
@@ -308,6 +325,10 @@ pub struct Page {
     pub masks: Vec<MaskDefinition>,
     pub patterns: Vec<TilingPatternDefinition>,
     pub warnings: Vec<String>,
+    /// Hyperlinks the source attaches to this page's text and shapes. They
+    /// are not drawn into the SVG; `docsvg web` turns them into links.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<Hyperlink>,
 }
 
 impl Page {
@@ -326,6 +347,7 @@ impl Page {
             masks: Vec::new(),
             patterns: Vec::new(),
             warnings: Vec::new(),
+            links: Vec::new(),
         }
     }
 

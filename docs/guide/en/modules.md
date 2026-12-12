@@ -19,7 +19,7 @@ src/
 ├── cad/  geospatial/  metafile/               CAD, CAM, 3D, simulation, GIS, EMF and WMF
 ├── chart/  table/  math/  qr/                 shared renderers: charts, tables, formulas, codes
 ├── vectorize/  jpeg2000.rs  local_resource.rs raster tracing and shared helpers
-└── transform/  reverse/  code/  library.rs    after conversion: tidy, go back, generate code, keep
+└── transform/  reverse/  code/  web/  library.rs  after conversion: tidy, go back, code, web, keep
     prompt.rs  check.rs  mcp.rs               for AI: prompt pages, check SVG, MCP server
 ```
 
@@ -78,6 +78,7 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/transform/` | `transform_svg`: minify, round numbers, recolour, make responsive; `docsvg transform` also reads and writes SVGZ through `src/svgz.rs` |
 | `src/reverse/` | `svg_to_document`: SVG pages into Office, PDF, draw.io, images and, through `src/cad/`, CAD and 3D files; `scene.rs` reads an SVG into shapes, text and pictures for `--editable`, and `pptx.rs`, `docx.rs`, `xlsx.rs` and `drawio_shapes.rs` write them |
 | `src/code/` | SVG into React (JSX or TSX), Vue, Svelte and HTML code, or a data URI |
+| `src/web/` | `docsvg web`: one document page into a responsive web project. `scene.rs` lists what the page holds, `structure.rs` finds headings, paragraphs, figures, panels, links and actions, `assets.rs` cuts figures out as SVG, `html.rs` is the built-in adapter, `layout.rs` checks the layout at each width and `validate.rs` checks any HTML against the page |
 
 ## Outside src/ {#outside}
 

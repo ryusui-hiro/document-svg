@@ -57,6 +57,8 @@ mod text_encoding;
 pub mod timeline;
 pub mod transform;
 pub mod vectorize;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod web;
 
 pub use convert::{
     ByteConversionReport, ByteConvertLimits, ConvertOptions, SourceFormat, SvgPage, TextSpan,

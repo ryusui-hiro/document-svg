@@ -179,7 +179,7 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 
 ## 代理：Claude Code、Codex 和 GitHub Copilot {#assistants}
 
-`docsvg mcp` 是一个 [Model Context Protocol](https://modelcontextprotocol.io/) 服务器。连接它的代理可以使用五个工具：
+`docsvg mcp` 是一个 [Model Context Protocol](https://modelcontextprotocol.io/) 服务器。连接它的代理可以使用六个工具：
 
 | 工具 | 代理用它做什么 |
 |---|---|
@@ -188,6 +188,7 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 | `read_pages` | 在令牌预算内，以带位置的文本或附带 SVG 的形式读取页面 |
 | `check_svg` | 像 `docsvg check` 一样检查自己写出的 SVG |
 | `render_svg` | 把 SVG 绘制成 PNG 图片并查看 |
+| `web_page` | 根据文档的一页生成响应式网页，并把结构和未解决的项目写入 `web.json` |
 
 服务器只在它启动时所在的文件夹（或用 `--root` 指定的文件夹）和库中读写：代理调用工具时不会每次都征求你的同意，所以这些范围之外的路径会被拒绝。各代理的连接方法见[安装](installation.md#assistants)。
 

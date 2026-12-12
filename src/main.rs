@@ -288,7 +288,7 @@ enum LibraryCommand {
 #[command(
     name = "docsvg mcp",
     about = "Serve docsvg to an AI agent over the Model Context Protocol (standard input and output)",
-    after_help = "Tools: convert_document, read_pages, check_svg, render_svg, play_media, library_search.\nThe server uses only the folders given with --root (default: the folder it starts in)\nand the library. Register it with an agent, for example:\n  claude mcp add docsvg -- docsvg mcp\n  codex mcp add docsvg -- docsvg mcp"
+    after_help = "Tools: convert_document, read_pages, check_svg, render_svg, play_media, web_page, library_search.\nThe server uses only the folders given with --root (default: the folder it starts in)\nand the library. Register it with an agent, for example:\n  claude mcp add docsvg -- docsvg mcp\n  codex mcp add docsvg -- docsvg mcp"
 )]
 struct McpCli {
     /// A folder the server may read and write in. Repeat for more.
@@ -462,6 +462,68 @@ const MAX_FRAMES: usize = 600;
 
 #[derive(Debug, Parser)]
 #[command(
+    name = "docsvg web",
+    about = "Build a responsive web page from one page of a document: native HTML headings, paragraphs, lists, links and figures, a mobile-first style sheet that reflows at the widths you give, the document's pictures and drawings as assets, and web.json recording what was used, estimated, missing or left open",
+    after_help = "Examples:\n  docsvg web deck.pptx --page 2 --widths 375,768,1280 --output site/launch\n  docsvg web deck.pptx --behavior behavior.json --output site/launch\n  docsvg web validate candidate/ --project site/launch/web.json\n\nButton-like parts whose behaviour is not in the document or in --behavior are\nshown as text and listed as unimplemented. Nothing in the document is run or\nfetched; the page has no script. Schema: schemas/web-page-1.0.schema.json"
+)]
+struct WebCli {
+    /// Source document: PDF, PPTX, DOCX or any other input docsvg converts.
+    input: PathBuf,
+
+    /// Folder for index.html, styles.css, assets/ and web.json. It must not
+    /// exist or be empty.
+    #[arg(short, long)]
+    output: PathBuf,
+
+    /// Viewport widths in CSS pixels to lay the page out and check it at.
+    #[arg(long, value_name = "PX,PX", value_delimiter = ',', default_values_t = document_svg::web::DEFAULT_WIDTHS)]
+    widths: Vec<u32>,
+
+    /// Page of the document to use, from 1.
+    #[arg(long, default_value_t = 1)]
+    page: usize,
+
+    /// Behaviour specification (JSON): where buttons and links go, what
+    /// forms send, text alternatives for figures.
+    #[arg(long, value_name = "FILE")]
+    behavior: Option<PathBuf>,
+
+    /// Language of the text, such as en or ja. Detected when omitted.
+    #[arg(long)]
+    lang: Option<String>,
+
+    /// Page title. The document's title or first heading when omitted.
+    #[arg(long)]
+    title: Option<String>,
+
+    /// Write web.json to standard output as well.
+    #[arg(long)]
+    json: bool,
+
+    #[command(flatten)]
+    convert: ConvertArgs,
+}
+
+#[derive(Debug, Parser)]
+#[command(
+    name = "docsvg web validate",
+    about = "Check HTML and CSS written for a page (by hand, another tool or a model) against the page's web.json: text, numbers, links and figures kept, native named headings and links, no script, nothing positioned out of the flow, no button without a behaviour"
+)]
+struct WebValidateCli {
+    /// Folder with the candidate's index.html, style sheets and assets/.
+    candidate: PathBuf,
+
+    /// The web.json of `docsvg web` for the same page.
+    #[arg(long)]
+    project: PathBuf,
+
+    /// Write the findings as JSON.
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Debug, Parser)]
+#[command(
     name = "docsvg formats",
     about = "Search supported formats and fidelity notes"
 )]
@@ -532,6 +594,15 @@ fn main() -> anyhow::Result<()> {
         arguments.remove(1);
         arguments[0] = "docsvg media".into();
         return media(MediaCli::parse_from(arguments));
+    } else if arguments.get(1).is_some_and(|arg| arg == "web") {
+        arguments.remove(1);
+        if arguments.get(1).is_some_and(|arg| arg == "validate") {
+            arguments.remove(1);
+            arguments[0] = "docsvg web validate".into();
+            return web_validate(WebValidateCli::parse_from(arguments));
+        }
+        arguments[0] = "docsvg web".into();
+        return web(WebCli::parse_from(arguments));
     } else if arguments.get(1).is_some_and(|arg| arg == "library") {
         arguments.remove(1);
         arguments[0] = "docsvg library".into();
@@ -610,6 +681,108 @@ fn convert(cli: Cli) -> anyhow::Result<()> {
                 report.warnings.len()
             );
         }
+    }
+    Ok(())
+}
+
+fn web(cli: WebCli) -> anyhow::Result<()> {
+    let behavior = match &cli.behavior {
+        Some(path) => {
+            let text = std::fs::read_to_string(path)
+                .with_context(|| format!("failed to read {}", path.display()))?;
+            serde_json::from_str(&text)
+                .with_context(|| format!("{} is not a behaviour specification", path.display()))?
+        }
+        None => document_svg::web::BehaviorSpec::default(),
+    };
+    let options = document_svg::web::WebOptions {
+        widths: cli.widths,
+        page: cli.page,
+        lang: cli.lang,
+        title: cli.title,
+        behavior,
+        convert: cli.convert.options(),
+    };
+    let project =
+        document_svg::web::generate(&cli.input, &cli.output, &options).with_context(|| {
+            format!(
+                "failed to build a web page from {} into {}",
+                cli.input.display(),
+                cli.output.display()
+            )
+        })?;
+    if cli.json {
+        write_json_report(&project)?;
+        return Ok(());
+    }
+    let blocks = project.project.sources.len();
+    println!(
+        "wrote {} ({} block(s), {} asset(s), checked at {} px) to {}",
+        project.project.entry,
+        blocks,
+        project.project.assets.len(),
+        project
+            .viewports
+            .iter()
+            .map(u32::to_string)
+            .collect::<Vec<_>>()
+            .join(", "),
+        cli.output.display()
+    );
+    for item in &project.page.unimplemented {
+        eprintln!(
+            "unimplemented: {:?} ({}) is shown as text",
+            item.label, item.id
+        );
+    }
+    for item in &project.project.unresolved {
+        if item.kind != "behavior" {
+            eprintln!("unresolved {}: {}", item.kind, item.message);
+        }
+    }
+    for warning in &project.warnings {
+        eprintln!("warning: {warning}");
+    }
+    if !project.validation.passed {
+        for issue in &project.validation.issues {
+            eprintln!("check {}: {}", issue.code, issue.message);
+        }
+    }
+    Ok(())
+}
+
+fn web_validate(cli: WebValidateCli) -> anyhow::Result<()> {
+    let path = if cli.project.is_dir() {
+        cli.project.join("web.json")
+    } else {
+        cli.project.clone()
+    };
+    let text = std::fs::read_to_string(&path)
+        .with_context(|| format!("failed to read {}", path.display()))?;
+    let project: document_svg::web::WebProject = serde_json::from_str(&text)
+        .with_context(|| format!("{} is not a docsvg web.json", path.display()))?;
+    let validation = document_svg::web::validate_folder(&cli.candidate, &project)
+        .with_context(|| format!("failed to read {}", cli.candidate.display()))?;
+    if cli.json {
+        write_json_report(&validation)?;
+    } else {
+        println!(
+            "text {:.0}%, links {:.0}%, figures {:.0}%: {}",
+            validation.text_coverage * 100.0,
+            validation.link_coverage * 100.0,
+            validation.figure_coverage * 100.0,
+            if validation.passed {
+                "passed"
+            } else {
+                "failed"
+            }
+        );
+        for issue in &validation.issues {
+            println!("{}: {}", issue.code, issue.message);
+        }
+    }
+    if !validation.passed {
+        std::process::exit(1);
     }
     Ok(())
 }

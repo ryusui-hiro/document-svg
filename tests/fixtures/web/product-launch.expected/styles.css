@@ -1,0 +1,38 @@
+/* docsvg web: product-launch.pptx, page 1. Mobile first: each row is one column and
+   splits into columns from the width its media query names. No script. */
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { margin: 0; background: #F7F9FC; color: #1A202C; font-family: Arial, sans-serif; font-size: 100%; line-height: 1.5; overflow-wrap: anywhere; }
+.page { max-width: 1200px; margin: 0 auto; padding: 16px; }
+.row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; margin: 0 0 24px; }
+.row:last-child { margin-bottom: 0; }
+.column { min-width: 0; }
+.column > * + *, .panel > * + * { margin-top: 12px; }
+h1, h2, h3, h4, h5, h6, p, ul, ol, figure { margin: 0; }
+h1, h2, h3, h4, h5, h6 { line-height: 1.25; }
+ul, ol { padding-left: 1.5rem; }
+li + li { margin-top: 0.25rem; }
+img { display: block; max-width: 100%; height: auto; }
+a { color: #0563C1; text-underline-offset: 0.15em; }
+:focus-visible { outline: 3px solid #1A202C; outline-offset: 2px; }
+.actions { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+.action { display: inline-block; min-height: 2.75rem; padding: 0.6em 1.2em; border: 0; border-radius: 0.375rem; font-family: inherit; font-weight: 700; line-height: 1.5; text-decoration: none; cursor: pointer; }
+.placeholder { font-weight: 700; }
+.panel { padding: 1rem; border-radius: 0.5rem; }
+.action-form, .field { display: grid; gap: 0.25rem; }
+.field input, .field textarea { font: inherit; min-height: 2.75rem; max-width: 100%; padding: 0.5rem; border: 1px solid currentColor; border-radius: 0.25rem; }
+.figure-missing { padding: 1rem; border: 1px dashed currentColor; }
+.visually-hidden { clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; white-space: nowrap; }
+.t1 { color: #1F3A5F; font-size: clamp(1.75rem, 1.326vw + 1.439rem, 2.5rem); font-weight: 700; }
+.t2 { color: #4A5568; font-size: clamp(1rem, 0.442vw + 0.896rem, 1.25rem); }
+.t3 { font-size: clamp(1.05rem, 0.796vw + 0.863rem, 1.5rem); font-weight: 700; }
+.t4 { font-size: 1rem; }
+.a1 { background: #1F3A5F; color: #FFFFFF; font-size: 1.125rem; }
+.t5 { font-size: 0.875rem; }
+.t6 { color: #4A5568; font-size: 0.875rem; }
+@media (min-width: 548px) {
+  .row-2 { grid-template-columns: minmax(0, 420fr) minmax(0, 400fr); }
+}
+@media (min-width: 688px) {
+  .row-1 { grid-template-columns: minmax(0, 64fr) minmax(0, 395.6fr); }
+}

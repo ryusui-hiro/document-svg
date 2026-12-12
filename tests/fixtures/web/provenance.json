@@ -1,0 +1,8 @@
+{
+  "generator": "scripts/generate-web-fixtures.py",
+  "description": "Synthetic product introduction slide and event flyer for docsvg web; no third-party content.",
+  "sha256": {
+    "tests/fixtures/web/product-launch.pptx": "25bdb0ea398759152fd1f5735319aa0eb5b00903b56ba4cfb7d2eacdeb88de17",
+    "tests/fixtures/web/event-flyer.pdf": "9f432d7a052b5d78e816f09adddca1a6e3eac9789ee57e656e7d99eaedb74ce2"
+  }
+}

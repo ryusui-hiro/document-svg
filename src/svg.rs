@@ -58,7 +58,30 @@ impl Default for SvgOptions {
     }
 }
 
-pub fn write_page<W: Write>(page: &Page, mut output: W, options: SvgOptions) -> Result<()> {
+pub fn write_page<W: Write>(page: &Page, output: W, options: SvgOptions) -> Result<()> {
+    write_page_view(page, output, options, None)
+}
+
+/// Writes `page` showing only `region` (`[x, y, width, height]` in page
+/// coordinates) and without the white page rectangle, for a part of a page
+/// kept as its own picture. Clips, masks, patterns, gradients and transforms
+/// stay in page coordinates, so they apply exactly as on the whole page.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn write_page_region<W: Write>(
+    page: &Page,
+    output: W,
+    options: SvgOptions,
+    region: [f64; 4],
+) -> Result<()> {
+    write_page_view(page, output, options, Some(region))
+}
+
+fn write_page_view<W: Write>(
+    page: &Page,
+    mut output: W,
+    options: SvgOptions,
+    region: Option<[f64; 4]>,
+) -> Result<()> {
     let options = SvgOptions {
         precision: options.precision.min(12),
         ..options
@@ -85,13 +108,17 @@ pub fn write_page<W: Write>(page: &Page, mut output: W, options: SvgOptions) -> 
         .filter(|value| !value.is_empty())
         .map(|value| format!(" content=\"{}\"", escape_attr(value)))
         .unwrap_or_default();
+    let [view_x, view_y, view_width, view_height] =
+        region.unwrap_or([0.0, 0.0, page.width, page.height]);
     writeln!(
         output,
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}pt\" height=\"{}pt\" viewBox=\"0 0 {} {}\" data-source-format=\"{}\" data-source-page=\"{}\"{}{embedded_source}>",
-        number(page.width, options.precision),
-        number(page.height, options.precision),
-        number(page.width, options.precision),
-        number(page.height, options.precision),
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}pt\" height=\"{}pt\" viewBox=\"{} {} {} {}\" data-source-format=\"{}\" data-source-page=\"{}\"{}{embedded_source}>",
+        number(view_width, options.precision),
+        number(view_height, options.precision),
+        number(view_x, options.precision),
+        number(view_y, options.precision),
+        number(view_width, options.precision),
+        number(view_height, options.precision),
         escape_attr(&page.source_format),
         page.number,
         text_defaults.root_attributes(),
@@ -114,12 +141,14 @@ pub fn write_page<W: Write>(page: &Page, mut output: W, options: SvgOptions) -> 
             ))
         )?;
     }
-    writeln!(
-        output,
-        "  <rect width=\"{}\" height=\"{}\" fill=\"#FFFFFF\" data-role=\"page-background\"/>",
-        number(page.width, options.precision),
-        number(page.height, options.precision)
-    )?;
+    if region.is_none() {
+        writeln!(
+            output,
+            "  <rect width=\"{}\" height=\"{}\" fill=\"#FFFFFF\" data-role=\"page-background\"/>",
+            number(page.width, options.precision),
+            number(page.height, options.precision)
+        )?;
+    }
     let mut gradient_use_index = 0usize;
     if !page.clips.is_empty()
         || !shared_images.is_empty()

@@ -3486,6 +3486,45 @@ pub(crate) fn convert_path_into(
     }
     let format = SourceFormat::detect(input)?;
     let mut sink = PageSink::new(output_directory, options);
+    let warnings = convert_format(format, input, options, &mut sink)?;
+    let pages = sink.finish()?;
+    let largest_page_ir_bytes = pages
+        .iter()
+        .map(|page| page.estimated_ir_bytes)
+        .max()
+        .unwrap_or(0);
+    let report = ConversionReport {
+        converter: "document-svg",
+        version: env!("CARGO_PKG_VERSION"),
+        source: input.to_string_lossy().into_owned(),
+        source_format: format,
+        output_directory: report_directory.to_string_lossy().into_owned(),
+        elapsed_ms: started.elapsed().as_millis(),
+        input_bytes: metadata.len(),
+        page_count: pages.len(),
+        largest_page_ir_bytes,
+        pages,
+        warnings,
+    };
+    let manifest_path = output_directory.join("conversion.json");
+    let mut manifest = create_private_new_file(&manifest_path)?;
+    {
+        let mut writer = BufWriter::new(&mut manifest);
+        serde_json::to_writer_pretty(&mut writer, &report)?;
+        writer.write_all(b"\n")?;
+        writer.flush()?;
+    }
+    Ok(report)
+}
+
+/// Runs the reader for `format` over `input`, handing each page to `sink`.
+#[cfg(not(target_arch = "wasm32"))]
+fn convert_format(
+    format: SourceFormat,
+    input: &Path,
+    options: &ConvertOptions,
+    mut sink: &mut dyn PageConsumer,
+) -> Result<Vec<String>> {
     let warnings = match format {
         SourceFormat::Pdf => crate::pdf::convert(input, options, &mut sink)?,
         SourceFormat::Fdf => crate::document::fdf::convert(input, options, &mut sink)?,
@@ -3936,34 +3975,74 @@ pub(crate) fn convert_path_into(
         SourceFormat::Emf => crate::metafile::convert(input, options, &mut sink)?,
         SourceFormat::Svg => crate::svg::convert(input, options, &mut sink)?,
     };
-    let pages = sink.finish()?;
-    let largest_page_ir_bytes = pages
-        .iter()
-        .map(|page| page.estimated_ir_bytes)
-        .max()
-        .unwrap_or(0);
-    let report = ConversionReport {
-        converter: "document-svg",
-        version: env!("CARGO_PKG_VERSION"),
-        source: input.to_string_lossy().into_owned(),
-        source_format: format,
-        output_directory: report_directory.to_string_lossy().into_owned(),
-        elapsed_ms: started.elapsed().as_millis(),
-        input_bytes: metadata.len(),
-        page_count: pages.len(),
-        largest_page_ir_bytes,
-        pages,
-        warnings,
-    };
-    let manifest_path = output_directory.join("conversion.json");
-    let mut manifest = create_private_new_file(&manifest_path)?;
-    {
-        let mut writer = BufWriter::new(&mut manifest);
-        serde_json::to_writer_pretty(&mut writer, &report)?;
-        writer.write_all(b"\n")?;
-        writer.flush()?;
+    Ok(warnings)
+}
+
+/// The pages of a document as the page model, before they are written as SVG.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) struct ConvertedPages {
+    pub(crate) source_format: SourceFormat,
+    pub(crate) pages: Vec<Page>,
+    pub(crate) warnings: Vec<String>,
+}
+
+/// Reads `input` into the page model with the same readers and limits as
+/// [`convert_path`], keeping the pages in memory instead of writing SVG.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn convert_path_to_pages(
+    input: &Path,
+    options: &ConvertOptions,
+) -> Result<ConvertedPages> {
+    struct Collect {
+        pages: Vec<Page>,
+        max_pages: usize,
     }
-    Ok(report)
+    impl PageConsumer for Collect {
+        fn consume(&mut self, mut page: Page) -> Result<()> {
+            page.drop_undrawable();
+            if self.pages.len() >= self.max_pages {
+                return Err(Error::LimitExceeded(format!(
+                    "page count exceeds {}",
+                    self.max_pages
+                )));
+            }
+            self.pages.push(page);
+            Ok(())
+        }
+    }
+    let metadata = fs::metadata(input)?;
+    if !metadata.is_file() {
+        return Err(Error::InvalidInput(format!(
+            "{} is not a regular file",
+            input.display()
+        )));
+    }
+    if metadata.len() > options.max_input_bytes {
+        return Err(Error::LimitExceeded(format!(
+            "input is {} bytes; maximum is {} bytes",
+            metadata.len(),
+            options.max_input_bytes
+        )));
+    }
+    if options.jobs == 0 {
+        return Err(Error::InvalidInput("jobs must be at least 1".into()));
+    }
+    let source_format = SourceFormat::detect(input)?;
+    let mut sink = Collect {
+        pages: Vec::new(),
+        max_pages: options.max_pages,
+    };
+    let warnings = convert_format(source_format, input, options, &mut sink)?;
+    if sink.pages.is_empty() {
+        return Err(Error::InvalidInput(
+            "input contains no renderable pages".into(),
+        ));
+    }
+    Ok(ConvertedPages {
+        source_format,
+        pages: sink.pages,
+        warnings,
+    })
 }
 
 /// Output bounds for [`convert_bytes`]. These limits cover generated SVG and
@@ -4423,6 +4502,12 @@ impl Write for LimitedBuffer {
 
 pub(crate) trait PageConsumer {
     fn consume(&mut self, page: Page) -> Result<()>;
+}
+
+impl<T: PageConsumer + ?Sized> PageConsumer for &mut T {
+    fn consume(&mut self, page: Page) -> Result<()> {
+        (**self).consume(page)
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
