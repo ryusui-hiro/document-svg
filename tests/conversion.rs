@@ -18973,6 +18973,46 @@ fn converts_bibtex_entries_without_expanding_macros_or_running_tex() {
 }
 
 #[test]
+fn converts_ass_and_ssa_dialogue_by_extension_and_content() {
+    let temporary = TempDir::new().unwrap();
+    let script = "\u{feff}[Script Info]\r\nTitle: Pilot\r\nScriptType: v4.00\r\n\r\n\
+        [V4 Styles]\r\nFormat: Name, Fontname\r\nStyle: Default,Arial\r\n\r\n\
+        [Events]\r\n\
+        Format: Marked, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\r\n\
+        Dialogue: Marked=0,0:00:02.50,0:00:04.00,Default,Alice,0,0,0,,{\\k20}Hello, {\\b1}world{\\b0}\\Nsecond line\r\n\
+        Comment: Marked=0,0:00:05.00,0:00:06.00,Default,,0,0,0,,translator only\r\n\
+        Dialogue: Marked=0,0:00:07.00,0:00:08.00,Default,,0,0,0,,{\\p1}m 0 0 l 10 0 10 10{\\p0}\r\n\
+        Dialogue: Marked=0,1:02:03.04,1:02:05.00,Default,,0,0,0,,{note}字幕\r\n";
+    for filename in ["pilot.ssa", "pilot.ass", "pilot-subtitles"] {
+        let input = temporary.path().join(filename);
+        fs::write(&input, script).unwrap();
+        assert_eq!(SourceFormat::detect(&input).unwrap(), SourceFormat::Ass);
+        let output = temporary.path().join(format!("{filename}-out"));
+        let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+        assert_eq!(report.source_format, SourceFormat::Ass);
+        let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+        for expected in [
+            "Track: Pilot",
+            "00:00:02.500–00:00:04.000",
+            "Alice: Hello, world · second line",
+            "01:02:03.040–01:02:05.000",
+            "字幕",
+        ] {
+            assert!(svg.contains(expected), "{filename}: missing {expected}");
+        }
+        for omitted in ["translator only", "m 0 0 l", "note", "\\k20", "\\N"] {
+            assert!(!svg.contains(omitted), "{filename}: showed {omitted}");
+        }
+        assert!(
+            report
+                .warnings
+                .iter()
+                .any(|warning| warning.contains("comment events were omitted"))
+        );
+    }
+}
+
+#[test]
 fn converts_srt_and_webvtt_with_inert_cue_text_and_extensionless_detection() {
     let temporary = TempDir::new().unwrap();
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");

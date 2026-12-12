@@ -279,6 +279,7 @@ pub enum SourceFormat {
     Srt,
     Ttml,
     Vtt,
+    Ass,
     Xliff,
     Svg,
     Su2,
@@ -1441,6 +1442,7 @@ impl SourceFormat {
                 "bib" | "bibtex" => return Ok(Self::Bib),
                 "srt" => return Ok(Self::Srt),
                 "vtt" => return Ok(Self::Vtt),
+                "ass" | "ssa" => return Ok(Self::Ass),
                 "ttml" | "dfxp" => return Ok(Self::Ttml),
                 "xlf" | "xliff" => return Ok(Self::Xliff),
                 "csv" | "tsv" | "tab" => return Ok(Self::Csv),
@@ -2442,6 +2444,7 @@ impl SourceFormat {
             return Ok(match kind {
                 crate::document::subtitle::SubtitleKind::Srt => Self::Srt,
                 crate::document::subtitle::SubtitleKind::Vtt => Self::Vtt,
+                crate::document::subtitle::SubtitleKind::Ass => Self::Ass,
             });
         }
         if looks_like_nastran_bdf(&buf) {
@@ -3197,6 +3200,7 @@ impl std::fmt::Display for SourceFormat {
             Self::Srt => "SRT",
             Self::Ttml => "TTML",
             Self::Vtt => "VTT",
+            Self::Ass => "ASS",
             Self::Xliff => "XLIFF",
             Self::Csv => "CSV",
             Self::Emf => "EMF",
@@ -3871,6 +3875,12 @@ pub(crate) fn convert_path_into(
             options,
             &mut sink,
             crate::document::subtitle::SubtitleKind::Vtt,
+        )?,
+        SourceFormat::Ass => crate::document::subtitle::convert(
+            input,
+            options,
+            &mut sink,
+            crate::document::subtitle::SubtitleKind::Ass,
         )?,
         SourceFormat::Csv => crate::table::convert(input, options, &mut sink)?,
         SourceFormat::Chart => crate::chart::convert(input, options, &mut sink)?,

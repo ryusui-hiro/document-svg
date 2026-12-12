@@ -1,4 +1,4 @@
-//! Bounded SubRip (SRT) and WebVTT subtitle previews.
+//! Bounded SubRip (SRT), WebVTT and ASS/SSA subtitle previews.
 //!
 //! Cue text and timing are rendered as inert text. No HTML, script, style,
 //! media, or external reference from a track is executed or fetched.
@@ -22,6 +22,8 @@ const MAX_IDENTIFIER_BYTES: usize = 1024;
 pub(crate) enum SubtitleKind {
     Srt,
     Vtt,
+    /// Advanced SubStation Alpha (`.ass`) and SubStation Alpha (`.ssa`).
+    Ass,
 }
 
 impl SubtitleKind {
@@ -29,6 +31,7 @@ impl SubtitleKind {
         match self {
             Self::Srt => "SubRip subtitles",
             Self::Vtt => "WebVTT subtitles",
+            Self::Ass => "ASS/SSA subtitles",
         }
     }
 
@@ -36,6 +39,7 @@ impl SubtitleKind {
         match self {
             Self::Srt => "srt",
             Self::Vtt => "vtt",
+            Self::Ass => "ass",
         }
     }
 }
@@ -97,6 +101,14 @@ impl PageConsumer for SubtitlePageSink<'_> {
 pub(crate) fn looks_like_subtitle_prefix(prefix: &[u8]) -> Option<SubtitleKind> {
     let text = String::from_utf8_lossy(prefix);
     let normalized = text.trim_start_matches('\u{feff}');
+    if normalized
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .is_some_and(|line| line.eq_ignore_ascii_case("[Script Info]"))
+    {
+        return Some(SubtitleKind::Ass);
+    }
     if normalized.lines().next().is_some_and(|line| {
         line == "WEBVTT" || line.starts_with("WEBVTT ") || line.starts_with("WEBVTT\t")
     }) {
@@ -129,6 +141,9 @@ fn parse_blocks(text: &str, kind: SubtitleKind) -> Result<(Vec<HtmlBlock>, Vec<S
     let normalized_storage = normalize_line_terminators(text);
     let normalized = normalized_storage.trim_start_matches('\u{feff}');
     validate(normalized, kind)?;
+    if kind == SubtitleKind::Ass {
+        return parse_ass_blocks(normalized);
+    }
     let mut lines = normalized
         .lines()
         .map(|line| line.trim_end_matches('\r'))
@@ -267,7 +282,7 @@ fn parse_blocks(text: &str, kind: SubtitleKind) -> Result<(Vec<HtmlBlock>, Vec<S
             // override tags; both used to show up literally in the cue.
             let (clean, had_overrides) = match kind {
                 SubtitleKind::Vtt => (decode_character_references(&clean), false),
-                SubtitleKind::Srt => strip_override_tags(&clean),
+                SubtitleKind::Srt | SubtitleKind::Ass => strip_override_tags(&clean),
             };
             let had_markup = had_markup || had_overrides;
             warnings.inline_markup += usize::from(had_markup);
@@ -387,23 +402,36 @@ fn decode_subtitle_input(
             "WebVTT input must be valid UTF-8".into(),
         ));
     }
+    let ass = kind == SubtitleKind::Ass;
     let (encoding, payload, note) = if let Some(payload) = bytes.strip_prefix(&[0xff, 0xfe]) {
         (
             encoding_rs::UTF_16LE,
             payload,
-            "SubRip input was decoded from UTF-16LE" as &'static str,
+            if ass {
+                "ASS/SSA input was decoded from UTF-16LE"
+            } else {
+                "SubRip input was decoded from UTF-16LE"
+            },
         )
     } else if let Some(payload) = bytes.strip_prefix(&[0xfe, 0xff]) {
         (
             encoding_rs::UTF_16BE,
             payload,
-            "SubRip input was decoded from UTF-16BE",
+            if ass {
+                "ASS/SSA input was decoded from UTF-16BE"
+            } else {
+                "SubRip input was decoded from UTF-16BE"
+            },
         )
     } else {
         (
             encoding_rs::WINDOWS_1252,
             bytes.as_slice(),
-            "SubRip input was not UTF-8; Windows-1252 fallback decoding was used",
+            if ass {
+                "ASS/SSA input was not UTF-8; Windows-1252 fallback decoding was used"
+            } else {
+                "SubRip input was not UTF-8; Windows-1252 fallback decoding was used"
+            },
         )
     };
     let (decoded, had_errors) = encoding.decode_without_bom_handling(payload);
@@ -454,6 +482,7 @@ fn parse_timestamp(value: &str, kind: SubtitleKind) -> Option<u64> {
     let separator = match kind {
         SubtitleKind::Srt => ',',
         SubtitleKind::Vtt => '.',
+        SubtitleKind::Ass => return None,
     };
     let (clock, millis) = value.split_once(separator)?;
     if millis.len() != 3 || !millis.bytes().all(|byte| byte.is_ascii_digit()) {
@@ -514,6 +543,271 @@ fn parse_timestamp(value: &str, kind: SubtitleKind) -> Option<u64> {
         .checked_add(minutes.checked_mul(60_000)?)?
         .checked_add(seconds.checked_mul(1_000)?)?
         .checked_add(millis)
+}
+
+/// Reads the `[Script Info]` title and the `Dialogue:` lines of the
+/// `[Events]` section. Styles, fonts, graphics and override tags are not
+/// reproduced; the dialogue text is shown with its timing and speaker.
+fn parse_ass_blocks(text: &str) -> Result<(Vec<HtmlBlock>, Vec<String>)> {
+    let kind = SubtitleKind::Ass;
+    let mut blocks = vec![HtmlBlock::Heading {
+        level: 1,
+        text: kind.label().into(),
+    }];
+    let mut warnings = ParseWarnings::default();
+    let mut section = String::new();
+    let mut title = None::<String>;
+    // SSA and ASS both name the event fields in a Format line. Without
+    // one, the ASS v4+ order is assumed.
+    let mut fields: Vec<String> = [
+        "layer", "start", "end", "style", "name", "marginl", "marginr", "marginv", "effect", "text",
+    ]
+    .map(String::from)
+    .to_vec();
+    let mut skipped_sections = 0usize;
+    let mut comments = 0usize;
+    let mut cue_count = 0usize;
+    let mut rendered_text_bytes = 0usize;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with(';') {
+            continue;
+        }
+        if line.starts_with('[') && line.ends_with(']') {
+            section = line[1..line.len() - 1].trim().to_ascii_lowercase();
+            if !matches!(section.as_str(), "script info" | "events") {
+                skipped_sections += 1;
+            }
+            continue;
+        }
+        let Some((key, value)) = line.split_once(':') else {
+            continue;
+        };
+        let key = key.trim();
+        let value = value.trim_start();
+        match section.as_str() {
+            "script info" if key.eq_ignore_ascii_case("Title") && title.is_none() => {
+                let (value, had_controls) = sanitize_text(value.trim());
+                warnings.controls += usize::from(had_controls);
+                if !value.is_empty() && value.len() <= MAX_IDENTIFIER_BYTES {
+                    title = Some(value);
+                }
+            }
+            "events" if key.eq_ignore_ascii_case("Format") => {
+                fields = value
+                    .split(',')
+                    .map(|field| field.trim().to_ascii_lowercase())
+                    .collect();
+            }
+            "events" if key.eq_ignore_ascii_case("Comment") => comments += 1,
+            "events" if key.eq_ignore_ascii_case("Dialogue") => {
+                let Some(text_index) = fields.iter().position(|field| field == "text") else {
+                    warnings.malformed_blocks += 1;
+                    continue;
+                };
+                // The text is the last field and may itself hold commas.
+                let values = value.splitn(text_index + 1, ',').collect::<Vec<_>>();
+                if values.len() != text_index + 1 {
+                    warnings.malformed_blocks += 1;
+                    continue;
+                }
+                let field = |name: &str| {
+                    fields
+                        .iter()
+                        .position(|field| field == name)
+                        .and_then(|index| values.get(index))
+                        .map(|value| value.trim())
+                };
+                let (Some(start), Some(end)) = (
+                    field("start").and_then(parse_ass_time),
+                    field("end").and_then(parse_ass_time),
+                ) else {
+                    warnings.malformed_blocks += 1;
+                    continue;
+                };
+                if start > end {
+                    warnings.malformed_blocks += 1;
+                    continue;
+                }
+                let (dialogue, had_markup) = ass_dialogue_text(values[text_index]);
+                warnings.inline_markup += usize::from(had_markup);
+                let (dialogue, had_controls) = sanitize_text(&dialogue);
+                warnings.controls += usize::from(had_controls);
+                if dialogue.is_empty() {
+                    // Drawing commands and empty events carry no text.
+                    warnings.malformed_blocks += 1;
+                    continue;
+                }
+                if dialogue.len() > MAX_CUE_TEXT_BYTES {
+                    return Err(Error::LimitExceeded(format!(
+                        "subtitle cue text exceeds {MAX_CUE_TEXT_BYTES} bytes"
+                    )));
+                }
+                cue_count += 1;
+                if cue_count > MAX_CUES {
+                    return Err(Error::LimitExceeded(format!(
+                        "{} exceeds {MAX_CUES} cues",
+                        kind.label()
+                    )));
+                }
+                let mut paragraph = format!("{}–{}  ", format_time(start), format_time(end));
+                if let Some(name) = field("name")
+                    .filter(|name| !name.is_empty() && name.len() <= MAX_IDENTIFIER_BYTES)
+                {
+                    let (name, had_controls) = sanitize_text(name);
+                    warnings.controls += usize::from(had_controls);
+                    paragraph.push_str(&name);
+                    paragraph.push_str(": ");
+                }
+                paragraph.push_str(&dialogue);
+                rendered_text_bytes = rendered_text_bytes.saturating_add(paragraph.len());
+                if rendered_text_bytes > MAX_TOTAL_TEXT_BYTES {
+                    return Err(Error::LimitExceeded(format!(
+                        "subtitle text exceeds {MAX_TOTAL_TEXT_BYTES} bytes"
+                    )));
+                }
+                blocks.push(HtmlBlock::Paragraph { text: paragraph });
+            }
+            _ => {}
+        }
+    }
+    if cue_count == 0 {
+        return Err(Error::InvalidInput(format!(
+            "{} contains no dialogue lines",
+            kind.label()
+        )));
+    }
+    if let Some(title) = title {
+        blocks.insert(
+            1,
+            HtmlBlock::Paragraph {
+                text: format!("Track: {title}"),
+            },
+        );
+    }
+    let mut messages = vec![
+        "ASS/SSA styles, fonts, positioning, karaoke timing and vector drawings are not reproduced"
+            .to_string(),
+    ];
+    push_summary(
+        &mut messages,
+        warnings.malformed_blocks,
+        "malformed or text-less dialogue lines were skipped",
+    );
+    push_summary(
+        &mut messages,
+        comments,
+        "ASS/SSA comment events were omitted",
+    );
+    push_summary(
+        &mut messages,
+        skipped_sections,
+        "ASS/SSA style, font and graphic sections were omitted",
+    );
+    push_summary(
+        &mut messages,
+        warnings.inline_markup,
+        "ASS/SSA override tags were removed from dialogue text",
+    );
+    push_summary(
+        &mut messages,
+        warnings.controls,
+        "subtitle control characters were removed",
+    );
+    Ok((blocks, messages))
+}
+
+/// Reads an ASS/SSA time, `H:MM:SS.cc`. Some writers use three decimal
+/// places, which are read as milliseconds.
+fn parse_ass_time(value: &str) -> Option<u64> {
+    let (clock, fraction) = value.split_once('.')?;
+    let mut parts = clock.split(':');
+    let hours = parts.next()?;
+    let minutes = parts.next()?;
+    let seconds = parts.next()?;
+    if parts.next().is_some()
+        || hours.is_empty()
+        || hours.len() > 4
+        || minutes.len() != 2
+        || seconds.len() != 2
+        || !(1..=3).contains(&fraction.len())
+    {
+        return None;
+    }
+    let digits = |text: &str| text.bytes().all(|byte| byte.is_ascii_digit());
+    if !(digits(hours) && digits(minutes) && digits(seconds) && digits(fraction)) {
+        return None;
+    }
+    let minutes = minutes.parse::<u64>().ok()?;
+    let seconds = seconds.parse::<u64>().ok()?;
+    if minutes > 59 || seconds > 59 {
+        return None;
+    }
+    let millis = fraction.parse::<u64>().ok()? * 10u64.pow(3 - fraction.len() as u32);
+    Some(hours.parse::<u64>().ok()? * 3_600_000 + minutes * 60_000 + seconds * 1_000 + millis)
+}
+
+/// Turns ASS dialogue text into plain text: override blocks such as
+/// `{\b1}` are removed, `\N` and `\n` become line separators and `\h`
+/// a space. A `{\p1}` drawing is dropped up to the next `{\p0}`.
+fn ass_dialogue_text(input: &str) -> (String, bool) {
+    let mut output = String::with_capacity(input.len());
+    let mut had_markup = false;
+    let mut drawing = false;
+    let mut rest = input;
+    while let Some(character) = rest.chars().next() {
+        if character == '{' {
+            if let Some(end) = rest.find('}') {
+                let block = &rest[1..end];
+                if block.contains('\\') {
+                    had_markup = true;
+                    for tag in block.split('\\') {
+                        if let Some(level) = tag.trim().strip_prefix('p') {
+                            if let Ok(level) = level.trim().parse::<u32>() {
+                                drawing = level > 0;
+                            }
+                        }
+                    }
+                } else if !drawing {
+                    // Plain braces hold translator notes; they are not shown
+                    // on screen either.
+                    had_markup = true;
+                }
+                rest = &rest[end + 1..];
+                continue;
+            }
+        }
+        if character == '\\' {
+            match rest[1..].chars().next() {
+                Some('N' | 'n') => {
+                    if !drawing {
+                        output.push_str(" · ");
+                    }
+                    rest = &rest[2..];
+                    continue;
+                }
+                Some('h') => {
+                    if !drawing {
+                        output.push(' ');
+                    }
+                    rest = &rest[2..];
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        if !drawing {
+            output.push(character);
+        }
+        rest = &rest[character.len_utf8()..];
+    }
+    let text = output
+        .split(" · ")
+        .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ");
+    (text, had_markup)
 }
 
 fn format_time(milliseconds: u64) -> String {
@@ -700,6 +994,40 @@ fn push_summary(messages: &mut Vec<String>, count: usize, description: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_ass_times_with_two_or_three_decimal_places() {
+        assert_eq!(parse_ass_time("0:00:02.50"), Some(2_500));
+        assert_eq!(parse_ass_time("1:02:03.045"), Some(3_723_045));
+        assert_eq!(parse_ass_time("10:00:00.0"), Some(36_000_000));
+        for invalid in [
+            "0:60:00.00",
+            "0:00:02",
+            "0:0:02.50",
+            "a:00:02.50",
+            "0:00:02.5000",
+        ] {
+            assert_eq!(parse_ass_time(invalid), None, "{invalid}");
+        }
+    }
+
+    #[test]
+    fn flattens_ass_dialogue_text() {
+        assert_eq!(
+            ass_dialogue_text(r"{\an8}{\k20}Ka{\k30}ra\Noke"),
+            ("Kara · oke".into(), true)
+        );
+        assert_eq!(ass_dialogue_text(r"a\hb\nc"), ("a b · c".into(), false));
+        assert_eq!(
+            ass_dialogue_text(r"{\p1}m 0 0 l 1 1{\p0}after"),
+            ("after".into(), true)
+        );
+        assert_eq!(ass_dialogue_text("{TL: pun}text"), ("text".into(), true));
+        assert_eq!(
+            ass_dialogue_text("open { brace"),
+            ("open { brace".into(), false)
+        );
+    }
 
     #[test]
     fn parses_srt_sequences_unicode_and_multiline_cues() {
