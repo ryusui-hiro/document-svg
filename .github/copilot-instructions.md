@@ -73,7 +73,7 @@ The [`document-svg` custom agent](agents/document-svg.agent.md) starts
 `render_svg`, `play_media`, `animate_svg`, `layered_asset`, `compose_visual`, `render_template`, `web_page`, `fabricate_profile`, `library_search` and `capabilities`,
 and the annotation tools `index_document`, `validate_annotations`, `resolve_annotations`,
 `hit_test`, `draw_annotations` and `reanchor_annotations`, `condition_export` and
-`condition_composite` for image generation conditions, `workspace_render`, `workspace_query` and
+`condition_composite` for image generation conditions, `read_session` and `validate_session` for annotation sessions, `workspace_render`, `workspace_query` and
 `workspace_apply` for a visual workspace measured exactly, and the inspection recipe tools
 `validate_recipe` and `plan_recipe` (a dry run; `docsvg recipe apply` applies). Without it, the same work is on the CLI:
 

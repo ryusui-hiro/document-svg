@@ -1,0 +1,111 @@
+{
+  "schemaVersion": "1.0",
+  "documentId": "pump-record",
+  "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828",
+  "renditionId": "rendition-fixture-1",
+  "revision": 1,
+  "annotations": [
+    {
+      "schemaVersion": "1.0",
+      "id": "p-110-rect",
+      "target": {
+        "documentId": "pump-record",
+        "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828",
+        "renditionId": "rendition-fixture-1",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "RectSelector",
+            "x": 50.0,
+            "y": 176.0,
+            "width": 400.0,
+            "height": 20.0
+          }
+        ]
+      },
+      "body": {
+        "kind": "label",
+        "label": "pressure-reading"
+      },
+      "origin": {
+        "type": "ai",
+        "provider": "fixture",
+        "model": "fake-reader",
+        "runId": "run-1",
+        "promptVersion": "1",
+        "confidence": null
+      },
+      "review": {
+        "status": "needs_review",
+        "requiresReview": true
+      },
+      "revision": 1
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "p-110-cell",
+      "target": {
+        "documentId": "pump-record",
+        "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828",
+        "renditionId": "rendition-fixture-1",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "ElementSelector",
+            "id": "cell-r1-value"
+          }
+        ]
+      },
+      "body": {
+        "kind": "label",
+        "label": "pressure-value"
+      },
+      "origin": {
+        "type": "ai",
+        "provider": "fixture",
+        "model": "fake-reader",
+        "runId": "run-1",
+        "promptVersion": "1",
+        "confidence": null
+      },
+      "review": {
+        "status": "needs_review",
+        "requiresReview": true
+      },
+      "revision": 1
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "p-85",
+      "target": {
+        "documentId": "pump-record",
+        "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828",
+        "renditionId": "rendition-fixture-1",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "TextQuoteSelector",
+            "exact": "85 °C"
+          }
+        ]
+      },
+      "body": {
+        "kind": "label",
+        "label": "temperature-value"
+      },
+      "origin": {
+        "type": "ai",
+        "provider": "fixture",
+        "model": "fake-reader",
+        "runId": "run-1",
+        "promptVersion": "1",
+        "confidence": null
+      },
+      "review": {
+        "status": "needs_review",
+        "requiresReview": true
+      },
+      "revision": 1
+    }
+  ]
+}

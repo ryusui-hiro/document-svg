@@ -425,6 +425,11 @@ const PARTIAL: &[(&str, Runtime, &str)] = &[
         "the browser build draws SVG and the sidecar only, with pictures from data: URIs; PNG, PDF and PPTX need docsvg compose",
     ),
     (
+        "session",
+        Runtime::Mcp,
+        "the MCP server reads and validates sessions (a dry run of commands applies nothing); a host applies commands with the Rust crate, Node.js, the browser build or docsvg session",
+    ),
+    (
         "recipes",
         Runtime::Mcp,
         "the tools validate and plan as a dry run only; applying, replaying and exporting are docsvg recipe",
@@ -914,6 +919,39 @@ fn operation_specs() -> Vec<OperationSpec> {
                 None,
                 None,
                 Some("not exposed by the Python binding; run docsvg annotate"),
+                None,
+                None,
+                None,
+            ],
+        },
+        OperationSpec {
+            id: "session",
+            inputs: &["session", "command", "manifest", "element_index"],
+            outputs: &[
+                "session",
+                "events",
+                "outcomes",
+                "reopen_report",
+                "session_validation",
+            ],
+            entry: [
+                Some("document_svg::sdk::session::DocumentSession"),
+                Some(
+                    "openSession / applySessionCommand / replaySession / reopenSession / validateSession / sessionIdentity",
+                ),
+                None,
+                Some(
+                    "open_session / apply_session_command / replay_session / reopen_session / validate_session / session_identity",
+                ),
+                Some("docsvg session"),
+                Some("read_session / validate_session"),
+            ],
+            temporary_files: [false; 6],
+            approximate: None,
+            missing: [
+                None,
+                None,
+                Some("not exposed by the Python binding; run docsvg session"),
                 None,
                 None,
                 None,

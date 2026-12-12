@@ -196,6 +196,7 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 | `fabricate_profile` | SVG や DXF の輪郭から貫通穴のある板を実寸で作り、ファイルを読み戻して確かめる。[製作](fabrication.md)を見てください |
 | `capabilities` | サーバーや別の実行環境にできることと、できないことの理由を一覧する |
 | `index_document`、`validate_annotations`、`resolve_annotations`、`hit_test`、`draw_annotations`、`reanchor_annotations` | ページの部分を指し、モデルを使わずに注釈を確認する。[アンカーと注釈](annotations.md)を見てください |
+| `read_session`、`validate_session` | アプリがビューアのまわりで持つセッションを読んで確かめ、書き込まずにコピーの上でコマンドを試す。[注釈セッション](sessions.md)を見てください |
 | `web_page` | 文書の 1 ページからレスポンシブな Web ページを作り、構造と未解決の項目を `web.json` に残す |
 | `validate_recipe`、`plan_recipe` | 点検レシピを確かめ、モデルを使わずにドライランで計画する。[点検レシピ](inspection-recipes.md)を見てください |
 
