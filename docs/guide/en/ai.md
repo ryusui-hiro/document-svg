@@ -173,7 +173,7 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 
 ## Agents: Claude Code, Codex and GitHub Copilot {#assistants}
 
-`docsvg mcp` is a [Model Context Protocol](https://modelcontextprotocol.io/) server. An agent that connects to it gets five tools:
+`docsvg mcp` is a [Model Context Protocol](https://modelcontextprotocol.io/) server. An agent that connects to it gets these tools:
 
 | Tool | What the agent does with it |
 |---|---|
@@ -182,6 +182,7 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 | `read_pages` | Reads pages as text with positions, or with their SVG, within a token budget |
 | `check_svg` | Checks SVG it wrote, as `docsvg check` does |
 | `render_svg` | Draws SVG as a PNG image it can look at |
+| `capabilities` | Lists what the server, or another runtime, can do, and why the rest is missing |
 
 The server reads and writes only inside the folder it starts in (or the folders given with `--root`) and the library: agents call tools without asking you each time, so a path outside those is refused. How to connect each agent is in [Installation](installation.md#assistants).
 
