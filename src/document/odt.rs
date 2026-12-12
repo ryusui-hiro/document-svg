@@ -618,6 +618,8 @@ fn parse_content_with_styles(
     let mut warned_spans = false;
     let mut warned_table_styles = false;
     let mut warned_missing_style = false;
+    // Tables inside a table cell are read as lines of that cell's text.
+    let mut nested_tables = 0usize;
     let mut text_bytes = 0usize;
     let mut text_run_count = 0usize;
 
@@ -641,15 +643,21 @@ fn parse_content_with_styles(
                         "frame" => frame_alt.push(attribute(element, b"name").unwrap_or_default()),
                         "list" => list_depth = list_depth.saturating_add(1),
                         "list-item" => {}
+                        "table" if table.is_some() => {
+                            if nested_tables == 0 {
+                                push_odt_warning_once(
+                                    &mut warnings,
+                                    "ODT tables inside table cells are shown as lines of the cell's text",
+                                );
+                            }
+                            nested_tables = nested_tables.saturating_add(1);
+                        }
+                        "table-header-rows" | "table-row" | "table-cell" | "covered-table-cell"
+                            if nested_tables > 0 => {}
                         "table-header-rows" => {
                             header_rows_depth = header_rows_depth.saturating_add(1)
                         }
                         "table" => {
-                            if table.is_some() {
-                                return Err(Error::Unsupported(
-                                    "nested OpenDocument tables are not supported".into(),
-                                ));
-                            }
                             flush_paragraph(
                                 &mut paragraph,
                                 &mut cell,
@@ -852,6 +860,7 @@ fn parse_content_with_styles(
                             &mut text_bytes,
                             &mut text_run_count,
                         )?,
+                        b"covered-table-cell" | b"table-cell" if nested_tables > 0 => {}
                         b"covered-table-cell" => {
                             append_cell("".into(), 1, &mut row, &mut row_text_bytes)?
                         }
@@ -1094,6 +1103,9 @@ fn parse_content_with_styles(
                         );
                         text_style_stack.clear();
                     }
+                    b"table" if nested_tables > 0 => nested_tables -= 1,
+                    b"table-cell" | b"covered-table-cell" | b"table-row" | b"table-header-rows"
+                        if nested_tables > 0 => {}
                     b"table-cell" => {
                         let value = cell.take().ok_or_else(|| {
                             Error::InvalidInput("ODT table cell ended without opening".into())
@@ -1701,6 +1713,31 @@ mod tests {
             parse_content(xml, 1_000, None),
             Err(Error::LimitExceeded(_))
         ));
+    }
+
+    #[test]
+    fn reads_a_table_inside_a_table_cell_as_lines_of_that_cell() {
+        let xml = r#"<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0"><office:body><office:text><table:table><table:table-header-rows><table:table-row><table:table-cell><text:p>A</text:p></table:table-cell><table:table-cell><text:p>B</text:p></table:table-cell></table:table-row></table:table-header-rows><table:table-row><table:table-cell><text:p>outer</text:p><table:table><table:table-header-rows><table:table-row><table:table-cell><text:p>x</text:p></table:table-cell></table:table-row></table:table-header-rows><table:table-row><table:table-cell><text:p>y</text:p></table:table-cell><table:covered-table-cell/></table:table-row></table:table></table:table-cell><table:table-cell><text:p>right</text:p></table:table-cell></table:table-row></table:table><text:p>after</text:p></office:text></office:body></office:document-content>"#;
+        let (blocks, warnings) = parse_content(xml, 1_000, None).unwrap();
+        let table = blocks
+            .iter()
+            .find_map(|block| match block {
+                HtmlBlock::Table(table) => Some(table),
+                _ => None,
+            })
+            .expect("table");
+
+        assert_eq!(table.headers, vec!["A".to_owned(), "B".to_owned()]);
+        assert_eq!(
+            table.rows,
+            vec![vec!["outer\nx\ny".to_owned(), "right".to_owned()]]
+        );
+        assert!(format!("{blocks:?}").contains("after"));
+        assert!(
+            warnings
+                .iter()
+                .any(|warning| warning.contains("tables inside table cells"))
+        );
     }
 
     #[test]
