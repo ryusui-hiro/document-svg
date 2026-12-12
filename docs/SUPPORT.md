@@ -231,6 +231,7 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 | table grid / cell fill / cell text | 対応。Wordの既定セル余白（左右108 twip、上下0）とcell段落の行間・段落前後の間隔から行の高さを決め、表の後に余分な間隔を入れない。sample文書の1ページ目はLibreOfficeの配置と1 pt以内で一致 |
 | inline image | 対応 |
 | table row height / vertical merge / cell vertical alignment | `w:trHeight`（`atLeast`は最小、`exact`は固定の高さ）、`w:vMerge`（結合したセルの間に線を引かず、続きのセルの文字は表示しない。結合したブロックの文字が収まらなければ最後の行を伸ばす）、`w:vAlign`（上・中央・下）に対応。ページをまたぐ結合ブロックでは、文字は最初の行の中で配置。ヘッダー・フッター内の表は行の高さだけ対応 |
+| table header rows (`w:tblHeader`) | 表の先頭から続く`w:tblHeader`の行（`w:val="0"`/`"false"`は対象外）を、表が自動改ページで続くページごとに先頭へ同じ列幅・罫線・塗り・文字書式で繰り返す。データ行は重複も欠落もせず、繰り返した見出しの下から続く。先頭以外の行に付いた指定と、1ページに収まらない見出し行は繰り返さない（Wordと同じ） |
 | header / footer | section別default/first/even storyを選択・継承し、paragraph、image、tableを各pageへ繰返し対応 |
 | PAGE field | 生成ページ番号をmaterialize |
 | floating image（page/margin/paragraph offset） | 対応。anchor画像は本文幅に縮めず`wp:extent`の大きさのまま。`svgBlip`があればSVGを優先 |

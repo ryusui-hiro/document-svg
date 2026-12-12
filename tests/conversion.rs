@@ -7139,6 +7139,182 @@ fn renders_docx_grid_span_as_one_merged_cell() {
     assert!(svg.contains("Merged heading"));
 }
 
+/// A two-column, 80-row DOCX table on a 6-inch square page, too long for one
+/// page. `header_rows` are the leading rows: each is its `<w:trPr>` content
+/// and the text of its two cells.
+fn write_long_docx_table(path: &Path, header_rows: &[(&str, &str, &str)]) {
+    let cell = |text: &str, fill: &str| {
+        format!(
+            r#"<w:tc><w:tcPr>{fill}</w:tcPr><w:p><w:r><w:rPr><w:b/></w:rPr><w:t>{text}</w:t></w:r></w:p></w:tc>"#
+        )
+    };
+    let mut rows = String::new();
+    for (properties, first, second) in header_rows {
+        rows.push_str(&format!(
+            "<w:tr><w:trPr>{properties}</w:trPr>{}{}</w:tr>",
+            cell(first, r#"<w:shd w:fill="CCDDEE"/>"#),
+            cell(second, r#"<w:shd w:fill="CCDDEE"/>"#)
+        ));
+    }
+    for item in 1..=80 {
+        rows.push_str(&format!(
+            r#"<w:tr><w:tc><w:p><w:r><w:t>ITEM_{item:03}</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>{}</w:t></w:r></w:p></w:tc></w:tr>"#,
+            100 + item
+        ));
+    }
+    let document = format!(
+        r#"<w:document xmlns:w="w"><w:body><w:p><w:r><w:t>Intro</w:t></w:r></w:p><w:tbl><w:tblPr><w:tblBorders><w:top w:val="single" w:sz="4"/><w:left w:val="single" w:sz="4"/><w:bottom w:val="single" w:sz="4"/><w:right w:val="single" w:sz="4"/><w:insideH w:val="single" w:sz="4"/><w:insideV w:val="single" w:sz="4"/></w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/></w:tblGrid>{rows}</w:tbl><w:p><w:r><w:t>After</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="8640" w:h="8640"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720"/></w:sectPr></w:body></w:document>"#
+    );
+    make_zip(path, &[("word/document.xml", document.as_str())]);
+}
+
+/// The pages of a converted document, in order.
+fn converted_docx_pages(input: &Path, output: &Path) -> Vec<String> {
+    let report = convert_path(input, output, &ConvertOptions::default()).unwrap();
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    (1..=report.page_count)
+        .map(|page| fs::read_to_string(output.join(format!("page-{page:04}.svg"))).unwrap())
+        .collect()
+}
+
+/// The `y` of the first `<text>` element whose content is `needle`.
+fn text_y(svg: &str, needle: &str) -> Option<f64> {
+    let end = svg.find(&format!(">{needle}<"))?;
+    let start = svg[..end].rfind("<text")?;
+    let element = &svg[start..end];
+    let y = element.split(" y=\"").nth(1)?.split('"').next()?;
+    y.parse().ok()
+}
+
+/// Every data row appears exactly once across the pages.
+fn assert_each_item_once(pages: &[String]) {
+    for item in 1..=80 {
+        let needle = format!(">ITEM_{item:03}<");
+        let count: usize = pages.iter().map(|svg| svg.matches(&needle).count()).sum();
+        assert_eq!(count, 1, "ITEM_{item:03} appears {count} times");
+    }
+}
+
+#[test]
+fn repeats_docx_table_header_rows_on_each_continued_page() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("repeat.docx");
+    let output = temporary.path().join("out");
+    write_long_docx_table(
+        &input,
+        &[("<w:tblHeader/>", "INSPECTION_ID", "PRESSURE_KPA")],
+    );
+
+    let pages = converted_docx_pages(&input, &output);
+
+    assert!(pages.len() > 1, "the table should span pages");
+    assert_each_item_once(&pages);
+    for (index, svg) in pages.iter().enumerate() {
+        if !svg.contains(">ITEM_") {
+            continue;
+        }
+        assert_eq!(
+            svg.matches(">INSPECTION_ID<").count(),
+            1,
+            "page {} has no single header",
+            index + 1
+        );
+        assert_eq!(svg.matches(">PRESSURE_KPA<").count(), 1);
+        // The repeated row keeps its fill, its borders and its bold text.
+        assert!(svg.contains("fill=\"#CCDDEE\""), "page {}", index + 1);
+        assert!(
+            svg.contains("data-content-kind=\"table-border\" data-source-id=\"R1C1\""),
+            "page {} has no header border",
+            index + 1
+        );
+        assert!(
+            svg.contains("font-weight=\"700\" fill=\"#000000\">INSPECTION_ID<"),
+            "page {} lost the header's bold text",
+            index + 1
+        );
+        // It sits above the page's first data row, not over it.
+        let header = text_y(svg, "INSPECTION_ID").unwrap();
+        let first_item = (1..=80)
+            .filter_map(|item| text_y(svg, &format!("ITEM_{item:03}")))
+            .fold(f64::INFINITY, f64::min);
+        assert!(
+            first_item - header >= 10.0,
+            "page {}: header at {header}, first row at {first_item}",
+            index + 1
+        );
+    }
+}
+
+#[test]
+fn repeats_every_leading_docx_table_header_row_and_only_those() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("two-headers.docx");
+    let output = temporary.path().join("out");
+    write_long_docx_table(
+        &input,
+        &[
+            (
+                r#"<w:tblHeader w:val="1"/>"#,
+                "INSPECTION_ID",
+                "PRESSURE_KPA",
+            ),
+            (r#"<w:tblHeader w:val="true"/>"#, "UNIT_ID", "UNIT_KPA"),
+            // Not contiguous with the rows above: Word does not repeat it.
+            ("", "NOTE_ROW", "NOTE_VALUE"),
+            ("<w:tblHeader/>", "LATE_HEADER", "LATE_VALUE"),
+        ],
+    );
+
+    let pages = converted_docx_pages(&input, &output);
+
+    assert!(pages.len() > 1, "the table should span pages");
+    assert_each_item_once(&pages);
+    for text in ["NOTE_ROW", "LATE_HEADER"] {
+        let count: usize = pages
+            .iter()
+            .map(|svg| svg.matches(&format!(">{text}<")).count())
+            .sum();
+        assert_eq!(count, 1, "{text} was repeated");
+    }
+    for (index, svg) in pages.iter().enumerate().skip(1) {
+        if !svg.contains(">ITEM_") {
+            continue;
+        }
+        let first = text_y(svg, "INSPECTION_ID").unwrap();
+        let second = text_y(svg, "UNIT_ID").unwrap();
+        assert!(
+            first < second,
+            "page {}: header rows out of order",
+            index + 1
+        );
+        assert_eq!(svg.matches(">UNIT_KPA<").count(), 1);
+    }
+}
+
+#[test]
+fn does_not_repeat_docx_table_rows_without_a_header_flag() {
+    for (name, properties) in [
+        ("none", ""),
+        ("zero", r#"<w:tblHeader w:val="0"/>"#),
+        ("false", r#"<w:tblHeader w:val="false"/>"#),
+    ] {
+        let temporary = TempDir::new().unwrap();
+        let input = temporary.path().join(format!("{name}.docx"));
+        let output = temporary.path().join("out");
+        write_long_docx_table(&input, &[(properties, "INSPECTION_ID", "PRESSURE_KPA")]);
+
+        let pages = converted_docx_pages(&input, &output);
+
+        assert!(pages.len() > 1, "{name}: the table should span pages");
+        assert_each_item_once(&pages);
+        let header_pages = pages
+            .iter()
+            .filter(|svg| svg.contains(">INSPECTION_ID<"))
+            .count();
+        assert_eq!(header_pages, 1, "{name}: header repeated");
+    }
+}
+
 #[test]
 fn tiles_xlsx_sheets_that_outgrow_the_configured_paper() {
     let temporary = TempDir::new().unwrap();
