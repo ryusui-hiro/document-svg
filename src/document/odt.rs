@@ -34,6 +34,7 @@ const MAX_ODT_TABLE_CELLS: usize = 200_000;
 const MAX_ODT_XML_DEPTH: usize = 256;
 const MAX_ODT_STYLES: usize = 100_000;
 const MAX_ODT_STYLE_NAME_BYTES: usize = 1_024;
+const MAX_ODT_NOTES: usize = 4096;
 const MAX_ODT_TEXT_BYTES: usize = 32 * 1024 * 1024;
 const MAX_ODT_TEXT_RUNS: usize = 200_000;
 const MAX_ODT_EXPANDED_TABLE_TEXT_BYTES: usize = 32 * 1024 * 1024;
@@ -620,6 +621,13 @@ fn parse_content_with_styles(
     let mut warned_missing_style = false;
     let mut text_bytes = 0usize;
     let mut text_run_count = 0usize;
+    // Depth of an element whose contents are not part of the visible text flow
+    // (comments, tracked deletions, hidden sections).
+    let mut skip_depth: Option<usize> = None;
+    // Footnote or endnote body being collected for the end of the document.
+    let mut note_body: Option<(usize, String)> = None;
+    let mut note_citation = String::new();
+    let mut notes: Vec<(String, String)> = Vec::new();
 
     loop {
         event_count = event_count.saturating_add(1);
@@ -636,8 +644,28 @@ fn parse_content_with_styles(
                 if name == "text" && stack.last().is_some_and(|parent| parent == "body") {
                     in_text_body = true;
                 }
-                if in_text_body {
+                if in_text_body && skip_depth.is_none() && odt_element_is_hidden(&name, element) {
+                    skip_depth = Some(stack.len());
+                } else if in_text_body && skip_depth.is_none() && name == "note-body" {
+                    if note_body.is_none() {
+                        note_body = Some((stack.len(), String::new()));
+                    }
+                } else if let Some((_, text)) = note_body.as_mut() {
+                    if skip_depth.is_none() && matches!(name.as_str(), "p" | "h" | "list-item") {
+                        push_note_separator(text);
+                    }
+                } else if in_text_body && skip_depth.is_none() {
                     match name.as_str() {
+                        "note-citation" => {
+                            note_citation.clear();
+                            append_text(
+                                &mut paragraph,
+                                &mut cell,
+                                "[",
+                                &mut text_bytes,
+                                &mut text_run_count,
+                            )?;
+                        }
                         "frame" => frame_alt.push(attribute(element, b"name").unwrap_or_default()),
                         "list" => list_depth = list_depth.saturating_add(1),
                         "list-item" => {}
@@ -829,7 +857,12 @@ fn parse_content_with_styles(
             Event::Empty(ref element) => {
                 let qualified_name = element.name();
                 let name = local_name(qualified_name.as_ref());
-                if in_text_body {
+                if skip_depth.is_some() {
+                } else if let Some((_, text)) = note_body.as_mut() {
+                    if matches!(name, b"s" | b"tab" | b"line-break") {
+                        push_note_separator(text);
+                    }
+                } else if in_text_body {
                     match name {
                         b"s" => append_spaces(
                             &mut paragraph,
@@ -957,32 +990,49 @@ fn parse_content_with_styles(
                         }
                         data.push_str(&decoded);
                     }
-                } else if in_text_body {
+                } else if in_text_body && skip_depth.is_none() {
                     let decoded = value.decode().map_err(|error| {
                         Error::InvalidInput(format!("invalid ODT text encoding: {error}"))
                     })?;
                     let text = quick_xml::escape::unescape(&decoded).map_err(|error| {
                         Error::InvalidInput(format!("invalid ODT XML text: {error}"))
                     })?;
-                    append_text(
-                        &mut paragraph,
-                        &mut cell,
-                        &text,
-                        &mut text_bytes,
-                        &mut text_run_count,
-                    )?;
+                    if let Some((_, note)) = note_body.as_mut() {
+                        append_note_text(note, &text, &mut text_bytes)?;
+                    } else {
+                        if stack.iter().any(|element| element == "note-citation") {
+                            note_citation.push_str(&text);
+                        }
+                        append_text(
+                            &mut paragraph,
+                            &mut cell,
+                            &text,
+                            &mut text_bytes,
+                            &mut text_run_count,
+                        )?;
+                    }
                 }
             }
             Event::GeneralRef(ref reference) => {
-                if in_text_body && !stack.iter().any(|element| element == "binary-data") {
+                if in_text_body
+                    && skip_depth.is_none()
+                    && !stack.iter().any(|element| element == "binary-data")
+                {
                     let text = decode_xml_reference(reference, "ODT text")?;
-                    append_text(
-                        &mut paragraph,
-                        &mut cell,
-                        &text,
-                        &mut text_bytes,
-                        &mut text_run_count,
-                    )?;
+                    if let Some((_, note)) = note_body.as_mut() {
+                        append_note_text(note, &text, &mut text_bytes)?;
+                    } else {
+                        if stack.iter().any(|element| element == "note-citation") {
+                            note_citation.push_str(&text);
+                        }
+                        append_text(
+                            &mut paragraph,
+                            &mut cell,
+                            &text,
+                            &mut text_bytes,
+                            &mut text_run_count,
+                        )?;
+                    }
                 }
             }
             Event::CData(ref value) => {
@@ -1003,17 +1053,21 @@ fn parse_content_with_styles(
                         }
                         data.push_str(&decoded);
                     }
-                } else if in_text_body {
+                } else if in_text_body && skip_depth.is_none() {
                     let decoded = value.decode().map_err(|error| {
                         Error::InvalidInput(format!("invalid ODT CDATA encoding: {error}"))
                     })?;
-                    append_text(
-                        &mut paragraph,
-                        &mut cell,
-                        &decoded,
-                        &mut text_bytes,
-                        &mut text_run_count,
-                    )?;
+                    if let Some((_, note)) = note_body.as_mut() {
+                        append_note_text(note, &decoded, &mut text_bytes)?;
+                    } else {
+                        append_text(
+                            &mut paragraph,
+                            &mut cell,
+                            &decoded,
+                            &mut text_bytes,
+                            &mut text_run_count,
+                        )?;
+                    }
                 }
             }
             Event::DocType(_) => {
@@ -1024,7 +1078,32 @@ fn parse_content_with_styles(
             Event::End(ref element) => {
                 let qualified_name = element.name();
                 let name = local_name(qualified_name.as_ref());
+                let depth = stack.len().saturating_sub(1);
+                let in_hidden_or_note = skip_depth.is_some() || note_body.is_some();
+                if skip_depth == Some(depth) {
+                    skip_depth = None;
+                } else if skip_depth.is_none()
+                    && let Some((body_depth, _)) = note_body.as_ref()
+                    && *body_depth == depth
+                    && let Some((_, text)) = note_body.take()
+                {
+                    let citation = note_citation.trim().to_owned();
+                    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                    if !text.is_empty() && notes.len() < MAX_ODT_NOTES {
+                        notes.push((citation, text));
+                    }
+                }
                 match name {
+                    _ if in_hidden_or_note => {}
+                    b"note-citation" if in_text_body => {
+                        append_text(
+                            &mut paragraph,
+                            &mut cell,
+                            "]",
+                            &mut text_bytes,
+                            &mut text_run_count,
+                        )?;
+                    }
                     b"image" => {
                         let pending = pending_image.take().ok_or_else(|| {
                             Error::InvalidInput("OpenDocument image ended without opening".into())
@@ -1173,7 +1252,59 @@ fn parse_content_with_styles(
             "incomplete OpenDocument image element".into(),
         ));
     }
+    if !notes.is_empty() {
+        let (style, _) = styles.resolve_paragraph(None);
+        for (citation, text) in notes {
+            let mut note = Some(new_paragraph(ParagraphKind::Paragraph, style.clone()));
+            let line = if citation.is_empty() {
+                text
+            } else {
+                format!("[{citation}] {text}")
+            };
+            if let Some(paragraph) = note.as_mut() {
+                paragraph.runs.push(HtmlTextRun {
+                    text: line,
+                    style: style.clone(),
+                });
+            }
+            let mut no_cell = None;
+            flush_paragraph(
+                &mut note,
+                &mut no_cell,
+                &mut blocks,
+                &mut warnings,
+                &mut warned_table_styles,
+            );
+        }
+    }
     Ok((blocks, warnings))
+}
+
+/// Elements whose contents ODF keeps out of the visible text: review comments,
+/// the deleted text of tracked changes, and sections marked as hidden.
+fn odt_element_is_hidden(name: &str, element: &BytesStart<'_>) -> bool {
+    match name {
+        "annotation" | "tracked-changes" => true,
+        "section" => attribute(element, b"display").as_deref() == Some("none"),
+        _ => false,
+    }
+}
+
+fn push_note_separator(text: &mut String) {
+    if !text.is_empty() && !text.ends_with(' ') {
+        text.push(' ');
+    }
+}
+
+fn append_note_text(note: &mut String, text: &str, text_bytes: &mut usize) -> Result<()> {
+    *text_bytes = text_bytes.saturating_add(text.len());
+    if *text_bytes > MAX_ODT_TEXT_BYTES {
+        return Err(Error::LimitExceeded(format!(
+            "ODT rendered text exceeds {MAX_ODT_TEXT_BYTES} bytes"
+        )));
+    }
+    note.push_str(text);
+    Ok(())
 }
 
 fn attach_odt_image(
@@ -1732,5 +1863,19 @@ mod tests {
                 .iter()
                 .any(|warning| warning.contains("binary-data"))
         );
+    }
+    #[test]
+    fn keeps_comments_deletions_and_hidden_sections_out_and_moves_notes_to_the_end() {
+        let xml = r#"<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:dc="http://purl.org/dc/elements/1.1/"><office:body><office:text><text:tracked-changes><text:changed-region text:id="c1"><text:deletion><office:change-info><dc:creator>A</dc:creator></office:change-info><text:p>DELETED</text:p></text:deletion></text:changed-region></text:tracked-changes><text:p>Body<office:annotation><dc:creator>B</dc:creator><text:p>COMMENT</text:p></office:annotation> continues<text:change text:change-id="c1"/>.</text:p><text:p>Note<text:note text:note-class="footnote"><text:note-citation>1</text:note-citation><text:note-body><text:p>first</text:p><text:p>second</text:p></text:note-body></text:note> here.</text:p><text:section text:name="s" text:display="none"><text:p>HIDDEN</text:p></text:section><text:p>tail</text:p></office:text></office:body></office:document-content>"#;
+        let (blocks, _) = parse_content(xml, 1_000, None).unwrap();
+        let rendered = format!("{blocks:?}");
+
+        for hidden in ["DELETED", "COMMENT", "HIDDEN"] {
+            assert!(!rendered.contains(hidden), "{hidden} leaked: {rendered}");
+        }
+        assert!(rendered.contains("Body continues."), "{rendered}");
+        assert!(rendered.contains("Note[1] here."), "{rendered}");
+        let note = rendered.find("[1] first second").expect("note text");
+        assert!(note > rendered.find("tail").unwrap(), "{rendered}");
     }
 }
