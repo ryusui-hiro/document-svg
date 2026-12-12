@@ -62,6 +62,8 @@ src/
 | `src/prompt.rs` | `docsvg prompt` 背后的提示词页面：按阅读顺序的带位置文本、压缩的 SVG、粗略的令牌数和页面预算 |
 | `src/check.rs` | `docsvg check` 背后的检查：针对人或模型写出的 SVG，检查标记、不安全内容、页面外的图形、溢出框或重叠的文字 |
 | `src/layers.rs` | 按 Qwen-SVG 等"代码即媒体" SVG 的四种角色，统计 SVG 画了什么、怎么动、写了什么、播放什么：图形、动作时长、文字、`<cosine>`/`<band>` 音频窗口；去掉音频，或去掉音频、脚本和动画得到静止画面 |
+| `src/codeaudio.rs` | 按 Qwen-SVG 报告把 Qwen-SVG 风格 SVG 中的 `<cosine>` 和 `<band>` 音频代码解码成声音：错开一个跳步叠加的 MDCT 帧、分段和帧增益、频带噪声；找出能听到声音的时间并写出 WAV，是 `docsvg media` 和 `caption-audio` 的基础 |
+| `src/timeline.rs` | 绘制会动的 SVG 在指定秒数时的样子：按层叠、时间函数和填充模式套用 SMIL `set`/`animate`/`animateTransform` 和 CSS `@keyframes`，把渲染器忽略的 CSS transform 写进属性，并按显示时间划分字幕 |
 | `src/similarity.rs` | `docsvg check --reference` 背后的比较：绘制出的 SVG 与目标图片有多接近，包括像素、结构（SSIM）和轮廓相似度、像素分数会误导时的提示，以及差异图 |
 | `src/mcp.rs` | `docsvg mcp` 背后的 Model Context Protocol 服务器：提供转换、阅读、检查和绘制工具，只在给定的文件夹内工作 |
 | `src/local_resource.rs` | 解析输入以相对于自身的路径引用的文件，且不离开其所在的文件夹 |

@@ -21,6 +21,8 @@ pub mod chart;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod check;
 pub mod code;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod codeaudio;
 mod convert;
 pub mod diagram;
 pub mod document;
@@ -50,6 +52,8 @@ pub mod similarity;
 pub mod svg;
 pub mod svgz;
 pub mod table;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod timeline;
 pub mod transform;
 pub mod vectorize;
 
