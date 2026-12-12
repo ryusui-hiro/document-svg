@@ -943,3 +943,91 @@ fn mcp_plays_media_and_draws_a_moment() {
             .contains("the frame at 3.5 s")
     );
 }
+
+#[test]
+fn reference_comparison_discloses_frame_approximations() {
+    let folder = tempfile::tempdir().unwrap();
+    let base = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 40"><circle cx="8" cy="20" r="4"/></svg>"#;
+    let path_motion = base.replace(
+        r#"r="4"/>"#,
+        r#"r="4"><animateMotion path="M 0 0 L 40 0" dur="2s"/></circle>"#,
+    );
+    let supported = path_motion.replace(
+        r#"<animateMotion path="M 0 0 L 40 0" dur="2s"/>"#,
+        r#"<animate attributeName="cx" from="8" to="48" dur="2s"/>"#,
+    );
+    for (name, svg) in [
+        ("base.svg", base),
+        ("moving.svg", &path_motion),
+        ("supported.svg", &supported),
+    ] {
+        std::fs::write(folder.path().join(name), svg).unwrap();
+    }
+    assert!(
+        docsvg(&["check", "base.svg", "--png", "base.png"], folder.path())
+            .status
+            .success()
+    );
+    let compare = |name, at| {
+        let mut args = vec!["check", name, "--reference", "base.png", "--json"];
+        if at {
+            args.extend(["--at", "1"]);
+        }
+        let output = docsvg(&args, folder.path());
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        report[0]["similarity"].clone()
+    };
+
+    let result = compare("moving.svg", true);
+    assert_eq!(
+        result["pixels"], 1.0,
+        "the ignored motion leaves the base pose"
+    );
+    assert_eq!(result["frame"]["at_seconds"], 1.0);
+    assert!(
+        result["frame"]["notes"][0]
+            .as_str()
+            .unwrap()
+            .contains("frames do not follow")
+    );
+    let supported_result = compare("supported.svg", true);
+    assert!(supported_result["pixels"].as_f64().unwrap() < 1.0);
+    assert_eq!(supported_result["frame"]["notes"], json!([]));
+    assert!(compare("base.svg", false).get("frame").is_none());
+
+    let plain = docsvg(
+        &[
+            "check",
+            "moving.svg",
+            "--at",
+            "1",
+            "--reference",
+            "base.png",
+        ],
+        folder.path(),
+    );
+    let plain = String::from_utf8(plain.stdout).unwrap();
+    assert!(plain.contains("drawn frame at 1 s"), "{plain}");
+    assert!(plain.contains("frames do not follow"), "{plain}");
+
+    let calls = mcp_replies(
+        folder.path(),
+        &[
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}),
+            json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"render_svg","arguments":{"path":"moving.svg","at":1,"reference":"base.png"}}}),
+            json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"render_svg","arguments":{"path":"moving.svg","at":1}}}),
+        ],
+    );
+    for (reply, item) in [(1, 2), (2, 1)] {
+        let text = calls[reply]["result"]["content"][item]["text"]
+            .as_str()
+            .unwrap();
+        assert!(text.contains("frame at 1 s"), "{text}");
+        assert!(text.contains("frames do not follow"), "{text}");
+    }
+}
