@@ -1712,6 +1712,9 @@ fn format_number(value: f64, format_code: &str) -> String {
     if upper.contains("E+") || upper.contains("E-") {
         return format!("{sign}{}", format_scientific(value, section));
     }
+    if let Some(fraction) = format_fraction(value, section) {
+        return format!("{sign}{fraction}");
+    }
     let mut tokens = Vec::new();
     let mut pattern = String::new();
     let mut literal = String::new();
@@ -1850,7 +1853,8 @@ fn builtin_number_format(id: u32) -> Option<&'static str> {
         9 => Some("0%"),
         10 => Some("0.00%"),
         11 => Some("0.00E+00"),
-        12 | 13 => None,
+        12 => Some("# ?/?"),
+        13 => Some("# ??/??"),
         14 => Some("m/d/yy"),
         15 => Some("d-mmm-yy"),
         16 => Some("d-mmm"),
@@ -1948,6 +1952,157 @@ fn apply_differential_style_event(
     {
         style.fill = Some(argb_to_rgb(&rgb));
     }
+}
+
+/// One character of a number-format section once quotes, escapes and
+/// brackets are resolved: a digit placeholder or `/` that the format acts on,
+/// or text it prints as written.
+#[derive(Clone, Copy, PartialEq)]
+enum FormatCharacter {
+    Code(char),
+    Text(char),
+}
+
+/// Formats `value` with a fraction format such as `# ?/?` (`1 1/2`),
+/// `# ??/??` (`3 14/99`), `?/?` (`3/2`) or `# ?/8` (`2/8`), or `None` when
+/// the section has no fraction. The digits of the denominator cap it, as in
+/// Excel, and a written denominator is used as it is.
+fn format_fraction(value: f64, section: &str) -> Option<String> {
+    let mut characters = Vec::new();
+    let mut input = section.chars();
+    while let Some(character) = input.next() {
+        match character {
+            '"' => {
+                for quoted in input.by_ref() {
+                    if quoted == '"' {
+                        break;
+                    }
+                    characters.push(FormatCharacter::Text(quoted));
+                }
+            }
+            '\\' => characters.extend(input.next().map(FormatCharacter::Text)),
+            '_' => {
+                input.next();
+                characters.push(FormatCharacter::Text(' '));
+            }
+            '*' => {
+                input.next();
+            }
+            '[' => {
+                for inner in input.by_ref() {
+                    if inner == ']' {
+                        break;
+                    }
+                }
+            }
+            '0' | '#' | '?' | '/' | ',' | '1'..='9' => {
+                characters.push(FormatCharacter::Code(character));
+            }
+            _ => characters.push(FormatCharacter::Text(character)),
+        }
+    }
+    let is_placeholder =
+        |character: &FormatCharacter| matches!(character, FormatCharacter::Code('0' | '#' | '?'));
+    let slash = characters
+        .iter()
+        .position(|character| *character == FormatCharacter::Code('/'))?;
+    let numerator_start = characters[..slash]
+        .iter()
+        .rposition(|character| !is_placeholder(character))
+        .map_or(0, |index| index + 1);
+    if numerator_start == slash {
+        return None;
+    }
+    let denominator_end = characters[slash + 1..]
+        .iter()
+        .position(|character| !matches!(character, FormatCharacter::Code('0'..='9' | '#' | '?')))
+        .map_or(characters.len(), |offset| slash + 1 + offset);
+    if denominator_end == slash + 1 {
+        return None;
+    }
+    let denominator_code = characters[slash + 1..denominator_end]
+        .iter()
+        .map(|character| match character {
+            FormatCharacter::Code(code) | FormatCharacter::Text(code) => *code,
+        })
+        .collect::<String>();
+    // The whole number: placeholders before the numerator, apart from it by
+    // text such as a space.
+    let separator_start = characters[..numerator_start]
+        .iter()
+        .rposition(|character| {
+            is_placeholder(character) || *character == FormatCharacter::Code(',')
+        })
+        .map_or(0, |index| index + 1);
+    let integer_start = characters[..separator_start]
+        .iter()
+        .rposition(|character| {
+            !(is_placeholder(character) || *character == FormatCharacter::Code(','))
+        })
+        .map_or(0, |index| index + 1);
+    let has_integer = integer_start < separator_start;
+    let text = |range: &[FormatCharacter]| {
+        range
+            .iter()
+            .map(|character| match character {
+                FormatCharacter::Code(code) | FormatCharacter::Text(code) => *code,
+            })
+            .collect::<String>()
+    };
+
+    let value = value.abs();
+    let (mut whole, part) = if has_integer {
+        (value.trunc(), value.fract())
+    } else {
+        (0.0, value)
+    };
+    let (mut numerator, denominator) = if let Ok(fixed) = denominator_code.parse::<u64>() {
+        let fixed = fixed.max(1);
+        ((part * fixed as f64).round() as u64, fixed)
+    } else {
+        let largest = 10u64.pow(denominator_code.len().min(5) as u32) - 1;
+        let mut best = (0u64, 1u64);
+        let mut best_error = f64::INFINITY;
+        for denominator in 1..=largest {
+            let numerator = (part * denominator as f64).round();
+            let error = (part - numerator / denominator as f64).abs();
+            if error < best_error - 1e-12 {
+                best = (numerator as u64, denominator);
+                best_error = error;
+            }
+        }
+        best
+    };
+    if has_integer && numerator >= denominator {
+        whole += (numerator / denominator) as f64;
+        numerator %= denominator;
+    }
+    let integer_code = text(&characters[integer_start..separator_start]);
+    let integer = if whole == 0.0 && !integer_code.contains('0') {
+        String::new()
+    } else {
+        format_decimal_number(whole, 0, integer_code.contains(','))
+    };
+    let fraction = if numerator == 0 && has_integer {
+        String::new()
+    } else {
+        format!("{numerator}/{denominator}")
+    };
+    let separator = if integer.is_empty() || fraction.is_empty() {
+        String::new()
+    } else {
+        text(&characters[separator_start..numerator_start])
+    };
+    let integer = if integer.is_empty() && fraction.is_empty() {
+        "0".to_string()
+    } else {
+        integer
+    };
+    Some(format!(
+        "{}{integer}{separator}{fraction}{}",
+        text(&characters[..integer_start]),
+        text(&characters[denominator_end..])
+    ))
 }
 
 /// Formats `value` like Excel's `0.00E+00`: the mantissa takes the decimals
@@ -7035,5 +7190,38 @@ mod tests {
     fn unescapes_formula_comparison_entities() {
         let text = quick_xml::events::BytesText::from_escaped("6&lt;B2");
         assert_eq!(decode_xlsx_text(&text, "formula").unwrap(), "6<B2");
+    }
+
+    #[test]
+    fn formats_excel_fractions() {
+        let mut styles = Styles::default();
+        let style = |number_format_id| CellStyle {
+            number_format_id,
+            ..CellStyle::default()
+        };
+        assert_eq!(styles.format_value("2.75", &style(12)), "2 3/4");
+        assert_eq!(styles.format_value("0.3", &style(13)), "3/10");
+        for (format, value, expected) in [
+            ("# ?/?", "1.5", "1 1/2"),
+            ("# ?/?", "-1.25", "-1 1/4"),
+            ("# ?/?", "2", "2"),
+            ("# ?/?", "0", "0"),
+            ("# ?/?", "0.5", "1/2"),
+            ("0 ?/?", "0.5", "0 1/2"),
+            ("# ??/??", "3.14159", "3 14/99"),
+            ("?/?", "1.5", "3/2"),
+            ("# ?/8", "0.3", "2/8"),
+            ("# ?/4", "2.9", "3"),
+            ("#,##0 ?/?", "12345.5", "12,345 1/2"),
+            ("\"約\"# ?/?\" kg\"", "1.5", "約1 1/2 kg"),
+            ("0.00 kg/m", "3", "3.00 kg/m"),
+        ] {
+            styles.custom_number_formats.insert(200, format.into());
+            assert_eq!(
+                styles.format_value(value, &style(200)),
+                expected,
+                "{format}"
+            );
+        }
     }
 }
