@@ -96,6 +96,8 @@ pub struct HtmlTextStyle {
     pub bold: Option<bool>,
     pub italic: Option<bool>,
     pub color: Option<String>,
+    pub underline: Option<bool>,
+    pub line_through: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1776,8 +1778,8 @@ pub(crate) fn render_blocks_to_pages(
                         baseline_shift: 0.0,
                         glyph_x_offsets: Vec::new(),
                         target_advance: None,
-                        underline: false,
-                        line_through: false,
+                        underline: run.style.underline.unwrap_or(false),
+                        line_through: run.style.line_through.unwrap_or(false),
                     }));
                     current_page.nodes.push(Node::Text {
                         id: format!("odf_text_{}_{}", current_page_num, current_page.nodes.len()),

@@ -18603,6 +18603,42 @@ fn renders_package_linked_opendocument_text_images_as_bounded_flow_blocks() {
     assert!(svg.contains("aria-label=\"red-blue sample\""));
 }
 
+/// LibreOffice writes underline and strikethrough as
+/// `style:text-underline-style` / `style:text-line-through-style`; both
+/// were dropped (and reported as unsupported text properties).
+#[test]
+fn draws_odt_underline_and_strikethrough() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("decorations.fodt");
+    let output = temporary.path().join("out");
+    fs::write(
+        &input,
+        r##"<?xml version="1.0" encoding="UTF-8"?>
+<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.text">
+<office:automatic-styles>
+<style:style style:name="T1" style:family="text"><style:text-properties style:text-underline-style="solid"/></style:style>
+<style:style style:name="T2" style:family="text"><style:text-properties style:text-line-through-style="solid"/></style:style>
+<style:style style:name="T3" style:family="text"><style:text-properties style:text-underline-style="none"/></style:style>
+</office:automatic-styles>
+<office:body><office:text><text:p>Plain <text:span text:style-name="T1">under</text:span> <text:span text:style-name="T2">struck</text:span> <text:span text:style-name="T3">clear</text:span></text:p></office:text></office:body>
+</office:document>"##,
+    )
+    .unwrap();
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(
+        svg.contains(r##"text-decoration="underline" fill="#334155">under<"##),
+        "{svg}"
+    );
+    assert!(
+        svg.contains(r##"text-decoration="line-through" fill="#334155">struck<"##),
+        "{svg}"
+    );
+    assert!(svg.contains(r##"<tspan fill="#334155">clear<"##), "{svg}");
+}
+
 #[test]
 fn renders_flat_fodt_inline_binary_png_with_shared_image_limits() {
     let temporary = TempDir::new().unwrap();

@@ -4,7 +4,7 @@
 //! text, embeds bounded package-linked PNG/JPEG images as centered flow blocks,
 //! and uses the shared bounded HTML-like page composer for SVG pagination. A
 //! bounded named/automatic style subset resolves font family, size, weight,
-//! italic, and color; paragraph layout styles, objects, and external resources
+//! italic, underline, strikethrough, and color; paragraph layout styles, objects, and external resources
 //! are not fully reproduced.
 
 use std::collections::HashMap;
@@ -203,6 +203,12 @@ fn merge_text_style(target: &mut HtmlTextStyle, source: HtmlTextStyle) {
     }
     if source.color.is_some() {
         target.color = source.color;
+    }
+    if source.underline.is_some() {
+        target.underline = source.underline;
+    }
+    if source.line_through.is_some() {
+        target.line_through = source.line_through;
     }
 }
 
@@ -441,6 +447,8 @@ fn parse_text_properties(element: &BytesStart<'_>, styles: &mut OdtStyles) -> Ht
         "display",
         "text-transform",
         "font-variant",
+        "text-underline-style",
+        "text-line-through-style",
     ];
     for attribute_value in element.attributes().with_checks(false).flatten() {
         let name = local_name(attribute_value.key.as_ref());
@@ -488,6 +496,15 @@ fn parse_text_properties(element: &BytesStart<'_>, styles: &mut OdtStyles) -> Ht
         if result.italic.is_none() {
             styles.unsupported_text_properties = true;
         }
+    }
+    // `style:text-underline-style` / `style:text-line-through-style` name the
+    // line pattern (solid, dotted, wave, ...); every pattern but `none` is
+    // drawn as a plain line.
+    if let Some(value) = attribute(element, b"text-underline-style") {
+        result.underline = Some(value != "none");
+    }
+    if let Some(value) = attribute(element, b"text-line-through-style") {
+        result.line_through = Some(value != "none");
     }
     if let Some(value) = attribute(element, b"color") {
         if is_odt_hex_color(&value) {
@@ -668,7 +685,7 @@ pub(crate) fn convert(
     }
     warnings.insert(
         0,
-        "ODT bold, italic, text color, font size, and font family text styles are applied where supported; paragraph spacing/alignment, table styles, exact page geometry, and pagination are approximated".into(),
+        "ODT bold, italic, underline, strikethrough, text color, font size, and font family text styles are applied where supported; paragraph spacing/alignment, table styles, exact page geometry, and pagination are approximated".into(),
     );
     render_blocks_to_pages(&blocks, sink, options)?;
     Ok(warnings)
@@ -1933,6 +1950,8 @@ fn odt_style_is_empty(style: &HtmlTextStyle) -> bool {
         && style.bold.is_none()
         && style.italic.is_none()
         && style.color.is_none()
+        && style.underline.is_none()
+        && style.line_through.is_none()
 }
 
 fn append_cell(
