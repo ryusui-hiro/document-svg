@@ -23,6 +23,9 @@ const MAX_XLS_RECORDS: usize = 2_000_000;
 const MAX_BIFF_RECORD_BYTES: usize = 8_224;
 const MAX_XLS_CELLS_TOTAL: usize = 1_000_000;
 const MAX_XLS_DENSE_CELLS_PER_SHEET: usize = 500_000;
+/// Calamine builds every worksheet's dense range when it opens the
+/// workbook, so the ranges of all sheets are in memory at once.
+const MAX_XLS_DENSE_CELLS_TOTAL: usize = 2_000_000;
 const MAX_XLS_MERGED_RANGES: usize = 100_000;
 const MAX_XLS_EXPANDED_TEXT_BYTES: usize = 128 * 1024 * 1024;
 const XLS_MAX_ROWS: u32 = 65_536;
@@ -283,9 +286,10 @@ impl BiffBounds {
         Ok(())
     }
 
-    fn check_dense_bounds(&self, sheet_name: usize) -> Result<()> {
+    /// Returns how many cells the sheet's dense range holds.
+    fn check_dense_bounds(&self, sheet_name: usize) -> Result<usize> {
         if self.cell_records == 0 {
-            return Ok(());
+            return Ok(0);
         }
         let rows = (self.max_row - self.min_row + 1) as usize;
         let columns = (self.max_column - self.min_column + 1) as usize;
@@ -295,7 +299,7 @@ impl BiffBounds {
                 "Excel worksheet {sheet_name} spans {cells} cells; maximum is {MAX_XLS_DENSE_CELLS_PER_SHEET}"
             )));
         }
-        Ok(())
+        Ok(cells)
     }
 }
 
@@ -305,6 +309,7 @@ fn validate_biff_stream(stream: &[u8]) -> Result<()> {
     let mut total_sst_bytes = 0usize;
     let mut total_inline_text = 0usize;
     let mut total_cells = 0usize;
+    let mut total_dense_cells = 0usize;
     let mut total_merged_ranges = 0usize;
     let mut record_count = 0usize;
     let mut offset = 0usize;
@@ -542,7 +547,13 @@ fn validate_biff_stream(stream: &[u8]) -> Result<()> {
                 "Excel worksheet {sheet_index} is missing its EOF record"
             )));
         }
-        bounds.check_dense_bounds(sheet_index)?;
+        total_dense_cells =
+            total_dense_cells.saturating_add(bounds.check_dense_bounds(sheet_index)?);
+        if total_dense_cells > MAX_XLS_DENSE_CELLS_TOTAL {
+            return Err(Error::LimitExceeded(format!(
+                "Excel worksheets span {total_dense_cells} cells in total; maximum is {MAX_XLS_DENSE_CELLS_TOTAL}"
+            )));
+        }
         let sheet_sst_bytes = bounds
             .sst_references
             .iter()
@@ -926,6 +937,45 @@ mod tests {
             record(0x000a, &[]),
         ];
         validate_biff_stream(&workbook_with_sheet(Vec::new(), sheet)).unwrap();
+    }
+
+    /// Writes one sheet's records several times, each as its own worksheet.
+    fn workbook_with_repeated_sheet(sheets: usize, sheet_records: &[Vec<u8>]) -> Vec<u8> {
+        let bof = record(0x0809, &[0x00, 0x06, 0x05, 0x00]);
+        let eof = record(0x000a, &[]);
+        let boundsheet_length = record(0x0085, &[0; 9]).len();
+        let sheet_length = sheet_records.iter().map(Vec::len).sum::<usize>();
+        let first_sheet = bof.len() + sheets * boundsheet_length + eof.len();
+        let mut workbook = bof;
+        for index in 0..sheets {
+            let mut boundsheet = Vec::new();
+            boundsheet
+                .extend_from_slice(&((first_sheet + index * sheet_length) as u32).to_le_bytes());
+            boundsheet.extend_from_slice(&[0, 0, 1, 0, b'S']);
+            workbook.extend_from_slice(&record(0x0085, &boundsheet));
+        }
+        workbook.extend_from_slice(&eof);
+        for _ in 0..sheets {
+            for bytes in sheet_records {
+                workbook.extend_from_slice(bytes);
+            }
+        }
+        workbook
+    }
+
+    /// Calamine keeps every sheet's dense range, so the ranges are also
+    /// limited together.
+    #[test]
+    fn rejects_sheets_whose_dense_ranges_are_too_large_together() {
+        let sheet = vec![
+            record(0x0809, &[0x00, 0x06, 0x10, 0x00]),
+            number_cell(0, 0),
+            number_cell(1_562, (XLS_MAX_COLUMNS - 1) as u16),
+            record(0x000a, &[]),
+        ];
+        validate_biff_stream(&workbook_with_repeated_sheet(4, &sheet)).unwrap();
+        let error = validate_biff_stream(&workbook_with_repeated_sheet(5, &sheet)).unwrap_err();
+        assert!(format!("{error}").contains("in total"), "{error}");
     }
 
     #[test]
