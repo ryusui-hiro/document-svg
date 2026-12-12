@@ -75,7 +75,14 @@ pub(crate) fn text_advance_factor(character: char) -> f64 {
     if character == '\t' {
         return 1.5;
     }
-    if character.is_control() || character == '\u{00ad}' {
+    // Zero-width spaces and joiners, and the marks that set the direction of
+    // bidirectional text, take no room.
+    if character.is_control()
+        || matches!(
+            code,
+            0x00ad | 0x200b..=0x200f | 0x202a..=0x202e | 0x2060..=0x2069 | 0xfeff
+        )
+    {
         return 0.0;
     }
     if matches!(

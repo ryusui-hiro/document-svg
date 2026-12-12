@@ -527,6 +527,28 @@ fn docx_aligns_table_cell_paragraphs_with_jc() {
 }
 
 #[test]
+fn docx_sets_right_to_left_paragraphs_from_the_right() {
+    let svg = docx(
+        r#"<w:p><w:pPr><w:bidi/></w:pPr><w:r><w:rPr><w:rtl/></w:rPr><w:t>مرحبا (Hello).</w:t></w:r></w:p>
+        <w:p><w:pPr><w:bidi/><w:jc w:val="right"/></w:pPr><w:r><w:t>שלום</w:t></w:r></w:p>
+        <w:p><w:r><w:t>Left to right</w:t></w:r></w:p>"#,
+        &[],
+    );
+    let texts = texts(&svg);
+    // `w:jc` counts from the start of the text, which in a right-to-left
+    // paragraph is the right margin: 72 pt + 468 pt of text width.
+    let arabic = text(&texts, "\u{202b}مرحبا (Hello).\u{202c}");
+    assert_eq!(arabic.anchor, "end");
+    assert!(close(arabic.x, 540.0), "{}", arabic.x);
+    let hebrew = text(&texts, "\u{202b}שלום\u{202c}");
+    assert_eq!(hebrew.anchor, "");
+    assert!(close(hebrew.x, 72.0), "{}", hebrew.x);
+    let latin = text(&texts, "Left to right");
+    assert_eq!(latin.anchor, "");
+    assert!(close(latin.x, 72.0), "{}", latin.x);
+}
+
+#[test]
 fn docx_moves_text_after_a_tab_to_its_tab_stop() {
     let svg = docx(
         r#"<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="2880"/><w:tab w:val="right" w:leader="dot" w:pos="9360"/></w:tabs></w:pPr><w:r><w:t>Item</w:t></w:r><w:r><w:tab/><w:t>Basis</w:t></w:r><w:r><w:tab/><w:t>$6,000</w:t></w:r></w:p>
