@@ -936,27 +936,23 @@ pub fn clean_markdown_inline(text: &str) -> String {
             }
         }
 
-        // Common HTML entities: &amp;, &lt;, &gt;, &quot;, &#39;, &nbsp;, &copy;, &mdash;, &ndash;
+        // HTML character references (CommonMark 6.2): named ones as the HTML
+        // reader knows them, and decimal or hexadecimal ones. Only nine names
+        // were read before, so `&#8364;`, `&hellip;` or `&rarr;` stayed as
+        // written. `&#x10FFFF;` and `&thetasym;` are ten characters long.
         if chars[i] == '&'
-            && let Some(semi) = chars[i..chars.len().min(i + 9)]
+            && let Some(semi) = chars[i..chars.len().min(i + 12)]
                 .iter()
                 .position(|&c| c == ';')
         {
             let entity: String = chars[i + 1..i + semi].iter().collect();
             let decoded = match entity.as_str() {
-                "amp" => Some("&"),
-                "lt" => Some("<"),
-                "gt" => Some(">"),
-                "quot" => Some("\""),
-                "apos" | "#39" => Some("'"),
-                "nbsp" => Some(" "),
-                "copy" => Some("©"),
-                "mdash" => Some("—"),
-                "ndash" => Some("–"),
-                _ => None,
+                "nbsp" => Some(" ".to_owned()),
+                _ => crate::document::html::decode_named_or_numeric_entity(&entity)
+                    .filter(|decoded| !decoded.contains(['\0', '\u{fffe}', '\u{ffff}'])),
             };
             if let Some(dec) = decoded {
-                out.push_str(dec);
+                out.push_str(&dec);
                 i += semi + 1;
                 continue;
             }
@@ -1004,6 +1000,15 @@ pub fn clean_markdown_inline(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decodes_numeric_and_named_character_references() {
+        assert_eq!(
+            clean_markdown_inline("&#8364; &#x20AC; &hellip; &rarr; &#39;q&#39; &copy;"),
+            "€ € … → 'q' ©"
+        );
+        assert_eq!(clean_markdown_inline("&bogus; &#0;"), "&bogus; &#0;");
+    }
 
     #[test]
     fn image_tokens_skip_escaped_markers_and_code_spans() {
