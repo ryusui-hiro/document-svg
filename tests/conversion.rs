@@ -6782,37 +6782,270 @@ fn lays_out_docx_table_cells_by_their_text_direction() {
     assert!(after_y > rotated_y + 5.0, "{after_y} {rotated_y}");
 }
 
-/// Directions still set horizontally keep their warning: a paragraph's own
-/// direction, a cell's `tbLrV` and a section turned `btLr`. An `lrTb`
-/// section is ordinary text and says nothing.
-#[test]
-fn warns_when_a_docx_text_direction_is_still_laid_out_horizontally() {
+/// A body of `paragraphs` with a section whose own properties end in
+/// `section`, as one `word/document.xml`, converted; the report and the
+/// first page.
+fn convert_docx_body(
+    name: &str,
+    paragraphs: &str,
+    section: &str,
+) -> (document_svg::ConversionReport, String) {
     let temporary = TempDir::new().unwrap();
-    let input = temporary.path().join("unsupported.docx");
+    let input = temporary.path().join(name);
     let output = temporary.path().join("out");
-    make_zip(
-        &input,
-        &[(
-            "word/document.xml",
-            r#"<w:document xmlns:w="w"><w:body><w:tbl><w:tr><w:tc><w:tcPr><w:textDirection w:val="tbLrV"/></w:tcPr><w:p><w:r><w:t>Left</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p><w:pPr><w:textDirection w:val="tbRl"/></w:pPr><w:r><w:t>Own</w:t></w:r></w:p><w:p><w:pPr><w:sectPr><w:textDirection w:val="btLr"/></w:sectPr></w:pPr><w:r><w:t>Side</w:t></w:r></w:p><w:p><w:r><w:t>Plain</w:t></w:r></w:p><w:sectPr><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/><w:textDirection w:val="lrTb"/></w:sectPr></w:body></w:document>"#,
-        )],
+    let document = format!(
+        r#"<w:document xmlns:w="w"><w:body>{paragraphs}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/>{section}</w:sectPr></w:body></w:document>"#
+    );
+    make_zip(&input, &[("word/document.xml", &document)]);
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    (report, svg)
+}
+
+/// One table row across the 468 pt text area from x = 72, y = 72, its cells
+/// of equal width, each with the `w:textDirection` and text given (`|`
+/// between paragraphs).
+fn direction_row(cells: &[(&str, &str)]) -> String {
+    let grid = "<w:gridCol w:w=\"1440\"/>".repeat(cells.len());
+    let cells: String = cells
+        .iter()
+        .map(|(direction, text)| {
+            let paragraphs: String = text
+                .split('|')
+                .map(|text| format!("<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"))
+                .collect();
+            format!(
+                r#"<w:tc><w:tcPr><w:textDirection w:val="{direction}"/></w:tcPr>{paragraphs}</w:tc>"#
+            )
+        })
+        .collect();
+    format!("<w:tbl><w:tblGrid>{grid}</w:tblGrid><w:tr>{cells}</w:tr></w:tbl>")
+}
+
+/// `lrTbV` keeps the lines horizontal and lays each East Asian character on
+/// its side (270°); `tbLrV` sets columns top to bottom that follow one
+/// another left to right.
+#[test]
+fn lays_out_docx_lrtbv_and_tblrv_table_cells() {
+    let (report, svg) = convert_docx_body(
+        "cells-v.docx",
+        &direction_row(&[("lrTbV", "横倒Ab"), ("tbLrV", "一|二")]),
+        "",
     );
 
-    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    assert!(
+        direction_warnings(&report).is_empty(),
+        "{:?}",
+        report.warnings
+    );
+    // lrTbV: the kanji lie turned a quarter anticlockwise, side by side on
+    // the cell's first line; the Latin letters are plain text after them.
+    let (first_x, first_y, tag) = text_page_point(&svg, "横");
+    assert!(tag.contains("transform=\"matrix(0 -1 1 0 "), "{tag}");
+    let (second_x, second_y, _) = text_page_point(&svg, "倒");
+    assert!(second_x > first_x + 8.0, "{second_x} {first_x}");
+    assert!((second_y - first_y).abs() < 0.01);
+    assert!(first_x > 72.0 && first_x < 72.0 + 20.0, "{first_x}");
+    let (latin_x, _, tag) = text_page_point(&svg, "Ab");
+    assert!(!tag.contains("transform"), "{tag}");
+    assert!(latin_x > second_x, "{latin_x} {second_x}");
+    // tbLrV: the first paragraph is the leftmost column of the cell.
+    let (one_x, one_y, tag) = text_page_point(&svg, "一");
+    assert!(tag.contains("transform=\"translate("), "{tag}");
+    let (two_x, two_y, _) = text_page_point(&svg, "二");
+    // Two 234 pt cells: the second starts at x = 306.
+    assert!(one_x > 306.0 && one_x < 306.0 + 16.0, "{one_x}");
+    assert!(two_x > one_x + 8.0, "{two_x} {one_x}");
+    assert!((two_y - one_y).abs() < 0.01);
+}
+
+/// Strict documents name a direction by the way its lines follow one
+/// another: `tb` is `lrTb`, `rl` is `tbRl`, `lr` is `btLr`, and the `V`
+/// forms likewise.
+#[test]
+fn reads_strict_docx_text_directions_as_their_transitional_names() {
+    let (report, svg) = convert_docx_body(
+        "strict.docx",
+        &direction_row(&[
+            ("tb", "Flat"),
+            ("rl", "縦"),
+            ("lr", "Up"),
+            ("tbV", "臥"),
+            ("rlV", "立"),
+            ("lrV", "左|右"),
+        ]),
+        "",
+    );
+
+    assert!(
+        direction_warnings(&report).is_empty(),
+        "{:?}",
+        report.warnings
+    );
+    assert!(!text_origin(&svg, "Flat").2.contains("transform"));
+    assert!(text_origin(&svg, "縦").2.contains("transform=\"translate("));
+    assert!(
+        text_origin(&svg, "Up")
+            .2
+            .contains("transform=\"matrix(0 -1 1 0 ")
+    );
+    assert!(
+        text_origin(&svg, "臥")
+            .2
+            .contains("transform=\"matrix(0 -1 1 0 ")
+    );
+    assert!(text_origin(&svg, "立").2.contains("transform=\"translate("));
+    assert!(text_page_point(&svg, "左").0 < text_page_point(&svg, "右").0);
+}
+
+/// Word turns a paragraph's own `w:textDirection` only in a frame
+/// ([MS-OI29500] on §17.3.1.41): a framed paragraph is set in its frame
+/// turned, and an unframed one stays an ordinary line, without a warning.
+#[test]
+fn turns_a_docx_framed_paragraph_by_its_own_text_direction() {
+    let frame = |x: u32, direction: &str, text: &str| {
+        format!(
+            r#"<w:p><w:pPr><w:framePr w:w="1440" w:h="2880" w:hRule="exact" w:hAnchor="page" w:vAnchor="page" w:x="{x}" w:y="2880"/><w:textDirection w:val="{direction}"/></w:pPr><w:r><w:t>{text}</w:t></w:r></w:p>"#
+        )
+    };
+    let paragraphs = format!(
+        r#"<w:p><w:pPr><w:textDirection w:val="tbRl"/></w:pPr><w:r><w:t>Unframed</w:t></w:r></w:p>{}{}"#,
+        frame(4320, "tbRl", "枠内"),
+        frame(7200, "btLr", "Upward"),
+    );
+    let (report, svg) = convert_docx_body("frames.docx", &paragraphs, "");
+
+    assert!(
+        direction_warnings(&report).is_empty(),
+        "{:?}",
+        report.warnings
+    );
+    let (x, _, tag) = text_page_point(&svg, "Unframed");
+    assert!(
+        !tag.contains("transform") && (x - 72.0).abs() < 0.01,
+        "{tag}"
+    );
+    // The tbRl frame is 72 pt wide at x = 216, 144 pt tall from y = 144: its
+    // column hugs the frame's right edge and reads down from its top.
+    let (first_x, first_y, tag) = text_page_point(&svg, "枠");
+    assert!(tag.contains("transform=\"translate("), "{tag}");
+    assert!(first_x > 288.0 - 16.0 && first_x < 288.0, "{first_x}");
+    assert!(first_y > 144.0 && first_y < 144.0 + 14.0, "{first_y}");
+    let (second_x, second_y, _) = text_page_point(&svg, "内");
+    assert!((second_x - first_x).abs() < 0.01 && second_y > first_y + 8.0);
+    // The btLr frame at x = 360 reads up from its foot at y = 288.
+    let (up_x, up_y, tag) = text_page_point(&svg, "Upward");
+    assert!(tag.contains("transform=\"matrix(0 -1 1 0 "), "{tag}");
+    assert!(up_x > 360.0 && up_x < 360.0 + 16.0, "{up_x}");
+    assert!((up_y - 288.0).abs() < 0.01, "{up_y}");
+}
+
+/// Word does not respect `btLr`, `tbRlV` or `tbLrV` on a section and lays it
+/// out horizontally ([MS-OI29500] on §17.18.93); `lrTbV` keeps the lines
+/// horizontal with kanji on their side; Strict `rl` is `tbRl`.
+#[test]
+fn lays_out_docx_section_directions_as_word_does() {
+    for direction in ["btLr", "tbRlV", "tbLrV", "lr", "rlV", "lrV"] {
+        let (report, svg) = convert_docx_body(
+            "section.docx",
+            "<w:p><w:r><w:t>Plain</w:t></w:r></w:p>",
+            &format!(r#"<w:textDirection w:val="{direction}"/>"#),
+        );
+        assert!(
+            direction_warnings(&report).is_empty(),
+            "{:?}",
+            report.warnings
+        );
+        let (x, _, tag) = text_page_point(&svg, "Plain");
+        assert!(
+            !tag.contains("transform") && (x - 72.0).abs() < 0.01,
+            "{direction}: {tag}"
+        );
+    }
+    let (report, svg) = convert_docx_body(
+        "section-lrtbv.docx",
+        "<w:p><w:r><w:t>和文</w:t></w:r></w:p>",
+        r#"<w:textDirection w:val="lrTbV"/>"#,
+    );
+    assert!(
+        direction_warnings(&report).is_empty(),
+        "{:?}",
+        report.warnings
+    );
+    let (first_x, first_y, tag) = text_page_point(&svg, "和");
+    assert!(tag.contains("transform=\"matrix(0 -1 1 0 "), "{tag}");
+    let (second_x, second_y, _) = text_page_point(&svg, "文");
+    assert!(second_x > first_x + 8.0 && (second_y - first_y).abs() < 0.01);
+    let (_, svg) = convert_docx_body(
+        "section-rl.docx",
+        "<w:p><w:r><w:t>縦書</w:t></w:r></w:p>",
+        r#"<w:textDirection w:val="rl"/>"#,
+    );
+    let (x, _, tag) = text_page_point(&svg, "縦");
+    assert!(
+        tag.contains("transform=\"translate(") && x > 520.0,
+        "{x} {tag}"
+    );
+}
+
+/// 縦中横 (`w:eastAsianLayout w:vert`): in vertical text the run is set
+/// upright and horizontal in one em of the column; in horizontal text Word
+/// turns it a quarter anticlockwise.
+#[test]
+fn sets_docx_horizontal_in_vertical_runs_in_one_em() {
+    let paragraph = r#"<w:p><w:r><w:t>令和</w:t></w:r><w:r><w:rPr><w:eastAsianLayout w:id="1" w:vert="1"/></w:rPr><w:t>12</w:t></w:r><w:r><w:t>年</w:t></w:r></w:p>"#;
+    let (report, svg) =
+        convert_docx_body("tcy.docx", paragraph, r#"<w:textDirection w:val="tbRl"/>"#);
+
+    assert!(
+        direction_warnings(&report).is_empty(),
+        "{:?}",
+        report.warnings
+    );
+    assert!(!svg.contains('\u{2}') && !svg.contains('\u{3}'));
+    let (wa_x, wa_y, _) = text_page_point(&svg, "和");
+    let (number_x, number_y, tag) = text_page_point(&svg, "12");
+    let (year_x, year_y, _) = text_page_point(&svg, "年");
+    // Upright, not turned with the Latin text, and centred in the column.
+    assert!(tag.contains("transform=\"translate("), "{tag}");
+    assert!(tag.contains("text-anchor=\"middle\""), "{tag}");
+    assert!((number_x - wa_x).abs() < 0.01 && (year_x - wa_x).abs() < 0.01);
+    // One em each: 和, then 12, then 年, 11 pt apart down the column.
+    assert!((number_y - wa_y - 11.0).abs() < 0.01, "{number_y} {wa_y}");
+    assert!(
+        (year_y - number_y - 11.0).abs() < 0.01,
+        "{year_y} {number_y}"
+    );
+
+    let (_, svg) = convert_docx_body("tcy-horizontal.docx", paragraph, "");
+    assert!(!svg.contains('\u{2}') && !svg.contains('\u{3}'));
+    let (_, _, tag) = text_page_point(&svg, "12");
+    assert!(tag.contains("transform=\"matrix(0 -1 1 0 "), "{tag}");
+}
+
+/// What is left of the warning: a value no version of the format names, and
+/// a cell of a table inside a table, which is read as paragraphs of the
+/// outer cell.
+#[test]
+fn warns_when_a_docx_text_direction_is_still_laid_out_horizontally() {
+    let body = r#"<w:tbl><w:tr><w:tc><w:tcPr><w:textDirection w:val="diagonal"/></w:tcPr><w:p><w:r><w:t>Odd</w:t></w:r></w:p></w:tc><w:tc><w:tbl><w:tr><w:tc><w:tcPr><w:textDirection w:val="btLr"/></w:tcPr><w:p><w:r><w:t>Inner</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/></w:tc></w:tr></w:tbl><w:p><w:r><w:t>Plain</w:t></w:r></w:p>"#;
+    let (report, svg) = convert_docx_body(
+        "unsupported.docx",
+        body,
+        r#"<w:textDirection w:val="lrTb"/>"#,
+    );
 
     let warnings = direction_warnings(&report);
-    assert_eq!(warnings.len(), 3, "{warnings:?}");
+    assert_eq!(warnings.len(), 2, "{warnings:?}");
     for expected in [
-        "DOCX table cell text direction tbLrV is not supported; its text is laid out horizontally",
-        "DOCX paragraph text direction tbRl is not supported; its text is laid out horizontally",
-        "DOCX section text direction btLr is not supported; its text is laid out horizontally",
+        "DOCX table cell text direction diagonal is not supported; its text is laid out horizontally",
+        "DOCX table cell text direction btLr is not supported; its text is laid out horizontally",
     ] {
         assert!(
             warnings.iter().any(|warning| warning == expected),
             "{warnings:?}"
         );
     }
-    let svg = fs::read_to_string(output.join("page-0002.svg")).unwrap();
     let (x, _, tag) = text_page_point(&svg, "Plain");
     assert!(!tag.contains("transform"), "{tag}");
     assert!((x - 72.0).abs() < 0.01, "{x}");

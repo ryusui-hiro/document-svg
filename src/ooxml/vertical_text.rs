@@ -70,11 +70,68 @@ pub(crate) fn stands_upright_in_vertical_text(character: char) -> bool {
     )
 }
 
+/// Opens and closes a run set horizontally inside vertical text (Word's
+/// `w:eastAsianLayout w:vert`, 縦中横). These control characters cannot occur
+/// in XML text, measure nothing, and are taken out before a page is written.
+pub(crate) const HORIZONTAL_IN_VERTICAL_START: char = '\u{2}';
+pub(crate) const HORIZONTAL_IN_VERTICAL_END: char = '\u{3}';
+
+/// One piece of a line: a character, or a run of characters set horizontally
+/// in one em of the vertical line.
+enum Piece {
+    Character(char),
+    Group(String),
+}
+
+fn pieces(text: &str) -> Vec<Piece> {
+    let mut pieces = Vec::new();
+    let mut characters = text.chars();
+    while let Some(character) = characters.next() {
+        match character {
+            HORIZONTAL_IN_VERTICAL_START => {
+                let group: String = characters
+                    .by_ref()
+                    .take_while(|&character| character != HORIZONTAL_IN_VERTICAL_END)
+                    .collect();
+                if !group.is_empty() {
+                    pieces.push(Piece::Group(group));
+                }
+            }
+            HORIZONTAL_IN_VERTICAL_END => {}
+            _ => pieces.push(Piece::Character(character)),
+        }
+    }
+    pieces
+}
+
+fn has_group(runs: &[TextRun]) -> bool {
+    runs.iter()
+        .any(|run| run.text.contains(HORIZONTAL_IN_VERTICAL_START))
+}
+
 /// Splits one line of `eaVert` text, which is turned a quarter to run top to
 /// bottom, so that each upright character is a node of its own turned back
 /// about its own centre. Latin letters and digits stay turned with the line,
 /// as PowerPoint draws them.
 pub(crate) fn stand_east_asian_characters_upright(line: Node) -> Vec<Node> {
+    split_line(line, true)
+}
+
+/// Takes the marks of horizontal-in-vertical runs out of a line that is
+/// not split, turning each such run a quarter back on its own as Word turns
+/// it in horizontal text.
+pub(crate) fn settle_horizontal_in_vertical(line: Node) -> Vec<Node> {
+    match &line {
+        Node::Text { runs, .. } if has_group(runs) => split_line(line, false),
+        _ => vec![line],
+    }
+}
+
+/// Splits a line into nodes so that each piece that stands upright against
+/// the line is turned back a quarter about its own centre: kana, kanji and
+/// full-width forms when `stand_east_asian` is set, and every run set
+/// horizontally in vertical text (縦中横), which takes one em of the line.
+fn split_line(line: Node, stand_east_asian: bool) -> Vec<Node> {
     let Node::Text {
         id,
         x,
@@ -90,11 +147,19 @@ pub(crate) fn stand_east_asian_characters_upright(line: Node) -> Vec<Node> {
     else {
         return vec![line];
     };
-    let advance = |run: &TextRun, character: char| run.font_size * text_advance_factor(character);
-    if !runs
-        .iter()
-        .any(|run| run.text.chars().any(stands_upright_in_vertical_text))
-    {
+    let upright = |piece: &Piece| match piece {
+        Piece::Character(character) => {
+            stand_east_asian && stands_upright_in_vertical_text(*character)
+        }
+        Piece::Group(_) => true,
+    };
+    let advance = |run: &TextRun, piece: &Piece| match piece {
+        Piece::Character(character) => run.font_size * text_advance_factor(*character),
+        Piece::Group(_) => run.font_size,
+    };
+    let split: Vec<(&TextRun, Vec<Piece>)> =
+        runs.iter().map(|run| (run, pieces(&run.text))).collect();
+    if !split.iter().any(|(_, pieces)| pieces.iter().any(&upright)) {
         return vec![Node::Text {
             id,
             x,
@@ -108,13 +173,9 @@ pub(crate) fn stand_east_asian_characters_upright(line: Node) -> Vec<Node> {
             meta,
         }];
     }
-    let width = runs
+    let width = split
         .iter()
-        .flat_map(|run| {
-            run.text
-                .chars()
-                .map(move |character| advance(run, character))
-        })
+        .flat_map(|(run, pieces)| pieces.iter().map(move |piece| advance(run, piece)))
         .sum::<f64>();
     let mut cursor = match anchor {
         TextAnchor::Start => x,
@@ -141,32 +202,38 @@ pub(crate) fn stand_east_asian_characters_upright(line: Node) -> Vec<Node> {
             meta: meta.clone(),
         });
     };
-    for run in &runs {
-        for character in run.text.chars() {
-            let width = advance(run, character);
-            if stands_upright_in_vertical_text(character) {
+    for (run, pieces) in &split {
+        for piece in pieces {
+            let width = advance(run, piece);
+            if upright(piece) {
                 flush(&mut nodes, &mut pending, pending_x);
-                // The middle of the character's em box: its advance across,
-                // and about 0.38 em above the baseline. A full stop or comma
-                // sits in the top right of its square in vertical text rather
+                // The middle of the piece's em box: its advance across, and
+                // about 0.38 em above the baseline. A full stop or comma sits
+                // in the top right of its square in vertical text rather
                 // than the bottom left; along the turned line that is back
                 // and up by 0.6 em.
-                let shift = if matches!(character, '。' | '、' | '，' | '．') {
+                let shift = if matches!(piece, Piece::Character('。' | '、' | '，' | '．')) {
                     run.font_size * 0.6
                 } else {
                     0.0
                 };
                 let center_x = cursor + width / 2.0 - shift;
                 let center_y = y - run.font_size * 0.38 - shift;
+                // Word does not press a wide run into its em (it ignores
+                // `vertCompress`); the run reaches across the column.
+                let text = match piece {
+                    Piece::Character(character) => character.to_string(),
+                    Piece::Group(text) => text.clone(),
+                };
                 nodes.push(Node::Text {
                     id: format!("{id}-{}", nodes.len() + 1),
                     x: center_x,
                     y: y - shift,
                     runs: vec![TextRun {
-                        text: character.to_string(),
+                        text,
                         glyph_x_offsets: Vec::new(),
                         target_advance: None,
-                        ..run.clone()
+                        ..(*run).clone()
                     }],
                     anchor: TextAnchor::Middle,
                     transform: compose(transform, quarter_turn_back(center_x, center_y)),
@@ -179,6 +246,9 @@ pub(crate) fn stand_east_asian_characters_upright(line: Node) -> Vec<Node> {
                 pending_x = cursor;
                 continue;
             }
+            let Piece::Character(character) = piece else {
+                continue;
+            };
             match pending.last_mut() {
                 Some(last)
                     if last.font_size == run.font_size
@@ -187,7 +257,7 @@ pub(crate) fn stand_east_asian_characters_upright(line: Node) -> Vec<Node> {
                         && last.bold == run.bold
                         && last.italic == run.italic =>
                 {
-                    last.text.push(character);
+                    last.text.push(*character);
                     // Hold the turned letters to the room the layout gave
                     // them, so the next upright character does not overlap.
                     *last.target_advance.get_or_insert(0.0) += width;
@@ -196,7 +266,7 @@ pub(crate) fn stand_east_asian_characters_upright(line: Node) -> Vec<Node> {
                     text: character.to_string(),
                     glyph_x_offsets: Vec::new(),
                     target_advance: Some(width),
-                    ..run.clone()
+                    ..(*run).clone()
                 }),
             }
             cursor += width;

@@ -12,7 +12,10 @@ use crate::ir::{
     IDENTITY, LineCap, Matrix, Node, Page, Paint, SourceMeta, Stroke, TextAnchor, TextRun,
 };
 use crate::ooxml::symbol_font::{symbol_font_bullet, symbol_font_text};
-use crate::ooxml::vertical_text::turn_node;
+use crate::ooxml::vertical_text::{
+    HORIZONTAL_IN_VERTICAL_END, HORIZONTAL_IN_VERTICAL_START, settle_horizontal_in_vertical,
+    turn_node,
+};
 use crate::ooxml::{
     Relationships, ZipPackage, attribute, color_from_hex, decode_xml_reference, local_name,
     parse_f64, parse_i64, qualified_attribute, sniff_image_mime, text_advance_factor,
@@ -401,9 +404,10 @@ struct PageSetup {
     margin_right: f64,
     margin_bottom: f64,
     margin_left: f64,
-    /// `<w:textDirection w:val="tbRl">`: the section is Japanese or Chinese
-    /// vertical writing, set in columns read top to bottom and right to left.
-    vertical: bool,
+    /// `<w:textDirection>` of the section: `tbRl` is Japanese or Chinese
+    /// vertical writing, set in columns read top to bottom and right to left;
+    /// `lrTbV` is horizontal with East Asian characters turned.
+    flow: TextFlow,
 }
 
 /// Word stops at 22 inches a side; this leaves room for any real page while
@@ -450,7 +454,7 @@ impl Default for PageSetup {
             margin_right: 72.0,
             margin_bottom: 72.0,
             margin_left: 72.0,
-            vertical: false,
+            flow: TextFlow::Horizontal,
         }
     }
 }
@@ -469,14 +473,18 @@ impl PageSetup {
             margin_right: self.margin_bottom,
             margin_bottom: self.margin_left,
             margin_left: self.margin_top,
-            vertical: self.vertical,
+            flow: self.flow,
         }
+    }
+
+    fn vertical(&self) -> bool {
+        self.flow == TextFlow::Downward
     }
 
     /// The setup the body is laid out in: the page itself, or the turned page
     /// for a vertical section.
     fn flow(&self) -> Self {
-        if self.vertical {
+        if self.vertical() {
             self.turned()
         } else {
             self.clone()
@@ -582,6 +590,10 @@ struct ParagraphStyle {
     caps: Option<bool>,
     /// `<w:bidi>`: a right-to-left paragraph, as in Arabic or Hebrew.
     bidi: Option<bool>,
+    /// `<w:textDirection>` of the paragraph. Word uses it only for a
+    /// paragraph in a frame ([MS-OI29500] on §17.3.1.41), and so does this
+    /// layout.
+    text_direction: Option<TextFlow>,
 }
 
 /// Where a framed paragraph sits, in points, and what the position is
@@ -591,6 +603,9 @@ struct Frame {
     x: f64,
     y: f64,
     width: f64,
+    /// `w:h` with `w:hRule`: the frame's height and whether it is exact
+    /// rather than a minimum. `auto`, the default, leaves it to the text.
+    height: Option<(f64, bool)>,
     horizontal: String,
     vertical: String,
 }
@@ -668,6 +683,7 @@ impl ParagraphStyle {
         inherit!(hidden);
         inherit!(caps);
         inherit!(bidi);
+        inherit!(text_direction);
         for stop in &other.tabs {
             self.tabs
                 .retain(|existing| (existing.position - stop.position).abs() > 0.05);
@@ -1191,6 +1207,10 @@ fn apply_style_property(
                     _ => LineSpacing::Multiple((value / 240.0).max(0.8)),
                 });
         }
+        "textDirection" if stack.iter().any(|item| item == "pPr") => {
+            style.text_direction =
+                attribute(start, b"val").and_then(|value| TextFlow::from_value(&value));
+        }
         "framePr" => {
             let twips = |key: &[u8]| {
                 attribute(start, key)
@@ -1202,6 +1222,12 @@ fn apply_style_property(
                 x: twips(b"x"),
                 y: twips(b"y"),
                 width: twips(b"w"),
+                height: match attribute(start, b"hRule").as_deref() {
+                    _ if twips(b"h") <= 0.0 => None,
+                    Some("exact") => Some((twips(b"h"), true)),
+                    Some("atLeast") => Some((twips(b"h"), false)),
+                    _ => None,
+                },
                 horizontal: attribute(start, b"hAnchor").unwrap_or_else(|| "text".into()),
                 vertical: attribute(start, b"vAnchor").unwrap_or_else(|| "text".into()),
             });
@@ -1428,46 +1454,92 @@ struct TableCell {
     direction: Option<TextFlow>,
 }
 
-/// Which way the lines of a block of text run.
+/// Which way the lines of a block of text run: `w:textDirection`, in the
+/// Transitional names and the Strict ones that mean the same. Strict names
+/// the way the lines follow one another: `tb` is `lrTb`, `rl` is `tbRl`,
+/// `lr` is `btLr`, and `tbV`, `rlV` and `lrV` are `lrTbV`, `tbRlV` and
+/// `tbLrV` ([MS-OI29500] 2.1.1594 on §17.18.93 ST_TextDirection;
+/// LibreOffice reads them the same way).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum TextFlow {
     /// `lrTb`: lines left to right, stacked top to bottom.
     #[default]
     Horizontal,
+    /// `lrTbV`: lines left to right with East Asian characters turned a
+    /// quarter anticlockwise (270°), as they would lie in vertical text.
+    HorizontalTurnedEastAsian,
     /// `tbRl` and `tbRlV`: lines top to bottom, stacked right to left, with
     /// kana and kanji upright and Latin letters turned a quarter clockwise.
     Downward,
+    /// `tbLrV`: lines top to bottom like `tbRl`, stacked left to right.
+    DownwardLeftToRight,
     /// `btLr`: the text turned a quarter anticlockwise, lines bottom to top
     /// stacked left to right.
     Upward,
 }
 
 impl TextFlow {
-    /// The `w:textDirection` values this layout sets. The strict spellings
-    /// `lr`, `tb` and `tbV` mean the same as `lrTb`, `tbRl` and `tbRlV`.
     fn from_value(value: &str) -> Option<Self> {
         match value {
-            "lrTb" | "lr" => Some(Self::Horizontal),
-            "tbRl" | "tbRlV" | "tb" | "tbV" => Some(Self::Downward),
-            "btLr" => Some(Self::Upward),
+            "lrTb" | "tb" => Some(Self::Horizontal),
+            "lrTbV" | "tbV" => Some(Self::HorizontalTurnedEastAsian),
+            "tbRl" | "rl" | "tbRlV" | "rlV" => Some(Self::Downward),
+            "tbLrV" | "lrV" => Some(Self::DownwardLeftToRight),
+            "btLr" | "lr" => Some(Self::Upward),
             _ => None,
+        }
+    }
+
+    /// The direction of a section. Word sets only `tbRl` (Strict `rl`) as
+    /// vertical writing and `lrTbV` (`tbV`) at section level; it does not
+    /// respect `btLr`, `rlV` (`tbRlV`) or `lrV` (`tbLrV`) there and lays such
+    /// a section out horizontally ([MS-OI29500] on §17.18.93, notes b to d).
+    fn of_section(value: &str) -> Self {
+        match value {
+            "tbRl" | "rl" => Self::Downward,
+            "lrTbV" | "tbV" => Self::HorizontalTurnedEastAsian,
+            _ => Self::Horizontal,
         }
     }
 
     fn value(self) -> &'static str {
         match self {
             Self::Horizontal => "lrTb",
+            Self::HorizontalTurnedEastAsian => "lrTbV",
             Self::Downward => "tbRl",
+            Self::DownwardLeftToRight => "tbLrV",
             Self::Upward => "btLr",
         }
+    }
+
+    /// The text is laid out turned on its side.
+    fn turned(self) -> bool {
+        matches!(
+            self,
+            Self::Downward | Self::DownwardLeftToRight | Self::Upward
+        )
+    }
+
+    /// Kana and kanji stand at a quarter turn back from the line: upright in
+    /// vertical text, lying in `lrTbV`.
+    fn turns_east_asian(self) -> bool {
+        matches!(
+            self,
+            Self::Downward | Self::DownwardLeftToRight | Self::HorizontalTurnedEastAsian
+        )
+    }
+
+    /// The lines follow one another the other way across the turned frame.
+    fn lines_reversed(self) -> bool {
+        self == Self::DownwardLeftToRight
     }
 
     /// Carries the cell's turned frame, laid out from (0, 0), onto the page
     /// at the cell whose top left corner is (`x`, `y`).
     fn cell_matrix(self, x: f64, y: f64, width: f64, height: f64) -> Matrix {
         match self {
-            Self::Horizontal => IDENTITY,
-            Self::Downward => [0.0, 1.0, -1.0, 0.0, x + width, y],
+            Self::Horizontal | Self::HorizontalTurnedEastAsian => IDENTITY,
+            Self::Downward | Self::DownwardLeftToRight => [0.0, 1.0, -1.0, 0.0, x + width, y],
             Self::Upward => [0.0, -1.0, 1.0, 0.0, x, y + height],
         }
     }
@@ -1826,6 +1898,21 @@ fn parse_document(
                             apply_run_style(run, &character_style);
                         }
                     }
+                    "eastAsianLayout"
+                        if run.is_some()
+                            && stack.last().is_some_and(|item| item == "rPr")
+                            && !in_paragraph_mark(&stack) =>
+                    {
+                        // Word turns the run 90° to the left, and ignores `vert`
+                        // on a run that `combine` sets in two lines
+                        // ([MS-OI29500] on §17.3.2.10).
+                        let on = |key: &[u8]| {
+                            attribute(&start, key).is_some_and(|value| {
+                                !matches!(value.as_str(), "0" | "false" | "off")
+                            })
+                        };
+                        run_effects.horizontal_in_vertical = on(b"vert") && !on(b"combine");
+                    }
                     "vanish" | "caps" | "smallCaps"
                         if run.is_some()
                             && stack.last().is_some_and(|item| item == "rPr")
@@ -1983,6 +2070,21 @@ fn parse_document(
                             apply_run_style(run, &character_style);
                         }
                     }
+                    "eastAsianLayout"
+                        if run.is_some()
+                            && stack.last().is_some_and(|item| item == "rPr")
+                            && !in_paragraph_mark(&stack) =>
+                    {
+                        // Word turns the run 90° to the left, and ignores `vert`
+                        // on a run that `combine` sets in two lines
+                        // ([MS-OI29500] on §17.3.2.10).
+                        let on = |key: &[u8]| {
+                            attribute(&start, key).is_some_and(|value| {
+                                !matches!(value.as_str(), "0" | "false" | "off")
+                            })
+                        };
+                        run_effects.horizontal_in_vertical = on(b"vert") && !on(b"combine");
+                    }
                     "vanish" | "caps" | "smallCaps"
                         if run.is_some()
                             && stack.last().is_some_and(|item| item == "rPr")
@@ -2127,6 +2229,12 @@ fn parse_document(
                         {
                             if effects.caps == Some(true) {
                                 run.text = run.text.to_uppercase();
+                            }
+                            if effects.horizontal_in_vertical && !run.text.is_empty() {
+                                run.text = format!(
+                                    "{HORIZONTAL_IN_VERTICAL_START}{}{HORIZONTAL_IN_VERTICAL_END}",
+                                    run.text
+                                );
                             }
                             if stack.iter().any(|item| item == "rt") {
                                 ruby_reading.push_str(&run.text);
@@ -2442,12 +2550,10 @@ fn push_section_range(
     });
 }
 
-/// Word lays out a section, table cell or text frame top to bottom when its
-/// `w:textDirection` asks for it: Japanese and Chinese vertical writing
-/// (`tbRl`) and cells turned sideways (`btLr`). A `tbRl` section and `tbRl`,
-/// `tbRlV` and `btLr` cells are set that way here; anything else is still
-/// written left to right, so say so rather than print it horizontally
-/// without a word.
+/// Word lays out a section, table cell or frame top to bottom when its
+/// `w:textDirection` asks for it. Every value is set here as Word sets it;
+/// what is left is a value no version of the format names, and a cell of a
+/// table inside a table, which is read as paragraphs of the outer cell.
 fn text_direction_warning(
     start: &quick_xml::events::BytesStart<'_>,
     stack: &[String],
@@ -2455,17 +2561,11 @@ fn text_direction_warning(
 ) -> Option<String> {
     let value = attribute(start, b"val")?;
     let flow = TextFlow::from_value(&value);
-    // `lrTb` (`lr` in strict files) is the ordinary horizontal direction.
     if flow == Some(TextFlow::Horizontal) {
         return None;
     }
     let place = text_direction_place(stack)?;
-    let supported = match place {
-        "section" => flow == Some(TextFlow::Downward),
-        // A table inside a cell is read as paragraphs of that cell.
-        "table cell" => flow.is_some() && !nested_table,
-        _ => false,
-    };
+    let supported = flow.is_some() && !(nested_table && place == "table cell");
     (!supported).then(|| {
         format!(
             "DOCX {place} text direction {value} is not supported; its text is laid out horizontally"
@@ -2664,15 +2764,18 @@ fn apply_document_property(
             }
         }
         // Each section states its own direction; one without it is horizontal.
-        "sectPr" => page.vertical = false,
+        "sectPr" => page.flow = TextFlow::Horizontal,
         "textDirection" => {
-            let flow = attribute(start, b"val").and_then(|value| TextFlow::from_value(&value));
+            let value = attribute(start, b"val").unwrap_or_default();
             match text_direction_place(stack) {
-                Some("section") => page.vertical = flow == Some(TextFlow::Downward),
+                Some("section") => page.flow = TextFlow::of_section(&value),
                 Some("table cell") => {
                     if let Some(cell) = cell.as_mut() {
-                        cell.direction = flow;
+                        cell.direction = TextFlow::from_value(&value);
                     }
+                }
+                Some("paragraph") => {
+                    paragraph_style.text_direction = TextFlow::from_value(&value);
                 }
                 _ => {}
             }
@@ -2718,6 +2821,9 @@ fn apply_document_property(
 struct RunEffects {
     hidden: Option<bool>,
     caps: Option<bool>,
+    /// `<w:eastAsianLayout w:vert="1">`: 縦中横, the run set horizontally in
+    /// one em of vertical text.
+    horizontal_in_vertical: bool,
 }
 
 impl RunEffects {
@@ -2736,6 +2842,7 @@ impl From<ParagraphStyle> for RunEffects {
         Self {
             hidden: style.hidden,
             caps: style.caps,
+            horizontal_in_vertical: false,
         }
     }
 }
@@ -3237,7 +3344,7 @@ impl Layout<'_> {
     /// Leaves the nodes from `start` on, placed on the printed page already,
     /// where they are when a vertical section turns the page.
     fn keep_upright(&mut self, start: usize) {
-        if self.physical.vertical && start < self.page.nodes.len() {
+        if self.physical.flow != TextFlow::Horizontal && start < self.page.nodes.len() {
             self.upright.push(start..self.page.nodes.len());
         }
     }
@@ -3245,10 +3352,15 @@ impl Layout<'_> {
     /// A vertical section's page is laid out turned on its side; this turns
     /// it back, standing its kana and kanji upright.
     fn turn_page(&mut self) {
-        if !self.physical.vertical {
+        let flow = self.physical.flow;
+        if flow == TextFlow::Horizontal {
             return;
         }
-        let matrix = self.physical.turn_matrix();
+        let matrix = if flow == TextFlow::Downward {
+            self.physical.turn_matrix()
+        } else {
+            IDENTITY
+        };
         let nodes = std::mem::take(&mut self.page.nodes);
         let mut turned = Vec::with_capacity(nodes.len());
         for (index, node) in nodes.into_iter().enumerate() {
@@ -3260,6 +3372,21 @@ impl Layout<'_> {
         }
         self.page.nodes = turned;
         self.upright.clear();
+    }
+
+    /// Takes the marks of horizontal-in-vertical runs out of the page,
+    /// turning those not set in vertical text a quarter back, as Word does.
+    fn settle_horizontal_in_vertical(&mut self) {
+        if !self.page.nodes.iter().any(|node| {
+            matches!(node, Node::Text { runs, .. } if runs.iter().any(|run| run.text.contains(HORIZONTAL_IN_VERTICAL_START)))
+        }) {
+            return;
+        }
+        let nodes = std::mem::take(&mut self.page.nodes);
+        self.page.nodes = nodes
+            .into_iter()
+            .flat_map(settle_horizontal_in_vertical)
+            .collect();
     }
 
     /// Where a box laid out at (`x`, `y`) in the turned page of a vertical
@@ -3507,11 +3634,11 @@ impl Layout<'_> {
                     &format!("R{}C{}", row_index + 1, column_index + 1),
                 );
                 let flow = cell.flow(room);
-                let (origin_x, origin_y, frame_width, inset_x, inset_y) =
-                    if flow == TextFlow::Horizontal {
-                        (x, *y, width, CELL_MARGIN, CELL_BORDER / 2.0)
+                let (origin_x, origin_y, frame_width, frame_height, inset_x, inset_y) =
+                    if flow.turned() {
+                        (0.0, 0.0, row_height, width, CELL_BORDER / 2.0, CELL_MARGIN)
                     } else {
-                        (0.0, 0.0, row_height, CELL_BORDER / 2.0, CELL_MARGIN)
+                        (x, *y, width, row_height, CELL_MARGIN, CELL_BORDER / 2.0)
                     };
                 let first_node = self.page.nodes.len();
                 let mut cell_y = origin_y + inset_y;
@@ -3535,7 +3662,13 @@ impl Layout<'_> {
                         let (font_size, family) = line_font(&runs);
                         let (line_height, ascent) =
                             line_metrics(spacing, font_size.max(1.0), family);
-                        let baseline = cell_y + ascent;
+                        let baseline = line_baseline(
+                            flow,
+                            cell_y,
+                            line_height,
+                            ascent,
+                            (origin_y, origin_y + frame_height),
+                        );
                         cell_y += line_height;
                         let mut segments = place_tabbed_line(
                             runs,
@@ -3568,7 +3701,11 @@ impl Layout<'_> {
                     }
                     cell_y += paragraph.style.space_after.unwrap_or(0.0);
                 }
-                self.turn_cell_text(first_node, flow, flow.cell_matrix(x, *y, width, row_height));
+                self.turn_laid_out_text(
+                    first_node,
+                    flow,
+                    flow.cell_matrix(x, *y, width, row_height),
+                );
                 x += width;
                 column_index += span;
             }
@@ -3576,9 +3713,10 @@ impl Layout<'_> {
         }
     }
 
-    /// Turns the text of a vertical cell, laid out from `first_node` on in
-    /// the cell's turned frame, onto the page.
-    fn turn_cell_text(&mut self, first_node: usize, flow: TextFlow, matrix: Matrix) {
+    /// Turns the text of a vertical cell or frame, laid out from
+    /// `first_node` on in its turned frame, onto the page, and turns its East
+    /// Asian characters back where its direction asks for that.
+    fn turn_laid_out_text(&mut self, first_node: usize, flow: TextFlow, matrix: Matrix) {
         if flow == TextFlow::Horizontal || first_node >= self.page.nodes.len() {
             return;
         }
@@ -3586,7 +3724,7 @@ impl Layout<'_> {
         for node in laid_out {
             self.page
                 .nodes
-                .extend(turn_node(node, matrix, flow == TextFlow::Downward));
+                .extend(turn_node(node, matrix, flow.turns_east_asian()));
         }
     }
 
@@ -3698,20 +3836,63 @@ impl Layout<'_> {
     }
 
     fn paragraph(&mut self, paragraph: &Paragraph) -> Result<()> {
+        let Some(frame) = paragraph
+            .style
+            .frame
+            .as_ref()
+            .filter(|_| self.physical.vertical())
+        else {
+            return self.paragraph_in_flow(paragraph, None);
+        };
+        // A frame in a vertical section stands on the printed page, placed
+        // from its margins, and its text runs the section's way unless the
+        // paragraph names its own direction.
         if paragraph.page_break_before && !self.page.nodes.is_empty() {
             self.flush_page(true)?;
         }
-        let style = &paragraph.style;
-        let vertical = self.physical.vertical;
-        if vertical && style.frame.is_some() {
-            self.warn_once(
-                "DOCX framed paragraph (w:framePr) in a vertical tbRl section is set in the text flow, not at its frame"
-                    .into(),
-            );
+        if !matches!(frame.vertical.as_str(), "page" | "margin") {
+            self.warn_paragraph_anchor("paragraph");
         }
+        let start = self.page.nodes.len();
+        let turned = std::mem::replace(&mut self.setup, self.physical.clone());
+        let section_flow = std::mem::take(&mut self.physical.flow);
+        let flow_y = std::mem::replace(&mut self.y, self.setup.margin_top);
+        let result = self.paragraph_in_flow(paragraph, Some(section_flow));
+        self.y = flow_y;
+        self.physical.flow = section_flow;
+        self.setup = turned;
+        if start < self.page.nodes.len() {
+            self.upright.push(start..self.page.nodes.len());
+        }
+        result
+    }
+
+    /// Lays out a paragraph in the flow, or at its frame. `upright_frame` is
+    /// the direction of a vertical section whose framed paragraph is being
+    /// laid out on the printed page.
+    fn paragraph_in_flow(
+        &mut self,
+        paragraph: &Paragraph,
+        upright_frame: Option<TextFlow>,
+    ) -> Result<()> {
+        if upright_frame.is_none() && paragraph.page_break_before && !self.page.nodes.is_empty() {
+            self.flush_page(true)?;
+        }
+        let style = &paragraph.style;
+        let vertical = self.physical.vertical();
+        // Word turns a paragraph's own text direction only in a frame.
+        let frame_flow = style
+            .frame
+            .as_ref()
+            .map(|_| {
+                style
+                    .text_direction
+                    .unwrap_or(upright_frame.unwrap_or_default())
+            })
+            .unwrap_or_default();
         // A framed paragraph is laid out at its frame and leaves the flow
         // where it was.
-        let frame = style.frame.as_ref().filter(|_| !vertical).map(|frame| {
+        let frame = style.frame.as_ref().map(|frame| {
             let x = match frame.horizontal.as_str() {
                 "page" => frame.x,
                 _ => self.setup.margin_left + frame.x,
@@ -3776,6 +3957,15 @@ impl Layout<'_> {
             self.place_image(image, left, available)?;
         }
         let numbered_runs = self.numbered_runs(paragraph);
+        if let (Some((x, y, _)), Some(frame_style)) = (frame, style.frame.as_ref())
+            && frame_flow.turned()
+        {
+            let runs = self.materialize_fields(&numbered_runs);
+            self.turned_frame_text(&runs, style, (x, y), frame_style, frame_flow);
+            self.y = flow_y;
+            return Ok(());
+        }
+        let first_text_node = self.page.nodes.len();
         let line_spacing = style.line_spacing.unwrap_or(LineSpacing::Multiple(1.0));
         let page_segments = split_runs_on_page_breaks(&numbered_runs);
         let mut paragraph_line_index = 0usize;
@@ -3841,6 +4031,8 @@ impl Layout<'_> {
             }
         }
         if frame.is_some() {
+            // `lrTbV`: the lines stay, their East Asian characters lie down.
+            self.turn_laid_out_text(first_text_node, frame_flow, IDENTITY);
             self.y = flow_y;
             return Ok(());
         }
@@ -3849,7 +4041,7 @@ impl Layout<'_> {
     }
 
     fn place_image(&mut self, image: &InlineImage, left: f64, available: f64) -> Result<()> {
-        let vertical = self.physical.vertical;
+        let vertical = self.physical.vertical();
         // The picture's extent along the line, and the room it takes from
         // the flow. An anchored picture keeps its own extent; one in the
         // text flow is narrowed to the line. In a vertical section that line
@@ -3923,7 +4115,87 @@ impl Layout<'_> {
         Ok(())
     }
 
-    /// A vertical section places Word's anchored pictures and text boxes on
+    /// Lays out the text of a frame whose direction turns it, in the frame
+    /// turned on its side from (0, 0), and turns it onto the page at
+    /// (`x`, `y`). Its lines are as long as the frame is tall, or as its
+    /// longest line when the frame leaves its height to the text; the frame
+    /// is as wide as its lines when it names no width.
+    fn turned_frame_text(
+        &mut self,
+        runs: &[TextRun],
+        style: &ParagraphStyle,
+        (x, y): (f64, f64),
+        frame: &Frame,
+        flow: TextFlow,
+    ) {
+        let longest =
+            (self.setup.height - self.setup.margin_top - self.setup.margin_bottom).max(12.0);
+        let natural = wrap_runs(runs, f64::INFINITY)
+            .iter()
+            .map(|line| runs_width(line))
+            .fold(0.0, f64::max)
+            .min(longest)
+            + 0.01;
+        let along = match frame.height {
+            Some((height, true)) => height,
+            Some((height, false)) => natural.max(height),
+            None => natural,
+        }
+        .max(6.0);
+        let spacing = style.line_spacing.unwrap_or(LineSpacing::Multiple(1.0));
+        let lines: Vec<_> = wrap_runs(runs, along)
+            .into_iter()
+            .filter(|line| !line.is_empty())
+            .map(|line| {
+                let (font, family) = line_font(&line);
+                let (height, ascent) = line_metrics(spacing, font.max(1.0), family);
+                (line, height, ascent)
+            })
+            .collect();
+        let across = if frame.width > 0.0 {
+            frame.width
+        } else {
+            lines.iter().map(|(_, height, _)| height).sum()
+        };
+        let anchor = style.anchor();
+        let line_x = match anchor {
+            TextAnchor::Start => 0.0,
+            TextAnchor::Middle => along / 2.0,
+            TextAnchor::End => along,
+        };
+        let first_node = self.page.nodes.len();
+        let mut top = 0.0;
+        for (line, height, ascent) in lines {
+            let baseline = line_baseline(flow, top, height, ascent, (0.0, across));
+            top += height;
+            let mut segments = place_tabbed_line(
+                line,
+                line_x,
+                anchor,
+                0.0,
+                &style.tabs,
+                None,
+                self.default_tab,
+            );
+            if style.right_to_left() {
+                embed_right_to_left(&mut segments);
+            }
+            self.push_line_segments(
+                segments,
+                baseline,
+                "docx-frame-text",
+                &SourceMeta {
+                    kind: "text".into(),
+                    semantic_role: "paragraph".into(),
+                    ..SourceMeta::default()
+                },
+                None,
+            );
+        }
+        self.turn_laid_out_text(first_node, flow, flow.cell_matrix(x, y, across, along));
+    }
+
+    /// A vertical section places Word's anchored pictures, text boxes and frames on
     /// the printed page, from its margins. One anchored to its paragraph
     /// would need the paragraph's column, which is not followed.
     fn warn_paragraph_anchor(&mut self, vertical_relative: &str) {
@@ -3932,7 +4204,7 @@ impl Layout<'_> {
             "page" | "margin" | "topMargin" | "bottomMargin"
         ) {
             self.warn_once(
-                "DOCX picture or text box anchored to a paragraph in a vertical tbRl section is placed from the top margin, not from its paragraph"
+                "DOCX picture, text box or frame anchored to a paragraph in a vertical tbRl section is placed from the top margin, not from its paragraph"
                     .into(),
             );
         }
@@ -4168,7 +4440,7 @@ impl Layout<'_> {
             vec![available / column_count as f64; column_count]
         };
         let room = CellRoom {
-            vertical_section: self.physical.vertical,
+            vertical_section: self.physical.vertical(),
             longest_column: (self.setup.height - self.setup.margin_top - self.setup.margin_bottom)
                 .max(12.0),
         };
@@ -4178,7 +4450,7 @@ impl Layout<'_> {
                 .iter()
                 .flat_map(|row| &row.cells)
                 .filter_map(|cell| cell.direction)
-                .find(|direction| *direction != TextFlow::Downward)
+                .find(|direction| !matches!(direction, TextFlow::Horizontal | TextFlow::Downward))
         {
             self.warn_once(format!(
                 "DOCX table cell text direction {} in a vertical tbRl section is laid out top to bottom with the section",
@@ -4300,7 +4572,7 @@ impl Layout<'_> {
                 // run along the cell's height and stack across its width.
                 let flow = cell.flow(room);
                 let (origin_x, origin_y, frame_width, frame_height, inset_x, inset_y) =
-                    if flow == TextFlow::Horizontal {
+                    if !flow.turned() {
                         (
                             x,
                             self.y,
@@ -4361,7 +4633,13 @@ impl Layout<'_> {
                         };
                         let (font, family) = line_font(&runs);
                         let (line_height, ascent) = line_metrics(spacing, font.max(1.0), family);
-                        let baseline = cell_y + ascent;
+                        let baseline = line_baseline(
+                            flow,
+                            cell_y,
+                            line_height,
+                            ascent,
+                            (origin_y, origin_y + frame_height),
+                        );
                         cell_y += line_height;
                         let mut segments = place_tabbed_line(
                             runs,
@@ -4389,7 +4667,7 @@ impl Layout<'_> {
                     }
                     cell_y += paragraph.style.space_after.unwrap_or(0.0);
                 }
-                self.turn_cell_text(
+                self.turn_laid_out_text(
                     first_node,
                     flow,
                     flow.cell_matrix(x, self.y, width, block_height),
@@ -4590,6 +4868,7 @@ impl Layout<'_> {
     fn emit_page(&mut self, create_next: bool) -> Result<()> {
         self.add_page_notes();
         self.turn_page();
+        self.settle_horizontal_in_vertical();
         self.page.warnings = self.warnings.clone();
         let next_number = self.page.number + 1;
         let finished = std::mem::replace(
@@ -5207,6 +5486,23 @@ fn apply_row_height_rule(row: &TableRow, content: f64) -> f64 {
     }
 }
 
+/// Where the baseline of a line whose top is `top` sits in a frame from
+/// `near` to `far` across its lines: below its top, or for lines that follow
+/// one another the other way, in the band mirrored across the frame.
+fn line_baseline(
+    flow: TextFlow,
+    top: f64,
+    line_height: f64,
+    ascent: f64,
+    (near, far): (f64, f64),
+) -> f64 {
+    if flow.lines_reversed() {
+        near + far - top - line_height + ascent
+    } else {
+        top + ascent
+    }
+}
+
 /// What a table's cells are laid out against.
 #[derive(Clone, Copy, Debug)]
 struct CellRoom {
@@ -5233,7 +5529,7 @@ impl TableCell {
 /// vertical cell is as tall as its longest paragraph set in one column, as
 /// Word grows the row for it, up to the height of the page.
 fn cell_content_height(cell: &TableCell, width: f64, room: CellRoom) -> f64 {
-    if cell.flow(room) == TextFlow::Horizontal {
+    if !cell.flow(room).turned() {
         return cell_stack_height(cell, (width - 2.0 * CELL_MARGIN).max(6.0)) + CELL_BORDER;
     }
     let longest = cell
