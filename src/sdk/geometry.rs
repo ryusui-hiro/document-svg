@@ -519,6 +519,48 @@ pub fn space_to_page(
     }
 }
 
+/// The matrix that takes device pixels of a page a viewer shows turned by
+/// `rotation` degrees clockwise (0, 90, 180 or 270) to page points.
+///
+/// `viewport` is the CSS size of the page as shown, after the turn (a
+/// portrait page turned by 90 is shown landscape), and its device pixel
+/// ratio; pixels are measured from the top-left corner of the shown page,
+/// with any scroll offset already added. With `rotation` 0 this is the
+/// matrix of [`CoordinateSpace::Pixel`]. Zoom and device pixel ratio only
+/// scale the pixels, so the same place on the page comes back at any zoom.
+///
+/// # Errors
+///
+/// When the page size or the viewport is not positive, or the rotation is
+/// not a multiple of 90.
+pub fn view_to_page(
+    page_width: f64,
+    page_height: f64,
+    viewport: &Viewport,
+    rotation: i32,
+) -> Result<Matrix, String> {
+    let usable = |value: f64| value.is_finite() && value > 0.0;
+    if !(usable(page_width) && usable(page_height)) {
+        return Err("the page width and height must be positive".into());
+    }
+    if !(usable(viewport.width) && usable(viewport.height) && usable(viewport.device_pixel_ratio)) {
+        return Err("the viewport width, height and devicePixelRatio must be positive".into());
+    }
+    let (w, h) = (page_width, page_height);
+    let sx = 1.0 / (viewport.width * viewport.device_pixel_ratio);
+    let sy = 1.0 / (viewport.height * viewport.device_pixel_ratio);
+    match rotation.rem_euclid(360) {
+        0 => Ok([w * sx, 0.0, 0.0, h * sy, 0.0, 0.0]),
+        // Turned clockwise: the page's left edge is shown at the top.
+        90 => Ok([0.0, -h * sx, w * sy, 0.0, 0.0, h]),
+        180 => Ok([-w * sx, 0.0, 0.0, -h * sy, w, h]),
+        270 => Ok([0.0, h * sx, -w * sy, 0.0, w, 0.0]),
+        other => Err(format!(
+            "a view turns the page by 0, 90, 180 or 270 degrees, not {other}"
+        )),
+    }
+}
+
 /// The matrix that takes page points on `page` to `space`.
 ///
 /// # Errors
@@ -562,6 +604,37 @@ mod tests {
             path_bounds("M0 0 H10 V20 H0 Z", [0.0, 1.0, -1.0, 0.0, 0.0, 0.0]).unwrap();
         assert_eq!(rotated, Rect::from_corners(-20.0, 0.0, 0.0, 10.0));
         assert!(path_bounds("", IDENTITY).is_none());
+    }
+
+    #[test]
+    fn turned_views_map_their_corners_to_the_page() {
+        let viewport = Viewport {
+            width: 400.0,
+            height: 200.0,
+            device_pixel_ratio: 2.0,
+        };
+        // A 100 x 200 pt portrait page shown turned, 400 x 200 CSS px at 2x.
+        let corner = |rotation: i32, point: Point| {
+            apply(
+                view_to_page(100.0, 200.0, &viewport, rotation).unwrap(),
+                point,
+            )
+        };
+        assert_eq!(corner(90, [0.0, 0.0]), [0.0, 200.0]);
+        assert_eq!(corner(90, [800.0, 0.0]), [0.0, 0.0]);
+        assert_eq!(corner(270, [0.0, 0.0]), [100.0, 0.0]);
+        assert_eq!(corner(180, [0.0, 0.0]), [100.0, 200.0]);
+        let plain = Viewport {
+            width: 50.0,
+            height: 100.0,
+            device_pixel_ratio: 3.0,
+        };
+        let far = apply(
+            view_to_page(100.0, 200.0, &plain, 0).unwrap(),
+            [150.0, 300.0],
+        );
+        assert!(distance(far, [100.0, 200.0]) < 1e-9, "{far:?}");
+        assert!(view_to_page(100.0, 200.0, &plain, 45).is_err());
     }
 
     #[test]

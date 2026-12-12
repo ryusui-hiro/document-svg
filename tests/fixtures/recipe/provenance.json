@@ -1,0 +1,15 @@
+{
+  "generator": "scripts/generate-recipe-fixtures.py",
+  "description": "Synthetic forms of one family (ACME pump inspection report, form IR-7), another family with the same labels, and the specification sheet they are checked against. Written from scratch; no third-party or user data.",
+  "sha256": {
+    "tests/fixtures/recipe/documents/calibration.pdf": "1e0cab61f4859cf1e230402cdd0c41c2836ad5a172a1282a32a4309d55da5d90",
+    "tests/fixtures/recipe/documents/report-a.pdf": "c5b582181c7a7073461d85adf6e990b0a7cfcd03cc7182f35acdb3448863309a",
+    "tests/fixtures/recipe/documents/report-ambiguous.pdf": "fe3e0d2b28ffb22d1614ef855b967e7117ae674c84cca41bcdce3c1e91a1dea0",
+    "tests/fixtures/recipe/documents/report-b.pdf": "55d8cb34599a81ad77bb023d12060971ee38c483712b971236f61d672cb6e7f3",
+    "tests/fixtures/recipe/documents/report-draft.pdf": "2f9ff407684e9192e4e9f92e8b10070ee0b314d2d58769e83376505dbaf87334",
+    "tests/fixtures/recipe/documents/report-missing.pdf": "8bd9ff8c1efb9a61870af4424f55b75c7acfeb1083a567891ea51bae042b0608",
+    "tests/fixtures/recipe/documents/report-units.pdf": "6391df1216311b798299c3caab45ec8e161a2935e3caf59dc4b5976384cfa66a",
+    "tests/fixtures/recipe/documents/report-void.pdf": "ee38ff627f14f7670a909f15e09bdaba6b4289b7f40e0a9c9e4d705def59ee52",
+    "tests/fixtures/recipe/documents/spec.xlsx": "0fb8769a39e1a0b132076a7f0290bc2aabc755e1a9492ec36071f7f2465ce2d0"
+  }
+}

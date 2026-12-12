@@ -1,0 +1,299 @@
+{
+  "schemaVersion": "1.0",
+  "kind": "document-svg/recipe",
+  "recipeId": "acme-pump-inspection",
+  "revision": 2,
+  "title": "Pump inspection against the specification sheet",
+  "description": "Read the model number and the measured discharge pressure and motor temperature from an ACME pump inspection report (form IR-7), look the model up in the pump specification sheet, convert both sides to the same unit explicitly, and propose an annotation on every measurement above its limit.",
+  "confirmation": {
+    "status": "confirmed",
+    "by": "fixture-reviewer",
+    "at": "2026-12-01T09:00:00Z"
+  },
+  "documents": [
+    {
+      "role": "report",
+      "family": "acme-pump-inspection-report",
+      "formats": [
+        "pdf"
+      ],
+      "markers": {
+        "all": [
+          "ACME Pump Inspection Report",
+          "Form IR-7"
+        ],
+        "none": [
+          "Calibration Certificate"
+        ]
+      },
+      "annotate": true
+    },
+    {
+      "role": "spec",
+      "family": "acme-pump-specification",
+      "formats": [
+        "xlsx"
+      ],
+      "markers": {
+        "all": [
+          "Model",
+          "Max pressure"
+        ]
+      }
+    }
+  ],
+  "variables": [
+    {
+      "name": "minimumPressure",
+      "type": "quantity",
+      "unit": "kPa",
+      "default": {
+        "value": 100,
+        "unit": "kPa"
+      },
+      "description": "The lowest discharge pressure that counts as running."
+    }
+  ],
+  "requiredItems": [
+    "model",
+    "pressure",
+    "temperature",
+    "spec-pressure",
+    "spec-temperature"
+  ],
+  "steps": [
+    {
+      "id": "model",
+      "type": "extract",
+      "description": "The model number, written after the label Model No.",
+      "target": {
+        "by": "label",
+        "document": "report",
+        "label": "Model No.",
+        "value": "auto"
+      },
+      "as": "string"
+    },
+    {
+      "id": "pressure",
+      "type": "extract",
+      "target": {
+        "by": "label",
+        "document": "report",
+        "label": "Discharge pressure",
+        "under": "Measurements"
+      },
+      "as": "quantity",
+      "dimension": "pressure"
+    },
+    {
+      "id": "temperature",
+      "type": "extract",
+      "target": {
+        "by": "label",
+        "document": "report",
+        "label": "Motor temperature",
+        "under": "Measurements"
+      },
+      "as": "quantity",
+      "dimension": "temperature"
+    },
+    {
+      "id": "spec-pressure",
+      "type": "extract",
+      "target": {
+        "by": "column",
+        "document": "spec",
+        "column": "Max pressure",
+        "row": {
+          "column": "Model",
+          "equals": {
+            "step": "model"
+          }
+        }
+      },
+      "as": "quantity",
+      "dimension": "pressure"
+    },
+    {
+      "id": "spec-temperature",
+      "type": "extract",
+      "target": {
+        "by": "column",
+        "document": "spec",
+        "column": "Max temperature",
+        "row": {
+          "column": "Model",
+          "equals": {
+            "step": "model"
+          }
+        }
+      },
+      "as": "quantity",
+      "dimension": "temperature"
+    },
+    {
+      "id": "pressure-kpa",
+      "type": "convert_unit",
+      "input": {
+        "step": "pressure"
+      },
+      "to": "kPa"
+    },
+    {
+      "id": "limit-kpa",
+      "type": "convert_unit",
+      "input": {
+        "step": "spec-pressure"
+      },
+      "to": "kPa"
+    },
+    {
+      "id": "temperature-c",
+      "type": "convert_unit",
+      "input": {
+        "step": "temperature"
+      },
+      "to": "°C"
+    },
+    {
+      "id": "limit-c",
+      "type": "convert_unit",
+      "input": {
+        "step": "spec-temperature"
+      },
+      "to": "°C"
+    },
+    {
+      "id": "pressure-ok",
+      "type": "assert",
+      "description": "The discharge pressure is at most the model's maximum.",
+      "left": {
+        "step": "pressure-kpa"
+      },
+      "op": "le",
+      "right": {
+        "step": "limit-kpa"
+      }
+    },
+    {
+      "id": "temperature-ok",
+      "type": "assert",
+      "left": {
+        "step": "temperature-c"
+      },
+      "op": "le",
+      "right": {
+        "step": "limit-c"
+      }
+    },
+    {
+      "id": "pressure-running",
+      "type": "assert",
+      "left": {
+        "step": "pressure-kpa"
+      },
+      "op": "ge",
+      "right": {
+        "variable": "minimumPressure"
+      }
+    },
+    {
+      "id": "flag-pressure",
+      "type": "propose_annotation",
+      "when": {
+        "step": "pressure-ok",
+        "outcome": "fail"
+      },
+      "on": "pressure",
+      "body": {
+        "kind": "comment",
+        "label": "over-limit",
+        "comment": "Discharge pressure {pressure-kpa} is above the {model} maximum of {limit-kpa}."
+      }
+    },
+    {
+      "id": "flag-temperature",
+      "type": "propose_annotation",
+      "when": {
+        "step": "temperature-ok",
+        "outcome": "fail"
+      },
+      "on": "temperature",
+      "body": {
+        "kind": "comment",
+        "label": "over-limit",
+        "comment": "Motor temperature {temperature-c} is above the {model} maximum of {limit-c}."
+      }
+    },
+    {
+      "id": "flag-low-pressure",
+      "type": "propose_annotation",
+      "when": {
+        "step": "pressure-running",
+        "outcome": "fail"
+      },
+      "on": "pressure",
+      "body": {
+        "kind": "question",
+        "label": "not-running",
+        "comment": "Discharge pressure {pressure-kpa} is below {minimumPressure}; was the pump running?"
+      }
+    }
+  ],
+  "exceptions": [
+    {
+      "id": "void-form",
+      "kind": "exception",
+      "status": "active",
+      "sinceRevision": 1,
+      "when": {
+        "documentText": "VOID",
+        "document": "report"
+      },
+      "effect": "not_applicable",
+      "note": "A voided report is not inspected."
+    },
+    {
+      "id": "draft-stamp",
+      "kind": "counter_example",
+      "status": "deprecated",
+      "sinceRevision": 1,
+      "deprecatedInRevision": 2,
+      "when": {
+        "documentText": "DRAFT",
+        "document": "report"
+      },
+      "effect": "not_applicable",
+      "note": "Revision 1 skipped drafts; drafts are inspected since revision 2."
+    }
+  ],
+  "outputs": [
+    {
+      "name": "model",
+      "from": "model"
+    },
+    {
+      "name": "pressureOk",
+      "from": "pressure-ok"
+    },
+    {
+      "name": "temperatureOk",
+      "from": "temperature-ok"
+    }
+  ],
+  "limits": {
+    "maxCandidates": 10,
+    "maxProposals": 20
+  },
+  "changes": [
+    {
+      "revision": 1,
+      "summary": "Pressure check from a demonstration on one report."
+    },
+    {
+      "revision": 2,
+      "summary": "Temperature check added; the DRAFT counter-example retired."
+    }
+  ]
+}

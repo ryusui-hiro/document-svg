@@ -21,7 +21,8 @@ src/
 ├── vectorize/  jpeg2000.rs  local_resource.rs raster tracing and shared helpers
 └── transform/  reverse/  code/  web/  library.rs  after conversion: tidy, go back, code, web, keep
     prompt.rs  check.rs  mcp.rs               for AI: prompt pages, check SVG, MCP server
-    sdk/  sdk_cli.rs                          anchors and annotations on converted pages
+    sdk/  sdk_cli.rs  recipe_cli.rs           anchors, annotations and inspection recipes
+    binding/  binding_cli.rs                  図面の要素に結び付けた現場の観測
     workspace/  workspace_cli.rs              a visual workspace for reasoning with geometry
     simtest/  simtest_cli.rs                  simulation test contracts from a drawing
 ```
@@ -78,9 +79,12 @@ src/
 | `src/simtest_cli.rs` | コマンドラインの `docsvg simtest` サブコマンド |
 | `src/condition/` | `docsvg condition` の土台。選んだ要素の輪郭・マスク・ID マスク画像と座標の manifest、保護した前景とその合成、画像生成モデルのアダプターとの契約 |
 | `src/mcp.rs` | `docsvg mcp` の土台になる Model Context Protocol サーバー。変換・読み取り・確認・描画のツールを、渡されたフォルダーの中だけで提供する |
-| `src/sdk/` | `docsvg manifest` と `docsvg annotate` の土台になるアンカーと注釈。変換した文書のマニフェストと要素の索引、セレクター、注釈の取り決め、位置の特定、ヒットテスト、新しい版への引き継ぎ、オーバーレイ、書き出し、実験的な時間とレイヤーのアンカー、テスト用文書での計測 |
-| `src/sdk_cli.rs` | `docsvg manifest` と `docsvg annotate` のサブコマンド |
+| `src/sdk/` | `docsvg manifest` と `docsvg annotate` の土台になるアンカーと注釈。変換した文書のマニフェストと要素の索引、セレクター、注釈の取り決め、位置の特定、ヒットテスト、新しい版への引き継ぎ、オーバーレイ、書き出し、実験的な時間とレイヤーのアンカー、テスト用文書での計測、注釈セッション（`session.rs`）、`docsvg recipe` の点検レシピ（`sdk/recipe/`） |
+| `src/sdk_cli.rs` | `docsvg manifest`、`docsvg annotate`、`docsvg session` のサブコマンド |
+| `src/recipe_cli.rs` | `docsvg recipe` サブコマンド。点検レシピの検証、計画、ドライラン、適用、再実行 |
 | `src/workspace_cli.rs` | `docsvg workspace` のサブコマンド |
+| `src/binding/` | `docsvg binding` の土台になる観測 binding。図面の要素と設備の計測点を結ぶ取り決め、観測を当てはめて状態と再観測要求を決める評価、単位換算、状態のオーバーレイ、図面の新しい版への引き継ぎ、要求の台帳、記録済みと偽の観測アダプタ |
+| `src/binding_cli.rs` | コマンドラインの `docsvg binding` サブコマンド |
 | `src/capabilities.rs` | 各実行環境（Rust、Node.js、Python、ブラウザ、CLI、MCP）にできること。`docsvg capabilities` とすべての `capabilities()` の土台。操作、パスとメモリからのフォーマット、テキストの位置、上限、安定したエラーコードを、対応の段階と理由つきで示す |
 | `src/review.rs` | Node.js と Python のパッケージ向けに `check`、`render_png`、`similarity`、`prompt` を値として返す。完成した SVG から推定するテキストの範囲 |
 | `src/text_encoding.rs` | UTF-16、Shift_JIS、EUC-JP で保存したテキスト入力（CSV、TSV、Markdown、テキスト）。文字コードがはっきりわかるときだけ変換し、警告で知らせる |

@@ -21,7 +21,8 @@ src/
 ├── vectorize/  jpeg2000.rs  local_resource.rs raster tracing and shared helpers
 └── transform/  reverse/  code/  web/  library.rs  after conversion: tidy, go back, code, web, keep
     prompt.rs  check.rs  mcp.rs               for AI: prompt pages, check SVG, MCP server
-    sdk/  sdk_cli.rs                          anchors and annotations on converted pages
+    sdk/  sdk_cli.rs  recipe_cli.rs           anchors, annotations and inspection recipes
+    binding/  binding_cli.rs                  field observations bound to drawing elements
     workspace/  workspace_cli.rs              a visual workspace for reasoning with geometry
     simtest/  simtest_cli.rs                  simulation test contracts from a drawing
 ```
@@ -78,9 +79,12 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/simtest_cli.rs` | The `docsvg simtest` subcommands |
 | `src/condition/` | Spatial conditions for image generation behind `docsvg condition`: outline, mask and ID mask pictures of selected elements with a manifest of coordinates, the protected foreground and its composite, and the contract for model adapters |
 | `src/mcp.rs` | The Model Context Protocol server behind `docsvg mcp`: tools to convert, read, check and draw, limited to the folders it is given |
-| `src/sdk/` | Anchors and annotations behind `docsvg manifest` and `docsvg annotate`: the manifest and element index of a converted document, selectors, the annotation contract, resolution, hit testing, re-anchoring, overlays, exports, experimental time and layer anchors, and the fixture benchmark |
-| `src/sdk_cli.rs` | The `docsvg manifest` and `docsvg annotate` subcommands |
+| `src/sdk/` | Anchors and annotations behind `docsvg manifest`, `docsvg annotate` and `docsvg session`: the manifest and element index of a converted document, selectors, the annotation contract, resolution, hit testing, re-anchoring, overlays, exports, experimental time and layer anchors, the fixture benchmark, annotation sessions (`session.rs`), and the inspection recipes (`sdk/recipe/`) behind `docsvg recipe` |
+| `src/sdk_cli.rs` | The `docsvg manifest`, `docsvg annotate` and `docsvg session` subcommands |
+| `src/recipe_cli.rs` | The `docsvg recipe` subcommand: validate, plan, dry-run, apply and replay inspection recipes |
 | `src/workspace_cli.rs` | The `docsvg workspace` subcommands |
+| `src/binding/` | Observation bindings behind `docsvg binding`: the binding contract between drawing elements and equipment data points, the evaluator that applies observations and works out states and re-observation requests, unit conversion, the state overlay, re-anchoring to a new drawing revision, the request ledger, and the recorded and fake observation adapters |
+| `src/binding_cli.rs` | The `docsvg binding` subcommands |
 | `src/capabilities.rs` | What each runtime (Rust, Node.js, Python, browser, CLI, MCP) can do, behind `docsvg capabilities` and every `capabilities()`: operations, formats by path and from memory, text positions, limits and stable error codes, each with a support level and a reason |
 | `src/review.rs` | `check`, `render_png`, `similarity` and `prompt` as values for the Node.js and Python packages, and text spans estimated from finished SVG |
 | `src/text_encoding.rs` | Plain-text inputs (CSV, TSV, Markdown, text) saved as UTF-16, Shift_JIS or EUC-JP, decoded only when the encoding is clear, with a warning naming it |

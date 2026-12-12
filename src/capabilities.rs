@@ -425,6 +425,16 @@ const PARTIAL: &[(&str, Runtime, &str)] = &[
         "the browser build draws SVG and the sidecar only, with pictures from data: URIs; PNG, PDF and PPTX need docsvg compose",
     ),
     (
+        "session",
+        Runtime::Mcp,
+        "the MCP server reads and validates sessions (a dry run of commands applies nothing); a host applies commands with the Rust crate, Node.js, the browser build or docsvg session",
+    ),
+    (
+        "recipes",
+        Runtime::Mcp,
+        "the tools validate and plan as a dry run only; applying, replaying and exporting are docsvg recipe",
+    ),
+    (
         "workspace",
         Runtime::Wasm,
         "the browser build applies calls, answers queries, replays and draws SVG; PNG needs docsvg workspace render --png",
@@ -915,6 +925,73 @@ fn operation_specs() -> Vec<OperationSpec> {
             ],
         },
         OperationSpec {
+            id: "session",
+            inputs: &["session", "command", "manifest", "element_index"],
+            outputs: &[
+                "session",
+                "events",
+                "outcomes",
+                "reopen_report",
+                "session_validation",
+            ],
+            entry: [
+                Some("document_svg::sdk::session::DocumentSession"),
+                Some(
+                    "openSession / applySessionCommand / replaySession / reopenSession / validateSession / sessionIdentity",
+                ),
+                None,
+                Some(
+                    "open_session / apply_session_command / replay_session / reopen_session / validate_session / session_identity",
+                ),
+                Some("docsvg session"),
+                Some("read_session / validate_session"),
+            ],
+            temporary_files: [false; 6],
+            approximate: None,
+            missing: [
+                None,
+                None,
+                Some("not exposed by the Python binding; run docsvg session"),
+                None,
+                None,
+                None,
+            ],
+        },
+        OperationSpec {
+            id: "recipes",
+            inputs: &["recipe", "manifest", "element_index", "annotations"],
+            outputs: &[
+                "recipe_validation",
+                "recipe_run",
+                "dry_run_report",
+                "apply_report",
+                "replay_report",
+                "recipe_metrics",
+            ],
+            entry: [
+                Some("document_svg::sdk::recipe"),
+                Some(
+                    "validateRecipe / planRecipe / dryRunRecipe / applyRecipe / replayRecipe / exportRecipe / recipeMetrics",
+                ),
+                None,
+                Some(
+                    "validate_recipe / plan_recipe / dry_run_recipe / apply_recipe / replay_recipe / export_recipe / recipe_metrics",
+                ),
+                Some("docsvg recipe"),
+                Some("validate_recipe / plan_recipe"),
+            ],
+            temporary_files: [false, false, false, false, true, true],
+            approximate: None,
+            missing: [
+                None,
+                None,
+                Some("not exposed by the Python binding; run docsvg recipe"),
+                None,
+                None,
+                None,
+            ],
+        },
+        OperationSpec {
             id: "workspace",
             inputs: &["workspace", "workspace_call", "workspace_queries"],
             outputs: &[
@@ -995,6 +1072,38 @@ fn operation_specs() -> Vec<OperationSpec> {
                 None,
                 Some(CLI_ONLY_NODE),
                 Some(CLI_ONLY_PYTHON),
+                Some(NATIVE_ONLY),
+                None,
+                None,
+            ],
+        },
+        OperationSpec {
+            id: "observation_binding",
+            inputs: &["binding_document", "observations", "path"],
+            outputs: &[
+                "binding_state",
+                "overlay_svg",
+                "reobserve_requests",
+                "annotations",
+                "reanchor_report",
+                "reobserve_ledger",
+            ],
+            entry: [
+                Some("document_svg::binding::evaluate / reanchor_bindings / reconcile"),
+                None,
+                None,
+                None,
+                Some("docsvg binding check|evaluate|reanchor|reconcile|schema"),
+                Some("evaluate_bindings"),
+            ],
+            temporary_files: [false, false, false, false, false, true],
+            approximate: Some(
+                "recorded or fake observations only: no robot, camera or reading model is connected, and re-observation requests are data that never command equipment",
+            ),
+            missing: [
+                None,
+                Some("not exposed by the Node.js binding; run docsvg binding"),
+                Some("not exposed by the Python binding; run docsvg binding"),
                 Some(NATIVE_ONLY),
                 None,
                 None,
@@ -1900,6 +2009,7 @@ mod tests {
             "media",
             "library",
             "fabricate",
+            "observation_binding",
             "simtest",
             "convert_path",
         ] {

@@ -174,11 +174,16 @@ impl Server {
             "hit_test" => self.hit_test(arguments),
             "draw_annotations" => self.draw_annotations(arguments),
             "reanchor_annotations" => self.reanchor_annotations(arguments),
+            "evaluate_bindings" => self.evaluate_bindings(arguments),
+            "read_session" => self.read_session(arguments),
+            "validate_session" => self.validate_session(arguments),
             "compose_visual" => self.compose_visual(arguments),
             "workspace_render" => self.workspace_render(arguments),
             "workspace_query" => self.workspace_query(arguments),
             "workspace_apply" => self.workspace_apply(arguments),
             "render_template" => self.render_template(arguments),
+            "validate_recipe" => self.validate_recipe(arguments),
+            "plan_recipe" => self.plan_recipe(arguments),
             "fabricate_profile" => self.fabricate(arguments),
             "simtest" => self.simtest(arguments),
             "capabilities" => capabilities(arguments),
@@ -1783,6 +1788,134 @@ impl Server {
     }
 }
 
+/// The session tools: read and check session JSON, and dry-run commands on a
+/// copy. A host applies commands with a runtime that has the reducer; these
+/// tools write nothing.
+impl Server {
+    /// JSON given as `key` (an object, an array or JSON text) or as a file
+    /// at `path_key` inside the roots.
+    fn json_argument(&self, arguments: &Value, key: &str, path_key: &str) -> Result<Value, String> {
+        match (&arguments[key], arguments[path_key].as_str()) {
+            (Value::String(text), _) => serde_json::from_str(text)
+                .map_err(|problem| format!("{key} is not JSON: {problem}")),
+            (Value::Null, Some(path)) => {
+                let path = self.allowed(path)?;
+                let bytes = crate::convert::read_limited_file(&path, MAX_LINE_BYTES as u64, key)
+                    .map_err(|problem| problem.to_string())?;
+                serde_json::from_slice(&bytes)
+                    .map_err(|problem| format!("{}: {problem}", path.display()))
+            }
+            (Value::Null, None) => Err(format!("give {key} or {path_key}")),
+            (value, _) => Ok(value.clone()),
+        }
+    }
+
+    /// The document given as `document` / `document_path` (the JSON
+    /// indexDocument returns), or the file at `input` indexed under the
+    /// session's document id.
+    fn session_document(
+        &self,
+        arguments: &Value,
+        document_id: Option<&str>,
+    ) -> Result<Option<crate::sdk::SessionDocument>, String> {
+        if !arguments["document"].is_null() || arguments["document_path"].is_string() {
+            let value = self.json_argument(arguments, "document", "document_path")?;
+            return crate::sdk::json::session_document(&value).map(Some);
+        }
+        if arguments["input"].as_str().is_none() {
+            return Ok(None);
+        }
+        let id = document_id.map(|id| json!({"documentId": id}));
+        let indexed = self.indexed(arguments, "input", id.as_ref(), false)?;
+        let indexes = indexed.indexes();
+        crate::sdk::SessionDocument::new(indexed.manifest, indexes).map(Some)
+    }
+
+    fn read_session(&self, arguments: &Value) -> Result<Value, String> {
+        use crate::sdk::session::{DocumentSession, OutcomeStatus, replay};
+        let value = self.json_argument(arguments, "session", "session_path")?;
+        let session: DocumentSession = serde_json::from_value(value)
+            .map_err(|problem| format!("not a session ({problem}); validate_session says why"))?;
+        let document = self.session_document(arguments, Some(&session.source.document_id))?;
+        let mut summary = json!({
+            "sessionId": session.session_id,
+            "status": session.status,
+            "source": session.source,
+            "displayRevision": session.display.display_revision,
+            "renditionId": session.display.rendition_id,
+            "permissions": session.permissions,
+            "capabilities": session.capabilities,
+            "snapshot": session.snapshot(),
+            "currentDecisions": session.current_decisions(),
+            "otherDecisions": session.decisions.iter()
+                .filter(|decision| decision.display_revision != session.display.display_revision)
+                .map(|decision| &decision.decision_id).collect::<Vec<_>>(),
+            "respecify": session.respecify,
+            "unsaved": session.unsaved(),
+            "recovered": session.recovered.len(),
+        });
+        let mut notes = Vec::new();
+        if let Some(document) = &document {
+            let same = document.display_revision == session.display.display_revision;
+            summary["documentDisplayRevision"] = json!(document.display_revision);
+            if !same {
+                notes.push("the document is another display than the session's: decisions are not in force on it; re-create the session on it (docsvg session reopen) to list what to specify again".to_string());
+            }
+        }
+        if !arguments["commands"].is_null() || arguments["commands_path"].is_string() {
+            let commands = self.json_argument(arguments, "commands", "commands_path")?;
+            let commands = commands
+                .get("commands")
+                .unwrap_or(&commands)
+                .as_array()
+                .cloned()
+                .ok_or("commands are a JSON array")?;
+            let (after, outcomes) = replay(&session, &commands, document.as_ref());
+            let rejected = outcomes
+                .iter()
+                .filter(|outcome| outcome.status == OutcomeStatus::Rejected)
+                .count();
+            notes.push(format!(
+                "dry run of {} command(s): {rejected} rejected; nothing was written",
+                outcomes.len()
+            ));
+            summary["dryRun"] = json!({"outcomes": outcomes, "snapshot": after.snapshot()});
+        }
+        let snapshot = session.snapshot();
+        Ok(json!([{"type": "text", "text": format!(
+            "Session {} is {} ({} access) at annotation revision {} (stored {}), {} decision(s), {} unsaved change(s), {} to specify again.{}\n{}",
+            session.session_id,
+            serde_json::to_value(session.status).ok().and_then(|value| value.as_str().map(str::to_string)).unwrap_or_default(),
+            session.permissions.level.name(),
+            snapshot.annotation_revision,
+            snapshot.persisted_revision,
+            snapshot.decisions,
+            snapshot.unsaved_changes,
+            snapshot.respecify.len(),
+            notes.iter().map(|note| format!("\n{note}")).collect::<String>(),
+            serde_json::to_string_pretty(&summary).unwrap_or_default()
+        )}]))
+    }
+
+    fn validate_session(&self, arguments: &Value) -> Result<Value, String> {
+        let value = self.json_argument(arguments, "value", "path")?;
+        let document_id = value["source"]["documentId"]
+            .as_str()
+            .or_else(|| value["documentId"].as_str())
+            .map(str::to_string);
+        let document = self.session_document(arguments, document_id.as_deref())?;
+        let report =
+            crate::sdk::session::validate(&value, arguments["kind"].as_str(), document.as_ref());
+        Ok(json!([{"type": "text", "text": format!(
+            "{} {}: {} issue(s).\n{}",
+            report.kind,
+            if report.valid { "is valid" } else { "is not valid" },
+            report.issues.len(),
+            serde_json::to_string_pretty(&report).unwrap_or_default()
+        )}]))
+    }
+}
+
 impl Server {
     /// The workspace a call names: `workspace` inline (an object or JSON
     /// text) or `path`, a file inside the roots.
@@ -1982,6 +2115,105 @@ impl Server {
             {"type": "text", "text": summary},
             {"type": "text", "text": result.to_string()}
         ]))
+    }
+}
+
+impl Server {
+    /// A JSON value given inline (object, array or JSON text) or read from
+    /// an allowed path, as text: observations may be JSON Lines.
+    fn text_argument(
+        &self,
+        arguments: &Value,
+        key: &str,
+        path_key: &str,
+    ) -> Result<String, String> {
+        match (&arguments[key], arguments[path_key].as_str()) {
+            (Value::String(text), _) => Ok(text.clone()),
+            (Value::Null, Some(path)) => {
+                let path = self.allowed(path)?;
+                let bytes = crate::convert::read_limited_file(&path, 256 * 1024 * 1024, key)
+                    .map_err(|problem| problem.to_string())?;
+                String::from_utf8(bytes).map_err(|_| format!("{} is not UTF-8", path.display()))
+            }
+            (Value::Null, None) => Err(format!("give {key} or {path_key}")),
+            (value, _) => Ok(value.to_string()),
+        }
+    }
+
+    /// Applies observations to a bound drawing and shows the states over it.
+    fn evaluate_bindings(&self, arguments: &Value) -> Result<Value, String> {
+        use crate::binding;
+        let document =
+            binding::parse_document(&self.text_argument(arguments, "binding", "binding_path")?)
+                .map_err(|problem| problem.to_string())?;
+        let observations: Vec<binding::Observation> = binding::read_records(
+            "observations",
+            &self.text_argument(arguments, "observations", "observations_path")?,
+        )
+        .map_err(|problem| problem.to_string())?;
+        let drawing = self.allowed(arguments["drawing"].as_str().unwrap_or(""))?;
+        if !drawing.is_file() {
+            return Err(format!("{} is not a file", drawing.display()));
+        }
+        let indexed = crate::sdk::index_path(
+            &drawing,
+            &self.options.convert,
+            crate::sdk::IndexOptions {
+                document_id: Some(document.drawing.document_id.clone()),
+                include_svg: true,
+                ..crate::sdk::IndexOptions::default()
+            },
+        )
+        .map_err(|problem| format!("could not index {}: {problem}", drawing.display()))?;
+        let capabilities: Option<Vec<String>> = arguments["capabilities"].as_array().map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item.as_str().map(str::to_string))
+                .collect()
+        });
+        let evaluated = binding::evaluate_drawing(
+            &document,
+            &indexed,
+            &observations,
+            &binding::EvaluateOptions {
+                now: arguments["now"].as_str().map(str::to_string),
+                capabilities,
+            },
+        )
+        .map_err(|problem| problem.to_string())?;
+        let evaluation = &evaluated.evaluation;
+        let mut content = Vec::new();
+        if let Some((page, svg)) = evaluated.overlays.first() {
+            let folder = tempfile::tempdir().map_err(|problem| problem.to_string())?;
+            let svg_path = folder.path().join("state.svg");
+            let png = folder.path().join("state.png");
+            std::fs::write(&svg_path, svg).map_err(|problem| problem.to_string())?;
+            crate::svg_to_document(&svg_path, &png, &crate::ReverseOptions::default())
+                .map_err(|problem| format!("could not draw the overlay: {problem}"))?;
+            let image = std::fs::read(&png).map_err(|problem| problem.to_string())?;
+            content.push(json!({"type": "image", "mimeType": "image/png",
+                "data": base64::engine::general_purpose::STANDARD.encode(image)}));
+            content.push(json!({"type": "text", "text": format!(
+                "{page} with each bound element in the colour of its state; dashed outlines are inferred or stale readings, and bindings that did not resolve are listed at the foot."
+            )}));
+        }
+        let states: Vec<String> = evaluation
+            .summary
+            .states
+            .iter()
+            .map(|(state, count)| format!("{count} {state}"))
+            .collect();
+        content.push(json!({"type": "text", "text": format!(
+            "{} binding(s) at {}: {}. {} re-observation request(s) ready, {} held; the drawing is {}. Requests ask for an observation only; nothing commands equipment or a robot.\n{}",
+            evaluation.summary.bindings,
+            evaluation.evaluated_at,
+            states.join(", "),
+            evaluation.summary.requests_ready,
+            evaluation.summary.requests_held,
+            evaluation.drawing.status,
+            serde_json::to_string_pretty(evaluation).unwrap_or_default()
+        )}));
+        Ok(Value::Array(content))
     }
 }
 
@@ -2438,6 +2670,154 @@ fn string_list(value: &Value) -> Vec<String> {
     }
 }
 
+/// The recipe tools: check an inspection recipe and plan it as a dry run.
+/// Nothing is written and no model is called.
+impl Server {
+    fn recipe_value(&self, arguments: &Value) -> Result<Value, String> {
+        let value = match (&arguments["recipe"], arguments["recipe_path"].as_str()) {
+            (Value::Object(_), _) => arguments["recipe"].clone(),
+            (Value::String(text), _) => serde_json::from_str(text)
+                .map_err(|problem| format!("recipe is not JSON: {problem}"))?,
+            (_, Some(path)) => {
+                let path = self.allowed(path)?;
+                let bytes =
+                    crate::convert::read_limited_file(&path, MAX_LINE_BYTES as u64, "recipe")
+                        .map_err(|problem| problem.to_string())?;
+                serde_json::from_slice(&bytes)
+                    .map_err(|problem| format!("{}: {problem}", path.display()))?
+            }
+            _ => return Err("give recipe (the recipe JSON) or recipe_path".into()),
+        };
+        Ok(
+            if value["kind"].as_str() == Some(crate::sdk::recipe::definition::PACKAGE_KIND) {
+                value["recipe"].clone()
+            } else {
+                value
+            },
+        )
+    }
+
+    fn validate_recipe(&self, arguments: &Value) -> Result<Value, String> {
+        let recipe = self.recipe_value(arguments)?;
+        let variables = arguments.get("variables").filter(|value| value.is_object());
+        let (_, report) = crate::sdk::recipe::validate_value(&recipe, variables);
+        Ok(json!([{"type": "text", "text": format!(
+            "{}: {} error(s), {} warning(s).\n{}",
+            if report.valid { "valid" } else { "invalid" },
+            report.errors,
+            report.warnings,
+            serde_json::to_string_pretty(&report).unwrap_or_default()
+        )}]))
+    }
+
+    fn plan_recipe(&self, arguments: &Value) -> Result<Value, String> {
+        let recipe_value = self.recipe_value(arguments)?;
+        let (definition, report) = crate::sdk::recipe::validate_value(&recipe_value, None);
+        let Some(definition) = definition else {
+            return Err(format!(
+                "the recipe is invalid; validate_recipe says why.\n{}",
+                serde_json::to_string_pretty(&report).unwrap_or_default()
+            ));
+        };
+        let mut paths: Vec<(String, String)> = Vec::new();
+        if let Some(map) = arguments["documents"].as_object() {
+            for (role, path) in map {
+                let path = path.as_str().ok_or("documents are paths by role")?;
+                paths.push((role.clone(), path.to_string()));
+            }
+        }
+        if let Some(path) = arguments["input"].as_str() {
+            let role = definition
+                .annotated_role()
+                .unwrap_or("document")
+                .to_string();
+            paths.push((role, path.to_string()));
+        }
+        if paths.is_empty() {
+            return Err("give documents (paths by role) or input".into());
+        }
+        let sidecar = match self.sidecar(arguments) {
+            Ok(value) => Some(Self::annotation_set(value)?),
+            Err(_)
+                if arguments["annotations"].is_null()
+                    && arguments["annotations_path"].is_null() =>
+            {
+                None
+            }
+            Err(problem) => return Err(problem),
+        };
+        let mut documents = Vec::new();
+        for (role, path) in &paths {
+            let document = self.indexed(
+                &json!({"input": path}),
+                "input",
+                sidecar
+                    .as_ref()
+                    .filter(|_| Some(role.as_str()) == definition.annotated_role())
+                    .map(|set| json!({"documentId": set.document_id}))
+                    .as_ref(),
+                false,
+            )?;
+            let indexes = document.indexes();
+            documents.push((role.clone(), document.manifest, indexes));
+        }
+        let adapters: Vec<(String, crate::sdk::recipe::IndexedAdapter<'_>)> = documents
+            .iter()
+            .map(|(role, manifest, indexes)| {
+                (
+                    role.clone(),
+                    crate::sdk::recipe::IndexedAdapter::new(manifest, indexes),
+                )
+            })
+            .collect();
+        let roles: Vec<crate::sdk::recipe::RoleDocument<'_>> = adapters
+            .iter()
+            .map(|(role, adapter)| crate::sdk::recipe::RoleDocument {
+                role,
+                adapter: adapter as &dyn crate::sdk::recipe::DocumentAdapter,
+            })
+            .collect();
+        let options = crate::sdk::recipe::PlanOptions {
+            variables: match arguments.get("variables") {
+                Some(Value::Object(map)) => map.clone().into_iter().collect(),
+                _ => std::collections::BTreeMap::new(),
+            },
+            external: match arguments.get("external") {
+                Some(value @ Value::Array(_)) => serde_json::from_value(value.clone())
+                    .map_err(|problem| format!("external: {problem}"))?,
+                _ => Vec::new(),
+            },
+            run_id: None,
+            parent_run_id: None,
+        };
+        let run = crate::sdk::recipe::plan(&definition, &roles, sidecar.as_ref(), &options, None);
+        let set = sidecar.or_else(|| {
+            documents
+                .iter()
+                .find(|(role, _, _)| Some(role.as_str()) == definition.annotated_role())
+                .map(|(_, manifest, _)| crate::sdk::AnnotationSet::new(manifest))
+        });
+        let dry_run = set.map(|set| crate::sdk::recipe::dry_run(&run, &set));
+        let mut text = format!(
+            "{} {}: {} of {} target(s) resolved, {} finding(s), {} proposal(s); nothing was written.\n",
+            run.run_id,
+            run.status.name(),
+            run.summary.resolved,
+            run.summary.targets,
+            run.summary.findings,
+            run.summary.proposals
+        );
+        for reason in &run.reasons {
+            text.push_str(&format!("- {reason}\n"));
+        }
+        text.push_str(
+            &serde_json::to_string_pretty(&json!({"run": run, "dryRun": dry_run}))
+                .unwrap_or_default(),
+        );
+        Ok(json!([{"type": "text", "text": text}]))
+    }
+}
+
 /// Longest sound play_media returns.
 const MAX_AUDIO_SECONDS: f64 = 60.0;
 /// Most frames play_media draws in one call.
@@ -2454,6 +2834,11 @@ play_media shows frames at given seconds and when captions and sound happen. To 
 For a picture split into layers (a layer document), layered_asset checks, previews, edits, extracts and exports it and says which layers stay pictures. \
 To annotate a document: index_document gives page sizes, coordinate matrices and element ids; validate_annotations, \
 resolve_annotations, hit_test, draw_annotations and reanchor_annotations check annotations without any model. \
+evaluate_bindings shows recorded field observations on the equipment drawing elements a binding document names, \
+with stale, missing, unreadable, unit-mismatched and unresolved points told apart from values, and lists re-observation requests. \
+read_session and validate_session read and check an annotation session a host keeps, and dry-run commands on it without writing. \
+An inspection recipe repeats a demonstrated check on documents of the same family: validate_recipe checks it, \
+plan_recipe resolves its targets, compares and proposes annotations as a dry run; applying is left to docsvg recipe apply. \
 To turn an SVG layout into conditions for an image generation model, condition_export writes outline, mask and ID mask \
 pictures with a manifest, and condition_composite puts protected text and logos back on a generated picture; \
 whether the model follows the layout is not guaranteed. \
@@ -2770,6 +3155,93 @@ fn tools() -> Value {
             "annotations": read_only
         },
         {
+            "name": "evaluate_bindings",
+            "title": "Show observations on an equipment drawing",
+            "description": "Apply field observations (values or states with observation and arrival times, evidence pictures and provenance: measured, device_reported, inferred from an image, manual) to the drawing elements a binding document ties to equipment and data points, and return the drawing with each bound element in the colour of its state as a PNG, plus the evaluation as JSON: per binding ok, out_of_range, unexpected_state, stale, missing, unreadable, unit_mismatch or unresolved, the observation used and its evidence, and re-observation requests (ready or held, with idempotent ids). Readings are ordered by observation time, not arrival; units are converted by a fixed table or reported as a mismatch; nothing is written, and nothing commands equipment or a robot.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "binding": {"type": ["object", "string"], "description": "The binding document (schemas/observation-binding-1.0.schema.json)."},
+                    "binding_path": {"type": "string"},
+                    "drawing": {"type": "string", "description": "Path to the drawing the bindings were made on (SVG, PDF or any format docsvg reads)."},
+                    "observations": {"type": ["array", "string"], "description": "Observations as an array or JSON Lines text."},
+                    "observations_path": {"type": "string", "description": "An observation JSONL file."},
+                    "now": {"type": "string", "description": "RFC 3339 time to judge at. Default: the latest received_at."},
+                    "capabilities": {"type": "array", "items": {"type": "string"}, "description": "What the re-observation executor can do; requests needing anything else are held."}
+                },
+                "required": ["drawing"]
+            },
+            "annotations": read_only
+        },
+        {
+            "name": "read_session",
+            "title": "Read an annotation session",
+            "description": "Summarize an annotation session (schema 1.0 session JSON a host keeps): its status, permissions, source and display identities, annotation revision and what is stored, the decisions in force on its display and those made on other displays, what must be specified again, and the unsaved changes and decisions. With input, compares the document's display with the session's. With commands, applies them to a copy and returns every outcome (applied, duplicate or rejected with a code) without writing anything.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "session": {"type": ["object", "string"], "description": "The session JSON."},
+                    "session_path": {"type": "string", "description": "Or a path to it."},
+                    "input": {"type": "string", "description": "The document the session is on, to check its display and to resolve targets in a dry run."},
+                    "document": {"type": ["object", "string"], "description": "Or the document already indexed: {manifest, pages}."},
+                    "document_path": {"type": "string"},
+                    "commands": {"type": ["array", "string"], "description": "Commands to dry-run, in order."},
+                    "commands_path": {"type": "string"}
+                }
+            },
+            "annotations": read_only
+        },
+        {
+            "name": "validate_session",
+            "title": "Check session, command or event JSON",
+            "description": "Check a session, a command, a list of commands or an event against the session contract (schemas/1.0/session, command and event): that it parses and, for a session, that its revisions, decisions, pages and log agree. With input, also that the document is the session's display.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "value": {"type": ["object", "array", "string"], "description": "The JSON to check."},
+                    "path": {"type": "string", "description": "Or a path to it."},
+                    "kind": {"type": "string", "enum": ["session", "command", "commands", "event"]},
+                    "input": {"type": "string", "description": "The document, for a session."},
+                    "document": {"type": ["object", "string"], "description": "Or the document already indexed: {manifest, pages}."},
+                    "document_path": {"type": "string"}
+                }
+            },
+            "annotations": read_only
+        },
+        {
+            "name": "validate_recipe",
+            "title": "Check an inspection recipe",
+            "description": "Check an inspection recipe (schemas/1.0/recipe.schema.json): its shape, step types, references, value types, units and limits, and with variables the values given. A step type this version does not run makes the recipe invalid rather than being skipped. No model is used.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "recipe": {"type": ["object", "string"], "description": "The recipe JSON, or a package holding it."},
+                    "recipe_path": {"type": "string", "description": "Or a path to it."},
+                    "variables": {"type": "object", "description": "Variable values; a quantity as {value, unit}."}
+                }
+            },
+            "annotations": read_only
+        },
+        {
+            "name": "plan_recipe",
+            "title": "Plan an inspection recipe as a dry run",
+            "description": "Run an inspection recipe on documents of its family without changing anything: each target found by label, column heading, text or source reference (resolved, missing, ambiguous or unsupported, with candidates), the values read with their units, the comparisons, and the annotations it would propose with evidence. Returns the run record and what applying it to the sidecar would add, update or put beside a person's annotation. External (model) steps take the answers given in external; without them the run waits and lists the questions. Nothing is written; apply with docsvg recipe apply.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "recipe": {"type": ["object", "string"]},
+                    "recipe_path": {"type": "string"},
+                    "documents": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Path of each document by role, e.g. {\"report\": \"report.pdf\", \"spec\": \"spec.xlsx\"}."},
+                    "input": {"type": "string", "description": "Or the path of the one annotated document."},
+                    "annotations": {"type": ["object", "string"], "description": "The annotated document's sidecar, to report clashes and what would change."},
+                    "annotations_path": {"type": "string"},
+                    "variables": {"type": "object"},
+                    "external": {"type": "array", "items": {"type": "object"}, "description": "Answers of external steps: {stepId, modelId, inputsDigest, observation, output}."}
+                }
+            },
+            "annotations": read_only
+        },
+        {
             "name": "fabricate_profile",
             "title": "Make a plate from outlines",
             "description": "Turn the closed outlines of an SVG or DXF drawing into a plate of a given thickness with round through holes, in real units, and write fabrication.json (the operation history: source reference, unit, scale, axes, origin, tolerance, the outline, parameters, any proposal and the operations profile/extrude/hole/placement), a mesh (STL, OBJ), the 2D cutting profile as DXF and a preview SVG (picture only). Every mesh and DXF is read back and its width, thickness and hole positions and diameters compared with the specification. Open contours, self-intersections, crossing contours, holes off the material and walls thinner than min_feature are refused with reasons. The size is taken from the drawing only when it declares one (SVG width in mm/cm/in, DXF $INSUNITS); otherwise give scale or width. To change the part, call again with plan (the fabrication.json) and set, e.g. {\"thickness\": 5}: the drawing is not read again. A proposal is data; code in it is never run.",
@@ -3012,6 +3484,11 @@ mod tests {
                 "hit_test",
                 "draw_annotations",
                 "reanchor_annotations",
+                "evaluate_bindings",
+                "read_session",
+                "validate_session",
+                "validate_recipe",
+                "plan_recipe",
                 "fabricate_profile",
                 "simtest",
                 "capabilities",
@@ -3224,6 +3701,73 @@ mod tests {
         assert_eq!(*picture.get_pixel(10, 8), image::Rgba([0, 170, 85, 255]));
         assert_eq!(*picture.get_pixel(100, 50), image::Rgba([9, 9, 9, 255]));
         assert_eq!(replies[2]["result"]["isError"], true);
+    }
+
+    #[test]
+    fn plans_a_recipe_as_a_dry_run_without_writing() {
+        let folder = tempfile::tempdir().unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/recipe");
+        for (from, to) in [
+            ("documents/report-b.pdf", "report.pdf"),
+            ("documents/spec.xlsx", "spec.xlsx"),
+            ("recipes/pump-inspection.recipe.json", "pump.recipe.json"),
+        ] {
+            std::fs::copy(fixtures.join(from), folder.path().join(to)).unwrap();
+        }
+        let before = std::fs::read_dir(folder.path()).unwrap().count();
+        let broken = json!({"schemaVersion": "1.0", "recipeId": "x", "revision": 1,
+            "confirmation": {"status": "draft"}, "documents": [{"role": "r", "family": "f"}],
+            "steps": [{"id": "s", "type": "script"}]});
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(
+                    1,
+                    "validate_recipe",
+                    json!({"recipe_path": "pump.recipe.json"}),
+                ),
+                call(2, "validate_recipe", json!({"recipe": broken})),
+                call(
+                    3,
+                    "plan_recipe",
+                    json!({"recipe_path": "pump.recipe.json",
+                           "documents": {"report": "report.pdf", "spec": "spec.xlsx"}}),
+                ),
+                call(
+                    4,
+                    "plan_recipe",
+                    json!({"recipe_path": "pump.recipe.json", "input": "report.pdf"}),
+                ),
+            ],
+        );
+        let text = |reply: &Value| {
+            reply["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap_or("")
+                .to_string()
+        };
+        assert!(
+            text(&replies[0]).starts_with("valid"),
+            "{}",
+            text(&replies[0])
+        );
+        assert!(text(&replies[1]).contains("unsupported_step"));
+        let planned = text(&replies[2]);
+        assert!(
+            planned.contains(" planned: 5 of 5 target(s) resolved"),
+            "{planned}"
+        );
+        assert!(planned.contains("\"0.38 MPa\""));
+        assert!(planned.contains("\"wouldAdd\""));
+        // Without the specification sheet the run is invalid, and says so.
+        assert!(
+            text(&replies[3]).contains("invalid"),
+            "{}",
+            text(&replies[3])
+        );
+        let after = std::fs::read_dir(folder.path()).unwrap().count();
+        assert_eq!(before, after);
     }
 
     #[test]
@@ -3546,6 +4090,76 @@ mod tests {
     }
 
     #[test]
+    fn sessions_are_read_validated_and_dry_run_without_writing() {
+        let folder = tempfile::tempdir().unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sdk-session");
+        for name in [
+            "sessions/review.json",
+            "documents/layout-a.json",
+            "documents/layout-b.json",
+        ] {
+            let target = folder.path().join(name.replace('/', "-"));
+            std::fs::copy(fixtures.join(name), &target).unwrap();
+        }
+        let session: Value = serde_json::from_slice(
+            &std::fs::read(folder.path().join("sessions-review.json")).unwrap(),
+        )
+        .unwrap();
+        let before = std::fs::read(folder.path().join("sessions-review.json")).unwrap();
+        let display = session["display"]["displayRevision"].clone();
+        let replies = session_replies(
+            folder.path(),
+            &[
+                call(
+                    1,
+                    "read_session",
+                    json!({"session_path": "sessions-review.json",
+                    "document_path": "documents-layout-b.json",
+                    "commands": [
+                        {"schemaVersion": "1.0", "requestId": "m-1", "sessionId": "session-a",
+                         "documentId": "pump-record", "type": "read"},
+                        {"schemaVersion": "1.0", "requestId": "m-2", "sessionId": "session-a",
+                         "documentId": "pump-record", "type": "approve", "annotationId": "p-85",
+                         "expectedRevision": 4, "expectedDisplayRevision": display}
+                    ]}),
+                ),
+                call(
+                    2,
+                    "validate_session",
+                    json!({"value": session, "document_path": "documents-layout-a.json"}),
+                ),
+                call(
+                    3,
+                    "validate_session",
+                    json!({"value": {"sessionId": "x"}, "kind": "session"}),
+                ),
+                call(4, "read_session", json!({"session": {"not": "a session"}})),
+            ],
+        );
+        let text = replies[0]["result"]["content"][0]["text"].as_str().unwrap();
+        assert_eq!(replies[0]["result"]["isError"], false, "{text}");
+        assert!(
+            text.contains("review access") && text.contains("another display"),
+            "{text}"
+        );
+        assert!(text.contains("2 rejected; nothing was written"), "{text}");
+        assert!(text.contains("display_mismatch"), "{text}");
+        let valid = replies[1]["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(valid.starts_with("session is valid"), "{valid}");
+        let invalid = replies[2]["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(invalid.starts_with("session is not valid"), "{invalid}");
+        assert_eq!(replies[3]["result"]["isError"], true);
+        assert_eq!(
+            std::fs::read(folder.path().join("sessions-review.json")).unwrap(),
+            before
+        );
+    }
+
+    fn session_replies(root: &Path, requests: &[Value]) -> Vec<Value> {
+        session(root, &root.join("library"), requests)
+    }
+
+    #[test]
     fn builds_a_web_page_inside_the_roots_only() {
         let folder = tempfile::tempdir().unwrap();
         let root = folder.path().join("work");
@@ -3761,6 +4375,55 @@ mod tests {
                 .contains("never runs CAD code")
         );
         assert!(folder.path().join("out5/part.stl").is_file());
+    }
+
+    #[test]
+    fn evaluate_bindings_draws_states_and_lists_requests() {
+        let folder = tempfile::tempdir().unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/binding");
+        for name in ["plant-rev-a.svg", "binding.json", "observations.jsonl"] {
+            std::fs::copy(fixtures.join(name), folder.path().join(name)).unwrap();
+        }
+        let binding: Value =
+            serde_json::from_str(&std::fs::read_to_string(fixtures.join("binding.json")).unwrap())
+                .unwrap();
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(
+                    1,
+                    "evaluate_bindings",
+                    json!({"binding_path": "binding.json", "drawing": "plant-rev-a.svg",
+                           "observations_path": "observations.jsonl", "now": "2026-12-01T10:00:00Z",
+                           "capabilities": ["gauge-photo"]}),
+                ),
+                call(
+                    2,
+                    "evaluate_bindings",
+                    json!({"binding": binding, "drawing": "plant-rev-a.svg",
+                           "observations": [], "now": "2026-12-01T10:00:00Z"}),
+                ),
+                call(
+                    3,
+                    "evaluate_bindings",
+                    json!({"binding_path": "binding.json", "drawing": "/etc/hosts", "observations": []}),
+                ),
+            ],
+        );
+        let first = &replies[0]["result"];
+        assert_eq!(first["isError"], false, "{first}");
+        assert_eq!(first["content"][0]["type"], "image");
+        let text = first["content"][2]["text"].as_str().unwrap();
+        assert!(
+            text.contains(
+                "1 missing, 1 ok, 1 stale, 1 unreadable. 3 re-observation request(s) ready, 0 held"
+            ),
+            "{text}"
+        );
+        let second = replies[1]["result"]["content"][2]["text"].as_str().unwrap();
+        assert!(second.contains("4 missing"), "{second}");
+        assert_eq!(replies[2]["result"]["isError"], true);
     }
 
     #[test]

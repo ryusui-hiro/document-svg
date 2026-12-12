@@ -1,0 +1,307 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/1.0/command.schema.json",
+  "title": "docsvg session command",
+  "description": "One request to a session. The same requestId with the same content is a resend and gets the first result; with other content it is refused (request_conflict). A command that changes the annotations names the revision and the display it was made on.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "requestId",
+    "sessionId",
+    "documentId",
+    "type"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "pattern": "^1\\.[0-9]+$",
+      "description": "1.x: readers of 1.0 ignore fields they do not know."
+    },
+    "requestId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sessionId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "documentId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "enum": [
+        "read",
+        "view",
+        "select",
+        "propose",
+        "edit",
+        "approve",
+        "reject",
+        "save",
+        "confirmSave",
+        "export",
+        "renew",
+        "sourceRevised",
+        "end",
+        "expire"
+      ]
+    },
+    "expectedRevision": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "The annotation revision the sender saw."
+    },
+    "expectedDisplayRevision": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "The display the sender made the command on."
+    },
+    "actor": {
+      "type": "object",
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "person",
+            "model",
+            "rule",
+            "host"
+          ]
+        }
+      }
+    },
+    "at": {
+      "type": "string",
+      "description": "RFC 3339, such as 2026-12-12T09:00:00Z. The session reads no clock; times come from the host."
+    }
+  },
+  "oneOf": [
+    {
+      "description": "A snapshot; allowed after the session closed.",
+      "properties": {
+        "type": {
+          "const": "read"
+        }
+      },
+      "required": [
+        "type"
+      ]
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "view"
+        },
+        "view": {
+          "$ref": "session.schema.json#/$defs/view"
+        }
+      },
+      "required": [
+        "type",
+        "view"
+      ]
+    },
+    {
+      "description": "Selectors in other spaces are stored in page points; neither selectors nor region clears the selection.",
+      "properties": {
+        "type": {
+          "const": "select"
+        },
+        "pageId": {
+          "type": "string"
+        },
+        "selectors": {
+          "type": "array",
+          "items": {
+            "$ref": "selector.schema.json"
+          }
+        },
+        "region": {
+          "$ref": "session.schema.json#/$defs/region"
+        }
+      },
+      "required": [
+        "type",
+        "pageId"
+      ]
+    },
+    {
+      "description": "An undecided proposal, merged so that it never overwrites what a person made or decided. Must carry expectedRevision and expectedDisplayRevision.",
+      "properties": {
+        "type": {
+          "const": "propose"
+        },
+        "annotation": {
+          "$ref": "annotation.schema.json#/$defs/annotation"
+        }
+      },
+      "required": [
+        "type",
+        "annotation"
+      ]
+    },
+    {
+      "description": "Add or change an annotation (its target must resolve), or remove one. Must carry expectedRevision and expectedDisplayRevision.",
+      "properties": {
+        "type": {
+          "const": "edit"
+        },
+        "annotation": {
+          "$ref": "annotation.schema.json#/$defs/annotation"
+        },
+        "remove": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ]
+    },
+    {
+      "description": "Refused unless the target resolves to one place on this display. Must carry expectedRevision and expectedDisplayRevision.",
+      "properties": {
+        "type": {
+          "const": "approve"
+        },
+        "annotationId": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "corrected": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type",
+        "annotationId"
+      ]
+    },
+    {
+      "description": "Must carry expectedRevision and expectedDisplayRevision.",
+      "properties": {
+        "type": {
+          "const": "reject"
+        },
+        "annotationId": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "annotationId"
+      ]
+    },
+    {
+      "description": "Ask the host to store the working set: answered by saveRequested. Must carry expectedRevision and expectedDisplayRevision.",
+      "properties": {
+        "type": {
+          "const": "save"
+        }
+      },
+      "required": [
+        "type"
+      ]
+    },
+    {
+      "description": "The host stored the set up to revision.",
+      "properties": {
+        "type": {
+          "const": "confirmSave"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "type",
+        "revision"
+      ]
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "export"
+        },
+        "format": {
+          "enum": [
+            "annotations",
+            "decisions",
+            "jsonl",
+            "w3c",
+            "coco",
+            "yolo"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "format"
+      ]
+    },
+    {
+      "description": "New credentials; permissions may only narrow.",
+      "properties": {
+        "type": {
+          "const": "renew"
+        },
+        "expiresAt": {
+          "type": "string",
+          "description": "RFC 3339, such as 2026-12-12T09:00:00Z. The session reads no clock; times come from the host."
+        },
+        "permissions": {
+          "$ref": "session.schema.json#/$defs/permissions"
+        }
+      },
+      "required": [
+        "type"
+      ]
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "sourceRevised"
+        },
+        "sourceSha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "type",
+        "sourceSha256"
+      ]
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "end"
+        }
+      },
+      "required": [
+        "type"
+      ]
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "expire"
+        }
+      },
+      "required": [
+        "type"
+      ]
+    }
+  ]
+}
