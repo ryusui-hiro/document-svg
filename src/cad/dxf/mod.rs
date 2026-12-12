@@ -270,6 +270,7 @@ fn accumulate_entity_bbox(
             insert,
             scale,
             rotation_deg,
+            grid,
             ..
         } => {
             if depth < MAX_BLOCK_RECURSION
@@ -319,7 +320,13 @@ fn accumulate_entity_bbox(
                         let sy = corner.1 * scale.1;
                         let rx = sx * cos - sy * sin + insert.0;
                         let ry = sx * sin + sy * cos + insert.1;
-                        bbox.update(rx, ry);
+                        // The four grid extremes bound all instances in constant time.
+                        for column in [0, grid.column_count() - 1] {
+                            for row in [0, grid.row_count() - 1] {
+                                let (dx, dy) = grid.offset(column, row, cos, sin);
+                                bbox.update(rx + dx, ry + dy);
+                            }
+                        }
                     }
                 }
             }
@@ -849,6 +856,7 @@ fn render_entity(
             insert,
             scale: blk_scale,
             rotation_deg,
+            grid,
             ..
         } => {
             if depth >= MAX_BLOCK_RECURSION && doc.find_block(block_name).is_some() {
@@ -862,36 +870,42 @@ fn render_entity(
             if depth < MAX_BLOCK_RECURSION
                 && !visited_blocks.contains(block_name)
                 && let Some(block) = doc.find_block(block_name)
+                && !block.entities.is_empty()
             {
                 visited_blocks.insert(block_name.clone());
                 let rad = deg_to_rad(*rotation_deg);
                 let cos = rad.cos();
                 let sin = rad.sin();
 
-                let block_map_pt = |bx: f64, by: f64| -> (f64, f64) {
-                    let rel_x = (bx - block.base_point.0) * blk_scale.0;
-                    let rel_y = (by - block.base_point.1) * blk_scale.1;
-                    let rx = rel_x * cos - rel_y * sin + insert.0;
-                    let ry = rel_x * sin + rel_y * cos + insert.1;
-                    map_pt(rx, ry)
-                };
+                'grid: for row in 0..grid.row_count() {
+                    for column in 0..grid.column_count() {
+                        let (dx, dy) = grid.offset(column, row, cos, sin);
+                        let block_map_pt = |bx: f64, by: f64| -> (f64, f64) {
+                            let rel_x = (bx - block.base_point.0) * blk_scale.0;
+                            let rel_y = (by - block.base_point.1) * blk_scale.1;
+                            let rx = rel_x * cos - rel_y * sin + insert.0;
+                            let ry = rel_x * sin + rel_y * cos + insert.1;
+                            map_pt(rx + dx, ry + dy)
+                        };
 
-                for b_entity in &block.entities {
-                    if !spend(budget) {
-                        break;
+                        for b_entity in &block.entities {
+                            if !spend(budget) {
+                                break 'grid;
+                            }
+                            render_entity(
+                                b_entity,
+                                doc,
+                                layer,
+                                &block_map_pt,
+                                scale * blk_scale.0.abs().max(0.1),
+                                nodes,
+                                visited_blocks,
+                                depth + 1,
+                                budget,
+                                warnings,
+                            );
+                        }
                     }
-                    render_entity(
-                        b_entity,
-                        doc,
-                        layer,
-                        &block_map_pt,
-                        scale * blk_scale.0.abs().max(0.1),
-                        nodes,
-                        visited_blocks,
-                        depth + 1,
-                        budget,
-                        warnings,
-                    );
                 }
                 visited_blocks.remove(block_name);
             }

@@ -50,6 +50,51 @@ pub enum HatchBoundary {
     Edges(Vec<Entity>),
 }
 
+/// The rectangular grid on a DXF INSERT. An omitted grid is one instance.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct InsertGrid {
+    pub columns: u16,
+    pub rows: u16,
+    pub column_spacing: f64,
+    pub row_spacing: f64,
+}
+
+impl Default for InsertGrid {
+    fn default() -> Self {
+        Self {
+            columns: 1,
+            rows: 1,
+            column_spacing: 0.0,
+            row_spacing: 0.0,
+        }
+    }
+}
+
+impl InsertGrid {
+    pub fn column_count(self) -> u16 {
+        if self.column_spacing == 0.0 {
+            1
+        } else {
+            self.columns.max(1)
+        }
+    }
+
+    pub fn row_count(self) -> u16 {
+        if self.row_spacing == 0.0 {
+            1
+        } else {
+            self.rows.max(1)
+        }
+    }
+
+    /// Grid spacing rotates with the insertion axes but is not block-scaled.
+    pub fn offset(self, column: u16, row: u16, cos: f64, sin: f64) -> (f64, f64) {
+        let x = f64::from(column) * self.column_spacing;
+        let y = f64::from(row) * self.row_spacing;
+        (x * cos - y * sin, x * sin + y * cos)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Entity {
     Line {
@@ -140,6 +185,7 @@ pub enum Entity {
         insert: (f64, f64),
         scale: (f64, f64),
         rotation_deg: f64,
+        grid: InsertGrid,
         layer: String,
         color: Option<String>,
         line_weight: Option<f64>,
