@@ -336,7 +336,7 @@ fn notes(runtime: Runtime) -> Vec<&'static str> {
     ];
     match runtime {
         Runtime::Wasm => notes.push(
-            "The browser build reads PDF, OOXML and Flat OPC from memory only; every other format, and the check, render, similarity, prompt, reverse, media, motion, layered asset, template, web page and library operations, need a native runtime.",
+            "The browser build reads PDF, OOXML and Flat OPC from memory only; every other format, and the check, render, similarity, prompt, reverse, media, motion, layered asset, template, web page, library and simulation test operations, need a native runtime.",
         ),
         Runtime::Node | Runtime::Python => notes.push(
             "preview converts by path into a private temporary folder and reads the pages back; convert_bytes keeps PDF, OOXML and Flat OPC in memory and refuses other formats instead of writing them to disk.",
@@ -990,6 +990,33 @@ fn operation_specs() -> Vec<OperationSpec> {
             temporary_files: [false; 6],
             approximate: Some(
                 "closed outlines extruded into a plate with round through holes; no B-rep (STEP) solid, and the size is refused rather than guessed when the drawing declares none",
+            ),
+            missing: [
+                None,
+                Some(CLI_ONLY_NODE),
+                Some(CLI_ONLY_PYTHON),
+                Some(NATIVE_ONLY),
+                None,
+                None,
+            ],
+        },
+        OperationSpec {
+            id: "simtest",
+            inputs: &["simtest_contract", "svg", "simtest_trace"],
+            outputs: &["simtest_contract", "simtest_trace", "simtest_result", "svg"],
+            entry: [
+                Some(
+                    "document_svg::simtest::bind / preflight / run / evaluate / overlay (SimAdapter, KinematicAdapter)",
+                ),
+                None,
+                None,
+                None,
+                Some("docsvg simtest bind|check|run|evaluate|adapters|schema"),
+                Some("simtest"),
+            ],
+            temporary_files: [false; 6],
+            approximate: Some(
+                "the built-in kinematic adapter is a fake (waypoint follower, point or differential-drive kinematics) in virtual time; no virtual MCU or physics engine adapter ships",
             ),
             missing: [
                 None,
@@ -1873,6 +1900,7 @@ mod tests {
             "media",
             "library",
             "fabricate",
+            "simtest",
             "convert_path",
         ] {
             let operation = table.operation(id).unwrap();

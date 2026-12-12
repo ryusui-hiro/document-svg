@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 mod layered_cli;
 mod motion_cli;
 mod sdk_cli;
+mod simtest_cli;
 mod workspace_cli;
 
 const MAX_TRANSFORM_INPUT_BYTES: u64 = 512 * 1024 * 1024;
@@ -949,6 +950,10 @@ fn main() -> anyhow::Result<()> {
         arguments.remove(1);
         arguments[0] = "docsvg annotate".into();
         return sdk_cli::annotate(sdk_cli::AnnotateCli::parse_from(arguments));
+    } else if arguments.get(1).is_some_and(|arg| arg == "simtest") {
+        arguments.remove(1);
+        arguments[0] = "docsvg simtest".into();
+        return simtest_cli::run(simtest_cli::SimtestCli::parse_from(arguments));
     } else if arguments.get(1).is_some_and(|arg| arg == "workspace") {
         arguments.remove(1);
         arguments[0] = "docsvg workspace".into();

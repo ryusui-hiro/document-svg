@@ -103,7 +103,8 @@
             "annotations",
             "workspace",
             "library",
-            "fabricate"
+            "fabricate",
+            "simtest"
           ]
         },
         "status": { "$ref": "#/$defs/support" },

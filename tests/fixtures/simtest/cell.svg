@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="120mm" viewBox="0 0 200 120">
+  <title>Two-axis cell: a route from the dock to the goal past a keep-out area</title>
+  <rect id="cell" x="5" y="5" width="190" height="110" fill="none" stroke="#8c959f"/>
+  <rect id="dock" x="10" y="50" width="20" height="20" fill="#e6f4ea" stroke="#1a7f37"/>
+  <rect id="keep-out" x="120" y="40" width="40" height="40" fill="#ffebe9" stroke="#cf222e"/>
+  <rect id="sensor-gap" x="88" y="50" width="24" height="20" fill="none" stroke="#8250df"/>
+  <polyline id="route" points="20,60 100,60 100,20 180,20" fill="none" stroke="#0969da"/>
+  <circle id="goal" cx="180" cy="20" r="4" fill="none" stroke="#1f2328"/>
+</svg>
