@@ -529,6 +529,59 @@ fn lays_out_identity_v_text_top_to_bottom() {
     }
 }
 
+/// Older Japanese, Chinese and Korean PDFs name a predefined CMap over a
+/// legacy encoding, such as Shift_JIS behind `90ms-RKSJ-H`, and leave the
+/// font out with no ToUnicode map. Their strings were read as UTF-16 and
+/// came out as unrelated characters.
+#[test]
+fn decodes_text_in_legacy_cjk_cmaps() {
+    let mut pdf = PdfBuilder::new();
+    let descriptor = pdf.add(
+        "<< /Type /FontDescriptor /FontName /MS-Mincho /Flags 6 /FontBBox [0 -141 1000 859] /ItalicAngle 0 /Ascent 859 /Descent -141 /CapHeight 709 /StemV 80 >>",
+    );
+    let mut fonts = String::new();
+    for (key, encoding, ordering) in [
+        ("J", "90ms-RKSJ-H", "Japan1"),
+        ("E", "EUC-H", "Japan1"),
+        ("G", "GBK-EUC-H", "GB1"),
+        ("K", "KSCms-UHC-H", "Korea1"),
+    ] {
+        let descendant = pdf.add(format!(
+            "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /MS-Mincho /CIDSystemInfo << /Registry (Adobe) /Ordering ({ordering}) /Supplement 2 >> /FontDescriptor {descriptor} 0 R /DW 1000 >>"
+        ));
+        let font = pdf.add(format!(
+            "<< /Type /Font /Subtype /Type0 /BaseFont /MS-Mincho /Encoding /{encoding} /DescendantFonts [{descendant} 0 R] >>"
+        ));
+        fonts.push_str(&format!("/{key} {font} 0 R "));
+    }
+    // 日本語ABC in Shift_JIS and in EUC-JP, 中文 in GBK, 한국 in UHC.
+    let bytes = pdf.finish_page(
+        "BT /J 24 Tf 20 160 Td <93FA967B8CEA414243> Tj ET \
+         BT /E 24 Tf 20 120 Td <C6FCCBDCB8EC414243> Tj ET \
+         BT /G 24 Tf 20 80 Td <D6D0CEC4> Tj ET \
+         BT /K 24 Tf 20 40 Td <C7D1B1B9> Tj ET",
+        &format!("/Font << {fonts}>>"),
+        "",
+        "",
+    );
+    let converted = convert(&bytes);
+    let svg = &converted.svg;
+    for text in ["日本語ABC", "中文", "한국"] {
+        assert!(svg.contains(&format!(">{text}</tspan>")), "{text}: {svg}");
+    }
+    assert_eq!(svg.matches(">日本語ABC</tspan>").count(), 2, "{svg}");
+    // Ideographs advance one em and the ASCII letters half an em.
+    assert!(svg.contains(r#"x="0 24 48 72 84 96""#), "{svg}");
+    assert!(
+        !converted
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("ToUnicode") || warning.contains("non-Identity")),
+        "{:?}",
+        converted.warnings
+    );
+}
+
 /// FreeText annotations without an appearance stream were drawn upside
 /// down: the text node took the page's y flip and nothing flipped it back.
 #[test]
