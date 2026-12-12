@@ -6,6 +6,8 @@
 //! `REPRESENTATION_MAP` maps a `DRAUGHTING_MODEL` or `PRESENTATION_VIEW` (in
 //! its own context and length unit) through an `AXIS2_PLACEMENT_2D` or a
 //! `CARTESIAN_TRANSFORMATION_OPERATOR_2D` (origin, rotation, uniform scale).
+//! Typed subfigure occurrences use the same composition, with a
+//! SYMBOL_REPRESENTATION_MAP and a uniformly scaled 2D SYMBOL_TARGET.
 //! Lines, polylines, circles, arcs and text are drawn from styled items
 //! (`ANNOTATION_CURVE_OCCURRENCE`, `ANNOTATION_TEXT_OCCURRENCE` and other
 //! `STYLED_ITEM`s) with their `CURVE_STYLE` and text style; layers come from
@@ -44,7 +46,7 @@ const FALLBACK_TEXT_HEIGHT_MM: f64 = 2.5;
 const DEFAULT_LINE_WIDTH_MM: f64 = 0.25;
 
 /// What this reader has checked, stated in every sheet report.
-pub(crate) const VERIFIED_SCOPE: &str = "checked against hand-written fixtures only, not against the SXF specification, the OCF test data or the public CALS/EC sample drawings: sheet size from PRESENTATION_SIZE/PLANAR_BOX, SI and conversion-based length units, views as MAPPED_ITEM with AXIS2_PLACEMENT_2D or CARTESIAN_TRANSFORMATION_OPERATOR_2D, layers, INVISIBILITY, POLYLINE, LINE and CIRCLE trimmed by points or parameters, CIRCLE, COMPOSITE_CURVE, TEXT_LITERAL and COMPOSITE_TEXT with box height, alignment and Part 21 string escapes";
+pub(crate) const VERIFIED_SCOPE: &str = "checked against hand-written fixtures; local CALS/EC checks cover sheet size and selected placements and vertices, not CAD visual fidelity, SXF conformance or OCF test data: sheet size from PRESENTATION_SIZE/PLANAR_BOX, SI and conversion-based length units, views as MAPPED_ITEM with AXIS2_PLACEMENT_2D or CARTESIAN_TRANSFORMATION_OPERATOR_2D, subfigures with uniform 2D SYMBOL_TARGET, layers, INVISIBILITY, POLYLINE, LINE and CIRCLE trimmed by points or parameters, CIRCLE, COMPOSITE_CURVE, TEXT_LITERAL and COMPOSITE_TEXT with box height, alignment and Part 21 string escapes";
 
 const REPRESENTATIONS: &[&str] = &[
     "DRAWING_SHEET_REVISION",
@@ -64,6 +66,7 @@ const STYLED_ITEMS: &[&str] = &[
     "OVER_RIDING_STYLED_ITEM",
     "ANNOTATION_OCCURRENCE",
     "ANNOTATION_CURVE_OCCURRENCE",
+    "ANNOTATION_SUBFIGURE_OCCURRENCE",
     "ANNOTATION_TEXT_OCCURRENCE",
     "DRAUGHTING_ANNOTATION_OCCURRENCE",
 ];
@@ -71,7 +74,6 @@ const STYLED_ITEMS: &[&str] = &[
 const UNSUPPORTED_STYLED: &[&str] = &[
     "ANNOTATION_SYMBOL_OCCURRENCE",
     "ANNOTATION_FILL_AREA_OCCURRENCE",
-    "ANNOTATION_SUBFIGURE_OCCURRENCE",
     "ANNOTATION_PLACEHOLDER_OCCURRENCE",
     "TERMINATOR_SYMBOL",
     "LEADER_TERMINATOR",
@@ -163,6 +165,8 @@ pub(crate) struct ViewReport {
     pub(crate) entity: String,
     pub(crate) name: String,
     pub(crate) mapped_item: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) subfigure_occurrence: Option<String>,
     pub(crate) model_unit: String,
     pub(crate) model_unit_mm: f64,
     /// The mapping's own scale (1 for an `AXIS2_PLACEMENT_2D` target).
@@ -245,6 +249,9 @@ pub(crate) struct SheetReport {
     pub(crate) texts: Vec<TextReport>,
     pub(crate) texts_truncated: bool,
     pub(crate) unsupported: Vec<UnsupportedReport>,
+    /// First 50 distinct problems with occurrence and, when known, definition ids.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) subfigure_issues: Vec<String>,
     pub(crate) unresolved_references: Vec<String>,
     pub(crate) unresolved_count: usize,
     pub(crate) limits_reached: Vec<String>,
@@ -494,7 +501,14 @@ impl<'a> Resolver<'a> {
         let mut angle = None;
         for unit in units {
             match self.unit(unit, 0) {
-                Ok((UnitKind::Length, factor, name)) => length = Some((factor, name)),
+                Ok((UnitKind::Length, factor, name)) => {
+                    if length.is_some() {
+                        return Err(Issue::Unresolved(format!(
+                            "context #{id} assigns multiple length units"
+                        )));
+                    }
+                    length = Some((factor, name));
+                }
                 Ok((UnitKind::Angle, factor, _)) => angle = Some(factor),
                 Ok(_) => {}
                 Err(issue) => return Err(issue),
@@ -569,9 +583,14 @@ impl<'a> Resolver<'a> {
                 .and_then(Param::reference)
                 .ok_or_else(|| Issue::Unresolved(format!("location of #{id}")))?,
         )?;
-        let (dx, dy) = match record.params.get(2).and_then(Param::reference) {
-            Some(direction) => self.direction(direction)?,
-            None => (1.0, 0.0),
+        let (dx, dy) = match record.params.get(2) {
+            Some(Param::Ref(direction)) => self.direction(*direction)?,
+            Some(Param::Unset) | None => (1.0, 0.0),
+            _ => {
+                return Err(Issue::Unresolved(format!(
+                    "direction of AXIS2_PLACEMENT_2D #{id}"
+                )));
+            }
         };
         Ok([dx, dy, -dy, dx, x, y])
     }
@@ -643,6 +662,33 @@ impl<'a> Resolver<'a> {
             ],
             scale,
         ))
+    }
+
+    /// A subfigure's target is not a generic transformation operator.
+    /// SYMBOL_TARGET requires two positive ratios (ISO 10303-46). Only the
+    /// uniform case preserves circles; reflections may come from a parent.
+    fn symbol_target(&self, id: u64) -> Found<(Matrix, f64)> {
+        let instance = self.get(id)?;
+        let record = instance
+            .simple()
+            .filter(|r| r.name == "SYMBOL_TARGET")
+            .ok_or_else(|| {
+                Issue::Unsupported(format!("subfigure target {}", instance.type_name()))
+            })?;
+        let [_, Param::Ref(axis), x, y] = record.params.as_slice() else {
+            return Err(Issue::Unresolved(format!(
+                "attributes of SYMBOL_TARGET #{id}"
+            )));
+        };
+        let (Some(x), Some(y)) = (x.number(), y.number()) else {
+            return Err(Issue::Unresolved(format!("scale of SYMBOL_TARGET #{id}")));
+        };
+        if !x.is_finite() || x <= 0.0 || x != y {
+            return Err(Issue::Unsupported(
+                "non-positive or non-uniform SYMBOL_TARGET".into(),
+            ));
+        }
+        Ok((g::compose(self.placement(*axis)?, g::scale(x)), x))
     }
 
     fn colour(&self, param: Option<&Param>, notes: &mut Vec<String>) -> String {
@@ -813,6 +859,12 @@ struct Bucket {
 }
 
 /// State while one sheet is drawn.
+#[derive(Clone, Copy)]
+struct Subfigure {
+    occurrence: u64,
+    definition: Option<u64>,
+}
+
 struct Walk<'a> {
     r: Resolver<'a>,
     index: &'a Index,
@@ -828,6 +880,8 @@ struct Walk<'a> {
     texts: Vec<TextReport>,
     texts_truncated: bool,
     unsupported: BTreeMap<String, usize>,
+    subfigure: Option<Subfigure>,
+    subfigure_issues: Vec<String>,
     unresolved: Vec<String>,
     unresolved_count: usize,
     limits: Vec<String>,
@@ -848,6 +902,24 @@ pub(crate) struct Budget {
 
 impl<'a> Walk<'a> {
     fn issue(&mut self, issue: Issue) {
+        if let Some(sub) = self.subfigure
+            && self.subfigure_issues.len() < MAX_REPORTED_REFERENCES
+        {
+            let definition = sub
+                .definition
+                .map(|id| format!(" → mapped representation #{id}"))
+                .unwrap_or_default();
+            let message = match &issue {
+                Issue::Unsupported(kind) | Issue::Unresolved(kind) | Issue::Limit(kind) => kind,
+            };
+            push_unique(
+                &mut self.subfigure_issues,
+                format!(
+                    "ANNOTATION_SUBFIGURE_OCCURRENCE #{}{definition}: {message}",
+                    sub.occurrence
+                ),
+            );
+        }
         match issue {
             Issue::Unsupported(entity) => *self.unsupported.entry(entity).or_insert(0) += 1,
             Issue::Unresolved(what) => {
@@ -948,9 +1020,11 @@ impl<'a> Walk<'a> {
                 continue;
             }
             self.stack.push(item);
+            let parent = self.subfigure;
             if let Err(issue) = self.item(item, to_mm, units, bucket, inherited, depth) {
                 self.issue(issue);
             }
+            self.subfigure = parent;
             self.stack.pop();
         }
     }
@@ -969,12 +1043,44 @@ impl<'a> Walk<'a> {
         if let Some(name) = name_in(instance, CALLOUTS) {
             return Err(Issue::Unsupported(name.into()));
         }
+        // A complex occurrence also contains ANNOTATION_SYMBOL_OCCURRENCE.
+        // Enter only this subtype, never arbitrary annotation symbols.
+        if instance.has("ANNOTATION_SUBFIGURE_OCCURRENCE") {
+            self.visited.insert(id);
+            self.subfigure = Some(Subfigure {
+                occurrence: id,
+                definition: None,
+            });
+            let item = if instance.complex {
+                instance.record("STYLED_ITEM").and_then(|r| r.params.get(1))
+            } else {
+                instance.simple().and_then(|r| r.params.get(2))
+            };
+            let symbol = item
+                .and_then(Param::reference)
+                .ok_or_else(|| Issue::Unresolved(format!("item of subfigure occurrence #{id}")))?;
+            let layer = self.layer_for(&[id, symbol], inherited);
+            if self.hidden_by(&[id, symbol], layer) {
+                self.hidden += 1;
+                return Ok(());
+            }
+            let annotation = self.r.get(symbol)?;
+            if !annotation.has("ANNOTATION_SYMBOL")
+                || annotation
+                    .records
+                    .iter()
+                    .any(|r| r.name.starts_with("CAMERA_IMAGE"))
+            {
+                return Err(Issue::Unsupported(format!(
+                    "subfigure item {}",
+                    annotation.type_name()
+                )));
+            }
+            return self.mapped(symbol, annotation, to_mm, units, bucket, layer, depth);
+        }
         if let Some(name) = name_in(instance, UNSUPPORTED_STYLED) {
             self.visited.insert(id);
             return Err(Issue::Unsupported(name.into()));
-        }
-        if instance.has("MAPPED_ITEM") {
-            return self.mapped(id, instance, to_mm, units, bucket, inherited, depth);
         }
         if name_in(instance, &["ANNOTATION_SYMBOL", "CAMERA_IMAGE"]).is_some()
             || instance
@@ -983,6 +1089,9 @@ impl<'a> Walk<'a> {
                 .any(|record| record.name.starts_with("CAMERA_IMAGE"))
         {
             return Err(Issue::Unsupported(instance.type_name()));
+        }
+        if instance.has("MAPPED_ITEM") {
+            return self.mapped(id, instance, to_mm, units, bucket, inherited, depth);
         }
         let styled =
             if let Some(record) = instance.record("STYLED_ITEM").filter(|_| instance.complex) {
@@ -1041,11 +1150,7 @@ impl<'a> Walk<'a> {
         inherited: Option<usize>,
         depth: usize,
     ) -> Found<()> {
-        if instance.records.iter().any(|record| {
-            record.name.starts_with("CAMERA_IMAGE") || record.name == "ANNOTATION_SYMBOL"
-        }) {
-            return Err(Issue::Unsupported(instance.type_name()));
-        }
+        let symbol = instance.has("ANNOTATION_SYMBOL");
         if depth + 1 > MAX_REFERENCE_DEPTH {
             return Err(Issue::Limit(format!(
                 "mapped items nested deeper than {MAX_REFERENCE_DEPTH} are not drawn"
@@ -1057,9 +1162,12 @@ impl<'a> Walk<'a> {
                 "more than {MAX_MAPPED_EXPANSIONS} mapped item placements; later ones are not drawn"
             )));
         }
-        let record = instance
-            .record("MAPPED_ITEM")
-            .expect("checked by the caller");
+        let record = if symbol && !instance.complex {
+            instance.record("ANNOTATION_SYMBOL")
+        } else {
+            instance.record("MAPPED_ITEM")
+        }
+        .ok_or_else(|| Issue::Unresolved(format!("MAPPED_ITEM of #{id}")))?;
         let offset = usize::from(!instance.complex);
         let name = if instance.complex {
             instance
@@ -1080,9 +1188,14 @@ impl<'a> Walk<'a> {
             .and_then(Param::reference)
             .ok_or_else(|| Issue::Unresolved(format!("mapping target of #{id}")))?;
         let map = self.r.get(source)?;
+        let expected = if symbol {
+            "SYMBOL_REPRESENTATION_MAP"
+        } else {
+            "REPRESENTATION_MAP"
+        };
         let map_record = map
             .simple()
-            .filter(|record| record.name == "REPRESENTATION_MAP")
+            .filter(|record| record.name == expected)
             .ok_or_else(|| Issue::Unsupported(format!("mapping source {}", map.type_name())))?;
         let origin = map_record
             .params
@@ -1094,11 +1207,30 @@ impl<'a> Walk<'a> {
             .get(1)
             .and_then(Param::reference)
             .ok_or_else(|| Issue::Unresolved(format!("mapped representation of #{source}")))?;
+        if symbol && let Some(sub) = &mut self.subfigure {
+            sub.definition = Some(child);
+        }
         let child_instance = self.r.get(child)?;
         let (entity, child_params) = self
             .r
             .representation(child_instance)
             .ok_or_else(|| Issue::Unsupported(format!("mapped {}", child_instance.type_name())))?;
+        if symbol && entity != "DRAUGHTING_SUBFIGURE_REPRESENTATION" {
+            return Err(Issue::Unsupported(format!("subfigure definition {entity}")));
+        }
+        if symbol {
+            // An origin alone (or a malformed list silently filtered to
+            // one) is not evidence that a drawing body was imported.
+            let items = child_params[1].list().unwrap_or_default();
+            if items.iter().any(|p| p.reference().is_none())
+                || !items.iter().any(|p| p.reference() == Some(origin))
+                || !items.iter().any(|p| p.reference() != Some(origin))
+            {
+                return Err(Issue::Unresolved(format!(
+                    "subfigure #{child} needs its mapping origin and referenced items"
+                )));
+            }
+        }
         let context = child_params
             .get(2)
             .and_then(Param::reference)
@@ -1107,8 +1239,14 @@ impl<'a> Walk<'a> {
             Issue::Unresolved(what) => Issue::Unresolved(format!("view #{child}: {what}")),
             other => other,
         })?;
-        let (origin_matrix, _) = self.r.transformation(origin)?;
-        let (target_matrix, scale) = self.r.transformation(target)?;
+        let (origin_matrix, (target_matrix, scale)) = if symbol {
+            (self.r.placement(origin)?, self.r.symbol_target(target)?)
+        } else {
+            (
+                self.r.transformation(origin)?.0,
+                self.r.transformation(target)?,
+            )
+        };
         let inverse_origin = g::invert(origin_matrix)
             .ok_or_else(|| Issue::Unresolved(format!("mapping origin #{origin} is singular")))?;
         let child_to_parent = g::compose(
@@ -1119,6 +1257,9 @@ impl<'a> Walk<'a> {
             ),
         );
         let child_to_mm = g::compose(to_mm, child_to_parent);
+        if !child_to_mm.iter().all(|n| n.is_finite()) {
+            return Err(Issue::Unsupported("non-finite mapping".into()));
+        }
         let paper_per_unit = g::similarity_scale(child_to_mm)
             .ok_or_else(|| Issue::Unsupported("non-uniform or sheared mapping".to_string()))?;
         let layer = self.layer_for(&[id], inherited);
@@ -1147,6 +1288,7 @@ impl<'a> Walk<'a> {
                 entity,
                 name: if name.is_empty() { view_name } else { name },
                 mapped_item: format!("#{id}"),
+                subfigure_occurrence: self.subfigure.map(|s| format!("#{}", s.occurrence)),
                 model_unit: child_units.length_name.clone(),
                 model_unit_mm: child_units.length_mm,
                 scale: round(scale, 9),
@@ -2141,6 +2283,8 @@ fn draw_sheet(
         texts: Vec::new(),
         texts_truncated: false,
         unsupported: BTreeMap::new(),
+        subfigure: None,
+        subfigure_issues: Vec::new(),
         unresolved: Vec::new(),
         unresolved_count: 0,
         limits: Vec::new(),
@@ -2342,6 +2486,7 @@ fn draw_sheet(
         texts: std::mem::take(&mut walk.texts),
         texts_truncated: walk.texts_truncated,
         unsupported,
+        subfigure_issues: walk.subfigure_issues,
         unresolved_references: walk.unresolved.clone(),
         unresolved_count: walk.unresolved_count,
         limits_reached: walk.limits.clone(),
