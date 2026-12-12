@@ -49,7 +49,7 @@ mod bind;
 mod evaluate;
 mod geometry;
 mod model;
-mod overlay;
+pub(crate) mod overlay;
 mod preflight;
 #[cfg(test)]
 mod tests;

@@ -1,0 +1,75 @@
+{
+  "$schema": "https://ryusui-hiro.github.io/document-svg/schemas/fwtrace-1.0.schema.json",
+  "format": "document-svg/fwtrace-session",
+  "version": "1.0",
+  "run_id": "plot-normal",
+  "title": "Normal run of three strokes",
+  "robot": {
+    "model": "xy-plotter-2axis",
+    "id": "bench-1"
+  },
+  "firmware": {
+    "build_id": "fw-xy-1.4.0+a1b2c3",
+    "isa": "riscv32",
+    "target": "virt-riscv32"
+  },
+  "source": {
+    "path": "plot.svg",
+    "sha256": "0368f9ec22ae4ae88be14ef2b66ab331229b4c11bd63566d414727565f226eaf",
+    "rendition": "rend-af91299e29c6b6cd"
+  },
+  "geometry": {
+    "frame_id": "plotter",
+    "unit": "mm",
+    "transform": "plot-contract",
+    "calibration": {
+      "id": "xy-bench",
+      "version": "2"
+    }
+  },
+  "clocks": [
+    {
+      "id": "sim",
+      "kind": "simulation",
+      "unit": "s"
+    },
+    {
+      "id": "mcu",
+      "kind": "device_monotonic",
+      "unit": "s",
+      "sync": {
+        "to": "sim",
+        "status": "synced",
+        "offset": 0.0,
+        "drift_ppm": 0.0,
+        "error": 0.0001,
+        "method": "shared virtual time of the simulator"
+      }
+    },
+    {
+      "id": "host",
+      "kind": "host_receive",
+      "unit": "s",
+      "sync": {
+        "to": "sim",
+        "status": "unsynced"
+      }
+    }
+  ],
+  "streams": [
+    {
+      "id": "actions",
+      "kind": "action",
+      "clock": "sim"
+    },
+    {
+      "id": "cpu0",
+      "kind": "instruction",
+      "clock": "mcu",
+      "core": "hart0"
+    }
+  ],
+  "correlation": {
+    "window": 0.0
+  }
+}

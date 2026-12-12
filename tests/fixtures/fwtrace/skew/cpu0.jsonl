@@ -1,0 +1,24 @@
+{"record":"header","format":"document-svg/fwtrace-instructions","version":"1.0","run_id":"plot-skew","stream":"cpu0","core":"hart0","build_id":"fw-xy-1.4.0+a1b2c3","clock":"mcu","isa":"riscv32"}
+{"record":"insn","epoch":0,"sequence":0,"pc":"0x80000100","opcode":"0x10000013","t":101.2,"cycle":0}
+{"record":"insn","epoch":0,"sequence":1,"pc":"0x80000104","opcode":"0x10400013","t":101.3,"cycle":3}
+{"record":"insn","epoch":0,"sequence":3,"pc":"0x80000124","opcode":"0x12400013","t":101.5,"cycle":9}
+{"record":"insn","epoch":0,"sequence":2,"pc":"0x80000120","opcode":"0x12000013","t":101.4,"cycle":6}
+{"record":"insn","epoch":0,"sequence":4,"pc":"0x80000140","opcode":"0x14000013","t":101.6,"cycle":12}
+{"record":"insn","epoch":0,"sequence":5,"pc":"0x80000144","opcode":"0x14400013","t":101.7,"cycle":15}
+{"record":"insn","epoch":0,"sequence":6,"pc":"0x80000150","opcode":"0x15000013","t":101.8,"cycle":18}
+{"record":"insn","epoch":0,"sequence":7,"pc":"0x80000200","opcode":"0x20000013","t":102.22,"cycle":21}
+{"record":"insn","epoch":0,"sequence":8,"pc":"0x80000204","opcode":"0x20400013","t":102.25,"cycle":24}
+{"record":"insn","epoch":0,"sequence":9,"pc":"0x80000208","opcode":"0x20800013","t":102.28,"cycle":27}
+{"record":"gap","epoch":0,"sequence":10,"lost":40,"reason":"trace buffer overflow"}
+{"record":"insn","epoch":0,"sequence":11,"pc":"0x80000100","opcode":"0x10000013","t":103.82,"cycle":30}
+{"record":"insn","epoch":0,"sequence":12,"pc":"0x80000104","opcode":"0x10400013","t":103.85,"cycle":33}
+{"record":"insn","epoch":0,"sequence":13,"pc":"0x80000200","opcode":"0x20000013","t":103.95,"cycle":36}
+{"record":"insn","epoch":0,"sequence":14,"pc":"0x80000204","opcode":"0x20400013","t":104.0,"cycle":39}
+{"record":"insn","epoch":0,"sequence":15,"pc":"0x80000208","opcode":"0x20800013","t":104.05,"cycle":42}
+{"record":"insn","epoch":0,"sequence":16,"pc":"0x80000300","opcode":"0x30000013","t":104.5,"cycle":45}
+{"record":"insn","epoch":0,"sequence":17,"pc":"0x80000100","opcode":"0x10000013","cycle":48}
+{"record":"insn","epoch":0,"sequence":18,"pc":"0x80000104","opcode":"0x10400013","cycle":51}
+{"record":"insn","epoch":0,"sequence":19,"pc":"0x80000120","opcode":"0x12000013","cycle":54}
+{"record":"insn","epoch":0,"sequence":20,"pc":"0x80000124","opcode":"0x12400013","cycle":57}
+{"record":"insn","epoch":0,"sequence":21,"pc":"0x80000300","opcode":"0x30000013","t":104.7,"cycle":60}
+{"record":"insn","epoch":0,"sequence":5,"pc":"0x80000144","opcode":"0x14400013","t":101.7,"cycle":15}

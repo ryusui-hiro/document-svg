@@ -40,6 +40,8 @@ mod drawio;
 mod error;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod fabrication;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod fwtrace;
 mod geospatial;
 pub mod ir;
 mod jpeg2000;

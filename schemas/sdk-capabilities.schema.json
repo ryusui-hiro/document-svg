@@ -111,7 +111,8 @@
             "spatial_map",
             "work_cards",
             "work_plan",
-            "counterexample"
+            "counterexample",
+            "firmware_trace"
           ]
         },
         "status": { "$ref": "#/$defs/support" },
