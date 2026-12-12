@@ -25,6 +25,7 @@ src/
     binding/  binding_cli.rs                  field observations bound to drawing elements
     workspace/  workspace_cli.rs              a visual workspace for reasoning with geometry
     simtest/  simtest_cli.rs                  simulation test contracts from a drawing
+    workcard/  workcard_cli.rs                robot work cards with evidence from documents
 ```
 
 Each reader lives in the folder of its family and exposes one `convert` function that [Contributing a format](contributing-format.md#entry) walks through.
@@ -84,6 +85,8 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/sdk/` | Anchors and annotations behind `docsvg manifest`, `docsvg annotate` and `docsvg session`: the manifest and element index of a converted document, selectors, the annotation contract, resolution, hit testing, re-anchoring, overlays, exports, experimental time and layer anchors, the fixture benchmark, annotation sessions (`session.rs`), and the inspection recipes (`sdk/recipe/`) behind `docsvg recipe` |
 | `src/sdk_cli.rs` | The `docsvg manifest`, `docsvg annotate` and `docsvg session` subcommands |
 | `src/recipe_cli.rs` | The `docsvg recipe` subcommand: validate, plan, dry-run, apply and replay inspection recipes |
+| `src/workcard/` | Robot work cards behind `docsvg workcard`: the card and spec model, generation from a recipe and annotations, validation of every piece of evidence on the current revision, review and sign-off bound to the content digest, evaluation on observations, resumable runs through the `RobotAdapter` boundary with a fake adapter, and the printable card (`card.template.json`) |
+| `src/workcard_cli.rs` | The `docsvg workcard` subcommands |
 | `src/workspace_cli.rs` | The `docsvg workspace` subcommands |
 | `src/binding/` | Observation bindings behind `docsvg binding`: the binding contract between drawing elements and equipment data points, the evaluator that applies observations and works out states and re-observation requests, unit conversion, the state overlay, re-anchoring to a new drawing revision, the request ledger, and the recorded and fake observation adapters |
 | `src/binding_cli.rs` | The `docsvg binding` subcommands |

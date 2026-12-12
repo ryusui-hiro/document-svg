@@ -108,7 +108,8 @@
             "fabricate",
             "observation_binding",
             "simtest",
-            "spatial_map"
+            "spatial_map",
+            "work_cards"
           ]
         },
         "status": { "$ref": "#/$defs/support" },

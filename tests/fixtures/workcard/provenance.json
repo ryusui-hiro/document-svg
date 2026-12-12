@@ -1,0 +1,7 @@
+{
+  "generator": "scripts/generate-workcard-fixtures.py",
+  "description": "A synthetic as-built tray layout in four revisions and a work standard, for robot work cards. Written from scratch; no third-party or user data.",
+  "sha256": {
+    "tests/fixtures/workcard/documents/procedure.pdf": "b457543f985124557ed0d9181ae2878fdafc32c72e8370c0cfe9e0daf1d0ad0c"
+  }
+}

@@ -202,6 +202,7 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 | `read_session`、`validate_session` | アプリがビューアのまわりで持つセッションを読んで確かめ、書き込まずにコピーの上でコマンドを試す。[注釈セッション](sessions.md)を見てください |
 | `web_page` | 文書の 1 ページからレスポンシブな Web ページを作り、構造と未解決の項目を `web.json` に残す |
 | `validate_recipe`、`plan_recipe` | 点検レシピを確かめ、モデルを使わずにドライランで計画する。[点検レシピ](inspection-recipes.md)を見てください |
+| `validate_work_card` | ロボット作業カードと、手順ごとの根拠が今の文書で見つかるかを確かめる。ロボットには何も送らない。[ロボット作業カード](work-cards.md)を見てください |
 
 サーバーが読み書きするのは、起動したフォルダー（または `--root` で指定したフォルダー）とライブラリの中だけです。エージェントは毎回あなたに確認せずにツールを呼ぶので、その外のパスは拒否されます。エージェントごとの接続方法は[インストール](installation.md#assistants)にあります。
 

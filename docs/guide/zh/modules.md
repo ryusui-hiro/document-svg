@@ -25,6 +25,7 @@ src/
     binding/  binding_cli.rs                  绑定到图纸元素的现场观测
     workspace/  workspace_cli.rs              a visual workspace for reasoning with geometry
     simtest/  simtest_cli.rs                  simulation test contracts from a drawing
+    workcard/  workcard_cli.rs                robot work cards with evidence from documents
 ```
 
 每个读取器位于其所属格式族的文件夹中，并公开一个 `convert` 函数，[添加一种格式](contributing-format.md#entry)逐步讲解了它。
@@ -84,6 +85,8 @@ src/
 | `src/sdk/` | `docsvg manifest` 和 `docsvg annotate` 背后的锚点与标注：转换后文档的清单和元素索引、选择器、标注约定、定位、命中测试、迁移到新版本、叠加层、导出、实验性的时间和图层锚点、基于测试文档的测量、标注会话（`session.rs`），以及 `docsvg recipe` 背后的检查配方（`sdk/recipe/`） |
 | `src/sdk_cli.rs` | `docsvg manifest`、`docsvg annotate` 和 `docsvg session` 子命令 |
 | `src/recipe_cli.rs` | `docsvg recipe` 子命令：检查、计划、试运行、应用和重放检查配方 |
+| `src/workcard/` | `docsvg workcard` 背后的机器人作业卡：卡片与规格模型、根据配方和标注生成、在当前修订版上验证每条依据、绑定内容摘要的审阅与签核、依据观测的判定、通过 `RobotAdapter` 边界和假适配器的可恢复运行，以及可打印的卡片（`card.template.json`） |
+| `src/workcard_cli.rs` | `docsvg workcard` 子命令 |
 | `src/workspace_cli.rs` | `docsvg workspace` 子命令 |
 | `src/binding/` | `docsvg binding` 背后的观测绑定：图纸元素与设备测点之间的约定、套用观测并确定状态和重新观测请求的评估、单位换算、状态叠加层、迁移到图纸新版本、请求台账，以及记录的和假的观测适配器 |
 | `src/binding_cli.rs` | 命令行的 `docsvg binding` 子命令 |

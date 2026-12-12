@@ -72,7 +72,8 @@ e57_fixture_paths = {'tests/fixtures/sample_e57_bunny.e57'}
 generated_fixture_hashes = {}
 for generated_manifest in (ROOT / 'tests/fixtures/sdk/provenance.json',
                            ROOT / 'tests/fixtures/recipe/provenance.json',
-                           ROOT / 'tests/fixtures/web/provenance.json'):
+                           ROOT / 'tests/fixtures/web/provenance.json',
+                           ROOT / 'tests/fixtures/workcard/provenance.json'):
     if generated_manifest.is_file():
         folder = generated_manifest.parent.relative_to(ROOT).as_posix() + '/'
         generated_fixture_hashes.update(

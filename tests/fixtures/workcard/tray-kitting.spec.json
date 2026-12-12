@@ -1,0 +1,374 @@
+{
+  "schemaVersion": "1.0",
+  "kind": "document-svg/work-card-spec",
+  "cardId": "tray-kitting-t1",
+  "revision": 1,
+  "title": "Kit three parts into tray T-1",
+  "description": "Place P-101, P-102 and P-103 into the slots of tray T-1 the as-built drawing gives, following work standard WS-12.",
+  "recipe": {
+    "recipeId": "tray-kitting-evidence",
+    "revision": 1
+  },
+  "documents": [
+    {
+      "role": "drawing",
+      "documentId": "DWG-T1",
+      "title": "As-built tray layout"
+    },
+    {
+      "role": "procedure",
+      "documentId": "WS-12",
+      "title": "Work standard WS-12"
+    }
+  ],
+  "evidence": [
+    {
+      "evidenceId": "p101-slot",
+      "step": "p101-slot"
+    },
+    {
+      "evidenceId": "p101-mass",
+      "step": "p101-mass"
+    },
+    {
+      "evidenceId": "p102-slot",
+      "step": "p102-slot"
+    },
+    {
+      "evidenceId": "p102-mass",
+      "step": "p102-mass"
+    },
+    {
+      "evidenceId": "p103-slot",
+      "step": "p103-slot"
+    },
+    {
+      "evidenceId": "p103-mass",
+      "step": "p103-mass"
+    },
+    {
+      "evidenceId": "tray-id",
+      "step": "tray-id"
+    },
+    {
+      "evidenceId": "max-payload",
+      "step": "max-payload"
+    },
+    {
+      "evidenceId": "gripper-opening",
+      "step": "gripper-opening"
+    },
+    {
+      "evidenceId": "tray-lock",
+      "annotation": {
+        "document": "procedure",
+        "annotationId": "ann-tray-lock"
+      }
+    }
+  ],
+  "objects": [
+    {
+      "objectId": "P-101",
+      "label": "Bracket",
+      "kind": "part",
+      "evidence": [
+        "p101-slot",
+        "p101-mass"
+      ]
+    },
+    {
+      "objectId": "P-102",
+      "label": "Spacer",
+      "kind": "part",
+      "evidence": [
+        "p102-slot",
+        "p102-mass"
+      ]
+    },
+    {
+      "objectId": "P-103",
+      "label": "Cover",
+      "kind": "part",
+      "evidence": [
+        "p103-slot",
+        "p103-mass"
+      ]
+    },
+    {
+      "objectId": "T-1",
+      "label": "Kitting tray",
+      "kind": "fixture",
+      "evidence": [
+        "tray-id"
+      ]
+    }
+  ],
+  "locations": [
+    {
+      "locationId": "T-1/A",
+      "label": "Slot A of tray T-1",
+      "evidence": [
+        "tray-id"
+      ]
+    },
+    {
+      "locationId": "T-1/B",
+      "label": "Slot B of tray T-1",
+      "evidence": [
+        "tray-id"
+      ]
+    },
+    {
+      "locationId": "T-1/C",
+      "label": "Slot C of tray T-1",
+      "evidence": [
+        "tray-id"
+      ]
+    }
+  ],
+  "preconditions": [
+    {
+      "conditionId": "tray-empty",
+      "description": "Every slot of tray T-1 is empty",
+      "check": {
+        "type": "locations_empty",
+        "locations": [
+          "T-1/A",
+          "T-1/B",
+          "T-1/C"
+        ]
+      },
+      "evidence": [
+        "tray-id"
+      ]
+    }
+  ],
+  "safetyHolds": [
+    {
+      "holdId": "tray-lock",
+      "description": "Tray lock engaged before placement",
+      "releaseRole": "operator",
+      "evidence": [
+        "tray-lock"
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "stepId": "s1",
+      "action": "observe",
+      "description": "Observe tray {tray-id} and the three parts",
+      "object": "T-1",
+      "preconditions": [
+        "tray-empty"
+      ],
+      "evidence": [
+        "tray-id"
+      ]
+    },
+    {
+      "stepId": "s2",
+      "action": "pick",
+      "description": "Pick P-101 (Bracket, {p101-mass}); payload limit {max-payload}",
+      "object": "P-101",
+      "after": [
+        "s1"
+      ],
+      "parameters": {
+        "mass": {
+          "evidence": "p101-mass"
+        },
+        "maxPayload": {
+          "evidence": "max-payload"
+        },
+        "gripperOpening": {
+          "evidence": "gripper-opening"
+        }
+      },
+      "evidence": [
+        "p101-mass",
+        "max-payload",
+        "gripper-opening"
+      ]
+    },
+    {
+      "stepId": "s3",
+      "action": "place",
+      "description": "Place P-101 in slot {p101-slot} of tray {tray-id}",
+      "object": "P-101",
+      "destination": "T-1/{p101-slot}",
+      "after": [
+        "s2"
+      ],
+      "holds": [
+        "tray-lock"
+      ],
+      "evidence": [
+        "p101-slot",
+        "tray-lock"
+      ],
+      "expected": [
+        {
+          "resultId": "p101-placed",
+          "description": "P-101 is in slot {p101-slot}",
+          "check": {
+            "type": "object_at",
+            "object": "P-101",
+            "location": "T-1/{p101-slot}"
+          }
+        }
+      ]
+    },
+    {
+      "stepId": "s4",
+      "action": "pick",
+      "description": "Pick P-102 (Spacer, {p102-mass}); payload limit {max-payload}",
+      "object": "P-102",
+      "after": [
+        "s3"
+      ],
+      "parameters": {
+        "mass": {
+          "evidence": "p102-mass"
+        },
+        "maxPayload": {
+          "evidence": "max-payload"
+        },
+        "gripperOpening": {
+          "evidence": "gripper-opening"
+        }
+      },
+      "evidence": [
+        "p102-mass",
+        "max-payload",
+        "gripper-opening"
+      ]
+    },
+    {
+      "stepId": "s5",
+      "action": "place",
+      "description": "Place P-102 in slot {p102-slot} of tray {tray-id}",
+      "object": "P-102",
+      "destination": "T-1/{p102-slot}",
+      "after": [
+        "s4"
+      ],
+      "holds": [
+        "tray-lock"
+      ],
+      "evidence": [
+        "p102-slot",
+        "tray-lock"
+      ],
+      "expected": [
+        {
+          "resultId": "p102-placed",
+          "description": "P-102 is in slot {p102-slot}",
+          "check": {
+            "type": "object_at",
+            "object": "P-102",
+            "location": "T-1/{p102-slot}"
+          }
+        }
+      ]
+    },
+    {
+      "stepId": "s6",
+      "action": "pick",
+      "description": "Pick P-103 (Cover, {p103-mass}); payload limit {max-payload}",
+      "object": "P-103",
+      "after": [
+        "s5"
+      ],
+      "parameters": {
+        "mass": {
+          "evidence": "p103-mass"
+        },
+        "maxPayload": {
+          "evidence": "max-payload"
+        },
+        "gripperOpening": {
+          "evidence": "gripper-opening"
+        }
+      },
+      "evidence": [
+        "p103-mass",
+        "max-payload",
+        "gripper-opening"
+      ]
+    },
+    {
+      "stepId": "s7",
+      "action": "place",
+      "description": "Place P-103 in slot {p103-slot} of tray {tray-id}",
+      "object": "P-103",
+      "destination": "T-1/{p103-slot}",
+      "after": [
+        "s6"
+      ],
+      "holds": [
+        "tray-lock"
+      ],
+      "evidence": [
+        "p103-slot",
+        "tray-lock"
+      ],
+      "expected": [
+        {
+          "resultId": "p103-placed",
+          "description": "P-103 is in slot {p103-slot}",
+          "check": {
+            "type": "object_at",
+            "object": "P-103",
+            "location": "T-1/{p103-slot}"
+          }
+        }
+      ]
+    },
+    {
+      "stepId": "s8",
+      "action": "inspect",
+      "description": "Inspect that every part is seated in its slot",
+      "object": "T-1",
+      "after": [
+        "s3",
+        "s5",
+        "s7"
+      ],
+      "evidence": [
+        "p101-slot",
+        "p102-slot",
+        "p103-slot"
+      ],
+      "expected": [
+        {
+          "resultId": "p101-final",
+          "description": "P-101 is in slot {p101-slot}",
+          "check": {
+            "type": "object_at",
+            "object": "P-101",
+            "location": "T-1/{p101-slot}"
+          }
+        },
+        {
+          "resultId": "p102-final",
+          "description": "P-102 is in slot {p102-slot}",
+          "check": {
+            "type": "object_at",
+            "object": "P-102",
+            "location": "T-1/{p102-slot}"
+          }
+        },
+        {
+          "resultId": "p103-final",
+          "description": "P-103 is in slot {p103-slot}",
+          "check": {
+            "type": "object_at",
+            "object": "P-103",
+            "location": "T-1/{p103-slot}"
+          }
+        }
+      ]
+    }
+  ]
+}

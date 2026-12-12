@@ -1,0 +1,220 @@
+{
+  "schemaVersion": "1.0",
+  "kind": "document-svg/recipe",
+  "recipeId": "tray-kitting-evidence",
+  "revision": 1,
+  "title": "Evidence for kitting tray T-1",
+  "description": "Read each part's slot and mass from the as-built tray layout and the payload and gripper opening from work standard WS-12, and check every part is within the payload.",
+  "confirmation": {
+    "status": "confirmed",
+    "by": "fixture-reviewer",
+    "at": "2026-12-01T09:00:00Z"
+  },
+  "documents": [
+    {
+      "role": "drawing",
+      "family": "as-built-tray-layout",
+      "formats": [
+        "svg"
+      ],
+      "markers": {
+        "all": [
+          "AS-BUILT TRAY LAYOUT"
+        ]
+      },
+      "annotate": true
+    },
+    {
+      "role": "procedure",
+      "family": "work-standard",
+      "formats": [
+        "pdf"
+      ],
+      "markers": {
+        "all": [
+          "Work Standard WS-12"
+        ]
+      }
+    }
+  ],
+  "requiredItems": [
+    "p101-slot",
+    "p101-mass",
+    "p102-slot",
+    "p102-mass",
+    "p103-slot",
+    "p103-mass",
+    "tray-id",
+    "max-payload",
+    "gripper-opening"
+  ],
+  "steps": [
+    {
+      "id": "p101-slot",
+      "type": "extract",
+      "description": "The slot of P-101, right of its label in the part list",
+      "target": {
+        "by": "label",
+        "document": "drawing",
+        "label": "P-101 slot",
+        "value": "right"
+      },
+      "as": "string"
+    },
+    {
+      "id": "p101-mass",
+      "type": "extract",
+      "target": {
+        "by": "label",
+        "document": "drawing",
+        "label": "P-101 mass",
+        "value": "right"
+      },
+      "as": "quantity",
+      "dimension": "mass"
+    },
+    {
+      "id": "p102-slot",
+      "type": "extract",
+      "description": "The slot of P-102, right of its label in the part list",
+      "target": {
+        "by": "label",
+        "document": "drawing",
+        "label": "P-102 slot",
+        "value": "right"
+      },
+      "as": "string"
+    },
+    {
+      "id": "p102-mass",
+      "type": "extract",
+      "target": {
+        "by": "label",
+        "document": "drawing",
+        "label": "P-102 mass",
+        "value": "right"
+      },
+      "as": "quantity",
+      "dimension": "mass"
+    },
+    {
+      "id": "p103-slot",
+      "type": "extract",
+      "description": "The slot of P-103, right of its label in the part list",
+      "target": {
+        "by": "label",
+        "document": "drawing",
+        "label": "P-103 slot",
+        "value": "right"
+      },
+      "as": "string"
+    },
+    {
+      "id": "p103-mass",
+      "type": "extract",
+      "target": {
+        "by": "label",
+        "document": "drawing",
+        "label": "P-103 mass",
+        "value": "right"
+      },
+      "as": "quantity",
+      "dimension": "mass"
+    },
+    {
+      "id": "tray-id",
+      "type": "extract",
+      "target": {
+        "by": "label",
+        "document": "drawing",
+        "label": "Tray ID",
+        "value": "right"
+      },
+      "as": "string"
+    },
+    {
+      "id": "max-payload",
+      "type": "extract",
+      "target": {
+        "by": "label",
+        "document": "procedure",
+        "label": "Max payload",
+        "value": "right"
+      },
+      "as": "quantity",
+      "dimension": "mass"
+    },
+    {
+      "id": "gripper-opening",
+      "type": "extract",
+      "target": {
+        "by": "label",
+        "document": "procedure",
+        "label": "Gripper opening",
+        "value": "right"
+      },
+      "as": "quantity",
+      "dimension": "length"
+    },
+    {
+      "id": "p101-mass-kg",
+      "type": "convert_unit",
+      "input": {
+        "step": "p101-mass"
+      },
+      "to": "kg"
+    },
+    {
+      "id": "p101-payload",
+      "type": "assert",
+      "description": "The part is within the robot's payload",
+      "left": {
+        "step": "p101-mass-kg"
+      },
+      "op": "le",
+      "right": {
+        "step": "max-payload"
+      }
+    },
+    {
+      "id": "p102-mass-kg",
+      "type": "convert_unit",
+      "input": {
+        "step": "p102-mass"
+      },
+      "to": "kg"
+    },
+    {
+      "id": "p102-payload",
+      "type": "assert",
+      "description": "The part is within the robot's payload",
+      "left": {
+        "step": "p102-mass-kg"
+      },
+      "op": "le",
+      "right": {
+        "step": "max-payload"
+      }
+    },
+    {
+      "id": "p103-mass-kg",
+      "type": "convert_unit",
+      "input": {
+        "step": "p103-mass"
+      },
+      "to": "kg"
+    },
+    {
+      "id": "p103-payload",
+      "type": "assert",
+      "description": "The part is within the robot's payload",
+      "left": {
+        "step": "p103-mass-kg"
+      },
+      "op": "le",
+      "right": {
+        "step": "max-payload"
+      }
+    }
+  ]
+}
