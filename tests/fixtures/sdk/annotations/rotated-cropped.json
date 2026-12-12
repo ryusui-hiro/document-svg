@@ -1,0 +1,306 @@
+{
+  "schemaVersion": "1.0",
+  "documentId": "fixture-rotated",
+  "sourceSha256": "81f1f9c643d69febc8503258ad6e7404cedd7e15b25e6af5b011a149c01d1f4e",
+  "revision": 8,
+  "annotations": [
+    {
+      "schemaVersion": "1.0",
+      "id": "red-box",
+      "target": {
+        "documentId": "fixture-rotated",
+        "sourceSha256": "81f1f9c643d69febc8503258ad6e7404cedd7e15b25e6af5b011a149c01d1f4e",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "ElementSelector",
+            "id": "pdf-path-1-1"
+          },
+          {
+            "type": "RectSelector",
+            "space": "source",
+            "x": 100,
+            "y": 600,
+            "width": 120,
+            "height": 40
+          }
+        ]
+      },
+      "body": {
+        "kind": "label",
+        "label": "equipment"
+      },
+      "origin": {
+        "type": "manual",
+        "author": "fixture-reviewer"
+      },
+      "review": {
+        "status": "accepted",
+        "requiresReview": false
+      },
+      "revision": 1,
+      "created": "2026-01-01T00:00:00Z"
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "blue-box",
+      "target": {
+        "documentId": "fixture-rotated",
+        "sourceSha256": "81f1f9c643d69febc8503258ad6e7404cedd7e15b25e6af5b011a149c01d1f4e",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "RectSelector",
+            "space": "normalized",
+            "x": 0.5,
+            "y": 0.45,
+            "width": 0.11,
+            "height": 0.18
+          }
+        ]
+      },
+      "body": {
+        "kind": "label",
+        "label": "equipment"
+      },
+      "origin": {
+        "type": "manual",
+        "author": "fixture-reviewer"
+      },
+      "review": {
+        "status": "accepted",
+        "requiresReview": false
+      },
+      "revision": 1,
+      "created": "2026-01-01T00:00:00Z"
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "any-inspection",
+      "target": {
+        "documentId": "fixture-rotated",
+        "sourceSha256": "81f1f9c643d69febc8503258ad6e7404cedd7e15b25e6af5b011a149c01d1f4e",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "TextQuoteSelector",
+            "exact": "Inspection required"
+          }
+        ]
+      },
+      "body": {
+        "kind": "label",
+        "label": "finding"
+      },
+      "origin": {
+        "type": "ai",
+        "provider": "fixture",
+        "model": "fixture-model",
+        "runId": "run-1",
+        "promptVersion": "p1",
+        "confidence": 0.8,
+        "evidence": [
+          {
+            "kind": "text",
+            "note": "synthetic"
+          }
+        ]
+      },
+      "review": {
+        "status": "needs_review",
+        "requiresReview": true
+      },
+      "revision": 1,
+      "created": "2026-01-01T00:00:00Z"
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "second-inspection",
+      "target": {
+        "documentId": "fixture-rotated",
+        "sourceSha256": "81f1f9c643d69febc8503258ad6e7404cedd7e15b25e6af5b011a149c01d1f4e",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "TextQuoteSelector",
+            "exact": "Inspection required",
+            "suffix": "\nValve"
+          }
+        ]
+      },
+      "body": {
+        "kind": "label",
+        "label": "finding"
+      },
+      "origin": {
+        "type": "ai",
+        "provider": "fixture",
+        "model": "fixture-model",
+        "runId": "run-1",
+        "promptVersion": "p1",
+        "confidence": 0.8,
+        "evidence": [
+          {
+            "kind": "text",
+            "note": "synthetic"
+          }
+        ]
+      },
+      "review": {
+        "status": "needs_review",
+        "requiresReview": true
+      },
+      "revision": 1,
+      "created": "2026-01-01T00:00:00Z"
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "valve-tap",
+      "target": {
+        "documentId": "fixture-rotated",
+        "sourceSha256": "81f1f9c643d69febc8503258ad6e7404cedd7e15b25e6af5b011a149c01d1f4e",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "PointSelector",
+            "space": "pixel",
+            "viewport": {
+              "width": 1440,
+              "height": 1080,
+              "devicePixelRatio": 1
+            },
+            "x": 332,
+            "y": 632
+          }
+        ]
+      },
+      "body": {
+        "kind": "label",
+        "label": "valve"
+      },
+      "origin": {
+        "type": "manual",
+        "author": "fixture-reviewer"
+      },
+      "review": {
+        "status": "accepted",
+        "requiresReview": false
+      },
+      "revision": 1,
+      "created": "2026-01-01T00:00:00Z"
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "missing",
+      "target": {
+        "documentId": "fixture-rotated",
+        "sourceSha256": "81f1f9c643d69febc8503258ad6e7404cedd7e15b25e6af5b011a149c01d1f4e",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "ElementSelector",
+            "id": "pdf-path-9-9"
+          }
+        ]
+      },
+      "body": {
+        "kind": "label",
+        "label": "equipment"
+      },
+      "origin": {
+        "type": "manual",
+        "author": "fixture-reviewer"
+      },
+      "review": {
+        "status": "accepted",
+        "requiresReview": false
+      },
+      "revision": 1,
+      "created": "2026-01-01T00:00:00Z"
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "disagreeing",
+      "target": {
+        "documentId": "fixture-rotated",
+        "sourceSha256": "81f1f9c643d69febc8503258ad6e7404cedd7e15b25e6af5b011a149c01d1f4e",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "ElementSelector",
+            "id": "pdf-path-1-1"
+          },
+          {
+            "type": "RectSelector",
+            "x": 10,
+            "y": 10,
+            "width": 20,
+            "height": 20
+          }
+        ]
+      },
+      "body": {
+        "kind": "label",
+        "label": "equipment"
+      },
+      "origin": {
+        "type": "ai",
+        "provider": "fixture",
+        "model": "fixture-model",
+        "runId": "run-1",
+        "promptVersion": "p1",
+        "confidence": 0.8,
+        "evidence": [
+          {
+            "kind": "text",
+            "note": "synthetic"
+          }
+        ]
+      },
+      "review": {
+        "status": "needs_review",
+        "requiresReview": true
+      },
+      "revision": 1,
+      "created": "2026-01-01T00:00:00Z"
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "two-shapes",
+      "target": {
+        "documentId": "fixture-rotated",
+        "sourceSha256": "81f1f9c643d69febc8503258ad6e7404cedd7e15b25e6af5b011a149c01d1f4e",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "MultiRegionSelector",
+            "selectors": [
+              {
+                "type": "ElementSelector",
+                "id": "pdf-path-1-1"
+              },
+              {
+                "type": "ElementSelector",
+                "id": "pdf-path-1-3"
+              }
+            ]
+          }
+        ]
+      },
+      "body": {
+        "kind": "label",
+        "label": "equipment"
+      },
+      "origin": {
+        "type": "manual",
+        "author": "fixture-reviewer"
+      },
+      "review": {
+        "status": "accepted",
+        "requiresReview": false
+      },
+      "revision": 1,
+      "created": "2026-01-01T00:00:00Z"
+    }
+  ]
+}

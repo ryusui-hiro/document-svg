@@ -1,0 +1,13 @@
+{
+  "generator": "scripts/generate-sdk-fixtures.py",
+  "description": "Synthetic documents for the annotation SDK fixtures: rotation, CropBox, nested transforms, a non-zero viewBox, DXF model space, and two revisions for re-anchoring.",
+  "sha256": {
+    "tests/fixtures/sdk/documents/flow-v1.drawio": "74b3052f9f231bc3520d8b751bbc902d8e7c9d95107f55d2be2ad4da4872eb6b",
+    "tests/fixtures/sdk/documents/flow-v2.drawio": "85d44106e39afc1c6ed06ac0cc76b6f9bdb1da54033fc92dd808ed72bf054b5c",
+    "tests/fixtures/sdk/documents/plan.dxf": "73c6dafe6fac3f108e4c7571d0dd5a3de810358ca6a2a8186b2385113a6272c7",
+    "tests/fixtures/sdk/documents/report-v1.pdf": "a578e5b02ff314b51078837509b573af295584307f92b18646f579567411ef32",
+    "tests/fixtures/sdk/documents/report-v2.pdf": "43fff69d21c42ee4ba2d5c4735e254f05a6de890a78f16bdfe0c33d2be800b32",
+    "tests/fixtures/sdk/documents/rotated-cropped.pdf": "81f1f9c643d69febc8503258ad6e7404cedd7e15b25e6af5b011a149c01d1f4e",
+    "tests/fixtures/sdk/documents/viewbox-nested.svg": "3c5234ab652d883b5594094421421113517c9751c7992480977d85f7dfff6862"
+  }
+}

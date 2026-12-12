@@ -778,7 +778,24 @@ function __napiStampBindingTarget(exportsObject, target) {
 // linked import resolves to `undefined`.
 module.exports.__napiBindingTarget = __napiStampBindingTarget(nativeBinding, __napiLoadedBindingTarget)
 module.exports = nativeBinding
+module.exports.capabilities = nativeBinding.capabilities
+module.exports.checkSvg = nativeBinding.checkSvg
 module.exports.convert = nativeBinding.convert
+module.exports.convertBytes = nativeBinding.convertBytes
+module.exports.errorCode = nativeBinding.errorCode
+module.exports.exportAnnotations = nativeBinding.exportAnnotations
+module.exports.hitTest = nativeBinding.hitTest
+module.exports.indexDocument = nativeBinding.indexDocument
+module.exports.mapPoint = nativeBinding.mapPoint
+module.exports.mergeAnnotationCandidates = nativeBinding.mergeAnnotationCandidates
+module.exports.normalizeKeys = nativeBinding.normalizeKeys
 module.exports.preview = nativeBinding.preview
+module.exports.prompt = nativeBinding.prompt
+module.exports.reanchorAnnotations = nativeBinding.reanchorAnnotations
+module.exports.renderAnnotationOverlay = nativeBinding.renderAnnotationOverlay
+module.exports.renderSvg = nativeBinding.renderSvg
+module.exports.resolveAnnotations = nativeBinding.resolveAnnotations
 module.exports.reverse = nativeBinding.reverse
+module.exports.svgSimilarity = nativeBinding.svgSimilarity
 module.exports.transform = nativeBinding.transform
+module.exports.validateAnnotations = nativeBinding.validateAnnotations

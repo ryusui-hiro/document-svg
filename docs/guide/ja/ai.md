@@ -179,7 +179,7 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 
 ## エージェント: Claude Code、Codex、GitHub Copilot {#assistants}
 
-`docsvg mcp` は [Model Context Protocol](https://modelcontextprotocol.io/) のサーバーです。接続したエージェントは 5 つのツールを使えます。
+`docsvg mcp` は [Model Context Protocol](https://modelcontextprotocol.io/) のサーバーです。接続したエージェントは次のツールを使えます。
 
 | ツール | エージェントがすること |
 |---|---|
@@ -188,6 +188,10 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 | `read_pages` | ページを位置付きのテキストとして、または SVG 付きで、トークン予算の範囲で読む |
 | `check_svg` | 自分が書いた SVG を `docsvg check` と同じく確認する |
 | `render_svg` | SVG を PNG 画像として描き、それを見る |
+| `compose_visual` | [ビジュアル仕様](compose.md)から図を SVG、PNG、PDF、PPTX に描き、それぞれで編集できるまま残ったものを報告する |
+| `condition_export`、`condition_composite` | SVG のレイアウトを画像生成モデル向けの輪郭・マスク・ID マスク画像にし、生成結果に保護した文字とロゴを戻す。[レイアウトを画像生成の条件にする](conditions.md)を参照 |
+| `capabilities` | サーバーや別の実行環境にできることと、できないことの理由を一覧する |
+| `index_document`、`validate_annotations`、`resolve_annotations`、`hit_test`、`draw_annotations`、`reanchor_annotations` | ページの部分を指し、モデルを使わずに注釈を確認する。[アンカーと注釈](annotations.md)を見てください |
 
 サーバーが読み書きするのは、起動したフォルダー（または `--root` で指定したフォルダー）とライブラリの中だけです。エージェントは毎回あなたに確認せずにツールを呼ぶので、その外のパスは拒否されます。エージェントごとの接続方法は[インストール](installation.md#assistants)にあります。
 
@@ -230,6 +234,8 @@ drew late.png as the frame at 3.5 s, without its scripts and audio
 - **渡すとき。** `docsvg reverse` も PNG・PDF・Office への変換も、残るのは静止画1枚です。動きと音を残すなら SVG のまま渡してください。
 
 同じコマンドは Qwen-SVG の出力に限らず、SMIL や CSS で動く SVG ならどれにも使えます。エージェント向けには、MCP ツールの `read_pages`（`keep_audio` 付き）、`check_svg`、`render_svg`（`at` 付き）、`play_media` が同じことをします。
+
+静止 SVG に要素 ID と結び付いた動きを付け、アニメーション SVG や Lottie に書き出すには、[SVG 素材のモーション](motion.md)を参照してください。
 
 ### ブラウザなしで再生する {#media-playback}
 

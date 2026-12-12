@@ -1,0 +1,7 @@
+[
+  {"op": "set_text", "id": "web", "text": "注文 API サーバー / Order API"},
+  {"op": "set_theme", "theme": {"preset": "dark"}},
+  {"op": "add_element", "parent": "private", "element": {"id": "cache", "type": "shape", "shape": "rect", "text": "キャッシュ Cache"}, "placement": {"width": 220, "height": 50}},
+  {"op": "add_element", "element": {"id": "c-web-cache", "type": "connector", "from": "web", "to": "cache", "routing": "elbow", "data": {"ttl_seconds": 60}}},
+  {"op": "set_relation", "relation": {"id": "r-cache", "from": "web", "to": "cache", "kind": "caches"}}
+]

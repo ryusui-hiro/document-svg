@@ -1,0 +1,100 @@
+{
+  "converter": {
+    "name": "document-svg",
+    "options": {
+      "embedDrawioSource": false,
+      "includeMetadata": true,
+      "outlineEmbeddedPdfText": false,
+      "precision": 5,
+      "rasterFidelity": "standard",
+      "rasterTones": 8,
+      "stencils": []
+    },
+    "optionsDigest": "sha256:8e3d7c9418dc4593e30d8c255039f0b51fb52ecca40dfc9277e59d316db588b9",
+    "version": "(version)"
+  },
+  "coordinateSystem": {
+    "matrix": "[a, b, c, d, e, f] maps (x, y) to (a*x + c*y + e, b*x + d*y + f)",
+    "normalized": "x / page width and y / page height, 0..1, top-left origin",
+    "origin": "top-left",
+    "unit": "pt",
+    "yAxis": "down"
+  },
+  "documentId": "fixture-rotated",
+  "pageCount": 1,
+  "pages": [
+    {
+      "elementCount": 6,
+      "elements": "page-0001.elements.json",
+      "elementsTruncated": false,
+      "height": 540.0,
+      "number": 1,
+      "pageId": "page-0001",
+      "sourceSpace": {
+        "name": "pdf-user-space",
+        "rotation": 90,
+        "toPage": [
+          0.0,
+          1.0,
+          1.0,
+          0.0,
+          -36.0,
+          -36.0
+        ],
+        "unit": "pt",
+        "visibleBox": [
+          36.0,
+          36.0,
+          576.0,
+          756.0
+        ]
+      },
+      "svg": "page-0001.svg",
+      "textLength": 51,
+      "transforms": {
+        "pageToNormalized": [
+          0.001,
+          0.0,
+          0.0,
+          0.002,
+          0.0,
+          0.0
+        ],
+        "svgUserToPage": [
+          1.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0
+        ]
+      },
+      "viewBox": [
+        0.0,
+        0.0,
+        720.0,
+        540.0
+      ],
+      "warnings": [],
+      "width": 720.0
+    }
+  ],
+  "renditionId": "(rendition)",
+  "schemaVersion": "1.0",
+  "sourceBytes": 942,
+  "sourceFormat": "pdf",
+  "sourceLocators": {
+    "available": true,
+    "elementsTotal": 6,
+    "elementsWithLocator": 6,
+    "format": "pdf",
+    "granularity": [
+      "pdf-page",
+      "pdf-resource"
+    ],
+    "notes": "PDF elements carry their page and the font, XObject, shading or annotation they were drawn from. Object numbers and content-stream offsets are not recorded; locate other content by page geometry or text."
+  },
+  "sourceName": "rotated-cropped.pdf",
+  "sourceSha256": "81f1f9c643d69febc8503258ad6e7404cedd7e15b25e6af5b011a149c01d1f4e",
+  "warnings": []
+}

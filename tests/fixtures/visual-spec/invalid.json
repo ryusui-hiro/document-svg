@@ -1,0 +1,20 @@
+{
+  "version": "1.0",
+  "canvas": {"width": 400, "height": 300},
+  "assets": {"photo": {"src": "assets/no-such-photo.png"}},
+  "elements": [
+    {"id": "a", "type": "shape", "text": "A"},
+    {"id": "b", "type": "shape", "text": "B"},
+    {"id": "pic", "type": "image", "asset": "photo"},
+    {"id": "ghost-pic", "type": "image", "asset": "not-declared"},
+    {"id": "link", "type": "connector", "from": "a", "to": "nowhere"},
+    {"id": "drawn", "type": "connector", "relation": "r-missing"}
+  ],
+  "placement": {
+    "a": {"x": 10, "y": 10, "width": -40, "height": 30},
+    "b": {"x": 200},
+    "pic": {"x": 10, "y": 100},
+    "ghost-pic": {"x": 10, "y": 200},
+    "unknown": {"x": 0, "y": 0}
+  }
+}

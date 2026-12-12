@@ -1,0 +1,305 @@
+[
+  {
+    "documentId": "fixture-rotated",
+    "elements": [
+      {
+        "approximate": false,
+        "bbox": {
+          "height": 120.0,
+          "width": 40.0,
+          "x": 564.0,
+          "y": 64.0
+        },
+        "contentKind": "vector",
+        "depth": 0,
+        "elementId": "pdf-path-1-1",
+        "locator": {
+          "fields": {
+            "page": "1",
+            "resource": "operator-path"
+          },
+          "kind": "pdf-page",
+          "sourceId": "page:1:operator-path"
+        },
+        "nodeType": "path",
+        "opacity": 1.0,
+        "paintOrder": 0,
+        "role": "path",
+        "sourceId": "page:1:operator-path",
+        "svgId": "pdf-path-1-1",
+        "transform": [
+          0.0,
+          1.0,
+          1.0,
+          0.0,
+          -36.0,
+          -36.0
+        ],
+        "visible": true
+      },
+      {
+        "approximate": false,
+        "bbox": {
+          "height": 84.282,
+          "width": 65.981,
+          "x": 364.0,
+          "y": 249.0
+        },
+        "contentKind": "vector",
+        "depth": 0,
+        "elementId": "pdf-path-1-2",
+        "locator": {
+          "fields": {
+            "page": "1",
+            "resource": "operator-path"
+          },
+          "kind": "pdf-page",
+          "sourceId": "page:1:operator-path"
+        },
+        "nodeType": "path",
+        "opacity": 1.0,
+        "paintOrder": 1,
+        "role": "path",
+        "sourceId": "page:1:operator-path",
+        "svgId": "pdf-path-1-2",
+        "transform": [
+          0.5,
+          0.866,
+          0.866,
+          -0.5,
+          364.0,
+          264.0
+        ],
+        "visible": true
+      },
+      {
+        "approximate": false,
+        "bbox": {
+          "height": 50.0,
+          "width": 30.0,
+          "x": 84.0,
+          "y": 34.0
+        },
+        "contentKind": "vector",
+        "depth": 0,
+        "elementId": "pdf-path-1-3",
+        "locator": {
+          "fields": {
+            "page": "1",
+            "resource": "operator-path"
+          },
+          "kind": "pdf-page",
+          "sourceId": "page:1:operator-path"
+        },
+        "nodeType": "path",
+        "opacity": 1.0,
+        "paintOrder": 2,
+        "role": "path",
+        "sourceId": "page:1:operator-path",
+        "svgId": "pdf-path-1-3",
+        "transform": [
+          0.0,
+          2.0,
+          2.0,
+          0.0,
+          64.0,
+          14.0
+        ],
+        "visible": true
+      },
+      {
+        "altText": "Inspection required",
+        "approximate": true,
+        "approximation": "text box estimated from the font size and advances, not from glyph outlines",
+        "bbox": {
+          "height": 119.056,
+          "width": 18.9,
+          "x": 457.0,
+          "y": 64.0
+        },
+        "contentKind": "text",
+        "depth": 0,
+        "elementId": "pdf-text-1-4",
+        "fontSize": 14.0,
+        "locator": {
+          "fields": {
+            "name": "F1",
+            "page": "1",
+            "resource": "font"
+          },
+          "kind": "pdf-resource",
+          "sourceId": "page:1:font:F1"
+        },
+        "nodeType": "text",
+        "opacity": 1.0,
+        "paintOrder": 3,
+        "quad": [
+          [
+            475.9,
+            64.0
+          ],
+          [
+            475.9,
+            183.056
+          ],
+          [
+            457.0,
+            183.056
+          ],
+          [
+            457.0,
+            64.0
+          ]
+        ],
+        "role": "text",
+        "sourceId": "page:1:font:F1",
+        "svgId": "pdf-text-1-4",
+        "text": "Inspection required",
+        "textRange": [
+          0,
+          19
+        ],
+        "transform": [
+          0.0,
+          1.0,
+          -1.0,
+          0.0,
+          464.0,
+          64.0
+        ],
+        "visible": true
+      },
+      {
+        "altText": "Inspection required",
+        "approximate": true,
+        "approximation": "text box estimated from the font size and advances, not from glyph outlines",
+        "bbox": {
+          "height": 102.048,
+          "width": 16.2,
+          "x": 258.0,
+          "y": 64.0
+        },
+        "contentKind": "text",
+        "depth": 0,
+        "elementId": "pdf-text-1-5",
+        "fontSize": 12.0,
+        "locator": {
+          "fields": {
+            "name": "F1",
+            "page": "1",
+            "resource": "font"
+          },
+          "kind": "pdf-resource",
+          "sourceId": "page:1:font:F1"
+        },
+        "nodeType": "text",
+        "opacity": 1.0,
+        "paintOrder": 4,
+        "quad": [
+          [
+            274.2,
+            64.0
+          ],
+          [
+            274.2,
+            166.048
+          ],
+          [
+            258.0,
+            166.048
+          ],
+          [
+            258.0,
+            64.0
+          ]
+        ],
+        "role": "text",
+        "sourceId": "page:1:font:F1",
+        "svgId": "pdf-text-1-5",
+        "text": "Inspection required",
+        "textRange": [
+          20,
+          39
+        ],
+        "transform": [
+          0.0,
+          1.0,
+          -1.0,
+          0.0,
+          264.0,
+          64.0
+        ],
+        "visible": true
+      },
+      {
+        "altText": "Valve V-101",
+        "approximate": true,
+        "approximation": "text box estimated from the font size and advances, not from glyph outlines",
+        "bbox": {
+          "height": 65.364,
+          "width": 16.2,
+          "x": 158.0,
+          "y": 284.0
+        },
+        "contentKind": "text",
+        "depth": 0,
+        "elementId": "pdf-text-1-6",
+        "fontSize": 12.0,
+        "locator": {
+          "fields": {
+            "name": "F1",
+            "page": "1",
+            "resource": "font"
+          },
+          "kind": "pdf-resource",
+          "sourceId": "page:1:font:F1"
+        },
+        "nodeType": "text",
+        "opacity": 1.0,
+        "paintOrder": 5,
+        "quad": [
+          [
+            174.2,
+            284.0
+          ],
+          [
+            174.2,
+            349.364
+          ],
+          [
+            158.0,
+            349.364
+          ],
+          [
+            158.0,
+            284.0
+          ]
+        ],
+        "role": "text",
+        "sourceId": "page:1:font:F1",
+        "svgId": "pdf-text-1-6",
+        "text": "Valve V-101",
+        "textRange": [
+          40,
+          51
+        ],
+        "transform": [
+          0.0,
+          1.0,
+          -1.0,
+          0.0,
+          164.0,
+          284.0
+        ],
+        "visible": true
+      }
+    ],
+    "height": 540.0,
+    "pageId": "page-0001",
+    "pageNumber": 1,
+    "schemaVersion": "1.0",
+    "text": "Inspection required\nInspection required\nValve V-101",
+    "truncated": false,
+    "width": 720.0
+  }
+]

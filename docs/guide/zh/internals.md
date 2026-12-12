@@ -102,7 +102,7 @@ pub enum Node {
 
    文档级警告作为返回值返回；页面级警告用 `page.warn` 添加。文件不是该格式时返回 `Error::InvalidInput`，达到上限时返回 `Error::LimitExceeded`。
 2. **检测它。** 添加一个 `SourceFormat` 变体，并让 `SourceFormat::detect` 识别该扩展名。如果该扩展名与其他格式共用（`.dat`、`.xml`、`.sch`），请改为检查文件内容。
-3. **分发它。** 在 `convert_path_into` 的 `match format` 中添加分支。如果要在浏览器中使用，还要添加到 `convert_bytes` 和 `detect_in_memory_format`。
+3. **分发它。** 在 `convert_path_with` 的 `match format` 中添加分支。如果要在浏览器中使用，还要添加到 `convert_bytes` 和 `detect_in_memory_format`。
 4. **登记它。** 在 `site/assets/data/formats.json` 中添加一个条目，写明扩展名、评级以及英文、日文和中文说明，并在 `docs/FORMATS.md` 中添加一行。
 5. **提供示例。** 在 `scripts/make_samples.py` 中添加一个 `build_<name>` 函数，写出一个小的合成文件，让网站可以展示它。不要把别人的文件作为示例提交。
 6. **测试它。** 在 `tests/` 中添加一个测试，转换一个很小的输入，并检查页数、SVG 的一部分以及警告。再添加一个测试，输入损坏或超大的文件并预期得到错误。

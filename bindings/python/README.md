@@ -113,6 +113,50 @@ smaller = transform(svg, minify=True, remove_metadata=True)
 container, and clean up paths and empty groups. It returns `str` for `str`
 input and `bytes` for `bytes` input.
 
+## Convert from memory
+
+```python
+from document_svg import convert_bytes
+
+report = convert_bytes("upload.pdf", data, text_spans=True)
+for page in report["pages"]:
+    ...  # page["svg"], page["view_box"] and page["text_spans"]
+```
+
+`convert_bytes()` reads PDF, Word, Excel, PowerPoint (with their
+macro-enabled and template variants) and Flat OPC from `bytes` without
+temporary files, outside the GIL. Any other format raises `ValueError` with
+`exception.code == "unsupported_input"`: give `preview()` a path instead.
+With `text_spans=True` each page lists its text with a box and a transform
+onto the page in points. The text limits cut the list short and set
+`partial`; the SVG limits fail the call. `preview(path, text_spans=True)`
+adds the same list, estimated from the finished SVG.
+
+## Check, draw and compare SVG
+
+```python
+from document_svg import check_svg, prompt, render_svg, svg_similarity
+
+check = check_svg(edited, before=original, allow=["title"], protect=True)
+png = render_svg(edited)["png"]
+score = svg_similarity(edited, "target.png")
+for_model = prompt("report.pdf", mode="text", format="markdown")
+```
+
+These return what `docsvg check`, `render`, `similarity` and `prompt` print,
+as dicts, and release the GIL while they work. `check["ok"]` is not proof of
+correctness; read `check["limitations"]` and `score["notes"]`.
+
+## What this package can do
+
+`capabilities()` lists the operations, formats, limits and error codes of
+this package, each `supported`, `approximate`, `optional`, `unsupported` or
+`unverified`, with the reason. Results carry `provenance` (converter version,
+build revision, runtime and, for bytes, the SHA-256 of the input). Exceptions
+keep their types (`ValueError`, `OSError`, `RuntimeError`); `error_code(exc)`
+gives the code shared with Node.js, the browser and the command line, and
+`normalize_keys(value, "camel")` turns a result into the camelCase those use.
+
 ## Which files work?
 
 PDF, Word, Excel and PowerPoint (current and older formats), OpenDocument,

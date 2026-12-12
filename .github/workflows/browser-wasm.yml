@@ -12,6 +12,7 @@ on:
       - site/**
       - tests/fixtures/sample_browser.pdf
       - tests/fixtures/browser_smoke.provenance.json
+      - tests/fixtures/sdk-capabilities/**
       - .github/workflows/browser-wasm.yml
   pull_request:
     paths:
@@ -24,6 +25,7 @@ on:
       - site/**
       - tests/fixtures/sample_browser.pdf
       - tests/fixtures/browser_smoke.provenance.json
+      - tests/fixtures/sdk-capabilities/**
       - .github/workflows/browser-wasm.yml
   workflow_dispatch:
 
@@ -48,6 +50,8 @@ jobs:
         run: npm run build:wasm --prefix bindings/wasm
       - name: Load the package in Node and convert the smoke fixture
         run: npm run test:smoke --prefix bindings/wasm
+      - name: Check the browser package against the shared SDK contract
+        run: npm run test:contract --prefix bindings/wasm
       - name: Stage the GitHub Pages site
         if: ${{ !cancelled() }}
         run: |

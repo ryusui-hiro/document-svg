@@ -17,6 +17,7 @@
 #![cfg_attr(target_arch = "wasm32", allow(dead_code, unused_imports))]
 
 pub mod cad;
+pub mod capabilities;
 pub mod chart;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod check;
@@ -42,6 +43,8 @@ pub mod math;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mcp;
 pub mod metafile;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod motion;
 mod ooxml;
 mod pdf;
 mod pdf_base14;
@@ -49,6 +52,9 @@ mod pdf_base14;
 pub mod prompt;
 pub mod qr;
 mod reverse;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod review;
+pub mod sdk;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod similarity;
 pub mod svg;
@@ -59,7 +65,9 @@ mod text_encoding;
 pub mod timeline;
 pub mod transform;
 pub mod vectorize;
+pub mod visual_spec;
 
+pub use capabilities::{Capabilities, Runtime, capabilities};
 pub use convert::{
     ByteConversionReport, ByteConvertLimits, ConvertOptions, SourceFormat, SvgPage, TextSpan,
     convert_bytes,

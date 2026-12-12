@@ -1,0 +1,146 @@
+[
+  {
+    "annotationId": "pump",
+    "bbox": {
+      "height": 45.0,
+      "width": 90.0,
+      "x": 7.5,
+      "y": 7.5
+    },
+    "elementIds": [
+      "drawio-pump-1"
+    ],
+    "pageId": "page-0001",
+    "selectors": [
+      {
+        "bbox": {
+          "height": 45.0,
+          "width": 90.0,
+          "x": 7.5,
+          "y": 7.5
+        },
+        "closed": false,
+        "elementIds": [
+          "drawio-pump-1"
+        ],
+        "selectorType": "ElementSelector",
+        "status": "resolved"
+      }
+    ],
+    "status": "resolved"
+  },
+  {
+    "annotationId": "valve",
+    "bbox": {
+      "height": 45.0,
+      "width": 90.0,
+      "x": 142.5,
+      "y": 7.5
+    },
+    "elementIds": [
+      "drawio-valve-1"
+    ],
+    "pageId": "page-0001",
+    "selectors": [
+      {
+        "bbox": {
+          "height": 45.0,
+          "width": 90.0,
+          "x": 142.5,
+          "y": 7.5
+        },
+        "closed": false,
+        "elementIds": [
+          "drawio-valve-1"
+        ],
+        "selectorType": "ElementSelector",
+        "status": "resolved"
+      },
+      {
+        "bbox": {
+          "height": 12.15,
+          "width": 24.75,
+          "x": 175.125,
+          "y": 25.05
+        },
+        "closed": false,
+        "elementIds": [
+          "drawio-valve-1-label-0"
+        ],
+        "selectorType": "TextQuoteSelector",
+        "status": "resolved",
+        "textRange": [
+          5,
+          10
+        ]
+      }
+    ],
+    "status": "resolved"
+  },
+  {
+    "annotationId": "tank",
+    "bbox": {
+      "height": 45.0,
+      "width": 90.0,
+      "x": 277.5,
+      "y": 7.5
+    },
+    "elementIds": [
+      "drawio-tank-1",
+      "drawio-tank-1-label-0"
+    ],
+    "pageId": "page-0001",
+    "selectors": [
+      {
+        "bbox": {
+          "height": 45.0,
+          "width": 90.0,
+          "x": 277.5,
+          "y": 7.5
+        },
+        "closed": false,
+        "elementIds": [
+          "drawio-tank-1",
+          "drawio-tank-1-label-0"
+        ],
+        "selectorType": "SourceSelector",
+        "status": "resolved",
+        "textRange": [
+          11,
+          15
+        ]
+      }
+    ],
+    "status": "resolved"
+  },
+  {
+    "annotationId": "gauge",
+    "bbox": {
+      "height": 45.0,
+      "width": 90.0,
+      "x": 7.5,
+      "y": 112.5
+    },
+    "elementIds": [
+      "drawio-gauge-1"
+    ],
+    "pageId": "page-0001",
+    "selectors": [
+      {
+        "bbox": {
+          "height": 45.0,
+          "width": 90.0,
+          "x": 7.5,
+          "y": 112.5
+        },
+        "closed": false,
+        "elementIds": [
+          "drawio-gauge-1"
+        ],
+        "selectorType": "ElementSelector",
+        "status": "resolved"
+      }
+    ],
+    "status": "resolved"
+  }
+]
