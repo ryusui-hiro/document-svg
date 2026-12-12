@@ -1224,13 +1224,13 @@
         },
         {
           "ext": ".dwg",
-          "forward": "A",
+          "forward": "A (AC1009 only)",
           "reverse": null,
           "sample": null,
           "note": {
-            "en": "Autodesk DWG binary drawings are preflighted from their fixed six-byte AC10xx version header and file size without decoding compressed sections, entities, blocks, layers, proxy graphics, macros or external references.",
-            "ja": "Autodesk DWG binary drawingを固定6-byte AC10xx version headerとfile sizeだけで事前検証し、compressed section、entity、block、layer、proxy graphic、macro、外部referenceはデコードしません。",
-            "zh": "Autodesk DWG 二进制绘图仅根据固定的六字节 AC10xx 版本头和文件大小进行预检，不解码压缩区段、实体、块、图层、代理图形、宏或外部引用。"
+            "en": "AC1009 (AutoCAD R11/R12): supported model-space entities and layers render as vector geometry. Other versions, or AC1009 layouts that cannot be decoded, produce only a version/size summary, not a drawing. For geometry from newer DWG versions, export DXF or plot to PDF in your CAD application first.",
+            "ja": "AC1009（AutoCAD R11/R12）は、対応済みのモデル空間の図形とレイヤーをベクターで出力します。それ以外のバージョンや解析できないAC1009はバージョンとサイズの要約のみで、図面は出力されません。新しいDWGの図面が必要な場合は、CAD側でDXFまたはPDFに書き出してください。",
+            "zh": "AC1009（AutoCAD R11/R12）可将支持的模型空间图元和图层绘制为矢量图形。其他版本或无法解析的 AC1009 只输出版本和文件大小摘要，不会输出图纸。如需较新 DWG 的图形，请先在 CAD 应用中导出为 DXF 或 PDF。"
           }
         },
         {

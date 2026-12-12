@@ -55,3 +55,30 @@ fn formats_search_uses_the_published_catalog() {
     assert!(!missing.status.success());
     assert!(String::from_utf8_lossy(&missing.stderr).contains("no supported formats match"));
 }
+
+#[test]
+fn dwg_format_catalog_distinguishes_geometry_from_header_only_preview() {
+    let binary = env!("CARGO_BIN_EXE_docsvg");
+    let summary = Command::new(binary)
+        .args(["formats", "dwg"])
+        .output()
+        .unwrap();
+    assert!(summary.status.success());
+    let summary = String::from_utf8(summary.stdout).unwrap();
+    assert!(summary.contains(".dwg  |  to SVG: A (AC1009 only)"));
+    for (lang, detail) in [
+        ("en", "not a drawing"),
+        ("ja", "図面は出力されません"),
+        ("zh", "不会输出图纸"),
+    ] {
+        let output = Command::new(binary)
+            .args(["formats", "dwg", "--lang", lang, "--details"])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let output = String::from_utf8(output.stdout).unwrap();
+        assert!(output.contains("AutoCAD R11/R12"));
+        assert!(output.contains(detail));
+        assert!(output.contains("DXF") && output.contains("PDF"));
+    }
+}

@@ -73,7 +73,7 @@
 | | `.vsdx`, `.vsdm`, `.vstx`, `.vstm`, `.vdx` | **A** | - | Visio Open XML図面/テンプレートと旧Visio XML図面。ページ順、ShapeSheetに直接あるstyle、基本path、1次元コネクタの端点、テキストを描画します。master継承、group、foreign object、arrowhead、曲線routingは警告付きで省略または近似。外部relationshipは取得せず、macroは実行しません。 |
 | | `.vsd`, `.vss`, `.vst`, `.vsw` | **A** | - | 旧Visio Compound File Binaryのdrawing/stencil/template/workspaceを検証し、stream/storage metadataをbounded表示。ShapeSheet geometry、text、style、macro、OLE payload、外部linkは不活性です。 |
 | | `.pages`, `.numbers`, `.key` | **A** | - | ZIP型Apple iWork Pages/Numbers/Keynote packageを検証し、packageと既知markerのmetadataをbounded表示。IWA protobuf、文書text/formula/slide geometry、preview、embedded media、script、外部linkは不活性です。`.key`はZIP signatureでLS-DYNAと区別します。 |
-| | `.dwg` | **A** | - | Autodesk DWG binary drawingを6-byte AC10xx version headerとfile sizeだけで事前検証し、compressed section、entity、block、layer、proxy graphic、macro、外部referenceはデコードしません。 |
+| | `.dwg` | **A（AC1009のみ）** | - | AC1009（AutoCAD R11/R12）は、対応済みのモデル空間の図形とレイヤーをベクターで出力。それ以外のバージョンや解析できないAC1009はバージョンとサイズの要約のみで、図面は出力しません。新しいDWGはCAD側でDXFまたはPDFに書き出してください。 |
 | | `.3dm` | **A** | - | Rhino/OpenNURBS 3DMを安定した`3D Geometry File Format` markerとbounded file metadataから事前検証。NURBS/mesh chunk、layer、material、texture、plugin、外部resourceは不活性です。 |
 | | `.accdb`, `.accde`, `.accdr`, `.mdb`, `.mde`, `.mda`, `.mdt`, `.accdt`, `.ade` | **A** | - | Microsoft Access ACE/Jet databaseのengine markerとpage-size metadataだけを検証。table、row、query、form、report、attachment、VBA/macro、linked database、暗号化payloadは不活性です。 |
 | | `.3dxml` | **A** | - | Dassault 3DXML ZIP packageのlocal Manifest→Root relationshipを検証し、ProductStructure/Reference3D/Instance3D/Representation countをbounded表示。binary 3DRep tessellation、exact geometry、texture、外部resourceは不活性です。 |
