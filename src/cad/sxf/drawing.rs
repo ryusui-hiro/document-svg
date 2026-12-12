@@ -895,6 +895,9 @@ struct Walk<'a> {
     notes: Vec<String>,
     encoding: BTreeMap<String, Vec<u64>>,
     stack: Vec<u64>,
+    /// Mapped representations being drawn, outermost first; kept apart from
+    /// `stack`, which is the item path callouts report as a placement.
+    representations: Vec<u64>,
     budget: &'a mut Budget,
     visited: &'a mut HashSet<u64>,
     next_id: usize,
@@ -1231,6 +1234,13 @@ impl<'a> Walk<'a> {
         if symbol && let Some(sub) = &mut self.subfigure {
             sub.definition = Some(child);
         }
+        // A representation placed inside itself, through any chain of
+        // occurrences, is cut off before its items are drawn a second time.
+        if self.representations.contains(&child) {
+            return Err(Issue::Unresolved(format!(
+                "reference cycle: #{child} is placed inside itself"
+            )));
+        }
         let child_instance = self.r.get(child)?;
         let (entity, child_params) = self
             .r
@@ -1257,7 +1267,11 @@ impl<'a> Walk<'a> {
             .and_then(Param::reference)
             .ok_or_else(|| Issue::Unresolved(format!("context of #{child}")))?;
         let child_units = self.r.context_units(context).map_err(|issue| match issue {
-            Issue::Unresolved(what) => Issue::Unresolved(format!("view #{child}: {what}")),
+            Issue::Unresolved(what) => Issue::Unresolved(if symbol {
+                format!("subfigure #{child}: {what}")
+            } else {
+                format!("view #{child}: {what}")
+            }),
             other => other,
         })?;
         let (origin_matrix, (target_matrix, scale)) = if symbol {
@@ -1328,6 +1342,7 @@ impl<'a> Walk<'a> {
         } else {
             bucket
         };
+        self.representations.push(child);
         self.walk(
             child,
             child_to_mm,
@@ -1336,6 +1351,7 @@ impl<'a> Walk<'a> {
             layer,
             depth + 1,
         );
+        self.representations.pop();
         Ok(())
     }
 
@@ -2315,6 +2331,7 @@ fn draw_sheet(
         notes: Vec::new(),
         encoding: BTreeMap::new(),
         stack: vec![id],
+        representations: vec![id],
         budget,
         visited,
         next_id: 0,

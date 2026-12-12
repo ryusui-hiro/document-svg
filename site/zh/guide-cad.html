@@ -63,7 +63,7 @@
 <h2 id="step">STEP 和 IGES</h2>
 <p>模型绘制为等轴测线框图：每个面的边，包括圆、椭圆、裁剪曲线、组合曲线和 NURBS。这能清楚地显示零件的形状。它不是着色或消隐渲染，也不显示颜色和材质。</p>
 <h2 id="sxf">SXF (P21) 图纸</h2>
-<p><code>FILE_SCHEMA</code> 为 <code>ASSOCIATIVE_DRAUGHTING</code>（AP202，日本公共工程电子交付所用 SXF 的 P21 格式）的 Part 21 文件是图纸而不是模型。无论扩展名是 <code>.p21</code>、<code>.stp</code> 还是 <code>.step</code>，都按图纸幅面绘制，而不是线框。每个视图保留原点、旋转和比例，每个图层成为一个组，用 <code>\X2\...\X0\</code> 等 Part 21 转义写成的标签输出为日文文本。</p>
+<p><code>FILE_SCHEMA</code> 为 <code>ASSOCIATIVE_DRAUGHTING</code>（AP202，日本公共工程电子交付所用 SXF 的 P21 格式）的 Part 21 文件是图纸而不是模型。无论扩展名是 <code>.p21</code>、<code>.stp</code> 还是 <code>.step</code>，都按图纸幅面绘制，而不是线框。每个视图保留原点、旋转和比例，每个图层成为一个组，用 <code>\X2\...\X0\</code> 等 Part 21 转义写成的标签输出为日文文本。子图（部分図）在图纸上每个放置处按各自的位置、旋转和比例绘制；无法放置的子图连同其 ID 记录在 <code>conversion.json</code> 中，页面标记为部分预览。</p>
 <p>读取范围只用自制的测试图纸核对过，未与 SXF 规范或公开示例图纸比对。尺寸、符号、填充、椭圆、样条等范围外的内容不绘制：<code>conversion.json</code> 按类型、数量和图纸列出，页面标记为部分预览。无法读取图纸尺寸、纸面单位或可绘制内容的文件会被拒绝，不写出任何文件。若只想查看图纸和实体数量而不绘制，运行 <code>docsvg inspect-p21 drawing.p21</code>。这不是 SXF 合规或电子交付规则的检查，也不读取 SFC 文件。</p>
 <h2 id="ifc">IFC</h2>
 <p>IFC 建筑模型绘制为其构件的着色等轴测视图：带有三角化或拉伸几何的墙、楼板和其他构件，放在模型指定的位置。报告会说明哪些内容没有显示：</p>
