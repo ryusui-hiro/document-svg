@@ -21,7 +21,7 @@ use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 use serde::Serialize;
 
-use crate::svg::geometry::{Point2D, Transform2D, parse_transform};
+use crate::svg::geometry::{Point2D, Transform2D, parse_transform, parse_view_box};
 use crate::{Error, Result, TransformOptions, transform_svg};
 
 /// What each page contributes to the prompt.
@@ -792,14 +792,10 @@ fn page_size(svg: &str) -> (f64, f64) {
                         .find(|attribute| attribute.key.as_ref() == name)
                         .map(|attribute| String::from_utf8_lossy(&attribute.value).into_owned())
                 };
-                if let Some(view_box) = attribute(b"viewBox") {
-                    let values: Vec<f64> = view_box
-                        .split([' ', ','])
-                        .filter_map(|value| value.parse().ok())
-                        .collect();
-                    if values.len() == 4 {
-                        return (values[2], values[3]);
-                    }
+                if let Some([_, _, width, height]) =
+                    attribute(b"viewBox").as_deref().and_then(parse_view_box)
+                {
+                    return (width, height);
                 }
                 let length = |name: &[u8]| {
                     attribute(name)
@@ -822,43 +818,91 @@ fn page_size(svg: &str) -> (f64, f64) {
 /// Every line of text on the page, in reading order: top to bottom, then left
 /// to right. A `<tspan>` with its own position starts a new line.
 pub fn text_lines(svg: &str, precision: usize) -> Result<Vec<TextLine>> {
+    Ok(positioned_text_lines(svg, precision)?
+        .into_iter()
+        .map(|positioned| positioned.line)
+        .collect())
+}
+
+pub(crate) struct PositionedTextLine {
+    pub line: TextLine,
+    /// Approximate glyph rectangle in the line's local space, transformed to page space.
+    pub page_corners: [Point2D; 4],
+}
+
+struct PendingTextLine {
+    origin: Point2D,
+    transform: Transform2D,
+    size: f64,
+    anchor: u8,
+    text: String,
+}
+
+pub(crate) fn positioned_text_lines(
+    svg: &str,
+    precision: usize,
+) -> Result<Vec<PositionedTextLine>> {
     let mut reader = Reader::from_str(svg);
     reader.config_mut().trim_text(false);
     // The transform in force for each open element.
     let mut stack: Vec<(Vec<u8>, Transform2D)> = Vec::new();
-    let mut lines: Vec<TextLine> = Vec::new();
-    // The line being collected: its transform-applied start, size and text.
-    let mut current: Option<(Point2D, f64, String)> = None;
+    let mut lines: Vec<PositionedTextLine> = Vec::new();
+    let mut current: Option<PendingTextLine> = None;
     let mut in_text = 0usize;
     let mut skip = 0usize;
     let mut font_sizes: Vec<f64> = Vec::new();
     let mut anchors: Vec<u8> = Vec::new();
-    // The anchor of the line being collected: 0 start, 1 middle, 2 end.
-    let mut line_anchor = 0u8;
-    // The scale of the line being collected, for a size set on a later tspan.
-    let mut line_scale = 1.0f64;
 
-    let finish =
-        |current: &mut Option<(Point2D, f64, String)>, lines: &mut Vec<TextLine>, anchor: u8| {
-            if let Some((point, size, text)) = current.take() {
-                let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-                if !text.is_empty() {
-                    let width = estimate_width(&text, size);
-                    let shift = match anchor {
-                        1 => width / 2.0,
-                        2 => width,
-                        _ => 0.0,
-                    };
-                    lines.push(TextLine {
-                        text,
-                        x: point.x - shift,
-                        y: point.y,
-                        size,
-                        anchor_x: point.x,
-                    });
-                }
-            }
+    let finish = |current: &mut Option<PendingTextLine>, lines: &mut Vec<PositionedTextLine>| {
+        let Some(PendingTextLine {
+            origin,
+            transform,
+            size,
+            anchor,
+            text,
+        }) = current.take()
+        else {
+            return;
         };
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        if text.is_empty() {
+            return;
+        }
+        let width = estimate_width(&text, size);
+        let shift = match anchor {
+            1 => width / 2.0,
+            2 => width,
+            _ => 0.0,
+        };
+        let to_page = Transform2D {
+            e: origin.x,
+            f: origin.y,
+            ..transform
+        };
+        let page_corners = [
+            Point2D::new(-shift, -size * 0.8),
+            Point2D::new(width - shift, -size * 0.8),
+            Point2D::new(width - shift, size * 0.2),
+            Point2D::new(-shift, size * 0.2),
+        ]
+        .map(|point| to_page.apply(point));
+        // Preserve the public extraction and reading order estimates. Page
+        // checks use the four affine-transformed corners instead.
+        let scale = (transform.a * transform.d - transform.b * transform.c)
+            .abs()
+            .sqrt();
+        let scale = if scale > 0.0 { scale } else { 1.0 };
+        lines.push(PositionedTextLine {
+            line: TextLine {
+                text,
+                x: origin.x - shift * scale,
+                y: origin.y,
+                size: size * scale,
+                anchor_x: origin.x,
+            },
+            page_corners,
+        });
+    };
 
     loop {
         let event = reader
@@ -906,9 +950,8 @@ pub fn text_lines(svg: &str, precision: usize) -> Result<Vec<TextLine>> {
                     let x = attribute(&element, b"x").and_then(|value| first_number(&value));
                     let y = attribute(&element, b"y").and_then(|value| first_number(&value));
                     if name == b"text" || x.is_some() || y.is_some() {
-                        let previous = current.as_ref().map(|line| line.0);
-                        finish(&mut current, &mut lines, line_anchor);
-                        line_anchor = anchor;
+                        let previous = current.as_ref().map(|line| line.origin);
+                        finish(&mut current, &mut lines);
                         let local = Point2D::new(x.unwrap_or(0.0), y.unwrap_or(0.0));
                         let point = if name == b"tspan" && (x.is_none() || y.is_none()) {
                             // A tspan that moves along one axis only.
@@ -921,15 +964,13 @@ pub fn text_lines(svg: &str, precision: usize) -> Result<Vec<TextLine>> {
                         } else {
                             transform.apply(local)
                         };
-                        let scale = (transform.a * transform.d - transform.b * transform.c)
-                            .abs()
-                            .sqrt();
-                        line_scale = if scale > 0.0 { scale } else { 1.0 };
-                        current = Some((
-                            point,
-                            size * if scale > 0.0 { scale } else { 1.0 },
-                            String::new(),
-                        ));
+                        current = Some(PendingTextLine {
+                            origin: point,
+                            transform,
+                            size,
+                            anchor,
+                            text: String::new(),
+                        });
                     }
                 }
             }
@@ -939,22 +980,22 @@ pub fn text_lines(svg: &str, precision: usize) -> Result<Vec<TextLine>> {
                     // The size of the first characters is the line's size,
                     // even when a tspan without a position sets it.
                     let raw_text = String::from_utf8_lossy(&text);
-                    if line.2.trim().is_empty()
+                    if line.text.trim().is_empty()
                         && !raw_text.trim().is_empty()
                         && let Some(size) = font_sizes.last()
                     {
-                        line.1 = size * line_scale;
+                        line.size = *size;
                     }
                     let raw = String::from_utf8_lossy(&text).into_owned();
                     let decoded = quick_xml::escape::unescape(&raw)
                         .map(|value| value.into_owned())
                         .unwrap_or(raw);
-                    line.2.push_str(&decoded);
+                    line.text.push_str(&decoded);
                 }
             }
             Event::CData(text) if skip == 0 && in_text > 0 => {
                 if let Some(line) = current.as_mut() {
-                    line.2.push_str(&String::from_utf8_lossy(&text));
+                    line.text.push_str(&String::from_utf8_lossy(&text));
                 }
             }
             Event::GeneralRef(reference) if skip == 0 && in_text > 0 => {
@@ -963,7 +1004,7 @@ pub fn text_lines(svg: &str, precision: usize) -> Result<Vec<TextLine>> {
                     let resolved = quick_xml::escape::unescape(&format!("&{name};"))
                         .map(|value| value.into_owned())
                         .unwrap_or_default();
-                    line.2.push_str(&resolved);
+                    line.text.push_str(&resolved);
                 }
             }
             Event::End(element) => {
@@ -977,20 +1018,20 @@ pub fn text_lines(svg: &str, precision: usize) -> Result<Vec<TextLine>> {
                 anchors.pop();
                 if name == b"text" && in_text > 0 {
                     in_text -= 1;
-                    finish(&mut current, &mut lines, line_anchor);
+                    finish(&mut current, &mut lines);
                 }
             }
             Event::Eof => break,
             _ => {}
         }
     }
-    finish(&mut current, &mut lines, line_anchor);
+    finish(&mut current, &mut lines);
 
     let round = |value: f64| {
         let factor = 10f64.powi(precision.min(6) as i32);
         (value * factor).round() / factor
     };
-    for line in &mut lines {
+    for PositionedTextLine { line, .. } in &mut lines {
         line.x = round(line.x);
         line.anchor_x = round(line.anchor_x);
         line.y = round(line.y);
@@ -998,19 +1039,24 @@ pub fn text_lines(svg: &str, precision: usize) -> Result<Vec<TextLine>> {
     }
     // Reading order: lines whose baselines are within half a line of each
     // other are one row, read left to right.
-    lines.sort_by(|a, b| a.y.total_cmp(&b.y).then(a.x.total_cmp(&b.x)));
-    let mut ordered: Vec<TextLine> = Vec::with_capacity(lines.len());
-    let mut row: Vec<TextLine> = Vec::new();
+    lines.sort_by(|a, b| {
+        a.line
+            .y
+            .total_cmp(&b.line.y)
+            .then(a.line.x.total_cmp(&b.line.x))
+    });
+    let mut ordered: Vec<PositionedTextLine> = Vec::with_capacity(lines.len());
+    let mut row: Vec<PositionedTextLine> = Vec::new();
     for line in lines {
         if let Some(first) = row.first()
-            && (line.y - first.y).abs() > first.size.max(line.size) * 0.5
+            && (line.line.y - first.line.y).abs() > first.line.size.max(line.line.size) * 0.5
         {
-            row.sort_by(|a, b| a.x.total_cmp(&b.x));
+            row.sort_by(|a, b| a.line.x.total_cmp(&b.line.x));
             ordered.append(&mut row);
         }
         row.push(line);
     }
-    row.sort_by(|a, b| a.x.total_cmp(&b.x));
+    row.sort_by(|a, b| a.line.x.total_cmp(&b.line.x));
     ordered.append(&mut row);
     Ok(ordered)
 }

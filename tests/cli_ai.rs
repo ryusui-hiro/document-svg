@@ -1031,3 +1031,130 @@ fn reference_comparison_discloses_frame_approximations() {
         assert!(text.contains("frames do not follow"), "{text}");
     }
 }
+
+#[test]
+fn page_edges_follow_the_text_transform_and_anchor() {
+    let folder = tempfile::tempdir().unwrap();
+    let fixture = |body| {
+        format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 100">{body}</svg>"#)
+    };
+    let cases = [
+        (
+            "inside",
+            r#"<text x="0" y="0" transform="translate(45 10) rotate(90)" font-size="10">ABCDE</text>"#,
+            false,
+        ),
+        (
+            "clipped",
+            r#"<text x="0" y="0" transform="translate(10 92) rotate(90)" font-size="10">ABCDE</text>"#,
+            true,
+        ),
+        (
+            "opposite",
+            r#"<g transform="translate(15 50)"><g transform="rotate(-90)"><text text-anchor="middle" font-size="10">ABCDE</text></g></g>"#,
+            false,
+        ),
+        (
+            "centered-clipped",
+            r#"<g transform="translate(15 10) rotate(-90)"><text text-anchor="middle" font-size="10">ABCDE</text></g>"#,
+            true,
+        ),
+        (
+            "diagonal",
+            r#"<g transform="translate(30 20) rotate(45)"><text text-anchor="middle" font-size="10">ABCDE</text></g>"#,
+            false,
+        ),
+        (
+            "horizontal",
+            r#"<text x="45" y="20" font-size="10">ABCDE</text>"#,
+            true,
+        ),
+    ];
+    for (name, text, clipped) in cases {
+        let file = format!("{name}.svg");
+        std::fs::write(folder.path().join(&file), fixture(text)).unwrap();
+        let output = docsvg(&["check", &file, "--json"], folder.path());
+        assert_eq!(
+            output.status.code(),
+            Some(i32::from(clipped)),
+            "{name}: {}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(
+            report[0]["report"]["issues"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|issue| issue["kind"] == "text-outside-page"),
+            clipped,
+            "{name}"
+        );
+    }
+    let calls = mcp_replies(
+        folder.path(),
+        &[
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}),
+            json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"check_svg","arguments":{"path":"clipped.svg"}}}),
+        ],
+    );
+    let reply: Value =
+        serde_json::from_str(calls[1]["result"]["content"][1]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(reply["report"]["issues"][0]["kind"], "text-outside-page");
+}
+
+#[test]
+fn check_and_prompt_agree_on_wrapped_viewbox_dimensions() {
+    let folder = tempfile::tempdir().unwrap();
+    let svg = |viewbox, x| {
+        format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="{viewbox}"><rect x="{x}" y="205" width="20" height="15"/></svg>"#
+        )
+    };
+    for value in [
+        "100 200 60 50",
+        "100,200,60,50",
+        "100	200
+60 50",
+        "100&#x9;200&#xA;60 50",
+    ] {
+        std::fs::write(folder.path().join("page.svg"), svg(value, 105)).unwrap();
+        let checked = docsvg(&["check", "page.svg", "--json"], folder.path());
+        assert!(
+            checked.status.success(),
+            "{value:?}: {}",
+            String::from_utf8_lossy(&checked.stdout)
+        );
+        let report: Value = serde_json::from_slice(&checked.stdout).unwrap();
+        assert_eq!(report[0]["report"]["width"], 60.0);
+        assert_eq!(report[0]["report"]["height"], 50.0);
+        let extracted = docsvg(
+            &["prompt", "page.svg", "--mode", "text", "--format", "json"],
+            folder.path(),
+        );
+        let bundle: Value = serde_json::from_slice(&extracted.stdout).unwrap();
+        assert_eq!(bundle["pages"][0]["width"], 60.0);
+        assert_eq!(bundle["pages"][0]["height"], 50.0);
+    }
+    std::fs::write(
+        folder.path().join("page.svg"),
+        svg(
+            "100	200
+60 50",
+            5,
+        ),
+    )
+    .unwrap();
+    let clipped = docsvg(&["check", "page.svg", "--json"], folder.path());
+    let report: Value = serde_json::from_slice(&clipped.stdout).unwrap();
+    assert_eq!(report[0]["report"]["issues"][0]["kind"], "outside-page");
+    for invalid in ["100 200 60 extra 50", "100 200 60 50 50", "100 200 60 0"] {
+        std::fs::write(folder.path().join("page.svg"), svg(invalid, 105)).unwrap();
+        let checked = docsvg(&["check", "page.svg", "--json"], folder.path());
+        let report: Value = serde_json::from_slice(&checked.stdout).unwrap();
+        assert_eq!(
+            report[0]["report"]["issues"][0]["kind"], "no-size",
+            "{invalid:?}"
+        );
+    }
+}
