@@ -1,0 +1,48 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [5 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Length 716 >>
+stream
+BT /F1 16 Tf 160 750 Td (ACME Pump Inspection Report) Tj ET
+BT /F1 9 Tf 470 770 Td (Form IR-7) Tj ET
+BT /F1 12 Tf 60 700 Td (Model No.: PX-100) Tj ET
+BT /F1 12 Tf 60 680 Td (Serial No.: S-2040) Tj ET
+BT /F1 12 Tf 60 660 Td (Site: South yard) Tj ET
+BT /F1 14 Tf 60 620 Td (Measurements) Tj ET
+BT /F1 12 Tf 60 596 Td (Ambient temperature) Tj ET
+BT /F1 12 Tf 300 596 Td (24 ∞C) Tj ET
+BT /F1 12 Tf 60 576 Td (Motor temperature) Tj ET
+BT /F1 12 Tf 300 576 Td (88 ∞C) Tj ET
+BT /F1 12 Tf 60 556 Td (Discharge pressure) Tj ET
+BT /F1 12 Tf 300 556 Td (0.38 MPa) Tj ET
+BT /F1 14 Tf 60 516 Td (Remarks) Tj ET
+BT /F1 12 Tf 60 492 Td (Inspector remark) Tj ET
+BT /F1 12 Tf 300 492 Td (Bearing noise, replace within a month) Tj ET
+
+endstream
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 4 0 R >>
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000121 00000 n 
+0000000218 00000 n 
+0000000985 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+1111
+%%EOF

@@ -418,11 +418,18 @@ struct OperationSpec {
 
 /// Operations a runtime offers only in part, with what it leaves out. The
 /// status there is approximate whatever the operation's own status is.
-const PARTIAL: &[(&str, Runtime, &str)] = &[(
-    "compose_visual",
-    Runtime::Wasm,
-    "the browser build draws SVG and the sidecar only, with pictures from data: URIs; PNG, PDF and PPTX need docsvg compose",
-)];
+const PARTIAL: &[(&str, Runtime, &str)] = &[
+    (
+        "compose_visual",
+        Runtime::Wasm,
+        "the browser build draws SVG and the sidecar only, with pictures from data: URIs; PNG, PDF and PPTX need docsvg compose",
+    ),
+    (
+        "recipes",
+        Runtime::Mcp,
+        "the tools validate and plan as a dry run only; applying, replaying and exporting are docsvg recipe",
+    ),
+];
 
 const NATIVE_ONLY: &str = "native-only: the module is not built for wasm32, so the browser build cannot offer it; use a native runtime";
 const NO_FILESYSTEM: &str =
@@ -784,6 +791,40 @@ fn operation_specs() -> Vec<OperationSpec> {
                 None,
                 None,
                 Some("not exposed by the Python binding; run docsvg annotate"),
+                None,
+                None,
+                None,
+            ],
+        },
+        OperationSpec {
+            id: "recipes",
+            inputs: &["recipe", "manifest", "element_index", "annotations"],
+            outputs: &[
+                "recipe_validation",
+                "recipe_run",
+                "dry_run_report",
+                "apply_report",
+                "replay_report",
+                "recipe_metrics",
+            ],
+            entry: [
+                Some("document_svg::sdk::recipe"),
+                Some(
+                    "validateRecipe / planRecipe / dryRunRecipe / applyRecipe / replayRecipe / exportRecipe / recipeMetrics",
+                ),
+                None,
+                Some(
+                    "validate_recipe / plan_recipe / dry_run_recipe / apply_recipe / replay_recipe / export_recipe / recipe_metrics",
+                ),
+                Some("docsvg recipe"),
+                Some("validate_recipe / plan_recipe"),
+            ],
+            temporary_files: [false, false, false, false, true, true],
+            approximate: None,
+            missing: [
+                None,
+                None,
+                Some("not exposed by the Python binding; run docsvg recipe"),
                 None,
                 None,
                 None,

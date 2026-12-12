@@ -520,6 +520,120 @@ pub fn merge_annotation_candidates(
     json_out(&merged)
 }
 
+/// Check an inspection recipe: shape, step types, references, value types,
+/// units and limits, and with `variables` the values given.
+#[wasm_bindgen]
+pub fn validate_recipe(recipe: JsValue, variables: JsValue) -> Result<JsValue, JsValue> {
+    let variables = json_in(&variables, "variables")?;
+    let report = document_svg::sdk::recipe::json::validate(
+        &json_in(&recipe, "recipe")?,
+        (!variables.is_null()).then_some(&variables),
+    );
+    json_out(&report)
+}
+
+fn optional(value: serde_json::Value) -> Option<serde_json::Value> {
+    (!value.is_null()).then_some(value)
+}
+
+/// Plan an inspection recipe on documents indexed with `index_document`
+/// (one, or an object of role to document). Changes nothing.
+#[wasm_bindgen]
+pub fn plan_recipe(
+    recipe: JsValue,
+    documents: JsValue,
+    options: JsValue,
+) -> Result<JsValue, JsValue> {
+    let options = optional(json_in(&options, "options")?);
+    let run = document_svg::sdk::recipe::json::plan(
+        &json_in(&recipe, "recipe")?,
+        &json_in(&documents, "documents")?,
+        options.as_ref(),
+    )
+    .map_err(sdk_error)?;
+    json_out(&run)
+}
+
+/// `plan_recipe`, and what applying the run to `options.annotations` would
+/// change: `{run, dryRun}`.
+#[wasm_bindgen]
+pub fn dry_run_recipe(
+    recipe: JsValue,
+    documents: JsValue,
+    options: JsValue,
+) -> Result<JsValue, JsValue> {
+    let options = optional(json_in(&options, "options")?);
+    let result = document_svg::sdk::recipe::json::dry_run(
+        &json_in(&recipe, "recipe")?,
+        &json_in(&documents, "documents")?,
+        options.as_ref(),
+    )
+    .map_err(sdk_error)?;
+    json_out(&result)
+}
+
+/// Apply a planned run to a sidecar, each operation once, after checking
+/// the revisions the plan read: `{annotations, report}`.
+#[wasm_bindgen]
+pub fn apply_recipe(
+    run: JsValue,
+    annotations: JsValue,
+    documents: JsValue,
+    policy: JsValue,
+) -> Result<JsValue, JsValue> {
+    let policy = optional(json_in(&policy, "policy")?);
+    let result = document_svg::sdk::recipe::json::apply(
+        &json_in(&run, "run")?,
+        &json_in(&annotations, "annotations")?,
+        &json_in(&documents, "documents")?,
+        policy.as_ref(),
+    )
+    .map_err(sdk_error)?;
+    json_out(&result)
+}
+
+/// Plan a stored run again from what it recorded and compare.
+#[wasm_bindgen]
+pub fn replay_recipe(
+    run: JsValue,
+    recipe: JsValue,
+    documents: JsValue,
+) -> Result<JsValue, JsValue> {
+    let result = document_svg::sdk::recipe::json::replay(
+        &json_in(&run, "run")?,
+        &json_in(&recipe, "recipe")?,
+        &json_in(&documents, "documents")?,
+    )
+    .map_err(sdk_error)?;
+    json_out(&result)
+}
+
+/// A recipe package for sharing, without its demonstration logs unless
+/// `include_demonstrations`.
+#[wasm_bindgen]
+pub fn export_recipe(
+    recipe_package: JsValue,
+    include_demonstrations: Option<bool>,
+) -> Result<JsValue, JsValue> {
+    let result = document_svg::sdk::recipe::json::export(
+        &json_in(&recipe_package, "package")?,
+        include_demonstrations.unwrap_or(false),
+    )
+    .map_err(sdk_error)?;
+    json_out(&result)
+}
+
+/// Completion rate, unresolved targets, wrong targets and correction steps
+/// over runs.
+#[wasm_bindgen]
+pub fn recipe_metrics(runs: JsValue, options: JsValue) -> Result<JsValue, JsValue> {
+    let options = optional(json_in(&options, "options")?);
+    let result =
+        document_svg::sdk::recipe::json::metrics(&json_in(&runs, "runs")?, options.as_ref())
+            .map_err(sdk_error)?;
+    json_out(&result)
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct BrowserComposition {

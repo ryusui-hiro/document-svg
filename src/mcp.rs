@@ -172,6 +172,8 @@ impl Server {
             "hit_test" => self.hit_test(arguments),
             "draw_annotations" => self.draw_annotations(arguments),
             "reanchor_annotations" => self.reanchor_annotations(arguments),
+            "validate_recipe" => self.validate_recipe(arguments),
+            "plan_recipe" => self.plan_recipe(arguments),
             "compose_visual" => self.compose_visual(arguments),
             "capabilities" => capabilities(arguments),
             _ => Err(format!("unknown tool {name:?}")),
@@ -1362,6 +1364,154 @@ fn string_list(value: &Value) -> Vec<String> {
     }
 }
 
+/// The recipe tools: check an inspection recipe and plan it as a dry run.
+/// Nothing is written and no model is called.
+impl Server {
+    fn recipe_value(&self, arguments: &Value) -> Result<Value, String> {
+        let value = match (&arguments["recipe"], arguments["recipe_path"].as_str()) {
+            (Value::Object(_), _) => arguments["recipe"].clone(),
+            (Value::String(text), _) => serde_json::from_str(text)
+                .map_err(|problem| format!("recipe is not JSON: {problem}"))?,
+            (_, Some(path)) => {
+                let path = self.allowed(path)?;
+                let bytes =
+                    crate::convert::read_limited_file(&path, MAX_LINE_BYTES as u64, "recipe")
+                        .map_err(|problem| problem.to_string())?;
+                serde_json::from_slice(&bytes)
+                    .map_err(|problem| format!("{}: {problem}", path.display()))?
+            }
+            _ => return Err("give recipe (the recipe JSON) or recipe_path".into()),
+        };
+        Ok(
+            if value["kind"].as_str() == Some(crate::sdk::recipe::definition::PACKAGE_KIND) {
+                value["recipe"].clone()
+            } else {
+                value
+            },
+        )
+    }
+
+    fn validate_recipe(&self, arguments: &Value) -> Result<Value, String> {
+        let recipe = self.recipe_value(arguments)?;
+        let variables = arguments.get("variables").filter(|value| value.is_object());
+        let (_, report) = crate::sdk::recipe::validate_value(&recipe, variables);
+        Ok(json!([{"type": "text", "text": format!(
+            "{}: {} error(s), {} warning(s).\n{}",
+            if report.valid { "valid" } else { "invalid" },
+            report.errors,
+            report.warnings,
+            serde_json::to_string_pretty(&report).unwrap_or_default()
+        )}]))
+    }
+
+    fn plan_recipe(&self, arguments: &Value) -> Result<Value, String> {
+        let recipe_value = self.recipe_value(arguments)?;
+        let (definition, report) = crate::sdk::recipe::validate_value(&recipe_value, None);
+        let Some(definition) = definition else {
+            return Err(format!(
+                "the recipe is invalid; validate_recipe says why.\n{}",
+                serde_json::to_string_pretty(&report).unwrap_or_default()
+            ));
+        };
+        let mut paths: Vec<(String, String)> = Vec::new();
+        if let Some(map) = arguments["documents"].as_object() {
+            for (role, path) in map {
+                let path = path.as_str().ok_or("documents are paths by role")?;
+                paths.push((role.clone(), path.to_string()));
+            }
+        }
+        if let Some(path) = arguments["input"].as_str() {
+            let role = definition
+                .annotated_role()
+                .unwrap_or("document")
+                .to_string();
+            paths.push((role, path.to_string()));
+        }
+        if paths.is_empty() {
+            return Err("give documents (paths by role) or input".into());
+        }
+        let sidecar = match self.sidecar(arguments) {
+            Ok(value) => Some(Self::annotation_set(value)?),
+            Err(_)
+                if arguments["annotations"].is_null()
+                    && arguments["annotations_path"].is_null() =>
+            {
+                None
+            }
+            Err(problem) => return Err(problem),
+        };
+        let mut documents = Vec::new();
+        for (role, path) in &paths {
+            let document = self.indexed(
+                &json!({"input": path}),
+                "input",
+                sidecar
+                    .as_ref()
+                    .filter(|_| Some(role.as_str()) == definition.annotated_role())
+                    .map(|set| json!({"documentId": set.document_id}))
+                    .as_ref(),
+                false,
+            )?;
+            let indexes = document.indexes();
+            documents.push((role.clone(), document.manifest, indexes));
+        }
+        let adapters: Vec<(String, crate::sdk::recipe::IndexedAdapter<'_>)> = documents
+            .iter()
+            .map(|(role, manifest, indexes)| {
+                (
+                    role.clone(),
+                    crate::sdk::recipe::IndexedAdapter::new(manifest, indexes),
+                )
+            })
+            .collect();
+        let roles: Vec<crate::sdk::recipe::RoleDocument<'_>> = adapters
+            .iter()
+            .map(|(role, adapter)| crate::sdk::recipe::RoleDocument {
+                role,
+                adapter: adapter as &dyn crate::sdk::recipe::DocumentAdapter,
+            })
+            .collect();
+        let options = crate::sdk::recipe::PlanOptions {
+            variables: match arguments.get("variables") {
+                Some(Value::Object(map)) => map.clone().into_iter().collect(),
+                _ => std::collections::BTreeMap::new(),
+            },
+            external: match arguments.get("external") {
+                Some(value @ Value::Array(_)) => serde_json::from_value(value.clone())
+                    .map_err(|problem| format!("external: {problem}"))?,
+                _ => Vec::new(),
+            },
+            run_id: None,
+            parent_run_id: None,
+        };
+        let run = crate::sdk::recipe::plan(&definition, &roles, sidecar.as_ref(), &options, None);
+        let set = sidecar.or_else(|| {
+            documents
+                .iter()
+                .find(|(role, _, _)| Some(role.as_str()) == definition.annotated_role())
+                .map(|(_, manifest, _)| crate::sdk::AnnotationSet::new(manifest))
+        });
+        let dry_run = set.map(|set| crate::sdk::recipe::dry_run(&run, &set));
+        let mut text = format!(
+            "{} {}: {} of {} target(s) resolved, {} finding(s), {} proposal(s); nothing was written.\n",
+            run.run_id,
+            run.status.name(),
+            run.summary.resolved,
+            run.summary.targets,
+            run.summary.findings,
+            run.summary.proposals
+        );
+        for reason in &run.reasons {
+            text.push_str(&format!("- {reason}\n"));
+        }
+        text.push_str(
+            &serde_json::to_string_pretty(&json!({"run": run, "dryRun": dry_run}))
+                .unwrap_or_default(),
+        );
+        Ok(json!([{"type": "text", "text": text}]))
+    }
+}
+
 /// Longest sound play_media returns.
 const MAX_AUDIO_SECONDS: f64 = 60.0;
 /// Most frames play_media draws in one call.
@@ -1375,6 +1525,8 @@ PDF and PPTX at once, write a visual spec and call compose_visual. For SVG that 
 play_media shows frames at given seconds and when captions and sound happen. To make a still SVG move, write a motion document and use animate_svg to validate, draw frames and export it. \
 To annotate a document: index_document gives page sizes, coordinate matrices and element ids; validate_annotations, \
 resolve_annotations, hit_test, draw_annotations and reanchor_annotations check annotations without any model. \
+An inspection recipe repeats a demonstrated check on documents of the same family: validate_recipe checks it, \
+plan_recipe resolves its targets, compares and proposes annotations as a dry run; applying is left to docsvg recipe apply. \
 Conversion warnings mean the pages are approximate. capabilities says what each tool and runtime supports.";
 
 fn tools() -> Value {
@@ -1620,6 +1772,39 @@ fn tools() -> Value {
             "annotations": read_only
         },
         {
+            "name": "validate_recipe",
+            "title": "Check an inspection recipe",
+            "description": "Check an inspection recipe (schemas/1.0/recipe.schema.json): its shape, step types, references, value types, units and limits, and with variables the values given. A step type this version does not run makes the recipe invalid rather than being skipped. No model is used.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "recipe": {"type": ["object", "string"], "description": "The recipe JSON, or a package holding it."},
+                    "recipe_path": {"type": "string", "description": "Or a path to it."},
+                    "variables": {"type": "object", "description": "Variable values; a quantity as {value, unit}."}
+                }
+            },
+            "annotations": read_only
+        },
+        {
+            "name": "plan_recipe",
+            "title": "Plan an inspection recipe as a dry run",
+            "description": "Run an inspection recipe on documents of its family without changing anything: each target found by label, column heading, text or source reference (resolved, missing, ambiguous or unsupported, with candidates), the values read with their units, the comparisons, and the annotations it would propose with evidence. Returns the run record and what applying it to the sidecar would add, update or put beside a person's annotation. External (model) steps take the answers given in external; without them the run waits and lists the questions. Nothing is written; apply with docsvg recipe apply.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "recipe": {"type": ["object", "string"]},
+                    "recipe_path": {"type": "string"},
+                    "documents": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Path of each document by role, e.g. {\"report\": \"report.pdf\", \"spec\": \"spec.xlsx\"}."},
+                    "input": {"type": "string", "description": "Or the path of the one annotated document."},
+                    "annotations": {"type": ["object", "string"], "description": "The annotated document's sidecar, to report clashes and what would change."},
+                    "annotations_path": {"type": "string"},
+                    "variables": {"type": "object"},
+                    "external": {"type": "array", "items": {"type": "object"}, "description": "Answers of external steps: {stepId, modelId, inputsDigest, observation, output}."}
+                }
+            },
+            "annotations": read_only
+        },
+        {
             "name": "capabilities",
             "title": "What this server can do",
             "description": "The capability table as JSON: operations and the tool or function that runs each, input formats read by path or from memory, output formats written as a picture or as editable shapes, limits and error codes, with a reason for everything unsupported. Defaults to this MCP server; runtime asks about another (native, node, python, wasm, cli).",
@@ -1705,10 +1890,79 @@ mod tests {
                 "hit_test",
                 "draw_annotations",
                 "reanchor_annotations",
+                "validate_recipe",
+                "plan_recipe",
                 "capabilities"
             ]
         );
         assert_eq!(replies[2]["error"]["code"], -32601);
+    }
+
+    #[test]
+    fn plans_a_recipe_as_a_dry_run_without_writing() {
+        let folder = tempfile::tempdir().unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/recipe");
+        for (from, to) in [
+            ("documents/report-b.pdf", "report.pdf"),
+            ("documents/spec.xlsx", "spec.xlsx"),
+            ("recipes/pump-inspection.recipe.json", "pump.recipe.json"),
+        ] {
+            std::fs::copy(fixtures.join(from), folder.path().join(to)).unwrap();
+        }
+        let before = std::fs::read_dir(folder.path()).unwrap().count();
+        let broken = json!({"schemaVersion": "1.0", "recipeId": "x", "revision": 1,
+            "confirmation": {"status": "draft"}, "documents": [{"role": "r", "family": "f"}],
+            "steps": [{"id": "s", "type": "script"}]});
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(
+                    1,
+                    "validate_recipe",
+                    json!({"recipe_path": "pump.recipe.json"}),
+                ),
+                call(2, "validate_recipe", json!({"recipe": broken})),
+                call(
+                    3,
+                    "plan_recipe",
+                    json!({"recipe_path": "pump.recipe.json",
+                           "documents": {"report": "report.pdf", "spec": "spec.xlsx"}}),
+                ),
+                call(
+                    4,
+                    "plan_recipe",
+                    json!({"recipe_path": "pump.recipe.json", "input": "report.pdf"}),
+                ),
+            ],
+        );
+        let text = |reply: &Value| {
+            reply["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap_or("")
+                .to_string()
+        };
+        assert!(
+            text(&replies[0]).starts_with("valid"),
+            "{}",
+            text(&replies[0])
+        );
+        assert!(text(&replies[1]).contains("unsupported_step"));
+        let planned = text(&replies[2]);
+        assert!(
+            planned.contains(" planned: 5 of 5 target(s) resolved"),
+            "{planned}"
+        );
+        assert!(planned.contains("\"0.38 MPa\""));
+        assert!(planned.contains("\"wouldAdd\""));
+        // Without the specification sheet the run is invalid, and says so.
+        assert!(
+            text(&replies[3]).contains("invalid"),
+            "{}",
+            text(&replies[3])
+        );
+        let after = std::fs::read_dir(folder.path()).unwrap().count();
+        assert_eq!(before, after);
     }
 
     #[test]

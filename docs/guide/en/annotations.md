@@ -214,3 +214,4 @@ Runs `docsvg annotate bench` on `tests/fixtures/sdk`: explicit-id accuracy, coor
 - [SVG for AI prompts](ai.md): `check` and the edit scope a model may change.
 - [Node.js](node.md): The Node.js package these functions are in.
 - [Keep and find converted files](library.md): The library the agent tools use.
+- [Inspection recipes](inspection-recipes.md): Repeat a demonstrated check on documents of the same family.

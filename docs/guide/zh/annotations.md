@@ -214,3 +214,4 @@ python3 scripts/benchmark-annotations.py
 - [面向 AI 提示词的 SVG](ai.md)：`check` 以及模型可以修改的编辑范围。
 - [Node.js](node.md)：包含这些函数的 Node.js 包。
 - [保存并查找转换结果](library.md)：代理工具使用的资料库。
+- [检查配方](inspection-recipes.md)：在同一类文档上重复演示过的检查。

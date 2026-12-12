@@ -986,3 +986,97 @@ pub fn merge_annotation_candidates(
         .transpose()?;
     document_svg::sdk::json::merge(&annotations, &candidates, expected).map_err(sdk_error)
 }
+
+/// Check an inspection recipe: its shape, step types, references, value
+/// types, units and limits, and with `variables` the values given.
+#[napi(
+    ts_return_type = "{ valid: boolean; errors: number; warnings: number; unsupportedSteps?: string[]; issues: Array<Record<string, unknown>> }"
+)]
+pub fn validate_recipe(
+    recipe: serde_json::Value,
+    variables: Option<serde_json::Value>,
+) -> serde_json::Value {
+    document_svg::sdk::recipe::json::validate(&recipe, variables.as_ref())
+}
+
+/// Plan a recipe on documents of its family (one `indexDocument` result,
+/// or an object of role to result): every target resolved, missing,
+/// ambiguous or unsupported, the values read, the comparisons and the
+/// annotations proposed. Changes nothing. `options`: `variables`,
+/// `external` (answers of external steps), `annotations` (the sidecar),
+/// `runId`, `parentRunId`.
+#[napi(ts_return_type = "Record<string, unknown>")]
+pub fn plan_recipe(
+    recipe: serde_json::Value,
+    documents: serde_json::Value,
+    options: Option<serde_json::Value>,
+) -> Result<serde_json::Value> {
+    document_svg::sdk::recipe::json::plan(&recipe, &documents, options.as_ref()).map_err(sdk_error)
+}
+
+/// `planRecipe`, and what applying the run to `options.annotations` (or an
+/// empty sidecar) would add, update or put beside a person's annotation.
+#[napi(ts_return_type = "{ run: Record<string, unknown>; dryRun: Record<string, unknown> | null }")]
+pub fn dry_run_recipe(
+    recipe: serde_json::Value,
+    documents: serde_json::Value,
+    options: Option<serde_json::Value>,
+) -> Result<serde_json::Value> {
+    document_svg::sdk::recipe::json::dry_run(&recipe, &documents, options.as_ref())
+        .map_err(sdk_error)
+}
+
+/// Apply a planned run to the sidecar, each operation once, after checking
+/// the documents and the sidecar are still at the revisions the plan read.
+/// `policy`: `allow` (`add`, `update`, `conflict`), `maxOperations`,
+/// `allowDraft`. Fails with `stale_document: ...`, `stale_annotations: ...`
+/// and the like, changing nothing.
+#[napi(
+    ts_return_type = "{ annotations: Record<string, unknown>; report: Record<string, unknown> }"
+)]
+pub fn apply_recipe(
+    run: serde_json::Value,
+    annotations: serde_json::Value,
+    documents: serde_json::Value,
+    policy: Option<serde_json::Value>,
+) -> Result<serde_json::Value> {
+    document_svg::sdk::recipe::json::apply(&run, &annotations, &documents, policy.as_ref())
+        .map_err(sdk_error)
+}
+
+/// Plan a stored run again from what it recorded and say whether it
+/// reproduces.
+#[napi(
+    ts_return_type = "{ runId: string; reproduced: boolean; differences: string[]; run: Record<string, unknown> }"
+)]
+pub fn replay_recipe(
+    run: serde_json::Value,
+    recipe: serde_json::Value,
+    documents: serde_json::Value,
+) -> Result<serde_json::Value> {
+    document_svg::sdk::recipe::json::replay(&run, &recipe, &documents).map_err(sdk_error)
+}
+
+/// A recipe package for sharing, without its demonstration logs unless
+/// `includeDemonstrations`.
+#[napi(ts_return_type = "Record<string, unknown>")]
+pub fn export_recipe(
+    recipe_package: serde_json::Value,
+    include_demonstrations: Option<bool>,
+) -> Result<serde_json::Value> {
+    document_svg::sdk::recipe::json::export(
+        &recipe_package,
+        include_demonstrations.unwrap_or(false),
+    )
+    .map_err(sdk_error)
+}
+
+/// Completion rate, unresolved targets, wrong targets and correction steps
+/// over runs. `options`: `expectations`, `annotations` (sidecars).
+#[napi(ts_return_type = "Record<string, unknown>")]
+pub fn recipe_metrics(
+    runs: serde_json::Value,
+    options: Option<serde_json::Value>,
+) -> Result<serde_json::Value> {
+    document_svg::sdk::recipe::json::metrics(&runs, options.as_ref()).map_err(sdk_error)
+}

@@ -155,7 +155,9 @@ ignore.
 `library_search`, `capabilities`) to any MCP client, and annotation tools that
 need no model (`index_document` for page sizes, coordinate matrices and element
 ids; `validate_annotations`, `resolve_annotations`, `hit_test`,
-`draw_annotations`, `reanchor_annotations`). The Claude
+`draw_annotations`, `reanchor_annotations`), and `validate_recipe` and
+`plan_recipe`, which check an inspection recipe and plan it as a dry run
+(apply its proposals with `docsvg recipe apply`). The Claude
 Code plugin starts it for you; elsewhere register `docsvg mcp` as a stdio
 server. It reads and writes only under the folder it starts in (or `--root`)
 and the library.
