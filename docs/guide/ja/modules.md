@@ -19,7 +19,7 @@ src/
 ├── cad/  geospatial/  metafile/               CAD, CAM, 3D, simulation, GIS, EMF and WMF
 ├── chart/  table/  math/  qr/                 shared renderers: charts, tables, formulas, codes
 ├── vectorize/  jpeg2000.rs  local_resource.rs raster tracing and shared helpers
-└── transform/  reverse/  code/  library.rs    after conversion: tidy, go back, generate code, keep
+└── transform/  reverse/  code/  web/  library.rs  after conversion: tidy, go back, code, web, keep
     prompt.rs  check.rs  mcp.rs               for AI: prompt pages, check SVG, MCP server
     sdk/  sdk_cli.rs                          anchors and annotations on converted pages
 ```
@@ -69,6 +69,7 @@ src/
 | `src/motion_cli.rs` | コマンドラインの `docsvg motion` サブコマンド |
 | `src/text_encoding.rs` | UTF-16、Shift_JIS、EUC-JP で保存された CSV・TSV・Markdown・テキストを、文字コードを確かに見分けられるときに読む |
 | `src/similarity.rs` | `docsvg check --reference` の土台。描いた SVG が目標の絵にどれだけ近いか。画素・構造（SSIM）・輪郭の類似度、画素の点数があてにならない場合の注意、差分の画像 |
+| `src/condition/` | `docsvg condition` の土台。選んだ要素の輪郭・マスク・ID マスク画像と座標の manifest、保護した前景とその合成、画像生成モデルのアダプターとの契約 |
 | `src/mcp.rs` | `docsvg mcp` の土台になる Model Context Protocol サーバー。変換・読み取り・確認・描画のツールを、渡されたフォルダーの中だけで提供する |
 | `src/sdk/` | `docsvg manifest` と `docsvg annotate` の土台になるアンカーと注釈。変換した文書のマニフェストと要素の索引、セレクター、注釈の取り決め、位置の特定、ヒットテスト、新しい版への引き継ぎ、オーバーレイ、書き出し、実験的な時間とレイヤーのアンカー、テスト用文書での計測、注釈セッション（`session.rs`） |
 | `src/sdk_cli.rs` | `docsvg manifest`、`docsvg annotate`、`docsvg session` のサブコマンド |
@@ -88,6 +89,8 @@ src/
 | `src/reverse/` | `svg_to_document`。SVG のページを Office、PDF、draw.io、画像にします。`src/cad/` を通して CAD と 3D のファイルにもします。`scene.rs` は `--editable` のために SVG を図形、テキスト、画像に読み分け、`pptx.rs`、`docx.rs`、`xlsx.rs`、`drawio_shapes.rs` がそれを書き出します |
 | `src/code/` | SVG を React（JSX または TSX）、Vue、Svelte、HTML のコードや、データ URI にします |
 | `src/visual_spec/` | `docsvg compose` のビジュアル仕様からの作図：版付きのモデル、理由付きの検査、レイアウト、ページモデルへの変換、サイドカー、変更の適用、モデル接続の境界、PNG・PDF・PPTX 出力のレポート |
+| `src/templates/` | `docsvg template` の制作テンプレート：テンプレートのモデル、CSV と JSON のレコード、ロケールに従って書く型付きの値（数値・金額・日付）、差し込み、表示と繰り返しのルール、チャネルごとの仕様、全レコードを描いてマニフェストを書く処理 |
+| `src/web/` | `docsvg web`。文書の 1 ページをレスポンシブな Web のプロジェクトにします。`scene.rs` がページの中身を一覧にし、`structure.rs` が見出し、段落、図、パネル、リンク、操作を見つけ、`assets.rs` が図を SVG として切り出し、`html.rs` が組み込みのアダプター、`layout.rs` が各幅でのレイアウトを確かめ、`validate.rs` が任意の HTML をページと照らし合わせます |
 
 ## src/ の外 {#outside}
 

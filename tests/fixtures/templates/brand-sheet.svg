@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="400" height="300" viewBox="0 0 400 300" fill="#333333">
+  <!-- A brand sheet drawn for the document-svg tests: a header bar and a
+       badge that sits in a scaled group, is clipped to a circle and is
+       filled with a gradient that takes its stops from another one. -->
+  <style>.mark { stroke-linecap: round; }</style>
+  <defs>
+    <linearGradient id="base-stops">
+      <stop offset="0" stop-color="#ffcc80"/>
+      <stop offset="1" stop-color="#e65100"/>
+    </linearGradient>
+    <linearGradient id="badge-fill" xlink:href="#base-stops" x1="0" y1="0" x2="1" y2="1"/>
+    <clipPath id="badge-clip">
+      <circle cx="40" cy="40" r="36"/>
+    </clipPath>
+    <pattern id="dots" width="8" height="8" patternUnits="userSpaceOnUse">
+      <circle cx="4" cy="4" r="2" fill="#ffffff" fill-opacity="0.5"/>
+    </pattern>
+    <radialGradient id="unused-glow">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#000000"/>
+    </radialGradient>
+  </defs>
+  <g id="header" transform="translate(20 20)">
+    <rect width="120" height="30" rx="6" fill="url(#badge-fill)"/>
+  </g>
+  <g id="layer" transform="translate(200 100) scale(2)" opacity="0.9">
+    <g id="badge" clip-path="url(#badge-clip)">
+      <rect width="80" height="80" fill="url(#badge-fill)"/>
+      <rect width="80" height="80" fill="url(#dots)"/>
+      <path class="mark" d="M20 44 l14 14 l26 -30" fill="none" stroke="#ffffff" stroke-width="8"/>
+    </g>
+  </g>
+</svg>

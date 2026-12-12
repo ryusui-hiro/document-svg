@@ -189,9 +189,12 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 | `check_svg` | 自分が書いた SVG を `docsvg check` と同じく確認する |
 | `render_svg` | SVG を PNG 画像として描き、それを見る |
 | `compose_visual` | [ビジュアル仕様](compose.md)から図を SVG、PNG、PDF、PPTX に描き、それぞれで編集できるまま残ったものを報告する |
+| `render_template` | [制作テンプレート](templates.md)に CSV か JSON の行を流し込んで全レコードを各チャネルのサイズで描き、各出力で欠けたものと編集できるまま残ったものをマニフェストに書く |
+| `condition_export`、`condition_composite` | SVG のレイアウトを画像生成モデル向けの輪郭・マスク・ID マスク画像にし、生成結果に保護した文字とロゴを戻す。[レイアウトを画像生成の条件にする](conditions.md)を参照 |
 | `capabilities` | サーバーや別の実行環境にできることと、できないことの理由を一覧する |
 | `index_document`、`validate_annotations`、`resolve_annotations`、`hit_test`、`draw_annotations`、`reanchor_annotations` | ページの部分を指し、モデルを使わずに注釈を確認する。[アンカーと注釈](annotations.md)を見てください |
 | `read_session`、`validate_session` | アプリがビューアのまわりで持つセッションを読んで確かめ、書き込まずにコピーの上でコマンドを試す。[注釈セッション](sessions.md)を見てください |
+| `web_page` | 文書の 1 ページからレスポンシブな Web ページを作り、構造と未解決の項目を `web.json` に残す |
 
 サーバーが読み書きするのは、起動したフォルダー（または `--root` で指定したフォルダー）とライブラリの中だけです。エージェントは毎回あなたに確認せずにツールを呼ぶので、その外のパスは拒否されます。エージェントごとの接続方法は[インストール](installation.md#assistants)にあります。
 

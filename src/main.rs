@@ -16,7 +16,7 @@ const MAX_TRANSFORM_INPUT_BYTES: u64 = 512 * 1024 * 1024;
     name = "docsvg",
     version,
     about = "Convert documents, comic archives, diagrams, CAD/CAM/3D, simulation, raster, chart, and math inputs to SVG pages",
-    after_help = "Examples:\n  docsvg report.pdf --output preview/report\n  docsvg reverse preview/report --output report.pptx\n  docsvg transform diagram.svg --output small.svg --minify\n  docsvg formats pdf --details\nAlso: library prompt check media motion compose annotate session mcp capabilities\n\nFormat notes: https://ryusui-hiro.github.io/document-svg/formats.html"
+    after_help = "Examples:\n  docsvg report.pdf --output preview/report\n  docsvg reverse preview/report --output report.pptx\n  docsvg transform diagram.svg --output small.svg --minify\n  docsvg formats pdf --details\nAlso: library prompt check media motion compose template annotate condition web session mcp capabilities\n\nFormat notes: https://ryusui-hiro.github.io/document-svg/formats.html"
 )]
 struct Cli {
     /// Source document, diagram, image, data, or SVG file. See the format reference for details.
@@ -337,9 +337,88 @@ struct ComposeCli {
 
 #[derive(Debug, Parser)]
 #[command(
+    name = "docsvg template",
+    about = "Fill a production template from CSV or JSON rows and draw each record at every channel size (print, banner, social, slide) into SVG, PNG, PDF and PPTX, with a manifest of inputs, findings and what each format keeps editable",
+    after_help = "Examples:\n  docsvg template render card.json --data products.csv --output out\n  docsvg template render card.json --data products.csv --output out --channel square --record A-100\n  docsvg template render card.json --data products.csv --output out --changed\n  docsvg template check card.json --data products.csv\n  docsvg template extract sheet.svg --id badge --output badge.svg\n  docsvg template schema > template-1.0.schema.json\n\nPictures named by the template are read from its folder, pictures named by a record from the data's folder; nothing is fetched."
+)]
+struct TemplateCli {
+    #[command(subcommand)]
+    command: TemplateCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+enum TemplateCommand {
+    /// Draw every record (or those asked for) at every channel (or those asked
+    /// for) into OUTPUT/RECORD_ID/CHANNEL.* and write OUTPUT/manifest.json.
+    Render {
+        /// Template JSON file.
+        template: PathBuf,
+        /// Rows to fill it from: .csv with a header row, or .json records.
+        #[arg(long)]
+        data: PathBuf,
+        /// Folder that receives one folder per record and manifest.json.
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Channels to draw, comma separated. Default: all.
+        #[arg(long, value_delimiter = ',')]
+        channel: Vec<String>,
+        /// Record ids to draw, comma separated. Default: all.
+        #[arg(long, value_delimiter = ',')]
+        record: Vec<String>,
+        /// Formats to write, over each channel's own: svg, png, pdf, pptx.
+        #[arg(long, value_delimiter = ',')]
+        format: Vec<String>,
+        /// Draw only the records and channels whose inputs changed since the
+        /// manifest already in the output folder.
+        #[arg(long)]
+        changed: bool,
+        /// JSON copy candidates for generated text fields:
+        /// {"provider": "...", "records": {"ID": {"field": "text"}}}.
+        #[arg(long, value_name = "FILE")]
+        copy: Option<PathBuf>,
+        /// Exit 1 when any output has a missing field, cut text, dropped
+        /// list items, overflowing text, missing glyphs or an unresolved picture.
+        #[arg(long)]
+        strict: bool,
+        /// Write the manifest as JSON to standard output.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Check the template, and with --data every record, without drawing.
+    Check {
+        template: PathBuf,
+        #[arg(long)]
+        data: Option<PathBuf>,
+        #[arg(long, value_name = "FILE")]
+        copy: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Cut one element out of an SVG drawing as a standalone picture, with the
+    /// transforms of its groups and the gradients, clip paths, patterns and
+    /// other definitions it refers to.
+    Extract {
+        /// The SVG drawing.
+        source: PathBuf,
+        /// The id of the element to cut out.
+        #[arg(long)]
+        id: String,
+        /// The SVG file to write.
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Write the report as JSON to standard output.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print the JSON Schema of the template format.
+    Schema,
+}
+
+#[derive(Debug, Parser)]
+#[command(
     name = "docsvg mcp",
     about = "Serve docsvg to an AI agent over the Model Context Protocol (standard input and output)",
-    after_help = "Tools: convert_document, read_pages, check_svg, render_svg, play_media, animate_svg, compose_visual, library_search, capabilities,\nindex_document, validate_annotations, resolve_annotations, hit_test, draw_annotations,\nreanchor_annotations.\nThe server uses only the folders given with --root (default: the folder it starts in)\nand the library. Register it with an agent, for example:\n  claude mcp add docsvg -- docsvg mcp\n  codex mcp add docsvg -- docsvg mcp"
+    after_help = "Tools: convert_document, read_pages, check_svg, render_svg, play_media, animate_svg, compose_visual, render_template, web_page, library_search, capabilities,\nindex_document, validate_annotations, resolve_annotations, hit_test, draw_annotations,\nreanchor_annotations, read_session, validate_session, condition_export, condition_composite.\nThe server uses only the folders given with --root (default: the folder it starts in)\nand the library. Register it with an agent, for example:\n  claude mcp add docsvg -- docsvg mcp\n  codex mcp add docsvg -- docsvg mcp"
 )]
 struct McpCli {
     /// A folder the server may read and write in. Repeat for more.
@@ -513,6 +592,68 @@ const MAX_FRAMES: usize = 600;
 
 #[derive(Debug, Parser)]
 #[command(
+    name = "docsvg web",
+    about = "Build a responsive web page from one page of a document: native HTML headings, paragraphs, lists, links and figures, a mobile-first style sheet that reflows at the widths you give, the document's pictures and drawings as assets, and web.json recording what was used, estimated, missing or left open",
+    after_help = "Examples:\n  docsvg web deck.pptx --page 2 --widths 375,768,1280 --output site/launch\n  docsvg web deck.pptx --behavior behavior.json --output site/launch\n  docsvg web validate candidate/ --project site/launch/web.json\n\nButton-like parts whose behaviour is not in the document or in --behavior are\nshown as text and listed as unimplemented. Nothing in the document is run or\nfetched; the page has no script. Schema: schemas/web-page-1.0.schema.json"
+)]
+struct WebCli {
+    /// Source document: PDF, PPTX, DOCX or any other input docsvg converts.
+    input: PathBuf,
+
+    /// Folder for index.html, styles.css, assets/ and web.json. It must not
+    /// exist or be empty.
+    #[arg(short, long)]
+    output: PathBuf,
+
+    /// Viewport widths in CSS pixels to lay the page out and check it at.
+    #[arg(long, value_name = "PX,PX", value_delimiter = ',', default_values_t = document_svg::web::DEFAULT_WIDTHS)]
+    widths: Vec<u32>,
+
+    /// Page of the document to use, from 1.
+    #[arg(long, default_value_t = 1)]
+    page: usize,
+
+    /// Behaviour specification (JSON): where buttons and links go, what
+    /// forms send, text alternatives for figures.
+    #[arg(long, value_name = "FILE")]
+    behavior: Option<PathBuf>,
+
+    /// Language of the text, such as en or ja. Detected when omitted.
+    #[arg(long)]
+    lang: Option<String>,
+
+    /// Page title. The document's title or first heading when omitted.
+    #[arg(long)]
+    title: Option<String>,
+
+    /// Write web.json to standard output as well.
+    #[arg(long)]
+    json: bool,
+
+    #[command(flatten)]
+    convert: ConvertArgs,
+}
+
+#[derive(Debug, Parser)]
+#[command(
+    name = "docsvg web validate",
+    about = "Check HTML and CSS written for a page (by hand, another tool or a model) against the page's web.json: text, numbers, links and figures kept, native named headings and links, no script, nothing positioned out of the flow, no button without a behaviour"
+)]
+struct WebValidateCli {
+    /// Folder with the candidate's index.html, style sheets and assets/.
+    candidate: PathBuf,
+
+    /// The web.json of `docsvg web` for the same page.
+    #[arg(long)]
+    project: PathBuf,
+
+    /// Write the findings as JSON.
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Debug, Parser)]
+#[command(
     name = "docsvg capabilities",
     about = "Say what this build can do: operations, input and output formats, limits and error codes, per runtime",
     after_help = "Examples:\n  docsvg capabilities\n  docsvg capabilities --json\n  docsvg capabilities --runtime wasm --json\n\nThe JSON follows schemas/sdk-capabilities.schema.json. Anything not listed as\nsupported, approximate or optional is not available in that runtime."
@@ -526,6 +667,82 @@ struct CapabilitiesCli {
     /// Write the complete table as JSON.
     #[arg(long)]
     json: bool,
+}
+
+#[derive(Debug, Parser)]
+#[command(
+    name = "docsvg condition",
+    about = "Turn an SVG layout into spatial conditions for image generation (outline, mask, ID mask, protected foreground) and put the protected parts back on a generated picture",
+    after_help = "Examples:\n  docsvg condition export layout.svg --output cond --select heading,product \\\n      --region price-space=640,470,220,140 --protect price,logo --size 1024x768\n  docsvg condition composite generated.png --conditions cond --output final.png\n\nNo model is called. How closely a generated picture follows the conditions\ndepends on the model and is not checked; ID mask values index manifest.json's\nregions and are not semantic class labels."
+)]
+struct ConditionCli {
+    #[command(subcommand)]
+    command: ConditionCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+enum ConditionCommand {
+    /// Draw outline.png, mask.png, id-mask.png, foreground.png and manifest.json.
+    Export {
+        /// The layout: one still SVG or SVGZ page.
+        input: PathBuf,
+        /// Folder that receives the pictures and manifest.json.
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Ids of the elements that become regions, in the order of their
+        /// mask values. Without ids or --region, the whole page is one region.
+        #[arg(long, value_name = "IDS", value_delimiter = ',')]
+        select: Vec<String>,
+        /// A rectangle region in the SVG's viewBox units, kept whatever is
+        /// painted there, as name=x,y,width,height. Repeat for more.
+        #[arg(long, value_name = "NAME=X,Y,W,H")]
+        region: Vec<document_svg::condition::RectRegion>,
+        /// Ids of the elements (text, logos, prices) drawn into the
+        /// protected foreground layer that composite puts back.
+        #[arg(long, value_name = "IDS", value_delimiter = ',')]
+        protect: Vec<String>,
+        /// Picture size in pixels, as WIDTHxHEIGHT.
+        #[arg(long, value_name = "WxH", default_value = "1024x1024")]
+        size: String,
+        /// How the page is placed in a frame of other proportions.
+        #[arg(long, default_value = "contain",
+              value_parser = clap::builder::PossibleValuesParser::new(document_svg::condition::Fit::NAMES))]
+        fit: String,
+        /// Draw only this part of the page, as x,y,width,height in viewBox units.
+        #[arg(long, value_name = "X,Y,W,H")]
+        crop: Option<document_svg::check::PageRect>,
+        /// viewBox units added around the page or the crop on every side.
+        #[arg(long, value_name = "UNITS", default_value_t = 0.0)]
+        padding: f64,
+        /// Opacity (1-255) from which a pixel counts as covered.
+        #[arg(long, value_name = "N", default_value_t = 128,
+              value_parser = clap::value_parser!(u8).range(1..=255))]
+        threshold: u8,
+        /// Print the manifest as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Lay the protected foreground over a generated PNG or JPEG.
+    Composite {
+        /// The generated picture.
+        generated: PathBuf,
+        /// The exported folder, or its manifest.json.
+        #[arg(long, value_name = "PATH")]
+        conditions: PathBuf,
+        /// The layout SVG. Default: the path the manifest records.
+        #[arg(long, value_name = "FILE")]
+        svg: Option<PathBuf>,
+        /// Where the composite PNG is written.
+        #[arg(short, long)]
+        output: PathBuf,
+        /// How the layout sits on a picture of other proportions: contain
+        /// (letterbox), cover (crop) or stretch. Required when they differ.
+        #[arg(long, value_parser = clap::builder::PossibleValuesParser::new(document_svg::condition::Fit::NAMES))]
+        fit: Option<String>,
+        /// Print the report as JSON.
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Debug, Parser)]
@@ -588,6 +805,10 @@ fn main() -> anyhow::Result<()> {
         arguments.remove(1);
         arguments[0] = "docsvg compose".into();
         return compose(ComposeCli::parse_from(arguments));
+    } else if arguments.get(1).is_some_and(|arg| arg == "template") {
+        arguments.remove(1);
+        arguments[0] = "docsvg template".into();
+        return template(TemplateCli::parse_from(arguments));
     } else if arguments.get(1).is_some_and(|arg| arg == "capabilities") {
         arguments.remove(1);
         arguments[0] = "docsvg capabilities".into();
@@ -608,6 +829,10 @@ fn main() -> anyhow::Result<()> {
         arguments.remove(1);
         arguments[0] = "docsvg media".into();
         return media(MediaCli::parse_from(arguments));
+    } else if arguments.get(1).is_some_and(|arg| arg == "condition") {
+        arguments.remove(1);
+        arguments[0] = "docsvg condition".into();
+        return condition(ConditionCli::parse_from(arguments));
     } else if arguments.get(1).is_some_and(|arg| arg == "motion") {
         arguments.remove(1);
         arguments[0] = "docsvg motion".into();
@@ -624,6 +849,15 @@ fn main() -> anyhow::Result<()> {
         arguments.remove(1);
         arguments[0] = "docsvg session".into();
         return sdk_cli::session(sdk_cli::SessionCli::parse_from(arguments));
+    } else if arguments.get(1).is_some_and(|arg| arg == "web") {
+        arguments.remove(1);
+        if arguments.get(1).is_some_and(|arg| arg == "validate") {
+            arguments.remove(1);
+            arguments[0] = "docsvg web validate".into();
+            return web_validate(WebValidateCli::parse_from(arguments));
+        }
+        arguments[0] = "docsvg web".into();
+        return web(WebCli::parse_from(arguments));
     } else if arguments.get(1).is_some_and(|arg| arg == "library") {
         arguments.remove(1);
         arguments[0] = "docsvg library".into();
@@ -779,6 +1013,108 @@ fn convert(cli: Cli) -> anyhow::Result<()> {
                 report.warnings.len()
             );
         }
+    }
+    Ok(())
+}
+
+fn web(cli: WebCli) -> anyhow::Result<()> {
+    let behavior = match &cli.behavior {
+        Some(path) => {
+            let text = std::fs::read_to_string(path)
+                .with_context(|| format!("failed to read {}", path.display()))?;
+            serde_json::from_str(&text)
+                .with_context(|| format!("{} is not a behaviour specification", path.display()))?
+        }
+        None => document_svg::web::BehaviorSpec::default(),
+    };
+    let options = document_svg::web::WebOptions {
+        widths: cli.widths,
+        page: cli.page,
+        lang: cli.lang,
+        title: cli.title,
+        behavior,
+        convert: cli.convert.options(),
+    };
+    let project =
+        document_svg::web::generate(&cli.input, &cli.output, &options).with_context(|| {
+            format!(
+                "failed to build a web page from {} into {}",
+                cli.input.display(),
+                cli.output.display()
+            )
+        })?;
+    if cli.json {
+        write_json_report(&project)?;
+        return Ok(());
+    }
+    let blocks = project.project.sources.len();
+    println!(
+        "wrote {} ({} block(s), {} asset(s), checked at {} px) to {}",
+        project.project.entry,
+        blocks,
+        project.project.assets.len(),
+        project
+            .viewports
+            .iter()
+            .map(u32::to_string)
+            .collect::<Vec<_>>()
+            .join(", "),
+        cli.output.display()
+    );
+    for item in &project.page.unimplemented {
+        eprintln!(
+            "unimplemented: {:?} ({}) is shown as text",
+            item.label, item.id
+        );
+    }
+    for item in &project.project.unresolved {
+        if item.kind != "behavior" {
+            eprintln!("unresolved {}: {}", item.kind, item.message);
+        }
+    }
+    for warning in &project.warnings {
+        eprintln!("warning: {warning}");
+    }
+    if !project.validation.passed {
+        for issue in &project.validation.issues {
+            eprintln!("check {}: {}", issue.code, issue.message);
+        }
+    }
+    Ok(())
+}
+
+fn web_validate(cli: WebValidateCli) -> anyhow::Result<()> {
+    let path = if cli.project.is_dir() {
+        cli.project.join("web.json")
+    } else {
+        cli.project.clone()
+    };
+    let text = std::fs::read_to_string(&path)
+        .with_context(|| format!("failed to read {}", path.display()))?;
+    let project: document_svg::web::WebProject = serde_json::from_str(&text)
+        .with_context(|| format!("{} is not a docsvg web.json", path.display()))?;
+    let validation = document_svg::web::validate_folder(&cli.candidate, &project)
+        .with_context(|| format!("failed to read {}", cli.candidate.display()))?;
+    if cli.json {
+        write_json_report(&validation)?;
+    } else {
+        println!(
+            "text {:.0}%, links {:.0}%, figures {:.0}%: {}",
+            validation.text_coverage * 100.0,
+            validation.link_coverage * 100.0,
+            validation.figure_coverage * 100.0,
+            if validation.passed {
+                "passed"
+            } else {
+                "failed"
+            }
+        );
+        for issue in &validation.issues {
+            println!("{}: {}", issue.code, issue.message);
+        }
+    }
+    if !validation.passed {
+        std::process::exit(1);
     }
     Ok(())
 }
@@ -961,6 +1297,250 @@ fn compose(cli: ComposeCli) -> anyhow::Result<()> {
     }
     print(&report.diagnostics);
     Ok(())
+}
+
+fn template(cli: TemplateCli) -> anyhow::Result<()> {
+    use document_svg::templates::{
+        CopySet, DataKind, NoCopy, RenderOptions, Status, check_records, check_template,
+        parse_template, read_data, render_files,
+    };
+    use document_svg::visual_spec::{Diagnostic, OutputFormat, Severity, has_errors};
+    let print = |diagnostics: &[Diagnostic]| {
+        for diagnostic in diagnostics {
+            eprintln!("{diagnostic}");
+        }
+    };
+    let read_copy = |path: &Option<PathBuf>| -> anyhow::Result<Option<CopySet>> {
+        let Some(path) = path else { return Ok(None) };
+        let text = std::fs::read_to_string(path)
+            .with_context(|| format!("failed to read {}", path.display()))?;
+        Ok(Some(CopySet::from_json(&text).with_context(|| {
+            format!("{} is not a copy set", path.display())
+        })?))
+    };
+    match cli.command {
+        TemplateCommand::Schema => {
+            print!("{}", document_svg::templates::SCHEMA);
+            Ok(())
+        }
+        TemplateCommand::Extract {
+            source,
+            id,
+            output,
+            json,
+        } => {
+            let bytes = std::fs::read(&source)
+                .with_context(|| format!("failed to read {}", source.display()))?;
+            let asset = document_svg::templates::extract_asset(&bytes, &id)
+                .with_context(|| format!("failed to cut {id:?} out of {}", source.display()))?;
+            std::fs::write(&output, asset.svg.as_bytes())
+                .with_context(|| format!("failed to write {}", output.display()))?;
+            if json {
+                return write_json_report(&asset);
+            }
+            let [x, y, width, height] = asset.view_box;
+            println!(
+                "cut {id:?} into {} ({width} x {height} at {x}, {y}); kept {} group(s) around it and {} definition(s): {}",
+                output.display(),
+                asset.wrapped_in,
+                asset.dependencies.len(),
+                asset
+                    .dependencies
+                    .iter()
+                    .map(|dependency| format!("{} <{}>", dependency.id, dependency.element))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+            for reference in &asset.external {
+                eprintln!(
+                    "warning: {reference:?} is a file or URL; it is kept as a reference and not copied"
+                );
+            }
+            for missing in &asset.missing {
+                eprintln!("warning: #{missing} is referred to but the drawing has no such id");
+            }
+            Ok(())
+        }
+        TemplateCommand::Check {
+            template,
+            data,
+            copy,
+            json,
+        } => {
+            let text = std::fs::read_to_string(&template)
+                .with_context(|| format!("failed to read {}", template.display()))?;
+            let copy = read_copy(&copy)?;
+            let provider: &dyn document_svg::templates::CopyProvider = match &copy {
+                Some(copy) => copy,
+                None => &NoCopy,
+            };
+            let mut diagnostics = match parse_template(&text) {
+                Ok(parsed) => match &data {
+                    None => check_template(&parsed),
+                    Some(data) => {
+                        let kind = DataKind::from_path(data)
+                            .with_context(|| format!("{} is not .csv or .json", data.display()))?;
+                        let rows = std::fs::read_to_string(data)
+                            .with_context(|| format!("failed to read {}", data.display()))?;
+                        match read_data(&rows, kind) {
+                            Ok(rows) => check_records(&parsed, &rows, provider),
+                            Err(problems) => problems,
+                        }
+                    }
+                },
+                Err(diagnostics) => diagnostics,
+            };
+            diagnostics.dedup();
+            if json {
+                write_json_report(&diagnostics)?;
+            } else {
+                print(&diagnostics);
+            }
+            if has_errors(&diagnostics) {
+                anyhow::bail!("{} has errors", template.display());
+            }
+            if !json {
+                let warnings = diagnostics
+                    .iter()
+                    .filter(|diagnostic| diagnostic.severity == Severity::Warning)
+                    .count();
+                println!(
+                    "{} is a valid template ({warnings} warning(s))",
+                    template.display()
+                );
+            }
+            Ok(())
+        }
+        TemplateCommand::Render {
+            template,
+            data,
+            output,
+            channel,
+            record,
+            format,
+            changed,
+            copy,
+            strict,
+            json,
+        } => {
+            let mut formats = Vec::new();
+            for name in &format {
+                formats.push(OutputFormat::from_name(name).with_context(|| {
+                    format!("unknown format {name:?}; choose from svg, png, pdf, pptx")
+                })?);
+            }
+            let copy = read_copy(&copy)?;
+            let provider: &dyn document_svg::templates::CopyProvider = match &copy {
+                Some(copy) => copy,
+                None => &NoCopy,
+            };
+            let manifest = match render_files(
+                &template,
+                &data,
+                &output,
+                &RenderOptions {
+                    channels: channel,
+                    records: record,
+                    formats,
+                    incremental: changed,
+                },
+                provider,
+            ) {
+                Ok(manifest) => manifest,
+                Err(rejected) => {
+                    print(&rejected.diagnostics);
+                    anyhow::bail!("failed to render {}", template.display());
+                }
+            };
+            if json {
+                write_json_report(&manifest)?;
+            } else {
+                let summary = &manifest.summary;
+                println!(
+                    "{} record(s), {} output(s): {} written, {} unchanged, {} skipped, {} failed; manifest {}",
+                    summary.records,
+                    summary.outputs,
+                    summary.written,
+                    summary.unchanged,
+                    summary.skipped,
+                    summary.failed,
+                    output
+                        .join(document_svg::templates::MANIFEST_FILE)
+                        .display()
+                );
+                for finding in &manifest.diagnostics {
+                    eprintln!("warning {}: {}", finding.code, finding.message);
+                }
+                for entry in &manifest.outputs {
+                    if entry.status == Status::Failed {
+                        for finding in &entry.diagnostics {
+                            eprintln!(
+                                "error: {} {}: {}",
+                                entry.record_id, entry.channel, finding.message
+                            );
+                        }
+                        continue;
+                    }
+                    if !entry.has_findings() {
+                        continue;
+                    }
+                    let mut notes = Vec::new();
+                    if !entry.missing_fields.is_empty() {
+                        notes.push(format!("missing {}", entry.missing_fields.join(", ")));
+                    }
+                    if !entry.truncated.is_empty() {
+                        notes.push(format!("{} text(s) cut", entry.truncated.len()));
+                    }
+                    let beyond = entry
+                        .dropped
+                        .iter()
+                        .filter(|d| d.kind == "beyond-max")
+                        .count();
+                    if beyond > 0 {
+                        notes.push(format!("{beyond} list(s) past their max"));
+                    }
+                    if !entry.overflow.is_empty() {
+                        notes.push(format!(
+                            "{} line(s) out of their frame",
+                            entry.overflow.len()
+                        ));
+                    }
+                    if !entry.missing_glyphs.is_empty() {
+                        notes.push(format!(
+                            "no font draws {}",
+                            entry
+                                .missing_glyphs
+                                .iter()
+                                .map(|missing| missing.characters.as_str())
+                                .collect::<String>()
+                        ));
+                    }
+                    if !entry.unresolved_assets.is_empty() {
+                        notes.push(format!(
+                            "picture(s) {} not found, placeholder drawn",
+                            entry.unresolved_assets.join(", ")
+                        ));
+                    }
+                    eprintln!(
+                        "warning: {} {}: {}",
+                        entry.record_id,
+                        entry.channel,
+                        notes.join("; ")
+                    );
+                }
+            }
+            if manifest.summary.failed > 0 {
+                anyhow::bail!("{} output(s) failed", manifest.summary.failed);
+            }
+            if strict && manifest.summary.with_findings > 0 {
+                anyhow::bail!(
+                    "{} output(s) have findings (--strict)",
+                    manifest.summary.with_findings
+                );
+            }
+            Ok(())
+        }
+    }
 }
 
 fn mcp(cli: McpCli) -> anyhow::Result<()> {
@@ -1739,6 +2319,122 @@ fn library(cli: LibraryCli) -> anyhow::Result<()> {
         LibraryCommand::Remove { id } => {
             let entry = library.remove(&id)?;
             println!("removed {}", describe(&entry));
+        }
+    }
+    Ok(())
+}
+
+fn read_svg_page(path: &std::path::Path) -> anyhow::Result<Vec<u8>> {
+    let bytes =
+        std::fs::read(path).with_context(|| format!("failed to read {}", path.display()))?;
+    if document_svg::svgz::is_compressed(&bytes) {
+        return Ok(document_svg::svgz::decompress(
+            &bytes,
+            MAX_TRANSFORM_INPUT_BYTES,
+        )?);
+    }
+    Ok(bytes)
+}
+
+fn condition(cli: ConditionCli) -> anyhow::Result<()> {
+    use document_svg::condition::{
+        CompositeOptions, ConditionOptions, Fit, MANIFEST_FILE, Manifest, composite, export,
+    };
+    match cli.command {
+        ConditionCommand::Export {
+            input,
+            output,
+            select,
+            region,
+            protect,
+            size,
+            fit,
+            crop,
+            padding,
+            threshold,
+            json,
+        } => {
+            let (width, height) = size
+                .split_once(['x', 'X'])
+                .and_then(|(w, h)| Some((w.trim().parse().ok()?, h.trim().parse().ok()?)))
+                .ok_or_else(|| anyhow::anyhow!("--size {size:?} is not WIDTHxHEIGHT"))?;
+            let svg = read_svg_page(&input)?;
+            let options = ConditionOptions {
+                select,
+                regions: region,
+                protect,
+                width,
+                height,
+                fit: Fit::from_name(&fit).expect("the argument parser accepts only known fits"),
+                crop,
+                padding,
+                threshold,
+            };
+            let set = export(&svg, &options, Some(&input.to_string_lossy()))
+                .with_context(|| format!("failed to export conditions from {}", input.display()))?;
+            set.write(&output)
+                .with_context(|| format!("failed to write {}", output.display()))?;
+            if json {
+                write_json_report(&set.manifest)?;
+            } else {
+                println!(
+                    "wrote {} region(s) at {} x {} to {}",
+                    set.manifest.regions.len(),
+                    width,
+                    height,
+                    output.display()
+                );
+                for warning in &set.manifest.warnings {
+                    eprintln!("warning: {warning}");
+                }
+            }
+        }
+        ConditionCommand::Composite {
+            generated,
+            conditions,
+            svg,
+            output,
+            fit,
+            json,
+        } => {
+            let manifest_path = if conditions.is_dir() {
+                conditions.join(MANIFEST_FILE)
+            } else {
+                conditions.clone()
+            };
+            let manifest = Manifest::from_json(
+                &std::fs::read_to_string(&manifest_path)
+                    .with_context(|| format!("failed to read {}", manifest_path.display()))?,
+            )?;
+            let svg_path = match svg.or_else(|| manifest.source.path.as_ref().map(PathBuf::from)) {
+                Some(path) => path,
+                None => anyhow::bail!("the manifest records no SVG path; pass --svg"),
+            };
+            let svg = read_svg_page(&svg_path)?;
+            let picture = document_svg::similarity::open_reference(&generated)
+                .map_err(|problem| anyhow::anyhow!(problem))?;
+            let options = CompositeOptions {
+                fit: fit.as_deref().and_then(Fit::from_name),
+            };
+            let result = composite(&svg, &manifest, &picture, &options)?;
+            result
+                .image
+                .save_with_format(&output, image::ImageFormat::Png)
+                .with_context(|| format!("failed to write {}", output.display()))?;
+            if json {
+                write_json_report(&result.report)?;
+            } else {
+                println!(
+                    "laid {} protected element(s) over {} x {} into {}",
+                    result.report.protected.len(),
+                    result.report.width,
+                    result.report.height,
+                    output.display()
+                );
+                for warning in &result.report.warnings {
+                    eprintln!("warning: {warning}");
+                }
+            }
         }
     }
     Ok(())
