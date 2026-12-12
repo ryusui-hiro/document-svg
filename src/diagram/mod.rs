@@ -1,9 +1,12 @@
 //! Diagram parsing (Graphviz DOT and Mermaid), hierarchical layout, and reverse extraction.
 
 pub mod d2;
+mod dot;
 pub mod excalidraw;
 mod mermaid_kinds;
 pub mod plantuml;
+
+pub use dot::parse_dot;
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -63,11 +66,16 @@ pub(crate) fn convert(
         .map_err(|e| Error::InvalidInput(format!("diagram file is not valid UTF-8: {e}")))?;
 
     let header = mermaid_kinds::read_header(&source);
-    let is_mermaid = path
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("mmd") || ext.eq_ignore_ascii_case("mermaid"))
-        || mermaid_kinds::is_mermaid_kind(&header.kind);
+    // A DOT graph can open with `graph`, which is also a Mermaid keyword, so
+    // the shape of the header decides before the keyword does.
+    let is_mermaid = !dot::looks_like_dot(&source)
+        && (path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| {
+                ext.eq_ignore_ascii_case("mmd") || ext.eq_ignore_ascii_case("mermaid")
+            })
+            || mermaid_kinds::is_mermaid_kind(&header.kind));
 
     if !is_mermaid {
         let graph = parse_dot(&source)?;
@@ -213,120 +221,6 @@ fn warn_shortened_labels(page: &mut Page, shortened: usize) {
             "{shortened} diagram label(s) longer than {MAX_DIAGRAM_LABEL_CHARS} characters were shortened to that length"
         ));
     }
-}
-
-/// Parses Graphviz DOT syntax subset
-pub fn parse_dot(source: &str) -> Result<DiagramGraph> {
-    let mut graph = DiagramGraph {
-        is_directed: true,
-        raw_source: source.to_string(),
-        ..Default::default()
-    };
-
-    let mut node_labels: HashMap<String, (String, NodeShape)> = HashMap::new();
-    let mut edges: Vec<DiagramEdge> = Vec::new();
-    let mut node_set: HashSet<String> = HashSet::new();
-
-    let tokens = tokenize(source);
-    let mut i = 0;
-
-    // Check digraph / graph
-    while i < tokens.len() {
-        let tok = &tokens[i];
-        if tok == "digraph" || tok == "graph" {
-            graph.is_directed = tok == "digraph";
-            i += 1;
-            if i < tokens.len() && tokens[i] != "{" {
-                graph.title = Some(tokens[i].clone());
-                i += 1;
-            }
-            break;
-        }
-        i += 1;
-    }
-
-    // Inside graph body
-    while i < tokens.len() {
-        let tok = &tokens[i];
-        if tok == "}" {
-            break;
-        }
-
-        // Edge: A -> B
-        if i + 1 < tokens.len() && (tokens[i + 1] == "->" || tokens[i + 1] == "--") {
-            let from = clean_id(tok);
-            let mut j = i + 1;
-            while j < tokens.len() && (tokens[j] == "->" || tokens[j] == "--") {
-                j += 1;
-                if j >= tokens.len() {
-                    break;
-                }
-                let to = clean_id(&tokens[j]);
-                node_set.insert(from.clone());
-                node_set.insert(to.clone());
-
-                let mut edge_label = None;
-                if j + 1 < tokens.len() && tokens[j + 1] == "[" {
-                    let (attrs, next_idx) = parse_attributes(&tokens, j + 1);
-                    edge_label = attrs.get("label").cloned();
-                    j = next_idx;
-                }
-                edges.push(DiagramEdge {
-                    from: from.clone(),
-                    to: to.clone(),
-                    label: edge_label,
-                });
-                j += 1;
-            }
-            i = j;
-            continue;
-        } else if i + 1 < tokens.len() && tokens[i + 1] == "[" {
-            let id = clean_id(tok);
-            let (attrs, next_idx) = parse_attributes(&tokens, i + 1);
-            let label = attrs.get("label").cloned().unwrap_or_else(|| id.clone());
-            let shape = match attrs.get("shape").map(|s| s.as_str()) {
-                Some("circle") | Some("ellipse") => NodeShape::Circle,
-                Some("diamond") => NodeShape::Diamond,
-                Some("cylinder") => NodeShape::Cylinder,
-                Some("rounded") => NodeShape::Rounded,
-                _ => NodeShape::Box,
-            };
-            node_labels.insert(id.clone(), (label, shape));
-            node_set.insert(id);
-            i = next_idx + 1;
-            continue;
-        } else if !tok.is_empty()
-            && tok != ";"
-            && tok != "{"
-            && tok != "}"
-            && !tok.starts_with("subgraph")
-        {
-            let id = clean_id(tok);
-            if !id.is_empty() {
-                node_set.insert(id);
-            }
-        }
-        i += 1;
-    }
-
-    for id in node_set {
-        let (label, shape) = node_labels
-            .remove(&id)
-            .unwrap_or_else(|| (id.clone(), NodeShape::Rounded));
-        graph.nodes.push(DiagramNode {
-            id,
-            label,
-            shape,
-            x: 0.0,
-            y: 0.0,
-            width: 120.0,
-            height: 44.0,
-        });
-    }
-    graph.edges = edges;
-    graph.nodes.sort_by(|a, b| a.id.cmp(&b.id));
-
-    Ok(graph)
 }
 
 /// Parses Mermaid flowchart syntax subset
@@ -641,89 +535,6 @@ fn parse_mermaid_node_token(token: &str) -> (String, String, NodeShape) {
 
 fn clean_id(raw: &str) -> String {
     raw.trim().trim_matches('"').trim_matches(';').to_string()
-}
-
-fn tokenize(source: &str) -> Vec<String> {
-    let mut tokens = Vec::new();
-    let mut chars = source.chars().peekable();
-
-    while let Some(&c) = chars.peek() {
-        if c.is_whitespace() {
-            chars.next();
-        } else if c == '/' && chars.clone().nth(1) == Some('/') {
-            for ch in chars.by_ref() {
-                if ch == '\n' {
-                    break;
-                }
-            }
-        } else if c == '"' {
-            chars.next();
-            let mut s = String::new();
-            for ch in chars.by_ref() {
-                if ch == '"' {
-                    break;
-                }
-                s.push(ch);
-            }
-            tokens.push(format!("\"{s}\""));
-        } else if c == '-' && chars.clone().nth(1) == Some('>') {
-            chars.next();
-            chars.next();
-            tokens.push("->".to_string());
-        } else if c == '-' && chars.clone().nth(1) == Some('-') {
-            chars.next();
-            chars.next();
-            tokens.push("--".to_string());
-        } else if "{}[];=,".contains(c) {
-            tokens.push(c.to_string());
-            chars.next();
-        } else {
-            let mut s = String::new();
-            while let Some(&ch) = chars.peek() {
-                if ch.is_whitespace() || "{}[];=,\"-/".contains(ch) {
-                    break;
-                }
-                s.push(ch);
-                chars.next();
-            }
-            if s.is_empty() {
-                // A lone `-` or `/` (as in `-1` or `a/b`) starts no other
-                // token; take it as one so the scan always moves forward.
-                if let Some(ch) = chars.next() {
-                    tokens.push(ch.to_string());
-                }
-            } else {
-                tokens.push(s);
-            }
-        }
-    }
-    tokens
-}
-
-fn parse_attributes(tokens: &[String], start: usize) -> (HashMap<String, String>, usize) {
-    let mut attrs = HashMap::new();
-    let mut idx = start;
-    if tokens.get(idx).map(|s| s.as_str()) != Some("[") {
-        return (attrs, start);
-    }
-    idx += 1;
-    while idx < tokens.len() {
-        if tokens[idx] == "]" {
-            return (attrs, idx);
-        }
-        let key = clean_id(&tokens[idx]);
-        if idx + 2 < tokens.len() && tokens[idx + 1] == "=" {
-            let val = clean_id(&tokens[idx + 2]);
-            attrs.insert(key, val);
-            idx += 3;
-            if idx < tokens.len() && (tokens[idx] == "," || tokens[idx] == ";") {
-                idx += 1;
-            }
-        } else {
-            idx += 1;
-        }
-    }
-    (attrs, idx)
 }
 
 /// Computes a hierarchical DAG layout (layered placement) and renders into a Page IR.

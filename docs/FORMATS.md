@@ -134,7 +134,7 @@ Conversions are classified into three fidelity tiers:
 | | `.excalidraw`, `.excalidraw.json` | **A** | - | Excalidraw virtual whiteboard scenes (rectangles, ellipses, diamonds, arrows, lines, freedraw, text). |
 | | `.puml`, `.plantuml` | **A** | - | PlantUML text diagrams (sequence diagrams, graph diagrams with participants, actors, lifelines). |
 | | `.d2` | **A** | - | D2 declarative architecture diagrams (shapes, containers, directed/undirected connections, labels). |
-| | `.dot`, `.gv` | **A** | **A** / **C** | Graphviz hierarchical layout.<br>Reverse: metadata restore (**A**) or topological text/edge recovery (**C**). |
+| | `.dot`, `.gv` | **A** | **A** / **C** | Graphviz hierarchical layout. Reads `graph`/`digraph` (also `strict`), nested and anonymous subgraphs (also as edge ends), `node`/`edge`/`graph` attribute statements, ports, quoted/HTML IDs and `//`, `/* */`, `#` comments; layout attributes such as `rankdir` are not drawn.<br>Reverse: metadata restore (**A**) or topological text/edge recovery (**C**). |
 | | `.mmd`, `.mermaid` | **A** | **A** / **C** | Flowcharts & sequence diagrams.<br>Reverse: metadata restore (**A**) or heuristic extraction (**C**). |
 | **CAD / CAM / 3D** | `.dxf` | **A** | **A** | ASCII and AutoCAD Binary DXF, with 2D/3D entities. Forward: 2D/3D entities, including classic POLYLINE polygon/polyface meshes and spline-fit polylines, and TEXT justification.<br>Reverse: packages SVG paths and text into AutoCAD R12 DXF. |
 | | `.gbr`, `.gerber`, `.gtl`, `.gbl`, `.gts`, `.gbs`, `.gto`, `.gbo`, `.gko`, `.gm1`, `.gm2` | **A** | **A** | PCB RS-274X apertures/flashes across all standard layer extensions.<br>Reverse: CAM photo-plotter commands. |

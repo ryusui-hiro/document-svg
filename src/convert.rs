@@ -2523,6 +2523,7 @@ impl SourceFormat {
         }
         if trimmed.starts_with("digraph")
             || trimmed.starts_with("strict digraph")
+            || trimmed.starts_with("strict graph")
             || trimmed.starts_with("graph ")
         {
             return Ok(Self::Dot);
