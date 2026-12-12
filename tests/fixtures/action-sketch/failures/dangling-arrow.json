@@ -1,0 +1,108 @@
+{
+  "format": "document-svg/robot-sketch",
+  "schemaVersion": "0.1",
+  "sessionId": "demo-01",
+  "taskId": "place-cup",
+  "stepId": "step-02",
+  "sketchId": "sketch-02",
+  "planRevision": 4,
+  "referenceObservationId": "obs-0042",
+  "source": {
+    "kind": "camera-frame",
+    "contentHash": "sha256:fc82e4188594111a2f6fce709a8fb9a321e643bd9dc6dd8c3486ed29b321f716",
+    "fileName": "frame.png"
+  },
+  "observation": {
+    "id": "obs-0042",
+    "cameraId": "base-camera",
+    "frameId": "base_camera_optical",
+    "capturedAt": "2026-12-12T01:02:03.000Z",
+    "clockDomain": "recording-01",
+    "clockStatus": "synced",
+    "sequence": 42,
+    "width": 640,
+    "height": 480,
+    "calibrationId": "calib-base",
+    "calibrationRevision": 3
+  },
+  "display": {
+    "displayAssetRevision": 8,
+    "viewportRevision": 1,
+    "imageToView": [
+      1,
+      0,
+      0,
+      1,
+      0,
+      0
+    ]
+  },
+  "space": {
+    "kind": "image-pixel",
+    "origin": "top-left"
+  },
+  "primitives": [
+    {
+      "id": "cup-region",
+      "kind": "box",
+      "xyxy": [
+        120,
+        180,
+        220,
+        290
+      ],
+      "label": "cup",
+      "objectTrackId": "track-cup-1",
+      "trackStatus": "tracked"
+    },
+    {
+      "id": "grasp-point",
+      "kind": "point",
+      "xy": [
+        170,
+        230
+      ]
+    },
+    {
+      "id": "goal-point",
+      "kind": "point",
+      "xy": [
+        430,
+        260
+      ],
+      "label": "goal"
+    },
+    {
+      "id": "move-cue",
+      "kind": "translation-arrow",
+      "fromPointId": "grasp-point",
+      "toPointId": "nowhere"
+    }
+  ],
+  "relations": [
+    {
+      "id": "r1",
+      "kind": "part-of",
+      "from": "grasp-point",
+      "to": "cup-region"
+    },
+    {
+      "id": "r2",
+      "kind": "move-to",
+      "from": "cup-region",
+      "to": "goal-point"
+    }
+  ],
+  "intent": {
+    "operation": "pick-and-place",
+    "targetRef": "cup-region",
+    "destinationRef": "goal-point",
+    "resolution": "image-only",
+    "instruction": "put the cup on the tray"
+  },
+  "provenance": {
+    "kind": "human-edit",
+    "parentRevision": 3,
+    "actor": "operator-a"
+  }
+}

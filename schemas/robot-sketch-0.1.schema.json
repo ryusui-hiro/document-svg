@@ -1,0 +1,1992 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/robot-sketch-0.1.schema.json",
+  "title": "docsvg action sketch 0.1",
+  "description": "RobotSketchDocument 0.1 and its patches and recordings (RFC #325, a proposal): points, boxes, arrows, paths and rotation cues on an observation or a document, with identities, revisions, times and provenance. $defs also describe policy profiles, recorded policy responses, calibrations and receipts. Validation (docsvg sketch validate) checks what a schema cannot: references, bounds, units, part-of containment and limits.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/sketch"
+    },
+    {
+      "$ref": "#/$defs/patch"
+    },
+    {
+      "$ref": "#/$defs/recording"
+    }
+  ],
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+    },
+    "time": {
+      "type": "string",
+      "description": "RFC 3339 with an offset."
+    },
+    "hash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "matrix": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 6,
+      "maxItems": 6,
+      "description": "[a, b, c, d, e, f]: x' = a x + c y + e, y' = b x + d y + f."
+    },
+    "revisionLabel": {
+      "type": [
+        "integer",
+        "string"
+      ]
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "contentHash"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "camera-frame",
+            "simulator-frame",
+            "document-page",
+            "drawing"
+          ]
+        },
+        "contentHash": {
+          "$ref": "#/$defs/hash"
+        },
+        "fileName": {
+          "type": "string",
+          "description": "For people; never identifies the source."
+        },
+        "documentId": {
+          "type": "string"
+        },
+        "pageId": {
+          "type": "string"
+        },
+        "displayRevision": {
+          "type": "string"
+        }
+      },
+      "description": "The bytes sketched on, by content."
+    },
+    "observation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "capturedAt",
+        "clockDomain",
+        "width",
+        "height"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "cameraId": {
+          "type": "string"
+        },
+        "frameId": {
+          "type": "string"
+        },
+        "capturedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "receivedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "clockDomain": {
+          "type": "string",
+          "minLength": 1
+        },
+        "clockStatus": {
+          "enum": [
+            "synced",
+            "unsynced",
+            "unknown"
+          ]
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "height": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "calibrationId": {
+          "type": "string"
+        },
+        "calibrationRevision": {
+          "$ref": "#/$defs/revisionLabel"
+        }
+      },
+      "description": "The fixed observation the plan rests on."
+    },
+    "viewStep": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "x",
+            "y",
+            "width",
+            "height"
+          ],
+          "properties": {
+            "op": {
+              "const": "crop"
+            },
+            "x": {
+              "type": "number"
+            },
+            "y": {
+              "type": "number"
+            },
+            "width": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "height": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "width",
+            "height"
+          ],
+          "properties": {
+            "op": {
+              "const": "resize"
+            },
+            "width": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "height": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "width",
+            "height"
+          ],
+          "properties": {
+            "op": {
+              "const": "letterbox"
+            },
+            "width": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "height": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "quarterTurns"
+          ],
+          "properties": {
+            "op": {
+              "const": "rotate"
+            },
+            "quarterTurns": {
+              "type": "integer"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "axis"
+          ],
+          "properties": {
+            "op": {
+              "const": "mirror"
+            },
+            "axis": {
+              "enum": [
+                "horizontal",
+                "vertical"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "viewport": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "zoom",
+        "devicePixelRatio"
+      ],
+      "properties": {
+        "zoom": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "pan": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "devicePixelRatio": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      }
+    },
+    "display": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "displayAssetRevision",
+        "viewportRevision",
+        "imageToView"
+      ],
+      "properties": {
+        "displayAssetRevision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "viewportRevision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "imageToView": {
+          "$ref": "#/$defs/matrix"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/viewStep"
+          }
+        },
+        "viewWidth": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "viewHeight": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "viewport": {
+          "$ref": "#/$defs/viewport"
+        }
+      },
+      "description": "How the canonical source is shown. displayAssetRevision: background content and placement; viewportRevision: zoom, pan and device pixel ratio only."
+    },
+    "space": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "image-pixel",
+            "page-pt",
+            "drawing-unit"
+          ]
+        },
+        "origin": {
+          "const": "top-left"
+        },
+        "unit": {
+          "enum": [
+            "px",
+            "pt",
+            "user-unit"
+          ]
+        }
+      },
+      "description": "Physical frames are never a sketch space."
+    },
+    "primitive": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "enum": [
+            "box",
+            "point",
+            "translation-arrow",
+            "path",
+            "rotation-cue"
+          ]
+        },
+        "xyxy": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 4,
+          "maxItems": 4,
+          "description": "box: [x0, y0, x1, y1], x0 <= x1, y0 <= y1."
+        },
+        "xy": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "fromPointId": {
+          "$ref": "#/$defs/id"
+        },
+        "toPointId": {
+          "$ref": "#/$defs/id"
+        },
+        "from": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "to": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "minItems": 2,
+          "maxItems": 1024
+        },
+        "closed": {
+          "type": "boolean"
+        },
+        "center": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "centerPointId": {
+          "$ref": "#/$defs/id"
+        },
+        "axis": {
+          "enum": [
+            "x",
+            "y",
+            "z"
+          ]
+        },
+        "axisFrame": {
+          "type": "string",
+          "minLength": 1
+        },
+        "direction": {
+          "enum": [
+            "cw",
+            "ccw"
+          ]
+        },
+        "angleDeg": {
+          "type": "number"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "objectTrackId": {
+          "$ref": "#/$defs/id"
+        },
+        "trackStatus": {
+          "enum": [
+            "tracked",
+            "unresolved",
+            "lost"
+          ]
+        },
+        "origin": {
+          "enum": [
+            "human",
+            "model",
+            "imported"
+          ]
+        },
+        "confidence": {
+          "type": "number"
+        }
+      },
+      "description": "Which fields a kind needs is checked by validation and reported with a code: box xyxy; point xy; translation-arrow fromPointId/toPointId or from/to; path points; rotation-cue center or centerPointId, axis, axisFrame, direction."
+    },
+    "relation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "from",
+        "to"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "enum": [
+            "part-of",
+            "move-to",
+            "avoid",
+            "inspect"
+          ]
+        },
+        "from": {
+          "$ref": "#/$defs/id"
+        },
+        "to": {
+          "$ref": "#/$defs/id"
+        }
+      },
+      "description": "A meaning layer, never read from the shapes. avoid is not a guaranteed collision-free region."
+    },
+    "intent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "resolution"
+      ],
+      "properties": {
+        "operation": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "targetRef": {
+          "$ref": "#/$defs/id"
+        },
+        "destinationRef": {
+          "$ref": "#/$defs/id"
+        },
+        "resolution": {
+          "enum": [
+            "image-only",
+            "frame-resolved"
+          ]
+        },
+        "instruction": {
+          "type": "string",
+          "maxLength": 2000,
+          "description": "Shown and passed on; never a command."
+        },
+        "rationale": {
+          "type": "string",
+          "maxLength": 500
+        }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "human-drawn",
+            "human-edit",
+            "model-proposed",
+            "imported-svg",
+            "recorded",
+            "simulator"
+          ]
+        },
+        "parentRevision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "actor": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "runId": {
+          "type": "string"
+        },
+        "patchId": {
+          "type": "string"
+        },
+        "at": {
+          "$ref": "#/$defs/time"
+        }
+      }
+    },
+    "review": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "status": {
+          "enum": [
+            "proposed",
+            "confirmed",
+            "rejected"
+          ]
+        },
+        "by": {
+          "type": "string"
+        },
+        "at": {
+          "$ref": "#/$defs/time"
+        },
+        "planRevision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "contentHash": {
+          "$ref": "#/$defs/hash"
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "description": "Counts only while planRevision and contentHash are the sketch's own."
+    },
+    "times": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "modelRequestedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "modelReceivedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "editedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "executionRequestedAt": {
+          "$ref": "#/$defs/time"
+        }
+      }
+    },
+    "sketch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "format",
+        "schemaVersion",
+        "sessionId",
+        "taskId",
+        "sketchId",
+        "planRevision",
+        "referenceObservationId",
+        "source",
+        "observation",
+        "display",
+        "space",
+        "primitives",
+        "provenance"
+      ],
+      "properties": {
+        "format": {
+          "const": "document-svg/robot-sketch"
+        },
+        "schemaVersion": {
+          "const": "0.1"
+        },
+        "sessionId": {
+          "$ref": "#/$defs/id"
+        },
+        "taskId": {
+          "$ref": "#/$defs/id"
+        },
+        "stepId": {
+          "$ref": "#/$defs/id"
+        },
+        "sketchId": {
+          "$ref": "#/$defs/id"
+        },
+        "planRevision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "referenceObservationId": {
+          "$ref": "#/$defs/id"
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        },
+        "observation": {
+          "$ref": "#/$defs/observation"
+        },
+        "display": {
+          "$ref": "#/$defs/display"
+        },
+        "space": {
+          "$ref": "#/$defs/space"
+        },
+        "primitives": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/primitive"
+          },
+          "minItems": 1,
+          "maxItems": 512
+        },
+        "relations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/relation"
+          },
+          "maxItems": 1024
+        },
+        "intent": {
+          "$ref": "#/$defs/intent"
+        },
+        "provenance": {
+          "$ref": "#/$defs/provenance"
+        },
+        "review": {
+          "$ref": "#/$defs/review"
+        },
+        "times": {
+          "$ref": "#/$defs/times"
+        }
+      },
+      "description": "RobotSketchDocument 0.1 (a proposal of RFC #325)."
+    },
+    "patchOp": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "ids"
+          ],
+          "properties": {
+            "op": {
+              "const": "select"
+            },
+            "ids": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/id"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "id",
+            "dx",
+            "dy"
+          ],
+          "properties": {
+            "op": {
+              "const": "move"
+            },
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "dx": {
+              "type": "number"
+            },
+            "dy": {
+              "type": "number"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "primitive"
+          ],
+          "properties": {
+            "op": {
+              "const": "set-geometry"
+            },
+            "primitive": {
+              "$ref": "#/$defs/primitive"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "primitive"
+          ],
+          "properties": {
+            "op": {
+              "const": "add"
+            },
+            "primitive": {
+              "$ref": "#/$defs/primitive"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "id",
+            "newId"
+          ],
+          "properties": {
+            "op": {
+              "const": "duplicate"
+            },
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "newId": {
+              "$ref": "#/$defs/id"
+            },
+            "dx": {
+              "type": "number"
+            },
+            "dy": {
+              "type": "number"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "id"
+          ],
+          "properties": {
+            "op": {
+              "const": "delete"
+            },
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "cascade": {
+              "type": "boolean"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "relation"
+          ],
+          "properties": {
+            "op": {
+              "const": "add-relation"
+            },
+            "relation": {
+              "$ref": "#/$defs/relation"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "id"
+          ],
+          "properties": {
+            "op": {
+              "const": "delete-relation"
+            },
+            "id": {
+              "$ref": "#/$defs/id"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "intent"
+          ],
+          "properties": {
+            "op": {
+              "const": "set-intent"
+            },
+            "intent": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/intent"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "by"
+          ],
+          "properties": {
+            "op": {
+              "const": "confirm"
+            },
+            "by": {
+              "type": "string"
+            },
+            "at": {
+              "$ref": "#/$defs/time"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "by"
+          ],
+          "properties": {
+            "op": {
+              "const": "reject"
+            },
+            "by": {
+              "type": "string"
+            },
+            "at": {
+              "$ref": "#/$defs/time"
+            },
+            "note": {
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
+    "patch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "format",
+        "schemaVersion",
+        "patchId",
+        "sessionId",
+        "sketchId",
+        "basePlanRevision",
+        "ops"
+      ],
+      "properties": {
+        "format": {
+          "const": "document-svg/robot-sketch-patch"
+        },
+        "schemaVersion": {
+          "const": "0.1"
+        },
+        "patchId": {
+          "$ref": "#/$defs/id"
+        },
+        "sessionId": {
+          "$ref": "#/$defs/id"
+        },
+        "sketchId": {
+          "$ref": "#/$defs/id"
+        },
+        "basePlanRevision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "baseContentHash": {
+          "$ref": "#/$defs/hash"
+        },
+        "actor": {
+          "type": "string"
+        },
+        "actorKind": {
+          "enum": [
+            "person",
+            "model",
+            "host"
+          ]
+        },
+        "at": {
+          "$ref": "#/$defs/time"
+        },
+        "ops": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/patchOp"
+          },
+          "maxItems": 1024
+        }
+      },
+      "description": "Edits made on one revision; a patch on another revision is a conflict."
+    },
+    "rasterProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "profileId",
+        "width",
+        "height",
+        "fit",
+        "boxColor",
+        "pointColor",
+        "arrowColor",
+        "lineWidth",
+        "pointRadius",
+        "verifiedAgainstTraining"
+      ],
+      "properties": {
+        "profileId": {
+          "type": "string"
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "fit": {
+          "enum": [
+            "stretch",
+            "letterbox"
+          ]
+        },
+        "boxColor": {
+          "type": "string"
+        },
+        "pointColor": {
+          "type": "string"
+        },
+        "arrowColor": {
+          "type": "string"
+        },
+        "cueColor": {
+          "type": "string"
+        },
+        "lineWidth": {
+          "type": "number"
+        },
+        "pointRadius": {
+          "type": "number"
+        },
+        "verifiedAgainstTraining": {
+          "type": "boolean"
+        }
+      },
+      "description": "How sketches are drawn for a policy, apart from the editing overlay."
+    },
+    "distribution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reproduction"
+      ],
+      "properties": {
+        "codeUrl": {
+          "type": "string"
+        },
+        "codeSha": {
+          "type": "string"
+        },
+        "codeLicense": {
+          "type": "string"
+        },
+        "modelRepository": {
+          "type": "string"
+        },
+        "modelRevision": {
+          "type": "string"
+        },
+        "artifactSha256": {
+          "type": "string"
+        },
+        "tokenizer": {
+          "type": "string"
+        },
+        "weightsLicense": {
+          "type": "string"
+        },
+        "datasetLicense": {
+          "type": "string"
+        },
+        "reproduction": {
+          "type": "string"
+        },
+        "reproductionCommand": {
+          "type": "string"
+        }
+      },
+      "description": "Publication and reproduction, kept apart."
+    },
+    "policyProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "adapterId",
+        "capabilityVersion",
+        "executionMode",
+        "primitives",
+        "relations",
+        "imageWidth",
+        "imageHeight",
+        "actionDimension",
+        "actionHorizon",
+        "actionUnit",
+        "normalization",
+        "embodiment",
+        "environment",
+        "raster"
+      ],
+      "properties": {
+        "adapterId": {
+          "type": "string"
+        },
+        "capabilityVersion": {
+          "type": "string"
+        },
+        "executionMode": {
+          "enum": [
+            "policy-native-action",
+            "cartesian-intent"
+          ]
+        },
+        "primitives": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "box",
+              "point",
+              "translation-arrow",
+              "path",
+              "rotation-cue"
+            ]
+          }
+        },
+        "relations": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "part-of",
+              "move-to",
+              "avoid",
+              "inspect"
+            ]
+          }
+        },
+        "operations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "imageWidth": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "imageHeight": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "stateDimension": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "actionDimension": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "actionHorizon": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "actionUnit": {
+          "type": "string"
+        },
+        "normalization": {
+          "type": "string"
+        },
+        "embodiment": {
+          "type": "string"
+        },
+        "environment": {
+          "type": "string"
+        },
+        "freshnessBudgetMs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "raster": {
+          "$ref": "#/$defs/rasterProfile"
+        },
+        "distribution": {
+          "$ref": "#/$defs/distribution"
+        }
+      },
+      "description": "The capability manifest a sketch and a response are checked against."
+    },
+    "policyResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "requestId",
+        "sessionId",
+        "referenceObservationId",
+        "isAction"
+      ],
+      "properties": {
+        "requestId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "sketchId": {
+          "type": "string"
+        },
+        "planRevision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "referenceObservationId": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "isAction": {
+          "type": "boolean"
+        },
+        "action": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "actionUnit": {
+          "type": "string"
+        },
+        "normalization": {
+          "type": "string"
+        },
+        "embodiment": {
+          "type": "string"
+        },
+        "environment": {
+          "type": "string"
+        },
+        "imageWidth": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "imageHeight": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "receivedAt": {
+          "$ref": "#/$defs/time"
+        }
+      },
+      "description": "A recorded policy output. isAction decides the mode; a token in text grants nothing."
+    },
+    "latestObservation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "contentHash",
+        "capturedAt",
+        "clockDomain"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "contentHash": {
+          "$ref": "#/$defs/hash"
+        },
+        "cameraId": {
+          "type": "string"
+        },
+        "capturedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "clockDomain": {
+          "type": "string"
+        }
+      }
+    },
+    "planarCalibration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "calibrationId",
+        "revision",
+        "cameraId",
+        "imageWidth",
+        "imageHeight",
+        "frameId",
+        "unit",
+        "handedness",
+        "homography",
+        "planeZ",
+        "validRegion"
+      ],
+      "properties": {
+        "calibrationId": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "string"
+        },
+        "cameraId": {
+          "type": "string"
+        },
+        "imageWidth": {
+          "type": "number"
+        },
+        "imageHeight": {
+          "type": "number"
+        },
+        "frameId": {
+          "type": "string"
+        },
+        "unit": {
+          "type": "string"
+        },
+        "handedness": {
+          "type": "string"
+        },
+        "homography": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 9,
+          "maxItems": 9
+        },
+        "planeZ": {
+          "type": "number"
+        },
+        "validRegion": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 4,
+          "maxItems": 4
+        }
+      }
+    },
+    "pinholeCalibration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "calibrationId",
+        "revision",
+        "cameraId",
+        "imageWidth",
+        "imageHeight",
+        "fx",
+        "fy",
+        "cx",
+        "cy",
+        "cameraToFrame",
+        "frameId",
+        "unit",
+        "handedness",
+        "depthObservationId",
+        "depth",
+        "sampleRadiusPx"
+      ],
+      "properties": {
+        "calibrationId": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "string"
+        },
+        "cameraId": {
+          "type": "string"
+        },
+        "imageWidth": {
+          "type": "number"
+        },
+        "imageHeight": {
+          "type": "number"
+        },
+        "fx": {
+          "type": "number"
+        },
+        "fy": {
+          "type": "number"
+        },
+        "cx": {
+          "type": "number"
+        },
+        "cy": {
+          "type": "number"
+        },
+        "distortion": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "cameraToFrame": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 16,
+          "maxItems": 16
+        },
+        "frameId": {
+          "type": "string"
+        },
+        "unit": {
+          "type": "string"
+        },
+        "handedness": {
+          "type": "string"
+        },
+        "depthObservationId": {
+          "type": "string"
+        },
+        "depth": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "xy"
+            ],
+            "properties": {
+              "xy": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "depth": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        "sampleRadiusPx": {
+          "type": "number"
+        }
+      }
+    },
+    "recordingEvent": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "seq",
+            "at",
+            "type",
+            "sketch"
+          ],
+          "properties": {
+            "seq": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "at": {
+              "$ref": "#/$defs/time"
+            },
+            "type": {
+              "const": "sketch"
+            },
+            "expect": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "note": {
+              "type": "string"
+            },
+            "sketch": {
+              "$ref": "#/$defs/sketch"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "seq",
+            "at",
+            "type",
+            "sketchId"
+          ],
+          "properties": {
+            "seq": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "at": {
+              "$ref": "#/$defs/time"
+            },
+            "type": {
+              "const": "validate"
+            },
+            "expect": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "note": {
+              "type": "string"
+            },
+            "sketchId": {
+              "type": "string"
+            },
+            "policy": {
+              "type": "boolean"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "seq",
+            "at",
+            "type",
+            "observation"
+          ],
+          "properties": {
+            "seq": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "at": {
+              "$ref": "#/$defs/time"
+            },
+            "type": {
+              "const": "observation"
+            },
+            "expect": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "note": {
+              "type": "string"
+            },
+            "observation": {
+              "$ref": "#/$defs/latestObservation"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "seq",
+            "at",
+            "type",
+            "calibration"
+          ],
+          "properties": {
+            "seq": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "at": {
+              "$ref": "#/$defs/time"
+            },
+            "type": {
+              "const": "calibration"
+            },
+            "expect": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "note": {
+              "type": "string"
+            },
+            "calibration": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "seq",
+            "at",
+            "type",
+            "patch"
+          ],
+          "properties": {
+            "seq": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "at": {
+              "$ref": "#/$defs/time"
+            },
+            "type": {
+              "const": "patch"
+            },
+            "expect": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "note": {
+              "type": "string"
+            },
+            "patch": {
+              "$ref": "#/$defs/patch"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "seq",
+            "at",
+            "type",
+            "sketchId"
+          ],
+          "properties": {
+            "seq": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "at": {
+              "$ref": "#/$defs/time"
+            },
+            "type": {
+              "const": "check-receipt"
+            },
+            "expect": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "note": {
+              "type": "string"
+            },
+            "sketchId": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "seq",
+            "at",
+            "type",
+            "requestId",
+            "sketchId",
+            "idempotencyKey"
+          ],
+          "properties": {
+            "seq": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "at": {
+              "$ref": "#/$defs/time"
+            },
+            "type": {
+              "const": "policy-request"
+            },
+            "expect": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "note": {
+              "type": "string"
+            },
+            "requestId": {
+              "type": "string"
+            },
+            "sketchId": {
+              "type": "string"
+            },
+            "idempotencyKey": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "seq",
+            "at",
+            "type",
+            "idempotencyKey"
+          ],
+          "properties": {
+            "seq": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "at": {
+              "$ref": "#/$defs/time"
+            },
+            "type": {
+              "const": "cancel"
+            },
+            "expect": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "note": {
+              "type": "string"
+            },
+            "idempotencyKey": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "seq",
+            "at",
+            "type",
+            "idempotencyKey",
+            "response"
+          ],
+          "properties": {
+            "seq": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "at": {
+              "$ref": "#/$defs/time"
+            },
+            "type": {
+              "const": "policy-response"
+            },
+            "expect": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "note": {
+              "type": "string"
+            },
+            "idempotencyKey": {
+              "type": "string"
+            },
+            "response": {
+              "$ref": "#/$defs/policyResponse"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "seq",
+            "at",
+            "type",
+            "sketchId",
+            "calibration"
+          ],
+          "properties": {
+            "seq": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "at": {
+              "$ref": "#/$defs/time"
+            },
+            "type": {
+              "const": "resolve"
+            },
+            "expect": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "note": {
+              "type": "string"
+            },
+            "sketchId": {
+              "type": "string"
+            },
+            "calibration": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "seq",
+            "at",
+            "type",
+            "sketchId"
+          ],
+          "properties": {
+            "seq": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "at": {
+              "$ref": "#/$defs/time"
+            },
+            "type": {
+              "const": "round-trip"
+            },
+            "expect": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "note": {
+              "type": "string"
+            },
+            "sketchId": {
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
+    "recording": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "format",
+        "schemaVersion",
+        "recordingId",
+        "clockDomain",
+        "events"
+      ],
+      "properties": {
+        "format": {
+          "const": "document-svg/robot-sketch-recording"
+        },
+        "schemaVersion": {
+          "const": "0.1"
+        },
+        "recordingId": {
+          "type": "string"
+        },
+        "clockDomain": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "profile": {
+          "$ref": "#/$defs/policyProfile"
+        },
+        "calibrations": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [],
+          "properties": {
+            "planar": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/$defs/planarCalibration"
+              }
+            },
+            "pinhole": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/$defs/pinholeCalibration"
+              }
+            }
+          },
+          "description": "Calibrations by a name local to the recording."
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/recordingEvent"
+          },
+          "maxItems": 10000
+        }
+      },
+      "description": "Sketches, observations, edits and recorded policy responses, replayed on the recording's clock."
+    },
+    "receipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "format",
+        "receiptId",
+        "sessionId",
+        "sketchId",
+        "planRevision",
+        "contentHash",
+        "referenceObservationId",
+        "observationHash",
+        "capturedAt",
+        "clockDomain",
+        "displayAssetRevision",
+        "viewportRevision"
+      ],
+      "properties": {
+        "format": {
+          "const": "document-svg/robot-sketch-receipt"
+        },
+        "receiptId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "sketchId": {
+          "type": "string"
+        },
+        "planRevision": {
+          "type": "integer"
+        },
+        "contentHash": {
+          "$ref": "#/$defs/hash"
+        },
+        "referenceObservationId": {
+          "type": "string"
+        },
+        "observationHash": {
+          "$ref": "#/$defs/hash"
+        },
+        "cameraId": {
+          "type": "string"
+        },
+        "capturedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "clockDomain": {
+          "type": "string"
+        },
+        "displayAssetRevision": {
+          "type": "integer"
+        },
+        "viewportRevision": {
+          "type": "integer"
+        },
+        "calibrationId": {
+          "type": "string"
+        },
+        "calibrationRevision": {
+          "type": "string"
+        },
+        "policy": {
+          "type": "string"
+        },
+        "freshnessBudgetMs": {
+          "type": "integer"
+        },
+        "validatedAt": {
+          "$ref": "#/$defs/time"
+        }
+      },
+      "description": "What a validation rested on; a new viewport alone does not change it."
+    }
+  }
+}

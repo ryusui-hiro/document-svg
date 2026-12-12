@@ -192,6 +192,7 @@ impl Server {
             "kernel_eval" => self.kernel_eval(arguments),
             "spatial_map" => self.spatial_map(arguments),
             "plan_work" => self.plan_work(arguments),
+            "validate_action_sketch" => self.validate_action_sketch(arguments),
             "capabilities" => capabilities(arguments),
             "condition_export" => self.condition_export(arguments),
             "condition_composite" => self.condition_composite(arguments),
@@ -3141,6 +3142,70 @@ impl Server {
 
     /// Check a robot work card and its evidence on the documents as they
     /// are now. Nothing is written and nothing is sent to a robot.
+    fn validate_action_sketch(&self, arguments: &Value) -> Result<Value, String> {
+        use crate::action_sketch::{self as sketch, PolicyAdapter, PolicyProfile, ValidateOptions};
+        let value = self.json_argument(arguments, "sketch", "sketch_path")?;
+        let profile: Option<PolicyProfile> = match &arguments["profile"] {
+            Value::Null => None,
+            Value::String(name) if name == "demo" => {
+                Some(sketch::ActionSketcherLiberoAdapter::demo_profile())
+            }
+            Value::String(text) => Some(
+                serde_json::from_str(text)
+                    .map_err(|problem| format!("profile is not a policy profile: {problem}"))?,
+            ),
+            other => Some(
+                serde_json::from_value(other.clone())
+                    .map_err(|problem| format!("profile is not a policy profile: {problem}"))?,
+            ),
+        };
+        let options = ValidateOptions {
+            profile: profile.as_ref(),
+        };
+        let (parsed, mut report) = sketch::validate_value(&value, &options);
+        let mut result = json!({"validation": report});
+        if let Some(path) = arguments["svg"].as_str() {
+            let path = self.allowed(path)?;
+            let bytes = crate::convert::read_limited_file(
+                &path,
+                sketch::limits::MAX_DOCUMENT_BYTES as u64,
+                "svg",
+            )
+            .map_err(|problem| problem.to_string())?;
+            let base = parsed
+                .as_ref()
+                .ok_or("the sketch is not valid enough to compare the SVG with")?;
+            let read = sketch::import_svg(&bytes, Some(base), None)?;
+            report = sketch::validate(&read.sketch, &options);
+            result["validation"] = json!(report);
+            result["import"] = json!({
+                "sketchFrom": read.sketch_from,
+                "baseRevision": read.base.plan_revision,
+                "planRevision": read.sketch.plan_revision,
+                "changes": read.changes,
+                "patch": read.patch,
+                "warnings": read.warnings,
+                "sketch": read.sketch,
+            });
+        }
+        if let (Some(profile), Some(current)) = (profile, parsed.filter(|_| report.is_valid())) {
+            let adapter = sketch::ActionSketcherLiberoAdapter::new(profile);
+            let current = match result["import"]["sketch"].clone() {
+                Value::Null => current,
+                imported => {
+                    serde_json::from_value(imported).map_err(|problem| problem.to_string())?
+                }
+            };
+            let request = sketch::PolicyRequest::for_sketch(&current, "mcp-preview");
+            result["policyInput"] = match adapter.encode(&current, &request) {
+                Ok(bundle) => json!(bundle),
+                Err(issues) => json!({"status": "refused", "issues": issues}),
+            };
+        }
+        let text = serde_json::to_string_pretty(&result).map_err(|problem| problem.to_string())?;
+        Ok(json!([{"type": "text", "text": text}]))
+    }
+
     fn validate_work_card(&self, arguments: &Value) -> Result<Value, String> {
         use crate::workcard;
         let card = self.json_argument(arguments, "card", "card_path")?;
@@ -3393,6 +3458,8 @@ with every operation tied to its element and segment; simulating, G-code and res
 kernel_eval runs a plan that sweeps geometry kernels (curve flattening, simplification, path compaction, rendering) over \
 SVG cases and returns quality against counted cost with Pareto fronts, compares a candidate kernel with a baseline \
 (quality first) or attaches an external measurement trace; no CPU is measured and nothing is written. \
+validate_action_sketch checks points, boxes and arrows drawn on a camera frame for a robot policy, reads an edited \
+overlay SVG back as a patch and shows what a policy would be given; no model is run and nothing reaches a robot. \
 capabilities says what each tool and runtime supports.";
 
 fn tools() -> Value {
@@ -3981,6 +4048,7 @@ fn tools() -> Value {
         .position(|tool| tool["name"] == "spatial_map")
         .map_or(list.len(), |index| index + 1);
     list.insert(after_spatial, plan_work_tool(&read_only));
+    list.insert(after_spatial + 1, action_sketch_tool(&read_only));
     let after = list
         .iter()
         .position(|tool| tool["name"] == "compose_visual")
@@ -4010,6 +4078,25 @@ fn plan_work_tool(read_only: &Value) -> Value {
                 "document_id": {"type": "string"}
             },
             "required": ["input"]
+        },
+        "annotations": read_only
+    })
+}
+
+/// The action sketch tool, listed after plan_work.
+fn action_sketch_tool(read_only: &Value) -> Value {
+    json!({
+        "name": "validate_action_sketch",
+        "title": "Check an action sketch for a robot policy",
+        "description": "Check an action sketch (document-svg/robot-sketch 0.1, RFC #325: boxes, points, translation arrows, paths and rotation cues drawn on one camera frame or document page, with the observation's id and SHA-256, display and viewport revisions, plan revision, relations such as part-of and move-to, intent, provenance and whether a person confirmed it; `docsvg sketch schema` prints the schema). Reports errors and warnings with codes and the primitive they concern: dangling or wrong-kind references, inverted boxes, NaN or Infinity, coordinates off the image, a part-of point outside its box, unit or space mismatches, a display transform that disagrees with its steps, unknown kinds, limits. With profile (an object, or \"demo\" for the built-in Action-Sketcher demo profile) it also checks what that policy accepts and returns the answer the policy would be given. With svg (an overlay from docsvg sketch render, possibly edited by hand) it reads the edits back as a typed patch and checks the sketch after them. Coordinates stay in image pixels or page points: nothing is resolved in a robot frame, no model is run and nothing is sent to a robot.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "sketch": {"type": ["object", "string"], "description": "The sketch JSON."},
+                "sketch_path": {"type": "string", "description": "Or a path to it."},
+                "profile": {"type": ["object", "string"], "description": "A policy profile, or \"demo\"."},
+                "svg": {"type": "string", "description": "Path to an overlay SVG to read back as edits of the sketch."}
+            }
         },
         "annotations": read_only
     })
@@ -4159,6 +4246,7 @@ mod tests {
                 "kernel_eval",
                 "spatial_map",
                 "plan_work",
+                "validate_action_sketch",
                 "capabilities",
                 "condition_export",
                 "condition_composite"
@@ -5217,6 +5305,93 @@ mod tests {
         assert_eq!(replies[3]["result"]["isError"], true);
         // Nothing was written.
         assert_eq!(names(), before);
+    }
+
+    #[test]
+    fn validate_action_sketch_checks_reads_edits_back_and_writes_nothing() {
+        let folder = tempfile::tempdir().unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/action-sketch");
+        std::fs::copy(
+            fixtures.join("place-cup.sketch.json"),
+            folder.path().join("sketch.json"),
+        )
+        .unwrap();
+        std::fs::copy(
+            fixtures.join("failures/inverted-box.json"),
+            folder.path().join("bad.json"),
+        )
+        .unwrap();
+        let sketch: crate::action_sketch::RobotSketch = serde_json::from_str(
+            &std::fs::read_to_string(fixtures.join("place-cup.sketch.json")).unwrap(),
+        )
+        .unwrap();
+        let overlay = crate::action_sketch::render(&sketch, &Default::default())
+            .unwrap()
+            .svg;
+        let edited = overlay.replace(
+            "data-sketch-id=\"goal-point\" data-sketch-kind=\"point\" cx=\"430\"",
+            "data-sketch-id=\"goal-point\" data-sketch-kind=\"point\" cx=\"450\"",
+        );
+        assert_ne!(edited, overlay);
+        std::fs::write(folder.path().join("edited.svg"), edited).unwrap();
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(
+                    1,
+                    "validate_action_sketch",
+                    json!({"sketch_path": "sketch.json", "profile": "demo"}),
+                ),
+                call(
+                    2,
+                    "validate_action_sketch",
+                    json!({"sketch_path": "bad.json"}),
+                ),
+                call(
+                    3,
+                    "validate_action_sketch",
+                    json!({"sketch_path": "sketch.json", "svg": "edited.svg"}),
+                ),
+                call(4, "validate_action_sketch", json!({})),
+            ],
+        );
+        let body = |index: usize| -> Value {
+            serde_json::from_str(
+                replies[index]["result"]["content"][0]["text"]
+                    .as_str()
+                    .unwrap(),
+            )
+            .unwrap()
+        };
+        let first = body(0);
+        assert_eq!(first["validation"]["status"], "valid");
+        assert_eq!(
+            first["policyInput"]["answer"]["bbox"][0],
+            json!([48.0, 96.0, 88.0, 154.67])
+        );
+        let second = body(1);
+        assert_eq!(second["validation"]["status"], "invalid");
+        assert_eq!(second["validation"]["issues"][0]["code"], "inverted_box");
+        assert_eq!(
+            second["validation"]["issues"][0]["primitiveId"],
+            "cup-region"
+        );
+        let third = body(2);
+        assert_eq!(third["import"]["planRevision"], 5);
+        assert_eq!(third["import"]["patch"]["ops"][0]["op"], "set-geometry");
+        assert_eq!(
+            third["import"]["patch"]["ops"][0]["primitive"]["xy"],
+            json!([450.0, 260.0])
+        );
+        assert_eq!(replies[3]["result"]["isError"], true);
+        let mut names: Vec<_> = std::fs::read_dir(folder.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .filter(|name| name != "library")
+            .collect();
+        names.sort();
+        assert_eq!(names, ["bad.json", "edited.svg", "sketch.json"]);
     }
 
     #[test]

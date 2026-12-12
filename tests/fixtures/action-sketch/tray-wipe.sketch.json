@@ -1,0 +1,159 @@
+{
+  "format": "document-svg/robot-sketch",
+  "schemaVersion": "0.1",
+  "sessionId": "tray-01",
+  "taskId": "wipe-tray",
+  "sketchId": "tray-sketch",
+  "planRevision": 1,
+  "referenceObservationId": "top-0007",
+  "source": {
+    "kind": "camera-frame",
+    "contentHash": "sha256:a7ed4c449b8dfac4738e63227a999a81f96091a291bcc64aa5caad8f5c708551",
+    "fileName": "top.png"
+  },
+  "observation": {
+    "id": "top-0007",
+    "cameraId": "top-camera",
+    "frameId": "top_camera_optical",
+    "capturedAt": "2026-12-12T02:00:00.000Z",
+    "clockDomain": "recording-02",
+    "clockStatus": "synced",
+    "sequence": 7,
+    "width": 640,
+    "height": 480,
+    "calibrationId": "calib-table",
+    "calibrationRevision": "2"
+  },
+  "display": {
+    "displayAssetRevision": 2,
+    "viewportRevision": 1,
+    "imageToView": [
+      -1.25,
+      0,
+      0,
+      1.25,
+      700,
+      0
+    ],
+    "steps": [
+      {
+        "op": "crop",
+        "x": 80,
+        "y": 0,
+        "width": 480,
+        "height": 480
+      },
+      {
+        "op": "mirror",
+        "axis": "horizontal"
+      },
+      {
+        "op": "letterbox",
+        "width": 600,
+        "height": 600
+      }
+    ],
+    "viewport": {
+      "zoom": 1.5,
+      "pan": [
+        40,
+        10
+      ],
+      "devicePixelRatio": 2
+    }
+  },
+  "space": {
+    "kind": "image-pixel",
+    "origin": "top-left",
+    "unit": "px"
+  },
+  "primitives": [
+    {
+      "id": "sponge",
+      "kind": "box",
+      "xyxy": [
+        100,
+        100,
+        160,
+        140
+      ]
+    },
+    {
+      "id": "start",
+      "kind": "point",
+      "xy": [
+        130,
+        120
+      ]
+    },
+    {
+      "id": "end",
+      "kind": "point",
+      "xy": [
+        500,
+        300
+      ]
+    },
+    {
+      "id": "stroke",
+      "kind": "translation-arrow",
+      "fromPointId": "start",
+      "toPointId": "end"
+    },
+    {
+      "id": "wipe-path",
+      "kind": "path",
+      "points": [
+        [
+          200,
+          200
+        ],
+        [
+          300,
+          220
+        ],
+        [
+          400,
+          260
+        ],
+        [
+          450,
+          420
+        ]
+      ]
+    },
+    {
+      "id": "turn",
+      "kind": "rotation-cue",
+      "centerPointId": "end",
+      "axis": "z",
+      "axisFrame": "table",
+      "direction": "ccw",
+      "angleDeg": 90
+    }
+  ],
+  "relations": [
+    {
+      "id": "rel-grip",
+      "kind": "part-of",
+      "from": "start",
+      "to": "sponge"
+    },
+    {
+      "id": "rel-wipe",
+      "kind": "move-to",
+      "from": "sponge",
+      "to": "end"
+    }
+  ],
+  "intent": {
+    "operation": "wipe",
+    "targetRef": "sponge",
+    "destinationRef": "end",
+    "resolution": "image-only"
+  },
+  "provenance": {
+    "kind": "human-drawn",
+    "actor": "operator-b"
+  }
+}

@@ -28,6 +28,7 @@ src/
     counterexample/  counterexample_cli.rs    counterexample scenarios varied from a drawing
     fwtrace/  fwtrace_cli.rs                  drawing elements linked to firmware traces
     kernel_eval/  kernel_eval_cli.rs          geometry kernel quality against cost
+    action_sketch/  sketch_cli.rs             action sketches for robot policies
     work_ir/  work_cli.rs                     work plans for drawing and capture machines
     workcard/  workcard_cli.rs                robot work cards with evidence from documents
 ```
@@ -90,6 +91,8 @@ src/
 | `src/fwtrace_cli.rs` | 命令行的 `docsvg trace` 子命令 |
 | `src/kernel_eval/` | `docsvg kernel-eval` 背后的 kernel 评估：计划、报告和比较的模型，按版本和物理比例固定的 SVG 用例，带插桩 twin 的内置 kernel，独立的参考几何与质量指标（Hausdorff、面积和长度误差、拓扑、栅格 IoU），Pareto front，外部测量 trace 的导入，以及两个 kernel 的比较 |
 | `src/kernel_eval_cli.rs` | 命令行的 `docsvg kernel-eval` 子命令 |
+| `src/action_sketch/` | `docsvg sketch` 背后的动作草图：RobotSketchDocument 模型及其上限、带代码的校验、显示步骤与坐标投影、编辑用叠加图与策略用图片、把手工编辑变成补丁的 SVG 读取、带版本的补丁、回执与幂等指令账本、策略配置与带录制和假后端的 Action-Sketcher 适配器、通过平面、针孔加深度和 spatial 标定的坐标系解析、录制及其重放，以及离线指标 |
+| `src/sketch_cli.rs` | 命令行的 `docsvg sketch` 子命令 |
 | `src/condition/` | `docsvg condition` 背后的图像生成空间条件：选中元素的轮廓、蒙版和 ID 蒙版图像及坐标 manifest、受保护的前景及其合成，以及模型适配器的约定 |
 | `src/mcp.rs` | `docsvg mcp` 背后的 Model Context Protocol 服务器：提供转换、阅读、检查和绘制工具，只在给定的文件夹内工作 |
 | `src/sdk/` | `docsvg manifest` 和 `docsvg annotate` 背后的锚点与标注：转换后文档的清单和元素索引、选择器、标注约定、定位、命中测试、迁移到新版本、叠加层、导出、实验性的时间和图层锚点、基于测试文档的测量、标注会话（`session.rs`），以及 `docsvg recipe` 背后的检查配方（`sdk/recipe/`） |

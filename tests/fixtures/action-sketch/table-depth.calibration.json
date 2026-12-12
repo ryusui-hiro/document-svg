@@ -1,0 +1,63 @@
+{
+  "calibrationId": "calib-table",
+  "revision": "2",
+  "cameraId": "top-camera",
+  "imageWidth": 640,
+  "imageHeight": 480,
+  "fx": 600,
+  "fy": 600,
+  "cx": 320,
+  "cy": 240,
+  "distortion": [
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "cameraToFrame": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    -1,
+    0,
+    0,
+    0,
+    0,
+    -1,
+    0.9,
+    0,
+    0,
+    0,
+    1
+  ],
+  "frameId": "table",
+  "unit": "m",
+  "handedness": "right",
+  "depthObservationId": "top-0007",
+  "depth": [
+    {
+      "xy": [
+        130,
+        120
+      ],
+      "depth": 0.85
+    },
+    {
+      "xy": [
+        500,
+        300
+      ],
+      "depth": 0.9
+    },
+    {
+      "xy": [
+        200,
+        200
+      ]
+    }
+  ],
+  "sampleRadiusPx": 3
+}

@@ -113,7 +113,8 @@
             "work_plan",
             "counterexample",
             "firmware_trace",
-            "kernel_eval"
+            "kernel_eval",
+            "action_sketch"
           ]
         },
         "status": { "$ref": "#/$defs/support" },
