@@ -4,11 +4,11 @@
   <metadata id="docsvg-metadata">{"page":1,"nodes":3,"warnings":[]}</metadata>
   <rect width="1200" height="859.09091" fill="#FFFFFF" data-role="page-background"/>
   <g id="pen-1" data-semantic-role="hpgl:pen:1">
-    <path id="" d="M54.54545 804.54545h1090.9091v-750H54.54545v750" fill="none" stroke="#000000" stroke-width="1.35288" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M54.54545 804.54545h1090.9091v-750H54.54545v750" fill="none" stroke="#000000" stroke-width="1.35288" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
   <g id="pen-3" data-semantic-role="hpgl:pen:3">
-    <path id="" d="M327.27273 429.54545h545.45454" fill="none" stroke="#20a020" stroke-width="0.96634" stroke-linecap="round" stroke-linejoin="round"/>
-    <path id="" d="M600 702.27273V156.81818" fill="none" stroke="#20a020" stroke-width="0.96634" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M327.27273 429.54545h545.45454" fill="none" stroke="#20a020" stroke-width="0.96634" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M600 702.27273V156.81818" fill="none" stroke="#20a020" stroke-width="0.96634" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
-  <path id="" d="M327.27273 429.54545a272.72727 272.72727 0 1 0 545.45454 0 272.72727 272.72727 0 1 0-545.45454 0Z" fill="none" stroke="#e02020" stroke-width="1.93268" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M327.27273 429.54545a272.72727 272.72727 0 1 0 545.45454 0 272.72727 272.72727 0 1 0-545.45454 0Z" fill="none" stroke="#e02020" stroke-width="1.93268" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

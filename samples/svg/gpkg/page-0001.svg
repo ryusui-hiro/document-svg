@@ -4,5 +4,5 @@
   <desc>GeoPackage Feature Layer 1 map with 2 features, 2 geometries, and 15 positions</desc>
   <metadata id="docsvg-metadata">{"page":1,"nodes":1,"warnings":["GeoPackage feature attributes and identifiers are not shown","GeoPackage longitude/latitude is projected with Web Mercator; altitude and custom CRS transforms are not applied"]}</metadata>
   <rect width="1200" height="800" fill="#FFFFFF" data-role="page-background"/>
-  <path id="geopackage-polygons" d="M192.298 760h582.431V40H192.298v720Zm203.851-249.933V294.088h174.729v215.979H396.149Zm436.824 143.084h174.729V438.256H832.973v214.895Z" fill-rule="evenodd" fill="#BFDBFE" stroke="#2563EB" stroke-width="1.5" stroke-miterlimit="0" data-content-kind="geopackage-polygon" data-semantic-role="geopackage:polygon"/>
+  <path id="geopackage-polygons" d="M192.298 760h582.431V40H192.298v720Zm203.851-249.933V294.088h174.729v215.979H396.149Zm436.824 143.084h174.729V438.256H832.973v214.895Z" fill-rule="evenodd" fill="#BFDBFE" stroke="#2563EB" stroke-width="1.5" data-content-kind="geopackage-polygon" data-semantic-role="geopackage:polygon"/>
 </svg>

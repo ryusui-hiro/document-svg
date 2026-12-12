@@ -951,7 +951,7 @@ def test_converts_ifczip_archive(tmp_path: Path) -> None:
     assert report["page_count"] == 1
     svg = (output / report["pages"][0]["svg"]).read_text(encoding="utf-8")
     assert 'data-source-format="ifczip"' in svg
-    assert svg.count('<path id=""') == 24
+    assert svg.count('<path d=') == 24
 
 
 def test_converts_su2_cfd_mesh(tmp_path: Path) -> None:

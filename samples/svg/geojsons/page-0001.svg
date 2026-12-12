@@ -4,7 +4,7 @@
   <desc>GeoJSON Text Sequence Map Preview map with 3 features, 3 geometries, and 9 positions</desc>
   <metadata id="docsvg-metadata">{"page":1,"nodes":3,"warnings":["3 GeoJSON sequence record(s) were merged into one bounded map preview; feature properties and identifiers are omitted","GeoJSON Text Sequence longitude/latitude is projected with Web Mercator; altitude and custom CRS transforms are not applied"]}</metadata>
   <rect width="1200" height="800" fill="#FFFFFF" data-role="page-background"/>
-  <path id="geojsonseq-polygons" d="M429.255 640.745h341.49V281.204h-341.49v359.541Z" fill-rule="evenodd" fill="#BFDBFE" stroke="#2563EB" stroke-width="1.5" stroke-miterlimit="0" data-content-kind="geojsonseq-polygon" data-semantic-role="geojsonseq:polygon"/>
-  <path id="geojsonseq-lines" d="M282.902 760l341.49-358.65L917.098 40" fill="none" stroke="#1D4ED8" stroke-width="2" stroke-miterlimit="0" data-content-kind="geojsonseq-line" data-semantic-role="geojsonseq:line"/>
-  <path id="geojsonseq-points" d="M620.392 401.35a4 4 0 1 0 8 0 4 4 0 1 0-8 0" fill="#DC2626" stroke="#FFFFFF" stroke-miterlimit="0" data-content-kind="geojsonseq-point" data-semantic-role="geojsonseq:point"/>
+  <path id="geojsonseq-polygons" d="M429.255 640.745h341.49V281.204h-341.49v359.541Z" fill-rule="evenodd" fill="#BFDBFE" stroke="#2563EB" stroke-width="1.5" data-content-kind="geojsonseq-polygon" data-semantic-role="geojsonseq:polygon"/>
+  <path id="geojsonseq-lines" d="M282.902 760l341.49-358.65L917.098 40" fill="none" stroke="#1D4ED8" stroke-width="2" data-content-kind="geojsonseq-line" data-semantic-role="geojsonseq:line"/>
+  <path id="geojsonseq-points" d="M620.392 401.35a4 4 0 1 0 8 0 4 4 0 1 0-8 0" fill="#DC2626" stroke="#FFFFFF" data-content-kind="geojsonseq-point" data-semantic-role="geojsonseq:point"/>
 </svg>
