@@ -5204,6 +5204,62 @@ fn converts_kml_geometries_and_kmz_documents_without_fetching_links() {
     );
 }
 
+/// A legacy workbook that the BIFF reader cannot parse used to be reported as
+/// "Cannot detect file format", because the reader also tried the workbook as
+/// XLSX, XLSB and ODS and only kept that last, generic error.
+#[test]
+fn reports_why_a_legacy_xls_workbook_cannot_be_read() {
+    use std::io::{Read, Write};
+
+    let temporary = TempDir::new().unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/legacy_sample.xls");
+    let mut original = cfb::open(&fixture).unwrap();
+    let mut workbook = Vec::new();
+    original
+        .open_stream("Workbook")
+        .unwrap()
+        .read_to_end(&mut workbook)
+        .unwrap();
+    // Cut the sheet directory record (BoundSheet8) off after the length
+    // byte of the sheet name, as in Apache POI's test file 64130.xls, and
+    // move the sheet's stream offset back by the bytes removed.
+    let mut offset = 0;
+    while offset + 4 <= workbook.len() {
+        let kind = u16::from_le_bytes([workbook[offset], workbook[offset + 1]]);
+        let length = u16::from_le_bytes([workbook[offset + 2], workbook[offset + 3]]) as usize;
+        if kind == 0x0085 {
+            let removed = length - 7;
+            workbook.drain(offset + 4 + 7..offset + 4 + length);
+            workbook[offset + 2..offset + 4].copy_from_slice(&7u16.to_le_bytes());
+            let position = u32::from_le_bytes(workbook[offset + 4..offset + 8].try_into().unwrap());
+            workbook[offset + 4..offset + 8]
+                .copy_from_slice(&(position - removed as u32).to_le_bytes());
+            break;
+        }
+        offset += 4 + length;
+    }
+    let input = temporary.path().join("broken-sheet-name.xls");
+    let mut compound = cfb::CompoundFile::create(fs::File::create(&input).unwrap()).unwrap();
+    compound
+        .create_stream("Workbook")
+        .unwrap()
+        .write_all(&workbook)
+        .unwrap();
+    compound.flush().unwrap();
+    drop(compound);
+
+    let error = convert_path(
+        &input,
+        temporary.path().join("out"),
+        &ConvertOptions::default(),
+    )
+    .unwrap_err()
+    .to_string();
+
+    assert!(error.contains("invalid Excel workbook"), "{error}");
+    assert!(!error.contains("Cannot detect file format"), "{error}");
+}
+
 #[test]
 fn converts_legacy_xls_using_bounded_worksheet_pages() {
     let temporary = TempDir::new().unwrap();
