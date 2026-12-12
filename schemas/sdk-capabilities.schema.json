@@ -105,7 +105,8 @@
             "recipes",
             "workspace",
             "library",
-            "fabricate"
+            "fabricate",
+            "observation_binding"
           ]
         },
         "status": { "$ref": "#/$defs/support" },

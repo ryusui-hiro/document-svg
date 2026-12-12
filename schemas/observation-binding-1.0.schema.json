@@ -1,0 +1,322 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/observation-binding-1.0.schema.json",
+  "title": "document-svg observation binding 1.0",
+  "description": "A binding document (read by `docsvg binding` and document_svg::binding): which drawing elements stand for which equipment and data points of one site, how their readings are judged and shown, and the revisions of each. $defs also describe one line of an observation JSONL stream (`observation`), the evaluation `docsvg binding evaluate` writes (`evaluation`), a re-observation request (`request`) and result (`result`), and the request ledger (`ledger`). Drawing positions are page points, not positions in the plant. Nothing in this contract commands equipment or moves a robot: requests ask for an observation only.",
+  "type": "object",
+  "required": ["format", "version", "binding_revision", "site", "drawing", "bindings"],
+  "additionalProperties": false,
+  "properties": {
+    "format": {"const": "document-svg/observation-binding"},
+    "version": {"type": "string", "pattern": "^1\\.[0-9]+$", "description": "A reader refuses another major version."},
+    "binding_revision": {"type": "integer", "minimum": 0, "description": "The revision of the whole set; it goes up whenever a binding changes, including re-anchoring to a new drawing."},
+    "site": {"type": "string", "minLength": 1, "description": "The namespace equipment ids belong to. Observations naming another site are never bound, even when an equipment id is the same."},
+    "drawing": {"$ref": "#/$defs/drawing"},
+    "view": {"$ref": "#/$defs/view"},
+    "bindings": {"type": "array", "items": {"$ref": "#/$defs/binding"}}
+  },
+  "$defs": {
+    "time": {"type": "string", "description": "RFC 3339, such as 2026-12-01T09:30:00Z."},
+    "drawing": {
+      "type": "object",
+      "required": ["document_id", "source_sha256"],
+      "additionalProperties": false,
+      "properties": {
+        "document_id": {"type": "string", "minLength": 1, "description": "The SDK document id the drawing is indexed under (docsvg manifest --document-id); kept across revisions."},
+        "source_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "SHA-256 of the drawing file the selectors were made on. Another hash makes every binding unresolved until re-anchored."},
+        "rendition_id": {"type": "string", "description": "The SDK rendition, when the selectors depend on the converter version and options."},
+        "display_revision": {"type": "string", "description": "The revision printed on the drawing, such as Rev B."},
+        "name": {"type": "string"}
+      }
+    },
+    "view": {
+      "type": "object",
+      "required": ["revision"],
+      "additionalProperties": false,
+      "description": "How readings are chosen, judged and shown, with its own revision so a changed threshold is told apart from a new reading.",
+      "properties": {
+        "revision": {"type": "string"},
+        "stale_after_seconds": {"type": "integer", "minimum": 0, "default": 3600},
+        "max_clock_skew_seconds": {"type": "integer", "minimum": 0, "default": 300, "description": "An observation time further than this past the evaluation time is set aside as future_timestamp."},
+        "locale": {"type": "string", "default": "en", "description": "BCP 47 locale for numbers on the overlay."}
+      }
+    },
+    "range": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The normal range in the binding's unit; either end may be open.",
+      "properties": {
+        "min": {"type": "number"},
+        "max": {"type": "number"}
+      }
+    },
+    "basis": {
+      "type": "object",
+      "required": ["method", "confirmed"],
+      "additionalProperties": false,
+      "properties": {
+        "method": {"type": "string", "description": "tag-text, manual, ledger-import, reanchored or a client's own."},
+        "confirmed": {"type": "boolean", "description": "A person confirmed the mapping. Requests for an unconfirmed mapping are held."},
+        "by": {"type": "string"},
+        "at": {"$ref": "#/$defs/time"},
+        "note": {"type": "string"}
+      }
+    },
+    "anchor_review": {
+      "type": "object",
+      "required": ["status", "from_sha256"],
+      "additionalProperties": false,
+      "description": "Left by re-anchoring when the element could not be placed on the new revision; the binding is unresolved until a person chooses the element and removes it.",
+      "properties": {
+        "status": {"enum": ["orphaned", "ambiguous"]},
+        "from_sha256": {"type": "string"},
+        "candidates": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}, "description": "Element ids of each place an ambiguous binding could be."},
+        "notes": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "binding": {
+      "type": "object",
+      "required": ["binding_id", "equipment_id", "point_id", "selectors", "basis", "revision"],
+      "additionalProperties": false,
+      "properties": {
+        "binding_id": {"type": "string", "minLength": 1},
+        "equipment_id": {"type": "string", "minLength": 1, "description": "The equipment ledger id, such as P-101."},
+        "point_id": {"type": "string", "minLength": 1, "description": "The instrument or data point, such as PG-101. One data point has one binding."},
+        "page_id": {"type": "string", "default": "page-0001"},
+        "selectors": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "1.0/selector.schema.json"},
+          "description": "SDK selectors, alternatives in order of preference. The instrument tag as a TextQuoteSelector survives redrawing best; SVG and PDF drawings do not keep their own element ids."
+        },
+        "label": {"type": "string"},
+        "kind": {"enum": ["number", "state"], "default": "number"},
+        "unit": {"type": "string", "description": "Required for numbers: Pa, kPa, MPa, bar, mbar, psi, kgf/cm2, K, degC, degF, m, cm, mm, %, ratio, m3/s, m3/h, L/min, L/s, Hz, rpm, V, mV, A, mA (and aliases such as °C)."},
+        "decimals": {"type": "integer", "minimum": 0, "description": "Decimals shown, rounded half away from zero. Default: as read."},
+        "expected": {"$ref": "#/$defs/range"},
+        "states": {"type": "array", "items": {"type": "string"}, "description": "The states a state reading may take."},
+        "expected_states": {"type": "array", "items": {"type": "string"}, "description": "The normal states."},
+        "stale_after_seconds": {"type": "integer", "minimum": 0},
+        "observe_with": {"type": "string", "description": "The capability a re-observation needs, such as gauge-photo or digital-read."},
+        "basis": {"$ref": "#/$defs/basis"},
+        "revision": {"type": "integer", "minimum": 1, "description": "Goes up whenever this mapping changes."},
+        "anchor_review": {"$ref": "#/$defs/anchor_review"}
+      }
+    },
+    "provenance": {
+      "enum": ["measured", "device_reported", "inferred", "manual"],
+      "description": "measured: a calibrated sensor or instrument; device_reported: read out from a digital device; inferred: estimated from an image, for example by a model; manual: entered by a person."
+    },
+    "read_status": {
+      "enum": ["ok", "unreadable", "no_image", "glare", "occluded", "target_not_found", "unit_unknown"],
+      "description": "Anything but ok carries no value and is never shown as zero."
+    },
+    "evidence": {
+      "type": "object",
+      "required": ["kind", "uri"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {"type": "string", "description": "image, video, raw or a client's own."},
+        "uri": {"type": "string"},
+        "sha256": {"type": "string"},
+        "media_type": {"type": "string"}
+      }
+    },
+    "observation_source": {
+      "type": "object",
+      "required": ["adapter"],
+      "additionalProperties": false,
+      "properties": {
+        "adapter": {"type": "string"},
+        "device": {"type": "string"},
+        "model": {"type": "string"},
+        "run_id": {"type": "string"}
+      }
+    },
+    "observation": {
+      "type": "object",
+      "description": "One line of an observation JSONL stream.",
+      "required": ["observation_id", "equipment_id", "point_id", "received_at", "provenance"],
+      "additionalProperties": false,
+      "properties": {
+        "observation_id": {"type": "string", "minLength": 1, "description": "The same id with the same content is a duplicate and counted once; with other content it is set aside."},
+        "site": {"type": "string"},
+        "equipment_id": {"type": "string"},
+        "point_id": {"type": "string"},
+        "observed_at": {"$ref": "#/$defs/time", "description": "When the picture was taken or the value measured."},
+        "received_at": {"$ref": "#/$defs/time", "description": "When it reached the recorder. Used for ordering only when no observation of the point has a usable observed_at."},
+        "clock": {"enum": ["synced", "unsynced", "unknown"], "default": "unknown", "description": "unsynced: observed_at is not used for ordering."},
+        "frame_id": {"type": "string"},
+        "camera_id": {"type": "string"},
+        "calibration_revision": {"type": "string"},
+        "evidence": {"type": "array", "items": {"$ref": "#/$defs/evidence"}},
+        "value": {"type": ["number", "string", "null"]},
+        "unit": {"type": "string"},
+        "status": {"$ref": "#/$defs/read_status"},
+        "provenance": {"$ref": "#/$defs/provenance"},
+        "confidence": {"type": "number", "description": "As the producer gave it; reported apart from the threshold evaluation."},
+        "source": {"$ref": "#/$defs/observation_source"},
+        "request_id": {"type": "string", "description": "The re-observation request this answers."}
+      }
+    },
+    "reason": {"enum": ["missing", "unreadable", "unit_mismatch", "stale", "out_of_range", "unexpected_state"]},
+    "request": {
+      "type": "object",
+      "required": ["request_id", "site", "binding_id", "equipment_id", "point_id", "reason", "needed", "expected_binding_revision", "drawing_sha256", "dispatch"],
+      "additionalProperties": false,
+      "description": "A request for a new observation of one point. It asks for an observation only.",
+      "properties": {
+        "request_id": {"type": "string", "pattern": "^rq-[0-9a-f]{16}$", "description": "SHA-256 of the site, binding, equipment, point, binding revision, reason, basis observation and drawing hash: the same inputs give the same id."},
+        "site": {"type": "string"},
+        "binding_id": {"type": "string"},
+        "equipment_id": {"type": "string"},
+        "point_id": {"type": "string"},
+        "reason": {"$ref": "#/$defs/reason"},
+        "needed": {
+          "type": "object",
+          "required": ["kind"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {"enum": ["number", "state"]},
+            "unit": {"type": "string"},
+            "capability": {"type": "string"}
+          }
+        },
+        "expected_binding_revision": {"type": "integer", "minimum": 1},
+        "drawing_sha256": {"type": "string"},
+        "basis_observation_id": {"type": "string"},
+        "previous_observation_ids": {"type": "array", "items": {"type": "string"}, "description": "Newest first, at most five."},
+        "dispatch": {"enum": ["ready", "held"]},
+        "held_because": {"type": "array", "items": {"enum": ["drawing_changed", "anchor_unresolved", "mapping_unconfirmed", "capability_unavailable"]}}
+      }
+    },
+    "result": {
+      "type": "object",
+      "required": ["request_id", "status", "reported_at"],
+      "additionalProperties": false,
+      "properties": {
+        "request_id": {"type": "string"},
+        "result_id": {"type": "string", "description": "The executor's own id; a report with an id already recorded is a duplicate."},
+        "status": {"enum": ["completed", "not_performed", "target_not_found", "unreadable", "capability_unavailable", "failed"]},
+        "observation_ids": {"type": "array", "items": {"type": "string"}},
+        "reported_at": {"$ref": "#/$defs/time"},
+        "binding_revision": {"type": "integer", "description": "The binding revision the executor worked from; a result for another revision does not fulfil the request."},
+        "reason": {"type": "string"},
+        "executor": {"type": "string"}
+      }
+    },
+    "point_state": {"enum": ["ok", "out_of_range", "unexpected_state", "stale", "missing", "unreadable", "unit_mismatch", "unresolved"]},
+    "rect": {
+      "type": "object",
+      "required": ["x", "y", "width", "height"],
+      "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "width": {"type": "number"}, "height": {"type": "number"}}
+    },
+    "binding_state": {
+      "type": "object",
+      "required": ["binding_id", "equipment_id", "point_id", "page_id", "binding_revision", "anchor", "state", "reading", "flags", "display", "stale_after_seconds", "observation_count"],
+      "properties": {
+        "binding_id": {"type": "string"},
+        "equipment_id": {"type": "string"},
+        "point_id": {"type": "string"},
+        "page_id": {"type": "string"},
+        "label": {"type": "string"},
+        "binding_revision": {"type": "integer"},
+        "anchor": {
+          "type": "object",
+          "required": ["status"],
+          "properties": {
+            "status": {"enum": ["resolved", "orphaned", "ambiguous", "stale", "invalid", "unsupported"]},
+            "bbox": {"$ref": "#/$defs/rect"},
+            "highlight": {"$ref": "#/$defs/rect", "description": "For display only: the smallest drawn symbol holding the resolved region."},
+            "element_ids": {"type": "array", "items": {"type": "string"}},
+            "notes": {"type": "array", "items": {"type": "string"}}
+          }
+        },
+        "state": {"$ref": "#/$defs/point_state", "description": "unresolved when the anchor is not resolved, else reading."},
+        "reading": {"$ref": "#/$defs/point_state", "description": "The state from the observations alone."},
+        "flags": {"type": "array", "items": {"$ref": "#/$defs/point_state"}},
+        "value": {"type": ["number", "string"], "description": "In the binding's unit. Present only for ok, out_of_range, unexpected_state and stale readings."},
+        "unit": {"type": "string"},
+        "display": {"type": "string"},
+        "observation": {"type": "object", "description": "The observation used, with time_basis (observed or received), clock, provenance, read_status, raw_value, raw_unit, confidence, calibration_revision, frame_id, camera_id, evidence, source and request_id."},
+        "age_seconds": {"type": "number"},
+        "stale_after_seconds": {"type": "integer"},
+        "expected": {"$ref": "#/$defs/range"},
+        "expected_states": {"type": "array", "items": {"type": "string"}},
+        "last_valid": {"type": "object", "description": "The newest usable value, beside a current reading that is not usable."},
+        "arrived_late": {"type": "array", "items": {"type": "string"}, "description": "Observations that arrived after the one used but were made before it."},
+        "observation_count": {"type": "integer"},
+        "notes": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "evaluation": {
+      "type": "object",
+      "description": "state.json written by docsvg binding evaluate.",
+      "required": ["format", "version", "generator", "evaluated_at", "evaluated_at_source", "site", "binding_revision", "view_revision", "drawing", "summary", "states", "requests", "set_aside", "notes"],
+      "properties": {
+        "format": {"const": "document-svg/binding-state"},
+        "version": {"type": "string"},
+        "generator": {"type": "object", "required": ["name", "version"]},
+        "evaluated_at": {"$ref": "#/$defs/time"},
+        "evaluated_at_source": {"enum": ["given", "latest_received"]},
+        "site": {"type": "string"},
+        "binding_revision": {"type": "integer"},
+        "view_revision": {"type": "string"},
+        "drawing": {
+          "type": "object",
+          "required": ["document_id", "expected_sha256", "actual_sha256", "status"],
+          "properties": {
+            "document_id": {"type": "string"},
+            "expected_sha256": {"type": "string"},
+            "actual_sha256": {"type": "string"},
+            "status": {"enum": ["current", "changed", "other_document"]},
+            "display_revision": {"type": "string"}
+          }
+        },
+        "summary": {"type": "object"},
+        "states": {"type": "array", "items": {"$ref": "#/$defs/binding_state"}},
+        "requests": {"type": "array", "items": {"$ref": "#/$defs/request"}},
+        "set_aside": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["observation_id", "reason"],
+            "properties": {
+              "observation_id": {"type": "string"},
+              "reason": {"enum": ["foreign_site", "unbound", "invalid_received_at", "conflicting_duplicate", "future_timestamp", "after_evaluation_time"]},
+              "detail": {"type": "string"}
+            }
+          }
+        },
+        "notes": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "ledger": {
+      "type": "object",
+      "description": "Requests and the results returned for them, matched by request id (docsvg binding reconcile).",
+      "required": ["format", "version", "site", "entries"],
+      "properties": {
+        "format": {"const": "document-svg/reobserve-ledger"},
+        "version": {"type": "string"},
+        "site": {"type": "string"},
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["request", "status"],
+            "properties": {
+              "request": {"$ref": "#/$defs/request"},
+              "status": {"enum": ["open", "held", "fulfilled", "failed", "superseded"]},
+              "results": {"type": "array", "items": {"$ref": "#/$defs/result"}, "description": "Every distinct result, never dropped."},
+              "duplicate_results": {"type": "integer"},
+              "resubmitted": {"type": "integer"},
+              "observation_ids": {"type": "array", "items": {"type": "string"}},
+              "notes": {"type": "array", "items": {"type": "string"}}
+            }
+          }
+        },
+        "unmatched_results": {"type": "array", "items": {"$ref": "#/$defs/result"}}
+      }
+    }
+  }
+}

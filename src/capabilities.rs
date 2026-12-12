@@ -1077,6 +1077,38 @@ fn operation_specs() -> Vec<OperationSpec> {
                 None,
             ],
         },
+        OperationSpec {
+            id: "observation_binding",
+            inputs: &["binding_document", "observations", "path"],
+            outputs: &[
+                "binding_state",
+                "overlay_svg",
+                "reobserve_requests",
+                "annotations",
+                "reanchor_report",
+                "reobserve_ledger",
+            ],
+            entry: [
+                Some("document_svg::binding::evaluate / reanchor_bindings / reconcile"),
+                None,
+                None,
+                None,
+                Some("docsvg binding check|evaluate|reanchor|reconcile|schema"),
+                Some("evaluate_bindings"),
+            ],
+            temporary_files: [false, false, false, false, false, true],
+            approximate: Some(
+                "recorded or fake observations only: no robot, camera or reading model is connected, and re-observation requests are data that never command equipment",
+            ),
+            missing: [
+                None,
+                Some("not exposed by the Node.js binding; run docsvg binding"),
+                Some("not exposed by the Python binding; run docsvg binding"),
+                Some(NATIVE_ONLY),
+                None,
+                None,
+            ],
+        },
     ]
 }
 
@@ -1950,6 +1982,7 @@ mod tests {
             "media",
             "library",
             "fabricate",
+            "observation_binding",
             "convert_path",
         ] {
             let operation = table.operation(id).unwrap();
