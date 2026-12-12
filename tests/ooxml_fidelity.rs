@@ -445,6 +445,71 @@ fn docx_table_takes_borders_from_its_table_style() {
 }
 
 #[test]
+fn docx_table_rows_take_their_height_merges_and_vertical_alignment() {
+    let line = r#"w:val="single" w:sz="8""#;
+    let grid = |content: &str, properties: &str| {
+        format!(
+            r#"<w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/>{properties}</w:tcPr><w:p>{content}</w:p></w:tc>"#
+        )
+    };
+    let run = |text: &str| format!("<w:r><w:t>{text}</w:t></w:r>");
+    let body = format!(
+        r#"<w:tbl><w:tblPr><w:tblBorders><w:top {line}/><w:left {line}/><w:bottom {line}/><w:right {line}/><w:insideH {line}/><w:insideV {line}/></w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/></w:tblGrid><w:tr><w:trPr><w:trHeight w:val="1134"/></w:trPr>{}{}</w:tr><w:tr>{}{}</w:tr><w:tr><w:trPr><w:trHeight w:val="300" w:hRule="exact"/></w:trPr>{}{}</w:tr></w:tbl>"#,
+        grid(
+            &run("Merged"),
+            r#"<w:vMerge w:val="restart"/><w:vAlign w:val="center"/>"#
+        ),
+        grid(&run("Bottom"), r#"<w:vAlign w:val="bottom"/>"#),
+        grid("", "<w:vMerge/>"),
+        grid(&run("Second"), ""),
+        grid(&run("a"), ""),
+        grid(&run("b"), ""),
+    );
+    let svg = docx(&body, &[]);
+    let texts = texts(&svg);
+    // `w:trHeight` 1134 twips makes the first row 56.7 pt tall, from 72 pt.
+    let second = text(&texts, "Second");
+    assert!(second.y > 72.0 + 56.7, "{}", second.y);
+    let bottom = text(&texts, "Bottom");
+    assert!(bottom.y > 72.0 + 56.7 - 12.0, "{}", bottom.y);
+    // The merged cell's text sits in the middle of both rows, below the
+    // middle of the first.
+    let merged = text(&texts, "Merged");
+    assert!(
+        merged.y > 72.0 + 56.7 / 2.0 + 6.0 && merged.y < second.y,
+        "{}",
+        merged.y
+    );
+    // No line crosses the merged cell between the table's top and the
+    // bottom of the second row.
+    let crossing: Vec<_> = borders(&svg)
+        .into_iter()
+        .filter(|(d, _, _)| {
+            let Some(rest) = d.strip_prefix("M72 ") else {
+                return false;
+            };
+            let y: f64 = rest
+                .split(|character: char| !(character.is_ascii_digit() || character == '.'))
+                .next()
+                .unwrap()
+                .parse()
+                .unwrap();
+            d.contains('H') && y > 73.0 && y < second.y
+        })
+        .collect();
+    assert!(crossing.is_empty(), "{crossing:#?}");
+    // The exact 300-twip row is 15 pt tall.
+    let last_row = svg
+        .split("<path ")
+        .find(|element| {
+            element.contains("data-source-id=\"R3C1\"") && element.contains("table-cell")
+        })
+        .unwrap();
+    assert!(last_row.contains("v15H"), "{last_row}");
+    assert!(text(&texts, "a").y > second.y);
+}
+
+#[test]
 fn docx_aligns_table_cell_paragraphs_with_jc() {
     let svg = docx(
         &table(
