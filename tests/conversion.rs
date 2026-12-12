@@ -18131,6 +18131,54 @@ fn renders_package_linked_opendocument_presentation_images() {
 }
 
 #[test]
+fn reads_an_odg_that_impress_saved_with_the_presentation_mimetype() {
+    let temporary = TempDir::new().unwrap();
+    let content = r#"<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><office:presentation><draw:page draw:name="One"><draw:rect svg:x="1cm" svg:y="1cm" svg:width="6cm" svg:height="2cm"><text:p>Saved from Impress</text:p></draw:rect></draw:page></office:presentation></office:body></office:document-content>"#;
+    let input = temporary.path().join("from-impress.odg");
+    make_zip(
+        &input,
+        &[
+            (
+                "mimetype",
+                "application/vnd.oasis.opendocument.presentation",
+            ),
+            ("content.xml", content),
+        ],
+    );
+    let output = temporary.path().join("out");
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(svg.contains("Saved from Impress"), "{svg}");
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("mimetype says it is an OpenDocument presentation")),
+        "{:?}",
+        report.warnings
+    );
+
+    let input = temporary.path().join("unknown.odg");
+    make_zip(
+        &input,
+        &[
+            ("mimetype", "application/vnd.oasis.opendocument.text"),
+            ("content.xml", content),
+        ],
+    );
+    assert!(
+        convert_path(
+            &input,
+            &temporary.path().join("bad"),
+            &ConvertOptions::default()
+        )
+        .is_err()
+    );
+}
+
+#[test]
 fn renders_flat_fodp_inline_binary_png_in_a_frame() {
     let temporary = TempDir::new().unwrap();
     let input = temporary.path().join("inline.fodp");
