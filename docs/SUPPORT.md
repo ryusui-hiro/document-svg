@@ -140,12 +140,13 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 | rect / roundRect / ellipse / polygon / arrows / chevron / star / seals / braces / brackets / arc / can / cube / moon / donut / wave / flowchart / bentConnector2/3 / straightConnector / wedge rect/round/ellipse callout / borderCallout等 | 対応。主要presetはadjustmentを解決 |
 | solid / linear-radial gradient / line / dash / rotation | 対応 |
 | nested group transform | off/ext/chOff/chExt、rotation、flipをaffine合成してshape/image/textへ適用 |
-| paragraphs / runs / bold / italic / alignment / bullet / wrap | 空白区切りwordを保持し、cell/shape幅を超える長語は文字単位に分割。`a:rPr`の`u`（`none`以外）と`strike`（`noStrike`以外）は下線・取り消し線としてSVGの`text-decoration`に出す |
+| paragraphs / runs / bold / italic / alignment / bullet / wrap | 空白区切りwordを保持し、cell/shape幅を超える長語は文字単位に分割 |
 | line spacing / spacing before-after / vertical anchor | LibreOfficeと同じ行の寸法で配置。1行の高さは1.2 em、最初のbaselineは行の上端から1 em。`lnSpc`の`spcPct`/`spcPts`、`spcBef`/`spcAft`をparagraphとmasterのlevel styleから読み、増減分は行の上側に入れる。`ctr`/`b`のanchorはtext block全体の高さで位置を決める。sample deckのtextはLibreOfficeの配置と0.1 pt以内で一致 |
 | embedded raster / SVG image / EMF・WMF / crop / color effect | `blip`とOffice SVG extensionの`svgBlip` relationshipを解決してdata URI化。EMF・WMFは12MiB上限内でSVGへ変換し、失敗時だけ警告付きplaceholderへfallback。`srcRect`の正・負cropを画像座標＋回転/group対応clipへ変換。duotone、grayscale、brightness/contrast、exact color-change transparencyをordered SVG filter化し、通常raster画像byteは再encodeしない |
 | custom geometry | guide式、move/line/quad/cubic/arc/closeをeditable SVG pathへ変換。未解釈式だけbounding box＋警告 |
 | line ends / custom dash | `a:ln`の`a:headEnd`／`a:tailEnd`（`triangle`、`stealth`、`arrow`、`oval`、`diamond`と`w`/`len`の`sm`=線幅の2倍、`med`=3倍、`lg`=5倍）を線の端に線の色で描く。`arrow`は開いた「V」の線。閉じた形と`none`には描かない。`a:custDash`の`a:ds`（`d`/`sp`は線幅の1/1000 %）を破線にする |
 | solid/gradient alpha | fill、stroke、text、gradient stopで対応 |
+| underline / strikethrough | `a:rPr`の`u`（`none`以外）と`strike`（`noStrike`以外）を、下線・取り消し線としてSVGの`text-decoration`に出す（二重線も1本） |
 | preset pattern fill | `pct5`、`pct90`、`narHorz`、`narVert`、`wdUpDiag`、`wdDnDiag`、`dkUpDiag`、`openDmnd`を前景/背景色・alpha付きcompact vector tileへ変換 |
 | cached bar / line / pie / doughnut / area / XY scatter chart | 簡易native SVG previewとして対応。カテゴリと疎なpoint indexを保持し、負値はzero axisをまたいで表示。areaはfill、doughnutはhole、XY scatterは数値x/yとmarker/line styleを反映。chartにlegendがある場合は`c:legendPos`どおり右（既定）・右上・左へ最大16項目、上・下へは折り返した行で配置。値軸はExcelの自動目盛り（0起点、5%の余白、1・2・5刻み）または`c:min`/`c:max`で目盛りラベル・`majorGridlines`・軸タイトル・`numFmt`（%、桁区切り）を描き、横棒は第1項目を下に置く（`maxMin`で反転）。bar・line・areaの組み合わせ（combo chart）は同じ項目軸に重ね、別の値軸を使うgroupは右側の第2軸で描く。lineは`crossBetween`どおり項目の中央（`between`、既定）または端（`midCat`）に置き、`c:smooth`は曲線、markerを描く。`c:dLbls`の値・パーセント・項目名・系列名のdata label、系列の`spPr`の色（srgbClr、accent1–6）に対応。bubble、pieとの組み合わせ、その他のchart typeは未対応placeholder。個別のlegend entry削除、個別のdLbl書式、chart styling、3D効果は再現しない。仕様: [ECMA-376 Part 1](https://dev.ecma-international.org/publications-and-standards/standards/ecma-376/) |
 | native table | column/row実寸、cell fill、run書式、alignment、clip、gridSpan/rowSpan、header/band fallbackをeditable SVGへ変換。結合（`gridSpan`/`rowSpan`/`hMerge`/`vMerge`）は`a:tc`の属性、余白と縦位置は`a:tcPr`の`marL`/`marR`/`marT`/`marB`/`anchor`属性からも読む。セル自身の`a:lnL`の色と太さ（`noFill`なら線なし）で枠を描き、指定がなければ既定の濃い0.75 ptの線。10 pt未満の文字も実寸で行送りする。row/column metricが0ならframe extentと有効metric平均から有限復元 |
@@ -165,10 +166,11 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 | shared string / inline string / cached formula value | 対応 |
 | row height / column width / hidden rows-columns | 対応 |
 | merged cells | 対応 |
-| font / fill / borders / alignment | 対応。fontの`u`（`none`以外）は下線、`strike`は取り消し線としてSVGの`text-decoration`に出す |
+| font / fill / borders / alignment | 対応 |
 | general numeric alignment / number format | percent、桁区切り、通貨、科学表記、日付・時刻・経過時間、1900/1904 date systemに対応。sectionの`[Red]`等の色名と`[Color1]`–`[Color56]`で値を着色（組み込み38/40を含む） |
-| rich text / shrink to fit | 共有文字列・inline文字列の`<r><rPr>`（太字、斜体、下線、取り消し線、色rgb、サイズ、フォント名）を1行のセルではrunごとに描画。折り返し・回転のあるrich textはセルのフォントで描く。`shrinkToFit`は列幅に収まらない1行を縮小フォントで描き、隣のセルへはみ出さない |
+| rich text / shrink to fit | 共有文字列・inline文字列の`<r><rPr>`（太字、斜体、色rgb、サイズ、フォント名）を1行のセルではrunごとに描画。折り返し・回転のあるrich textはセルのフォントで描く。`shrinkToFit`は列幅に収まらない1行を縮小フォントで描き、隣のセルへはみ出さない |
 | cell text clipping | 対応 |
+| underline / strikethrough | セルのfontと`<r><rPr>`の`u`（`none`以外の線種はすべて1本の下線）と`strike`を、SVGの`text-decoration`として出す |
 | wrap text / vertical alignment | `wrapText`のセルは単語境界（長い単語は文字単位）で列幅・結合範囲幅に折り返し、`vertical` top/center/bottom（既定bottom）で配置。`ht`を持たない行は折り返し行数や大きいフォントに合わせて高さを広げる（Excelがファイルを開くときと同じ。結合セルは対象外） |
 | text rotation / vertical text | `textRotation` 1–90は反時計回り、91–180は時計回り（値−90度）にセル中心の配置どおり回転し、セル範囲でclip。255は1文字ずつ縦に積む。`ht`を持たない行は回転後の高さ・縦積みの高さに合わせて広げる |
 | formula value | 保存済みcached valueを優先。欠落時はNumber/Text/Blank、文字列比較、current/cross-sheet参照、単一cell definedName、算術・範囲、SUM/AVERAGE/MIN/MAX/COUNT/COUNTA、COUNTIF(S)、SUMIF(S)、AVERAGEIF(S)、exact VLOOKUP、IF/ROUND/ABS等をbounded fallback評価 |
