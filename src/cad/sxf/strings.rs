@@ -81,7 +81,9 @@ fn push_unique(warnings: &mut Vec<String>, warning: String) {
     }
 }
 
-/// Decodes one string as stored by [`super::part21`].
+/// Decodes one string as stored by [`super::part21`]. Shared by every reader
+/// in this module: a caller that must not show approximate text treats a
+/// non-empty [`Decoded::warnings`] as an unresolved literal.
 pub(crate) fn decode(bytes: &[u8]) -> Decoded {
     let mut output = Decoded::default();
     let mut raw = Raw { bytes: Vec::new() };
