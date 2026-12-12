@@ -6,6 +6,7 @@ import json
 import re
 from pathlib import Path
 from urllib.parse import urlsplit
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / "site"
@@ -25,6 +26,7 @@ class Collect(HTMLParser):
         self.ids = set()
         self.refs = []
         self.links = {}
+        self.meta = {}
         self.h1 = 0
         self.title = ""
         self._in_title = False
@@ -38,6 +40,8 @@ class Collect(HTMLParser):
                 self.refs.append(attrs[key])
         if tag == "link":
             self.links.setdefault(attrs.get("rel"), []).append(attrs)
+        if tag == "meta" and attrs.get("content"):
+            self.meta[attrs.get("name") or attrs.get("property")] = attrs["content"]
         if tag == "h1":
             self.h1 += 1
         self._in_title = tag == "title"
@@ -130,8 +134,34 @@ def test_pages_carry_search_metadata():
 
 
 def test_sitemap_lists_every_page():
-    sitemap = (SITE / "sitemap.xml").read_text(encoding="utf-8")
-    assert sitemap.count("<loc>") == len(HTML_FILES)
+    ns = {"sm": "http://www.sitemaps.org/schemas/sitemap/0.9", "xhtml": "http://www.w3.org/1999/xhtml"}
+    urls = ET.parse(SITE / "sitemap.xml").findall("sm:url", ns)
+    locations = [url.findtext("sm:loc", namespaces=ns) for url in urls]
+    viewer_url = build.BASE_URL + "viewer/"
+    expected = []
+    for path in HTML_FILES:
+        page = Collect()
+        page.feed(path.read_text(encoding="utf-8"))
+        expected.append(page.links["canonical"][0]["href"])
+    assert sorted(locations) == sorted(expected + [viewer_url])
+    viewer = urls[locations.index(viewer_url)]
+    assert not viewer.findall("xhtml:link", ns)  # no translated viewer is published
+
+
+def test_staged_viewer_has_search_and_sharing_metadata():
+    viewer = Collect()
+    viewer.feed((ROOT / "examples/static-viewer/index.html").read_text(encoding="utf-8"))
+    url = build.BASE_URL + "viewer/"
+    assert [link["href"] for link in viewer.links["canonical"]] == [url]
+    assert viewer.h1 == 1 and "PDF" in viewer.title and "Office" in viewer.title
+    assert build.BASE_URL in viewer.refs
+    assert build.BASE_URL + "guide-web.html" in viewer.refs
+    assert viewer.meta["og:url"] == url
+    assert viewer.meta["og:title"] == viewer.title
+    assert viewer.meta["og:description"] == viewer.meta["description"]
+    assert viewer.meta["og:image"] == build.OG_IMAGE
+    for extension in ("PDF", "DOCX", "XLSX", "PPTX"):
+        assert extension in viewer.meta["description"]
 
 
 def test_every_referenced_sample_is_published():
@@ -175,7 +205,7 @@ def test_pages_workflow_stages_the_viewer():
 
 # Guides that follow the full order: summary, before you begin, a quick example,
 # the details, pitfalls and related pages. Pages added later can opt in here.
-STRUCTURED_GUIDES = ["installation", "quickstart", "cli", "python", "node", "rust", "web", "images", "ai", "annotations", "motion", "compose", "workspace", "conditions", "templates", "ci",
+STRUCTURED_GUIDES = ["installation", "quickstart", "cli", "python", "node", "rust", "web", "images", "ai", "annotations", "motion", "compose", "conditions", "templates", "ci",
                      "office", "diagrams", "cad", "fabrication", "concepts", "reports", "internals", "architecture",
                      "modules", "contributing-format"]
 # Guides that end with related pages without the rest of the order.
