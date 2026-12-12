@@ -13,7 +13,7 @@ const MAX_TRANSFORM_INPUT_BYTES: u64 = 512 * 1024 * 1024;
     name = "docsvg",
     version,
     about = "Convert documents, comic archives, diagrams, CAD/CAM/3D, simulation, raster, chart, and math inputs to SVG pages; use 'reverse' to export SVG pages",
-    after_help = "Examples:\n  docsvg report.pdf --output preview/report\n  docsvg reverse preview/report --output report.pptx\n  docsvg transform diagram.svg --output small.svg --minify\n  docsvg formats pdf --details\nFor AI agents: library, prompt, check, mcp (docsvg <cmd> --help)\n\nAll supported formats and fidelity notes: https://ryusui-hiro.github.io/document-svg/formats.html"
+    after_help = "Examples:\n  docsvg report.pdf --output preview/report\n  docsvg reverse preview/report --output report.pptx\n  docsvg transform diagram.svg --output small.svg --minify\n  docsvg formats pdf --details\nFor AI agents: library, prompt, check, media, mcp (<cmd> --help)\n\nAll supported formats and fidelity notes: https://ryusui-hiro.github.io/document-svg/formats.html"
 )]
 struct Cli {
     /// Source document, diagram, image, data, or SVG file. See the format reference for details.
@@ -288,7 +288,7 @@ enum LibraryCommand {
 #[command(
     name = "docsvg mcp",
     about = "Serve docsvg to an AI agent over the Model Context Protocol (standard input and output)",
-    after_help = "Tools: convert_document, read_pages, check_svg, render_svg, library_search.\nThe server uses only the folders given with --root (default: the folder it starts in)\nand the library. Register it with an agent, for example:\n  claude mcp add docsvg -- docsvg mcp\n  codex mcp add docsvg -- docsvg mcp"
+    after_help = "Tools: convert_document, read_pages, check_svg, render_svg, play_media, library_search.\nThe server uses only the folders given with --root (default: the folder it starts in)\nand the library. Register it with an agent, for example:\n  claude mcp add docsvg -- docsvg mcp\n  codex mcp add docsvg -- docsvg mcp"
 )]
 struct McpCli {
     /// A folder the server may read and write in. Repeat for more.
@@ -386,10 +386,59 @@ struct CheckCli {
     #[arg(long, value_name = "IDS", requires = "before", value_delimiter = ',')]
     allow: Vec<String>,
 
+    /// For an SVG that moves: draw and compare it as a browser shows it this
+    /// many seconds in, instead of at the start.
+    #[arg(long, value_name = "SECONDS")]
+    at: Option<f64>,
+
     /// Write the findings as JSON.
     #[arg(long)]
     json: bool,
 }
+
+#[derive(Debug, Parser)]
+#[command(
+    name = "docsvg media",
+    about = "Play back an SVG that moves and speaks as code (such as Qwen-SVG output) without a browser: its sound as WAV, frames at given seconds as PNG, and when captions and sound happen",
+    after_help = "Examples:\n  docsvg media scene.svg\n  docsvg media scene.svg --wav scene.wav\n  docsvg media scene.svg --frames frames --every 0.5\n  docsvg media scene.svg --frames frames --at 0,1.5,3\n\nThe sound is decoded as the Qwen-SVG report describes: windowed cosines on the\nhop grid, gains in dB and q9 coefficients. Background noise from <band> follows\neach band's level, not the file's own random sequence, which is not published.\nNo script in the file is run."
+)]
+struct MediaCli {
+    /// SVG or SVGZ file.
+    input: PathBuf,
+
+    /// Write the decoded sound here as a 16-bit WAV file.
+    #[arg(long, value_name = "FILE")]
+    wav: Option<PathBuf>,
+
+    /// Leave out the background noise the <band> elements describe.
+    #[arg(long)]
+    no_background: bool,
+
+    /// Write PNG frames into this folder, as frame-0001-1.500s.png.
+    #[arg(long, value_name = "DIR")]
+    frames: Option<PathBuf>,
+
+    /// With --frames, the seconds to draw, such as 0,1.5,3.
+    #[arg(
+        long,
+        value_name = "SECONDS",
+        value_delimiter = ',',
+        conflicts_with = "every"
+    )]
+    at: Vec<f64>,
+
+    /// With --frames, draw a frame every this many seconds until the motion
+    /// (or the sound) ends.
+    #[arg(long, value_name = "SECONDS")]
+    every: Option<f64>,
+
+    /// Write what was found as JSON.
+    #[arg(long)]
+    json: bool,
+}
+
+/// Most frames `docsvg media` draws in one run.
+const MAX_FRAMES: usize = 600;
 
 #[derive(Debug, Parser)]
 #[command(
@@ -459,6 +508,10 @@ fn main() -> anyhow::Result<()> {
         arguments.remove(1);
         arguments[0] = "docsvg check".into();
         return check(CheckCli::parse_from(arguments));
+    } else if arguments.get(1).is_some_and(|arg| arg == "media") {
+        arguments.remove(1);
+        arguments[0] = "docsvg media".into();
+        return media(MediaCli::parse_from(arguments));
     } else if arguments.get(1).is_some_and(|arg| arg == "library") {
         arguments.remove(1);
         arguments[0] = "docsvg library".into();
@@ -668,6 +721,9 @@ fn check(cli: CheckCli) -> anyhow::Result<()> {
     }
     let mut results = Vec::new();
     let mut unreadable = false;
+    // The first file as text, expanded from SVGZ, for --before, --png and
+    // --reference.
+    let mut first: Option<String> = None;
     for file in &files {
         let bytes = match std::fs::read(file) {
             Ok(bytes) if document_svg::svgz::is_compressed(&bytes) => {
@@ -678,7 +734,12 @@ fn check(cli: CheckCli) -> anyhow::Result<()> {
             Err(error) => Err(error.into()),
         };
         match bytes {
-            Ok(bytes) => results.push((file, Some(document_svg::check::check_svg(&bytes)))),
+            Ok(bytes) => {
+                if first.is_none() {
+                    first = Some(String::from_utf8_lossy(&bytes).into_owned());
+                }
+                results.push((file, Some(document_svg::check::check_svg(&bytes))))
+            }
             Err(error) => {
                 eprintln!("{}: {error}", file.display());
                 unreadable = true;
@@ -688,22 +749,34 @@ fn check(cli: CheckCli) -> anyhow::Result<()> {
     }
     let edits = match &cli.before {
         Some(before) => {
-            let old = std::fs::read(before)
-                .with_context(|| format!("failed to read {}", before.display()))?;
-            let new = std::fs::read(&files[0])?;
-            let edits = document_svg::check::compare_edits(
-                &String::from_utf8_lossy(&old),
-                &String::from_utf8_lossy(&new),
-            );
-            if let Some(message) = &edits.comparison_issue {
-                if let Some(Some(report)) = results.first_mut().map(|(_, report)| report.as_mut()) {
+            let old = read_svg_text(before)?;
+            let new = first.clone().unwrap_or_default();
+            let edits = document_svg::check::compare_edits(&old, &new);
+            if let Some(Some(report)) = results.first_mut().map(|(_, report)| report.as_mut()) {
+                // The new file's repeated ids are already findings; the old
+                // file's are worth a word, since only its first was compared.
+                for id in &edits.duplicates {
+                    if !report.issues.iter().any(|issue| {
+                        issue.kind == "duplicate-id" && issue.subject.as_deref() == Some(id)
+                    }) {
+                        report.issues.push(document_svg::check::CheckIssue {
+                            kind: "duplicate-id",
+                            message: format!("the id {id} is used by more than one element in one of the files; only the first was compared"),
+                            subject: Some(id.clone()),
+                        });
+                    }
+                }
+                // An unparsable file or an ambiguous id leaves the edits
+                // unverified: empty lists are not a pass.
+                if let Some(message) = &edits.comparison_issue {
                     report.issues.push(document_svg::check::CheckIssue {
                         kind: "edit-unverified",
                         message: message.clone(),
                         subject: None,
                     });
                 }
-            } else if !cli.allow.is_empty()
+            }
+            if !cli.allow.is_empty()
                 && let Some(Some(report)) = results.first_mut().map(|(_, report)| report.as_mut())
             {
                 let allowed = |id: &String| cli.allow.iter().any(|allowed| allowed == id);
@@ -742,20 +815,24 @@ fn check(cli: CheckCli) -> anyhow::Result<()> {
         .sum();
     // A file that moves or plays sound is drawn as its still frame: the
     // renderer refuses scripts and animation elements.
+    let moment = cli.at.unwrap_or(0.0);
+    if !moment.is_finite() || moment < 0.0 {
+        anyhow::bail!("--at is a number of seconds from 0");
+    }
     let still = results
         .first()
         .and_then(|(_, report)| report.as_ref())
-        .filter(|report| report.layers.is_media() || report.layers.scripts > 0)
-        .and_then(|_| std::fs::read(&files[0]).ok())
-        .map(|bytes| document_svg::layers::still_frame(&String::from_utf8_lossy(&bytes)).0);
+        .filter(|report| report.layers.is_media() || report.layers.scripts > 0 || cli.at.is_some())
+        .and(first.as_deref())
+        .map(|svg| document_svg::timeline::drawable(svg, moment));
     let staging = tempfile::tempdir()?;
-    let drawable = match &still {
-        Some(svg) => {
+    let drawable = match (&still, &first) {
+        (Some((svg, _)), _) | (None, Some(svg)) => {
             let path = staging.path().join("still.svg");
             std::fs::write(&path, svg)?;
             path
         }
-        None => files[0].clone(),
+        (None, None) => files[0].clone(),
     };
     let similarity = match &cli.reference {
         Some(reference) => {
@@ -770,11 +847,10 @@ fn check(cli: CheckCli) -> anyhow::Result<()> {
         }
         None => None,
     };
-    let svg_tokens = similarity.as_ref().and_then(|_| {
-        std::fs::read_to_string(&files[0])
-            .ok()
-            .map(|svg| document_svg::prompt::approx_tokens(&svg))
-    });
+    let svg_tokens = similarity
+        .as_ref()
+        .and(first.as_deref())
+        .map(document_svg::prompt::approx_tokens);
     if cli.json {
         let list: Vec<_> = results
             .iter()
@@ -889,10 +965,15 @@ fn check(cli: CheckCli) -> anyhow::Result<()> {
     // one the renderer refuses (it refuses scripts and external references).
     if let Some(png) = &cli.png {
         match svg_to_document(&drawable, png, &ReverseOptions::default()) {
-            Ok(_) if !cli.json && still.is_some() => println!(
-                "drew {} as a still frame, without its scripts, animation and audio",
-                png.display()
-            ),
+            Ok(_) if !cli.json && still.is_some() => {
+                println!(
+                    "drew {} as the frame at {moment} s, without its scripts and audio",
+                    png.display()
+                );
+                for note in still.iter().flat_map(|(_, notes)| notes) {
+                    println!("note: {note}");
+                }
+            }
             Ok(_) if !cli.json => println!("drew {}", png.display()),
             Ok(_) => {}
             Err(error) => {
@@ -910,6 +991,188 @@ fn check(cli: CheckCli) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// An SVG or SVGZ file as text.
+fn read_svg_text(path: &std::path::Path) -> anyhow::Result<String> {
+    let bytes =
+        std::fs::read(path).with_context(|| format!("failed to read {}", path.display()))?;
+    let bytes = if document_svg::svgz::is_compressed(&bytes) {
+        document_svg::svgz::decompress(&bytes, MAX_TRANSFORM_INPUT_BYTES)?
+    } else {
+        bytes
+    };
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+fn media(cli: MediaCli) -> anyhow::Result<()> {
+    use document_svg::codeaudio::{DecodeOptions, decode, wav};
+    let svg = read_svg_text(&cli.input)?;
+    let (layers, problems) = document_svg::layers::inspect(&svg);
+    let scene = document_svg::timeline::Scene::parse(&svg)
+        .with_context(|| format!("failed to read {}", cli.input.display()))?;
+    let sound = if layers.has_audio() {
+        match decode(
+            &svg,
+            DecodeOptions {
+                background: !cli.no_background,
+                limit_peaks: true,
+            },
+        ) {
+            Ok(decoded) => Some(decoded),
+            Err(error) => {
+                eprintln!(
+                    "{}: the audio cannot be decoded: {error}",
+                    cli.input.display()
+                );
+                None
+            }
+        }
+    } else {
+        None
+    };
+    // Where speech or other main sound is, without the background noise.
+    let main = sound.as_ref().and_then(|_| {
+        decode(
+            &svg,
+            DecodeOptions {
+                background: false,
+                limit_peaks: false,
+            },
+        )
+        .ok()
+    });
+    let sounding = main
+        .as_ref()
+        .map(|decoded| decoded.sounding(-45.0, 0.15))
+        .unwrap_or_default();
+    if let (Some(path), Some(decoded)) = (&cli.wav, &sound) {
+        std::fs::write(path, wav(decoded))
+            .with_context(|| format!("failed to write {}", path.display()))?;
+    } else if cli.wav.is_some() {
+        anyhow::bail!("{} has no sound to write", cli.input.display());
+    }
+    let length = [layers.motion_seconds, sound.as_ref().map(|d| d.seconds())]
+        .into_iter()
+        .flatten()
+        .fold(0.0, f64::max);
+    let mut times: Vec<f64> = cli.at.clone();
+    if let Some(every) = cli.every {
+        if !(every.is_finite() && every > 0.0) {
+            anyhow::bail!("--every is a number of seconds above 0");
+        }
+        let count = ((length / every).floor() as usize + 1).min(MAX_FRAMES);
+        times = (0..count).map(|i| i as f64 * every).collect();
+    }
+    if cli.frames.is_some() && times.is_empty() {
+        times.push(0.0);
+    }
+    if times.iter().any(|t| !t.is_finite() || *t < 0.0) {
+        anyhow::bail!("frame times are seconds from 0");
+    }
+    if times.len() > MAX_FRAMES {
+        anyhow::bail!("at most {MAX_FRAMES} frames are drawn at once");
+    }
+    let mut written = Vec::new();
+    let mut notes: Vec<String> = scene.notes().to_vec();
+    if let Some(folder) = &cli.frames {
+        std::fs::create_dir_all(folder)?;
+        let staging = tempfile::tempdir()?;
+        for (i, t) in times.iter().enumerate() {
+            let frame = scene.frame(*t);
+            for note in frame.notes {
+                if !notes.contains(&note) {
+                    notes.push(note);
+                }
+            }
+            let still = staging.path().join("frame.svg");
+            std::fs::write(&still, document_svg::layers::still_frame(&frame.svg).0)?;
+            let png = folder.join(format!("frame-{:04}-{t:.3}s.png", i + 1));
+            // A frame drawn by an earlier run is drawn again.
+            if png.is_file() {
+                std::fs::remove_file(&png)?;
+            }
+            svg_to_document(&still, &png, &ReverseOptions::default())
+                .with_context(|| format!("failed to draw the frame at {t} s"))?;
+            written.push((*t, png));
+        }
+    }
+    if let Some(decoded) = &sound {
+        notes.extend(decoded.notes.iter().cloned());
+    }
+    if cli.json {
+        let report = serde_json::json!({
+            "file": cli.input,
+            "layers": layers,
+            "audio_problems": problems.iter().map(|p| &p.message).collect::<Vec<_>>(),
+            "sound": sound.as_ref().map(|d| serde_json::json!({
+                "seconds": d.seconds(),
+                "rate": d.rate,
+                "frames": d.frames,
+                "coefficients": d.coefficients,
+                "bands": d.bands,
+                "background": d.background,
+                "scale": d.scale,
+                "peak": d.peak,
+                "sounding": sounding,
+                "wav": cli.wav,
+            })),
+            "frames": written.iter().map(|(t, path)| serde_json::json!({"seconds": t, "png": path})).collect::<Vec<_>>(),
+            "notes": notes,
+        });
+        return write_json_report(&report);
+    }
+    let name = cli.input.display();
+    if !layers.is_media() {
+        println!("{name}: a still picture: nothing moves and nothing plays");
+    } else {
+        println!("{name}: {}", layers.summary());
+    }
+    for caption in &layers.captions {
+        println!(
+            "{name}: caption {:.2}-{:.2} s: {}",
+            caption.start, caption.end, caption.text
+        );
+    }
+    if let Some(decoded) = &sound {
+        let spans = sounding
+            .iter()
+            .map(|(a, b)| format!("{a:.2}-{b:.2} s"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        println!(
+            "{name}: sound {:.2} s at {} Hz, {} frame(s), {} coefficient(s), {} band(s); heard at {}",
+            decoded.seconds(),
+            decoded.rate,
+            decoded.frames,
+            decoded.coefficients,
+            decoded.bands,
+            if spans.is_empty() {
+                "no time above -45 dBFS".to_string()
+            } else {
+                spans
+            }
+        );
+        if decoded.scale < 1.0 {
+            println!(
+                "{name}: the peaks reached {:.2}, so the whole sound was scaled by {:.2}",
+                decoded.peak, decoded.scale
+            );
+        }
+    }
+    for problem in &problems {
+        println!("{name}: audio-code: {}", problem.message);
+    }
+    if let (Some(path), Some(_)) = (&cli.wav, &sound) {
+        println!("wrote {}", path.display());
+    }
+    if let Some(folder) = &cli.frames {
+        println!("drew {} frame(s) in {}", written.len(), folder.display());
+    }
+    for note in &notes {
+        println!("note: {note}");
+    }
+    Ok(())
+}
+
 /// Draw `svg` and compare the drawing with `reference`, writing the
 /// difference image to `diff` when asked.
 fn compare_with_reference(
@@ -917,9 +1180,7 @@ fn compare_with_reference(
     reference: &std::path::Path,
     diff: Option<&std::path::Path>,
 ) -> anyhow::Result<document_svg::similarity::Similarity> {
-    let target = image::open(reference)
-        .with_context(|| format!("failed to read {}", reference.display()))?
-        .to_rgba8();
+    let target = document_svg::similarity::open_reference(reference).map_err(anyhow::Error::msg)?;
     let staging = tempfile::tempdir()?;
     let png = staging.path().join("drawing.png");
     svg_to_document(svg, &png, &ReverseOptions::default())

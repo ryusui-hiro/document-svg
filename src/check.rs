@@ -26,7 +26,7 @@ use crate::svg::reader::decompose_svg_path;
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct CheckIssue {
     /// `malformed`, `no-size`, `active-content`, `external-reference`,
-    /// `outside-page`, `text-outside-page`, `text-overflow`, `text-overlap`,
+    /// `embedded-image`, `embedded-media`, `outside-page`, `text-outside-page`, `text-overflow`, `text-overlap`,
     /// `audio-code`, `caption-audio`, `animation-transform`,
     /// `animation-origin` or `animation-conflict`.
     pub kind: &'static str,
@@ -53,6 +53,10 @@ impl CheckReport {
         self.issues.is_empty()
     }
 }
+
+/// Below this loudness, in dBFS, the decoded sound under a caption counts as
+/// silence.
+const SILENT_DB: f64 = -45.0;
 
 /// Most issues of one kind reported; the rest are counted in one line.
 const MAX_ISSUES_PER_KIND: usize = 20;
@@ -130,6 +134,8 @@ pub fn check_svg(svg: &[u8]) -> CheckReport {
     let mut root_seen = false;
     let mut shapes: Vec<(Option<String>, Bounds)> = Vec::new();
     let mut containers: Vec<Container> = Vec::new();
+    // The top left corner of the page: the view box's min-x and min-y.
+    let mut origin = (0.0, 0.0);
 
     loop {
         let event = match reader.read_event() {
@@ -154,7 +160,19 @@ pub fn check_svg(svg: &[u8]) -> CheckReport {
                 skip = skip.saturating_sub(1);
                 continue;
             }
-            Event::Eof => break,
+            Event::Eof => {
+                if !stack.is_empty() {
+                    report.issues.push(CheckIssue {
+                        kind: "malformed",
+                        message: format!(
+                            "the file ends with {} element(s) still open: it was cut off, or a closing tag is missing",
+                            stack.len()
+                        ),
+                        subject: None,
+                    });
+                }
+                break;
+            }
             _ => continue,
         };
         let name = element.local_name().as_ref().to_vec();
@@ -180,6 +198,7 @@ pub fn check_svg(svg: &[u8]) -> CheckReport {
                 return report;
             }
             let (width, height) = root_size(&element);
+            origin = root_origin(&element);
             report.width = width;
             report.height = height;
             if width <= 0.0 || height <= 0.0 {
@@ -191,44 +210,7 @@ pub fn check_svg(svg: &[u8]) -> CheckReport {
             }
         }
 
-        // Unsafe content is reported wherever it is, definitions included.
         let id = attribute(&element, b"id");
-        if matches!(name.as_slice(), b"script" | b"foreignObject" | b"iframe") {
-            let mut message = format!(
-                "<{}> can run code or load a page when the SVG is opened inline",
-                String::from_utf8_lossy(&name)
-            );
-            if name == b"script" && report.layers.has_audio() {
-                message.push_str(
-                    "; here it is likely the decoder that plays the audio windows, so open the file \
-                     on its own or in a sandboxed frame rather than inline",
-                );
-            }
-            push_issue(&mut report, "active-content", message, id.clone());
-        }
-        for attr in element.attributes().flatten() {
-            let key = String::from_utf8_lossy(attr.key.local_name().as_ref()).to_ascii_lowercase();
-            let value = String::from_utf8_lossy(&attr.value).trim().to_string();
-            if key.starts_with("on") {
-                push_issue(
-                    &mut report,
-                    "active-content",
-                    format!("event handler {key}"),
-                    id.clone(),
-                );
-            } else if key == "href"
-                && !value.starts_with('#')
-                && !value.to_ascii_lowercase().starts_with("data:image/")
-            {
-                push_issue(
-                    &mut report,
-                    "external-reference",
-                    format!("href to {value:?} loads something from outside the file"),
-                    id.clone(),
-                );
-            }
-        }
-
         if skip > 0
             || matches!(
                 name.as_slice(),
@@ -252,10 +234,10 @@ pub fn check_svg(svg: &[u8]) -> CheckReport {
                 && (attribute(&element, b"fill").is_none_or(|fill| fill != "none")
                     || attribute(&element, b"stroke").is_some_and(|stroke| stroke != "none"));
             let page = Bounds {
-                left: 0.0,
-                top: 0.0,
-                right: report.width,
-                bottom: report.height,
+                left: origin.0,
+                top: origin.1,
+                right: origin.0 + report.width,
+                bottom: origin.1 + report.height,
             };
             if report.width > 0.0 && bounds.intersection(&page).is_empty() {
                 shapes.push((id.clone(), bounds));
@@ -285,6 +267,25 @@ pub fn check_svg(svg: &[u8]) -> CheckReport {
         );
     }
 
+    for mut issue in scan_content(&text, 0) {
+        if issue.message.starts_with("<script>") && report.layers.has_audio() {
+            issue.message.push_str(
+                "; here it is likely the decoder that plays the audio windows, so open the file \
+                 on its own or in a sandboxed frame rather than inline (docsvg media decodes it without running it)",
+            );
+        }
+        push_issue(&mut report, issue.kind, issue.message, issue.subject);
+    }
+    for id in duplicate_ids(&text) {
+        push_issue(
+            &mut report,
+            "duplicate-id",
+            format!(
+                "the id {id} is used by more than one element, so url(#{id}), href and edits by id reach only one of them"
+            ),
+            Some(id),
+        );
+    }
     for problem in audio_problems {
         push_issue(&mut report, "audio-code", problem.message, problem.subject);
     }
@@ -298,20 +299,68 @@ pub fn check_svg(svg: &[u8]) -> CheckReport {
             );
         }
     }
-    let silent: Vec<_> = report
-        .layers
-        .silent_captions(0.1)
-        .into_iter()
-        .map(|caption| {
-            (
-                format!(
-                    "the caption shown {:.1}-{:.1} s has no audio window in that time: if it is dialogue, its sound is missing or out of step",
-                    caption.start, caption.end
-                ),
-                caption.text.clone(),
-            )
-        })
-        .collect();
+    // Captions are held against the decoded sound when it decodes, and
+    // against where audio windows start when it does not.
+    let decoded = if report.layers.has_audio() && !report.layers.captions.is_empty() {
+        let options = crate::codeaudio::DecodeOptions {
+            background: false,
+            limit_peaks: false,
+        };
+        match crate::codeaudio::decode(&text, options) {
+            Ok(decoded) => Some(decoded),
+            Err(
+                error @ (crate::codeaudio::DecodeError::Format(_)
+                | crate::codeaudio::DecodeError::TooLarge(_)),
+            ) => {
+                push_issue(
+                    &mut report,
+                    "audio-code",
+                    format!("the audio cannot be decoded: {error}"),
+                    None,
+                );
+                None
+            }
+            Err(_) => None,
+        }
+    } else {
+        None
+    };
+    let silent: Vec<_> = match &decoded {
+        Some(decoded) => report
+            .layers
+            .captions
+            .iter()
+            .filter(|caption| {
+                let heard = decoded.sounding(SILENT_DB, 0.15);
+                !heard
+                    .iter()
+                    .any(|(start, end)| *start < caption.end && *end > caption.start - 0.1)
+            })
+            .map(|caption| {
+                (
+                    format!(
+                        "the caption shown {:.1}-{:.1} s has no sound above {SILENT_DB} dBFS in the decoded audio: if it is dialogue, its sound is missing or out of step",
+                        caption.start, caption.end
+                    ),
+                    caption.text.clone(),
+                )
+            })
+            .collect(),
+        None => report
+            .layers
+            .silent_captions(0.1)
+            .into_iter()
+            .map(|caption| {
+                (
+                    format!(
+                        "the caption shown {:.1}-{:.1} s has no audio window in that time: if it is dialogue, its sound is missing or out of step",
+                        caption.start, caption.end
+                    ),
+                    caption.text.clone(),
+                )
+            })
+            .collect(),
+    };
     for (message, text) in silent {
         push_issue(&mut report, "caption-audio", message, Some(text));
     }
@@ -329,10 +378,10 @@ pub fn check_svg(svg: &[u8]) -> CheckReport {
         .collect();
     for (line, bounds) in lines.iter().zip(&boxes) {
         if page_width > 0.0
-            && (bounds.left < -0.5
-                || bounds.top < -0.5
-                || bounds.right > page_width + 0.5
-                || bounds.bottom > page_height + 0.5)
+            && (bounds.left < origin.0 - 0.5
+                || bounds.top < origin.1 - 0.5
+                || bounds.right > origin.0 + page_width + 0.5
+                || bounds.bottom > origin.1 + page_height + 0.5)
         {
             push_issue(
                 &mut report,
@@ -378,8 +427,25 @@ pub fn check_svg(svg: &[u8]) -> CheckReport {
     let takes_turns = |a: &crate::prompt::TextLine, b: &crate::prompt::TextLine| {
         moves && (a.anchor_x - b.anchor_x).abs() < 0.5 && (a.y - b.y).abs() < 0.5
     };
-    for first in 0..boxes.len() {
-        for second in first + 1..boxes.len() {
+    // Sweep from left to right, so only boxes that share some width are
+    // compared.
+    let mut order: Vec<usize> = (0..boxes.len()).collect();
+    order.sort_by(|a, b| boxes[*a].left.total_cmp(&boxes[*b].left));
+    let mut pairs = Vec::new();
+    for (position, &a) in order.iter().enumerate() {
+        for &b in &order[position + 1..] {
+            if boxes[b].left > boxes[a].right {
+                break;
+            }
+            pairs.push((a.min(b), a.max(b)));
+        }
+        if pairs.len() > 200_000 {
+            break;
+        }
+    }
+    pairs.sort_unstable();
+    for (first, second) in pairs {
+        {
             if takes_turns(&lines[first], &lines[second]) {
                 continue;
             }
@@ -562,45 +628,54 @@ pub struct EditReport {
     pub added: Vec<String>,
     /// Ids in the old SVG that are gone.
     pub removed: Vec<String>,
-    /// IDs whose element, attributes, text or anonymous content changed.
-    /// Change labels include `text`, `element` and `unnamed-descendants`.
+    /// Ids whose element, attributes, own text or parts without an id
+    /// changed, with what changed: attribute names, `text`, `element` or
+    /// `content`. Changes outside every element with an id are charged to
+    /// `(document)`.
     pub changed: Vec<(String, Vec<String>)>,
     /// Elements with an id that are exactly as they were.
     pub unchanged: usize,
-    /// When set, no comparison was performed. Empty edit lists are not a pass.
+    /// Ids used by more than one element in the new SVG: only the first is
+    /// compared, and links to the id are ambiguous.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub duplicates: Vec<String>,
+    /// Why the comparison cannot be trusted: a file that does not parse as
+    /// one SVG root, or an id used twice in either file. When set, empty
+    /// edit lists are not a pass, and nothing is approved against `allow`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub comparison_issue: Option<String>,
 }
 
-// Anonymous descendants belong to their nearest named ancestor. A named
-// descendant starts its own scope, so allowing a group does not allow edits
-// to a separately named child.
-#[derive(PartialEq)]
-enum UnnamedPart {
-    Start(String, Vec<(String, String)>),
-    End,
-    Text(String),
-    Cdata(String),
-    Reference(String),
-}
+/// The id that stands for everything outside the elements with an id.
+pub const DOCUMENT: &str = "(document)";
 
+/// An element with an id: its name, its other attributes, its own text, and
+/// the elements without an id inside it, written out.
+#[derive(Default)]
 struct IdElement {
-    id: String,
-    name: String,
+    element: String,
     attributes: Vec<(String, String)>,
     text: String,
-    unnamed: Vec<UnnamedPart>,
+    content: String,
 }
 
-fn edit_attributes(element: &quick_xml::events::BytesStart<'_>) -> Vec<(String, String)> {
-    let mut attributes: Vec<_> = element
+fn sorted_attributes(
+    element: &quick_xml::events::BytesStart<'_>,
+    skip_id: bool,
+) -> Vec<(String, String)> {
+    let mut attributes: Vec<(String, String)> = element
         .attributes()
+        .with_checks(false)
         .flatten()
-        .filter(|attr| attr.key.as_ref() != b"id")
+        .filter(|attr| !skip_id || attr.key.as_ref() != b"id")
         .map(|attr| {
+            let raw = String::from_utf8_lossy(&attr.value).into_owned();
+            let value = quick_xml::escape::unescape(&raw)
+                .map(|v| v.into_owned())
+                .unwrap_or(raw);
             (
                 String::from_utf8_lossy(attr.key.as_ref()).into_owned(),
-                String::from_utf8_lossy(&attr.value).trim().to_string(),
+                value.trim().to_string(),
             )
         })
         .collect();
@@ -608,13 +683,30 @@ fn edit_attributes(element: &quick_xml::events::BytesStart<'_>) -> Vec<(String, 
     attributes
 }
 
-fn elements_by_id(svg: &str) -> std::result::Result<Vec<IdElement>, String> {
+/// Every element with an id, by id, in document order, and the ids used
+/// more than once. A file that is not one well-formed SVG root is an error,
+/// rather than a comparison of the prefix that happened to parse.
+type ElementsById = (Vec<(String, IdElement)>, Vec<String>);
+
+fn elements_by_id(svg: &str) -> std::result::Result<ElementsById, String> {
     let mut reader = Reader::from_str(svg);
-    let mut found: Vec<IdElement> = Vec::new();
-    let mut seen = std::collections::HashSet::new();
     let mut has_root = false;
-    // Stack of (nearest named owner, whether this element introduced it).
-    let mut open: Vec<(Option<usize>, bool)> = Vec::new();
+    let mut found: Vec<(String, IdElement)> = vec![(DOCUMENT.to_string(), IdElement::default())];
+    let mut index: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut duplicates = Vec::new();
+    // For each open element: the entry its content belongs to, and whether
+    // it is that entry's own element.
+    let mut open: Vec<(usize, bool, String)> = Vec::new();
+    let owner = |open: &Vec<(usize, bool, String)>| open.last().map_or(0, |o| o.0);
+    let push_text =
+        |found: &mut Vec<(String, IdElement)>, open: &Vec<(usize, bool, String)>, text: &str| {
+            let entry = owner(open);
+            if open.last().is_some_and(|o| o.1) {
+                found[entry].1.text.push_str(text);
+            } else {
+                found[entry].1.content.push_str(text.trim());
+            }
+        };
     loop {
         match reader.read_event() {
             Ok(event @ (Event::Start(_) | Event::Empty(_))) => {
@@ -623,101 +715,81 @@ fn elements_by_id(svg: &str) -> std::result::Result<Vec<IdElement>, String> {
                     Event::Empty(element) => (element, true),
                     _ => unreachable!(),
                 };
+                let name = String::from_utf8_lossy(element.local_name().as_ref()).into_owned();
                 if open.is_empty() {
-                    if has_root || element.local_name().as_ref() != b"svg" {
+                    if has_root || name != "svg" {
                         return Err("expected exactly one SVG root".into());
                     }
                     has_root = true;
                 }
-                // Reject broken attribute lists instead of comparing the prefix
-                // that happened to parse.
-                let mut id = None;
-                for attr in element.attributes() {
-                    let attr = attr.map_err(|error| error.to_string())?;
-                    if attr.key.as_ref() == b"id" {
-                        let raw = String::from_utf8_lossy(&attr.value);
-                        let value = quick_xml::escape::unescape(&raw)
-                            .map_err(|error| format!("invalid ID: {error}"))?;
-                        if !value.trim().is_empty() {
-                            id = Some(value.trim().to_owned());
-                        }
-                    }
-                }
-                let named = id.is_some();
-                let owner = if let Some(id) = id {
-                    if !seen.insert(id.clone()) {
-                        return Err(format!("duplicate ID {id:?}"));
-                    }
-                    let index = found.len();
-                    found.push(IdElement {
-                        id,
-                        name: String::from_utf8_lossy(element.local_name().as_ref()).into_owned(),
-                        attributes: edit_attributes(element),
-                        text: String::new(),
-                        unnamed: Vec::new(),
-                    });
-                    Some(index)
-                } else {
-                    let owner = open.last().and_then(|(owner, _)| *owner);
-                    if let Some(index) = owner {
-                        let scope = &mut found[index].unnamed;
-                        scope.push(UnnamedPart::Start(
-                            String::from_utf8_lossy(element.name().as_ref()).into_owned(),
-                            edit_attributes(element),
+                let id = attribute(element, b"id")
+                    .map(|id| {
+                        quick_xml::escape::unescape(&id)
+                            .map(|id| id.into_owned())
+                            .unwrap_or(id)
+                    })
+                    .map(|id| id.trim().to_string())
+                    .filter(|id| !id.is_empty());
+                match id {
+                    Some(id) if !index.contains_key(&id) => {
+                        found.push((
+                            id.clone(),
+                            IdElement {
+                                element: name.clone(),
+                                attributes: sorted_attributes(element, true),
+                                ..IdElement::default()
+                            },
                         ));
-                        if empty {
-                            scope.push(UnnamedPart::End);
+                        index.insert(id, found.len() - 1);
+                        if !empty {
+                            open.push((found.len() - 1, true, name));
                         }
                     }
-                    owner
-                };
-                if !empty {
-                    open.push((owner, named));
+                    other => {
+                        if let Some(id) = other
+                            && !duplicates.contains(&id)
+                        {
+                            duplicates.push(id);
+                        }
+                        let entry = owner(&open);
+                        let attributes = sorted_attributes(element, false)
+                            .into_iter()
+                            .map(|(k, v)| format!(" {k}={v:?}"))
+                            .collect::<String>();
+                        found[entry]
+                            .1
+                            .content
+                            .push_str(&format!("<{name}{attributes}>"));
+                        if empty {
+                            found[entry].1.content.push_str(&format!("</{name}>"));
+                        } else {
+                            open.push((entry, false, name));
+                        }
+                    }
                 }
             }
             Ok(Event::Text(text)) => {
-                if open.is_empty() && !String::from_utf8_lossy(&text).trim().is_empty() {
+                let raw = String::from_utf8_lossy(&text).into_owned();
+                if open.is_empty() && !raw.trim().is_empty() {
                     return Err("non-whitespace text outside the SVG root".into());
                 }
-                if let Some((Some(index), named)) = open.last().copied() {
-                    let text = String::from_utf8_lossy(&text);
-                    if named {
-                        found[index].text.push_str(&text);
-                    } else if !text.trim().is_empty() {
-                        found[index]
-                            .unnamed
-                            .push(UnnamedPart::Text(text.into_owned()));
-                    }
-                }
+                push_text(&mut found, &open, &raw);
+            }
+            Ok(Event::GeneralRef(name)) => {
+                let raw = format!("&{};", String::from_utf8_lossy(&name));
+                let resolved = quick_xml::escape::unescape(&raw)
+                    .map(|v| v.into_owned())
+                    .unwrap_or(raw);
+                push_text(&mut found, &open, &resolved);
             }
             Ok(Event::CData(text)) => {
-                if let Some((Some(index), named)) = open.last().copied() {
-                    let text = String::from_utf8_lossy(&text);
-                    if named {
-                        found[index].text.push_str(&text);
-                    } else {
-                        found[index]
-                            .unnamed
-                            .push(UnnamedPart::Cdata(text.into_owned()));
-                    }
-                }
-            }
-            Ok(Event::GeneralRef(reference)) => {
-                if let Some((Some(index), named)) = open.last().copied() {
-                    let reference = String::from_utf8_lossy(&reference);
-                    if named {
-                        found[index].text.push('&');
-                        found[index].text.push_str(&reference);
-                        found[index].text.push(';');
-                    } else {
-                        found[index]
-                            .unnamed
-                            .push(UnnamedPart::Reference(reference.into_owned()));
-                    }
-                }
+                let raw = String::from_utf8_lossy(&text).into_owned();
+                push_text(&mut found, &open, &raw);
             }
             Ok(Event::End(_)) => match open.pop() {
-                Some((Some(index), false)) => found[index].unnamed.push(UnnamedPart::End),
+                Some((entry, false, name)) => {
+                    found[entry].1.content.push_str(&format!("</{name}>"));
+                }
                 Some(_) => {}
                 None => return Err("unmatched closing tag".into()),
             },
@@ -729,69 +801,97 @@ fn elements_by_id(svg: &str) -> std::result::Result<Vec<IdElement>, String> {
     if !has_root || !open.is_empty() {
         return Err("missing or unclosed SVG root".into());
     }
-    for entry in &mut found {
+    for (_, entry) in &mut found {
         entry.text = entry.text.split_whitespace().collect::<Vec<_>>().join(" ");
     }
-    Ok(found)
+    Ok((found, duplicates))
 }
 
-/// Compare named scopes, including anonymous descendants owned by each scope.
-/// This is a source comparison, not a rendered guarantee: anonymous content
-/// outside named scopes and the paint order of named siblings are not covered.
+/// What changed between `before` and `after`, matched by id. A change to an
+/// element without an id is charged to the nearest element around it that
+/// has one, or to [`DOCUMENT`]: name the parts a model may change, as
+/// Chat2SVG (arXiv:2411.16602) has a model name the ids it edited, so that
+/// everything else can be held to "unchanged".
+///
+/// This is a source comparison, not a rendered guarantee: inherited
+/// resources and the paint order of named siblings can still change the
+/// picture. A file that does not parse leaves the comparison undone, and an
+/// id used twice in either file leaves it ambiguous; both are reported in
+/// [`EditReport::comparison_issue`].
 pub fn compare_edits(before: &str, after: &str) -> EditReport {
-    let old = elements_by_id(before).map_err(|error| format!("Before SVG: {error}"));
-    let new = elements_by_id(after).map_err(|error| format!("After SVG: {error}"));
-    let mut report = EditReport::default();
-    let (old, new) = match (old, new) {
+    let parsed = (
+        elements_by_id(before).map_err(|error| format!("Before SVG: {error}")),
+        elements_by_id(after).map_err(|error| format!("After SVG: {error}")),
+    );
+    let ((old, old_duplicates), (new, duplicates)) = match parsed {
         (Ok(old), Ok(new)) => (old, new),
         (Err(error), _) | (_, Err(error)) => {
-            report.comparison_issue = Some(error);
-            return report;
+            return EditReport {
+                comparison_issue: Some(error),
+                ..EditReport::default()
+            };
         }
     };
-    for current in &new {
-        match old.iter().find(|entry| entry.id == current.id) {
-            None => report.added.push(current.id.clone()),
-            Some(previous) => {
-                let mut what = Vec::new();
-                if previous.name != current.name {
-                    what.push("element".to_string());
-                }
-                let mut names: Vec<&String> = current
-                    .attributes
-                    .iter()
-                    .chain(&previous.attributes)
-                    .map(|(name, _)| name)
-                    .collect();
-                names.sort();
-                names.dedup();
-                for name in names {
-                    let value = |list: &Vec<(String, String)>| {
-                        list.iter()
-                            .find(|(other, _)| other == name)
-                            .map(|(_, value)| value.clone())
-                    };
-                    if value(&current.attributes) != value(&previous.attributes) {
-                        what.push(name.clone());
-                    }
-                }
-                if previous.text != current.text {
-                    what.push("text".to_string());
-                }
-                if previous.unnamed != current.unnamed {
-                    what.push("unnamed-descendants".to_string());
-                }
-                if what.is_empty() {
-                    report.unchanged += 1;
-                } else {
-                    report.changed.push((current.id.clone(), what));
-                }
+    let comparison_issue = old_duplicates
+        .first()
+        .map(|id| format!("Before SVG: duplicate ID {id:?}"))
+        .or_else(|| {
+            duplicates
+                .first()
+                .map(|id| format!("After SVG: duplicate ID {id:?}"))
+        });
+    let old_index: std::collections::HashMap<&str, &IdElement> =
+        old.iter().map(|(id, e)| (id.as_str(), e)).collect();
+    let new_ids: std::collections::HashSet<&str> = new.iter().map(|(id, _)| id.as_str()).collect();
+    let mut report = EditReport {
+        duplicates,
+        comparison_issue,
+        ..EditReport::default()
+    };
+    for (id, element) in &new {
+        let Some(previous) = old_index.get(id.as_str()) else {
+            report.added.push(id.clone());
+            continue;
+        };
+        let mut what = Vec::new();
+        if previous.element != element.element {
+            what.push("element".to_string());
+        }
+        let mut names: Vec<&String> = element
+            .attributes
+            .iter()
+            .chain(&previous.attributes)
+            .map(|(name, _)| name)
+            .collect();
+        names.sort();
+        names.dedup();
+        for name in names {
+            let value = |list: &Vec<(String, String)>| {
+                list.iter()
+                    .find(|(other, _)| other == name)
+                    .map(|(_, value)| value.clone())
+            };
+            if value(&element.attributes) != value(&previous.attributes) {
+                what.push(name.clone());
             }
         }
+        if previous.text != element.text {
+            what.push("text".to_string());
+        }
+        if previous.content != element.content {
+            what.push("content".to_string());
+        }
+        if what.is_empty() {
+            if id != DOCUMENT {
+                report.unchanged += 1;
+            }
+        } else {
+            report.changed.push((id.clone(), what));
+        }
     }
-    for previous in &old {
-        if !new.iter().any(|entry| entry.id == previous.id) {
-            report.removed.push(previous.id.clone());
+    for (id, _) in &old {
+        if !new_ids.contains(id.as_str()) {
+            report.removed.push(id.clone());
         }
     }
     report
@@ -842,6 +942,18 @@ fn summarise_overflowing_kinds(report: &mut CheckReport) {
         }
     }
     report.issues = kept;
+}
+
+fn root_origin(element: &quick_xml::events::BytesStart<'_>) -> (f64, f64) {
+    attribute(element, b"viewBox")
+        .map(|view_box| {
+            view_box
+                .split([' ', ','])
+                .filter_map(|value| value.parse::<f64>().ok())
+                .collect::<Vec<_>>()
+        })
+        .filter(|values| values.len() == 4 && values[0].is_finite() && values[1].is_finite())
+        .map_or((0.0, 0.0), |values| (values[0], values[1]))
 }
 
 fn root_size(element: &quick_xml::events::BytesStart<'_>) -> (f64, f64) {
@@ -941,8 +1053,454 @@ fn shape_bounds(
     Some(bounds)
 }
 
+/// Largest embedded image, decoded, before it is reported.
+const MAX_EMBEDDED_IMAGE_BYTES: usize = 16 * 1024 * 1024;
+/// Widest or tallest embedded raster image before it is reported.
+const MAX_EMBEDDED_IMAGE_SIDE: u32 = 16_384;
+
+/// Attributes that may hold `url(...)` paint or resource references.
+const URL_ATTRIBUTES: &[&str] = &[
+    "fill",
+    "stroke",
+    "filter",
+    "mask",
+    "clip-path",
+    "marker-start",
+    "marker-mid",
+    "marker-end",
+    "cursor",
+    "style",
+];
+
+/// Unsafe and embedded content anywhere in `svg`: what runs code, what loads
+/// something from outside the file, and pictures, video and sound carried in
+/// it. `depth` counts SVG files nested as data URIs.
+/// Ids given to more than one element, in the order they repeat.
+fn duplicate_ids(svg: &str) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    let mut repeated = Vec::new();
+    let mut reader = Reader::from_str(svg);
+    loop {
+        let element = match reader.read_event() {
+            Ok(Event::Start(element) | Event::Empty(element)) => element,
+            Ok(Event::Eof) | Err(_) => break,
+            _ => continue,
+        };
+        for attribute in element.attributes().flatten() {
+            if attribute.key.as_ref() == b"id" {
+                let id = String::from_utf8_lossy(&attribute.value).trim().to_string();
+                if !id.is_empty() && !seen.insert(id.clone()) && !repeated.contains(&id) {
+                    repeated.push(id);
+                }
+            }
+        }
+    }
+    repeated
+}
+
+fn scan_content(svg: &str, depth: usize) -> Vec<CheckIssue> {
+    let mut issues = Vec::new();
+    let mut found = |kind: &'static str, message: String, subject: Option<String>| {
+        let issue = CheckIssue {
+            kind,
+            message,
+            subject,
+        };
+        if !issues.contains(&issue) {
+            issues.push(issue);
+        }
+    };
+    let mut reader = Reader::from_str(svg);
+    let mut in_style = false;
+    let mut in_foreign = 0usize;
+    loop {
+        let (element, start) = match reader.read_event() {
+            Ok(Event::Start(element)) => (element.into_owned(), true),
+            Ok(Event::Empty(element)) => (element.into_owned(), false),
+            Ok(Event::End(end)) => {
+                if end.local_name().as_ref() == b"style" {
+                    in_style = false;
+                }
+                if end.local_name().as_ref() == b"foreignObject" {
+                    in_foreign = in_foreign.saturating_sub(1);
+                }
+                continue;
+            }
+            Ok(Event::DocType(doctype)) => {
+                let text = String::from_utf8_lossy(&doctype);
+                if text.contains('[') || text.contains("ENTITY") {
+                    found(
+                        "active-content",
+                        "the DOCTYPE declares entities, which can expand into markup or read files when the SVG is parsed".into(),
+                        None,
+                    );
+                }
+                continue;
+            }
+            Ok(Event::PI(pi)) => {
+                let text = String::from_utf8_lossy(&pi).into_owned();
+                if text.trim_start().starts_with("xml-stylesheet") {
+                    found(
+                        "external-reference",
+                        format!(
+                            "<?{}?> loads a style sheet from outside the file",
+                            text.trim()
+                        ),
+                        None,
+                    );
+                }
+                continue;
+            }
+            Ok(Event::Text(text)) if in_style => {
+                css_references(&String::from_utf8_lossy(&text), None, &mut found);
+                continue;
+            }
+            Ok(Event::CData(text)) if in_style => {
+                css_references(&String::from_utf8_lossy(&text), None, &mut found);
+                continue;
+            }
+            Ok(Event::Eof) | Err(_) => break,
+            Ok(_) => continue,
+        };
+        let name = String::from_utf8_lossy(element.local_name().as_ref()).into_owned();
+        let id = attribute(&element, b"id");
+        if name == "style" && start {
+            in_style = true;
+        }
+        if name == "foreignObject" && start {
+            in_foreign += 1;
+        }
+        match name.as_str() {
+            "script" | "foreignObject" | "iframe" | "object" | "embed" | "handler" => {
+                found(
+                    "active-content",
+                    format!("<{name}> can run code or load a page when the SVG is opened inline"),
+                    id.clone(),
+                );
+            }
+            _ => {}
+        }
+        let html_audio = name == "audio"
+            && (attribute(&element, b"src").is_some() || in_foreign > 0)
+            && attribute(&element, b"profile").is_none();
+        if matches!(name.as_str(), "video" | "iframe" | "object" | "embed") || html_audio {
+            found(
+                "embedded-media",
+                format!(
+                    "<{name}> plays only where a browser shows the SVG inline as HTML; image viewers, PNG, PDF and Office copies leave it out"
+                ),
+                id.clone(),
+            );
+        }
+        let attribute_name = attribute(&element, b"attributeName").map(|n| n.trim().to_string());
+        for attr in element.attributes().with_checks(false).flatten() {
+            let qualified = String::from_utf8_lossy(attr.key.as_ref()).to_ascii_lowercase();
+            let key = String::from_utf8_lossy(attr.key.local_name().as_ref()).to_ascii_lowercase();
+            let raw = String::from_utf8_lossy(&attr.value).into_owned();
+            let value = quick_xml::escape::unescape(&raw)
+                .map(|v| v.into_owned())
+                .unwrap_or(raw)
+                .trim()
+                .to_string();
+            let lower = value.to_ascii_lowercase();
+            if key.starts_with("on") {
+                found("active-content", format!("event handler {key}"), id.clone());
+                continue;
+            }
+            if qualified == "xml:base" {
+                found(
+                    "external-reference",
+                    format!("xml:base {value:?} sends relative links elsewhere"),
+                    id.clone(),
+                );
+                continue;
+            }
+            let animated_link = matches!(key.as_str(), "to" | "from" | "values" | "by")
+                && attribute_name
+                    .as_deref()
+                    .is_some_and(|n| n == "href" || n == "xlink:href");
+            if key == "href" || key == "src" || key == "data" || animated_link {
+                // Only a values list holds more than one link.
+                let targets: Vec<&str> = if key == "values" {
+                    value
+                        .split(';')
+                        .map(str::trim)
+                        .filter(|t| !t.is_empty())
+                        .collect()
+                } else {
+                    vec![value.as_str()]
+                };
+                for target in targets {
+                    link_finding(&name, target, id.clone(), depth, &mut found);
+                }
+                continue;
+            }
+            if URL_ATTRIBUTES.contains(&key.as_str()) && lower.contains("url(") {
+                css_references(&value, id.clone(), &mut found);
+            }
+        }
+    }
+    issues
+}
+
+/// What a link target in an `href`, `src` or animated link says.
+fn link_finding(
+    element: &str,
+    target: &str,
+    id: Option<String>,
+    depth: usize,
+    found: &mut impl FnMut(&'static str, String, Option<String>),
+) {
+    let lower = target.to_ascii_lowercase();
+    let compact: String = lower.chars().filter(|c| !c.is_whitespace()).collect();
+    if target.starts_with('#') {
+        return;
+    }
+    if compact.starts_with("javascript:") || compact.starts_with("vbscript:") {
+        found(
+            "active-content",
+            format!("a link runs code: {:?}", truncate(target, 60)),
+            id,
+        );
+        return;
+    }
+    if let Some(data) = lower.strip_prefix("data:") {
+        if element == "image" || data.starts_with("image/") {
+            check_data_image(target, id, depth, found);
+        } else {
+            found(
+                "embedded-media",
+                format!(
+                    "<{element}> carries a {} data URI",
+                    data.split([';', ',']).next().unwrap_or("")
+                ),
+                id,
+            );
+        }
+        return;
+    }
+    found(
+        "external-reference",
+        format!(
+            "href to {:?} loads something from outside the file",
+            truncate(target, 80)
+        ),
+        id,
+    );
+}
+
+/// `@import` and `url(...)` that point outside the file.
+fn css_references(
+    css: &str,
+    id: Option<String>,
+    found: &mut impl FnMut(&'static str, String, Option<String>),
+) {
+    let lower = css.to_ascii_lowercase();
+    if lower.contains("@import") {
+        found(
+            "external-reference",
+            "a style sheet @imports another from outside the file".into(),
+            id.clone(),
+        );
+    }
+    let mut rest = lower.as_str();
+    while let Some(at) = rest.find("url(") {
+        rest = &rest[at + 4..];
+        let end = rest.find(')').unwrap_or(rest.len());
+        let target = rest[..end].trim().trim_matches(|c| c == '"' || c == '\'');
+        if !target.starts_with('#') && !target.starts_with("data:") {
+            found(
+                "external-reference",
+                format!(
+                    "url({}) loads something from outside the file",
+                    truncate(target, 80)
+                ),
+                id.clone(),
+            );
+        }
+    }
+    if lower.contains("expression(") || lower.contains("javascript:") {
+        found("active-content", "a style runs script".into(), id);
+    }
+}
+
+fn truncate(text: &str, limit: usize) -> String {
+    if text.chars().count() <= limit {
+        text.to_string()
+    } else {
+        format!("{}…", text.chars().take(limit).collect::<String>())
+    }
+}
+
+/// An image carried in the file as a data URI: that it decodes, that its
+/// bytes are the kind its type says, and that it is not enormous. An SVG
+/// carried this way is scanned like the file around it.
+fn check_data_image(
+    uri: &str,
+    id: Option<String>,
+    depth: usize,
+    found: &mut impl FnMut(&'static str, String, Option<String>),
+) {
+    use base64::Engine as _;
+    let Some((header, payload)) = uri.split_once(',') else {
+        found(
+            "embedded-image",
+            "an image data URI has no comma before its data".into(),
+            id,
+        );
+        return;
+    };
+    let header = header.to_ascii_lowercase();
+    let declared = header
+        .trim_start_matches("data:")
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let bytes = if header.ends_with(";base64") {
+        let clean: String = payload.chars().filter(|c| !c.is_whitespace()).collect();
+        if clean.len() / 4 * 3 > MAX_EMBEDDED_IMAGE_BYTES {
+            found(
+                "embedded-image",
+                format!(
+                    "an embedded image is about {} MiB, more than renderers and models handle well",
+                    clean.len() / 4 * 3 / (1024 * 1024)
+                ),
+                id,
+            );
+            return;
+        }
+        match base64::engine::general_purpose::STANDARD
+            .decode(clean.as_bytes())
+            .or_else(|_| {
+                base64::engine::general_purpose::STANDARD_NO_PAD
+                    .decode(clean.trim_end_matches('=').as_bytes())
+            }) {
+            Ok(bytes) => bytes,
+            Err(_) => {
+                found(
+                    "embedded-image",
+                    format!("an embedded {declared} is not valid base64, so it draws as nothing"),
+                    id,
+                );
+                return;
+            }
+        }
+    } else {
+        percent_decode(payload)
+    };
+    let actual = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        "image/png"
+    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        "image/jpeg"
+    } else if bytes.starts_with(b"GIF8") {
+        "image/gif"
+    } else if bytes.len() > 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        "image/webp"
+    } else if String::from_utf8_lossy(&bytes[..bytes.len().min(512)]).contains("<svg") {
+        "image/svg+xml"
+    } else {
+        ""
+    };
+    if actual.is_empty() {
+        found(
+            "embedded-image",
+            format!(
+                "an embedded {declared} is not a PNG, JPEG, GIF, WebP or SVG image, so it draws as nothing"
+            ),
+            id,
+        );
+        return;
+    }
+    let declared_kind = if declared == "image/jpg" {
+        "image/jpeg"
+    } else {
+        declared.as_str()
+    };
+    if !declared_kind.is_empty() && declared_kind != actual {
+        found(
+            "embedded-image",
+            format!(
+                "an embedded image says it is {declared} but is {actual}; some viewers will not draw it"
+            ),
+            id.clone(),
+        );
+    }
+    if actual == "image/svg+xml" {
+        if depth >= 2 {
+            found(
+                "embedded-image",
+                "SVG images nest more than two deep".into(),
+                id,
+            );
+            return;
+        }
+        for mut issue in scan_content(&String::from_utf8_lossy(&bytes), depth + 1) {
+            issue.message = format!("in an embedded SVG image: {}", issue.message);
+            if issue.subject.is_none() {
+                issue.subject = id.clone();
+            }
+            found(issue.kind, issue.message, issue.subject);
+        }
+        return;
+    }
+    if let Ok((width, height)) = image::ImageReader::new(std::io::Cursor::new(&bytes))
+        .with_guessed_format()
+        .map_err(|_| ())
+        .and_then(|reader| reader.into_dimensions().map_err(|_| ()))
+        && (width > MAX_EMBEDDED_IMAGE_SIDE || height > MAX_EMBEDDED_IMAGE_SIDE)
+    {
+        found(
+            "embedded-image",
+            format!(
+                "an embedded image is {width} × {height} pixels; decoding it takes a great deal of memory"
+            ),
+            id,
+        );
+    }
+}
+
+fn percent_decode(text: &str) -> Vec<u8> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = |b: u8| (b as char).to_digit(16);
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let (Some(high), Some(low)) = (hex(bytes[i + 1]), hex(bytes[i + 2]))
+        {
+            out.push((high * 16 + low) as u8);
+            i += 3;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn named_children_remain_separate_and_markup_formatting_is_ignored() {
+        let before = r#"<svg><g id="art"><g><path id="line" d="M1 2"/><rect x="8" y="9"/></g><text><tspan>雨</tspan></text></g></svg>"#;
+        let after = r#"<svg><g id="art"><g>
+            <path id="line" d="M3 4"/>
+            <rect y="9" x="8"></rect>
+        </g><text><tspan>雨</tspan></text></g></svg>"#;
+        assert_eq!(
+            compare_edits(before, after).changed,
+            [("line".to_string(), vec!["d".to_string()])]
+        );
+        let text_edit = before.replace("雨", "晴れ");
+        assert_eq!(
+            compare_edits(before, &text_edit).changed,
+            [("art".to_string(), vec!["content".to_string()])]
+        );
+    }
+
     #[test]
     fn edits_are_matched_by_id() {
         let before = r#"<svg xmlns="http://www.w3.org/2000/svg"><g id="kite"><path id="sail" d="M0 0L5 5Z" fill="red"/><path id="tail" d="M5 5L9 9"/></g><text id="title">Kite</text><rect id="sky" width="9" height="9"/></svg>"#;
@@ -958,24 +1516,6 @@ mod tests {
             ]
         );
         assert_eq!(report.unchanged, 2);
-    }
-
-    #[test]
-    fn named_children_remain_separate_and_markup_formatting_is_ignored() {
-        let before = r#"<svg><g id="art"><g><path id="line" d="M1 2"/><rect x="8" y="9"/></g><text><tspan>雨</tspan></text></g></svg>"#;
-        let after = r#"<svg><g id="art"><g>
-            <path id="line" d="M3 4"/>
-            <rect y="9" x="8"></rect>
-        </g><text><tspan>雨</tspan></text></g></svg>"#;
-        assert_eq!(
-            compare_edits(before, after).changed,
-            [("line".to_string(), vec!["d".to_string()])]
-        );
-        let text_edit = before.replace("雨", "晴れ");
-        assert_eq!(
-            compare_edits(before, &text_edit).changed,
-            [("art".to_string(), vec!["unnamed-descendants".to_string()])]
-        );
     }
 
     use super::*;

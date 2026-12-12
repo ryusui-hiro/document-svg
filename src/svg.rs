@@ -685,7 +685,12 @@ fn write_gradient_definitions<W: Write>(
             write_paint_gradient(output, fill, gradient_index, precision)?;
             write_paint_gradient(output, &stroke.paint, gradient_index, precision)?;
         }
-        Node::Text { runs, .. } => {
+        Node::Text { runs, stroke, .. } => {
+            // In the order `write_node` uses them: the text's stroke, then
+            // the fill of each run. Each gradient is numbered as it is
+            // written, so a definition left out here shifts every later
+            // `url(#gradient-N)` onto the wrong gradient.
+            write_paint_gradient(output, &stroke.paint, gradient_index, precision)?;
             for run in runs {
                 write_paint_gradient(output, &run.fill, gradient_index, precision)?;
             }
@@ -1517,12 +1522,17 @@ fn has_gradients(nodes: &[Node]) -> bool {
                     Paint::LinearGradient(_) | Paint::RadialGradient(_)
                 )
         }
-        Node::Text { runs, .. } => runs.iter().any(|run| {
+        Node::Text { runs, stroke, .. } => {
             matches!(
-                run.fill,
+                stroke.paint,
                 Paint::LinearGradient(_) | Paint::RadialGradient(_)
-            )
-        }),
+            ) || runs.iter().any(|run| {
+                matches!(
+                    run.fill,
+                    Paint::LinearGradient(_) | Paint::RadialGradient(_)
+                )
+            })
+        }
         Node::Group { nodes, .. } => has_gradients(nodes),
         Node::Image { .. } => false,
     })
@@ -1571,17 +1581,28 @@ struct Escaped<'a> {
 impl std::fmt::Display for Escaped<'_> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let attribute = self.attribute;
-        let needs_escaping = self.value.bytes().any(|byte| {
+        let bytes = self.value.as_bytes();
+        let needs_escaping = bytes.iter().enumerate().any(|(index, &byte)| {
             matches!(byte, b'&' | b'<' | b'>' | 0..=8 | 11 | 12 | 14..=31)
                 || (attribute && matches!(byte, b'"' | b'\'' | b'\t' | b'\n' | b'\r'))
+                || is_noncharacter_at(bytes, index)
         });
         if !needs_escaping {
             return formatter.write_str(self.value);
         }
         let mut start = 0;
-        // Every byte that needs escaping is ASCII, so it never falls inside
-        // a multi-byte character and the slices between them stay valid.
-        for (index, byte) in self.value.bytes().enumerate() {
+        let mut index = 0;
+        // Every byte that needs escaping is ASCII, or the lead byte of
+        // U+FFFE or U+FFFF, so it never falls inside a multi-byte character
+        // and the slices between them stay valid.
+        while index < bytes.len() {
+            let byte = bytes[index];
+            if is_noncharacter_at(bytes, index) {
+                formatter.write_str(&self.value[start..index])?;
+                index += 3;
+                start = index;
+                continue;
+            }
             let replacement = match byte {
                 b'&' => "&amp;",
                 b'<' => "&lt;",
@@ -1591,16 +1612,28 @@ impl std::fmt::Display for Escaped<'_> {
                 b'\t' if attribute => "&#9;",
                 b'\n' if attribute => "&#10;",
                 b'\r' if attribute => "&#13;",
-                b'\t' | b'\n' | b'\r' => continue,
-                0..=31 => "",
-                _ => continue,
+                0..=8 | 11 | 12 | 14..=31 => "",
+                _ => {
+                    index += 1;
+                    continue;
+                }
             };
             formatter.write_str(&self.value[start..index])?;
             formatter.write_str(replacement)?;
-            start = index + 1;
+            index += 1;
+            start = index;
         }
         formatter.write_str(&self.value[start..])
     }
+}
+
+/// Whether `bytes[index..]` starts with U+FFFE or U+FFFF (`EF BF BE` or
+/// `EF BF BF` in UTF-8). XML 1.0 does not allow either character anywhere
+/// in a document, so a reader refuses the whole page if one is written.
+fn is_noncharacter_at(bytes: &[u8], index: usize) -> bool {
+    bytes[index] == 0xEF
+        && bytes.get(index + 1) == Some(&0xBF)
+        && matches!(bytes.get(index + 2), Some(0xBE | 0xBF))
 }
 
 /// The escaping rules as a value, kept as the reference the streaming
@@ -1613,7 +1646,7 @@ fn escape_xml(value: &str, attribute: bool) -> Cow<'_, str> {
     let needs_escaping = value.bytes().any(|byte| {
         matches!(byte, b'&' | b'<' | b'>' | 0..=8 | 11 | 12 | 14..=31)
             || (attribute && matches!(byte, b'"' | b'\'' | b'\t' | b'\n' | b'\r'))
-    });
+    }) || value.contains(['\u{fffe}', '\u{ffff}']);
     if !needs_escaping {
         return Cow::Borrowed(value);
     }
@@ -1632,6 +1665,8 @@ fn escape_xml(value: &str, attribute: bool) -> Cow<'_, str> {
             '\n' if attribute => escaped.push_str("&#10;"),
             '\r' if attribute => escaped.push_str("&#13;"),
             '\t' | '\n' | '\r' => escaped.push(character),
+            // Not XML characters: a reader refuses the whole document.
+            '\u{fffe}' | '\u{ffff}' => {}
             value if value >= ' ' => escaped.push(value),
             _ => {}
         }
@@ -1853,6 +1888,10 @@ mod tests {
             escape_xml("中文<&>\"'\u{b}\n", true),
             "中文&lt;&amp;&gt;&quot;&apos;&#10;"
         );
+        assert_eq!(
+            escape_xml("A\u{fffe}B\u{ffff}C\u{fffd}", false),
+            "ABC\u{fffd}"
+        );
         assert!(matches!(
             escape_xml("data:image/png;base64,AAAA", true),
             Cow::Borrowed(_)
@@ -1869,6 +1908,9 @@ mod tests {
             "&&<<>>",
             "",
             "a\u{1}b\u{1f}c",
+            "a\u{fffe}b\u{ffff}c\u{fffd}\u{10ffff}",
+            "\u{ffff}",
+            "\u{fffe}<\u{ffef}",
         ] {
             for attribute in [false, true] {
                 let streamed = Escaped { value, attribute }.to_string();
@@ -1943,6 +1985,69 @@ mod tests {
             color: "#112233".into(),
             opacity: 1.0,
         }
+    }
+
+    #[test]
+    fn a_gradient_stroke_on_text_is_defined_and_later_gradients_keep_their_ids() {
+        let gradient = |color: &str| {
+            Paint::LinearGradient(Box::new(crate::ir::LinearGradient {
+                x1: 0.0,
+                y1: 0.0,
+                x2: 10.0,
+                y2: 0.0,
+                stops: vec![crate::ir::GradientStop {
+                    offset: 0.0,
+                    color: color.into(),
+                    opacity: 1.0,
+                }],
+            }))
+        };
+        let mut page = Page::new(1, 100.0, 50.0, "test");
+        page.nodes.push(Node::Text {
+            id: "outlined".into(),
+            x: 0.0,
+            y: 20.0,
+            runs: vec![TextRun {
+                text: "Hi".into(),
+                font_size: 12.0,
+                fill: solid(),
+                ..TextRun::default()
+            }],
+            anchor: TextAnchor::Start,
+            transform: IDENTITY,
+            opacity: 1.0,
+            stroke: Stroke {
+                paint: gradient("#ff0000"),
+                ..Stroke::default()
+            },
+            clip_id: None,
+            meta: SourceMeta::default(),
+        });
+        page.nodes
+            .push(path("filled", IDENTITY, None, gradient("#0000ff")));
+        let mut output = Vec::new();
+        write_page(&page, &mut output, SvgOptions::default()).unwrap();
+        let svg = String::from_utf8(output).unwrap();
+        for index in 1..=2 {
+            assert!(
+                svg.contains(&format!("id=\"gradient-{index}\"")),
+                "gradient-{index} is not defined: {svg}"
+            );
+        }
+        assert!(!svg.contains("gradient-3"), "{svg}");
+        let text = svg.split("<text").nth(1).unwrap();
+        assert!(text.contains("stroke=\"url(#gradient-1)\""), "{svg}");
+        let filled = svg.split("id=\"filled\"").nth(1).unwrap();
+        assert!(filled.contains("fill=\"url(#gradient-2)\""), "{svg}");
+        // gradient-2 is the blue one the rectangle was given.
+        let second = svg.split("id=\"gradient-2\"").nth(1).unwrap();
+        assert!(
+            second
+                .split("</linearGradient>")
+                .next()
+                .unwrap()
+                .contains("#0000ff")
+        );
     }
 
     #[test]

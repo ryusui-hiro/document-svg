@@ -163,6 +163,7 @@ impl Server {
             "read_pages" => self.read_pages(arguments),
             "check_svg" => self.check(arguments),
             "render_svg" => self.render(arguments),
+            "play_media" => self.play_media(arguments),
             "library_search" => self.library_search(arguments),
             _ => Err(format!("unknown tool {name:?}")),
         };
@@ -326,7 +327,7 @@ impl Server {
         let bytes =
             std::fs::read(&path).map_err(|problem| format!("{}: {problem}", path.display()))?;
         let bytes = if crate::svgz::is_compressed(&bytes) {
-            crate::svgz::decompress(&bytes, 512 * 1024 * 1024)
+            crate::svgz::decompress(&bytes, crate::prompt::MAX_EXPANDED_PAGE)
                 .map_err(|problem| problem.to_string())?
         } else {
             bytes
@@ -397,6 +398,11 @@ impl Server {
             for id in &edits.removed {
                 summary.push_str(&format!("\n- removed {id}"));
             }
+            for id in &edits.duplicates {
+                summary.push_str(&format!(
+                    "\n- the id {id} is used more than once; only the first was compared"
+                ));
+            }
             if let Some(message) = &edits.comparison_issue {
                 summary.push_str(&format!(
                     "\nEdit comparison could not be verified: {message}"
@@ -441,13 +447,24 @@ impl Server {
         let folder = tempfile::tempdir().map_err(|problem| problem.to_string())?;
         let svg = folder.path().join("page.svg");
         let png = folder.path().join("page.png");
-        // A file that moves or plays sound is drawn as its still frame: the
-        // renderer refuses scripts and animation elements.
-        let still = report.layers.is_media() || report.layers.scripts > 0;
+        // A file that moves or plays sound is drawn as the frame a browser
+        // shows at `at` seconds: the renderer refuses scripts and animation.
+        let at = match &arguments["at"] {
+            Value::Null => None,
+            value => Some(
+                value
+                    .as_f64()
+                    .filter(|t| t.is_finite() && *t >= 0.0)
+                    .ok_or("at is a number of seconds from 0")?,
+            ),
+        };
+        let still = report.layers.is_media() || report.layers.scripts > 0 || at.is_some();
+        let mut frame_notes = Vec::new();
         let bytes = if still {
-            crate::layers::still_frame(&String::from_utf8_lossy(&bytes))
-                .0
-                .into_bytes()
+            let (svg, notes) =
+                crate::timeline::drawable(&String::from_utf8_lossy(&bytes), at.unwrap_or(0.0));
+            frame_notes = notes;
+            svg.into_bytes()
         } else {
             bytes
         };
@@ -457,9 +474,7 @@ impl Server {
         let image = std::fs::read(&png).map_err(|problem| problem.to_string())?;
         if let Some(reference) = arguments["reference"].as_str() {
             let reference = self.allowed(reference)?;
-            let target = image::open(&reference)
-                .map_err(|problem| format!("{}: {problem}", reference.display()))?
-                .to_rgba8();
+            let target = crate::similarity::open_reference(&reference)?;
             let drawing = image::load_from_memory(&image)
                 .map_err(|problem| problem.to_string())?
                 .to_rgba8();
@@ -496,11 +511,122 @@ impl Server {
             {"type": "image", "mimeType": "image/png",
              "data": base64::engine::general_purpose::STANDARD.encode(image)},
             {"type": "text", "text": if still {
-                format!("{} × {} drawn as PNG: a still frame, without its scripts, animation and audio.", report.width, report.height)
+                let mut text = format!(
+                    "{} × {} drawn as PNG: the frame at {} s, without its scripts and audio. play_media lists captions and sound and draws other moments.",
+                    report.width, report.height, at.unwrap_or(0.0)
+                );
+                for note in &frame_notes {
+                    text.push_str(&format!(" Note: {note}."));
+                }
+                text
             } else {
                 format!("{} × {} drawn as PNG.", report.width, report.height)
             }}
         ]))
+    }
+
+    /// Play back an SVG that moves and speaks as code without a browser:
+    /// what it does and when, frames at given seconds, and its sound.
+    fn play_media(&self, arguments: &Value) -> Result<Value, String> {
+        let (bytes, _) = self.svg_bytes(arguments)?;
+        let svg = String::from_utf8_lossy(&bytes).into_owned();
+        let (layers, problems) = crate::layers::inspect(&svg);
+        let scene = crate::timeline::Scene::parse(&svg).map_err(|problem| problem.to_string())?;
+        let mut text = if layers.is_media() {
+            format!("Media: {}.", layers.summary())
+        } else {
+            "A still picture: nothing moves and nothing plays.".to_string()
+        };
+        for caption in &layers.captions {
+            text.push_str(&format!(
+                "\nCaption {:.2}-{:.2} s: {}",
+                caption.start, caption.end, caption.text
+            ));
+        }
+        let mut content = Vec::new();
+        let mut notes: Vec<String> = scene.notes().to_vec();
+        if layers.has_audio() {
+            let main = crate::codeaudio::decode(
+                &svg,
+                crate::codeaudio::DecodeOptions {
+                    background: false,
+                    limit_peaks: false,
+                },
+            );
+            match main {
+                Ok(decoded) => {
+                    let heard = decoded.sounding(-45.0, 0.15);
+                    text.push_str(&format!(
+                        "\nSound: {:.2} s at {} Hz, heard at {}.",
+                        decoded.seconds(),
+                        decoded.rate,
+                        if heard.is_empty() {
+                            "no time above -45 dBFS".to_string()
+                        } else {
+                            heard
+                                .iter()
+                                .map(|(a, b)| format!("{a:.2}-{b:.2} s"))
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        }
+                    ));
+                }
+                Err(problem) => {
+                    text.push_str(&format!("\nThe audio cannot be decoded: {problem}."))
+                }
+            }
+            for problem in &problems {
+                text.push_str(&format!("\n- audio-code: {}", problem.message));
+            }
+            if arguments["audio"].as_bool().unwrap_or(false) {
+                let decoded =
+                    crate::codeaudio::decode(&svg, crate::codeaudio::DecodeOptions::default())
+                        .map_err(|problem| problem.to_string())?;
+                if decoded.seconds() > MAX_AUDIO_SECONDS {
+                    return Err(format!(
+                        "the sound runs {:.0} s; at most {MAX_AUDIO_SECONDS:.0} s is returned (docsvg media --wav writes any length)",
+                        decoded.seconds()
+                    ));
+                }
+                notes.extend(decoded.notes.iter().cloned());
+                content.push(json!({
+                    "type": "audio", "mimeType": "audio/wav",
+                    "data": base64::engine::general_purpose::STANDARD.encode(crate::codeaudio::wav(&decoded))
+                }));
+            }
+        }
+        let times: Vec<f64> = match &arguments["at"] {
+            Value::Null => Vec::new(),
+            Value::Array(list) => list.iter().filter_map(Value::as_f64).collect(),
+            value => value.as_f64().into_iter().collect(),
+        };
+        if times.len() > MAX_FRAMES || times.iter().any(|t| !t.is_finite() || *t < 0.0) {
+            return Err(format!("at is up to {MAX_FRAMES} times in seconds from 0"));
+        }
+        let folder = tempfile::tempdir().map_err(|problem| problem.to_string())?;
+        for t in &times {
+            let frame = scene.frame(*t);
+            for note in frame.notes {
+                if !notes.contains(&note) {
+                    notes.push(note);
+                }
+            }
+            let path = folder.path().join(format!("frame-{}.svg", content.len()));
+            let png = folder.path().join(format!("frame-{}.png", content.len()));
+            std::fs::write(&path, crate::layers::still_frame(&frame.svg).0)
+                .map_err(|problem| problem.to_string())?;
+            crate::svg_to_document(&path, &png, &crate::ReverseOptions::default())
+                .map_err(|problem| format!("could not draw the frame at {t} s: {problem}"))?;
+            let image = std::fs::read(&png).map_err(|problem| problem.to_string())?;
+            content.push(json!({"type": "text", "text": format!("Frame at {t} s:")}));
+            content.push(json!({"type": "image", "mimeType": "image/png",
+                "data": base64::engine::general_purpose::STANDARD.encode(image)}));
+        }
+        for note in &notes {
+            text.push_str(&format!("\nNote: {note}."));
+        }
+        content.insert(0, json!({"type": "text", "text": text}));
+        Ok(Value::Array(content))
     }
 
     fn library_search(&self, arguments: &Value) -> Result<Value, String> {
@@ -549,10 +675,16 @@ fn string_list(value: &Value) -> Vec<String> {
     }
 }
 
+/// Longest sound play_media returns.
+const MAX_AUDIO_SECONDS: f64 = 60.0;
+/// Most frames play_media draws in one call.
+const MAX_FRAMES: usize = 8;
+
 const INSTRUCTIONS: &str = "docsvg turns PDF, Office, drawing and diagram files into SVG pages. \
 To read a document: convert_document, then read_pages with the id it returns (mode text is cheapest; \
 mode both adds the drawing). Before converting, library_search may already have it. After writing \
-SVG yourself, run check_svg and render_svg and fix what they show. Conversion warnings mean the \
+SVG yourself, run check_svg and render_svg and fix what they show; for SVG that moves or speaks, \
+play_media shows frames at given seconds and when captions and sound happen. Conversion warnings mean the \
 pages are approximate.";
 
 fn tools() -> Value {
@@ -617,7 +749,23 @@ fn tools() -> Value {
                 "properties": {
                     "svg": {"type": "string", "description": "SVG markup."},
                     "path": {"type": "string", "description": "Or a path to an SVG file."},
-                    "reference": {"type": "string", "description": "Path to a PNG or JPEG to compare the drawing with."}
+                    "reference": {"type": "string", "description": "Path to a PNG or JPEG to compare the drawing with."},
+                    "at": {"type": "number", "minimum": 0, "description": "For SVG that moves: draw it as a browser shows it this many seconds in. Default: the start."}
+                }
+            },
+            "annotations": read_only
+        },
+        {
+            "name": "play_media",
+            "title": "Play back SVG that moves and speaks",
+            "description": "For SVG that holds motion, captions and sound as code (Qwen-SVG style: SMIL or CSS @keyframes, timed <text>, <audio> with <cosine>/<band>): when each caption is shown, when sound is heard (decoded as the Qwen-SVG report describes, without running the file's script), problems in the audio code, frames drawn at the seconds you give, and with audio true the sound as WAV. Use it to check that captions and sound line up and that motion looks right at key moments.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "svg": {"type": "string", "description": "SVG markup."},
+                    "path": {"type": "string", "description": "Or a path to an SVG file."},
+                    "at": {"type": "array", "items": {"type": "number", "minimum": 0}, "maxItems": 8, "description": "Seconds to draw frames at, up to 8."},
+                    "audio": {"type": "boolean", "description": "Return the decoded sound as WAV (up to 60 s). Background noise follows each band's level, not the file's own random sequence."}
                 }
             },
             "annotations": read_only
@@ -699,6 +847,7 @@ mod tests {
                 "read_pages",
                 "check_svg",
                 "render_svg",
+                "play_media",
                 "library_search"
             ]
         );

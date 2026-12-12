@@ -62,6 +62,8 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/prompt.rs` | Pages ready for a model's prompt behind `docsvg prompt`: text with positions in reading order, compact SVG, a rough token count and a page budget |
 | `src/check.rs` | Checks behind `docsvg check` for SVG a person or a model wrote: markup, unsafe content, shapes off the page, text overflowing its box or overlapping |
 | `src/layers.rs` | What an SVG draws, moves, writes and plays, in the four roles of code-as-media SVG such as Qwen-SVG: shapes, motion length, text, `<cosine>`/`<band>` audio windows; strips audio, or audio, scripts and animation for a still frame |
+| `src/codeaudio.rs` | Decodes the `<cosine>` and `<band>` audio code of Qwen-SVG style SVG into sound, as the Qwen-SVG report describes: MDCT frames overlapped by one hop, span and frame gains, band noise; finds when sound is heard and writes WAV, behind `docsvg media` and `caption-audio` |
+| `src/timeline.rs` | Draws an SVG that moves as it stands at a given second: applies SMIL `set`/`animate`/`animateTransform` and CSS `@keyframes` with the cascade, timing functions and fill modes, bakes CSS transforms the renderer ignores, and times captions by when they are shown |
 | `src/similarity.rs` | How close a drawn SVG is to the picture it should match, behind `docsvg check --reference`: pixel, structural (SSIM) and edge similarity, notes where pixel scores mislead, and an image of the differences |
 | `src/mcp.rs` | The Model Context Protocol server behind `docsvg mcp`: tools to convert, read, check and draw, limited to the folders it is given |
 | `src/local_resource.rs` | Resolving a file that an input refers to relative to itself, without leaving its folder |

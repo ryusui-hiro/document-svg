@@ -170,11 +170,33 @@ pub fn approx_tokens(text: &str) -> usize {
     text.chars().count().div_ceil(3)
 }
 
+/// Most pages a page list names.
+const MAX_PAGE_LIST: usize = 100_000;
+
+/// Largest page read once expanded from SVGZ.
+pub const MAX_EXPANDED_PAGE: u64 = 256 * 1024 * 1024;
+
+/// `path` is a regular file inside `directory`, not reached through a
+/// symbolic link: a page folder cannot point outside itself.
+fn inside(directory: &Path, path: &Path) -> bool {
+    let Ok(metadata) = std::fs::symlink_metadata(path) else {
+        return false;
+    };
+    if !metadata.file_type().is_file() {
+        return false;
+    }
+    match (directory.canonicalize(), path.canonicalize()) {
+        (Ok(folder), Ok(file)) => file.starts_with(folder),
+        _ => false,
+    }
+}
+
 /// Parse `1,3-5` into page numbers, in the order given, without repeats.
 pub fn parse_pages(spec: &str) -> Result<Vec<usize>> {
     let invalid =
         || Error::InvalidInput(format!("pages are numbers or ranges like 1,3-5: {spec:?}"));
     let mut pages = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for part in spec
         .split(',')
         .map(str::trim)
@@ -186,13 +208,18 @@ pub fn parse_pages(spec: &str) -> Result<Vec<usize>> {
         };
         let start: usize = start.parse().map_err(|_| invalid())?;
         let end: usize = end.parse().map_err(|_| invalid())?;
-        if start == 0 || end < start || end - start > 100_000 {
+        if start == 0 || end < start || end - start > MAX_PAGE_LIST {
             return Err(invalid());
         }
         for page in start..=end {
-            if !pages.contains(&page) {
+            if seen.insert(page) {
                 pages.push(page);
             }
+        }
+        if pages.len() > MAX_PAGE_LIST {
+            return Err(Error::InvalidInput(format!(
+                "at most {MAX_PAGE_LIST} pages can be listed"
+            )));
         }
     }
     if pages.is_empty() {
@@ -213,6 +240,7 @@ pub fn page_files(directory: &Path) -> Result<Vec<PathBuf>> {
             .filter_map(|page| page["svg"].as_str())
             .filter(|name| !name.contains(['/', '\\']) && *name != ".." && *name != ".")
             .map(|name| directory.join(name))
+            .filter(|path| inside(directory, path))
             .collect();
         if !files.is_empty() {
             return Ok(files);
@@ -221,7 +249,7 @@ pub fn page_files(directory: &Path) -> Result<Vec<PathBuf>> {
     let mut files: Vec<PathBuf> = std::fs::read_dir(directory)?
         .filter_map(|item| item.ok().map(|item| item.path()))
         .filter(|path| {
-            path.is_file()
+            inside(directory, path)
                 && path.extension().is_some_and(|extension| {
                     extension.eq_ignore_ascii_case("svg") || extension.eq_ignore_ascii_case("svgz")
                 })
@@ -278,7 +306,12 @@ pub fn load_pages(input: &Path, convert: &crate::ConvertOptions) -> Result<Loade
         files
             .into_iter()
             .map(|file| {
-                let bytes = std::fs::read(&file)?;
+                use std::io::Read as _;
+                let left = convert.max_input_bytes.saturating_sub(total);
+                let mut bytes = Vec::new();
+                std::fs::File::open(&file)?
+                    .take(left.saturating_add(1))
+                    .read_to_end(&mut bytes)?;
                 total += bytes.len() as u64;
                 if total > convert.max_input_bytes {
                     return Err(Error::LimitExceeded(format!(
@@ -368,7 +401,7 @@ pub fn build(
         }
         let bytes = &pages[number - 1];
         let bytes = if crate::svgz::is_compressed(bytes) {
-            crate::svgz::decompress(bytes, 512 * 1024 * 1024)?
+            crate::svgz::decompress(bytes, MAX_EXPANDED_PAGE)?
         } else {
             bytes.clone()
         };
@@ -381,6 +414,32 @@ pub fn build(
         };
         let (layers, _) = crate::layers::inspect(&text);
         let mut media = layers.is_media().then(|| layers.summary());
+        if layers.has_audio()
+            && let Some(media) = media.as_mut()
+            && let Ok(decoded) = crate::codeaudio::decode(
+                &text,
+                crate::codeaudio::DecodeOptions {
+                    background: false,
+                    limit_peaks: false,
+                },
+            )
+        {
+            // When the sound is heard, so a model can line it up with the
+            // timeline without reading coefficients.
+            let heard = decoded.sounding(-45.0, 0.15);
+            media.push_str(&if heard.is_empty() {
+                "; decoded, the sound never rises above -45 dBFS".to_string()
+            } else {
+                format!(
+                    "; decoded, sound is heard at {}",
+                    heard
+                        .iter()
+                        .map(|(a, b)| format!("{a:.2}-{b:.2} s"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            });
+        }
         let (outline, outline_truncated) = if options.mode == PromptMode::Outline {
             crate::check::outline(&text)
         } else {
@@ -520,8 +579,11 @@ pub fn render(bundle: &PromptBundle, format: PromptFormat) -> Result<String> {
                     }
                     out.push('\n');
                 }
+                // A fence longer than any run of backticks in the page, so
+                // text that contains ``` cannot close it early.
+                let fence = fence_for(page);
                 if !page.text.is_empty() {
-                    out.push_str("```text\n");
+                    out.push_str(&format!("{fence}text\n"));
                     for line in &page.text {
                         out.push_str(&format!(
                             "({}, {}) {}\n",
@@ -530,10 +592,10 @@ pub fn render(bundle: &PromptBundle, format: PromptFormat) -> Result<String> {
                             line.text
                         ));
                     }
-                    out.push_str("```\n\n");
+                    out.push_str(&format!("{fence}\n\n"));
                 }
                 if !page.outline.is_empty() {
-                    out.push_str("Outline:\n\n```text\n");
+                    out.push_str(&format!("Outline:\n\n{fence}text\n"));
                     for item in &page.outline {
                         out.push_str(&outline_line(item));
                         out.push('\n');
@@ -544,12 +606,12 @@ pub fn render(bundle: &PromptBundle, format: PromptFormat) -> Result<String> {
                             crate::check::MAX_OUTLINE_ITEMS
                         ));
                     }
-                    out.push_str("```\n\n");
+                    out.push_str(&format!("{fence}\n\n"));
                 }
                 if let Some(svg) = &page.svg {
-                    out.push_str("```svg\n");
+                    out.push_str(&format!("{fence}svg\n"));
                     out.push_str(svg.trim_end());
-                    out.push_str("\n```\n\n");
+                    out.push_str(&format!("\n{fence}\n\n"));
                 }
             }
             if !bundle.omitted.is_empty() {
@@ -565,6 +627,37 @@ pub fn render(bundle: &PromptBundle, format: PromptFormat) -> Result<String> {
 
 /// `  path#kite-tail [150, 100, 175, 165]`: indented by depth, then the box
 /// as left, top, right, bottom, and what a group holds.
+fn fence_for(page: &PromptPage) -> String {
+    let longest = |text: &str| {
+        let mut best = 0;
+        let mut run = 0;
+        for c in text.chars() {
+            if c == '`' {
+                run += 1;
+                best = best.max(run);
+            } else {
+                run = 0;
+            }
+        }
+        best
+    };
+    let mut most = page
+        .text
+        .iter()
+        .map(|line| longest(&line.text))
+        .max()
+        .unwrap_or(0);
+    most = most.max(page.svg.as_deref().map(longest).unwrap_or(0));
+    most = most.max(
+        page.outline
+            .iter()
+            .map(|item| longest(&item.id))
+            .max()
+            .unwrap_or(0),
+    );
+    "`".repeat((most + 1).max(3))
+}
+
 fn outline_line(item: &crate::check::OutlineItem) -> String {
     let mut line = format!("{}{}#{}", "  ".repeat(item.depth), item.element, item.id);
     if let Some([left, top, right, bottom]) = item.bounds {

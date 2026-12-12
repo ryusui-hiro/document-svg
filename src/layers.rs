@@ -60,6 +60,11 @@ pub struct Layers {
     pub audio_start: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub audio_end: Option<f64>,
+    /// Embedded raster or SVG pictures (`<image>`).
+    pub images: usize,
+    /// `<video>`, HTML `<audio src>`, `<iframe>`, `<object>` and `<embed>`:
+    /// media that only a browser showing the SVG inline plays.
+    pub embedded_media: usize,
     /// `<script>` elements: the code that plays the audio, among other things.
     pub scripts: usize,
     /// Text shown for a stretch of time: subtitles and captions, from a
@@ -95,7 +100,8 @@ pub struct AudioFormat {
 }
 
 impl AudioFormat {
-    fn read(element: &BytesStart<'_>) -> Self {
+    /// Read the `profile`, `rate` and `samples` of an `<audio>` element.
+    pub fn from_element(element: &BytesStart<'_>) -> Self {
         let mut format = Self {
             profile: attribute(element, b"profile"),
             rate: attribute(element, b"rate").and_then(|rate| rate.trim().parse().ok()),
@@ -116,6 +122,14 @@ impl AudioFormat {
             }
         }
         format
+    }
+
+    /// The rate the profile names, such as 16000 in `mdct-r16000-…`.
+    pub fn profile_rate(&self) -> Option<u32> {
+        self.profile.as_deref()?.split('-').find_map(|part| {
+            part.strip_prefix('r')
+                .and_then(|digits| digits.parse::<u32>().ok())
+        })
     }
 
     /// Seconds between frames.
@@ -255,6 +269,7 @@ pub fn inspect(svg: &str) -> (Layers, Vec<AudioProblem>) {
     let mut format = AudioFormat::default();
     // The frame span being read: its depth, its start and its frame count.
     let mut span: Option<(usize, f64, usize)> = None;
+    let mut audio_depth: Option<usize> = None;
     let extend = |end: f64, motion_end: &mut Option<f64>| {
         if end.is_finite() {
             *motion_end = Some(motion_end.map_or(end, |current: f64| current.max(end)));
@@ -273,6 +288,10 @@ pub fn inspect(svg: &str) -> (Layers, Vec<AudioProblem>) {
                 }
                 if span.as_ref().is_some_and(|(at, _, _)| *at == depth) {
                     span = None;
+                }
+                if audio_depth == Some(depth) {
+                    audio_depth = None;
+                    format = AudioFormat::default();
                 }
                 if caption.as_ref().is_some_and(|(at, _, _)| *at == depth) {
                     let (_, text, shown) = caption.take().expect("checked above");
@@ -319,19 +338,69 @@ pub fn inspect(svg: &str) -> (Layers, Vec<AudioProblem>) {
         };
         let name = element.local_name().as_ref().to_vec();
         match name.as_slice() {
-            b"path" | b"rect" | b"circle" | b"ellipse" | b"line" | b"polygon" | b"polyline"
-            | b"image" => layers.shapes += 1,
-            b"linearGradient" | b"radialGradient" => layers.gradients += 1,
-            b"audio" => {
-                format = AudioFormat::read(&element);
-                layers.audio_format = Some(format.clone());
+            b"path" | b"rect" | b"circle" | b"ellipse" | b"line" | b"polygon" | b"polyline" => {
+                layers.shapes += 1
             }
-            b"g" => {
-                if start
-                    && attribute(&element, b"gainDb").is_some()
-                    && let Some(at) = attribute(&element, b"at").and_then(|at| clock_seconds(&at))
+            b"image" => {
+                layers.shapes += 1;
+                layers.images += 1;
+            }
+            b"linearGradient" | b"radialGradient" => layers.gradients += 1,
+            b"audio"
+                if attribute(&element, b"src").is_some()
+                    && attribute(&element, b"profile").is_none() =>
+            {
+                layers.embedded_media += 1;
+            }
+            b"audio" => {
+                format = AudioFormat::from_element(&element);
+                if let (Some(stated), Some(profile)) = (
+                    attribute(&element, b"rate").and_then(|r| r.trim().parse::<u32>().ok()),
+                    format.profile_rate(),
+                ) && stated != profile
                 {
-                    span = Some((depth, at, 0));
+                    problems.push(AudioProblem {
+                        message: format!(
+                            "<audio> rate {stated} disagrees with its profile's r{profile}; the profile's hop and grid are read at {stated} Hz"
+                        ),
+                        subject: format.profile.clone(),
+                    });
+                }
+                layers.audio_format = Some(format.clone());
+                if start {
+                    audio_depth = Some(depth);
+                }
+            }
+            b"video" | b"iframe" | b"object" | b"embed" => layers.embedded_media += 1,
+            b"g" => {
+                if start && let Some(gain) = attribute(&element, b"gainDb") {
+                    let subject = attribute(&element, b"at");
+                    if gain.trim().parse::<f64>().map_or(true, |g| !g.is_finite()) {
+                        problems.push(AudioProblem {
+                            message: format!("<g> gainDb {gain:?} is not a number"),
+                            subject: subject.clone(),
+                        });
+                    }
+                    match subject.as_deref().and_then(clock_seconds) {
+                        Some(at) => {
+                            if let Some(hop) = format.hop_seconds()
+                                && ((at / hop) - (at / hop).round()).abs() > 0.02
+                            {
+                                problems.push(AudioProblem {
+                                    message: format!(
+                                        "the span at {at} s is not on the {:.0} ms hop grid",
+                                        hop * 1000.0
+                                    ),
+                                    subject: subject.clone(),
+                                });
+                            }
+                            span = Some((depth, at, 0));
+                        }
+                        None => problems.push(AudioProblem {
+                            message: "a <g gainDb> span has no at time to start from".into(),
+                            subject,
+                        }),
+                    }
                 }
                 layers.groups += 1;
                 if attribute(&element, b"id").is_some_and(|id| !id.trim().is_empty()) {
@@ -344,7 +413,7 @@ pub fn inspect(svg: &str) -> (Layers, Vec<AudioProblem>) {
                     caption = Some((depth, String::new(), None));
                 }
             }
-            b"animate" | b"animateTransform" | b"animateMotion" | b"set" => {
+            b"animate" | b"animateTransform" | b"animateMotion" | b"set" | b"discard" => {
                 layers.animations += 1;
                 if let Some((_, _, shown)) = caption.as_mut()
                     && let Some(window) = shown_window(&element)
@@ -395,6 +464,33 @@ pub fn inspect(svg: &str) -> (Layers, Vec<AudioProblem>) {
         extend(end, &mut motion_end);
     }
     layers.motion_seconds = motion_end;
+    if layers.has_motion()
+        && let Ok(scene) = crate::timeline::Scene::parse(svg)
+    {
+        // The scene follows CSS longhands, iteration counts, negative
+        // delays and animations on a caption's groups, which the streaming
+        // count above cannot.
+        let (end, loops) = scene.motion_end();
+        layers.motion_seconds = end;
+        layers.loops = loops;
+        let length = [
+            end,
+            format.seconds(),
+            layers
+                .audio_end
+                .map(|e| e + format.hop_seconds().unwrap_or(0.0)),
+        ]
+        .into_iter()
+        .flatten()
+        .fold(0.0, f64::max);
+        let captions = scene.captions(length);
+        if !captions.is_empty() || !layers.captions.is_empty() {
+            layers.captions = captions
+                .into_iter()
+                .map(|(text, start, end)| Caption { text, start, end })
+                .collect();
+        }
+    }
     (layers, problems)
 }
 
@@ -498,12 +594,30 @@ fn check_window(
     {
         problem(format!("<cosine> gainOffsetDb {gain:?} is not a number"));
     }
-    if let Some(bins) = attribute(element, b"bins") {
-        let bad: Vec<String> = bins
+    let bins = attribute(element, b"bins").unwrap_or_default();
+    if bins.trim().is_empty() {
+        problem("<cosine> has no bins, so its window is silent".into());
+    } else {
+        let mut bad: Vec<String> = bins
             .split_whitespace()
-            .filter_map(|run| run_problem(run, format.q_max).map(|why| format!("{run:?} ({why})")))
+            .filter_map(|run| {
+                run_problem(run, format.q_max, format.hop).map(|why| format!("{run:?} ({why})"))
+            })
             .take(3)
             .collect();
+        let mut used = std::collections::HashSet::new();
+        for run in bins.split_whitespace() {
+            if let Some((first, values)) = run.split_once(':')
+                && let Ok(first) = first.parse::<u32>()
+            {
+                let count = values.split(',').count() as u32;
+                if (first..first.saturating_add(count)).any(|bin| !used.insert(bin))
+                    && bad.len() < 3
+                {
+                    bad.push(format!("{run:?} (sets a bin an earlier run already set)"));
+                }
+            }
+        }
         if !bad.is_empty() {
             problem(format!(
                 "<cosine> bins are runs of a starting bin and up to {RUN_LENGTH} coefficients, such as 52:-3,8,7; found {}",
@@ -514,16 +628,21 @@ fn check_window(
 }
 
 /// What is wrong with one run of `bins`, such as `52:-3,8,7`.
-fn run_problem(run: &str, q_max: Option<u32>) -> Option<&'static str> {
+fn run_problem(run: &str, q_max: Option<u32>, bins: Option<u32>) -> Option<&'static str> {
     let Some((bin, values)) = run.split_once(':') else {
         return Some("no starting bin");
     };
-    if bin.parse::<u32>().is_err() {
+    let Ok(bin) = bin.parse::<u32>() else {
         return Some("the starting bin is not a whole number");
-    }
+    };
     let values: Vec<&str> = values.split(',').collect();
     if values.len() > RUN_LENGTH {
         return Some("more than 16 coefficients");
+    }
+    if let Some(bins) = bins
+        && bin.saturating_add(values.len() as u32) > bins
+    {
+        return Some("it runs past the profile's last bin");
     }
     let mut numbers = Vec::new();
     for value in values {
@@ -556,11 +675,23 @@ fn check_band(element: &BytesStart<'_>, problems: &mut Vec<AudioProblem>) {
             )
         })
     });
+    let bound = |name: &[u8]| attribute(element, name).and_then(|v| v.trim().parse::<f64>().ok());
+    if let (Some(lo), Some(hi)) = (bound(b"lo"), bound(b"hi"))
+        && (lo >= hi || lo < 0.0)
+    {
+        problems.push(AudioProblem {
+            message: format!("<band> lo {lo} and hi {hi} name no bins"),
+            subject: subject.clone(),
+        });
+    }
     let mut previous = f64::NEG_INFINITY;
     for knot in knots.split_whitespace() {
-        let parsed = knot
-            .rsplit_once(':')
-            .and_then(|(time, level)| Some((clock_seconds(time)?, level.parse::<f64>().ok()?)));
+        let parsed = knot.rsplit_once(':').and_then(|(time, level)| {
+            Some((
+                clock_seconds(time)?,
+                level.parse::<f64>().ok().filter(|l| l.is_finite())?,
+            ))
+        });
         let message = match parsed {
             None => format!("<band> knot {knot:?} is not a time and a level, such as 3.296s:-40"),
             Some((time, _)) if time < previous => {
@@ -593,7 +724,11 @@ pub fn clock_seconds(value: &str) -> Option<f64> {
             return None;
         }
         for part in parts {
-            seconds = seconds * 60.0 + part.trim().parse::<f64>().ok()?;
+            let part = part.trim();
+            if part.starts_with(['-', '+']) {
+                return None;
+            }
+            seconds = seconds * 60.0 + part.parse::<f64>().ok()?;
         }
         return seconds.is_finite().then_some(seconds);
     }
@@ -758,12 +893,15 @@ fn style_rules(css: &str) -> (Vec<Block>, Vec<Block>) {
         }
         let head = prelude.trim().to_string();
         prelude.clear();
+        // The at-rule's name is matched in any case, but the keyframes name
+        // keeps its own: CSS compares it case-sensitively with the name in
+        // `animation`, and `spinWheel` must still match `spinWheel`.
         let lower = head.to_ascii_lowercase();
-        if let Some(name) = lower
-            .strip_prefix("@keyframes")
-            .or_else(|| lower.strip_prefix("@-webkit-keyframes"))
+        if let Some(prefix) = ["@keyframes", "@-webkit-keyframes"]
+            .into_iter()
+            .find(|prefix| lower.starts_with(prefix))
         {
-            keyframes.push((name.trim().to_string(), body));
+            keyframes.push((head[prefix.len()..].trim().to_string(), body));
         } else if !head.starts_with('@') && !head.is_empty() {
             rules.push((head, body));
         }
@@ -911,6 +1049,11 @@ pub fn still_frame(svg: &str) -> (String, usize) {
 }
 
 fn strip_elements(svg: &str, names: &[&[u8]]) -> (String, usize) {
+    // The reader skips a byte order mark and counts positions after it.
+    if let Some(rest) = svg.strip_prefix('\u{feff}') {
+        let (out, removed) = strip_elements(rest, names);
+        return (format!("\u{feff}{out}"), removed);
+    }
     let mut reader = Reader::from_str(svg);
     let mut out = String::with_capacity(svg.len());
     let mut copied = 0usize;
@@ -935,20 +1078,26 @@ fn strip_elements(svg: &str, names: &[&[u8]]) -> (String, usize) {
             Event::End(_) if depth > 0 => {
                 depth -= 1;
                 if depth == 0 {
-                    out.push_str(&svg[copied..cut_start]);
+                    let Some(kept) = svg.get(copied..cut_start) else {
+                        return (svg.to_string(), 0);
+                    };
+                    out.push_str(kept);
                     copied = after;
                     removed += 1;
                 }
             }
             Event::Empty(element) if depth == 0 && is_audio(&element) => {
-                out.push_str(&svg[copied..before]);
+                let Some(kept) = svg.get(copied..before) else {
+                    return (svg.to_string(), 0);
+                };
+                out.push_str(kept);
                 copied = after;
                 removed += 1;
             }
             _ => {}
         }
     }
-    out.push_str(&svg[copied..]);
+    out.push_str(svg.get(copied..).unwrap_or_default());
     (out, removed)
 }
 
@@ -996,7 +1145,8 @@ mod tests {
         let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><cosine gainOffsetDb="x" bins="50:-9,3 51 a:2"/><cosine at="soon"/></svg>"#;
         let (_, problems) = inspect(svg);
         let messages: Vec<&str> = problems.iter().map(|p| p.message.as_str()).collect();
-        assert_eq!(messages.len(), 4, "{messages:?}");
+        assert_eq!(messages.len(), 5, "{messages:?}");
+        assert!(messages[4].contains("no bins"));
         assert!(messages[0].contains("no at time"));
         assert!(messages[1].contains("gainOffsetDb"));
         assert!(
@@ -1078,6 +1228,29 @@ mod tests {
     }
 
     #[test]
+    fn keyframes_names_keep_their_case() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><style>
+@keyframes spinWheel { to { transform: rotate(360deg) } }
+@-WEBKIT-KEYFRAMES Hop { 50% { transform: translateY(-5px) } }
+#w { animation: spinWheel 2s infinite; }
+#h { animation: Hop 1s; transform-origin: center; }
+#other { animation: spinwheel 2s; }
+</style><rect id="w" transform="translate(5 5)" width="10" height="10"/><rect id="h" transform="translate(5 5)" width="10" height="10"/><rect id="other" width="10" height="10"/></svg>"##;
+        let found: Vec<(&str, String)> = motion_problems(svg)
+            .into_iter()
+            .map(|p| (p.kind, p.subject))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("animation-transform", "#w".to_string()),
+                ("animation-origin", "#w".to_string()),
+                ("animation-transform", "#h".to_string()),
+            ],
+        );
+    }
+
+    #[test]
     fn clock_values_read_as_seconds() {
         assert_eq!(clock_seconds("9.536s"), Some(9.536));
         assert_eq!(clock_seconds("250ms"), Some(0.25));
@@ -1119,5 +1292,65 @@ mod tests {
         );
         assert!(!layers.is_media());
         assert_eq!(layers.summary(), "");
+    }
+
+    #[test]
+    fn the_review_gaps_are_closed() {
+        // A byte order mark no longer shifts the cut, and multibyte text
+        // survives it.
+        let bom = "\u{feff}<svg xmlns=\"http://www.w3.org/2000/svg\">éab<cosine at=\"0s\"/></svg>";
+        let (still, removed) = still_frame(bom);
+        assert_eq!(removed, 1);
+        assert_eq!(
+            still,
+            "\u{feff}<svg xmlns=\"http://www.w3.org/2000/svg\">éab</svg>"
+        );
+        // The rate disagreeing with the profile, bins past the last one,
+        // runs that overlap, bands with no bins and a span off the grid.
+        let svg = r#"<svg><audio profile="mdct-r16000-h512-q9" rate="44100"><g at="0.01s" gainDb="loud"><cosine at="0s" bins="510:1,2,3 27:1,2 28:5"/></g><band lo="9" hi="3" knots="0s:NaN"/></audio></svg>"#;
+        let (_, problems) = inspect(svg);
+        let all = problems
+            .iter()
+            .map(|p| p.message.clone())
+            .collect::<Vec<_>>()
+            .join("\n");
+        for expected in [
+            "disagrees with its profile",
+            "not a number",
+            "hop grid",
+            "past the profile's last bin",
+            "already set",
+            "name no bins",
+            "not a time and a level",
+        ] {
+            assert!(all.contains(expected), "{expected}: {all}");
+        }
+        // A signed clock value is not read as positive.
+        assert_eq!(clock_seconds("-0:01"), None);
+        // An HTML <audio src> is media, not CodeAudio, and <discard> moves.
+        let (layers, _) = inspect(
+            r#"<svg><foreignObject><audio src="a.mp3"/><video src="v.mp4"/></foreignObject><rect><discard begin="2s"/></rect></svg>"#,
+        );
+        assert_eq!(layers.embedded_media, 2);
+        assert!(layers.audio_format.is_none());
+        assert_eq!(layers.animations, 1);
+    }
+
+    #[test]
+    fn captions_shown_by_keyframes_on_their_group_are_timed() {
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><style>
+            @keyframes say { 0%, 25% { opacity: 0 } 25.1%, 60% { opacity: 1 } 60.1%, 100% { opacity: 0 } }
+            #sub { animation-name: say; animation-duration: 4s; animation-iteration-count: 1; animation-timing-function: linear }
+        </style><text x="5" y="20">Title</text><g id="sub"><text x="256" y="274">Hello <tspan>there</tspan></text></g></svg>"#;
+        let (layers, _) = inspect(svg);
+        assert_eq!(layers.motion_seconds, Some(4.0));
+        assert!(!layers.loops);
+        assert_eq!(layers.captions.len(), 1, "{:?}", layers.captions);
+        let caption = &layers.captions[0];
+        assert_eq!(caption.text, "Hello there");
+        assert!(
+            (caption.start - 1.0).abs() < 0.05 && (caption.end - 2.4).abs() < 0.05,
+            "{caption:?}"
+        );
     }
 }

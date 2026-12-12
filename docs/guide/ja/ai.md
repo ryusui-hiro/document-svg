@@ -208,23 +208,59 @@ Claude Code のプラグインには `/document-svg:prompt` と `/document-svg:c
 Qwen-SVG のリポジトリで公開されているのは論文と作例だけで、2026年12月時点でモデルの重み、実行コード、ライセンスはありません。docsvg はこうしたファイルを生成しません。モデルが書いたファイルの前後を受け持ちます。
 
 ```bash
-docsvg check scene.svg --png scene.png
+docsvg check scene.svg --at 3.5 --png late.png
 ```
 
 ```text
-scene.svg: media: moves for 6.0 s with 2 animation element(s) and 1 @keyframes rule(s); 3 audio window(s) and 1 noise band(s), 0.0-0.1 s (16000 Hz, 32 ms hop, 6.0 s declared), played by the file's script; a PNG, PDF or Office copy is one still frame with no sound
-scene.svg: active-content: <script> can run code or load a page when the SVG is opened inline; here it is likely the decoder that plays the audio windows, so open the file on its own or in a sandboxed frame rather than inline
-scene.svg: caption-audio: the caption shown 2.5-6.0 s has no audio window in that time: if it is dialogue, its sound is missing or out of step [Hold the string tight!]
-drew scene.png as a still frame, without its scripts, animation and audio
+scene.svg: media: moves for 5.0 s (loops) with 0 animation element(s) and 3 @keyframes rule(s); 61 audio window(s), 0.3-2.2 s (16000 Hz, 32 ms hop, 5.0 s declared), with no script to play them; a PNG, PDF or Office copy is one still frame with no sound
+scene.svg: caption-audio: the caption shown 2.5-4.8 s has no sound above -45 dBFS in the decoded audio: if it is dialogue, its sound is missing or out of step [Ships can find the harbour now.]
+drew late.png as the frame at 3.5 s, without its scripts and audio
 ```
 
 - **モデルに編集させる前に。** `docsvg prompt scene.svg --mode both` は、文字・図・`<media>` の1行をモデルに渡し、音声の係数を省きます。係数はファイルの大半を占めますが、テキストとして読んでも意味がありません。残すときは `--keep-audio` を付けます。
-- **モデルが書いた後に。** `docsvg check` は、Qwen-SVG の技術レポートにある形で音声を読みます。`<audio profile="mdct-r16000-h512-q9-…" rate samples>` 要素、最大16フレームの `<g at gainDb>` のまとまり、`at` がホップの格子（16 kHz なら 32 ms）に乗り、`bins` が `52:-3,8,7` のような並び（開始ビンと、q9 では -9〜9 の係数が最大16個）になっている `<cosine at gainOffsetDb bins>` フレーム、そして `<band lo hi knots="時刻:dB …">` のノイズの包絡です。この形から外れたものは `audio-code` として報告します。要素の `transform` を上書きする CSS アニメーション、`transform-origin` がなくページの角を中心に回る回転、1つの要素で2つの transform アニメーションを動かすものは、それぞれ `animation-transform`、`animation-origin`、`animation-conflict` として報告します。`--png` は静止画を描くので、モデルが自分の描いたものを確かめられます。
-- **せりふを1行変えるとき。** 字幕の `<text>` と、その時間の音声の窓は一緒に変える必要があります。`docsvg prompt` は各字幕を表示される秒数とともに `<timeline>` に並べ、`docsvg check` はその時間に音声の窓がない字幕を `caption-audio` として報告します。モデルは字幕を書き換えられますが、係数を手で直して音を作ることはできません。その秒数の音声は作り直してください。
+- **モデルが書いた後に。** `docsvg check` は、Qwen-SVG の技術レポートにある形で音声を読みます。`<audio profile="mdct-r16000-h512-q9-…" rate samples>` 要素、最大16フレームの `<g at gainDb>` のまとまり、`at` がホップの格子（16 kHz なら 32 ms）に乗り、`bins` が `52:-3,8,7` のような並び（開始ビンと、q9 では -9〜9 の係数が最大16個）になっている `<cosine at gainOffsetDb bins>` フレーム、そして `<band lo hi knots="時刻:dB …">` のノイズの包絡です。この形から外れたものは `audio-code` として報告します。要素の `transform` を上書きする CSS アニメーション、`transform-origin` がなくページの角を中心に回る回転、1つの要素で2つの transform アニメーションを動かすものは、それぞれ `animation-transform`、`animation-origin`、`animation-conflict` として報告します。`--png` は `--at` の秒（指定がなければ最初）のコマを描くので、モデルが自分の描いたものを確かめられます。
+- **せりふを1行変えるとき。** 字幕の `<text>` と、その時間の音声の窓は一緒に変える必要があります。`docsvg prompt` は各字幕を表示される秒数とともに `<timeline>` に並べ、`docsvg check` はデコードした音がその時間に無音の字幕を `caption-audio` として報告します。モデルは字幕を書き換えられますが、係数を手で直して音を作ることはできません。その秒数の音声は作り直してください。
 - **人に見せるとき。** 音はファイル内のスクリプトが必要なので、SVG を単独で開くか、サンドボックス化した `<iframe>` で開いたときだけ鳴ります。インラインでは使いません。`<img>` で見せると音も動きもない静止画になり、モデルが書いた SVG を見せる安全な方法です。
 - **渡すとき。** `docsvg reverse` も PNG・PDF・Office への変換も、残るのは静止画1枚です。動きと音を残すなら SVG のまま渡してください。
 
-同じコマンドは Qwen-SVG の出力に限らず、SMIL や CSS で動く SVG ならどれにも使えます。エージェント向けには、MCP ツールの `read_pages`（`keep_audio` 付き）、`check_svg`、`render_svg` が同じことをします。
+同じコマンドは Qwen-SVG の出力に限らず、SMIL や CSS で動く SVG ならどれにも使えます。エージェント向けには、MCP ツールの `read_pages`（`keep_audio` 付き）、`check_svg`、`render_svg`（`at` 付き）、`play_media` が同じことをします。
+
+### ブラウザなしで再生する {#media-playback}
+
+`docsvg media` は、ブラウザとファイル内のスクリプトがすることを、スクリプトを実行せずに行います。`<cosine>` と `<band>` のコードを Qwen-SVG のレポートどおりに音へ戻し（サイン窓の MDCT、係数は `10^(gain/20)·(q/9)²` 倍、1ホップずつ重ねて足す、ノットの間を補間した帯域ノイズ）、絵は SMIL の `<set>`・`<animate>`・`<animateTransform>` と CSS の `@keyframes`（タイミング関数、`steps()`、遅延、方向、fill モード）を当てて、任意の秒の状態で描きます。
+
+```bash
+docsvg media scene.svg --wav scene.wav --frames frames --at 1,3.5
+```
+
+```text
+scene.svg: moves for 5.0 s (loops) with 0 animation element(s) and 3 @keyframes rule(s); 61 audio window(s), 0.3-2.2 s (16000 Hz, 32 ms hop, 5.0 s declared), with no script to play them
+scene.svg: caption 0.22-2.22 s: The lamp is lit.
+scene.svg: caption 2.52-4.82 s: Ships can find the harbour now.
+scene.svg: sound 5.00 s at 16000 Hz, 61 frame(s), 183 coefficient(s), 0 band(s); heard at 0.20-2.25 s
+wrote scene.wav
+drew 2 frame(s) in frames
+```
+
+- `--wav FILE` は音を 16 ビットモノラルの WAV に書き出すので、モデルが書いた音を人が聞けます。`--no-background` は帯域ノイズを省きます。レポートは乱数列を公開していないため、ノイズは帯域ごとの大きさは合っていますが、ファイル自身のデコーダーと同じサンプルにはなりません。
+- `--frames DIR` に `--at 1,3.5` か `--every 0.5` を付けると PNG のコマを描きます（最大600枚）。`docsvg check --at 秒` は `--png` でその瞬間を1枚描きます。
+- `caption-audio` は音を聞いて判定するようになりました。窓が書かれていないかどうかではなく、字幕の時間に -45 dBFS を超える音がデコード結果にないときに報告します。
+- `--json` は、字幕、音が聞こえる区間、音声コードの問題、再生しなかったもの（`animateMotion`、`begin="click"`、疑似クラス付きの CSS セレクターなど）の注記を返します。
+
+MCP では `play_media` が同じ一覧と、最大8つの秒のコマを画像で、`audio` を付ければ最大60秒の音を WAV で返します。`render_svg` は `at` を受け取ります。`docsvg prompt` は `<media>` の行に音が聞こえる区間を足します。
+
+### check がファイルの中で調べるもの {#media-security}
+
+モデルが書いた SVG は信頼できない入力です。スクリプト、イベントハンドラー、外部リンクに加えて、`docsvg check` は次のものを報告します。
+
+- エンティティを宣言する DOCTYPE（`active-content`）と `<?xml-stylesheet?>` 命令
+- スタイルシートや style 属性の、ほかのファイルへの `@import` と `url()`、`javascript:` や `expression()`
+- `<foreignObject>`、`<iframe>`、`<object>`、`<embed>`、`href` を `javascript:` に変える `<animate>` や `<set>`、`xml:base`
+- `<video>`、`<iframe>`、`<object>`、`<embed>`、HTML の `<audio src>` は `embedded-media`。SVG を HTML にインラインで表示したときだけ再生されます
+- 中身が名乗る形式と違う、base64 やパーセントエンコードが壊れている、16 MiB を超える、幅か高さが 16,384 ピクセルを超える `data:` 画像（`embedded-image`）。SVG の data 画像は中身もあらためて調べます
+- 要素が閉じる前に終わっているファイル（`malformed`）と、2回使われている id（`duplicate-id`）
+
+`check --before` は、id のない部分の中の変更も、id を持ついちばん近い部分（なければ文書全体）の変更として数えます。名前のない子要素を変えて `--allow` をすり抜けることはできません。
 
 ## 確かめて直す: 比較・アウトライン・編集の範囲 {#feedback}
 
@@ -276,7 +312,7 @@ edited.svg: unexpected-edit: kite-tail changed (stroke) but was not to be edited
 edited.svg: edits since original.svg: changed kite-sail (fill), kite-tail (stroke); 5 unchanged
 ```
 
-要素は ID で対応させます。ID のないパスや字幕の `tspan` は、最も近い ID 付きの親要素の変更として検出します。子に ID があれば別々に判定します。この検査はソース比較です。ID 付き要素の外にある匿名要素、共有のスタイル、ID 付き要素の描画順などで見た目が変わることがあるため、他の箇所の見た目を守りたい場合は描画差分も確認します。SVG の構文が壊れている場合や ID が重複する場合、比較は未確認として報告し、変更なしとは判定しません。`--allow` がなければ、変更を一覧にするだけです。MCP では、`check_svg` が `before_svg` か `before_path` と、`allow` を受け取ります。
+要素は ID で対応させます。ID のないパスや字幕の `tspan` は、最も近い ID 付きの親要素の変更として検出します。子に ID があれば別々に判定します。この検査はソース比較です。ID 付き要素の外の変更は `(document)` として報告しますが、共有のスタイルや ID 付き要素の描画順などで見た目が変わることがあるため、他の箇所の見た目を守りたい場合は描画差分も確認します。SVG の構文が壊れている場合や ID が重複する場合、比較は未確認として報告し、変更なしとは判定しません。`--allow` がなければ、変更を一覧にするだけです。MCP では、`check_svg` が `before_svg` か `before_path` と、`allow` を受け取ります。
 
 ## 機能の元になった研究 {#research}
 
