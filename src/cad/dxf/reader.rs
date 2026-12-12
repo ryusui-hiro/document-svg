@@ -7,7 +7,7 @@ use std::io::BufRead;
 use crate::cad::color::{aci_to_hex, truecolor_to_hex};
 use crate::cad::dxf::geometry::parse_cad_float;
 use crate::cad::dxf::polyline::{ClassicPolyline, ClassicVertex, expand_classic_polyline};
-use crate::cad::dxf::types::{Block, DxfDocument, Entity, Layer, LineType, LwVertex};
+use crate::cad::dxf::types::{Block, DxfDocument, Entity, InsertGrid, Layer, LineType, LwVertex};
 use crate::error::{Error, Result};
 
 const MAX_DXF_LINES: usize = 5_000_000;
@@ -1247,6 +1247,7 @@ fn parse_insert<R: BufRead>(
     let mut insert = (0.0, 0.0);
     let mut scale = (1.0, 1.0);
     let mut rotation_deg = 0.0;
+    let mut grid = InsertGrid::default();
 
     let mut pair = reader.next_pair()?;
     while let Some(p) = pair {
@@ -1257,6 +1258,7 @@ fn parse_insert<R: BufRead>(
                     insert,
                     scale,
                     rotation_deg,
+                    grid,
                     layer,
                     color,
                     line_weight,
@@ -1289,6 +1291,10 @@ fn parse_insert<R: BufRead>(
             41 => scale.0 = parse_f64_default(&p.value, 1.0),
             42 => scale.1 = parse_f64_default(&p.value, 1.0),
             50 => rotation_deg = parse_f64(&p.value),
+            70 => grid.columns = p.value.trim().parse::<i16>().unwrap_or(1).max(1) as u16,
+            71 => grid.rows = p.value.trim().parse::<i16>().unwrap_or(1).max(1) as u16,
+            44 => grid.column_spacing = parse_f64(&p.value),
+            45 => grid.row_spacing = parse_f64(&p.value),
             _ => {}
         }
         pair = reader.next_pair()?;
@@ -1300,6 +1306,7 @@ fn parse_insert<R: BufRead>(
             insert,
             scale,
             rotation_deg,
+            grid,
             layer,
             color,
             line_weight,
