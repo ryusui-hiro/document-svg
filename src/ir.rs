@@ -170,8 +170,10 @@ pub struct TextRun {
     /// to the source document without forcing all text to outlines.
     pub target_advance: Option<f64>,
     /// Draws a line under the run (`text-decoration: underline`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub underline: bool,
     /// Draws a line through the run (`text-decoration: line-through`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub line_through: bool,
 }
 
