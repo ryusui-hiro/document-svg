@@ -166,6 +166,7 @@ impl Server {
             "play_media" => self.play_media(arguments),
             "animate_svg" => self.animate_svg(arguments),
             "library_search" => self.library_search(arguments),
+            "web_page" => self.web_page(arguments),
             "index_document" => self.index_document(arguments),
             "validate_annotations" => self.validate_annotations(arguments),
             "resolve_annotations" => self.resolve_annotations(arguments),
@@ -283,6 +284,74 @@ impl Server {
             entry.warning_count,
             if entry.warning_count > 0 { "; the pages are approximate where the warnings say so" } else { "" },
             entry.id,
+            serde_json::to_string_pretty(&summary).unwrap_or_default()
+        )}]))
+    }
+
+    fn web_page(&self, arguments: &Value) -> Result<Value, String> {
+        let input = self.allowed(arguments["input"].as_str().unwrap_or(""))?;
+        if !input.is_file() {
+            return Err(format!("{} is not a file", input.display()));
+        }
+        let output = self.allowed(arguments["output"].as_str().ok_or("output is required")?)?;
+        let mut options = crate::web::WebOptions {
+            convert: self.options.convert.clone(),
+            ..crate::web::WebOptions::default()
+        };
+        if let Some(widths) = arguments["widths"].as_array() {
+            options.widths = widths
+                .iter()
+                .map(|width| {
+                    width
+                        .as_u64()
+                        .and_then(|width| u32::try_from(width).ok())
+                        .ok_or_else(|| "widths are whole numbers of CSS pixels".to_owned())
+                })
+                .collect::<Result<_, _>>()?;
+        }
+        if let Some(page) = arguments["page"].as_u64() {
+            options.page = usize::try_from(page).map_err(|_| "page is too large".to_owned())?;
+        }
+        options.lang = arguments["lang"].as_str().map(str::to_owned);
+        options.title = arguments["title"].as_str().map(str::to_owned);
+        if !arguments["behavior"].is_null() {
+            options.behavior =
+                serde_json::from_value(arguments["behavior"].clone()).map_err(|problem| {
+                    format!("behavior is not a behaviour specification: {problem}")
+                })?;
+        }
+        let project = crate::web::generate(&input, &output, &options).map_err(|problem| {
+            format!(
+                "could not build a web page from {}: {problem}",
+                input.display()
+            )
+        })?;
+        let layouts = project
+            .project
+            .layouts
+            .iter()
+            .map(|layout| {
+                json!({
+                    "width": layout.width,
+                    "columns": layout.rows.iter().map(|row| row.columns).collect::<Vec<_>>(),
+                    "horizontal_overflow": layout.horizontal_overflow,
+                    "overlaps": layout.overlaps.len(),
+                })
+            })
+            .collect::<Vec<_>>();
+        let summary = json!({
+            "folder": output,
+            "files": project.project.files,
+            "components": project.project.components,
+            "unimplemented": project.page.unimplemented.iter().map(|item| &item.label).collect::<Vec<_>>(),
+            "unresolved": project.project.unresolved.iter().map(|item| format!("{}: {}", item.kind, item.message)).collect::<Vec<_>>(),
+            "layouts": layouts,
+            "validation": project.validation,
+            "warnings": project.warnings,
+        });
+        Ok(json!([{"type": "text", "text": format!(
+            "Wrote index.html, styles.css, assets and web.json into {}. Buttons listed as unimplemented are shown as text until a behavior gives what they do. web.json has the scene manifest, the page structure and what is left open.\n{}",
+            output.display(),
             serde_json::to_string_pretty(&summary).unwrap_or_default()
         )}]))
     }
@@ -1708,6 +1777,25 @@ fn tools() -> Value {
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
         },
         {
+            "name": "web_page",
+            "title": "Build a responsive web page from a document page",
+            "description": "Turn one page of a PDF, PPTX, DOCX or other supported document into a web project: native HTML headings, paragraphs, lists, links and figures (no script), a mobile-first style sheet that reflows into the source's columns where they fit, the document's pictures and drawings as assets, and web.json with the scene manifest (text, shapes, colours, images, positions; what is missing or estimated), the page structure, layouts checked at each width, unresolved items and a check of the code. Buttons whose behaviour is unknown are shown as text and listed as unimplemented unless behavior says what they do. Nothing in the document is run or fetched.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "input": {"type": "string", "description": "Path to the document, inside the folders the server may use."},
+                    "output": {"type": "string", "description": "Folder to write the project into; it must not exist or be empty."},
+                    "page": {"type": "integer", "minimum": 1, "description": "Page of the document. Default 1."},
+                    "widths": {"type": "array", "items": {"type": "integer", "minimum": 200, "maximum": 4000}, "minItems": 1, "maxItems": 8, "description": "Viewport widths in CSS pixels to lay out and check at. Default [375, 1280]."},
+                    "behavior": {"type": "object", "description": "Behaviour specification (schemas/web-page-1.0.schema.json#/$defs/behavior): actions [{target, type: link|button|form, href | event | action, method, fields, submit_label}] and alt [{target, alt}]."},
+                    "lang": {"type": "string", "description": "Language of the text, such as en or ja. Detected when omitted."},
+                    "title": {"type": "string", "description": "Page title."}
+                },
+                "required": ["input", "output"]
+            },
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
+        },
+        {
             "name": "library_search",
             "title": "Search converted documents",
             "description": "List documents already converted into the docsvg library, newest first, optionally only those whose title, tags or file name contain the query.",
@@ -1939,6 +2027,7 @@ mod tests {
                 "play_media",
                 "animate_svg",
                 "compose_visual",
+                "web_page",
                 "library_search",
                 "index_document",
                 "validate_annotations",
@@ -2318,6 +2407,47 @@ mod tests {
         );
         assert_eq!(replies[6]["result"]["isError"], true);
         assert!(text(&replies[6]).contains("outside the folders"));
+    }
+
+    #[test]
+    fn builds_a_web_page_inside_the_roots_only() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().join("work");
+        std::fs::create_dir(&root).unwrap();
+        let fixture =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/web/event-flyer.pdf");
+        std::fs::copy(&fixture, root.join("flyer.pdf")).unwrap();
+        let replies = session(
+            &root,
+            &folder.path().join("library"),
+            &[
+                call(
+                    1,
+                    "web_page",
+                    json!({"input": "flyer.pdf", "output": "site", "widths": [360, 1024],
+                           "behavior": {"alt": []}}),
+                ),
+                call(
+                    2,
+                    "web_page",
+                    json!({"input": "flyer.pdf", "output": "../elsewhere"}),
+                ),
+                call(
+                    3,
+                    "web_page",
+                    json!({"input": "flyer.pdf", "output": "site2", "behavior": {"actions": 3}}),
+                ),
+            ],
+        );
+        let first = &replies[0]["result"];
+        assert_eq!(first["isError"], false, "{first}");
+        let text = first["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("\"passed\": true"), "{text}");
+        assert!(root.join("site/index.html").is_file());
+        assert!(root.join("site/web.json").is_file());
+        assert_eq!(replies[1]["result"]["isError"], true);
+        assert!(!folder.path().join("elsewhere").exists());
+        assert_eq!(replies[2]["result"]["isError"], true);
     }
 
     #[test]

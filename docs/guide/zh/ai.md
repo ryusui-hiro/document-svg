@@ -192,6 +192,7 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 | `condition_export`、`condition_composite` | 把 SVG 版式变成供图像生成模型使用的轮廓、蒙版和 ID 蒙版图像，并把受保护的文字和标志放回生成结果上：参见[把版式用作图像生成的条件](conditions.md) |
 | `capabilities` | 列出服务器或其他运行环境能做什么，以及其余功能缺失的原因 |
 | `index_document`、`validate_annotations`、`resolve_annotations`、`hit_test`、`draw_annotations`、`reanchor_annotations` | 指向页面的部分，不用模型检查标注：参见[锚点与标注](annotations.md) |
+| `web_page` | 根据文档的一页生成响应式网页，并把结构和未解决的项目写入 `web.json` |
 
 服务器只在它启动时所在的文件夹（或用 `--root` 指定的文件夹）和库中读写：代理调用工具时不会每次都征求你的同意，所以这些范围之外的路径会被拒绝。各代理的连接方法见[安装](installation.md#assistants)。
 

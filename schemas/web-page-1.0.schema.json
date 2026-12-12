@@ -1,0 +1,1558 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ryusui-hiro/document-svg/blob/main/schemas/web-page-1.0.schema.json",
+  "title": "docsvg web project (web.json)",
+  "description": "What docsvg web writes beside index.html, styles.css and assets/: the scene manifest of one document page, the structured page, the behaviour specification it was given, the project's assets, fonts, source references, components, unresolved items and layouts, and the check of the code against the page. The same shapes are the Rust types of document_svg::web.",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "const": "document-svg/web-page/1.0"
+    },
+    "generator": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "adapter": {
+          "type": "string",
+          "description": "html-css for the built-in adapter."
+        }
+      },
+      "required": [
+        "name",
+        "version",
+        "adapter"
+      ],
+      "additionalProperties": false
+    },
+    "source": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "format": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "page_count": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "file",
+        "format",
+        "page",
+        "page_count"
+      ],
+      "additionalProperties": false
+    },
+    "viewports": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 200,
+        "maximum": 4000
+      },
+      "minItems": 1
+    },
+    "manifest": {
+      "$ref": "#/$defs/manifest"
+    },
+    "page": {
+      "$ref": "#/$defs/page"
+    },
+    "behavior": {
+      "$ref": "#/$defs/behavior"
+    },
+    "project": {
+      "$ref": "#/$defs/project"
+    },
+    "validation": {
+      "$ref": "#/$defs/validation"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "schema",
+    "generator",
+    "source",
+    "viewports",
+    "manifest",
+    "page",
+    "behavior",
+    "project",
+    "validation",
+    "warnings"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "certainty": {
+      "description": "How sure a value is: exact (as the source states it), estimated (worked out by a rule), approximate (close but not the same), missing (named by the source but not available).",
+      "enum": [
+        "exact",
+        "estimated",
+        "approximate",
+        "missing"
+      ]
+    },
+    "rect": {
+      "type": "object",
+      "description": "A box in page points, origin at the top left.",
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "width": {
+          "type": "number"
+        },
+        "height": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "width",
+        "height"
+      ],
+      "additionalProperties": false
+    },
+    "linkOrigin": {
+      "description": "source: the document links it; detected: the text is an address; behavior: the behaviour specification gives it.",
+      "enum": [
+        "source",
+        "detected",
+        "behavior"
+      ]
+    },
+    "sceneText": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "font_family": {
+          "type": "string"
+        },
+        "font_size": {
+          "type": "number"
+        },
+        "bold": {
+          "type": "boolean"
+        },
+        "italic": {
+          "type": "boolean"
+        },
+        "color": {
+          "type": "string"
+        },
+        "heading_level": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6
+        }
+      },
+      "required": [
+        "text",
+        "font_family",
+        "font_size",
+        "bold",
+        "italic"
+      ],
+      "additionalProperties": false
+    },
+    "sceneImage": {
+      "type": "object",
+      "properties": {
+        "media_type": {
+          "type": "string"
+        },
+        "embedded": {
+          "type": "boolean",
+          "description": "False for a picture in another file, which is never fetched."
+        },
+        "alt": {
+          "type": "string"
+        },
+        "pixel_width": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pixel_height": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "media_type",
+        "embedded"
+      ],
+      "additionalProperties": false
+    },
+    "sceneItem": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The page model's node id, as in the SVG page."
+        },
+        "kind": {
+          "enum": [
+            "text",
+            "shape",
+            "image",
+            "group"
+          ]
+        },
+        "z": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Paint order."
+        },
+        "bbox": {
+          "$ref": "#/$defs/rect"
+        },
+        "bbox_certainty": {
+          "$ref": "#/$defs/certainty"
+        },
+        "source_id": {
+          "type": "string",
+          "description": "The source's name for the shape, such as a PowerPoint shape name."
+        },
+        "semantic_role": {
+          "type": "string"
+        },
+        "group": {
+          "type": "string"
+        },
+        "transform": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 6,
+          "maxItems": 6,
+          "description": "Page-space matrix [a, b, c, d, e, f] when not the identity."
+        },
+        "clip": {
+          "type": "string"
+        },
+        "mask": {
+          "type": "string"
+        },
+        "text": {
+          "$ref": "#/$defs/sceneText"
+        },
+        "fill": {
+          "type": "string"
+        },
+        "stroke": {
+          "type": "string"
+        },
+        "image": {
+          "$ref": "#/$defs/sceneImage"
+        },
+        "role": {
+          "enum": [
+            "heading",
+            "body",
+            "link",
+            "action",
+            "figure_text",
+            "bullet",
+            "figure",
+            "panel",
+            "background",
+            "container"
+          ]
+        },
+        "used_by": {
+          "type": "string",
+          "description": "The block or asset of the web page the element went into."
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "z",
+        "bbox",
+        "role"
+      ],
+      "additionalProperties": false
+    },
+    "sceneLink": {
+      "type": "object",
+      "properties": {
+        "href": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "source_id": {
+          "type": "string"
+        },
+        "rect": {
+          "$ref": "#/$defs/rect"
+        },
+        "origin": {
+          "$ref": "#/$defs/linkOrigin"
+        },
+        "certainty": {
+          "$ref": "#/$defs/certainty"
+        },
+        "placed_in": {
+          "type": "string"
+        },
+        "safe": {
+          "type": "boolean",
+          "description": "False for a scheme other than http, https, mailto and tel; kept as text."
+        }
+      },
+      "required": [
+        "href",
+        "origin",
+        "safe"
+      ],
+      "additionalProperties": false
+    },
+    "manifest": {
+      "type": "object",
+      "description": "Scene manifest: what one page of the source holds, from the page model.",
+      "properties": {
+        "page": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "width": {
+          "type": "number"
+        },
+        "height": {
+          "type": "number"
+        },
+        "source_format": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "background": {
+          "type": "string"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sceneItem"
+          }
+        },
+        "links": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sceneLink"
+          }
+        },
+        "colors": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "color": {
+                "type": "string"
+              },
+              "uses": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "roles": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "text",
+                    "fill",
+                    "stroke",
+                    "gradient"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "color",
+              "uses",
+              "roles"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "fonts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "family": {
+                "type": "string"
+              },
+              "sizes": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              },
+              "characters": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "family",
+              "sizes",
+              "characters"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "missing": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "image",
+                  "clip",
+                  "mask",
+                  "pattern",
+                  "link",
+                  "reader"
+                ]
+              },
+              "reference": {
+                "type": "string"
+              },
+              "item": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "reference",
+              "message"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "page",
+        "width",
+        "height",
+        "source_format",
+        "items",
+        "links",
+        "colors",
+        "fonts",
+        "missing",
+        "warnings"
+      ],
+      "additionalProperties": false
+    },
+    "textStyle": {
+      "type": "object",
+      "properties": {
+        "color": {
+          "type": "string"
+        },
+        "size_pt": {
+          "type": "number"
+        },
+        "bold": {
+          "type": "boolean"
+        },
+        "italic": {
+          "type": "boolean"
+        },
+        "align": {
+          "enum": [
+            "center",
+            "right",
+            "left"
+          ]
+        }
+      },
+      "required": [
+        "size_pt",
+        "bold",
+        "italic"
+      ],
+      "additionalProperties": false
+    },
+    "inline": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "text",
+            "link"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "href": {
+          "type": "string"
+        },
+        "origin": {
+          "$ref": "#/$defs/linkOrigin"
+        },
+        "bold": {
+          "type": "boolean"
+        },
+        "italic": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "kind",
+        "text"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "link"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "href",
+              "origin"
+            ]
+          }
+        }
+      ]
+    },
+    "formField": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "text",
+            "email",
+            "tel",
+            "number",
+            "date",
+            "url",
+            "textarea"
+          ]
+        },
+        "required": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "label"
+      ],
+      "additionalProperties": false
+    },
+    "actionBehavior": {
+      "description": "What a button-like part does. unimplemented: unknown, shown as text. link: a native link. button: a native button with data-event; the page has no script, so the application binds the event. form: a native form that submits without script.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "enum": [
+            "unimplemented",
+            "link",
+            "button",
+            "form"
+          ]
+        },
+        "href": {
+          "type": "string"
+        },
+        "origin": {
+          "$ref": "#/$defs/linkOrigin"
+        },
+        "event": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "get",
+            "post",
+            "GET",
+            "POST"
+          ]
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/formField"
+          }
+        },
+        "submit_label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "link"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "href"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "button"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "event"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "form"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "action"
+            ]
+          }
+        }
+      ]
+    },
+    "block": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "heading",
+            "paragraph",
+            "list",
+            "figure",
+            "action",
+            "panel"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "level": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6
+        },
+        "inlines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/inline"
+          }
+        },
+        "style": {
+          "$ref": "#/$defs/textStyle"
+        },
+        "ordered": {
+          "type": "boolean"
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/inline"
+            }
+          }
+        },
+        "asset": {
+          "type": "string",
+          "description": "Path of the asset in the project; empty when the picture is in another file."
+        },
+        "alt": {
+          "type": "string"
+        },
+        "width_pt": {
+          "type": "number"
+        },
+        "height_pt": {
+          "type": "number"
+        },
+        "link": {
+          "type": "string"
+        },
+        "text": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "label": {
+          "type": "string"
+        },
+        "background": {
+          "type": "string"
+        },
+        "behavior": {
+          "$ref": "#/$defs/actionBehavior"
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/block"
+          }
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Scene item ids the block came from."
+        },
+        "certainty": {
+          "$ref": "#/$defs/certainty"
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "items"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "heading"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "level",
+              "inlines",
+              "style"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "paragraph"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "inlines",
+              "style"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "list"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "ordered",
+              "entries",
+              "style"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "figure"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "asset",
+              "alt",
+              "width_pt",
+              "height_pt"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "action"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "label",
+              "style",
+              "behavior"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "panel"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "background",
+              "blocks"
+            ]
+          }
+        }
+      ]
+    },
+    "column": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "weight": {
+          "type": "number"
+        },
+        "min_width_px": {
+          "type": "number"
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/block"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "weight",
+        "min_width_px",
+        "blocks"
+      ],
+      "additionalProperties": false
+    },
+    "row": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/column"
+          },
+          "minItems": 1
+        },
+        "min_width_px": {
+          "type": "number",
+          "description": "The narrowest viewport at which the columns stand side by side; absent when they always stack."
+        }
+      },
+      "required": [
+        "id",
+        "columns"
+      ],
+      "additionalProperties": false
+    },
+    "theme": {
+      "type": "object",
+      "properties": {
+        "background": {
+          "type": "string"
+        },
+        "text_color": {
+          "type": "string"
+        },
+        "link_color": {
+          "type": "string"
+        },
+        "font_family": {
+          "type": "string"
+        },
+        "body_size_pt": {
+          "type": "number"
+        },
+        "max_width_px": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "background",
+        "text_color",
+        "link_color",
+        "font_family",
+        "body_size_pt",
+        "max_width_px"
+      ],
+      "additionalProperties": false
+    },
+    "page": {
+      "type": "object",
+      "description": "The structured page: rows of columns of blocks in reading order.",
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "lang": {
+          "type": "string"
+        },
+        "lang_certainty": {
+          "$ref": "#/$defs/certainty"
+        },
+        "theme": {
+          "$ref": "#/$defs/theme"
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/row"
+          }
+        },
+        "unimplemented": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "items",
+              "reason"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "title",
+        "lang",
+        "theme",
+        "rows",
+        "unimplemented"
+      ],
+      "additionalProperties": false
+    },
+    "behavior": {
+      "type": "object",
+      "description": "Behaviour specification: what the appearance cannot say. Given separately from the document (docsvg web --behavior FILE).",
+      "properties": {
+        "schema": {
+          "type": "string",
+          "description": "Free label, such as document-svg/web-behavior/1.0."
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "enum": [
+                  "unimplemented",
+                  "link",
+                  "button",
+                  "form"
+                ]
+              },
+              "href": {
+                "type": "string"
+              },
+              "origin": {
+                "$ref": "#/$defs/linkOrigin"
+              },
+              "event": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string"
+              },
+              "method": {
+                "enum": [
+                  "get",
+                  "post",
+                  "GET",
+                  "POST"
+                ]
+              },
+              "fields": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/formField"
+                }
+              },
+              "submit_label": {
+                "type": "string"
+              },
+              "target": {
+                "type": "string",
+                "description": "Text, source id (shape name), scene item id or block id of the part."
+              }
+            },
+            "required": [
+              "target",
+              "type"
+            ],
+            "additionalProperties": false,
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "type": {
+                      "const": "link"
+                    }
+                  }
+                },
+                "then": {
+                  "required": [
+                    "href"
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "type": {
+                      "const": "button"
+                    }
+                  }
+                },
+                "then": {
+                  "required": [
+                    "event"
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "type": {
+                      "const": "form"
+                    }
+                  }
+                },
+                "then": {
+                  "required": [
+                    "action"
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        "alt": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "target": {
+                "type": "string"
+              },
+              "alt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "target",
+              "alt"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "asset": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "svg",
+            "raster"
+          ]
+        },
+        "media_type": {
+          "type": "string"
+        },
+        "width_pt": {
+          "type": "number"
+        },
+        "height_pt": {
+          "type": "number"
+        },
+        "region": {
+          "$ref": "#/$defs/rect"
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "keeps": {
+          "type": "object",
+          "properties": {
+            "transform": {
+              "type": "boolean"
+            },
+            "clip": {
+              "type": "boolean"
+            },
+            "mask": {
+              "type": "boolean"
+            },
+            "pattern": {
+              "type": "boolean"
+            },
+            "gradient": {
+              "type": "boolean"
+            },
+            "text": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "transform",
+            "clip",
+            "mask",
+            "pattern",
+            "gradient",
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        "dependencies": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "missing": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "id",
+        "path",
+        "kind",
+        "media_type",
+        "width_pt",
+        "height_pt",
+        "region",
+        "page",
+        "items",
+        "keeps",
+        "bytes",
+        "sha256"
+      ],
+      "additionalProperties": false
+    },
+    "layout": {
+      "type": "object",
+      "description": "The layout model of the generated CSS at one viewport width, from estimated text widths: not a browser rendering.",
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 200,
+          "maximum": 4000
+        },
+        "content_width": {
+          "type": "number"
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "columns": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "id",
+              "columns"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "boxes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              },
+              "width": {
+                "type": "number"
+              },
+              "height": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "id",
+              "x",
+              "y",
+              "width",
+              "height"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "page_height": {
+          "type": "number"
+        },
+        "horizontal_overflow": {
+          "type": "boolean"
+        },
+        "overlaps": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "reading_order": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "width",
+        "content_width",
+        "rows",
+        "boxes",
+        "page_height",
+        "horizontal_overflow",
+        "overlaps",
+        "reading_order"
+      ],
+      "additionalProperties": false
+    },
+    "project": {
+      "type": "object",
+      "properties": {
+        "entry": {
+          "type": "string"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "assets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/asset"
+          }
+        },
+        "fonts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "family": {
+                "type": "string"
+              },
+              "css_stack": {
+                "type": "string"
+              },
+              "roles": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "packaged": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "family",
+              "css_stack",
+              "roles",
+              "packaged"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "element": {
+                "type": "string"
+              },
+              "page": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "source_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "element",
+              "page",
+              "items"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "components": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "heading",
+              "paragraph",
+              "list",
+              "figure",
+              "missing-figure",
+              "link",
+              "action-link",
+              "button",
+              "form",
+              "panel",
+              "placeholder"
+            ]
+          }
+        },
+        "unresolved": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "behavior",
+                  "alt-text",
+                  "link",
+                  "asset",
+                  "source",
+                  "font"
+                ]
+              },
+              "target": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "target",
+              "message"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "layouts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/layout"
+          }
+        }
+      },
+      "required": [
+        "entry",
+        "files",
+        "assets",
+        "fonts",
+        "sources",
+        "components",
+        "unresolved",
+        "layouts"
+      ],
+      "additionalProperties": false
+    },
+    "validation": {
+      "type": "object",
+      "properties": {
+        "passed": {
+          "type": "boolean"
+        },
+        "text_coverage": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "link_coverage": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "figure_coverage": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "passed",
+        "text_coverage",
+        "link_coverage",
+        "figure_coverage",
+        "issues"
+      ],
+      "additionalProperties": false
+    }
+  }
+}
