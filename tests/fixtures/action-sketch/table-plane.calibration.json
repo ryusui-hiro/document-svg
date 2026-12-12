@@ -1,0 +1,28 @@
+{
+  "calibrationId": "calib-table",
+  "revision": "2",
+  "cameraId": "top-camera",
+  "imageWidth": 640,
+  "imageHeight": 480,
+  "frameId": "table",
+  "unit": "m",
+  "handedness": "right",
+  "homography": [
+    0.001,
+    0,
+    -0.32,
+    0,
+    -0.001,
+    0.24,
+    0,
+    0,
+    1
+  ],
+  "planeZ": 0.0,
+  "validRegion": [
+    0,
+    0,
+    640,
+    400
+  ]
+}
