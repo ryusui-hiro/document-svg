@@ -41,6 +41,7 @@ pub(crate) fn looks_like_legacy_calc_archive(path: &Path) -> bool {
 // cells (up to 1,048,576 rows and 16,384 columns), so the repeat attribute
 // itself is not limited. Empty repeats are only counted, and anything that is
 // actually materialized is bounded by the cell and row limits below.
+const MAX_ODS_HIDDEN_COLUMN_RANGES: usize = 16_384;
 const MAX_ODS_TABLE_CELLS: usize = 200_000;
 const MAX_ODS_TABLE_ROWS: usize = 100_000;
 const MAX_ODS_XML_DEPTH: usize = 256;
@@ -62,6 +63,11 @@ struct SheetBuilder {
     /// when a later row has a value, so trailing padding is never stored.
     pending_blank_rows: usize,
     images: Vec<HtmlBlock>,
+    /// `table:display="false"`: a hidden sheet, which LibreOffice does not print.
+    hidden: bool,
+    /// Column ranges marked `table:visibility="collapse"` or `"filter"`.
+    hidden_columns: Vec<std::ops::Range<usize>>,
+    next_column: usize,
 }
 
 #[derive(Default)]
@@ -181,6 +187,10 @@ fn parse_content(
     let mut image_budget = OdsImageBudget::default();
     let mut pending_image: Option<PendingImage> = None;
     let mut frame_alt: Vec<String> = Vec::new();
+    let mut row_hidden = false;
+    // Depth of a cell comment (`office:annotation`), whose text is not cell text.
+    let mut skip_depth: Option<usize> = None;
+    let mut hidden_sheets: Vec<(String, Vec<HtmlBlock>)> = Vec::new();
 
     loop {
         event_count = event_count.saturating_add(1);
@@ -196,8 +206,12 @@ fn parse_content(
                 if name == "spreadsheet" && stack.last().is_some_and(|parent| parent == "body") {
                     in_spreadsheet = true;
                 }
-                if in_spreadsheet {
+                if in_spreadsheet && skip_depth.is_none() && name == "annotation" {
+                    skip_depth = Some(stack.len());
+                }
+                if in_spreadsheet && skip_depth.is_none() {
                     match name.as_str() {
+                        "table-column" => note_table_column(element, &mut sheet)?,
                         "table" => {
                             if sheet.is_some() {
                                 return Err(Error::Unsupported(
@@ -207,6 +221,7 @@ fn parse_content(
                             sheet = Some(SheetBuilder {
                                 name: attribute(element, b"name")
                                     .unwrap_or_else(|| format!("Sheet {}", blocks.len() + 1)),
+                                hidden: attribute(element, b"display").as_deref() == Some("false"),
                                 ..SheetBuilder::default()
                             });
                         }
@@ -218,6 +233,7 @@ fn parse_content(
                                 ));
                             }
                             row = Some(RowBuilder::default());
+                            row_hidden = row_is_hidden(element);
                             row_is_header = header_depth > 0;
                             row_repeats = parse_repeat(element, b"number-rows-repeated")?;
                         }
@@ -305,8 +321,9 @@ fn parse_content(
                 stack.push(name);
             }
             Event::Empty(ref element) => {
-                if in_spreadsheet {
+                if in_spreadsheet && skip_depth.is_none() {
                     match local_name(element.name().as_ref()) {
+                        b"table-column" => note_table_column(element, &mut sheet)?,
                         b"table-cell" => {
                             let value = cached_cell_value(element);
                             if attribute(element, b"formula").is_some() && !warned_formulas {
@@ -386,7 +403,7 @@ fn parse_content(
                         }
                         data.push_str(&decoded);
                     }
-                } else if in_spreadsheet && cell.is_some() {
+                } else if in_spreadsheet && skip_depth.is_none() && cell.is_some() {
                     let decoded = value.decode().map_err(|error| {
                         Error::InvalidInput(format!("invalid ODS text encoding: {error}"))
                     })?;
@@ -403,6 +420,7 @@ fn parse_content(
             }
             Event::GeneralRef(ref reference) => {
                 if in_spreadsheet
+                    && skip_depth.is_none()
                     && cell.is_some()
                     && !stack.iter().any(|element| element == "binary-data")
                 {
@@ -432,7 +450,7 @@ fn parse_content(
                         }
                         data.push_str(&text);
                     }
-                } else if in_spreadsheet && cell.is_some() {
+                } else if in_spreadsheet && skip_depth.is_none() && cell.is_some() {
                     let text = value.decode().map_err(|error| {
                         Error::InvalidInput(format!("invalid ODS CDATA encoding: {error}"))
                     })?;
@@ -452,7 +470,12 @@ fn parse_content(
             Event::End(ref element) => {
                 let qualified_name = element.name();
                 let name = local_name(qualified_name.as_ref());
+                let in_comment = skip_depth.is_some();
+                if skip_depth == Some(stack.len().saturating_sub(1)) {
+                    skip_depth = None;
+                }
                 match name {
+                    _ if in_comment => {}
                     b"image" if pending_image.is_some() => {
                         let pending = pending_image.take().ok_or_else(|| {
                             Error::InvalidInput("ODS image ended without opening".into())
@@ -524,7 +547,10 @@ fn parse_content(
                                 Error::InvalidInput("ODS table row ended without opening".into())
                             })?
                             .values;
-                        append_row(values, row_repeats, row_is_header, &mut sheet)?;
+                        if !row_hidden {
+                            append_row(values, row_repeats, row_is_header, &mut sheet)?;
+                        }
+                        row_hidden = false;
                         row_repeats = 1;
                         row_is_header = false;
                     }
@@ -535,6 +561,13 @@ fn parse_content(
                         })?;
                         let mut headers = builder.headers;
                         let mut rows = builder.rows;
+                        if !builder.hidden_columns.is_empty() {
+                            drop_hidden_columns(&mut headers, &builder.hidden_columns);
+                            for row in &mut rows {
+                                drop_hidden_columns(row, &builder.hidden_columns);
+                            }
+                        }
+                        let mut sheet_blocks = Vec::new();
                         if headers.is_empty() && !rows.is_empty() {
                             headers = rows.remove(0);
                         }
@@ -543,11 +576,11 @@ fn parse_content(
                             .max(rows.iter().map(Vec::len).max().unwrap_or(0));
                         let has_table = column_count > 0;
                         if has_table {
-                            blocks.push(HtmlBlock::Heading {
+                            sheet_blocks.push(HtmlBlock::Heading {
                                 level: 2,
                                 text: builder.name.clone(),
                             });
-                            blocks.push(HtmlBlock::Table(TableData {
+                            sheet_blocks.push(HtmlBlock::Table(TableData {
                                 headers,
                                 rows,
                                 alignments: vec![TableAlign::Left; column_count],
@@ -556,12 +589,17 @@ fn parse_content(
                         }
                         if !builder.images.is_empty() {
                             if !has_table {
-                                blocks.push(HtmlBlock::Heading {
+                                sheet_blocks.push(HtmlBlock::Heading {
                                     level: 2,
-                                    text: builder.name,
+                                    text: builder.name.clone(),
                                 });
                             }
-                            blocks.extend(builder.images);
+                            sheet_blocks.extend(builder.images);
+                        }
+                        if builder.hidden {
+                            hidden_sheets.push((builder.name, sheet_blocks));
+                        } else {
+                            blocks.extend(sheet_blocks);
                         }
                     }
                     b"spreadsheet" => in_spreadsheet = false,
@@ -583,6 +621,27 @@ fn parse_content(
         return Err(Error::InvalidInput(
             "incomplete ODS spreadsheet XML structure".into(),
         ));
+    }
+    let hidden_names = hidden_sheets
+        .iter()
+        .filter(|(_, sheet_blocks)| !sheet_blocks.is_empty())
+        .map(|(name, _)| name.clone())
+        .collect::<Vec<_>>();
+    if !hidden_names.is_empty() {
+        if blocks.is_empty() {
+            warnings.push(format!(
+                "ODS sheet(s) {} are hidden, like every other sheet with content; all were printed",
+                hidden_names.join(", ")
+            ));
+            for (_, sheet_blocks) in hidden_sheets {
+                blocks.extend(sheet_blocks);
+            }
+        } else {
+            warnings.push(format!(
+                "ODS hidden sheet(s) {} were left out, as LibreOffice does when printing",
+                hidden_names.join(", ")
+            ));
+        }
     }
     Ok((blocks, warnings))
 }
@@ -850,6 +909,35 @@ fn parse_repeat(element: &BytesStart<'_>, name: &[u8]) -> Result<usize> {
     Ok(count)
 }
 
+fn row_is_hidden(element: &BytesStart<'_>) -> bool {
+    matches!(
+        attribute(element, b"visibility").as_deref(),
+        Some("collapse" | "filter")
+    )
+}
+
+fn note_table_column(element: &BytesStart<'_>, sheet: &mut Option<SheetBuilder>) -> Result<()> {
+    let Some(sheet) = sheet.as_mut() else {
+        return Ok(());
+    };
+    let repeats = parse_repeat(element, b"number-columns-repeated")?;
+    let start = sheet.next_column;
+    sheet.next_column = start.saturating_add(repeats);
+    if row_is_hidden(element) && sheet.hidden_columns.len() < MAX_ODS_HIDDEN_COLUMN_RANGES {
+        sheet.hidden_columns.push(start..sheet.next_column);
+    }
+    Ok(())
+}
+
+fn drop_hidden_columns(values: &mut Vec<String>, hidden: &[std::ops::Range<usize>]) {
+    let mut column = 0usize;
+    values.retain(|_| {
+        let keep = !hidden.iter().any(|range| range.contains(&column));
+        column += 1;
+        keep
+    });
+}
+
 fn append_cell(value: String, repeats: usize, row: &mut Option<RowBuilder>) -> Result<()> {
     let row = row
         .as_mut()
@@ -1018,5 +1106,42 @@ mod tests {
                 .iter()
                 .any(|warning| warning.contains("image count exceeded"))
         );
+    }
+    #[test]
+    fn leaves_out_hidden_sheets_rows_columns_and_cell_comments() {
+        let xml = r#"<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><office:spreadsheet><table:table table:name="Shown"><table:table-column/><table:table-column table:visibility="collapse"/><table:table-column/><table:table-row><table:table-cell><text:p>a</text:p></table:table-cell><table:table-cell><text:p>SECRETCOLUMN</text:p></table:table-cell><table:table-cell><office:annotation><text:p>NOTE</text:p></office:annotation><text:p>c</text:p></table:table-cell></table:table-row><table:table-row table:visibility="collapse"><table:table-cell><text:p>SECRETROW</text:p></table:table-cell></table:table-row><table:table-row table:visibility="filter"><table:table-cell><text:p>FILTERED</text:p></table:table-cell></table:table-row><table:table-row><table:table-cell><text:p>d</text:p></table:table-cell></table:table-row></table:table><table:table table:name="Hidden" table:display="false"><table:table-row><table:table-cell><text:p>SECRETSHEET</text:p></table:table-cell></table:table-row></table:table></office:spreadsheet></office:body></office:document-content>"#;
+        let (blocks, warnings) = parse_content(xml, 1_000, None).unwrap();
+        let rendered = format!("{blocks:?}");
+
+        for hidden in [
+            "SECRETCOLUMN",
+            "NOTE",
+            "SECRETROW",
+            "FILTERED",
+            "SECRETSHEET",
+        ] {
+            assert!(!rendered.contains(hidden), "{hidden} leaked: {rendered}");
+        }
+        let table = blocks
+            .iter()
+            .find_map(|block| match block {
+                HtmlBlock::Table(table) => Some(table),
+                _ => None,
+            })
+            .expect("table");
+        assert_eq!(table.headers, vec!["a".to_owned(), "c".to_owned()]);
+        assert_eq!(table.rows, vec![vec!["d".to_owned()]]);
+        assert!(
+            warnings
+                .iter()
+                .any(|warning| warning.contains("hidden sheet(s) Hidden"))
+        );
+
+        let only_hidden = xml.replace(
+            r#"table:name="Shown""#,
+            r#"table:name="Shown" table:display="false""#,
+        );
+        let (blocks, _) = parse_content(&only_hidden, 1_000, None).unwrap();
+        assert!(format!("{blocks:?}").contains("SECRETSHEET"));
     }
 }
