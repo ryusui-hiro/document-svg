@@ -357,3 +357,111 @@ fn no_diagnostic_for_unsupported_presentation_or_ambiguous_geometry() {
         assert!(!root.join("out").exists());
     }
 }
+
+const TEXT_P21: &str = include_str!("fixtures/ap202-text.p21");
+
+#[test]
+fn text_is_opt_in_json_only_and_does_not_claim_visible_reading_order() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    fs::write(root.join("test.p21"), TEXT_P21).unwrap();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_docsvg"))
+            .args(["inspect-p21", "test.p21"])
+            .args(args)
+            .current_dir(root)
+            .output()
+            .unwrap()
+    };
+    for options in [&[][..], &["--json"][..]] {
+        let default = run(options);
+        assert!(default.status.success());
+        let s = String::from_utf8(default.stdout).unwrap();
+        assert!(
+            !s.contains("Valve")
+                && !s.contains("未使用")
+                && !s.contains("東京")
+                && !s.contains("67714EAC")
+        );
+    }
+    for args in [
+        &["--text"][..],
+        &["--json", "--text", "--polyline-preview", "out"][..],
+    ] {
+        let rejected = run(args);
+        assert!(!rejected.status.success() && rejected.stdout.is_empty());
+        assert!(!root.join("out").exists());
+    }
+    let out = run(&["--text", "--json"]);
+    assert!(out.status.success() && out.stderr.is_empty());
+    assert!(!String::from_utf8_lossy(&out.stdout).contains("do-not-emit"));
+    let j: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(j["inspection"], "source_text_literals");
+    assert_eq!(j["rendering"], "unsupported");
+    assert_eq!(j["decoded_count"], 5);
+    assert_eq!(j["unresolved_count"], 0);
+    assert_eq!(j["literals"][0]["id"], "#12");
+    assert_eq!(j["literals"][0]["text"], "Valve 'A'; /* literal */");
+    assert_eq!(j["literals"][1]["text"], "東京 24 V");
+    assert_eq!(j["literals"][2]["text"], "A\\B ± 😀");
+    assert_eq!(j["literals"][3]["text"], "");
+    assert_eq!(j["literals"][4]["text"], "未使用");
+    assert!(
+        j["warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s.as_str().unwrap().contains("hidden"))
+    );
+}
+
+#[test]
+fn invalid_directives_leave_the_whole_source_literal_unresolved() {
+    for (replacement, reason) in [
+        (r"prefix\X2\4E\X0\", "invalid_hex_length"),
+        (r"\X2\12ZZ\X0\", "invalid_hex"),
+        (r"\X2\1234", "missing_terminator"),
+        (r"\X2\D800\X0\", "invalid_code_point"),
+        (r"\X4\00110000\X0\", "invalid_code_point"),
+        (r"\S\A", "unsupported_directive"),
+        (r"\X\中", "invalid_hex"),
+    ] {
+        let source = TEXT_P21.replace("未使用", replacement);
+        let report = document_svg::cad::sxf::inspect_text(source.as_bytes()).unwrap();
+        assert_eq!(report.decoded_count, 4);
+        assert_eq!(report.unresolved_count, 1);
+        assert_eq!(report.literals[4].text, None);
+        assert_eq!(report.literals[4].issue, Some(reason));
+        assert!(
+            report
+                .inventory
+                .warnings
+                .last()
+                .unwrap()
+                .contains("could not be decoded")
+        );
+    }
+}
+
+#[test]
+fn text_inspection_has_its_own_record_and_byte_budgets() {
+    use document_svg::cad::sxf::inspect_text;
+    let edge = TEXT_P21.replace("未使用", &"A".repeat(32767));
+    assert!(inspect_text(edge.as_bytes()).is_ok());
+    let too_long = TEXT_P21.replace("未使用", &"A".repeat(32768));
+    assert!(matches!(
+        inspect_text(too_long.as_bytes()),
+        Err(document_svg::Error::LimitExceeded(_))
+    ));
+    for (count, size) in [(16_384, 1), (129, 32766)] {
+        let value = "B".repeat(size);
+        let records = (100..100 + count)
+            .map(|i| format!("#{i}=TEXT_LITERAL('','{value}',#1,'a',.RIGHT.,#2);\n"))
+            .collect::<String>();
+        let source = TEXT_P21.replace("DATA;", &format!("DATA;{records}"));
+        assert!(matches!(
+            inspect_text(source.as_bytes()),
+            Err(document_svg::Error::LimitExceeded(_))
+        ));
+    }
+}

@@ -22,10 +22,24 @@ cargo test --test cli_sxf
 
 The hand-written fixture has sheet `#42` (210 × 297 mm), one layer assignment, one polyline and several unit records. It is not a conformance sample. In an installed build, check `docsvg inspect-p21 --help`. In Rust, pass bounded bytes to `document_svg::cad::sxf::inspect_p21(&bytes)?`. The core uses no filesystem or OS calls. That is not a promise of a JS binding or a tested browser viewer.
 
-- Exit 0 means **inspection only**. Default JSON: `schema`, `rendering: "unsupported"`, `warnings`, `instances`, `components` (sorted type → count), `sheets` (sorted by numeric ID). A complex instance contributes one instance but multiple components. Neither component counts nor `PRESENTATION_LAYER_ASSIGNMENT` counts imply visibility, unique layer names, scale or geometric coverage. Text literals stay opaque.
+- Exit 0 means **inspection only**. Default JSON: `schema`, `rendering: "unsupported"`, `warnings`, `instances`, `components` (sorted type → count), `sheets` (sorted by numeric ID). A complex instance contributes one instance but multiple components. Neither component counts nor `PRESENTATION_LAYER_ASSIGNMENT` counts imply visibility, unique layer names, scale or geometric coverage. Text literals stay opaque by default.
 - Each sheet has a string `id`, raw `extent: [x,y]` or `null`, and `unit: "mm" | "m" | null`. Match `PRESENTATION_SIZE` to the sheet ID and referenced `PLANAR_BOX`. Resolve length **only** through that sheet’s 2D representation context, `GLOBAL_UNIT_ASSIGNED_CONTEXT`, and SI length unit. A model unit elsewhere in the file is not evidence. Missing/ambiguous links leave fields unknown and emit a warning. Extent is not a placed or rotated page rectangle.
 - A rejected inspection returns nonzero and diagnostics on stderr, not a success JSON. Ordinary `docsvg drawing.p21 --output out --json` still rejects AP202: no new SVG or conversion manifest. No `formats` entry advertising SXF conversion, no 3D wireframe fallback, no claim that AP202 uniquely identifies SXF.
 - Scope: ASCII / UTF-8, one `ASSOCIATIVE_DRAUGHTING` schema, one plain `DATA` section, simple and complex assignments. Not a general EXPRESS validator: it checks framing, balanced groups and duplicate IDs, not arbitrary parameter types, all references or authoring correctness. Unknown units and context remain unresolved. No SFC, P2Z/SFZ, SAF, raster links, write-back or electronic-delivery certification.
+
+## Optional source text inspection
+
+**文字列の取り出しは既定でオフです。** 次のコマンドでは、非表示要素や未使用の文字列も含まれる場合があります。画面上の文字、読み順、OCR 結果ではありません。実ファイルの出力を不用意に共有したり CI ログに残したりしないでください。
+
+```sh
+cargo run --bin docsvg -- inspect-p21 tests/fixtures/ap202-text.p21 --text --json
+```
+
+Use both flags deliberately. Text can include **hidden and unused records**. Do not route the output to shared logs. This local operation does not open referenced resources, create a drawing or invoke OCR. It cannot be combined with the geometry diagnostic. The default inventory never includes the literal values.
+
+- Rust: `let report = document_svg::cad::sxf::inspect_text(&bytes)?;`. The report adds `inspection: "source_text_literals"`, `decoded_count`, `unresolved_count` and `literals` to the existing inventory. Each entry has a string ID, kind, text and issue. Only the second attribute of a simple `TEXT_LITERAL` or `TEXT_LITERAL_WITH_EXTENT` is selected. Order is file order, not reading order. A decoded empty string differs from `null`.
+- The synthetic example returns five strings, including an escaped apostrophe, Japanese `東京`, a literal backslash and a record referenced by invisibility. [ISO 10303-21 §6.4.3](https://www.steptools.com/stds/step/IS_final_p21e3.html) defines string directives. This reader handles ordinary UTF-8, doubled apostrophes and reverse solidi, `\X\` hex, and `\X2\` / `\X4\` scalar groups ending in `\X0\`. No guessed legacy code page. Unknown directives, bad hex, invalid Unicode scalars and unsupported literal forms return `text: null` with a reason and count as unresolved. No partial decoded fragments.
+- Record limit: 16,384 literal instances. A selected token including quotes is at most 32,769 bytes; at most 4 MiB of selected source tokens in total. Budget or structural errors fail before printing a success report. A well-framed inspection can have unresolved entries; always check the count. Decodability is not evidence of placement, glyph fidelity or visible content.
 
 ## Optional diagnostic: direct sheet polylines only
 

@@ -853,6 +853,9 @@ enum ConditionCommand {
 struct InspectP21Cli {
     /// One Part 21 drawing (ASSOCIATIVE_DRAUGHTING), at most 64 MiB.
     input: PathBuf,
+    /// Include source literals, possibly hidden or unused; not OCR. Requires --json.
+    #[arg(long, requires = "json", conflicts_with = "polyline_preview")]
+    text: bool,
     /// Write a limited, visibly marked sheet polyline inspection (not a drawing).
     #[arg(long, value_name = "DIR")]
     polyline_preview: Option<PathBuf>,
@@ -868,6 +871,12 @@ fn inspect_p21(cli: InspectP21Cli) -> anyhow::Result<()> {
         .with_context(|| format!("cannot open {}", cli.input.display()))?
         .take(sxf::MAX_P21_BYTES as u64 + 1)
         .read_to_end(&mut data)?;
+    if cli.text {
+        let report = sxf::inspect_text(&data)?;
+        serde_json::to_writer_pretty(std::io::stdout().lock(), &report)?;
+        println!();
+        return Ok(());
+    }
     if let Some(dir) = cli.polyline_preview {
         const FILE: &str = "p21-limited-polyline-inspection.svg";
         let (report, page) = sxf::inspect_polylines(&data)?;
