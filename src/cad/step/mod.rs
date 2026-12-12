@@ -196,6 +196,22 @@ impl StepHeader {
     }
 }
 
+/// Whether the header of a Part 21 file names `ASSOCIATIVE_DRAUGHTING` (AP202,
+/// the schema of SXF P21 drawings) in FILE_SCHEMA, read the same way as the
+/// refusal in [`convert`]: comments and lookalike strings do not count.
+pub(crate) fn header_declares_draughting(bytes: &[u8]) -> bool {
+    let mut header = StepHeader::default();
+    for line in bytes.split_inclusive(|byte| *byte == b'\n') {
+        if header.declares_draughting(line) {
+            return true;
+        }
+        if header.done {
+            break;
+        }
+    }
+    false
+}
+
 pub(crate) fn convert<R: Read>(
     input: R,
     options: &ConvertOptions,

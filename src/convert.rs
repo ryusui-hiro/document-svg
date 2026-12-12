@@ -129,6 +129,8 @@ pub enum SourceFormat {
     X3d,
     Vrml,
     Step,
+    /// SXF (P21) drawings: Part 21 in the AP202 `ASSOCIATIVE_DRAUGHTING` schema.
+    Sxf,
     Obj,
     Ply,
     Pcd,
@@ -1252,7 +1254,13 @@ impl SourceFormat {
                 }
                 "ifcxml" => return Ok(Self::IfcXml),
                 "ifczip" => return Ok(Self::IfcZip),
-                "step" | "stp" | "p21" | "stpnc" => return Ok(Self::Step),
+                "step" | "stp" | "p21" | "stpnc" => {
+                    return Ok(if crate::cad::sxf::declares_draughting(path)? {
+                        Self::Sxf
+                    } else {
+                        Self::Step
+                    });
+                }
                 "iges" | "igs" => return Ok(Self::Iges),
                 "obj" => return Ok(Self::Obj),
                 "unv" => return Ok(Self::Unv),
@@ -2214,7 +2222,11 @@ impl SourceFormat {
             return Ok(Self::Ifc);
         }
         if buf.starts_with(b"ISO-10303-21;") || buf.windows(13).any(|w| w == b"ISO-10303-21;") {
-            return Ok(Self::Step);
+            return Ok(if crate::cad::sxf::declares_draughting(path)? {
+                Self::Sxf
+            } else {
+                Self::Step
+            });
         }
         if crate::cad::kicad::looks_like_prefix(&buf) {
             return Ok(Self::KicadPcb);
@@ -3007,6 +3019,7 @@ impl std::fmt::Display for SourceFormat {
             Self::Excellon => "EXCELLON",
             Self::Stl => "STL",
             Self::Step => "STEP",
+            Self::Sxf => "SXF",
             Self::Obj => "OBJ",
             Self::Ply => "PLY",
             Self::Pcd => "PCD",
@@ -3331,6 +3344,11 @@ pub struct PageReport {
     pub warning_count: usize,
     pub warnings: Vec<String>,
     pub estimated_ir_bytes: usize,
+    /// What the reader recorded about the source page, when it records
+    /// anything: an SXF sheet's paper size, views, layers, texts and the
+    /// items it did not draw.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_report: Option<serde_json::Value>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -3547,6 +3565,7 @@ pub(crate) fn convert_path_with(
             crate::cad::ifc::convert_ifcxml(file, options, sink)?
         }
         SourceFormat::IfcZip => crate::cad::ifc::convert_ifczip(input, options, sink)?,
+        SourceFormat::Sxf => crate::cad::sxf::convert(input, options, sink)?,
         SourceFormat::Dxf
         | SourceFormat::Gerber
         | SourceFormat::Hpgl
@@ -4559,6 +4578,7 @@ impl PageConsumer for PageSink<'_> {
             warning_count: page.warnings.len(),
             warnings: page.warnings,
             estimated_ir_bytes,
+            source_report: page.source_report,
         });
         Ok(())
     }

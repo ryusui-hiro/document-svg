@@ -93,3 +93,256 @@ fn ifc_still_uses_its_own_reader() {
     assert_eq!(json["source_format"], "ifc");
     assert_eq!(json["page_count"], 1);
 }
+
+const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/sxf");
+
+fn convert_fixture(root: &Path, fixture: &str, name: &str) -> (Output, serde_json::Value, String) {
+    let contents = fs::read(Path::new(FIXTURES).join(fixture)).unwrap();
+    fs::write(root.join(name), contents).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_docsvg"))
+        .args([name, "--output", "out", "--json"])
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(root.join("out/conversion.json")).unwrap()).unwrap();
+    let svg = fs::read_to_string(root.join("out/page-0001.svg")).unwrap();
+    (output, manifest, svg)
+}
+
+fn close(value: &serde_json::Value, expected: f64) -> bool {
+    value.as_f64().is_some_and(|v| (v - expected).abs() < 1e-3)
+}
+
+fn text<'a>(report: &'a serde_json::Value, label: &str) -> &'a serde_json::Value {
+    report["texts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|text| text["text"] == label)
+        .unwrap_or_else(|| panic!("no text {label:?} in {}", report["texts"]))
+}
+
+#[test]
+fn an_sxf_sheet_is_drawn_at_paper_size_with_its_views_layers_and_japanese_labels() {
+    let directory = tempfile::tempdir().unwrap();
+    // A `.stp` name routes by FILE_SCHEMA too, not by extension.
+    for name in ["sheet.p21", "sheet.stp"] {
+        let root = directory.path().join(name.replace('.', "-"));
+        fs::create_dir(&root).unwrap();
+        let (_, manifest, svg) = convert_fixture(&root, "sheet_views.p21", name);
+        assert_eq!(manifest["source_format"], "sxf");
+        assert_eq!(manifest["page_count"], 1);
+        let page = &manifest["pages"][0];
+        // A3 landscape: 420 x 297 mm in points.
+        assert!(close(&page["width_points"], 420.0 * 72.0 / 25.4));
+        assert!(close(&page["height_points"], 297.0 * 72.0 / 25.4));
+        let report = &page["source_report"];
+        assert_eq!(report["partial"], false);
+        assert_eq!(report["sheet"]["width_mm"], 420.0);
+        assert_eq!(report["sheet"]["height_mm"], 297.0);
+        assert_eq!(report["sheet"]["paper_unit"], "millimetre");
+        assert_eq!(report["sheet"]["drawing_number"], "A-101");
+        assert_eq!(report["sheet"]["name"], "平面図");
+
+        let plan = &report["views"][0];
+        assert_eq!(plan["name"], "平面図");
+        assert_eq!(plan["scale_ratio"], "1:100");
+        assert_eq!(plan["model_unit"], "millimetre");
+        assert!(close(&plan["rotation_degrees"], 0.0));
+        assert!(close(&plan["origin_mm"][0], 100.0) && close(&plan["origin_mm"][1], 100.0));
+        // Model metres at 0.05: the unit and the scale each apply once.
+        let detail = &report["views"][1];
+        assert_eq!(detail["name"], "詳細図");
+        assert_eq!(detail["model_unit"], "metre");
+        assert!(close(&detail["scale"], 0.05));
+        assert_eq!(detail["scale_ratio"], "1:20");
+        assert!(close(&detail["rotation_degrees"], 30.0));
+        assert!(close(&detail["origin_mm"][0], 300.0) && close(&detail["origin_mm"][1], 150.0));
+
+        let x1 = text(report, "X1通り");
+        assert!(close(&x1["x_mm"], 100.0) && close(&x1["y_mm"], 95.0));
+        assert!(close(&x1["rotation_degrees"], 0.0) && close(&x1["height_mm"], 3.5));
+        assert_eq!(x1["layer"], "文字");
+        let y1 = text(report, "Y1通り");
+        assert!(close(&y1["x_mm"], 95.0) && close(&y1["y_mm"], 100.0));
+        assert!(close(&y1["rotation_degrees"], 90.0));
+        let detail_label = text(report, "詳細");
+        assert!(close(&detail_label["x_mm"], 297.5) && close(&detail_label["y_mm"], 154.3301));
+        assert!(close(&detail_label["rotation_degrees"], 30.0));
+        assert!(close(&detail_label["height_mm"], 2.5));
+        assert!(close(&text(report, "平面図 S=1:100")["height_mm"], 7.0));
+
+        let layers = report["layers"].as_array().unwrap();
+        let layer = |name: &str| layers.iter().find(|l| l["name"] == name).unwrap();
+        assert_eq!(layer("枠")["elements"], 1);
+        assert_eq!(layer("通り芯")["elements"], 5);
+        assert_eq!(layer("hidden")["visible"], false);
+        assert_eq!(report["hidden_elements"], 1);
+        assert_eq!(report["drawn"]["arcs"], 1);
+        assert_eq!(report["drawn"]["circles"], 1);
+        assert_eq!(report["drawn"]["texts"], 4);
+        assert!(report["unsupported"].as_array().unwrap().is_empty());
+
+        // The same facts in the SVG.
+        assert!(
+            svg.contains(r#"width="1190.55118pt" height="841.88976pt""#),
+            "{svg}"
+        );
+        assert!(svg.contains(r#"data-source-format="sxf""#));
+        assert!(
+            svg.contains(r#"aria-label="view 平面図 1:100, rotated 0 degrees, origin 100 100 mm""#)
+        );
+        assert!(
+            svg.contains(r#"aria-label="view 詳細図 1:20, rotated 30 degrees, origin 300 150 mm""#)
+        );
+        assert!(svg.contains(r#"data-semantic-role="cad:layer:通り芯""#));
+        // Paper (100, 100)-(200, 100) mm, y turned down on a 297 mm page.
+        assert!(
+            svg.contains("M283.4646 558.4252L566.9291 558.4252"),
+            "{svg}"
+        );
+        // The detail line ends 50 mm away at 30 degrees: (343.30, 175) mm.
+        assert!(svg.contains("L973.1375 345.8268"), "{svg}");
+        // A quarter arc, counter-clockwise on paper, is sweep 0 on the page.
+        assert!(
+            svg.contains("M340.1575 416.6929A56.6929 56.6929 0 0 0 283.4646 360"),
+            "{svg}"
+        );
+        assert!(svg.contains(">X1通り</tspan>"));
+        assert!(
+            svg.contains(r#"transform="matrix(0 -1 1 0 269.29134 558.4252)""#),
+            "{svg}"
+        );
+        assert!(
+            svg.contains(r#"transform="matrix(.8660254 -.5 .5 .8660254 843.30709 404.41854)""#),
+            "{svg}"
+        );
+        assert!(svg.contains(">詳細</tspan>"));
+        // The invisible layer's line is not drawn.
+        assert!(!svg.contains(r##"data-source-id="#99""##));
+        assert!(!svg.contains("partial"));
+    }
+}
+
+#[test]
+fn unsupported_and_unresolved_sxf_items_are_counted_and_the_sheet_is_marked_partial() {
+    let directory = tempfile::tempdir().unwrap();
+    let (_, manifest, svg) = convert_fixture(directory.path(), "partial.p21", "partial.p21");
+    let page = &manifest["pages"][0];
+    let report = &page["source_report"];
+    assert_eq!(report["partial"], true);
+    let unsupported = report["unsupported"].as_array().unwrap();
+    for entity in [
+        "ELLIPSE",
+        "DRAUGHTING_CALLOUT",
+        "ANNOTATION_SYMBOL_OCCURRENCE",
+    ] {
+        let item = unsupported
+            .iter()
+            .find(|item| item["entity"] == entity)
+            .unwrap_or_else(|| panic!("{entity} not reported: {unsupported:?}"));
+        assert_eq!(item["count"], 1);
+        assert_eq!(item["sheet"], "#150");
+    }
+    let unresolved = report["unresolved_references"].to_string();
+    assert!(unresolved.contains("#999"), "{unresolved}");
+    assert!(unresolved.contains("no length unit"), "{unresolved}");
+    let warnings = page["warnings"].to_string();
+    assert!(warnings.contains("partial preview"), "{warnings}");
+    assert!(warnings.contains("ELLIPSE x1"), "{warnings}");
+    // Raw Shift_JIS is not Part 21: decoded, and said so.
+    assert!(warnings.contains("read as Shift_JIS"), "{warnings}");
+    assert!(warnings.contains(r"unknown escape \\Q\\"), "{warnings}");
+    assert!(warnings.contains("substitute font"), "{warnings}");
+    assert!(text(report, r"配管 \Q\")["rotation_degrees"].is_number());
+    assert!(svg.contains("(partial preview)</title>"));
+    assert!(svg.contains(">配管 \\Q\\</tspan>"));
+}
+
+const SXF_HEAD: &str = "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\nFILE_NAME('','',(''),(''),'','','');\nFILE_SCHEMA(('ASSOCIATIVE_DRAUGHTING'));\nENDSEC;\nDATA;\n#1=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));\n#2=(GEOMETRIC_REPRESENTATION_CONTEXT(2)GLOBAL_UNIT_ASSIGNED_CONTEXT((#1))REPRESENTATION_CONTEXT('',''));\n#3=(GEOMETRIC_REPRESENTATION_CONTEXT(2)REPRESENTATION_CONTEXT('',''));\n#4=CARTESIAN_POINT('',(0.,0.));\n#5=AXIS2_PLACEMENT_2D('',#4,$);\n#6=CARTESIAN_POINT('',(10.,10.));\n#7=POLYLINE('',(#4,#6));\n#8=ANNOTATION_CURVE_OCCURRENCE('',(),#7);\n#9=ELLIPSE('',#5,20.,10.);\n#10=ANNOTATION_CURVE_OCCURRENCE('',(),#9);\n#11=PLANAR_BOX('',297.,210.,#5);\n";
+
+#[test]
+fn sxf_drawings_without_a_page_a_unit_or_anything_drawable_fail_and_write_nothing() {
+    let directory = tempfile::tempdir().unwrap();
+    for (index, (body, reason)) in [
+        // A sheet without a paper size.
+        (
+            "#20=DRAWING_SHEET_REVISION('',(#8),#2,'');\n",
+            "no PRESENTATION_SIZE",
+        ),
+        // A sheet whose context gives no length unit.
+        (
+            "#20=DRAWING_SHEET_REVISION('',(#8),#3,'');\n#21=PRESENTATION_SIZE(#20,#11);\n",
+            "paper unit",
+        ),
+        // Only an unsupported curve.
+        (
+            "#20=DRAWING_SHEET_REVISION('',(#10),#2,'');\n#21=PRESENTATION_SIZE(#20,#11);\n",
+            "nothing this reader draws",
+        ),
+        // Only a reference to a missing view.
+        (
+            "#20=DRAWING_SHEET_REVISION('',(#77),#2,'');\n#21=PRESENTATION_SIZE(#20,#11);\n",
+            "nothing this reader draws",
+        ),
+        // Not well-formed Part 21.
+        (
+            "#20=DRAWING_SHEET_REVISION('unterminated,(#8),#2,'');\n",
+            "syntax error",
+        ),
+        // No sheet at all.
+        ("", "no drawing sheet"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let dest = format!("result-{index}");
+        let output = convert(
+            directory.path(),
+            &format!("drawing-{index}.p21"),
+            &format!("{SXF_HEAD}{body}ENDSEC;\nEND-ISO-10303-21;\n"),
+            &dest,
+        );
+        assert!(!output.status.success(), "{index}");
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(error.contains("SXF (P21) / STEP AP202"), "{error}");
+        assert!(error.contains("ASSOCIATIVE_DRAUGHTING"), "{error}");
+        assert!(error.contains(reason), "{index}: {error}");
+        assert!(output.stdout.is_empty());
+        assert!(!directory.path().join(&dest).join("page-0001.svg").exists());
+    }
+}
+
+#[test]
+fn an_sxf_view_that_maps_itself_is_cut_off_and_reported() {
+    let directory = tempfile::tempdir().unwrap();
+    let body = "#30=DRAUGHTING_MODEL('loop',(#8,#32),#2);\n#31=REPRESENTATION_MAP(#5,#30);\n#32=MAPPED_ITEM('',#31,#5);\n#20=DRAWING_SHEET_REVISION('',(#32),#2,'');\n#21=PRESENTATION_SIZE(#20,#11);\n";
+    let output = convert(
+        directory.path(),
+        "loop.p21",
+        &format!("{SXF_HEAD}{body}ENDSEC;\nEND-ISO-10303-21;\n"),
+        "out",
+    );
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(directory.path().join("out/conversion.json")).unwrap())
+            .unwrap();
+    let report = &manifest["pages"][0]["source_report"];
+    assert_eq!(report["partial"], true);
+    assert_eq!(report["drawn"]["lines"], 1);
+    assert!(
+        report["unresolved_references"]
+            .to_string()
+            .contains("reference cycle through #32")
+    );
+}
