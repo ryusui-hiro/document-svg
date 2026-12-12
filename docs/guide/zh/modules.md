@@ -19,8 +19,9 @@ src/
 ├── cad/  geospatial/  metafile/               CAD, CAM, 3D, simulation, GIS, EMF and WMF
 ├── chart/  table/  math/  qr/                 shared renderers: charts, tables, formulas, codes
 ├── vectorize/  jpeg2000.rs  local_resource.rs raster tracing and shared helpers
-└── transform/  reverse/  code/  library.rs    after conversion: tidy, go back, generate code, keep
+└── transform/  reverse/  code/  web/  library.rs  after conversion: tidy, go back, code, web, keep
     prompt.rs  check.rs  mcp.rs               for AI: prompt pages, check SVG, MCP server
+    sdk/  sdk_cli.rs                          anchors and annotations on converted pages
 ```
 
 每个读取器位于其所属格式族的文件夹中，并公开一个 `convert` 函数，[添加一种格式](contributing-format.md#entry)逐步讲解了它。
@@ -70,14 +71,17 @@ src/
 | `src/motion_cli.rs` | 命令行的 `docsvg motion` 子命令 |
 | `src/text_encoding.rs` | 在能可靠判断编码时，读取以 UTF-16、Shift_JIS 或 EUC-JP 保存的 CSV、TSV、Markdown 和文本 |
 | `src/similarity.rs` | `docsvg check --reference` 背后的比较：绘制出的 SVG 与目标图片有多接近，包括像素、结构（SSIM）和轮廓相似度、像素分数会误导时的提示，以及差异图 |
+| `src/condition/` | `docsvg condition` 背后的图像生成空间条件：选中元素的轮廓、蒙版和 ID 蒙版图像及坐标 manifest、受保护的前景及其合成，以及模型适配器的约定 |
 | `src/mcp.rs` | `docsvg mcp` 背后的 Model Context Protocol 服务器：提供转换、阅读、检查和绘制工具，只在给定的文件夹内工作 |
+| `src/sdk/` | `docsvg manifest` 和 `docsvg annotate` 背后的锚点与标注：转换后文档的清单和元素索引、选择器、标注约定、定位、命中测试、迁移到新版本、叠加层、导出、实验性的时间和图层锚点，以及基于测试文档的测量 |
+| `src/sdk_cli.rs` | `docsvg manifest` 和 `docsvg annotate` 子命令 |
 | `src/capabilities.rs` | 每个运行环境（Rust、Node.js、Python、浏览器、CLI、MCP）能做什么，是 `docsvg capabilities` 和所有 `capabilities()` 的基础：操作、按路径和从内存读取的格式、文本位置、上限和稳定的错误代码，每项都带支持级别和原因 |
 | `src/review.rs` | 为 Node.js 和 Python 包以值的形式提供 `check`、`render_png`、`similarity` 和 `prompt`，以及从完成的 SVG 估算的文本范围 |
 | `src/text_encoding.rs` | 以 UTF-16、Shift_JIS 或 EUC-JP 保存的纯文本输入（CSV、TSV、Markdown、文本），仅在能明确判断编码时解码，并以警告说明所用编码 |
 | `src/local_resource.rs` | 解析输入以相对于自身的路径引用的文件，且不离开其所在的文件夹 |
 
 > [!TIP]
-> 要找某个扩展名对应的读取器，请在 `src/convert.rs` 中搜索带引号的扩展名，例如 `"dxf" =>`。然后 `convert_path_into` 中 `match format` 的对应分支会给出该读取器的模块。
+> 要找某个扩展名对应的读取器，请在 `src/convert.rs` 中搜索带引号的扩展名，例如 `"dxf" =>`。然后 `convert_path_with` 中 `match format` 的对应分支会给出该读取器的模块。
 
 ## 转换之后 {#after}
 
@@ -87,6 +91,7 @@ src/
 | `src/reverse/` | `svg_to_document`：把 SVG 页面转为 Office、PDF、draw.io、图像，以及经由 `src/cad/` 转为 CAD 和 3D 文件；`scene.rs` 为 `--editable` 把 SVG 读成形状、文字和图片，`pptx.rs`、`docx.rs`、`xlsx.rs` 和 `drawio_shapes.rs` 负责写出 |
 | `src/code/` | 把 SVG 转为 React（JSX 或 TSX）、Vue、Svelte 和 HTML 代码，或一个 data URI |
 | `src/visual_spec/` | `docsvg compose` 背后的可视化规格作图：带版本的模型、附原因的检查、布局、编译为页面模型、旁注文件、变更、模型提供方接口，以及 PNG、PDF、PPTX 导出报告 |
+| `src/web/` | `docsvg web`：把文档的一页变成响应式网页项目。`scene.rs` 列出页面内容，`structure.rs` 找出标题、段落、图、面板、链接和操作，`assets.rs` 把图裁成 SVG，`html.rs` 是内置适配器，`layout.rs` 检查各宽度下的布局，`validate.rs` 把任意 HTML 与页面对照 |
 
 ## src/ 之外 {#outside}
 

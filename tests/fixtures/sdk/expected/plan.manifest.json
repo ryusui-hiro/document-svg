@@ -1,0 +1,99 @@
+{
+  "converter": {
+    "name": "document-svg",
+    "options": {
+      "embedDrawioSource": false,
+      "includeMetadata": true,
+      "outlineEmbeddedPdfText": false,
+      "precision": 5,
+      "rasterFidelity": "standard",
+      "rasterTones": 8,
+      "stencils": []
+    },
+    "optionsDigest": "sha256:8e3d7c9418dc4593e30d8c255039f0b51fb52ecca40dfc9277e59d316db588b9",
+    "version": "(version)"
+  },
+  "coordinateSystem": {
+    "matrix": "[a, b, c, d, e, f] maps (x, y) to (a*x + c*y + e, b*x + d*y + f)",
+    "normalized": "x / page width and y / page height, 0..1, top-left origin",
+    "origin": "top-left",
+    "unit": "pt",
+    "yAxis": "down"
+  },
+  "documentId": "fixture-plan",
+  "pageCount": 1,
+  "pages": [
+    {
+      "elementCount": 7,
+      "elements": "page-0001.elements.json",
+      "elementsTruncated": false,
+      "height": 763.636,
+      "number": 1,
+      "pageId": "page-0001",
+      "sourceSpace": {
+        "name": "dxf-model-space",
+        "rotation": 0,
+        "toPage": [
+          1.091,
+          0.0,
+          0.0,
+          -1.091,
+          54.545,
+          709.091
+        ],
+        "unit": "drawing-unit",
+        "visibleBox": [
+          -50.0,
+          -50.0,
+          1050.0,
+          650.0
+        ]
+      },
+      "svg": "page-0001.svg",
+      "textLength": 0,
+      "transforms": {
+        "pageToNormalized": [
+          0.001,
+          0.0,
+          0.0,
+          0.001,
+          0.0,
+          0.0
+        ],
+        "svgUserToPage": [
+          1.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0
+        ]
+      },
+      "viewBox": [
+        0.0,
+        0.0,
+        1200.0,
+        763.636
+      ],
+      "warnings": [],
+      "width": 1200.0
+    }
+  ],
+  "renditionId": "(rendition)",
+  "schemaVersion": "1.0",
+  "sourceBytes": 239,
+  "sourceFormat": "dxf",
+  "sourceLocators": {
+    "available": true,
+    "elementsTotal": 7,
+    "elementsWithLocator": 2,
+    "format": "dxf",
+    "granularity": [
+      "dxf-layer"
+    ],
+    "notes": "Entities are grouped by layer; entity handles are not recorded. The page records the DXF model-space matrix, so model coordinates can be used as a source space."
+  },
+  "sourceName": "plan.dxf",
+  "sourceSha256": "73c6dafe6fac3f108e4c7571d0dd5a3de810358ca6a2a8186b2385113a6272c7",
+  "warnings": []
+}

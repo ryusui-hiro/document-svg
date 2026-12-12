@@ -24,6 +24,8 @@ pub mod check;
 pub mod code;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod codeaudio;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod condition;
 mod convert;
 pub mod diagram;
 pub mod document;
@@ -54,6 +56,7 @@ pub mod qr;
 mod reverse;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod review;
+pub mod sdk;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod similarity;
 pub mod svg;
@@ -65,6 +68,8 @@ pub mod timeline;
 pub mod transform;
 pub mod vectorize;
 pub mod visual_spec;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod web;
 
 pub use capabilities::{Capabilities, Runtime, capabilities};
 pub use convert::{

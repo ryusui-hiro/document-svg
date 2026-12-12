@@ -50,9 +50,16 @@
     "svg_similarity",
     "prompt",
     "media",
+    "motion",
+    "layered",
+    "compose_visual",
+    "condition",
+    "web_page",
+    "index_document",
+    "annotations",
     "library"
   ],
-  "native_only_operations": ["check_svg", "render_svg", "svg_similarity", "prompt", "reverse", "media", "library"],
+  "native_only_operations": ["check_svg", "render_svg", "svg_similarity", "prompt", "reverse", "media", "motion", "layered", "condition", "web_page", "library"],
   "bytes_formats": [
     {"source_format": "pdf", "extensions": ["pdf"]},
     {"source_format": "docx", "extensions": ["docx", "docm", "dotx", "dotm"]},

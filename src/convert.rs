@@ -3459,14 +3459,15 @@ fn create_private_new_file(path: &Path) -> std::io::Result<fs::File> {
     options.open(path)
 }
 
+/// Detects `input`'s format and hands every page it draws to `sink`. The
+/// format, the input size and the document warnings are returned; what the
+/// pages become is up to the sink.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn convert_path_into(
+pub(crate) fn convert_path_with(
     input: &Path,
-    output_directory: &Path,
-    report_directory: &Path,
     options: &ConvertOptions,
-) -> Result<ConversionReport> {
-    let started = Instant::now();
+    sink: &mut dyn PageConsumer,
+) -> Result<(SourceFormat, u64, Vec<String>)> {
     let metadata = fs::metadata(input)?;
     if !metadata.is_file() {
         return Err(Error::InvalidInput(format!(
@@ -3485,78 +3486,67 @@ pub(crate) fn convert_path_into(
         return Err(Error::InvalidInput("jobs must be at least 1".into()));
     }
     let format = SourceFormat::detect(input)?;
-    let mut sink = PageSink::new(output_directory, options);
     let warnings = match format {
-        SourceFormat::Pdf => crate::pdf::convert(input, options, &mut sink)?,
-        SourceFormat::Fdf => crate::document::fdf::convert(input, options, &mut sink)?,
-        SourceFormat::Xfdf => crate::document::xfdf::convert(input, options, &mut sink)?,
-        SourceFormat::LandXml => crate::document::landxml::convert(input, options, &mut sink)?,
-        SourceFormat::Mathml => crate::document::mathml::convert(input, options, &mut sink)?,
-        SourceFormat::OdfFormula => {
-            crate::document::odf_formula::convert(input, options, &mut sink)?
-        }
-        SourceFormat::Xmp => crate::document::xmp::convert(input, options, &mut sink)?,
-        SourceFormat::Xdp => crate::document::xdp::convert(input, options, &mut sink)?,
+        SourceFormat::Pdf => crate::pdf::convert(input, options, sink)?,
+        SourceFormat::Fdf => crate::document::fdf::convert(input, options, sink)?,
+        SourceFormat::Xfdf => crate::document::xfdf::convert(input, options, sink)?,
+        SourceFormat::LandXml => crate::document::landxml::convert(input, options, sink)?,
+        SourceFormat::Mathml => crate::document::mathml::convert(input, options, sink)?,
+        SourceFormat::OdfFormula => crate::document::odf_formula::convert(input, options, sink)?,
+        SourceFormat::Xmp => crate::document::xmp::convert(input, options, sink)?,
+        SourceFormat::Xdp => crate::document::xdp::convert(input, options, sink)?,
         SourceFormat::Spreadsheetml => {
-            crate::document::spreadsheetml::convert(input, options, &mut sink)?
+            crate::document::spreadsheetml::convert(input, options, sink)?
         }
-        SourceFormat::ProjectXml => crate::document::msproject::convert(input, options, &mut sink)?,
-        SourceFormat::Xml => crate::document::xml::convert(input, options, &mut sink)?,
-        SourceFormat::Bpmn => crate::document::bpmn::convert(input, options, &mut sink)?,
-        SourceFormat::Dmn => crate::document::dmn::convert(input, options, &mut sink)?,
-        SourceFormat::Cmmn => crate::document::cmmn::convert(input, options, &mut sink)?,
-        SourceFormat::Reqif => crate::document::reqif::convert(input, options, &mut sink)?,
-        SourceFormat::Xmi => crate::document::xmi::convert(input, options, &mut sink)?,
-        SourceFormat::Pptx => crate::ooxml::pptx::convert(input, options, &mut sink)?,
-        SourceFormat::Xls => crate::ooxml::xls::convert(input, options, &mut sink)?,
-        SourceFormat::Xlsb => crate::ooxml::xlsb::convert(input, options, &mut sink)?,
-        SourceFormat::GeoJson => crate::geospatial::geojson::convert(input, options, &mut sink)?,
-        SourceFormat::GeoJsonSeq => {
-            crate::geospatial::geojson_seq::convert(input, options, &mut sink)?
-        }
-        SourceFormat::TopoJson => crate::geospatial::topojson::convert(input, options, &mut sink)?,
-        SourceFormat::Geopackage => {
-            crate::geospatial::geopackage::convert(input, options, &mut sink)?
-        }
-        SourceFormat::Gml => crate::geospatial::gml::convert(input, options, &mut sink)?,
-        SourceFormat::CityGml => crate::document::citygml::convert(input, options, &mut sink)?,
-        SourceFormat::CityJson => crate::document::cityjson::convert(input, options, &mut sink)?,
-        SourceFormat::GraphGml => crate::document::gml_graph::convert(input, options, &mut sink)?,
-        SourceFormat::GeoRss => crate::geospatial::georss::convert(input, options, &mut sink)?,
-        SourceFormat::Feed => crate::document::feed::convert(input, options, &mut sink)?,
-        SourceFormat::Gpx => crate::geospatial::gpx::convert(input, options, &mut sink)?,
-        SourceFormat::Wkt => crate::geospatial::wkt::convert(input, options, &mut sink)?,
-        SourceFormat::Kml => crate::geospatial::kml::convert_kml(input, options, &mut sink)?,
-        SourceFormat::Kmz => crate::geospatial::kml::convert_kmz(input, options, &mut sink)?,
-        SourceFormat::Shapefile => {
-            crate::geospatial::shapefile::convert(input, options, &mut sink)?
-        }
-        SourceFormat::Dbf => crate::geospatial::dbase::convert(input, options, &mut sink)?,
+        SourceFormat::ProjectXml => crate::document::msproject::convert(input, options, sink)?,
+        SourceFormat::Xml => crate::document::xml::convert(input, options, sink)?,
+        SourceFormat::Bpmn => crate::document::bpmn::convert(input, options, sink)?,
+        SourceFormat::Dmn => crate::document::dmn::convert(input, options, sink)?,
+        SourceFormat::Cmmn => crate::document::cmmn::convert(input, options, sink)?,
+        SourceFormat::Reqif => crate::document::reqif::convert(input, options, sink)?,
+        SourceFormat::Xmi => crate::document::xmi::convert(input, options, sink)?,
+        SourceFormat::Pptx => crate::ooxml::pptx::convert(input, options, sink)?,
+        SourceFormat::Xls => crate::ooxml::xls::convert(input, options, sink)?,
+        SourceFormat::Xlsb => crate::ooxml::xlsb::convert(input, options, sink)?,
+        SourceFormat::GeoJson => crate::geospatial::geojson::convert(input, options, sink)?,
+        SourceFormat::GeoJsonSeq => crate::geospatial::geojson_seq::convert(input, options, sink)?,
+        SourceFormat::TopoJson => crate::geospatial::topojson::convert(input, options, sink)?,
+        SourceFormat::Geopackage => crate::geospatial::geopackage::convert(input, options, sink)?,
+        SourceFormat::Gml => crate::geospatial::gml::convert(input, options, sink)?,
+        SourceFormat::CityGml => crate::document::citygml::convert(input, options, sink)?,
+        SourceFormat::CityJson => crate::document::cityjson::convert(input, options, sink)?,
+        SourceFormat::GraphGml => crate::document::gml_graph::convert(input, options, sink)?,
+        SourceFormat::GeoRss => crate::geospatial::georss::convert(input, options, sink)?,
+        SourceFormat::Feed => crate::document::feed::convert(input, options, sink)?,
+        SourceFormat::Gpx => crate::geospatial::gpx::convert(input, options, sink)?,
+        SourceFormat::Wkt => crate::geospatial::wkt::convert(input, options, sink)?,
+        SourceFormat::Kml => crate::geospatial::kml::convert_kml(input, options, sink)?,
+        SourceFormat::Kmz => crate::geospatial::kml::convert_kmz(input, options, sink)?,
+        SourceFormat::Shapefile => crate::geospatial::shapefile::convert(input, options, sink)?,
+        SourceFormat::Dbf => crate::geospatial::dbase::convert(input, options, sink)?,
         SourceFormat::EsriAsciiGrid => {
-            crate::geospatial::ascii_grid::convert(input, options, &mut sink)?
+            crate::geospatial::ascii_grid::convert(input, options, sink)?
         }
-        SourceFormat::Xlsx => crate::ooxml::xlsx::convert(input, options, &mut sink)?,
-        SourceFormat::Docx => crate::ooxml::docx::convert(input, options, &mut sink)?,
-        SourceFormat::Ppt => crate::document::legacy_ppt::convert(input, options, &mut sink)?,
-        SourceFormat::Doc => {
-            crate::document::legacy_doc::convert(input, options, "doc", &mut sink)?
-        }
-        SourceFormat::Vsd => crate::document::legacy_visio::convert(input, options, &mut sink)?,
-        SourceFormat::Drawio => crate::drawio::convert(input, options, &mut sink)?,
-        SourceFormat::KicadPcb => crate::cad::kicad::convert(input, options, &mut sink)?,
-        SourceFormat::KicadSchLegacy => crate::cad::kicad_sch::convert(input, options, &mut sink)?,
-        SourceFormat::KicadSch => crate::cad::kicad_sch_modern::convert(input, options, &mut sink)?,
-        SourceFormat::LtspiceAsc => crate::cad::ltspice::convert(input, options, &mut sink)?,
-        SourceFormat::EagleSch => crate::cad::eagle::convert(input, options, &mut sink)?,
+        SourceFormat::Xlsx => crate::ooxml::xlsx::convert(input, options, sink)?,
+        SourceFormat::Docx => crate::ooxml::docx::convert(input, options, sink)?,
+        SourceFormat::Ppt => crate::document::legacy_ppt::convert(input, options, sink)?,
+        SourceFormat::Doc => crate::document::legacy_doc::convert(input, options, "doc", sink)?,
+        SourceFormat::Vsd => crate::document::legacy_visio::convert(input, options, sink)?,
+        SourceFormat::Drawio => crate::drawio::convert(input, options, sink)?,
+        SourceFormat::KicadPcb => crate::cad::kicad::convert(input, options, sink)?,
+        SourceFormat::KicadSchLegacy => crate::cad::kicad_sch::convert(input, options, sink)?,
+        SourceFormat::KicadSch => crate::cad::kicad_sch_modern::convert(input, options, sink)?,
+        SourceFormat::LtspiceAsc => crate::cad::ltspice::convert(input, options, sink)?,
+        SourceFormat::EagleSch => crate::cad::eagle::convert(input, options, sink)?,
         SourceFormat::Ifc => {
             let file = std::fs::File::open(input)?;
-            crate::cad::ifc::convert(file, options, &mut sink)?
+            crate::cad::ifc::convert(file, options, sink)?
         }
         SourceFormat::IfcXml => {
             let file = std::fs::File::open(input)?;
-            crate::cad::ifc::convert_ifcxml(file, options, &mut sink)?
+            crate::cad::ifc::convert_ifcxml(file, options, sink)?
         }
-        SourceFormat::IfcZip => crate::cad::ifc::convert_ifczip(input, options, &mut sink)?,
+        SourceFormat::IfcZip => crate::cad::ifc::convert_ifczip(input, options, sink)?,
         SourceFormat::Dxf
         | SourceFormat::Gerber
         | SourceFormat::Hpgl
@@ -3573,32 +3563,28 @@ pub(crate) fn convert_path_into(
         | SourceFormat::Step
         | SourceFormat::Iges
         | SourceFormat::Obj
-        | SourceFormat::Simulation => crate::cad::convert(input, options, &mut sink)?,
+        | SourceFormat::Simulation => crate::cad::convert(input, options, sink)?,
         SourceFormat::Unv => {
             let file = std::fs::File::open(input)?;
-            crate::cad::simulation::convert_unv(file, options, &mut sink)?
+            crate::cad::simulation::convert_unv(file, options, sink)?
         }
         SourceFormat::Su2 => {
             let file = std::fs::File::open(input)?;
-            crate::cad::simulation::convert_su2(file, options, &mut sink)?
+            crate::cad::simulation::convert_su2(file, options, sink)?
         }
-        SourceFormat::OpenFoam => {
-            crate::cad::simulation::convert_openfoam(input, options, &mut sink)?
-        }
-        SourceFormat::OpenDrive => crate::cad::opendrive::convert(input, options, &mut sink)?,
-        SourceFormat::OpenCrg => crate::cad::opencrg::convert(input, options, &mut sink)?,
-        SourceFormat::OpenScenario => crate::cad::openscenario::convert(input, options, &mut sink)?,
-        SourceFormat::OpenLabel => crate::document::openlabel::convert(input, options, &mut sink)?,
-        SourceFormat::OpenFoamField => {
-            crate::cad::openfoam_field::convert(input, options, &mut sink)?
-        }
+        SourceFormat::OpenFoam => crate::cad::simulation::convert_openfoam(input, options, sink)?,
+        SourceFormat::OpenDrive => crate::cad::opendrive::convert(input, options, sink)?,
+        SourceFormat::OpenCrg => crate::cad::opencrg::convert(input, options, sink)?,
+        SourceFormat::OpenScenario => crate::cad::openscenario::convert(input, options, sink)?,
+        SourceFormat::OpenLabel => crate::document::openlabel::convert(input, options, sink)?,
+        SourceFormat::OpenFoamField => crate::cad::openfoam_field::convert(input, options, sink)?,
         SourceFormat::Vrml => {
             let file = std::fs::File::open(input)?;
-            crate::cad::vrml::convert(file, options, &mut sink)?
+            crate::cad::vrml::convert(file, options, sink)?
         }
         SourceFormat::Tecplot => {
             let file = std::fs::File::open(input)?;
-            crate::cad::simulation::convert_tecplot(file, options, &mut sink)?
+            crate::cad::simulation::convert_tecplot(file, options, sink)?
         }
         SourceFormat::Ensight => {
             let extension = input
@@ -3606,336 +3592,331 @@ pub(crate) fn convert_path_into(
                 .and_then(|value| value.to_str())
                 .unwrap_or_default();
             if extension.eq_ignore_ascii_case("case") {
-                crate::cad::simulation::convert_ensight_case(input, options, &mut sink)?
+                crate::cad::simulation::convert_ensight_case(input, options, sink)?
             } else {
                 let file = std::fs::File::open(input)?;
-                crate::cad::simulation::convert_ensight_geometry(file, options, &mut sink)?
+                crate::cad::simulation::convert_ensight_geometry(file, options, sink)?
             }
         }
         SourceFormat::Plot3d => {
             let file = std::fs::File::open(input)?;
-            crate::cad::simulation::convert_plot3d(file, options, &mut sink)?
+            crate::cad::simulation::convert_plot3d(file, options, sink)?
         }
         SourceFormat::Ptx => {
             let file = std::fs::File::open(input)?;
-            crate::cad::ptx::convert(file, options, &mut sink)?
+            crate::cad::ptx::convert(file, options, sink)?
         }
         SourceFormat::Pts => {
             let file = std::fs::File::open(input)?;
-            crate::cad::pts::convert(file, options, &mut sink)?
+            crate::cad::pts::convert(file, options, sink)?
         }
-        SourceFormat::E57 => crate::cad::e57::convert(input, options, &mut sink)?,
+        SourceFormat::E57 => crate::cad::e57::convert(input, options, sink)?,
         SourceFormat::Xyz => {
             let file = std::fs::File::open(input)?;
-            crate::cad::xyz::convert(file, options, &mut sink)?
+            crate::cad::xyz::convert(file, options, sink)?
         }
-        SourceFormat::Dot | SourceFormat::Mermaid => {
-            crate::diagram::convert(input, options, &mut sink)?
-        }
-        SourceFormat::PlantUml => crate::diagram::plantuml::convert(input, options, &mut sink)?,
-        SourceFormat::D2 => crate::diagram::d2::convert(input, options, &mut sink)?,
-        SourceFormat::Excalidraw => crate::diagram::excalidraw::convert(input, options, &mut sink)?,
-        SourceFormat::Html => crate::document::html::convert(input, options, &mut sink)?,
-        SourceFormat::Docbook => crate::document::docbook::convert(input, options, &mut sink)?,
-        SourceFormat::DublinCore => crate::document::dc::convert(input, options, &mut sink)?,
-        SourceFormat::Iso19115 => crate::document::iso19115::convert(input, options, &mut sink)?,
-        SourceFormat::Ubl => crate::document::ubl::convert(input, options, &mut sink)?,
-        SourceFormat::Xbrl => crate::document::xbrl::convert(input, options, &mut sink)?,
-        SourceFormat::Dif => crate::document::dif::convert(input, options, &mut sink)?,
-        SourceFormat::Fasta => crate::document::fastx::convert_fasta(input, options, &mut sink)?,
-        SourceFormat::Fastq => crate::document::fastx::convert_fastq(input, options, &mut sink)?,
-        SourceFormat::Dita => crate::document::dita::convert(input, options, &mut sink)?,
-        SourceFormat::Ead => crate::document::ead::convert(input, options, &mut sink)?,
-        SourceFormat::EacCpf => crate::document::eac_cpf::convert(input, options, &mut sink)?,
-        SourceFormat::Pdb => crate::document::pdb::convert(input, options, &mut sink)?,
-        SourceFormat::Hwpx => crate::document::hwpx::convert(input, options, &mut sink)?,
-        SourceFormat::Xmind => crate::document::xmind::convert(input, options, &mut sink)?,
-        SourceFormat::Nifti => crate::document::nifti::convert(input, options, &mut sink)?,
-        SourceFormat::Fits => crate::document::fits::convert(input, options, &mut sink)?,
+        SourceFormat::Dot | SourceFormat::Mermaid => crate::diagram::convert(input, options, sink)?,
+        SourceFormat::PlantUml => crate::diagram::plantuml::convert(input, options, sink)?,
+        SourceFormat::D2 => crate::diagram::d2::convert(input, options, sink)?,
+        SourceFormat::Excalidraw => crate::diagram::excalidraw::convert(input, options, sink)?,
+        SourceFormat::Html => crate::document::html::convert(input, options, sink)?,
+        SourceFormat::Docbook => crate::document::docbook::convert(input, options, sink)?,
+        SourceFormat::DublinCore => crate::document::dc::convert(input, options, sink)?,
+        SourceFormat::Iso19115 => crate::document::iso19115::convert(input, options, sink)?,
+        SourceFormat::Ubl => crate::document::ubl::convert(input, options, sink)?,
+        SourceFormat::Xbrl => crate::document::xbrl::convert(input, options, sink)?,
+        SourceFormat::Dif => crate::document::dif::convert(input, options, sink)?,
+        SourceFormat::Fasta => crate::document::fastx::convert_fasta(input, options, sink)?,
+        SourceFormat::Fastq => crate::document::fastx::convert_fastq(input, options, sink)?,
+        SourceFormat::Dita => crate::document::dita::convert(input, options, sink)?,
+        SourceFormat::Ead => crate::document::ead::convert(input, options, sink)?,
+        SourceFormat::EacCpf => crate::document::eac_cpf::convert(input, options, sink)?,
+        SourceFormat::Pdb => crate::document::pdb::convert(input, options, sink)?,
+        SourceFormat::Hwpx => crate::document::hwpx::convert(input, options, sink)?,
+        SourceFormat::Xmind => crate::document::xmind::convert(input, options, sink)?,
+        SourceFormat::Nifti => crate::document::nifti::convert(input, options, sink)?,
+        SourceFormat::Fits => crate::document::fits::convert(input, options, sink)?,
         SourceFormat::Gff3 => crate::document::gff::convert(
             input,
             options,
-            &mut sink,
+            sink,
             crate::document::gff::FeatureFormat::Gff3,
         )?,
         SourceFormat::Gtf => crate::document::gff::convert(
             input,
             options,
-            &mut sink,
+            sink,
             crate::document::gff::FeatureFormat::Gtf,
         )?,
-        SourceFormat::Mrc => crate::document::mrc::convert(input, options, &mut sink)?,
-        SourceFormat::Netcdf => crate::document::netcdf::convert(input, options, &mut sink)?,
-        SourceFormat::Exodus => crate::document::netcdf::convert_exodus(input, options, &mut sink)?,
-        SourceFormat::Sqlite => crate::document::sqlite::convert(input, options, &mut sink)?,
-        SourceFormat::Sylk => crate::document::sylk::convert(input, options, &mut sink)?,
-        SourceFormat::Cif => crate::document::cif::convert(input, options, &mut sink)?,
-        SourceFormat::Cml => crate::document::cml::convert(input, options, &mut sink)?,
-        SourceFormat::RdfXml => crate::document::rdfxml::convert(input, options, &mut sink)?,
-        SourceFormat::Bcfzip => crate::document::bcf::convert(input, options, &mut sink)?,
-        SourceFormat::FlatOpc => crate::document::flatopc::convert(input, options, &mut sink)?,
-        SourceFormat::Aasx => crate::document::aasx::convert(input, options, &mut sink)?,
-        SourceFormat::OpenScad => crate::document::openscad::convert(input, options, &mut sink)?,
-        SourceFormat::Amf => crate::cad::amf::convert(input, options, &mut sink)?,
-        SourceFormat::PlmXml => crate::document::plmxml::convert(input, options, &mut sink)?,
-        SourceFormat::StepXml => crate::document::stepxml::convert(input, options, &mut sink)?,
-        SourceFormat::Qif => crate::document::qif::convert(input, options, &mut sink)?,
-        SourceFormat::B2mml => crate::document::b2mml::convert(input, options, &mut sink)?,
-        SourceFormat::Jdf => crate::document::jdf::convert(input, options, &mut sink)?,
-        SourceFormat::Xjdf => crate::document::jdf::convert_xjdf(input, options, &mut sink)?,
-        SourceFormat::Tmx => crate::document::tmx::convert(input, options, &mut sink)?,
-        SourceFormat::Tbx => crate::document::tbx::convert(input, options, &mut sink)?,
-        SourceFormat::GbXml => crate::document::gbxml::convert(input, options, &mut sink)?,
-        SourceFormat::Idml => crate::document::idml::convert(input, options, &mut sink)?,
-        SourceFormat::OaiPmh => crate::document::oaipmh::convert(input, options, &mut sink)?,
-        SourceFormat::Onix => crate::document::onix::convert(input, options, &mut sink)?,
-        SourceFormat::Xpdl => crate::document::xpdl::convert(input, options, &mut sink)?,
-        SourceFormat::Cda => crate::document::cda::convert(input, options, &mut sink)?,
-        SourceFormat::Iso20022 => crate::document::iso20022::convert(input, options, &mut sink)?,
-        SourceFormat::Sbml => crate::document::sbml::convert(input, options, &mut sink)?,
-        SourceFormat::Cellml => crate::document::cellml::convert(input, options, &mut sink)?,
-        SourceFormat::OcelXml => crate::document::ocel_xml::convert(input, options, &mut sink)?,
+        SourceFormat::Mrc => crate::document::mrc::convert(input, options, sink)?,
+        SourceFormat::Netcdf => crate::document::netcdf::convert(input, options, sink)?,
+        SourceFormat::Exodus => crate::document::netcdf::convert_exodus(input, options, sink)?,
+        SourceFormat::Sqlite => crate::document::sqlite::convert(input, options, sink)?,
+        SourceFormat::Sylk => crate::document::sylk::convert(input, options, sink)?,
+        SourceFormat::Cif => crate::document::cif::convert(input, options, sink)?,
+        SourceFormat::Cml => crate::document::cml::convert(input, options, sink)?,
+        SourceFormat::RdfXml => crate::document::rdfxml::convert(input, options, sink)?,
+        SourceFormat::Bcfzip => crate::document::bcf::convert(input, options, sink)?,
+        SourceFormat::FlatOpc => crate::document::flatopc::convert(input, options, sink)?,
+        SourceFormat::Aasx => crate::document::aasx::convert(input, options, sink)?,
+        SourceFormat::OpenScad => crate::document::openscad::convert(input, options, sink)?,
+        SourceFormat::Amf => crate::cad::amf::convert(input, options, sink)?,
+        SourceFormat::PlmXml => crate::document::plmxml::convert(input, options, sink)?,
+        SourceFormat::StepXml => crate::document::stepxml::convert(input, options, sink)?,
+        SourceFormat::Qif => crate::document::qif::convert(input, options, sink)?,
+        SourceFormat::B2mml => crate::document::b2mml::convert(input, options, sink)?,
+        SourceFormat::Jdf => crate::document::jdf::convert(input, options, sink)?,
+        SourceFormat::Xjdf => crate::document::jdf::convert_xjdf(input, options, sink)?,
+        SourceFormat::Tmx => crate::document::tmx::convert(input, options, sink)?,
+        SourceFormat::Tbx => crate::document::tbx::convert(input, options, sink)?,
+        SourceFormat::GbXml => crate::document::gbxml::convert(input, options, sink)?,
+        SourceFormat::Idml => crate::document::idml::convert(input, options, sink)?,
+        SourceFormat::OaiPmh => crate::document::oaipmh::convert(input, options, sink)?,
+        SourceFormat::Onix => crate::document::onix::convert(input, options, sink)?,
+        SourceFormat::Xpdl => crate::document::xpdl::convert(input, options, sink)?,
+        SourceFormat::Cda => crate::document::cda::convert(input, options, sink)?,
+        SourceFormat::Iso20022 => crate::document::iso20022::convert(input, options, sink)?,
+        SourceFormat::Sbml => crate::document::sbml::convert(input, options, sink)?,
+        SourceFormat::Cellml => crate::document::cellml::convert(input, options, sink)?,
+        SourceFormat::OcelXml => crate::document::ocel_xml::convert(input, options, sink)?,
         SourceFormat::EnergyPlusIdf => {
-            crate::document::energyplus::convert_idf(input, options, &mut sink)?
+            crate::document::energyplus::convert_idf(input, options, sink)?
         }
         SourceFormat::EnergyPlusEpw => {
-            crate::document::energyplus::convert_epw(input, options, &mut sink)?
+            crate::document::energyplus::convert_epw(input, options, sink)?
         }
-        SourceFormat::Rinex => crate::document::rinex::convert(input, options, &mut sink)?,
-        SourceFormat::Sat => crate::cad::sat::convert(input, options, &mut sink)?,
-        SourceFormat::Sedml => crate::document::sedml::convert(input, options, &mut sink)?,
-        SourceFormat::Sbgnml => crate::document::sbgnml::convert(input, options, &mut sink)?,
-        SourceFormat::Omex => crate::document::omex::convert(input, options, &mut sink)?,
-        SourceFormat::Xdmf => crate::document::xdmf::convert(input, options, &mut sink)?,
-        SourceFormat::Pvd => crate::document::pvd::convert(input, options, &mut sink)?,
-        SourceFormat::Fds => crate::document::fds::convert(input, options, &mut sink)?,
-        SourceFormat::Abiword => crate::document::abiword::convert(input, options, &mut sink)?,
-        SourceFormat::Neuroml => crate::document::neuroml::convert(input, options, &mut sink)?,
-        SourceFormat::Biopax => crate::document::biopax::convert(input, options, &mut sink)?,
-        SourceFormat::Xsd => crate::document::xsd::convert(input, options, &mut sink)?,
-        SourceFormat::Xslt => crate::document::xslt::convert(input, options, &mut sink)?,
-        SourceFormat::XslFo => crate::document::xslfo::convert(input, options, &mut sink)?,
-        SourceFormat::Hdf5 => crate::document::hdf5::convert_hdf5(input, options, &mut sink)?,
-        SourceFormat::Cgns => crate::document::hdf5::convert_cgns(input, options, &mut sink)?,
-        SourceFormat::Xproc => crate::document::xproc::convert(input, options, &mut sink)?,
-        SourceFormat::Wadl => crate::document::wadl::convert(input, options, &mut sink)?,
-        SourceFormat::OpenSearch => {
-            crate::document::opensearch::convert(input, options, &mut sink)?
-        }
-        SourceFormat::Saml => crate::document::saml::convert(input, options, &mut sink)?,
-        SourceFormat::Xacml => crate::document::xacml::convert(input, options, &mut sink)?,
-        SourceFormat::Mol2 => crate::document::mol2::convert(input, options, &mut sink)?,
-        SourceFormat::Turtle => crate::document::turtle::convert(input, options, &mut sink)?,
-        SourceFormat::Eps => crate::document::eps::convert(input, options, &mut sink)?,
-        SourceFormat::Epub => crate::document::epub::convert(input, options, &mut sink)?,
-        SourceFormat::Fb2 => crate::document::fb2::convert(input, options, &mut sink)?,
-        SourceFormat::Mobi => crate::document::mobi::convert(input, options, &mut sink)?,
-        SourceFormat::Eml => crate::document::eml::convert(input, options, &mut sink)?,
-        SourceFormat::Emlx => crate::document::emlx::convert(input, options, &mut sink)?,
-        SourceFormat::Mbox => crate::document::mbox::convert(input, options, &mut sink)?,
-        SourceFormat::Mhtml => crate::document::mhtml::convert(input, options, &mut sink)?,
-        SourceFormat::Mets => crate::document::mets::convert(input, options, &mut sink)?,
-        SourceFormat::Msg => crate::document::msg::convert(input, options, &mut sink)?,
-        SourceFormat::Ical => crate::document::ical::convert(input, options, &mut sink)?,
-        SourceFormat::Vcalendar => {
-            crate::document::ical::convert_vcalendar(input, options, &mut sink)?
-        }
-        SourceFormat::Vcard => crate::document::vcard::convert(input, options, &mut sink)?,
-        SourceFormat::Vcf => crate::document::vcf::convert(input, options, &mut sink)?,
-        SourceFormat::Wig => crate::document::wig::convert(input, options, &mut sink)?,
-        SourceFormat::Odt => crate::document::odt::convert(input, options, &mut sink)?,
-        SourceFormat::Ods => crate::document::ods::convert(input, options, &mut sink)?,
-        SourceFormat::Odp => crate::document::odp::convert(input, options, &mut sink)?,
-        SourceFormat::Odg => crate::document::odg::convert(input, options, &mut sink)?,
-        SourceFormat::Iwork => crate::document::iwork::convert(input, options, &mut sink)?,
-        SourceFormat::Dwg => crate::document::dwg::convert(input, options, &mut sink)?,
-        SourceFormat::Rhino3dm => crate::document::rhino3dm::convert(input, options, &mut sink)?,
-        SourceFormat::Access => crate::document::access::convert(input, options, &mut sink)?,
-        SourceFormat::ThreeDXml => crate::document::threedxml::convert(input, options, &mut sink)?,
-        SourceFormat::Ipc2581 => crate::document::ipc2581::convert(input, options, &mut sink)?,
-        SourceFormat::Jt => crate::document::jt::convert(input, options, &mut sink)?,
+        SourceFormat::Rinex => crate::document::rinex::convert(input, options, sink)?,
+        SourceFormat::Sat => crate::cad::sat::convert(input, options, sink)?,
+        SourceFormat::Sedml => crate::document::sedml::convert(input, options, sink)?,
+        SourceFormat::Sbgnml => crate::document::sbgnml::convert(input, options, sink)?,
+        SourceFormat::Omex => crate::document::omex::convert(input, options, sink)?,
+        SourceFormat::Xdmf => crate::document::xdmf::convert(input, options, sink)?,
+        SourceFormat::Pvd => crate::document::pvd::convert(input, options, sink)?,
+        SourceFormat::Fds => crate::document::fds::convert(input, options, sink)?,
+        SourceFormat::Abiword => crate::document::abiword::convert(input, options, sink)?,
+        SourceFormat::Neuroml => crate::document::neuroml::convert(input, options, sink)?,
+        SourceFormat::Biopax => crate::document::biopax::convert(input, options, sink)?,
+        SourceFormat::Xsd => crate::document::xsd::convert(input, options, sink)?,
+        SourceFormat::Xslt => crate::document::xslt::convert(input, options, sink)?,
+        SourceFormat::XslFo => crate::document::xslfo::convert(input, options, sink)?,
+        SourceFormat::Hdf5 => crate::document::hdf5::convert_hdf5(input, options, sink)?,
+        SourceFormat::Cgns => crate::document::hdf5::convert_cgns(input, options, sink)?,
+        SourceFormat::Xproc => crate::document::xproc::convert(input, options, sink)?,
+        SourceFormat::Wadl => crate::document::wadl::convert(input, options, sink)?,
+        SourceFormat::OpenSearch => crate::document::opensearch::convert(input, options, sink)?,
+        SourceFormat::Saml => crate::document::saml::convert(input, options, sink)?,
+        SourceFormat::Xacml => crate::document::xacml::convert(input, options, sink)?,
+        SourceFormat::Mol2 => crate::document::mol2::convert(input, options, sink)?,
+        SourceFormat::Turtle => crate::document::turtle::convert(input, options, sink)?,
+        SourceFormat::Eps => crate::document::eps::convert(input, options, sink)?,
+        SourceFormat::Epub => crate::document::epub::convert(input, options, sink)?,
+        SourceFormat::Fb2 => crate::document::fb2::convert(input, options, sink)?,
+        SourceFormat::Mobi => crate::document::mobi::convert(input, options, sink)?,
+        SourceFormat::Eml => crate::document::eml::convert(input, options, sink)?,
+        SourceFormat::Emlx => crate::document::emlx::convert(input, options, sink)?,
+        SourceFormat::Mbox => crate::document::mbox::convert(input, options, sink)?,
+        SourceFormat::Mhtml => crate::document::mhtml::convert(input, options, sink)?,
+        SourceFormat::Mets => crate::document::mets::convert(input, options, sink)?,
+        SourceFormat::Msg => crate::document::msg::convert(input, options, sink)?,
+        SourceFormat::Ical => crate::document::ical::convert(input, options, sink)?,
+        SourceFormat::Vcalendar => crate::document::ical::convert_vcalendar(input, options, sink)?,
+        SourceFormat::Vcard => crate::document::vcard::convert(input, options, sink)?,
+        SourceFormat::Vcf => crate::document::vcf::convert(input, options, sink)?,
+        SourceFormat::Wig => crate::document::wig::convert(input, options, sink)?,
+        SourceFormat::Odt => crate::document::odt::convert(input, options, sink)?,
+        SourceFormat::Ods => crate::document::ods::convert(input, options, sink)?,
+        SourceFormat::Odp => crate::document::odp::convert(input, options, sink)?,
+        SourceFormat::Odg => crate::document::odg::convert(input, options, sink)?,
+        SourceFormat::Iwork => crate::document::iwork::convert(input, options, sink)?,
+        SourceFormat::Dwg => crate::document::dwg::convert(input, options, sink)?,
+        SourceFormat::Rhino3dm => crate::document::rhino3dm::convert(input, options, sink)?,
+        SourceFormat::Access => crate::document::access::convert(input, options, sink)?,
+        SourceFormat::ThreeDXml => crate::document::threedxml::convert(input, options, sink)?,
+        SourceFormat::Ipc2581 => crate::document::ipc2581::convert(input, options, sink)?,
+        SourceFormat::Jt => crate::document::jt::convert(input, options, sink)?,
         SourceFormat::Visio => {
             if input
                 .extension()
                 .and_then(|extension| extension.to_str())
                 .is_some_and(|extension| extension.eq_ignore_ascii_case("vdx"))
             {
-                crate::document::vdx::convert(input, options, &mut sink)?
+                crate::document::vdx::convert(input, options, sink)?
             } else {
-                crate::document::vsdx::convert(input, options, &mut sink)?
+                crate::document::vsdx::convert(input, options, sink)?
             }
         }
-        SourceFormat::Rtf => crate::document::rtf::convert(input, options, &mut sink)?,
-        SourceFormat::Xps => crate::document::xps::convert(input, options, &mut sink)?,
-        SourceFormat::Tiff => crate::document::tiff::convert(input, options, &mut sink)?,
-        SourceFormat::Jpeg2000 => crate::document::jpeg2000::convert(input, options, &mut sink)?,
+        SourceFormat::Rtf => crate::document::rtf::convert(input, options, sink)?,
+        SourceFormat::Xps => crate::document::xps::convert(input, options, sink)?,
+        SourceFormat::Tiff => crate::document::tiff::convert(input, options, sink)?,
+        SourceFormat::Jpeg2000 => crate::document::jpeg2000::convert(input, options, sink)?,
         SourceFormat::Dicom | SourceFormat::DicomSr => {
-            crate::document::dicom::convert(input, options, &mut sink)?
+            crate::document::dicom::convert(input, options, sink)?
         }
-        SourceFormat::DicomDir => {
-            crate::document::dicom::convert_directory(input, options, &mut sink)?
-        }
+        SourceFormat::DicomDir => crate::document::dicom::convert_directory(input, options, sink)?,
         SourceFormat::Mol | SourceFormat::Sdf => {
-            crate::document::molfile::convert(input, options, format, &mut sink)?
+            crate::document::molfile::convert(input, options, format, sink)?
         }
-        SourceFormat::Rxn => crate::document::molfile::convert_rxn(input, options, &mut sink)?,
-        SourceFormat::Cbz => crate::document::cbz::convert(input, options, &mut sink)?,
+        SourceFormat::Rxn => crate::document::molfile::convert_rxn(input, options, sink)?,
+        SourceFormat::Cbz => crate::document::cbz::convert(input, options, sink)?,
         SourceFormat::Cdb => {
             let file = std::fs::File::open(input)?;
-            crate::cad::simulation::convert_cdb(file, options, &mut sink)?
+            crate::cad::simulation::convert_cdb(file, options, sink)?
         }
-        SourceFormat::Op2 => crate::document::op2::convert(input, options, &mut sink)?,
-        SourceFormat::Har => crate::document::har::convert(input, options, &mut sink)?,
-        SourceFormat::Warc => crate::document::warc::convert(input, options, &mut sink)?,
-        SourceFormat::Wacz => crate::document::wacz::convert(input, options, &mut sink)?,
-        SourceFormat::Postman => crate::document::postman::convert(input, options, &mut sink)?,
-        SourceFormat::Graphql => crate::document::graphql::convert(input, options, &mut sink)?,
-        SourceFormat::Protobuf => crate::document::protobuf::convert(input, options, &mut sink)?,
+        SourceFormat::Op2 => crate::document::op2::convert(input, options, sink)?,
+        SourceFormat::Har => crate::document::har::convert(input, options, sink)?,
+        SourceFormat::Warc => crate::document::warc::convert(input, options, sink)?,
+        SourceFormat::Wacz => crate::document::wacz::convert(input, options, sink)?,
+        SourceFormat::Postman => crate::document::postman::convert(input, options, sink)?,
+        SourceFormat::Graphql => crate::document::graphql::convert(input, options, sink)?,
+        SourceFormat::Protobuf => crate::document::protobuf::convert(input, options, sink)?,
         SourceFormat::Abaqus => {
             let file = std::fs::File::open(input)?;
-            crate::cad::simulation::convert_abaqus(file, options, &mut sink)?
+            crate::cad::simulation::convert_abaqus(file, options, sink)?
         }
         SourceFormat::Nastran => {
             let file = std::fs::File::open(input)?;
-            crate::cad::simulation::convert_nastran(file, options, &mut sink)?
+            crate::cad::simulation::convert_nastran(file, options, sink)?
         }
         SourceFormat::LsDyna => {
             let file = std::fs::File::open(input)?;
-            crate::cad::simulation::convert_lsdyna(file, options, &mut sink)?
+            crate::cad::simulation::convert_lsdyna(file, options, sink)?
         }
         SourceFormat::Jupyter => {
             let file = std::fs::File::open(input)?;
-            crate::document::jupyter::convert(file, options, &mut sink)?
+            crate::document::jupyter::convert(file, options, sink)?
         }
-        SourceFormat::Jats => crate::document::jats::convert(input, options, &mut sink)?,
-        SourceFormat::Tei => crate::document::tei::convert(input, options, &mut sink)?,
-        SourceFormat::Quarto => crate::document::quarto::convert(input, options, &mut sink)?,
+        SourceFormat::Jats => crate::document::jats::convert(input, options, sink)?,
+        SourceFormat::Tei => crate::document::tei::convert(input, options, sink)?,
+        SourceFormat::Quarto => crate::document::quarto::convert(input, options, sink)?,
         SourceFormat::Medit => {
             let file = std::fs::File::open(input)?;
-            crate::cad::simulation::convert_medit(file, options, &mut sink)?
+            crate::cad::simulation::convert_medit(file, options, sink)?
         }
         SourceFormat::Off => {
             let file = std::fs::File::open(input)?;
-            crate::cad::off::convert(file, options, &mut sink)?
+            crate::cad::off::convert(file, options, sink)?
         }
-        SourceFormat::Markdown => crate::document::markdown::convert(input, options, &mut sink)?,
-        SourceFormat::Text => crate::document::plaintext::convert(input, options, &mut sink)?,
-        SourceFormat::Asciidoc => crate::document::asciidoc::convert(input, options, &mut sink)?,
-        SourceFormat::Arff => crate::document::arff::convert(input, options, &mut sink)?,
+        SourceFormat::Markdown => crate::document::markdown::convert(input, options, sink)?,
+        SourceFormat::Text => crate::document::plaintext::convert(input, options, sink)?,
+        SourceFormat::Asciidoc => crate::document::asciidoc::convert(input, options, sink)?,
+        SourceFormat::Arff => crate::document::arff::convert(input, options, sink)?,
         SourceFormat::Bed => crate::document::bed::convert(
             input,
             options,
-            &mut sink,
+            sink,
             crate::document::bed::BedFormat::Bed,
         )?,
         SourceFormat::BedGraph => crate::document::bed::convert(
             input,
             options,
-            &mut sink,
+            sink,
             crate::document::bed::BedFormat::BedGraph,
         )?,
-        SourceFormat::Rst => crate::document::rst::convert(input, options, &mut sink)?,
-        SourceFormat::Sam => crate::document::sam::convert(input, options, &mut sink)?,
-        SourceFormat::S1000d => crate::document::s1000d::convert(input, options, &mut sink)?,
-        SourceFormat::Maf => crate::document::maf::convert(input, options, &mut sink)?,
-        SourceFormat::Marcxml => crate::document::marcxml::convert(input, options, &mut sink)?,
-        SourceFormat::Marc => crate::document::marc::convert(input, options, &mut sink)?,
-        SourceFormat::Mods => crate::document::mods::convert(input, options, &mut sink)?,
-        SourceFormat::Newick => crate::document::newick::convert(input, options, &mut sink)?,
-        SourceFormat::Stockholm => crate::document::stockholm::convert(input, options, &mut sink)?,
-        SourceFormat::Clustal => crate::document::clustal::convert(input, options, &mut sink)?,
-        SourceFormat::Nexus => crate::document::nexus::convert(input, options, &mut sink)?,
-        SourceFormat::Genbank => crate::document::genbank::convert(input, options, &mut sink)?,
-        SourceFormat::Embl => crate::document::embl::convert(input, options, &mut sink)?,
-        SourceFormat::Uniprot => crate::document::uniprot::convert(input, options, &mut sink)?,
-        SourceFormat::Ris => crate::document::ris::convert(input, options, &mut sink)?,
-        SourceFormat::Spice => crate::cad::spice::convert(input, options, &mut sink)?,
-        SourceFormat::Openapi => crate::document::openapi::convert(input, options, &mut sink)?,
-        SourceFormat::Asyncapi => crate::document::asyncapi::convert(input, options, &mut sink)?,
-        SourceFormat::Alto => crate::document::alto::convert(input, options, &mut sink)?,
-        SourceFormat::Wsdl => crate::document::wsdl::convert(input, options, &mut sink)?,
-        SourceFormat::Opml => crate::document::opml::convert(input, options, &mut sink)?,
-        SourceFormat::JsonSchema => {
-            crate::document::jsonschema::convert(input, options, &mut sink)?
-        }
-        SourceFormat::Kubernetes => {
-            crate::document::kubernetes::convert(input, options, &mut sink)?
-        }
-        SourceFormat::Compose => crate::document::compose::convert(input, options, &mut sink)?,
+        SourceFormat::Rst => crate::document::rst::convert(input, options, sink)?,
+        SourceFormat::Sam => crate::document::sam::convert(input, options, sink)?,
+        SourceFormat::S1000d => crate::document::s1000d::convert(input, options, sink)?,
+        SourceFormat::Maf => crate::document::maf::convert(input, options, sink)?,
+        SourceFormat::Marcxml => crate::document::marcxml::convert(input, options, sink)?,
+        SourceFormat::Marc => crate::document::marc::convert(input, options, sink)?,
+        SourceFormat::Mods => crate::document::mods::convert(input, options, sink)?,
+        SourceFormat::Newick => crate::document::newick::convert(input, options, sink)?,
+        SourceFormat::Stockholm => crate::document::stockholm::convert(input, options, sink)?,
+        SourceFormat::Clustal => crate::document::clustal::convert(input, options, sink)?,
+        SourceFormat::Nexus => crate::document::nexus::convert(input, options, sink)?,
+        SourceFormat::Genbank => crate::document::genbank::convert(input, options, sink)?,
+        SourceFormat::Embl => crate::document::embl::convert(input, options, sink)?,
+        SourceFormat::Uniprot => crate::document::uniprot::convert(input, options, sink)?,
+        SourceFormat::Ris => crate::document::ris::convert(input, options, sink)?,
+        SourceFormat::Spice => crate::cad::spice::convert(input, options, sink)?,
+        SourceFormat::Openapi => crate::document::openapi::convert(input, options, sink)?,
+        SourceFormat::Asyncapi => crate::document::asyncapi::convert(input, options, sink)?,
+        SourceFormat::Alto => crate::document::alto::convert(input, options, sink)?,
+        SourceFormat::Wsdl => crate::document::wsdl::convert(input, options, sink)?,
+        SourceFormat::Opml => crate::document::opml::convert(input, options, sink)?,
+        SourceFormat::JsonSchema => crate::document::jsonschema::convert(input, options, sink)?,
+        SourceFormat::Kubernetes => crate::document::kubernetes::convert(input, options, sink)?,
+        SourceFormat::Compose => crate::document::compose::convert(input, options, sink)?,
         SourceFormat::GithubActions => {
-            crate::document::github_actions::convert(input, options, &mut sink)?
+            crate::document::github_actions::convert(input, options, sink)?
         }
-        SourceFormat::Junit => crate::document::junit::convert(input, options, &mut sink)?,
-        SourceFormat::Sarif => crate::document::sarif::convert(input, options, &mut sink)?,
-        SourceFormat::TerraformPlan => {
-            crate::document::terraform::convert(input, options, &mut sink)?
-        }
-        SourceFormat::CycloneDx => crate::document::cyclonedx::convert(input, options, &mut sink)?,
-        SourceFormat::Spdx => crate::document::spdx::convert(input, options, &mut sink)?,
-        SourceFormat::StixJson => crate::document::stix::convert(input, options, &mut sink)?,
-        SourceFormat::TaxiiJson => crate::document::taxii::convert(input, options, &mut sink)?,
-        SourceFormat::Coverage => crate::document::coverage::convert(input, options, &mut sink)?,
-        SourceFormat::Lcov => crate::document::lcov::convert(input, options, &mut sink)?,
-        SourceFormat::JsonPatch => crate::document::jsonpatch::convert(input, options, &mut sink)?,
+        SourceFormat::Junit => crate::document::junit::convert(input, options, sink)?,
+        SourceFormat::Sarif => crate::document::sarif::convert(input, options, sink)?,
+        SourceFormat::TerraformPlan => crate::document::terraform::convert(input, options, sink)?,
+        SourceFormat::CycloneDx => crate::document::cyclonedx::convert(input, options, sink)?,
+        SourceFormat::Spdx => crate::document::spdx::convert(input, options, sink)?,
+        SourceFormat::StixJson => crate::document::stix::convert(input, options, sink)?,
+        SourceFormat::TaxiiJson => crate::document::taxii::convert(input, options, sink)?,
+        SourceFormat::Coverage => crate::document::coverage::convert(input, options, sink)?,
+        SourceFormat::Lcov => crate::document::lcov::convert(input, options, sink)?,
+        SourceFormat::JsonPatch => crate::document::jsonpatch::convert(input, options, sink)?,
         SourceFormat::JsonMergePatch => {
-            crate::document::jsonmergepatch::convert(input, options, &mut sink)?
+            crate::document::jsonmergepatch::convert(input, options, sink)?
         }
-        SourceFormat::JsonFeed => crate::document::jsonfeed::convert(input, options, &mut sink)?,
-        SourceFormat::CloudEvents => {
-            crate::document::cloudevents::convert(input, options, &mut sink)?
-        }
-        SourceFormat::FhirJson => crate::document::fhir::convert(input, options, &mut sink)?,
-        SourceFormat::FhirXml => crate::document::fhir_xml::convert(input, options, &mut sink)?,
-        SourceFormat::Avro => crate::document::avro::convert(input, options, &mut sink)?,
-        SourceFormat::OtlpJson => crate::document::otlp::convert(input, options, &mut sink)?,
-        SourceFormat::OcelJson => crate::document::ocel::convert(input, options, &mut sink)?,
-        SourceFormat::JsonApi => crate::document::jsonapi::convert(input, options, &mut sink)?,
-        SourceFormat::CslJson => crate::document::csl_json::convert(input, options, &mut sink)?,
-        SourceFormat::Org => crate::document::orgmode::convert(input, options, &mut sink)?,
-        SourceFormat::Po => crate::document::po::convert(input, options, &mut sink)?,
-        SourceFormat::Bib => crate::document::bib::convert(input, options, &mut sink)?,
+        SourceFormat::JsonFeed => crate::document::jsonfeed::convert(input, options, sink)?,
+        SourceFormat::CloudEvents => crate::document::cloudevents::convert(input, options, sink)?,
+        SourceFormat::FhirJson => crate::document::fhir::convert(input, options, sink)?,
+        SourceFormat::FhirXml => crate::document::fhir_xml::convert(input, options, sink)?,
+        SourceFormat::Avro => crate::document::avro::convert(input, options, sink)?,
+        SourceFormat::OtlpJson => crate::document::otlp::convert(input, options, sink)?,
+        SourceFormat::OcelJson => crate::document::ocel::convert(input, options, sink)?,
+        SourceFormat::JsonApi => crate::document::jsonapi::convert(input, options, sink)?,
+        SourceFormat::CslJson => crate::document::csl_json::convert(input, options, sink)?,
+        SourceFormat::Org => crate::document::orgmode::convert(input, options, sink)?,
+        SourceFormat::Po => crate::document::po::convert(input, options, sink)?,
+        SourceFormat::Bib => crate::document::bib::convert(input, options, sink)?,
         SourceFormat::Srt => crate::document::subtitle::convert(
             input,
             options,
-            &mut sink,
+            sink,
             crate::document::subtitle::SubtitleKind::Srt,
         )?,
-        SourceFormat::Ttml => crate::document::ttml::convert(input, options, &mut sink)?,
-        SourceFormat::Xliff => crate::document::xliff::convert(input, options, &mut sink)?,
+        SourceFormat::Ttml => crate::document::ttml::convert(input, options, sink)?,
+        SourceFormat::Xliff => crate::document::xliff::convert(input, options, sink)?,
         SourceFormat::Vtt => crate::document::subtitle::convert(
             input,
             options,
-            &mut sink,
+            sink,
             crate::document::subtitle::SubtitleKind::Vtt,
         )?,
         SourceFormat::Ass => crate::document::subtitle::convert(
             input,
             options,
-            &mut sink,
+            sink,
             crate::document::subtitle::SubtitleKind::Ass,
         )?,
-        SourceFormat::Csv => crate::table::convert(input, options, &mut sink)?,
-        SourceFormat::Chart => crate::chart::convert(input, options, &mut sink)?,
-        SourceFormat::Json => crate::document::json::convert(input, options, &mut sink)?,
-        SourceFormat::JsonLd => crate::document::jsonld::convert(input, options, &mut sink)?,
-        SourceFormat::Iiif => crate::document::iiif::convert(input, options, &mut sink)?,
-        SourceFormat::JsonSeq => crate::document::json_seq::convert(input, options, &mut sink)?,
-        SourceFormat::Graphml => crate::document::graphml::convert(input, options, &mut sink)?,
-        SourceFormat::Gexf => crate::document::gexf::convert(input, options, &mut sink)?,
-        SourceFormat::Xgmml => crate::document::xgmml::convert(input, options, &mut sink)?,
-        SourceFormat::Toml => crate::document::toml::convert(input, options, &mut sink)?,
-        SourceFormat::Yaml => crate::document::yaml::convert(input, options, &mut sink)?,
-        SourceFormat::Properties => {
-            crate::document::properties::convert(input, options, &mut sink)?
-        }
-        SourceFormat::Plist => crate::document::plist::convert(input, options, &mut sink)?,
-        SourceFormat::Premis => crate::document::premis::convert(input, options, &mut sink)?,
-        SourceFormat::Tex => crate::math::convert(input, options, &mut sink)?,
-        SourceFormat::Qr => crate::qr::convert(input, options, &mut sink)?,
-        SourceFormat::Raster => crate::vectorize::convert(input, options, &mut sink)?,
-        SourceFormat::Emf => crate::metafile::convert(input, options, &mut sink)?,
-        SourceFormat::Svg => crate::svg::convert(input, options, &mut sink)?,
+        SourceFormat::Csv => crate::table::convert(input, options, sink)?,
+        SourceFormat::Chart => crate::chart::convert(input, options, sink)?,
+        SourceFormat::Json => crate::document::json::convert(input, options, sink)?,
+        SourceFormat::JsonLd => crate::document::jsonld::convert(input, options, sink)?,
+        SourceFormat::Iiif => crate::document::iiif::convert(input, options, sink)?,
+        SourceFormat::JsonSeq => crate::document::json_seq::convert(input, options, sink)?,
+        SourceFormat::Graphml => crate::document::graphml::convert(input, options, sink)?,
+        SourceFormat::Gexf => crate::document::gexf::convert(input, options, sink)?,
+        SourceFormat::Xgmml => crate::document::xgmml::convert(input, options, sink)?,
+        SourceFormat::Toml => crate::document::toml::convert(input, options, sink)?,
+        SourceFormat::Yaml => crate::document::yaml::convert(input, options, sink)?,
+        SourceFormat::Properties => crate::document::properties::convert(input, options, sink)?,
+        SourceFormat::Plist => crate::document::plist::convert(input, options, sink)?,
+        SourceFormat::Premis => crate::document::premis::convert(input, options, sink)?,
+        SourceFormat::Tex => crate::math::convert(input, options, sink)?,
+        SourceFormat::Qr => crate::qr::convert(input, options, sink)?,
+        SourceFormat::Raster => crate::vectorize::convert(input, options, sink)?,
+        SourceFormat::Emf => crate::metafile::convert(input, options, sink)?,
+        SourceFormat::Svg => crate::svg::convert(input, options, sink)?,
     };
+    Ok((format, metadata.len(), warnings))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn convert_path_into(
+    input: &Path,
+    output_directory: &Path,
+    report_directory: &Path,
+    options: &ConvertOptions,
+) -> Result<ConversionReport> {
+    let started = Instant::now();
+    let mut sink = PageSink::new(output_directory, options);
+    let (format, input_bytes, warnings) = convert_path_with(input, options, &mut sink)?;
     let pages = sink.finish()?;
     let largest_page_ir_bytes = pages
         .iter()
@@ -3949,7 +3930,7 @@ pub(crate) fn convert_path_into(
         source_format: format,
         output_directory: report_directory.to_string_lossy().into_owned(),
         elapsed_ms: started.elapsed().as_millis(),
-        input_bytes: metadata.len(),
+        input_bytes,
         page_count: pages.len(),
         largest_page_ir_bytes,
         pages,
@@ -3964,6 +3945,46 @@ pub(crate) fn convert_path_into(
         writer.flush()?;
     }
     Ok(report)
+}
+
+/// The pages of a document as the page model, before they are written as SVG.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) struct ConvertedPages {
+    pub(crate) source_format: SourceFormat,
+    pub(crate) pages: Vec<Page>,
+    pub(crate) warnings: Vec<String>,
+}
+
+/// Reads `input` into the page model through [`convert_path_with`], with the
+/// same readers and limits as [`convert_path`], keeping the pages in memory
+/// instead of writing SVG.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn convert_path_to_pages(
+    input: &Path,
+    options: &ConvertOptions,
+) -> Result<ConvertedPages> {
+    let max_pages = options.max_pages;
+    let mut pages = Vec::new();
+    let mut sink = FnPageConsumer(|page: Page| {
+        if pages.len() >= max_pages {
+            return Err(Error::LimitExceeded(format!(
+                "page count exceeds {max_pages}"
+            )));
+        }
+        pages.push(page);
+        Ok(())
+    });
+    let (source_format, _, warnings) = convert_path_with(input, options, &mut sink)?;
+    if pages.is_empty() {
+        return Err(Error::InvalidInput(
+            "input contains no renderable pages".into(),
+        ));
+    }
+    Ok(ConvertedPages {
+        source_format,
+        pages,
+        warnings,
+    })
 }
 
 /// The page warning [`convert_bytes`] adds when a text-span limit stopped the
@@ -4069,23 +4090,8 @@ where
             "SVG and text-layer output limits must be greater than zero".into(),
         ));
     }
-    let format = detect_in_memory_format(file_name, bytes)?;
     let mut sink = BytePageSink::new(options, limits, &mut on_page);
-    let warnings = match format {
-        SourceFormat::Pdf => crate::pdf::convert_bytes(bytes, options, &mut sink)?,
-        SourceFormat::Docx => crate::ooxml::docx::convert_bytes(bytes, options, &mut sink)?,
-        SourceFormat::Xlsx => crate::ooxml::xlsx::convert_bytes(bytes, options, &mut sink)?,
-        SourceFormat::Pptx => crate::ooxml::pptx::convert_bytes(bytes, options, &mut sink)?,
-        SourceFormat::FlatOpc => {
-            crate::document::flatopc::convert_bytes(bytes, options, &mut sink)?
-        }
-        _ => {
-            return Err(Error::Unsupported(format!(
-                "in-memory preview does not support {}",
-                format
-            )));
-        }
-    };
+    let (format, warnings) = convert_bytes_with(file_name, bytes, options, &mut sink)?;
     let (page_count, largest_page_ir_bytes, emitted_warnings) = sink.finish()?;
     let mut warnings = warnings;
     warnings.extend(emitted_warnings);
@@ -4104,7 +4110,42 @@ where
     })
 }
 
-fn detect_in_memory_format(file_name: &str, bytes: &[u8]) -> Result<SourceFormat> {
+/// Detects the in-memory format of `bytes` and hands every page it draws to
+/// `sink`, returning the format and the document warnings.
+pub(crate) fn convert_bytes_with(
+    file_name: &str,
+    bytes: &[u8],
+    options: &ConvertOptions,
+    sink: &mut dyn PageConsumer,
+) -> Result<(SourceFormat, Vec<String>)> {
+    if bytes.len() as u64 > options.max_input_bytes {
+        return Err(Error::LimitExceeded(format!(
+            "input is {} bytes; maximum is {} bytes",
+            bytes.len(),
+            options.max_input_bytes
+        )));
+    }
+    if options.jobs == 0 {
+        return Err(Error::InvalidInput("jobs must be at least 1".into()));
+    }
+    let format = detect_in_memory_format(file_name, bytes)?;
+    let warnings = match format {
+        SourceFormat::Pdf => crate::pdf::convert_bytes(bytes, options, sink)?,
+        SourceFormat::Docx => crate::ooxml::docx::convert_bytes(bytes, options, sink)?,
+        SourceFormat::Xlsx => crate::ooxml::xlsx::convert_bytes(bytes, options, sink)?,
+        SourceFormat::Pptx => crate::ooxml::pptx::convert_bytes(bytes, options, sink)?,
+        SourceFormat::FlatOpc => crate::document::flatopc::convert_bytes(bytes, options, sink)?,
+        _ => {
+            return Err(Error::Unsupported(format!(
+                "in-memory preview does not support {}",
+                format
+            )));
+        }
+    };
+    Ok((format, warnings))
+}
+
+pub(crate) fn detect_in_memory_format(file_name: &str, bytes: &[u8]) -> Result<SourceFormat> {
     if bytes.starts_with(b"%PDF-") {
         return Ok(SourceFormat::Pdf);
     }
@@ -4432,6 +4473,20 @@ impl Write for LimitedBuffer {
 
 pub(crate) trait PageConsumer {
     fn consume(&mut self, page: Page) -> Result<()>;
+}
+
+/// A sink that hands each finished page to a closure, after the same
+/// clean-up the SVG writers apply.
+pub(crate) struct FnPageConsumer<F>(pub F);
+
+impl<F> PageConsumer for FnPageConsumer<F>
+where
+    F: FnMut(Page) -> Result<()>,
+{
+    fn consume(&mut self, mut page: Page) -> Result<()> {
+        page.drop_undrawable();
+        (self.0)(page)
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]

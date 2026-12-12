@@ -58,7 +58,30 @@ impl Default for SvgOptions {
     }
 }
 
-pub fn write_page<W: Write>(page: &Page, mut output: W, options: SvgOptions) -> Result<()> {
+pub fn write_page<W: Write>(page: &Page, output: W, options: SvgOptions) -> Result<()> {
+    write_page_view(page, output, options, None)
+}
+
+/// Writes `page` showing only `region` (`[x, y, width, height]` in page
+/// coordinates) and without the white page rectangle, for a part of a page
+/// kept as its own picture. Clips, masks, patterns, gradients and transforms
+/// stay in page coordinates, so they apply exactly as on the whole page.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn write_page_region<W: Write>(
+    page: &Page,
+    output: W,
+    options: SvgOptions,
+    region: [f64; 4],
+) -> Result<()> {
+    write_page_view(page, output, options, Some(region))
+}
+
+fn write_page_view<W: Write>(
+    page: &Page,
+    mut output: W,
+    options: SvgOptions,
+    region: Option<[f64; 4]>,
+) -> Result<()> {
     let options = SvgOptions {
         precision: options.precision.min(12),
         ..options
@@ -85,13 +108,17 @@ pub fn write_page<W: Write>(page: &Page, mut output: W, options: SvgOptions) -> 
         .filter(|value| !value.is_empty())
         .map(|value| format!(" content=\"{}\"", escape_attr(value)))
         .unwrap_or_default();
+    let [view_x, view_y, view_width, view_height] =
+        region.unwrap_or([0.0, 0.0, page.width, page.height]);
     writeln!(
         output,
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}pt\" height=\"{}pt\" viewBox=\"0 0 {} {}\" data-source-format=\"{}\" data-source-page=\"{}\"{}{embedded_source}>",
-        number(page.width, options.precision),
-        number(page.height, options.precision),
-        number(page.width, options.precision),
-        number(page.height, options.precision),
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}pt\" height=\"{}pt\" viewBox=\"{} {} {} {}\" data-source-format=\"{}\" data-source-page=\"{}\"{}{embedded_source}>",
+        number(view_width, options.precision),
+        number(view_height, options.precision),
+        number(view_x, options.precision),
+        number(view_y, options.precision),
+        number(view_width, options.precision),
+        number(view_height, options.precision),
         escape_attr(&page.source_format),
         page.number,
         text_defaults.root_attributes(),
@@ -114,12 +141,14 @@ pub fn write_page<W: Write>(page: &Page, mut output: W, options: SvgOptions) -> 
             ))
         )?;
     }
-    writeln!(
-        output,
-        "  <rect width=\"{}\" height=\"{}\" fill=\"#FFFFFF\" data-role=\"page-background\"/>",
-        number(page.width, options.precision),
-        number(page.height, options.precision)
-    )?;
+    if region.is_none() {
+        writeln!(
+            output,
+            "  <rect width=\"{}\" height=\"{}\" fill=\"#FFFFFF\" data-role=\"page-background\"/>",
+            number(page.width, options.precision),
+            number(page.height, options.precision)
+        )?;
+    }
     let mut gradient_use_index = 0usize;
     if !page.clips.is_empty()
         || !shared_images.is_empty()
@@ -1716,6 +1745,14 @@ pub(crate) fn convert(
     let doc = parse_svg_elements(svg_str)?;
     let mut page = Page::new(1, doc.width, doc.height, "SVG");
     page.embedded_source = Some(svg_str.to_string());
+    let user_to_page = root_view_box_transform(svg_str, doc.width, doc.height);
+    page.source_space = Some(crate::ir::SourceSpace {
+        name: "svg-user-space".into(),
+        unit: "user-unit".into(),
+        to_page: user_to_page,
+        visible_box: None,
+        rotation: 0,
+    });
 
     for (i, elem) in doc.elements.into_iter().enumerate() {
         match elem {
@@ -1884,8 +1921,108 @@ pub(crate) fn convert(
         }
     }
 
+    // The reader gives coordinates in the root's user space. A viewBox that
+    // does not start at 0,0, or that the width and height scale, places that
+    // space on the page; without this the drawing sat off the page.
+    if user_to_page != crate::ir::IDENTITY {
+        let nodes = std::mem::take(&mut page.nodes);
+        page.nodes.push(Node::Group {
+            id: "svg-view-box".into(),
+            nodes,
+            transform: user_to_page,
+            opacity: 1.0,
+            clip_id: None,
+            meta: crate::ir::SourceMeta::default(),
+        });
+    }
+
     sink.consume(page)?;
     Ok(Vec::new())
+}
+
+/// The matrix the root `<svg>` element's `viewBox` and `preserveAspectRatio`
+/// put between its user space and a page `width` by `height` points.
+///
+/// `none` stretches; every other alignment is treated as the default
+/// `xMidYMid meet`, which scales uniformly and centres.
+fn root_view_box_transform(svg: &str, width: f64, height: f64) -> Matrix {
+    let mut reader = quick_xml::Reader::from_str(svg);
+    let mut view_box = None;
+    let mut stretch = false;
+    loop {
+        match reader.read_event() {
+            Ok(
+                quick_xml::events::Event::Start(element) | quick_xml::events::Event::Empty(element),
+            ) => {
+                if !element.local_name().as_ref().eq_ignore_ascii_case(b"svg") {
+                    return crate::ir::IDENTITY;
+                }
+                for attribute in element.attributes().flatten() {
+                    let value = String::from_utf8_lossy(&attribute.value).into_owned();
+                    match attribute.key.as_ref() {
+                        b"viewBox" | b"viewbox" => {
+                            let parts: Vec<f64> = value
+                                .split([' ', ',', '\t', '\n', '\r'])
+                                .filter(|part| !part.is_empty())
+                                .filter_map(|part| part.parse().ok())
+                                .collect();
+                            if parts.len() == 4
+                                && parts.iter().all(|value| value.is_finite())
+                                && parts[2] > 0.0
+                                && parts[3] > 0.0
+                            {
+                                view_box = Some([parts[0], parts[1], parts[2], parts[3]]);
+                            }
+                        }
+                        b"preserveAspectRatio" => {
+                            stretch = value.split_whitespace().next() == Some("none");
+                        }
+                        _ => {}
+                    }
+                }
+                break;
+            }
+            Ok(quick_xml::events::Event::Eof) | Err(_) => return crate::ir::IDENTITY,
+            Ok(_) => {}
+        }
+    }
+    let Some([min_x, min_y, box_width, box_height]) = view_box else {
+        return crate::ir::IDENTITY;
+    };
+    let (scale_x, scale_y) = (width / box_width, height / box_height);
+    if !(scale_x.is_finite() && scale_y.is_finite()) {
+        return crate::ir::IDENTITY;
+    }
+    let matrix = if stretch {
+        [
+            scale_x,
+            0.0,
+            0.0,
+            scale_y,
+            -min_x * scale_x,
+            -min_y * scale_y,
+        ]
+    } else {
+        let scale = scale_x.min(scale_y);
+        [
+            scale,
+            0.0,
+            0.0,
+            scale,
+            (width - box_width * scale) / 2.0 - min_x * scale,
+            (height - box_height * scale) / 2.0 - min_y * scale,
+        ]
+    };
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-12;
+    if matrix
+        .iter()
+        .zip(crate::ir::IDENTITY)
+        .all(|(value, identity)| near(*value, identity))
+    {
+        crate::ir::IDENTITY
+    } else {
+        matrix
+    }
 }
 
 /// Rough advance width of `text` at font size `size`, from character classes
@@ -1913,6 +2050,34 @@ pub(crate) fn estimate_text_width(text: &str, size: f64) -> f64 {
 mod tests {
     use super::*;
     use crate::ir::{IDENTITY, Node, Page, SourceMeta, TextRun};
+
+    #[test]
+    fn a_view_box_away_from_the_origin_is_placed_on_the_page() {
+        assert_eq!(
+            root_view_box_transform(r#"<svg viewBox="100 50 200 100"/>"#, 200.0, 100.0),
+            [1.0, 0.0, 0.0, 1.0, -100.0, -50.0]
+        );
+        assert_eq!(
+            root_view_box_transform(
+                r#"<svg width="400" height="100" viewBox="0 0 200 100"/>"#,
+                400.0,
+                100.0
+            ),
+            [1.0, 0.0, 0.0, 1.0, 100.0, 0.0]
+        );
+        assert_eq!(
+            root_view_box_transform(
+                r#"<svg preserveAspectRatio="none" viewBox="0 0 200 100"/>"#,
+                400.0,
+                100.0
+            ),
+            [2.0, 0.0, 0.0, 1.0, 0.0, 0.0]
+        );
+        assert_eq!(
+            root_view_box_transform(r#"<svg viewBox="0 0 10 10"/>"#, 10.0, 10.0),
+            IDENTITY
+        );
+    }
 
     #[test]
     fn escaping_preserves_xml_rules_and_borrows_plain_values() {

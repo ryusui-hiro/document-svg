@@ -47,7 +47,7 @@ cargo run --bin docsvg -- samples/source/sample.drawio --output out/drawio --emb
 2. **作業用のフォルダーを開く。** ページは出力先の隣にある隠しフォルダー `.docsvg-…` に書き出します。そのため、変換に失敗しても書きかけのページは残りません。
 3. **入力を確かめる。** 入力は `max_input_bytes` 以下の通常のファイルである必要があります。`jobs` は 1 以上である必要があります。
 4. **フォーマットを判別する。** `SourceFormat::detect` を使います。まずファイル名で決め、ほかのフォーマットと共有する拡張子は先頭のバイトで見分けます。
-5. **読み込み処理を動かす。** `convert_path_into` の `match format` が、1 つの読み込み処理の `convert(input, options, &mut sink)` を呼び出します。読み込み処理はページを 1 つずつ渡し、文書の警告を返します。
+5. **読み込み処理を動かす。** `convert_path_with` の `match format` が、1 つの読み込み処理の `convert(input, options, sink)` を呼び出します。読み込み処理はページを 1 つずつ渡し、文書の警告を返します。
 6. **届いたページを書き出す。** `PageSink::consume` が `max_pages` を確かめ、`write_page` で `page-NNNN.svg`（または `.svgz`）を書き出し、ページをレポートに記録してから破棄します。
 7. **レポートを書き出す。** `conversion.json` に、フォーマット、所要時間、すべてのページ、警告を書きます。
 8. **公開する。** 作業用のフォルダーを、1 回の名前の変更で出力フォルダーにします。既存の空のフォルダーに出力する場合は、先にページを移し、`conversion.json` を最後に移します。そのため、`conversion.json` があれば変換は終わっています。

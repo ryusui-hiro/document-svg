@@ -1,0 +1,169 @@
+[
+  {
+    "documentId": "fixture-viewbox",
+    "elements": [
+      {
+        "approximate": true,
+        "approximation": "the group holds elements whose boxes are estimated",
+        "bbox": {
+          "height": 236.0,
+          "width": 240.0,
+          "x": 20.0,
+          "y": 20.0
+        },
+        "depth": 0,
+        "elementId": "svg-view-box",
+        "nodeType": "group",
+        "opacity": 1.0,
+        "paintOrder": 0,
+        "role": "group",
+        "svgId": "svg-view-box",
+        "transform": [
+          1.0,
+          0.0,
+          0.0,
+          1.0,
+          -100.0,
+          -50.0
+        ],
+        "visible": true
+      },
+      {
+        "approximate": false,
+        "bbox": {
+          "height": 40.0,
+          "width": 60.0,
+          "x": 20.0,
+          "y": 20.0
+        },
+        "depth": 1,
+        "elementId": "svg-rect-1",
+        "nodeType": "path",
+        "opacity": 1.0,
+        "paintOrder": 1,
+        "parentId": "svg-view-box",
+        "role": "path",
+        "svgId": "svg-rect-1",
+        "transform": [
+          1.0,
+          0.0,
+          0.0,
+          1.0,
+          -100.0,
+          -50.0
+        ],
+        "visible": true
+      },
+      {
+        "approximate": false,
+        "bbox": {
+          "height": 42.321,
+          "width": 53.301,
+          "x": 190.0,
+          "y": 150.0
+        },
+        "depth": 1,
+        "elementId": "svg-poly-2",
+        "nodeType": "path",
+        "opacity": 1.0,
+        "paintOrder": 2,
+        "parentId": "svg-view-box",
+        "role": "path",
+        "svgId": "svg-poly-2",
+        "transform": [
+          1.0,
+          0.0,
+          0.0,
+          1.0,
+          -100.0,
+          -50.0
+        ],
+        "visible": true
+      },
+      {
+        "approximate": false,
+        "bbox": {
+          "height": 20.0,
+          "width": 40.0,
+          "x": 220.0,
+          "y": 160.0
+        },
+        "depth": 1,
+        "elementId": "svg-rect-3",
+        "nodeType": "path",
+        "opacity": 1.0,
+        "paintOrder": 3,
+        "parentId": "svg-view-box",
+        "role": "path",
+        "svgId": "svg-rect-3",
+        "transform": [
+          1.0,
+          0.0,
+          0.0,
+          1.0,
+          -100.0,
+          -50.0
+        ],
+        "visible": true
+      },
+      {
+        "approximate": true,
+        "approximation": "text box estimated from the font size and advances, not from glyph outlines",
+        "bbox": {
+          "height": 16.2,
+          "width": 76.2,
+          "x": 50.0,
+          "y": 239.8
+        },
+        "depth": 1,
+        "elementId": "svg-text-4",
+        "fontSize": 12.0,
+        "nodeType": "text",
+        "opacity": 1.0,
+        "paintOrder": 4,
+        "parentId": "svg-view-box",
+        "quad": [
+          [
+            50.0,
+            239.8
+          ],
+          [
+            126.2,
+            239.8
+          ],
+          [
+            126.2,
+            256.0
+          ],
+          [
+            50.0,
+            256.0
+          ]
+        ],
+        "role": "text",
+        "svgId": "svg-text-4",
+        "text": "Nested label",
+        "textRange": [
+          0,
+          12
+        ],
+        "transform": [
+          1.0,
+          0.0,
+          0.0,
+          1.0,
+          -100.0,
+          -50.0
+        ],
+        "visible": true
+      }
+    ],
+    "height": 300.0,
+    "pageId": "page-0001",
+    "pageNumber": 1,
+    "schemaVersion": "1.0",
+    "text": "Nested label",
+    "truncated": false,
+    "width": 400.0
+  }
+]

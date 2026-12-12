@@ -336,7 +336,7 @@ fn notes(runtime: Runtime) -> Vec<&'static str> {
     ];
     match runtime {
         Runtime::Wasm => notes.push(
-            "The browser build reads PDF, OOXML and Flat OPC from memory only; every other format, and the check, render, similarity, prompt, reverse, media and library operations, need a native runtime.",
+            "The browser build reads PDF, OOXML and Flat OPC from memory only; every other format, and the check, render, similarity, prompt, reverse, media, motion, layered asset, web page and library operations, need a native runtime.",
         ),
         Runtime::Node | Runtime::Python => notes.push(
             "preview converts by path into a private temporary folder and reads the pages back; convert_bytes keeps PDF, OOXML and Flat OPC in memory and refuses other formats instead of writing them to disk.",
@@ -415,6 +415,14 @@ struct OperationSpec {
     /// Why each runtime without an entry point lacks it.
     missing: [Option<&'static str>; 6],
 }
+
+/// Operations a runtime offers only in part, with what it leaves out. The
+/// status there is approximate whatever the operation's own status is.
+const PARTIAL: &[(&str, Runtime, &str)] = &[(
+    "compose_visual",
+    Runtime::Wasm,
+    "the browser build draws SVG and the sidecar only, with pictures from data: URIs; PNG, PDF and PPTX need docsvg compose",
+)];
 
 const NATIVE_ONLY: &str = "native-only: the module is not built for wasm32, so the browser build cannot offer it; use a native runtime";
 const NO_FILESYSTEM: &str =
@@ -668,6 +676,203 @@ fn operation_specs() -> Vec<OperationSpec> {
             ],
         },
         OperationSpec {
+            id: "motion",
+            inputs: &["svg", "motion"],
+            outputs: &["svg", "png", "lottie", "motion_report"],
+            entry: [
+                Some("document_svg::motion::export_svg"),
+                None,
+                None,
+                None,
+                Some("docsvg motion"),
+                Some("animate_svg"),
+            ],
+            temporary_files: [false; 6],
+            approximate: None,
+            missing: [
+                None,
+                Some("not exposed by the Node.js binding; run docsvg motion"),
+                Some("not exposed by the Python binding; run docsvg motion"),
+                Some("native-only: the motion module is not built for wasm32; run docsvg motion"),
+                None,
+                None,
+            ],
+        },
+        OperationSpec {
+            id: "layered",
+            inputs: &["layer_asset", "png", "jpeg", "svg", "path"],
+            outputs: &[
+                "svg",
+                "png",
+                "pptx",
+                "docx",
+                "xlsx",
+                "drawio",
+                "pdf",
+                "layer_asset",
+                "layered_report",
+            ],
+            entry: [
+                Some("document_svg::layered::LayeredAsset / document_svg::layered::export"),
+                None,
+                None,
+                None,
+                Some("docsvg layered validate|preview|edit|extract|export|import|review|evaluate"),
+                Some("layered_asset"),
+            ],
+            temporary_files: [true, false, false, false, true, true],
+            approximate: None,
+            missing: [
+                None,
+                Some("not exposed by the Node.js binding; run docsvg layered"),
+                Some("not exposed by the Python binding; run docsvg layered"),
+                Some("native-only: the layered module is not built for wasm32; run docsvg layered"),
+                None,
+                None,
+            ],
+        },
+        OperationSpec {
+            id: "compose_visual",
+            inputs: &["visual_spec"],
+            outputs: &[
+                "svg",
+                "png",
+                "pdf",
+                "pptx",
+                "visual_spec_sidecar",
+                "compose_report",
+            ],
+            entry: [
+                Some("document_svg::visual_spec::compose_spec_files"),
+                None,
+                None,
+                Some("compose_visual_spec"),
+                Some("docsvg compose <spec.json> --output <directory>"),
+                Some("compose_visual"),
+            ],
+            temporary_files: [true, false, false, false, true, true],
+            approximate: None,
+            missing: [
+                None,
+                Some("not exposed by the Node.js binding; run docsvg compose"),
+                Some("not exposed by the Python binding; run docsvg compose"),
+                None,
+                None,
+                None,
+            ],
+        },
+        OperationSpec {
+            id: "condition",
+            inputs: &["svg", "png", "jpeg", "condition_manifest"],
+            outputs: &["png", "condition_manifest", "composite_report"],
+            entry: [
+                Some("document_svg::condition::export / document_svg::condition::composite"),
+                None,
+                None,
+                None,
+                Some("docsvg condition export|composite"),
+                Some("condition_export / condition_composite"),
+            ],
+            temporary_files: [false; 6],
+            approximate: None,
+            missing: [
+                None,
+                Some("not exposed by the Node.js binding; run docsvg condition"),
+                Some("not exposed by the Python binding; run docsvg condition"),
+                Some(
+                    "native-only: the condition module is not built for wasm32; run docsvg condition",
+                ),
+                None,
+                None,
+            ],
+        },
+        OperationSpec {
+            id: "web_page",
+            inputs: &["path", "behavior_spec"],
+            outputs: &["html", "css", "svg", "web_project"],
+            entry: [
+                Some("document_svg::web::generate"),
+                None,
+                None,
+                None,
+                Some("docsvg web <input> --output <directory>"),
+                Some("web_page"),
+            ],
+            temporary_files: [false; 6],
+            approximate: Some(
+                "headings, paragraphs, columns and text widths are estimated from positions and font sizes and marked so in web.json; the layout check is a model of the CSS, not a browser",
+            ),
+            missing: [
+                None,
+                Some("not exposed by the Node.js binding; run docsvg web"),
+                Some("not exposed by the Python binding; run docsvg web"),
+                Some("native-only: the web module is not built for wasm32; run docsvg web"),
+                None,
+                None,
+            ],
+        },
+        OperationSpec {
+            id: "index_document",
+            inputs: &["path", "bytes"],
+            outputs: &["manifest", "element_index"],
+            entry: [
+                Some("document_svg::sdk::index_path / document_svg::sdk::index_bytes"),
+                Some("indexDocument"),
+                None,
+                Some("index_document"),
+                Some("docsvg manifest <input> --output <directory>"),
+                Some("index_document"),
+            ],
+            temporary_files: [false; 6],
+            approximate: Some(
+                "text boxes are estimated from font size and marked approximate; bytes are read for PDF, OOXML and Flat OPC only",
+            ),
+            missing: [
+                None,
+                None,
+                Some("not exposed by the Python binding; run docsvg manifest"),
+                None,
+                None,
+                None,
+            ],
+        },
+        OperationSpec {
+            id: "annotations",
+            inputs: &["annotations", "manifest", "element_index"],
+            outputs: &[
+                "validation_report",
+                "resolutions",
+                "hits",
+                "overlay_svg",
+                "reanchor_results",
+                "export",
+            ],
+            entry: [
+                Some("document_svg::sdk::resolve_all"),
+                Some(
+                    "resolveAnnotations / validateAnnotations / hitTest / renderAnnotationOverlay / reanchorAnnotations / exportAnnotations",
+                ),
+                None,
+                Some(
+                    "resolve_annotations / validate_annotations / hit_test / render_annotation_overlay / reanchor_annotations / export_annotations",
+                ),
+                Some("docsvg annotate"),
+                Some(
+                    "resolve_annotations / validate_annotations / hit_test / draw_annotations / reanchor_annotations",
+                ),
+            ],
+            temporary_files: [false, false, false, false, false, true],
+            approximate: None,
+            missing: [
+                None,
+                None,
+                Some("not exposed by the Python binding; run docsvg annotate"),
+                None,
+                None,
+                None,
+            ],
+        },
+        OperationSpec {
             id: "library",
             inputs: &["path"],
             outputs: &["library_entry"],
@@ -709,8 +914,13 @@ fn operations(runtime: Runtime) -> Vec<Operation> {
                 (Some(_), Runtime::Mcp) => Access::Tool,
                 (Some(_), _) => Access::Direct,
             };
+            let partial = PARTIAL
+                .iter()
+                .find(|(id, only, _)| *id == spec.id && *only == runtime)
+                .map(|(_, _, reason)| *reason);
             let (status, reason) = match entry {
                 None => (Support::Unsupported, spec.missing[index]),
+                Some(_) if partial.is_some() => (Support::Approximate, partial),
                 Some(_) => match spec.approximate {
                     Some(reason) => (Support::Approximate, Some(reason)),
                     None => (Support::Supported, None),

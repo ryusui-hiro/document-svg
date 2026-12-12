@@ -276,6 +276,25 @@ pub fn convert_document(
     serialize(&report)
 }
 
+// ---------------------------------------------------------------------------
+// Anchors and annotations (document_svg::sdk). Values are plain objects in
+// the shapes of the JSON Schemas in schemas/1.0; a document is what
+// `index_document` returns: `{ manifest, pages: [{ elements, svg? }] }`.
+
+fn json_in(value: &JsValue, what: &str) -> Result<serde_json::Value, JsValue> {
+    if value.is_undefined() || value.is_null() {
+        return Ok(serde_json::Value::Null);
+    }
+    serde_wasm_bindgen::from_value(value.clone())
+        .map_err(|error| JsValue::from_str(&format!("{what}: {error}")))
+}
+
+fn json_out(value: &impl Serialize) -> Result<JsValue, JsValue> {
+    value
+        .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+        .map_err(|error| JsValue::from_str(&error.to_string()))
+}
+
 /// Serialize with plain objects for maps, as `JSON.parse` would give.
 fn serialize_json<T: Serialize>(value: &T) -> Result<JsValue, JsValue> {
     value
@@ -291,6 +310,214 @@ fn serialize_camel_case(value: &impl Serialize) -> Result<JsValue, JsValue> {
     camel_case_keys(value)
         .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
         .map_err(|error| JsValue::from_str(&error.to_string()))
+}
+
+fn sdk_error(message: String) -> JsValue {
+    JsValue::from_str(&message)
+}
+
+fn option_string(options: &JsValue, name: &str) -> Result<Option<String>, JsValue> {
+    if options.is_undefined() || options.is_null() {
+        return Ok(None);
+    }
+    let value = js_sys::Reflect::get(options, &JsValue::from_str(name))?;
+    if value.is_undefined() || value.is_null() {
+        return Ok(None);
+    }
+    value
+        .as_string()
+        .map(Some)
+        .ok_or_else(|| JsValue::from_str(&format!("{name} must be a string")))
+}
+
+fn option_value(options: &JsValue, name: &str) -> Result<serde_json::Value, JsValue> {
+    if options.is_undefined() || options.is_null() {
+        return Ok(serde_json::Value::Null);
+    }
+    json_in(
+        &js_sys::Reflect::get(options, &JsValue::from_str(name))?,
+        name,
+    )
+}
+
+/// Convert a PDF, DOCX, XLSX or PPTX from browser memory and describe it for
+/// anchoring annotations: `{ manifest, pages: [{ elements, svg? }] }`.
+/// Options are those of `convert_document` plus `documentId`, `includeSvg`
+/// and `maxElementsPerPage`.
+#[wasm_bindgen]
+pub fn index_document(file_name: &str, bytes: &[u8], options: JsValue) -> Result<JsValue, JsValue> {
+    console_error_panic_hook::set_once();
+    let (convert, _) = browser_options(&options)?;
+    let index = document_svg::sdk::IndexOptions {
+        document_id: option_string(&options, "documentId")?,
+        include_svg: option_bool(&options, "includeSvg", false)?,
+        max_elements_per_page: usize::try_from(option_limit(
+            &options,
+            "maxElementsPerPage",
+            200_000,
+            2_000_000,
+        )?)
+        .map_err(|_| JsValue::from_str("maxElementsPerPage is too large"))?,
+    };
+    let document = document_svg::sdk::index_bytes(file_name, bytes, &convert, index)
+        .map_err(|error| JsValue::from_str(&error.to_string()))?;
+    json_out(&document_svg::sdk::json::document_value(&document))
+}
+
+/// Check an annotation sidecar against schema 1.0 and, with a document, that
+/// its pages, element ids, text ranges and regions exist.
+#[wasm_bindgen]
+pub fn validate_annotations(annotations: JsValue, document: JsValue) -> Result<JsValue, JsValue> {
+    let document = json_in(&document, "document")?;
+    let report = document_svg::sdk::json::validate(
+        &json_in(&annotations, "annotations")?,
+        Some(&document).filter(|value| !value.is_null()),
+    )
+    .map_err(sdk_error)?;
+    json_out(&report)
+}
+
+/// Resolve each annotation on the document: its box in page points and its
+/// elements, or why it is orphaned, ambiguous, stale or invalid.
+#[wasm_bindgen]
+pub fn resolve_annotations(annotations: JsValue, document: JsValue) -> Result<JsValue, JsValue> {
+    let resolved = document_svg::sdk::json::resolve(
+        &json_in(&annotations, "annotations")?,
+        &json_in(&document, "document")?,
+    )
+    .map_err(sdk_error)?;
+    json_out(&resolved)
+}
+
+/// The elements under a point of a page, topmost first. Options: `space`
+/// (page-pt, normalized, svg-user, pixel, source), `viewport` for pixels,
+/// `includeGroups`.
+#[wasm_bindgen]
+pub fn hit_test(
+    document: JsValue,
+    page_id: &str,
+    x: f64,
+    y: f64,
+    options: JsValue,
+) -> Result<JsValue, JsValue> {
+    let viewport = option_value(&options, "viewport")?;
+    let hits = document_svg::sdk::json::hit_test(
+        &json_in(&document, "document")?,
+        page_id,
+        [x, y],
+        option_string(&options, "space")?.as_deref(),
+        Some(&viewport).filter(|value| !value.is_null()),
+        option_bool(&options, "includeGroups", false)?,
+    )
+    .map_err(sdk_error)?;
+    json_out(&hits)
+}
+
+/// A point of a page taken from one coordinate space to another. Options:
+/// `viewport` for pixels.
+#[wasm_bindgen]
+pub fn map_point(
+    document: JsValue,
+    page_id: &str,
+    x: f64,
+    y: f64,
+    from: &str,
+    to: &str,
+    options: JsValue,
+) -> Result<Vec<f64>, JsValue> {
+    let viewport = option_value(&options, "viewport")?;
+    document_svg::sdk::json::map_point(
+        &json_in(&document, "document")?,
+        page_id,
+        [x, y],
+        from,
+        to,
+        Some(&viewport).filter(|value| !value.is_null()),
+    )
+    .map(|point| point.to_vec())
+    .map_err(sdk_error)
+}
+
+/// An SVG of one page's resolved annotations, separate from the page.
+/// Options: `compose` (put the page, from `includeSvg`, under it), `labels`.
+#[wasm_bindgen]
+pub fn render_annotation_overlay(
+    document: JsValue,
+    page_id: &str,
+    annotations: JsValue,
+    options: JsValue,
+) -> Result<String, JsValue> {
+    document_svg::sdk::json::render_overlay(
+        &json_in(&document, "document")?,
+        page_id,
+        &json_in(&annotations, "annotations")?,
+        option_bool(&options, "compose", false)?,
+        option_bool(&options, "labels", true)?,
+    )
+    .map_err(sdk_error)
+}
+
+/// Carry annotations made on the document `before` to `after`: each is
+/// resolved (and retargeted), orphaned, or ambiguous with candidates.
+#[wasm_bindgen]
+pub fn reanchor_annotations(
+    annotations: JsValue,
+    before: JsValue,
+    after: JsValue,
+) -> Result<JsValue, JsValue> {
+    let results = document_svg::sdk::json::reanchor(
+        &json_in(&annotations, "annotations")?,
+        &json_in(&before, "before")?,
+        &json_in(&after, "after")?,
+    )
+    .map_err(sdk_error)?;
+    json_out(&results)
+}
+
+/// Export annotations as jsonl, w3c, coco or yolo, with warnings saying
+/// what the format cannot hold.
+#[wasm_bindgen]
+pub fn export_annotations(
+    annotations: JsValue,
+    document: JsValue,
+    format: &str,
+) -> Result<JsValue, JsValue> {
+    let export = document_svg::sdk::json::export(
+        &json_in(&annotations, "annotations")?,
+        &json_in(&document, "document")?,
+        format,
+    )
+    .map_err(sdk_error)?;
+    json_out(&export)
+}
+
+/// Add proposals from a model or rule to a sidecar without overwriting what
+/// a person made or decided; fails when the sidecar is no longer at
+/// `expected_revision`.
+#[wasm_bindgen]
+pub fn merge_annotation_candidates(
+    annotations: JsValue,
+    candidates: JsValue,
+    expected_revision: Option<f64>,
+) -> Result<JsValue, JsValue> {
+    let expected = expected_revision
+        .map(|number| {
+            if number.is_finite() && number >= 0.0 && number.fract() == 0.0 {
+                Ok(number as u64)
+            } else {
+                Err(JsValue::from_str(
+                    "expected_revision must be a whole number",
+                ))
+            }
+        })
+        .transpose()?;
+    let merged = document_svg::sdk::json::merge(
+        &json_in(&annotations, "annotations")?,
+        &json_in(&candidates, "candidates")?,
+        expected,
+    )
+    .map_err(sdk_error)?;
+    json_out(&merged)
 }
 
 #[derive(Serialize)]

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="120" viewBox="0 0 300 120">
+  <rect id="pump" x="10" y="10" width="80" height="40" fill="#ddd" stroke="#c00"/>
+  <rect id="valve" x="110" y="10" width="80" height="40" fill="#fc6" stroke="#333"/>
+  <rect id="tank" x="210" y="10" width="80" height="40" fill="#ddd" stroke="#333"/>
+  <text id="caption" x="10" y="90" font-size="12">Line 3 (edited)</text>
+</svg>
