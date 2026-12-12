@@ -1,0 +1,8 @@
+{
+  "provider": "fake-copywriter (fixed answers, no model)",
+  "records": {
+    "A-100": {"tagline": "朝の一杯に、すっきりした香り。"},
+    "B-200": {"tagline": "This candidate is not used: the data has a tagline."},
+    "C-300": {"tagline": "Baked for the season. 季節の焼き菓子。"}
+  }
+}

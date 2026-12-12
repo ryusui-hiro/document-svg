@@ -189,6 +189,7 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 | `check_svg` | Checks SVG it wrote, as `docsvg check` does |
 | `render_svg` | Draws SVG as a PNG image it can look at |
 | `compose_visual` | Draws a diagram from a [visual spec](compose.md) into SVG, PNG, PDF and PPTX, and says what each keeps editable |
+| `render_template` | Fills a [production template](templates.md) from CSV or JSON rows and draws every record at every channel size, with a manifest of what each output lost or kept editable |
 | `capabilities` | Lists what the server, or another runtime, can do, and why the rest is missing |
 
 The server reads and writes only inside the folder it starts in (or the folders given with `--root`) and the library: agents call tools without asking you each time, so a path outside those is refused. How to connect each agent is in [Installation](installation.md#assistants).

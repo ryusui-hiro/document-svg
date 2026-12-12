@@ -189,6 +189,7 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 | `check_svg` | 自分が書いた SVG を `docsvg check` と同じく確認する |
 | `render_svg` | SVG を PNG 画像として描き、それを見る |
 | `compose_visual` | [ビジュアル仕様](compose.md)から図を SVG、PNG、PDF、PPTX に描き、それぞれで編集できるまま残ったものを報告する |
+| `render_template` | [制作テンプレート](templates.md)に CSV か JSON の行を流し込んで全レコードを各チャネルのサイズで描き、各出力で欠けたものと編集できるまま残ったものをマニフェストに書く |
 | `capabilities` | サーバーや別の実行環境にできることと、できないことの理由を一覧する |
 
 サーバーが読み書きするのは、起動したフォルダー（または `--root` で指定したフォルダー）とライブラリの中だけです。エージェントは毎回あなたに確認せずにツールを呼ぶので、その外のパスは拒否されます。エージェントごとの接続方法は[インストール](installation.md#assistants)にあります。
