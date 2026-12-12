@@ -443,7 +443,14 @@ fn validate_biff_stream(stream: &[u8]) -> Result<()> {
                         }
                     }
                 }
-                0x0203 | 0x0204 | 0x00d6 | 0x0205 | 0x0207 | 0x027e | 0x00fd | 0x0006 => {
+                // STRING (0x0207) holds the cached text result of the FORMULA record
+                // before it. It has no row or column of its own, so it only counts
+                // towards the inline text budget.
+                0x0207 => {
+                    total_inline_text =
+                        total_inline_text.saturating_add(record_bytes.saturating_mul(3));
+                }
+                0x0203 | 0x0204 | 0x00d6 | 0x0205 | 0x027e | 0x00fd | 0x0006 => {
                     if payload.len() < 4 {
                         return Err(Error::InvalidInput(
                             "Excel worksheet cell record is truncated".into(),
@@ -463,7 +470,7 @@ fn validate_biff_stream(stream: &[u8]) -> Result<()> {
                             .sst_references
                             .push(u32::from_le_bytes(payload[6..10].try_into().unwrap()) as usize);
                     }
-                    if kind == 0x0204 || kind == 0x00d6 || kind == 0x0207 || kind == 0x0006 {
+                    if kind == 0x0204 || kind == 0x00d6 || kind == 0x0006 {
                         total_inline_text =
                             total_inline_text.saturating_add(record_bytes.saturating_mul(3));
                     }
@@ -885,6 +892,29 @@ mod tests {
         let workbook = workbook_with_sheet(Vec::new(), sheet);
         let error = validate_biff_stream(&workbook).unwrap_err();
         assert!(format!("{error}").contains("declares"));
+    }
+
+    #[test]
+    fn a_formula_string_result_is_not_read_as_a_cell() {
+        // FORMULA at A1 followed by STRING holding its cached text result. The
+        // STRING record starts with the text length and flags, not a row and
+        // column, so a long text must not be taken for a far-away cell.
+        let mut formula = vec![0u8; 20];
+        formula[6..8].copy_from_slice(&[0x00, 0x00]);
+        formula[12..14].copy_from_slice(&[0xff, 0xff]);
+        let mut string = Vec::new();
+        string.extend_from_slice(&10u16.to_le_bytes());
+        string.push(0);
+        string.extend_from_slice(b"FormulaStr");
+        let sheet = vec![
+            record(0x0809, &[0x00, 0x06, 0x10, 0x00]),
+            record(0x0200, &dimensions(0, 1, 0, 1)),
+            record(0x0006, &formula),
+            record(0x0207, &string),
+            record(0x000a, &[]),
+        ];
+        let workbook = workbook_with_sheet(Vec::new(), sheet);
+        validate_biff_stream(&workbook).unwrap();
     }
 
     #[test]
