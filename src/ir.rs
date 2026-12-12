@@ -287,6 +287,23 @@ pub struct TilingPatternDefinition {
     pub nodes: Vec<Node>,
 }
 
+/// A hyperlink the source document attaches to text, a picture or a shape.
+///
+/// Readers record the target as the document writes it and never follow it.
+/// `text` is the linked text, empty for a linked picture or a shape without
+/// text; `source_id` names the source shape, as in [`SourceMeta::source_id`]
+/// of the nodes drawn from it; `rect` is the clickable area as
+/// `[x, y, width, height]` in page coordinates when the source gives one, as
+/// a PDF link annotation does.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Hyperlink {
+    pub href: String,
+    pub text: String,
+    pub source_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rect: Option<[f64; 4]>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Page {
     pub number: usize,
@@ -308,6 +325,36 @@ pub struct Page {
     pub masks: Vec<MaskDefinition>,
     pub patterns: Vec<TilingPatternDefinition>,
     pub warnings: Vec<String>,
+    /// Hyperlinks the source attaches to this page's text and shapes. They
+    /// are not drawn into the SVG; `docsvg web` turns them into links.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<Hyperlink>,
+    /// How the source's own coordinates map onto this page, when the reader
+    /// knows: PDF user space (with the CropBox, /Rotate and /UserUnit
+    /// applied), DXF model space, or the user space of an SVG input. Used by
+    /// [`crate::sdk`] to turn source coordinates into page points and back.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_space: Option<SourceSpace>,
+}
+
+/// A coordinate space of the source document and the matrix that takes a
+/// point in it to page points (top-left origin, y down).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct SourceSpace {
+    /// A stable name such as `pdf-user-space`, `dxf-model-space` or
+    /// `svg-user-space`.
+    pub name: String,
+    /// The unit one source coordinate is measured in, such as `pt` or
+    /// `drawing-unit`.
+    pub unit: String,
+    /// Source point to page point, in SVG's `[a, b, c, d, e, f]` order.
+    pub to_page: Matrix,
+    /// The part of the source space the page shows, `[x0, y0, x1, y1]` in
+    /// source coordinates, when there is one (a PDF's visible CropBox).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub visible_box: Option<[f64; 4]>,
+    /// Page rotation the reader applied, in degrees clockwise (PDF /Rotate).
+    pub rotation: i32,
 }
 
 impl Page {
@@ -326,6 +373,8 @@ impl Page {
             masks: Vec::new(),
             patterns: Vec::new(),
             warnings: Vec::new(),
+            links: Vec::new(),
+            source_space: None,
         }
     }
 

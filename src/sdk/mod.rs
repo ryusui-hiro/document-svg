@@ -1,0 +1,70 @@
+//! Anchors and annotations: a model-independent, headless SDK for pointing
+//! at parts of a converted document, annotating them by hand or by model,
+//! and checking those annotations without any model.
+//!
+//! The pieces, in the order a client uses them:
+//!
+//! 1. [`manifest`]: [`index_path`] or [`index_bytes`] converts a document
+//!    and returns a [`DocumentManifest`] (source hash, converter version
+//!    and options digest, page sizes, `viewBox`es, the matrices between
+//!    coordinate spaces, warnings, what source references exist) and one
+//!    [`ElementIndex`] per page (stable element ids, parents, paint order,
+//!    roles, source ids, page-space boxes, text). Both come from the same
+//!    [`crate::ir::Page`] the SVG is written from.
+//! 2. [`selector`] and [`annotation`]: the JSON contract. An
+//!    [`Annotation`] targets one page with one or more [`Selector`]s
+//!    (element, source id, rectangle, polygon, polyline, quad, point, text
+//!    quote, text position, several regions; experimental time and layer),
+//!    and records its [`Origin`] (manual, model, imported, rule) and
+//!    [`Review`]. An [`AnnotationSet`] is the sidecar file.
+//! 3. [`annotation::validate`], [`resolve::resolve`], [`resolve::hit_test`],
+//!    [`resolve::reanchor`]: deterministic checks that need no model.
+//!    Re-anchoring to a new revision answers resolved, orphaned or
+//!    ambiguous; it does not guess.
+//! 4. [`overlay`] and [`export`]: a safe overlay SVG, and JSON Lines, W3C
+//!    Web Annotation, COCO and YOLO exports that say what they lose.
+//!
+//! [`media`] (experimental, native builds only) anchors to moments and
+//! layers of SVG that moves and plays sound as code.
+//!
+//! Coordinates are page points from the top-left corner, y down, unless a
+//! selector names another [`CoordinateSpace`]; `docs/SDK_ANCHORS_ADR.md`
+//! explains the spaces, the identities and what this SDK is not responsible
+//! for. The JSON Schemas are in `schemas/1.0/`.
+
+pub mod annotation;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod bench;
+pub mod export;
+pub mod geometry;
+pub mod json;
+pub mod locator;
+pub mod manifest;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod media;
+pub mod overlay;
+pub mod resolve;
+pub mod selector;
+
+/// The version of the manifest, element index, selector and annotation
+/// schemas this crate writes and reads.
+pub const SCHEMA_VERSION: &str = "1.0";
+
+pub use annotation::{
+    Annotation, AnnotationSet, Body, MergeReport, Origin, OriginType, Review, ReviewStatus, Target,
+    ValidationReport, merge_candidates, validate, validate_set,
+};
+pub use export::{Export, ExportFormat, export};
+pub use geometry::{CoordinateSpace, Point, Rect, Viewport, page_to_space, space_to_page};
+#[cfg(not(target_arch = "wasm32"))]
+pub use manifest::index_path;
+pub use manifest::{
+    DocumentIndexer, DocumentManifest, ElementEntry, ElementIndex, IndexOptions, IndexedDocument,
+    PageManifest, SourceDescription, index_bytes, index_pages,
+};
+pub use overlay::{OverlayOptions, compose, render_overlay};
+pub use resolve::{
+    AnnotationResolution, Hit, HitTestOptions, ReanchorResult, ResolutionStatus, hit_test,
+    query_region, reanchor, reanchor_all, resolve, resolve_all,
+};
+pub use selector::Selector;

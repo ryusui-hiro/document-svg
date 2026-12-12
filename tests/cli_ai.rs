@@ -42,6 +42,42 @@ fn prompt_text_mode_is_compact_and_ordered() {
 }
 
 #[test]
+fn prompt_keeps_embedded_font_outline_labels_but_not_diagram_labels() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("inspection.svg");
+    std::fs::write(&input, r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 80">
+      <text x="5" y="15">Inspection</text>
+      <g transform="translate(20 30)">
+        <path d="M0 0L1 1" transform="matrix(10 0 0 -10 13 0)" data-content-kind="text-outline" data-semantic-role="text" aria-label="±"/>
+        <path d="M0 0L1 1" transform="matrix(10 0 0 -10 0 0)" data-content-kind="text-outline" data-semantic-role="text" aria-label="公差 &amp; 検査"></path>
+        <path d="M0 0L1 1" aria-label="Decorative diagram label"/>
+      </g>
+      <defs><path d="M0 0L1 1" data-content-kind="text-outline" data-semantic-role="text" aria-label="Definition only"/></defs>
+    </svg>"#).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_docsvg"))
+        .arg("prompt")
+        .arg(&input)
+        .args(["--mode", "text", "--format", "json"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let text = json["pages"][0]["text"].as_array().unwrap();
+    assert_eq!(text.len(), 3, "{text:?}");
+    assert_eq!(text[0]["text"], "Inspection");
+    assert_eq!(text[1]["text"], "公差 & 検査");
+    assert_eq!(text[1]["x"], 20.0);
+    assert_eq!(text[1]["y"], 30.0);
+    assert_eq!(text[1]["size"], 10.0);
+    assert_eq!(text[2]["text"], "±");
+    assert_eq!(text[2]["x"], 33.0);
+}
+
+#[test]
 fn prompt_budget_and_pages() {
     let output = docsvg(
         &[
@@ -81,6 +117,64 @@ fn prompt_budget_and_pages() {
     );
     assert!(!missing.status.success());
     assert!(String::from_utf8_lossy(&missing.stderr).contains("there is no page 9"));
+}
+
+#[test]
+fn prompt_directory_rejects_missing_manifest_page_instead_of_relabeling() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path();
+    for (name, text) in [
+        ("cover.svg", "Cover"),
+        ("maintenance.svg", "Maintenance checklist"),
+        ("inspection.svg", "Inspection log"),
+    ] {
+        std::fs::write(
+            path.join(name),
+            format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="80"><text x="10" y="20">{text}</text></svg>"#
+            ),
+        )
+        .unwrap();
+    }
+    let report = path.join("conversion.json");
+    std::fs::write(
+        &report,
+        r#"{"page_count":3,"pages":[{"number":1,"svg":"cover.svg"},{"number":2,"svg":"maintenance.svg"},{"number":3,"svg":"inspection.svg"}]}"#,
+    )
+    .unwrap();
+    let args = [
+        "prompt", ".", "--pages", "2", "--mode", "text", "--format", "json",
+    ];
+    let complete = docsvg(&args, path);
+    assert!(complete.status.success(), "{:?}", complete.stderr);
+    let bundle: Value = serde_json::from_slice(&complete.stdout).unwrap();
+    assert_eq!(bundle["page_count"], 3);
+    assert_eq!(bundle["pages"][0]["number"], 2);
+    assert_eq!(
+        bundle["pages"][0]["text"][0]["text"],
+        "Maintenance checklist"
+    );
+
+    std::fs::remove_file(path.join("maintenance.svg")).unwrap();
+    let missing = docsvg(&args, path);
+    assert!(!missing.status.success());
+    assert!(missing.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&missing.stderr).contains("page 2 SVG file \"maintenance.svg\"")
+    );
+
+    std::fs::write(&report, "{").unwrap();
+    let invalid = docsvg(&args, path);
+    assert!(!invalid.status.success());
+    assert!(invalid.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("conversion.json"));
+
+    std::fs::remove_file(&report).unwrap();
+    let plain = docsvg(&args, path);
+    assert!(plain.status.success(), "{:?}", plain.stderr);
+    let bundle: Value = serde_json::from_slice(&plain.stdout).unwrap();
+    assert_eq!(bundle["page_count"], 2);
+    assert_eq!(bundle["pages"][0]["text"][0]["text"], "Inspection log");
 }
 
 #[test]

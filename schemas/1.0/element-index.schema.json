@@ -1,0 +1,223 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/1.0/element-index.schema.json",
+  "title": "docsvg element index",
+  "description": "One page's elements, in paint order, as docsvg manifest writes them to page-NNNN.elements.json.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "documentId",
+    "pageId",
+    "pageNumber",
+    "width",
+    "height",
+    "text",
+    "elements"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "pattern": "^1\\.[0-9]+$",
+      "description": "1.x: readers of 1.0 ignore fields they do not know."
+    },
+    "documentId": {
+      "type": "string"
+    },
+    "pageId": {
+      "type": "string"
+    },
+    "pageNumber": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "width": {
+      "type": "number"
+    },
+    "height": {
+      "type": "number"
+    },
+    "text": {
+      "type": "string",
+      "description": "The page text, runs joined by newlines; textRange and TextPositionSelector count Unicode code points in it."
+    },
+    "truncated": {
+      "type": "boolean"
+    },
+    "elements": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/element"
+      }
+    }
+  },
+  "$defs": {
+    "rect": {
+      "type": "object",
+      "required": [
+        "x",
+        "y",
+        "width",
+        "height"
+      ],
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "width": {
+          "type": "number",
+          "minimum": 0
+        },
+        "height": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "point": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 2,
+      "maxItems": 2,
+      "description": "[x, y]"
+    },
+    "element": {
+      "type": "object",
+      "required": [
+        "elementId",
+        "depth",
+        "paintOrder",
+        "nodeType",
+        "role",
+        "transform",
+        "visible",
+        "opacity",
+        "approximate"
+      ],
+      "properties": {
+        "elementId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The SVG id when it is unique on the page, else @ and the child-index path (@0.2.1), which is positional."
+        },
+        "svgId": {
+          "type": "string"
+        },
+        "parentId": {
+          "type": "string"
+        },
+        "depth": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "paintOrder": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "nodeType": {
+          "enum": [
+            "path",
+            "text",
+            "image",
+            "group"
+          ]
+        },
+        "role": {
+          "type": "string"
+        },
+        "contentKind": {
+          "type": "string"
+        },
+        "sourceId": {
+          "type": "string"
+        },
+        "locator": {
+          "type": "object",
+          "required": [
+            "kind",
+            "sourceId"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string"
+            },
+            "sourceId": {
+              "type": "string"
+            },
+            "fields": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "bbox": {
+          "$ref": "#/$defs/rect"
+        },
+        "quad": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/point"
+          },
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "transform": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 6,
+          "maxItems": 6,
+          "description": "[a, b, c, d, e, f]: (x, y) -> (a*x + c*y + e, b*x + d*y + f)"
+        },
+        "visible": {
+          "type": "boolean"
+        },
+        "opacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "clipId": {
+          "type": "string"
+        },
+        "clipBbox": {
+          "$ref": "#/$defs/rect"
+        },
+        "maskId": {
+          "type": "string"
+        },
+        "approximate": {
+          "type": "boolean"
+        },
+        "approximation": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "textRange": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "fontSize": {
+          "type": "number"
+        },
+        "altText": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,203 @@
+[
+  {
+    "documentId": "fixture-plan",
+    "elements": [
+      {
+        "approximate": false,
+        "bbox": {
+          "height": 0.0,
+          "width": 654.545,
+          "x": 272.727,
+          "y": 381.818
+        },
+        "depth": 0,
+        "elementId": "layer-PIPES",
+        "locator": {
+          "fields": {
+            "layer": "PIPES"
+          },
+          "kind": "dxf-layer",
+          "sourceId": ""
+        },
+        "nodeType": "group",
+        "opacity": 1.0,
+        "paintOrder": 0,
+        "role": "cad:layer:PIPES",
+        "svgId": "layer-PIPES",
+        "transform": [
+          1.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0
+        ],
+        "visible": true
+      },
+      {
+        "approximate": false,
+        "bbox": {
+          "height": 0.0,
+          "width": 654.545,
+          "x": 272.727,
+          "y": 381.818
+        },
+        "depth": 1,
+        "elementId": "@0.0",
+        "nodeType": "path",
+        "opacity": 1.0,
+        "paintOrder": 1,
+        "parentId": "layer-PIPES",
+        "role": "path",
+        "transform": [
+          1.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0
+        ],
+        "visible": true
+      },
+      {
+        "approximate": false,
+        "bbox": {
+          "height": 654.545,
+          "width": 1090.909,
+          "x": 54.545,
+          "y": 54.545
+        },
+        "depth": 0,
+        "elementId": "layer-WALLS",
+        "locator": {
+          "fields": {
+            "layer": "WALLS"
+          },
+          "kind": "dxf-layer",
+          "sourceId": ""
+        },
+        "nodeType": "group",
+        "opacity": 1.0,
+        "paintOrder": 2,
+        "role": "cad:layer:WALLS",
+        "svgId": "layer-WALLS",
+        "transform": [
+          1.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0
+        ],
+        "visible": true
+      },
+      {
+        "approximate": false,
+        "bbox": {
+          "height": 0.0,
+          "width": 1090.909,
+          "x": 54.545,
+          "y": 709.091
+        },
+        "depth": 1,
+        "elementId": "@1.0",
+        "nodeType": "path",
+        "opacity": 1.0,
+        "paintOrder": 3,
+        "parentId": "layer-WALLS",
+        "role": "path",
+        "transform": [
+          1.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0
+        ],
+        "visible": true
+      },
+      {
+        "approximate": false,
+        "bbox": {
+          "height": 654.545,
+          "width": 0.0,
+          "x": 1145.455,
+          "y": 54.545
+        },
+        "depth": 1,
+        "elementId": "@1.1",
+        "nodeType": "path",
+        "opacity": 1.0,
+        "paintOrder": 4,
+        "parentId": "layer-WALLS",
+        "role": "path",
+        "transform": [
+          1.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0
+        ],
+        "visible": true
+      },
+      {
+        "approximate": false,
+        "bbox": {
+          "height": 0.0,
+          "width": 1090.909,
+          "x": 54.545,
+          "y": 54.545
+        },
+        "depth": 1,
+        "elementId": "@1.2",
+        "nodeType": "path",
+        "opacity": 1.0,
+        "paintOrder": 5,
+        "parentId": "layer-WALLS",
+        "role": "path",
+        "transform": [
+          1.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0
+        ],
+        "visible": true
+      },
+      {
+        "approximate": false,
+        "bbox": {
+          "height": 654.545,
+          "width": 0.0,
+          "x": 54.545,
+          "y": 54.545
+        },
+        "depth": 1,
+        "elementId": "@1.3",
+        "nodeType": "path",
+        "opacity": 1.0,
+        "paintOrder": 6,
+        "parentId": "layer-WALLS",
+        "role": "path",
+        "transform": [
+          1.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0
+        ],
+        "visible": true
+      }
+    ],
+    "height": 763.636,
+    "pageId": "page-0001",
+    "pageNumber": 1,
+    "schemaVersion": "1.0",
+    "text": "",
+    "truncated": false,
+    "width": 1200.0
+  }
+]

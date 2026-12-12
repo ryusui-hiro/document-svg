@@ -1,0 +1,364 @@
+[
+  {
+    "annotationId": "red-box",
+    "bbox": {
+      "height": 120.0,
+      "width": 40.0,
+      "x": 564.0,
+      "y": 64.0
+    },
+    "elementIds": [
+      "pdf-path-1-1"
+    ],
+    "pageId": "page-0001",
+    "selectors": [
+      {
+        "bbox": {
+          "height": 120.0,
+          "width": 40.0,
+          "x": 564.0,
+          "y": 64.0
+        },
+        "closed": false,
+        "elementIds": [
+          "pdf-path-1-1"
+        ],
+        "selectorType": "ElementSelector",
+        "status": "resolved"
+      },
+      {
+        "bbox": {
+          "height": 120.0,
+          "width": 40.0,
+          "x": 564.0,
+          "y": 64.0
+        },
+        "closed": true,
+        "elementIds": [
+          "pdf-path-1-1"
+        ],
+        "outline": [
+          [
+            564.0,
+            64.0
+          ],
+          [
+            564.0,
+            184.0
+          ],
+          [
+            604.0,
+            184.0
+          ],
+          [
+            604.0,
+            64.0
+          ]
+        ],
+        "selectorType": "RectSelector",
+        "status": "resolved"
+      }
+    ],
+    "status": "resolved"
+  },
+  {
+    "annotationId": "blue-box",
+    "bbox": {
+      "height": 97.2,
+      "width": 79.2,
+      "x": 360.0,
+      "y": 243.0
+    },
+    "elementIds": [
+      "pdf-path-1-2"
+    ],
+    "pageId": "page-0001",
+    "selectors": [
+      {
+        "bbox": {
+          "height": 97.2,
+          "width": 79.2,
+          "x": 360.0,
+          "y": 243.0
+        },
+        "closed": true,
+        "elementIds": [
+          "pdf-path-1-2"
+        ],
+        "outline": [
+          [
+            360.0,
+            243.0
+          ],
+          [
+            439.2,
+            243.0
+          ],
+          [
+            439.2,
+            340.2
+          ],
+          [
+            360.0,
+            340.2
+          ]
+        ],
+        "selectorType": "RectSelector",
+        "status": "resolved"
+      }
+    ],
+    "status": "resolved"
+  },
+  {
+    "annotationId": "any-inspection",
+    "pageId": "page-0001",
+    "selectors": [
+      {
+        "candidates": [
+          {
+            "bbox": {
+              "height": 119.056,
+              "width": 18.9,
+              "x": 457.0,
+              "y": 64.0
+            },
+            "elementIds": [
+              "pdf-text-1-4"
+            ],
+            "textRange": [
+              0,
+              19
+            ]
+          },
+          {
+            "bbox": {
+              "height": 102.048,
+              "width": 16.2,
+              "x": 258.0,
+              "y": 64.0
+            },
+            "elementIds": [
+              "pdf-text-1-5"
+            ],
+            "textRange": [
+              20,
+              39
+            ]
+          }
+        ],
+        "closed": false,
+        "message": "\"Inspection required\" occurs 2 times on page-0001; add a prefix or suffix",
+        "selectorType": "TextQuoteSelector",
+        "status": "ambiguous"
+      }
+    ],
+    "status": "ambiguous"
+  },
+  {
+    "annotationId": "second-inspection",
+    "bbox": {
+      "height": 102.048,
+      "width": 16.2,
+      "x": 258.0,
+      "y": 64.0
+    },
+    "elementIds": [
+      "pdf-text-1-5"
+    ],
+    "pageId": "page-0001",
+    "selectors": [
+      {
+        "bbox": {
+          "height": 102.048,
+          "width": 16.2,
+          "x": 258.0,
+          "y": 64.0
+        },
+        "closed": false,
+        "elementIds": [
+          "pdf-text-1-5"
+        ],
+        "selectorType": "TextQuoteSelector",
+        "status": "resolved",
+        "textRange": [
+          20,
+          39
+        ]
+      }
+    ],
+    "status": "resolved"
+  },
+  {
+    "annotationId": "valve-tap",
+    "bbox": {
+      "height": 0.0,
+      "width": 0.0,
+      "x": 166.0,
+      "y": 316.0
+    },
+    "elementIds": [
+      "pdf-text-1-6"
+    ],
+    "pageId": "page-0001",
+    "selectors": [
+      {
+        "bbox": {
+          "height": 0.0,
+          "width": 0.0,
+          "x": 166.0,
+          "y": 316.0
+        },
+        "closed": false,
+        "elementIds": [
+          "pdf-text-1-6"
+        ],
+        "outline": [
+          [
+            166.0,
+            316.0
+          ]
+        ],
+        "selectorType": "PointSelector",
+        "status": "resolved"
+      }
+    ],
+    "status": "resolved"
+  },
+  {
+    "annotationId": "missing",
+    "pageId": "page-0001",
+    "selectors": [
+      {
+        "closed": false,
+        "message": "page-0001 has no element pdf-path-9-9",
+        "selectorType": "ElementSelector",
+        "status": "orphaned"
+      }
+    ],
+    "status": "orphaned"
+  },
+  {
+    "annotationId": "disagreeing",
+    "bbox": {
+      "height": 120.0,
+      "width": 40.0,
+      "x": 564.0,
+      "y": 64.0
+    },
+    "elementIds": [
+      "pdf-path-1-1"
+    ],
+    "notes": [
+      "the selectors point at different places on the page"
+    ],
+    "pageId": "page-0001",
+    "selectors": [
+      {
+        "bbox": {
+          "height": 120.0,
+          "width": 40.0,
+          "x": 564.0,
+          "y": 64.0
+        },
+        "closed": false,
+        "elementIds": [
+          "pdf-path-1-1"
+        ],
+        "selectorType": "ElementSelector",
+        "status": "resolved"
+      },
+      {
+        "bbox": {
+          "height": 20.0,
+          "width": 20.0,
+          "x": 10.0,
+          "y": 10.0
+        },
+        "closed": true,
+        "outline": [
+          [
+            10.0,
+            10.0
+          ],
+          [
+            30.0,
+            10.0
+          ],
+          [
+            30.0,
+            30.0
+          ],
+          [
+            10.0,
+            30.0
+          ]
+        ],
+        "selectorType": "RectSelector",
+        "status": "resolved"
+      }
+    ],
+    "status": "ambiguous"
+  },
+  {
+    "annotationId": "two-shapes",
+    "bbox": {
+      "height": 150.0,
+      "width": 520.0,
+      "x": 84.0,
+      "y": 34.0
+    },
+    "elementIds": [
+      "pdf-path-1-1",
+      "pdf-path-1-3"
+    ],
+    "pageId": "page-0001",
+    "selectors": [
+      {
+        "bbox": {
+          "height": 150.0,
+          "width": 520.0,
+          "x": 84.0,
+          "y": 34.0
+        },
+        "closed": false,
+        "elementIds": [
+          "pdf-path-1-1",
+          "pdf-path-1-3"
+        ],
+        "parts": [
+          {
+            "bbox": {
+              "height": 120.0,
+              "width": 40.0,
+              "x": 564.0,
+              "y": 64.0
+            },
+            "closed": false,
+            "elementIds": [
+              "pdf-path-1-1"
+            ],
+            "selectorType": "ElementSelector",
+            "status": "resolved"
+          },
+          {
+            "bbox": {
+              "height": 50.0,
+              "width": 30.0,
+              "x": 84.0,
+              "y": 34.0
+            },
+            "closed": false,
+            "elementIds": [
+              "pdf-path-1-3"
+            ],
+            "selectorType": "ElementSelector",
+            "status": "resolved"
+          }
+        ],
+        "selectorType": "MultiRegionSelector",
+        "status": "resolved"
+      }
+    ],
+    "status": "resolved"
+  }
+]

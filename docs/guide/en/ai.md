@@ -190,7 +190,10 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 | `render_svg` | Draws SVG as a PNG image it can look at |
 | `compose_visual` | Draws a diagram from a [visual spec](compose.md) into SVG, PNG, PDF and PPTX, and says what each keeps editable |
 | `render_template` | Fills a [production template](templates.md) from CSV or JSON rows and draws every record at every channel size, with a manifest of what each output lost or kept editable |
+| `condition_export`, `condition_composite` | Turns an SVG layout into outline, mask and ID mask pictures for an image generation model, and puts protected text and logos back on what it draws: see [Layouts as conditions](conditions.md) |
 | `capabilities` | Lists what the server, or another runtime, can do, and why the rest is missing |
+| `index_document`, `validate_annotations`, `resolve_annotations`, `hit_test`, `draw_annotations`, `reanchor_annotations` | Points at parts of a page and checks annotations without a model: see [Anchors and annotations](annotations.md) |
+| `web_page` | Builds a responsive web page from one page of a document, with the structure and what is left open in `web.json` |
 
 The server reads and writes only inside the folder it starts in (or the folders given with `--root`) and the library: agents call tools without asking you each time, so a path outside those is refused. How to connect each agent is in [Installation](installation.md#assistants).
 
@@ -233,6 +236,8 @@ drew late.png as the frame at 3.5 s, without its scripts and audio
 - **Handing one on.** `docsvg reverse` and every PNG, PDF or Office copy keep one still frame. To keep motion and sound, keep the SVG.
 
 The same commands work on any SVG that animates with SMIL or CSS, not only on Qwen-SVG output. The MCP tools `read_pages` (with `keep_audio`), `check_svg`, `render_svg` (with `at`) and `play_media` do the same for agents.
+
+To give a still SVG motion of its own, bound to its element ids and exported as animated SVG or Lottie, see [Motion for SVG assets](motion.md).
 
 ### Play it back without a browser {#media-playback}
 

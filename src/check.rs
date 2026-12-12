@@ -1013,7 +1013,7 @@ fn report_broken_references(
 
 /// A rectangle on the page in the root's user units (its `viewBox`), the
 /// units [`outline`] and [`CheckReport`] measure the page in.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, serde::Deserialize)]
 pub struct PageRect {
     pub x: f64,
     pub y: f64,

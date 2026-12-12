@@ -2,7 +2,7 @@
 
 document-svg 写出的页面是普通的 SVG 图像，所有浏览器都能显示。
 
-本指南介绍把它们显示到屏幕上的三种方式，以及在文档来自他人时如何安全地做到这一点。
+本指南介绍把它们显示到屏幕上的三种方式、如何改为根据文档结构生成响应式网页，以及在文档来自他人时如何安全地做到这一点。
 
 ## 开始之前 {#before}
 
@@ -88,6 +88,51 @@ npm run build:wasm          # writes bindings/wasm/web/pkg/
 - 如果使用 Content-Security-Policy，请为脚本允许 `'wasm-unsafe-eval'`，为 worker 允许 `'self'`。
 - 浏览器中的上限比其他环境低：每个文件 64 MiB（最多 256 MiB），1,000 页。
 
+## 根据文档结构生成响应式页面 {#responsive}
+
+上面的页面是文档的图片。`docsvg web` 则生成网页：原生 HTML 的标题、段落、列表、链接和图，以及一份在手机上为单列、在宽度足够时恢复原文分栏的样式表。
+
+```bash
+docsvg web launch.pptx --output site/launch --widths 375,1280
+docsvg web flyer.pdf --page 1 --behavior behavior.json --output site/flyer
+```
+
+文件夹中有 `index.html`、`styles.css`、`assets/` 和 `web.json`：
+
+| 部分 | 内容 |
+|---|---|
+| `index.html` | 只有一个 `<h1>`，标题不跳级，`<a href>` 链接带文字，`<img alt>` 图，`lang` 和 viewport。没有脚本。 |
+| `styles.css` | 移动优先的网格行，从给定宽度之间的 `min-width` 媒体查询起分栏；图片 `max-width: 100%`；文字大小用 `clamp()`。没有脱离文档流的定位。 |
+| `assets/` | 从页面裁出的照片、标志或图形，保存为 SVG，保留变换、剪切路径、蒙版和图案；嵌入的位图保持原样。 |
+| `web.json` | 场景清单（每段文字、形状、颜色、图片和链接，及其范围和确定程度）、页面结构、给定的行为、资源依赖、字体、源元素引用、所用组件、未解决的项目、各宽度下的布局以及对代码的检查。Schema：[`schemas/web-page-1.0.schema.json`](../../../schemas/web-page-1.0.schema.json)。 |
+
+外观无法说明按钮做什么，因此文档中没有链接的按钮状形状保持为文字，带 `data-behavior="unimplemented"`，并列在 `page.unimplemented` 中。请在单独的文件中给出它的行为：
+
+```json
+{
+  "actions": [
+    {"target": "Pre-order now", "type": "form", "action": "https://example.com/preorder",
+     "fields": [{"name": "email", "label": "Email address", "type": "email", "required": true}]},
+    {"target": "Watch the demo", "type": "link", "href": "https://example.com/demo"}
+  ],
+  "alt": [{"target": "Logo", "alt": "Aurora"}]
+}
+```
+
+`target` 是该部分的文字、源名称（如 PowerPoint 形状名）或它在 `web.json` 中的 id。`type` 为 `link`、`form`（无需脚本即可提交的表单）或 `button`（由你的代码绑定的 `<button data-event>`）。链接来自文档自身的超链接（PowerPoint 文字和形状链接、PDF 链接注释）以及正文中的地址。只有 `http`、`https`、`mailto` 和 `tel` 会成为链接；不获取也不运行任何内容。
+
+在 Rust 中，`document_svg::web::generate` 做同样的事；`build` 和 `render` 接受任意 `WebAdapter`，[MCP 服务器](ai.md)以 `web_page` 提供它。
+
+## 检查他人或模型写的页面 {#model-comparison}
+
+`docsvg web validate` 把为该页面写的任何 HTML（手写或模型生成）与其 `web.json` 对照：文字、数字、链接和图是否保留，标题和链接是否为带名称的原生元素，是否没有脚本，是否没有脱离文档流的定位，是否没有超过最窄视口的固定宽度，是否没有缺少行为的按钮。
+
+```bash
+docsvg web validate candidate/ --project site/launch/web.json --json
+```
+
+比较只给截图的提示词和给出图片、`web.json` 与 `assets/` 的提示词也用它：同一模型、同一任务，每个文档各运行一次，然后运行 `validate` 并在浏览器中按各宽度查看。比较丢失的元素和文字（`text_coverage`、`missing-*`）、能否重排（`absolute-position`、`fixed-width`）、可编辑性（原生元素还是一张图片）以及每次运行的费用。它会调用付费模型，因此绝不放进 CI；测试改用假的适配器（`FakeGenerationAdapter`）。
+
 ## 文件来自他人时的安全 {#safety}
 
 SVG 可以包含脚本和链接。document-svg 从不写入它们，但即使页面在传输途中被替换为恶意页面，下面的规则也能保证你的安全：
@@ -113,9 +158,13 @@ SVG 可以包含脚本和链接。document-svg 从不写入它们，但即使页
 > [!WARNING]
 > **浏览器中的上限更低。** 每个文件 64 MiB（最多 256 MiB），1,000 页。更大的文件请在服务器上转换。
 
+> [!WARNING]
+> **生成的页面是起点，而不是文档本身。** 位置、文字宽度和标题级别都是估计的；请在 `web.json` 中查看哪些是估计、缺失或未实现的，并在发布前按各宽度查看页面。
+
 ## 相关页面 {#related}
 
 - [Node.js](node.md#express): 用 Express 实现上传预览。
 - [Python](python.md#fastapi): 用 FastAPI 实现上传预览 API。
 - [安全与上限](https://ryusui-hiro.github.io/document-svg/safety.html): 威胁模型，以及 document-svg 无法保证的内容。
 - [查看器演示](https://ryusui-hiro.github.io/document-svg/viewer/): 在本站运行的浏览器版本。
+- [web.json 的 Schema](../../../schemas/web-page-1.0.schema.json): `docsvg web` 的场景清单、页面结构和行为规范。

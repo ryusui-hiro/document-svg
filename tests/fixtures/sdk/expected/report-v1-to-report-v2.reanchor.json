@@ -1,0 +1,180 @@
+[
+  {
+    "annotation": {
+      "body": {
+        "kind": "label",
+        "label": "header"
+      },
+      "created": "2026-01-01T00:00:00Z",
+      "id": "header",
+      "origin": {
+        "author": "fixture-reviewer",
+        "confidence": null,
+        "type": "manual"
+      },
+      "reanchored": {
+        "fromPageId": "page-0001",
+        "fromRenditionId": "(removed)",
+        "method": "element-id"
+      },
+      "review": {
+        "requiresReview": false,
+        "status": "accepted"
+      },
+      "revision": 1,
+      "schemaVersion": "1.0",
+      "target": {
+        "documentId": "fixture-report",
+        "pageId": "page-0001",
+        "renditionId": "(removed)",
+        "selectors": [
+          {
+            "height": 34.0,
+            "space": "page-pt",
+            "type": "RectSelector",
+            "width": 538.0,
+            "x": 38.0,
+            "y": 20.0
+          }
+        ],
+        "sourceSha256": "(removed)"
+      }
+    },
+    "annotationId": "header",
+    "method": "element-id",
+    "status": "resolved"
+  },
+  {
+    "annotation": {
+      "body": {
+        "kind": "label",
+        "label": "finding"
+      },
+      "created": "2026-01-01T00:00:00Z",
+      "id": "pump",
+      "origin": {
+        "author": "fixture-reviewer",
+        "confidence": null,
+        "type": "manual"
+      },
+      "reanchored": {
+        "fromPageId": "page-0001",
+        "fromRenditionId": "(removed)",
+        "method": "text"
+      },
+      "review": {
+        "requiresReview": false,
+        "status": "accepted"
+      },
+      "revision": 1,
+      "schemaVersion": "1.0",
+      "target": {
+        "documentId": "fixture-report",
+        "pageId": "page-0001",
+        "renditionId": "(removed)",
+        "selectors": [
+          {
+            "id": "pdf-text-1-5",
+            "type": "ElementSelector"
+          }
+        ],
+        "sourceSha256": "(removed)"
+      }
+    },
+    "annotationId": "pump",
+    "method": "text",
+    "status": "resolved"
+  },
+  {
+    "annotation": {
+      "body": {
+        "kind": "label",
+        "label": "site"
+      },
+      "created": "2026-01-01T00:00:00Z",
+      "id": "site",
+      "origin": {
+        "author": "fixture-reviewer",
+        "confidence": null,
+        "type": "manual"
+      },
+      "reanchored": {
+        "fromPageId": "page-0001",
+        "fromRenditionId": "(removed)",
+        "method": "element-id"
+      },
+      "review": {
+        "requiresReview": false,
+        "status": "accepted"
+      },
+      "revision": 1,
+      "schemaVersion": "1.0",
+      "target": {
+        "documentId": "fixture-report",
+        "pageId": "page-0001",
+        "renditionId": "(removed)",
+        "selectors": [
+          {
+            "exact": "Site: North plant",
+            "type": "TextQuoteSelector"
+          }
+        ],
+        "sourceSha256": "(removed)"
+      }
+    },
+    "annotationId": "site",
+    "method": "element-id",
+    "status": "resolved"
+  },
+  {
+    "annotationId": "valve",
+    "method": "none",
+    "notes": [
+      "what lies in the annotated region changed, so its geometry is not carried over"
+    ],
+    "status": "orphaned"
+  },
+  {
+    "annotationId": "total",
+    "candidates": [
+      {
+        "bbox": {
+          "height": 16.2,
+          "width": 84.708,
+          "x": 50.0,
+          "y": 177.8
+        },
+        "elementIds": [
+          "pdf-text-1-7"
+        ],
+        "pageId": "page-0001",
+        "textRange": [
+          112,
+          129
+        ]
+      },
+      {
+        "bbox": {
+          "height": 16.2,
+          "width": 84.708,
+          "x": 50.0,
+          "y": 201.8
+        },
+        "elementIds": [
+          "pdf-text-1-8"
+        ],
+        "pageId": "page-0001",
+        "textRange": [
+          130,
+          147
+        ]
+      }
+    ],
+    "method": "text",
+    "notes": [
+      "text matches 2 places",
+      "what lies in the annotated region changed, so its geometry is not carried over"
+    ],
+    "status": "ambiguous"
+  }
+]

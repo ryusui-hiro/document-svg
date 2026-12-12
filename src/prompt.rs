@@ -228,22 +228,65 @@ pub fn parse_pages(spec: &str) -> Result<Vec<usize>> {
     Ok(pages)
 }
 
-/// The SVG pages of a docsvg output folder, in page order: the pages its
-/// `conversion.json` lists, or every `.svg` and `.svgz` file by name.
+/// The SVG pages of a docsvg output folder, in manifest order. Fall back to
+/// sorting SVG/SVGZ files by name only when there is no conversion manifest.
 pub fn page_files(directory: &Path) -> Result<Vec<PathBuf>> {
-    if let Ok(text) = std::fs::read_to_string(directory.join("conversion.json"))
-        && let Ok(report) = serde_json::from_str::<serde_json::Value>(&text)
-        && let Some(pages) = report["pages"].as_array()
-    {
-        let files: Vec<PathBuf> = pages
-            .iter()
-            .filter_map(|page| page["svg"].as_str())
-            .filter(|name| !name.contains(['/', '\\']) && *name != ".." && *name != ".")
-            .map(|name| directory.join(name))
-            .filter(|path| inside(directory, path))
-            .collect();
-        if !files.is_empty() {
+    let manifest = directory.join("conversion.json");
+    match std::fs::read_to_string(&manifest) {
+        Ok(text) => {
+            let invalid =
+                |problem: &str| Error::InvalidInput(format!("{}: {problem}", manifest.display()));
+            let report: serde_json::Value =
+                serde_json::from_str(&text).map_err(|err| invalid(&err.to_string()))?;
+            let pages = report["pages"]
+                .as_array()
+                .filter(|pages| !pages.is_empty())
+                .ok_or_else(|| invalid("expected a nonempty pages list"))?;
+            if let Some(count) = report.get("page_count")
+                && count.as_u64() != Some(pages.len() as u64)
+            {
+                return Err(invalid("page_count does not match the pages list"));
+            }
+            let mut seen = std::collections::HashSet::new();
+            let mut files = Vec::with_capacity(pages.len());
+            for (index, page) in pages.iter().enumerate() {
+                let number = index + 1;
+                if let Some(reported) = page.get("number")
+                    && reported.as_u64() != Some(number as u64)
+                {
+                    return Err(invalid(&format!(
+                        "expected page {number}, found {reported}"
+                    )));
+                }
+                let name = page["svg"]
+                    .as_str()
+                    .filter(|name| {
+                        !name.contains(['/', '\\'])
+                            && Path::new(name).extension().is_some_and(|extension| {
+                                extension.eq_ignore_ascii_case("svg")
+                                    || extension.eq_ignore_ascii_case("svgz")
+                            })
+                    })
+                    .ok_or_else(|| invalid(&format!("page {number} has no valid SVG filename")))?;
+                if !seen.insert(name) {
+                    return Err(invalid(&format!("page {number} repeats SVG file {name:?}")));
+                }
+                let path = directory.join(name);
+                if !inside(directory, &path) {
+                    return Err(invalid(&format!(
+                        "page {number} SVG file {name:?} is missing or not a regular file in the folder"
+                    )));
+                }
+                files.push(path);
+            }
             return Ok(files);
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => {
+            return Err(Error::InvalidInput(format!(
+                "could not read {}: {err}",
+                manifest.display()
+            )));
         }
     }
     let mut files: Vec<PathBuf> = std::fs::read_dir(directory)?
@@ -817,8 +860,9 @@ fn page_size(svg: &str) -> (f64, f64) {
 
 /// Every line of text on the page, in reading order: top to bottom, then left
 /// to right. A `<tspan>` with its own position starts a new line.
+/// Converter-labeled glyph paths contribute their original text when present.
 pub fn text_lines(svg: &str, precision: usize) -> Result<Vec<TextLine>> {
-    Ok(positioned_text_lines(svg, precision)?
+    Ok(extract_positioned_text(svg, precision, true)?
         .into_iter()
         .map(|positioned| positioned.line)
         .collect())
@@ -848,6 +892,45 @@ struct PendingTextLine {
 pub(crate) fn positioned_text_lines(
     svg: &str,
     precision: usize,
+) -> Result<Vec<PositionedTextLine>> {
+    extract_positioned_text(svg, precision, false)
+}
+
+// The PDF converter paints some embedded fonts as glyph paths and records the
+// decoded text on those paths. Do not treat general SVG accessibility labels
+// as document text or pass outline-derived estimates to geometry checks.
+fn outlined_text(
+    element: &BytesStart<'_>,
+    index: usize,
+    transform: Transform2D,
+) -> Option<PendingTextLine> {
+    if element.local_name().as_ref() != b"path"
+        || attribute(element, b"data-content-kind").as_deref() != Some("text-outline")
+        || attribute(element, b"data-semantic-role").as_deref() != Some("text")
+    {
+        return None;
+    }
+    let raw = attribute(element, b"aria-label")?;
+    let text = quick_xml::escape::unescape(&raw).ok()?.into_owned();
+    Some(PendingTextLine {
+        element: index,
+        text_element: index,
+        origin: transform.apply(Point2D::new(0.0, 0.0)),
+        // Font outlines use a one-em glyph space with positive Y up.
+        transform: transform.multiply(&Transform2D {
+            d: -1.0,
+            ..Transform2D::identity()
+        }),
+        size: 1.0,
+        anchor: 0,
+        text,
+    })
+}
+
+fn extract_positioned_text(
+    svg: &str,
+    precision: usize,
+    include_outlines: bool,
 ) -> Result<Vec<PositionedTextLine>> {
     let mut reader = Reader::from_str(svg);
     reader.config_mut().trim_text(false);
@@ -943,6 +1026,9 @@ pub(crate) fn positioned_text_lines(
                     skip += 1;
                     continue;
                 }
+                if include_outlines && in_text == 0 {
+                    finish(&mut outlined_text(&element, index, transform), &mut lines);
+                }
                 let inherited = font_sizes.last().copied().unwrap_or(12.0);
                 let size = attribute(&element, b"font-size")
                     .and_then(|value| {
@@ -994,7 +1080,22 @@ pub(crate) fn positioned_text_lines(
                     }
                 }
             }
-            Event::Empty(_) => count += 1,
+            Event::Empty(element) => {
+                let index = count;
+                count += 1;
+                if include_outlines
+                    && in_text == 0
+                    && skip == 0
+                    && element.local_name().as_ref() == b"path"
+                {
+                    let parent = stack
+                        .last()
+                        .map_or(Transform2D::identity(), |entry| entry.1);
+                    let transform = attribute(&element, b"transform")
+                        .map_or(parent, |value| parent.multiply(&parse_transform(&value)));
+                    finish(&mut outlined_text(&element, index, transform), &mut lines);
+                }
+            }
             Event::Text(text) if skip == 0 && in_text > 0 => {
                 if let Some(line) = current.as_mut() {
                     // The size of the first characters is the line's size,

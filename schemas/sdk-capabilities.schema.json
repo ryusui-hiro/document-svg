@@ -93,6 +93,13 @@
             "svg_similarity",
             "prompt",
             "media",
+            "motion",
+            "compose_visual",
+            "template",
+            "condition",
+            "web_page",
+            "index_document",
+            "annotations",
             "library"
           ]
         },

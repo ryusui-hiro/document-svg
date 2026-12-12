@@ -116,7 +116,8 @@ pub enum CurrencyDisplay {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Field {
-    #[serde(rename = "type")]
+    /// Unset means text.
+    #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<FieldKind>,
     /// A record without it is not drawn.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -339,5 +340,25 @@ impl Template {
     #[must_use]
     pub fn locale(&self) -> &str {
         self.locale.as_deref().unwrap_or("en")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_field_without_a_type_is_written_without_one() {
+        let field: Field = serde_json::from_str(r#"{"required": true}"#).unwrap();
+        assert_eq!(field.kind, None);
+        assert_eq!(
+            serde_json::to_string(&field).unwrap(),
+            r#"{"required":true}"#
+        );
+        let money: Field = serde_json::from_str(r#"{"type": "money"}"#).unwrap();
+        assert_eq!(
+            serde_json::to_string(&money).unwrap(),
+            r#"{"type":"money"}"#
+        );
     }
 }
