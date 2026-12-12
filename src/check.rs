@@ -11,7 +11,8 @@
 //! An SVG that moves or plays sound as code, as Qwen-SVG writes it, is
 //! counted by [`crate::layers::inspect`] into [`CheckReport::layers`]; its
 //! audio windows are checked against the published layout, and subtitles that
-//! take turns at one spot are not reported as drawn on top of each other.
+//! take turns at one spot are not reported as drawn on top of each other
+//! when the times their own texts are shown do not meet.
 
 use quick_xml::Reader;
 use quick_xml::events::Event;
@@ -22,6 +23,7 @@ use crate::prompt::{attribute, estimate_width, positioned_text_lines};
 use crate::svg::geometry::{Point2D, Transform2D, parse_transform, parse_view_box};
 use crate::svg::reader::decompose_svg_path;
 
+mod timing;
 mod tree;
 
 /// One problem found in an SVG.
@@ -483,12 +485,11 @@ pub fn check_svg(svg: &[u8]) -> CheckReport {
             }
         }
     }
-    // In a file that moves, lines anchored at the same point are taken to be
-    // subtitles or captions shown one after another.
+    // In a file that moves, two lines are on top of each other only if their
+    // own texts are shown at the same time: captions take turns. Times are
+    // read once, and only when some lines overlap.
     let moves = report.layers.has_motion();
-    let takes_turns = |a: &crate::prompt::TextLine, b: &crate::prompt::TextLine| {
-        moves && (a.anchor_x - b.anchor_x).abs() < 0.5 && (a.y - b.y).abs() < 0.5
-    };
+    let mut showing: Option<Option<timing::Showing>> = None;
     // Sweep from left to right, so only boxes that share some width are
     // compared.
     let mut order: Vec<usize> = (0..boxes.len()).collect();
@@ -508,12 +509,19 @@ pub fn check_svg(svg: &[u8]) -> CheckReport {
     pairs.sort_unstable();
     for (first, second) in pairs {
         {
-            if takes_turns(lines[first], lines[second]) {
-                continue;
-            }
             let overlap = boxes[first].intersection(&boxes[second]).area();
             let smaller = boxes[first].area().min(boxes[second].area());
             if smaller > 0.0 && overlap / smaller > 0.3 {
+                if moves
+                    && showing
+                        .get_or_insert_with(|| timing::Showing::read(&text, report.elements))
+                        .as_mut()
+                        .is_some_and(|showing| {
+                            showing.apart(positioned[first].text, positioned[second].text)
+                        })
+                {
+                    continue;
+                }
                 push_issue(
                     &mut report,
                     "text-overlap",
@@ -1930,12 +1938,16 @@ mod tests {
         // An animation may show it later, by its parent or by an href.
         let animated =
             layered(r#"<g display="none"><set attributeName="display" to="inline" begin="1s"/>"#);
-        assert!(kinds(&animated).contains(&"outside-page"));
         let targeted = layered(r#"<g id="later" display="none">"#).replace(
             "</svg>",
             r##"<set href="#later" attributeName="display" to="inline" begin="2s"/></svg>"##,
         );
-        assert!(kinds(&targeted).contains(&"outside-page"));
+        for svg in [animated, targeted] {
+            let found = kinds(&svg);
+            assert!(found.contains(&"outside-page"), "{found:?}");
+            // Once shown, the line stays on top of the one that never goes.
+            assert!(found.contains(&"text-overlap"), "{found:?}");
+        }
     }
 
     #[test]
@@ -1993,6 +2005,141 @@ mod tests {
             <use id="instance" href="#tile" x="80" y="5"/>"##,
         );
         assert_eq!(found(&parent, "outside-page").len(), 1);
+    }
+
+    /// Two captions at one spot, each with the timing markup given, in a
+    /// file where a circle moves for ever.
+    fn captions(first: &str, second: &str) -> String {
+        format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512">
+            <circle cx="20" cy="30" r="4">
+              <animate attributeName="cx" from="20" to="60" dur="1s" repeatCount="indefinite"/>
+            </circle>
+            <text x="100" y="150">待って{first}</text>
+            <text x="100" y="150">行こう{second}</text>
+            </svg>"#
+        )
+    }
+
+    /// Shown only while a `<set>` of opacity runs: the later `<set>` wins
+    /// while both run.
+    fn during(begin: &str, dur: &str) -> String {
+        format!(
+            r#"<set attributeName="opacity" to="0" begin="0s" dur="indefinite"/><set attributeName="opacity" to="1" begin="{begin}" dur="{dur}"/>"#
+        )
+    }
+
+    fn overlaps(svg: &str) -> bool {
+        kinds(svg).contains(&"text-overlap")
+    }
+
+    #[test]
+    fn unrelated_motion_does_not_excuse_static_captions() {
+        // The issue's file: the circle moves, the two captions never do.
+        let moving = captions("", "");
+        assert!(overlaps(&moving), "{:?}", kinds(&moving));
+        // Without the animation they overlap too.
+        let still = moving.replace(
+            r#"<animate attributeName="cx" from="20" to="60" dur="1s" repeatCount="indefinite"/>"#,
+            "",
+        );
+        assert!(overlaps(&still));
+    }
+
+    #[test]
+    fn captions_take_turns_only_when_their_own_times_do_not_meet() {
+        // Adjacent: one ends as the other begins.
+        let adjacent = captions(&during("0s", "2.5s"), &during("2.5s", "3.5s"));
+        assert!(!overlaps(&adjacent), "{:?}", kinds(&adjacent));
+        // Apart, with a gap between.
+        let apart = captions(&during("0s", "1s"), &during("2s", "1s"));
+        assert!(!overlaps(&apart), "{:?}", kinds(&apart));
+        // Intersecting: both are shown from 2 s to 3 s.
+        let intersecting = captions(&during("0s", "3s"), &during("2s", "3s"));
+        assert!(overlaps(&intersecting), "{:?}", kinds(&intersecting));
+        // Only one is timed; the other is shown the whole time.
+        let one = captions(&during("0s", "1s"), "");
+        assert!(overlaps(&one), "{:?}", kinds(&one));
+        // A caption that stays once shown meets the next one.
+        let frozen = captions(
+            r#"<set attributeName="opacity" to="0" begin="0s" dur="indefinite"/><set attributeName="opacity" to="1" begin="0s" dur="1s" fill="freeze"/>"#,
+            &during("2s", "1s"),
+        );
+        assert!(overlaps(&frozen), "{:?}", kinds(&frozen));
+    }
+
+    #[test]
+    fn caption_times_belong_to_each_text_not_to_its_words() {
+        // The same words twice: one timed, one shown throughout. Matching
+        // by words would merge them into one caption.
+        let svg = captions(&during("0s", "1s"), "").replace("行こう", "待って");
+        assert!(overlaps(&svg), "{:?}", kinds(&svg));
+        // The same words, taking turns, are not on top of each other.
+        let turns = captions(&during("0s", "1s"), &during("1s", "1s")).replace("行こう", "待って");
+        assert!(!overlaps(&turns), "{:?}", kinds(&turns));
+    }
+
+    #[test]
+    fn caption_times_set_on_a_parent_group_count() {
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100">
+            <style>
+              @keyframes first { 0%, 45% { opacity: 1 } 50%, 100% { opacity: 0 } }
+              @keyframes second { 0%, 50% { opacity: 0 } 55%, 100% { opacity: 1 } }
+              #one { animation: first 4s linear 1 forwards; }
+              #two { animation: second 4s linear 1 forwards; }
+            </style>
+            <g id="one"><text x="20" y="50">First line</text></g>
+            <g id="two"><text x="20" y="50">Second line</text></g>
+            </svg>"#;
+        assert!(!overlaps(svg), "{:?}", kinds(svg));
+        let meeting = svg.replace("50%, 100% { opacity: 0 }", "60%, 100% { opacity: 0 }");
+        assert!(overlaps(&meeting), "{:?}", kinds(&meeting));
+    }
+
+    #[test]
+    fn captions_whose_timing_is_not_followed_are_held_to_overlap() {
+        for (first, second) in [
+            // Shown on a click, or when another animation ends.
+            (during("click", "1s"), during("2s", "1s")),
+            (during("0s", "1s"), during("other.end", "1s")),
+            (
+                during("0s", "1s"),
+                during("2s", "1s").replace("<set ", r#"<set end="click" "#),
+            ),
+            // Timing with splines or min/max is not followed exactly.
+            (
+                during("0s", "1s"),
+                during("2s", "1s").replace("<set ", r#"<set min="5s" "#),
+            ),
+        ] {
+            let svg = captions(&first, &second);
+            assert!(overlaps(&svg), "{first} / {second}: {:?}", kinds(&svg));
+        }
+        // A style sheet with a selector that is not applied may time them.
+        let svg = captions(&during("0s", "1s"), &during("2s", "1s")).replace(
+            "<circle",
+            "<style>text:first-child { opacity: 1 }</style><circle",
+        );
+        assert!(overlaps(&svg), "{:?}", kinds(&svg));
+        // A script is never run to find out.
+        let scripted = captions(&during("0s", "1s"), &during("2s", "1s")).replace(
+            "<circle",
+            "<script>document.querySelector('text').remove()</script><circle",
+        );
+        assert!(!overlaps(&scripted), "{:?}", kinds(&scripted));
+    }
+
+    #[test]
+    fn looping_captions_that_alternate_take_turns() {
+        let flip = |values: &str| {
+            format!(
+                r#"<animate attributeName="opacity" values="{values}" keyTimes="0;0.5" calcMode="discrete" dur="2s" repeatCount="indefinite"/>"#
+            )
+        };
+        let svg = captions(&flip("1;0"), &flip("0;1"));
+        assert!(!overlaps(&svg), "{:?}", kinds(&svg));
+        let together = captions(&flip("1;0"), &flip("1;0"));
+        assert!(overlaps(&together), "{:?}", kinds(&together));
     }
 
     #[test]

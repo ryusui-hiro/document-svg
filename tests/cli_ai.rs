@@ -1386,3 +1386,57 @@ fn check_leaves_out_a_layer_hidden_with_display_none() {
         serde_json::from_str(calls[1]["result"]["content"][1]["text"].as_str().unwrap()).unwrap();
     assert_eq!(reply["report"]["issues"], json!([]));
 }
+
+#[test]
+fn check_and_mcp_agree_on_captions_that_motion_does_not_time() {
+    let folder = tempfile::tempdir().unwrap();
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512">
+  <circle cx="20" cy="30" r="4">
+    <animate attributeName="cx" from="20" to="60" dur="1s" repeatCount="indefinite"/>
+  </circle>
+  <text x="100" y="150">待って</text>
+  <text x="100" y="150">行こう</text>
+</svg>"#;
+    std::fs::write(folder.path().join("moving.svg"), svg).unwrap();
+    // The two code-media fixtures time their captions to take turns.
+    for fixture in ["code-media-kite.svg", "code-media-lighthouse.svg"] {
+        std::fs::copy(
+            repository().join("tests/fixtures").join(fixture),
+            folder.path().join(fixture),
+        )
+        .unwrap();
+    }
+    let files = [
+        "moving.svg",
+        "code-media-kite.svg",
+        "code-media-lighthouse.svg",
+    ];
+    let mut requests = vec![
+        json!({"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}),
+    ];
+    for (id, file) in files.iter().enumerate() {
+        requests.push(json!({"jsonrpc":"2.0","id":id + 1,"method":"tools/call","params":{"name":"check_svg","arguments":{"path":file}}}));
+    }
+    let replies = mcp_replies(folder.path(), &requests);
+    for (id, file) in files.iter().enumerate() {
+        let output = docsvg(&["check", file, "--json"], folder.path());
+        let cli: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let cli = &cli[0]["report"]["issues"];
+        let mcp: Value = serde_json::from_str(
+            replies[id + 1]["result"]["content"][1]["text"]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(cli, &mcp["report"]["issues"], "{file}");
+        let overlap = cli
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| issue["kind"] == "text-overlap");
+        assert_eq!(overlap, *file == "moving.svg", "{file}: {cli}");
+        if *file == "moving.svg" {
+            assert_eq!(output.status.code(), Some(1));
+        }
+    }
+}

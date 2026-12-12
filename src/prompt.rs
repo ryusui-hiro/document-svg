@@ -829,12 +829,15 @@ pub(crate) struct PositionedTextLine {
     /// The `<text>` or `<tspan>` that starts the line, numbered in document
     /// order among all elements.
     pub element: usize,
+    /// The `<text>` the line is part of, numbered the same way.
+    pub text: usize,
     /// Approximate glyph rectangle in the line's local space, transformed to page space.
     pub page_corners: [Point2D; 4],
 }
 
 struct PendingTextLine {
     element: usize,
+    text_element: usize,
     origin: Point2D,
     transform: Transform2D,
     size: f64,
@@ -858,10 +861,13 @@ pub(crate) fn positioned_text_lines(
     let mut anchors: Vec<u8> = Vec::new();
     // Elements read so far, empty ones included.
     let mut count = 0usize;
+    // The number of the <text> being read.
+    let mut text_element = 0usize;
 
     let finish = |current: &mut Option<PendingTextLine>, lines: &mut Vec<PositionedTextLine>| {
         let Some(PendingTextLine {
             element,
+            text_element,
             origin,
             transform,
             size,
@@ -908,6 +914,7 @@ pub(crate) fn positioned_text_lines(
                 anchor_x: origin.x,
             },
             element,
+            text: text_element,
             page_corners,
         });
     };
@@ -956,6 +963,7 @@ pub(crate) fn positioned_text_lines(
                 if name == b"text" || (name == b"tspan" && in_text > 0) {
                     if name == b"text" {
                         in_text += 1;
+                        text_element = index;
                     }
                     let x = attribute(&element, b"x").and_then(|value| first_number(&value));
                     let y = attribute(&element, b"y").and_then(|value| first_number(&value));
@@ -976,6 +984,7 @@ pub(crate) fn positioned_text_lines(
                         };
                         current = Some(PendingTextLine {
                             element: index,
+                            text_element,
                             origin: point,
                             transform,
                             size,
