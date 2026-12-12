@@ -234,6 +234,7 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 | arbitrary floating shape / wrap polygon | 未対応 |
 | footnote / endnote | text referenceをsuperscript化し、本文領域を予約してseparator付きページ下部noteとして対応。note内Drawingは未対応 |
 | comment | commentReferenceをsuperscript化し、comments.xml textをページnoteとして対応 |
+| 縦書き・セルの文字方向（`w:textDirection`） | 未対応。section（`tbRl`の縦書き）、table cell（`btLr`/`tbRlV`等）、段落の指定は横書きで配置し、警告を出す |
 | tracked change | final viewとして`ins`を採用し、`del/delText`を除外 |
 | OMML math | fraction、sub/sup/subSup、radical、delimiterをsemantic linear runsへ変換。未知のmatrix/n-ary等だけ警告 |
 | Word互換フォント組版と完全同一pagination | 未対応。決定的な近似layout |

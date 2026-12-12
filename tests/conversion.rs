@@ -6437,6 +6437,43 @@ fn preserves_docx_words_and_script_font_fallbacks_when_wrapping() {
     assert!(!svg.contains(">Alpha Beta G"));
 }
 
+/// Vertical Japanese documents (`tbRl`) and sideways table cells (`btLr`)
+/// are laid out horizontally, which used to happen without any warning.
+#[test]
+fn warns_when_docx_text_direction_is_laid_out_horizontally() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("vertical.docx");
+    let output = temporary.path().join("out");
+    make_zip(
+        &input,
+        &[(
+            "word/document.xml",
+            r#"<w:document xmlns:w="w"><w:body><w:tbl><w:tr><w:tc><w:tcPr><w:textDirection w:val="btLr"/></w:tcPr><w:p><w:r><w:t>Side</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:textDirection w:val="lrTb"/></w:tcPr><w:p><w:r><w:t>Flat</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p><w:r><w:t>縦書き</w:t></w:r></w:p><w:sectPr><w:textDirection w:val="tbRl"/></w:sectPr></w:body></w:document>"#,
+        )],
+    );
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let direction_warnings: Vec<_> = report
+        .warnings
+        .iter()
+        .filter(|warning| warning.contains("text direction"))
+        .collect();
+    assert_eq!(direction_warnings.len(), 2, "{:?}", report.warnings);
+    assert!(
+        direction_warnings
+            .iter()
+            .any(|warning| warning.contains("section text direction tbRl")),
+        "{direction_warnings:?}"
+    );
+    assert!(
+        direction_warnings
+            .iter()
+            .any(|warning| warning.contains("table cell text direction btLr")),
+        "{direction_warnings:?}"
+    );
+}
+
 #[test]
 fn resolves_docx_based_on_style_chains() {
     let temporary = TempDir::new().unwrap();
