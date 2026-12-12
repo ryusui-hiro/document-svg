@@ -16,6 +16,9 @@
 //! keeps its own JSON contract (`rendering: "unsupported"`).
 //! [`inspect_polylines`] is its opt-in `--polyline-preview` diagnostic: a
 //! marked overlay of direct sheet polylines, kept apart from conversion.
+//! [`inspect_text`] is its opt-in `--text` listing of source literals, with
+//! its own strict decoder (a null text and an issue code for any form it
+//! does not accept); the drawing reader decodes literals with `strings`.
 //!
 //! The scope is what the hand-written fixtures in `tests/cli_sxf.rs` check.
 //! It is not a claim of SXF conformance, OCF certification or electronic
@@ -27,9 +30,11 @@ mod inspect;
 mod part21;
 mod preview;
 mod strings;
+mod text;
 
 pub use inspect::{Inventory, MAX_P21_BYTES, Sheet, inspect_p21};
 pub use preview::inspect_polylines;
+pub use text::{SourceLiteral, TextInspection, inspect_text};
 
 use std::io::Read;
 use std::path::Path;

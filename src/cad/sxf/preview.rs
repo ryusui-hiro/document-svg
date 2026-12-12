@@ -297,7 +297,7 @@ fn inspection_stamp(width: f64, height: f64) -> Node {
 /// Returns the unmodified inventory and a visibly marked inspection page.
 pub fn inspect_polylines(bytes: &[u8]) -> Result<(Inventory, Page)> {
     let mut geometry = Geometry::default();
-    let report = super::inspect::read_p21(bytes, Some(&mut geometry))?;
+    let report = super::inspect::read_p21(bytes, |id, parts| geometry.add(id, parts))?;
     let page = geometry.page(&report)?;
     Ok((report, page))
 }
