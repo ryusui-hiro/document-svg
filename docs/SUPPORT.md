@@ -166,7 +166,7 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 | row height / column width / hidden rows-columns | 対応 |
 | merged cells | 対応 |
 | font / fill / borders / alignment | 対応 |
-| general numeric alignment / number format | percent、桁区切り、通貨、科学表記、日付・時刻・経過時間、1900/1904 date systemに対応。sectionの`[Red]`等の色名と`[Color1]`–`[Color56]`で値を着色（組み込み38/40を含む） |
+| general numeric alignment / number format | percent、桁区切り、通貨、科学表記、日付・時刻・経過時間、1900/1904 date systemに対応。日本語版Excelが書式文字列なしで保存する組み込み27–36・50–58（`2023年3月15日`、`R5.3.15`、`令和5年3月15日`、`12時00分`など）、和暦の`g`/`gg`/`ggg`/`e`/`ee`、`G/標準`（`G/標準"個"`のような文字付きも）に対応。中国語・韓国語版の同じ番号も日本語版の形で表示する（漢数字の`[DBNum1]`は算用数字のまま）。sectionの`[Red]`等の色名と`[Color1]`–`[Color56]`で値を着色（組み込み38/40を含む） |
 | rich text / shrink to fit | 共有文字列・inline文字列の`<r><rPr>`（太字、斜体、色rgb、サイズ、フォント名）を1行のセルではrunごとに描画。折り返し・回転のあるrich textはセルのフォントで描く。`shrinkToFit`は列幅に収まらない1行を縮小フォントで描き、隣のセルへはみ出さない |
 | cell text clipping | 対応 |
 | wrap text / vertical alignment | `wrapText`のセルは単語境界（長い単語は文字単位）で列幅・結合範囲幅に折り返し、`vertical` top/center/bottom（既定bottom）で配置。`ht`を持たない行は折り返し行数や大きいフォントに合わせて高さを広げる（Excelがファイルを開くときと同じ。結合セルは対象外） |
