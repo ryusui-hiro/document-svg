@@ -26224,7 +26224,7 @@ fn shows_logs_settings_and_source_code_as_written() {
     fs::write(&binary, b"\x00\x01\x02binary").unwrap();
     let error = convert_path(
         &binary,
-        &temporary.path().join("blob-out"),
+        temporary.path().join("blob-out"),
         &ConvertOptions::default(),
     )
     .unwrap_err();
