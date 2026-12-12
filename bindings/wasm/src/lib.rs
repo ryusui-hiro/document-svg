@@ -5,25 +5,12 @@ use js_sys::Function;
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
 
-const DEFAULT_MAX_INPUT_BYTES: u64 = 64 * 1024 * 1024;
-const DEFAULT_MAX_ZIP_ENTRY_BYTES: u64 = 32 * 1024 * 1024;
-const DEFAULT_MAX_PAGES: u64 = 1_000;
-const DEFAULT_MAX_XML_EVENTS: u64 = 2_000_000;
-const DEFAULT_MAX_PAGE_SVG_BYTES: u64 = 16 * 1024 * 1024;
-const DEFAULT_MAX_TOTAL_SVG_BYTES: u64 = 128 * 1024 * 1024;
-const DEFAULT_MAX_PAGE_TEXT_SPANS: u64 = 5_000;
-const DEFAULT_MAX_TOTAL_TEXT_SPANS: u64 = 50_000;
-const DEFAULT_MAX_TOTAL_TEXT_BYTES: u64 = 8 * 1024 * 1024;
+/// Name and version of the browser package this module belongs to.
+const PACKAGE_NAME: &str = "document-svg-browser";
 
-const HARD_MAX_INPUT_BYTES: u64 = 256 * 1024 * 1024;
-const HARD_MAX_ZIP_ENTRY_BYTES: u64 = 128 * 1024 * 1024;
-const HARD_MAX_PAGES: u64 = 10_000;
-const HARD_MAX_XML_EVENTS: u64 = 5_000_000;
-const HARD_MAX_PAGE_SVG_BYTES: u64 = 64 * 1024 * 1024;
-const HARD_MAX_TOTAL_SVG_BYTES: u64 = 256 * 1024 * 1024;
-const HARD_MAX_PAGE_TEXT_SPANS: u64 = 50_000;
-const HARD_MAX_TOTAL_TEXT_SPANS: u64 = 500_000;
-const HARD_MAX_TOTAL_TEXT_BYTES: u64 = 64 * 1024 * 1024;
+// The browser limits are part of the capability table, so they live in the
+// core next to it.
+use document_svg::capabilities::browser::*;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -287,4 +274,230 @@ pub fn convert_document(
         warnings: report.warnings,
     };
     serialize(&report)
+}
+
+/// Serialize with plain objects for maps, as `JSON.parse` would give.
+fn serialize_json<T: Serialize>(value: &T) -> Result<JsValue, JsValue> {
+    value
+        .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+        .map_err(|error| JsValue::from_str(&error.to_string()))
+}
+
+/// Serialize with JSON-compatible values (plain objects, not `Map`s) and
+/// camelCase keys, as every other browser result has them.
+fn serialize_camel_case(value: &impl Serialize) -> Result<JsValue, JsValue> {
+    let value =
+        serde_json::to_value(value).map_err(|error| JsValue::from_str(&error.to_string()))?;
+    camel_case_keys(value)
+        .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+        .map_err(|error| JsValue::from_str(&error.to_string()))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BrowserComposition {
+    ok: bool,
+    /// The spec as drawn, after the changes, as JSON text.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    spec: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    svg: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sidecar: Option<document_svg::visual_spec::Sidecar>,
+    diagnostics: Vec<document_svg::visual_spec::Diagnostic>,
+    placeholders: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    timings: Option<document_svg::visual_spec::ComposeTimings>,
+    /// SVG and the sidecar are drawn here; PNG, PDF and PPTX are reported
+    /// as native-only capabilities.
+    capabilities: Vec<document_svg::visual_spec::Capability>,
+}
+
+fn rejected(diagnostics: Vec<document_svg::visual_spec::Diagnostic>) -> BrowserComposition {
+    BrowserComposition {
+        ok: false,
+        spec: None,
+        svg: None,
+        sidecar: None,
+        diagnostics,
+        placeholders: Vec::new(),
+        timings: None,
+        capabilities: document_svg::visual_spec::capabilities(),
+    }
+}
+
+/// Check, lay out and draw a visual spec (JSON text) as SVG with its
+/// sidecar, for a browser preview. `options.changes` is a JSON array of
+/// changes applied first; `options.allowMissingAssets` draws placeholders for
+/// pictures that cannot be loaded. Pictures must be `data:` URIs here: the
+/// browser build reads no files and fetches nothing. A spec with errors comes
+/// back with `ok: false` and its diagnostics rather than as an exception.
+#[wasm_bindgen]
+pub fn compose_visual_spec(spec_json: &str, options: JsValue) -> Result<JsValue, JsValue> {
+    use document_svg::visual_spec::{
+        ComposeOptions, InlineAssetsOnly, apply_changes, compose, parse_changes, parse_spec,
+    };
+    console_error_panic_hook::set_once();
+    let changes_json = if options.is_undefined() || options.is_null() {
+        None
+    } else {
+        let value = js_sys::Reflect::get(&options, &JsValue::from_str("changes"))?;
+        if value.is_undefined() || value.is_null() {
+            None
+        } else {
+            Some(
+                value
+                    .as_string()
+                    .ok_or_else(|| JsValue::from_str("changes must be a JSON string"))?,
+            )
+        }
+    };
+    let compose_options = ComposeOptions {
+        allow_missing_assets: option_bool(&options, "allowMissingAssets", false)?,
+        include_metadata: option_bool(&options, "includeMetadata", true)?,
+        precision: usize::try_from(option_limit(&options, "precision", 3, 12)?)
+            .map_err(|_| JsValue::from_str("precision is outside this browser's integer range"))?,
+    };
+    let spec = match parse_spec(spec_json) {
+        Ok(spec) => spec,
+        Err(diagnostics) => return serialize_json(&rejected(diagnostics)),
+    };
+    let spec = match changes_json {
+        None => spec,
+        Some(text) => match parse_changes(&text).and_then(|changes| apply_changes(&spec, &changes))
+        {
+            Ok(spec) => spec,
+            Err(diagnostics) => return serialize_json(&rejected(diagnostics)),
+        },
+    };
+    let result = match compose(&spec, &InlineAssetsOnly, &compose_options) {
+        Ok(composition) => BrowserComposition {
+            ok: true,
+            spec: composition.spec.to_json().ok(),
+            svg: Some(composition.svg),
+            sidecar: Some(composition.sidecar),
+            diagnostics: composition.diagnostics,
+            placeholders: composition.placeholders,
+            timings: Some(composition.timings),
+            capabilities: document_svg::visual_spec::capabilities(),
+        },
+        Err(rejection) => rejected(rejection.diagnostics),
+    };
+    serialize_json(&result)
+}
+
+/// The JSON Schema of visual spec version 1.0, as text.
+#[wasm_bindgen]
+pub fn visual_spec_schema() -> String {
+    document_svg::visual_spec::SCHEMA.to_owned()
+}
+
+fn camel_case_keys(value: serde_json::Value) -> serde_json::Value {
+    use serde_json::Value;
+    match value {
+        Value::Object(map) => Value::Object(
+            map.into_iter()
+                .map(|(key, value)| {
+                    let mut out = String::with_capacity(key.len());
+                    let mut upper = false;
+                    for character in key.chars() {
+                        if character == '_' {
+                            upper = true;
+                        } else if upper {
+                            out.extend(character.to_uppercase());
+                            upper = false;
+                        } else {
+                            out.push(character);
+                        }
+                    }
+                    (out, camel_case_keys(value))
+                })
+                .collect(),
+        ),
+        Value::Array(items) => Value::Array(items.into_iter().map(camel_case_keys).collect()),
+        other => other,
+    }
+}
+
+/// What the browser build can do: `convert_document` reads PDF, OOXML and
+/// Flat OPC from memory, `transform_svg` tidies SVG, and every native-only
+/// operation is listed as unsupported with the reason and the runtimes that
+/// offer it. Keys are camelCase.
+#[wasm_bindgen]
+pub fn capabilities() -> Result<JsValue, JsValue> {
+    serialize_camel_case(&document_svg::capabilities::capabilities_for_package(
+        document_svg::capabilities::Runtime::Wasm,
+        PACKAGE_NAME,
+        env!("CARGO_PKG_VERSION"),
+    ))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BuildInfo {
+    package_name: &'static str,
+    package_version: &'static str,
+    core_version: &'static str,
+    build_revision: &'static str,
+    schema_version: &'static str,
+}
+
+/// Versions of this module and the core it was built from, for the glue and
+/// the viewer to check they belong together.
+#[wasm_bindgen]
+pub fn build_info() -> Result<JsValue, JsValue> {
+    serialize(&BuildInfo {
+        package_name: PACKAGE_NAME,
+        package_version: env!("CARGO_PKG_VERSION"),
+        core_version: document_svg::capabilities::capabilities(
+            document_svg::capabilities::Runtime::Wasm,
+        )
+        .core
+        .version,
+        build_revision: document_svg::capabilities::build_revision(),
+        schema_version: document_svg::capabilities::SCHEMA_VERSION,
+    })
+}
+
+/// Tidy an SVG string as `docsvg transform` does: minify, round
+/// coordinates, recolour, make it scale, drop metadata, clean paths and
+/// empty groups, or move repeated attributes into classes. Options use the
+/// Node.js names (`minify`, `monochrome`, `responsive`, `precision`,
+/// `removeMetadata`, `cleanPaths`, `stripEmptyGroups`, `styleClasses`).
+#[wasm_bindgen]
+pub fn transform_svg(svg: &str, options: JsValue) -> Result<String, JsValue> {
+    console_error_panic_hook::set_once();
+    let precision = if options.is_undefined() || options.is_null() {
+        None
+    } else {
+        let value = js_sys::Reflect::get(&options, &JsValue::from_str("precision"))?;
+        if value.is_undefined() || value.is_null() {
+            None
+        } else {
+            let digits = value
+                .as_f64()
+                .filter(|number| (0.0..=12.0).contains(number) && number.fract() == 0.0)
+                .ok_or_else(|| JsValue::from_str("precision must be an integer from 0 to 12"))?;
+            Some(digits as usize)
+        }
+    };
+    let monochrome = if options.is_undefined() || options.is_null() {
+        None
+    } else {
+        js_sys::Reflect::get(&options, &JsValue::from_str("monochrome"))?.as_string()
+    };
+    let transform = document_svg::TransformOptions {
+        minify: option_bool(&options, "minify", false)?,
+        monochrome,
+        responsive: option_bool(&options, "responsive", false)?,
+        precision,
+        remove_metadata: option_bool(&options, "removeMetadata", false)?,
+        clean_paths: option_bool(&options, "cleanPaths", false)?,
+        strip_empty_groups: option_bool(&options, "stripEmptyGroups", false)?,
+        style_classes: option_bool(&options, "styleClasses", false)?,
+    };
+    let output = document_svg::transform_svg(svg.as_bytes(), &transform)
+        .map_err(|error| JsValue::from_str(&error.to_string()))?;
+    String::from_utf8(output)
+        .map_err(|error| JsValue::from_str(&format!("transformed SVG is not UTF-8: {error}")))
 }

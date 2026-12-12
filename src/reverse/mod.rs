@@ -104,7 +104,7 @@ pub enum ReverseFormat {
 }
 
 impl ReverseFormat {
-    fn detect(path: &Path) -> Result<Self> {
+    pub(crate) fn detect(path: &Path) -> Result<Self> {
         let filename = path
             .file_name()
             .and_then(|value| value.to_str())

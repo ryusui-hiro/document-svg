@@ -826,11 +826,18 @@ pub fn text_lines(svg: &str, precision: usize) -> Result<Vec<TextLine>> {
 
 pub(crate) struct PositionedTextLine {
     pub line: TextLine,
+    /// The `<text>` or `<tspan>` that starts the line, numbered in document
+    /// order among all elements.
+    pub element: usize,
+    /// The `<text>` the line is part of, numbered the same way.
+    pub text: usize,
     /// Approximate glyph rectangle in the line's local space, transformed to page space.
     pub page_corners: [Point2D; 4],
 }
 
 struct PendingTextLine {
+    element: usize,
+    text_element: usize,
     origin: Point2D,
     transform: Transform2D,
     size: f64,
@@ -852,9 +859,15 @@ pub(crate) fn positioned_text_lines(
     let mut skip = 0usize;
     let mut font_sizes: Vec<f64> = Vec::new();
     let mut anchors: Vec<u8> = Vec::new();
+    // Elements read so far, empty ones included.
+    let mut count = 0usize;
+    // The number of the <text> being read.
+    let mut text_element = 0usize;
 
     let finish = |current: &mut Option<PendingTextLine>, lines: &mut Vec<PositionedTextLine>| {
         let Some(PendingTextLine {
+            element,
+            text_element,
             origin,
             transform,
             size,
@@ -900,6 +913,8 @@ pub(crate) fn positioned_text_lines(
                 size: size * scale,
                 anchor_x: origin.x,
             },
+            element,
+            text: text_element,
             page_corners,
         });
     };
@@ -910,6 +925,8 @@ pub(crate) fn positioned_text_lines(
             .map_err(|error| Error::InvalidInput(format!("SVG is not well-formed: {error}")))?;
         match event {
             Event::Start(element) => {
+                let index = count;
+                count += 1;
                 let name = element.local_name().as_ref().to_vec();
                 let parent = stack
                     .last()
@@ -946,6 +963,7 @@ pub(crate) fn positioned_text_lines(
                 if name == b"text" || (name == b"tspan" && in_text > 0) {
                     if name == b"text" {
                         in_text += 1;
+                        text_element = index;
                     }
                     let x = attribute(&element, b"x").and_then(|value| first_number(&value));
                     let y = attribute(&element, b"y").and_then(|value| first_number(&value));
@@ -965,6 +983,8 @@ pub(crate) fn positioned_text_lines(
                             transform.apply(local)
                         };
                         current = Some(PendingTextLine {
+                            element: index,
+                            text_element,
                             origin: point,
                             transform,
                             size,
@@ -974,7 +994,7 @@ pub(crate) fn positioned_text_lines(
                     }
                 }
             }
-            Event::Empty(_) => {}
+            Event::Empty(_) => count += 1,
             Event::Text(text) if skip == 0 && in_text > 0 => {
                 if let Some(line) = current.as_mut() {
                     // The size of the first characters is the line's size,
@@ -1065,20 +1085,7 @@ pub(crate) fn positioned_text_lines(
 /// digits, a full em for CJK and other wide characters. Good enough to find
 /// text that runs off a page or out of its box, not to lay text out.
 pub(crate) fn estimate_width(text: &str, size: f64) -> f64 {
-    text.chars()
-        .map(|character| {
-            if character.is_whitespace() {
-                0.28
-            } else if (character as u32) >= 0x1100 {
-                1.0
-            } else if character.is_ascii_uppercase() || "mwMW@%".contains(character) {
-                0.65
-            } else {
-                0.52
-            }
-        })
-        .sum::<f64>()
-        * size
+    crate::svg::estimate_text_width(text, size)
 }
 
 pub(crate) fn attribute(element: &BytesStart<'_>, name: &[u8]) -> Option<String> {

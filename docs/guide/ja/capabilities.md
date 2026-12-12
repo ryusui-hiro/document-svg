@@ -106,6 +106,30 @@ PNG、JPEG、TIFF などの画像は、いくつかの灰色の階調を持つ�
 | プルリクエストと CI | GitHub Action | [CI](ci.md) |
 | 生成 AI へのプロンプト | 変換したページをテキストの例として渡す | [AI プロンプト](ai.md) |
 
+## 実行環境にできることを尋ねる {#runtime-capabilities}
+
+document-svg を呼び出すどの環境も、自分が対応している内容を答えられます。プログラムは試す前に選べます。答えはどこでも同じ表で、キーの書き方だけがその言語に合わせてあります。
+
+| 場所 | 尋ね方 |
+|---|---|
+| ターミナル | `docsvg capabilities`（要約）または `docsvg capabilities --json`。`--runtime node`、`python`、`wasm`、`mcp` で別の環境の表を出します |
+| AI エージェント | `docsvg mcp` の `capabilities` ツール |
+| Python | `document_svg.capabilities()` |
+| Node.js | `capabilities()` |
+| Rust | `document_svg::capabilities(Runtime::Native)` |
+| ブラウザ | WebAssembly モジュールの `capabilities()` |
+
+表には操作、入力と出力のフォーマット、上限、エラーコードが並びます。各項目は 5 段階のどれかです。**supported**（対応）、**approximate**（動くが結果は推定で、どこが違うかは理由に書かれる）、**optional**（デフォルトで無効のオプションで使える）、**unsupported**（理由と、対応している環境が書かれる）、**unverified**（未確認。非対応として扱う）。入力フォーマットごとに、変換できるか、テキストに位置が付くか、元のアプリケーションの構造が残るかを分けて示します。出力フォーマットごとに、結果が画像になるか、編集できる図形にできるかを示します。
+
+環境によって違う点があります。
+
+- **メモリから。** Node.js、Python、Rust、ブラウザは、PDF、Word、Excel、PowerPoint、Flat OPC を一時ファイルなしでバイト列から変換します（`convertBytes`、`convert_bytes`、`convert_document`）。ほかのフォーマットはパスが必要で、メモリから渡すと `unsupported_input` のコードで断ります。
+- **テキストの位置。** `textSpans` または `text_spans` で頼みます。メモリからの変換では変換器が出した位置、`preview` では完成した SVG から推定した位置です。どちらかは結果の `provenance` に書かれます。
+- **ブラウザ。** WebAssembly 版はメモリからの変換だけを行い、SVG の検査、描画、比較、プロンプトの作成、メディアの再生、ライブラリの参照はできません。表ではこれらを unsupported とし、できる環境を示します。
+- **検査とプロンプト。** Node.js の `checkSvg`、`renderSvg`、`svgSimilarity`、`prompt` と、Python の `check_svg`、`render_svg`、`svg_similarity`、`prompt` は、`docsvg check`、`render`、`similarity`、`prompt` と同じ結果を値として返します。
+
+エラーは型を変えずに、どの環境でも同じ安定したコード（`unsupported_input`、`limit_exceeded` など）を持ちます。テキストの位置やプロンプトのページのような付加的なデータが上限で途中までになったときは、失敗にせず `partial` で知らせます。スキーマは `schemas/sdk-capabilities.schema.json`、すべての環境のテストが確かめる約束は `tests/fixtures/sdk-capabilities/contract.json` です。
+
 ## できないこと {#limits}
 
 - ファイルの中身は何も実行しません。マクロ、スクリプト、フォームの動作、リンクは動きません。

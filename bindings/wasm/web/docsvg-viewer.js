@@ -1,3 +1,5 @@
+import { BROWSER_PACKAGE_VERSION, errorCode } from './docsvg-contract.js?v=browser-viewer-5'
+
 const TEMPLATE = `
   <style>
     :host {
@@ -178,7 +180,7 @@ const TEMPLATE = `
   <section class="shell" aria-label="Document viewer">
     <div class="toolbar" role="toolbar" aria-label="Document controls">
       <button class="primary" type="button" data-action="pick">Open document</button>
-      <input type="file" data-role="file" accept=".pdf,.docx,.docm,.dotx,.dotm,.xlsx,.xlsm,.xltx,.xltm,.xlam,.pptx,.pptm,.potx,.potm,.ppsx,.ppam,.sldx,.sldm">
+      <input type="file" data-role="file" accept=".pdf,.docx,.docm,.dotx,.dotm,.xlsx,.xlsm,.xltx,.xltm,.xlam,.pptx,.pptm,.potx,.potm,.ppsx,.ppam,.sldx,.sldm,.flatopc,.fopc,.xml">
       <span class="source-name" data-role="source"></span>
       <span class="grow"></span>
       <span class="group" aria-label="Page navigation">
@@ -221,6 +223,9 @@ const MAX_SEARCH_RESULTS = 20_000
 export class DocSvgViewer extends HTMLElement {
   #root
   #worker
+  #assets = {}
+  #source = null
+  #converting = false
   #requestId = 0
   #pages = []
   #cards = []
@@ -270,6 +275,66 @@ export class DocSvgViewer extends HTMLElement {
     this._options = value && typeof value === 'object' ? { ...value } : {}
   }
 
+  /**
+   * Where the worker and WebAssembly files are served: `{ basePath,
+   * workerUrl, wasmUrl }`. The `base-path`, `worker-url` and `wasm-url`
+   * attributes set the same. Default: next to this file.
+   */
+  set assets(value) {
+    this.#assets = value && typeof value === 'object' ? { ...value } : {}
+  }
+
+  get assets() {
+    return { ...this.#assets }
+  }
+
+  #assetUrls() {
+    const base = this.#assets.basePath ?? this.getAttribute('base-path')
+    const baseUrl = base ? new URL(base, document.baseURI) : null
+    const workerUrl = this.#assets.workerUrl ?? this.getAttribute('worker-url')
+    const wasmUrl = this.#assets.wasmUrl ?? this.getAttribute('wasm-url')
+    return {
+      worker: workerUrl
+        ? new URL(workerUrl, document.baseURI)
+        : baseUrl
+          ? new URL('docsvg-worker.js?v=browser-viewer-5', baseUrl)
+          : new URL('./docsvg-worker.js?v=browser-viewer-5', import.meta.url),
+      wasm: wasmUrl
+        ? new URL(wasmUrl, document.baseURI).href
+        : baseUrl
+          ? new URL('pkg/document_svg_wasm_bg.wasm?v=browser-viewer-5', baseUrl).href
+          : undefined,
+    }
+  }
+
+  /** Dispatch one of the public `docsvg-*` events. */
+  #emit(name, detail) {
+    this.dispatchEvent(new CustomEvent(`docsvg-${name}`, { detail, bubbles: true, composed: true }))
+  }
+
+  #fail(code, message) {
+    this.#converting = false
+    this.#emit('error', { source: this.#source, code, message, pagesShown: this.#pages.length })
+  }
+
+  /** Stop any conversion and release the document's pages and Blob URLs. */
+  close() {
+    this.#releaseDocument('closed')
+  }
+
+  #releaseDocument(reason) {
+    const hadDocument = this.#source !== null
+    const cancelled = this.#converting
+    this.#requestId += 1
+    this.#stopWorker()
+    this.#releasePages()
+    this.#converting = false
+    const source = this.#source
+    this.#source = null
+    if (reason === 'closed') this.#setStatus(this.#statusForPages())
+    if (hadDocument) this.#emit('close', { source, reason, cancelled })
+  }
+
   get options() {
     return { ...(this._options ?? {}) }
   }
@@ -283,8 +348,7 @@ export class DocSvgViewer extends HTMLElement {
 
   disconnectedCallback() {
     document.removeEventListener('fullscreenchange', this.#onFullscreenChange)
-    this.#stopWorker()
-    this.#releasePages()
+    this.#releaseDocument('disconnected')
     this.#pageObserver.disconnect()
     this.#lazyObserver.disconnect()
     this.#resizeObserver.disconnect()
@@ -367,7 +431,12 @@ export class DocSvgViewer extends HTMLElement {
   }
 
   async openFile(file) {
+    if (this.#source !== null) {
+      this.#emit('replace', { previous: this.#source, source: file.name, cancelled: this.#converting })
+    }
     this.#stopWorker()
+    this.#converting = false
+    this.#source = file.name
     const requestId = ++this.#requestId
     this.#releasePages()
     this.#currentPage = 0
@@ -383,6 +452,7 @@ export class DocSvgViewer extends HTMLElement {
     const maxInputBytes = this.options.maxInputBytes ?? DEFAULT_MAX_INPUT_BYTES
     if (file.size > maxInputBytes) {
       this.#setStatus(`File is ${(file.size / 1024 / 1024).toFixed(1)} MiB; the configured limit is ${(maxInputBytes / 1024 / 1024).toFixed(0)} MiB.`, 'error')
+      this.#fail('limit_exceeded', `safety limit exceeded: input is ${file.size} bytes; maximum is ${maxInputBytes} bytes`)
       return
     }
     this.#root.querySelector('[data-role="empty"]').hidden = true
@@ -391,18 +461,33 @@ export class DocSvgViewer extends HTMLElement {
     try {
       const bytes = await file.arrayBuffer()
       if (requestId !== this.#requestId) return
-      const worker = new Worker(new URL('./docsvg-worker.js?v=browser-viewer-4', import.meta.url), { type: 'module', name: 'document-svg-preview' })
+      const assets = this.#assetUrls()
+      const worker = new Worker(assets.worker, { type: 'module', name: 'document-svg-preview' })
       this.#worker = worker
+      this.#converting = true
       worker.addEventListener('message', (event) => this.#onWorkerMessage(requestId, event.data))
       worker.addEventListener('error', (event) => {
         if (requestId !== this.#requestId) return
-        this.#setStatus(`Preview worker failed: ${event.message || 'unknown error'}`, 'error')
+        const message = `Preview worker failed: ${event.message || 'unknown error'}`
+        this.#setStatus(message, 'error')
         this.#stopWorker()
+        this.#fail('internal', message)
       })
-      worker.postMessage({ type: 'convert', requestId, fileName: file.name, bytes, options: this.options }, [bytes])
+      worker.postMessage({
+        type: 'convert',
+        requestId,
+        fileName: file.name,
+        bytes,
+        options: this.options,
+        wasmUrl: assets.wasm,
+        expectedVersion: BROWSER_PACKAGE_VERSION,
+      }, [bytes])
       this.#setStatus(`Converting ${file.name}…`)
     } catch (error) {
-      if (requestId === this.#requestId) this.#setStatus(`Cannot open file: ${this.#errorMessage(error)}`, 'error')
+      if (requestId === this.#requestId) {
+        this.#setStatus(`Cannot open file: ${this.#errorMessage(error)}`, 'error')
+        this.#fail('internal', this.#errorMessage(error))
+      }
     }
   }
 
@@ -410,9 +495,18 @@ export class DocSvgViewer extends HTMLElement {
     if (requestId !== this.#requestId || message?.requestId !== requestId) return
     if (message.type === 'ready') {
       this.#setStatus(`Rendering ${this.#root.querySelector('[data-role="source"]').textContent}…`)
+      this.#emit('ready', { source: this.#source, versions: message.versions })
     } else if (message.type === 'page') {
       this.#appendPage(message.page)
       this.#setStatus(`Rendered page ${message.page.number}…`)
+      this.#emit('page', {
+        source: this.#source,
+        number: message.page.number,
+        widthPoints: message.page.widthPoints,
+        heightPoints: message.page.heightPoints,
+        warnings: [...message.page.warnings],
+        textSpanCount: message.page.textSpans?.length ?? 0,
+      })
     } else if (message.type === 'done') {
       const report = message.report
       this.#warningCount = report.warnings.length
@@ -429,12 +523,15 @@ export class DocSvgViewer extends HTMLElement {
         details.hidden = false
       }
       this.#stopWorker()
+      this.#converting = false
       if (this.#pages.length) this.#goToPage(1, false)
+      this.#emit('done', { source: this.#source, report })
     } else if (message.type === 'error') {
       if (message.stack) console.error('Document preview failed', message.stack)
       this.#setStatus(`Cannot preview this document: ${message.message}`, 'error')
       this.#stopWorker()
       this.#root.querySelector('[data-role="empty"]').hidden = this.#pages.length > 0
+      this.#fail(message.code ?? errorCode(message.message), message.message)
     }
   }
 

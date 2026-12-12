@@ -689,6 +689,8 @@ dependencies = [
  "napi",
  "napi-build",
  "napi-derive",
+ "serde",
+ "serde_json",
  "tempfile",
 ]
 
@@ -698,6 +700,7 @@ version = "2.3.0"
 dependencies = [
  "document-svg",
  "pyo3",
+ "serde",
  "serde_json",
  "tempfile",
 ]
@@ -711,6 +714,7 @@ dependencies = [
  "js-sys",
  "serde",
  "serde-wasm-bindgen",
+ "serde_json",
  "wasm-bindgen",
 ]
 
@@ -1663,6 +1667,8 @@ dependencies = [
  "napi-sys",
  "nohash-hasher",
  "rustc-hash",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

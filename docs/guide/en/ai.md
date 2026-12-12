@@ -124,6 +124,12 @@ Exit status 0 means nothing was found, 1 means findings, 2 means a file could no
 3. Give the findings and the PNG back to the model and ask it to fix only what the picture confirms.
 4. Repeat, at most three times.
 
+A `<use>` is checked where it draws: the shape, group, symbol or nested `<svg>` it refers to, at that element's own coordinates moved by the use's `x` and `y`, under the transforms of the use and its ancestors. A use that names an id the file does not have, or that leads back to itself, draws nothing and is reported as `broken-reference`; a use of another file is an `external-reference` and is not fetched.
+
+A part hidden with `display="none"`, as an attribute or in its `style`, is not drawn, so it is left out of the overlap, overflow and off-the-page checks; scripts, links and markup inside it are still checked. A `display` attribute is not taken as hiding anything when a style sheet sets `display`, nor an inline style when a style sheet has an `!important` rule, nor a `display` an animation changes.
+
+In a file that moves, two lines drawn over each other are excused only when the times their own `<text>` elements are shown, by SMIL or CSS animation on them or on a group around them, never meet; one ending as the other begins is fine. Lines that are not timed, that are on screen together for a while, or whose timing is not followed (an event or another animation's end as `begin`, `min`, `max`, splines, a CSS selector that is not applied) are reported. Captions are told apart by element, not by their words, and scripts are never run.
+
 Then hand the result on:
 
 ```bash
@@ -173,7 +179,7 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 
 ## Agents: Claude Code, Codex and GitHub Copilot {#assistants}
 
-`docsvg mcp` is a [Model Context Protocol](https://modelcontextprotocol.io/) server. An agent that connects to it gets five tools:
+`docsvg mcp` is a [Model Context Protocol](https://modelcontextprotocol.io/) server. An agent that connects to it gets these tools:
 
 | Tool | What the agent does with it |
 |---|---|
@@ -182,6 +188,8 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 | `read_pages` | Reads pages as text with positions, or with their SVG, within a token budget |
 | `check_svg` | Checks SVG it wrote, as `docsvg check` does |
 | `render_svg` | Draws SVG as a PNG image it can look at |
+| `compose_visual` | Draws a diagram from a [visual spec](compose.md) into SVG, PNG, PDF and PPTX, and says what each keeps editable |
+| `capabilities` | Lists what the server, or another runtime, can do, and why the rest is missing |
 
 The server reads and writes only inside the folder it starts in (or the folders given with `--root`) and the library: agents call tools without asking you each time, so a path outside those is refused. How to connect each agent is in [Installation](installation.md#assistants).
 
@@ -202,7 +210,7 @@ The Claude Code plugin also adds `/document-svg:prompt` and `/document-svg:check
 |---|---|---|
 | CodeImage: shapes and colour | `<path>`, `<linearGradient>`, `<g>` per part | Counts shapes, gradients and named groups; draws it |
 | CodeVideo: motion | `<animateTransform>`, CSS `@keyframes` | Says how long it moves and whether it loops |
-| CodeLanguage: text | `<text>` for subtitles, `<path>` for brush strokes | Reads the text with positions; captions shown one after another at one spot are not called overlapping |
+| CodeLanguage: text | `<text>` for subtitles, `<path>` for brush strokes | Reads the text with positions; captions whose own texts are never shown at the same time are not called overlapping |
 | CodeAudio: sound | `<cosine at="9.536s" gainOffsetDb="-20" bins="50:-9"/>` windows and `<band>` noise, played by a script in the file | Counts windows and their time span, checks their attributes, and leaves the coefficients out of prompts |
 
 The Qwen-SVG repository publishes the paper and examples only: no model weights, no code to run it and no licence, as of December 2026. docsvg does not generate these files. It is the part around a model that writes them:

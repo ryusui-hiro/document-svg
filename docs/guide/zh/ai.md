@@ -124,6 +124,12 @@ answer.svg: text-overflow: text at (390, 253) runs about 30 units past the edge 
 3. 把发现的问题和 PNG 交回模型，让它只修正图片能证实的问题。
 4. 重复，最多三次。
 
+`<use>` 按它实际绘制的位置检查：它引用的图形、组、symbol 或嵌套 `<svg>`，放在该元素自身坐标加上 use 的 `x` 和 `y` 的位置，并套用 use 及其祖先的变换。引用文件中不存在的 id、或绕回自身的 use 什么也不画，报告为 `broken-reference`；引用其他文件的 use 是 `external-reference`，不会去获取。
+
+用属性或 `style` 中的 `display="none"` 隐藏的部分不会被绘制，因此不参与重叠、溢出和页面外的检查；其中的脚本、链接和标记仍会检查。样式表设置了 `display` 时的 `display` 属性、样式表含 `!important` 规则时的内联样式，以及由动画改变的 `display`，都不视为隐藏。
+
+在会动的文件中，两行重叠绘制的文字只有在各自 `<text>` 元素（或包住它的组）上的 SMIL、CSS 动画所决定的显示时间互不相交时才不报告；一个结束时另一个开始也算不相交。没有时间设定的行、有一段时间同时显示的行，以及时间设定无法跟踪的行（以事件或另一动画的结束作为 `begin`、`min`、`max`、样条、无法应用的 CSS 选择器）都会报告。字幕按元素而不是按文字区分，脚本从不执行。
+
 然后交付结果：
 
 ```bash
@@ -173,7 +179,7 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 
 ## 代理：Claude Code、Codex 和 GitHub Copilot {#assistants}
 
-`docsvg mcp` 是一个 [Model Context Protocol](https://modelcontextprotocol.io/) 服务器。连接它的代理可以使用五个工具：
+`docsvg mcp` 是一个 [Model Context Protocol](https://modelcontextprotocol.io/) 服务器。连接它的代理可以使用以下工具：
 
 | 工具 | 代理用它做什么 |
 |---|---|
@@ -182,6 +188,8 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 | `read_pages` | 在令牌预算内，以带位置的文本或附带 SVG 的形式读取页面 |
 | `check_svg` | 像 `docsvg check` 一样检查自己写出的 SVG |
 | `render_svg` | 把 SVG 绘制成 PNG 图片并查看 |
+| `compose_visual` | 根据[可视化规格](compose.md)把图绘制为 SVG、PNG、PDF 和 PPTX，并说明每种格式中哪些部分仍可编辑 |
+| `capabilities` | 列出服务器或其他运行环境能做什么，以及其余功能缺失的原因 |
 
 服务器只在它启动时所在的文件夹（或用 `--root` 指定的文件夹）和库中读写：代理调用工具时不会每次都征求你的同意，所以这些范围之外的路径会被拒绝。各代理的连接方法见[安装](installation.md#assistants)。
 
@@ -202,7 +210,7 @@ Claude Code 插件还提供 `/document-svg:prompt` 和 `/document-svg:check`，�
 |---|---|---|
 | CodeImage：形状与颜色 | `<path>`、`<linearGradient>`、按部件分的 `<g>` | 统计图形、渐变和有名称的组，并绘制 |
 | CodeVideo：动作 | `<animateTransform>`、CSS `@keyframes` | 说明动多久、是否循环 |
-| CodeLanguage：文字 | 字幕用 `<text>`，笔画用 `<path>` | 带位置读取文字；在同一位置先后出现的字幕不算重叠 |
+| CodeLanguage：文字 | 字幕用 `<text>`，笔画用 `<path>` | 带位置读取文字；各自的文字从不同时显示的字幕不算重叠 |
 | CodeAudio：声音 | `<cosine at="9.536s" gainOffsetDb="-20" bins="50:-9"/>` 窗口和 `<band>` 噪声，由文件内的脚本播放 | 统计窗口数量和时间范围，检查属性，并在提示词中省略系数 |
 
 截至 2026 年 12 月，Qwen-SVG 仓库只公开了论文和示例：没有模型权重、没有运行代码、也没有许可证。docsvg 不生成这类文件，它负责模型写出文件前后的环节：

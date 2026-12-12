@@ -1,0 +1,102 @@
+{
+  "schema": "document-svg/sdk-contract",
+  "schema_version": "1.0",
+  "description": "What every runtime of document-svg (the Rust crate, the Node.js and Python packages, the browser WebAssembly build, the docsvg command and the docsvg mcp server) reports the same way. Rust, Node.js, Python and the browser tests read this file, so a change here fails every runtime that does not follow it.",
+  "capabilities": {
+    "schema": "document-svg/capabilities",
+    "schema_version": "1.0",
+    "json_schema": "schemas/sdk-capabilities.schema.json",
+    "entry_points": {
+      "native": "document_svg::capabilities::capabilities(Runtime::Native)",
+      "node": "capabilities()",
+      "python": "capabilities()",
+      "wasm": "capabilities()",
+      "cli": "docsvg capabilities --json",
+      "mcp": "the capabilities tool"
+    }
+  },
+  "naming": {
+    "canonical": "snake_case",
+    "keys": {
+      "native": "snake_case",
+      "node": "camelCase",
+      "python": "snake_case",
+      "wasm": "camelCase",
+      "cli": "snake_case",
+      "mcp": "snake_case"
+    },
+    "rule": "Keys of results and options follow each runtime's own convention; values such as operation ids, format ids, support levels and error codes are the same everywhere. normalizeKeys(value, 'camel' | 'snake') in Node.js and the browser entry, and normalize_keys(value, 'snake' | 'camel') in Python, convert between the two.",
+    "examples": {
+      "schema_version": "schemaVersion",
+      "input_formats": "inputFormats",
+      "text_positions": "textPositions",
+      "output_as_editable_shapes": "outputAsEditableShapes",
+      "build_revision": "buildRevision",
+      "source_sha256": "sourceSha256"
+    }
+  },
+  "runtimes": ["native", "node", "python", "wasm", "cli", "mcp"],
+  "support_levels": ["supported", "approximate", "optional", "unsupported", "unverified"],
+  "operations": [
+    "capabilities",
+    "convert_path",
+    "convert_bytes",
+    "preview",
+    "text_spans",
+    "reverse",
+    "transform",
+    "check_svg",
+    "render_svg",
+    "svg_similarity",
+    "prompt",
+    "media",
+    "library"
+  ],
+  "native_only_operations": ["check_svg", "render_svg", "svg_similarity", "prompt", "reverse", "media", "library"],
+  "bytes_formats": [
+    {"source_format": "pdf", "extensions": ["pdf"]},
+    {"source_format": "docx", "extensions": ["docx", "docm", "dotx", "dotm"]},
+    {"source_format": "xlsx", "extensions": ["xlsx", "xlsm", "xltx", "xltm", "xlam"]},
+    {"source_format": "pptx", "extensions": ["pptx", "pptm", "potx", "potm", "ppsx", "ppam", "sldx", "sldm"]},
+    {"source_format": "flat-opc", "extensions": ["flatopc", "fopc", "flatopc.xml"]}
+  ],
+  "error_codes": [
+    {"code": "invalid_input", "message_prefix": "invalid input: ", "python": "ValueError", "node_status": "GenericFailure"},
+    {"code": "unsupported_input", "message_prefix": "unsupported input: ", "python": "ValueError", "node_status": "GenericFailure"},
+    {"code": "limit_exceeded", "message_prefix": "safety limit exceeded: ", "python": "ValueError", "node_status": "GenericFailure"},
+    {"code": "io", "message_prefix": "I/O error: ", "python": "OSError", "node_status": "GenericFailure"},
+    {"code": "pdf", "message_prefix": "PDF error: ", "python": "RuntimeError", "node_status": "GenericFailure"},
+    {"code": "xml", "message_prefix": "XML error: ", "python": "RuntimeError", "node_status": "GenericFailure"},
+    {"code": "zip", "message_prefix": "ZIP error: ", "python": "RuntimeError", "node_status": "GenericFailure"},
+    {"code": "json", "message_prefix": "JSON error: ", "python": "RuntimeError", "node_status": "GenericFailure"},
+    {"code": "invalid_argument", "message_prefix": null, "python": "TypeError or ValueError", "node_status": "InvalidArg"},
+    {"code": "unsupported_operation", "message_prefix": null, "python": null, "node_status": null},
+    {"code": "callback_failed", "message_prefix": null, "python": null, "node_status": null},
+    {"code": "cancelled", "message_prefix": null, "python": null, "node_status": null},
+    {"code": "version_mismatch", "message_prefix": null, "python": null, "node_status": null},
+    {"code": "internal", "message_prefix": null, "python": "RuntimeError", "node_status": "GenericFailure"}
+  ],
+  "error_rule": "Existing exception types and Node.js error codes are kept. The stable code comes from the message prefix: errorCode(error.message) in Node.js, error_code(exception) or exception.code in Python, error.code in the browser host. A message without a known prefix is internal.",
+  "warnings": {
+    "fields": ["warnings", "notes", "limitations"],
+    "rule": "warnings are conversion warnings: the result is approximate where they say so. notes say when a score or frame may mislead. limitations are fixed statements of what a heuristic result cannot show. All three are lists of strings; an empty list is not a proof of correctness."
+  },
+  "partial": {
+    "fields": {
+      "partial": "true when the result is usable but incomplete",
+      "omitted": "prompt: pages asked for but left out to fit the token budget",
+      "text_spans_truncated": "a page whose text spans a limit cut short; the page SVG is complete"
+    },
+    "rule": "A limit that would make a page or the document wrong fails the call with limit_exceeded; a limit on optional data (text spans, prompt pages) returns partial: true instead."
+  },
+  "provenance": {
+    "fields": ["converter", "version", "build_revision", "runtime", "schema_version", "source_sha256", "text_span_origin"],
+    "text_span_origins": ["converter", "svg-estimate"],
+    "rule": "build_revision is unknown unless the build set DOCSVG_BUILD_REVISION. source_sha256 identifies the original bytes, apart from layout and display; a converter version alone does not identify a layout."
+  },
+  "host_events": {
+    "names": ["ready", "page", "done", "error", "close", "replace"],
+    "dom_event_prefix": "docsvg-",
+    "rule": "The browser viewer dispatches these as CustomEvents named docsvg-<name>; the worker's internal messages are not part of the contract."
+  }
+}

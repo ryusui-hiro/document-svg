@@ -5,21 +5,30 @@
   "type": "module",
   "description": "Browser-only PDF and Office document previews using document-svg WebAssembly",
   "exports": {
+    ".": {
+      "types": "./web/index.d.ts",
+      "default": "./web/index.js"
+    },
     "./viewer": "./web/docsvg-viewer.js",
     "./worker": "./web/docsvg-worker.js",
+    "./contract": "./web/docsvg-contract.js",
     "./types": "./web/index.d.ts"
   },
   "files": [
+    "web/index.js",
     "web/docsvg-viewer.js",
     "web/docsvg-worker.js",
+    "web/docsvg-contract.js",
     "web/index.d.ts",
     "web/pkg",
+    "examples",
     "THIRD_PARTY_LICENSES.txt"
   ],
   "scripts": {
     "build:wasm": "sh scripts/build-wasm.sh",
     "check:wasm": "cargo check --manifest-path Cargo.toml --target wasm32-unknown-unknown",
-    "test:smoke": "node scripts/smoke-test.mjs"
+    "test:smoke": "node scripts/smoke-test.mjs",
+    "test:contract": "node scripts/contract-test.mjs"
   },
   "engines": {
     "node": ">=18"

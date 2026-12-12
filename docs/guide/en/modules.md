@@ -60,7 +60,7 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/jpeg2000.rs` | Reading the header of a JPEG 2000 image, within limits |
 | `src/library.rs` | The library of converted files behind `docsvg library`: entry folders, ids from the source's SHA-256 and the drawing options, lookup by title, tag or contents |
 | `src/prompt.rs` | Pages ready for a model's prompt behind `docsvg prompt`: text with positions in reading order, compact SVG, a rough token count and a page budget |
-| `src/check.rs` | Checks behind `docsvg check` for SVG a person or a model wrote: markup, unsafe content, shapes off the page, text overflowing its box or overlapping |
+| `src/check.rs`, `src/check/` | Checks behind `docsvg check` for SVG a person or a model wrote: markup, unsafe content, shapes off the page (a `<use>` where it is drawn), text overflowing its box or overlapping (captions by when they are shown) |
 | `src/layers.rs` | What an SVG draws, moves, writes and plays, in the four roles of code-as-media SVG such as Qwen-SVG: shapes, motion length, text, `<cosine>`/`<band>` audio windows; strips audio, or audio, scripts and animation for a still frame |
 | `src/codeaudio.rs` | Decodes the `<cosine>` and `<band>` audio code of Qwen-SVG style SVG into sound, as the Qwen-SVG report describes: MDCT frames overlapped by one hop, span and frame gains, band noise; finds when sound is heard and writes WAV, behind `docsvg media` and `caption-audio` |
 | `src/timeline.rs` | Draws an SVG that moves as it stands at a given second: applies SMIL `set`/`animate`/`animateTransform` and CSS `@keyframes` with the cascade, timing functions and fill modes, bakes CSS transforms the renderer ignores, and times captions by when they are shown |
@@ -69,6 +69,9 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/text_encoding.rs` | Decoding CSV, TSV, Markdown and text saved as UTF-16, Shift_JIS or EUC-JP, when the encoding can be told apart with confidence |
 | `src/similarity.rs` | How close a drawn SVG is to the picture it should match, behind `docsvg check --reference`: pixel, structural (SSIM) and edge similarity, notes where pixel scores mislead, and an image of the differences |
 | `src/mcp.rs` | The Model Context Protocol server behind `docsvg mcp`: tools to convert, read, check and draw, limited to the folders it is given |
+| `src/capabilities.rs` | What each runtime (Rust, Node.js, Python, browser, CLI, MCP) can do, behind `docsvg capabilities` and every `capabilities()`: operations, formats by path and from memory, text positions, limits and stable error codes, each with a support level and a reason |
+| `src/review.rs` | `check`, `render_png`, `similarity` and `prompt` as values for the Node.js and Python packages, and text spans estimated from finished SVG |
+| `src/text_encoding.rs` | Plain-text inputs (CSV, TSV, Markdown, text) saved as UTF-16, Shift_JIS or EUC-JP, decoded only when the encoding is clear, with a warning naming it |
 | `src/local_resource.rs` | Resolving a file that an input refers to relative to itself, without leaving its folder |
 
 > [!TIP]
@@ -81,6 +84,7 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/transform/` | `transform_svg`: minify, round numbers, recolour, make responsive; `docsvg transform` also reads and writes SVGZ through `src/svgz.rs` |
 | `src/reverse/` | `svg_to_document`: SVG pages into Office, PDF, draw.io, images and, through `src/cad/`, CAD and 3D files; `scene.rs` reads an SVG into shapes, text and pictures for `--editable`, and `pptx.rs`, `docx.rs`, `xlsx.rs` and `drawio_shapes.rs` write them |
 | `src/code/` | SVG into React (JSX or TSX), Vue, Svelte and HTML code, or a data URI |
+| `src/visual_spec/` | Diagrams from a visual spec behind `docsvg compose`: the versioned model, validation with reasons, layout, compilation into the page model, the sidecar, changes, the model-provider seam, and the PNG, PDF and PPTX export report |
 
 ## Outside src/ {#outside}
 

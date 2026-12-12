@@ -1,0 +1,74 @@
+{
+  "$schema": "../../../schemas/visual-spec-1.0.schema.json",
+  "version": "1.0",
+  "units": "px",
+  "canvas": {"width": 960, "height": 600},
+  "theme": {"preset": "light", "font_size": 14},
+  "meta": {
+    "title": "注文処理システムの構成 / Order processing architecture",
+    "description": "Customers reach the order service through a load balancer in a private network.",
+    "lang": "ja"
+  },
+  "assets": {
+    "logo": {"src": "assets/logo.png", "source": "Drawn for this fixture; public domain."}
+  },
+  "elements": [
+    {"id": "title", "type": "text", "text": "注文処理システムの構成 / Order processing architecture", "style": {"font_size": 22, "font_weight": "bold"}},
+    {"id": "logo", "type": "image", "asset": "logo", "alt": "Company logo"},
+    {"id": "users", "type": "shape", "shape": "ellipse", "text": "利用者\nCustomers", "data": {"segment": "retail"}},
+    {
+      "id": "cloud", "type": "group", "text": "クラウド Cloud (Tokyo region)",
+      "children": [
+        {
+          "id": "vpc", "type": "group", "text": "VPC 10.0.0.0/16", "style": {"stroke_dash": [6, 4]},
+          "children": [
+            {
+              "id": "public", "type": "group", "text": "Public subnet",
+              "children": [
+                {"id": "alb", "type": "shape", "shape": "rect", "text": "Application Load Balancer — 入口で TLS を終端します"}
+              ]
+            },
+            {
+              "id": "private", "type": "group", "text": "Private subnet / プライベートサブネット",
+              "children": [
+                {"id": "web", "type": "shape", "text": "Web アプリケーションサーバー (container service)", "style": {"fill": "primary"}},
+                {"id": "db", "type": "shape", "shape": "rounded_rect", "text": "注文データベース: 書き込みはプライマリ、読み取りはレプリカに分けて負荷を下げる構成", "data": {"engine": "postgresql", "replicas": 2}}
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {"id": "c-users-alb", "type": "connector", "relation": "r-request", "text": "HTTPS"},
+    {"id": "c-alb-web", "type": "connector", "relation": "r-forward", "routing": "elbow"},
+    {"id": "c-web-db", "type": "connector", "from": {"element": "web", "side": "bottom"}, "to": {"element": "db", "side": "top"}, "relation": "r-query", "text": "SQL 読み書き", "arrow": "both"},
+    {"id": "note", "type": "text", "text": "Every request is encrypted in transit; the database accepts connections only from the application servers inside the private subnet.", "style": {"font_size": 12, "text_color": "muted"}}
+  ],
+  "relations": [
+    {"id": "r-request", "from": "users", "to": "alb", "kind": "calls", "data": {"protocol": "https", "port": 443}},
+    {"id": "r-forward", "from": "alb", "to": "web", "kind": "forwards"},
+    {"id": "r-query", "from": "web", "to": "db", "kind": "reads-writes", "data": {"protocol": "postgresql"}}
+  ],
+  "placement": {
+    "title": {"x": 32, "y": 20, "width": 820},
+    "logo": {"x": 880, "y": 16, "width": 48, "height": 48},
+    "users": {"x": 32, "y": 250, "width": 130, "height": 80},
+    "cloud": {"x": 220, "y": 80, "layout": {"direction": "column", "padding": 16}},
+    "vpc": {"layout": {"direction": "row", "gap": 48, "padding": 20}},
+    "public": {"layout": {"direction": "column", "padding": 16}},
+    "alb": {"width": 180, "height": 90},
+    "private": {"layout": {"direction": "column", "gap": 56, "padding": 16}},
+    "web": {"width": 220, "height": 70},
+    "db": {"width": 220},
+    "note": {"x": 32, "y": 540, "width": 896}
+  },
+  "data": {
+    "source": "inventory.csv",
+    "services": [
+      {"name": "alb", "owner": "platform"},
+      {"name": "web", "owner": "orders"},
+      {"name": "db", "owner": "orders"}
+    ]
+  },
+  "extensions": {"pptx": {"notes": "Speaker notes are not written by the MVP."}}
+}

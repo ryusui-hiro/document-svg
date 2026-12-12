@@ -124,6 +124,12 @@ answer.svg: text-overflow: text at (390, 253) runs about 30 units past the edge 
 3. 指摘と PNG をモデルに返し、画像で確かめられたものだけ直させる。
 4. 最大 3 回まで繰り返す。
 
+`<use>` は実際に描かれる場所で確かめます。参照先の図形・グループ・symbol・入れ子の `<svg>` を、その要素自身の座標に use の `x` と `y` を足した位置に、use と祖先の変換をかけて置きます。ファイルにない id を指す use や、たどると自分に戻る use は何も描かないので `broken-reference` として報告します。別ファイルを指す use は `external-reference` で、取りには行きません。
+
+属性または `style` の `display="none"` で隠した部分は描かれないので、重なり・はみ出し・ページ外の判定から外します。中のスクリプト・リンク・マークアップは引き続き確かめます。スタイルシートが `display` を指定しているときの `display` 属性、スタイルシートに `!important` があるときのインラインスタイル、アニメーションで変わる `display` は、隠しているとはみなしません。
+
+動くファイルで重なって描かれた 2 行を許すのは、その `<text>` 要素自身（またはそれを囲むグループ）の SMIL・CSS アニメーションによる表示時間が重ならないときだけです。一方が終わると同時に次が始まるのは重なりではありません。時間指定のない行、しばらく同時に表示される行、たどれない時間指定（イベントや別のアニメーションの終了を `begin` にしたもの、`min`・`max`、スプライン、適用できない CSS セレクター）の行は報告します。字幕は文字列ではなく要素で区別し、スクリプトは実行しません。
+
 できたものは次のように渡します。
 
 ```bash
@@ -173,7 +179,7 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 
 ## エージェント: Claude Code、Codex、GitHub Copilot {#assistants}
 
-`docsvg mcp` は [Model Context Protocol](https://modelcontextprotocol.io/) のサーバーです。接続したエージェントは 5 つのツールを使えます。
+`docsvg mcp` は [Model Context Protocol](https://modelcontextprotocol.io/) のサーバーです。接続したエージェントは次のツールを使えます。
 
 | ツール | エージェントがすること |
 |---|---|
@@ -182,6 +188,8 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 | `read_pages` | ページを位置付きのテキストとして、または SVG 付きで、トークン予算の範囲で読む |
 | `check_svg` | 自分が書いた SVG を `docsvg check` と同じく確認する |
 | `render_svg` | SVG を PNG 画像として描き、それを見る |
+| `compose_visual` | [ビジュアル仕様](compose.md)から図を SVG、PNG、PDF、PPTX に描き、それぞれで編集できるまま残ったものを報告する |
+| `capabilities` | サーバーや別の実行環境にできることと、できないことの理由を一覧する |
 
 サーバーが読み書きするのは、起動したフォルダー（または `--root` で指定したフォルダー）とライブラリの中だけです。エージェントは毎回あなたに確認せずにツールを呼ぶので、その外のパスは拒否されます。エージェントごとの接続方法は[インストール](installation.md#assistants)にあります。
 
@@ -202,7 +210,7 @@ Claude Code のプラグインには `/document-svg:prompt` と `/document-svg:c
 |---|---|---|
 | CodeImage: 形と色 | `<path>`、`<linearGradient>`、部品ごとの `<g>` | 図形・グラデーション・名前付きグループを数え、描きます |
 | CodeVideo: 動き | `<animateTransform>`、CSS の `@keyframes` | 何秒動くか、繰り返すかを示します |
-| CodeLanguage: 文字 | 字幕は `<text>`、筆跡は `<path>` | 文字を位置つきで読みます。同じ場所に順番に出る字幕は重なりとして報告しません |
+| CodeLanguage: 文字 | 字幕は `<text>`、筆跡は `<path>` | 文字を位置つきで読みます。それぞれの文字が同時に表示されることのない字幕は重なりとして報告しません |
 | CodeAudio: 音 | `<cosine at="9.536s" gainOffsetDb="-20" bins="50:-9"/>` の窓と `<band>` のノイズ。ファイル内のスクリプトが再生します | 窓の数と時間範囲を数え、属性を確かめ、プロンプトからは係数を省きます |
 
 Qwen-SVG のリポジトリで公開されているのは論文と作例だけで、2026年12月時点でモデルの重み、実行コード、ライセンスはありません。docsvg はこうしたファイルを生成しません。モデルが書いたファイルの前後を受け持ちます。

@@ -8,7 +8,10 @@ import assert from 'node:assert/strict'
 
 const root = fileURLToPath(new URL('../../../', import.meta.url))
 const pkg = new URL('../web/pkg/', import.meta.url)
-const { default: initializeWasm, convert_document } = await import(new URL('document_svg_wasm.js', pkg))
+const { default: initializeWasm, build_info, capabilities, convert_document, transform_svg } = await import(
+  new URL('document_svg_wasm.js', pkg)
+)
+const { BROWSER_PACKAGE_VERSION, checkVersions } = await import(new URL('../web/docsvg-contract.js', import.meta.url))
 
 const provenance = JSON.parse(await readFile(`${root}tests/fixtures/browser_smoke.provenance.json`, 'utf8'))
 const [[fixture]] = Object.entries(provenance.sha256)
@@ -27,5 +30,36 @@ assert.match(page.svg, /<svg[\s>][\s\S]*<\/svg>\s*$/)
 assert.ok(page.widthPoints === 612 && page.heightPoints === 792, `unexpected page size ${page.widthPoints}x${page.heightPoints}`)
 const text = page.textSpans.map((span) => span.text).join(' ')
 assert.match(text, /Browser PDF preview/, `the page text was ${JSON.stringify(text)}`)
+
+// The module, its core and the glue are the same version.
+const versions = build_info()
+assert.deepEqual(checkVersions(BROWSER_PACKAGE_VERSION, versions), { ok: true, mismatches: [] })
+
+// The capability table lists what the browser can do and why the rest is
+// missing; keys are camelCase, values match the shared contract.
+const contract = JSON.parse(await readFile(`${root}tests/fixtures/sdk-capabilities/contract.json`, 'utf8'))
+const table = capabilities()
+assert.equal(table.runtime, 'wasm')
+assert.equal(table.package.name, 'document-svg-browser')
+assert.equal(table.core.version, versions.coreVersion)
+assert.deepEqual(table.operations.map((operation) => operation.id), contract.operations)
+for (const id of contract.native_only_operations) {
+  const operation = table.operations.find((item) => item.id === id)
+  assert.equal(operation.status, 'unsupported', id)
+  assert.ok(operation.reason, id)
+}
+assert.deepEqual(
+  table.inputFormats.map((format) => format.id),
+  contract.bytes_formats.map((format) => format.source_format),
+)
+assert.ok(table.inputFormats.every((format) => format.routes.path === 'unsupported'))
+
+// transform_svg is docsvg transform for one string.
+const tidy = transform_svg('<svg xmlns="http://www.w3.org/2000/svg"><metadata>x</metadata><rect width="1.23456" height="1"/></svg>', {
+  removeMetadata: true,
+  precision: 2,
+})
+assert.doesNotMatch(tidy, /metadata/)
+assert.match(tidy, /1\.23/)
 
 console.log(`converted ${fixture} in WebAssembly: ${pages.length} page, ${page.svg.length} SVG bytes, text "${text}"`)
