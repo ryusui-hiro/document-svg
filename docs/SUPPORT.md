@@ -232,6 +232,7 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 | DrawingML / VML text box | anchorはpage/margin/paragraph offset、inlineはflow heightと改ページへ反映。fill/stroke、clipped text、box内imageに対応。`bodyPr`の`lIns`/`tIns`/`rIns`と段落の行間を反映し、`behindDoc`の画像はテキストボックスより先（背面）に描く |
 | framed paragraph (`w:framePr`) | frameの`x`/`y`/`w`とpage/margin基準で、本文の流れとは別に配置 |
 | arbitrary floating shape / wrap polygon | 未対応 |
+| chart | `wp:inline`／`wp:anchor`の`c:chart`を、PPTXと同じ簡易native SVG previewとしてchart partの保存済み値から`wp:extent`の大きさで描き、inlineは本文の流れに高さを取る。Office 2016のchartex（滝グラフ等）は警告して描かない |
 | footnote / endnote | text referenceをsuperscript化し、本文領域を予約してseparator付きページ下部noteとして対応。note内Drawingは未対応 |
 | comment | commentReferenceをsuperscript化し、comments.xml textをページnoteとして対応 |
 | tracked change | final viewとして`ins`を採用し、`del/delText`を除外 |
