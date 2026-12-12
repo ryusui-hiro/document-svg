@@ -160,6 +160,18 @@ fn pptx_spacing_before_the_first_paragraph_does_not_move_it() {
 }
 
 #[test]
+fn pptx_complex_script_font_does_not_replace_the_latin_font() {
+    // PowerPoint writes `<a:cs>` after `<a:latin>`, and its templates set it
+    // to the theme reference `+mn-cs`.
+    let svg = pptx(
+        r#"<a:p><a:r><a:rPr sz="1200"><a:latin typeface="Georgia"/><a:cs typeface="+mn-cs"/></a:rPr><a:t>Theme</a:t></a:r><a:r><a:rPr sz="1200"><a:latin typeface="Georgia"/><a:cs typeface="Arial"/></a:rPr><a:t> named</a:t></a:r></a:p>"#,
+    );
+    assert!(svg.contains(r#"font-family="Georgia""#), "{svg}");
+    assert!(!svg.contains("+mn-cs"), "{svg}");
+    assert!(!svg.contains(r#"font-family="Arial""#), "{svg}");
+}
+
+#[test]
 fn pptx_bullet_takes_bu_clr_and_otherwise_its_text_colour() {
     let svg = pptx(&format!(
         "<a:p><a:pPr marL=\"228600\" indent=\"-228600\"><a:buClr><a:srgbClr val=\"13807A\"/></a:buClr><a:buChar char=\"&#8226;\"/></a:pPr>{}</a:p>\
