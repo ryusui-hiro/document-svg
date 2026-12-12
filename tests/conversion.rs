@@ -8491,6 +8491,40 @@ fn keeps_xml_entities_in_docx_text() {
     );
 }
 
+/// Word does not print hidden text (`w:vanish`), prints `w:caps` text in
+/// capitals and keeps `w:noBreakHyphen` as a hyphen. The hidden text used to be
+/// drawn, the capitals were lower case and the hyphen was dropped.
+#[test]
+fn hides_vanished_docx_text_and_applies_caps_and_non_breaking_hyphens() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("hidden.docx");
+    let output = temporary.path().join("out");
+    make_zip(
+        &input,
+        &[
+            (
+                "word/styles.xml",
+                r#"<w:styles xmlns:w="w"><w:style w:type="character" w:styleId="Secret"><w:rPr><w:vanish/></w:rPr></w:style></w:styles>"#,
+            ),
+            (
+                "word/document.xml",
+                r#"<w:document xmlns:w="w"><w:body><w:p><w:pPr><w:rPr><w:vanish/></w:rPr></w:pPr><w:r><w:t xml:space="preserve">Shown </w:t></w:r><w:r><w:rPr><w:vanish/></w:rPr><w:t>DirectHidden</w:t></w:r><w:r><w:rPr><w:rStyle w:val="Secret"/></w:rPr><w:t>StyleHidden</w:t></w:r><w:r><w:rPr><w:vanish w:val="0"/></w:rPr><w:t xml:space="preserve"> kept </w:t></w:r><w:r><w:rPr><w:caps/></w:rPr><w:t>loud</w:t></w:r><w:r><w:t xml:space="preserve"> e</w:t><w:noBreakHyphen/><w:t>mail</w:t></w:r></w:p></w:body></w:document>"#,
+            ),
+        ],
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(
+        !svg.contains("DirectHidden") && !svg.contains("StyleHidden"),
+        "{svg}"
+    );
+    assert!(svg.contains("Shown") && svg.contains("kept"), "{svg}");
+    assert!(svg.contains("LOUD") && !svg.contains("loud"), "{svg}");
+    assert!(svg.contains("e\u{2011}mail"), "{svg}");
+}
+
 /// `a14:hiddenFill` and `a14:hiddenLine` hold the colours Word would restore if
 /// the shape's real `noFill` were removed. Reading them as the shape's own paint
 /// filled every such text box with `hiddenLine`'s black, hiding its text.
