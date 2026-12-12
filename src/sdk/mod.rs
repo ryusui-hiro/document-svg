@@ -24,13 +24,23 @@
 //! 4. [`overlay`] and [`export`]: a safe overlay SVG, and JSON Lines, W3C
 //!    Web Annotation, COCO and YOLO exports that say what they lose.
 //!
+//! 5. [`session`]: a document opened for a host with the permissions it
+//!    grants, typed commands applied by a deterministic reducer, and events
+//!    for the host; source, display and annotation revisions kept apart.
+//!
+//! [`recipe`] keeps a procedure demonstrated on one document (find,
+//! extract, compare, annotate) as typed JSON and runs it deterministically
+//! on other documents of the same family: validate, plan or dry-run, then
+//! apply its proposals under the caller's permissions.
+//!
 //! [`media`] (experimental, native builds only) anchors to moments and
 //! layers of SVG that moves and plays sound as code.
 //!
 //! Coordinates are page points from the top-left corner, y down, unless a
 //! selector names another [`CoordinateSpace`]; `docs/SDK_ANCHORS_ADR.md`
 //! explains the spaces, the identities and what this SDK is not responsible
-//! for. The JSON Schemas are in `schemas/1.0/`.
+//! for, and `docs/SDK_SESSIONS_ADR.md` the session contract. The JSON
+//! Schemas are in `schemas/1.0/`.
 
 pub mod annotation;
 #[cfg(not(target_arch = "wasm32"))]
@@ -43,8 +53,10 @@ pub mod manifest;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod media;
 pub mod overlay;
+pub mod recipe;
 pub mod resolve;
 pub mod selector;
+pub mod session;
 
 /// The version of the manifest, element index, selector and annotation
 /// schemas this crate writes and reads.
@@ -68,3 +80,7 @@ pub use resolve::{
     query_region, reanchor, reanchor_all, resolve, resolve_all,
 };
 pub use selector::Selector;
+pub use session::{
+    AccessLevel, Command, DocumentSession, Event, OpenOptions, Outcome, Permissions,
+    SessionDocument, display_revision,
+};

@@ -1,0 +1,49 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [5 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Length 716 >>
+stream
+BT /F1 16 Tf 50 740 Td (ACME Pump Inspection Report) Tj ET
+BT /F1 10 Tf 50 718 Td (Form IR-7) Tj ET
+BT /F1 12 Tf 50 680 Td (Model No.) Tj ET
+BT /F1 12 Tf 220 680 Td (PX-200) Tj ET
+BT /F1 12 Tf 50 660 Td (Serial No.) Tj ET
+BT /F1 12 Tf 220 660 Td (S-1001) Tj ET
+BT /F1 12 Tf 50 640 Td (Inspection date) Tj ET
+BT /F1 12 Tf 220 640 Td (2026-11-02) Tj ET
+BT /F1 14 Tf 50 600 Td (Measurements) Tj ET
+BT /F1 12 Tf 50 575 Td (Discharge pressure) Tj ET
+BT /F1 12 Tf 220 575 Td (450 kPa) Tj ET
+BT /F1 12 Tf 50 555 Td (Motor temperature) Tj ET
+BT /F1 12 Tf 220 555 Td (71 ∞C) Tj ET
+BT /F1 14 Tf 50 515 Td (Remarks) Tj ET
+BT /F1 12 Tf 50 490 Td (Inspector remark) Tj ET
+BT /F1 12 Tf 220 490 Td (Slight noise at start-up) Tj ET
+
+endstream
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 4 0 R >>
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000121 00000 n 
+0000000218 00000 n 
+0000000985 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+1111
+%%EOF

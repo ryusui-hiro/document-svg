@@ -19,6 +19,12 @@ const {
   hit_test,
   map_point,
   reanchor_annotations,
+  plan_recipe,
+  apply_recipe,
+  open_session,
+  replay_session,
+  reopen_session,
+  session_identity,
 } = await import(new URL('document_svg_wasm.js', pkg))
 const { BROWSER_PACKAGE_VERSION, checkVersions } = await import(new URL('../web/docsvg-contract.js', import.meta.url))
 
@@ -102,3 +108,56 @@ for (const [id, expected] of Object.entries(reportCase.expected)) {
   assert.equal(results.find((entry) => entry.annotationId === id).status, expected, id)
 }
 console.log(`annotation SDK in WebAssembly: ${resolutions.length} annotations resolved, ${results.length} re-anchored`)
+
+// An inspection recipe on the recipe fixtures (tests/fixtures/recipe): the
+// same targets and proposals as in Rust and Node.js, applied once.
+const recipes = `${root}tests/fixtures/recipe/`
+const recipeCases = JSON.parse(await readFile(`${recipes}cases.json`, 'utf8'))
+const recipeCase = recipeCases.runs.find((entry) => entry.name === 'undemonstrated')
+const recipeDocuments = {}
+for (const [role, file] of Object.entries(recipeCase.documents)) {
+  recipeDocuments[role] = index_document(file.split('/').pop(), new Uint8Array(await readFile(`${recipes}${file}`)), {
+    documentId: recipeCases.documentIds[file],
+  })
+}
+const recipe = JSON.parse(await readFile(`${recipes}${recipeCase.recipe}`, 'utf8'))
+const run = plan_recipe(recipe, recipeDocuments)
+assert.equal(run.status, recipeCase.status)
+for (const [step, text] of Object.entries(recipeCase.targets)) {
+  assert.equal(run.targets.find((entry) => entry.stepId === step).text, text, step)
+}
+assert.deepEqual(run.proposals.map((proposal) => proposal.stepId), recipeCase.proposals)
+const sidecar = { schemaVersion: '1.0', documentId: recipeDocuments.report.manifest.documentId, revision: 0, annotations: [] }
+const applied = apply_recipe(run, sidecar, recipeDocuments)
+assert.equal(applied.report.applied.length, recipeCase.proposals.length)
+assert.equal(apply_recipe(run, applied.annotations, recipeDocuments).report.applied.length, 0)
+console.log(`inspection recipe in WebAssembly: ${run.targets.length} targets, ${run.proposals.length} proposal applied once`)
+
+// Annotation sessions on the session fixtures (tests/fixtures/sdk-session):
+// the same scenarios, outcomes and re-created sessions as Rust and Node.js.
+const sessionRoot = `${root}tests/fixtures/sdk-session/`
+const readSession = async (name) => JSON.parse(await readFile(`${sessionRoot}${name}`, 'utf8'))
+const sessionCases = await readSession('cases.json')
+const codeOf = (outcome) => (outcome.status === 'rejected' ? outcome.rejection.code : outcome.status)
+for (const [name, scenario] of Object.entries(sessionCases.scenarios)) {
+  const document = await readSession(scenario.document)
+  const options = { ...scenario.open }
+  if (options.annotations) options.annotations = await readSession(options.annotations)
+  const { session, outcomes } = replay_session(open_session(document, options), await readSession(scenario.commands), document)
+  for (const [request, expected] of Object.entries(scenario.expected)) {
+    const codes = outcomes.filter((outcome) => outcome.requestId === request).map(codeOf)
+    assert.deepEqual(codes, [expected].flat(), `${name} ${request}`)
+  }
+  assert.deepEqual(session, await readSession(scenario.session), name)
+}
+const layoutB = await readSession('documents/layout-b.json')
+assert.equal(session_identity(layoutB).displayRevision, sessionCases.displayRevisions['layout-b'])
+const onB = sessionCases.layoutChange.reopenOnB
+const reopened = reopen_session(await readSession(onB.from), layoutB, onB.options)
+assert.deepEqual(reopened.report.needsRespecify, onB.report.needsRespecify)
+assert.deepEqual(reopened.session, await readSession(onB.expected))
+const wasmSession = open_session(await readSession('documents/layout-a.json'), { sessionId: 'w', permissions: { level: 'review' } })
+for (const [operation, status] of Object.entries(sessionCases.capabilities.wasm)) {
+  assert.equal(wasmSession.capabilities.operations[operation], status, operation)
+}
+console.log(`annotation sessions in WebAssembly: ${Object.keys(sessionCases.scenarios).length} scenarios replayed, ${reopened.report.needsRespecify.length} targets to specify again on the new layout`)

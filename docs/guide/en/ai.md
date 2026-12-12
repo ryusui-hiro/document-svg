@@ -192,10 +192,13 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 | `workspace_render`, `workspace_query`, `workspace_apply` | Looks at, measures exactly and changes a scene on the revision it read, with conflicts instead of overwrites: see [Visual workspace](workspace.md) |
 | `render_template` | Fills a [production template](templates.md) from CSV or JSON rows and draws every record at every channel size, with a manifest of what each output lost or kept editable |
 | `condition_export`, `condition_composite` | Turns an SVG layout into outline, mask and ID mask pictures for an image generation model, and puts protected text and logos back on what it draws: see [Layouts as conditions](conditions.md) |
+| `layered_asset` | Checks, previews, edits, extracts and exports a picture split into layers, and says which layers stay pictures: see [Layered assets from a picture](layered.md) |
 | `fabricate_profile` | Makes a plate with through holes from the outlines of an SVG or DXF, in real units, and reads the files back; see [Fabrication](fabrication.md) |
 | `capabilities` | Lists what the server, or another runtime, can do, and why the rest is missing |
 | `index_document`, `validate_annotations`, `resolve_annotations`, `hit_test`, `draw_annotations`, `reanchor_annotations` | Points at parts of a page and checks annotations without a model: see [Anchors and annotations](annotations.md) |
+| `read_session`, `validate_session` | Reads and checks the session an app keeps around a viewer, and dry-runs commands on a copy without writing: see [Annotation sessions](sessions.md) |
 | `web_page` | Builds a responsive web page from one page of a document, with the structure and what is left open in `web.json` |
+| `validate_recipe`, `plan_recipe` | Checks an inspection recipe and plans it as a dry run, without a model: see [Inspection recipes](inspection-recipes.md) |
 
 The server reads and writes only inside the folder it starts in (or the folders given with `--root`) and the library: agents call tools without asking you each time, so a path outside those is refused. How to connect each agent is in [Installation](installation.md#assistants).
 
@@ -239,7 +242,7 @@ drew late.png as the frame at 3.5 s, without its scripts and audio
 
 The same commands work on any SVG that animates with SMIL or CSS, not only on Qwen-SVG output. The MCP tools `read_pages` (with `keep_audio`), `check_svg`, `render_svg` (with `at`) and `play_media` do the same for agents.
 
-To give a still SVG motion of its own, bound to its element ids and exported as animated SVG or Lottie, see [Motion for SVG assets](motion.md).
+To give a still SVG motion of its own, bound to its element ids and exported as animated SVG or Lottie, see [Motion for SVG assets](motion.md). To turn a generated picture into layers you can edit and export, see [Layered assets from a picture](layered.md).
 
 ### Play it back without a browser {#media-playback}
 

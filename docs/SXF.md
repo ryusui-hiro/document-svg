@@ -4,9 +4,9 @@
 [Dimensions, annotations and SFC #366](https://github.com/ryusui-hiro/document-svg/issues/366) ·
 [Why conversion must not fall back to mechanical STEP #361](https://github.com/ryusui-hiro/document-svg/pull/361)
 
-**現在は検査のみです。** 図面の用紙・単位・レイヤー割当や文字の有無を調べられますが、可視図形、縮尺、図面の正確さを保証しません。SVG が必要な場合は対応 CAD で PDF か DXF に書き出してください。[日本語の手順](guide/ja/cad.md#p21)
+**現在は検査のみです。** 図面の用紙・単位・レイヤー割当や文字の有無を調べられますが、可視図形、縮尺、図面の正確さを保証しません。SVG が必要な場合は対応 CAD で PDF か DXF に書き出してください。以下のコマンドはリポジトリのルートで実行してください。
 
-## Try the native reader
+## Try the native reader / 検査の手順 / 检查步骤
 
 For a reviewer asking “what is in this drawing?” No CAD installation, external service, OCF library or additional runtime dependency. From this checkout:
 
@@ -15,6 +15,10 @@ cargo run --bin docsvg -- inspect-p21 tests/fixtures/ap202-inventory.p21
 cargo run --bin docsvg -- inspect-p21 tests/fixtures/ap202-inventory.p21 --json
 cargo test --test cli_sxf
 ```
+
+手元のファイルを調べるには `docsvg inspect-p21 drawing.p21 --json` と指定します。自作例では用紙 `#42` が 210 × 297 mm、レイヤー割り当てが 1 件です。寸法・単位が `null` の場合は推定しないでください。終了コード 0 は検査完了を表し、図面の変換成功ではありません。
+
+在仓库根目录运行以上命令，再将路径换成自己的文件。示例图纸 `#42` 为 210 × 297 mm，有一项图层分配。无法确定的尺寸或单位为 `null`。检查成功不表示已生成 SVG。
 
 The hand-written fixture has sheet `#42` (210 × 297 mm), one layer assignment, one polyline and several unit records. It is not a conformance sample. In an installed build, check `docsvg inspect-p21 --help`. In Rust, pass bounded bytes to `document_svg::cad::sxf::inspect_p21(&bytes)?`. The core uses no filesystem or OS calls. That is not a promise of a JS binding or a tested browser viewer.
 

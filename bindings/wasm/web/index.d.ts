@@ -365,6 +365,120 @@ export declare function merge_annotation_candidates(
   expectedRevision?: number,
 ): { annotations: Record<string, unknown>; report: Record<string, unknown> }
 
+/** Exported by the generated WASM module: an inspection recipe checked (shape, step types, references, types, units, limits). */
+export declare function validate_recipe(
+  recipe: unknown,
+  variables?: Record<string, unknown>,
+): { valid: boolean; errors: number; warnings: number; unsupportedSteps?: string[]; issues: Array<Record<string, unknown>> }
+
+/** Options of plan_recipe and dry_run_recipe. */
+export interface BrowserRecipePlanOptions {
+  variables?: Record<string, unknown>
+  /** Answers of external steps: { stepId, modelId, inputsDigest, observation, output }. */
+  external?: Array<Record<string, unknown>>
+  annotations?: unknown
+  runId?: string
+  parentRunId?: string
+}
+
+/** Exported by the generated WASM module: an inspection recipe planned on indexed documents (one, or by role); changes nothing. */
+export declare function plan_recipe(
+  recipe: unknown,
+  documents: BrowserIndexedDocument | Record<string, BrowserIndexedDocument>,
+  options?: BrowserRecipePlanOptions,
+): Record<string, unknown>
+
+/** Exported by the generated WASM module: plan_recipe and what applying it to the sidecar would change. */
+export declare function dry_run_recipe(
+  recipe: unknown,
+  documents: BrowserIndexedDocument | Record<string, BrowserIndexedDocument>,
+  options?: BrowserRecipePlanOptions,
+): { run: Record<string, unknown>; dryRun: Record<string, unknown> | null }
+
+/** Exported by the generated WASM module: a planned run applied to a sidecar, each operation once, after checking revisions. */
+export declare function apply_recipe(
+  run: unknown,
+  annotations: unknown,
+  documents: BrowserIndexedDocument | Record<string, BrowserIndexedDocument>,
+  policy?: { allow?: Array<'add' | 'update' | 'conflict'>; maxOperations?: number; allowDraft?: boolean },
+): { annotations: Record<string, unknown>; report: Record<string, unknown> }
+
+/** Exported by the generated WASM module: a stored run planned again from what it recorded, and compared. */
+export declare function replay_recipe(
+  run: unknown,
+  recipe: unknown,
+  documents: BrowserIndexedDocument | Record<string, BrowserIndexedDocument>,
+): { runId: string; reproduced: boolean; differences: string[]; run: Record<string, unknown> }
+
+/** Exported by the generated WASM module: a recipe package without its demonstration logs unless asked. */
+export declare function export_recipe(recipePackage: unknown, includeDemonstrations?: boolean): Record<string, unknown>
+
+/** Exported by the generated WASM module: completion, unresolved and wrong targets, and corrections over runs. */
+export declare function recipe_metrics(runs: unknown[], options?: { expectations?: unknown[]; annotations?: unknown[] }): Record<string, unknown>
+
+/** A command outcome: applied, a duplicate of a request already applied, or rejected with a code. */
+export interface SessionOutcome {
+  requestId: string
+  status: 'applied' | 'duplicate' | 'rejected'
+  events: Array<Record<string, unknown>>
+  rejection?: { code: string; message: string; expected?: unknown; actual?: unknown }
+}
+
+/** Exported by the generated WASM module: source, rendition and display identities of a document. */
+export declare function session_identity(document: unknown): Record<string, unknown>
+
+/** Exported by the generated WASM module: open a document for a host page (schemas/1.0/session.schema.json). */
+export declare function open_session(
+  document: unknown,
+  options: {
+    sessionId: string
+    permissions: { level: 'read-only' | 'select-only' | 'review' | 'edit'; pages?: string[]; outputs?: string[] }
+    createdAt?: string
+    expiresAt?: string
+    runtime?: string
+    annotations?: unknown
+  },
+): Record<string, unknown>
+
+/** Exported by the generated WASM module: apply one command to a session without changing the input. */
+export declare function apply_session_command(
+  session: unknown,
+  command: unknown,
+  document?: unknown,
+): { session: Record<string, unknown>; outcome: SessionOutcome }
+
+/** Exported by the generated WASM module: apply commands in order. */
+export declare function replay_session(
+  session: unknown,
+  commands: unknown,
+  document?: unknown,
+): { session: Record<string, unknown>; outcomes: SessionOutcome[] }
+
+/** Exported by the generated WASM module: re-create a session on a document; decisions from another display are listed, not applied. */
+export declare function reopen_session(
+  previous: unknown,
+  document: unknown,
+  options: unknown,
+): {
+  session: Record<string, unknown>
+  report: {
+    sameSource: boolean
+    sameDisplay: boolean
+    decisions: number
+    currentDecisions: string[]
+    needsRespecify: string[]
+    restored: string[]
+    recovered: number
+  }
+}
+
+/** Exported by the generated WASM module: check a session, command, list of commands or event. */
+export declare function validate_session(
+  value: unknown,
+  kind?: 'session' | 'command' | 'commands' | 'event',
+  document?: unknown,
+): { kind: string; valid: boolean; issues: string[] }
+
 /** Stable error codes, the same in every runtime. */
 export type BrowserErrorCode =
   | 'invalid_input'

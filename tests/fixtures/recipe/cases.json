@@ -1,0 +1,236 @@
+{
+  "schemaVersion": "1.0",
+  "description": "One run per case: the recipe, the documents by role, and what the run must resolve, extract and propose. targets maps a step to the text of the element it must resolve to; targetStatus to its resolution status.",
+  "documentIds": {
+    "documents/calibration.pdf": "fixture-calibration",
+    "documents/report-a.pdf": "fixture-report-a",
+    "documents/report-ambiguous.pdf": "fixture-report-ambiguous",
+    "documents/report-b.pdf": "fixture-report-b",
+    "documents/report-draft.pdf": "fixture-report-draft",
+    "documents/report-missing.pdf": "fixture-report-missing",
+    "documents/report-units.pdf": "fixture-report-units",
+    "documents/report-void.pdf": "fixture-report-void",
+    "documents/spec.xlsx": "fixture-spec"
+  },
+  "runs": [
+    {
+      "name": "success",
+      "recipe": "recipes/pump-inspection.recipe.json",
+      "demonstrated": true,
+      "documents": {
+        "report": "documents/report-a.pdf",
+        "spec": "documents/spec.xlsx"
+      },
+      "status": "planned",
+      "targets": {
+        "model": "PX-200",
+        "pressure": "450 kPa",
+        "temperature": "71 °C",
+        "spec-pressure": "0.42",
+        "spec-temperature": "85"
+      },
+      "values": {
+        "model": "PX-200",
+        "pressure-kpa": "450 kPa",
+        "limit-kpa": "420 kPa",
+        "pressure-ok": "fail",
+        "temperature-ok": "pass",
+        "pressure-running": "pass"
+      },
+      "targetStatus": {},
+      "proposals": [
+        "flag-pressure"
+      ],
+      "reasons": []
+    },
+    {
+      "name": "undemonstrated",
+      "recipe": "recipes/pump-inspection.recipe.json",
+      "demonstrated": false,
+      "documents": {
+        "report": "documents/report-b.pdf",
+        "spec": "documents/spec.xlsx"
+      },
+      "status": "planned",
+      "targets": {
+        "model": "Model No.: PX-100",
+        "pressure": "0.38 MPa",
+        "temperature": "88 °C",
+        "spec-pressure": "0.4",
+        "spec-temperature": "80"
+      },
+      "values": {
+        "model": "PX-100",
+        "pressure-kpa": "380 kPa",
+        "limit-kpa": "400 kPa",
+        "pressure-ok": "pass",
+        "temperature-c": "88 °C",
+        "limit-c": "80 °C",
+        "temperature-ok": "fail"
+      },
+      "targetStatus": {},
+      "proposals": [
+        "flag-temperature"
+      ],
+      "reasons": []
+    },
+    {
+      "name": "missing-item",
+      "recipe": "recipes/pump-inspection.recipe.json",
+      "demonstrated": false,
+      "documents": {
+        "report": "documents/report-missing.pdf",
+        "spec": "documents/spec.xlsx"
+      },
+      "status": "blocked",
+      "targets": {
+        "model": "PX-300"
+      },
+      "values": {},
+      "targetStatus": {
+        "pressure": "missing"
+      },
+      "proposals": [],
+      "reasons": [
+        "pressure"
+      ]
+    },
+    {
+      "name": "same-name-candidates",
+      "recipe": "recipes/pump-inspection.recipe.json",
+      "demonstrated": false,
+      "documents": {
+        "report": "documents/report-ambiguous.pdf",
+        "spec": "documents/spec.xlsx"
+      },
+      "status": "blocked",
+      "targets": {},
+      "values": {},
+      "targetStatus": {
+        "pressure": "ambiguous"
+      },
+      "proposals": [],
+      "reasons": [
+        "pressure"
+      ]
+    },
+    {
+      "name": "different-units",
+      "recipe": "recipes/pump-inspection.recipe.json",
+      "demonstrated": false,
+      "documents": {
+        "report": "documents/report-units.pdf",
+        "spec": "documents/spec.xlsx"
+      },
+      "status": "planned",
+      "targets": {
+        "pressure": "65.3 psi",
+        "temperature": "160 °F"
+      },
+      "values": {
+        "pressure-kpa": "450.227651 kPa",
+        "temperature-c": "71.111111 °C",
+        "pressure-ok": "fail",
+        "temperature-ok": "pass"
+      },
+      "targetStatus": {},
+      "proposals": [
+        "flag-pressure"
+      ],
+      "reasons": []
+    },
+    {
+      "name": "different-family",
+      "recipe": "recipes/pump-inspection.recipe.json",
+      "demonstrated": false,
+      "documents": {
+        "report": "documents/calibration.pdf",
+        "spec": "documents/spec.xlsx"
+      },
+      "status": "not_applicable",
+      "targets": {},
+      "values": {},
+      "targetStatus": {},
+      "proposals": [],
+      "reasons": [
+        "Form IR-7"
+      ]
+    },
+    {
+      "name": "exception",
+      "recipe": "recipes/pump-inspection.recipe.json",
+      "demonstrated": false,
+      "documents": {
+        "report": "documents/report-void.pdf",
+        "spec": "documents/spec.xlsx"
+      },
+      "status": "not_applicable",
+      "targets": {},
+      "values": {},
+      "targetStatus": {},
+      "proposals": [],
+      "reasons": [
+        "void-form"
+      ]
+    },
+    {
+      "name": "deprecated-counter-example",
+      "recipe": "recipes/pump-inspection.recipe.json",
+      "demonstrated": false,
+      "documents": {
+        "report": "documents/report-draft.pdf",
+        "spec": "documents/spec.xlsx"
+      },
+      "status": "planned",
+      "targets": {},
+      "values": {},
+      "targetStatus": {},
+      "proposals": [
+        "flag-pressure"
+      ],
+      "reasons": []
+    },
+    {
+      "name": "external-routine",
+      "recipe": "recipes/remarks-review.recipe.json",
+      "demonstrated": true,
+      "documents": {
+        "report": "documents/report-a.pdf"
+      },
+      "external": "external/remarks-report-a.json",
+      "status": "planned",
+      "targets": {
+        "remark-cell": "Slight noise at start-up"
+      },
+      "values": {
+        "severity": "routine",
+        "routine": "pass"
+      },
+      "targetStatus": {},
+      "proposals": [],
+      "reasons": []
+    },
+    {
+      "name": "external-attention",
+      "recipe": "recipes/remarks-review.recipe.json",
+      "demonstrated": false,
+      "documents": {
+        "report": "documents/report-b.pdf"
+      },
+      "external": "external/remarks-report-b.json",
+      "status": "planned",
+      "targets": {
+        "remark-cell": "Bearing noise, replace within a month"
+      },
+      "values": {
+        "severity": "attention",
+        "routine": "fail"
+      },
+      "targetStatus": {},
+      "proposals": [
+        "ask"
+      ],
+      "reasons": []
+    }
+  ]
+}

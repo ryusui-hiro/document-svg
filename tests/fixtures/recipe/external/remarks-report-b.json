@@ -1,0 +1,11 @@
+[
+  {
+    "stepId": "severity",
+    "capability": "classify-remark",
+    "modelId": "fixture-classifier-1",
+    "provider": "fixture",
+    "inputsDigest": "sha256:49bbfbd2fbb9a795718ec4c36725815911c129b37fb09dfaaadc5f75955114eb",
+    "observation": "inferred",
+    "output": "attention"
+  }
+]

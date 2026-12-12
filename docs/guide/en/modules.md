@@ -21,7 +21,7 @@ src/
 ├── vectorize/  jpeg2000.rs  local_resource.rs raster tracing and shared helpers
 └── transform/  reverse/  code/  web/  library.rs  after conversion: tidy, go back, code, web, keep
     prompt.rs  check.rs  mcp.rs               for AI: prompt pages, check SVG, MCP server
-    sdk/  sdk_cli.rs                          anchors and annotations on converted pages
+    sdk/  sdk_cli.rs  recipe_cli.rs           anchors, annotations and inspection recipes
     workspace/  workspace_cli.rs              a visual workspace for reasoning with geometry
 ```
 
@@ -64,6 +64,8 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/library.rs` | The library of converted files behind `docsvg library`: entry folders, ids from the source's SHA-256 and the drawing options, lookup by title, tag or contents |
 | `src/prompt.rs` | Pages ready for a model's prompt behind `docsvg prompt`: text with positions in reading order, compact SVG, a rough token count and a page budget |
 | `src/check.rs`, `src/check/` | Checks behind `docsvg check` for SVG a person or a model wrote: markup, unsafe content, shapes off the page (a `<use>` where it is drawn), text overflowing its box or overlapping (captions by when they are shown) |
+| `src/layered/` | Layered design assets made from one picture, behind `docsvg layered`: the versioned layer asset format, loading and validation through the shared SVG checks, composition with per-layer ids, extraction of one part with its definitions, the side-by-side preview, move, hide, recolour, text and trace edits, SVG, PNG and Office export with what stays a picture, the review of low-confidence text, unresolved fonts and inferred splits, import of a source's own groups, evaluation, and the adapter interface for inferred structure |
+| `src/layered_cli.rs` | The `docsvg layered` subcommands of the command line |
 | `src/layers.rs` | What an SVG draws, moves, writes and plays, in the four roles of code-as-media SVG such as Qwen-SVG: shapes, motion length, text, `<cosine>`/`<band>` audio windows; strips audio, or audio, scripts and animation for a still frame |
 | `src/codeaudio.rs` | Decodes the `<cosine>` and `<band>` audio code of Qwen-SVG style SVG into sound, as the Qwen-SVG report describes: MDCT frames overlapped by one hop, span and frame gains, band noise; finds when sound is heard and writes WAV, behind `docsvg media` and `caption-audio` |
 | `src/timeline.rs` | Draws an SVG that moves as it stands at a given second: applies SMIL `set`/`animate`/`animateTransform` and CSS `@keyframes` with the cascade, timing functions and fill modes, bakes CSS transforms the renderer ignores, and times captions by when they are shown |
@@ -73,8 +75,9 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/similarity.rs` | How close a drawn SVG is to the picture it should match, behind `docsvg check --reference`: pixel, structural (SSIM) and edge similarity, notes where pixel scores mislead, and an image of the differences |
 | `src/condition/` | Spatial conditions for image generation behind `docsvg condition`: outline, mask and ID mask pictures of selected elements with a manifest of coordinates, the protected foreground and its composite, and the contract for model adapters |
 | `src/mcp.rs` | The Model Context Protocol server behind `docsvg mcp`: tools to convert, read, check and draw, limited to the folders it is given |
-| `src/sdk/` | Anchors and annotations behind `docsvg manifest` and `docsvg annotate`: the manifest and element index of a converted document, selectors, the annotation contract, resolution, hit testing, re-anchoring, overlays, exports, experimental time and layer anchors, and the fixture benchmark |
-| `src/sdk_cli.rs` | The `docsvg manifest` and `docsvg annotate` subcommands |
+| `src/sdk/` | Anchors and annotations behind `docsvg manifest`, `docsvg annotate` and `docsvg session`: the manifest and element index of a converted document, selectors, the annotation contract, resolution, hit testing, re-anchoring, overlays, exports, experimental time and layer anchors, the fixture benchmark, annotation sessions (`session.rs`), and the inspection recipes (`sdk/recipe/`) behind `docsvg recipe` |
+| `src/sdk_cli.rs` | The `docsvg manifest`, `docsvg annotate` and `docsvg session` subcommands |
+| `src/recipe_cli.rs` | The `docsvg recipe` subcommand: validate, plan, dry-run, apply and replay inspection recipes |
 | `src/workspace_cli.rs` | The `docsvg workspace` subcommands |
 | `src/capabilities.rs` | What each runtime (Rust, Node.js, Python, browser, CLI, MCP) can do, behind `docsvg capabilities` and every `capabilities()`: operations, formats by path and from memory, text positions, limits and stable error codes, each with a support level and a reason |
 | `src/review.rs` | `check`, `render_png`, `similarity` and `prompt` as values for the Node.js and Python packages, and text spans estimated from finished SVG |

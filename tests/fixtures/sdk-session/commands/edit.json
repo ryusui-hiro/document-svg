@@ -1,0 +1,303 @@
+[
+  {
+    "schemaVersion": "1.0",
+    "requestId": "ed-1",
+    "sessionId": "session-a",
+    "documentId": "pump-record",
+    "type": "edit",
+    "actor": {
+      "id": "editor-1",
+      "kind": "person"
+    },
+    "at": "2026-12-12T09:00:00Z",
+    "expectedRevision": 0,
+    "expectedDisplayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+    "annotation": {
+      "schemaVersion": "1.0",
+      "id": "n-110",
+      "target": {
+        "documentId": "pump-record",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "ElementSelector",
+            "id": "cell-r1-value"
+          },
+          {
+            "type": "TextQuoteSelector",
+            "exact": "110 kPa"
+          }
+        ]
+      },
+      "body": {
+        "kind": "comment",
+        "comment": "Inlet pressure within range."
+      },
+      "origin": {
+        "type": "manual",
+        "author": "editor-1"
+      },
+      "review": {
+        "status": "proposed"
+      },
+      "revision": 1
+    }
+  },
+  {
+    "schemaVersion": "1.0",
+    "requestId": "ed-2",
+    "sessionId": "session-a",
+    "documentId": "pump-record",
+    "type": "edit",
+    "actor": {
+      "id": "editor-1",
+      "kind": "person"
+    },
+    "at": "2026-12-12T09:00:00Z",
+    "expectedRevision": 1,
+    "expectedDisplayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+    "annotation": {
+      "schemaVersion": "1.0",
+      "id": "n-missing",
+      "target": {
+        "documentId": "pump-record",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "ElementSelector",
+            "id": "no-such-cell"
+          }
+        ]
+      },
+      "body": {
+        "kind": "comment",
+        "comment": "Inlet pressure within range."
+      },
+      "origin": {
+        "type": "manual",
+        "author": "editor-1"
+      },
+      "review": {
+        "status": "proposed"
+      },
+      "revision": 1
+    }
+  },
+  {
+    "schemaVersion": "1.0",
+    "requestId": "ed-3",
+    "sessionId": "session-a",
+    "documentId": "pump-record",
+    "type": "edit",
+    "actor": {
+      "id": "editor-1",
+      "kind": "person"
+    },
+    "at": "2026-12-12T09:00:00Z",
+    "expectedRevision": 1,
+    "expectedDisplayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+    "annotation": {
+      "schemaVersion": "1.0",
+      "id": "n-cells",
+      "target": {
+        "documentId": "pump-record",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "ElementSelector",
+            "id": "cell-r1-value"
+          },
+          {
+            "type": "ElementSelector",
+            "id": "cell-r3-value"
+          }
+        ]
+      },
+      "body": {
+        "kind": "comment",
+        "comment": "Inlet pressure within range."
+      },
+      "origin": {
+        "type": "manual",
+        "author": "editor-1"
+      },
+      "review": {
+        "status": "proposed"
+      },
+      "revision": 1
+    }
+  },
+  {
+    "schemaVersion": "1.0",
+    "requestId": "ed-4",
+    "sessionId": "session-a",
+    "documentId": "pump-record",
+    "type": "approve",
+    "actor": {
+      "id": "editor-1",
+      "kind": "person"
+    },
+    "at": "2026-12-12T09:00:00Z",
+    "expectedRevision": 1,
+    "expectedDisplayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+    "annotationId": "n-110"
+  },
+  {
+    "schemaVersion": "1.0",
+    "requestId": "ed-5",
+    "sessionId": "session-a",
+    "documentId": "pump-record",
+    "type": "save",
+    "actor": {
+      "id": "editor-1",
+      "kind": "person"
+    },
+    "at": "2026-12-12T09:00:00Z",
+    "expectedRevision": 2,
+    "expectedDisplayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7"
+  },
+  {
+    "schemaVersion": "1.0",
+    "requestId": "ed-6",
+    "sessionId": "session-a",
+    "documentId": "pump-record",
+    "type": "confirmSave",
+    "actor": {
+      "id": "host",
+      "kind": "person"
+    },
+    "at": "2026-12-12T09:00:00Z",
+    "revision": 2
+  },
+  {
+    "schemaVersion": "1.0",
+    "requestId": "ed-7",
+    "sessionId": "session-a",
+    "documentId": "pump-record",
+    "type": "edit",
+    "actor": {
+      "id": "editor-1",
+      "kind": "person"
+    },
+    "at": "2026-12-12T09:00:00Z",
+    "expectedRevision": 2,
+    "expectedDisplayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+    "annotation": {
+      "schemaVersion": "1.0",
+      "id": "n-110",
+      "target": {
+        "documentId": "pump-record",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "ElementSelector",
+            "id": "cell-r1-value"
+          },
+          {
+            "type": "TextQuoteSelector",
+            "exact": "110 kPa"
+          }
+        ]
+      },
+      "body": {
+        "kind": "comment",
+        "comment": "Inlet pressure within range (limit 120 kPa)."
+      },
+      "origin": {
+        "type": "manual",
+        "author": "editor-1"
+      },
+      "review": {
+        "status": "proposed"
+      },
+      "revision": 1
+    }
+  },
+  {
+    "schemaVersion": "1.0",
+    "requestId": "ed-8",
+    "sessionId": "session-a",
+    "documentId": "pump-record",
+    "type": "propose",
+    "actor": {
+      "id": "model-1",
+      "kind": "person"
+    },
+    "at": "2026-12-12T09:00:00Z",
+    "expectedRevision": 3,
+    "expectedDisplayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+    "annotation": {
+      "schemaVersion": "1.0",
+      "id": "p-flow",
+      "target": {
+        "documentId": "pump-record",
+        "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828",
+        "renditionId": "rendition-fixture-1",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "TextQuoteSelector",
+            "exact": "12 m3/h"
+          }
+        ]
+      },
+      "body": {
+        "kind": "label",
+        "label": "flow-value"
+      },
+      "origin": {
+        "type": "ai",
+        "provider": "fixture",
+        "model": "fake-reader",
+        "runId": "run-1",
+        "promptVersion": "1",
+        "confidence": null
+      },
+      "review": {
+        "status": "needs_review",
+        "requiresReview": true
+      },
+      "revision": 1
+    }
+  },
+  {
+    "schemaVersion": "1.0",
+    "requestId": "ed-9",
+    "sessionId": "session-a",
+    "documentId": "pump-record",
+    "type": "export",
+    "actor": {
+      "id": "reviewer-1",
+      "kind": "person"
+    },
+    "at": "2026-12-12T09:00:00Z",
+    "format": "jsonl"
+  },
+  {
+    "schemaVersion": "1.0",
+    "requestId": "ed-10",
+    "sessionId": "session-a",
+    "documentId": "pump-record",
+    "type": "end",
+    "actor": {
+      "id": "host",
+      "kind": "person"
+    },
+    "at": "2026-12-12T10:00:00Z"
+  },
+  {
+    "schemaVersion": "1.0",
+    "requestId": "ed-11",
+    "sessionId": "session-a",
+    "documentId": "pump-record",
+    "type": "approve",
+    "actor": {
+      "id": "editor-1",
+      "kind": "person"
+    },
+    "at": "2026-12-12T09:00:00Z",
+    "expectedRevision": 4,
+    "expectedDisplayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+    "annotationId": "p-flow"
+  }
+]

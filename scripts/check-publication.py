@@ -66,6 +66,19 @@ e57_fixture_manifest = ROOT / 'tests/fixtures/e57_bunny.provenance.json'
 e57_fixture_hashes = (json.loads(e57_fixture_manifest.read_text()).get('sha256', {})
                       if e57_fixture_manifest.is_file() else {})
 e57_fixture_paths = {'tests/fixtures/sample_e57_bunny.e57'}
+# Fixture sets written from scratch by a generator script, each with a
+# provenance.json beside it that names the generator and records every
+# binary's SHA-256 (`--check` on the generator rewrites and compares them).
+generated_fixture_hashes = {}
+for generated_manifest in (ROOT / 'tests/fixtures/sdk/provenance.json',
+                           ROOT / 'tests/fixtures/recipe/provenance.json',
+                           ROOT / 'tests/fixtures/web/provenance.json'):
+    if generated_manifest.is_file():
+        folder = generated_manifest.parent.relative_to(ROOT).as_posix() + '/'
+        generated_fixture_hashes.update(
+            (relative, digest)
+            for relative, digest in json.loads(generated_manifest.read_text()).get('sha256', {}).items()
+            if relative.startswith(folder))
 iwork_fixture_manifest = ROOT / 'tests/fixtures/iwork.provenance.json'
 iwork_fixture_hashes = (json.loads(iwork_fixture_manifest.read_text()).get('sha256', {})
                         if iwork_fixture_manifest.is_file() else {})
@@ -112,6 +125,8 @@ for relative in sorted(set(filter(None, paths))):
                                           and hashlib.sha256(path.read_bytes()).hexdigest() == browser_smoke_hashes.get(relative))
         approved_e57_fixture = (relative in e57_fixture_paths and path.stat().st_size <= 2 * 1024 * 1024
                                 and hashlib.sha256(path.read_bytes()).hexdigest() == e57_fixture_hashes.get(relative))
+        approved_generated_fixture = (relative in generated_fixture_hashes and path.stat().st_size <= 2 * 1024 * 1024
+                                      and hashlib.sha256(path.read_bytes()).hexdigest() == generated_fixture_hashes.get(relative))
         approved_iwork_fixture = (relative in iwork_fixture_paths and path.stat().st_size <= 2 * 1024 * 1024
                                   and hashlib.sha256(path.read_bytes()).hexdigest() == iwork_fixture_hashes.get(relative))
         approved_xlsx_workbook_fixture = (relative in xlsx_workbook_paths and path.stat().st_size <= 2 * 1024 * 1024
@@ -120,7 +135,7 @@ for relative in sorted(set(filter(None, paths))):
                                           and hashlib.sha256(path.read_bytes()).hexdigest() == xlsx_business_hashes.get(relative))
         approved_xlsx_realistic_fixture = (relative in xlsx_realistic_paths and path.stat().st_size <= 2 * 1024 * 1024
                                            and hashlib.sha256(path.read_bytes()).hexdigest() == xlsx_realistic_hashes.get(relative))
-        if not approved_sample and not approved_strict_fixture and not approved_pdf_fixture and not approved_legacy_doc_fixture and not approved_legacy_ppt_fixture and not approved_dicom_pdf_fixture and not approved_browser_smoke_fixture and not approved_e57_fixture and not approved_iwork_fixture and not approved_xlsx_workbook_fixture and not approved_xlsx_business_fixture and not approved_xlsx_realistic_fixture:
+        if not approved_sample and not approved_strict_fixture and not approved_pdf_fixture and not approved_legacy_doc_fixture and not approved_legacy_ppt_fixture and not approved_dicom_pdf_fixture and not approved_browser_smoke_fixture and not approved_e57_fixture and not approved_generated_fixture and not approved_iwork_fixture and not approved_xlsx_workbook_fixture and not approved_xlsx_business_fixture and not approved_xlsx_realistic_fixture:
             errors.append((relative, "credential or unverified binary artifact"))
     if path.stat().st_size > 2 * 1024 * 1024:
         errors.append((relative, "file larger than 2 MiB"))
