@@ -17522,6 +17522,27 @@ fn parses_standard_html_void_tags_and_warns_when_image_resources_are_omitted() {
     assert!(!svg.contains("example.invalid"));
 }
 
+/// Every HTML 4 named reference is text, not only the few dozen the HTML
+/// reader listed: `&eacute;` and `&frac12;` used to be drawn as written.
+#[test]
+fn decodes_the_html_4_named_character_references() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("entities.html");
+    fs::write(
+        &input,
+        "<!doctype html><html><body><p>&Eacute;t&eacute; &frac12; &alpha;&hearts; &AElig;</p><table><tr><td>&uuml;ber</td></tr></table></body></html>",
+    )
+    .unwrap();
+    let output = temporary.path().join("html-entities-out");
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(svg.contains("Été ½ α♥ Æ"), "{svg}");
+    assert!(svg.contains("über"), "{svg}");
+    assert!(!svg.contains("eacute") && !svg.contains("uuml"), "{svg}");
+}
+
 #[test]
 fn converts_outlook_msg_and_sniffs_extensionless_compound_documents() {
     let temporary = TempDir::new().unwrap();
