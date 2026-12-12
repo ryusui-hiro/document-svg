@@ -23,6 +23,7 @@ src/
     prompt.rs  check.rs  mcp.rs               for AI: prompt pages, check SVG, MCP server
     sdk/  sdk_cli.rs  recipe_cli.rs           anchors, annotations and inspection recipes
     workspace/  workspace_cli.rs              a visual workspace for reasoning with geometry
+    workcard/  workcard_cli.rs                robot work cards with evidence from documents
 ```
 
 每个读取器位于其所属格式族的文件夹中，并公开一个 `convert` 函数，[添加一种格式](contributing-format.md#entry)逐步讲解了它。
@@ -78,6 +79,8 @@ src/
 | `src/sdk/` | `docsvg manifest` 和 `docsvg annotate` 背后的锚点与标注：转换后文档的清单和元素索引、选择器、标注约定、定位、命中测试、迁移到新版本、叠加层、导出、实验性的时间和图层锚点、基于测试文档的测量、标注会话（`session.rs`），以及 `docsvg recipe` 背后的检查配方（`sdk/recipe/`） |
 | `src/sdk_cli.rs` | `docsvg manifest`、`docsvg annotate` 和 `docsvg session` 子命令 |
 | `src/recipe_cli.rs` | `docsvg recipe` 子命令：检查、计划、试运行、应用和重放检查配方 |
+| `src/workcard/` | `docsvg workcard` 背后的机器人作业卡：卡片与规格模型、根据配方和标注生成、在当前修订版上验证每条依据、绑定内容摘要的审阅与签核、依据观测的判定、通过 `RobotAdapter` 边界和假适配器的可恢复运行，以及可打印的卡片（`card.template.json`） |
+| `src/workcard_cli.rs` | `docsvg workcard` 子命令 |
 | `src/workspace_cli.rs` | `docsvg workspace` 子命令 |
 | `src/capabilities.rs` | 每个运行环境（Rust、Node.js、Python、浏览器、CLI、MCP）能做什么，是 `docsvg capabilities` 和所有 `capabilities()` 的基础：操作、按路径和从内存读取的格式、文本位置、上限和稳定的错误代码，每项都带支持级别和原因 |
 | `src/review.rs` | 为 Node.js 和 Python 包以值的形式提供 `check`、`render_png`、`similarity` 和 `prompt`，以及从完成的 SVG 估算的文本范围 |

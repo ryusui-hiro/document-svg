@@ -183,6 +183,7 @@ impl Server {
             "render_template" => self.render_template(arguments),
             "validate_recipe" => self.validate_recipe(arguments),
             "plan_recipe" => self.plan_recipe(arguments),
+            "validate_work_card" => self.validate_work_card(arguments),
             "fabricate_profile" => self.fabricate(arguments),
             "capabilities" => capabilities(arguments),
             "condition_export" => self.condition_export(arguments),
@@ -2511,6 +2512,106 @@ impl Server {
         )}]))
     }
 
+    /// Check a robot work card and its evidence on the documents as they
+    /// are now. Nothing is written and nothing is sent to a robot.
+    fn validate_work_card(&self, arguments: &Value) -> Result<Value, String> {
+        use crate::workcard;
+        let card = self.json_argument(arguments, "card", "card_path")?;
+        let ids: std::collections::BTreeMap<String, String> = card["documents"]
+            .as_array()
+            .map(|documents| {
+                documents
+                    .iter()
+                    .filter_map(|document| {
+                        Some((
+                            document["role"].as_str()?.to_string(),
+                            document["documentId"].as_str()?.to_string(),
+                        ))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut documents = Vec::new();
+        if let Some(map) = arguments["documents"].as_object() {
+            for (role, path) in map {
+                let path = path.as_str().ok_or("documents are paths by role")?;
+                let id = ids
+                    .get(role)
+                    .ok_or_else(|| format!("the card has no document with role {role:?}"))?;
+                let document = self.indexed(
+                    &json!({"input": path}),
+                    "input",
+                    Some(&json!({"documentId": id})),
+                    false,
+                )?;
+                let indexes = document.indexes();
+                documents.push((role.clone(), document.manifest, indexes));
+            }
+        }
+        let optional = |key: &str, path_key: &str| {
+            if arguments[key].is_null() && arguments[path_key].is_null() {
+                Ok(None)
+            } else {
+                self.json_argument(arguments, key, path_key).map(Some)
+            }
+        };
+        let recipe = match optional("recipe", "recipe_path")? {
+            Some(value) => {
+                let value = if value["kind"].as_str()
+                    == Some(crate::sdk::recipe::definition::PACKAGE_KIND)
+                {
+                    value["recipe"].clone()
+                } else {
+                    value
+                };
+                let (definition, report) = crate::sdk::recipe::validate_value(&value, None);
+                Some(definition.ok_or_else(|| {
+                    format!(
+                        "the recipe is invalid; validate_recipe says why.\n{}",
+                        serde_json::to_string_pretty(&report).unwrap_or_default()
+                    )
+                })?)
+            }
+            None => None,
+        };
+        let adapter = match optional("adapter", "adapter_path")? {
+            Some(value) => {
+                let value = if value.get("initial").is_some() {
+                    value["capabilities"].clone()
+                } else {
+                    value
+                };
+                Some(
+                    serde_json::from_value::<workcard::AdapterCapabilities>(value)
+                        .map_err(|problem| format!("adapter: {problem}"))?,
+                )
+            }
+            None => None,
+        };
+        let current: Vec<workcard::CurrentDocument<'_>> = documents
+            .iter()
+            .map(|(role, manifest, indexes)| workcard::CurrentDocument {
+                role,
+                manifest,
+                indexes,
+            })
+            .collect();
+        let (_, report) = workcard::validate_value(
+            &card,
+            &workcard::ValidateOptions {
+                documents: &current,
+                recipe: recipe.as_ref(),
+                adapter: adapter.as_ref(),
+            },
+        );
+        Ok(json!([{"type": "text", "text": format!(
+            "{}; executable: {}.\n{}",
+            report.status.name(),
+            report.executable,
+            serde_json::to_string_pretty(&report).unwrap_or_default()
+        )}]))
+    }
+
     fn plan_recipe(&self, arguments: &Value) -> Result<Value, String> {
         let recipe_value = self.recipe_value(arguments)?;
         let (definition, report) = crate::sdk::recipe::validate_value(&recipe_value, None);
@@ -2638,6 +2739,8 @@ resolve_annotations, hit_test, draw_annotations and reanchor_annotations check a
 read_session and validate_session read and check an annotation session a host keeps, and dry-run commands on it without writing. \
 An inspection recipe repeats a demonstrated check on documents of the same family: validate_recipe checks it, \
 plan_recipe resolves its targets, compares and proposes annotations as a dry run; applying is left to docsvg recipe apply. \
+validate_work_card checks a robot work card and says whether the evidence each step rests on still resolves on the documents as they are now; \
+a stale card is blocked, never re-pointed, and nothing is sent to a robot. \
 To turn an SVG layout into conditions for an image generation model, condition_export writes outline, mask and ID mask \
 pictures with a manifest, and condition_composite puts protected text and logos back on a generated picture; \
 whether the model follows the layout is not guaranteed. \
@@ -2650,6 +2753,25 @@ capabilities says what each tool and runtime supports.";
 fn tools() -> Value {
     let read_only = json!({"readOnlyHint": true, "openWorldHint": false});
     // Built on its own so the tool list stays within the macro recursion limit.
+    // Built on its own so the tool list stays within the macro recursion limit.
+    let work_card = json!({
+        "name": "validate_work_card",
+        "title": "Check a robot work card against its documents",
+        "description": "Check a robot work card (schemas/1.0/work-card.schema.json: steps, objects, locations, preconditions, safety holds and expected results, each resting on evidence with document id, source SHA-256, display revision, page, SDK selectors and the quoted value with its unit). Without documents it checks the card alone: undefined or duplicate objects, conflicting goals, dependency cycles, parameters that disagree with their evidence. With documents (paths by role) it resolves every piece of evidence on the current revision: resolved, orphaned, ambiguous, changed or stale. A revised document makes the card stale and blocked; with recipe, where the evidence would now be and whether its value changed is reported, but the card is never re-pointed. executable is true only when the card is current, approved for this content and adapter offers every capability it needs. Nothing is written and nothing is sent to a robot; generating, reviewing, drawing and running are docsvg workcard.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "card": {"type": ["object", "string"], "description": "The work card JSON."},
+                "card_path": {"type": "string", "description": "Or a path to it."},
+                "documents": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Path of each document as it is now, by the card's role, e.g. {\"drawing\": \"tray.svg\"}."},
+                "recipe": {"type": ["object", "string"], "description": "The card's inspection recipe, to say where recipe evidence is on a new revision."},
+                "recipe_path": {"type": "string"},
+                "adapter": {"type": ["object", "string"], "description": "Adapter capabilities {adapterId, kind, capabilities}, or a fake adapter script."},
+                "adapter_path": {"type": "string"}
+            }
+        },
+        "annotations": read_only
+    });
     let layered = json!({
         "name": "layered_asset",
         "title": "Layered design asset from a picture",
@@ -2780,6 +2902,7 @@ fn tools() -> Value {
             "annotations": read_only
         },
         layered,
+        work_card,
         {
             "name": "compose_visual",
             "title": "Draw a diagram from a visual spec",
@@ -3232,6 +3355,7 @@ mod tests {
                 "play_media",
                 "animate_svg",
                 "layered_asset",
+                "validate_work_card",
                 "compose_visual",
                 "workspace_render",
                 "workspace_query",
@@ -3522,6 +3646,115 @@ mod tests {
         // Without the specification sheet the run is invalid, and says so.
         assert!(
             text(&replies[3]).contains("invalid"),
+            "{}",
+            text(&replies[3])
+        );
+        let after = std::fs::read_dir(folder.path()).unwrap().count();
+        assert_eq!(before, after);
+    }
+
+    #[test]
+    fn validates_a_work_card_without_writing_or_running_anything() {
+        let folder = tempfile::tempdir().unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/workcard");
+        for (from, to) in [
+            ("documents/tray-asbuilt.svg", "tray.svg"),
+            ("documents/tray-asbuilt-rev-c.svg", "tray-rev-c.svg"),
+            ("documents/procedure.pdf", "procedure.pdf"),
+            ("tray-kitting.recipe.json", "tray.recipe.json"),
+            ("fake-adapter.json", "adapter.json"),
+        ] {
+            std::fs::copy(fixtures.join(from), folder.path().join(to)).unwrap();
+        }
+        let read = |name: &str| -> Value {
+            serde_json::from_slice(&std::fs::read(fixtures.join(name)).unwrap()).unwrap()
+        };
+        let index = |name: &str, id: &str| {
+            crate::sdk::index_path(
+                &fixtures.join("documents").join(name),
+                &crate::ConvertOptions::default(),
+                crate::sdk::IndexOptions {
+                    document_id: Some(id.into()),
+                    ..crate::sdk::IndexOptions::default()
+                },
+            )
+            .unwrap()
+        };
+        let drawing = index("tray-asbuilt.svg", "DWG-T1");
+        let procedure = index("procedure.pdf", "WS-12");
+        let (drawing_indexes, procedure_indexes) = (drawing.indexes(), procedure.indexes());
+        let set: crate::sdk::AnnotationSet =
+            serde_json::from_value(read("procedure.annotations.json")).unwrap();
+        let (recipe, _) =
+            crate::sdk::recipe::validate_value(&read("tray-kitting.recipe.json"), None);
+        let spec: crate::workcard::CardSpec =
+            serde_json::from_value(read("tray-kitting.spec.json")).unwrap();
+        let report = crate::workcard::generate(
+            &spec,
+            recipe.as_ref(),
+            &[
+                crate::workcard::SourceDocument {
+                    role: "drawing",
+                    manifest: &drawing.manifest,
+                    indexes: &drawing_indexes,
+                    annotations: None,
+                },
+                crate::workcard::SourceDocument {
+                    role: "procedure",
+                    manifest: &procedure.manifest,
+                    indexes: &procedure_indexes,
+                    annotations: Some(&set),
+                },
+            ],
+        );
+        let card = serde_json::to_value(report.card.unwrap()).unwrap();
+        let before = std::fs::read_dir(folder.path()).unwrap().count();
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(1, "validate_work_card", json!({"card": card})),
+                call(
+                    2,
+                    "validate_work_card",
+                    json!({"card": card, "adapter_path": "adapter.json",
+                           "documents": {"drawing": "tray.svg", "procedure": "procedure.pdf"}}),
+                ),
+                call(
+                    3,
+                    "validate_work_card",
+                    json!({"card": card, "recipe_path": "tray.recipe.json",
+                           "documents": {"drawing": "tray-rev-c.svg", "procedure": "procedure.pdf"}}),
+                ),
+                call(
+                    4,
+                    "validate_work_card",
+                    json!({"card": {"kind": "nothing"}}),
+                ),
+            ],
+        );
+        let text = |reply: &Value| {
+            reply["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap_or("")
+                .to_string()
+        };
+        assert!(
+            text(&replies[0]).starts_with("unchecked"),
+            "{}",
+            text(&replies[0])
+        );
+        let current = text(&replies[1]);
+        assert!(
+            current.starts_with("current; executable: false"),
+            "{current}"
+        );
+        assert!(current.contains("not approved"), "{current}");
+        let stale = text(&replies[2]);
+        assert!(stale.starts_with("stale; executable: false"), "{stale}");
+        assert!(stale.contains("\"valueChanged\": true"), "{stale}");
+        assert!(
+            text(&replies[3]).starts_with("invalid"),
             "{}",
             text(&replies[3])
         );

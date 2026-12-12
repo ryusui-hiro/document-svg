@@ -1,0 +1,708 @@
+{
+  "template_version": "1.0",
+  "id": "document-svg-work-card",
+  "revision": "1",
+  "title": "Printable robot work card",
+  "locale": "en-US",
+  "record_id": "card_id",
+  "brand": {
+    "status": "confirmed",
+    "source": "document-svg work card layout",
+    "theme": {
+      "preset": "light",
+      "font_family": "Helvetica, Arial, sans-serif",
+      "colors": {
+        "primary": "#263238",
+        "muted": "#546e7a",
+        "text": "#212121"
+      }
+    }
+  },
+  "fields": {
+    "card_id": {
+      "type": "text",
+      "required": true,
+      "label": "Card id"
+    },
+    "title": {
+      "type": "text",
+      "required": true,
+      "max_chars": 90
+    },
+    "meta": {
+      "type": "text"
+    },
+    "status": {
+      "type": "text"
+    },
+    "ready": {
+      "type": "boolean"
+    },
+    "documents": {
+      "type": "text"
+    },
+    "objects": {
+      "type": "text"
+    },
+    "holds": {
+      "type": "text"
+    },
+    "preconditions": {
+      "type": "text"
+    },
+    "steps": {
+      "type": "list"
+    },
+    "evidence_more": {
+      "type": "text"
+    },
+    "notice": {
+      "type": "text"
+    },
+    "crop_1": {
+      "type": "image"
+    },
+    "crop_1_caption": {
+      "type": "text"
+    },
+    "crop_2": {
+      "type": "image"
+    },
+    "crop_2_caption": {
+      "type": "text"
+    },
+    "crop_3": {
+      "type": "image"
+    },
+    "crop_3_caption": {
+      "type": "text"
+    },
+    "crop_4": {
+      "type": "image"
+    },
+    "crop_4_caption": {
+      "type": "text"
+    }
+  },
+  "spec": {
+    "version": "1.0",
+    "meta": {
+      "title": "Work card {{card_id}}"
+    },
+    "assets": {
+      "crop1": {
+        "src": "{{crop_1}}",
+        "source": "evidence crop drawn from the document page and its overlay"
+      },
+      "crop2": {
+        "src": "{{crop_2}}",
+        "source": "evidence crop drawn from the document page and its overlay"
+      },
+      "crop3": {
+        "src": "{{crop_3}}",
+        "source": "evidence crop drawn from the document page and its overlay"
+      },
+      "crop4": {
+        "src": "{{crop_4}}",
+        "source": "evidence crop drawn from the document page and its overlay"
+      }
+    },
+    "elements": [
+      {
+        "id": "header",
+        "type": "shape",
+        "shape": "rect",
+        "text": "{{title}}",
+        "style": {
+          "fill": "primary",
+          "stroke": "none",
+          "text_color": "#ffffff",
+          "font_weight": "bold",
+          "align": "start",
+          "valign": "middle",
+          "overflow": "shrink"
+        }
+      },
+      {
+        "id": "meta",
+        "type": "text",
+        "text": "{{meta}}",
+        "style": {
+          "text_color": "muted",
+          "valign": "top"
+        }
+      },
+      {
+        "id": "status_ready",
+        "type": "shape",
+        "shape": "rect",
+        "text": "{{status}}",
+        "style": {
+          "fill": "#e8f5e9",
+          "stroke": "#2e7d32",
+          "text_color": "#1b5e20",
+          "font_weight": "bold",
+          "align": "start",
+          "overflow": "shrink"
+        }
+      },
+      {
+        "id": "status_blocked",
+        "type": "shape",
+        "shape": "rect",
+        "text": "{{status}}",
+        "style": {
+          "fill": "#fff3e0",
+          "stroke": "#e65100",
+          "text_color": "#bf360c",
+          "font_weight": "bold",
+          "align": "start",
+          "overflow": "shrink"
+        }
+      },
+      {
+        "id": "documents",
+        "type": "text",
+        "text": "Documents: {{documents}}",
+        "style": {
+          "valign": "top",
+          "overflow": "shrink"
+        }
+      },
+      {
+        "id": "objects",
+        "type": "text",
+        "text": "Objects: {{objects}}",
+        "style": {
+          "valign": "top",
+          "overflow": "shrink"
+        }
+      },
+      {
+        "id": "preconditions",
+        "type": "text",
+        "text": "Before starting: {{preconditions}}",
+        "style": {
+          "valign": "top",
+          "overflow": "shrink"
+        }
+      },
+      {
+        "id": "holds",
+        "type": "shape",
+        "shape": "rect",
+        "text": "Safety holds: {{holds}}",
+        "style": {
+          "fill": "#fffde7",
+          "stroke": "#f9a825",
+          "align": "start",
+          "overflow": "shrink"
+        }
+      },
+      {
+        "id": "steps_heading",
+        "type": "text",
+        "text": "Steps",
+        "style": {
+          "font_weight": "bold"
+        }
+      },
+      {
+        "id": "steps",
+        "type": "group",
+        "style": {
+          "fill": "none",
+          "stroke": "none"
+        },
+        "children": [
+          {
+            "id": "step",
+            "type": "shape",
+            "shape": "rect",
+            "text": "{{item.n}}. {{item.action}} \u00b7 {{item.text}}\nEvidence: {{item.evidence}}{{item.holds}}",
+            "style": {
+              "fill": "#f5f7fa",
+              "stroke": "#cfd8dc",
+              "align": "start",
+              "valign": "middle",
+              "overflow": "shrink"
+            }
+          }
+        ]
+      },
+      {
+        "id": "evidence_heading",
+        "type": "text",
+        "text": "Evidence on the documents",
+        "style": {
+          "font_weight": "bold"
+        }
+      },
+      {
+        "id": "crop_1_frame",
+        "type": "shape",
+        "shape": "rect",
+        "style": {
+          "fill": "#ffffff",
+          "stroke": "#90a4ae"
+        }
+      },
+      {
+        "id": "crop_1",
+        "type": "image",
+        "asset": "crop1",
+        "alt": "{{crop_1_caption}}",
+        "fit": "contain"
+      },
+      {
+        "id": "crop_1_caption",
+        "type": "text",
+        "text": "{{crop_1_caption}}",
+        "style": {
+          "valign": "top",
+          "overflow": "shrink"
+        }
+      },
+      {
+        "id": "crop_2_frame",
+        "type": "shape",
+        "shape": "rect",
+        "style": {
+          "fill": "#ffffff",
+          "stroke": "#90a4ae"
+        }
+      },
+      {
+        "id": "crop_2",
+        "type": "image",
+        "asset": "crop2",
+        "alt": "{{crop_2_caption}}",
+        "fit": "contain"
+      },
+      {
+        "id": "crop_2_caption",
+        "type": "text",
+        "text": "{{crop_2_caption}}",
+        "style": {
+          "valign": "top",
+          "overflow": "shrink"
+        }
+      },
+      {
+        "id": "crop_3_frame",
+        "type": "shape",
+        "shape": "rect",
+        "style": {
+          "fill": "#ffffff",
+          "stroke": "#90a4ae"
+        }
+      },
+      {
+        "id": "crop_3",
+        "type": "image",
+        "asset": "crop3",
+        "alt": "{{crop_3_caption}}",
+        "fit": "contain"
+      },
+      {
+        "id": "crop_3_caption",
+        "type": "text",
+        "text": "{{crop_3_caption}}",
+        "style": {
+          "valign": "top",
+          "overflow": "shrink"
+        }
+      },
+      {
+        "id": "crop_4_frame",
+        "type": "shape",
+        "shape": "rect",
+        "style": {
+          "fill": "#ffffff",
+          "stroke": "#90a4ae"
+        }
+      },
+      {
+        "id": "crop_4",
+        "type": "image",
+        "asset": "crop4",
+        "alt": "{{crop_4_caption}}",
+        "fit": "contain"
+      },
+      {
+        "id": "crop_4_caption",
+        "type": "text",
+        "text": "{{crop_4_caption}}",
+        "style": {
+          "valign": "top",
+          "overflow": "shrink"
+        }
+      },
+      {
+        "id": "evidence_more",
+        "type": "text",
+        "text": "{{evidence_more}}",
+        "style": {
+          "text_color": "muted",
+          "valign": "top"
+        }
+      },
+      {
+        "id": "notice",
+        "type": "text",
+        "text": "{{notice}}",
+        "style": {
+          "text_color": "muted",
+          "valign": "top",
+          "overflow": "shrink"
+        }
+      }
+    ]
+  },
+  "rules": {
+    "crop_1": {
+      "visible_when": {
+        "field": "crop_1",
+        "present": true
+      }
+    },
+    "crop_1_caption": {
+      "visible_when": {
+        "field": "crop_1_caption",
+        "present": true
+      }
+    },
+    "crop_2": {
+      "visible_when": {
+        "field": "crop_2",
+        "present": true
+      }
+    },
+    "crop_2_caption": {
+      "visible_when": {
+        "field": "crop_2_caption",
+        "present": true
+      }
+    },
+    "crop_3": {
+      "visible_when": {
+        "field": "crop_3",
+        "present": true
+      }
+    },
+    "crop_3_caption": {
+      "visible_when": {
+        "field": "crop_3_caption",
+        "present": true
+      }
+    },
+    "crop_4": {
+      "visible_when": {
+        "field": "crop_4",
+        "present": true
+      }
+    },
+    "crop_4_caption": {
+      "visible_when": {
+        "field": "crop_4_caption",
+        "present": true
+      }
+    },
+    "status_ready": {
+      "visible_when": {
+        "field": "ready",
+        "equals": true
+      }
+    },
+    "status_blocked": {
+      "visible_when": {
+        "not": {
+          "field": "ready",
+          "equals": true
+        }
+      }
+    },
+    "holds": {
+      "visible_when": {
+        "field": "holds",
+        "present": true
+      }
+    },
+    "preconditions": {
+      "visible_when": {
+        "field": "preconditions",
+        "present": true
+      }
+    },
+    "step": {
+      "repeat": {
+        "field": "steps",
+        "max": 11
+      }
+    },
+    "evidence_more": {
+      "visible_when": {
+        "field": "evidence_more",
+        "present": true
+      }
+    },
+    "crop_1_frame": {
+      "visible_when": {
+        "field": "crop_1",
+        "present": true
+      }
+    },
+    "crop_2_frame": {
+      "visible_when": {
+        "field": "crop_2",
+        "present": true
+      }
+    },
+    "crop_3_frame": {
+      "visible_when": {
+        "field": "crop_3",
+        "present": true
+      }
+    },
+    "crop_4_frame": {
+      "visible_when": {
+        "field": "crop_4",
+        "present": true
+      }
+    }
+  },
+  "channels": {
+    "a4": {
+      "title": "A4 portrait (print)",
+      "units": "pt",
+      "canvas": {
+        "width": 595,
+        "height": 842,
+        "background": "#ffffff"
+      },
+      "theme": {
+        "font_size": 8,
+        "padding": 6,
+        "stroke_width": 0.75
+      },
+      "placement": {
+        "crop_1": {
+          "x": 24,
+          "y": 604,
+          "width": 130,
+          "height": 104
+        },
+        "crop_1_caption": {
+          "x": 24,
+          "y": 712,
+          "width": 130,
+          "height": 40
+        },
+        "crop_2": {
+          "x": 163,
+          "y": 604,
+          "width": 130,
+          "height": 104
+        },
+        "crop_2_caption": {
+          "x": 163,
+          "y": 712,
+          "width": 130,
+          "height": 40
+        },
+        "crop_3": {
+          "x": 302,
+          "y": 604,
+          "width": 130,
+          "height": 104
+        },
+        "crop_3_caption": {
+          "x": 302,
+          "y": 712,
+          "width": 130,
+          "height": 40
+        },
+        "crop_4": {
+          "x": 441,
+          "y": 604,
+          "width": 130,
+          "height": 104
+        },
+        "crop_4_caption": {
+          "x": 441,
+          "y": 712,
+          "width": 130,
+          "height": 40
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 595,
+          "height": 56
+        },
+        "meta": {
+          "x": 24,
+          "y": 62,
+          "width": 547,
+          "height": 14
+        },
+        "status_ready": {
+          "x": 24,
+          "y": 80,
+          "width": 547,
+          "height": 30
+        },
+        "status_blocked": {
+          "x": 24,
+          "y": 80,
+          "width": 547,
+          "height": 30
+        },
+        "documents": {
+          "x": 24,
+          "y": 116,
+          "width": 547,
+          "height": 24
+        },
+        "objects": {
+          "x": 24,
+          "y": 142,
+          "width": 547,
+          "height": 24
+        },
+        "preconditions": {
+          "x": 24,
+          "y": 168,
+          "width": 547,
+          "height": 14
+        },
+        "holds": {
+          "x": 24,
+          "y": 186,
+          "width": 547,
+          "height": 22
+        },
+        "steps_heading": {
+          "x": 24,
+          "y": 214,
+          "width": 547,
+          "height": 14
+        },
+        "steps": {
+          "x": 24,
+          "y": 230,
+          "layout": {
+            "direction": "column",
+            "gap": 2,
+            "padding": 0
+          }
+        },
+        "step": {
+          "width": 547,
+          "height": 28
+        },
+        "evidence_heading": {
+          "x": 24,
+          "y": 588,
+          "width": 547,
+          "height": 14
+        },
+        "evidence_more": {
+          "x": 24,
+          "y": 754,
+          "width": 547,
+          "height": 12
+        },
+        "notice": {
+          "x": 24,
+          "y": 772,
+          "width": 547,
+          "height": 50
+        },
+        "crop_1_frame": {
+          "x": 24,
+          "y": 604,
+          "width": 130,
+          "height": 104
+        },
+        "crop_2_frame": {
+          "x": 163,
+          "y": 604,
+          "width": 130,
+          "height": 104
+        },
+        "crop_3_frame": {
+          "x": 302,
+          "y": 604,
+          "width": 130,
+          "height": 104
+        },
+        "crop_4_frame": {
+          "x": 441,
+          "y": 604,
+          "width": 130,
+          "height": 104
+        }
+      },
+      "styles": {
+        "crop_1_caption": {
+          "font_size": 6.5
+        },
+        "crop_2_caption": {
+          "font_size": 6.5
+        },
+        "crop_3_caption": {
+          "font_size": 6.5
+        },
+        "crop_4_caption": {
+          "font_size": 6.5
+        },
+        "header": {
+          "font_size": 16,
+          "padding": 12
+        },
+        "meta": {
+          "font_size": 8
+        },
+        "status_ready": {
+          "font_size": 8
+        },
+        "status_blocked": {
+          "font_size": 8
+        },
+        "documents": {
+          "font_size": 7.5
+        },
+        "objects": {
+          "font_size": 7.5
+        },
+        "preconditions": {
+          "font_size": 7.5
+        },
+        "holds": {
+          "font_size": 7.5
+        },
+        "steps_heading": {
+          "font_size": 10
+        },
+        "step": {
+          "font_size": 7.5,
+          "padding": 3
+        },
+        "evidence_heading": {
+          "font_size": 10
+        },
+        "evidence_more": {
+          "font_size": 7
+        },
+        "notice": {
+          "font_size": 6.5
+        }
+      },
+      "formats": [
+        "svg",
+        "pdf"
+      ]
+    }
+  }
+}

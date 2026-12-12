@@ -435,6 +435,11 @@ const PARTIAL: &[(&str, Runtime, &str)] = &[
         "the tools validate and plan as a dry run only; applying, replaying and exporting are docsvg recipe",
     ),
     (
+        "work_cards",
+        Runtime::Mcp,
+        "the MCP server validates a card against the current documents only; generating, reviewing, signing off, drawing and running are the Rust crate or docsvg workcard",
+    ),
+    (
         "workspace",
         Runtime::Wasm,
         "the browser build applies calls, answers queries, replays and draws SVG; PNG needs docsvg workspace render --png",
@@ -1067,6 +1072,49 @@ fn operation_specs() -> Vec<OperationSpec> {
             temporary_files: [false; 6],
             approximate: Some(
                 "closed outlines extruded into a plate with round through holes; no B-rep (STEP) solid, and the size is refused rather than guessed when the drawing declares none",
+            ),
+            missing: [
+                None,
+                Some(CLI_ONLY_NODE),
+                Some(CLI_ONLY_PYTHON),
+                Some(NATIVE_ONLY),
+                None,
+                None,
+            ],
+        },
+        OperationSpec {
+            id: "work_cards",
+            inputs: &[
+                "work_card_spec",
+                "recipe",
+                "manifest",
+                "element_index",
+                "annotations",
+                "adapter_capabilities",
+                "observation",
+            ],
+            outputs: &[
+                "work_card",
+                "work_card_validation",
+                "evaluation",
+                "work_run",
+                "svg",
+                "pdf",
+                "work_card_bundle",
+            ],
+            entry: [
+                Some(
+                    "document_svg::workcard::generate / validate / review / sign_off / evaluate / run / export_bundle / load_bundle",
+                ),
+                None,
+                None,
+                None,
+                Some("docsvg workcard generate|validate|review|sign-off|render|load|evaluate|run"),
+                Some("validate_work_card"),
+            ],
+            temporary_files: [false, false, false, false, true, false],
+            approximate: Some(
+                "robot execution is only defined as an adapter boundary; the bundled adapter is a fake that reads fixed observations, so no motion, simulator or hardware is driven or verified",
             ),
             missing: [
                 None,

@@ -23,6 +23,7 @@ src/
     prompt.rs  check.rs  mcp.rs               for AI: prompt pages, check SVG, MCP server
     sdk/  sdk_cli.rs  recipe_cli.rs           anchors, annotations and inspection recipes
     workspace/  workspace_cli.rs              a visual workspace for reasoning with geometry
+    workcard/  workcard_cli.rs                robot work cards with evidence from documents
 ```
 
 Each reader lives in the folder of its family and exposes one `convert` function that [Contributing a format](contributing-format.md#entry) walks through.
@@ -78,6 +79,8 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/sdk/` | Anchors and annotations behind `docsvg manifest`, `docsvg annotate` and `docsvg session`: the manifest and element index of a converted document, selectors, the annotation contract, resolution, hit testing, re-anchoring, overlays, exports, experimental time and layer anchors, the fixture benchmark, annotation sessions (`session.rs`), and the inspection recipes (`sdk/recipe/`) behind `docsvg recipe` |
 | `src/sdk_cli.rs` | The `docsvg manifest`, `docsvg annotate` and `docsvg session` subcommands |
 | `src/recipe_cli.rs` | The `docsvg recipe` subcommand: validate, plan, dry-run, apply and replay inspection recipes |
+| `src/workcard/` | Robot work cards behind `docsvg workcard`: the card and spec model, generation from a recipe and annotations, validation of every piece of evidence on the current revision, review and sign-off bound to the content digest, evaluation on observations, resumable runs through the `RobotAdapter` boundary with a fake adapter, and the printable card (`card.template.json`) |
+| `src/workcard_cli.rs` | The `docsvg workcard` subcommands |
 | `src/workspace_cli.rs` | The `docsvg workspace` subcommands |
 | `src/capabilities.rs` | What each runtime (Rust, Node.js, Python, browser, CLI, MCP) can do, behind `docsvg capabilities` and every `capabilities()`: operations, formats by path and from memory, text positions, limits and stable error codes, each with a support level and a reason |
 | `src/review.rs` | `check`, `render_png`, `similarity` and `prompt` as values for the Node.js and Python packages, and text spans estimated from finished SVG |
