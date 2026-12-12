@@ -1423,7 +1423,10 @@ impl SourceFormat {
                 "odf" if crate::document::odf_formula::looks_like_package(path) => {
                     return Ok(Self::OdfFormula);
                 }
-                "md" | "markdown" | "mdown" | "mkd" | "mkdn" | "mdwn" | "mdx" | "txt" | "text" => {
+                // `.txt` and `.text` are plain text (see `document::plaintext`),
+                // not Markdown: a memo's line breaks and its `#` and `*` are
+                // kept as written.
+                "md" | "markdown" | "mdown" | "mkd" | "mkdn" | "mdwn" | "mdx" => {
                     return Ok(Self::Markdown);
                 }
                 "adoc" | "asciidoc" => return Ok(Self::Asciidoc),

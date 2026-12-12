@@ -4,8 +4,8 @@ use std::io::{Read, Seek};
 use std::path::Path;
 
 use base64::Engine;
-use quick_xml::Reader;
 use quick_xml::events::Event;
+use quick_xml::{NsReader, Reader};
 
 use crate::convert::{ConvertOptions, PageConsumer};
 use crate::error::{Error, Result};
@@ -19,7 +19,7 @@ use crate::ooxml::line_end::{LineEnd, end_shapes};
 use crate::ooxml::symbol_font::symbol_font_bullet;
 use crate::ooxml::{
     Relationships, ZipPackage, attribute, color_from_hex, decode_xml_reference, local_name,
-    parse_i64, qualified_attribute, sniff_image_mime, text_advance_factor,
+    parse_i64, relationship_attribute, sniff_image_mime, text_advance_factor,
 };
 
 const EMU_PER_POINT: f64 = 12_700.0;
@@ -1828,7 +1828,10 @@ struct InheritedShapes {
 }
 
 fn parse_presentation(xml: &[u8], max_events: usize) -> Result<(f64, f64, Vec<String>)> {
-    let mut reader = Reader::from_reader(xml);
+    // Namespace-aware, because a slide's reference is the relationships
+    // namespace's `id`, whatever prefix the part binds it to, and `p:sldId`
+    // also carries an unrelated, unprefixed numeric `id`.
+    let mut reader = NsReader::from_reader(xml);
     reader.config_mut().trim_text(true);
     let mut buffer = Vec::new();
     let mut width = DEFAULT_SLIDE_WIDTH;
@@ -1849,7 +1852,7 @@ fn parse_presentation(xml: &[u8], max_events: usize) -> Result<(f64, f64, Vec<St
                     height = parse_i64(attribute(&start, b"cy"), 6_858_000) as f64 / EMU_PER_POINT;
                 }
                 b"sldId" => {
-                    if let Some(id) = qualified_attribute(&start, b"r:id") {
+                    if let Some(id) = relationship_attribute(reader.resolver(), &start, b"id") {
                         slides.push(id);
                     }
                 }
@@ -7864,5 +7867,54 @@ fn apply_drawingml_text_lines(run: &mut TextRun, start: &quick_xml::events::Byte
     }
     if let Some(strike) = attribute(start, b"strike") {
         run.line_through = strike != "noStrike";
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_presentation;
+
+    fn slide_ids(xml: &str) -> Vec<String> {
+        parse_presentation(xml.as_bytes(), 10_000).unwrap().2
+    }
+
+    #[test]
+    fn finds_slide_references_by_relationships_namespace_not_prefix() {
+        for namespace in [
+            "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+            "http://purl.oclc.org/ooxml/officeDocument/relationships",
+        ] {
+            for prefix in ["r", "rel"] {
+                let xml = format!(
+                    r#"<p:presentation xmlns:p="urn:p" xmlns:{prefix}="{namespace}"><p:sldIdLst><p:sldId id="256" {prefix}:id="rId7"/><p:sldId id="257" {prefix}:id="rId3"/></p:sldIdLst></p:presentation>"#
+                );
+                assert_eq!(slide_ids(&xml), ["rId7", "rId3"], "{prefix} -> {namespace}");
+            }
+        }
+        // The binding may also sit on the element itself.
+        assert_eq!(
+            slide_ids(
+                r#"<p:presentation xmlns:p="urn:p"><p:sldIdLst><p:sldId xmlns:x="http://purl.oclc.org/ooxml/officeDocument/relationships" id="256" x:id="rId2"/></p:sldIdLst></p:presentation>"#
+            ),
+            ["rId2"]
+        );
+    }
+
+    #[test]
+    fn ignores_an_id_outside_the_relationships_namespace() {
+        // An `id` in another namespace, even one written `r:`, and the
+        // unprefixed numeric `id` are not slide references.
+        let xml = r#"<p:presentation xmlns:p="urn:p" xmlns:o="urn:other" xmlns:rel="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" o:id="rId9" rel:id="rId2"/><p:sldId xmlns:r="urn:not-relationships" id="257" r:id="rId8"/></p:sldIdLst></p:presentation>"#;
+        assert_eq!(slide_ids(xml), ["rId2"]);
+        // An undeclared prefix is not the relationships namespace either.
+        assert!(
+            parse_presentation(
+                br#"<p:presentation xmlns:p="urn:p"><p:sldIdLst><p:sldId id="256" r:id="rId2"/></p:sldIdLst></p:presentation>"#,
+                10_000
+            )
+            .unwrap()
+            .2
+            .is_empty()
+        );
     }
 }

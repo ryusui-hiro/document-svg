@@ -107,7 +107,7 @@ fn pptx(paragraphs: &str) -> String {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="2540000" cy="2540000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="2540000" cy="2540000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -216,7 +216,7 @@ fn pptx_sets_vertical_text_down_the_box() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="2540000" cy="2540000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="2540000" cy="2540000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
