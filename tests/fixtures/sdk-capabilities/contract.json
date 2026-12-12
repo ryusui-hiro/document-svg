@@ -57,6 +57,7 @@
     "web_page",
     "index_document",
     "annotations",
+    "workspace",
     "library",
     "fabricate"
   ],
