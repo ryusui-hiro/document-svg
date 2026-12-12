@@ -185,6 +185,7 @@ impl Server {
             "validate_recipe" => self.validate_recipe(arguments),
             "plan_recipe" => self.plan_recipe(arguments),
             "fabricate_profile" => self.fabricate(arguments),
+            "simtest" => self.simtest(arguments),
             "spatial_map" => self.spatial_map(arguments),
             "capabilities" => capabilities(arguments),
             "condition_export" => self.condition_export(arguments),
@@ -756,6 +757,104 @@ impl Server {
         }
         content.insert(0, json!({"type": "text", "text": text}));
         Ok(Value::Array(content))
+    }
+
+    /// Checks a simulation test contract before running, runs it on the
+    /// built-in kinematic adapter, or judges a recorded trace against it.
+    /// Nothing is written; the result comes back as JSON.
+    fn simtest(&self, arguments: &Value) -> Result<Value, String> {
+        use crate::simtest::{
+            Calibration, KinematicAdapter, MAX_DOCUMENT_BYTES, SimAdapter, check_source, evaluate,
+            parse_contract, preflight, simulate,
+        };
+        let read = |key: &str, limit: u64| -> Result<Option<Vec<u8>>, String> {
+            let Some(path) = arguments[key].as_str() else {
+                return Ok(None);
+            };
+            let path = self.allowed(path)?;
+            let size = std::fs::metadata(&path)
+                .map_err(|problem| format!("{}: {problem}", path.display()))?
+                .len();
+            if size > limit {
+                return Err(format!("{} is too large to read", path.display()));
+            }
+            std::fs::read(&path)
+                .map(Some)
+                .map_err(|problem| format!("{}: {problem}", path.display()))
+        };
+        let text = match (&arguments["contract"], arguments["path"].as_str()) {
+            (Value::Object(_), _) => arguments["contract"].to_string(),
+            (Value::String(text), _) => text.clone(),
+            (Value::Null, Some(_)) => {
+                let bytes = read("path", MAX_DOCUMENT_BYTES as u64)?.unwrap_or_default();
+                String::from_utf8(bytes).map_err(|_| "the contract is not UTF-8".to_string())?
+            }
+            _ => {
+                return Err("give path (a contract file) or contract (the contract itself)".into());
+            }
+        };
+        let contract = parse_contract(&text).map_err(|refusal| refusal.to_string())?;
+        let svg = read("svg", crate::fabrication::MAX_SOURCE_BYTES)?;
+        let adapter = match arguments["calibration"].as_str() {
+            None => KinematicAdapter::new(),
+            Some(text) => {
+                let (id, version) = text
+                    .split_once('@')
+                    .filter(|(id, version)| !id.is_empty() && !version.is_empty())
+                    .ok_or("calibration is ID@VERSION")?;
+                KinematicAdapter::with_calibration(Calibration {
+                    id: id.into(),
+                    version: version.into(),
+                })
+            }
+        };
+        let action = arguments["action"].as_str().unwrap_or("check");
+        let (preface, body) = match action {
+            "check" => {
+                let mut refusals = preflight(&contract, &adapter.capabilities());
+                if let Some(svg) = &svg {
+                    refusals.extend(check_source(&contract, svg));
+                }
+                (
+                    if refusals.is_empty() {
+                        "The contract can run on the kinematic adapter; nothing was run."
+                    } else {
+                        "Refused before running; nothing was run:"
+                    },
+                    json!({"ok": refusals.is_empty(), "source_check": if svg.is_some() { "checked" } else { "not_checked" }, "refusals": refusals}),
+                )
+            }
+            "run" => {
+                let (_, result) = simulate(&contract, &adapter, svg.as_deref());
+                (
+                    "Run on the built-in kinematic adapter, a fake (not a virtual MCU or physics engine), in virtual time:",
+                    serde_json::to_value(&result).map_err(|problem| problem.to_string())?,
+                )
+            }
+            "evaluate" => {
+                let trace = read("trace", MAX_DOCUMENT_BYTES as u64)?
+                    .ok_or("evaluate needs trace, a JSON Lines trace file")?;
+                let trace =
+                    String::from_utf8(trace).map_err(|_| "the trace is not UTF-8".to_string())?;
+                let mut result = evaluate(&contract, &trace);
+                if let Some(svg) = &svg {
+                    let stale = check_source(&contract, svg);
+                    if !stale.is_empty() {
+                        result.refusals.extend(stale);
+                        result.run.status = crate::simtest::RunStatus::Refused;
+                        result.assertions.clear();
+                        result.summary = Default::default();
+                    }
+                    result.source_check = "checked".into();
+                }
+                (
+                    "The recorded trace judged against the contract, in virtual time:",
+                    serde_json::to_value(&result).map_err(|problem| problem.to_string())?,
+                )
+            }
+            other => return Err(format!("action is check, run or evaluate, not {other:?}")),
+        };
+        Ok(json!([{"type": "text", "text": format!("{preface}\n{body}")}]))
     }
 
     /// Make a plate with through holes from the closed outlines of an SVG
@@ -2806,6 +2905,8 @@ Conversion warnings mean the pages are approximate. \
 fabricate_profile turns the closed outlines of an SVG or DXF drawing into a plate with \
 through holes in real units (operation history, STL/OBJ mesh, DXF cutting profile, preview), each read back and \
 checked; it refuses open or crossing outlines and an unknown scale instead of guessing. \
+simtest checks a simulation test contract whose conditions come from SVG elements, runs it on a built-in fake \
+kinematic adapter or judges a recorded trace, with pass, fail or unknown per expectation in virtual time. \
 spatial_map turns a calibrated SVG or DXF floor plan into a Nav2 occupancy map (PGM and YAML), a keepout mask and \
 zones.json, with elements chosen by id, group or layer; it refuses a missing, stale or inaccurate calibration and \
 never takes px as metres. No ROS is run. \
@@ -3233,6 +3334,23 @@ fn tools() -> Value {
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
         },
         {
+            "name": "simtest",
+            "title": "Check or run a simulation test contract",
+            "description": "Work with a simulation test contract (docsvg simtest 1.0: conditions read from SVG elements by id with the drawing's document and display revisions, a frame with unit, scale, direction of +y and calibration, sensor channels with unit, range and interface, a scenario of time and region triggers with set_sensor, delay_response and observe, expectations reach, avoid, stay_within, enter, follow and state, an adapter, seed, virtual clock step and limits; `docsvg simtest schema` prints the schema). action check refuses before running: unit, frame or calibration mismatches, a stale drawing (with svg), unsupported channels, interfaces, triggers or actions. run runs it on the built-in kinematic adapter (a fake waypoint follower and point or differential-drive model, deterministic for a seed) and returns the result: each expectation pass, fail or unknown with evidence back to the SVG element ids; a run stopped by a fault or a limit is partial and leaves unknown what it does not settle. evaluate judges a recorded JSON Lines trace. Times are virtual time, not host time or hardware timing. Nothing is written; bind and overlay are in `docsvg simtest`.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["check", "run", "evaluate"], "description": "Default check."},
+                    "path": {"type": "string", "description": "A bound contract file inside the folders the server may use."},
+                    "contract": {"description": "Or the contract itself.", "type": ["object", "string"]},
+                    "svg": {"type": "string", "description": "The drawing, to refuse a contract bound to another revision of it."},
+                    "trace": {"type": "string", "description": "For evaluate: a JSON Lines trace file."},
+                    "calibration": {"type": "string", "description": "ID@VERSION the kinematic model is calibrated as."}
+                }
+            },
+            "annotations": read_only
+        },
+        {
             "name": "spatial_map",
             "title": "Floor plan to a Nav2 map",
             "description": "Turn a calibrated SVG or DXF floor plan into a Nav2 occupancy map (map.pgm + map.yaml for map_server, trinary), a keepout filter mask, zones.json (zones, work cells, docks and waypoints in metres in the map frame, each with its drawing element) and spatial.json (source hash, calibration with residuals, transform, rasterisation rules, checks, read-back). The specification (schema document-svg/spatial-spec) gives the calibration (control points, or the drawing's declared unit with a drawing scale and an anchor) and rules that pick elements by id, id prefix, SVG group or DXF layer as free, unknown, wall, opening, obstacle, keepout, work_cell, dock or waypoint; colours never decide. A missing, stale or insufficient calibration, residuals above the limit, unit mismatches, open outlines used as areas and oversized maps are refused with reasons and no map is written. Every file is read back by an independent parser and probe cells traced back to their drawing elements. Nothing is loaded in ROS or Nav2.",
@@ -3449,6 +3567,7 @@ mod tests {
                 "validate_recipe",
                 "plan_recipe",
                 "fabricate_profile",
+                "simtest",
                 "spatial_map",
                 "capabilities",
                 "condition_export",
@@ -4211,6 +4330,79 @@ mod tests {
                 .contains("missing-field")
         );
         assert_eq!(replies[2]["result"]["isError"], true);
+    }
+
+    #[test]
+    fn simtest_checks_runs_and_judges_a_contract_without_writing() {
+        use crate::simtest::{BindOptions, KinematicAdapter, bind, parse_contract, run};
+        let folder = tempfile::tempdir().unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/simtest");
+        let svg = std::fs::read(fixtures.join("cell.svg")).unwrap();
+        std::fs::write(folder.path().join("cell.svg"), &svg).unwrap();
+        let draft =
+            parse_contract(&std::fs::read_to_string(fixtures.join("dropout.json")).unwrap())
+                .unwrap();
+        let contract = bind(&draft, &svg, &BindOptions::default()).unwrap();
+        std::fs::write(
+            folder.path().join("contract.json"),
+            contract.to_json().unwrap(),
+        )
+        .unwrap();
+        let trace = run(&contract, &KinematicAdapter::new()).unwrap().trace;
+        std::fs::write(folder.path().join("trace.jsonl"), &trace).unwrap();
+        let moved = String::from_utf8(svg)
+            .unwrap()
+            .replace("cx=\"180\"", "cx=\"175\"");
+        std::fs::write(folder.path().join("moved.svg"), moved).unwrap();
+        let names = || {
+            let mut names: Vec<_> = std::fs::read_dir(folder.path())
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .filter(|name| name != "library")
+                .collect();
+            names.sort();
+            names
+        };
+        let before = names();
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(
+                    1,
+                    "simtest",
+                    json!({"path": "contract.json", "svg": "cell.svg"}),
+                ),
+                call(
+                    2,
+                    "simtest",
+                    json!({"path": "contract.json", "svg": "moved.svg"}),
+                ),
+                call(
+                    3,
+                    "simtest",
+                    json!({"action": "run", "path": "contract.json"}),
+                ),
+                call(
+                    4,
+                    "simtest",
+                    json!({"action": "evaluate", "path": "contract.json", "trace": "trace.jsonl"}),
+                ),
+                call(5, "simtest", json!({"contract": {"format": "nope"}})),
+            ],
+        );
+        let text = |index: usize| {
+            let result = &replies[index]["result"];
+            result["content"][0]["text"].as_str().unwrap().to_string()
+        };
+        assert!(text(0).contains("\"ok\":true"), "{}", text(0));
+        assert!(text(1).contains("stale_document"), "{}", text(1));
+        assert!(text(2).contains("\"status\":\"complete\""), "{}", text(2));
+        assert!(text(2).contains("\"pass\":5"), "{}", text(2));
+        assert!(text(3).contains("\"pass\":5"), "{}", text(3));
+        assert_eq!(replies[4]["result"]["isError"], true);
+        // Nothing was written.
+        assert_eq!(names(), before);
     }
 
     #[test]

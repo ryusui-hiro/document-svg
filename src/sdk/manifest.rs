@@ -416,6 +416,19 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
     text
 }
 
+/// The display identity [`DocumentManifest::rendition_id`] records for a
+/// source with this SHA-256 drawn by this converter version with options of
+/// this digest ([`OptionsSummary::digest`]). Computed without converting, so
+/// a client can tell whether a stored rendition id is still current.
+#[must_use]
+pub fn rendition_id_for(source_sha256: &str, options_digest: &str) -> String {
+    let version = env!("CARGO_PKG_VERSION");
+    format!(
+        "rend-{}",
+        &sha256_hex(format!("{source_sha256}\n{version}\n{options_digest}").as_bytes())[..16]
+    )
+}
+
 /// The page id docsvg uses for page `number`.
 #[must_use]
 pub fn page_id(number: usize) -> String {
@@ -523,11 +536,7 @@ impl DocumentIndexer {
     pub fn finish(self, warnings: Vec<String>) -> IndexedDocument {
         let version = env!("CARGO_PKG_VERSION");
         let options_digest = self.options.digest();
-        let rendition_id = format!(
-            "rend-{}",
-            &sha256_hex(format!("{}\n{version}\n{options_digest}", self.source.sha256).as_bytes())
-                [..16]
-        );
+        let rendition_id = rendition_id_for(&self.source.sha256, &options_digest);
         let elements_total = self
             .pages
             .iter()

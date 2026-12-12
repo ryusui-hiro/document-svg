@@ -24,6 +24,7 @@ src/
     sdk/  sdk_cli.rs  recipe_cli.rs           anchors, annotations and inspection recipes
     binding/  binding_cli.rs                  field observations bound to drawing elements
     workspace/  workspace_cli.rs              a visual workspace for reasoning with geometry
+    simtest/  simtest_cli.rs                  simulation test contracts from a drawing
 ```
 
 Each reader lives in the folder of its family and exposes one `convert` function that [Contributing a format](contributing-format.md#entry) walks through.
@@ -76,6 +77,8 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/motion_cli.rs` | The `docsvg motion` subcommands of the command line |
 | `src/text_encoding.rs` | Decoding CSV, TSV, Markdown and text saved as UTF-16, Shift_JIS or EUC-JP, when the encoding can be told apart with confidence |
 | `src/similarity.rs` | How close a drawn SVG is to the picture it should match, behind `docsvg check --reference`: pixel, structural (SSIM) and edge similarity, notes where pixel scores mislead, and an image of the differences |
+| `src/simtest/` | Simulation test contracts behind `docsvg simtest`: conditions bound to SVG elements with the drawing's revisions, checks that refuse unit, frame, calibration and stale-drawing mismatches and unsupported inputs before running, the adapter seam with a fake kinematic adapter, the coordinator that steps virtual time, the trace reader and evaluator, and the result overlay |
+| `src/simtest_cli.rs` | The `docsvg simtest` subcommands |
 | `src/condition/` | Spatial conditions for image generation behind `docsvg condition`: outline, mask and ID mask pictures of selected elements with a manifest of coordinates, the protected foreground and its composite, and the contract for model adapters |
 | `src/mcp.rs` | The Model Context Protocol server behind `docsvg mcp`: tools to convert, read, check and draw, limited to the folders it is given |
 | `src/sdk/` | Anchors and annotations behind `docsvg manifest`, `docsvg annotate` and `docsvg session`: the manifest and element index of a converted document, selectors, the annotation contract, resolution, hit testing, re-anchoring, overlays, exports, experimental time and layer anchors, the fixture benchmark, annotation sessions (`session.rs`), and the inspection recipes (`sdk/recipe/`) behind `docsvg recipe` |

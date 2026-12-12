@@ -67,6 +67,8 @@ pub mod sdk;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod similarity;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod simtest;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod spatial;
 pub mod svg;
 pub mod svgz;
