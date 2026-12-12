@@ -36,6 +36,18 @@ SVG 在任何浏览器里都能显示，放大不会模糊，也能像其他图�
 
 上面每张图都是本仓库示例文件的原样转换结果，没有任何修饰。
 
+## 在本地将 PDF 和 DXF 转换为 SVG
+
+安装 CLI 后，在仓库根目录运行以下命令，使用新的输出目录：
+
+```bash
+docsvg samples/source/sample.pdf --output out/pdf --json
+docsvg samples/source/sample.dxf --output out/dxf --json
+```
+
+- **PDF：** 将 [原始 PDF](https://github.com/ryusui-hiro/document-svg/blob/main/samples/source/sample.pdf) 与转换后的 [第 1 页](https://github.com/ryusui-hiro/document-svg/blob/main/samples/svg/pdf/page-0001.svg) 和 [第 2 页](https://github.com/ryusui-hiro/document-svg/blob/main/samples/svg/pdf/page-0002.svg) 对照。[转换报告](https://github.com/ryusui-hiro/document-svg/blob/main/samples/svg/pdf/conversion.json) 显示两页均为 612 × 792 pt，没有警告，但这不保证视觉上完全一致。纯图片扫描件不会自动进行 OCR。
+- **DXF：** 查看 [平面图](https://github.com/ryusui-hiro/document-svg/blob/main/samples/source/sample.dxf) 和 [生成的 SVG](https://github.com/ryusui-hiro/document-svg/blob/main/samples/svg/dxf/page-0001.svg)。在 SVG 源码中查找 `id="layer-WALLS"` 即可定位墙体组。可在 [DXF 转换报告](https://github.com/ryusui-hiro/document-svg/blob/main/samples/svg/dxf/conversion.json) 中查看页面警告。
+
 ## 为什么用它
 
 - **文件不离开你手里。** 转换在你的电脑或你自己的服务器上完成。不上传、不注册账号、不收集使用数据，所以不能外发的合同和设计图也能生成预览。
