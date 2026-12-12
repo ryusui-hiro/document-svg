@@ -1944,6 +1944,22 @@ fn append_cell(
     let row = row
         .as_mut()
         .ok_or_else(|| Error::InvalidInput("ODT table cell appears outside a table row".into()))?;
+    // ODF keeps cell text in paragraphs, so text between them is only the
+    // indentation of a pretty-printed file (`.fodt`); drop it with the blank
+    // lines it leaves.
+    let value = if value
+        .lines()
+        .any(|line| line.trim().is_empty() || line != line.trim())
+    {
+        value
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n")
+    } else {
+        value
+    };
     if row.len().saturating_add(repeats) > MAX_ODT_TABLE_CELLS {
         return Err(Error::LimitExceeded(format!(
             "ODT table row exceeds {MAX_ODT_TABLE_CELLS} cells"
@@ -2103,6 +2119,16 @@ mod tests {
         );
         let error = parse_content(&xml, 10_000, None).unwrap_err();
         assert!(error.to_string().contains("expanded table text"));
+    }
+
+    #[test]
+    fn reads_tables_in_pretty_printed_flat_documents() {
+        let xml = "<office:document xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\" xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\">\n <office:body>\n  <office:text>\n   <table:table>\n    <table:table-column/>\n    <table:table-row>\n     <table:table-cell>\n      <text:p>Term</text:p>\n     </table:table-cell>\n     <table:table-cell>\n      <text:p>17 weeks</text:p>\n      <text:p>from November</text:p>\n     </table:table-cell>\n    </table:table-row>\n   </table:table>\n  </office:text>\n </office:body>\n</office:document>";
+        let (blocks, _) = parse_content(xml, 1_000, None).unwrap();
+        let [HtmlBlock::Table(table)] = &blocks[..] else {
+            panic!("expected one table: {blocks:?}");
+        };
+        assert_eq!(table.headers, ["Term", "17 weeks\nfrom November"]);
     }
 
     #[test]
