@@ -2547,7 +2547,9 @@ struct PrintSetup {
     margin_footer: f64,
     /// `firstPageNumber` when `useFirstPageNumber` is set.
     first_page_number: Option<i64>,
-    fit_to_page: bool,
+    /// `<pageSetUpPr fitToPage>`: `Some(false)` when the file turns fitting
+    /// off, `None` when it does not say.
+    fit_to_page: Option<bool>,
     /// `fitToWidth` / `fitToHeight`, when the file gives them. Excel's
     /// default for both is one page; zero means "as many as needed".
     fit_to_width: Option<usize>,
@@ -2573,7 +2575,7 @@ impl Default for PrintSetup {
             margin_header: 0.3 * 72.0,
             margin_footer: 0.3 * 72.0,
             first_page_number: None,
-            fit_to_page: false,
+            fit_to_page: None,
             fit_to_width: None,
             fit_to_height: None,
             scale: 1.0,
@@ -4313,7 +4315,7 @@ fn parse_print_setup(xml: &[u8], max_events: usize) -> Result<PrintSetup> {
                 }
                 b"pageSetUpPr" => {
                     setup.fit_to_page = attribute(&start, b"fitToPage")
-                        .is_some_and(|value| value == "1" || value == "true");
+                        .map(|value| value == "1" || value == "true");
                 }
                 b"printOptions" => {
                     setup.center_horizontal = attribute(&start, b"horizontalCentered")
@@ -5038,10 +5040,15 @@ impl Sheet {
     /// Excel fits only when `<pageSetUpPr fitToPage="1"/>` is set, and then
     /// reads `fitToWidth` and `fitToHeight`, each one page by default. A
     /// `pageSetup` that gives the page counts without the switch is fitted
-    /// too, as other readers do.
+    /// too, as other readers do. A switch that is set to off wins over the
+    /// counts: LibreOffice writes `fitToWidth="1" fitToHeight="1"` on every
+    /// sheet it saves, next to `fitToPage="false"`.
     fn fit_pages(&self) -> Option<(usize, usize)> {
         let setup = &self.print_setup;
-        let pages = if setup.fit_to_page {
+        if setup.fit_to_page == Some(false) {
+            return None;
+        }
+        let pages = if setup.fit_to_page == Some(true) {
             (
                 setup.fit_to_width.unwrap_or(1),
                 setup.fit_to_height.unwrap_or(1),
