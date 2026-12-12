@@ -2005,6 +2005,78 @@ fn trace_mask(
     Ok(())
 }
 
+struct BmpChannelMasks {
+    red: u32,
+    green: u32,
+    blue: u32,
+    alpha: u32,
+}
+
+/// The bit masks of a 16- or 32-bit BMP: the defaults of BI_RGB (5-5-5 and
+/// 8-8-8 with a spare byte), or the masks that follow a BITMAPINFOHEADER or
+/// sit inside a V2-V5 header for BI_BITFIELDS.
+fn bmp_channel_masks(bytes: &[u8], bpp: u16, compression: u32) -> Result<BmpChannelMasks> {
+    if compression == 0 {
+        return Ok(if bpp == 32 {
+            BmpChannelMasks {
+                red: 0x00FF_0000,
+                green: 0x0000_FF00,
+                blue: 0x0000_00FF,
+                alpha: 0xFF00_0000,
+            }
+        } else {
+            BmpChannelMasks {
+                red: 0x7C00,
+                green: 0x03E0,
+                blue: 0x001F,
+                alpha: 0,
+            }
+        });
+    }
+    let header_size = bytes
+        .get(14..18)
+        .and_then(|value| value.try_into().ok())
+        .map(u32::from_le_bytes)
+        .ok_or_else(|| Error::InvalidInput("BMP header too short".into()))?
+        as usize;
+    let read = |index: usize| {
+        bytes
+            .get(54 + index * 4..58 + index * 4)
+            .and_then(|value| value.try_into().ok())
+            .map(u32::from_le_bytes)
+    };
+    let red = read(0).ok_or_else(|| Error::InvalidInput("BMP bit masks are missing".into()))?;
+    let green = read(1).ok_or_else(|| Error::InvalidInput("BMP bit masks are missing".into()))?;
+    let blue = read(2).ok_or_else(|| Error::InvalidInput("BMP bit masks are missing".into()))?;
+    // The alpha mask is part of V3+ headers (56 bytes or more); a plain
+    // BITMAPINFOHEADER is followed by three masks only.
+    let alpha = if header_size >= 56 {
+        read(3).unwrap_or(0)
+    } else {
+        0
+    };
+    if red == 0 && green == 0 && blue == 0 {
+        return Err(Error::InvalidInput("BMP bit masks are all zero".into()));
+    }
+    Ok(BmpChannelMasks {
+        red,
+        green,
+        blue,
+        alpha,
+    })
+}
+
+/// One channel of a masked BMP pixel, widened to 0-255.
+fn scale_bmp_channel(value: u32, mask: u32) -> u8 {
+    if mask == 0 {
+        return 0;
+    }
+    let shift = mask.trailing_zeros();
+    let maximum = u64::from(mask >> shift);
+    let sample = u64::from((value & mask) >> shift);
+    ((sample * 255 + maximum / 2) / maximum) as u8
+}
+
 fn decode_bmp(bytes: &[u8]) -> Result<(usize, usize, Vec<u8>)> {
     if bytes.len() < 54 || &bytes[0..2] != b"BM" {
         return Err(Error::InvalidInput(
@@ -2040,9 +2112,17 @@ fn decode_bmp(bytes: &[u8]) -> Result<(usize, usize, Vec<u8>)> {
     if width <= 0 || raw_height == 0 {
         return Err(Error::InvalidInput("invalid BMP dimensions".into()));
     }
-    if compression != 0 {
+    // BI_RGB, or BI_BITFIELDS (3) / BI_ALPHABITFIELDS (6) for 16- and
+    // 32-bit pixels: masks that say which bits hold each channel.
+    let bitfields = matches!(compression, 3 | 6) && matches!(bpp, 16 | 32);
+    if compression != 0 && !bitfields {
         return Err(Error::Unsupported("compressed BMP not supported".into()));
     }
+    let masks = if matches!(bpp, 16 | 32) {
+        Some(bmp_channel_masks(bytes, bpp, compression)?)
+    } else {
+        None
+    };
 
     let w = width as usize;
     let h = raw_height.unsigned_abs() as usize;
@@ -2087,6 +2167,7 @@ fn decode_bmp(bytes: &[u8]) -> Result<(usize, usize, Vec<u8>)> {
     let row_stride = match bpp {
         32 => w * 4,
         24 => (w * 3 + 3) & !3,
+        16 => (w * 2 + 3) & !3,
         8 => (w + 3) & !3,
         4 => (w.div_ceil(2) + 3) & !3,
         1 => (w.div_ceil(8) + 3) & !3,
@@ -2097,24 +2178,53 @@ fn decode_bmp(bytes: &[u8]) -> Result<(usize, usize, Vec<u8>)> {
         return Err(Error::InvalidInput("BMP file truncated".into()));
     }
 
+    // A 32-bit BI_RGB file has no alpha channel by the format's definition,
+    // yet many writers store one in the spare byte and many leave it zero.
+    // Like browsers, read it as alpha only when some pixel sets it.
+    let masks = masks.map(|mut masks| {
+        if masks.alpha != 0 && compression == 0 {
+            let any_alpha = (0..h).any(|row| {
+                let start = pixel_offset + row * row_stride;
+                (0..w).any(|col| bytes[start + col * 4 + 3] != 0)
+            });
+            if !any_alpha {
+                masks.alpha = 0;
+            }
+        }
+        masks
+    });
+
     let mut gray = vec![0u8; pixel_count];
     for row in 0..h {
         let src_row = if top_down { row } else { h - 1 - row };
         let row_start = pixel_offset + src_row * row_stride;
         let dst_start = row * w;
         match bpp {
-            32 => {
+            32 | 16 => {
+                let masks = masks
+                    .as_ref()
+                    .expect("masks are read for 16- and 32-bit BMPs");
+                let bytes_per_pixel = usize::from(bpp / 8);
                 for col in 0..w {
-                    let b = bytes[row_start + col * 4];
-                    let g = bytes[row_start + col * 4 + 1];
-                    let r = bytes[row_start + col * 4 + 2];
-                    let a = bytes[row_start + col * 4 + 3];
-                    if a < 128 {
-                        gray[dst_start + col] = 255;
+                    let at = row_start + col * bytes_per_pixel;
+                    let value = if bpp == 32 {
+                        u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
                     } else {
-                        let lum = ((r as u32 * 299 + g as u32 * 587 + b as u32 * 114) / 1000) as u8;
-                        gray[dst_start + col] = lum;
-                    }
+                        u32::from(u16::from_le_bytes([bytes[at], bytes[at + 1]]))
+                    };
+                    let alpha = if masks.alpha == 0 {
+                        255
+                    } else {
+                        scale_bmp_channel(value, masks.alpha)
+                    };
+                    gray[dst_start + col] = if alpha < 128 {
+                        255
+                    } else {
+                        let r = scale_bmp_channel(value, masks.red) as u32;
+                        let g = scale_bmp_channel(value, masks.green) as u32;
+                        let b = scale_bmp_channel(value, masks.blue) as u32;
+                        ((r * 299 + g * 587 + b * 114) / 1000) as u8
+                    };
                 }
             }
             24 => {
@@ -2233,6 +2343,69 @@ pub fn decode_tiff(bytes: &[u8]) -> Result<(usize, usize, Vec<u8>)> {
 mod tests {
     use super::{apply_exif_orientation, jpeg_exif_orientation, vectorize_grayscale};
     use crate::error::Error;
+
+    /// A 2x1 bottom-up BMP: `header_size` bytes of info header, then `masks`
+    /// (if the header is 40 bytes), then one row of `pixels`.
+    fn bmp(bpp: u16, compression: u32, header_size: u32, masks: &[u32], pixels: &[u8]) -> Vec<u8> {
+        let mut info = Vec::new();
+        info.extend_from_slice(&header_size.to_le_bytes());
+        info.extend_from_slice(&2i32.to_le_bytes());
+        info.extend_from_slice(&1i32.to_le_bytes());
+        info.extend_from_slice(&1u16.to_le_bytes());
+        info.extend_from_slice(&bpp.to_le_bytes());
+        info.extend_from_slice(&compression.to_le_bytes());
+        info.extend_from_slice(&[0; 20]);
+        for mask in masks {
+            info.extend_from_slice(&mask.to_le_bytes());
+        }
+        info.resize(info.len().max(header_size as usize), 0);
+        let mut row = pixels.to_vec();
+        row.resize(row.len().div_ceil(4) * 4, 0);
+        let offset = 14 + info.len() as u32;
+        let mut file = b"BM".to_vec();
+        file.extend_from_slice(&(offset + row.len() as u32).to_le_bytes());
+        file.extend_from_slice(&[0; 4]);
+        file.extend_from_slice(&offset.to_le_bytes());
+        file.extend_from_slice(&info);
+        file.extend_from_slice(&row);
+        file
+    }
+
+    #[test]
+    fn reads_32_bit_bmps_whose_spare_byte_is_zero_as_opaque() {
+        // Black then white, spare byte 0 in both: no alpha channel.
+        let file = bmp(32, 0, 40, &[], &[0, 0, 0, 0, 255, 255, 255, 0]);
+        assert_eq!(super::decode_bmp(&file).unwrap(), (2, 1, vec![0, 255]));
+        // Once a pixel sets the byte, it is alpha: the clear black pixel
+        // becomes background white.
+        let file = bmp(32, 0, 40, &[], &[0, 0, 0, 0, 0, 0, 0, 255]);
+        assert_eq!(super::decode_bmp(&file).unwrap(), (2, 1, vec![255, 0]));
+    }
+
+    #[test]
+    fn reads_bitfield_and_16_bit_bmps() {
+        // 16-bit 5-6-5 masks after a BITMAPINFOHEADER: red, then white.
+        let file = bmp(
+            16,
+            3,
+            40,
+            &[0xF800, 0x07E0, 0x001F],
+            &[0x00, 0xF8, 0xFF, 0xFF],
+        );
+        assert_eq!(super::decode_bmp(&file).unwrap(), (2, 1, vec![76, 255]));
+        // 16-bit BI_RGB is 5-5-5: blue, then black.
+        let file = bmp(16, 0, 40, &[], &[0x1F, 0x00, 0x00, 0x00]);
+        assert_eq!(super::decode_bmp(&file).unwrap(), (2, 1, vec![29, 0]));
+        // 32-bit masks inside a V4 header, red in the low byte, with alpha.
+        let file = bmp(
+            32,
+            3,
+            108,
+            &[0x0000_00FF, 0x0000_FF00, 0x00FF_0000, 0xFF00_0000],
+            &[255, 0, 0, 255, 0, 0, 0, 0],
+        );
+        assert_eq!(super::decode_bmp(&file).unwrap(), (2, 1, vec![76, 255]));
+    }
 
     /// A JPEG prefix whose APP1 segment holds an EXIF IFD0 with only the
     /// Orientation tag, in the given byte order.
