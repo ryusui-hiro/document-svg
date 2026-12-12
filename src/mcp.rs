@@ -174,6 +174,7 @@ impl Server {
             "hit_test" => self.hit_test(arguments),
             "draw_annotations" => self.draw_annotations(arguments),
             "reanchor_annotations" => self.reanchor_annotations(arguments),
+            "evaluate_bindings" => self.evaluate_bindings(arguments),
             "read_session" => self.read_session(arguments),
             "validate_session" => self.validate_session(arguments),
             "compose_visual" => self.compose_visual(arguments),
@@ -185,6 +186,8 @@ impl Server {
             "plan_recipe" => self.plan_recipe(arguments),
             "validate_work_card" => self.validate_work_card(arguments),
             "fabricate_profile" => self.fabricate(arguments),
+            "simtest" => self.simtest(arguments),
+            "spatial_map" => self.spatial_map(arguments),
             "capabilities" => capabilities(arguments),
             "condition_export" => self.condition_export(arguments),
             "condition_composite" => self.condition_composite(arguments),
@@ -757,6 +760,104 @@ impl Server {
         Ok(Value::Array(content))
     }
 
+    /// Checks a simulation test contract before running, runs it on the
+    /// built-in kinematic adapter, or judges a recorded trace against it.
+    /// Nothing is written; the result comes back as JSON.
+    fn simtest(&self, arguments: &Value) -> Result<Value, String> {
+        use crate::simtest::{
+            Calibration, KinematicAdapter, MAX_DOCUMENT_BYTES, SimAdapter, check_source, evaluate,
+            parse_contract, preflight, simulate,
+        };
+        let read = |key: &str, limit: u64| -> Result<Option<Vec<u8>>, String> {
+            let Some(path) = arguments[key].as_str() else {
+                return Ok(None);
+            };
+            let path = self.allowed(path)?;
+            let size = std::fs::metadata(&path)
+                .map_err(|problem| format!("{}: {problem}", path.display()))?
+                .len();
+            if size > limit {
+                return Err(format!("{} is too large to read", path.display()));
+            }
+            std::fs::read(&path)
+                .map(Some)
+                .map_err(|problem| format!("{}: {problem}", path.display()))
+        };
+        let text = match (&arguments["contract"], arguments["path"].as_str()) {
+            (Value::Object(_), _) => arguments["contract"].to_string(),
+            (Value::String(text), _) => text.clone(),
+            (Value::Null, Some(_)) => {
+                let bytes = read("path", MAX_DOCUMENT_BYTES as u64)?.unwrap_or_default();
+                String::from_utf8(bytes).map_err(|_| "the contract is not UTF-8".to_string())?
+            }
+            _ => {
+                return Err("give path (a contract file) or contract (the contract itself)".into());
+            }
+        };
+        let contract = parse_contract(&text).map_err(|refusal| refusal.to_string())?;
+        let svg = read("svg", crate::fabrication::MAX_SOURCE_BYTES)?;
+        let adapter = match arguments["calibration"].as_str() {
+            None => KinematicAdapter::new(),
+            Some(text) => {
+                let (id, version) = text
+                    .split_once('@')
+                    .filter(|(id, version)| !id.is_empty() && !version.is_empty())
+                    .ok_or("calibration is ID@VERSION")?;
+                KinematicAdapter::with_calibration(Calibration {
+                    id: id.into(),
+                    version: version.into(),
+                })
+            }
+        };
+        let action = arguments["action"].as_str().unwrap_or("check");
+        let (preface, body) = match action {
+            "check" => {
+                let mut refusals = preflight(&contract, &adapter.capabilities());
+                if let Some(svg) = &svg {
+                    refusals.extend(check_source(&contract, svg));
+                }
+                (
+                    if refusals.is_empty() {
+                        "The contract can run on the kinematic adapter; nothing was run."
+                    } else {
+                        "Refused before running; nothing was run:"
+                    },
+                    json!({"ok": refusals.is_empty(), "source_check": if svg.is_some() { "checked" } else { "not_checked" }, "refusals": refusals}),
+                )
+            }
+            "run" => {
+                let (_, result) = simulate(&contract, &adapter, svg.as_deref());
+                (
+                    "Run on the built-in kinematic adapter, a fake (not a virtual MCU or physics engine), in virtual time:",
+                    serde_json::to_value(&result).map_err(|problem| problem.to_string())?,
+                )
+            }
+            "evaluate" => {
+                let trace = read("trace", MAX_DOCUMENT_BYTES as u64)?
+                    .ok_or("evaluate needs trace, a JSON Lines trace file")?;
+                let trace =
+                    String::from_utf8(trace).map_err(|_| "the trace is not UTF-8".to_string())?;
+                let mut result = evaluate(&contract, &trace);
+                if let Some(svg) = &svg {
+                    let stale = check_source(&contract, svg);
+                    if !stale.is_empty() {
+                        result.refusals.extend(stale);
+                        result.run.status = crate::simtest::RunStatus::Refused;
+                        result.assertions.clear();
+                        result.summary = Default::default();
+                    }
+                    result.source_check = "checked".into();
+                }
+                (
+                    "The recorded trace judged against the contract, in virtual time:",
+                    serde_json::to_value(&result).map_err(|problem| problem.to_string())?,
+                )
+            }
+            other => return Err(format!("action is check, run or evaluate, not {other:?}")),
+        };
+        Ok(json!([{"type": "text", "text": format!("{preface}\n{body}")}]))
+    }
+
     /// Make a plate with through holes from the closed outlines of an SVG
     /// or DXF drawing, or again from a fabrication.json with changed
     /// parameters. A proposal is recorded, and applied only on request; code
@@ -884,6 +985,64 @@ impl Server {
             serde_json::to_string_pretty(&summary).unwrap_or_default()
         );
         if result.status == Status::Ok {
+            Ok(json!([{"type": "text", "text": text}]))
+        } else {
+            Err(text)
+        }
+    }
+
+    /// Turn a calibrated SVG or DXF floor plan into a Nav2 map, keepout mask
+    /// and zones, read back; refusals come back as errors with reasons.
+    fn spatial_map(&self, arguments: &Value) -> Result<Value, String> {
+        use crate::spatial::{self, Status};
+        let input = self.allowed(
+            arguments["input"]
+                .as_str()
+                .ok_or("input is required: an SVG or DXF floor plan")?,
+        )?;
+        let output = self.allowed(
+            arguments["output"]
+                .as_str()
+                .ok_or("output is required: the folder for the map files")?,
+        )?;
+        let spec = match &arguments["spec"] {
+            Value::String(path) => spatial::load_spec(&self.allowed(path)?)
+                .map_err(|problem| format!("could not read the specification: {problem}"))?,
+            value @ Value::Object(_) => {
+                spatial::parse_spec(&value.to_string()).map_err(|problem| problem.to_string())?
+            }
+            _ => {
+                return Err(
+                    "spec is required: a specification JSON file or object (schema document-svg/spatial-spec)"
+                        .into(),
+                );
+            }
+        };
+        let manifest = spatial::build(&input, &spec, &output)
+            .map_err(|problem| format!("could not read {}: {problem}", input.display()))?;
+        let summary = json!({
+            "status": manifest.status,
+            "reasons": manifest.reasons,
+            "folder": output,
+            "revision": manifest.revision,
+            "calibration": {
+                "status": manifest.calibration.status,
+                "scale_m_per_unit": manifest.calibration.scale_m_per_unit,
+                "max_residual_m": manifest.calibration.max_residual_m,
+            },
+            "raster": manifest.raster.as_ref().map(|r| json!({
+                "resolution": r.resolution, "origin": r.origin, "width": r.width, "height": r.height,
+                "counts": r.counts, "keepout_cells": r.keepout_cells,
+            })),
+            "files": manifest.files.iter().map(|f| &f.path).collect::<Vec<_>>(),
+            "checks": manifest.checks.iter().filter(|c| c.severity != spatial::Severity::Info).collect::<Vec<_>>(),
+        });
+        let text = format!(
+            "{}\n{}",
+            spatial::describe(&manifest),
+            serde_json::to_string_pretty(&summary).unwrap_or_default()
+        );
+        if manifest.status == Status::Ok {
             Ok(json!([{"type": "text", "text": text}]))
         } else {
             Err(text)
@@ -2020,6 +2179,105 @@ impl Server {
 }
 
 impl Server {
+    /// A JSON value given inline (object, array or JSON text) or read from
+    /// an allowed path, as text: observations may be JSON Lines.
+    fn text_argument(
+        &self,
+        arguments: &Value,
+        key: &str,
+        path_key: &str,
+    ) -> Result<String, String> {
+        match (&arguments[key], arguments[path_key].as_str()) {
+            (Value::String(text), _) => Ok(text.clone()),
+            (Value::Null, Some(path)) => {
+                let path = self.allowed(path)?;
+                let bytes = crate::convert::read_limited_file(&path, 256 * 1024 * 1024, key)
+                    .map_err(|problem| problem.to_string())?;
+                String::from_utf8(bytes).map_err(|_| format!("{} is not UTF-8", path.display()))
+            }
+            (Value::Null, None) => Err(format!("give {key} or {path_key}")),
+            (value, _) => Ok(value.to_string()),
+        }
+    }
+
+    /// Applies observations to a bound drawing and shows the states over it.
+    fn evaluate_bindings(&self, arguments: &Value) -> Result<Value, String> {
+        use crate::binding;
+        let document =
+            binding::parse_document(&self.text_argument(arguments, "binding", "binding_path")?)
+                .map_err(|problem| problem.to_string())?;
+        let observations: Vec<binding::Observation> = binding::read_records(
+            "observations",
+            &self.text_argument(arguments, "observations", "observations_path")?,
+        )
+        .map_err(|problem| problem.to_string())?;
+        let drawing = self.allowed(arguments["drawing"].as_str().unwrap_or(""))?;
+        if !drawing.is_file() {
+            return Err(format!("{} is not a file", drawing.display()));
+        }
+        let indexed = crate::sdk::index_path(
+            &drawing,
+            &self.options.convert,
+            crate::sdk::IndexOptions {
+                document_id: Some(document.drawing.document_id.clone()),
+                include_svg: true,
+                ..crate::sdk::IndexOptions::default()
+            },
+        )
+        .map_err(|problem| format!("could not index {}: {problem}", drawing.display()))?;
+        let capabilities: Option<Vec<String>> = arguments["capabilities"].as_array().map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item.as_str().map(str::to_string))
+                .collect()
+        });
+        let evaluated = binding::evaluate_drawing(
+            &document,
+            &indexed,
+            &observations,
+            &binding::EvaluateOptions {
+                now: arguments["now"].as_str().map(str::to_string),
+                capabilities,
+            },
+        )
+        .map_err(|problem| problem.to_string())?;
+        let evaluation = &evaluated.evaluation;
+        let mut content = Vec::new();
+        if let Some((page, svg)) = evaluated.overlays.first() {
+            let folder = tempfile::tempdir().map_err(|problem| problem.to_string())?;
+            let svg_path = folder.path().join("state.svg");
+            let png = folder.path().join("state.png");
+            std::fs::write(&svg_path, svg).map_err(|problem| problem.to_string())?;
+            crate::svg_to_document(&svg_path, &png, &crate::ReverseOptions::default())
+                .map_err(|problem| format!("could not draw the overlay: {problem}"))?;
+            let image = std::fs::read(&png).map_err(|problem| problem.to_string())?;
+            content.push(json!({"type": "image", "mimeType": "image/png",
+                "data": base64::engine::general_purpose::STANDARD.encode(image)}));
+            content.push(json!({"type": "text", "text": format!(
+                "{page} with each bound element in the colour of its state; dashed outlines are inferred or stale readings, and bindings that did not resolve are listed at the foot."
+            )}));
+        }
+        let states: Vec<String> = evaluation
+            .summary
+            .states
+            .iter()
+            .map(|(state, count)| format!("{count} {state}"))
+            .collect();
+        content.push(json!({"type": "text", "text": format!(
+            "{} binding(s) at {}: {}. {} re-observation request(s) ready, {} held; the drawing is {}. Requests ask for an observation only; nothing commands equipment or a robot.\n{}",
+            evaluation.summary.bindings,
+            evaluation.evaluated_at,
+            states.join(", "),
+            evaluation.summary.requests_ready,
+            evaluation.summary.requests_held,
+            evaluation.drawing.status,
+            serde_json::to_string_pretty(evaluation).unwrap_or_default()
+        )}));
+        Ok(Value::Array(content))
+    }
+}
+
+impl Server {
     /// Draws a visual spec into the formats asked for, or only checks it.
     fn compose_visual(&self, arguments: &Value) -> Result<Value, String> {
         use crate::visual_spec::{
@@ -2736,6 +2994,8 @@ play_media shows frames at given seconds and when captions and sound happen. To 
 For a picture split into layers (a layer document), layered_asset checks, previews, edits, extracts and exports it and says which layers stay pictures. \
 To annotate a document: index_document gives page sizes, coordinate matrices and element ids; validate_annotations, \
 resolve_annotations, hit_test, draw_annotations and reanchor_annotations check annotations without any model. \
+evaluate_bindings shows recorded field observations on the equipment drawing elements a binding document names, \
+with stale, missing, unreadable, unit-mismatched and unresolved points told apart from values, and lists re-observation requests. \
 read_session and validate_session read and check an annotation session a host keeps, and dry-run commands on it without writing. \
 An inspection recipe repeats a demonstrated check on documents of the same family: validate_recipe checks it, \
 plan_recipe resolves its targets, compares and proposes annotations as a dry run; applying is left to docsvg recipe apply. \
@@ -2748,6 +3008,11 @@ Conversion warnings mean the pages are approximate. \
 fabricate_profile turns the closed outlines of an SVG or DXF drawing into a plate with \
 through holes in real units (operation history, STL/OBJ mesh, DXF cutting profile, preview), each read back and \
 checked; it refuses open or crossing outlines and an unknown scale instead of guessing. \
+simtest checks a simulation test contract whose conditions come from SVG elements, runs it on a built-in fake \
+kinematic adapter or judges a recorded trace, with pass, fail or unknown per expectation in virtual time. \
+spatial_map turns a calibrated SVG or DXF floor plan into a Nav2 occupancy map (PGM and YAML), a keepout mask and \
+zones.json, with elements chosen by id, group or layer; it refuses a missing, stale or inaccurate calibration and \
+never takes px as metres. No ROS is run. \
 capabilities says what each tool and runtime supports.";
 
 fn tools() -> Value {
@@ -3075,6 +3340,25 @@ fn tools() -> Value {
             "annotations": read_only
         },
         {
+            "name": "evaluate_bindings",
+            "title": "Show observations on an equipment drawing",
+            "description": "Apply field observations (values or states with observation and arrival times, evidence pictures and provenance: measured, device_reported, inferred from an image, manual) to the drawing elements a binding document ties to equipment and data points, and return the drawing with each bound element in the colour of its state as a PNG, plus the evaluation as JSON: per binding ok, out_of_range, unexpected_state, stale, missing, unreadable, unit_mismatch or unresolved, the observation used and its evidence, and re-observation requests (ready or held, with idempotent ids). Readings are ordered by observation time, not arrival; units are converted by a fixed table or reported as a mismatch; nothing is written, and nothing commands equipment or a robot.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "binding": {"type": ["object", "string"], "description": "The binding document (schemas/observation-binding-1.0.schema.json)."},
+                    "binding_path": {"type": "string"},
+                    "drawing": {"type": "string", "description": "Path to the drawing the bindings were made on (SVG, PDF or any format docsvg reads)."},
+                    "observations": {"type": ["array", "string"], "description": "Observations as an array or JSON Lines text."},
+                    "observations_path": {"type": "string", "description": "An observation JSONL file."},
+                    "now": {"type": "string", "description": "RFC 3339 time to judge at. Default: the latest received_at."},
+                    "capabilities": {"type": "array", "items": {"type": "string"}, "description": "What the re-observation executor can do; requests needing anything else are held."}
+                },
+                "required": ["drawing"]
+            },
+            "annotations": read_only
+        },
+        {
             "name": "read_session",
             "title": "Read an annotation session",
             "description": "Summarize an annotation session (schema 1.0 session JSON a host keeps): its status, permissions, source and display identities, annotation revision and what is stored, the decisions in force on its display and those made on other displays, what must be specified again, and the unsaved changes and decisions. With input, compares the document's display with the session's. With commands, applies them to a copy and returns every outcome (applied, duplicate or rejected with a code) without writing anything.",
@@ -3169,6 +3453,38 @@ fn tools() -> Value {
                     "accept_proposal": {"type": "boolean", "description": "Use the proposal's parameters and operations."}
                 },
                 "required": ["output"]
+            },
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+        },
+        {
+            "name": "simtest",
+            "title": "Check or run a simulation test contract",
+            "description": "Work with a simulation test contract (docsvg simtest 1.0: conditions read from SVG elements by id with the drawing's document and display revisions, a frame with unit, scale, direction of +y and calibration, sensor channels with unit, range and interface, a scenario of time and region triggers with set_sensor, delay_response and observe, expectations reach, avoid, stay_within, enter, follow and state, an adapter, seed, virtual clock step and limits; `docsvg simtest schema` prints the schema). action check refuses before running: unit, frame or calibration mismatches, a stale drawing (with svg), unsupported channels, interfaces, triggers or actions. run runs it on the built-in kinematic adapter (a fake waypoint follower and point or differential-drive model, deterministic for a seed) and returns the result: each expectation pass, fail or unknown with evidence back to the SVG element ids; a run stopped by a fault or a limit is partial and leaves unknown what it does not settle. evaluate judges a recorded JSON Lines trace. Times are virtual time, not host time or hardware timing. Nothing is written; bind and overlay are in `docsvg simtest`.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["check", "run", "evaluate"], "description": "Default check."},
+                    "path": {"type": "string", "description": "A bound contract file inside the folders the server may use."},
+                    "contract": {"description": "Or the contract itself.", "type": ["object", "string"]},
+                    "svg": {"type": "string", "description": "The drawing, to refuse a contract bound to another revision of it."},
+                    "trace": {"type": "string", "description": "For evaluate: a JSON Lines trace file."},
+                    "calibration": {"type": "string", "description": "ID@VERSION the kinematic model is calibrated as."}
+                }
+            },
+            "annotations": read_only
+        },
+        {
+            "name": "spatial_map",
+            "title": "Floor plan to a Nav2 map",
+            "description": "Turn a calibrated SVG or DXF floor plan into a Nav2 occupancy map (map.pgm + map.yaml for map_server, trinary), a keepout filter mask, zones.json (zones, work cells, docks and waypoints in metres in the map frame, each with its drawing element) and spatial.json (source hash, calibration with residuals, transform, rasterisation rules, checks, read-back). The specification (schema document-svg/spatial-spec) gives the calibration (control points, or the drawing's declared unit with a drawing scale and an anchor) and rules that pick elements by id, id prefix, SVG group or DXF layer as free, unknown, wall, opening, obstacle, keepout, work_cell, dock or waypoint; colours never decide. A missing, stale or insufficient calibration, residuals above the limit, unit mismatches, open outlines used as areas and oversized maps are refused with reasons and no map is written. Every file is read back by an independent parser and probe cells traced back to their drawing elements. Nothing is loaded in ROS or Nav2.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "input": {"type": "string", "description": "SVG or DXF floor plan, inside the folders the server may use."},
+                    "spec": {"description": "The specification: a JSON file path, or the object itself.", "type": ["string", "object"]},
+                    "output": {"type": "string", "description": "Folder for spatial.json, map.pgm, map.yaml, keepout_mask.* and zones.json."}
+                },
+                "required": ["input", "spec", "output"]
             },
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
         },
@@ -3369,11 +3685,14 @@ mod tests {
                 "hit_test",
                 "draw_annotations",
                 "reanchor_annotations",
+                "evaluate_bindings",
                 "read_session",
                 "validate_session",
                 "validate_recipe",
                 "plan_recipe",
                 "fabricate_profile",
+                "simtest",
+                "spatial_map",
                 "capabilities",
                 "condition_export",
                 "condition_composite"
@@ -4247,6 +4566,79 @@ mod tests {
     }
 
     #[test]
+    fn simtest_checks_runs_and_judges_a_contract_without_writing() {
+        use crate::simtest::{BindOptions, KinematicAdapter, bind, parse_contract, run};
+        let folder = tempfile::tempdir().unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/simtest");
+        let svg = std::fs::read(fixtures.join("cell.svg")).unwrap();
+        std::fs::write(folder.path().join("cell.svg"), &svg).unwrap();
+        let draft =
+            parse_contract(&std::fs::read_to_string(fixtures.join("dropout.json")).unwrap())
+                .unwrap();
+        let contract = bind(&draft, &svg, &BindOptions::default()).unwrap();
+        std::fs::write(
+            folder.path().join("contract.json"),
+            contract.to_json().unwrap(),
+        )
+        .unwrap();
+        let trace = run(&contract, &KinematicAdapter::new()).unwrap().trace;
+        std::fs::write(folder.path().join("trace.jsonl"), &trace).unwrap();
+        let moved = String::from_utf8(svg)
+            .unwrap()
+            .replace("cx=\"180\"", "cx=\"175\"");
+        std::fs::write(folder.path().join("moved.svg"), moved).unwrap();
+        let names = || {
+            let mut names: Vec<_> = std::fs::read_dir(folder.path())
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .filter(|name| name != "library")
+                .collect();
+            names.sort();
+            names
+        };
+        let before = names();
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(
+                    1,
+                    "simtest",
+                    json!({"path": "contract.json", "svg": "cell.svg"}),
+                ),
+                call(
+                    2,
+                    "simtest",
+                    json!({"path": "contract.json", "svg": "moved.svg"}),
+                ),
+                call(
+                    3,
+                    "simtest",
+                    json!({"action": "run", "path": "contract.json"}),
+                ),
+                call(
+                    4,
+                    "simtest",
+                    json!({"action": "evaluate", "path": "contract.json", "trace": "trace.jsonl"}),
+                ),
+                call(5, "simtest", json!({"contract": {"format": "nope"}})),
+            ],
+        );
+        let text = |index: usize| {
+            let result = &replies[index]["result"];
+            result["content"][0]["text"].as_str().unwrap().to_string()
+        };
+        assert!(text(0).contains("\"ok\":true"), "{}", text(0));
+        assert!(text(1).contains("stale_document"), "{}", text(1));
+        assert!(text(2).contains("\"status\":\"complete\""), "{}", text(2));
+        assert!(text(2).contains("\"pass\":5"), "{}", text(2));
+        assert!(text(3).contains("\"pass\":5"), "{}", text(3));
+        assert_eq!(replies[4]["result"]["isError"], true);
+        // Nothing was written.
+        assert_eq!(names(), before);
+    }
+
+    #[test]
     fn fabricate_profile_makes_and_regenerates_a_plate() {
         let folder = tempfile::tempdir().unwrap();
         let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="20mm" viewBox="0 0 40 20"><rect width="40" height="20"/></svg>"#;
@@ -4294,6 +4686,104 @@ mod tests {
                 .contains("never runs CAD code")
         );
         assert!(folder.path().join("out5/part.stl").is_file());
+    }
+
+    #[test]
+    fn evaluate_bindings_draws_states_and_lists_requests() {
+        let folder = tempfile::tempdir().unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/binding");
+        for name in ["plant-rev-a.svg", "binding.json", "observations.jsonl"] {
+            std::fs::copy(fixtures.join(name), folder.path().join(name)).unwrap();
+        }
+        let binding: Value =
+            serde_json::from_str(&std::fs::read_to_string(fixtures.join("binding.json")).unwrap())
+                .unwrap();
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(
+                    1,
+                    "evaluate_bindings",
+                    json!({"binding_path": "binding.json", "drawing": "plant-rev-a.svg",
+                           "observations_path": "observations.jsonl", "now": "2026-12-01T10:00:00Z",
+                           "capabilities": ["gauge-photo"]}),
+                ),
+                call(
+                    2,
+                    "evaluate_bindings",
+                    json!({"binding": binding, "drawing": "plant-rev-a.svg",
+                           "observations": [], "now": "2026-12-01T10:00:00Z"}),
+                ),
+                call(
+                    3,
+                    "evaluate_bindings",
+                    json!({"binding_path": "binding.json", "drawing": "/etc/hosts", "observations": []}),
+                ),
+            ],
+        );
+        let first = &replies[0]["result"];
+        assert_eq!(first["isError"], false, "{first}");
+        assert_eq!(first["content"][0]["type"], "image");
+        let text = first["content"][2]["text"].as_str().unwrap();
+        assert!(
+            text.contains(
+                "1 missing, 1 ok, 1 stale, 1 unreadable. 3 re-observation request(s) ready, 0 held"
+            ),
+            "{text}"
+        );
+        let second = replies[1]["result"]["content"][2]["text"].as_str().unwrap();
+        assert!(second.contains("4 missing"), "{second}");
+        assert_eq!(replies[2]["result"]["isError"], true);
+    }
+
+    #[test]
+    fn spatial_map_writes_a_checked_map_and_refuses_without_calibration() {
+        let folder = tempfile::tempdir().unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/spatial");
+        for name in ["floor-mm.svg", "floor-mm.spec.json"] {
+            std::fs::copy(fixtures.join(name), folder.path().join(name)).unwrap();
+        }
+        let mut uncalibrated: Value = serde_json::from_str(
+            &std::fs::read_to_string(fixtures.join("floor-mm.spec.json")).unwrap(),
+        )
+        .unwrap();
+        uncalibrated["calibration"] = Value::Null;
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(
+                    1,
+                    "spatial_map",
+                    json!({"input": "floor-mm.svg", "spec": "floor-mm.spec.json", "output": "map"}),
+                ),
+                call(
+                    2,
+                    "spatial_map",
+                    json!({"input": "floor-mm.svg", "spec": uncalibrated, "output": "none"}),
+                ),
+                call(
+                    3,
+                    "spatial_map",
+                    json!({"input": "../outside.svg", "spec": "floor-mm.spec.json", "output": "map"}),
+                ),
+            ],
+        );
+        let first = &replies[0]["result"];
+        assert_eq!(first["isError"], false, "{first}");
+        assert!(folder.path().join("map/map.pgm").is_file());
+        assert!(folder.path().join("map/map.yaml").is_file());
+        let second = &replies[1]["result"];
+        assert_eq!(second["isError"], true);
+        assert!(
+            second["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("calibration-missing")
+        );
+        assert!(!folder.path().join("none/map.pgm").exists());
+        assert_eq!(replies[2]["result"]["isError"], true);
     }
 
     #[test]

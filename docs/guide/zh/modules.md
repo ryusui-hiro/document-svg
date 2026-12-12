@@ -22,7 +22,9 @@ src/
 └── transform/  reverse/  code/  web/  library.rs  after conversion: tidy, go back, code, web, keep
     prompt.rs  check.rs  mcp.rs               for AI: prompt pages, check SVG, MCP server
     sdk/  sdk_cli.rs  recipe_cli.rs           anchors, annotations and inspection recipes
+    binding/  binding_cli.rs                  绑定到图纸元素的现场观测
     workspace/  workspace_cli.rs              a visual workspace for reasoning with geometry
+    simtest/  simtest_cli.rs                  simulation test contracts from a drawing
     workcard/  workcard_cli.rs                robot work cards with evidence from documents
 ```
 
@@ -55,6 +57,8 @@ src/
 | `src/document/` | 约 200 种较小的格式：HTML、EPUB、数据和配置文件、BPMN、科学和医学格式 |
 | `src/drawio/` | draw.io 图表及其形状、标签、连线和形状库 |
 | `src/fabrication/` | `docsvg fabricate`：以真实单位提取 SVG 或 DXF 的闭合轮廓并检查，按记录的操作挤出为带通孔的板，写出 STL、OBJ、DXF 和预览，并读回检查 |
+| `src/spatial/` | `docsvg spatial`：用控制点或声明的单位和比例把 SVG 或 DXF 平面图标定为米，按 ID、分组或图层选出区域，栅格化为 Nav2 占用栅格地图（PGM 与 map_server YAML）、禁行掩码和区域文件，并用独立的读取器读回 |
+| `src/spatial_cli.rs` | `docsvg spatial` 子命令（`map`、`verify`、`locate`、`overlay`、`schema`） |
 | `src/diagram/` | Graphviz DOT、Mermaid、D2、PlantUML 和 Excalidraw，使用分层布局 |
 | `src/cad/` | DXF、DWG、STEP、IGES、IFC、网格、PCB、G-code 和仿真格式，以及供 `reverse` 使用的 CAD 输出 |
 | `src/geospatial/` | GeoJSON、Shapefile、GeoPackage、KML、GPX 和其他 GIS 格式；有上限的 XML 树 `xml_tree.rs` |
@@ -74,6 +78,8 @@ src/
 | `src/motion_cli.rs` | 命令行的 `docsvg motion` 子命令 |
 | `src/text_encoding.rs` | 在能可靠判断编码时，读取以 UTF-16、Shift_JIS 或 EUC-JP 保存的 CSV、TSV、Markdown 和文本 |
 | `src/similarity.rs` | `docsvg check --reference` 背后的比较：绘制出的 SVG 与目标图片有多接近，包括像素、结构（SSIM）和轮廓相似度、像素分数会误导时的提示，以及差异图 |
+| `src/simtest/` | `docsvg simtest` 背后的仿真测试契约：带图纸版本绑定到 SVG 元素的条件，在运行前拒绝单位、坐标系、标定不一致、过期图纸和不支持输入的检查，适配器接口与伪运动学适配器，推进虚拟时间的协调器，轨迹读取与判定，以及结果叠加图 |
+| `src/simtest_cli.rs` | 命令行的 `docsvg simtest` 子命令 |
 | `src/condition/` | `docsvg condition` 背后的图像生成空间条件：选中元素的轮廓、蒙版和 ID 蒙版图像及坐标 manifest、受保护的前景及其合成，以及模型适配器的约定 |
 | `src/mcp.rs` | `docsvg mcp` 背后的 Model Context Protocol 服务器：提供转换、阅读、检查和绘制工具，只在给定的文件夹内工作 |
 | `src/sdk/` | `docsvg manifest` 和 `docsvg annotate` 背后的锚点与标注：转换后文档的清单和元素索引、选择器、标注约定、定位、命中测试、迁移到新版本、叠加层、导出、实验性的时间和图层锚点、基于测试文档的测量、标注会话（`session.rs`），以及 `docsvg recipe` 背后的检查配方（`sdk/recipe/`） |
@@ -82,6 +88,8 @@ src/
 | `src/workcard/` | `docsvg workcard` 背后的机器人作业卡：卡片与规格模型、根据配方和标注生成、在当前修订版上验证每条依据、绑定内容摘要的审阅与签核、依据观测的判定、通过 `RobotAdapter` 边界和假适配器的可恢复运行，以及可打印的卡片（`card.template.json`） |
 | `src/workcard_cli.rs` | `docsvg workcard` 子命令 |
 | `src/workspace_cli.rs` | `docsvg workspace` 子命令 |
+| `src/binding/` | `docsvg binding` 背后的观测绑定：图纸元素与设备测点之间的约定、套用观测并确定状态和重新观测请求的评估、单位换算、状态叠加层、迁移到图纸新版本、请求台账，以及记录的和假的观测适配器 |
+| `src/binding_cli.rs` | 命令行的 `docsvg binding` 子命令 |
 | `src/capabilities.rs` | 每个运行环境（Rust、Node.js、Python、浏览器、CLI、MCP）能做什么，是 `docsvg capabilities` 和所有 `capabilities()` 的基础：操作、按路径和从内存读取的格式、文本位置、上限和稳定的错误代码，每项都带支持级别和原因 |
 | `src/review.rs` | 为 Node.js 和 Python 包以值的形式提供 `check`、`render_png`、`similarity` 和 `prompt`，以及从完成的 SVG 估算的文本范围 |
 | `src/text_encoding.rs` | 以 UTF-16、Shift_JIS 或 EUC-JP 保存的纯文本输入（CSV、TSV、Markdown、文本），仅在能明确判断编码时解码，并以警告说明所用编码 |

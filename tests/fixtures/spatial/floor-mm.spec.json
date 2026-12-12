@@ -1,0 +1,148 @@
+{
+  "schema": "document-svg/spatial-spec",
+  "schema_version": "1.0",
+  "frame_id": "map",
+  "calibration": {
+    "revision": "floor1-2026-12",
+    "source_sha256": "2f72f5fe9a947525b92782a81d2c25e69d503cd670665070847e54d492acc918",
+    "method": "control_points",
+    "model": "similarity",
+    "map_unit": "m",
+    "drawing_unit": "mm",
+    "drawing_scale": 50,
+    "max_residual_m": 0.01,
+    "control_points": [
+      {
+        "id": "A",
+        "drawing": [
+          10,
+          170
+        ],
+        "map": [
+          2.0,
+          -3.0
+        ]
+      },
+      {
+        "id": "B",
+        "drawing": [
+          250,
+          170
+        ],
+        "map": [
+          12.392305,
+          3.0
+        ]
+      },
+      {
+        "id": "C",
+        "drawing": [
+          250,
+          10
+        ],
+        "map": [
+          8.392305,
+          9.928203
+        ]
+      },
+      {
+        "id": "D",
+        "drawing": [
+          10,
+          10
+        ],
+        "map": [
+          -2.0,
+          3.928203
+        ]
+      },
+      {
+        "id": "E",
+        "drawing": [
+          130,
+          90
+        ],
+        "map": [
+          5.196152,
+          3.464102
+        ]
+      }
+    ]
+  },
+  "rules": [
+    {
+      "class": "free",
+      "groups": [
+        "floor"
+      ]
+    },
+    {
+      "class": "wall",
+      "ids": [
+        "wall-outer"
+      ]
+    },
+    {
+      "class": "wall",
+      "ids": [
+        "wall-inner"
+      ],
+      "thickness_m": 0.1
+    },
+    {
+      "class": "opening",
+      "groups": [
+        "openings"
+      ]
+    },
+    {
+      "class": "obstacle",
+      "id_prefixes": [
+        "column-"
+      ]
+    },
+    {
+      "class": "keepout",
+      "id_prefixes": [
+        "keepout-"
+      ]
+    },
+    {
+      "class": "unknown",
+      "ids": [
+        "storage"
+      ]
+    },
+    {
+      "class": "work_cell",
+      "ids": [
+        "cell-A"
+      ],
+      "properties": {
+        "height_m": 0.9,
+        "planning_scene": "not generated"
+      }
+    },
+    {
+      "class": "dock",
+      "ids": [
+        "dock-1"
+      ],
+      "yaw_deg": 120
+    },
+    {
+      "class": "waypoint",
+      "id_prefixes": [
+        "wp-"
+      ]
+    }
+  ],
+  "map": {
+    "resolution": 0.05,
+    "padding_m": 0.5
+  },
+  "robot": {
+    "name": "synthetic-amr",
+    "footprint_radius_m": 0.25
+  }
+}

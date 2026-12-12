@@ -1,0 +1,51 @@
+{
+  "$schema": "../../../schemas/simtest-1.0.schema.json",
+  "format": "document-svg/simtest",
+  "version": "1.0",
+  "id": "cell-normal",
+  "title": "Dock to goal, sensors normal",
+  "source": {"path": "cell.svg"},
+  "frame": {"id": "cell", "unit": "mm", "y_axis": "down"},
+  "conditions": [
+    {"id": "cell", "kind": "region", "source": {"element_id": "cell"}},
+    {"id": "dock", "kind": "region", "source": {"element_id": "dock"}},
+    {"id": "keep-out", "kind": "keep_out", "source": {"element_id": "keep-out"}},
+    {"id": "sensor-gap", "kind": "region", "source": {"element_id": "sensor-gap"}},
+    {"id": "route", "kind": "path", "source": {"element_id": "route"}},
+    {"id": "goal", "kind": "target", "source": {"element_id": "goal"}, "tolerance": 1.0}
+  ],
+  "channels": [
+    {"id": "x-encoder", "quantity": "position_x", "unit": "mm", "range": [0, 200], "interface": "encoder0", "direction": "sensor", "noise": 0.05},
+    {"id": "y-encoder", "quantity": "position_y", "unit": "mm", "range": [0, 120], "interface": "encoder1", "direction": "sensor", "noise": 0.05}
+  ],
+  "scenario": {
+    "model": {"kind": "point", "version": "1", "max_speed": 80},
+    "controller": {
+      "kind": "waypoint_follower",
+      "firmware": {"name": "two-axis-demo", "build": "fake-1"},
+      "path": "route",
+      "speed": 50,
+      "arrive_tolerance": 0.5,
+      "sensors": ["x-encoder", "y-encoder"],
+      "watchdog_samples": 1
+    },
+    "initial": {"at": "dock"},
+    "events": [
+      {"id": "at-gap", "trigger": {"type": "enter", "region": "sensor-gap"}, "actions": [{"type": "observe", "label": "entering the sensor gap"}]}
+    ]
+  },
+  "expectations": [
+    {"type": "reach", "id": "reaches-goal", "target": "goal", "within": 5},
+    {"type": "avoid", "id": "clear-of-keep-out", "keep_out": "keep-out", "clearance": 5},
+    {"type": "stay_within", "id": "inside-cell", "region": "cell"},
+    {"type": "follow", "id": "on-route", "path": "route", "tolerance": 1},
+    {"type": "state", "id": "never-stops", "state": "stopped", "never": true}
+  ],
+  "simulator": {"adapter": "kinematic", "version": "1"},
+  "run": {
+    "seed": 7,
+    "clock": {"kind": "virtual", "unit": "s", "step": 0.02, "max_lag": 0},
+    "limits": {"duration": 6, "max_steps": 1000},
+    "tolerance": 0.5
+  }
+}

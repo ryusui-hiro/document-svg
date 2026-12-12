@@ -22,7 +22,9 @@ src/
 └── transform/  reverse/  code/  web/  library.rs  after conversion: tidy, go back, code, web, keep
     prompt.rs  check.rs  mcp.rs               for AI: prompt pages, check SVG, MCP server
     sdk/  sdk_cli.rs  recipe_cli.rs           anchors, annotations and inspection recipes
+    binding/  binding_cli.rs                  図面の要素に結び付けた現場の観測
     workspace/  workspace_cli.rs              a visual workspace for reasoning with geometry
+    simtest/  simtest_cli.rs                  simulation test contracts from a drawing
     workcard/  workcard_cli.rs                robot work cards with evidence from documents
 ```
 
@@ -55,6 +57,8 @@ src/
 | `src/document/` | 約 200 の小さなフォーマット。HTML、EPUB、データと設定のファイル、BPMN、科学や医療のフォーマット |
 | `src/drawio/` | draw.io の図と、その図形、ラベル、辺、ステンシル |
 | `src/fabrication/` | `docsvg fabricate`。SVG や DXF の閉じた輪郭を実寸で取り出して検査し、記録した作成操作で貫通穴のある板に押し出して、STL、OBJ、DXF、プレビューに書き出し、読み戻す |
+| `src/spatial/` | `docsvg spatial`。SVG や DXF の平面図を基準点か宣言された単位と縮尺でメートルに校正し、ID、グループ、レイヤーで選んだ領域を Nav2 の占有格子地図（PGM と map_server の YAML）、進入禁止マスク、ゾーンのファイルにして、独立した読み取り側で読み戻す |
+| `src/spatial_cli.rs` | `docsvg spatial` のサブコマンド（`map`、`verify`、`locate`、`overlay`、`schema`） |
 | `src/diagram/` | Graphviz DOT、Mermaid、D2、PlantUML、Excalidraw と、階層型のレイアウト |
 | `src/cad/` | DXF、DWG、STEP、IGES、IFC、メッシュ、PCB、G-code、シミュレーションのフォーマットと、`reverse` 用の CAD の出力 |
 | `src/geospatial/` | GeoJSON、Shapefile、GeoPackage、KML、GPX などの GIS のフォーマットと、上限のある XML ツリー `xml_tree.rs` |
@@ -74,6 +78,8 @@ src/
 | `src/motion_cli.rs` | コマンドラインの `docsvg motion` サブコマンド |
 | `src/text_encoding.rs` | UTF-16、Shift_JIS、EUC-JP で保存された CSV・TSV・Markdown・テキストを、文字コードを確かに見分けられるときに読む |
 | `src/similarity.rs` | `docsvg check --reference` の土台。描いた SVG が目標の絵にどれだけ近いか。画素・構造（SSIM）・輪郭の類似度、画素の点数があてにならない場合の注意、差分の画像 |
+| `src/simtest/` | `docsvg simtest` の土台となるシミュレーションテスト契約。図面の revision 付きで SVG 要素に結び付けた条件、単位・座標枠・calibration の不一致や古い図面、未対応の入力を実行前に拒否する検査、アダプターの境界と疑似の運動学アダプター、仮想時間を進めるコーディネーター、トレースの読み取りと判定、結果のオーバーレイ |
+| `src/simtest_cli.rs` | コマンドラインの `docsvg simtest` サブコマンド |
 | `src/condition/` | `docsvg condition` の土台。選んだ要素の輪郭・マスク・ID マスク画像と座標の manifest、保護した前景とその合成、画像生成モデルのアダプターとの契約 |
 | `src/mcp.rs` | `docsvg mcp` の土台になる Model Context Protocol サーバー。変換・読み取り・確認・描画のツールを、渡されたフォルダーの中だけで提供する |
 | `src/sdk/` | `docsvg manifest` と `docsvg annotate` の土台になるアンカーと注釈。変換した文書のマニフェストと要素の索引、セレクター、注釈の取り決め、位置の特定、ヒットテスト、新しい版への引き継ぎ、オーバーレイ、書き出し、実験的な時間とレイヤーのアンカー、テスト用文書での計測、注釈セッション（`session.rs`）、`docsvg recipe` の点検レシピ（`sdk/recipe/`） |
@@ -82,6 +88,8 @@ src/
 | `src/workcard/` | `docsvg workcard` のロボット作業カード。カードと仕様のモデル、レシピと注釈からの生成、今の版でのすべての根拠の検証、内容のダイジェストに結び付いたレビューと署名、観察結果による判定、`RobotAdapter` の境界とフェイクアダプターによる再開できる実行、印刷用のカード（`card.template.json`） |
 | `src/workcard_cli.rs` | `docsvg workcard` サブコマンド |
 | `src/workspace_cli.rs` | `docsvg workspace` のサブコマンド |
+| `src/binding/` | `docsvg binding` の土台になる観測 binding。図面の要素と設備の計測点を結ぶ取り決め、観測を当てはめて状態と再観測要求を決める評価、単位換算、状態のオーバーレイ、図面の新しい版への引き継ぎ、要求の台帳、記録済みと偽の観測アダプタ |
+| `src/binding_cli.rs` | コマンドラインの `docsvg binding` サブコマンド |
 | `src/capabilities.rs` | 各実行環境（Rust、Node.js、Python、ブラウザ、CLI、MCP）にできること。`docsvg capabilities` とすべての `capabilities()` の土台。操作、パスとメモリからのフォーマット、テキストの位置、上限、安定したエラーコードを、対応の段階と理由つきで示す |
 | `src/review.rs` | Node.js と Python のパッケージ向けに `check`、`render_png`、`similarity`、`prompt` を値として返す。完成した SVG から推定するテキストの範囲 |
 | `src/text_encoding.rs` | UTF-16、Shift_JIS、EUC-JP で保存したテキスト入力（CSV、TSV、Markdown、テキスト）。文字コードがはっきりわかるときだけ変換し、警告で知らせる |

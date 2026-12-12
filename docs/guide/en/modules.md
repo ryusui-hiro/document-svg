@@ -22,7 +22,9 @@ src/
 └── transform/  reverse/  code/  web/  library.rs  after conversion: tidy, go back, code, web, keep
     prompt.rs  check.rs  mcp.rs               for AI: prompt pages, check SVG, MCP server
     sdk/  sdk_cli.rs  recipe_cli.rs           anchors, annotations and inspection recipes
+    binding/  binding_cli.rs                  field observations bound to drawing elements
     workspace/  workspace_cli.rs              a visual workspace for reasoning with geometry
+    simtest/  simtest_cli.rs                  simulation test contracts from a drawing
     workcard/  workcard_cli.rs                robot work cards with evidence from documents
 ```
 
@@ -55,6 +57,8 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/document/` | About 200 smaller formats: HTML, EPUB, data and config files, BPMN, scientific and medical formats |
 | `src/drawio/` | draw.io diagrams, their shapes, labels, edges and stencils |
 | `src/fabrication/` | `docsvg fabricate`: closed outlines from SVG or DXF in real units, checked, extruded into a plate with through holes by recorded operations, written as STL, OBJ, DXF and a preview, and read back |
+| `src/spatial/` | `docsvg spatial`: SVG or DXF floor plans calibrated to metres by control points or a declared unit and scale, regions picked by id, group or layer, rasterised to a Nav2 occupancy map (PGM + map_server YAML), keepout mask and zones file, and read back by an independent reader |
+| `src/spatial_cli.rs` | The `docsvg spatial` subcommands (`map`, `verify`, `locate`, `overlay`, `schema`) |
 | `src/diagram/` | Graphviz DOT, Mermaid, D2, PlantUML and Excalidraw, with a layered layout |
 | `src/cad/` | DXF, DWG, STEP, IGES, IFC, meshes, PCB, G-code and simulation formats, and CAD output for `reverse` |
 | `src/geospatial/` | GeoJSON, Shapefile, GeoPackage, KML, GPX and other GIS formats; the bounded XML tree `xml_tree.rs` |
@@ -74,6 +78,8 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/motion_cli.rs` | The `docsvg motion` subcommands of the command line |
 | `src/text_encoding.rs` | Decoding CSV, TSV, Markdown and text saved as UTF-16, Shift_JIS or EUC-JP, when the encoding can be told apart with confidence |
 | `src/similarity.rs` | How close a drawn SVG is to the picture it should match, behind `docsvg check --reference`: pixel, structural (SSIM) and edge similarity, notes where pixel scores mislead, and an image of the differences |
+| `src/simtest/` | Simulation test contracts behind `docsvg simtest`: conditions bound to SVG elements with the drawing's revisions, checks that refuse unit, frame, calibration and stale-drawing mismatches and unsupported inputs before running, the adapter seam with a fake kinematic adapter, the coordinator that steps virtual time, the trace reader and evaluator, and the result overlay |
+| `src/simtest_cli.rs` | The `docsvg simtest` subcommands |
 | `src/condition/` | Spatial conditions for image generation behind `docsvg condition`: outline, mask and ID mask pictures of selected elements with a manifest of coordinates, the protected foreground and its composite, and the contract for model adapters |
 | `src/mcp.rs` | The Model Context Protocol server behind `docsvg mcp`: tools to convert, read, check and draw, limited to the folders it is given |
 | `src/sdk/` | Anchors and annotations behind `docsvg manifest`, `docsvg annotate` and `docsvg session`: the manifest and element index of a converted document, selectors, the annotation contract, resolution, hit testing, re-anchoring, overlays, exports, experimental time and layer anchors, the fixture benchmark, annotation sessions (`session.rs`), and the inspection recipes (`sdk/recipe/`) behind `docsvg recipe` |
@@ -82,6 +88,8 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/workcard/` | Robot work cards behind `docsvg workcard`: the card and spec model, generation from a recipe and annotations, validation of every piece of evidence on the current revision, review and sign-off bound to the content digest, evaluation on observations, resumable runs through the `RobotAdapter` boundary with a fake adapter, and the printable card (`card.template.json`) |
 | `src/workcard_cli.rs` | The `docsvg workcard` subcommands |
 | `src/workspace_cli.rs` | The `docsvg workspace` subcommands |
+| `src/binding/` | Observation bindings behind `docsvg binding`: the binding contract between drawing elements and equipment data points, the evaluator that applies observations and works out states and re-observation requests, unit conversion, the state overlay, re-anchoring to a new drawing revision, the request ledger, and the recorded and fake observation adapters |
+| `src/binding_cli.rs` | The `docsvg binding` subcommands |
 | `src/capabilities.rs` | What each runtime (Rust, Node.js, Python, browser, CLI, MCP) can do, behind `docsvg capabilities` and every `capabilities()`: operations, formats by path and from memory, text positions, limits and stable error codes, each with a support level and a reason |
 | `src/review.rs` | `check`, `render_png`, `similarity` and `prompt` as values for the Node.js and Python packages, and text spans estimated from finished SVG |
 | `src/text_encoding.rs` | Plain-text inputs (CSV, TSV, Markdown, text) saved as UTF-16, Shift_JIS or EUC-JP, decoded only when the encoding is clear, with a warning naming it |

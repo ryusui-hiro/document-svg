@@ -6,10 +6,13 @@ use clap::Parser;
 use document_svg::{ConvertOptions, ReverseOptions, convert_path, svg_to_document};
 use serde::{Deserialize, Serialize};
 
+mod binding_cli;
 mod layered_cli;
 mod motion_cli;
 mod recipe_cli;
 mod sdk_cli;
+mod simtest_cli;
+mod spatial_cli;
 mod workcard_cli;
 mod workspace_cli;
 
@@ -422,7 +425,7 @@ enum TemplateCommand {
 #[command(
     name = "docsvg mcp",
     about = "Serve docsvg to an AI agent over the Model Context Protocol (standard input and output)",
-    after_help = "Tools: convert_document, read_pages, check_svg, render_svg, play_media, animate_svg, layered_asset, compose_visual, render_template, web_page, fabricate_profile, library_search, capabilities,\nindex_document, validate_annotations, resolve_annotations, hit_test, draw_annotations,\nreanchor_annotations, read_session, validate_session, validate_recipe, plan_recipe, condition_export, condition_composite,\nworkspace_render, workspace_query, workspace_apply, validate_work_card.\nThe server uses only the folders given with --root (default: the folder it starts in)\nand the library. Register it with an agent, for example:\n  claude mcp add docsvg -- docsvg mcp\n  codex mcp add docsvg -- docsvg mcp"
+    after_help = "Tools: convert_document, read_pages, check_svg, render_svg, play_media, animate_svg, layered_asset, compose_visual, render_template, web_page, fabricate_profile, simtest, spatial_map, library_search, capabilities,\nindex_document, validate_annotations, resolve_annotations, hit_test, draw_annotations,\nreanchor_annotations, evaluate_bindings, read_session, validate_session, validate_recipe, plan_recipe, condition_export, condition_composite,\nworkspace_render, workspace_query, workspace_apply, validate_work_card.\nThe server uses only the folders given with --root (default: the folder it starts in)\nand the library. Register it with an agent, for example:\n  claude mcp add docsvg -- docsvg mcp\n  codex mcp add docsvg -- docsvg mcp"
 )]
 struct McpCli {
     /// A folder the server may read and write in. Repeat for more.
@@ -845,6 +848,106 @@ enum ConditionCommand {
 
 #[derive(Debug, Parser)]
 #[command(
+    name = "docsvg inspect-p21",
+    about = "Inspect SXF / AP202 sheet metadata and entity counts without rendering or certifying a drawing"
+)]
+struct InspectP21Cli {
+    /// One Part 21 drawing (ASSOCIATIVE_DRAUGHTING), at most 64 MiB.
+    input: PathBuf,
+    /// Include source literals, possibly hidden or unused; not OCR. Requires --json.
+    #[arg(long, requires = "json", conflicts_with = "polyline_preview")]
+    text: bool,
+    /// Write a limited, visibly marked sheet polyline inspection (not a drawing).
+    #[arg(long, value_name = "DIR")]
+    polyline_preview: Option<PathBuf>,
+    /// Write a machine-readable inventory instead of a summary.
+    #[arg(long)]
+    json: bool,
+}
+
+fn inspect_p21(cli: InspectP21Cli) -> anyhow::Result<()> {
+    use document_svg::cad::sxf;
+    let mut data = Vec::new();
+    std::fs::File::open(&cli.input)
+        .with_context(|| format!("cannot open {}", cli.input.display()))?
+        .take(sxf::MAX_P21_BYTES as u64 + 1)
+        .read_to_end(&mut data)?;
+    if cli.text {
+        let report = sxf::inspect_text(&data)?;
+        serde_json::to_writer_pretty(std::io::stdout().lock(), &report)?;
+        println!();
+        return Ok(());
+    }
+    if let Some(dir) = cli.polyline_preview {
+        const FILE: &str = "p21-limited-polyline-inspection.svg";
+        let (report, page) = sxf::inspect_polylines(&data)?;
+        std::fs::create_dir_all(&dir)?;
+        let mut temp = tempfile::NamedTempFile::new_in(&dir)?;
+        document_svg::svg::write_page(&page, temp.as_file_mut(), Default::default())?;
+        let dest = dir.join(FILE);
+        temp.persist_noclobber(&dest).with_context(|| {
+            format!(
+                "cannot create {}; choose a fresh output directory",
+                dest.display()
+            )
+        })?;
+        if cli.json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&serde_json::json!({
+                    "inspection":"limited_sheet_polylines",
+                    "rendering":"unsupported",
+                    "file":FILE,
+                    "warnings":page.warnings,
+                    "sheet":report.sheets[0],
+                    "source_space":page.source_space,
+                    "components":report.components,
+                }))?
+            );
+        } else {
+            println!("{}: {}", page.title, dest.display());
+            println!("{}", page.description);
+        }
+        return Ok(());
+    }
+    let report = sxf::inspect_p21(&data)?;
+    if cli.json {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+        return Ok(());
+    }
+    println!(
+        "{}: inventory only; rendering unsupported. No scale or visibility inferred.",
+        report.schema
+    );
+    println!(
+        "{} instances, {} sheets, {} layer assignments",
+        report.instances,
+        report.sheets.len(),
+        report
+            .components
+            .get("PRESENTATION_LAYER_ASSIGNMENT")
+            .copied()
+            .unwrap_or(0)
+    );
+    for sheet in report.sheets {
+        let extent = sheet.extent.map_or_else(
+            || "unknown extent".to_owned(),
+            |[x, y]| format!("{x} x {y}"),
+        );
+        println!(
+            "Sheet {}: {extent} {}",
+            sheet.id,
+            sheet.unit.unwrap_or("(unit unknown)")
+        );
+    }
+    println!(
+        "Use --json for component counts. For a preview, export PDF or DXF from a compatible viewer."
+    );
+    Ok(())
+}
+
+#[derive(Debug, Parser)]
+#[command(
     name = "docsvg formats",
     about = "Search supported formats and fidelity notes"
 )]
@@ -895,6 +998,10 @@ fn main() -> anyhow::Result<()> {
         arguments.remove(1);
         arguments[0] = "docsvg transform".into();
         return transform(TransformCli::parse_from(arguments));
+    } else if arguments.get(1).is_some_and(|arg| arg == "inspect-p21") {
+        arguments.remove(1);
+        arguments[0] = "docsvg inspect-p21".into();
+        return inspect_p21(InspectP21Cli::parse_from(arguments));
     } else if arguments.get(1).is_some_and(|arg| arg == "formats") {
         arguments.remove(1);
         arguments[0] = "docsvg formats".into();
@@ -935,6 +1042,10 @@ fn main() -> anyhow::Result<()> {
         arguments.remove(1);
         arguments[0] = "docsvg fabricate".into();
         return fabricate(FabricateCli::parse_from(arguments));
+    } else if arguments.get(1).is_some_and(|arg| arg == "spatial") {
+        arguments.remove(1);
+        arguments[0] = "docsvg spatial".into();
+        return spatial_cli::run(spatial_cli::SpatialCli::parse_from(arguments));
     } else if arguments.get(1).is_some_and(|arg| arg == "condition") {
         arguments.remove(1);
         arguments[0] = "docsvg condition".into();
@@ -947,6 +1058,10 @@ fn main() -> anyhow::Result<()> {
         arguments.remove(1);
         arguments[0] = "docsvg manifest".into();
         return sdk_cli::manifest(sdk_cli::ManifestCli::parse_from(arguments));
+    } else if arguments.get(1).is_some_and(|arg| arg == "binding") {
+        arguments.remove(1);
+        arguments[0] = "docsvg binding".into();
+        return binding_cli::run(binding_cli::BindingCli::parse_from(arguments));
     } else if arguments.get(1).is_some_and(|arg| arg == "annotate") {
         arguments.remove(1);
         arguments[0] = "docsvg annotate".into();
@@ -963,6 +1078,10 @@ fn main() -> anyhow::Result<()> {
         arguments.remove(1);
         arguments[0] = "docsvg session".into();
         return sdk_cli::session(sdk_cli::SessionCli::parse_from(arguments));
+    } else if arguments.get(1).is_some_and(|arg| arg == "simtest") {
+        arguments.remove(1);
+        arguments[0] = "docsvg simtest".into();
+        return simtest_cli::run(simtest_cli::SimtestCli::parse_from(arguments));
     } else if arguments.get(1).is_some_and(|arg| arg == "workspace") {
         arguments.remove(1);
         arguments[0] = "docsvg workspace".into();

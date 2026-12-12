@@ -36,6 +36,18 @@ Node.js、Python、Rust のライブラリと、コマンド（`docsvg`）とし
 
 上の画像はどれも、このリポジトリのサンプルファイルを変換したままのもので、手直しはしていません。
 
+## PDF と DXF を手元で SVG に変換する
+
+CLI をインストールして、リポジトリのルートで実行します。出力先は新しいフォルダを指定してください。
+
+```bash
+docsvg samples/source/sample.pdf --output out/pdf --json
+docsvg samples/source/sample.dxf --output out/dxf --json
+```
+
+- **PDF：** [元の PDF](https://github.com/ryusui-hiro/document-svg/blob/main/samples/source/sample.pdf) と変換後の [1 ページ目](https://github.com/ryusui-hiro/document-svg/blob/main/samples/svg/pdf/page-0001.svg)・[2 ページ目](https://github.com/ryusui-hiro/document-svg/blob/main/samples/svg/pdf/page-0002.svg) を見比べられます。[変換レポート](https://github.com/ryusui-hiro/document-svg/blob/main/samples/svg/pdf/conversion.json) では各ページが 612 × 792 pt で警告は 0 件です。見た目の一致を保証するものではありません。画像だけのスキャンに OCR はかかりません。
+- **DXF：** [間取り図](https://github.com/ryusui-hiro/document-svg/blob/main/samples/source/sample.dxf) から作った [SVG](https://github.com/ryusui-hiro/document-svg/blob/main/samples/svg/dxf/page-0001.svg) のソースで `id="layer-WALLS"` を探すと、壁だけをまとめたグループが見つかります。警告は [DXF の変換レポート](https://github.com/ryusui-hiro/document-svg/blob/main/samples/svg/dxf/conversion.json) で確認できます。
+
 ## 使う理由
 
 - **ファイルは手元から出ません。** 変換は、あなたのPCか自社サーバーで終わります。アップロードもアカウント登録も利用状況の送信もないので、社外に出せない契約書や設計図でもプレビューを作れます。
