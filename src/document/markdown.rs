@@ -25,8 +25,8 @@ pub(crate) fn convert(
     sink: &mut dyn PageConsumer,
 ) -> Result<Vec<String>> {
     let bytes = read_limited_file(path, options.max_input_bytes, "Markdown input")?;
-    let text = String::from_utf8(bytes)
-        .map_err(|e| Error::InvalidInput(format!("Markdown file is not valid UTF-8: {e}")))?;
+    let (text, encoding_note) =
+        crate::text_encoding::decode_text_input(bytes, "Markdown or text file")?;
     validate_markdown_lines(&text)?;
     let text = expand_markdown_reference_images(&text, options.max_input_bytes)?;
 
@@ -45,7 +45,7 @@ pub(crate) fn convert(
     if is_pure_table && let Ok(table) = crate::table::parse_markdown_table(&text) {
         let page = crate::table::layout_and_render_table(&table, options)?;
         sink.consume(page)?;
-        return Ok(Vec::new());
+        return Ok(encoding_note.into_iter().collect());
     }
 
     let parent = path
@@ -56,6 +56,7 @@ pub(crate) fn convert(
     let (image_sources, too_many_images) = collect_markdown_image_sources(&text);
     let (inline_images, mut warnings) =
         load_local_image_sources(&base_dir, image_sources, too_many_images)?;
+    warnings.splice(0..0, encoding_note);
     if !inline_images.is_empty() {
         push_markdown_warning_once(
             &mut warnings,
