@@ -6595,10 +6595,62 @@ fn preserves_docx_words_and_script_font_fallbacks_when_wrapping() {
     assert!(!svg.contains(">Alpha Beta G"));
 }
 
-/// Vertical Japanese documents (`tbRl`) and sideways table cells (`btLr`)
-/// are laid out horizontally, which used to happen without any warning.
+/// The 2D matrix a `<text>` opening tag's `transform` names, or the identity.
+fn text_transform_matrix(tag: &str) -> [f64; 6] {
+    let Some(at) = tag.find(" transform=\"") else {
+        return [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+    };
+    let value = &tag[at + 12..];
+    let value = &value[..value.find('"').unwrap()];
+    let (name, arguments) = value.trim_end_matches(')').split_once('(').unwrap();
+    let numbers: Vec<f64> = arguments
+        .split([' ', ','])
+        .filter(|item| !item.is_empty())
+        .map(|item| item.parse().unwrap())
+        .collect();
+    match name {
+        "translate" => [
+            1.0,
+            0.0,
+            0.0,
+            1.0,
+            numbers[0],
+            numbers.get(1).copied().unwrap_or(0.0),
+        ],
+        "scale" => {
+            let x = numbers[0];
+            [x, 0.0, 0.0, numbers.get(1).copied().unwrap_or(x), 0.0, 0.0]
+        }
+        "matrix" => [
+            numbers[0], numbers[1], numbers[2], numbers[3], numbers[4], numbers[5],
+        ],
+        _ => panic!("unexpected transform {value}"),
+    }
+}
+
+/// Where on the page the origin of the `<text>` reading `content` lands once
+/// its `transform` is applied, and that opening tag.
+fn text_page_point(svg: &str, content: &str) -> (f64, f64, String) {
+    let (x, y, tag) = text_origin(svg, content);
+    let [a, b, c, d, e, f] = text_transform_matrix(&tag);
+    (a * x + c * y + e, b * x + d * y + f, tag)
+}
+
+fn direction_warnings(report: &document_svg::ConversionReport) -> Vec<String> {
+    report
+        .warnings
+        .iter()
+        .filter(|warning| warning.contains("text direction"))
+        .cloned()
+        .collect()
+}
+
+/// A `tbRl` section is Japanese vertical writing: each paragraph is a column
+/// read top to bottom, and the columns run from the right edge of the text
+/// area to the left. Kana and kanji stand upright; Latin letters are turned a
+/// quarter clockwise, as Word sets them.
 #[test]
-fn warns_when_docx_text_direction_is_laid_out_horizontally() {
+fn lays_out_a_docx_tbrl_section_in_columns_from_the_right() {
     let temporary = TempDir::new().unwrap();
     let input = temporary.path().join("vertical.docx");
     let output = temporary.path().join("out");
@@ -6606,30 +6658,164 @@ fn warns_when_docx_text_direction_is_laid_out_horizontally() {
         &input,
         &[(
             "word/document.xml",
-            r#"<w:document xmlns:w="w"><w:body><w:tbl><w:tr><w:tc><w:tcPr><w:textDirection w:val="btLr"/></w:tcPr><w:p><w:r><w:t>Side</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:textDirection w:val="lrTb"/></w:tcPr><w:p><w:r><w:t>Flat</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p><w:r><w:t>縦書き</w:t></w:r></w:p><w:sectPr><w:textDirection w:val="tbRl"/></w:sectPr></w:body></w:document>"#,
+            r#"<w:document xmlns:w="w"><w:body><w:p><w:r><w:t>縦書きAB</w:t></w:r></w:p><w:p><w:r><w:t>二段目</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/><w:textDirection w:val="tbRl"/></w:sectPr></w:body></w:document>"#,
         )],
     );
 
     let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
 
-    let direction_warnings: Vec<_> = report
-        .warnings
-        .iter()
-        .filter(|warning| warning.contains("text direction"))
-        .collect();
-    assert_eq!(direction_warnings.len(), 2, "{:?}", report.warnings);
     assert!(
-        direction_warnings
-            .iter()
-            .any(|warning| warning.contains("section text direction tbRl")),
-        "{direction_warnings:?}"
+        direction_warnings(&report).is_empty(),
+        "{:?}",
+        report.warnings
     );
+    assert_eq!(report.page_count, 1);
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    // The page itself stays portrait.
+    assert!(svg.contains(r#"viewBox="0 0 612 792""#), "{svg}");
+    // The first column hugs the right margin and starts at the top margin.
+    let (first_x, first_y, tag) = text_page_point(&svg, "縦");
+    assert!(tag.contains("transform=\"translate("), "{tag}");
+    assert!(first_x < 540.0 && first_x > 540.0 - 16.0, "{first_x}");
+    assert!(first_y > 72.0 && first_y < 72.0 + 14.0, "{first_y}");
+    // Its characters run down the column, one under the other.
+    let (second_x, second_y, _) = text_page_point(&svg, "書");
+    let (third_x, third_y, _) = text_page_point(&svg, "き");
+    assert!((second_x - first_x).abs() < 0.01, "{second_x} {first_x}");
+    assert!((third_x - first_x).abs() < 0.01, "{third_x} {first_x}");
+    assert!(second_y > first_y + 8.0, "{second_y} {first_y}");
+    assert!(third_y > second_y + 8.0, "{third_y} {second_y}");
+    // Latin letters lie on their side, turned a quarter clockwise.
+    let (_, latin_y, tag) = text_page_point(&svg, "AB");
+    assert!(tag.contains("transform=\"matrix(0 1 -1 0 "), "{tag}");
+    assert!(latin_y > third_y, "{latin_y} {third_y}");
+    // The next paragraph is the next column to the left, back at the top.
+    let (next_x, next_y, _) = text_page_point(&svg, "二");
+    assert!(next_x < first_x - 10.0, "{next_x} {first_x}");
+    assert!((next_y - first_y).abs() < 0.01, "{next_y} {first_y}");
+}
+
+/// Columns that reach the left margin continue on the next page, starting
+/// again at the right.
+#[test]
+fn breaks_a_docx_tbrl_section_onto_the_next_page_at_the_left_margin() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("vertical-pages.docx");
+    let output = temporary.path().join("out");
+    let mut body = String::new();
+    for index in 0..40 {
+        let text = if index == 0 { "始" } else { "段" };
+        body.push_str(&format!("<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"));
+    }
+    let document = format!(
+        r#"<w:document xmlns:w="w"><w:body>{body}<w:p><w:r><w:t>終</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/><w:textDirection w:val="tbRl"/></w:sectPr></w:body></w:document>"#
+    );
+    make_zip(&input, &[("word/document.xml", &document)]);
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    assert_eq!(report.page_count, 2, "{:?}", report.warnings);
+    let first = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let second = fs::read_to_string(output.join("page-0002.svg")).unwrap();
+    let (start_x, start_y, _) = text_page_point(&first, "始");
+    // Every column of the first page stays inside the left margin.
+    let mut rest = first.as_str();
+    while let Some(at) = rest.find(">段</tspan>") {
+        let (x, _, _) = text_page_point(rest, "段");
+        assert!(x > 72.0, "{x}");
+        rest = &rest[at + 1..];
+    }
+    // The second page opens at the right margin again.
+    let (x, y, _) = text_page_point(&second, "段");
+    assert!((x - start_x).abs() < 0.01, "{x} {start_x}");
+    assert!((y - start_y).abs() < 0.01, "{y} {start_y}");
+    let (end_x, _, _) = text_page_point(&second, "終");
+    assert!(end_x < start_x, "{end_x} {start_x}");
+}
+
+/// A `tbRlV` cell reads top to bottom with its kanji upright, a `btLr` cell
+/// is turned to read bottom to top, and the row grows to hold the longest of
+/// them in one column, as in Word. An `lrTb` cell is ordinary text.
+#[test]
+fn lays_out_docx_table_cells_by_their_text_direction() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("cells.docx");
+    let output = temporary.path().join("out");
+    make_zip(
+        &input,
+        &[(
+            "word/document.xml",
+            r#"<w:document xmlns:w="w"><w:body><w:tbl><w:tblGrid><w:gridCol w:w="1440"/><w:gridCol w:w="1440"/><w:gridCol w:w="1440"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:textDirection w:val="tbRlV"/></w:tcPr><w:p><w:r><w:t>見出し</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:textDirection w:val="btLr"/></w:tcPr><w:p><w:r><w:t>Rotated</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:textDirection w:val="lrTb"/></w:tcPr><w:p><w:r><w:t>Flat</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p><w:r><w:t>After</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>"#,
+        )],
+    );
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
     assert!(
-        direction_warnings
-            .iter()
-            .any(|warning| warning.contains("table cell text direction btLr")),
-        "{direction_warnings:?}"
+        direction_warnings(&report).is_empty(),
+        "{:?}",
+        report.warnings
     );
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    // Three 156 pt columns from x = 72; the row starts at y = 72.
+    let (first_x, first_y, tag) = text_page_point(&svg, "見");
+    assert!(tag.contains("transform=\"translate("), "{tag}");
+    assert!(first_x > 228.0 - 16.0 && first_x < 228.0, "{first_x}");
+    assert!(first_y > 72.0 && first_y < 72.0 + 14.0, "{first_y}");
+    let (second_x, second_y, _) = text_page_point(&svg, "出");
+    let (third_x, third_y, _) = text_page_point(&svg, "し");
+    assert!((second_x - first_x).abs() < 0.01 && (third_x - first_x).abs() < 0.01);
+    assert!(second_y > first_y + 8.0 && third_y > second_y + 8.0);
+    // The btLr line starts at the foot of the cell and climbs.
+    let (rotated_x, rotated_y, tag) = text_page_point(&svg, "Rotated");
+    assert!(tag.contains("transform=\"matrix(0 -1 1 0 "), "{tag}");
+    assert!(rotated_x > 228.0 && rotated_x < 228.0 + 16.0, "{rotated_x}");
+    // "Rotated" is about 38 pt long at 11 pt: the row is at least that tall.
+    assert!(rotated_y > 72.0 + 36.0, "{rotated_y}");
+    // The lrTb cell is untouched.
+    let (flat_x, flat_y, tag) = text_page_point(&svg, "Flat");
+    assert!(!tag.contains("transform"), "{tag}");
+    assert!((flat_x - (384.0 + 5.4)).abs() < 0.01, "{flat_x}");
+    assert!(flat_y < 72.0 + 14.0, "{flat_y}");
+    // The paragraph after the table starts below the tall row.
+    let (_, after_y, _) = text_page_point(&svg, "After");
+    assert!(after_y > rotated_y + 5.0, "{after_y} {rotated_y}");
+}
+
+/// Directions still set horizontally keep their warning: a paragraph's own
+/// direction, a cell's `tbLrV` and a section turned `btLr`. An `lrTb`
+/// section is ordinary text and says nothing.
+#[test]
+fn warns_when_a_docx_text_direction_is_still_laid_out_horizontally() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("unsupported.docx");
+    let output = temporary.path().join("out");
+    make_zip(
+        &input,
+        &[(
+            "word/document.xml",
+            r#"<w:document xmlns:w="w"><w:body><w:tbl><w:tr><w:tc><w:tcPr><w:textDirection w:val="tbLrV"/></w:tcPr><w:p><w:r><w:t>Left</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p><w:pPr><w:textDirection w:val="tbRl"/></w:pPr><w:r><w:t>Own</w:t></w:r></w:p><w:p><w:pPr><w:sectPr><w:textDirection w:val="btLr"/></w:sectPr></w:pPr><w:r><w:t>Side</w:t></w:r></w:p><w:p><w:r><w:t>Plain</w:t></w:r></w:p><w:sectPr><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/><w:textDirection w:val="lrTb"/></w:sectPr></w:body></w:document>"#,
+        )],
+    );
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    let warnings = direction_warnings(&report);
+    assert_eq!(warnings.len(), 3, "{warnings:?}");
+    for expected in [
+        "DOCX table cell text direction tbLrV is not supported; its text is laid out horizontally",
+        "DOCX paragraph text direction tbRl is not supported; its text is laid out horizontally",
+        "DOCX section text direction btLr is not supported; its text is laid out horizontally",
+    ] {
+        assert!(
+            warnings.iter().any(|warning| warning == expected),
+            "{warnings:?}"
+        );
+    }
+    let svg = fs::read_to_string(output.join("page-0002.svg")).unwrap();
+    let (x, _, tag) = text_page_point(&svg, "Plain");
+    assert!(!tag.contains("transform"), "{tag}");
+    assert!((x - 72.0).abs() < 0.01, "{x}");
 }
 
 #[test]

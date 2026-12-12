@@ -241,7 +241,7 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 | chart | `wp:inline`／`wp:anchor`の`c:chart`を、PPTXと同じ簡易native SVG previewとしてchart partの保存済み値から`wp:extent`の大きさで描き、inlineは本文の流れに高さを取る。Office 2016のchartex（滝グラフ等）は警告して描かない |
 | footnote / endnote | text referenceをsuperscript化し、本文領域を予約してseparator付きページ下部noteとして対応。note内Drawingは未対応 |
 | comment | commentReferenceをsuperscript化し、comments.xml textをページnoteとして対応 |
-| 縦書き・セルの文字方向（`w:textDirection`） | 未対応。section（`tbRl`の縦書き）、table cell（`btLr`/`tbRlV`等）、段落の指定は横書きで配置し、警告を出す |
+| 縦書き・セルの文字方向（`w:textDirection`） | sectionの`tbRl`（`tbRlV`、strictの`tb`/`tbV`も同じ）は、ページを横に倒して組んでから戻す。段落は右余白から左へ並ぶ上から下の列になり、左余白に達すると改ページする。かな・漢字・全角文字は1文字ずつ正立させて句読点を字面の右上へ寄せ、欧文・括弧・長音は90°回す（PPTXの`eaVert`と同じ処理）。表は縦書きの向きに合わせて回り、脚注は左端に縦書きで置く。行内の画像とtext boxは正立のまま列の中に置き、ヘッダー・フッターは横書きのまま。table cellの`tbRl`/`tbRlV`は上から下・右から左の列（かな・漢字は正立）、`btLr`は270°回して下から上へ組む。行の高さが自動・最小値のときは最も長い段落が1列に収まるまで（本文領域の高さまで）伸ばし、`exact`の行はその高さで折り返す。横書きで配置して警告するもの: 段落自身の`textDirection`、cellの`lrTbV`/`tbLrV`等、sectionの`btLr`等、表の中の表のcell。縦書きsectionの中では、`framePr`の段落は本文の流れに置き、段落基準のfloating画像・text boxは上余白から置き、cellの`tbRl`以外の方向はsectionに従い、それぞれ警告する。縦中横は未対応 |
 | tracked change | final viewとして`ins`を採用し、`del/delText`を除外 |
 | OMML math | fraction、sub/sup/subSup、radical、delimiterをsemantic linear runsへ変換。未知のmatrix/n-ary等だけ警告 |
 | Word互換フォント組版と完全同一pagination | 未対応。決定的な近似layout |
