@@ -8557,7 +8557,7 @@ fn build_font_decoder(
         })
         .map(Arc::<[u8]>::from)
     });
-    let requires_outline = embedded && !is_browser_font_family(&family);
+    let mut requires_outline = embedded && !is_browser_font_family(&family);
     let glyph_names = pdf_encoding_glyph_names(document, dictionary);
     let fallback_kind = if subtype == b"Type0" {
         FontFallback::Utf16Be
@@ -8637,12 +8637,6 @@ fn build_font_decoder(
             default_width *= scale;
         }
     }
-    if unicode_map.is_empty() && subtype == b"Type0" {
-        page.warn(format!(
-            "Type0 font {} has no usable ToUnicode map; text may require replacement glyphs",
-            String::from_utf8_lossy(name)
-        ));
-    }
     if subtype == b"Type0"
         && let Ok(encoding_obj) = dictionary.get_deref(b"Encoding", document)
     {
@@ -8707,6 +8701,28 @@ fn build_font_decoder(
             })
             .collect();
         code_lengths = vec![2];
+    }
+    // An embedded CID font shown through Identity-H/V with no usable
+    // ToUnicode map: its codes are CIDs, i.e. glyph indices, not UTF-16, so
+    // reading them as text in the named family drew unrelated characters
+    // ("LINE UP" came out as "/,1( 83"). Draw its own glyphs, and recover the
+    // text from the font program's cmap where it has one, as pdf.js does.
+    if identity_cid
+        && unicode_map.is_empty()
+        && cid_cmap.is_none()
+        && let Some(data) = font_data.as_deref()
+    {
+        requires_outline = true;
+        unicode_map = embedded_cid_unicode_map(data, cid_to_gid_map.as_deref());
+        if !unicode_map.is_empty() {
+            code_lengths = vec![2];
+        }
+    }
+    if unicode_map.is_empty() && subtype == b"Type0" {
+        page.warn(format!(
+            "Type0 font {} has no usable ToUnicode map; text may require replacement glyphs",
+            String::from_utf8_lossy(name)
+        ));
     }
     let vertical = (subtype == b"Type0")
         .then(|| {
@@ -9131,6 +9147,57 @@ fn unicode_from_bytes(bytes: &[u8]) -> Option<String> {
             .map(|item| item.unwrap_or('\u{fffd}'))
             .collect(),
     )
+}
+
+/// Text for the CIDs of an embedded Identity-H/V font with no ToUnicode,
+/// read backwards from the font program's own cmap: each glyph's lowest
+/// non-private-use code point, keyed by the two-byte CID that names it.
+fn embedded_cid_unicode_map(
+    data: &[u8],
+    cid_to_gid_map: Option<&[u8]>,
+) -> HashMap<Vec<u8>, String> {
+    let Ok(face) = FontRef::from_index(data, 0) else {
+        return HashMap::new();
+    };
+    // A CID-keyed CFF names glyphs by its charset, not by CID; leave it.
+    if face.data_for_tag(Tag::new(b"CFF ")).is_some() {
+        return HashMap::new();
+    }
+    let mut by_glyph: HashMap<u32, char> = HashMap::new();
+    for (code_point, glyph) in face.charmap().mappings() {
+        let Some(character) = char::from_u32(code_point) else {
+            continue;
+        };
+        if glyph == skrifa::GlyphId::NOTDEF
+            || character.is_control()
+            || ('\u{e000}'..='\u{f8ff}').contains(&character)
+        {
+            continue;
+        }
+        by_glyph
+            .entry(glyph.to_u32())
+            .and_modify(|existing| *existing = (*existing).min(character))
+            .or_insert(character);
+    }
+    let mut map = HashMap::new();
+    match cid_to_gid_map {
+        Some(cid_to_gid) => {
+            for (cid, pair) in cid_to_gid.chunks_exact(2).enumerate().take(0x1_0000) {
+                let glyph = u32::from(u16::from_be_bytes([pair[0], pair[1]]));
+                if let (Some(character), Ok(cid)) = (by_glyph.get(&glyph), u16::try_from(cid)) {
+                    map.insert(cid.to_be_bytes().to_vec(), character.to_string());
+                }
+            }
+        }
+        None => {
+            for (glyph, character) in &by_glyph {
+                if let Ok(cid) = u16::try_from(*glyph) {
+                    map.insert(cid.to_be_bytes().to_vec(), character.to_string());
+                }
+            }
+        }
+    }
+    map
 }
 
 fn bytes_to_u32(bytes: &[u8]) -> u32 {
