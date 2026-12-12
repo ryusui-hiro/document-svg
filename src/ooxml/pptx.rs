@@ -864,10 +864,9 @@ fn apply_pptx_table_event(
         }
         "latin" | "ea" | "cs" => {
             if let Some(run) = run
-                && let Some(typeface) = attribute(start, b"typeface")
-                && !typeface.is_empty()
+                && let Some(font_family) = run_typeface(name, start, theme)
             {
-                run.font_family = office_font_stack(&typeface);
+                run.font_family = font_family;
             }
         }
         "srgbClr" | "schemeClr"
@@ -2233,12 +2232,8 @@ fn apply_master_text_style_event(
                 attribute(start, b"i").is_some_and(|value| value == "1" || value == "true");
         }
         "latin" | "ea" | "cs" => {
-            if let Some(typeface) = attribute(start, b"typeface") {
-                style.font_family = match typeface.as_str() {
-                    "+mj-lt" | "+mj-ea" => theme.major_font.clone(),
-                    "+mn-lt" | "+mn-ea" => theme.minor_font.clone(),
-                    _ => office_font_stack(&typeface),
-                };
+            if let Some(font_family) = run_typeface(name, start, theme) {
+                style.font_family = font_family;
             }
         }
         "srgbClr" | "schemeClr" => {
@@ -3842,14 +3837,9 @@ fn apply_start(
         }
         "latin" | "ea" | "cs" => {
             if let Some(run) = current_run
-                && let Some(typeface) = attribute(start, b"typeface")
+                && let Some(font_family) = run_typeface(name, start, theme)
             {
-                run.font_family = match typeface.as_str() {
-                    "+mj-lt" | "+mj-ea" => theme.major_font.clone(),
-                    "+mn-lt" | "+mn-ea" => theme.minor_font.clone(),
-                    _ if !typeface.is_empty() => office_font_stack(&typeface),
-                    _ => run.font_family.clone(),
-                };
+                run.font_family = font_family;
             }
         }
         "pPr" => {
@@ -7401,6 +7391,32 @@ fn rotation_matrix(degrees: f64, center_x: f64, center_y: f64) -> Matrix {
         center_x - cosine * center_x + sine * center_y,
         center_y - sine * center_x - cosine * center_y,
     ]
+}
+
+/// The font an `<a:latin>`, `<a:ea>` or `<a:cs>` of a run's properties sets,
+/// or `None` when it leaves the inherited font as it is.
+///
+/// `<a:cs>` names the font for complex scripts (Arabic, Hebrew, Thai and the
+/// like) and comes after `<a:latin>` and `<a:ea>`, so it does not replace
+/// their font: PowerPoint's own templates set it to `+mn-cs`. The theme
+/// references `+mj-…` and `+mn-…` take the theme's major and minor font. An
+/// empty typeface and an unknown `+` reference keep the inherited font.
+fn run_typeface(
+    element: &str,
+    start: &quick_xml::events::BytesStart<'_>,
+    theme: &Theme,
+) -> Option<String> {
+    if element == "cs" {
+        return None;
+    }
+    let typeface = attribute(start, b"typeface")?;
+    match typeface.trim() {
+        "" => None,
+        "+mj-lt" | "+mj-ea" => Some(theme.major_font.clone()),
+        "+mn-lt" | "+mn-ea" => Some(theme.minor_font.clone()),
+        reference if reference.starts_with('+') => None,
+        name => Some(office_font_stack(name)),
+    }
 }
 
 fn office_font_stack(typeface: &str) -> String {
