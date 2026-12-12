@@ -893,12 +893,15 @@ fn style_rules(css: &str) -> (Vec<Block>, Vec<Block>) {
         }
         let head = prelude.trim().to_string();
         prelude.clear();
+        // The at-rule's name is matched in any case, but the keyframes name
+        // keeps its own: CSS compares it case-sensitively with the name in
+        // `animation`, and `spinWheel` must still match `spinWheel`.
         let lower = head.to_ascii_lowercase();
-        if let Some(name) = lower
-            .strip_prefix("@keyframes")
-            .or_else(|| lower.strip_prefix("@-webkit-keyframes"))
+        if let Some(prefix) = ["@keyframes", "@-webkit-keyframes"]
+            .into_iter()
+            .find(|prefix| lower.starts_with(prefix))
         {
-            keyframes.push((name.trim().to_string(), body));
+            keyframes.push((head[prefix.len()..].trim().to_string(), body));
         } else if !head.starts_with('@') && !head.is_empty() {
             rules.push((head, body));
         }
@@ -1221,6 +1224,29 @@ mod tests {
                 ("animation-conflict", "#ball, .dot"),
             ],
             "{problems:#?}"
+        );
+    }
+
+    #[test]
+    fn keyframes_names_keep_their_case() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><style>
+@keyframes spinWheel { to { transform: rotate(360deg) } }
+@-WEBKIT-KEYFRAMES Hop { 50% { transform: translateY(-5px) } }
+#w { animation: spinWheel 2s infinite; }
+#h { animation: Hop 1s; transform-origin: center; }
+#other { animation: spinwheel 2s; }
+</style><rect id="w" transform="translate(5 5)" width="10" height="10"/><rect id="h" transform="translate(5 5)" width="10" height="10"/><rect id="other" width="10" height="10"/></svg>"##;
+        let found: Vec<(&str, String)> = motion_problems(svg)
+            .into_iter()
+            .map(|p| (p.kind, p.subject))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("animation-transform", "#w".to_string()),
+                ("animation-origin", "#w".to_string()),
+                ("animation-transform", "#h".to_string()),
+            ],
         );
     }
 
