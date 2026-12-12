@@ -463,14 +463,25 @@
           }
         },
         {
-          "ext": ".md / .markdown / .txt / .text",
+          "ext": ".md / .markdown",
           "forward": "A",
           "reverse": "A / C",
           "sample": "markdown",
           "note": {
-            "en": "Multi-page Markdown and plain-text documents (headings, lists, code fences, blockquotes, tables, hr) or standalone tables. Standalone and paragraph ![alt](path) references embed bounded relative PNG/JPEG images within the input directory tree as flow blocks; headings/lists/quotes/tables/code keep alt text. Reverse: heuristic row/column clustering or metadata restore. Multipage Markdown tables are separated by a blank line.",
-            "ja": "複数ページのMarkdown・プレーンテキスト文書（見出し、リスト、コードフェンス、引用、表、罫線）または単独表。単独行・段落内の![alt](path)で入力ディレクトリ内のPNG/JPEGを上限付きでフロー画像として埋め込み、見出し・リスト・引用・表・コード内は代替テキストとして表示。逆変換: ヒューリスティックな行列クラスタリング、またはメタデータ復元。 複数ページのMarkdown表は空行で区切ります。",
-            "zh": "多页 Markdown 与纯文本（标题、列表、代码块、引用、表格、分隔线）或独立表格。单独行和段落内的 ![alt](path) 可嵌入输入目录树内有界的相对 PNG/JPEG 图像作为流式块；标题/列表/引用/表格/代码中的图像保留替代文本。反向：启发式行列聚类或元数据还原。 多页 Markdown 表格用空行分隔。"
+            "en": "Multi-page Markdown documents (headings, lists, code fences, blockquotes, tables, hr) or standalone tables. .txt and .text are read as plain text, not Markdown; name a Markdown file .md. Standalone and paragraph ![alt](path) references embed bounded relative PNG/JPEG images within the input directory tree as flow blocks; headings/lists/quotes/tables/code keep alt text. Reverse: heuristic row/column clustering or metadata restore. Multipage Markdown tables are separated by a blank line.",
+            "ja": "複数ページのMarkdown文書（見出し、リスト、コードフェンス、引用、表、罫線）または単独表。.txtと.textはMarkdownではなくプレーンテキストとして読むので、Markdownは.mdで渡してください。単独行・段落内の![alt](path)で入力ディレクトリ内のPNG/JPEGを上限付きでフロー画像として埋め込み、見出し・リスト・引用・表・コード内は代替テキストとして表示。逆変換: ヒューリスティックな行列クラスタリング、またはメタデータ復元。 複数ページのMarkdown表は空行で区切ります。",
+            "zh": "多页 Markdown 文档（标题、列表、代码块、引用、表格、分隔线）或独立表格。.txt 和 .text 按纯文本而非 Markdown 读取；Markdown 文件请使用 .md。单独行和段落内的 ![alt](path) 可嵌入输入目录树内有界的相对 PNG/JPEG 图像作为流式块；标题/列表/引用/表格/代码中的图像保留替代文本。反向：启发式行列聚类或元数据还原。 多页 Markdown 表格用空行分隔。"
+          }
+        },
+        {
+          "ext": ".txt / .text / .log / .ini / .cfg / .conf / .sql / .diff / .patch / scripts and source code (.sh, .py, .rs, .js, …) / Makefile / Dockerfile",
+          "forward": "A",
+          "reverse": null,
+          "sample": null,
+          "note": {
+            "en": "Plain text, logs, settings and source code are shown exactly as written in a monospace block under the file name: line breaks are kept and Markdown marks such as # and * stay literal. Terminal colour codes and other control characters are removed with a warning; a file with NUL bytes is rejected as binary. Limits: 32 MiB, 1,000,000 lines, 1 MiB/line.",
+            "ja": "プレーンテキスト、ログ、設定、ソースコードを、ファイル名の見出しの下に等幅のブロックで書かれたとおりに表示します。改行はそのまま残り、#や*などはMarkdownとして解釈しません。端末の色コードとその他の制御文字はwarning付きで取り除き、NULバイトを含むファイルはバイナリとして拒否します。上限: 32 MiB、1,000,000行、1 MiB/行。",
+            "zh": "纯文本、日志、配置和源代码在文件名标题下以等宽块按原样显示：保留换行，# 和 * 等 Markdown 标记保持原样。终端颜色代码和其他控制字符会被移除并给出警告；含 NUL 字节的文件按二进制拒绝。限制：32 MiB、1,000,000 行、每行 1 MiB。"
           }
         },
         {

@@ -26487,3 +26487,52 @@ fn shows_logs_settings_and_source_code_as_written() {
     .unwrap_err();
     assert!(error.to_string().contains("binary"), "{error}");
 }
+
+#[test]
+fn reads_txt_and_text_files_as_plain_text_not_markdown() {
+    // A memo that is not Markdown: every line, and the `*` and `#` in it,
+    // must come out as written.
+    let memo = "会議メモ\n参加者: 田中\n佐藤\n* 重要\n1. 予算\n# 番号123\n";
+    let lines = [
+        "会議メモ",
+        "参加者: 田中",
+        "佐藤",
+        "* 重要",
+        "1. 予算",
+        "# 番号123",
+    ];
+    let temporary = TempDir::new().unwrap();
+    for filename in ["memo.txt", "memo.text", "NOTES.TXT"] {
+        let input = temporary.path().join(filename);
+        fs::write(&input, memo).unwrap();
+        assert_eq!(
+            SourceFormat::detect(&input).unwrap(),
+            SourceFormat::Text,
+            "{filename}"
+        );
+        let output = temporary.path().join(format!("{filename}-out"));
+        let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+        assert_eq!(report.source_format, SourceFormat::Text, "{filename}");
+        assert_eq!(report.page_count, 1, "{filename}");
+        let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+        for line in lines {
+            assert!(
+                svg.contains(&format!(">{line}<")),
+                "{filename}: line {line:?} is not kept on its own"
+            );
+        }
+        assert!(
+            !svg.contains("会議メモ参加者"),
+            "{filename}: lines were joined"
+        );
+        assert!(!svg.contains('•'), "{filename}: `*` became a bullet");
+    }
+
+    // Markdown is still read from `.md`.
+    let markdown = temporary.path().join("memo.md");
+    fs::write(&markdown, memo).unwrap();
+    assert_eq!(
+        SourceFormat::detect(&markdown).unwrap(),
+        SourceFormat::Markdown
+    );
+}
