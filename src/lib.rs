@@ -60,12 +60,15 @@ pub mod similarity;
 pub mod svg;
 pub mod svgz;
 pub mod table;
+pub mod templates;
 mod text_encoding;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod timeline;
 pub mod transform;
 pub mod vectorize;
 pub mod visual_spec;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod web;
 pub mod workspace;
 
 pub use capabilities::{Capabilities, Runtime, capabilities};

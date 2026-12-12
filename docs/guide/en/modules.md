@@ -19,7 +19,7 @@ src/
 ├── cad/  geospatial/  metafile/               CAD, CAM, 3D, simulation, GIS, EMF and WMF
 ├── chart/  table/  math/  qr/                 shared renderers: charts, tables, formulas, codes
 ├── vectorize/  jpeg2000.rs  local_resource.rs raster tracing and shared helpers
-└── transform/  reverse/  code/  library.rs    after conversion: tidy, go back, generate code, keep
+└── transform/  reverse/  code/  web/  library.rs  after conversion: tidy, go back, code, web, keep
     prompt.rs  check.rs  mcp.rs               for AI: prompt pages, check SVG, MCP server
     sdk/  sdk_cli.rs                          anchors and annotations on converted pages
     workspace/  workspace_cli.rs              a visual workspace for reasoning with geometry
@@ -91,6 +91,8 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/reverse/` | `svg_to_document`: SVG pages into Office, PDF, draw.io, images and, through `src/cad/`, CAD and 3D files; `scene.rs` reads an SVG into shapes, text and pictures for `--editable`, and `pptx.rs`, `docx.rs`, `xlsx.rs` and `drawio_shapes.rs` write them |
 | `src/code/` | SVG into React (JSX or TSX), Vue, Svelte and HTML code, or a data URI |
 | `src/visual_spec/` | Diagrams from a visual spec behind `docsvg compose`: the versioned model, validation with reasons, layout, compilation into the page model, the sidecar, changes, the model-provider seam, and the PNG, PDF and PPTX export report |
+| `src/templates/` | Production templates behind `docsvg template`: the template model, CSV and JSON records, typed values written by locale (numbers, money, dates), bindings, visibility and repeat rules, per-channel specs, and the run that draws every record and writes the manifest |
+| `src/web/` | `docsvg web`: one document page into a responsive web project. `scene.rs` lists what the page holds, `structure.rs` finds headings, paragraphs, figures, panels, links and actions, `assets.rs` cuts figures out as SVG, `html.rs` is the built-in adapter, `layout.rs` checks the layout at each width and `validate.rs` checks any HTML against the page |
 | `src/workspace/` | The visual workspace behind `docsvg workspace`: a visual-spec scene with revisions, typed operations and their diff, conflicts, snapshots, forks and replay, exact geometry queries with their exactness, the sheet task, cropped and bounded views, and the agent seam with a fake agent and run metrics |
 
 ## Outside src/ {#outside}

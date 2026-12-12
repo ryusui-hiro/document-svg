@@ -19,7 +19,7 @@ src/
 ├── cad/  geospatial/  metafile/               CAD, CAM, 3D, simulation, GIS, EMF and WMF
 ├── chart/  table/  math/  qr/                 shared renderers: charts, tables, formulas, codes
 ├── vectorize/  jpeg2000.rs  local_resource.rs raster tracing and shared helpers
-└── transform/  reverse/  code/  library.rs    after conversion: tidy, go back, generate code, keep
+└── transform/  reverse/  code/  web/  library.rs  after conversion: tidy, go back, code, web, keep
     prompt.rs  check.rs  mcp.rs               for AI: prompt pages, check SVG, MCP server
     sdk/  sdk_cli.rs                          anchors and annotations on converted pages
     workspace/  workspace_cli.rs              a visual workspace for reasoning with geometry
@@ -91,6 +91,8 @@ src/
 | `src/reverse/` | `svg_to_document`：把 SVG 页面转为 Office、PDF、draw.io、图像，以及经由 `src/cad/` 转为 CAD 和 3D 文件；`scene.rs` 为 `--editable` 把 SVG 读成形状、文字和图片，`pptx.rs`、`docx.rs`、`xlsx.rs` 和 `drawio_shapes.rs` 负责写出 |
 | `src/code/` | 把 SVG 转为 React（JSX 或 TSX）、Vue、Svelte 和 HTML 代码，或一个 data URI |
 | `src/visual_spec/` | `docsvg compose` 背后的可视化规格作图：带版本的模型、附原因的检查、布局、编译为页面模型、旁注文件、变更、模型提供方接口，以及 PNG、PDF、PPTX 导出报告 |
+| `src/templates/` | `docsvg template` 背后的制作模板：模板模型、CSV 和 JSON 记录、按区域设置书写的类型化值（数字、金额、日期）、绑定、显示和重复规则、每个渠道的规格，以及绘制所有记录并写出清单的运行流程 |
+| `src/web/` | `docsvg web`：把文档的一页变成响应式网页项目。`scene.rs` 列出页面内容，`structure.rs` 找出标题、段落、图、面板、链接和操作，`assets.rs` 把图裁成 SVG，`html.rs` 是内置适配器，`layout.rs` 检查各宽度下的布局，`validate.rs` 把任意 HTML 与页面对照 |
 | `src/workspace/` | `docsvg workspace` 背后的可视化工作区：带 revision 的可视化规格场景、带类型的操作及其差异、冲突、快照、分支与重放、附 exactness 的精确几何查询、纸张排布任务、可裁剪且有上限的视图，以及带假代理和运行指标的代理接口 |
 
 ## src/ 之外 {#outside}

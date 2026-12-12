@@ -166,6 +166,7 @@ impl Server {
             "play_media" => self.play_media(arguments),
             "animate_svg" => self.animate_svg(arguments),
             "library_search" => self.library_search(arguments),
+            "web_page" => self.web_page(arguments),
             "index_document" => self.index_document(arguments),
             "validate_annotations" => self.validate_annotations(arguments),
             "resolve_annotations" => self.resolve_annotations(arguments),
@@ -176,6 +177,7 @@ impl Server {
             "workspace_render" => self.workspace_render(arguments),
             "workspace_query" => self.workspace_query(arguments),
             "workspace_apply" => self.workspace_apply(arguments),
+            "render_template" => self.render_template(arguments),
             "capabilities" => capabilities(arguments),
             "condition_export" => self.condition_export(arguments),
             "condition_composite" => self.condition_composite(arguments),
@@ -286,6 +288,74 @@ impl Server {
             entry.warning_count,
             if entry.warning_count > 0 { "; the pages are approximate where the warnings say so" } else { "" },
             entry.id,
+            serde_json::to_string_pretty(&summary).unwrap_or_default()
+        )}]))
+    }
+
+    fn web_page(&self, arguments: &Value) -> Result<Value, String> {
+        let input = self.allowed(arguments["input"].as_str().unwrap_or(""))?;
+        if !input.is_file() {
+            return Err(format!("{} is not a file", input.display()));
+        }
+        let output = self.allowed(arguments["output"].as_str().ok_or("output is required")?)?;
+        let mut options = crate::web::WebOptions {
+            convert: self.options.convert.clone(),
+            ..crate::web::WebOptions::default()
+        };
+        if let Some(widths) = arguments["widths"].as_array() {
+            options.widths = widths
+                .iter()
+                .map(|width| {
+                    width
+                        .as_u64()
+                        .and_then(|width| u32::try_from(width).ok())
+                        .ok_or_else(|| "widths are whole numbers of CSS pixels".to_owned())
+                })
+                .collect::<Result<_, _>>()?;
+        }
+        if let Some(page) = arguments["page"].as_u64() {
+            options.page = usize::try_from(page).map_err(|_| "page is too large".to_owned())?;
+        }
+        options.lang = arguments["lang"].as_str().map(str::to_owned);
+        options.title = arguments["title"].as_str().map(str::to_owned);
+        if !arguments["behavior"].is_null() {
+            options.behavior =
+                serde_json::from_value(arguments["behavior"].clone()).map_err(|problem| {
+                    format!("behavior is not a behaviour specification: {problem}")
+                })?;
+        }
+        let project = crate::web::generate(&input, &output, &options).map_err(|problem| {
+            format!(
+                "could not build a web page from {}: {problem}",
+                input.display()
+            )
+        })?;
+        let layouts = project
+            .project
+            .layouts
+            .iter()
+            .map(|layout| {
+                json!({
+                    "width": layout.width,
+                    "columns": layout.rows.iter().map(|row| row.columns).collect::<Vec<_>>(),
+                    "horizontal_overflow": layout.horizontal_overflow,
+                    "overlaps": layout.overlaps.len(),
+                })
+            })
+            .collect::<Vec<_>>();
+        let summary = json!({
+            "folder": output,
+            "files": project.project.files,
+            "components": project.project.components,
+            "unimplemented": project.page.unimplemented.iter().map(|item| &item.label).collect::<Vec<_>>(),
+            "unresolved": project.project.unresolved.iter().map(|item| format!("{}: {}", item.kind, item.message)).collect::<Vec<_>>(),
+            "layouts": layouts,
+            "validation": project.validation,
+            "warnings": project.warnings,
+        });
+        Ok(json!([{"type": "text", "text": format!(
+            "Wrote index.html, styles.css, assets and web.json into {}. Buttons listed as unimplemented are shown as text until a behavior gives what they do. web.json has the scene manifest, the page structure and what is left open.\n{}",
+            output.display(),
             serde_json::to_string_pretty(&summary).unwrap_or_default()
         )}]))
     }
@@ -1749,6 +1819,193 @@ fn capabilities(arguments: &Value) -> Result<Value, String> {
     Ok(json!([{"type": "text", "text": text}]))
 }
 
+impl Server {
+    /// Fills a production template from data and draws every record and
+    /// channel, or only checks them.
+    fn render_template(&self, arguments: &Value) -> Result<Value, String> {
+        use crate::templates::{
+            CopyProvider, CopySet, DataKind, NoCopy, RenderOptions, SourceInfo, Sources,
+            check_records, check_template, parse_template, read_data, read_json_value, render,
+            sha256_hex,
+        };
+        use crate::visual_spec::{Diagnostic, OutputFormat, has_errors};
+        let findings = |diagnostics: &[Diagnostic]| {
+            let mut text = format!(
+                "The template was not drawn: {} finding(s). Fix the errors and call render_template again.\n",
+                diagnostics.len()
+            );
+            for diagnostic in diagnostics {
+                text.push_str(&format!("- {diagnostic}\n"));
+            }
+            text
+        };
+        let first_root = || {
+            self.roots
+                .first()
+                .cloned()
+                .ok_or_else(|| "the server has no folder to read pictures from".to_owned())
+        };
+        let folder = |path: &Path| {
+            path.parent()
+                .map_or_else(|| PathBuf::from("."), Path::to_path_buf)
+        };
+        let (template_text, template_info, template_folder) = match &arguments["template"] {
+            Value::String(path) => {
+                let path = self.allowed(path)?;
+                let bytes = std::fs::read(&path)
+                    .map_err(|problem| format!("{}: {problem}", path.display()))?;
+                (
+                    String::from_utf8_lossy(&bytes).into_owned(),
+                    SourceInfo {
+                        path: path.to_string_lossy().into_owned(),
+                        sha256: sha256_hex(&bytes),
+                    },
+                    folder(&path),
+                )
+            }
+            Value::Object(_) => {
+                let text = arguments["template"].to_string();
+                let info = SourceInfo {
+                    path: "(inline)".into(),
+                    sha256: sha256_hex(text.as_bytes()),
+                };
+                (text, info, first_root()?)
+            }
+            _ => {
+                return Err(
+                    "template (a template file, or the template as an object) is required".into(),
+                );
+            }
+        };
+        let template =
+            parse_template(&template_text).map_err(|diagnostics| findings(&diagnostics))?;
+        let copy = match &arguments["copy"] {
+            Value::Null => None,
+            value => Some(
+                serde_json::from_value::<CopySet>(value.clone())
+                    .map_err(|problem| format!("copy is not a copy set: {problem}"))?,
+            ),
+        };
+        let provider: &dyn CopyProvider = match &copy {
+            Some(copy) => copy,
+            None => &NoCopy,
+        };
+        let data = match &arguments["data"] {
+            Value::Null => None,
+            Value::String(path) => {
+                let path = self.allowed(path)?;
+                let kind = DataKind::from_path(&path)
+                    .ok_or_else(|| format!("{} is not .csv or .json", path.display()))?;
+                let bytes = std::fs::read(&path)
+                    .map_err(|problem| format!("{}: {problem}", path.display()))?;
+                let text = String::from_utf8(bytes.clone())
+                    .map_err(|_| format!("{} is not UTF-8 text", path.display()))?;
+                let rows = read_data(&text, kind).map_err(|diagnostics| findings(&diagnostics))?;
+                let info = SourceInfo {
+                    path: path.to_string_lossy().into_owned(),
+                    sha256: sha256_hex(&bytes),
+                };
+                Some((rows, info, kind, folder(&path)))
+            }
+            value => {
+                let text = value.to_string();
+                let rows =
+                    read_json_value(value.clone()).map_err(|diagnostics| findings(&diagnostics))?;
+                let info = SourceInfo {
+                    path: "(inline)".into(),
+                    sha256: sha256_hex(text.as_bytes()),
+                };
+                Some((rows, info, DataKind::Json, template_folder.clone()))
+            }
+        };
+        if arguments["check_only"].as_bool().unwrap_or(false) {
+            let diagnostics = match &data {
+                Some((rows, ..)) => check_records(&template, rows, provider),
+                None => check_template(&template),
+            };
+            if has_errors(&diagnostics) {
+                return Err(findings(&diagnostics));
+            }
+            let mut text = format!("The template is valid ({} warning(s)).", diagnostics.len());
+            for diagnostic in &diagnostics {
+                text.push_str(&format!("\n- {diagnostic}"));
+            }
+            return Ok(json!([{"type": "text", "text": text}]));
+        }
+        let Some((rows, data_info, data_kind, data_folder)) = data else {
+            return Err("data (a .csv or .json file, or the records as an array) is required unless check_only is true".into());
+        };
+        let output = self.allowed(
+            arguments["output"]
+                .as_str()
+                .ok_or("output (a folder for the files) is required unless check_only is true")?,
+        )?;
+        let formats = match arguments["formats"].as_array() {
+            None => Vec::new(),
+            Some(names) => names
+                .iter()
+                .map(|name| {
+                    name.as_str()
+                        .and_then(OutputFormat::from_name)
+                        .ok_or_else(|| format!("formats are svg, png, pdf and pptx, not {name}"))
+                })
+                .collect::<Result<_, _>>()?,
+        };
+        let manifest = render(
+            &template,
+            &Sources {
+                template: template_info,
+                template_folder,
+                data: data_info,
+                data_kind,
+                data_folder,
+            },
+            &rows,
+            &output,
+            &RenderOptions {
+                channels: string_list(&arguments["channels"]),
+                records: string_list(&arguments["records"]),
+                formats,
+                incremental: arguments["changed"].as_bool().unwrap_or(false),
+            },
+            provider,
+        )
+        .map_err(|rejected| findings(&rejected.diagnostics))?;
+        let summary = &manifest.summary;
+        let mut text = format!(
+            "{} record(s), {} output(s): {} written, {} unchanged, {} skipped, {} failed, {} with findings. Manifest: {}.",
+            summary.records,
+            summary.outputs,
+            summary.written,
+            summary.unchanged,
+            summary.skipped,
+            summary.failed,
+            summary.with_findings,
+            output.join(crate::templates::MANIFEST_FILE).display()
+        );
+        for entry in manifest.outputs.iter().filter(|entry| entry.has_findings()) {
+            text.push_str(&format!(
+                "\n- {} {} ({:?}): missing fields {:?}, cut text {}, dropped list items {}, lines out of their frame {}, missing glyphs {}, unresolved pictures {:?}, errors {}",
+                entry.record_id,
+                entry.channel,
+                entry.status,
+                entry.missing_fields,
+                entry.truncated.len(),
+                entry.dropped.iter().filter(|d| d.kind == "beyond-max").count(),
+                entry.overflow.len(),
+                entry.missing_glyphs.len(),
+                entry.unresolved_assets,
+                entry.diagnostics.iter().filter(|d| d.severity == crate::visual_spec::Severity::Error).count()
+            ));
+        }
+        text.push_str("\nSVG and PPTX keep text and shapes editable; PNG and PDF keep the appearance only (one picture per page).");
+        Ok(json!([
+            {"type": "text", "text": text},
+            {"type": "text", "text": serde_json::to_string(&manifest).unwrap_or_default()}
+        ]))
+    }
+}
+
 fn string_list(value: &Value) -> Vec<String> {
     match value {
         Value::Array(items) => items
@@ -1773,7 +2030,7 @@ const INSTRUCTIONS: &str = "docsvg turns PDF, Office, drawing and diagram files 
 To read a document: convert_document, then read_pages with the id it returns (mode text is cheapest; \
 mode both adds the drawing). Before converting, library_search may already have it. After writing \
 SVG yourself, run check_svg and render_svg and fix what they show; to make a diagram for SVG, PNG, \
-PDF and PPTX at once, write a visual spec and call compose_visual. To reason with a layout, \
+PDF and PPTX at once, write a visual spec and call compose_visual; to fill one design from rows of data at several sizes, render_template. To reason with a layout, \
 keep a workspace: workspace_render to look, workspace_query to measure exactly, workspace_apply to change it on the revision you read. \
 For SVG that moves or speaks, \
 play_media shows frames at given seconds and when captions and sound happen. To make a still SVG move, write a motion document and use animate_svg to validate, draw frames and export it. \
@@ -1913,6 +2170,46 @@ fn tools() -> Value {
                 }
             },
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+        },
+        {
+            "name": "render_template",
+            "title": "Fill a production template from data",
+            "description": "Fill a production template (JSON: a visual spec with {{field}} bindings, typed fields for text, numbers, money, dates, booleans, pictures and lists, declarative rules for visibility, repeats and text limits, and channels such as an A4 flyer, a banner, a square card and a 16:9 slide; the schema is schemas/template-1.0.schema.json, also printed by `docsvg template schema`) from CSV or JSON rows, and draw every record at every channel into OUTPUT/RECORD_ID/CHANNEL.svg/.png/.pdf/.pptx with a sidecar, plus OUTPUT/manifest.json: input hashes, template revision, pictures, fonts, locale, what each format keeps editable (SVG, PPTX) or only shows (PNG, PDF), and per output the missing fields, dropped elements and list items, cut, shrunk or overflowing text, missing glyphs and unresolved pictures. A record missing a required field or with a value of the wrong type is not drawn and says why. changed draws only records whose inputs changed. Prices, codes and dates always come from the data; copy gives candidates for generated text fields.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "template": {"description": "A template file, or the template as an object (pictures then read from the first folder the server may use)."},
+                    "data": {"description": "A .csv or .json file, or the records as an array of objects."},
+                    "output": {"type": "string", "description": "Folder for one folder per record and manifest.json. Files of the same names are replaced."},
+                    "channels": {"type": "array", "items": {"type": "string"}, "description": "Default: every channel."},
+                    "records": {"type": "array", "items": {"type": "string"}, "description": "Record ids. Default: every record."},
+                    "formats": {"type": "array", "items": {"type": "string", "enum": ["svg", "png", "pdf", "pptx"]}, "description": "Over each channel's own formats."},
+                    "changed": {"type": "boolean", "description": "Draw only what changed since the manifest in the output folder."},
+                    "copy": {"type": "object", "description": "Copy candidates: {\"provider\": \"...\", \"records\": {\"ID\": {\"field\": \"text\"}}}."},
+                    "check_only": {"type": "boolean", "description": "Only check the template and, with data, every record."}
+                },
+                "required": ["template"]
+            },
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+        },
+        {
+            "name": "web_page",
+            "title": "Build a responsive web page from a document page",
+            "description": "Turn one page of a PDF, PPTX, DOCX or other supported document into a web project: native HTML headings, paragraphs, lists, links and figures (no script), a mobile-first style sheet that reflows into the source's columns where they fit, the document's pictures and drawings as assets, and web.json with the scene manifest (text, shapes, colours, images, positions; what is missing or estimated), the page structure, layouts checked at each width, unresolved items and a check of the code. Buttons whose behaviour is unknown are shown as text and listed as unimplemented unless behavior says what they do. Nothing in the document is run or fetched.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "input": {"type": "string", "description": "Path to the document, inside the folders the server may use."},
+                    "output": {"type": "string", "description": "Folder to write the project into; it must not exist or be empty."},
+                    "page": {"type": "integer", "minimum": 1, "description": "Page of the document. Default 1."},
+                    "widths": {"type": "array", "items": {"type": "integer", "minimum": 200, "maximum": 4000}, "minItems": 1, "maxItems": 8, "description": "Viewport widths in CSS pixels to lay out and check at. Default [375, 1280]."},
+                    "behavior": {"type": "object", "description": "Behaviour specification (schemas/web-page-1.0.schema.json#/$defs/behavior): actions [{target, type: link|button|form, href | event | action, method, fields, submit_label}] and alt [{target, alt}]."},
+                    "lang": {"type": "string", "description": "Language of the text, such as en or ja. Detected when omitted."},
+                    "title": {"type": "string", "description": "Page title."}
+                },
+                "required": ["input", "output"]
+            },
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
         },
         {
             "name": "library_search",
@@ -2212,6 +2509,8 @@ mod tests {
                 "workspace_render",
                 "workspace_query",
                 "workspace_apply",
+                "render_template",
+                "web_page",
                 "library_search",
                 "index_document",
                 "validate_annotations",
@@ -2672,6 +2971,101 @@ mod tests {
         );
         assert_eq!(replies[6]["result"]["isError"], true);
         assert!(text(&replies[6]).contains("outside the folders"));
+    }
+
+    #[test]
+    fn builds_a_web_page_inside_the_roots_only() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().join("work");
+        std::fs::create_dir(&root).unwrap();
+        let fixture =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/web/event-flyer.pdf");
+        std::fs::copy(&fixture, root.join("flyer.pdf")).unwrap();
+        let replies = session(
+            &root,
+            &folder.path().join("library"),
+            &[
+                call(
+                    1,
+                    "web_page",
+                    json!({"input": "flyer.pdf", "output": "site", "widths": [360, 1024],
+                           "behavior": {"alt": []}}),
+                ),
+                call(
+                    2,
+                    "web_page",
+                    json!({"input": "flyer.pdf", "output": "../elsewhere"}),
+                ),
+                call(
+                    3,
+                    "web_page",
+                    json!({"input": "flyer.pdf", "output": "site2", "behavior": {"actions": 3}}),
+                ),
+            ],
+        );
+        let first = &replies[0]["result"];
+        assert_eq!(first["isError"], false, "{first}");
+        let text = first["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("\"passed\": true"), "{text}");
+        assert!(root.join("site/index.html").is_file());
+        assert!(root.join("site/web.json").is_file());
+        assert_eq!(replies[1]["result"]["isError"], true);
+        assert!(!folder.path().join("elsewhere").exists());
+        assert_eq!(replies[2]["result"]["isError"], true);
+    }
+
+    #[test]
+    fn renders_a_production_template_from_records() {
+        let folder = tempfile::tempdir().unwrap();
+        let template = json!({
+            "template_version": "1.0", "id": "card", "record_id": "sku", "locale": "en-US",
+            "fields": {"sku": {"required": true}, "name": {}, "price": {"type": "money", "currency": "USD", "required": true}},
+            "spec": {"version": "1.0", "elements": [
+                {"id": "name", "type": "text", "text": "{{name}}"},
+                {"id": "price", "type": "text", "text": "{{price}}"}
+            ], "placement": {"name": {"x": 10, "y": 10, "width": 200, "height": 30}, "price": {"x": 10, "y": 50, "width": 200, "height": 30}}},
+            "channels": {"square": {"canvas": {"width": 300, "height": 300}, "formats": ["svg"]}}
+        });
+        let records = json!([{"sku": "A-1", "name": "Tea", "price": 3.5}, {"sku": "A-2", "name": "No price"}]);
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(
+                    1,
+                    "render_template",
+                    json!({"template": template, "data": records, "output": "out"}),
+                ),
+                call(
+                    2,
+                    "render_template",
+                    json!({"template": template, "data": records, "check_only": true}),
+                ),
+                call(
+                    3,
+                    "render_template",
+                    json!({"template": template, "data": records, "output": "../elsewhere"}),
+                ),
+            ],
+        );
+        let drawn = &replies[0]["result"];
+        assert_eq!(drawn["isError"], false, "{drawn}");
+        let svg = std::fs::read_to_string(folder.path().join("out/A-1/square.svg")).unwrap();
+        assert!(svg.contains("$3.50"));
+        assert!(!folder.path().join("out/A-2").exists());
+        let manifest: Value =
+            serde_json::from_str(drawn["content"][1]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(manifest["summary"]["written"], 1);
+        assert_eq!(manifest["summary"]["failed"], 1);
+        let checked = &replies[1]["result"];
+        assert_eq!(checked["isError"], true);
+        assert!(
+            checked["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("missing-field")
+        );
+        assert_eq!(replies[2]["result"]["isError"], true);
     }
 
     #[test]

@@ -1,0 +1,20 @@
+{
+  "schema": "document-svg/web-behavior/1.0",
+  "actions": [
+    {
+      "target": "Pre-order now",
+      "type": "form",
+      "action": "https://example.com/aurora-x1/preorder",
+      "method": "post",
+      "fields": [
+        {"name": "email", "label": "Email address", "type": "email", "required": true},
+        {"name": "colour", "label": "Colour", "type": "text"}
+      ],
+      "submit_label": "Pre-order now"
+    },
+    {"target": "Launch event", "type": "link", "href": "https://example.com/aurora-x1/launch"}
+  ],
+  "alt": [
+    {"target": "Logo sun", "alt": "Aurora"}
+  ]
+}

@@ -1,0 +1,54 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 420 595] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R /Annots [7 0 R] >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+6 0 obj
+<< /Length 606 >>
+stream
+0.95 0.96 0.98 rg 0 0 420 595 re f
+0.12 0.23 0.37 rg
+BT /F2 26 Tf 1 0 0 1 36 530 Tm (Spring Maker Fair) Tj ET
+0.1 0.1 0.1 rg
+BT /F1 13 Tf 1 0 0 1 36 500 Tm (Saturday 18 April 2026, 10:00 to 17:00) Tj ET
+BT /F1 13 Tf 1 0 0 1 36 482 Tm (City Hall, 2-1 Harbor Street) Tj ET
+0.91 0.36 0.02 rg 36 380 348 80 re f
+1 1 1 rg
+BT /F2 16 Tf 1 0 0 1 52 430 Tm (Free entry for 120 visitors) Tj ET
+BT /F1 12 Tf 1 0 0 1 52 404 Tm (Workshops start every hour.) Tj ET
+0.02 0.39 0.76 rg
+BT /F1 14 Tf 1 0 0 1 36 340 Tm (Register online) Tj ET
+0.1 0.1 0.1 rg
+BT /F1 11 Tf 1 0 0 1 36 310 Tm (Questions: info@example.org) Tj ET
+endstream
+endobj
+7 0 obj
+<< /Type /Annot /Subtype /Link /Rect [34 334 150 356] /Border [0 0 0] /A << /S /URI /URI (https://example.org/maker-fair/register) >> >>
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000121 00000 n 
+0000000273 00000 n 
+0000000343 00000 n 
+0000000418 00000 n 
+0000001074 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R >>
+startxref
+1226
+%%EOF
