@@ -55,6 +55,7 @@
     "condition",
     "index_document",
     "annotations",
+    "workspace",
     "library"
   ],
   "native_only_operations": ["check_svg", "render_svg", "svg_similarity", "prompt", "reverse", "media", "motion", "condition", "library"],

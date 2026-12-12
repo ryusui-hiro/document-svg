@@ -157,6 +157,7 @@ docsvg transform sheet.svg --output sheet-small.svg --style-classes
 | `docsvg check FILE.svg [--png FILE.png] [--json] [--reference IMAGE] [--before SVG] [--at SECONDS]` | 检查人或模型写出的 SVG：标记、脚本和外部引用、页面外的图形、溢出框或互相重叠的文字。有发现时退出状态为 1。还会说明 SVG 用代码表达的动作时长和声音数量，检查音频窗口，把这类文件画成 `--at 秒数`（默认为开头）时的样子，解码声音以找出没有声音的字幕，并报告嵌入媒体、与声称类型不符的图像和 DOCTYPE 实体。`--reference 图片 [--diff 文件]` 与图片比较打分（像素、结构、轮廓、令牌数）；`--before SVG [--allow ID]` 按 id 列出编辑改动，并报告 `--allow` 之外的改动；`--protect [--approve X,Y,W,H]` 绘制两者，并统计已批准矩形之外改变的像素。 |
 | `docsvg media FILE.svg [--wav FILE.wav] [--no-background] [--frames DIR] [--at 秒,秒…\|--every 秒] [--json]` | 不运行脚本地回放用代码表达动作和声音的 SVG（Qwen-SVG 风格）：字幕及其秒数、能听到声音的时间段、解码后的 WAV 声音，以及指定秒数的 PNG 帧。见[代码即媒体](ai.md#media-playback)。 |
 | `docsvg motion validate\|frames\|export\|sample\|draft\|schema 素材.svg 动效.json` | 为静态 SVG 添加可编辑的动效：对照素材检查动效文档（列出无法解析的 ID），绘制 PNG 帧，把一个状态导出为动画 SVG 或 Lottie，并报告丢弃的效果。见 [SVG 素材动效](motion.md)。 |
+| `docsvg workspace init\|apply\|query\|render\|replay\|fork\|run\|schema` | 用于推理的可视化工作区：在 revision 上执行带类型的几何操作（基于旧 revision 的调用会冲突，退出码 3），附 exactness 测量重叠、边距、距离和角度，绘制裁剪后的 SVG 或 PNG，并重放日志。见[可视化工作区](workspace.md)。 |
 | `docsvg condition export FILE.svg --output DIR [--select IDS] [--region NAME=X,Y,W,H] [--protect IDS] [--size WxH]` 和 `docsvg condition composite IMAGE --conditions DIR --output FILE.png [--fit contain\|cover\|stretch]` | 把 SVG 版式绘制成供图像生成模型使用的轮廓、蒙版和 ID 蒙版图像，并把受保护的文字和标志放回生成结果上。参见[把版式用作图像生成的条件](conditions.md)。 |
 | `docsvg mcp [--root DIR] [--library DIR]` | 通过 MCP 向 AI 代理提供转换、阅读、检查、绘制和库搜索 |
 

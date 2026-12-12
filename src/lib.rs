@@ -66,6 +66,7 @@ pub mod timeline;
 pub mod transform;
 pub mod vectorize;
 pub mod visual_spec;
+pub mod workspace;
 
 pub use capabilities::{Capabilities, Runtime, capabilities};
 pub use convert::{

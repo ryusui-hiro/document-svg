@@ -1,0 +1,369 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/workspace-1.0.schema.json",
+  "title": "document-svg visual workspace 1.0",
+  "description": "An editable one-page scene for reasoning with geometry, the state its log starts from, and every accepted call. The scene is a visual spec 1.0. Every accepted call raises revision by one; a call names the revision it was made on (expected_revision) and one made on another revision is refused as a conflict. Coordinates are canvas coordinates in the scene's units, top-left origin, y down. The $defs also describe a call (request), operations (op), queries (query), tasks (task) and agent turns (turn).",
+  "type": "object",
+  "required": ["format", "version", "revision", "scene", "base"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {"type": "string"},
+    "format": {"const": "document-svg/workspace"},
+    "version": {"const": "1.0"},
+    "revision": {"$ref": "#/$defs/revision"},
+    "scene": {"$ref": "#/$defs/scene"},
+    "task": {"$ref": "#/$defs/task"},
+    "snapshots": {
+      "description": "Named states of the scene to come back to.",
+      "type": "object",
+      "propertyNames": {"$ref": "#/$defs/id"},
+      "additionalProperties": {"$ref": "#/$defs/snapshot"}
+    },
+    "notes": {
+      "description": "Remarks and judgements a person or a model wrote down. They are not measurements.",
+      "type": "array",
+      "items": {"$ref": "#/$defs/note"}
+    },
+    "base": {"$ref": "#/$defs/base"},
+    "log": {
+      "description": "Every accepted call since base, oldest first. Replaying it on base gives the same scene and the same SVG.",
+      "type": "array",
+      "items": {"$ref": "#/$defs/log_entry"}
+    }
+  },
+  "$defs": {
+    "id": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[\\p{L}\\p{N}_-]+$"},
+    "revision": {"type": "integer", "minimum": 0},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "number": {"type": "number"},
+    "size": {"type": "number", "exclusiveMinimum": 0},
+    "point": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+    "units": {"enum": ["px", "pt", "mm", "in"]},
+    "actor": {
+      "description": "Who made a change: a person (manual), a model (ai), another tool (imported) or a deterministic rule (rule).",
+      "enum": ["manual", "ai", "imported", "rule"]
+    },
+    "scene": {
+      "description": "A visual spec 1.0: rectangles, text, lines (path shapes), groups, connectors and their placement.",
+      "$ref": "https://ryusui-hiro.github.io/document-svg/schemas/visual-spec-1.0.schema.json"
+    },
+    "style": {"$ref": "https://ryusui-hiro.github.io/document-svg/schemas/visual-spec-1.0.schema.json#/$defs/style"},
+    "frame": {
+      "type": "object",
+      "required": ["x", "y", "width", "height"],
+      "additionalProperties": false,
+      "properties": {
+        "x": {"type": "number"},
+        "y": {"type": "number"},
+        "width": {"type": "number", "minimum": 0},
+        "height": {"type": "number", "minimum": 0}
+      }
+    },
+    "snapshot": {
+      "type": "object",
+      "required": ["revision", "scene"],
+      "additionalProperties": false,
+      "properties": {
+        "revision": {"$ref": "#/$defs/revision"},
+        "scene": {"$ref": "#/$defs/scene"}
+      }
+    },
+    "note": {
+      "type": "object",
+      "required": ["revision", "actor", "text"],
+      "additionalProperties": false,
+      "properties": {
+        "revision": {"$ref": "#/$defs/revision"},
+        "actor": {"$ref": "#/$defs/actor"},
+        "author": {"type": "string"},
+        "text": {"type": "string", "minLength": 1},
+        "about": {"type": "array", "items": {"$ref": "#/$defs/id"}}
+      }
+    },
+    "base": {
+      "type": "object",
+      "required": ["revision", "scene"],
+      "additionalProperties": false,
+      "properties": {
+        "revision": {"$ref": "#/$defs/revision"},
+        "scene": {"$ref": "#/$defs/scene"},
+        "task": {"$ref": "#/$defs/task"},
+        "snapshots": {
+          "type": "object",
+          "propertyNames": {"$ref": "#/$defs/id"},
+          "additionalProperties": {"$ref": "#/$defs/snapshot"}
+        },
+        "notes": {"type": "array", "items": {"$ref": "#/$defs/note"}},
+        "forked_from": {
+          "type": "object",
+          "required": ["revision", "scene_sha256"],
+          "additionalProperties": false,
+          "properties": {
+            "revision": {"$ref": "#/$defs/revision"},
+            "snapshot": {"$ref": "#/$defs/id"},
+            "scene_sha256": {"$ref": "#/$defs/sha256"}
+          }
+        }
+      }
+    },
+    "log_entry": {
+      "type": "object",
+      "required": ["revision", "actor", "ops", "scene_sha256"],
+      "additionalProperties": false,
+      "properties": {
+        "revision": {"$ref": "#/$defs/revision"},
+        "actor": {"$ref": "#/$defs/actor"},
+        "author": {"type": "string"},
+        "ops": {"type": "array", "items": {"$ref": "#/$defs/op"}},
+        "scene_sha256": {"description": "SHA-256 of the scene after the call, as compact JSON.", "$ref": "#/$defs/sha256"}
+      }
+    },
+    "request": {
+      "description": "A call: operations applied in order, all or none, on the revision the caller read.",
+      "type": "object",
+      "required": ["expected_revision", "units", "actor", "ops"],
+      "additionalProperties": false,
+      "properties": {
+        "expected_revision": {"$ref": "#/$defs/revision"},
+        "units": {"description": "Must be the scene's units; another is refused, not converted.", "$ref": "#/$defs/units"},
+        "actor": {"$ref": "#/$defs/actor"},
+        "author": {"type": "string"},
+        "ops": {"type": "array", "minItems": 1, "maxItems": 200, "items": {"$ref": "#/$defs/op"}}
+      }
+    },
+    "op": {
+      "description": "One operation. Coordinates are canvas coordinates, also inside a group.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["op", "id", "x", "y", "width", "height"],
+          "additionalProperties": false,
+          "properties": {
+            "op": {"const": "add_rect"},
+            "id": {"$ref": "#/$defs/id"},
+            "x": {"type": "number"}, "y": {"type": "number"},
+            "width": {"$ref": "#/$defs/size"}, "height": {"$ref": "#/$defs/size"},
+            "parent": {"$ref": "#/$defs/id"},
+            "text": {"type": "string"},
+            "style": {"$ref": "#/$defs/style"}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["op", "id", "x", "y", "text"],
+          "additionalProperties": false,
+          "properties": {
+            "op": {"const": "add_text"},
+            "id": {"$ref": "#/$defs/id"},
+            "x": {"type": "number"}, "y": {"type": "number"},
+            "text": {"type": "string"},
+            "width": {"$ref": "#/$defs/size"}, "height": {"$ref": "#/$defs/size"},
+            "parent": {"$ref": "#/$defs/id"},
+            "style": {"$ref": "#/$defs/style"}
+          }
+        },
+        {
+          "description": "A straight line, such as an auxiliary line: a path shape with no fill.",
+          "type": "object",
+          "required": ["op", "id", "from", "to"],
+          "additionalProperties": false,
+          "properties": {
+            "op": {"const": "add_line"},
+            "id": {"$ref": "#/$defs/id"},
+            "from": {"$ref": "#/$defs/point"},
+            "to": {"$ref": "#/$defs/point"},
+            "parent": {"$ref": "#/$defs/id"},
+            "style": {"$ref": "#/$defs/style"}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["op", "id", "from", "to"],
+          "additionalProperties": false,
+          "properties": {
+            "op": {"const": "connect"},
+            "id": {"$ref": "#/$defs/id"},
+            "from": {"$ref": "#/$defs/id"},
+            "to": {"$ref": "#/$defs/id"},
+            "text": {"type": "string"},
+            "arrow": {"enum": ["none", "start", "end", "both"]},
+            "routing": {"enum": ["straight", "elbow"]}
+          }
+        },
+        {
+          "description": "Put siblings into a new, invisible group without moving them.",
+          "type": "object",
+          "required": ["op", "id", "children"],
+          "additionalProperties": false,
+          "properties": {
+            "op": {"const": "group"},
+            "id": {"$ref": "#/$defs/id"},
+            "children": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/id"}},
+            "style": {"$ref": "#/$defs/style"}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["op", "id"],
+          "additionalProperties": false,
+          "properties": {"op": {"enum": ["ungroup", "remove"]}, "id": {"$ref": "#/$defs/id"}}
+        },
+        {
+          "type": "object",
+          "required": ["op", "id", "dx", "dy"],
+          "additionalProperties": false,
+          "properties": {"op": {"const": "move_by"}, "id": {"$ref": "#/$defs/id"}, "dx": {"type": "number"}, "dy": {"type": "number"}}
+        },
+        {
+          "type": "object",
+          "required": ["op", "id", "x", "y"],
+          "additionalProperties": false,
+          "properties": {"op": {"const": "move_to"}, "id": {"$ref": "#/$defs/id"}, "x": {"type": "number"}, "y": {"type": "number"}}
+        },
+        {
+          "type": "object",
+          "required": ["op", "id", "width", "height"],
+          "additionalProperties": false,
+          "properties": {"op": {"const": "resize"}, "id": {"$ref": "#/$defs/id"}, "width": {"$ref": "#/$defs/size"}, "height": {"$ref": "#/$defs/size"}}
+        },
+        {
+          "type": "object",
+          "required": ["op", "id", "text"],
+          "additionalProperties": false,
+          "properties": {"op": {"const": "set_text"}, "id": {"$ref": "#/$defs/id"}, "text": {"type": "string"}}
+        },
+        {
+          "type": "object",
+          "required": ["op", "id", "style"],
+          "additionalProperties": false,
+          "properties": {"op": {"const": "set_style"}, "id": {"$ref": "#/$defs/id"}, "style": {"$ref": "#/$defs/style"}}
+        },
+        {
+          "type": "object",
+          "required": ["op", "name"],
+          "additionalProperties": false,
+          "properties": {"op": {"enum": ["snapshot", "restore"]}, "name": {"$ref": "#/$defs/id"}}
+        },
+        {
+          "type": "object",
+          "required": ["op"],
+          "additionalProperties": false,
+          "properties": {"op": {"const": "set_task"}, "task": {"anyOf": [{"$ref": "#/$defs/task"}, {"type": "null"}]}}
+        },
+        {
+          "type": "object",
+          "required": ["op", "text"],
+          "additionalProperties": false,
+          "properties": {"op": {"const": "note"}, "text": {"type": "string", "minLength": 1}, "about": {"type": "array", "items": {"$ref": "#/$defs/id"}}}
+        }
+      ]
+    },
+    "task": {
+      "description": "place_on_sheet: every item inside the sheet with at least margin to its edges, no two overlapping, at least gap apart.",
+      "type": "object",
+      "required": ["kind", "sheet", "items"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {"const": "place_on_sheet"},
+        "sheet": {"$ref": "#/$defs/id"},
+        "items": {"type": "array", "items": {"$ref": "#/$defs/id"}},
+        "margin": {"type": "number", "minimum": 0},
+        "gap": {"type": "number", "minimum": 0},
+        "tolerance": {"type": "number", "minimum": 0}
+      }
+    },
+    "query": {
+      "description": "A question answered from the drawn geometry, with exactness exact, approximate or unknown and the reasons.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["query", "id"],
+          "additionalProperties": false,
+          "properties": {"query": {"enum": ["bbox", "length", "area"]}, "id": {"$ref": "#/$defs/id"}}
+        },
+        {
+          "type": "object",
+          "required": ["query", "a", "b"],
+          "additionalProperties": false,
+          "properties": {"query": {"enum": ["distance", "angle", "connected"]}, "a": {"$ref": "#/$defs/id"}, "b": {"$ref": "#/$defs/id"}}
+        },
+        {
+          "type": "object",
+          "required": ["query", "a", "b"],
+          "additionalProperties": false,
+          "properties": {"query": {"const": "intersect"}, "a": {"$ref": "#/$defs/id"}, "b": {"$ref": "#/$defs/id"}, "tolerance": {"type": "number", "minimum": 0}}
+        },
+        {
+          "type": "object",
+          "required": ["query", "outer", "inner"],
+          "additionalProperties": false,
+          "properties": {"query": {"const": "contains"}, "outer": {"$ref": "#/$defs/id"}, "inner": {"$ref": "#/$defs/id"}, "tolerance": {"type": "number", "minimum": 0}}
+        },
+        {
+          "type": "object",
+          "required": ["query"],
+          "additionalProperties": false,
+          "properties": {
+            "query": {"const": "overlaps"},
+            "ids": {"type": "array", "items": {"$ref": "#/$defs/id"}},
+            "tolerance": {"type": "number", "minimum": 0},
+            "include_touching": {"type": "boolean"}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["query"],
+          "additionalProperties": false,
+          "properties": {
+            "query": {"const": "elements"},
+            "region": {"$ref": "#/$defs/frame"},
+            "limit": {"type": "integer", "minimum": 0, "maximum": 1000},
+            "offset": {"type": "integer", "minimum": 0}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["query"],
+          "additionalProperties": false,
+          "properties": {"query": {"const": "task"}}
+        }
+      ]
+    },
+    "turn": {
+      "description": "One agent turn for docsvg workspace run and the FakeAgent: tool calls, whether the agent thinks it is done, and the usage the app measured.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "calls": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": ["tool", "request"],
+                "additionalProperties": false,
+                "properties": {"tool": {"const": "apply"}, "request": {"$ref": "#/$defs/request"}}
+              },
+              {
+                "type": "object",
+                "required": ["tool", "query"],
+                "additionalProperties": false,
+                "properties": {"tool": {"const": "query"}, "query": {"$ref": "#/$defs/query"}}
+              }
+            ]
+          }
+        },
+        "done": {"type": "boolean"},
+        "usage": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "input_tokens": {"type": "integer", "minimum": 0},
+            "output_tokens": {"type": "integer", "minimum": 0},
+            "cost_usd": {"type": "number", "minimum": 0}
+          }
+        }
+      }
+    }
+  }
+}
