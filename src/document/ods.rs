@@ -37,7 +37,10 @@ pub(crate) fn looks_like_legacy_calc_archive(path: &Path) -> bool {
         )
     })
 }
-const MAX_ODS_REPEAT: usize = 10_000;
+// LibreOffice pads every sheet to its full size with repeated empty rows and
+// cells (up to 1,048,576 rows and 16,384 columns), so the repeat attribute
+// itself is not limited. Empty repeats are only counted, and anything that is
+// actually materialized is bounded by the cell and row limits below.
 const MAX_ODS_TABLE_CELLS: usize = 200_000;
 const MAX_ODS_TABLE_ROWS: usize = 100_000;
 const MAX_ODS_XML_DEPTH: usize = 256;
@@ -55,7 +58,17 @@ struct SheetBuilder {
     rows: Vec<Vec<String>>,
     total_cells: usize,
     total_rows: usize,
+    /// Empty rows seen since the last row with a value. They are added only
+    /// when a later row has a value, so trailing padding is never stored.
+    pending_blank_rows: usize,
     images: Vec<HtmlBlock>,
+}
+
+#[derive(Default)]
+struct RowBuilder {
+    values: Vec<String>,
+    /// Empty cells seen since the last cell with a value; see `pending_blank_rows`.
+    pending_blank_cells: usize,
 }
 
 #[derive(Default)]
@@ -152,7 +165,7 @@ fn parse_content(
     let mut warnings = Vec::new();
     let mut in_spreadsheet = false;
     let mut sheet: Option<SheetBuilder> = None;
-    let mut row: Option<Vec<String>> = None;
+    let mut row: Option<RowBuilder> = None;
     let mut row_is_header = false;
     let mut row_repeats = 1usize;
     let mut header_depth = 0usize;
@@ -204,7 +217,7 @@ fn parse_content(
                                     "nested ODS table rows are invalid".into(),
                                 ));
                             }
-                            row = Some(Vec::new());
+                            row = Some(RowBuilder::default());
                             row_is_header = header_depth > 0;
                             row_repeats = parse_repeat(element, b"number-rows-repeated")?;
                         }
@@ -505,9 +518,12 @@ fn parse_content(
                     }
                     b"covered-table-cell" => append_cell(String::new(), 1, &mut row)?,
                     b"table-row" => {
-                        let values = row.take().ok_or_else(|| {
-                            Error::InvalidInput("ODS table row ended without opening".into())
-                        })?;
+                        let values = row
+                            .take()
+                            .ok_or_else(|| {
+                                Error::InvalidInput("ODS table row ended without opening".into())
+                            })?
+                            .values;
                         append_row(values, row_repeats, row_is_header, &mut sheet)?;
                         row_repeats = 1;
                         row_is_header = false;
@@ -825,24 +841,38 @@ fn parse_repeat(element: &BytesStart<'_>, name: &[u8]) -> Result<usize> {
         })
         .transpose()?
         .unwrap_or(1);
-    if count == 0 || count > MAX_ODS_REPEAT {
-        return Err(Error::LimitExceeded(format!(
-            "ODS repeat count must be between 1 and {MAX_ODS_REPEAT}"
+    if count == 0 {
+        return Err(Error::InvalidInput(format!(
+            "ODS repeat count for '{}' must be at least 1",
+            String::from_utf8_lossy(name)
         )));
     }
     Ok(count)
 }
 
-fn append_cell(value: String, repeats: usize, row: &mut Option<Vec<String>>) -> Result<()> {
+fn append_cell(value: String, repeats: usize, row: &mut Option<RowBuilder>) -> Result<()> {
     let row = row
         .as_mut()
         .ok_or_else(|| Error::InvalidInput("ODS cell appears outside a table row".into()))?;
-    if row.len().saturating_add(repeats) > MAX_ODS_TABLE_CELLS {
+    if value.is_empty() {
+        row.pending_blank_cells = row.pending_blank_cells.saturating_add(repeats);
+        return Ok(());
+    }
+    let blanks = std::mem::take(&mut row.pending_blank_cells);
+    if row
+        .values
+        .len()
+        .saturating_add(blanks)
+        .saturating_add(repeats)
+        > MAX_ODS_TABLE_CELLS
+    {
         return Err(Error::LimitExceeded(format!(
             "ODS table row exceeds {MAX_ODS_TABLE_CELLS} cells"
         )));
     }
-    row.extend(std::iter::repeat_n(value, repeats));
+    row.values
+        .extend(std::iter::repeat_n(String::new(), blanks));
+    row.values.extend(std::iter::repeat_n(value, repeats));
     Ok(())
 }
 
@@ -855,6 +885,22 @@ fn append_row(
     let sheet = sheet
         .as_mut()
         .ok_or_else(|| Error::InvalidInput("ODS row appears outside a table".into()))?;
+    if values.is_empty() {
+        sheet.pending_blank_rows = sheet.pending_blank_rows.saturating_add(repeats);
+        return Ok(());
+    }
+    let blank_rows = std::mem::take(&mut sheet.pending_blank_rows);
+    if blank_rows > 0 {
+        sheet.total_rows = sheet.total_rows.saturating_add(blank_rows);
+        if sheet.total_rows > MAX_ODS_TABLE_ROWS {
+            return Err(Error::LimitExceeded(format!(
+                "ODS sheet exceeds {MAX_ODS_TABLE_ROWS} rows"
+            )));
+        }
+        sheet
+            .rows
+            .extend(std::iter::repeat_n(Vec::new(), blank_rows));
+    }
     let added_cells = values
         .len()
         .checked_mul(repeats)
@@ -899,11 +945,30 @@ mod tests {
             Err(Error::InvalidInput(_))
         ));
 
-        let repeated = r#"<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0"><office:body><office:spreadsheet><table:table><table:table-row><table:table-cell table:number-columns-repeated="10001"/></table:table-row></table:table></office:spreadsheet></office:body></office:document-content>"#;
+        let repeated = r#"<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0"><office:body><office:spreadsheet><table:table><table:table-row><table:table-cell office:value-type="float" office:value="1" table:number-columns-repeated="1000000"/></table:table-row></table:table></office:spreadsheet></office:body></office:document-content>"#;
         assert!(matches!(
             parse_content(repeated, 1_000, None),
             Err(Error::LimitExceeded(_))
         ));
+    }
+
+    #[test]
+    fn libreoffice_padding_rows_and_cells_are_not_stored() {
+        // LibreOffice writes the rest of every sheet as repeated empty cells and
+        // rows that run to the last column and row.
+        let xml = r#"<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><office:spreadsheet><table:table table:name="Sheet1"><table:table-column table:number-columns-repeated="16384"/><table:table-row><table:table-cell office:value-type="string"><text:p>Name</text:p></table:table-cell><table:table-cell table:number-columns-repeated="2"/><table:table-cell office:value-type="string"><text:p>Fourth</text:p></table:table-cell><table:table-cell table:number-columns-repeated="16380"/></table:table-row><table:table-row table:number-rows-repeated="3"><table:table-cell table:number-columns-repeated="16384"/></table:table-row><table:table-row><table:table-cell office:value-type="float" office:value="42"><text:p>42</text:p></table:table-cell><table:table-cell table:number-columns-repeated="16383"/></table:table-row><table:table-row table:number-rows-repeated="1048570"><table:table-cell table:number-columns-repeated="16384"/></table:table-row></table:table></office:spreadsheet></office:body></office:document-content>"#;
+        let (blocks, _) = parse_content(xml, 1_000, None).unwrap();
+        let table = blocks
+            .iter()
+            .find_map(|block| match block {
+                HtmlBlock::Table(table) => Some(table),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(table.headers, ["Name", "", "", "Fourth"]);
+        assert_eq!(table.rows.len(), 4);
+        assert!(table.rows[..3].iter().all(Vec::is_empty));
+        assert_eq!(table.rows[3], ["42"]);
     }
 
     #[test]
