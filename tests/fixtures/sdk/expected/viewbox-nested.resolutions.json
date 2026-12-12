@@ -1,0 +1,196 @@
+[
+  {
+    "annotationId": "red",
+    "bbox": {
+      "height": 40.0,
+      "width": 60.0,
+      "x": 20.0,
+      "y": 20.0
+    },
+    "elementIds": [
+      "svg-rect-1"
+    ],
+    "pageId": "page-0001",
+    "selectors": [
+      {
+        "bbox": {
+          "height": 40.0,
+          "width": 60.0,
+          "x": 20.0,
+          "y": 20.0
+        },
+        "closed": true,
+        "elementIds": [
+          "svg-rect-1"
+        ],
+        "outline": [
+          [
+            20.0,
+            20.0
+          ],
+          [
+            80.0,
+            20.0
+          ],
+          [
+            80.0,
+            60.0
+          ],
+          [
+            20.0,
+            60.0
+          ]
+        ],
+        "selectorType": "RectSelector",
+        "status": "resolved"
+      }
+    ],
+    "status": "resolved"
+  },
+  {
+    "annotationId": "turned",
+    "bbox": {
+      "height": 55.0,
+      "width": 65.0,
+      "x": 185.0,
+      "y": 145.0
+    },
+    "elementIds": [
+      "svg-poly-2"
+    ],
+    "pageId": "page-0001",
+    "selectors": [
+      {
+        "bbox": {
+          "height": 55.0,
+          "width": 65.0,
+          "x": 185.0,
+          "y": 145.0
+        },
+        "closed": true,
+        "elementIds": [
+          "svg-poly-2"
+        ],
+        "outline": [
+          [
+            185.0,
+            145.0
+          ],
+          [
+            250.0,
+            145.0
+          ],
+          [
+            250.0,
+            200.0
+          ],
+          [
+            185.0,
+            200.0
+          ]
+        ],
+        "selectorType": "PolygonSelector",
+        "status": "resolved"
+      }
+    ],
+    "status": "resolved"
+  },
+  {
+    "annotationId": "scaled",
+    "bbox": {
+      "height": 20.0,
+      "width": 40.0,
+      "x": 220.0,
+      "y": 160.0
+    },
+    "elementIds": [
+      "svg-rect-3"
+    ],
+    "pageId": "page-0001",
+    "selectors": [
+      {
+        "bbox": {
+          "height": 20.0,
+          "width": 40.0,
+          "x": 220.0,
+          "y": 160.0
+        },
+        "closed": false,
+        "elementIds": [
+          "svg-rect-3"
+        ],
+        "selectorType": "ElementSelector",
+        "status": "resolved"
+      }
+    ],
+    "status": "resolved"
+  },
+  {
+    "annotationId": "label",
+    "bbox": {
+      "height": 16.2,
+      "width": 76.2,
+      "x": 50.0,
+      "y": 239.8
+    },
+    "elementIds": [
+      "svg-text-4"
+    ],
+    "pageId": "page-0001",
+    "selectors": [
+      {
+        "bbox": {
+          "height": 16.2,
+          "width": 76.2,
+          "x": 50.0,
+          "y": 239.8
+        },
+        "closed": false,
+        "elementIds": [
+          "svg-text-4"
+        ],
+        "selectorType": "TextQuoteSelector",
+        "status": "resolved",
+        "textRange": [
+          0,
+          12
+        ]
+      }
+    ],
+    "status": "resolved"
+  },
+  {
+    "annotationId": "leader",
+    "bbox": {
+      "height": 140.0,
+      "width": 200.0,
+      "x": 20.0,
+      "y": 20.0
+    },
+    "pageId": "page-0001",
+    "selectors": [
+      {
+        "bbox": {
+          "height": 140.0,
+          "width": 200.0,
+          "x": 20.0,
+          "y": 20.0
+        },
+        "closed": false,
+        "outline": [
+          [
+            20.0,
+            20.0
+          ],
+          [
+            220.0,
+            160.0
+          ]
+        ],
+        "selectorType": "PolylineSelector",
+        "status": "resolved"
+      }
+    ],
+    "status": "resolved"
+  }
+]

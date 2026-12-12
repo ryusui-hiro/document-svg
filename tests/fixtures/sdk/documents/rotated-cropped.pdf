@@ -1,0 +1,39 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [5 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Length 328 >>
+stream
+0.8 0.1 0.1 rg 100 600 120 40 re f
+q 1 0 0 1 300 400 cm q 0.8660254 0.5 -0.5 0.8660254 0 0 cm 0 0.4 0.8 rg 0 0 80 30 re f Q Q
+q 2 0 0 2 50 100 cm 0.1 0.6 0.2 rg 10 10 25 15 re f Q
+BT /F1 14 Tf 100 500 Td (Inspection required) Tj ET
+BT /F1 12 Tf 100 300 Td (Inspection required) Tj ET
+BT /F1 12 Tf 320 200 Td (Valve V-101) Tj ET
+
+endstream
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 3 0 R >> >> /Contents 4 0 R /MediaBox [0 0 612 792] /CropBox [36 36 576 756] /Rotate 90 >>
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000121 00000 n 
+0000000218 00000 n 
+0000000597 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+759
+%%EOF

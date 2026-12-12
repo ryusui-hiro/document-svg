@@ -294,6 +294,56 @@ export interface EditableSummary {
 }
 
 /**
+ * Export annotations as JSON Lines, W3C Web Annotation, COCO or YOLO, with
+ * warnings saying what the format cannot hold.
+ */
+export declare function exportAnnotations(annotations: any, document: any, format: 'jsonl' | 'w3c' | 'coco' | 'yolo'): { format: string; content: string; files?: Record<string, string>; warnings: string[] }
+
+/** The elements under a point of a page, topmost first. */
+export declare function hitTest(document: any, pageId: string, x: number, y: number, options?: PointOptions | undefined | null): { page: string; point: [number, number]; hits: Array<Record<string, unknown>> }
+
+/**
+ * Convert a file and describe it for anchoring annotations:
+ * `{ manifest, pages: [{ elements, svg? }] }`. The manifest has the source
+ * hash, converter version and options digest, page sizes and the matrices
+ * between coordinate spaces; each element index lists stable element ids,
+ * parents, paint order, roles, source ids, boxes in page points and text.
+ */
+export declare function indexDocument(inputPath: string, options?: IndexDocumentOptions | undefined | null): Promise<{ manifest: Record<string, unknown>; pages: Array<{ elements: Record<string, unknown>; svg?: string }> }>
+
+/** Options for `indexDocument`. */
+export interface IndexDocumentOptions {
+  /** Document id to record. Default: `doc-` and the start of the source hash. */
+  documentId?: string
+  /**
+   * Keep each page's SVG in `pages[i].svg` (default false), for
+   * `renderAnnotationOverlay` with `compose`.
+   */
+  includeSvg?: boolean
+  /** Most elements indexed per page (default 200000). */
+  maxElementsPerPage?: number
+  convert?: ConvertOptions
+}
+
+/** A point of a page taken from one coordinate space to another. */
+export declare function mapPoint(document: any, pageId: string, x: number, y: number, from: 'page-pt' | 'normalized' | 'svg-user' | 'pixel' | 'source', to: 'page-pt' | 'normalized' | 'svg-user' | 'pixel' | 'source', options?: PointOptions | undefined | null): [number, number]
+
+/**
+ * Add proposals from a model or rule to a sidecar without overwriting what
+ * a person made or decided. Fails when the sidecar is no longer at
+ * `expectedRevision`.
+ */
+export declare function mergeAnnotationCandidates(annotations: any, candidates: any, expectedRevision?: number | undefined | null): { annotations: Record<string, unknown>; report: Record<string, unknown> }
+
+/** Options for `renderAnnotationOverlay`. */
+export interface OverlayRenderOptions {
+  /** Put the page itself, embedded unchanged, under the overlay (needs `includeSvg`). */
+  compose?: boolean
+  /** Write labels beside annotations (default true). */
+  labels?: boolean
+}
+
+/**
  * The stable error code of an error thrown by this package, read from its
  * message: `limit_exceeded`, `unsupported_input`, ..., or `internal`.
  */
@@ -324,6 +374,16 @@ export interface PageReport {
   warningCount: number
   warnings: Array<string>
   estimatedIrBytes: number
+}
+
+/** Options for `hitTest` and `mapPoint`. */
+export interface PointOptions {
+  /** Space of the point: page-pt (default), normalized, svg-user, pixel or source. */
+  space?: 'page-pt' | 'normalized' | 'svg-user' | 'pixel' | 'source'
+  /** For pixel coordinates: the CSS size of the drawn page and the device pixel ratio. */
+  viewport?: { width: number; height: number; devicePixelRatio?: number }
+  /** Also report groups (hitTest). */
+  includeGroups?: boolean
 }
 
 /**
@@ -513,6 +573,24 @@ export interface RenderSvgOptions {
 }
 
 /**
+ * Carry annotations made on the document `before` to `after`: each is
+ * resolved (and retargeted), orphaned, or ambiguous with candidates.
+ */
+export declare function reanchorAnnotations(annotations: any, before: any, after: any): Array<Record<string, unknown>>
+
+/**
+ * An SVG of one page's resolved annotations, separate from the page.
+ * Labels are escaped; nothing from an annotation is copied in as markup.
+ */
+export declare function renderAnnotationOverlay(document: any, pageId: string, annotations: any, options?: OverlayRenderOptions | undefined | null): string
+
+/**
+ * Resolve each annotation on the document: its box in page points and its
+ * elements, or why it is orphaned, ambiguous, stale or invalid.
+ */
+export declare function resolveAnnotations(annotations: any, document: any): Array<Record<string, unknown>>
+
+/**
  * Package one SVG or a directory of SVG pages as PPTX, DOCX, XLSX, draw.io, or CAD (DXF, G-code, Gerber, HP-GL).
  *
  * SVG pages remain vector images/geometry; Office semantic structure is not reconstructed.
@@ -632,3 +710,10 @@ export interface TransformOptions {
   /** Move repeated presentation attributes into one `<style>` rule each. */
   styleClasses?: boolean
 }
+
+/**
+ * Check an annotation sidecar against schema 1.0 and, with a document from
+ * `indexDocument`, that its pages, element ids, text ranges and regions
+ * exist. Every bad annotation is reported.
+ */
+export declare function validateAnnotations(annotations: any, document?: any | undefined | null): { valid: boolean; annotations: number; errors: number; warnings: number; issues: Array<Record<string, unknown>> }

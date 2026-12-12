@@ -58,9 +58,7 @@ pub(crate) fn convert(
 3. **振り分け。** 読み込み処理を呼ぶ分岐を追加します。
 
    ```rust src/convert.rs
-   SourceFormat::Properties => {
-       crate::document::properties::convert(input, options, &mut sink)?
-   }
+   SourceFormat::Properties => crate::document::properties::convert(input, options, sink)?,
    ```
 
 4. **フォーマットの一覧。** `site/assets/data/formats.json` にエントリを追加します。拡張子、評価（`A`、`B`、`C`）、`reverse`、上限を書いた英語・日本語・中国語の注記を持たせます。`docsvg formats` と[フォーマットのページ](https://ryusui-hiro.github.io/document-svg/formats.html)はここから作られます。

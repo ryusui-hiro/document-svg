@@ -1,0 +1,278 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/1.0/manifest.schema.json",
+  "title": "docsvg document manifest",
+  "description": "What docsvg manifest writes as manifest.json: the source, the converter and its options, and each page's size and coordinate matrices. Coordinates are page points, top-left origin, y down.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "documentId",
+    "sourceSha256",
+    "sourceName",
+    "sourceFormat",
+    "sourceBytes",
+    "renditionId",
+    "converter",
+    "coordinateSystem",
+    "pageCount",
+    "pages",
+    "warnings",
+    "sourceLocators"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "pattern": "^1\\.[0-9]+$",
+      "description": "1.x: readers of 1.0 ignore fields they do not know."
+    },
+    "documentId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sourceSha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "sourceName": {
+      "type": "string"
+    },
+    "sourceFormat": {
+      "type": "string"
+    },
+    "sourceBytes": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "renditionId": {
+      "type": "string",
+      "description": "Changes with the source, the converter version or the options: element ids and geometry are only comparable within one rendition."
+    },
+    "converter": {
+      "type": "object",
+      "required": [
+        "name",
+        "version",
+        "optionsDigest",
+        "options"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "optionsDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "options": {
+          "type": "object"
+        }
+      }
+    },
+    "coordinateSystem": {
+      "type": "object",
+      "required": [
+        "unit",
+        "origin",
+        "yAxis"
+      ],
+      "properties": {
+        "unit": {
+          "const": "pt"
+        },
+        "origin": {
+          "const": "top-left"
+        },
+        "yAxis": {
+          "const": "down"
+        },
+        "matrix": {
+          "type": "string"
+        },
+        "normalized": {
+          "type": "string"
+        }
+      }
+    },
+    "pageCount": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "pages": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/page"
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "sourceLocators": {
+      "type": "object",
+      "required": [
+        "format",
+        "available",
+        "granularity",
+        "elementsWithLocator",
+        "elementsTotal",
+        "notes"
+      ],
+      "properties": {
+        "format": {
+          "type": "string"
+        },
+        "available": {
+          "type": "boolean"
+        },
+        "granularity": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "elementsWithLocator": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "elementsTotal": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "notes": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "matrix": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 6,
+      "maxItems": 6,
+      "description": "[a, b, c, d, e, f]: (x, y) -> (a*x + c*y + e, b*x + d*y + f)"
+    },
+    "page": {
+      "type": "object",
+      "required": [
+        "pageId",
+        "number",
+        "width",
+        "height",
+        "viewBox",
+        "svg",
+        "elements",
+        "transforms",
+        "elementCount",
+        "textLength",
+        "warnings"
+      ],
+      "properties": {
+        "pageId": {
+          "type": "string",
+          "pattern": "^page-[0-9]{4,}$"
+        },
+        "number": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "width": {
+          "type": "number",
+          "minimum": 0
+        },
+        "height": {
+          "type": "number",
+          "minimum": 0
+        },
+        "viewBox": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "svg": {
+          "type": "string"
+        },
+        "elements": {
+          "type": "string"
+        },
+        "svgSha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "transforms": {
+          "type": "object",
+          "required": [
+            "pageToNormalized",
+            "svgUserToPage"
+          ],
+          "properties": {
+            "pageToNormalized": {
+              "$ref": "#/$defs/matrix"
+            },
+            "svgUserToPage": {
+              "$ref": "#/$defs/matrix"
+            }
+          }
+        },
+        "sourceSpace": {
+          "type": "object",
+          "required": [
+            "name",
+            "unit",
+            "toPage"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "pdf-user-space, svg-user-space, dxf-model-space, ..."
+            },
+            "unit": {
+              "type": "string"
+            },
+            "toPage": {
+              "$ref": "#/$defs/matrix"
+            },
+            "visibleBox": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 4,
+              "maxItems": 4
+            },
+            "rotation": {
+              "type": "integer"
+            }
+          }
+        },
+        "elementCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "elementsTruncated": {
+          "type": "boolean"
+        },
+        "textLength": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

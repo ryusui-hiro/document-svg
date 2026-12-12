@@ -1,0 +1,138 @@
+{
+  "schemaVersion": "1.0",
+  "documentId": "fixture-flow",
+  "sourceSha256": "74b3052f9f231bc3520d8b751bbc902d8e7c9d95107f55d2be2ad4da4872eb6b",
+  "revision": 4,
+  "annotations": [
+    {
+      "schemaVersion": "1.0",
+      "id": "pump",
+      "target": {
+        "documentId": "fixture-flow",
+        "sourceSha256": "74b3052f9f231bc3520d8b751bbc902d8e7c9d95107f55d2be2ad4da4872eb6b",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "ElementSelector",
+            "id": "drawio-pump-1"
+          }
+        ]
+      },
+      "body": {
+        "kind": "label",
+        "label": "pump"
+      },
+      "origin": {
+        "type": "manual",
+        "author": "fixture-reviewer"
+      },
+      "review": {
+        "status": "accepted",
+        "requiresReview": false
+      },
+      "revision": 1,
+      "created": "2026-01-01T00:00:00Z"
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "valve",
+      "target": {
+        "documentId": "fixture-flow",
+        "sourceSha256": "74b3052f9f231bc3520d8b751bbc902d8e7c9d95107f55d2be2ad4da4872eb6b",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "ElementSelector",
+            "id": "drawio-valve-1"
+          },
+          {
+            "type": "TextQuoteSelector",
+            "exact": "Valve"
+          }
+        ]
+      },
+      "body": {
+        "kind": "label",
+        "label": "valve"
+      },
+      "origin": {
+        "type": "ai",
+        "provider": "fixture",
+        "model": "fixture-model",
+        "runId": "run-1",
+        "promptVersion": "p1",
+        "confidence": 0.8,
+        "evidence": [
+          {
+            "kind": "text",
+            "note": "synthetic"
+          }
+        ]
+      },
+      "review": {
+        "status": "needs_review",
+        "requiresReview": true
+      },
+      "revision": 1,
+      "created": "2026-01-01T00:00:00Z"
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "tank",
+      "target": {
+        "documentId": "fixture-flow",
+        "sourceSha256": "74b3052f9f231bc3520d8b751bbc902d8e7c9d95107f55d2be2ad4da4872eb6b",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "SourceSelector",
+            "sourceId": "tank-1"
+          }
+        ]
+      },
+      "body": {
+        "kind": "label",
+        "label": "tank"
+      },
+      "origin": {
+        "type": "manual",
+        "author": "fixture-reviewer"
+      },
+      "review": {
+        "status": "accepted",
+        "requiresReview": false
+      },
+      "revision": 1,
+      "created": "2026-01-01T00:00:00Z"
+    },
+    {
+      "schemaVersion": "1.0",
+      "id": "gauge",
+      "target": {
+        "documentId": "fixture-flow",
+        "sourceSha256": "74b3052f9f231bc3520d8b751bbc902d8e7c9d95107f55d2be2ad4da4872eb6b",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "ElementSelector",
+            "id": "drawio-gauge-1"
+          }
+        ]
+      },
+      "body": {
+        "kind": "label",
+        "label": "gauge"
+      },
+      "origin": {
+        "type": "manual",
+        "author": "fixture-reviewer"
+      },
+      "review": {
+        "status": "accepted",
+        "requiresReview": false
+      },
+      "revision": 1,
+      "created": "2026-01-01T00:00:00Z"
+    }
+  ]
+}

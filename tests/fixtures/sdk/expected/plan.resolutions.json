@@ -1,0 +1,86 @@
+[
+  {
+    "annotationId": "pipe",
+    "bbox": {
+      "height": 0.0,
+      "width": 654.545,
+      "x": 272.727,
+      "y": 381.818
+    },
+    "pageId": "page-0001",
+    "selectors": [
+      {
+        "bbox": {
+          "height": 0.0,
+          "width": 654.545,
+          "x": 272.727,
+          "y": 381.818
+        },
+        "closed": false,
+        "outline": [
+          [
+            272.727,
+            381.818
+          ],
+          [
+            927.273,
+            381.818
+          ]
+        ],
+        "selectorType": "PolylineSelector",
+        "status": "resolved"
+      }
+    ],
+    "status": "resolved"
+  },
+  {
+    "annotationId": "room",
+    "bbox": {
+      "height": 676.364,
+      "width": 1112.727,
+      "x": 43.636,
+      "y": 43.636
+    },
+    "elementIds": [
+      "layer-PIPES",
+      "layer-WALLS"
+    ],
+    "pageId": "page-0001",
+    "selectors": [
+      {
+        "bbox": {
+          "height": 676.364,
+          "width": 1112.727,
+          "x": 43.636,
+          "y": 43.636
+        },
+        "closed": true,
+        "elementIds": [
+          "layer-PIPES",
+          "layer-WALLS"
+        ],
+        "outline": [
+          [
+            43.636,
+            720.0
+          ],
+          [
+            1156.364,
+            720.0
+          ],
+          [
+            1156.364,
+            43.636
+          ],
+          [
+            43.636,
+            43.636
+          ]
+        ],
+        "selectorType": "RectSelector",
+        "status": "resolved"
+      }
+    ],
+    "status": "resolved"
+  }
+]

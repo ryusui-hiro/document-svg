@@ -52,6 +52,7 @@ pub mod qr;
 mod reverse;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod review;
+pub mod sdk;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod similarity;
 pub mod svg;

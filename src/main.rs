@@ -7,6 +7,7 @@ use document_svg::{ConvertOptions, ReverseOptions, convert_path, svg_to_document
 use serde::{Deserialize, Serialize};
 
 mod motion_cli;
+mod sdk_cli;
 
 const MAX_TRANSFORM_INPUT_BYTES: u64 = 512 * 1024 * 1024;
 
@@ -14,8 +15,8 @@ const MAX_TRANSFORM_INPUT_BYTES: u64 = 512 * 1024 * 1024;
 #[command(
     name = "docsvg",
     version,
-    about = "Convert documents, comic archives, diagrams, CAD/CAM/3D, simulation, raster, chart, and math inputs to SVG pages; use 'reverse' to export SVG pages",
-    after_help = "Examples:\n  docsvg report.pdf --output preview/report\n  docsvg reverse preview/report --output report.pptx\n  docsvg transform diagram.svg --output small.svg --minify\n  docsvg formats pdf --details\nAlso: library, prompt, check, media, motion, compose, mcp, capabilities (--help)\n\nFormats and fidelity notes: https://ryusui-hiro.github.io/document-svg/formats.html"
+    about = "Convert documents, comic archives, diagrams, CAD/CAM/3D, simulation, raster, chart, and math inputs to SVG pages",
+    after_help = "Examples:\n  docsvg report.pdf --output preview/report\n  docsvg reverse preview/report --output report.pptx\n  docsvg transform diagram.svg --output small.svg --minify\n  docsvg formats pdf --details\nAlso: library prompt check media motion compose annotate mcp capabilities\n\nFormats and fidelity notes: https://ryusui-hiro.github.io/document-svg/formats.html"
 )]
 struct Cli {
     /// Source document, diagram, image, data, or SVG file. See the format reference for details.
@@ -338,7 +339,7 @@ struct ComposeCli {
 #[command(
     name = "docsvg mcp",
     about = "Serve docsvg to an AI agent over the Model Context Protocol (standard input and output)",
-    after_help = "Tools: convert_document, read_pages, check_svg, render_svg, play_media, animate_svg, compose_visual, library_search, capabilities.\nThe server uses only the folders given with --root (default: the folder it starts in)\nand the library. Register it with an agent, for example:\n  claude mcp add docsvg -- docsvg mcp\n  codex mcp add docsvg -- docsvg mcp"
+    after_help = "Tools: convert_document, read_pages, check_svg, render_svg, play_media, animate_svg, compose_visual, library_search, capabilities,\nindex_document, validate_annotations, resolve_annotations, hit_test, draw_annotations,\nreanchor_annotations.\nThe server uses only the folders given with --root (default: the folder it starts in)\nand the library. Register it with an agent, for example:\n  claude mcp add docsvg -- docsvg mcp\n  codex mcp add docsvg -- docsvg mcp"
 )]
 struct McpCli {
     /// A folder the server may read and write in. Repeat for more.
@@ -611,6 +612,14 @@ fn main() -> anyhow::Result<()> {
         arguments.remove(1);
         arguments[0] = "docsvg motion".into();
         return motion_cli::run(motion_cli::MotionCli::parse_from(arguments));
+    } else if arguments.get(1).is_some_and(|arg| arg == "manifest") {
+        arguments.remove(1);
+        arguments[0] = "docsvg manifest".into();
+        return sdk_cli::manifest(sdk_cli::ManifestCli::parse_from(arguments));
+    } else if arguments.get(1).is_some_and(|arg| arg == "annotate") {
+        arguments.remove(1);
+        arguments[0] = "docsvg annotate".into();
+        return sdk_cli::annotate(sdk_cli::AnnotateCli::parse_from(arguments));
     } else if arguments.get(1).is_some_and(|arg| arg == "library") {
         arguments.remove(1);
         arguments[0] = "docsvg library".into();
