@@ -729,6 +729,31 @@ fn operation_specs() -> Vec<OperationSpec> {
             ],
         },
         OperationSpec {
+            id: "condition",
+            inputs: &["svg", "png", "jpeg", "condition_manifest"],
+            outputs: &["png", "condition_manifest", "composite_report"],
+            entry: [
+                Some("document_svg::condition::export / document_svg::condition::composite"),
+                None,
+                None,
+                None,
+                Some("docsvg condition export|composite"),
+                Some("condition_export / condition_composite"),
+            ],
+            temporary_files: [false; 6],
+            approximate: None,
+            missing: [
+                None,
+                Some("not exposed by the Node.js binding; run docsvg condition"),
+                Some("not exposed by the Python binding; run docsvg condition"),
+                Some(
+                    "native-only: the condition module is not built for wasm32; run docsvg condition",
+                ),
+                None,
+                None,
+            ],
+        },
+        OperationSpec {
             id: "index_document",
             inputs: &["path", "bytes"],
             outputs: &["manifest", "element_index"],

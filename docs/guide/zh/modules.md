@@ -69,6 +69,7 @@ src/
 | `src/motion_cli.rs` | 命令行的 `docsvg motion` 子命令 |
 | `src/text_encoding.rs` | 在能可靠判断编码时，读取以 UTF-16、Shift_JIS 或 EUC-JP 保存的 CSV、TSV、Markdown 和文本 |
 | `src/similarity.rs` | `docsvg check --reference` 背后的比较：绘制出的 SVG 与目标图片有多接近，包括像素、结构（SSIM）和轮廓相似度、像素分数会误导时的提示，以及差异图 |
+| `src/condition/` | `docsvg condition` 背后的图像生成空间条件：选中元素的轮廓、蒙版和 ID 蒙版图像及坐标 manifest、受保护的前景及其合成，以及模型适配器的约定 |
 | `src/mcp.rs` | `docsvg mcp` 背后的 Model Context Protocol 服务器：提供转换、阅读、检查和绘制工具，只在给定的文件夹内工作 |
 | `src/sdk/` | `docsvg manifest` 和 `docsvg annotate` 背后的锚点与标注：转换后文档的清单和元素索引、选择器、标注约定、定位、命中测试、迁移到新版本、叠加层、导出、实验性的时间和图层锚点，以及基于测试文档的测量 |
 | `src/sdk_cli.rs` | `docsvg manifest` 和 `docsvg annotate` 子命令 |

@@ -1,0 +1,172 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ryusui-hiro/document-svg/blob/main/schemas/condition-1.0.schema.json",
+  "title": "document-svg condition manifest 1.0",
+  "description": "manifest.json written by `docsvg condition export` (document_svg::condition::export): how the outline, mask, ID mask and protected foreground pictures line up with the SVG page. Coordinates in page units are the SVG root's user units (its viewBox). Mask values are indices into `regions`, not semantic class labels. The pictures are conditions for an image generation model; whether a generated picture follows them is not part of this format.",
+  "type": "object",
+  "required": ["format", "version", "generator", "source", "frame", "page_to_pixel", "pixel_to_page", "conditions", "regions", "warnings", "notes"],
+  "additionalProperties": false,
+  "properties": {
+    "format": {"const": "document-svg/condition"},
+    "version": {"const": "1.0", "description": "A reader refuses another major version."},
+    "generator": {
+      "type": "object",
+      "required": ["name", "version"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {"type": "string"},
+        "version": {"type": "string"}
+      }
+    },
+    "source": {
+      "type": "object",
+      "required": ["sha256", "page"],
+      "additionalProperties": false,
+      "properties": {
+        "path": {"type": "string", "description": "The path given to the exporter."},
+        "sha256": {"type": "string", "description": "SHA-256 of the SVG bytes, lower-case hex; a composite refuses another file."},
+        "view_box": {"$ref": "#/$defs/box", "description": "The root viewBox as written: x, y, width, height."},
+        "page": {"$ref": "#/$defs/pageRect", "description": "The whole page in user units as the renderer shows it."}
+      }
+    },
+    "frame": {
+      "type": "object",
+      "required": ["width", "height", "fit", "padding", "region", "content_pixels"],
+      "additionalProperties": false,
+      "properties": {
+        "width": {"type": "integer", "minimum": 1, "maximum": 8192},
+        "height": {"type": "integer", "minimum": 1, "maximum": 8192},
+        "fit": {"$ref": "#/$defs/fit"},
+        "crop": {"$ref": "#/$defs/pageRect"},
+        "padding": {"type": "number", "minimum": 0, "description": "User units added around the page or crop on every side."},
+        "region": {"$ref": "#/$defs/pageRect", "description": "The part of the page drawn: the crop or the page, with the padding."},
+        "content_pixels": {"$ref": "#/$defs/pixelBox", "description": "Where `region` lands in the pictures; pixels outside it are background in every picture."}
+      }
+    },
+    "page_to_pixel": {"$ref": "#/$defs/matrix", "description": "User point (x, y) lands on pixel (a*x + c*y + e, b*x + d*y + f)."},
+    "pixel_to_page": {"$ref": "#/$defs/matrix", "description": "The inverse of page_to_pixel."},
+    "conditions": {
+      "type": "object",
+      "required": ["outline", "mask", "id_mask"],
+      "additionalProperties": false,
+      "properties": {
+        "outline": {"$ref": "#/$defs/image"},
+        "mask": {"$ref": "#/$defs/image"},
+        "id_mask": {"$ref": "#/$defs/image"}
+      }
+    },
+    "regions": {
+      "type": "array",
+      "maxItems": 255,
+      "description": "The ID mask's values in value order. Rectangles are painted first, then elements in page paint order; where regions overlap the later value is kept.",
+      "items": {"$ref": "#/$defs/region"}
+    },
+    "foreground": {
+      "type": "object",
+      "required": ["file", "channels", "bit_depth", "elements", "texts", "unresolved_fonts", "unresolved_images"],
+      "additionalProperties": false,
+      "properties": {
+        "file": {"type": "string"},
+        "channels": {"const": 4, "description": "RGBA with straight alpha."},
+        "bit_depth": {"const": 8},
+        "elements": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id"],
+            "additionalProperties": false,
+            "properties": {
+              "id": {"type": "string"},
+              "bbox_pixels": {"$ref": "#/$defs/pixelBox"}
+            }
+          }
+        },
+        "texts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["text"],
+            "additionalProperties": false,
+            "properties": {
+              "id": {"type": "string"},
+              "text": {"type": "string"}
+            }
+          }
+        },
+        "unresolved_fonts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["families", "drawn"],
+            "additionalProperties": false,
+            "properties": {
+              "element": {"type": "string"},
+              "families": {"type": "array", "items": {"type": "string"}},
+              "drawn": {"type": "boolean"}
+            }
+          }
+        },
+        "unresolved_images": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["reason"],
+            "additionalProperties": false,
+            "properties": {
+              "id": {"type": "string"},
+              "href": {"type": "string"},
+              "reason": {"type": "string"}
+            }
+          }
+        }
+      }
+    },
+    "warnings": {"type": "array", "items": {"type": "string"}},
+    "notes": {"type": "array", "items": {"type": "string"}}
+  },
+  "$defs": {
+    "fit": {"enum": ["contain", "cover", "stretch"]},
+    "box": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4},
+    "matrix": {"type": "array", "items": {"type": "number"}, "minItems": 6, "maxItems": 6, "description": "[a, b, c, d, e, f] as an SVG matrix() reads."},
+    "pixelBox": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 4, "maxItems": 4, "description": "left, top, width, height in pixels."},
+    "pageRect": {
+      "type": "object",
+      "required": ["x", "y", "width", "height"],
+      "additionalProperties": false,
+      "properties": {
+        "x": {"type": "number"},
+        "y": {"type": "number"},
+        "width": {"type": "number", "exclusiveMinimum": 0},
+        "height": {"type": "number", "exclusiveMinimum": 0}
+      }
+    },
+    "image": {
+      "type": "object",
+      "required": ["file", "channels", "bit_depth", "interpolation", "background"],
+      "additionalProperties": false,
+      "properties": {
+        "file": {"type": "string"},
+        "channels": {"const": 1},
+        "bit_depth": {"const": 8},
+        "interpolation": {"enum": ["nearest", "bilinear"], "description": "How the picture may be resized; masks are always nearest."},
+        "background": {"type": "integer", "minimum": 0, "maximum": 255},
+        "on": {"type": "integer", "minimum": 0, "maximum": 255, "description": "Value of an edge or covered pixel; absent for the ID mask."},
+        "alpha_threshold": {"type": "integer", "minimum": 1, "maximum": 255, "description": "Opacity from which a pixel counts as covered."}
+      }
+    },
+    "region": {
+      "type": "object",
+      "required": ["value", "kind", "pixels", "visible_pixels"],
+      "additionalProperties": false,
+      "properties": {
+        "value": {"type": "integer", "minimum": 1, "maximum": 255},
+        "id": {"type": "string", "description": "Element id or rectangle name; absent for the whole page."},
+        "kind": {"enum": ["element", "rect", "page"]},
+        "rect": {"$ref": "#/$defs/pageRect"},
+        "pixels": {"type": "integer", "minimum": 0},
+        "visible_pixels": {"type": "integer", "minimum": 0},
+        "bbox_pixels": {"$ref": "#/$defs/pixelBox"}
+      }
+    }
+  }
+}

@@ -95,6 +95,7 @@
             "media",
             "motion",
             "compose_visual",
+            "condition",
             "index_document",
             "annotations",
             "library"
