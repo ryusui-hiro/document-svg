@@ -57,8 +57,18 @@ pub(crate) fn convert(
         .map(str::to_ascii_lowercase)
         .unwrap_or_default();
 
+    let (csv_delimiter, sep_line) = if ext == "csv" {
+        csv_delimiter(&text)
+    } else {
+        (',', 0)
+    };
+    let text = if sep_line > 0 {
+        text[sep_line..].to_owned()
+    } else {
+        text
+    };
     let (delimiter, format) = match ext.as_str() {
-        "csv" => (Some(','), "csv"),
+        "csv" => (Some(csv_delimiter), "csv"),
         "tsv" | "tab" => (Some('\t'), "tsv"),
         _ if !text.contains('|') && text.contains('\t') => (Some('\t'), "tsv"),
         _ if !text.contains('|') && text.contains(',') => (Some(','), "csv"),
@@ -77,6 +87,74 @@ pub(crate) fn convert(
     let page = layout_and_render_table(&table, options)?;
     sink.consume(page)?;
     Ok(Vec::new())
+}
+
+/// The field separator of a `.csv` file, and the length of an Excel `sep=`
+/// line to skip. A spreadsheet saved where the decimal mark is a comma
+/// separates fields with semicolons, and Excel may name the separator on a
+/// first `sep=;` line; such files used to be read as one column, or
+/// rejected at the first quoted field. A semicolon is chosen only when the
+/// first records split on it the same way and do not split on commas.
+fn csv_delimiter(text: &str) -> (char, usize) {
+    let body = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let first_line = body.split(['\r', '\n']).next().unwrap_or_default();
+    if let Some(separator) = first_line.strip_prefix("sep=")
+        && let [separator] = separator.chars().collect::<Vec<_>>()[..]
+        && separator != '"'
+    {
+        let rest = &body[first_line.len()..];
+        let ending = if rest.starts_with("\r\n") {
+            2
+        } else {
+            usize::from(rest.starts_with(['\r', '\n']))
+        };
+        return (separator, text.len() - rest.len() + ending);
+    }
+    let consistent = |delimiter: char| -> Option<usize> {
+        let counts = delimited_record_field_counts(body, delimiter, 20);
+        let first = *counts.first()?;
+        (first > 1 && counts.iter().all(|count| *count == first)).then_some(first)
+    };
+    match (consistent(','), consistent(';')) {
+        (None, Some(_)) => (';', 0),
+        _ => (',', 0),
+    }
+}
+
+/// Fields in each of the first `limit` non-blank records, counting quotes
+/// as RFC 4180 does but never failing.
+fn delimited_record_field_counts(text: &str, delimiter: char, limit: usize) -> Vec<usize> {
+    let mut counts = Vec::new();
+    let mut fields = 1usize;
+    let mut in_quotes = false;
+    let mut blank = true;
+    for character in text.chars() {
+        if counts.len() >= limit {
+            break;
+        }
+        match character {
+            '"' => {
+                in_quotes = !in_quotes;
+                blank = false;
+            }
+            '\r' | '\n' if !in_quotes => {
+                if !blank {
+                    counts.push(fields);
+                }
+                fields = 1;
+                blank = true;
+            }
+            _ if character == delimiter && !in_quotes => {
+                fields += 1;
+                blank = false;
+            }
+            _ => blank = false,
+        }
+    }
+    if !blank && counts.len() < limit && !in_quotes {
+        counts.push(fields);
+    }
+    counts
 }
 
 /// Parses CSV or TSV text into a bounded table model.
@@ -1076,6 +1154,27 @@ fn sanitize_cell_text(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_semicolon_separated_csv_and_excel_sep_lines() {
+        let semicolons = "\u{feff}name;note\r\n\"Smith; John\";\"1,5\"\r\nAnn;2,5\r\n";
+        assert_eq!(csv_delimiter(semicolons), (';', 0));
+        let (table, _) = parse_delimited_table_with_warnings(semicolons, ';').unwrap();
+        assert_eq!(table.rows, [["Smith; John", "1,5"], ["Ann", "2,5"]]);
+
+        let excel = "sep=;\r\na;b\r\n1,5;2\r\n";
+        assert_eq!(csv_delimiter(excel), (';', 7));
+        assert_eq!(csv_delimiter("\u{feff}sep=|\na|b\n"), ('|', 9));
+        // Commas stay the separator whenever they split the rows evenly.
+        for comma in [
+            "a,b\n\"x;y\",2\n",
+            "a;b,c\n1;2,3\n",
+            "one column\nvalue\n",
+            "",
+        ] {
+            assert_eq!(csv_delimiter(comma), (',', 0), "{comma:?}");
+        }
+    }
 
     #[test]
     fn parses_rfc4180_quotes_and_preserves_field_whitespace() {
