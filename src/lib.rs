@@ -24,6 +24,8 @@ pub mod check;
 pub mod code;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod codeaudio;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod condition;
 mod convert;
 pub mod diagram;
 pub mod document;

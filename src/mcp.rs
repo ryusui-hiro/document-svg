@@ -175,6 +175,8 @@ impl Server {
             "reanchor_annotations" => self.reanchor_annotations(arguments),
             "compose_visual" => self.compose_visual(arguments),
             "capabilities" => capabilities(arguments),
+            "condition_export" => self.condition_export(arguments),
+            "condition_composite" => self.condition_composite(arguments),
             _ => Err(format!("unknown tool {name:?}")),
         };
         match outcome {
@@ -742,6 +744,186 @@ impl Server {
         }
         content.insert(0, json!({"type": "text", "text": text}));
         Ok(Value::Array(content))
+    }
+
+    /// Draw an SVG layout's conditions for image generation into a folder.
+    fn condition_export(&self, arguments: &Value) -> Result<Value, String> {
+        use crate::condition::{ConditionOptions, Fit, RectRegion, export};
+        let (bytes, path) = self.svg_bytes(arguments)?;
+        let output = self.allowed(
+            arguments["output"]
+                .as_str()
+                .ok_or("output (a folder) is required")?,
+        )?;
+        let defaults = ConditionOptions::default();
+        let size = |name: &str, default: u32| match &arguments[name] {
+            Value::Null => Ok(default),
+            value => value
+                .as_u64()
+                .filter(|value| (1..=u64::from(crate::condition::MAX_SIDE)).contains(value))
+                .map(|value| value as u32)
+                .ok_or(format!(
+                    "{name} is a number of pixels from 1 to {}",
+                    crate::condition::MAX_SIDE
+                )),
+        };
+        let regions = match &arguments["regions"] {
+            Value::Null => Vec::new(),
+            Value::Array(items) => items
+                .iter()
+                .map(|item| {
+                    let name = item["name"].as_str().ok_or("each region needs a name")?;
+                    let rect = page_rect(item)?;
+                    Ok(RectRegion {
+                        name: name.to_string(),
+                        rect,
+                    })
+                })
+                .collect::<Result<Vec<_>, String>>()?,
+            _ => return Err("regions is a list of {name, x, y, width, height}".into()),
+        };
+        let fit = match arguments["fit"].as_str() {
+            Some(name) => Fit::from_name(name)
+                .ok_or_else(|| format!("fit is one of {}", Fit::NAMES.join(", ")))?,
+            None => Fit::Contain,
+        };
+        let crop = match &arguments["crop"] {
+            Value::Null => None,
+            value => Some(page_rect(value)?),
+        };
+        let options = ConditionOptions {
+            select: string_list(&arguments["select"]),
+            regions,
+            protect: string_list(&arguments["protect"]),
+            width: size("width", defaults.width)?,
+            height: size("height", defaults.height)?,
+            fit,
+            crop,
+            padding: arguments["padding"].as_f64().unwrap_or(0.0),
+            threshold: match &arguments["threshold"] {
+                Value::Null => defaults.threshold,
+                value => value
+                    .as_u64()
+                    .filter(|value| (1..=255).contains(value))
+                    .ok_or("threshold is from 1 to 255")? as u8,
+            },
+        };
+        let source = path
+            .as_ref()
+            .map(|path| path.to_string_lossy().into_owned());
+        let set =
+            export(&bytes, &options, source.as_deref()).map_err(|problem| problem.to_string())?;
+        set.write(&output).map_err(|problem| problem.to_string())?;
+        let manifest = &set.manifest;
+        let mut text = format!(
+            "Wrote outline.png, mask.png, id-mask.png{} and manifest.json ({} x {}) to {}. ID mask values: {}.",
+            if manifest.foreground.is_some() {
+                ", foreground.png"
+            } else {
+                ""
+            },
+            manifest.frame.width,
+            manifest.frame.height,
+            output.display(),
+            manifest
+                .regions
+                .iter()
+                .map(|region| format!(
+                    "{} = {}",
+                    region.value,
+                    region.id.as_deref().unwrap_or("page")
+                ))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        text.push_str(
+            " These are conditions for a model, not a guarantee that its picture follows them.",
+        );
+        for warning in &manifest.warnings {
+            text.push_str(&format!("\nWarning: {warning}"));
+        }
+        let outline =
+            crate::condition::encode_png(&set.outline).map_err(|problem| problem.to_string())?;
+        Ok(json!([
+            {"type": "text", "text": text},
+            {"type": "image", "mimeType": "image/png",
+             "data": base64::engine::general_purpose::STANDARD.encode(outline)},
+            {"type": "text", "text": serde_json::to_string(manifest).unwrap_or_default()}
+        ]))
+    }
+
+    /// Lay the protected foreground over a generated picture.
+    fn condition_composite(&self, arguments: &Value) -> Result<Value, String> {
+        use crate::condition::{CompositeOptions, Fit, MANIFEST_FILE, Manifest, composite};
+        let conditions = self.allowed(
+            arguments["conditions"]
+                .as_str()
+                .ok_or("conditions (the exported folder or its manifest.json) is required")?,
+        )?;
+        let manifest_path = if conditions.is_dir() {
+            conditions.join(MANIFEST_FILE)
+        } else {
+            conditions
+        };
+        let manifest = Manifest::from_json(
+            &std::fs::read_to_string(&manifest_path)
+                .map_err(|problem| format!("{}: {problem}", manifest_path.display()))?,
+        )
+        .map_err(|problem| problem.to_string())?;
+        let svg_path = match arguments["svg"]
+            .as_str()
+            .or(manifest.source.path.as_deref())
+        {
+            Some(path) => self.allowed(path)?,
+            None => return Err("the manifest records no SVG path; give svg".into()),
+        };
+        let svg = std::fs::read(&svg_path)
+            .map_err(|problem| format!("{}: {problem}", svg_path.display()))?;
+        let svg = if crate::svgz::is_compressed(&svg) {
+            crate::svgz::decompress(&svg, crate::prompt::MAX_EXPANDED_PAGE)
+                .map_err(|problem| problem.to_string())?
+        } else {
+            svg
+        };
+        let generated = self.allowed(
+            arguments["generated"]
+                .as_str()
+                .ok_or("generated (a PNG or JPEG) is required")?,
+        )?;
+        let picture = crate::similarity::open_reference(&generated)?;
+        let output = self.allowed(
+            arguments["output"]
+                .as_str()
+                .ok_or("output (a PNG path) is required")?,
+        )?;
+        let fit = match arguments["fit"].as_str() {
+            Some(name) => Some(
+                Fit::from_name(name)
+                    .ok_or_else(|| format!("fit is one of {}", Fit::NAMES.join(", ")))?,
+            ),
+            None => None,
+        };
+        let result = composite(&svg, &manifest, &picture, &CompositeOptions { fit })
+            .map_err(|problem| problem.to_string())?;
+        result
+            .image
+            .save_with_format(&output, image::ImageFormat::Png)
+            .map_err(|problem| format!("{}: {problem}", output.display()))?;
+        let mut text = format!(
+            "Laid {} protected element(s) over the {} x {} picture ({:?}) into {}.",
+            result.report.protected.len(),
+            result.report.width,
+            result.report.height,
+            result.report.fit,
+            output.display()
+        );
+        for warning in &result.report.warnings {
+            text.push_str(&format!("\nWarning: {warning}"));
+        }
+        Ok(json!([
+            {"type": "text", "text": text},
+            {"type": "text", "text": serde_json::to_string(&result.report).unwrap_or_default()}
+        ]))
     }
 
     /// Validate, sample, draw or export editable motion for an SVG asset.
@@ -1395,6 +1577,21 @@ fn protected_summary(report: &crate::check::ProtectedReport) -> String {
     text
 }
 
+/// A `{x, y, width, height}` object as a page rectangle.
+fn page_rect(value: &Value) -> Result<crate::check::PageRect, String> {
+    let number = |name: &str| {
+        value[name]
+            .as_f64()
+            .ok_or(format!("a rectangle needs a number {name}"))
+    };
+    crate::check::PageRect::new(
+        number("x")?,
+        number("y")?,
+        number("width")?,
+        number("height")?,
+    )
+}
+
 fn number_list(value: &Value) -> Vec<f64> {
     match value {
         Value::Array(list) => list.iter().filter_map(Value::as_f64).collect(),
@@ -1444,6 +1641,9 @@ PDF and PPTX at once, write a visual spec and call compose_visual. For SVG that 
 play_media shows frames at given seconds and when captions and sound happen. To make a still SVG move, write a motion document and use animate_svg to validate, draw frames and export it. \
 To annotate a document: index_document gives page sizes, coordinate matrices and element ids; validate_annotations, \
 resolve_annotations, hit_test, draw_annotations and reanchor_annotations check annotations without any model. \
+To turn an SVG layout into conditions for an image generation model, condition_export writes outline, mask and ID mask \
+pictures with a manifest, and condition_composite puts protected text and logos back on a generated picture; \
+whether the model follows the layout is not guaranteed. \
 Conversion warnings mean the pages are approximate. capabilities says what each tool and runtime supports.";
 
 fn tools() -> Value {
@@ -1718,6 +1918,47 @@ fn tools() -> Value {
                 }
             },
             "annotations": read_only
+        },
+        {
+            "name": "condition_export",
+            "title": "Make image generation conditions from an SVG layout",
+            "description": "Draw chosen elements of an SVG layout (by id, or the whole page) as spatial conditions for an image generation model, into a folder: outline.png (edges), mask.png (binary), id-mask.png (one value per element or named rectangle) and, for protected ids such as a product name, price or logo, foreground.png, with manifest.json recording the size, viewBox, crop, padding, the page-to-pixel matrix and the id-to-value table. No model is called; how closely a generated picture follows the conditions is not guaranteed. ID mask values are not semantic class labels.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "svg": {"type": "string", "description": "SVG markup."},
+                    "path": {"type": "string", "description": "Or a path to an SVG file (recorded in the manifest for condition_composite)."},
+                    "output": {"type": "string", "description": "Folder to write the pictures and manifest.json into."},
+                    "select": {"type": "array", "items": {"type": "string"}, "description": "Ids of the elements that become regions, in value order. None and no regions: the whole page."},
+                    "regions": {"type": "array", "maxItems": 255, "items": {"type": "object", "properties": {"name": {"type": "string"}, "x": {"type": "number"}, "y": {"type": "number"}, "width": {"type": "number", "exclusiveMinimum": 0}, "height": {"type": "number", "exclusiveMinimum": 0}}, "required": ["name", "x", "y", "width", "height"]}, "description": "Named rectangles in viewBox units that become regions whatever is painted there, such as room left for a price."},
+                    "protect": {"type": "array", "items": {"type": "string"}, "description": "Ids drawn into the protected foreground that condition_composite puts back."},
+                    "width": {"type": "integer", "minimum": 1, "maximum": crate::condition::MAX_SIDE, "description": "Pixels. Default 1024."},
+                    "height": {"type": "integer", "minimum": 1, "maximum": crate::condition::MAX_SIDE, "description": "Pixels. Default 1024."},
+                    "fit": {"type": "string", "enum": crate::condition::Fit::NAMES, "description": "Placing the page in a frame of other proportions. Default contain (letterbox)."},
+                    "crop": {"type": "object", "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "width": {"type": "number", "exclusiveMinimum": 0}, "height": {"type": "number", "exclusiveMinimum": 0}}, "required": ["x", "y", "width", "height"], "description": "Draw only this part of the page, in viewBox units."},
+                    "padding": {"type": "number", "minimum": 0, "description": "viewBox units added around the page or crop."},
+                    "threshold": {"type": "integer", "minimum": 1, "maximum": 255, "description": "Opacity from which a pixel counts as covered. Default 128."}
+                },
+                "required": ["output"]
+            },
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+        },
+        {
+            "name": "condition_composite",
+            "title": "Put protected text and logos back on a generated picture",
+            "description": "Draw the protected elements of a condition_export again from the SVG at a generated picture's resolution and lay them over it, so names, prices and logos are exact. A picture of other proportions than the conditions needs fit: contain (letterbox), cover (crop) or stretch. Reports where each element landed, any that were cut off, and fonts or pictures that could not be drawn.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "generated": {"type": "string", "description": "Path to the generated PNG or JPEG."},
+                    "conditions": {"type": "string", "description": "The folder condition_export wrote, or its manifest.json."},
+                    "svg": {"type": "string", "description": "Path to the layout SVG. Default: the path the manifest records."},
+                    "output": {"type": "string", "description": "Path of the composite PNG to write."},
+                    "fit": {"type": "string", "enum": crate::condition::Fit::NAMES}
+                },
+                "required": ["generated", "conditions", "output"]
+            },
+            "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false}
         }
     ])
 }
@@ -1794,10 +2035,59 @@ mod tests {
                 "hit_test",
                 "draw_annotations",
                 "reanchor_annotations",
-                "capabilities"
+                "capabilities",
+                "condition_export",
+                "condition_composite"
             ]
         );
         assert_eq!(replies[2]["error"]["code"], -32601);
+    }
+
+    #[test]
+    fn exports_conditions_and_composites_inside_the_roots() {
+        let folder = tempfile::tempdir().unwrap();
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><rect id="product" x="40" y="10" width="20" height="30" fill="#963"/><rect id="logo" x="2" y="2" width="10" height="6" fill="#0a5"/></svg>"##;
+        std::fs::write(folder.path().join("layout.svg"), svg).unwrap();
+        image::RgbaImage::from_pixel(200, 100, image::Rgba([9, 9, 9, 255]))
+            .save(folder.path().join("generated.png"))
+            .unwrap();
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(
+                    1,
+                    "condition_export",
+                    json!({"path": "layout.svg", "output": "cond", "select": ["product"],
+                     "regions": [{"name": "margin", "x": 70, "y": 30, "width": 25, "height": 15}],
+                     "protect": ["logo"], "width": 100, "height": 50}),
+                ),
+                call(
+                    2,
+                    "condition_composite",
+                    json!({"generated": "generated.png", "conditions": "cond", "output": "final.png"}),
+                ),
+                call(
+                    3,
+                    "condition_export",
+                    json!({"path": "layout.svg", "output": "/elsewhere/cond"}),
+                ),
+            ],
+        );
+        let export = &replies[0]["result"];
+        assert_eq!(export["isError"], false, "{export}");
+        let text = export["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("1 = product, 2 = margin"), "{text}");
+        assert_eq!(export["content"][1]["type"], "image");
+        assert!(folder.path().join("cond/id-mask.png").is_file());
+        let composite = &replies[1]["result"];
+        assert_eq!(composite["isError"], false, "{composite}");
+        let picture = image::open(folder.path().join("final.png"))
+            .unwrap()
+            .to_rgba8();
+        assert_eq!(*picture.get_pixel(10, 8), image::Rgba([0, 170, 85, 255]));
+        assert_eq!(*picture.get_pixel(100, 50), image::Rgba([9, 9, 9, 255]));
+        assert_eq!(replies[2]["result"]["isError"], true);
     }
 
     #[test]

@@ -72,7 +72,8 @@ The [`document-svg` custom agent](agents/document-svg.agent.md) starts
 `docsvg mcp`, which offers `convert_document`, `read_pages`, `check_svg`,
 `render_svg`, `play_media`, `animate_svg`, `compose_visual`, `web_page`, `library_search` and `capabilities`,
 and the annotation tools `index_document`, `validate_annotations`, `resolve_annotations`,
-`hit_test`, `draw_annotations` and `reanchor_annotations`. Without it, the same work is on the CLI:
+`hit_test`, `draw_annotations` and `reanchor_annotations`, and `condition_export` and
+`condition_composite` for image generation conditions. Without it, the same work is on the CLI:
 
 ```bash
 cargo run --bin docsvg -- prompt report.pdf --mode text --max-tokens 20000
