@@ -140,7 +140,7 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 | rect / roundRect / ellipse / polygon / arrows / chevron / star / seals / braces / brackets / arc / can / cube / moon / donut / wave / flowchart / bentConnector2/3 / straightConnector / wedge rect/round/ellipse callout / borderCallout等 | 対応。主要presetはadjustmentを解決 |
 | solid / linear-radial gradient / line / dash / rotation | 対応 |
 | nested group transform | off/ext/chOff/chExt、rotation、flipをaffine合成してshape/image/textへ適用 |
-| paragraphs / runs / bold / italic / alignment / bullet / wrap | 空白区切りwordを保持し、cell/shape幅を超える長語は文字単位に分割 |
+| paragraphs / runs / bold / italic / alignment / bullet / wrap | 空白区切りwordを保持し、cell/shape幅を超える長語は文字単位に分割。`a:rPr`の`u`（`none`以外）と`strike`（`noStrike`以外）は下線・取り消し線としてSVGの`text-decoration`に出す |
 | line spacing / spacing before-after / vertical anchor | LibreOfficeと同じ行の寸法で配置。1行の高さは1.2 em、最初のbaselineは行の上端から1 em。`lnSpc`の`spcPct`/`spcPts`、`spcBef`/`spcAft`をparagraphとmasterのlevel styleから読み、増減分は行の上側に入れる。`ctr`/`b`のanchorはtext block全体の高さで位置を決める。sample deckのtextはLibreOfficeの配置と0.1 pt以内で一致 |
 | embedded raster / SVG image / EMF・WMF / crop / color effect | `blip`とOffice SVG extensionの`svgBlip` relationshipを解決してdata URI化。EMF・WMFは12MiB上限内でSVGへ変換し、失敗時だけ警告付きplaceholderへfallback。`srcRect`の正・負cropを画像座標＋回転/group対応clipへ変換。duotone、grayscale、brightness/contrast、exact color-change transparencyをordered SVG filter化し、通常raster画像byteは再encodeしない |
 | custom geometry | guide式、move/line/quad/cubic/arc/closeをeditable SVG pathへ変換。未解釈式だけbounding box＋警告 |
@@ -165,9 +165,9 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 | shared string / inline string / cached formula value | 対応 |
 | row height / column width / hidden rows-columns | 対応 |
 | merged cells | 対応 |
-| font / fill / borders / alignment | 対応 |
+| font / fill / borders / alignment | 対応。fontの`u`（`none`以外）は下線、`strike`は取り消し線としてSVGの`text-decoration`に出す |
 | general numeric alignment / number format | percent、桁区切り、通貨、科学表記、日付・時刻・経過時間、1900/1904 date systemに対応。sectionの`[Red]`等の色名と`[Color1]`–`[Color56]`で値を着色（組み込み38/40を含む） |
-| rich text / shrink to fit | 共有文字列・inline文字列の`<r><rPr>`（太字、斜体、色rgb、サイズ、フォント名）を1行のセルではrunごとに描画。折り返し・回転のあるrich textはセルのフォントで描く。`shrinkToFit`は列幅に収まらない1行を縮小フォントで描き、隣のセルへはみ出さない |
+| rich text / shrink to fit | 共有文字列・inline文字列の`<r><rPr>`（太字、斜体、下線、取り消し線、色rgb、サイズ、フォント名）を1行のセルではrunごとに描画。折り返し・回転のあるrich textはセルのフォントで描く。`shrinkToFit`は列幅に収まらない1行を縮小フォントで描き、隣のセルへはみ出さない |
 | cell text clipping | 対応 |
 | wrap text / vertical alignment | `wrapText`のセルは単語境界（長い単語は文字単位）で列幅・結合範囲幅に折り返し、`vertical` top/center/bottom（既定bottom）で配置。`ht`を持たない行は折り返し行数や大きいフォントに合わせて高さを広げる（Excelがファイルを開くときと同じ。結合セルは対象外） |
 | text rotation / vertical text | `textRotation` 1–90は反時計回り、91–180は時計回り（値−90度）にセル中心の配置どおり回転し、セル範囲でclip。255は1文字ずつ縦に積む。`ht`を持たない行は回転後の高さ・縦積みの高さに合わせて広げる |
@@ -219,6 +219,7 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 |---|---|
 | multi-section page size / orientation / margins | sectPr block境界でpageを確定し、sectionごとのPageSetupへ切替 |
 | paragraph / run / basic style | docDefaults→bounded basedOn chain→paragraph direct rPr→run direct rPrの順で継承 |
+| underline / strikethrough | `w:u`（`none`以外の線種はすべて1本の下線）と`w:strike`・`w:dstrike`（二重線も1本）を、style・character style（Hyperlinkなど）・runの順に継承し、SVGの`text-decoration`として出す |
 | mixed Japanese/Latin wrapping | 空白区切りwordを保持し、幅を超える長語だけ文字分割。ascii/hAnsiを先頭、eastAsiaをfallbackにしたfont stackを使用 |
 | superscript / subscript | font縮小とbaseline shiftとして対応 |
 | explicit and automatic page breaks | `pageBreakBefore`、段落途中の`w:br type="page"`、flow overflowに対応。break後のPAGE fieldも新page番号で評価 |
