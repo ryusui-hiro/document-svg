@@ -441,6 +441,17 @@
           }
         },
         {
+          "ext": ".odf / .fodf",
+          "forward": "A",
+          "reverse": null,
+          "sample": null,
+          "note": {
+            "en": "OpenDocument Formula (LibreOffice Math): a ZIP package whose `mimetype` is application/vnd.oasis.opendocument.formula, or a flat `.fodf` XML file. The presentation MathML in content.xml is rendered by the MathML reader as bounded formula text and structure counts, under the MathML limits and the shared ODF package limits. Package styles, settings, metadata, the StarMath annotation and LibreOffice Math typesetting (fonts, sizes, spacing) are not reproduced; for that layout, export PDF from LibreOffice and convert the PDF. An `.odf` without the formula mimetype is sniffed as before, so an OMEX archive named `.odf` still reads as OMEX.",
+            "ja": "OpenDocument数式（LibreOffice Math）: `mimetype`がapplication/vnd.oasis.opendocument.formulaのZIPパッケージと、flat XMLの`.fodf`。content.xmlのプレゼンテーションMathMLをMathMLと同じ処理で数式テキストと構造の件数として表示し、MathMLの上限とODFパッケージ共通の上限を適用します。パッケージのスタイル・設定・メタデータ、StarMath注釈、LibreOffice Mathの組版（フォント・サイズ・間隔）は再現しません。その見た目が必要な場合はLibreOfficeでPDFに書き出し、そのPDFを変換してください。数式のmimetypeを持たない`.odf`は従来どおり内容判定するため、`.odf`という名前のOMEXはOMEXとして読みます。",
+            "zh": "OpenDocument 公式（LibreOffice Math）：`mimetype` 为 application/vnd.oasis.opendocument.formula 的 ZIP 包，或扁平 XML `.fodf` 文件。content.xml 中的表示 MathML 由 MathML 读取器渲染为有界的公式文本和结构计数，并沿用 MathML 上限与 ODF 包的通用上限。不还原包内样式、设置、元数据、StarMath 注释以及 LibreOffice Math 的排版（字体、字号、间距）；需要该外观时，请先用 LibreOffice 导出 PDF 再转换该 PDF。没有公式 mimetype 的 `.odf` 仍按内容识别，因此名为 `.odf` 的 OMEX 归档仍按 OMEX 读取。"
+          }
+        },
+        {
           "ext": ".pages / .numbers / .key",
           "forward": "A",
           "reverse": null,
