@@ -221,6 +221,7 @@ AASX (`.aasx`; content sniffing) is an OPC/ZIP package for Asset Administration 
 | paragraph / run / basic style | docDefaults→bounded basedOn chain→paragraph direct rPr→run direct rPrの順で継承 |
 | mixed Japanese/Latin wrapping | 空白区切りwordを保持し、幅を超える長語だけ文字分割。ascii/hAnsiを先頭、eastAsiaをfallbackにしたfont stackを使用 |
 | superscript / subscript | font縮小とbaseline shiftとして対応 |
+| right-to-left paragraph (`w:bidi`) | アラビア語・ヘブライ語の段落を右から組む。`w:jc`の`left`/`start`は右端、`right`/`end`は左端として扱い、1行目の字下げも右から取る。各行を右から左への埋め込み（U+202B〜U+202C）で囲み、句読点や括弧、混在する欧文を正しい側に置く。右から左へ並ぶtab stopと左右の`w:ind`の入れ替えは未対応 |
 | explicit and automatic page breaks | `pageBreakBefore`、段落途中の`w:br type="page"`、flow overflowに対応。break後のPAGE fieldも新page番号で評価 |
 | paragraph line spacing / tab stops | `w:spacing`の`lineRule`（`auto`/`exact`/`atLeast`）と`w:tabs`（left/center/right/decimal、既定は36 pt間隔）に対応。1行の高さはArial・Times系で1.15 em（Calibriは1.22 em）、`auto`の倍率分は文字の下、`exact`/`atLeast`の増分は上に入れる（LibreOfficeの配置で確認）。tab stopの定義自体はtextに`\t`を加えない |
 | table grid / cell fill / cell text | 対応。Wordの既定セル余白（左右108 twip、上下0）とcell段落の行間・段落前後の間隔から行の高さを決め、表の後に余分な間隔を入れない。sample文書の1ページ目はLibreOfficeの配置と1 pt以内で一致 |

@@ -530,6 +530,8 @@ struct ParagraphStyle {
     hidden: Option<bool>,
     /// `<w:caps>` or `<w:smallCaps>`: lower-case letters print as capitals.
     caps: Option<bool>,
+    /// `<w:bidi>`: a right-to-left paragraph, as in Arabic or Hebrew.
+    bidi: Option<bool>,
 }
 
 /// Where a framed paragraph sits, in points, and what the position is
@@ -573,6 +575,23 @@ enum TabLeader {
 }
 
 impl ParagraphStyle {
+    /// Where the lines sit. Word reads `w:jc` from the start of the text, so
+    /// in a right-to-left paragraph `left` and `start` mean the right side.
+    fn anchor(&self) -> TextAnchor {
+        match (
+            self.alignment.unwrap_or(TextAnchor::Start),
+            self.right_to_left(),
+        ) {
+            (TextAnchor::Start, true) => TextAnchor::End,
+            (TextAnchor::End, true) => TextAnchor::Start,
+            (anchor, _) => anchor,
+        }
+    }
+
+    fn right_to_left(&self) -> bool {
+        self.bidi == Some(true)
+    }
+
     fn merge(&mut self, other: &Self) {
         macro_rules! inherit {
             ($field:ident) => {
@@ -596,6 +615,7 @@ impl ParagraphStyle {
         inherit!(frame);
         inherit!(hidden);
         inherit!(caps);
+        inherit!(bidi);
         for stop in &other.tabs {
             self.tabs
                 .retain(|existing| (existing.position - stop.position).abs() > 0.05);
@@ -1030,6 +1050,14 @@ fn apply_style_property(
                 Some("right" | "end") => TextAnchor::End,
                 _ => TextAnchor::Start,
             });
+        }
+        // A `<w:bidi>` in a section break's `<w:sectPr>` orders the columns,
+        // not the text.
+        "bidi"
+            if stack.iter().any(|item| item == "pPr")
+                && !stack.iter().any(|item| item == "sectPr") =>
+        {
+            style.bidi = Some(toggle_value(start));
         }
         "tab" if stack.iter().any(|item| item == "tabs") => {
             // Word keeps at most 64 stops a paragraph; a hostile list of
@@ -2307,7 +2335,7 @@ fn apply_document_property(
             });
         }
         "spacing" => apply_style_property(start, name, stack, paragraph_style),
-        "ind" | "framePr" => apply_style_property(start, name, stack, paragraph_style),
+        "ind" | "framePr" | "bidi" => apply_style_property(start, name, stack, paragraph_style),
         "tab" if stack.iter().any(|item| item == "tabs") => {
             apply_style_property(start, name, stack, paragraph_style);
         }
@@ -2919,13 +2947,13 @@ impl Layout<'_> {
                     for runs in lines {
                         let font_size = runs.iter().map(|run| run.font_size).fold(10.0, f64::max);
                         y += font_size;
-                        let anchor = paragraph.style.alignment.unwrap_or(TextAnchor::Start);
+                        let anchor = paragraph.style.anchor();
                         let x = match anchor {
                             TextAnchor::Start => self.setup.margin_left,
                             TextAnchor::Middle => self.setup.width / 2.0,
                             TextAnchor::End => self.setup.width - self.setup.margin_right,
                         };
-                        let segments = place_tabbed_line(
+                        let mut segments = place_tabbed_line(
                             runs,
                             x,
                             anchor,
@@ -2934,6 +2962,9 @@ impl Layout<'_> {
                             None,
                             self.default_tab,
                         );
+                        if paragraph.style.right_to_left() {
+                            embed_right_to_left(&mut segments);
+                        }
                         let kind = if footer { "footer" } else { "header" };
                         self.push_line_segments(
                             segments,
@@ -3081,7 +3112,7 @@ impl Layout<'_> {
                 let mut cell_y = *y + CELL_BORDER / 2.0;
                 for paragraph in &cell.paragraphs {
                     let materialized = materialize_page_fields(&paragraph.runs, self.page.number);
-                    let anchor = paragraph.style.alignment.unwrap_or(TextAnchor::Start);
+                    let anchor = paragraph.style.anchor();
                     let text_x = match anchor {
                         TextAnchor::Start => x + CELL_MARGIN,
                         TextAnchor::Middle => x + width / 2.0,
@@ -3101,7 +3132,7 @@ impl Layout<'_> {
                             line_metrics(spacing, font_size.max(1.0), family);
                         let baseline = cell_y + ascent;
                         cell_y += line_height;
-                        let segments = place_tabbed_line(
+                        let mut segments = place_tabbed_line(
                             runs,
                             text_x,
                             anchor,
@@ -3110,6 +3141,9 @@ impl Layout<'_> {
                             None,
                             self.default_tab,
                         );
+                        if paragraph.style.right_to_left() {
+                            embed_right_to_left(&mut segments);
+                        }
                         self.push_line_segments(
                             segments,
                             baseline,
@@ -3327,21 +3361,24 @@ impl Layout<'_> {
                     self.flush_page(true)?;
                 }
                 let baseline = self.y + ascent;
-                let anchor = style.alignment.unwrap_or(TextAnchor::Start);
+                let anchor = style.anchor();
                 let first_indent = if paragraph_line_index == 0 {
                     style.first_line_indent.unwrap_or(0.0)
                 } else {
                     0.0
                 };
+                // A right-to-left paragraph indents its first line from the
+                // right.
                 let x = match anchor {
                     TextAnchor::Start => left + first_indent,
                     TextAnchor::Middle => left + available / 2.0,
+                    TextAnchor::End if style.right_to_left() => left + available - first_indent,
                     TextAnchor::End => left + available,
                 };
                 // A hanging indent is also a tab stop for the first line,
                 // which is how a list number's tab reaches the text column.
                 let hanging = (first_indent < 0.0).then_some(left);
-                let segments = place_tabbed_line(
+                let mut segments = place_tabbed_line(
                     runs,
                     x,
                     anchor,
@@ -3350,6 +3387,9 @@ impl Layout<'_> {
                     hanging,
                     self.default_tab,
                 );
+                if style.right_to_left() {
+                    embed_right_to_left(&mut segments);
+                }
                 self.push_line_segments(
                     segments,
                     baseline,
@@ -3506,13 +3546,13 @@ impl Layout<'_> {
                         size * 0.2
                     }
                 };
-                let anchor = paragraph.style.alignment.unwrap_or(TextAnchor::Start);
+                let anchor = paragraph.style.anchor();
                 let text_x = match anchor {
                     TextAnchor::Start => x + inset_left,
                     TextAnchor::Middle => x + inset_left + (width - inset_left - inset_right) / 2.0,
                     TextAnchor::End => x + width - inset_right,
                 };
-                let segments = place_tabbed_line(
+                let mut segments = place_tabbed_line(
                     runs,
                     text_x,
                     anchor,
@@ -3521,6 +3561,9 @@ impl Layout<'_> {
                     None,
                     self.default_tab,
                 );
+                if paragraph.style.right_to_left() {
+                    embed_right_to_left(&mut segments);
+                }
                 self.push_line_segments(
                     segments,
                     text_y,
@@ -3705,7 +3748,7 @@ impl Layout<'_> {
                         (width - 2.0 * CELL_MARGIN - left_indent).max(6.0),
                     );
                     // `w:jc` on a cell paragraph aligns it within the cell.
-                    let anchor = paragraph.style.alignment.unwrap_or(TextAnchor::Start);
+                    let anchor = paragraph.style.anchor();
                     for (line_index, runs) in lines.into_iter().enumerate() {
                         if runs.is_empty() {
                             continue;
@@ -3726,7 +3769,7 @@ impl Layout<'_> {
                         let (line_height, ascent) = line_metrics(spacing, font.max(1.0), family);
                         let baseline = cell_y + ascent;
                         cell_y += line_height;
-                        let segments = place_tabbed_line(
+                        let mut segments = place_tabbed_line(
                             runs,
                             text_x,
                             anchor,
@@ -3735,6 +3778,9 @@ impl Layout<'_> {
                             (first_indent < 0.0).then_some(x + CELL_MARGIN + left_indent),
                             self.default_tab,
                         );
+                        if paragraph.style.right_to_left() {
+                            embed_right_to_left(&mut segments);
+                        }
                         self.push_line_segments(
                             segments,
                             baseline,
@@ -3994,6 +4040,23 @@ struct LineSegment {
     runs: Vec<TextRun>,
     /// A tab leader running from `start` to `end` before this piece.
     leader: Option<(f64, f64, TabLeader, Paint)>,
+}
+
+/// Opens each piece of a right-to-left line with RIGHT-TO-LEFT EMBEDDING and
+/// closes it with POP DIRECTIONAL FORMATTING. SVG text runs left to right
+/// unless told otherwise, so without them the full stop of an Arabic
+/// sentence, and the brackets around a Latin word in it, land on the wrong
+/// side. The marks keep `text-anchor` on the physical side, which the SVG
+/// `direction` property would turn around in browsers but not in resvg.
+fn embed_right_to_left(segments: &mut [LineSegment]) {
+    for segment in segments {
+        if let Some(first) = segment.runs.first_mut() {
+            first.text.insert(0, '\u{202b}');
+        }
+        if let Some(last) = segment.runs.last_mut() {
+            last.text.push('\u{202c}');
+        }
+    }
 }
 
 fn runs_width(runs: &[TextRun]) -> f64 {
