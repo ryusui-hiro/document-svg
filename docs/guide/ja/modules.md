@@ -62,6 +62,8 @@ src/
 | `src/prompt.rs` | `docsvg prompt` の土台。ページをモデルのプロンプト向けにする。読む順の位置付きテキスト、縮小した SVG、おおよそのトークン数、ページの予算 |
 | `src/check.rs` | `docsvg check` の土台。人やモデルが書いた SVG の確認。マークアップ、危険な内容、ページ外の図形、箱からはみ出す文字や重なる文字 |
 | `src/layers.rs` | SVG が描くもの・動くもの・書くもの・鳴らすものを、Qwen-SVG のようなコードとしてのメディアの4つの役割で数える。図形、動く秒数、文字、`<cosine>`/`<band>` の音声の窓。音声を外す処理と、音声・スクリプト・アニメーションを外して静止画にする処理 |
+| `src/codeaudio.rs` | Qwen-SVG 形式の SVG にある `<cosine>` と `<band>` の音声コードを、Qwen-SVG のレポートどおりに音へ戻す。1ホップずつ重ねる MDCT のフレーム、まとまりとフレームのゲイン、帯域ノイズ。音が聞こえる区間を求め、WAV を書く。`docsvg media` と `caption-audio` の土台 |
+| `src/timeline.rs` | 動く SVG を、指定した秒の状態で描く。SMIL の `set`/`animate`/`animateTransform` と CSS の `@keyframes` をカスケード、タイミング関数、fill モードとともに当て、描画器が無視する CSS の transform を属性に焼き込み、字幕を表示される時間で区切る |
 | `src/similarity.rs` | `docsvg check --reference` の土台。描いた SVG が目標の絵にどれだけ近いか。画素・構造（SSIM）・輪郭の類似度、画素の点数があてにならない場合の注意、差分の画像 |
 | `src/mcp.rs` | `docsvg mcp` の土台になる Model Context Protocol サーバー。変換・読み取り・確認・描画のツールを、渡されたフォルダーの中だけで提供する |
 | `src/local_resource.rs` | 入力が自分からの相対パスで指すファイルを、そのフォルダーの外に出ずに解決する処理 |
