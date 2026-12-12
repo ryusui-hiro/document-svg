@@ -47,6 +47,8 @@
     "srt",
     "webvtt",
     "vtt",
+    "ass",
+    "ssa",
     "ttml",
     "dfxp",
     "xliff",
