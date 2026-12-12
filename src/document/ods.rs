@@ -175,6 +175,9 @@ fn parse_content(
     let mut row_is_header = false;
     let mut row_repeats = 1usize;
     let mut header_depth = 0usize;
+    // Stack depth of a `draw:object` being skipped. A flat `.fods` stores each
+    // chart inline as a whole office document, tables included.
+    let mut embedded_object_depth: Option<usize> = None;
     let mut cell: Option<String> = None;
     let mut cell_fallback = String::new();
     let mut cell_has_text = false;
@@ -199,10 +202,45 @@ fn parse_content(
                 "ODS content.xml exceeds {max_events} parser events"
             )));
         }
-        match reader.read_event_into(&mut buffer)? {
+        let event = reader.read_event_into(&mut buffer)?;
+        if let Some(object_depth) = embedded_object_depth {
+            match &event {
+                Event::Start(element) => {
+                    if stack.len() >= MAX_ODS_XML_DEPTH {
+                        return Err(Error::LimitExceeded(format!(
+                            "ODS XML nesting exceeds {MAX_ODS_XML_DEPTH} elements"
+                        )));
+                    }
+                    stack.push(
+                        String::from_utf8_lossy(local_name(element.name().as_ref())).into_owned(),
+                    );
+                }
+                Event::End(_) => {
+                    stack.pop();
+                    if stack.len() <= object_depth {
+                        embedded_object_depth = None;
+                    }
+                }
+                Event::Eof => break,
+                _ => {}
+            }
+            buffer.clear();
+            continue;
+        }
+        match event {
             Event::Start(ref element) => {
                 let name =
                     String::from_utf8_lossy(local_name(element.name().as_ref())).into_owned();
+                if in_spreadsheet && name == "object" {
+                    embedded_object_depth = Some(stack.len());
+                    if !warned_graphics {
+                        push_ods_warning_once(
+                            &mut warnings,
+                            "ODS embedded charts, vector drawings, text boxes, and OLE objects are omitted; package-linked PNG/JPEG images are supported",
+                        );
+                        warned_graphics = true;
+                    }
+                }
                 if name == "spreadsheet" && stack.last().is_some_and(|parent| parent == "body") {
                     in_spreadsheet = true;
                 }
@@ -1057,6 +1095,24 @@ mod tests {
         assert_eq!(table.rows.len(), 4);
         assert!(table.rows[..3].iter().all(Vec::is_empty));
         assert_eq!(table.rows[3], ["42"]);
+    }
+
+    #[test]
+    fn skips_charts_embedded_inline_in_flat_spreadsheets() {
+        let xml = r#"<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:chart="urn:oasis:names:tc:opendocument:xmlns:chart:1.0"><office:body><office:spreadsheet><table:table table:name="Sales"><table:table-row><table:table-cell><text:p>Revenue</text:p><draw:frame><draw:object><office:document><office:body><office:chart><chart:chart><chart:title><text:p>CHART TITLE</text:p></chart:title><table:table table:name="local-table"><table:table-rows><table:table-row><table:table-cell><text:p>CHART DATA</text:p></table:table-cell></table:table-row></table:table-rows></table:table></chart:chart></office:chart></office:body></office:document></draw:object></draw:frame></table:table-cell><table:table-cell><text:p>42</text:p></table:table-cell></table:table-row></table:table></office:spreadsheet></office:body></office:document>"#;
+        let (blocks, warnings) = parse_content(xml, 1_000, None).unwrap();
+        let rendered = format!("{blocks:?}");
+
+        assert!(
+            rendered.contains("Revenue") && rendered.contains("42"),
+            "{rendered}"
+        );
+        assert!(!rendered.contains("CHART"), "{rendered}");
+        assert!(
+            warnings
+                .iter()
+                .any(|warning| warning.contains("embedded charts"))
+        );
     }
 
     #[test]
