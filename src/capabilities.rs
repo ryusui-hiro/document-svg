@@ -336,7 +336,7 @@ fn notes(runtime: Runtime) -> Vec<&'static str> {
     ];
     match runtime {
         Runtime::Wasm => notes.push(
-            "The browser build reads PDF, OOXML and Flat OPC from memory only; every other format, and the check, render, similarity, prompt, reverse, media, motion, template, web page and library operations, need a native runtime.",
+            "The browser build reads PDF, OOXML and Flat OPC from memory only; every other format, and the check, render, similarity, prompt, reverse, media, motion, layered asset, template, web page and library operations, need a native runtime.",
         ),
         Runtime::Node | Runtime::Python => notes.push(
             "preview converts by path into a private temporary folder and reads the pages back; convert_bytes keeps PDF, OOXML and Flat OPC in memory and refuses other formats instead of writing them to disk.",
@@ -701,6 +701,39 @@ fn operation_specs() -> Vec<OperationSpec> {
                 Some("not exposed by the Node.js binding; run docsvg motion"),
                 Some("not exposed by the Python binding; run docsvg motion"),
                 Some("native-only: the motion module is not built for wasm32; run docsvg motion"),
+                None,
+                None,
+            ],
+        },
+        OperationSpec {
+            id: "layered",
+            inputs: &["layer_asset", "png", "jpeg", "svg", "path"],
+            outputs: &[
+                "svg",
+                "png",
+                "pptx",
+                "docx",
+                "xlsx",
+                "drawio",
+                "pdf",
+                "layer_asset",
+                "layered_report",
+            ],
+            entry: [
+                Some("document_svg::layered::LayeredAsset / document_svg::layered::export"),
+                None,
+                None,
+                None,
+                Some("docsvg layered validate|preview|edit|extract|export|import|review|evaluate"),
+                Some("layered_asset"),
+            ],
+            temporary_files: [true, false, false, false, true, true],
+            approximate: None,
+            missing: [
+                None,
+                Some("not exposed by the Node.js binding; run docsvg layered"),
+                Some("not exposed by the Python binding; run docsvg layered"),
+                Some("native-only: the layered module is not built for wasm32; run docsvg layered"),
                 None,
                 None,
             ],

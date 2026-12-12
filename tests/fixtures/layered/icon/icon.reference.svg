@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="ring-fill" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffd166"/>
+      <stop offset="1" stop-color="#ef476f"/>
+    </linearGradient>
+    <clipPath id="ring-cut">
+      <rect x="0" y="0" width="128" height="80"/>
+    </clipPath>
+    <clipPath id="mark-clip">
+      <circle r="14"/>
+    </clipPath>
+  </defs>
+  <path id="plate" d="M32 8H96A24 24 0 0 1 120 32V96A24 24 0 0 1 96 120H32A24 24 0 0 1 8 96V32A24 24 0 0 1 32 8Z" fill="#118ab2"/>
+  <g id="ring" opacity="0.85">
+    <circle cx="64" cy="64" r="40" fill="none" stroke="url(#ring-fill)" stroke-width="12" clip-path="url(#ring-cut)"/>
+  </g>
+  <g id="mark" transform="translate(64 64) rotate(45)" clip-path="url(#mark-clip)">
+    <g id="diamond" transform="scale(2)">
+      <rect x="-6" y="-6" width="12" height="12" fill="#ffffff"/>
+    </g>
+  </g>
+  <image id="spark" x="80" y="80" width="32" height="32" opacity="0.9" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAACO0lEQVR42u2X0W4SQRSGv20gKYvIigLBQoNt6u2+1T7UvtXeGU3FUCiBWoRCgQTievNvMi6DCm4NRieZm83Mf745M3PmX/jXm7PvhDgKToAicArk9HkDrIBHxw+/PglAHAUvgJdAGXi2A2AOTIF7xw+/ZAIQR0EJOAPqQBXwgBJQSAEsgRkwAe6AIdB3/HB2MEAcBQ3gHGgBDaAGVIDngJsCWAAPwBgYAQPgBug6fjjYGyCOgiZwCbwRRFNZeKUsuEBew9cCmACftfoe0AU6wLXjh71fBtDK3wJXBkQLeK0suDu4F1r9rVbfAa6BD8B7WyZyO/b8XEEvBXIBtLXyHzXXGGdmaAOs4iiYp89EziJyptUmEBeCcPe4XZ7mJNuzNG7IO3PgieWq1XXgmgJp7xk8nY2WtBpAXTHsALrnVe1zXXvu/Uah86RRl2ZVMbYBVOHKmlTRaa9lUG1r0qpIu6xYWxkoqsKVdM+9A1Nv2wpPmiXFKNoATtULmpRFcBPClXYSZwsgl+r5DAHyFn3rIfzjzQTYpPo6wzhri/4WwEp9qZK6yBAg0VsacbYAHlWtZnrVJhlBJI/Ug7TnivU9gJzMVIPHetVGGQCMpDWW9tR0TelDeC8zMdKTeqtJh7aJNIbSvFMMeymWjRrKTPT0pH46cCsWmnsjrQEwTFs122vYN3xfwagH7T3ehYmCf5Qn6Aqk/1M/4PjhLI6Cbsp0Jo7nUEPSkTWb/R2W7ChM6VHY8qP4MXnqX7P/7RvC8+2JL6WsUAAAAABJRU5ErkJggg=="/>
+</svg>

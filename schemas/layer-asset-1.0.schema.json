@@ -1,0 +1,232 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/layer-asset-1.0.schema.json",
+  "title": "docsvg layer asset 1.0",
+  "description": "An editable layered design asset made from one source picture: text, pictures (RGBA) and vector parts kept as separate layers with ids, paint order, transforms, opacity, clips and masks. The source picture is recorded by its hash and size and is never modified; a background a model painted in where a part was lifted out is its own asset, with the painted regions listed. Where the layers came from is written down: taken from the source's own groups (source-derived), guessed by a model or a rule (inferred), written by a person (authored), or one picture with no structure (flat). Coordinates are canvas units with the origin at the top left and y pointing down; for a raster source one unit is one source pixel. Layers are painted in array order: the first is at the bottom. A group paints its children in their order, inside its own transform, opacity, clip and mask.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["layerAsset", "canvas", "structure", "layers"],
+  "properties": {
+    "$schema": {"type": "string"},
+    "layerAsset": {"const": "1.0", "description": "The version of this format."},
+    "canvas": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["width", "height"],
+      "properties": {
+        "width": {"type": "number", "exclusiveMinimum": 0},
+        "height": {"type": "number", "exclusiveMinimum": 0},
+        "background": {"type": "string", "description": "A colour painted under every layer. Leave it out for a transparent canvas."}
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sha256", "width", "height", "mediaType", "kind"],
+      "description": "The picture the layers were made from. It is read, never written: edits and exports write new files.",
+      "properties": {
+        "href": {"type": "string", "description": "Path of the source, relative to this file. Optional: the hash identifies it."},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "width": {"type": "integer", "minimum": 1, "description": "Its width in pixels (or in user units for SVG)."},
+        "height": {"type": "integer", "minimum": 1},
+        "mediaType": {"type": "string", "examples": ["image/png", "image/jpeg", "image/svg+xml"]},
+        "kind": {"enum": ["flat-image", "svg", "document"], "description": "flat-image: pixels only, so any structure is inferred. svg and document: the source has its own groups, which come first."}
+      }
+    },
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["adapter"],
+      "description": "The model or rule that made the layers and how it was run, so a result can be reproduced or compared.",
+      "properties": {
+        "adapter": {"type": "string", "description": "The adapter's name, such as fake, source-svg or a model pipeline."},
+        "model": {"type": "string"},
+        "modelVersion": {"type": "string"},
+        "date": {"type": "string", "description": "When it ran, ISO 8601."},
+        "settings": {"type": "object", "description": "Prompt, seed, thresholds and other settings, as the adapter reports them."}
+      }
+    },
+    "structure": {
+      "enum": ["source-derived", "inferred", "authored", "flat"],
+      "description": "Where the layer structure came from. source-derived structure is the source document's own groups; inferred structure is a guess and is never presented as the designer's layers."
+    },
+    "assets": {
+      "type": "object",
+      "description": "Pictures and SVG fragments the layers draw, by id.",
+      "propertyNames": {"pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$"},
+      "additionalProperties": {"$ref": "#/$defs/asset"}
+    },
+    "layers": {
+      "type": "array",
+      "description": "The layers in paint order: the first is at the bottom.",
+      "items": {"$ref": "#/$defs/layer"}
+    },
+    "inference": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "What the adapter guessed, returned to the app for review.",
+      "properties": {
+        "splits": {
+          "type": "array",
+          "description": "Parts the adapter separated, with how sure it is.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["layers", "reason"],
+            "properties": {
+              "layers": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+              "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+              "reason": {"type": "string"}
+            }
+          }
+        },
+        "notes": {"type": "array", "items": {"type": "string"}}
+      }
+    }
+  },
+  "$defs": {
+    "asset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "href", "role"],
+      "properties": {
+        "kind": {"enum": ["raster", "svg"], "description": "raster: a PNG (with alpha) or JPEG picture. svg: an SVG document whose content is drawn as vector art; its ids are kept apart from every other layer's."},
+        "href": {"type": "string", "description": "A path relative to this file, inside its folder, or a base64 data: URI. Remote URLs are never fetched."},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "When given, the asset must have this hash."},
+        "role": {
+          "enum": ["source", "matte", "inpainted", "generated", "authored", "derived"],
+          "description": "source: the source picture itself, unchanged. matte: pixels lifted from the source with an alpha matte. inpainted: a background a model painted in where parts were lifted out. generated: new pixels or art from a model. authored: made by a person. derived: an edit of another asset made by docsvg."
+        },
+        "derivedFrom": {"type": "string", "description": "For a derived asset, the asset it was made from."},
+        "generatedRegions": {
+          "type": "array",
+          "description": "The rectangles, in the asset's pixels, that were painted in rather than taken from the source.",
+          "items": {"$ref": "#/$defs/region"}
+        }
+      }
+    },
+    "region": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y", "width", "height"],
+      "properties": {
+        "x": {"type": "number"},
+        "y": {"type": "number"},
+        "width": {"type": "number", "minimum": 0},
+        "height": {"type": "number", "minimum": 0},
+        "method": {"type": "string"}
+      }
+    },
+    "matrix": {
+      "type": "array",
+      "items": {"type": "number"},
+      "minItems": 6,
+      "maxItems": 6,
+      "description": "An SVG matrix(a b c d e f), mapping the layer's own units into its parent's."
+    },
+    "layer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$", "description": "Unique in the document. It becomes the id of the layer's group in SVG output."},
+        "name": {"type": "string"},
+        "kind": {"enum": ["image", "text", "path", "svg", "group"]},
+        "asset": {"type": "string", "description": "image: a raster asset. svg: an svg asset."},
+        "x": {"type": "number", "default": 0, "description": "image and svg: the left of the box the asset is drawn into, in the layer's own units."},
+        "y": {"type": "number", "default": 0},
+        "width": {"type": "number", "exclusiveMinimum": 0, "description": "image and svg: default the asset's own width (its pixels, or its viewBox width)."},
+        "height": {"type": "number", "exclusiveMinimum": 0},
+        "text": {"$ref": "#/$defs/text"},
+        "paths": {"type": "array", "items": {"$ref": "#/$defs/path"}, "description": "path: shapes drawn in order."},
+        "children": {"type": "array", "items": {"$ref": "#/$defs/layer"}, "description": "group: layers in paint order."},
+        "transform": {"$ref": "#/$defs/matrix"},
+        "opacity": {"type": "number", "minimum": 0, "maximum": 1, "default": 1},
+        "visible": {"type": "boolean", "default": true},
+        "clip": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["d"],
+          "description": "Only what lies inside this path, in the layer's own units, is drawn.",
+          "properties": {
+            "d": {"type": "string"},
+            "fillRule": {"enum": ["nonzero", "evenodd"], "default": "nonzero"}
+          }
+        },
+        "mask": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["asset"],
+          "description": "A raster asset whose alpha (or luminance) sets how much of the layer shows.",
+          "properties": {
+            "asset": {"type": "string"},
+            "x": {"type": "number", "default": 0},
+            "y": {"type": "number", "default": 0},
+            "width": {"type": "number", "exclusiveMinimum": 0},
+            "height": {"type": "number", "exclusiveMinimum": 0},
+            "type": {"enum": ["alpha", "luminance"], "default": "alpha"}
+          }
+        },
+        "provenance": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["origin"],
+          "properties": {
+            "origin": {"enum": ["source", "inferred", "generated", "traced", "authored", "edited"], "description": "source: a group of the source document. inferred: a part an adapter separated. generated: painted in by a model. traced: outlines traced from pixels. authored and edited: by a person."},
+            "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+            "method": {"type": "string"}
+          }
+        }
+      }
+    },
+    "text": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["content", "font"],
+      "description": "Editable text. x and y of the layer are not used: the text sits at its own x, y (the baseline of the first line).",
+      "properties": {
+        "content": {"type": "string", "description": "The words; a line feed starts a new line."},
+        "x": {"type": "number", "default": 0},
+        "y": {"type": "number", "default": 0},
+        "font": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["family", "size"],
+          "properties": {
+            "family": {"type": "string", "description": "A CSS font family list. The first family no installed font provides is reported as unresolved."},
+            "size": {"type": "number", "exclusiveMinimum": 0},
+            "weight": {"type": "integer", "minimum": 1, "maximum": 1000, "default": 400},
+            "style": {"enum": ["normal", "italic"], "default": "normal"}
+          }
+        },
+        "fill": {"type": "string", "default": "#000000"},
+        "anchor": {"enum": ["start", "middle", "end"], "default": "start"},
+        "lineHeight": {"type": "number", "exclusiveMinimum": 0, "default": 1.2, "description": "Line spacing as a multiple of the font size."},
+        "letterSpacing": {"type": "number", "default": 0},
+        "recognition": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["confidence"],
+          "description": "How sure the text recognition was. Text below the review threshold is returned to the app.",
+          "properties": {
+            "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+            "alternatives": {"type": "array", "items": {"type": "string"}}
+          }
+        }
+      }
+    },
+    "path": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["d"],
+      "properties": {
+        "d": {"type": "string", "description": "SVG path data in the layer's own units."},
+        "fill": {"type": "string", "default": "#000000", "description": "A colour or none."},
+        "fillRule": {"enum": ["nonzero", "evenodd"], "default": "nonzero"},
+        "stroke": {"type": "string", "description": "A colour or none (the default)."},
+        "strokeWidth": {"type": "number", "minimum": 0, "default": 1},
+        "transform": {"$ref": "#/$defs/matrix"}
+      }
+    }
+  }
+}

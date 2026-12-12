@@ -64,6 +64,8 @@ src/
 | `src/library.rs` | `docsvg library` 背后的转换结果资料库：条目文件夹、由原文件 SHA-256 和绘制选项生成的 ID，以及按标题、标签或内容查找 |
 | `src/prompt.rs` | `docsvg prompt` 背后的提示词页面：按阅读顺序的带位置文本、压缩的 SVG、粗略的令牌数和页面预算 |
 | `src/check.rs`、`src/check/` | `docsvg check` 背后的检查：针对人或模型写出的 SVG，检查标记、不安全内容、页面外的图形（`<use>` 按其绘制位置）、溢出框或重叠的文字（字幕按显示时间） |
+| `src/layered/` | `docsvg layered` 背后由一张图片生成的可编辑分层素材：带版本的图层素材格式、经由共用 SVG 检查的读取与验证、带图层 ID 的合成、连同定义取出单个部件、与源图片并排的预览、移动/隐藏/换色/改字/描摹编辑、报告哪些仍是图片的 SVG/PNG/Office 导出、低置信度文字/未解析字体/推断拆分的审阅、导入源文档自身的分组、评估，以及推断结构的适配器接口 |
+| `src/layered_cli.rs` | 命令行的 `docsvg layered` 子命令 |
 | `src/layers.rs` | 按 Qwen-SVG 等"代码即媒体" SVG 的四种角色，统计 SVG 画了什么、怎么动、写了什么、播放什么：图形、动作时长、文字、`<cosine>`/`<band>` 音频窗口；去掉音频，或去掉音频、脚本和动画得到静止画面 |
 | `src/codeaudio.rs` | 按 Qwen-SVG 报告把 Qwen-SVG 风格 SVG 中的 `<cosine>` 和 `<band>` 音频代码解码成声音：错开一个跳步叠加的 MDCT 帧、分段和帧增益、频带噪声；找出能听到声音的时间并写出 WAV，是 `docsvg media` 和 `caption-audio` 的基础 |
 | `src/timeline.rs` | 绘制会动的 SVG 在指定秒数时的样子：按层叠、时间函数和填充模式套用 SMIL `set`/`animate`/`animateTransform` 和 CSS `@keyframes`，把渲染器忽略的 CSS transform 写进属性，并按显示时间划分字幕 |
