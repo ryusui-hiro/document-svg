@@ -13848,6 +13848,32 @@ fn pdf_font_stack(family: &str) -> String {
         }
         base = rest.trim_end();
     }
+    // The standard 14 families (ISO 32000-1 9.6.2.2) are often not
+    // installed under their PostScript names (Helvetica, Times and Courier
+    // are absent on Windows and most Linux systems), so a stack without
+    // a generic family fell back to the browser's default serif face:
+    // Helvetica-Bold came out as a bold serif and Courier as proportional
+    // text. Their metric-compatible stand-ins and generic family follow.
+    let generic = {
+        let base = base.to_ascii_lowercase();
+        if base.starts_with("helvetica") {
+            Some("Helvetica, Arial, 'Liberation Sans', sans-serif")
+        } else if base.starts_with("times") {
+            Some("'Times New Roman', Times, 'Liberation Serif', serif")
+        } else if base.starts_with("courier") {
+            Some("'Courier New', Courier, 'Liberation Mono', monospace")
+        } else {
+            None
+        }
+    };
+    if let Some(generic) = generic {
+        let rest = generic
+            .split(", ")
+            .filter(|entry| !entry.trim_matches('\'').eq_ignore_ascii_case(family.trim()))
+            .collect::<Vec<_>>()
+            .join(", ");
+        return format!("'{family}', {rest}");
+    }
     if base != family.trim() && !base.is_empty() {
         return format!("'{family}', '{base}'");
     }
@@ -15088,6 +15114,22 @@ mod tests {
             "'Garamond Bold Italic', 'Garamond'"
         );
         assert_eq!(pdf_font_stack("Bold"), "Bold");
+    }
+
+    #[test]
+    fn gives_the_standard_fonts_a_generic_family() {
+        assert_eq!(
+            pdf_font_stack("Helvetica Bold"),
+            "'Helvetica Bold', Helvetica, Arial, 'Liberation Sans', sans-serif"
+        );
+        assert_eq!(
+            pdf_font_stack("Times Roman"),
+            "'Times Roman', 'Times New Roman', Times, 'Liberation Serif', serif"
+        );
+        assert_eq!(
+            pdf_font_stack("Courier"),
+            "'Courier', 'Courier New', 'Liberation Mono', monospace"
+        );
     }
 
     #[test]
