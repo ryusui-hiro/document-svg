@@ -576,13 +576,13 @@ fn add_appearance_annotation(
 }
 
 #[test]
-fn renders_annotation_appearance_streams_but_skips_link_and_hidden() {
+fn renders_annotation_appearance_streams_but_skips_hidden() {
     // A filled-in form field's value, and a sticky note's icon, live only
     // in an annotation's /AP appearance stream -- not in the page content
     // stream -- so a converter that reads only page content silently drops
-    // them. Link annotations are conventionally just an invisible active
-    // area (never rendered even when they happen to carry an /AP), and
-    // anything flagged Hidden must stay invisible either way.
+    // them. A Link that carries an explicit /AP is drawn from it too, as
+    // viewers do (issue #338), and anything flagged Hidden must stay
+    // invisible either way.
     let temporary = TempDir::new().unwrap();
     let input = temporary.path().join("annotations.pdf");
     let mut document = Document::with_version("1.7");
@@ -638,7 +638,7 @@ fn renders_annotation_appearance_streams_but_skips_link_and_hidden() {
     assert!(svg.contains("#0000FF"), "{svg}");
     assert!(svg.contains("#00FF00"), "{svg}");
     assert!(!svg.contains("#FF0000"), "{svg}");
-    assert!(!svg.contains("#FFFF00"), "{svg}");
+    assert!(svg.contains("#FFFF00"), "{svg}");
 }
 
 #[test]
@@ -1010,11 +1010,10 @@ fn draws_a_link_annotations_fallback_border_when_it_has_no_appearance() {
     // rectangle from the annotation's own /Border (or /BS) width and its
     // /C colour whenever both are given, which this now mirrors. A Link
     // with neither -- the overwhelmingly common case -- still draws
-    // nothing, matching the established, deliberate choice (see
-    // `renders_annotation_appearance_streams_but_skips_link_and_hidden`)
-    // that a Link is conventionally just an invisible active area; this
-    // narrow fallback only ever applies when a document goes out of its
-    // way to declare a real border and colour with no appearance to match.
+    // nothing, since a Link with no appearance is conventionally just an
+    // invisible active area; this narrow fallback only ever applies when a
+    // document goes out of its way to declare a real border and colour with
+    // no appearance to match.
     let temporary = TempDir::new().unwrap();
     let input = temporary.path().join("link-border.pdf");
     let mut document = Document::with_version("1.7");
