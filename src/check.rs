@@ -656,6 +656,9 @@ struct IdElement {
     element: String,
     attributes: Vec<(String, String)>,
     text: String,
+    // Direct text runs paired with offsets into the anonymous markup. This
+    // preserves where each run appeared without folding in named children.
+    text_runs: Vec<(usize, String)>,
     content: String,
 }
 
@@ -702,7 +705,15 @@ fn elements_by_id(svg: &str) -> std::result::Result<ElementsById, String> {
         |found: &mut Vec<(String, IdElement)>, open: &Vec<(usize, bool, String)>, text: &str| {
             let entry = owner(open);
             if open.last().is_some_and(|o| o.1) {
-                found[entry].1.text.push_str(text);
+                let element = &mut found[entry].1;
+                let offset = element.content.len();
+                if let Some((pos, run)) = element.text_runs.last_mut()
+                    && *pos == offset
+                {
+                    run.push_str(text);
+                } else {
+                    element.text_runs.push((offset, text.to_owned()));
+                }
             } else {
                 found[entry].1.content.push_str(text.trim());
             }
@@ -802,7 +813,17 @@ fn elements_by_id(svg: &str) -> std::result::Result<ElementsById, String> {
         return Err("missing or unclosed SVG root".into());
     }
     for (_, entry) in &mut found {
-        entry.text = entry.text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let normalize = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let direct_text: String = entry
+            .text_runs
+            .iter()
+            .map(|(_, text)| text.as_str())
+            .collect();
+        entry.text = normalize(&direct_text);
+        entry.text_runs.retain_mut(|(_, run)| {
+            *run = normalize(run);
+            !run.is_empty()
+        });
     }
     Ok((found, duplicates))
 }
@@ -878,7 +899,9 @@ pub fn compare_edits(before: &str, after: &str) -> EditReport {
         if previous.text != element.text {
             what.push("text".to_string());
         }
-        if previous.content != element.content {
+        if previous.content != element.content
+            || (previous.text == element.text && previous.text_runs != element.text_runs)
+        {
             what.push("content".to_string());
         }
         if what.is_empty() {
@@ -1519,6 +1542,20 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn anonymous_inline_markup_keeps_its_place_in_named_text() {
+        let before =
+            r#"<svg><text id="caption">上&amp;<tspan fill="blue">下</tspan>左</text></svg>"#;
+        let equivalent = r#"<svg><text id="caption"><![CDATA[上]]>&#38;<!-- ignored --><tspan fill = "blue">下</tspan>左</text></svg>"#;
+        let moved =
+            r#"<svg><text id="caption">上&amp;左<tspan fill="blue">下</tspan></text></svg>"#;
+        assert!(compare_edits(before, equivalent).changed.is_empty());
+        assert_eq!(
+            compare_edits(before, moved).changed,
+            vec![("caption".into(), vec!["content".into()])]
+        );
+    }
 
     fn kinds(svg: &str) -> Vec<&'static str> {
         check_svg(svg.as_bytes())

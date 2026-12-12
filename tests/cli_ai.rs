@@ -1031,3 +1031,69 @@ fn reference_comparison_discloses_frame_approximations() {
         assert!(text.contains("frames do not follow"), "{text}");
     }
 }
+
+#[test]
+fn check_rejects_a_reordered_caption_even_when_the_balloon_edit_is_allowed() {
+    let folder = tempfile::tempdir().unwrap();
+    let before = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90"><rect id="balloon" x="5" y="5" width="140" height="40" fill="white"/><text id="caption" x="10" y="25">上<tspan fill="blue">下</tspan>左</text></svg>"#;
+    let allowed = before.replace("white", "yellow");
+    let after = allowed.replace(
+        r#"上<tspan fill="blue">下</tspan>左"#,
+        r#"上左<tspan fill="blue">下</tspan>"#,
+    );
+    for (name, svg) in [
+        ("before.svg", before),
+        ("allowed.svg", &allowed),
+        ("after.svg", &after),
+    ] {
+        std::fs::write(folder.path().join(name), svg).unwrap();
+    }
+    let check = |file| {
+        docsvg(
+            &[
+                "check",
+                file,
+                "--before",
+                "before.svg",
+                "--allow",
+                "balloon",
+                "--json",
+            ],
+            folder.path(),
+        )
+    };
+    assert_eq!(check("allowed.svg").status.code(), Some(0));
+    let result = check("after.svg");
+    assert_eq!(
+        result.status.code(),
+        Some(1),
+        "{}",
+        String::from_utf8_lossy(&result.stdout)
+    );
+    let json: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(
+        json[0]["edits"]["changed"],
+        json!([["balloon", ["fill"]], ["caption", ["content"]]])
+    );
+    let findings = json[0]["report"]["issues"].as_array().unwrap();
+    assert!(
+        findings
+            .iter()
+            .any(|item| item["kind"] == "unexpected-edit" && item["subject"] == "caption")
+    );
+
+    let response = mcp_replies(
+        folder.path(),
+        &[
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}),
+            json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"check_svg","arguments":{"path":"after.svg","before_path":"before.svg","allow":["balloon"]}}}),
+        ],
+    );
+    let result: Value = serde_json::from_str(
+        response[1]["result"]["content"][1]["text"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(result["unexpected_edits"], json!(["caption"]));
+}
