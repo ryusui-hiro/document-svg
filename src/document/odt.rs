@@ -997,6 +997,7 @@ fn parse_content_with_styles(
                     let text = quick_xml::escape::unescape(&decoded).map_err(|error| {
                         Error::InvalidInput(format!("invalid ODT XML text: {error}"))
                     })?;
+                    let text = collapse_odf_whitespace(&text);
                     if let Some((_, note)) = note_body.as_mut() {
                         append_note_text(note, &text, &mut text_bytes)?;
                     } else {
@@ -1663,11 +1664,16 @@ fn flush_paragraph(
         cell.push_str(&text);
         return;
     }
+    // Runs of spaces and tabs only come from `text:s` and `text:tab`, which
+    // the styled-text layout keeps; the plain paragraph layout would collapse
+    // them to one space.
     let styled = !odt_style_is_empty(&paragraph.base_style)
         || paragraph
             .runs
             .iter()
-            .any(|run| !odt_style_is_empty(&run.style));
+            .any(|run| !odt_style_is_empty(&run.style))
+        || text.contains("  ")
+        || text.contains('\t');
     if styled {
         let kind = match paragraph.kind {
             ParagraphKind::Heading(level) => HtmlTextBlockKind::Heading(level),
@@ -1690,6 +1696,33 @@ fn flush_paragraph(
             text,
         },
     });
+}
+
+/// ODF collapses each run of white space in character content to one space
+/// (ODF 1.2 part 1, 6.1.2); spaces meant to be kept are written as `text:s`.
+fn collapse_odf_whitespace(text: &str) -> std::borrow::Cow<'_, str> {
+    let is_space = |c: char| matches!(c, ' ' | '\t' | '\n' | '\r');
+    let needs_change = text.as_bytes().windows(2).any(|pair| {
+        matches!(pair[0], b' ' | b'\t' | b'\n' | b'\r')
+            && matches!(pair[1], b' ' | b'\t' | b'\n' | b'\r')
+    }) || text.contains(['\t', '\n', '\r']);
+    if !needs_change {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    let mut collapsed = String::with_capacity(text.len());
+    let mut in_space = false;
+    for character in text.chars() {
+        if is_space(character) {
+            if !in_space {
+                collapsed.push(' ');
+            }
+            in_space = true;
+        } else {
+            collapsed.push(character);
+            in_space = false;
+        }
+    }
+    std::borrow::Cow::Owned(collapsed)
 }
 
 fn trim_odt_runs(runs: &mut Vec<HtmlTextRun>) {
@@ -1864,6 +1897,26 @@ mod tests {
                 .any(|warning| warning.contains("binary-data"))
         );
     }
+    #[test]
+    fn keeps_text_s_spaces_and_tabs_but_collapses_source_whitespace() {
+        let xml = "<office:document-content xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\"><office:body><office:text><text:p>Name:<text:s text:c=\"4\"/>Value<text:tab/>End</text:p><text:p>wrapped\n   source   text</text:p></office:text></office:body></office:document-content>";
+        let (blocks, _) = parse_content(xml, 1_000, None).unwrap();
+        let rendered = format!("{blocks:?}");
+
+        assert!(rendered.contains("Name:    Value\\tEnd"), "{rendered}");
+        assert!(rendered.contains("wrapped source text"), "{rendered}");
+        let lines = crate::document::html::wrap_styled_text(
+            &[HtmlTextRun {
+                text: "Name:    Value\tEnd".into(),
+                style: HtmlTextStyle::default(),
+            }],
+            1_000.0,
+            11.0,
+        );
+        let line: String = lines[0].iter().map(|run| run.text.as_str()).collect();
+        assert_eq!(line, "Name:    Value    End");
+    }
+
     #[test]
     fn keeps_comments_deletions_and_hidden_sections_out_and_moves_notes_to_the_end() {
         let xml = r#"<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:dc="http://purl.org/dc/elements/1.1/"><office:body><office:text><text:tracked-changes><text:changed-region text:id="c1"><text:deletion><office:change-info><dc:creator>A</dc:creator></office:change-info><text:p>DELETED</text:p></text:deletion></text:changed-region></text:tracked-changes><text:p>Body<office:annotation><dc:creator>B</dc:creator><text:p>COMMENT</text:p></office:annotation> continues<text:change text:change-id="c1"/>.</text:p><text:p>Note<text:note text:note-class="footnote"><text:note-citation>1</text:note-citation><text:note-body><text:p>first</text:p><text:p>second</text:p></text:note-body></text:note> here.</text:p><text:section text:name="s" text:display="none"><text:p>HIDDEN</text:p></text:section><text:p>tail</text:p></office:text></office:body></office:document-content>"#;
