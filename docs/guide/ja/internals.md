@@ -102,7 +102,7 @@ pub enum Node {
 
    文書全体の警告は戻り値で返し、ページの警告は `page.warn` で追加します。そのフォーマットではないファイルには `Error::InvalidInput` を、上限に達したときは `Error::LimitExceeded` を返します。
 2. **判別できるようにする。** `SourceFormat` にバリアントを追加し、`SourceFormat::detect` に拡張子を教えます。拡張子がほかのフォーマットと重なる場合（`.dat`、`.xml`、`.sch`）は、代わりに中身を確かめます。
-3. **振り分ける。** `convert_path_into` の `match format` に分岐を追加します。ブラウザでも動かすなら、`convert_bytes` と `detect_in_memory_format` にも追加します。
+3. **振り分ける。** `convert_path_with` の `match format` に分岐を追加します。ブラウザでも動かすなら、`convert_bytes` と `detect_in_memory_format` にも追加します。
 4. **一覧に載せる。** `site/assets/data/formats.json` に、拡張子、評価、英語・日本語・中国語の注記を持つエントリを追加し、`docs/FORMATS.md` にも行を追加します。
 5. **サンプルを用意する。** `scripts/make_samples.py` に、小さな合成ファイルを書き出す `build_<name>` 関数を追加し、サイトで表示できるようにします。他人のファイルをサンプルとしてコミットしてはいけません。
 6. **テストする。** `tests/` に、小さな入力を変換して、ページ数、SVG の一部、警告を確かめるテストを追加します。壊れた入力や大きすぎる入力を渡してエラーになることを確かめるテストも追加します。

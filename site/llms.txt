@@ -24,7 +24,7 @@ DOCX, XLSX, draw.io, DXF, G-code, STL, and several other native formats.
 - Check SVG a model wrote: `docsvg check <file.svg> --png <file.png>` (exit 1 on findings; text widths are estimates)
 - SVG that moves or plays sound as code (Qwen-SVG style: SMIL or `@keyframes` motion, `<cosine>`/`<band>` audio windows played by a script): `check` adds a `media:` summary, checks the audio windows, reports captions the decoded sound leaves silent and draws the frame at `--at SECONDS`; `prompt` leaves the audio coefficients out unless `--keep-audio`; `docsvg media <file.svg> --wav <out.wav> --frames <dir> --at 1,3.5` decodes the sound and draws frames without running the file's script
 - Closing the loop: `docsvg check <file.svg> --reference <picture.png> --diff <diff.png>` (pixel, structure and edge similarity, tokens); `docsvg check <new.svg> --before <old.svg> --allow <ids>` (edits by id, others reported); `docsvg prompt <input> --mode outline` (named parts with boxes)
-- Use docsvg as agent tools: `docsvg mcp` (MCP over stdio: convert_document, read_pages, check_svg, render_svg, play_media, library_search; limited to its start folder, `--root` and the library)
+- Use docsvg as agent tools: `docsvg mcp` (MCP over stdio: convert_document, read_pages, check_svg, render_svg, play_media, library_search, index_document, validate_annotations, resolve_annotations, hit_test, draw_annotations, reanchor_annotations; limited to its start folder, `--root` and the library)
 - Keep conversions to reuse: `docsvg library add|list|find|path`
 
 ## Rules an agent should follow

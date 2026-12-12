@@ -21,6 +21,7 @@ src/
 ├── vectorize/  jpeg2000.rs  local_resource.rs raster tracing and shared helpers
 └── transform/  reverse/  code/  library.rs    after conversion: tidy, go back, generate code, keep
     prompt.rs  check.rs  mcp.rs               for AI: prompt pages, check SVG, MCP server
+    sdk/  sdk_cli.rs                          anchors and annotations on converted pages
 ```
 
 各読み込み処理は、そのファミリーのフォルダーにあり、`convert` 関数を 1 つ公開します。この関数は[フォーマットを追加する](contributing-format.md#entry)で順にたどっています。
@@ -66,10 +67,13 @@ src/
 | `src/timeline.rs` | 動く SVG を、指定した秒の状態で描く。SMIL の `set`/`animate`/`animateTransform` と CSS の `@keyframes` をカスケード、タイミング関数、fill モードとともに当て、描画器が無視する CSS の transform を属性に焼き込み、字幕を表示される時間で区切る |
 | `src/similarity.rs` | `docsvg check --reference` の土台。描いた SVG が目標の絵にどれだけ近いか。画素・構造（SSIM）・輪郭の類似度、画素の点数があてにならない場合の注意、差分の画像 |
 | `src/mcp.rs` | `docsvg mcp` の土台になる Model Context Protocol サーバー。変換・読み取り・確認・描画のツールを、渡されたフォルダーの中だけで提供する |
+| `src/sdk/` | `docsvg manifest` と `docsvg annotate` の土台になるアンカーと注釈。変換した文書のマニフェストと要素の索引、セレクター、注釈の取り決め、位置の特定、ヒットテスト、新しい版への引き継ぎ、オーバーレイ、書き出し、実験的な時間とレイヤーのアンカー、テスト用文書での計測 |
+| `src/sdk_cli.rs` | `docsvg manifest` と `docsvg annotate` のサブコマンド |
 | `src/local_resource.rs` | 入力が自分からの相対パスで指すファイルを、そのフォルダーの外に出ずに解決する処理 |
+| `src/text_encoding.rs` | UTF-16、Shift_JIS、EUC-JP で保存されたテキストファイルを、CSV・TSV・Markdown・プレーンテキストの読み込み処理のためにデコードする処理 |
 
 > [!TIP]
-> ある拡張子の読み込み処理を探すには、`src/convert.rs` でその拡張子を引用符付きで検索します。たとえば `"dxf" =>` です。そのあと、`convert_path_into` の `match format` の分岐が、読み込み処理のモジュール名を示します。
+> ある拡張子の読み込み処理を探すには、`src/convert.rs` でその拡張子を引用符付きで検索します。たとえば `"dxf" =>` です。そのあと、`convert_path_with` の `match format` の分岐が、読み込み処理のモジュール名を示します。
 
 ## 変換のあと {#after}
 

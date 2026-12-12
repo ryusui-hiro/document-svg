@@ -58,9 +58,7 @@ pub(crate) fn convert(
 3. **分发。** 添加调用该读取器的分支：
 
    ```rust src/convert.rs
-   SourceFormat::Properties => {
-       crate::document::properties::convert(input, options, &mut sink)?
-   }
+   SourceFormat::Properties => crate::document::properties::convert(input, options, sink)?,
    ```
 
 4. **格式列表。** 在 `site/assets/data/formats.json` 中添加一个条目，写明扩展名、评级（`A`、`B` 或 `C`）、`reverse`，以及用英文、日文和中文说明上限的注释。`docsvg formats` 和[格式页面](https://ryusui-hiro.github.io/document-svg/formats.html)都由它生成。

@@ -47,7 +47,7 @@ cargo run --bin docsvg -- samples/source/sample.drawio --output out/drawio --emb
 2. **打开暂存文件夹。** 页面写入输出位置旁边一个隐藏的 `.docsvg-…` 文件夹，因此转换失败时不会留下写了一半的页面。
 3. **检查输入。** 它必须是不超过 `max_input_bytes` 的普通文件，并且 `jobs` 至少为 1。
 4. **识别格式**，使用 `SourceFormat::detect`：先看文件名，共用的扩展名再看开头字节。
-5. **运行读取器。** `convert_path_into` 中的 `match format` 调用某个读取器的 `convert(input, options, &mut sink)`，它一次交出一页，并返回文档的警告。
+5. **运行读取器。** `convert_path_with` 中的 `match format` 调用某个读取器的 `convert(input, options, sink)`，它一次交出一页，并返回文档的警告。
 6. **写出每一页**，在它到达时写出。`PageSink::consume` 检查 `max_pages`，用 `write_page` 写出 `page-NNNN.svg`（或 `.svgz`），把该页记入报告，然后释放它。
 7. **写出报告。** `conversion.json` 记录格式、耗时、每一页以及警告。
 8. **发布。** 暂存文件夹通过一次重命名成为输出文件夹。如果输出文件夹已存在且为空，则先移入页面，最后移入 `conversion.json`，因此它出现就表示转换已完成。
