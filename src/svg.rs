@@ -685,7 +685,12 @@ fn write_gradient_definitions<W: Write>(
             write_paint_gradient(output, fill, gradient_index, precision)?;
             write_paint_gradient(output, &stroke.paint, gradient_index, precision)?;
         }
-        Node::Text { runs, .. } => {
+        Node::Text { runs, stroke, .. } => {
+            // In the order `write_node` uses them: the text's stroke, then
+            // the fill of each run. Each gradient is numbered as it is
+            // written, so a definition left out here shifts every later
+            // `url(#gradient-N)` onto the wrong gradient.
+            write_paint_gradient(output, &stroke.paint, gradient_index, precision)?;
             for run in runs {
                 write_paint_gradient(output, &run.fill, gradient_index, precision)?;
             }
@@ -1517,12 +1522,17 @@ fn has_gradients(nodes: &[Node]) -> bool {
                     Paint::LinearGradient(_) | Paint::RadialGradient(_)
                 )
         }
-        Node::Text { runs, .. } => runs.iter().any(|run| {
+        Node::Text { runs, stroke, .. } => {
             matches!(
-                run.fill,
+                stroke.paint,
                 Paint::LinearGradient(_) | Paint::RadialGradient(_)
-            )
-        }),
+            ) || runs.iter().any(|run| {
+                matches!(
+                    run.fill,
+                    Paint::LinearGradient(_) | Paint::RadialGradient(_)
+                )
+            })
+        }
         Node::Group { nodes, .. } => has_gradients(nodes),
         Node::Image { .. } => false,
     })
@@ -1975,6 +1985,69 @@ mod tests {
             color: "#112233".into(),
             opacity: 1.0,
         }
+    }
+
+    #[test]
+    fn a_gradient_stroke_on_text_is_defined_and_later_gradients_keep_their_ids() {
+        let gradient = |color: &str| {
+            Paint::LinearGradient(Box::new(crate::ir::LinearGradient {
+                x1: 0.0,
+                y1: 0.0,
+                x2: 10.0,
+                y2: 0.0,
+                stops: vec![crate::ir::GradientStop {
+                    offset: 0.0,
+                    color: color.into(),
+                    opacity: 1.0,
+                }],
+            }))
+        };
+        let mut page = Page::new(1, 100.0, 50.0, "test");
+        page.nodes.push(Node::Text {
+            id: "outlined".into(),
+            x: 0.0,
+            y: 20.0,
+            runs: vec![TextRun {
+                text: "Hi".into(),
+                font_size: 12.0,
+                fill: solid(),
+                ..TextRun::default()
+            }],
+            anchor: TextAnchor::Start,
+            transform: IDENTITY,
+            opacity: 1.0,
+            stroke: Stroke {
+                paint: gradient("#ff0000"),
+                ..Stroke::default()
+            },
+            clip_id: None,
+            meta: SourceMeta::default(),
+        });
+        page.nodes
+            .push(path("filled", IDENTITY, None, gradient("#0000ff")));
+        let mut output = Vec::new();
+        write_page(&page, &mut output, SvgOptions::default()).unwrap();
+        let svg = String::from_utf8(output).unwrap();
+        for index in 1..=2 {
+            assert!(
+                svg.contains(&format!("id=\"gradient-{index}\"")),
+                "gradient-{index} is not defined: {svg}"
+            );
+        }
+        assert!(!svg.contains("gradient-3"), "{svg}");
+        let text = svg.split("<text").nth(1).unwrap();
+        assert!(text.contains("stroke=\"url(#gradient-1)\""), "{svg}");
+        let filled = svg.split("id=\"filled\"").nth(1).unwrap();
+        assert!(filled.contains("fill=\"url(#gradient-2)\""), "{svg}");
+        // gradient-2 is the blue one the rectangle was given.
+        let second = svg.split("id=\"gradient-2\"").nth(1).unwrap();
+        assert!(
+            second
+                .split("</linearGradient>")
+                .next()
+                .unwrap()
+                .contains("#0000ff")
+        );
     }
 
     #[test]
