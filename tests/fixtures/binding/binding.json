@@ -1,0 +1,76 @@
+{
+  "format": "document-svg/observation-binding",
+  "version": "1.0",
+  "binding_revision": 3,
+  "site": "plant-a",
+  "drawing": {
+    "document_id": "pump-skid-1",
+    "source_sha256": "61837d7b55760ef7327bc48da2ec0a84cb541ad37a12f01f2f343314cf6efbf8",
+    "display_revision": "Rev A",
+    "name": "Pump skid 1 (synthetic)"
+  },
+  "view": {
+    "revision": "thresholds-2",
+    "stale_after_seconds": 3600,
+    "max_clock_skew_seconds": 300,
+    "locale": "en"
+  },
+  "bindings": [
+    {
+      "binding_id": "b-pg-101",
+      "equipment_id": "P-101",
+      "point_id": "PG-101",
+      "selectors": [{"type": "TextQuoteSelector", "exact": "PG-101"}],
+      "label": "Discharge pressure",
+      "kind": "number",
+      "unit": "kPa",
+      "decimals": 0,
+      "expected": {"min": 300, "max": 500},
+      "observe_with": "gauge-photo",
+      "basis": {"method": "tag-text", "confirmed": true, "by": "inspector-1", "at": "2026-11-20T08:00:00Z"},
+      "revision": 2
+    },
+    {
+      "binding_id": "b-lg-201",
+      "equipment_id": "T-201",
+      "point_id": "LG-201",
+      "selectors": [{"type": "TextQuoteSelector", "exact": "LG-201"}],
+      "label": "Tank level",
+      "kind": "number",
+      "unit": "%",
+      "decimals": 0,
+      "expected": {"min": 20, "max": 90},
+      "observe_with": "gauge-photo",
+      "basis": {"method": "tag-text", "confirmed": true, "by": "inspector-1", "at": "2026-11-20T08:00:00Z"},
+      "revision": 1
+    },
+    {
+      "binding_id": "b-ti-301",
+      "equipment_id": "P-101",
+      "point_id": "TI-301",
+      "selectors": [{"type": "TextQuoteSelector", "exact": "TI-301"}],
+      "label": "Discharge temperature (digital display)",
+      "kind": "number",
+      "unit": "degC",
+      "decimals": 1,
+      "expected": {"max": 80},
+      "stale_after_seconds": 600,
+      "observe_with": "digital-read",
+      "basis": {"method": "tag-text", "confirmed": true, "by": "inspector-1", "at": "2026-11-20T08:00:00Z"},
+      "revision": 1
+    },
+    {
+      "binding_id": "b-xv-401",
+      "equipment_id": "XV-401",
+      "point_id": "XV-401.position",
+      "selectors": [{"type": "TextQuoteSelector", "exact": "XV-401"}],
+      "label": "Suction valve position",
+      "kind": "state",
+      "states": ["open", "closed", "travel"],
+      "expected_states": ["open"],
+      "observe_with": "gauge-photo",
+      "basis": {"method": "tag-text", "confirmed": true, "by": "inspector-1", "at": "2026-11-20T08:00:00Z"},
+      "revision": 1
+    }
+  ]
+}

@@ -155,7 +155,8 @@ ignore.
 `fabricate_profile`, `library_search`, `capabilities`) to any MCP client, and annotation tools that
 need no model (`index_document` for page sizes, coordinate matrices and element
 ids; `validate_annotations`, `resolve_annotations`, `hit_test`,
-`draw_annotations`, `reanchor_annotations`), and `condition_export` and
+`draw_annotations`, `reanchor_annotations`), `evaluate_bindings` for field observations on
+equipment drawings, and `condition_export` and
 `condition_composite`, which turn an SVG layout into outline and mask pictures
 for an image generation model and put protected text back on its result. The Claude
 Code plugin starts it for you; elsewhere register `docsvg mcp` as a stdio

@@ -194,6 +194,7 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 | `fabricate_profile` | SVG や DXF の輪郭から貫通穴のある板を実寸で作り、ファイルを読み戻して確かめる。[製作](fabrication.md)を見てください |
 | `capabilities` | サーバーや別の実行環境にできることと、できないことの理由を一覧する |
 | `index_document`、`validate_annotations`、`resolve_annotations`、`hit_test`、`draw_annotations`、`reanchor_annotations` | ページの部分を指し、モデルを使わずに注釈を確認する。[アンカーと注釈](annotations.md)を見てください |
+| `evaluate_bindings` | binding 文書が指す設備図の要素に記録済みの現場観測を表示し、古い・無い・読めない・単位が合わない・見つからない計測点を値と区別して、再観測要求を挙げる。[設備図に現場の観測を重ねる](bindings.md)を見てください |
 | `web_page` | 文書の 1 ページからレスポンシブな Web ページを作り、構造と未解決の項目を `web.json` に残す |
 
 サーバーが読み書きするのは、起動したフォルダー（または `--root` で指定したフォルダー）とライブラリの中だけです。エージェントは毎回あなたに確認せずにツールを呼ぶので、その外のパスは拒否されます。エージェントごとの接続方法は[インストール](installation.md#assistants)にあります。

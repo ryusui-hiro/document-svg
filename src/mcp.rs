@@ -173,6 +173,7 @@ impl Server {
             "hit_test" => self.hit_test(arguments),
             "draw_annotations" => self.draw_annotations(arguments),
             "reanchor_annotations" => self.reanchor_annotations(arguments),
+            "evaluate_bindings" => self.evaluate_bindings(arguments),
             "compose_visual" => self.compose_visual(arguments),
             "render_template" => self.render_template(arguments),
             "fabricate_profile" => self.fabricate(arguments),
@@ -1498,6 +1499,105 @@ impl Server {
 }
 
 impl Server {
+    /// A JSON value given inline (object, array or JSON text) or read from
+    /// an allowed path.
+    fn json_argument(
+        &self,
+        arguments: &Value,
+        key: &str,
+        path_key: &str,
+    ) -> Result<String, String> {
+        match (&arguments[key], arguments[path_key].as_str()) {
+            (Value::String(text), _) => Ok(text.clone()),
+            (Value::Null, Some(path)) => {
+                let path = self.allowed(path)?;
+                let bytes = crate::convert::read_limited_file(&path, 256 * 1024 * 1024, key)
+                    .map_err(|problem| problem.to_string())?;
+                String::from_utf8(bytes).map_err(|_| format!("{} is not UTF-8", path.display()))
+            }
+            (Value::Null, None) => Err(format!("give {key} or {path_key}")),
+            (value, _) => Ok(value.to_string()),
+        }
+    }
+
+    /// Applies observations to a bound drawing and shows the states over it.
+    fn evaluate_bindings(&self, arguments: &Value) -> Result<Value, String> {
+        use crate::binding;
+        let document =
+            binding::parse_document(&self.json_argument(arguments, "binding", "binding_path")?)
+                .map_err(|problem| problem.to_string())?;
+        let observations: Vec<binding::Observation> = binding::read_records(
+            "observations",
+            &self.json_argument(arguments, "observations", "observations_path")?,
+        )
+        .map_err(|problem| problem.to_string())?;
+        let drawing = self.allowed(arguments["drawing"].as_str().unwrap_or(""))?;
+        if !drawing.is_file() {
+            return Err(format!("{} is not a file", drawing.display()));
+        }
+        let indexed = crate::sdk::index_path(
+            &drawing,
+            &self.options.convert,
+            crate::sdk::IndexOptions {
+                document_id: Some(document.drawing.document_id.clone()),
+                include_svg: true,
+                ..crate::sdk::IndexOptions::default()
+            },
+        )
+        .map_err(|problem| format!("could not index {}: {problem}", drawing.display()))?;
+        let capabilities: Option<Vec<String>> = arguments["capabilities"].as_array().map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item.as_str().map(str::to_string))
+                .collect()
+        });
+        let evaluated = binding::evaluate_drawing(
+            &document,
+            &indexed,
+            &observations,
+            &binding::EvaluateOptions {
+                now: arguments["now"].as_str().map(str::to_string),
+                capabilities,
+            },
+        )
+        .map_err(|problem| problem.to_string())?;
+        let evaluation = &evaluated.evaluation;
+        let mut content = Vec::new();
+        if let Some((page, svg)) = evaluated.overlays.first() {
+            let folder = tempfile::tempdir().map_err(|problem| problem.to_string())?;
+            let svg_path = folder.path().join("state.svg");
+            let png = folder.path().join("state.png");
+            std::fs::write(&svg_path, svg).map_err(|problem| problem.to_string())?;
+            crate::svg_to_document(&svg_path, &png, &crate::ReverseOptions::default())
+                .map_err(|problem| format!("could not draw the overlay: {problem}"))?;
+            let image = std::fs::read(&png).map_err(|problem| problem.to_string())?;
+            content.push(json!({"type": "image", "mimeType": "image/png",
+                "data": base64::engine::general_purpose::STANDARD.encode(image)}));
+            content.push(json!({"type": "text", "text": format!(
+                "{page} with each bound element in the colour of its state; dashed outlines are inferred or stale readings, and bindings that did not resolve are listed at the foot."
+            )}));
+        }
+        let states: Vec<String> = evaluation
+            .summary
+            .states
+            .iter()
+            .map(|(state, count)| format!("{count} {state}"))
+            .collect();
+        content.push(json!({"type": "text", "text": format!(
+            "{} binding(s) at {}: {}. {} re-observation request(s) ready, {} held; the drawing is {}. Requests ask for an observation only; nothing commands equipment or a robot.\n{}",
+            evaluation.summary.bindings,
+            evaluation.evaluated_at,
+            states.join(", "),
+            evaluation.summary.requests_ready,
+            evaluation.summary.requests_held,
+            evaluation.drawing.status,
+            serde_json::to_string_pretty(evaluation).unwrap_or_default()
+        )}));
+        Ok(Value::Array(content))
+    }
+}
+
+impl Server {
     /// Draws a visual spec into the formats asked for, or only checks it.
     fn compose_visual(&self, arguments: &Value) -> Result<Value, String> {
         use crate::visual_spec::{
@@ -1963,6 +2063,8 @@ PDF and PPTX at once, write a visual spec and call compose_visual; to fill one d
 play_media shows frames at given seconds and when captions and sound happen. To make a still SVG move, write a motion document and use animate_svg to validate, draw frames and export it. \
 To annotate a document: index_document gives page sizes, coordinate matrices and element ids; validate_annotations, \
 resolve_annotations, hit_test, draw_annotations and reanchor_annotations check annotations without any model. \
+evaluate_bindings shows recorded field observations on the equipment drawing elements a binding document names, \
+with stale, missing, unreadable, unit-mismatched and unresolved points told apart from values, and lists re-observation requests. \
 To turn an SVG layout into conditions for an image generation model, condition_export writes outline, mask and ID mask \
 pictures with a manifest, and condition_composite puts protected text and logos back on a generated picture; \
 whether the model follows the layout is not guaranteed. \
@@ -2255,6 +2357,25 @@ fn tools() -> Value {
             "annotations": read_only
         },
         {
+            "name": "evaluate_bindings",
+            "title": "Show observations on an equipment drawing",
+            "description": "Apply field observations (values or states with observation and arrival times, evidence pictures and provenance: measured, device_reported, inferred from an image, manual) to the drawing elements a binding document ties to equipment and data points, and return the drawing with each bound element in the colour of its state as a PNG, plus the evaluation as JSON: per binding ok, out_of_range, unexpected_state, stale, missing, unreadable, unit_mismatch or unresolved, the observation used and its evidence, and re-observation requests (ready or held, with idempotent ids). Readings are ordered by observation time, not arrival; units are converted by a fixed table or reported as a mismatch; nothing is written, and nothing commands equipment or a robot.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "binding": {"type": ["object", "string"], "description": "The binding document (schemas/observation-binding-1.0.schema.json)."},
+                    "binding_path": {"type": "string"},
+                    "drawing": {"type": "string", "description": "Path to the drawing the bindings were made on (SVG, PDF or any format docsvg reads)."},
+                    "observations": {"type": ["array", "string"], "description": "Observations as an array or JSON Lines text."},
+                    "observations_path": {"type": "string", "description": "An observation JSONL file."},
+                    "now": {"type": "string", "description": "RFC 3339 time to judge at. Default: the latest received_at."},
+                    "capabilities": {"type": "array", "items": {"type": "string"}, "description": "What the re-observation executor can do; requests needing anything else are held."}
+                },
+                "required": ["drawing"]
+            },
+            "annotations": read_only
+        },
+        {
             "name": "fabricate_profile",
             "title": "Make a plate from outlines",
             "description": "Turn the closed outlines of an SVG or DXF drawing into a plate of a given thickness with round through holes, in real units, and write fabrication.json (the operation history: source reference, unit, scale, axes, origin, tolerance, the outline, parameters, any proposal and the operations profile/extrude/hole/placement), a mesh (STL, OBJ), the 2D cutting profile as DXF and a preview SVG (picture only). Every mesh and DXF is read back and its width, thickness and hole positions and diameters compared with the specification. Open contours, self-intersections, crossing contours, holes off the material and walls thinner than min_feature are refused with reasons. The size is taken from the drawing only when it declares one (SVG width in mm/cm/in, DXF $INSUNITS); otherwise give scale or width. To change the part, call again with plan (the fabrication.json) and set, e.g. {\"thickness\": 5}: the drawing is not read again. A proposal is data; code in it is never run.",
@@ -2413,6 +2534,7 @@ mod tests {
                 "hit_test",
                 "draw_annotations",
                 "reanchor_annotations",
+                "evaluate_bindings",
                 "fabricate_profile",
                 "capabilities",
                 "condition_export",
@@ -2931,6 +3053,55 @@ mod tests {
                 .contains("never runs CAD code")
         );
         assert!(folder.path().join("out5/part.stl").is_file());
+    }
+
+    #[test]
+    fn evaluate_bindings_draws_states_and_lists_requests() {
+        let folder = tempfile::tempdir().unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/binding");
+        for name in ["plant-rev-a.svg", "binding.json", "observations.jsonl"] {
+            std::fs::copy(fixtures.join(name), folder.path().join(name)).unwrap();
+        }
+        let binding: Value =
+            serde_json::from_str(&std::fs::read_to_string(fixtures.join("binding.json")).unwrap())
+                .unwrap();
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(
+                    1,
+                    "evaluate_bindings",
+                    json!({"binding_path": "binding.json", "drawing": "plant-rev-a.svg",
+                           "observations_path": "observations.jsonl", "now": "2026-12-01T10:00:00Z",
+                           "capabilities": ["gauge-photo"]}),
+                ),
+                call(
+                    2,
+                    "evaluate_bindings",
+                    json!({"binding": binding, "drawing": "plant-rev-a.svg",
+                           "observations": [], "now": "2026-12-01T10:00:00Z"}),
+                ),
+                call(
+                    3,
+                    "evaluate_bindings",
+                    json!({"binding_path": "binding.json", "drawing": "/etc/hosts", "observations": []}),
+                ),
+            ],
+        );
+        let first = &replies[0]["result"];
+        assert_eq!(first["isError"], false, "{first}");
+        assert_eq!(first["content"][0]["type"], "image");
+        let text = first["content"][2]["text"].as_str().unwrap();
+        assert!(
+            text.contains(
+                "1 missing, 1 ok, 1 stale, 1 unreadable. 3 re-observation request(s) ready, 0 held"
+            ),
+            "{text}"
+        );
+        let second = replies[1]["result"]["content"][2]["text"].as_str().unwrap();
+        assert!(second.contains("4 missing"), "{second}");
+        assert_eq!(replies[2]["result"]["isError"], true);
     }
 
     #[test]
