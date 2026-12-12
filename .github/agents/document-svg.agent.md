@@ -38,7 +38,9 @@ the same work is available as `cargo run --bin docsvg -- <command>`.
    is left.
 4. An SVG that moves or plays sound as code (Qwen-SVG style `<cosine>` and
    `<band>` audio windows played by a script) gets a media line from
-   `check_svg`, and `render_svg` draws its still frame. `read_pages` leaves the
+   `check_svg`, and `render_svg` draws it at `at` seconds. `play_media` lists
+   when captions are shown and sound is heard, draws frames and returns the
+   decoded sound as WAV, without running the script. `read_pages` leaves the
    audio coefficients out unless `keep_audio` is true. Change speech through
    the subtitle `<text>` and say which seconds of audio must be regenerated;
    do not edit coefficients by hand.

@@ -208,23 +208,59 @@ Claude Code 插件还提供 `/document-svg:prompt` 和 `/document-svg:check`，�
 截至 2026 年 12 月，Qwen-SVG 仓库只公开了论文和示例：没有模型权重、没有运行代码、也没有许可证。docsvg 不生成这类文件，它负责模型写出文件前后的环节：
 
 ```bash
-docsvg check scene.svg --png scene.png
+docsvg check scene.svg --at 3.5 --png late.png
 ```
 
 ```text
-scene.svg: media: moves for 6.0 s with 2 animation element(s) and 1 @keyframes rule(s); 3 audio window(s) and 1 noise band(s), 0.0-0.1 s (16000 Hz, 32 ms hop, 6.0 s declared), played by the file's script; a PNG, PDF or Office copy is one still frame with no sound
-scene.svg: active-content: <script> can run code or load a page when the SVG is opened inline; here it is likely the decoder that plays the audio windows, so open the file on its own or in a sandboxed frame rather than inline
-scene.svg: caption-audio: the caption shown 2.5-6.0 s has no audio window in that time: if it is dialogue, its sound is missing or out of step [Hold the string tight!]
-drew scene.png as a still frame, without its scripts, animation and audio
+scene.svg: media: moves for 5.0 s (loops) with 0 animation element(s) and 3 @keyframes rule(s); 61 audio window(s), 0.3-2.2 s (16000 Hz, 32 ms hop, 5.0 s declared), with no script to play them; a PNG, PDF or Office copy is one still frame with no sound
+scene.svg: caption-audio: the caption shown 2.5-4.8 s has no sound above -45 dBFS in the decoded audio: if it is dialogue, its sound is missing or out of step [Ships can find the harbour now.]
+drew late.png as the frame at 3.5 s, without its scripts and audio
 ```
 
 - **让模型编辑之前。** `docsvg prompt scene.svg --mode both` 给模型文字、画面和一行 `<media>`，并省略音频系数：它们占文件的大部分，作为文本读没有意义。用 `--keep-audio` 保留它们。
-- **模型写完之后。** `docsvg check` 按 Qwen-SVG 技术报告中的结构读取音频：`<audio profile="mdct-r16000-h512-q9-…" rate samples>` 元素；最多 16 帧的 `<g at gainDb>` 分段；`<cosine at gainOffsetDb bins>` 帧，其 `at` 落在跳步网格上（16 kHz 时为 32 ms），`bins` 是 `52:-3,8,7` 这样的序列（起始频点加最多 16 个系数，q9 规格下为 -9 到 9）；以及 `<band lo hi knots="时间:dB …">` 噪声包络。不符合这一结构的报告为 `audio-code`。覆盖元素 `transform` 的 CSS 动画、因缺少 `transform-origin` 而绕页面左上角旋转的动画、以及一个元素上两个 transform 动画，分别报告为 `animation-transform`、`animation-origin` 和 `animation-conflict`。`--png` 绘制静止画面，让模型看到自己画了什么。
-- **改一句台词时。** 字幕 `<text>` 和那段时间的音频窗口必须一起改。`docsvg prompt` 在 `<timeline>` 中列出每条字幕及其显示的秒数，`docsvg check` 把那段时间内没有音频窗口的字幕报告为 `caption-audio`。模型能改字幕，但不能靠手改系数写出声音：请重新生成那几秒的音频。
+- **模型写完之后。** `docsvg check` 按 Qwen-SVG 技术报告中的结构读取音频：`<audio profile="mdct-r16000-h512-q9-…" rate samples>` 元素；最多 16 帧的 `<g at gainDb>` 分段；`<cosine at gainOffsetDb bins>` 帧，其 `at` 落在跳步网格上（16 kHz 时为 32 ms），`bins` 是 `52:-3,8,7` 这样的序列（起始频点加最多 16 个系数，q9 规格下为 -9 到 9）；以及 `<band lo hi knots="时间:dB …">` 噪声包络。不符合这一结构的报告为 `audio-code`。覆盖元素 `transform` 的 CSS 动画、因缺少 `transform-origin` 而绕页面左上角旋转的动画、以及一个元素上两个 transform 动画，分别报告为 `animation-transform`、`animation-origin` 和 `animation-conflict`。`--png` 绘制 `--at` 秒（默认为开头）的画面，让模型看到自己画了什么。
+- **改一句台词时。** 字幕 `<text>` 和那段时间的音频窗口必须一起改。`docsvg prompt` 在 `<timeline>` 中列出每条字幕及其显示的秒数，`docsvg check` 把显示期间解码声音为静音的字幕报告为 `caption-audio`。模型能改字幕，但不能靠手改系数写出声音：请重新生成那几秒的音频。
 - **给人看时。** 声音需要文件里的脚本，只有单独打开 SVG 或在沙箱化的 `<iframe>` 中才会播放，绝不要内联。通过 `<img>` 显示时没有声音也不会动，这是展示模型所写 SVG 的安全方式。
 - **交给别人时。** `docsvg reverse` 以及任何 PNG、PDF、Office 副本都只保留一帧静止画面。要保留动作和声音，请保留 SVG。
 
-这些命令适用于任何用 SMIL 或 CSS 做动画的 SVG，不只是 Qwen-SVG 的输出。面向智能体时，MCP 工具 `read_pages`（带 `keep_audio`）、`check_svg` 和 `render_svg` 做同样的事。
+这些命令适用于任何用 SMIL 或 CSS 做动画的 SVG，不只是 Qwen-SVG 的输出。面向智能体时，MCP 工具 `read_pages`（带 `keep_audio`）、`check_svg`、`render_svg`（带 `at`）和 `play_media` 做同样的事。
+
+### 不用浏览器回放 {#media-playback}
+
+`docsvg media` 做浏览器和文件内脚本会做的事，但不运行脚本：按 Qwen-SVG 报告描述的方式把 `<cosine>` 和 `<band>` 代码解码成声音（正弦窗 MDCT、系数乘以 `10^(gain/20)·(q/9)²`、相邻帧错开一个跳步叠加、在节点之间插值的频带噪声），并在任意秒数套用 SMIL `<set>`、`<animate>`、`<animateTransform>` 和 CSS `@keyframes`（时间函数、`steps()`、延迟、方向和填充模式）后绘制画面。
+
+```bash
+docsvg media scene.svg --wav scene.wav --frames frames --at 1,3.5
+```
+
+```text
+scene.svg: moves for 5.0 s (loops) with 0 animation element(s) and 3 @keyframes rule(s); 61 audio window(s), 0.3-2.2 s (16000 Hz, 32 ms hop, 5.0 s declared), with no script to play them
+scene.svg: caption 0.22-2.22 s: The lamp is lit.
+scene.svg: caption 2.52-4.82 s: Ships can find the harbour now.
+scene.svg: sound 5.00 s at 16000 Hz, 61 frame(s), 183 coefficient(s), 0 band(s); heard at 0.20-2.25 s
+wrote scene.wav
+drew 2 frame(s) in frames
+```
+
+- `--wav FILE` 把声音写成 16 位单声道 WAV，让人能听到模型写出的声音。`--no-background` 去掉频带噪声。报告没有公开其随机序列，所以噪声在每个频带的响度正确，但采样与文件自带解码器的不同。
+- `--frames DIR` 配合 `--at 1,3.5` 或 `--every 0.5` 绘制 PNG 帧（最多 600 张）。`docsvg check --at 秒数` 配合 `--png` 绘制某一时刻。
+- `caption-audio` 现在会"听"：字幕显示期间解码后的声音没有超过 -45 dBFS 时才报告，而不只是看那段时间有没有写窗口。
+- `--json` 给出字幕、能听到声音的时间段、音频代码中的问题，以及未回放内容的说明，例如 `animateMotion`、`begin="click"` 或带伪类的 CSS 选择器。
+
+通过 MCP，`play_media` 返回同样的列表、最多 8 个时刻的帧图像，加上 `audio` 时还返回最长 60 秒的 WAV 声音；`render_svg` 接受 `at`。`docsvg prompt` 在 `<media>` 行中加上能听到声音的时间段。
+
+### check 在文件内部检查什么 {#media-security}
+
+模型写的 SVG 是不可信输入。除了脚本、事件处理器和外部链接，`docsvg check` 还报告：
+
+- 声明实体的 DOCTYPE（`active-content`）和 `<?xml-stylesheet?>` 指令；
+- 样式表和 style 属性中指向其他文件的 `@import` 与 `url()`，以及其中的 `javascript:` 或 `expression()`；
+- `<foreignObject>`、`<iframe>`、`<object>`、`<embed>`，把 `href` 改成 `javascript:` 的 `<animate>` 或 `<set>`，以及 `xml:base`；
+- `<video>`、`<iframe>`、`<object>`、`<embed>` 和 HTML `<audio src>` 报告为 `embedded-media`：只有把 SVG 作为 HTML 内联显示时才会播放；
+- 内容与声称的类型不符、base64 或百分号编码有误、超过 16 MiB、或宽高超过 16,384 像素的 `data:` 图像（`embedded-image`），SVG 数据图像会再检查其内部；
+- 元素尚未闭合就结束的文件（`malformed`）和重复使用的 id（`duplicate-id`）。
+
+`check --before` 还会把没有 id 的部分内部的修改算到最近的有 id 的部分（没有则算到整个文档），因此模型无法靠修改无名子元素绕过 `--allow`。
 
 ## 形成闭环：比较、大纲、限定编集范围 {#feedback}
 

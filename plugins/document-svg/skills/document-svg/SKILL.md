@@ -124,8 +124,19 @@ coefficients to change speech: change the subtitle `<text>`, name the time span
 the audio must be regenerated for, and say that the sound was not changed. The
 script is reported as active content: tell the user to open such a file on its
 own or in a sandboxed frame, never inline, and that PNG, PDF and Office copies
-are silent stills. `prompt` lists timed captions in a `<timeline>`, and `check`
-reports `caption-audio` when a caption has no sound in its seconds.
+are silent stills. `prompt` lists timed captions in a `<timeline>` and when
+sound is heard, and `check` reports `caption-audio` when the decoded sound is
+silent while a caption is shown.
+
+To see or hear one without a browser, run `docsvg media FILE.svg` (captions
+with their seconds and when sound is heard), add `--frames DIR --at 1,3.5` to
+look at moments, or `--wav FILE.wav` to listen; `check --at SECONDS --png`
+draws one moment. It decodes the audio code and applies SMIL and `@keyframes`
+without running the file's script. Notes name what it did not play back
+(`animateMotion`, click-started animation). `embedded-media` (`<video>`,
+`<iframe>`, HTML `<audio src>`) and `embedded-image` (a `data:` image that is
+not the type it claims, or is huge) are findings to fix or explain, not to
+ignore.
 
 ## Closing the loop
 
@@ -140,7 +151,8 @@ reports `caption-audio` when a caption has no sound in its seconds.
 ## Agents over MCP
 
 `docsvg mcp` serves the same work as tools (`convert_document`, `read_pages`,
-`check_svg`, `render_svg`, `library_search`) to any MCP client. The Claude
+`check_svg`, `render_svg` with `at`, `play_media`, `library_search`) to any MCP
+client. The Claude
 Code plugin starts it for you; elsewhere register `docsvg mcp` as a stdio
 server. It reads and writes only under the folder it starts in (or `--root`)
 and the library.

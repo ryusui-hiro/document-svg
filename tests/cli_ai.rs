@@ -271,7 +271,7 @@ fn check_sums_up_motion_and_audio_written_as_code() {
     let text = String::from_utf8_lossy(&output.stdout);
     assert!(text.contains("media: moves for 6.0 s"), "{text}");
     assert!(text.contains("one still frame with no sound"), "{text}");
-    assert!(text.contains("as a still frame"), "{text}");
+    assert!(text.contains("as the frame at 0 s"), "{text}");
     assert!(std::fs::read(&png).unwrap().starts_with(b"\x89PNG"));
 }
 
@@ -545,5 +545,294 @@ fn mcp_compares_with_a_reference_and_checks_edits() {
     assert!(
         check.contains("Unexpected edits, not in allow: box"),
         "{check}"
+    );
+}
+
+fn mcp_replies(folder: &Path, requests: &[Value]) -> Vec<Value> {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_docsvg"))
+        .args(["mcp", "--library"])
+        .arg(folder.join("library"))
+        .current_dir(folder)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        let mut stdin = child.stdin.take().unwrap();
+        for request in requests {
+            writeln!(stdin, "{request}").unwrap();
+        }
+    }
+    let output = child.wait_with_output().unwrap();
+    String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+#[test]
+fn media_plays_back_captions_sound_and_frames_without_a_browser() {
+    let folder = tempfile::tempdir().unwrap();
+    let scene = repository().join("tests/fixtures/code-media-lighthouse.svg");
+    let output = docsvg(
+        &[
+            "media",
+            scene.to_str().unwrap(),
+            "--wav",
+            "scene.wav",
+            "--frames",
+            "frames",
+            "--at",
+            "1,3.5",
+            "--json",
+        ],
+        folder.path(),
+    );
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let captions = report["layers"]["captions"].as_array().unwrap();
+    assert_eq!(captions.len(), 2, "{captions:?}");
+    assert_eq!(captions[0]["text"], "The lamp is lit.");
+    assert!((captions[0]["start"].as_f64().unwrap() - 0.2).abs() < 0.05);
+    assert!((captions[1]["start"].as_f64().unwrap() - 2.5).abs() < 0.05);
+    let heard = report["sound"]["sounding"].as_array().unwrap();
+    assert_eq!(heard.len(), 1, "one stretch of sound: {heard:?}");
+    assert!(heard[0][1].as_f64().unwrap() < 2.4);
+    // 5 s at 16 kHz, 16-bit mono, after a 44-byte header.
+    let wav = std::fs::read(folder.path().join("scene.wav")).unwrap();
+    assert_eq!(&wav[..4], b"RIFF");
+    assert_eq!(wav.len(), 44 + 80_000 * 2);
+    let frames: Vec<_> = std::fs::read_dir(folder.path().join("frames"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(frames.len(), 2, "{frames:?}");
+    // The frame at 3.5 s shows the second caption, not the first.
+    let text = docsvg(&["media", scene.to_str().unwrap()], folder.path());
+    let text = String::from_utf8(text.stdout).unwrap();
+    assert!(
+        text.contains("caption 2.52-4.82 s: Ships can find the harbour now."),
+        "{text}"
+    );
+    assert!(text.contains("heard at 0.20-2.25 s"), "{text}");
+}
+
+#[test]
+fn check_hears_which_caption_has_no_sound_and_draws_any_moment() {
+    let folder = tempfile::tempdir().unwrap();
+    let scene = repository().join("tests/fixtures/code-media-lighthouse.svg");
+    let output = docsvg(
+        &[
+            "check",
+            scene.to_str().unwrap(),
+            "--at",
+            "3.5",
+            "--png",
+            "late.png",
+        ],
+        folder.path(),
+    );
+    assert_eq!(output.status.code(), Some(1));
+    let text = String::from_utf8(output.stdout).unwrap();
+    let silent: Vec<&str> = text
+        .lines()
+        .filter(|line| line.contains("caption-audio"))
+        .collect();
+    assert_eq!(silent.len(), 1, "{text}");
+    assert!(silent[0].contains("Ships can find the harbour now."));
+    assert!(text.contains("the frame at 3.5 s"), "{text}");
+    assert!(folder.path().join("late.png").exists());
+}
+
+#[test]
+fn check_finds_unsafe_content_and_cut_off_files() {
+    let folder = tempfile::tempdir().unwrap();
+    let unsafe_svg = r#"<?xml-stylesheet href="https://example.invalid/a.css"?>
+<!DOCTYPE svg [<!ENTITY s "x">]>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><style>@import url(https://example.invalid/b.css); rect { fill: url(https://example.invalid/p.svg#p) }</style>
+<object data="x.html"/><a><animate attributeName="href" to="javascript:alert(1)"/></a>
+<image href="data:image/png;base64,R0lGODlhAQABAAAAACw=" width="1" height="1"/></svg>"#;
+    std::fs::write(folder.path().join("unsafe.svg"), unsafe_svg).unwrap();
+    let output = docsvg(&["check", "unsafe.svg", "--json"], folder.path());
+    assert_eq!(output.status.code(), Some(1));
+    let reports: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let messages: Vec<String> = reports[0]["report"]["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|issue| {
+            format!(
+                "{}: {}",
+                issue["kind"].as_str().unwrap(),
+                issue["message"].as_str().unwrap()
+            )
+        })
+        .collect();
+    let all = messages.join("\n");
+    for expected in [
+        "active-content: the DOCTYPE declares entities",
+        "external-reference: <?xml-stylesheet",
+        "external-reference: a style sheet @imports",
+        "external-reference: url(https://example.invalid/p.svg#p)",
+        "active-content: <object>",
+        "active-content: a link runs code",
+        "embedded-image: an embedded image says it is image/png but is image/gif",
+    ] {
+        assert!(all.contains(expected), "{expected}\n{all}");
+    }
+    std::fs::write(
+        folder.path().join("cut.svg"),
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="5" height="5"/><text x="5" y="50">Hello"#,
+    )
+    .unwrap();
+    let cut = docsvg(&["check", "cut.svg"], folder.path());
+    assert_eq!(cut.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&cut.stdout).contains("still open"));
+}
+
+#[test]
+fn edits_inside_parts_without_ids_are_charged_to_their_owner() {
+    let folder = tempfile::tempdir().unwrap();
+    let before = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 50 50"><g id="sail"><path d="M0 0 L5 5"/></g><text id="t">Tom &amp; <tspan>Jerry</tspan></text><rect width="1" height="1"/></svg>"#;
+    let after = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 50 50"><g id="sail"><path d="M0 0 L9 9"/></g><text id="t">Tom &lt; <tspan>Spike</tspan></text><rect width="1" height="1"/><script>1</script><g id="sail"/></svg>"#;
+    std::fs::write(folder.path().join("before.svg"), before).unwrap();
+    std::fs::write(folder.path().join("after.svg"), after).unwrap();
+    let output = docsvg(
+        &[
+            "check",
+            "after.svg",
+            "--before",
+            "before.svg",
+            "--allow",
+            "sail",
+            "--json",
+        ],
+        folder.path(),
+    );
+    assert_eq!(output.status.code(), Some(1));
+    let reports: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let edits = &reports[0]["edits"];
+    let changed: Vec<String> = edits["changed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|pair| format!("{} {}", pair[0].as_str().unwrap(), pair[1]))
+        .collect();
+    assert!(
+        changed
+            .iter()
+            .any(|c| c.starts_with("sail") && c.contains("content")),
+        "{changed:?}"
+    );
+    assert!(
+        changed
+            .iter()
+            .any(|c| c.starts_with("t ") && c.contains("text") && c.contains("content")),
+        "{changed:?}"
+    );
+    assert!(
+        changed.iter().any(|c| c.starts_with("(document)")),
+        "the added script: {changed:?}"
+    );
+    assert_eq!(edits["duplicates"], json!(["sail"]));
+    let kinds: Vec<&str> = reports[0]["report"]["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|issue| issue["kind"].as_str().unwrap())
+        .collect();
+    assert!(
+        kinds.contains(&"unexpected-edit") && kinds.contains(&"duplicate-id"),
+        "{kinds:?}"
+    );
+}
+
+#[test]
+fn compressed_pages_are_checked_drawn_and_compared_as_text() {
+    let folder = tempfile::tempdir().unwrap();
+    let scene = repository().join("tests/fixtures/code-media-kite.svg");
+    let svgz = folder.path().join("kite.svgz");
+    let transformed = docsvg(
+        &[
+            "transform",
+            scene.to_str().unwrap(),
+            "--output",
+            svgz.to_str().unwrap(),
+        ],
+        folder.path(),
+    );
+    assert!(
+        transformed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&transformed.stderr)
+    );
+    std::fs::copy(&scene, folder.path().join("kite.svg")).unwrap();
+    let output = docsvg(
+        &[
+            "check",
+            "kite.svgz",
+            "--png",
+            "kite.png",
+            "--before",
+            "kite.svg",
+            "--json",
+        ],
+        folder.path(),
+    );
+    assert!(
+        folder.path().join("kite.png").exists(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let reports: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(reports[0]["edits"]["removed"], json!([]));
+}
+
+#[test]
+fn mcp_plays_media_and_draws_a_moment() {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::copy(
+        repository().join("tests/fixtures/code-media-lighthouse.svg"),
+        folder.path().join("scene.svg"),
+    )
+    .unwrap();
+    let replies = mcp_replies(
+        folder.path(),
+        &[
+            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                   "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                              "clientInfo": {"name": "test", "version": "1"}}}),
+            json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                   "params": {"name": "play_media", "arguments": {"path": "scene.svg", "at": [1.0, 3.5], "audio": true}}}),
+            json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                   "params": {"name": "render_svg", "arguments": {"path": "scene.svg", "at": 3.5}}}),
+        ],
+    );
+    let content = replies[1]["result"]["content"].as_array().unwrap();
+    let text = content[0]["text"].as_str().unwrap();
+    assert!(
+        text.contains("Caption 2.52-4.82 s: Ships can find the harbour now."),
+        "{text}"
+    );
+    assert!(text.contains("heard at 0.20-2.25 s"), "{text}");
+    let kinds: Vec<&str> = content
+        .iter()
+        .map(|item| item["type"].as_str().unwrap())
+        .collect();
+    assert_eq!(kinds, ["text", "audio", "text", "image", "text", "image"]);
+    assert_eq!(content[1]["mimeType"], "audio/wav");
+    let render = replies[2]["result"]["content"].as_array().unwrap();
+    assert_eq!(render[0]["type"], "image");
+    assert!(
+        render[1]["text"]
+            .as_str()
+            .unwrap()
+            .contains("the frame at 3.5 s")
     );
 }

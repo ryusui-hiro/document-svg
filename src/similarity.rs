@@ -61,21 +61,60 @@ fn grey(pixel: &Rgba<u8>) -> f64 {
     0.299 * f64::from(pixel[0]) + 0.587 * f64::from(pixel[1]) + 0.114 * f64::from(pixel[2])
 }
 
-/// `drawing` and `target` at the target's size, both on white.
+/// The longest side pictures are compared at; larger ones are shrunk first.
+pub const MAX_SIDE: u32 = 1024;
+/// The widest or tallest reference picture read.
+pub const MAX_REFERENCE_SIDE: u32 = 16_384;
+
+/// Read a PNG or JPEG reference picture, refusing ones so large that
+/// decoding them would take a great deal of memory.
+pub fn open_reference(path: &std::path::Path) -> Result<RgbaImage, String> {
+    let mut reader = image::ImageReader::open(path)
+        .map_err(|problem| format!("{}: {problem}", path.display()))?
+        .with_guessed_format()
+        .map_err(|problem| format!("{}: {problem}", path.display()))?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_REFERENCE_SIDE);
+    limits.max_image_height = Some(MAX_REFERENCE_SIDE);
+    limits.max_alloc = Some(512 * 1024 * 1024);
+    reader.limits(limits);
+    reader
+        .decode()
+        .map(|image| image.to_rgba8())
+        .map_err(|problem| format!("{}: {problem}", path.display()))
+}
+
+/// The size both pictures are compared at: the target's, shrunk to fit
+/// [`MAX_SIDE`].
+fn compared_size(target: &RgbaImage) -> (u32, u32) {
+    let (width, height) = target.dimensions();
+    let longest = width.max(height);
+    if longest <= MAX_SIDE {
+        return (width, height);
+    }
+    let scale = f64::from(MAX_SIDE) / f64::from(longest);
+    (
+        ((f64::from(width) * scale).round() as u32).max(1),
+        ((f64::from(height) * scale).round() as u32).max(1),
+    )
+}
+
+/// `drawing` and `target` at the compared size, both on white.
 fn aligned(drawing: &RgbaImage, target: &RgbaImage) -> (RgbaImage, RgbaImage) {
-    let target = on_white(target);
-    let drawing = on_white(drawing);
-    let drawing = if drawing.dimensions() == target.dimensions() {
-        drawing
-    } else {
-        imageops::resize(
-            &drawing,
-            target.width(),
-            target.height(),
-            imageops::FilterType::Triangle,
-        )
+    let (width, height) = compared_size(target);
+    let fit = |image: &RgbaImage| {
+        if image.dimensions() == (width, height) {
+            on_white(image)
+        } else {
+            on_white(&imageops::resize(
+                image,
+                width,
+                height,
+                imageops::FilterType::Triangle,
+            ))
+        }
     };
-    (drawing, target)
+    (fit(drawing), fit(target))
 }
 
 /// The uncomposited alpha channel at the reference size, aligned exactly
@@ -98,6 +137,9 @@ pub fn compare(drawing: &RgbaImage, target: &RgbaImage) -> Option<Similarity> {
     {
         return None;
     }
+    let ratio = |image: &RgbaImage| f64::from(image.width()) / f64::from(image.height());
+    let stretched = (ratio(drawing) / ratio(target) - 1.0).abs() > 0.02;
+    let shrunk = target.width().max(target.height()) > MAX_SIDE;
     let (drawing, target) = aligned(drawing, target);
     let (width, height) = target.dimensions();
 
@@ -115,7 +157,7 @@ pub fn compare(drawing: &RgbaImage, target: &RgbaImage) -> Option<Similarity> {
     let c1 = (0.01 * 255.0f64).powi(2);
     let c2 = (0.03 * 255.0f64).powi(2);
     let mut total = 0.0;
-    let mut blocks = 0usize;
+    let mut blocks_weight = 0.0;
     let mut top = 0;
     while top < height {
         let mut left = 0;
@@ -139,14 +181,16 @@ pub fn compare(drawing: &RgbaImage, target: &RgbaImage) -> Option<Similarity> {
             let var_a = (sum_aa / count - mean_a * mean_a).max(0.0);
             let var_b = (sum_bb / count - mean_b * mean_b).max(0.0);
             let covariance = sum_ab / count - mean_a * mean_b;
-            total += ((2.0 * mean_a * mean_b + c1) * (2.0 * covariance + c2))
+            // Partial blocks at the edges count by their share of a block.
+            let weight = count / f64::from(BLOCK * BLOCK);
+            total += weight * ((2.0 * mean_a * mean_b + c1) * (2.0 * covariance + c2))
                 / ((mean_a * mean_a + mean_b * mean_b + c1) * (var_a + var_b + c2));
-            blocks += 1;
+            blocks_weight += weight;
             left += BLOCK;
         }
         top += BLOCK;
     }
-    let structure = (total / blocks as f64).clamp(0.0, 1.0);
+    let structure = (total / blocks_weight).clamp(0.0, 1.0);
 
     let (edges_a, edges_b) = (edge_map(&drawing), edge_map(&target));
     let (mut apart, mut together) = (0.0, 0.0);
@@ -161,6 +205,15 @@ pub fn compare(drawing: &RgbaImage, target: &RgbaImage) -> Option<Similarity> {
     };
 
     let mut notes = Vec::new();
+    if stretched {
+        notes.push(
+            "the drawing and the reference have different proportions; the drawing was stretched to compare them"
+                .to_string(),
+        );
+    }
+    if shrunk {
+        notes.push(format!("both pictures were compared at {width} x {height}"));
+    }
     if spread(&target) < 2.0 {
         notes.push(
             "the reference is nearly one colour, so the pixel score says little: an empty drawing scores high"

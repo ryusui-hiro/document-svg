@@ -70,7 +70,7 @@ These are correctness requirements, not style preferences.
 
 The [`document-svg` custom agent](agents/document-svg.agent.md) starts
 `docsvg mcp`, which offers `convert_document`, `read_pages`, `check_svg`,
-`render_svg` and `library_search`. Without it, the same work is on the CLI:
+`render_svg`, `play_media` and `library_search`. Without it, the same work is on the CLI:
 
 ```bash
 cargo run --bin docsvg -- prompt report.pdf --mode text --max-tokens 20000
@@ -82,8 +82,10 @@ cargo run --bin docsvg -- check diagram.svg --png diagram.png
 - After writing or editing SVG, run `check`, look at the PNG, and fix what it
   confirms. Findings are estimates from font sizes.
 - For SVG that moves or plays sound as code (Qwen-SVG style `<cosine>` and
-  `<band>` audio windows), `check` prints a `media:` line and draws a still
-  frame, and `prompt` leaves the audio coefficients out unless `--keep-audio`.
+  `<band>` audio windows), `check` prints a `media:` line and draws the frame
+  at `--at SECONDS`, and `prompt` leaves the audio coefficients out unless
+  `--keep-audio`. `docsvg media FILE.svg --wav out.wav --frames frames --at 1,3`
+  plays it back without running its script.
 - For SVG traced from a picture, `check --reference PICTURE --diff DIFF.png`
   scores the drawing; for an edit, `check --before OLD.svg --allow IDS` reports
   changes to other ids. `prompt --mode outline` lists the named parts.

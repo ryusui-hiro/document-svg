@@ -26,7 +26,9 @@ Arguments: `$ARGUMENTS`
    external references. Then run step 1 again. Stop after three rounds and
    report what is left.
    A `media:` line means the SVG moves or plays sound as code (such as
-   Qwen-SVG output): the PNG is one still frame. Fix `audio-code` findings in
+   Qwen-SVG output): the PNG is the frame at `--at SECONDS` (the start by
+   default); `docsvg media FILE.svg --frames DIR --at 1,3` draws more moments
+   and `--wav FILE.wav` decodes the sound. Fix `audio-code` findings in
    the window's attributes only, and keep a script that plays the audio when
    the user wants the sound, telling them it must be opened on its own or in a
    sandboxed frame.
