@@ -47,6 +47,7 @@ mod pdf_base14;
 pub mod prompt;
 pub mod qr;
 mod reverse;
+pub mod sdk;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod similarity;
 pub mod svg;

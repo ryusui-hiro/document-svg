@@ -1,0 +1,429 @@
+[
+  {
+    "documentId": "fixture-flow",
+    "elements": [
+      {
+        "approximate": true,
+        "approximation": "the group holds elements whose boxes are estimated",
+        "bbox": {
+          "height": 165.0,
+          "width": 345.0,
+          "x": 7.5,
+          "y": 7.5
+        },
+        "contentKind": "drawio-page",
+        "depth": 0,
+        "elementId": "drawio-page",
+        "nodeType": "group",
+        "opacity": 1.0,
+        "paintOrder": 0,
+        "role": "group",
+        "svgId": "drawio-page",
+        "transform": [
+          0.75,
+          0.0,
+          0.0,
+          0.75,
+          -37.5,
+          -22.5
+        ],
+        "visible": true
+      },
+      {
+        "approximate": false,
+        "bbox": {
+          "height": 45.0,
+          "width": 90.0,
+          "x": 7.5,
+          "y": 97.5
+        },
+        "contentKind": "drawio-shape",
+        "depth": 1,
+        "elementId": "drawio-pump-1",
+        "locator": {
+          "fields": {
+            "cell": "pump-1",
+            "diagram": "1"
+          },
+          "kind": "drawio-cell",
+          "sourceId": "pump-1"
+        },
+        "nodeType": "path",
+        "opacity": 1.0,
+        "paintOrder": 1,
+        "parentId": "drawio-page",
+        "role": "rectangle",
+        "sourceId": "pump-1",
+        "svgId": "drawio-pump-1",
+        "transform": [
+          0.75,
+          0.0,
+          0.0,
+          0.75,
+          -37.5,
+          -22.5
+        ],
+        "visible": true
+      },
+      {
+        "approximate": true,
+        "approximation": "text box estimated from the font size and advances, not from glyph outlines",
+        "bbox": {
+          "height": 12.15,
+          "width": 19.8,
+          "x": 42.6,
+          "y": 115.05
+        },
+        "contentKind": "drawio-label",
+        "depth": 1,
+        "elementId": "drawio-pump-1-label-0",
+        "fontSize": 12.0,
+        "locator": {
+          "fields": {
+            "cell": "pump-1",
+            "diagram": "1"
+          },
+          "kind": "drawio-cell",
+          "sourceId": "pump-1"
+        },
+        "nodeType": "text",
+        "opacity": 1.0,
+        "paintOrder": 2,
+        "parentId": "drawio-page",
+        "quad": [
+          [
+            42.6,
+            115.05
+          ],
+          [
+            62.4,
+            115.05
+          ],
+          [
+            62.4,
+            127.2
+          ],
+          [
+            42.6,
+            127.2
+          ]
+        ],
+        "role": "text",
+        "sourceId": "pump-1",
+        "svgId": "drawio-pump-1-label-0",
+        "text": "Pump",
+        "textRange": [
+          0,
+          4
+        ],
+        "transform": [
+          0.75,
+          0.0,
+          0.0,
+          0.75,
+          -37.5,
+          -22.5
+        ],
+        "visible": true
+      },
+      {
+        "approximate": false,
+        "bbox": {
+          "height": 45.0,
+          "width": 90.0,
+          "x": 127.5,
+          "y": 7.5
+        },
+        "contentKind": "drawio-shape",
+        "depth": 1,
+        "elementId": "drawio-valve-2",
+        "locator": {
+          "fields": {
+            "cell": "valve-2",
+            "diagram": "1"
+          },
+          "kind": "drawio-cell",
+          "sourceId": "valve-2"
+        },
+        "nodeType": "path",
+        "opacity": 1.0,
+        "paintOrder": 3,
+        "parentId": "drawio-page",
+        "role": "rectangle",
+        "sourceId": "valve-2",
+        "svgId": "drawio-valve-2",
+        "transform": [
+          0.75,
+          0.0,
+          0.0,
+          0.75,
+          -37.5,
+          -22.5
+        ],
+        "visible": true
+      },
+      {
+        "approximate": true,
+        "approximation": "text box estimated from the font size and advances, not from glyph outlines",
+        "bbox": {
+          "height": 12.15,
+          "width": 24.75,
+          "x": 160.125,
+          "y": 25.05
+        },
+        "contentKind": "drawio-label",
+        "depth": 1,
+        "elementId": "drawio-valve-2-label-0",
+        "fontSize": 12.0,
+        "locator": {
+          "fields": {
+            "cell": "valve-2",
+            "diagram": "1"
+          },
+          "kind": "drawio-cell",
+          "sourceId": "valve-2"
+        },
+        "nodeType": "text",
+        "opacity": 1.0,
+        "paintOrder": 4,
+        "parentId": "drawio-page",
+        "quad": [
+          [
+            160.125,
+            25.05
+          ],
+          [
+            184.875,
+            25.05
+          ],
+          [
+            184.875,
+            37.2
+          ],
+          [
+            160.125,
+            37.2
+          ]
+        ],
+        "role": "text",
+        "sourceId": "valve-2",
+        "svgId": "drawio-valve-2-label-0",
+        "text": "Valve",
+        "textRange": [
+          5,
+          10
+        ],
+        "transform": [
+          0.75,
+          0.0,
+          0.0,
+          0.75,
+          -37.5,
+          -22.5
+        ],
+        "visible": true
+      },
+      {
+        "approximate": false,
+        "bbox": {
+          "height": 45.0,
+          "width": 90.0,
+          "x": 127.5,
+          "y": 127.5
+        },
+        "contentKind": "drawio-shape",
+        "depth": 1,
+        "elementId": "drawio-valve-3",
+        "locator": {
+          "fields": {
+            "cell": "valve-3",
+            "diagram": "1"
+          },
+          "kind": "drawio-cell",
+          "sourceId": "valve-3"
+        },
+        "nodeType": "path",
+        "opacity": 1.0,
+        "paintOrder": 5,
+        "parentId": "drawio-page",
+        "role": "rectangle",
+        "sourceId": "valve-3",
+        "svgId": "drawio-valve-3",
+        "transform": [
+          0.75,
+          0.0,
+          0.0,
+          0.75,
+          -37.5,
+          -22.5
+        ],
+        "visible": true
+      },
+      {
+        "approximate": true,
+        "approximation": "text box estimated from the font size and advances, not from glyph outlines",
+        "bbox": {
+          "height": 12.15,
+          "width": 24.75,
+          "x": 160.125,
+          "y": 145.05
+        },
+        "contentKind": "drawio-label",
+        "depth": 1,
+        "elementId": "drawio-valve-3-label-0",
+        "fontSize": 12.0,
+        "locator": {
+          "fields": {
+            "cell": "valve-3",
+            "diagram": "1"
+          },
+          "kind": "drawio-cell",
+          "sourceId": "valve-3"
+        },
+        "nodeType": "text",
+        "opacity": 1.0,
+        "paintOrder": 6,
+        "parentId": "drawio-page",
+        "quad": [
+          [
+            160.125,
+            145.05
+          ],
+          [
+            184.875,
+            145.05
+          ],
+          [
+            184.875,
+            157.2
+          ],
+          [
+            160.125,
+            157.2
+          ]
+        ],
+        "role": "text",
+        "sourceId": "valve-3",
+        "svgId": "drawio-valve-3-label-0",
+        "text": "Valve",
+        "textRange": [
+          11,
+          16
+        ],
+        "transform": [
+          0.75,
+          0.0,
+          0.0,
+          0.75,
+          -37.5,
+          -22.5
+        ],
+        "visible": true
+      },
+      {
+        "approximate": false,
+        "bbox": {
+          "height": 45.0,
+          "width": 90.0,
+          "x": 262.5,
+          "y": 7.5
+        },
+        "contentKind": "drawio-shape",
+        "depth": 1,
+        "elementId": "drawio-tank-1",
+        "locator": {
+          "fields": {
+            "cell": "tank-1",
+            "diagram": "1"
+          },
+          "kind": "drawio-cell",
+          "sourceId": "tank-1"
+        },
+        "nodeType": "path",
+        "opacity": 1.0,
+        "paintOrder": 7,
+        "parentId": "drawio-page",
+        "role": "rectangle",
+        "sourceId": "tank-1",
+        "svgId": "drawio-tank-1",
+        "transform": [
+          0.75,
+          0.0,
+          0.0,
+          0.75,
+          -37.5,
+          -22.5
+        ],
+        "visible": true
+      },
+      {
+        "approximate": true,
+        "approximation": "text box estimated from the font size and advances, not from glyph outlines",
+        "bbox": {
+          "height": 12.15,
+          "width": 19.8,
+          "x": 297.6,
+          "y": 25.05
+        },
+        "contentKind": "drawio-label",
+        "depth": 1,
+        "elementId": "drawio-tank-1-label-0",
+        "fontSize": 12.0,
+        "locator": {
+          "fields": {
+            "cell": "tank-1",
+            "diagram": "1"
+          },
+          "kind": "drawio-cell",
+          "sourceId": "tank-1"
+        },
+        "nodeType": "text",
+        "opacity": 1.0,
+        "paintOrder": 8,
+        "parentId": "drawio-page",
+        "quad": [
+          [
+            297.6,
+            25.05
+          ],
+          [
+            317.4,
+            25.05
+          ],
+          [
+            317.4,
+            37.2
+          ],
+          [
+            297.6,
+            37.2
+          ]
+        ],
+        "role": "text",
+        "sourceId": "tank-1",
+        "svgId": "drawio-tank-1-label-0",
+        "text": "Tank",
+        "textRange": [
+          17,
+          21
+        ],
+        "transform": [
+          0.75,
+          0.0,
+          0.0,
+          0.75,
+          -37.5,
+          -22.5
+        ],
+        "visible": true
+      }
+    ],
+    "height": 180.0,
+    "pageId": "page-0001",
+    "pageNumber": 1,
+    "schemaVersion": "1.0",
+    "text": "Pump\nValve\nValve\nTank",
+    "truncated": false,
+    "width": 360.0
+  }
+]

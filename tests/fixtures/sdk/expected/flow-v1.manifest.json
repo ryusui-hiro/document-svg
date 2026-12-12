@@ -1,0 +1,80 @@
+{
+  "converter": {
+    "name": "document-svg",
+    "options": {
+      "embedDrawioSource": false,
+      "includeMetadata": true,
+      "outlineEmbeddedPdfText": false,
+      "precision": 5,
+      "rasterFidelity": "standard",
+      "rasterTones": 8,
+      "stencils": []
+    },
+    "optionsDigest": "sha256:8e3d7c9418dc4593e30d8c255039f0b51fb52ecca40dfc9277e59d316db588b9",
+    "version": "(version)"
+  },
+  "coordinateSystem": {
+    "matrix": "[a, b, c, d, e, f] maps (x, y) to (a*x + c*y + e, b*x + d*y + f)",
+    "normalized": "x / page width and y / page height, 0..1, top-left origin",
+    "origin": "top-left",
+    "unit": "pt",
+    "yAxis": "down"
+  },
+  "documentId": "fixture-flow",
+  "pageCount": 1,
+  "pages": [
+    {
+      "elementCount": 9,
+      "elements": "page-0001.elements.json",
+      "elementsTruncated": false,
+      "height": 165.0,
+      "number": 1,
+      "pageId": "page-0001",
+      "svg": "page-0001.svg",
+      "textLength": 21,
+      "transforms": {
+        "pageToNormalized": [
+          0.003,
+          0.0,
+          0.0,
+          0.006,
+          0.0,
+          0.0
+        ],
+        "svgUserToPage": [
+          1.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0
+        ]
+      },
+      "viewBox": [
+        0.0,
+        0.0,
+        375.0,
+        165.0
+      ],
+      "warnings": [],
+      "width": 375.0
+    }
+  ],
+  "renditionId": "(rendition)",
+  "schemaVersion": "1.0",
+  "sourceBytes": 940,
+  "sourceFormat": "drawio",
+  "sourceLocators": {
+    "available": true,
+    "elementsTotal": 9,
+    "elementsWithLocator": 8,
+    "format": "drawio",
+    "granularity": [
+      "drawio-cell"
+    ],
+    "notes": "Every shape and connector carries its draw.io cell id, stable across edits made in draw.io."
+  },
+  "sourceName": "flow-v1.drawio",
+  "sourceSha256": "74b3052f9f231bc3520d8b751bbc902d8e7c9d95107f55d2be2ad4da4872eb6b",
+  "warnings": []
+}

@@ -89,6 +89,27 @@ pub fn render_dxf_to_page(doc: &DxfDocument, warnings: &mut Vec<String>) -> Resu
 
     let mut page = Page::new(1, page_w, page_h, "dxf");
     page.title = "CAD Drawing".into();
+    // The same mapping as `map_pt` below, as a matrix: model x to the right,
+    // model y up, onto page points with y down.
+    page.source_space = Some(crate::ir::SourceSpace {
+        name: "dxf-model-space".into(),
+        unit: "drawing-unit".into(),
+        to_page: [
+            scale,
+            0.0,
+            0.0,
+            -scale,
+            (margin - bbox.min_x) * scale,
+            (bbox.max_y + margin) * scale,
+        ],
+        visible_box: Some([
+            bbox.min_x - margin,
+            bbox.max_y + margin - page_h / scale,
+            bbox.min_x - margin + page_w / scale,
+            bbox.max_y + margin,
+        ]),
+        rotation: 0,
+    });
 
     // Coordinate mapping helper:
     // Transforms CAD (x, y) [Y up] to Page (X, Y) [Y down]
@@ -280,7 +301,7 @@ fn accumulate_entity_bbox(
             let height = height.max(0.0);
             let advance = preview
                 .split('\n')
-                .map(|line| crate::prompt::estimate_width(line, height))
+                .map(|line| crate::ir::estimate_width(line, height))
                 .fold(0.0, f64::max)
                 * 1.15;
             let (sin, cos) = deg_to_rad(*rotation_deg).sin_cos();

@@ -1,0 +1,258 @@
+{
+  "schemaVersion": "1.0",
+  "tolerancePt": 0.5,
+  "documents": [
+    {
+      "name": "flow-v1",
+      "file": "documents/flow-v1.drawio",
+      "documentId": "fixture-flow"
+    },
+    {
+      "name": "flow-v2",
+      "file": "documents/flow-v2.drawio",
+      "documentId": "fixture-flow"
+    },
+    {
+      "name": "plan",
+      "file": "documents/plan.dxf",
+      "documentId": "fixture-plan"
+    },
+    {
+      "name": "report-v1",
+      "file": "documents/report-v1.pdf",
+      "documentId": "fixture-report"
+    },
+    {
+      "name": "report-v2",
+      "file": "documents/report-v2.pdf",
+      "documentId": "fixture-report"
+    },
+    {
+      "name": "rotated-cropped",
+      "file": "documents/rotated-cropped.pdf",
+      "documentId": "fixture-rotated"
+    },
+    {
+      "name": "viewbox-nested",
+      "file": "documents/viewbox-nested.svg",
+      "documentId": "fixture-viewbox"
+    }
+  ],
+  "groundTruth": [
+    {
+      "document": "rotated-cropped",
+      "elementId": "pdf-path-1-1",
+      "sourceBox": [
+        100,
+        600,
+        220,
+        640
+      ],
+      "what": "rectangle on a CropBox page turned by /Rotate 90"
+    },
+    {
+      "document": "rotated-cropped",
+      "elementId": "pdf-path-1-2",
+      "sourceBox": [
+        285.0,
+        400.0,
+        369.282032,
+        465.980762
+      ],
+      "what": "rectangle turned 30 degrees inside a translated cm"
+    },
+    {
+      "document": "rotated-cropped",
+      "elementId": "pdf-path-1-3",
+      "sourceBox": [
+        70,
+        120,
+        120,
+        150
+      ],
+      "what": "rectangle scaled by a nested cm"
+    },
+    {
+      "document": "viewbox-nested",
+      "elementId": "svg-rect-1",
+      "sourceBox": [
+        120,
+        70,
+        180,
+        110
+      ],
+      "what": "rectangle under a viewBox starting at 100,50"
+    },
+    {
+      "document": "viewbox-nested",
+      "elementId": "svg-poly-2",
+      "sourceBox": [
+        290.0,
+        200.0,
+        343.30127,
+        242.320508
+      ],
+      "what": "rectangle turned 30 degrees in nested groups"
+    },
+    {
+      "document": "viewbox-nested",
+      "elementId": "svg-rect-3",
+      "sourceBox": [
+        320,
+        210,
+        360,
+        230
+      ],
+      "what": "rectangle scaled and translated in nested groups"
+    },
+    {
+      "document": "plan",
+      "elementId": "@0.0",
+      "sourceBox": [
+        200,
+        300,
+        800,
+        300
+      ],
+      "what": "DXF line in model space, y up"
+    }
+  ],
+  "resolve": [
+    {
+      "sidecar": "annotations/rotated-cropped.json",
+      "document": "rotated-cropped",
+      "expected": {
+        "red-box": "resolved",
+        "blue-box": "resolved",
+        "any-inspection": "ambiguous",
+        "second-inspection": "resolved",
+        "valve-tap": "resolved",
+        "missing": "orphaned",
+        "disagreeing": "ambiguous",
+        "two-shapes": "resolved"
+      }
+    },
+    {
+      "sidecar": "annotations/viewbox-nested.json",
+      "document": "viewbox-nested",
+      "expected": {
+        "red": "resolved",
+        "turned": "resolved",
+        "scaled": "resolved",
+        "label": "resolved",
+        "leader": "resolved"
+      }
+    },
+    {
+      "sidecar": "annotations/report-v1.json",
+      "document": "report-v1",
+      "expected": {
+        "header": "resolved",
+        "pump": "resolved",
+        "site": "resolved",
+        "valve": "resolved",
+        "total": "resolved"
+      }
+    },
+    {
+      "sidecar": "annotations/flow-v1.json",
+      "document": "flow-v1",
+      "expected": {
+        "pump": "resolved",
+        "valve": "resolved",
+        "tank": "resolved",
+        "gauge": "resolved"
+      }
+    },
+    {
+      "sidecar": "annotations/plan.json",
+      "document": "plan",
+      "expected": {
+        "pipe": "resolved",
+        "room": "resolved"
+      }
+    }
+  ],
+  "elementsInRegion": [
+    {
+      "sidecar": "annotations/rotated-cropped.json",
+      "document": "rotated-cropped",
+      "annotationId": "blue-box",
+      "elementIds": [
+        "pdf-path-1-2"
+      ]
+    },
+    {
+      "sidecar": "annotations/rotated-cropped.json",
+      "document": "rotated-cropped",
+      "annotationId": "valve-tap",
+      "elementIds": [
+        "pdf-text-1-6"
+      ]
+    },
+    {
+      "sidecar": "annotations/viewbox-nested.json",
+      "document": "viewbox-nested",
+      "annotationId": "red",
+      "elementIds": [
+        "svg-rect-1"
+      ]
+    },
+    {
+      "sidecar": "annotations/viewbox-nested.json",
+      "document": "viewbox-nested",
+      "annotationId": "turned",
+      "elementIds": [
+        "svg-poly-2"
+      ]
+    }
+  ],
+  "reanchor": [
+    {
+      "sidecar": "annotations/report-v1.json",
+      "from": "report-v1",
+      "to": "report-v2",
+      "expected": {
+        "header": "resolved",
+        "pump": "resolved",
+        "site": "resolved",
+        "valve": "orphaned",
+        "total": "ambiguous"
+      }
+    },
+    {
+      "sidecar": "annotations/flow-v1.json",
+      "from": "flow-v1",
+      "to": "flow-v2",
+      "expected": {
+        "pump": "resolved",
+        "valve": "ambiguous",
+        "tank": "resolved",
+        "gauge": "orphaned"
+      }
+    }
+  ],
+  "patches": [
+    {
+      "name": "limited",
+      "before": "patches/before.svg",
+      "after": "patches/limited.svg",
+      "allowed": [
+        "valve"
+      ],
+      "expectedUnintended": []
+    },
+    {
+      "name": "spill",
+      "before": "patches/before.svg",
+      "after": "patches/spill.svg",
+      "allowed": [
+        "valve"
+      ],
+      "expectedUnintended": [
+        "caption",
+        "pump"
+      ]
+    }
+  ]
+}

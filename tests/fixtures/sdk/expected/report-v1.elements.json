@@ -1,0 +1,359 @@
+[
+  {
+    "documentId": "fixture-report",
+    "elements": [
+      {
+        "approximate": false,
+        "bbox": {
+          "height": 30.0,
+          "width": 532.0,
+          "x": 40.0,
+          "y": 22.0
+        },
+        "contentKind": "vector",
+        "depth": 0,
+        "elementId": "pdf-path-1-1",
+        "locator": {
+          "fields": {
+            "page": "1",
+            "resource": "operator-path"
+          },
+          "kind": "pdf-page",
+          "sourceId": "page:1:operator-path"
+        },
+        "nodeType": "path",
+        "opacity": 1.0,
+        "paintOrder": 0,
+        "role": "path",
+        "sourceId": "page:1:operator-path",
+        "svgId": "pdf-path-1-1",
+        "transform": [
+          1.0,
+          0.0,
+          0.0,
+          -1.0,
+          0.0,
+          792.0
+        ],
+        "visible": true
+      },
+      {
+        "altText": "Quarterly inspection report",
+        "approximate": true,
+        "approximation": "text box estimated from the font size and advances, not from glyph outlines",
+        "bbox": {
+          "height": 21.6,
+          "width": 188.512,
+          "x": 50.0,
+          "y": 28.4
+        },
+        "contentKind": "text",
+        "depth": 0,
+        "elementId": "pdf-text-1-2",
+        "fontSize": 16.0,
+        "locator": {
+          "fields": {
+            "name": "F1",
+            "page": "1",
+            "resource": "font"
+          },
+          "kind": "pdf-resource",
+          "sourceId": "page:1:font:F1"
+        },
+        "nodeType": "text",
+        "opacity": 1.0,
+        "paintOrder": 1,
+        "quad": [
+          [
+            50.0,
+            28.4
+          ],
+          [
+            238.512,
+            28.4
+          ],
+          [
+            238.512,
+            50.0
+          ],
+          [
+            50.0,
+            50.0
+          ]
+        ],
+        "role": "text",
+        "sourceId": "page:1:font:F1",
+        "svgId": "pdf-text-1-2",
+        "text": "Quarterly inspection report",
+        "textRange": [
+          0,
+          27
+        ],
+        "transform": [
+          1.0,
+          0.0,
+          0.0,
+          1.0,
+          50.0,
+          42.0
+        ],
+        "visible": true
+      },
+      {
+        "altText": "Site: North plant",
+        "approximate": true,
+        "approximation": "text box estimated from the font size and advances, not from glyph outlines",
+        "bbox": {
+          "height": 16.2,
+          "width": 86.04,
+          "x": 50.0,
+          "y": 81.8
+        },
+        "contentKind": "text",
+        "depth": 0,
+        "elementId": "pdf-text-1-3",
+        "fontSize": 12.0,
+        "locator": {
+          "fields": {
+            "name": "F1",
+            "page": "1",
+            "resource": "font"
+          },
+          "kind": "pdf-resource",
+          "sourceId": "page:1:font:F1"
+        },
+        "nodeType": "text",
+        "opacity": 1.0,
+        "paintOrder": 2,
+        "quad": [
+          [
+            50.0,
+            81.8
+          ],
+          [
+            136.04,
+            81.8
+          ],
+          [
+            136.04,
+            98.0
+          ],
+          [
+            50.0,
+            98.0
+          ]
+        ],
+        "role": "text",
+        "sourceId": "page:1:font:F1",
+        "svgId": "pdf-text-1-3",
+        "text": "Site: North plant",
+        "textRange": [
+          28,
+          45
+        ],
+        "transform": [
+          1.0,
+          0.0,
+          0.0,
+          1.0,
+          50.0,
+          92.0
+        ],
+        "visible": true
+      },
+      {
+        "altText": "Pump P-7: vibration high",
+        "approximate": true,
+        "approximation": "text box estimated from the font size and advances, not from glyph outlines",
+        "bbox": {
+          "height": 16.2,
+          "width": 131.388,
+          "x": 50.0,
+          "y": 105.8
+        },
+        "contentKind": "text",
+        "depth": 0,
+        "elementId": "pdf-text-1-4",
+        "fontSize": 12.0,
+        "locator": {
+          "fields": {
+            "name": "F1",
+            "page": "1",
+            "resource": "font"
+          },
+          "kind": "pdf-resource",
+          "sourceId": "page:1:font:F1"
+        },
+        "nodeType": "text",
+        "opacity": 1.0,
+        "paintOrder": 3,
+        "quad": [
+          [
+            50.0,
+            105.8
+          ],
+          [
+            181.388,
+            105.8
+          ],
+          [
+            181.388,
+            122.0
+          ],
+          [
+            50.0,
+            122.0
+          ]
+        ],
+        "role": "text",
+        "sourceId": "page:1:font:F1",
+        "svgId": "pdf-text-1-4",
+        "text": "Pump P-7: vibration high",
+        "textRange": [
+          46,
+          70
+        ],
+        "transform": [
+          1.0,
+          0.0,
+          0.0,
+          1.0,
+          50.0,
+          116.0
+        ],
+        "visible": true
+      },
+      {
+        "altText": "Valve V-101: leaking",
+        "approximate": true,
+        "approximation": "text box estimated from the font size and advances, not from glyph outlines",
+        "bbox": {
+          "height": 16.2,
+          "width": 110.052,
+          "x": 50.0,
+          "y": 129.8
+        },
+        "contentKind": "text",
+        "depth": 0,
+        "elementId": "pdf-text-1-5",
+        "fontSize": 12.0,
+        "locator": {
+          "fields": {
+            "name": "F1",
+            "page": "1",
+            "resource": "font"
+          },
+          "kind": "pdf-resource",
+          "sourceId": "page:1:font:F1"
+        },
+        "nodeType": "text",
+        "opacity": 1.0,
+        "paintOrder": 4,
+        "quad": [
+          [
+            50.0,
+            129.8
+          ],
+          [
+            160.052,
+            129.8
+          ],
+          [
+            160.052,
+            146.0
+          ],
+          [
+            50.0,
+            146.0
+          ]
+        ],
+        "role": "text",
+        "sourceId": "page:1:font:F1",
+        "svgId": "pdf-text-1-5",
+        "text": "Valve V-101: leaking",
+        "textRange": [
+          71,
+          91
+        ],
+        "transform": [
+          1.0,
+          0.0,
+          0.0,
+          1.0,
+          50.0,
+          140.0
+        ],
+        "visible": true
+      },
+      {
+        "altText": "Total findings: 2",
+        "approximate": true,
+        "approximation": "text box estimated from the font size and advances, not from glyph outlines",
+        "bbox": {
+          "height": 16.2,
+          "width": 84.708,
+          "x": 50.0,
+          "y": 153.8
+        },
+        "contentKind": "text",
+        "depth": 0,
+        "elementId": "pdf-text-1-6",
+        "fontSize": 12.0,
+        "locator": {
+          "fields": {
+            "name": "F1",
+            "page": "1",
+            "resource": "font"
+          },
+          "kind": "pdf-resource",
+          "sourceId": "page:1:font:F1"
+        },
+        "nodeType": "text",
+        "opacity": 1.0,
+        "paintOrder": 5,
+        "quad": [
+          [
+            50.0,
+            153.8
+          ],
+          [
+            134.708,
+            153.8
+          ],
+          [
+            134.708,
+            170.0
+          ],
+          [
+            50.0,
+            170.0
+          ]
+        ],
+        "role": "text",
+        "sourceId": "page:1:font:F1",
+        "svgId": "pdf-text-1-6",
+        "text": "Total findings: 2",
+        "textRange": [
+          92,
+          109
+        ],
+        "transform": [
+          1.0,
+          0.0,
+          0.0,
+          1.0,
+          50.0,
+          164.0
+        ],
+        "visible": true
+      }
+    ],
+    "height": 792.0,
+    "pageId": "page-0001",
+    "pageNumber": 1,
+    "schemaVersion": "1.0",
+    "text": "Quarterly inspection report\nSite: North plant\nPump P-7: vibration high\nValve V-101: leaking\nTotal findings: 2",
+    "truncated": false,
+    "width": 612.0
+  }
+]

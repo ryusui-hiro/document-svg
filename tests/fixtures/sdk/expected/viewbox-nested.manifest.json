@@ -1,0 +1,91 @@
+{
+  "converter": {
+    "name": "document-svg",
+    "options": {
+      "embedDrawioSource": false,
+      "includeMetadata": true,
+      "outlineEmbeddedPdfText": false,
+      "precision": 5,
+      "rasterFidelity": "standard",
+      "rasterTones": 8,
+      "stencils": []
+    },
+    "optionsDigest": "sha256:8e3d7c9418dc4593e30d8c255039f0b51fb52ecca40dfc9277e59d316db588b9",
+    "version": "(version)"
+  },
+  "coordinateSystem": {
+    "matrix": "[a, b, c, d, e, f] maps (x, y) to (a*x + c*y + e, b*x + d*y + f)",
+    "normalized": "x / page width and y / page height, 0..1, top-left origin",
+    "origin": "top-left",
+    "unit": "pt",
+    "yAxis": "down"
+  },
+  "documentId": "fixture-viewbox",
+  "pageCount": 1,
+  "pages": [
+    {
+      "elementCount": 5,
+      "elements": "page-0001.elements.json",
+      "elementsTruncated": false,
+      "height": 300.0,
+      "number": 1,
+      "pageId": "page-0001",
+      "sourceSpace": {
+        "name": "svg-user-space",
+        "rotation": 0,
+        "toPage": [
+          1.0,
+          0.0,
+          0.0,
+          1.0,
+          -100.0,
+          -50.0
+        ],
+        "unit": "user-unit"
+      },
+      "svg": "page-0001.svg",
+      "textLength": 12,
+      "transforms": {
+        "pageToNormalized": [
+          0.003,
+          0.0,
+          0.0,
+          0.003,
+          0.0,
+          0.0
+        ],
+        "svgUserToPage": [
+          1.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0
+        ]
+      },
+      "viewBox": [
+        0.0,
+        0.0,
+        400.0,
+        300.0
+      ],
+      "warnings": [],
+      "width": 400.0
+    }
+  ],
+  "renditionId": "(rendition)",
+  "schemaVersion": "1.0",
+  "sourceBytes": 477,
+  "sourceFormat": "svg",
+  "sourceLocators": {
+    "available": false,
+    "elementsTotal": 5,
+    "elementsWithLocator": 0,
+    "format": "svg",
+    "granularity": [],
+    "notes": "The SVG reader does not keep the input's element ids; elements are located by page geometry. The page records the input's user space as its source space."
+  },
+  "sourceName": "viewbox-nested.svg",
+  "sourceSha256": "3c5234ab652d883b5594094421421113517c9751c7992480977d85f7dfff6862",
+  "warnings": []
+}

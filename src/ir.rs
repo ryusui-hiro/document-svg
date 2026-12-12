@@ -308,6 +308,32 @@ pub struct Page {
     pub masks: Vec<MaskDefinition>,
     pub patterns: Vec<TilingPatternDefinition>,
     pub warnings: Vec<String>,
+    /// How the source's own coordinates map onto this page, when the reader
+    /// knows: PDF user space (with the CropBox, /Rotate and /UserUnit
+    /// applied), DXF model space, or the user space of an SVG input. Used by
+    /// [`crate::sdk`] to turn source coordinates into page points and back.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_space: Option<SourceSpace>,
+}
+
+/// A coordinate space of the source document and the matrix that takes a
+/// point in it to page points (top-left origin, y down).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct SourceSpace {
+    /// A stable name such as `pdf-user-space`, `dxf-model-space` or
+    /// `svg-user-space`.
+    pub name: String,
+    /// The unit one source coordinate is measured in, such as `pt` or
+    /// `drawing-unit`.
+    pub unit: String,
+    /// Source point to page point, in SVG's `[a, b, c, d, e, f]` order.
+    pub to_page: Matrix,
+    /// The part of the source space the page shows, `[x0, y0, x1, y1]` in
+    /// source coordinates, when there is one (a PDF's visible CropBox).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub visible_box: Option<[f64; 4]>,
+    /// Page rotation the reader applied, in degrees clockwise (PDF /Rotate).
+    pub rotation: i32,
 }
 
 impl Page {
@@ -326,6 +352,7 @@ impl Page {
             masks: Vec::new(),
             patterns: Vec::new(),
             warnings: Vec::new(),
+            source_space: None,
         }
     }
 
@@ -523,4 +550,26 @@ pub fn compose(left: Matrix, right: Matrix) -> Matrix {
 pub fn transform_point(matrix: Matrix, x: f64, y: f64) -> (f64, f64) {
     let [a, b, c, d, e, f] = matrix;
     (a * x + c * y + e, b * x + d * y + f)
+}
+
+/// Rough advance width of `text` at `size`: half an em for Latin letters and
+/// digits, a full em for CJK and other wide characters. Good enough to find
+/// text that runs off a page or out of its box, not to lay text out. It lives
+/// here rather than in `prompt` because the DXF reader, which the WebAssembly
+/// build also has, sizes text boxes with it.
+pub(crate) fn estimate_width(text: &str, size: f64) -> f64 {
+    text.chars()
+        .map(|character| {
+            if character.is_whitespace() {
+                0.28
+            } else if (character as u32) >= 0x1100 {
+                1.0
+            } else if character.is_ascii_uppercase() || "mwMW@%".contains(character) {
+                0.65
+            } else {
+                0.52
+            }
+        })
+        .sum::<f64>()
+        * size
 }
