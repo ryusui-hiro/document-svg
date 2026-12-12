@@ -14,6 +14,7 @@ document-svg = { path = "../.." }
 js-sys = "0.3.105"
 serde = { version = "1.0.229", features = ["derive"] }
 serde-wasm-bindgen = "0.6.5"
+serde_json = "1.0.151"
 wasm-bindgen = "0.2.130"
 console_error_panic_hook = "0.1.7"
 

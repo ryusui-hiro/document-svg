@@ -779,6 +779,15 @@ function __napiStampBindingTarget(exportsObject, target) {
 module.exports.__napiBindingTarget = __napiStampBindingTarget(nativeBinding, __napiLoadedBindingTarget)
 module.exports = nativeBinding
 module.exports.convert = nativeBinding.convert
+module.exports.exportAnnotations = nativeBinding.exportAnnotations
+module.exports.hitTest = nativeBinding.hitTest
+module.exports.indexDocument = nativeBinding.indexDocument
+module.exports.mapPoint = nativeBinding.mapPoint
+module.exports.mergeAnnotationCandidates = nativeBinding.mergeAnnotationCandidates
 module.exports.preview = nativeBinding.preview
+module.exports.reanchorAnnotations = nativeBinding.reanchorAnnotations
+module.exports.renderAnnotationOverlay = nativeBinding.renderAnnotationOverlay
+module.exports.resolveAnnotations = nativeBinding.resolveAnnotations
 module.exports.reverse = nativeBinding.reverse
 module.exports.transform = nativeBinding.transform
+module.exports.validateAnnotations = nativeBinding.validateAnnotations
