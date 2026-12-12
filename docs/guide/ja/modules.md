@@ -53,6 +53,8 @@ src/
 | `src/document/` | 約 200 の小さなフォーマット。HTML、EPUB、データと設定のファイル、BPMN、科学や医療のフォーマット |
 | `src/drawio/` | draw.io の図と、その図形、ラベル、辺、ステンシル |
 | `src/fabrication/` | `docsvg fabricate`。SVG や DXF の閉じた輪郭を実寸で取り出して検査し、記録した作成操作で貫通穴のある板に押し出して、STL、OBJ、DXF、プレビューに書き出し、読み戻す |
+| `src/spatial/` | `docsvg spatial`。SVG や DXF の平面図を基準点か宣言された単位と縮尺でメートルに校正し、ID、グループ、レイヤーで選んだ領域を Nav2 の占有格子地図（PGM と map_server の YAML）、進入禁止マスク、ゾーンのファイルにして、独立した読み取り側で読み戻す |
+| `src/spatial_cli.rs` | `docsvg spatial` のサブコマンド（`map`、`verify`、`locate`、`overlay`、`schema`） |
 | `src/diagram/` | Graphviz DOT、Mermaid、D2、PlantUML、Excalidraw と、階層型のレイアウト |
 | `src/cad/` | DXF、DWG、STEP、IGES、IFC、メッシュ、PCB、G-code、シミュレーションのフォーマットと、`reverse` 用の CAD の出力 |
 | `src/geospatial/` | GeoJSON、Shapefile、GeoPackage、KML、GPX などの GIS のフォーマットと、上限のある XML ツリー `xml_tree.rs` |

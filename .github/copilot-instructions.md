@@ -70,7 +70,7 @@ These are correctness requirements, not style preferences.
 
 The [`document-svg` custom agent](agents/document-svg.agent.md) starts
 `docsvg mcp`, which offers `convert_document`, `read_pages`, `check_svg`,
-`render_svg`, `play_media`, `animate_svg`, `compose_visual`, `render_template`, `web_page`, `fabricate_profile`, `library_search` and `capabilities`,
+`render_svg`, `play_media`, `animate_svg`, `compose_visual`, `render_template`, `web_page`, `fabricate_profile`, `spatial_map`, `library_search` and `capabilities`,
 and the annotation tools `index_document`, `validate_annotations`, `resolve_annotations`,
 `hit_test`, `draw_annotations` and `reanchor_annotations`, and `condition_export` and
 `condition_composite` for image generation conditions. Without it, the same work is on the CLI:

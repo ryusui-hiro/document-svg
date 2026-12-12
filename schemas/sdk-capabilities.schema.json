@@ -101,7 +101,8 @@
             "index_document",
             "annotations",
             "library",
-            "fabricate"
+            "fabricate",
+            "spatial_map"
           ]
         },
         "status": { "$ref": "#/$defs/support" },

@@ -1,0 +1,91 @@
+{
+  "schema": "document-svg/spatial-spec",
+  "schema_version": "1.0",
+  "calibration": {
+    "revision": "floor1-dxf",
+    "source_sha256": "1c9bf919892d3e53c88a9092d59efd8d9f596e51db8e469fa02d96ef51e68c0e",
+    "method": "declared",
+    "drawing_unit": "m",
+    "drawing_scale": 1,
+    "anchor": {
+      "drawing": [
+        100,
+        200
+      ],
+      "map": [
+        -4.0,
+        1.5
+      ]
+    },
+    "rotation_deg": -15
+  },
+  "rules": [
+    {
+      "class": "free",
+      "layers": [
+        "FLOOR"
+      ]
+    },
+    {
+      "class": "wall",
+      "layers": [
+        "WALLS"
+      ],
+      "thickness_m": 0.2
+    },
+    {
+      "class": "wall",
+      "layers": [
+        "WALLS-INNER"
+      ],
+      "thickness_m": 0.1
+    },
+    {
+      "class": "opening",
+      "layers": [
+        "DOORS"
+      ]
+    },
+    {
+      "class": "obstacle",
+      "layers": [
+        "OBSTACLES"
+      ]
+    },
+    {
+      "class": "keepout",
+      "layers": [
+        "KEEPOUT"
+      ]
+    },
+    {
+      "class": "unknown",
+      "layers": [
+        "UNKNOWN"
+      ]
+    },
+    {
+      "class": "work_cell",
+      "layers": [
+        "WORKCELLS"
+      ]
+    },
+    {
+      "class": "dock",
+      "layers": [
+        "DOCKS"
+      ],
+      "yaw_deg": 120
+    },
+    {
+      "class": "waypoint",
+      "layers": [
+        "WAYPOINTS"
+      ]
+    }
+  ],
+  "map": {
+    "resolution": 0.1,
+    "padding_m": 0.3
+  }
+}

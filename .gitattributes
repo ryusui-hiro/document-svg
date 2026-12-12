@@ -12,3 +12,8 @@ site/ja/*.html linguist-generated=true
 site/zh/*.html linguist-generated=true
 site/sitemap.xml linguist-generated=true
 docs/API*.md linguist-generated=true
+
+# The calibrations in tests/fixtures/spatial/*.spec.json name these files'
+# SHA-256; a line-ending conversion would make them stale.
+tests/fixtures/spatial/*.svg -text
+tests/fixtures/spatial/*.dxf -text

@@ -1005,6 +1005,18 @@ fn on_curve_circle(subpath: &RawSubpath, flat: &[Point], tolerance: f64) -> Opti
 
 /// Flatten every path and join the open DXF pieces end to end.
 pub(super) fn flatten(raw: &RawOutline, tolerance: f64, skip_unusable: bool) -> Outline {
+    flatten_with(raw, tolerance, skip_unusable, false)
+}
+
+/// [`flatten`], joining DXF pieces only with pieces on the same layer when
+/// `by_layer` is set: a wall line on one layer is never continued by a door
+/// line on another.
+pub(super) fn flatten_with(
+    raw: &RawOutline,
+    tolerance: f64,
+    skip_unusable: bool,
+    by_layer: bool,
+) -> Outline {
     // Coordinates are rounded to a power of ten a millionth (single
     // precision, from usvg) or a billionth (DXF) of the drawing's extent,
     // dividing by an exact power of ten so each value is the double nearest
@@ -1107,8 +1119,31 @@ pub(super) fn flatten(raw: &RawOutline, tolerance: f64, skip_unusable: bool) -> 
             (piece.source.clone(), points)
         })
         .collect();
+    let chains: Vec<Chain> = if by_layer {
+        let mut layers: Vec<Option<String>> = Vec::new();
+        for (source, _) in &pieces {
+            if !layers.contains(&source.layer) {
+                layers.push(source.layer.clone());
+            }
+        }
+        layers
+            .iter()
+            .flat_map(|layer| {
+                let group: Vec<(SourceRef, Vec<Point>)> = pieces
+                    .iter()
+                    .filter(|(source, _)| &source.layer == layer)
+                    .cloned()
+                    .collect();
+                chain(&group, tolerance)
+            })
+            .collect()
+    } else if over_limit {
+        Vec::new()
+    } else {
+        chain(&pieces, tolerance)
+    };
     if !over_limit {
-        for (sources, points, closed) in chain(&pieces, tolerance) {
+        for (sources, points, closed) in chains {
             let source = if sources.len() == 1 {
                 sources[0].clone()
             } else {
