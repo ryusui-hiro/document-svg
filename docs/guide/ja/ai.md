@@ -188,6 +188,7 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 | `read_pages` | ページを位置付きのテキストとして、または SVG 付きで、トークン予算の範囲で読む |
 | `check_svg` | 自分が書いた SVG を `docsvg check` と同じく確認する |
 | `render_svg` | SVG を PNG 画像として描き、それを見る |
+| `fabricate_profile` | SVG や DXF の輪郭から貫通穴のある板を実寸で作り、ファイルを読み戻して確かめる。[製作](fabrication.md)を見てください |
 | `capabilities` | サーバーや別の実行環境にできることと、できないことの理由を一覧する |
 
 サーバーが読み書きするのは、起動したフォルダー（または `--root` で指定したフォルダー）とライブラリの中だけです。エージェントは毎回あなたに確認せずにツールを呼ぶので、その外のパスは拒否されます。エージェントごとの接続方法は[インストール](installation.md#assistants)にあります。

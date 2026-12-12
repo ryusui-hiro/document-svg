@@ -1,0 +1,351 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ryusui-hiro/document-svg/schemas/fabrication-1.0.schema.json",
+  "title": "document-svg fabrication document",
+  "description": "fabrication.json, written by `docsvg fabricate`, the MCP fabricate_profile tool and document_svg::fabrication::execute. It keeps apart the source of the outline, the frame (real unit, scale and where it came from, axes, origin, tolerance), the outline as extracted, the parameters a person specified, a proposal as proposed, the operations actually performed (a closed set: profile, extrude, hole, placement) and the result. Changing a parameter and running the document again regenerates the part from the operations without reading the source. Lengths in frame, parameters, operations and result are in frame.unit; outline points are in source units.",
+  "type": "object",
+  "required": ["schema", "schema_version", "source", "frame", "outline", "parameters", "operations", "exports"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "document-svg/fabrication" },
+    "schema_version": { "type": "string", "pattern": "^1\\.[0-9]+$" },
+    "source": { "$ref": "#/$defs/source" },
+    "frame": { "$ref": "#/$defs/frame" },
+    "outline": { "$ref": "#/$defs/outline" },
+    "parameters": {
+      "description": "Values a person specified, by name, such as thickness, width, scale, hole1.x, hole1.diameter, rotate_deg.",
+      "type": "object",
+      "additionalProperties": { "type": "number" }
+    },
+    "proposal": {
+      "description": "What a model or another tool proposed, kept as proposed. It is data: operations outside the closed set or code (for example a CadQuery script) reject it, and nothing in it is ever run.",
+      "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/proposal" }]
+    },
+    "operations": {
+      "description": "The operations performed, in order. A number may name a parameter as {\"param\": name}.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/operation" }
+    },
+    "exports": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/export_format" }
+    },
+    "result": {
+      "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/result" }]
+    }
+  },
+  "$defs": {
+    "point": {
+      "type": "array",
+      "items": { "type": "number" },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "num": {
+      "description": "A number, or the name of a parameter.",
+      "oneOf": [
+        { "type": "number" },
+        {
+          "type": "object",
+          "required": ["param"],
+          "additionalProperties": false,
+          "properties": { "param": { "type": "string" } }
+        }
+      ]
+    },
+    "unit": { "enum": ["mm", "cm", "m", "in"] },
+    "export_format": { "enum": ["stl", "stl-ascii", "obj", "dxf", "svg"] },
+    "source": {
+      "type": "object",
+      "required": ["path", "format", "sha256", "bytes", "coordinate_unit", "declared_unit", "declared_millimetres_per_unit", "unit_evidence", "y_axis"],
+      "additionalProperties": false,
+      "properties": {
+        "path": { "type": "string", "description": "The file name as given." },
+        "format": { "enum": ["svg", "dxf"] },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "bytes": { "type": "integer", "minimum": 0 },
+        "coordinate_unit": { "type": "string" },
+        "declared_unit": {
+          "description": "The physical unit the source declares (SVG root width/height in mm, cm or in; DXF $INSUNITS), or null. px, pt and unitless SVG lengths are never taken as a declaration.",
+          "type": ["string", "null"]
+        },
+        "declared_millimetres_per_unit": { "type": ["number", "null"], "exclusiveMinimum": 0 },
+        "unit_evidence": { "type": "string" },
+        "y_axis": { "enum": ["up", "down"] }
+      }
+    },
+    "frame": {
+      "type": "object",
+      "required": ["unit", "scale", "scale_status", "scale_basis", "flip_y", "axes", "origin", "tolerance", "min_feature"],
+      "additionalProperties": false,
+      "properties": {
+        "unit": { "$ref": "#/$defs/unit" },
+        "scale": {
+          "description": "How source units become frame.unit: a factor (part units per source unit) or a width to fit uniformly.",
+          "oneOf": [
+            {
+              "type": "object",
+              "required": ["rule", "factor"],
+              "additionalProperties": false,
+              "properties": { "rule": { "const": "factor" }, "factor": { "$ref": "#/$defs/num" } }
+            },
+            {
+              "type": "object",
+              "required": ["rule", "width"],
+              "additionalProperties": false,
+              "properties": { "rule": { "const": "fit_width" }, "width": { "$ref": "#/$defs/num" } }
+            }
+          ]
+        },
+        "scale_status": {
+          "description": "declared: by the source; specified: a scale was given; fit-width: a width was given; estimated: CSS lengths taken at 96 px per inch, not a measurement; required: unknown, nothing is made until a scale or width is given.",
+          "enum": ["declared", "specified", "fit-width", "estimated", "required"]
+        },
+        "scale_basis": { "type": "string" },
+        "flip_y": { "type": "boolean" },
+        "axes": {
+          "type": "object",
+          "required": ["x", "y", "z"],
+          "additionalProperties": false,
+          "properties": { "x": { "type": "string" }, "y": { "type": "string" }, "z": { "type": "string" } }
+        },
+        "origin": { "enum": ["bbox-min", "bbox-center", "source"] },
+        "tolerance": { "type": "number", "exclusiveMinimum": 0 },
+        "min_feature": { "type": "number", "minimum": 0 }
+      }
+    },
+    "source_ref": {
+      "type": "object",
+      "required": ["kind", "index"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "enum": ["svg-path", "svg-element", "dxf-entity", "dxf-chain", "outline"] },
+        "index": { "type": "integer", "minimum": 0 },
+        "element_id": { "type": "string" },
+        "groups": { "type": "array", "items": { "type": "string" } },
+        "subpath": { "type": "integer", "minimum": 0 },
+        "entity": { "type": "string" },
+        "layer": { "type": "string" },
+        "entities": { "type": "array", "items": { "type": "integer", "minimum": 0 } }
+      }
+    },
+    "contour": {
+      "type": "object",
+      "required": ["id", "source", "closed", "points"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "source": { "$ref": "#/$defs/source_ref" },
+        "closed": { "type": "boolean" },
+        "gap_closed": { "type": "number", "minimum": 0 },
+        "points": { "type": "array", "items": { "$ref": "#/$defs/point" } },
+        "circle": {
+          "type": "object",
+          "required": ["center", "radius"],
+          "additionalProperties": false,
+          "properties": { "center": { "$ref": "#/$defs/point" }, "radius": { "type": "number", "exclusiveMinimum": 0 } }
+        }
+      }
+    },
+    "outline": {
+      "description": "The outline as extracted, in source units. Never changed after extraction.",
+      "type": "object",
+      "required": ["flatten_tolerance", "contours", "ignored"],
+      "additionalProperties": false,
+      "properties": {
+        "flatten_tolerance": { "type": "number", "exclusiveMinimum": 0 },
+        "contours": { "type": "array", "items": { "$ref": "#/$defs/contour" } },
+        "ignored": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["source", "reason", "accepted"],
+            "additionalProperties": false,
+            "properties": {
+              "source": { "$ref": "#/$defs/source_ref" },
+              "reason": { "type": "string" },
+              "accepted": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    },
+    "operation": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["op", "id", "contours"],
+          "additionalProperties": false,
+          "properties": {
+            "op": { "const": "profile" },
+            "id": { "type": "string" },
+            "contours": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["op", "id", "profile", "distance"],
+          "additionalProperties": false,
+          "properties": {
+            "op": { "const": "extrude" },
+            "id": { "type": "string" },
+            "profile": { "type": "string" },
+            "distance": { "$ref": "#/$defs/num" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["op", "id", "target", "center", "diameter"],
+          "additionalProperties": false,
+          "properties": {
+            "op": { "const": "hole" },
+            "id": { "type": "string" },
+            "target": { "type": "string" },
+            "center": { "type": "array", "items": { "$ref": "#/$defs/num" }, "minItems": 2, "maxItems": 2 },
+            "diameter": { "$ref": "#/$defs/num" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["op", "id", "target"],
+          "additionalProperties": false,
+          "properties": {
+            "op": { "const": "placement" },
+            "id": { "type": "string" },
+            "target": { "type": "string" },
+            "rotate_deg": { "$ref": "#/$defs/num" },
+            "translate": { "type": "array", "items": { "$ref": "#/$defs/num" }, "minItems": 3, "maxItems": 3 }
+          }
+        }
+      ]
+    },
+    "proposal": {
+      "type": "object",
+      "required": ["origin", "parameters", "operations", "status", "reasons"],
+      "additionalProperties": false,
+      "properties": {
+        "origin": { "type": "string" },
+        "prompt": { "type": "string" },
+        "summary": { "type": "string" },
+        "parameters": { "type": "object", "additionalProperties": { "type": "number" } },
+        "operations": { "type": "array", "description": "As proposed, unparsed." },
+        "status": { "enum": ["recorded", "applied", "rejected"] },
+        "reasons": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "check": {
+      "type": "object",
+      "required": ["code", "severity", "message"],
+      "additionalProperties": false,
+      "properties": {
+        "code": { "type": "string" },
+        "severity": { "enum": ["info", "repaired", "warning", "error"] },
+        "message": { "type": "string" },
+        "subject": { "type": "string" },
+        "at": { "$ref": "#/$defs/point" }
+      }
+    },
+    "model": {
+      "type": "object",
+      "required": ["unit", "scale", "min", "max", "width", "depth", "thickness", "area", "volume", "bodies", "holes", "rotate_deg", "translate"],
+      "additionalProperties": false,
+      "properties": {
+        "unit": { "$ref": "#/$defs/unit" },
+        "scale": { "type": "number", "exclusiveMinimum": 0 },
+        "min": { "$ref": "#/$defs/point" },
+        "max": { "$ref": "#/$defs/point" },
+        "width": { "type": "number", "minimum": 0 },
+        "depth": { "type": "number", "minimum": 0 },
+        "thickness": { "type": "number", "exclusiveMinimum": 0 },
+        "area": { "type": "number", "minimum": 0 },
+        "volume": { "type": "number", "minimum": 0 },
+        "bodies": { "type": "integer", "minimum": 0 },
+        "holes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["from", "center"],
+            "additionalProperties": false,
+            "properties": {
+              "from": { "type": "string" },
+              "center": { "$ref": "#/$defs/point" },
+              "diameter": { "type": "number", "exclusiveMinimum": 0 }
+            }
+          }
+        },
+        "rotate_deg": { "type": "number" },
+        "translate": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 }
+      }
+    },
+    "readback": {
+      "description": "The file read again from disk by a reader that shares no code with its writer, measured and compared with the specification.",
+      "type": "object",
+      "required": ["passed", "reader", "tolerance", "comparisons", "problems"],
+      "additionalProperties": false,
+      "properties": {
+        "passed": { "type": "boolean" },
+        "reader": { "type": "string" },
+        "tolerance": { "type": "number", "exclusiveMinimum": 0 },
+        "triangles": { "type": "integer", "minimum": 0 },
+        "watertight": { "type": "boolean" },
+        "comparisons": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["quantity", "expected", "measured", "allowed", "within_tolerance"],
+            "additionalProperties": false,
+            "properties": {
+              "quantity": { "type": "string" },
+              "expected": { "type": "number" },
+              "measured": { "type": "number" },
+              "allowed": { "type": "number", "minimum": 0 },
+              "within_tolerance": { "type": "boolean" }
+            }
+          }
+        },
+        "problems": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "output": {
+      "type": "object",
+      "required": ["path", "format", "capability", "editable", "dimensional"],
+      "additionalProperties": false,
+      "properties": {
+        "path": { "type": "string" },
+        "format": { "enum": ["fabrication-json", "stl", "stl-ascii", "obj", "dxf", "svg"] },
+        "capability": {
+          "description": "operation-history: the editable, replayable operations (fabrication.json); mesh: triangles in real units without operations; profile2d: the 2D cutting outline in real units; visual-preview: a picture only, not a manufacturing file.",
+          "enum": ["operation-history", "mesh", "profile2d", "visual-preview"]
+        },
+        "editable": { "type": "boolean" },
+        "dimensional": { "type": "boolean" },
+        "readback": { "$ref": "#/$defs/readback" }
+      }
+    },
+    "result": {
+      "type": "object",
+      "required": ["status", "reasons", "checks", "outputs", "capabilities"],
+      "additionalProperties": false,
+      "properties": {
+        "status": { "enum": ["ok", "refused", "readback-failed"] },
+        "reasons": { "type": "array", "items": { "type": "string" } },
+        "checks": { "type": "array", "items": { "$ref": "#/$defs/check" } },
+        "model": { "$ref": "#/$defs/model" },
+        "outputs": { "type": "array", "items": { "$ref": "#/$defs/output" } },
+        "capabilities": {
+          "type": "object",
+          "required": ["operation_history", "mesh", "profile_2d", "visual_preview", "brep", "notes"],
+          "additionalProperties": false,
+          "properties": {
+            "operation_history": { "type": "boolean" },
+            "mesh": { "type": "boolean" },
+            "profile_2d": { "type": "boolean" },
+            "visual_preview": { "type": "boolean" },
+            "brep": { "const": false },
+            "notes": { "type": "array", "items": { "type": "string" } }
+          }
+        }
+      }
+    }
+  }
+}

@@ -93,7 +93,8 @@
             "svg_similarity",
             "prompt",
             "media",
-            "library"
+            "library",
+            "fabricate"
           ]
         },
         "status": { "$ref": "#/$defs/support" },

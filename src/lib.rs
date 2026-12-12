@@ -29,6 +29,8 @@ pub mod diagram;
 pub mod document;
 mod drawio;
 mod error;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod fabrication;
 mod geospatial;
 pub mod ir;
 mod jpeg2000;

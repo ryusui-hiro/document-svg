@@ -80,7 +80,7 @@ Gerber (RS-274X) layers are drawn with their apertures and flashes, Excellon fil
 
 ## Units and scale {#units}
 
-Drawings are fitted to the page. Units declared in the file are not used for scale, so a 1:1 printout needs the scale worked out from the original. The aim is a view to look at, not a measured drawing.
+Drawings are fitted to the page. Units declared in the file are not used for scale, so a 1:1 printout needs the scale worked out from the original. The aim is a view to look at, not a measured drawing. To make a part at its real size from a drawing's outlines, use [`docsvg fabricate`](fabrication.md).
 
 ## What is never done {#safety}
 
@@ -104,5 +104,6 @@ CAD files can reference other files and carry scripts. docsvg reads only the fil
 
 - [Supported formats](https://ryusui-hiro.github.io/document-svg/formats.html): Every CAD, CAM, 3D and simulation format and its rating.
 - [Command line](cli.md#reverse): Write SVG back into DXF, STEP, STL or G-code.
+- [Fabrication](fabrication.md): Outlines to a plate with holes at real size, checked and read back.
 - [How document-svg works](concepts.md): Why every format becomes the same kind of SVG.
 - [Safety and limits](https://ryusui-hiro.github.io/document-svg/safety.html): The size limits that apply to every file.

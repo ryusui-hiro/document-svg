@@ -222,6 +222,15 @@ pub(crate) fn convert<R: Read>(
     Ok(warnings)
 }
 
+/// The triangles of an ASCII or binary STL file as vertex triples, for
+/// callers outside this module (the fabrication read-back check).
+pub(crate) fn read_triangles(bytes: &[u8]) -> Result<Vec<[[f64; 3]; 3]>> {
+    Ok(parse_stl(bytes)?
+        .into_iter()
+        .map(|t| [t.v1, t.v2, t.v3].map(|v| [v.x, v.y, v.z]))
+        .collect())
+}
+
 fn parse_stl(bytes: &[u8]) -> Result<Vec<Triangle>> {
     let raw = match bytes.strip_prefix(b"\xEF\xBB\xBF") {
         Some(rest) => rest,

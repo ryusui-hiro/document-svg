@@ -70,7 +70,7 @@ These are correctness requirements, not style preferences.
 
 The [`document-svg` custom agent](agents/document-svg.agent.md) starts
 `docsvg mcp`, which offers `convert_document`, `read_pages`, `check_svg`,
-`render_svg`, `play_media`, `library_search` and `capabilities`. Without it, the same work is on the CLI:
+`render_svg`, `play_media`, `fabricate_profile`, `library_search` and `capabilities`. Without it, the same work is on the CLI:
 
 ```bash
 cargo run --bin docsvg -- prompt report.pdf --mode text --max-tokens 20000
