@@ -52,6 +52,7 @@ src/
 | `src/ooxml/` | PowerPoint、Excel 和 Word，包括旧版 `.xls` 和二进制 `.xlsb`；ZIP 包读取器 `package.rs` |
 | `src/document/` | 约 200 种较小的格式：HTML、EPUB、数据和配置文件、BPMN、科学和医学格式 |
 | `src/drawio/` | draw.io 图表及其形状、标签、连线和形状库 |
+| `src/fabrication/` | `docsvg fabricate`：以真实单位提取 SVG 或 DXF 的闭合轮廓并检查，按记录的操作挤出为带通孔的板，写出 STL、OBJ、DXF 和预览，并读回检查 |
 | `src/diagram/` | Graphviz DOT、Mermaid、D2、PlantUML 和 Excalidraw，使用分层布局 |
 | `src/cad/` | DXF、DWG、STEP、IGES、IFC、网格、PCB、G-code 和仿真格式，以及供 `reverse` 使用的 CAD 输出 |
 | `src/geospatial/` | GeoJSON、Shapefile、GeoPackage、KML、GPX 和其他 GIS 格式；有上限的 XML 树 `xml_tree.rs` |

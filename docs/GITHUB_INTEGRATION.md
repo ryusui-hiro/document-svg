@@ -152,7 +152,7 @@ The plugin provides the `document-svg` skill, eight commands and an MCP server:
 | `/document-svg:check` | Check SVG the agent wrote, draw it as PNG, and fix what the picture confirms |
 | `/document-svg:setup` | Check the docsvg installation and show install options |
 
-`plugins/document-svg/.mcp.json` starts `docsvg mcp` through `run-docsvg.sh`, so the server is resolved like every other wrapper and nothing is installed. It offers tools only (`convert_document`, `read_pages`, `check_svg`, `render_svg`, `play_media`, `library_search`, `capabilities`), the one capability Claude Code, Codex and GitHub Copilot all support, and refuses paths outside its start folder, `--root` and the library, because agents call tools without asking each time.
+`plugins/document-svg/.mcp.json` starts `docsvg mcp` through `run-docsvg.sh`, so the server is resolved like every other wrapper and nothing is installed. It offers tools only (`convert_document`, `read_pages`, `check_svg`, `render_svg`, `play_media`, `fabricate_profile`, `library_search`, `capabilities`), the one capability Claude Code, Codex and GitHub Copilot all support, and refuses paths outside its start folder, `--root` and the library, because agents call tools without asking each time.
 
 For GitHub Copilot, [`.github/agents/document-svg.agent.md`](../.github/agents/document-svg.agent.md) is a custom agent that starts the same server from the checkout, and [`.github/copilot-instructions.md`](../.github/copilot-instructions.md) gives the CLI equivalents.
 

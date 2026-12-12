@@ -175,6 +175,7 @@ impl Server {
             "reanchor_annotations" => self.reanchor_annotations(arguments),
             "compose_visual" => self.compose_visual(arguments),
             "render_template" => self.render_template(arguments),
+            "fabricate_profile" => self.fabricate(arguments),
             "capabilities" => capabilities(arguments),
             "condition_export" => self.condition_export(arguments),
             "condition_composite" => self.condition_composite(arguments),
@@ -745,6 +746,139 @@ impl Server {
         }
         content.insert(0, json!({"type": "text", "text": text}));
         Ok(Value::Array(content))
+    }
+
+    /// Make a plate with through holes from the closed outlines of an SVG
+    /// or DXF drawing, or again from a fabrication.json with changed
+    /// parameters. A proposal is recorded, and applied only on request; code
+    /// in it is never run.
+    fn fabricate(&self, arguments: &Value) -> Result<Value, String> {
+        use crate::fabrication::{self, ExportFormat, HoleSpec, Origin, PlanOptions, Status, Unit};
+        let output = self.allowed(
+            arguments["output"]
+                .as_str()
+                .ok_or("output is required: the folder for fabrication.json and the files")?,
+        )?;
+        let formats = match &arguments["formats"] {
+            Value::Null => None,
+            Value::Array(list) => Some(
+                list.iter()
+                    .map(|item| {
+                        item.as_str()
+                            .and_then(ExportFormat::from_name)
+                            .ok_or_else(|| {
+                                format!("formats are among {}", ExportFormat::NAMES.join(", "))
+                            })
+                    })
+                    .collect::<Result<Vec<_>, String>>()?,
+            ),
+            _ => return Err("formats is a list such as [\"stl\", \"dxf\"]".into()),
+        };
+        let number = |key: &str| -> Result<Option<f64>, String> {
+            match &arguments[key] {
+                Value::Null => Ok(None),
+                value => value
+                    .as_f64()
+                    .filter(|v| v.is_finite())
+                    .map(Some)
+                    .ok_or_else(|| format!("{key} is a number")),
+            }
+        };
+        let mut document = if let Some(plan) = arguments["plan"].as_str() {
+            let plan = self.allowed(plan)?;
+            let mut document = fabrication::load(&fabrication::document_path(&plan))
+                .map_err(|problem| format!("could not read the plan: {problem}"))?;
+            if let Some(formats) = formats {
+                document.exports = formats;
+            }
+            document
+        } else {
+            let input = self.allowed(
+                arguments["input"]
+                    .as_str()
+                    .ok_or("give input (an SVG or DXF drawing) or plan (a fabrication.json)")?,
+            )?;
+            let mut options = PlanOptions::default();
+            if let Some(unit) = arguments["unit"].as_str() {
+                options.unit = Unit::from_name(unit)
+                    .ok_or_else(|| format!("unit is one of {}", Unit::NAMES.join(", ")))?;
+            }
+            if let Some(origin) = arguments["origin"].as_str() {
+                options.origin = Origin::from_name(origin)
+                    .ok_or_else(|| format!("origin is one of {}", Origin::NAMES.join(", ")))?;
+            }
+            options.scale = number("scale")?;
+            options.width = number("width")?;
+            options.tolerance = number("tolerance")?;
+            options.min_feature = number("min_feature")?;
+            options.rotate_deg = number("rotate_deg")?;
+            if let Some(thickness) = number("thickness")? {
+                options.thickness = thickness;
+            }
+            options.assume_css_units = arguments["assume_css_units"].as_bool().unwrap_or(false);
+            options.skip_unusable = arguments["skip_unusable"].as_bool().unwrap_or(false);
+            if let Some(list) = arguments["holes"].as_array() {
+                for (index, hole) in list.iter().enumerate() {
+                    let field = |key: &str| hole[key].as_f64().filter(|v| v.is_finite());
+                    let (Some(x), Some(y), Some(diameter)) =
+                        (field("x"), field("y"), field("diameter"))
+                    else {
+                        return Err(format!("holes[{index}] is not {{x, y, diameter}}"));
+                    };
+                    options.holes.push(HoleSpec { x, y, diameter });
+                }
+            }
+            if let Some(formats) = formats {
+                options.exports = formats;
+            }
+            fabrication::plan(&input, &options).map_err(|problem| {
+                format!(
+                    "could not read the outline of {}: {problem}",
+                    input.display()
+                )
+            })?
+        };
+        if let Some(proposal) = arguments.get("proposal").filter(|value| !value.is_null()) {
+            let apply = arguments["accept_proposal"].as_bool().unwrap_or(false);
+            fabrication::attach_proposal(&mut document, proposal, apply)
+                .map_err(|problem| problem.to_string())?;
+        }
+        if let Some(changes) = arguments["set"].as_object() {
+            for (name, value) in changes {
+                let value = value
+                    .as_f64()
+                    .ok_or_else(|| format!("set.{name} is not a number"))?;
+                fabrication::set_parameter(&mut document, name, value)
+                    .map_err(|problem| problem.to_string())?;
+            }
+        }
+        let document = fabrication::execute(&document, &output)
+            .map_err(|problem| format!("could not write into {}: {problem}", output.display()))?;
+        let result = document.result.as_ref().ok_or("no result")?;
+        let summary = json!({
+            "status": result.status,
+            "reasons": result.reasons,
+            "folder": output,
+            "frame": {"unit": document.frame.unit, "scale_status": document.frame.scale_status, "scale_basis": document.frame.scale_basis},
+            "model": result.model,
+            "outputs": result.outputs.iter().map(|out| json!({
+                "path": out.path, "capability": out.capability, "editable": out.editable,
+                "readback_passed": out.readback.as_ref().map(|r| r.passed),
+            })).collect::<Vec<_>>(),
+            "parameters": document.parameters,
+            "proposal": document.proposal.as_ref().map(|p| json!({"status": p.status, "reasons": p.reasons})),
+        });
+        let text = format!(
+            "{}\nChange a parameter and make the part again with plan {:?} and set.\n{}",
+            fabrication::describe(&document),
+            output.join("fabrication.json"),
+            serde_json::to_string_pretty(&summary).unwrap_or_default()
+        );
+        if result.status == Status::Ok {
+            Ok(json!([{"type": "text", "text": text}]))
+        } else {
+            Err(text)
+        }
     }
 
     /// Draw an SVG layout's conditions for image generation into a folder.
@@ -1832,7 +1966,11 @@ resolve_annotations, hit_test, draw_annotations and reanchor_annotations check a
 To turn an SVG layout into conditions for an image generation model, condition_export writes outline, mask and ID mask \
 pictures with a manifest, and condition_composite puts protected text and logos back on a generated picture; \
 whether the model follows the layout is not guaranteed. \
-Conversion warnings mean the pages are approximate. capabilities says what each tool and runtime supports.";
+Conversion warnings mean the pages are approximate. \
+fabricate_profile turns the closed outlines of an SVG or DXF drawing into a plate with \
+through holes in real units (operation history, STL/OBJ mesh, DXF cutting profile, preview), each read back and \
+checked; it refuses open or crossing outlines and an unknown scale instead of guessing. \
+capabilities says what each tool and runtime supports.";
 
 fn tools() -> Value {
     let read_only = json!({"readOnlyHint": true, "openWorldHint": false});
@@ -2117,6 +2255,36 @@ fn tools() -> Value {
             "annotations": read_only
         },
         {
+            "name": "fabricate_profile",
+            "title": "Make a plate from outlines",
+            "description": "Turn the closed outlines of an SVG or DXF drawing into a plate of a given thickness with round through holes, in real units, and write fabrication.json (the operation history: source reference, unit, scale, axes, origin, tolerance, the outline, parameters, any proposal and the operations profile/extrude/hole/placement), a mesh (STL, OBJ), the 2D cutting profile as DXF and a preview SVG (picture only). Every mesh and DXF is read back and its width, thickness and hole positions and diameters compared with the specification. Open contours, self-intersections, crossing contours, holes off the material and walls thinner than min_feature are refused with reasons. The size is taken from the drawing only when it declares one (SVG width in mm/cm/in, DXF $INSUNITS); otherwise give scale or width. To change the part, call again with plan (the fabrication.json) and set, e.g. {\"thickness\": 5}: the drawing is not read again. A proposal is data; code in it is never run.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "input": {"type": "string", "description": "SVG or DXF drawing, inside the folders the server may use."},
+                    "plan": {"type": "string", "description": "Instead of input: a fabrication.json, or the folder that holds it, to make again."},
+                    "output": {"type": "string", "description": "Folder for fabrication.json and the files."},
+                    "unit": {"type": "string", "enum": crate::fabrication::Unit::NAMES},
+                    "scale": {"type": "number", "exclusiveMinimum": 0, "description": "Part units per drawing unit."},
+                    "width": {"type": "number", "exclusiveMinimum": 0, "description": "Scale the profile uniformly to this width, in part units."},
+                    "assume_css_units": {"type": "boolean", "description": "Take px/pt/unitless SVG lengths at 96 px per inch; the size is marked estimated."},
+                    "thickness": {"type": "number", "exclusiveMinimum": 0, "description": "Default 3."},
+                    "holes": {"type": "array", "items": {"type": "object", "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "diameter": {"type": "number", "exclusiveMinimum": 0}}, "required": ["x", "y", "diameter"]}, "description": "Round through holes, in part units from the origin (default: lower left of the profile, +y up)."},
+                    "origin": {"type": "string", "enum": crate::fabrication::Origin::NAMES},
+                    "tolerance": {"type": "number", "exclusiveMinimum": 0, "description": "Default 0.01 mm."},
+                    "min_feature": {"type": "number", "minimum": 0, "description": "Thinnest wall or gap accepted. Default 0.5 mm; 0 turns the check off."},
+                    "rotate_deg": {"type": "number", "description": "Turn the finished part about +z."},
+                    "skip_unusable": {"type": "boolean", "description": "Leave out open contours, text, images, splines and blocks (listed) instead of refusing."},
+                    "formats": {"type": "array", "items": {"type": "string", "enum": crate::fabrication::ExportFormat::NAMES}, "description": "Default stl, dxf, svg."},
+                    "set": {"type": "object", "additionalProperties": {"type": "number"}, "description": "Parameters to change, such as thickness, width, scale, hole1.diameter."},
+                    "proposal": {"type": "object", "description": "A proposal to record: origin, prompt, summary, parameters, operations (profile, extrude, hole, placement)."},
+                    "accept_proposal": {"type": "boolean", "description": "Use the proposal's parameters and operations."}
+                },
+                "required": ["output"]
+            },
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+        },
+        {
             "name": "capabilities",
             "title": "What this server can do",
             "description": "The capability table as JSON: operations and the tool or function that runs each, input formats read by path or from memory, output formats written as a picture or as editable shapes, limits and error codes, with a reason for everything unsupported. Defaults to this MCP server; runtime asks about another (native, node, python, wasm, cli).",
@@ -2245,6 +2413,7 @@ mod tests {
                 "hit_test",
                 "draw_annotations",
                 "reanchor_annotations",
+                "fabricate_profile",
                 "capabilities",
                 "condition_export",
                 "condition_composite"
@@ -2712,6 +2881,56 @@ mod tests {
                 .contains("missing-field")
         );
         assert_eq!(replies[2]["result"]["isError"], true);
+    }
+
+    #[test]
+    fn fabricate_profile_makes_and_regenerates_a_plate() {
+        let folder = tempfile::tempdir().unwrap();
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="20mm" viewBox="0 0 40 20"><rect width="40" height="20"/></svg>"#;
+        std::fs::write(folder.path().join("plate.svg"), svg).unwrap();
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(
+                    1,
+                    "fabricate_profile",
+                    json!({"input": "plate.svg", "output": "out", "thickness": 2,
+                           "holes": [{"x": 10, "y": 10, "diameter": 4}], "formats": ["stl", "dxf"]}),
+                ),
+                call(
+                    2,
+                    "fabricate_profile",
+                    json!({"plan": "out", "output": "out5", "set": {"thickness": 5}}),
+                ),
+                call(
+                    3,
+                    "fabricate_profile",
+                    json!({"input": "plate.svg", "output": "out-code",
+                           "proposal": {"origin": "test", "code": "import os"}, "accept_proposal": true}),
+                ),
+            ],
+        );
+        let first = &replies[0]["result"];
+        assert_eq!(first["isError"], false, "{first}");
+        let text = first["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("40.0000 x 20.0000 x 2.0000 mm"), "{text}");
+        let second = &replies[1]["result"];
+        assert_eq!(second["isError"], false, "{second}");
+        assert!(
+            second["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("x 5.0000 mm")
+        );
+        assert_eq!(replies[2]["result"]["isError"], true);
+        assert!(
+            replies[2]["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("never runs CAD code")
+        );
+        assert!(folder.path().join("out5/part.stl").is_file());
     }
 
     #[test]

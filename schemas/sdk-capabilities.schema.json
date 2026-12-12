@@ -100,7 +100,8 @@
             "web_page",
             "index_document",
             "annotations",
-            "library"
+            "library",
+            "fabricate"
           ]
         },
         "status": { "$ref": "#/$defs/support" },
