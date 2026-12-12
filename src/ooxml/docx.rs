@@ -2790,6 +2790,7 @@ struct Layout<'a> {
     numbering_counters: HashMap<(String, usize), usize>,
     pending_notes: Vec<NoteReference>,
     default_tab: f64,
+    pages_emitted: usize,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2826,6 +2827,7 @@ fn render_document(
         numbering_counters: HashMap::new(),
         pending_notes: Vec::new(),
         default_tab,
+        pages_emitted: 0,
     };
     layout.page.description = "DOCX page approximated with deterministic Rust layout".into();
     layout.add_repeating_stories()?;
@@ -2852,7 +2854,7 @@ fn render_document(
             Block::Table(table) => layout.table(table)?,
         }
     }
-    layout.flush_page(false)?;
+    layout.finish_document()?;
     Ok(deduplicate(layout.warnings))
 }
 
@@ -3922,6 +3924,20 @@ impl Layout<'_> {
         if self.page.nodes.is_empty() && !create_next {
             return Ok(());
         }
+        self.emit_page(create_next)
+    }
+
+    /// Word shows a document whose body is empty as one blank page. Dropping
+    /// that page like any other empty trailing page left nothing to write, so
+    /// a blank document failed with "input contains no renderable pages".
+    fn finish_document(&mut self) -> Result<()> {
+        if self.pages_emitted == 0 {
+            return self.emit_page(false);
+        }
+        self.flush_page(false)
+    }
+
+    fn emit_page(&mut self, create_next: bool) -> Result<()> {
         self.add_page_notes();
         self.page.warnings = self.warnings.clone();
         let next_number = self.page.number + 1;
@@ -3930,6 +3946,7 @@ impl Layout<'_> {
             Page::new(next_number, self.setup.width, self.setup.height, "docx"),
         );
         self.sink.consume(finished)?;
+        self.pages_emitted += 1;
         self.y = self.setup.margin_top;
         if create_next {
             self.add_repeating_stories()?;
