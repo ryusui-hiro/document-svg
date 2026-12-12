@@ -103,6 +103,99 @@ struct StepTrim {
 /// a cycle or absurd nesting is cut off.
 const MAX_STEP_CURVE_DEPTH: usize = 8;
 
+#[derive(Clone, Copy, Default)]
+enum HeaderRecord {
+    #[default]
+    Start,
+    Header,
+    End,
+    Schema,
+    Other,
+}
+
+/// Read real header records, not lookalike prose in FILE_DESCRIPTION or
+/// comments. A Part 21 container is not itself a mechanical CAD schema.
+#[derive(Default)]
+struct StepHeader {
+    record: HeaderRecord,
+    active: bool,
+    done: bool,
+    in_comment: bool,
+    in_string: bool,
+    schema: Vec<u8>,
+    has_draughting_schema: bool,
+}
+
+impl StepHeader {
+    fn declares_draughting(&mut self, line: &[u8]) -> bool {
+        let mut i = 0;
+        while i < line.len() && !self.done {
+            let byte = line[i];
+            let next = line.get(i + 1).copied();
+            if self.in_comment {
+                if byte == b'*' && next == Some(b'/') {
+                    self.in_comment = false;
+                    i += 1;
+                }
+            } else if self.in_string {
+                if byte == b'\'' && next == Some(b'\'') {
+                    if matches!(self.record, HeaderRecord::Schema) {
+                        self.schema.push(byte);
+                    }
+                    i += 1;
+                } else if byte == b'\'' {
+                    self.in_string = false;
+                    let identifier = self
+                        .schema
+                        .split(|byte| byte.is_ascii_whitespace() || *byte == b'{')
+                        .find(|token| !token.is_empty());
+                    self.has_draughting_schema |= identifier
+                        .is_some_and(|name| name.eq_ignore_ascii_case(b"ASSOCIATIVE_DRAUGHTING"));
+                    self.schema.clear();
+                } else if matches!(self.record, HeaderRecord::Schema) {
+                    self.schema.push(byte);
+                }
+            } else if byte == b'/' && next == Some(b'*') {
+                self.in_comment = true;
+                i += 1;
+            } else if byte == b'\'' {
+                self.in_string = true;
+            } else if byte == b';' {
+                match self.record {
+                    HeaderRecord::Header => self.active = true,
+                    HeaderRecord::End => self.done = true,
+                    HeaderRecord::Schema if self.has_draughting_schema => return true,
+                    _ => {}
+                }
+                self.record = HeaderRecord::Start;
+                self.has_draughting_schema = false;
+            } else if matches!(self.record, HeaderRecord::Start) && byte.is_ascii_alphabetic() {
+                let start = i;
+                while line
+                    .get(i + 1)
+                    .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_')
+                {
+                    i += 1;
+                }
+                let word = &line[start..=i];
+                self.record = if !self.active && word.eq_ignore_ascii_case(b"HEADER") {
+                    HeaderRecord::Header
+                } else if (self.active && word.eq_ignore_ascii_case(b"ENDSEC"))
+                    || word.eq_ignore_ascii_case(b"DATA")
+                {
+                    HeaderRecord::End
+                } else if self.active && word.eq_ignore_ascii_case(b"FILE_SCHEMA") {
+                    HeaderRecord::Schema
+                } else {
+                    HeaderRecord::Other
+                };
+            }
+            i += 1;
+        }
+        false
+    }
+}
+
 pub(crate) fn convert<R: Read>(
     input: R,
     options: &ConvertOptions,
@@ -115,6 +208,7 @@ pub(crate) fn convert<R: Read>(
     let mut entities: HashMap<u64, StepEntity> = HashMap::new();
     let mut byte_count: u64 = 0;
     let mut in_data = false;
+    let mut header = StepHeader::default();
     let mut entity_statement = String::new();
 
     let mut in_comment = false;
@@ -131,6 +225,13 @@ pub(crate) fn convert<R: Read>(
                 "STEP file size exceeds maximum limit of {}",
                 options.max_input_bytes
             )));
+        }
+
+        if !in_data && header.declares_draughting(&raw_line) {
+            return Err(Error::Unsupported(
+                "SXF (P21) / STEP AP202 drawings (ASSOCIATIVE_DRAUGHTING) are not supported; export a PDF or DXF from a viewer that supports the drawing"
+                    .into(),
+            ));
         }
 
         let line = match std::str::from_utf8(&raw_line) {
