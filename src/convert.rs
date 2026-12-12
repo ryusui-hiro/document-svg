@@ -99,6 +99,8 @@ pub enum SourceFormat {
     Dot,
     Mermaid,
     Markdown,
+    /// Logs, settings, scripts and source code, shown exactly as written.
+    Text,
     Chart,
     Json,
     JsonLd,
@@ -945,6 +947,13 @@ impl SourceFormat {
             .extension()
             .and_then(|value| value.to_str())
             .map(str::to_ascii_lowercase);
+
+        if crate::document::plaintext::is_plain_text_name(
+            &filename,
+            extension.as_deref().unwrap_or(""),
+        ) {
+            return Ok(Self::Text);
+        }
 
         if let Some(ref ext) = extension {
             match ext.as_str() {
@@ -3184,6 +3193,7 @@ impl std::fmt::Display for SourceFormat {
             Self::Medit => "MEDIT",
             Self::Off => "OFF",
             Self::Markdown => "MARKDOWN",
+            Self::Text => "TEXT",
             Self::Asciidoc => "ASCIIDOC",
             Self::Arff => "ARFF",
             Self::Bed => "BED",
@@ -3788,6 +3798,7 @@ pub(crate) fn convert_path_into(
             crate::cad::off::convert(file, options, &mut sink)?
         }
         SourceFormat::Markdown => crate::document::markdown::convert(input, options, &mut sink)?,
+        SourceFormat::Text => crate::document::plaintext::convert(input, options, &mut sink)?,
         SourceFormat::Asciidoc => crate::document::asciidoc::convert(input, options, &mut sink)?,
         SourceFormat::Arff => crate::document::arff::convert(input, options, &mut sink)?,
         SourceFormat::Bed => crate::document::bed::convert(

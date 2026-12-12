@@ -136,6 +136,7 @@ pub mod opml;
 pub mod orgmode;
 pub mod otlp;
 pub mod pdb;
+pub(crate) mod plaintext;
 pub mod plist;
 pub mod plmxml;
 pub mod po;

@@ -4114,6 +4114,67 @@ fn converts_pptx_scatter_as_xy_and_area_as_filled_chart() {
 }
 
 #[test]
+fn shows_logs_settings_and_source_code_as_written() {
+    let temporary = TempDir::new().unwrap();
+    for (filename, contents, expected) in [
+        (
+            "server.log",
+            "\u{1b}[32mINFO\u{1b}[0m started\r\nWARN 日本語\r\n",
+            &["INFO started", "WARN 日本語"][..],
+        ),
+        (
+            "settings.ini",
+            "[core]\nname = x\n",
+            &["[core]", "name = x"][..],
+        ),
+        (
+            "tool.py",
+            "# not a heading\ndef f(x):\n\treturn x * 2\n",
+            &["# not a heading", "    return x * 2"][..],
+        ),
+        (
+            "Makefile",
+            "all:\n\tcc -o x x.c\n",
+            &["all:", "    cc -o x x.c"][..],
+        ),
+        (".gitignore", "/target\n*.svg\n", &["/target", "*.svg"][..]),
+    ] {
+        let input = temporary.path().join(filename);
+        fs::write(&input, contents).unwrap();
+        assert_eq!(
+            SourceFormat::detect(&input).unwrap(),
+            SourceFormat::Text,
+            "{filename}"
+        );
+        let output = temporary.path().join(format!("{filename}-out"));
+        let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+        assert_eq!(report.source_format, SourceFormat::Text);
+        let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+        assert!(
+            svg.contains(&format!(">{filename}<")),
+            "{filename}: no title"
+        );
+        for line in expected {
+            assert!(
+                svg.contains(&format!(">{line}<")),
+                "{filename}: missing {line}"
+            );
+        }
+        assert!(!svg.contains("[32m"), "{filename}");
+    }
+
+    let binary = temporary.path().join("blob.c");
+    fs::write(&binary, b"\x00\x01\x02binary").unwrap();
+    let error = convert_path(
+        &binary,
+        &temporary.path().join("blob-out"),
+        &ConvertOptions::default(),
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("binary"), "{error}");
+}
+
+#[test]
 fn converts_minimal_xlsx() {
     let temporary = TempDir::new().unwrap();
     let input = temporary.path().join("sample.xlsx");
