@@ -5273,7 +5273,7 @@ fn converts_kicad_pcb_tracks_pads_zone_and_sniffs_extensionless_boards() {
 
 #[test]
 fn converts_legacy_word_complex_piece_table_text() {
-    fn write_complex_doc(path: &Path, text: &str, one_table: bool, encrypted: bool) {
+    fn write_complex_doc(path: &Path, text: &str, one_table: bool, encrypted: bool, complex: bool) {
         let text_offset = 1024usize;
         let text_bytes = text.as_bytes();
         let mut word_document = vec![0u8; text_offset + text_bytes.len()];
@@ -5281,8 +5281,9 @@ fn converts_legacy_word_complex_piece_table_text() {
         word_document[0..2].copy_from_slice(&0xA5ECu16.to_le_bytes());
         word_document[2..4].copy_from_slice(&0x00C1u16.to_le_bytes());
         word_document[6..8].copy_from_slice(&0x0409u16.to_le_bytes());
-        let flags: u16 =
-            0x0004 | if one_table { 0x0200 } else { 0 } | if encrypted { 0x0100 } else { 0 };
+        let flags: u16 = if complex { 0x0004 } else { 0 }
+            | if one_table { 0x0200 } else { 0 }
+            | if encrypted { 0x0100 } else { 0 };
         word_document[10..12].copy_from_slice(&flags.to_le_bytes());
         word_document[32..34].copy_from_slice(&14u16.to_le_bytes()); // csw
         let cslw_offset = 34 + 14 * 2;
@@ -5331,7 +5332,7 @@ fn converts_legacy_word_complex_piece_table_text() {
             .path()
             .join(format!("complex-piece-table-{name}.doc"));
         let output = temporary.path().join(format!("out-{name}"));
-        write_complex_doc(&input, "Complex piece-table text\r", one_table, false);
+        write_complex_doc(&input, "Complex piece-table text\r", one_table, false, true);
         let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
         assert_eq!(report.source_format, SourceFormat::Doc);
         assert_eq!(report.page_count, 1);
@@ -5340,7 +5341,23 @@ fn converts_legacy_word_complex_piece_table_text() {
     }
 
     let encrypted = temporary.path().join("encrypted-legacy-word.doc");
-    write_complex_doc(&encrypted, "Secret text\r", false, true);
+    // Word 97 and later write a piece table even when fComplex is clear, and
+    // the FIB's old fcMin/fcMac range (left at zero here) is then not where
+    // the text is.
+    let not_complex = temporary.path().join("piece-table-not-complex.doc");
+    write_complex_doc(
+        &not_complex,
+        "Text found by its piece\r",
+        true,
+        false,
+        false,
+    );
+    let output = temporary.path().join("out-not-complex");
+    convert_path(&not_complex, &output, &ConvertOptions::default()).unwrap();
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(svg.contains("Text found by its piece"));
+
+    write_complex_doc(&encrypted, "Secret text\r", false, true, true);
     let error = convert_path(
         &encrypted,
         temporary.path().join("encrypted-out"),

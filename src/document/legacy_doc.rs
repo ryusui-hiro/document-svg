@@ -151,7 +151,11 @@ pub(crate) fn convert(
         "Tables are flattened to text with cell separators; images, headers, footnotes, comments, and embedded objects are omitted, and macros are never executed".to_owned(),
     ];
     let encoding = encoding_for_lid(fib.lid, fib.far_east);
-    let text = if fib.complex {
+    // Word 97 and later always write a piece table, and MS-DOC marks the old
+    // fcMin/fcMac range as one to ignore: a document that is not saved fast
+    // can still store its text in several pieces. The contiguous range is only
+    // read when there is no piece table to read instead.
+    let text = if fib.complex || fib.lcb_clx != 0 {
         if fib.lcb_clx == 0 {
             return Err(Error::InvalidInput(
                 "complex legacy Word document has no piece table".into(),
