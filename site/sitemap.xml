@@ -484,6 +484,27 @@
     <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/guide-sessions.html"/>
   </url>
   <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/guide-inspection-recipes.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/guide-inspection-recipes.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/guide-inspection-recipes.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/guide-inspection-recipes.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/guide-inspection-recipes.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/ja/guide-inspection-recipes.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/guide-inspection-recipes.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/guide-inspection-recipes.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/guide-inspection-recipes.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/guide-inspection-recipes.html"/>
+  </url>
+  <url>
+    <loc>https://ryusui-hiro.github.io/document-svg/zh/guide-inspection-recipes.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/guide-inspection-recipes.html"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/guide-inspection-recipes.html"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://ryusui-hiro.github.io/document-svg/zh/guide-inspection-recipes.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ryusui-hiro.github.io/document-svg/guide-inspection-recipes.html"/>
+  </url>
+  <url>
     <loc>https://ryusui-hiro.github.io/document-svg/guide-motion.html</loc>
     <xhtml:link rel="alternate" hreflang="en" href="https://ryusui-hiro.github.io/document-svg/guide-motion.html"/>
     <xhtml:link rel="alternate" hreflang="ja" href="https://ryusui-hiro.github.io/document-svg/ja/guide-motion.html"/>

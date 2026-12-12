@@ -215,3 +215,4 @@ Runs `docsvg annotate bench` on `tests/fixtures/sdk`: explicit-id accuracy, coor
 - [Node.js](node.md): The Node.js package these functions are in.
 - [Keep and find converted files](library.md): The library the agent tools use.
 - [Annotation sessions](sessions.md): What an app or MCP host keeps around a viewer: selections, decisions and unsaved changes.
+- [Inspection recipes](inspection-recipes.md): Repeat a demonstrated check on documents of the same family.

@@ -681,6 +681,7 @@ GUIDE_GROUPS = [
     ("guides", [("cli", "guide-cli.html"), ("library", "guide-library.html"), ("python", "guide-python.html"), ("node", "guide-node.html"),
                 ("rust", "guide-rust.html"), ("web", "guide-web.html"), ("images", "guide-images.html"),
                 ("ai", "guide-ai.html"), ("annotations", "guide-annotations.html"), ("sessions", "guide-sessions.html"),
+                ("inspection-recipes", "guide-inspection-recipes.html"),
                 ("motion", "guide-motion.html"), ("layered", "guide-layered.html"),
                 ("compose", "guide-compose.html"), ("workspace", "guide-workspace.html"),
                 ("conditions", "guide-conditions.html"),

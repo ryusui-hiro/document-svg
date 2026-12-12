@@ -1,0 +1,94 @@
+{
+  "schemaVersion": "1.0",
+  "kind": "document-svg/recipe",
+  "recipeId": "acme-remark-review",
+  "revision": 1,
+  "title": "Inspector remarks that need attention",
+  "description": "Find the inspector's remark on an ACME pump inspection report, ask an external classifier whether it needs attention, and propose a question on the remark when it does. The classifier is not part of document-svg: its answer is passed in, recorded with the model that gave it, and replayed from the run record.",
+  "confirmation": {
+    "status": "confirmed",
+    "by": "fixture-reviewer"
+  },
+  "documents": [
+    {
+      "role": "report",
+      "family": "acme-pump-inspection-report",
+      "formats": [
+        "pdf"
+      ],
+      "markers": {
+        "all": [
+          "Form IR-7"
+        ]
+      }
+    }
+  ],
+  "steps": [
+    {
+      "id": "remark-cell",
+      "type": "query",
+      "description": "The words written to the right of the label Inspector remark.",
+      "target": {
+        "by": "label",
+        "label": "Inspector remark",
+        "value": "right"
+      }
+    },
+    {
+      "id": "remark",
+      "type": "extract",
+      "from": "remark-cell",
+      "as": "string"
+    },
+    {
+      "id": "severity",
+      "type": "external",
+      "capability": "classify-remark",
+      "description": "routine or attention, judged from the remark's words.",
+      "inputs": {
+        "remark": {
+          "step": "remark"
+        }
+      },
+      "output": {
+        "type": "string",
+        "enum": [
+          "routine",
+          "attention"
+        ]
+      },
+      "allowInferred": true
+    },
+    {
+      "id": "routine",
+      "type": "assert",
+      "left": {
+        "step": "severity"
+      },
+      "op": "eq",
+      "right": {
+        "value": "routine"
+      }
+    },
+    {
+      "id": "ask",
+      "type": "propose_annotation",
+      "when": {
+        "step": "routine",
+        "outcome": "fail"
+      },
+      "on": "remark",
+      "body": {
+        "kind": "question",
+        "label": "remark-needs-attention",
+        "comment": "The remark \"{remark}\" was classified as {severity}."
+      }
+    }
+  ],
+  "outputs": [
+    {
+      "name": "severity",
+      "from": "severity"
+    }
+  ]
+}

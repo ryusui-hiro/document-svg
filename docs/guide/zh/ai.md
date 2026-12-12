@@ -198,6 +198,7 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 | `index_document`、`validate_annotations`、`resolve_annotations`、`hit_test`、`draw_annotations`、`reanchor_annotations` | 指向页面的部分，不用模型检查标注：参见[锚点与标注](annotations.md) |
 | `read_session`、`validate_session` | 读取并检查应用在查看器周围保存的会话，在副本上试运行命令而不写入：参见[标注会话](sessions.md) |
 | `web_page` | 根据文档的一页生成响应式网页，并把结构和未解决的项目写入 `web.json` |
+| `validate_recipe`、`plan_recipe` | 检查检查配方，并不用模型以试运行方式计划：参见[检查配方](inspection-recipes.md) |
 
 服务器只在它启动时所在的文件夹（或用 `--root` 指定的文件夹）和库中读写：代理调用工具时不会每次都征求你的同意，所以这些范围之外的路径会被拒绝。各代理的连接方法见[安装](installation.md#assistants)。
 
