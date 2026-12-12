@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 
+mod direct;
+
 use document_svg::{
     ConvertOptions, Error as DocumentSvgError, RasterFidelity, ReverseOptions, convert_path,
 };
@@ -198,7 +200,11 @@ fn source_format_name(source_format: document_svg::SourceFormat) -> String {
     embed_drawio_source=None,
     raster_tones=None,
     raster_fidelity=None,
-    stencil_paths=None
+    stencil_paths=None,
+    text_spans=false,
+    max_page_text_spans=None,
+    max_total_text_spans=None,
+    max_total_text_bytes=None
 ))]
 #[allow(clippy::too_many_arguments)]
 fn preview_json(
@@ -218,7 +224,21 @@ fn preview_json(
     raster_tones: Option<usize>,
     raster_fidelity: Option<String>,
     stencil_paths: Option<Vec<PathBuf>>,
+    text_spans: bool,
+    max_page_text_spans: Option<usize>,
+    max_total_text_spans: Option<usize>,
+    max_total_text_bytes: Option<usize>,
 ) -> PyResult<String> {
+    let mut span_limits = document_svg::ByteConvertLimits::default();
+    if let Some(value) = max_page_text_spans {
+        span_limits.max_page_text_spans = value;
+    }
+    if let Some(value) = max_total_text_spans {
+        span_limits.max_total_text_spans = value;
+    }
+    if let Some(value) = max_total_text_bytes {
+        span_limits.max_total_text_bytes = value;
+    }
     let options = PythonOptions {
         max_input_bytes,
         max_zip_entry_bytes,
@@ -246,6 +266,7 @@ fn preview_json(
             let report = convert_path(&input_path, temp_dir.path(), &options)?;
             let mut total_svg_bytes = 0u64;
             let mut pages = Vec::with_capacity(report.pages.len());
+            let mut svg_pages = Vec::with_capacity(report.pages.len());
             for page in report.pages {
                 let svg_filename = format!("page-{:04}.svg", page.number);
                 let svg_path = temp_dir.path().join(svg_filename);
@@ -263,6 +284,9 @@ fn preview_json(
                     )));
                 }
                 let svg = std::fs::read_to_string(&svg_path)?;
+                if text_spans {
+                    svg_pages.push(svg.clone());
+                }
                 pages.push(serde_json::json!({
                     "number": page.number,
                     "svg": svg,
@@ -278,7 +302,18 @@ fn preview_json(
                 || pages
                     .iter()
                     .any(|p| p.get("warning_count").and_then(|c| c.as_u64()).unwrap_or(0) > 0);
-            let full_report = serde_json::json!({
+            let mut partial = false;
+            if text_spans {
+                for (page, (spans, truncated)) in pages
+                    .iter_mut()
+                    .zip(direct::preview_text_spans(&svg_pages, span_limits))
+                {
+                    page["text_spans"] = spans;
+                    page["text_spans_truncated"] = serde_json::json!(truncated);
+                    partial |= truncated;
+                }
+            }
+            let mut full_report = serde_json::json!({
                 "converter": report.converter,
                 "version": report.version,
                 "source": report.source,
@@ -291,6 +326,10 @@ fn preview_json(
                 "warnings": report.warnings,
                 "needs_review": needs_review,
             });
+            if text_spans {
+                full_report["partial"] = serde_json::json!(partial);
+                full_report["provenance"] = direct::provenance(None, Some("svg-estimate"));
+            }
             serde_json::to_string(&full_report)
                 .map_err(|e| DocumentSvgError::InvalidInput(e.to_string()))
         })
@@ -351,14 +390,23 @@ fn parse_raster_fidelity(name: Option<String>) -> PyResult<Option<RasterFidelity
     .transpose()
 }
 
+/// The exception for a core error. Its type is unchanged from earlier
+/// releases; the stable code of the contract is set as its `code` attribute.
 fn document_error_to_python(error: DocumentSvgError) -> PyErr {
-    match error {
+    let code = error.code();
+    let exception = match error {
         DocumentSvgError::InvalidInput(_)
         | DocumentSvgError::Unsupported(_)
         | DocumentSvgError::LimitExceeded(_) => PyValueError::new_err(error.to_string()),
         DocumentSvgError::Io(_) => PyOSError::new_err(error.to_string()),
         _ => PyRuntimeError::new_err(error.to_string()),
-    }
+    };
+    Python::attach(|py| {
+        // Setting an attribute on a fresh built-in exception cannot fail in
+        // practice; the message prefix still carries the code if it did.
+        let _ = exception.value(py).setattr("code", code);
+    });
+    exception
 }
 
 #[pymodule]
@@ -368,6 +416,13 @@ fn document_svg_python(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(reverse_json, module)?)?;
     module.add_function(wrap_pyfunction!(preview_json, module)?)?;
     module.add_function(wrap_pyfunction!(transform_svg_py, module)?)?;
+    module.add_function(wrap_pyfunction!(direct::capabilities_json, module)?)?;
+    module.add_function(wrap_pyfunction!(direct::error_code, module)?)?;
+    module.add_function(wrap_pyfunction!(direct::convert_bytes_json, module)?)?;
+    module.add_function(wrap_pyfunction!(direct::check_svg_json, module)?)?;
+    module.add_function(wrap_pyfunction!(direct::render_svg, module)?)?;
+    module.add_function(wrap_pyfunction!(direct::svg_similarity, module)?)?;
+    module.add_function(wrap_pyfunction!(direct::prompt_json, module)?)?;
     module.add("__version__", env!("CARGO_PKG_VERSION"))?;
     Ok(())
 }
