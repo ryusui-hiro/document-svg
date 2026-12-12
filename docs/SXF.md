@@ -4,7 +4,7 @@
 [Dimensions, annotations and SFC #366](https://github.com/ryusui-hiro/document-svg/issues/366) ·
 [Why conversion must not fall back to mechanical STEP #361](https://github.com/ryusui-hiro/document-svg/pull/361)
 
-**現在は検査のみです。** 図面の用紙・単位・レイヤー割当や文字の有無を調べられますが、可視図形、縮尺、図面の正確さを保証しません。SVG が必要な場合は対応 CAD で PDF か DXF に書き出してください。以下のコマンドはリポジトリのルートで実行してください。
+**現在は検査のみです（下記の限定プレビューを含む）。** 図面の用紙・単位・レイヤー割当や文字の有無を調べられますが、可視図形、縮尺、図面の正確さを保証しません。SVG が必要な場合は対応 CAD で PDF か DXF に書き出してください。以下のコマンドはリポジトリのルートで実行してください。
 
 ## Try the native reader / 検査の手順 / 检查步骤
 
@@ -22,10 +22,25 @@ cargo test --test cli_sxf
 
 The hand-written fixture has sheet `#42` (210 × 297 mm), one layer assignment, one polyline and several unit records. It is not a conformance sample. In an installed build, check `docsvg inspect-p21 --help`. In Rust, pass bounded bytes to `document_svg::cad::sxf::inspect_p21(&bytes)?`. The core uses no filesystem or OS calls. That is not a promise of a JS binding or a tested browser viewer.
 
-- Exit 0 means **inspection only**. JSON: `schema`, `rendering: "unsupported"`, `warnings`, `instances`, `components` (sorted type → count), `sheets` (sorted by numeric ID). A complex instance contributes one instance but multiple components. Neither component counts nor `PRESENTATION_LAYER_ASSIGNMENT` counts imply visibility, unique layer names, scale or geometric coverage. Text literals stay opaque.
+- Exit 0 means **inspection only**. Default JSON: `schema`, `rendering: "unsupported"`, `warnings`, `instances`, `components` (sorted type → count), `sheets` (sorted by numeric ID). A complex instance contributes one instance but multiple components. Neither component counts nor `PRESENTATION_LAYER_ASSIGNMENT` counts imply visibility, unique layer names, scale or geometric coverage. Text literals stay opaque.
 - Each sheet has a string `id`, raw `extent: [x,y]` or `null`, and `unit: "mm" | "m" | null`. Match `PRESENTATION_SIZE` to the sheet ID and referenced `PLANAR_BOX`. Resolve length **only** through that sheet’s 2D representation context, `GLOBAL_UNIT_ASSIGNED_CONTEXT`, and SI length unit. A model unit elsewhere in the file is not evidence. Missing/ambiguous links leave fields unknown and emit a warning. Extent is not a placed or rotated page rectangle.
 - A rejected inspection returns nonzero and diagnostics on stderr, not a success JSON. Ordinary `docsvg drawing.p21 --output out --json` still rejects AP202: no new SVG or conversion manifest. No `formats` entry advertising SXF conversion, no 3D wireframe fallback, no claim that AP202 uniquely identifies SXF.
 - Scope: ASCII / UTF-8, one `ASSOCIATIVE_DRAUGHTING` schema, one plain `DATA` section, simple and complex assignments. Not a general EXPRESS validator: it checks framing, balanced groups and duplicate IDs, not arbitrary parameter types, all references or authoring correctness. Unknown units and context remain unresolved. No SFC, P2Z/SFZ, SAF, raster links, write-back or electronic-delivery certification.
+
+## Optional diagnostic: direct sheet polylines only
+
+**限定ポリライン検査プレビューです。正式な図面ではありません。** 用紙が直接参照する 2D ポリラインだけを、専用ファイルに出力します。公的サンプル 4 件を含む対象外の図面は拒否します。通常の SVG 変換には影響しません。
+
+```sh
+cargo run --bin docsvg -- inspect-p21 tests/fixtures/ap202-direct.p21 --polyline-preview out/check --json
+cargo run --bin docsvg -- check out/check/p21-limited-polyline-inspection.svg --png out/check/inspection.png
+```
+
+This is an opt-in geometry diagnostic for a deliberately narrow synthetic case, **not** an SXF drawing preview. Use a fresh folder. It never replaces an existing file, never writes `page-0001.svg` or `conversion.json`, and does not change ordinary conversion. CLI JSON identifies `inspection: "limited_sheet_polylines"`, `rendering: "unsupported"`, a diagnostic filename, warnings, the sheet, source transform and component counts. The SVG has a title and description and a fixed vector warning below the sheet, outside the paper area, readable even on systems without fonts. Do not use the larger SVG canvas as a physical sheet size.
+
+- Rust: `let (inventory, page) = document_svg::cad::sxf::inspect_polylines(&bytes)?;` The inventory describes the input; the marked `ir::Page` is a separate diagnostic. `SourceMeta` carries polyline IDs. No other renderer is involved.
+- Only one unambiguous sheet, its paper box and direct 2D polylines. Require an explicit nonzero axis aligned with a coordinate axis, a resolvable length unit, distinct vertices, no off-sheet vertices, and no unreferenced polyline. Allow at most 4,096 polylines and 100,000 vertex references. Unsupported components, including invisibility, styles, callouts, mapped views, text and curves, stop inspection before output. Layer assignment records are counted, not styled or interpreted. Run without the flag to inventory such files.
+- [OCF's coordinate-system discussion](https://ocf.or.jp/pdf/referencebook/2017/reference_book_03_20170613.pdf#page=9) distinguishes lower-left, millimetre paper coordinates from subfigure coordinates. This test uses a translated paper origin (5, 10) mm on a 254 × 127 mm sheet. Subtract the origin, apply inverse placement, multiply by 72 / 25.4 and flip y once. In the 720 × 360 pt paper area, endpoints become (36, 288) and (144, 216) pt. A rotated control and a generic AP202 SI metre control produce the same path; metres are **not** an SXF profile claim. Synthetic geometry checks do not establish conformance or reproduce a real delivery drawing.
 
 ## Implementation gates
 

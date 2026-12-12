@@ -1,0 +1,24 @@
+ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('Synthetic direct sheet geometry; geometry test only'),'2;1');
+FILE_NAME('direct.p21','2026-01-01T00:00:00',('test'),('test'),'','','');
+FILE_SCHEMA(('ASSOCIATIVE_DRAUGHTING'));
+ENDSEC;
+DATA;
+/* Paper: 254 x 127 mm, lower-left origin (5,10), +X along (1,0). */
+#42=DRAWING_SHEET_REVISION('inspection',(#12,#17),#7,'A');
+#20=PRESENTATION_SIZE(#42,#12);
+#12=PLANAR_BOX('paper',254.,127.,#13);
+#13=AXIS2_PLACEMENT_2D('',#14,#15);
+#14=CARTESIAN_POINT('',(5.,10.));
+#15=DIRECTION('',(1.,0.));
+#7=(GEOMETRIC_REPRESENTATION_CONTEXT(2)
+    GLOBAL_UNIT_ASSIGNED_CONTEXT((#9))
+    REPRESENTATION_CONTEXT('test','2D'));
+#9=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));
+/* Local paper coordinates (12.7,25.4) to (50.8,50.8) mm. */
+#17=POLYLINE('',(#16,#18));
+#16=CARTESIAN_POINT('',(17.7,35.4));
+#18=CARTESIAN_POINT('',(55.8,60.8));
+ENDSEC;
+END-ISO-10303-21;

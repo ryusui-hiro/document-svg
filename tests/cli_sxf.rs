@@ -219,3 +219,141 @@ fn inspect_errors_are_not_json_success_and_ids_are_deterministic() {
         ["#3", "#42", "#9007199254740993"]
     );
 }
+
+const DIRECT: &str = include_str!("fixtures/ap202-direct.p21");
+const DIAGNOSTIC: &str = "p21-limited-polyline-inspection.svg";
+
+fn preview(root: &Path, contents: &str) -> Output {
+    fs::write(root.join("test.p21"), contents).unwrap();
+    Command::new(env!("CARGO_BIN_EXE_docsvg"))
+        .args([
+            "inspect-p21",
+            "test.p21",
+            "--polyline-preview",
+            "out",
+            "--json",
+        ])
+        .current_dir(root)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn explicit_diagnostic_is_labelled_distinct_and_does_not_replace_output() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let output = preview(root, DIRECT);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let j: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(j["inspection"], "limited_sheet_polylines");
+    assert_eq!(j["rendering"], "unsupported");
+    assert_eq!(j["file"], DIAGNOSTIC);
+    assert_eq!(j["sheet"]["unit"], "mm");
+    assert!(
+        j["warnings"][0]
+            .as_str()
+            .unwrap()
+            .contains("Direct sheet polylines only")
+    );
+    let path = root.join("out").join(DIAGNOSTIC);
+    let svg = fs::read_to_string(&path).unwrap();
+    assert!(svg.contains("p21-polyline-17"), "{svg}");
+    assert!(svg.contains("<title>LIMITED POLYLINE INSPECTION / NOT A DRAWING</title>"));
+    assert!(svg.contains("<desc>Direct sheet polylines only."));
+    assert!(svg.contains("p21-inspection-label") && svg.contains("p21-stamp-0"));
+    // Verify actual pixels, not just a string: headless hosts may have no fonts.
+    let png = root.join("check.png");
+    let check = Command::new(env!("CARGO_BIN_EXE_docsvg"))
+        .arg("check")
+        .arg(&path)
+        .arg("--png")
+        .arg(&png)
+        .output()
+        .unwrap();
+    assert!(
+        check.status.success(),
+        "{}",
+        String::from_utf8_lossy(&check.stdout)
+    );
+    let image = image::open(png).unwrap().to_rgb8();
+    let mut red = 0;
+    for (_, y, pixel) in image.enumerate_pixels() {
+        let [r, g, b] = pixel.0;
+        if r > 110 && g < 120 && b < 120 && r > g {
+            assert!(y >= 480, "stamp must not cover the sheet");
+            red += 1;
+        }
+    }
+    assert!(red > 100, "missing rendered warning");
+    assert!(!root.join("out/page-0001.svg").exists());
+    assert!(!root.join("out/conversion.json").exists());
+    fs::write(&path, "existing").unwrap();
+    assert!(!preview(root, DIRECT).status.success());
+    assert_eq!(fs::read_to_string(path).unwrap(), "existing");
+    assert!(
+        !convert(root, "normal.p21", DIRECT, "normal")
+            .status
+            .success()
+    );
+    assert!(!root.join("normal/page-0001.svg").exists());
+}
+
+#[test]
+fn inspection_resolves_physical_units_origin_and_rotated_paper_before_flipping_y() {
+    use document_svg::cad::sxf::inspect_polylines;
+    use document_svg::ir::Node;
+    let rotated = DIRECT
+        .replace("(1.,0.)", "(0.,2.)")
+        .replace("(17.7,35.4)", "(-20.4,22.7)")
+        .replace("(55.8,60.8)", "(-45.8,60.8)");
+    let metres = DIRECT
+        .replace(".MILLI.", "$")
+        .replace("254.,127.", "0.254,0.127")
+        .replace("(5.,10.)", "(0.005,0.010)")
+        .replace("(17.7,35.4)", "(0.0177,0.0354)")
+        .replace("(55.8,60.8)", "(0.0558,0.0608)");
+    for (source, unit, rotation, x, y) in [
+        (DIRECT, "mm", 0, 17.7, 35.4),
+        (rotated.as_str(), "mm", 90, -20.4, 22.7),
+        (metres.as_str(), "m", 0, 0.0177, 0.0354),
+    ] {
+        let (_, page) = inspect_polylines(source.as_bytes()).unwrap();
+        assert!((page.width - 720.).abs() < 1e-8 && page.height > 360.);
+        let space = page.source_space.unwrap();
+        assert_eq!(space.unit, unit);
+        assert_eq!(space.rotation, rotation);
+        let [a, b, c, d, e, f] = space.to_page;
+        assert!((a * x + c * y + e - 36.).abs() < 1e-8);
+        assert!((b * x + d * y + f - 288.).abs() < 1e-8);
+        let Node::Path { d, meta, .. } = &page.nodes[0] else {
+            panic!("expected a path")
+        };
+        assert_eq!(d, "M36.000000 288.000000L144.000000 216.000000");
+        assert_eq!(meta.source_id, "#17");
+    }
+}
+
+#[test]
+fn no_diagnostic_for_unsupported_presentation_or_ambiguous_geometry() {
+    for source in [
+        INVENTORY.to_string(), // helper geometry, not a sheet member
+        DIRECT.replace("(1.,0.)", "(0.,0.)"),
+        DIRECT.replace("#16,#18", "#16,#999"),
+        DIRECT.replace("#16,#18", "#16,#16"),
+        DIRECT.replace("#12,#17", "#12,#17,#17"),
+        DIRECT.replace("17.7,35.4", "-2.,35.4"),
+        DIRECT.replace(".MILLI.", ".CENTI."),
+        DIRECT.replace("#42=", "#31=INVISIBILITY((#17));#42="),
+        DIRECT.replace("#42=", "#31=TRIMMED_CURVE('unsupported');#42="),
+    ] {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let out = preview(root, &source);
+        assert!(!out.status.success() && out.stdout.is_empty());
+        assert!(!root.join("out").exists());
+    }
+}
