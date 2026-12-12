@@ -10,6 +10,8 @@ use napi::bindgen_prelude::{AsyncTask, Result, Task};
 use napi::{Env, Error, Status};
 use napi_derive::napi;
 
+pub mod direct;
+
 fn source_format_name(source_format: SourceFormat) -> String {
     match source_format {
         SourceFormat::ProjectXml => "projectxml".into(),
@@ -98,6 +100,15 @@ pub struct PreviewOptions {
     pub max_svg_bytes: Option<f64>,
     /// Maximum UTF-8 byte length of all returned SVG pages. Default: 256 MiB.
     pub max_total_svg_bytes: Option<f64>,
+    /// Return each page's text geometry as `textSpans`, read back from the
+    /// SVG text with estimated widths (default false).
+    pub text_spans: Option<bool>,
+    /// Maximum text spans kept per page. Default: 5,000.
+    pub max_page_text_spans: Option<f64>,
+    /// Maximum text spans kept for the document. Default: 50,000.
+    pub max_total_text_spans: Option<f64>,
+    /// Maximum UTF-8 bytes of span text kept for the document. Default: 8 MiB.
+    pub max_total_text_bytes: Option<f64>,
 }
 
 #[napi(object, object_from_js = false)]
@@ -206,6 +217,11 @@ pub struct PreviewPage {
     pub warning_count: f64,
     pub warnings: Vec<String>,
     pub estimated_ir_bytes: f64,
+    /// Present when `textSpans` was set: text boxes read back from the SVG,
+    /// with estimated widths.
+    pub text_spans: Option<Vec<direct::TextSpan>>,
+    /// Present when `textSpans` was set: a limit cut this page's spans short.
+    pub text_spans_truncated: Option<bool>,
 }
 
 #[napi(object, object_from_js = false)]
@@ -222,17 +238,25 @@ pub struct PreviewReport {
     pub warnings: Vec<String>,
     /// True when the document or any page has a conversion warning.
     pub needs_review: bool,
+    /// Present when `textSpans` was set: a text-span limit left some text out.
+    pub partial: Option<bool>,
+    /// Present when `textSpans` was set: how the spans were made.
+    pub provenance: Option<direct::Provenance>,
 }
 
 pub struct CorePreviewReport {
     report: CoreConversionReport,
     svg_pages: Vec<String>,
+    /// Per page, when text spans were asked for: the spans and whether a
+    /// limit cut them short.
+    text_spans: Option<Vec<(Vec<document_svg::TextSpan>, bool)>>,
 }
 
 struct PreviewConfig {
     convert: CoreConvertOptions,
     max_svg_bytes: u64,
     max_total_svg_bytes: u64,
+    text_spans: Option<document_svg::ByteConvertLimits>,
 }
 
 const DEFAULT_MAX_SVG_BYTES: u64 = 64 * 1024 * 1024;
@@ -313,7 +337,30 @@ impl Task for PreviewTask {
             svg_pages.push(fs::read_to_string(path).map_err(io_error)?);
         }
 
-        Ok(CorePreviewReport { report, svg_pages })
+        let text_spans = self.config.text_spans.map(|limits| {
+            let mut spans_left = limits.max_total_text_spans;
+            let mut bytes_left = limits.max_total_text_bytes;
+            svg_pages
+                .iter()
+                .map(|svg| {
+                    let (spans, truncated) = document_svg::review::svg_text_spans(
+                        svg,
+                        spans_left.min(limits.max_page_text_spans),
+                        bytes_left,
+                    );
+                    spans_left = spans_left.saturating_sub(spans.len());
+                    bytes_left = bytes_left
+                        .saturating_sub(spans.iter().map(|span| span.text.len()).sum::<usize>());
+                    (spans, truncated)
+                })
+                .collect()
+        });
+
+        Ok(CorePreviewReport {
+            report,
+            svg_pages,
+            text_spans,
+        })
     }
 
     fn resolve(&mut self, _env: Env, preview: Self::Output) -> Result<Self::JsValue> {
@@ -389,6 +436,7 @@ pub fn preview(
                 convert: CoreConvertOptions::default(),
                 max_svg_bytes: DEFAULT_MAX_SVG_BYTES,
                 max_total_svg_bytes: DEFAULT_MAX_TOTAL_SVG_BYTES,
+                text_spans: None,
             })
         },
         PreviewConfig::try_from,
@@ -545,10 +593,26 @@ impl TryFrom<PreviewOptions> for PreviewConfig {
             .map_or(Ok(DEFAULT_MAX_TOTAL_SVG_BYTES), |number| {
                 number_to_u64("maxTotalSvgBytes", number)
             })?;
+        let text_spans = if value.text_spans.unwrap_or(false) {
+            let mut limits = document_svg::ByteConvertLimits::default();
+            if let Some(number) = value.max_page_text_spans {
+                limits.max_page_text_spans = number_to_usize("maxPageTextSpans", number)?;
+            }
+            if let Some(number) = value.max_total_text_spans {
+                limits.max_total_text_spans = number_to_usize("maxTotalTextSpans", number)?;
+            }
+            if let Some(number) = value.max_total_text_bytes {
+                limits.max_total_text_bytes = number_to_usize("maxTotalTextBytes", number)?;
+            }
+            Some(limits)
+        } else {
+            None
+        };
         Ok(Self {
             convert,
             max_svg_bytes,
             max_total_svg_bytes,
+            text_spans,
         })
     }
 }
@@ -648,11 +712,19 @@ impl From<CorePreviewReport> for PreviewReport {
         let report = preview.report;
         let needs_review = !report.warnings.is_empty()
             || report.pages.iter().any(|page| !page.warnings.is_empty());
+        let asked_for_spans = preview.text_spans.is_some();
+        let mut spans = preview.text_spans.unwrap_or_default().into_iter();
+        let mut partial = false;
         let pages = report
             .pages
             .into_iter()
             .zip(preview.svg_pages)
-            .map(|(page, svg)| PreviewPage {
+            .map(|(page, svg)| {
+                let page_spans = spans.next();
+                partial |= page_spans.as_ref().is_some_and(|(_, truncated)| *truncated);
+                (page, svg, page_spans)
+            })
+            .map(|(page, svg, page_spans)| PreviewPage {
                 number: page.number as f64,
                 svg,
                 width_points: page.width_points,
@@ -661,6 +733,9 @@ impl From<CorePreviewReport> for PreviewReport {
                 warning_count: page.warning_count as f64,
                 warnings: page.warnings,
                 estimated_ir_bytes: page.estimated_ir_bytes as f64,
+                text_spans_truncated: page_spans.as_ref().map(|(_, truncated)| *truncated),
+                text_spans: page_spans
+                    .map(|(spans, _)| spans.into_iter().map(Into::into).collect()),
             })
             .collect();
         Self {
@@ -675,6 +750,8 @@ impl From<CorePreviewReport> for PreviewReport {
             pages,
             warnings: report.warnings,
             needs_review,
+            partial: asked_for_spans.then_some(partial),
+            provenance: asked_for_spans.then(|| direct::provenance(None, Some("svg-estimate"))),
         }
     }
 }

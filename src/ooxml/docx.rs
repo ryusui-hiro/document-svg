@@ -8,8 +8,14 @@ use quick_xml::events::Event;
 
 use crate::convert::{ConvertOptions, PageConsumer};
 use crate::error::{Error, Result};
-use crate::ir::{IDENTITY, LineCap, Node, Page, Paint, SourceMeta, Stroke, TextAnchor, TextRun};
+use crate::ir::{
+    IDENTITY, LineCap, Matrix, Node, Page, Paint, SourceMeta, Stroke, TextAnchor, TextRun,
+};
 use crate::ooxml::symbol_font::{symbol_font_bullet, symbol_font_text};
+use crate::ooxml::vertical_text::{
+    HORIZONTAL_IN_VERTICAL_END, HORIZONTAL_IN_VERTICAL_START, settle_horizontal_in_vertical,
+    turn_node,
+};
 use crate::ooxml::{
     Relationships, ZipPackage, attribute, color_from_hex, decode_xml_reference, local_name,
     parse_f64, parse_i64, qualified_attribute, sniff_image_mime, text_advance_factor,
@@ -398,6 +404,10 @@ struct PageSetup {
     margin_right: f64,
     margin_bottom: f64,
     margin_left: f64,
+    /// `<w:textDirection>` of the section: `tbRl` is Japanese or Chinese
+    /// vertical writing, set in columns read top to bottom and right to left;
+    /// `lrTbV` is horizontal with East Asian characters turned.
+    flow: TextFlow,
 }
 
 /// Word stops at 22 inches a side; this leaves room for any real page while
@@ -444,7 +454,48 @@ impl Default for PageSetup {
             margin_right: 72.0,
             margin_bottom: 72.0,
             margin_left: 72.0,
+            flow: TextFlow::Horizontal,
         }
+    }
+}
+
+impl PageSetup {
+    /// The page as the vertical layout sees it: turned a quarter
+    /// anticlockwise, so that a column read top to bottom is a line read left
+    /// to right and the columns follow one another down the turned page. The
+    /// physical top margin is where a line starts, the right margin is where
+    /// the first line sits, and the left margin is the foot of the page.
+    fn turned(&self) -> Self {
+        Self {
+            width: self.height,
+            height: self.width,
+            margin_top: self.margin_right,
+            margin_right: self.margin_bottom,
+            margin_bottom: self.margin_left,
+            margin_left: self.margin_top,
+            flow: self.flow,
+        }
+    }
+
+    fn vertical(&self) -> bool {
+        self.flow == TextFlow::Downward
+    }
+
+    /// The setup the body is laid out in: the page itself, or the turned page
+    /// for a vertical section.
+    fn flow(&self) -> Self {
+        if self.vertical() {
+            self.turned()
+        } else {
+            self.clone()
+        }
+    }
+
+    /// Carries a point of the turned page onto the physical one: the turned
+    /// page's top left corner is the physical top right, its lines run down
+    /// the page and its line after line runs to the left.
+    fn turn_matrix(&self) -> Matrix {
+        [0.0, 1.0, -1.0, 0.0, self.width, 0.0]
     }
 }
 
@@ -539,6 +590,10 @@ struct ParagraphStyle {
     caps: Option<bool>,
     /// `<w:bidi>`: a right-to-left paragraph, as in Arabic or Hebrew.
     bidi: Option<bool>,
+    /// `<w:textDirection>` of the paragraph. Word uses it only for a
+    /// paragraph in a frame ([MS-OI29500] on §17.3.1.41), and so does this
+    /// layout.
+    text_direction: Option<TextFlow>,
 }
 
 /// Where a framed paragraph sits, in points, and what the position is
@@ -548,6 +603,9 @@ struct Frame {
     x: f64,
     y: f64,
     width: f64,
+    /// `w:h` with `w:hRule`: the frame's height and whether it is exact
+    /// rather than a minimum. `auto`, the default, leaves it to the text.
+    height: Option<(f64, bool)>,
     horizontal: String,
     vertical: String,
 }
@@ -625,6 +683,7 @@ impl ParagraphStyle {
         inherit!(hidden);
         inherit!(caps);
         inherit!(bidi);
+        inherit!(text_direction);
         for stop in &other.tabs {
             self.tabs
                 .retain(|existing| (existing.position - stop.position).abs() > 0.05);
@@ -1148,6 +1207,10 @@ fn apply_style_property(
                     _ => LineSpacing::Multiple((value / 240.0).max(0.8)),
                 });
         }
+        "textDirection" if stack.iter().any(|item| item == "pPr") => {
+            style.text_direction =
+                attribute(start, b"val").and_then(|value| TextFlow::from_value(&value));
+        }
         "framePr" => {
             let twips = |key: &[u8]| {
                 attribute(start, key)
@@ -1159,6 +1222,12 @@ fn apply_style_property(
                 x: twips(b"x"),
                 y: twips(b"y"),
                 width: twips(b"w"),
+                height: match attribute(start, b"hRule").as_deref() {
+                    _ if twips(b"h") <= 0.0 => None,
+                    Some("exact") => Some((twips(b"h"), true)),
+                    Some("atLeast") => Some((twips(b"h"), false)),
+                    _ => None,
+                },
                 horizontal: attribute(start, b"hAnchor").unwrap_or_else(|| "text".into()),
                 vertical: attribute(start, b"vAnchor").unwrap_or_else(|| "text".into()),
             });
@@ -1351,6 +1420,9 @@ struct TableRow {
     /// `<w:trHeight>`: the row's height in points, and whether it is exact
     /// rather than a minimum.
     height: Option<(f64, bool)>,
+    /// `<w:tblHeader>`: the row repeats at the top of each page the table
+    /// continues on, when it is one of the table's leading rows.
+    header: bool,
 }
 
 /// `<w:vMerge>`: a cell merged with the cells below it.
@@ -1381,6 +1453,99 @@ struct TableCell {
     borders: TableBorders,
     vertical_merge: Option<VerticalMerge>,
     vertical_align: CellAlign,
+    /// `<w:textDirection>` of the cell, when it names one this layout sets.
+    direction: Option<TextFlow>,
+}
+
+/// Which way the lines of a block of text run: `w:textDirection`, in the
+/// Transitional names and the Strict ones that mean the same. Strict names
+/// the way the lines follow one another: `tb` is `lrTb`, `rl` is `tbRl`,
+/// `lr` is `btLr`, and `tbV`, `rlV` and `lrV` are `lrTbV`, `tbRlV` and
+/// `tbLrV` ([MS-OI29500] 2.1.1594 on §17.18.93 ST_TextDirection;
+/// LibreOffice reads them the same way).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum TextFlow {
+    /// `lrTb`: lines left to right, stacked top to bottom.
+    #[default]
+    Horizontal,
+    /// `lrTbV`: lines left to right with East Asian characters turned a
+    /// quarter anticlockwise (270°), as they would lie in vertical text.
+    HorizontalTurnedEastAsian,
+    /// `tbRl` and `tbRlV`: lines top to bottom, stacked right to left, with
+    /// kana and kanji upright and Latin letters turned a quarter clockwise.
+    Downward,
+    /// `tbLrV`: lines top to bottom like `tbRl`, stacked left to right.
+    DownwardLeftToRight,
+    /// `btLr`: the text turned a quarter anticlockwise, lines bottom to top
+    /// stacked left to right.
+    Upward,
+}
+
+impl TextFlow {
+    fn from_value(value: &str) -> Option<Self> {
+        match value {
+            "lrTb" | "tb" => Some(Self::Horizontal),
+            "lrTbV" | "tbV" => Some(Self::HorizontalTurnedEastAsian),
+            "tbRl" | "rl" | "tbRlV" | "rlV" => Some(Self::Downward),
+            "tbLrV" | "lrV" => Some(Self::DownwardLeftToRight),
+            "btLr" | "lr" => Some(Self::Upward),
+            _ => None,
+        }
+    }
+
+    /// The direction of a section. Word sets only `tbRl` (Strict `rl`) as
+    /// vertical writing and `lrTbV` (`tbV`) at section level; it does not
+    /// respect `btLr`, `rlV` (`tbRlV`) or `lrV` (`tbLrV`) there and lays such
+    /// a section out horizontally ([MS-OI29500] on §17.18.93, notes b to d).
+    fn of_section(value: &str) -> Self {
+        match value {
+            "tbRl" | "rl" => Self::Downward,
+            "lrTbV" | "tbV" => Self::HorizontalTurnedEastAsian,
+            _ => Self::Horizontal,
+        }
+    }
+
+    fn value(self) -> &'static str {
+        match self {
+            Self::Horizontal => "lrTb",
+            Self::HorizontalTurnedEastAsian => "lrTbV",
+            Self::Downward => "tbRl",
+            Self::DownwardLeftToRight => "tbLrV",
+            Self::Upward => "btLr",
+        }
+    }
+
+    /// The text is laid out turned on its side.
+    fn turned(self) -> bool {
+        matches!(
+            self,
+            Self::Downward | Self::DownwardLeftToRight | Self::Upward
+        )
+    }
+
+    /// Kana and kanji stand at a quarter turn back from the line: upright in
+    /// vertical text, lying in `lrTbV`.
+    fn turns_east_asian(self) -> bool {
+        matches!(
+            self,
+            Self::Downward | Self::DownwardLeftToRight | Self::HorizontalTurnedEastAsian
+        )
+    }
+
+    /// The lines follow one another the other way across the turned frame.
+    fn lines_reversed(self) -> bool {
+        self == Self::DownwardLeftToRight
+    }
+
+    /// Carries the cell's turned frame, laid out from (0, 0), onto the page
+    /// at the cell whose top left corner is (`x`, `y`).
+    fn cell_matrix(self, x: f64, y: f64, width: f64, height: f64) -> Matrix {
+        match self {
+            Self::Horizontal | Self::HorizontalTurnedEastAsian => IDENTITY,
+            Self::Downward | Self::DownwardLeftToRight => [0.0, 1.0, -1.0, 0.0, x + width, y],
+            Self::Upward => [0.0, -1.0, 1.0, 0.0, x, y + height],
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -1545,7 +1710,7 @@ fn parse_document(
                 }
                 apply_section_story_property(&start, &name, &stack, &mut section_stories);
                 if name == "textDirection"
-                    && let Some(warning) = text_direction_warning(&start, &stack)
+                    && let Some(warning) = text_direction_warning(&start, &stack, nested_tables > 0)
                 {
                     warnings.push(warning);
                 }
@@ -1736,6 +1901,21 @@ fn parse_document(
                             apply_run_style(run, &character_style);
                         }
                     }
+                    "eastAsianLayout"
+                        if run.is_some()
+                            && stack.last().is_some_and(|item| item == "rPr")
+                            && !in_paragraph_mark(&stack) =>
+                    {
+                        // Word turns the run 90° to the left, and ignores `vert`
+                        // on a run that `combine` sets in two lines
+                        // ([MS-OI29500] on §17.3.2.10).
+                        let on = |key: &[u8]| {
+                            attribute(&start, key).is_some_and(|value| {
+                                !matches!(value.as_str(), "0" | "false" | "off")
+                            })
+                        };
+                        run_effects.horizontal_in_vertical = on(b"vert") && !on(b"combine");
+                    }
                     "vanish" | "caps" | "smallCaps"
                         if run.is_some()
                             && stack.last().is_some_and(|item| item == "rPr")
@@ -1767,6 +1947,11 @@ fn parse_document(
                     "trHeight" if nested_tables == 0 => {
                         if let Some(row) = row.as_mut() {
                             row.height = row_height_rule(&start);
+                        }
+                    }
+                    "tblHeader" if nested_tables == 0 => {
+                        if let Some(row) = row.as_mut() {
+                            row.header = toggle_value(&start);
                         }
                     }
                     "footnoteReference" | "endnoteReference" | "commentReference" => {
@@ -1803,7 +1988,7 @@ fn parse_document(
                 let name = String::from_utf8_lossy(local_name(start.name().as_ref())).into_owned();
                 apply_section_story_property(&start, &name, &stack, &mut section_stories);
                 if name == "textDirection"
-                    && let Some(warning) = text_direction_warning(&start, &stack)
+                    && let Some(warning) = text_direction_warning(&start, &stack, nested_tables > 0)
                 {
                     warnings.push(warning);
                 }
@@ -1893,6 +2078,21 @@ fn parse_document(
                             apply_run_style(run, &character_style);
                         }
                     }
+                    "eastAsianLayout"
+                        if run.is_some()
+                            && stack.last().is_some_and(|item| item == "rPr")
+                            && !in_paragraph_mark(&stack) =>
+                    {
+                        // Word turns the run 90° to the left, and ignores `vert`
+                        // on a run that `combine` sets in two lines
+                        // ([MS-OI29500] on §17.3.2.10).
+                        let on = |key: &[u8]| {
+                            attribute(&start, key).is_some_and(|value| {
+                                !matches!(value.as_str(), "0" | "false" | "off")
+                            })
+                        };
+                        run_effects.horizontal_in_vertical = on(b"vert") && !on(b"combine");
+                    }
                     "vanish" | "caps" | "smallCaps"
                         if run.is_some()
                             && stack.last().is_some_and(|item| item == "rPr")
@@ -1908,6 +2108,11 @@ fn parse_document(
                     "trHeight" if nested_tables == 0 => {
                         if let Some(row) = row.as_mut() {
                             row.height = row_height_rule(&start);
+                        }
+                    }
+                    "tblHeader" if nested_tables == 0 => {
+                        if let Some(row) = row.as_mut() {
+                            row.header = toggle_value(&start);
                         }
                     }
                     "footnoteReference" | "endnoteReference" | "commentReference" => {
@@ -2037,6 +2242,12 @@ fn parse_document(
                         {
                             if effects.caps == Some(true) {
                                 run.text = run.text.to_uppercase();
+                            }
+                            if effects.horizontal_in_vertical && !run.text.is_empty() {
+                                run.text = format!(
+                                    "{HORIZONTAL_IN_VERTICAL_START}{}{HORIZONTAL_IN_VERTICAL_END}",
+                                    run.text
+                                );
                             }
                             if stack.iter().any(|item| item == "rt") {
                                 ruby_reading.push_str(&run.text);
@@ -2352,29 +2563,38 @@ fn push_section_range(
     });
 }
 
-/// Word lays out a section, table cell or text frame top to bottom when its
-/// `w:textDirection` asks for it: Japanese and Chinese vertical writing
-/// (`tbRl`) and cells turned sideways (`btLr`). The layout here only writes
-/// lines left to right, so say so instead of silently printing the text
-/// horizontally.
+/// Word lays out a section, table cell or frame top to bottom when its
+/// `w:textDirection` asks for it. Every value is set here as Word sets it;
+/// what is left is a value no version of the format names, and a cell of a
+/// table inside a table, which is read as paragraphs of the outer cell.
 fn text_direction_warning(
     start: &quick_xml::events::BytesStart<'_>,
     stack: &[String],
+    nested_table: bool,
 ) -> Option<String> {
     let value = attribute(start, b"val")?;
-    // `lrTb` (`lr` in strict files) is the ordinary horizontal direction.
-    if matches!(value.as_str(), "lrTb" | "lr") {
+    let flow = TextFlow::from_value(&value);
+    if flow == Some(TextFlow::Horizontal) {
         return None;
     }
-    let place = stack.iter().rev().find_map(|item| match item.as_str() {
+    let place = text_direction_place(stack)?;
+    let supported = flow.is_some() && !(nested_table && place == "table cell");
+    (!supported).then(|| {
+        format!(
+            "DOCX {place} text direction {value} is not supported; its text is laid out horizontally"
+        )
+    })
+}
+
+/// Whether a `w:textDirection` belongs to a section, a table cell or a
+/// paragraph.
+fn text_direction_place(stack: &[String]) -> Option<&'static str> {
+    stack.iter().rev().find_map(|item| match item.as_str() {
         "sectPr" => Some("section"),
         "tcPr" => Some("table cell"),
         "pPr" => Some("paragraph"),
         _ => None,
-    })?;
-    Some(format!(
-        "DOCX {place} text direction {value} is not supported; its text is laid out horizontally"
-    ))
+    })
 }
 
 fn apply_section_story_property(
@@ -2556,6 +2776,23 @@ fn apply_document_property(
                 });
             }
         }
+        // Each section states its own direction; one without it is horizontal.
+        "sectPr" => page.flow = TextFlow::Horizontal,
+        "textDirection" => {
+            let value = attribute(start, b"val").unwrap_or_default();
+            match text_direction_place(stack) {
+                Some("section") => page.flow = TextFlow::of_section(&value),
+                Some("table cell") => {
+                    if let Some(cell) = cell.as_mut() {
+                        cell.direction = TextFlow::from_value(&value);
+                    }
+                }
+                Some("paragraph") => {
+                    paragraph_style.text_direction = TextFlow::from_value(&value);
+                }
+                _ => {}
+            }
+        }
         "vAlign" if stack.iter().any(|item| item == "tcPr") => {
             if let Some(cell) = cell.as_mut() {
                 cell.vertical_align = match attribute(start, b"val").as_deref() {
@@ -2597,6 +2834,9 @@ fn apply_document_property(
 struct RunEffects {
     hidden: Option<bool>,
     caps: Option<bool>,
+    /// `<w:eastAsianLayout w:vert="1">`: 縦中横, the run set horizontally in
+    /// one em of vertical text.
+    horizontal_in_vertical: bool,
 }
 
 impl RunEffects {
@@ -2615,6 +2855,7 @@ impl From<ParagraphStyle> for RunEffects {
         Self {
             hidden: style.hidden,
             caps: style.caps,
+            horizontal_in_vertical: false,
         }
     }
 }
@@ -3006,7 +3247,15 @@ struct NoteReference {
 }
 
 struct Layout<'a> {
+    /// The page the body is laid out in: the section's page, or that page
+    /// turned on its side for a vertical section.
     setup: PageSetup,
+    /// The section's page as it is printed.
+    physical: PageSetup,
+    /// Nodes of the page already in place on the printed page, which a
+    /// vertical section does not turn: headers, footers, pictures and text
+    /// boxes.
+    upright: Vec<std::ops::Range<usize>>,
     numbering: &'a Numbering,
     footnotes: &'a HashMap<String, Vec<Paragraph>>,
     endnotes: &'a HashMap<String, Vec<Paragraph>>,
@@ -3043,7 +3292,9 @@ fn render_document(
         .map(|section| section.stories.clone())
         .unwrap_or_default();
     let mut layout = Layout {
-        setup: document.page.clone(),
+        setup: document.page.flow(),
+        physical: document.page.clone(),
+        upright: Vec::new(),
         numbering,
         footnotes,
         endnotes,
@@ -3054,7 +3305,7 @@ fn render_document(
         sink,
         max_pages,
         page: Page::new(1, document.page.width, document.page.height, "docx"),
-        y: document.page.margin_top,
+        y: document.page.flow().margin_top,
         warnings: document.warnings,
         node_counter: 0,
         numbering_counters: HashMap::new(),
@@ -3092,7 +3343,79 @@ fn render_document(
 }
 
 impl Layout<'_> {
+    /// Headers and footers stay horizontal on the printed page, in a vertical
+    /// section too, as in Word.
     fn add_repeating_stories(&mut self) -> Result<()> {
+        let start = self.page.nodes.len();
+        let flow = std::mem::replace(&mut self.setup, self.physical.clone());
+        let result = self.add_page_stories();
+        self.setup = flow;
+        self.keep_upright(start);
+        result
+    }
+
+    /// Leaves the nodes from `start` on, placed on the printed page already,
+    /// where they are when a vertical section turns the page.
+    fn keep_upright(&mut self, start: usize) {
+        if self.physical.flow != TextFlow::Horizontal && start < self.page.nodes.len() {
+            self.upright.push(start..self.page.nodes.len());
+        }
+    }
+
+    /// A vertical section's page is laid out turned on its side; this turns
+    /// it back, standing its kana and kanji upright.
+    fn turn_page(&mut self) {
+        let flow = self.physical.flow;
+        if flow == TextFlow::Horizontal {
+            return;
+        }
+        let matrix = if flow == TextFlow::Downward {
+            self.physical.turn_matrix()
+        } else {
+            IDENTITY
+        };
+        let nodes = std::mem::take(&mut self.page.nodes);
+        let mut turned = Vec::with_capacity(nodes.len());
+        for (index, node) in nodes.into_iter().enumerate() {
+            if self.upright.iter().any(|range| range.contains(&index)) {
+                turned.push(node);
+            } else {
+                turned.extend(turn_node(node, matrix, true));
+            }
+        }
+        self.page.nodes = turned;
+        self.upright.clear();
+    }
+
+    /// Takes the marks of horizontal-in-vertical runs out of the page,
+    /// turning those not set in vertical text a quarter back, as Word does.
+    fn settle_horizontal_in_vertical(&mut self) {
+        if !self.page.nodes.iter().any(|node| {
+            matches!(node, Node::Text { runs, .. } if runs.iter().any(|run| run.text.contains(HORIZONTAL_IN_VERTICAL_START)))
+        }) {
+            return;
+        }
+        let nodes = std::mem::take(&mut self.page.nodes);
+        self.page.nodes = nodes
+            .into_iter()
+            .flat_map(settle_horizontal_in_vertical)
+            .collect();
+    }
+
+    /// Where a box laid out at (`x`, `y`) in the turned page of a vertical
+    /// section, `along` long down its column and `across` wide, sits on the
+    /// printed page: its left, top, width and height.
+    fn upright_box(&self, x: f64, y: f64, along: f64, across: f64) -> (f64, f64, f64, f64) {
+        (self.physical.width - y - across, x, across, along)
+    }
+
+    fn warn_once(&mut self, warning: String) {
+        if !self.warnings.contains(&warning) {
+            self.warnings.push(warning);
+        }
+    }
+
+    fn add_page_stories(&mut self) -> Result<()> {
         let first_page = self.page.number == self.section_first_page;
         let even_page = self.page.number.is_multiple_of(2);
         let header_id = if first_page && self.story_references.title_page {
@@ -3255,8 +3578,15 @@ impl Layout<'_> {
         } else {
             vec![available / column_count as f64; column_count]
         };
+        // Headers and footers are laid out on the printed page, so their
+        // cells take their own direction in a vertical section too.
+        let room = CellRoom {
+            vertical_section: false,
+            longest_column: (self.setup.height - self.setup.margin_top - self.setup.margin_bottom)
+                .max(12.0),
+        };
         for (row_index, row) in table.rows.iter().enumerate() {
-            let row_height = table_row_height(row, &widths);
+            let row_height = table_row_height(row, &widths, room);
             let mut x = self.setup.margin_left;
             let mut column_index = 0usize;
             for cell in &row.cells {
@@ -3316,34 +3646,48 @@ impl Layout<'_> {
                     },
                     &format!("R{}C{}", row_index + 1, column_index + 1),
                 );
-                let mut cell_y = *y + CELL_BORDER / 2.0;
+                let flow = cell.flow(room);
+                let (origin_x, origin_y, frame_width, frame_height, inset_x, inset_y) =
+                    if flow.turned() {
+                        (0.0, 0.0, row_height, width, CELL_BORDER / 2.0, CELL_MARGIN)
+                    } else {
+                        (x, *y, width, row_height, CELL_MARGIN, CELL_BORDER / 2.0)
+                    };
+                let first_node = self.page.nodes.len();
+                let mut cell_y = origin_y + inset_y;
                 for paragraph in &cell.paragraphs {
                     let materialized = materialize_page_fields(&paragraph.runs, self.page.number);
                     let anchor = paragraph.style.anchor();
                     let text_x = match anchor {
-                        TextAnchor::Start => x + CELL_MARGIN,
-                        TextAnchor::Middle => x + width / 2.0,
-                        TextAnchor::End => x + width - CELL_MARGIN,
+                        TextAnchor::Start => origin_x + inset_x,
+                        TextAnchor::Middle => origin_x + frame_width / 2.0,
+                        TextAnchor::End => origin_x + frame_width - inset_x,
                     };
                     let spacing = paragraph
                         .style
                         .line_spacing
                         .unwrap_or(LineSpacing::Multiple(1.0));
                     cell_y += paragraph.style.space_before.unwrap_or(0.0);
-                    for runs in wrap_runs(&materialized, (width - 2.0 * CELL_MARGIN).max(6.0)) {
+                    for runs in wrap_runs(&materialized, (frame_width - 2.0 * inset_x).max(6.0)) {
                         if runs.is_empty() {
                             continue;
                         }
                         let (font_size, family) = line_font(&runs);
                         let (line_height, ascent) =
                             line_metrics(spacing, font_size.max(1.0), family);
-                        let baseline = cell_y + ascent;
+                        let baseline = line_baseline(
+                            flow,
+                            cell_y,
+                            line_height,
+                            ascent,
+                            (origin_y, origin_y + frame_height),
+                        );
                         cell_y += line_height;
                         let mut segments = place_tabbed_line(
                             runs,
                             text_x,
                             anchor,
-                            x + CELL_MARGIN,
+                            origin_x + inset_x,
                             &paragraph.style.tabs,
                             None,
                             self.default_tab,
@@ -3370,10 +3714,30 @@ impl Layout<'_> {
                     }
                     cell_y += paragraph.style.space_after.unwrap_or(0.0);
                 }
+                self.turn_laid_out_text(
+                    first_node,
+                    flow,
+                    flow.cell_matrix(x, *y, width, row_height),
+                );
                 x += width;
                 column_index += span;
             }
             *y += row_height;
+        }
+    }
+
+    /// Turns the text of a vertical cell or frame, laid out from
+    /// `first_node` on in its turned frame, onto the page, and turns its East
+    /// Asian characters back where its direction asks for that.
+    fn turn_laid_out_text(&mut self, first_node: usize, flow: TextFlow, matrix: Matrix) {
+        if flow == TextFlow::Horizontal || first_node >= self.page.nodes.len() {
+            return;
+        }
+        let laid_out = self.page.nodes.split_off(first_node);
+        for node in laid_out {
+            self.page
+                .nodes
+                .extend(turn_node(node, matrix, flow.turns_east_asian()));
         }
     }
 
@@ -3485,10 +3849,60 @@ impl Layout<'_> {
     }
 
     fn paragraph(&mut self, paragraph: &Paragraph) -> Result<()> {
+        let Some(frame) = paragraph
+            .style
+            .frame
+            .as_ref()
+            .filter(|_| self.physical.vertical())
+        else {
+            return self.paragraph_in_flow(paragraph, None);
+        };
+        // A frame in a vertical section stands on the printed page, placed
+        // from its margins, and its text runs the section's way unless the
+        // paragraph names its own direction.
         if paragraph.page_break_before && !self.page.nodes.is_empty() {
             self.flush_page(true)?;
         }
+        if !matches!(frame.vertical.as_str(), "page" | "margin") {
+            self.warn_paragraph_anchor("paragraph");
+        }
+        let start = self.page.nodes.len();
+        let turned = std::mem::replace(&mut self.setup, self.physical.clone());
+        let section_flow = std::mem::take(&mut self.physical.flow);
+        let flow_y = std::mem::replace(&mut self.y, self.setup.margin_top);
+        let result = self.paragraph_in_flow(paragraph, Some(section_flow));
+        self.y = flow_y;
+        self.physical.flow = section_flow;
+        self.setup = turned;
+        if start < self.page.nodes.len() {
+            self.upright.push(start..self.page.nodes.len());
+        }
+        result
+    }
+
+    /// Lays out a paragraph in the flow, or at its frame. `upright_frame` is
+    /// the direction of a vertical section whose framed paragraph is being
+    /// laid out on the printed page.
+    fn paragraph_in_flow(
+        &mut self,
+        paragraph: &Paragraph,
+        upright_frame: Option<TextFlow>,
+    ) -> Result<()> {
+        if upright_frame.is_none() && paragraph.page_break_before && !self.page.nodes.is_empty() {
+            self.flush_page(true)?;
+        }
         let style = &paragraph.style;
+        let vertical = self.physical.vertical();
+        // Word turns a paragraph's own text direction only in a frame.
+        let frame_flow = style
+            .frame
+            .as_ref()
+            .map(|_| {
+                style
+                    .text_direction
+                    .unwrap_or(upright_frame.unwrap_or_default())
+            })
+            .unwrap_or_default();
         // A framed paragraph is laid out at its frame and leaves the flow
         // where it was.
         let frame = style.frame.as_ref().map(|frame| {
@@ -3535,10 +3949,15 @@ impl Layout<'_> {
             self.place_image(image, left, available)?;
         }
         for text_box in &paragraph.text_boxes {
+            if vertical {
+                self.upright_text_box(text_box)?;
+                continue;
+            }
             if !text_box.floating && self.y + text_box.height > self.bottom() {
                 self.flush_page(true)?;
             }
-            self.floating_text_box(text_box, self.y);
+            let position = floating_text_box_position(text_box, &self.setup, self.y);
+            self.floating_text_box(text_box, position);
             if !text_box.floating {
                 self.y += text_box.height + 4.0;
             }
@@ -3551,6 +3970,15 @@ impl Layout<'_> {
             self.place_image(image, left, available)?;
         }
         let numbered_runs = self.numbered_runs(paragraph);
+        if let (Some((x, y, _)), Some(frame_style)) = (frame, style.frame.as_ref())
+            && frame_flow.turned()
+        {
+            let runs = self.materialize_fields(&numbered_runs);
+            self.turned_frame_text(&runs, style, (x, y), frame_style, frame_flow);
+            self.y = flow_y;
+            return Ok(());
+        }
+        let first_text_node = self.page.nodes.len();
         let line_spacing = style.line_spacing.unwrap_or(LineSpacing::Multiple(1.0));
         let page_segments = split_runs_on_page_breaks(&numbered_runs);
         let mut paragraph_line_index = 0usize;
@@ -3616,6 +4044,8 @@ impl Layout<'_> {
             }
         }
         if frame.is_some() {
+            // `lrTbV`: the lines stay, their East Asian characters lie down.
+            self.turn_laid_out_text(first_text_node, frame_flow, IDENTITY);
             self.y = flow_y;
             return Ok(());
         }
@@ -3624,21 +4054,39 @@ impl Layout<'_> {
     }
 
     fn place_image(&mut self, image: &InlineImage, left: f64, available: f64) -> Result<()> {
-        if !image.floating && self.y + image.height > self.bottom() {
+        let vertical = self.physical.vertical();
+        // The picture's extent along the line, and the room it takes from
+        // the flow. An anchored picture keeps its own extent; one in the
+        // text flow is narrowed to the line. In a vertical section that line
+        // is a column, down which the upright picture's height runs.
+        let (along, across) = if image.floating {
+            (
+                image.width,
+                image.height * (image.width / image.width.max(1.0)),
+            )
+        } else if vertical {
+            let height = image.height.min(available);
+            (height, image.width * (height / image.height.max(1.0)))
+        } else {
+            let width = image.width.min(available);
+            (width, image.height * (width / image.width.max(1.0)))
+        };
+        if !image.floating && self.y + across > self.bottom() {
             self.flush_page(true)?;
         }
-        // An anchored picture keeps its own extent; only one in the
-        // text flow is narrowed to the column.
-        let displayed_width = if image.floating {
-            image.width
+        let start = self.page.nodes.len();
+        let (image_x, image_y, displayed_width, displayed_height) = if image.floating {
+            let (x, y) = if vertical {
+                self.warn_paragraph_anchor(&image.vertical_relative);
+                floating_image_position(image, &self.physical, self.physical.margin_top)
+            } else {
+                floating_image_position(image, &self.setup, self.y)
+            };
+            (x, y, along, across)
+        } else if vertical {
+            self.upright_box(left, self.y, along, across)
         } else {
-            image.width.min(available)
-        };
-        let displayed_height = image.height * (displayed_width / image.width.max(1.0));
-        let (image_x, image_y) = if image.floating {
-            floating_image_position(image, &self.setup, self.y)
-        } else {
-            (left, self.y)
+            (left, self.y, along, across)
         };
         self.node_counter += 1;
         if let Some(chart) = &image.chart {
@@ -3673,14 +4121,137 @@ impl Layout<'_> {
                 },
             });
         }
+        self.keep_upright(start);
         if !image.floating {
-            self.y += displayed_height + 4.0;
+            self.y += across + 4.0;
         }
         Ok(())
     }
 
-    fn floating_text_box(&mut self, text_box: &FloatingTextBox, paragraph_y: f64) {
-        let (x, y) = floating_text_box_position(text_box, &self.setup, paragraph_y);
+    /// Lays out the text of a frame whose direction turns it, in the frame
+    /// turned on its side from (0, 0), and turns it onto the page at
+    /// (`x`, `y`). Its lines are as long as the frame is tall, or as its
+    /// longest line when the frame leaves its height to the text; the frame
+    /// is as wide as its lines when it names no width.
+    fn turned_frame_text(
+        &mut self,
+        runs: &[TextRun],
+        style: &ParagraphStyle,
+        (x, y): (f64, f64),
+        frame: &Frame,
+        flow: TextFlow,
+    ) {
+        let longest =
+            (self.setup.height - self.setup.margin_top - self.setup.margin_bottom).max(12.0);
+        let natural = wrap_runs(runs, f64::INFINITY)
+            .iter()
+            .map(|line| runs_width(line))
+            .fold(0.0, f64::max)
+            .min(longest)
+            + 0.01;
+        let along = match frame.height {
+            Some((height, true)) => height,
+            Some((height, false)) => natural.max(height),
+            None => natural,
+        }
+        .max(6.0);
+        let spacing = style.line_spacing.unwrap_or(LineSpacing::Multiple(1.0));
+        let lines: Vec<_> = wrap_runs(runs, along)
+            .into_iter()
+            .filter(|line| !line.is_empty())
+            .map(|line| {
+                let (font, family) = line_font(&line);
+                let (height, ascent) = line_metrics(spacing, font.max(1.0), family);
+                (line, height, ascent)
+            })
+            .collect();
+        let across = if frame.width > 0.0 {
+            frame.width
+        } else {
+            lines.iter().map(|(_, height, _)| height).sum()
+        };
+        let anchor = style.anchor();
+        let line_x = match anchor {
+            TextAnchor::Start => 0.0,
+            TextAnchor::Middle => along / 2.0,
+            TextAnchor::End => along,
+        };
+        let first_node = self.page.nodes.len();
+        let mut top = 0.0;
+        for (line, height, ascent) in lines {
+            let baseline = line_baseline(flow, top, height, ascent, (0.0, across));
+            top += height;
+            let mut segments = place_tabbed_line(
+                line,
+                line_x,
+                anchor,
+                0.0,
+                &style.tabs,
+                None,
+                self.default_tab,
+            );
+            if style.right_to_left() {
+                embed_right_to_left(&mut segments);
+            }
+            self.push_line_segments(
+                segments,
+                baseline,
+                "docx-frame-text",
+                &SourceMeta {
+                    kind: "text".into(),
+                    semantic_role: "paragraph".into(),
+                    ..SourceMeta::default()
+                },
+                None,
+            );
+        }
+        self.turn_laid_out_text(first_node, flow, flow.cell_matrix(x, y, across, along));
+    }
+
+    /// A vertical section places Word's anchored pictures, text boxes and frames on
+    /// the printed page, from its margins. One anchored to its paragraph
+    /// would need the paragraph's column, which is not followed.
+    fn warn_paragraph_anchor(&mut self, vertical_relative: &str) {
+        if !matches!(
+            vertical_relative,
+            "page" | "margin" | "topMargin" | "bottomMargin"
+        ) {
+            self.warn_once(
+                "DOCX picture, text box or frame anchored to a paragraph in a vertical tbRl section is placed from the top margin, not from its paragraph"
+                    .into(),
+            );
+        }
+    }
+
+    /// A text box in a vertical section stays upright on the printed page,
+    /// with its own text horizontal, as Word draws it. One in the text flow
+    /// takes its width from the columns.
+    fn upright_text_box(&mut self, text_box: &FloatingTextBox) -> Result<()> {
+        if !text_box.floating && self.y + text_box.width > self.bottom() {
+            self.flush_page(true)?;
+        }
+        let start = self.page.nodes.len();
+        let position = if text_box.floating {
+            self.warn_paragraph_anchor(&text_box.vertical_relative);
+            floating_text_box_position(text_box, &self.physical, self.physical.margin_top)
+        } else {
+            let (x, y, _, _) = self.upright_box(
+                self.setup.margin_left,
+                self.y,
+                text_box.height,
+                text_box.width,
+            );
+            (x, y)
+        };
+        self.floating_text_box(text_box, position);
+        self.keep_upright(start);
+        if !text_box.floating {
+            self.y += text_box.width + 4.0;
+        }
+        Ok(())
+    }
+
+    fn floating_text_box(&mut self, text_box: &FloatingTextBox, (x, y): (f64, f64)) {
         let width = text_box.width.max(1.0);
         let height = text_box.height.max(1.0);
         self.node_counter += 1;
@@ -3881,193 +4452,299 @@ impl Layout<'_> {
         } else {
             vec![available / column_count as f64; column_count]
         };
+        let room = CellRoom {
+            vertical_section: self.physical.vertical(),
+            longest_column: (self.setup.height - self.setup.margin_top - self.setup.margin_bottom)
+                .max(12.0),
+        };
+        if room.vertical_section
+            && let Some(direction) = table
+                .rows
+                .iter()
+                .flat_map(|row| &row.cells)
+                .filter_map(|cell| cell.direction)
+                .find(|direction| !matches!(direction, TextFlow::Horizontal | TextFlow::Downward))
+        {
+            self.warn_once(format!(
+                "DOCX table cell text direction {} in a vertical tbRl section is laid out top to bottom with the section",
+                direction.value()
+            ));
+        }
         let row_spans = vertical_spans(table, &widths);
-        let row_heights = table_row_heights(table, &widths, &row_spans);
-        for (row_index, row) in table.rows.iter().enumerate() {
-            let row_height = row_heights[row_index];
-            if self.y + row_height > self.bottom() {
+        let row_heights = table_row_heights(table, &widths, &row_spans, room);
+        // `<w:tblHeader>` on the table's leading rows repeats them at the top
+        // of every page the table continues on. Word repeats only the unbroken
+        // run of flagged rows that starts the table; a flagged row after an
+        // unflagged one is an ordinary row.
+        let header_rows = table.rows.iter().take_while(|row| row.header).count();
+        let header_height: f64 = row_heights[..header_rows].iter().sum();
+        for row_index in 0..table.rows.len() {
+            if self.y + row_heights[row_index] > self.bottom() {
                 self.flush_page(true)?;
-            }
-            let mut x = self.setup.margin_left;
-            let mut column_index = 0usize;
-            for (cell_index, cell) in row.cells.iter().enumerate() {
-                if column_index >= widths.len() {
-                    break;
-                }
-                let span = cell.grid_span.max(1).min(widths.len() - column_index);
-                let width = widths[column_index..column_index + span]
-                    .iter()
-                    .sum::<f64>();
-                let rows_covered = row_spans[row_index][cell_index];
-                // Whether the row below continues this cell's merged block.
-                let merged_below = row_spans
-                    .get(row_index + 1)
-                    .zip(table.rows.get(row_index + 1))
-                    .is_some_and(|(spans, below)| {
-                        placed_cells(below, &widths)
-                            .iter()
-                            .zip(spans)
-                            .any(|(&(start, _, _), &covered)| start == column_index && covered == 0)
-                    });
-                self.node_counter += 1;
-                self.page.nodes.push(Node::Path {
-                    id: format!("docx-table-cell-{}", self.node_counter),
-                    // A fill reaches a quarter point into the next cell and
-                    // row, which paint over it, so anti-aliasing leaves no
-                    // light seam between two shaded cells.
-                    d: format!(
-                        "M {} {} H {} V {} H {} Z",
-                        fmt(x),
-                        fmt(self.y),
-                        fmt(x
-                            + width
-                            + if column_index + span < widths.len() {
-                                0.25
-                            } else {
-                                0.0
-                            }),
-                        fmt(self.y
-                            + row_height
-                            + if row_index + 1 < table.rows.len() {
-                                0.25
-                            } else {
-                                0.0
-                            }),
-                        fmt(x)
-                    ),
-                    fill_rule: "nonzero".into(),
-                    fill: cell.fill.as_deref().map_or(Paint::None, Paint::solid),
-                    stroke: Stroke::default(),
-                    transform: IDENTITY,
-                    clip_id: None,
-                    meta: SourceMeta {
-                        kind: "table-cell".into(),
-                        source_id: format!("R{}C{}", row_index + 1, column_index + 1),
-                        semantic_role: "cell".into(),
-                        ..SourceMeta::default()
-                    },
-                });
-                let mut edges = cell_edges(
-                    &table.borders,
-                    &cell.borders,
-                    row_index == 0,
-                    row_index + 1 == table.rows.len(),
-                    column_index == 0,
-                    column_index + span >= widths.len(),
-                );
-                // Cells merged down several rows draw no line between them.
-                if rows_covered == 0 {
-                    edges[0] = None;
-                }
-                if merged_below {
-                    edges[2] = None;
-                }
-                self.push_cell_borders(
-                    edges,
-                    x,
-                    self.y,
-                    width,
-                    row_height,
-                    "table-border",
-                    &format!("R{}C{}", row_index + 1, column_index + 1),
-                );
-                if rows_covered == 0 {
-                    // Word shows nothing of a cell merged into the one above.
-                    x += width;
-                    column_index += span;
-                    continue;
-                }
-                // A merged block's text sits in the whole block when the
-                // block fits on this page.
-                let block_height = if rows_covered > 1 {
-                    let height: f64 = row_heights[row_index..row_index + rows_covered]
-                        .iter()
-                        .sum();
-                    if self.y + height <= self.bottom() {
-                        height
-                    } else {
-                        row_height
-                    }
-                } else {
-                    row_height
-                };
-                let free = (block_height - cell_content_height(cell, width)).max(0.0);
-                let mut cell_y = self.y
-                    + CELL_BORDER / 2.0
-                    + match cell.vertical_align {
-                        CellAlign::Top => 0.0,
-                        CellAlign::Center => free / 2.0,
-                        CellAlign::Bottom => free,
-                    };
-                for paragraph in &cell.paragraphs {
-                    let numbered_runs = self.numbered_runs(paragraph);
-                    let materialized = self.materialize_fields(&numbered_runs);
-                    let spacing = paragraph
-                        .style
-                        .line_spacing
-                        .unwrap_or(LineSpacing::Multiple(1.0));
-                    cell_y += paragraph.style.space_before.unwrap_or(0.0);
-                    let left_indent = paragraph.style.left_indent.unwrap_or(0.0).max(0.0);
-                    let lines = wrap_runs(
-                        &materialized,
-                        (width - 2.0 * CELL_MARGIN - left_indent).max(6.0),
-                    );
-                    // `w:jc` on a cell paragraph aligns it within the cell.
-                    let anchor = paragraph.style.anchor();
-                    for (line_index, runs) in lines.into_iter().enumerate() {
-                        if runs.is_empty() {
-                            continue;
-                        }
-                        let first_indent = if line_index == 0 {
-                            paragraph.style.first_line_indent.unwrap_or(0.0)
-                        } else {
-                            0.0
-                        };
-                        let text_x = match anchor {
-                            TextAnchor::Start => {
-                                (x + CELL_MARGIN + left_indent + first_indent).max(x + CELL_MARGIN)
-                            }
-                            TextAnchor::Middle => x + width / 2.0,
-                            TextAnchor::End => x + width - CELL_MARGIN,
-                        };
-                        let (font, family) = line_font(&runs);
-                        let (line_height, ascent) = line_metrics(spacing, font.max(1.0), family);
-                        let baseline = cell_y + ascent;
-                        cell_y += line_height;
-                        let mut segments = place_tabbed_line(
-                            runs,
-                            text_x,
-                            anchor,
-                            x + CELL_MARGIN,
-                            &paragraph.style.tabs,
-                            (first_indent < 0.0).then_some(x + CELL_MARGIN + left_indent),
-                            self.default_tab,
-                        );
-                        if paragraph.style.right_to_left() {
-                            embed_right_to_left(&mut segments);
-                        }
-                        self.push_line_segments(
-                            segments,
-                            baseline,
-                            "docx-table-text",
-                            &SourceMeta {
-                                kind: "table-text".into(),
-                                semantic_role: "cell".into(),
-                                ..SourceMeta::default()
-                            },
-                            None,
+                // Header rows taller than the page are not repeated, as in
+                // Word, so they cannot push every row off its page.
+                if row_index >= header_rows
+                    && header_rows > 0
+                    && self.y + header_height <= self.bottom()
+                {
+                    for header_index in 0..header_rows {
+                        self.table_row(
+                            table,
+                            &widths,
+                            &row_spans,
+                            &row_heights,
+                            header_index,
+                            header_rows,
+                            room,
                         );
                     }
-                    cell_y += paragraph.style.space_after.unwrap_or(0.0);
                 }
-                x += width;
-                column_index += span;
             }
-            self.y += row_height;
+            self.table_row(
+                table,
+                &widths,
+                &row_spans,
+                &row_heights,
+                row_index,
+                table.rows.len(),
+                room,
+            );
         }
         // The paragraph after a table starts at its bottom border; its own
         // spacing before is the only gap.
         Ok(())
+    }
+
+    /// Draws one table row at `self.y` and moves below it. `drawn_rows` ends
+    /// the run of rows drawn together: a merged block is cut off there, so a
+    /// repeated header row does not reach into the data rows under it.
+    #[allow(clippy::too_many_arguments)]
+    fn table_row(
+        &mut self,
+        table: &Table,
+        widths: &[f64],
+        row_spans: &[Vec<usize>],
+        row_heights: &[f64],
+        row_index: usize,
+        drawn_rows: usize,
+        room: CellRoom,
+    ) {
+        let row = &table.rows[row_index];
+        let row_height = row_heights[row_index];
+        let mut x = self.setup.margin_left;
+        let mut column_index = 0usize;
+        for (cell_index, cell) in row.cells.iter().enumerate() {
+            if column_index >= widths.len() {
+                break;
+            }
+            let span = cell.grid_span.max(1).min(widths.len() - column_index);
+            let width = widths[column_index..column_index + span]
+                .iter()
+                .sum::<f64>();
+            let rows_covered = row_spans[row_index][cell_index];
+            // Whether the row below continues this cell's merged block.
+            let merged_below = row_index + 1 < drawn_rows
+                && row_spans
+                    .get(row_index + 1)
+                    .zip(table.rows.get(row_index + 1))
+                    .is_some_and(|(spans, below)| {
+                        placed_cells(below, widths)
+                            .iter()
+                            .zip(spans)
+                            .any(|(&(start, _, _), &covered)| start == column_index && covered == 0)
+                    });
+            self.node_counter += 1;
+            self.page.nodes.push(Node::Path {
+                id: format!("docx-table-cell-{}", self.node_counter),
+                // A fill reaches a quarter point into the next cell and
+                // row, which paint over it, so anti-aliasing leaves no
+                // light seam between two shaded cells.
+                d: format!(
+                    "M {} {} H {} V {} H {} Z",
+                    fmt(x),
+                    fmt(self.y),
+                    fmt(x
+                        + width
+                        + if column_index + span < widths.len() {
+                            0.25
+                        } else {
+                            0.0
+                        }),
+                    fmt(self.y
+                        + row_height
+                        + if row_index + 1 < table.rows.len() {
+                            0.25
+                        } else {
+                            0.0
+                        }),
+                    fmt(x)
+                ),
+                fill_rule: "nonzero".into(),
+                fill: cell.fill.as_deref().map_or(Paint::None, Paint::solid),
+                stroke: Stroke::default(),
+                transform: IDENTITY,
+                clip_id: None,
+                meta: SourceMeta {
+                    kind: "table-cell".into(),
+                    source_id: format!("R{}C{}", row_index + 1, column_index + 1),
+                    semantic_role: "cell".into(),
+                    ..SourceMeta::default()
+                },
+            });
+            let mut edges = cell_edges(
+                &table.borders,
+                &cell.borders,
+                row_index == 0,
+                row_index + 1 == table.rows.len(),
+                column_index == 0,
+                column_index + span >= widths.len(),
+            );
+            // Cells merged down several rows draw no line between them.
+            if rows_covered == 0 {
+                edges[0] = None;
+            }
+            if merged_below {
+                edges[2] = None;
+            }
+            self.push_cell_borders(
+                edges,
+                x,
+                self.y,
+                width,
+                row_height,
+                "table-border",
+                &format!("R{}C{}", row_index + 1, column_index + 1),
+            );
+            if rows_covered == 0 {
+                // Word shows nothing of a cell merged into the one above.
+                x += width;
+                column_index += span;
+                continue;
+            }
+            // A merged block's text sits in the whole block when the
+            // block fits on this page.
+            let rows_covered = rows_covered.min(drawn_rows - row_index);
+            let block_height = if rows_covered > 1 {
+                let height: f64 = row_heights[row_index..row_index + rows_covered]
+                    .iter()
+                    .sum();
+                if self.y + height <= self.bottom() {
+                    height
+                } else {
+                    row_height
+                }
+            } else {
+                row_height
+            };
+            // A vertical cell is laid out in its frame turned on its side,
+            // from (0, 0), and turned onto the page afterwards: its lines
+            // run along the cell's height and stack across its width.
+            let flow = cell.flow(room);
+            let (origin_x, origin_y, frame_width, frame_height, inset_x, inset_y) =
+                if !flow.turned() {
+                    (
+                        x,
+                        self.y,
+                        width,
+                        block_height,
+                        CELL_MARGIN,
+                        CELL_BORDER / 2.0,
+                    )
+                } else {
+                    (
+                        0.0,
+                        0.0,
+                        block_height,
+                        width,
+                        CELL_BORDER / 2.0,
+                        CELL_MARGIN,
+                    )
+                };
+            let first_node = self.page.nodes.len();
+            let stack = cell_stack_height(cell, (frame_width - 2.0 * inset_x).max(6.0));
+            let free = (frame_height - stack - 2.0 * inset_y).max(0.0);
+            let mut cell_y = origin_y
+                + inset_y
+                + match cell.vertical_align {
+                    CellAlign::Top => 0.0,
+                    CellAlign::Center => free / 2.0,
+                    CellAlign::Bottom => free,
+                };
+            for paragraph in &cell.paragraphs {
+                let numbered_runs = self.numbered_runs(paragraph);
+                let materialized = self.materialize_fields(&numbered_runs);
+                let spacing = paragraph
+                    .style
+                    .line_spacing
+                    .unwrap_or(LineSpacing::Multiple(1.0));
+                cell_y += paragraph.style.space_before.unwrap_or(0.0);
+                let left_indent = paragraph.style.left_indent.unwrap_or(0.0).max(0.0);
+                let lines = wrap_runs(
+                    &materialized,
+                    (frame_width - 2.0 * inset_x - left_indent).max(6.0),
+                );
+                // `w:jc` on a cell paragraph aligns it within the cell.
+                let anchor = paragraph.style.anchor();
+                for (line_index, runs) in lines.into_iter().enumerate() {
+                    if runs.is_empty() {
+                        continue;
+                    }
+                    let first_indent = if line_index == 0 {
+                        paragraph.style.first_line_indent.unwrap_or(0.0)
+                    } else {
+                        0.0
+                    };
+                    let text_x = match anchor {
+                        TextAnchor::Start => (origin_x + inset_x + left_indent + first_indent)
+                            .max(origin_x + inset_x),
+                        TextAnchor::Middle => origin_x + frame_width / 2.0,
+                        TextAnchor::End => origin_x + frame_width - inset_x,
+                    };
+                    let (font, family) = line_font(&runs);
+                    let (line_height, ascent) = line_metrics(spacing, font.max(1.0), family);
+                    let baseline = line_baseline(
+                        flow,
+                        cell_y,
+                        line_height,
+                        ascent,
+                        (origin_y, origin_y + frame_height),
+                    );
+                    cell_y += line_height;
+                    let mut segments = place_tabbed_line(
+                        runs,
+                        text_x,
+                        anchor,
+                        origin_x + inset_x,
+                        &paragraph.style.tabs,
+                        (first_indent < 0.0).then_some(origin_x + inset_x + left_indent),
+                        self.default_tab,
+                    );
+                    if paragraph.style.right_to_left() {
+                        embed_right_to_left(&mut segments);
+                    }
+                    self.push_line_segments(
+                        segments,
+                        baseline,
+                        "docx-table-text",
+                        &SourceMeta {
+                            kind: "table-text".into(),
+                            semantic_role: "cell".into(),
+                            ..SourceMeta::default()
+                        },
+                        None,
+                    );
+                }
+                cell_y += paragraph.style.space_after.unwrap_or(0.0);
+            }
+            self.turn_laid_out_text(
+                first_node,
+                flow,
+                flow.cell_matrix(x, self.y, width, block_height),
+            );
+            x += width;
+            column_index += span;
+        }
+        self.y += row_height;
     }
 
     fn estimated_note_height(&self) -> f64 {
@@ -4213,10 +4890,17 @@ impl Layout<'_> {
     ) -> Result<()> {
         self.flush_page(false)?;
         let page_number = self.page.number;
-        self.setup = setup.clone();
+        self.setup = setup.flow();
+        self.physical = setup.clone();
+        self.upright.clear();
         self.story_references.clone_from(story_references);
         self.section_first_page = page_number;
-        self.page = Page::new(page_number, self.setup.width, self.setup.height, "docx");
+        self.page = Page::new(
+            page_number,
+            self.physical.width,
+            self.physical.height,
+            "docx",
+        );
         self.page.description =
             "DOCX section page approximated with deterministic Rust layout".into();
         self.y = self.setup.margin_top;
@@ -4248,12 +4932,20 @@ impl Layout<'_> {
 
     fn emit_page(&mut self, create_next: bool) -> Result<()> {
         self.add_page_notes();
+        self.turn_page();
+        self.settle_horizontal_in_vertical();
         self.page.warnings = self.warnings.clone();
         let next_number = self.page.number + 1;
         let finished = std::mem::replace(
             &mut self.page,
-            Page::new(next_number, self.setup.width, self.setup.height, "docx"),
+            Page::new(
+                next_number,
+                self.physical.width,
+                self.physical.height,
+                "docx",
+            ),
         );
+        self.upright.clear();
         self.sink.consume(finished)?;
         self.pages_emitted += 1;
         self.y = self.setup.margin_top;
@@ -4825,11 +5517,11 @@ fn row_height_rule(start: &quick_xml::events::BytesStart<'_>) -> Option<(f64, bo
     }
 }
 
-fn table_row_height(row: &TableRow, widths: &[f64]) -> f64 {
+fn table_row_height(row: &TableRow, widths: &[f64], room: CellRoom) -> f64 {
     let content = placed_cells(row, widths)
         .iter()
         .zip(&row.cells)
-        .map(|(&(_, _, width), cell)| cell_content_height(cell, width))
+        .map(|(&(_, _, width), cell)| cell_content_height(cell, width, room))
         .fold(CELL_BORDER + 1.0, f64::max);
     apply_row_height_rule(row, content)
 }
@@ -4859,9 +5551,72 @@ fn apply_row_height_rule(row: &TableRow, content: f64) -> f64 {
     }
 }
 
-/// How tall a cell's text is, with its paragraph spacing and borders.
-fn cell_content_height(cell: &TableCell, width: f64) -> f64 {
-    let width = (width - 2.0 * CELL_MARGIN).max(6.0);
+/// Where the baseline of a line whose top is `top` sits in a frame from
+/// `near` to `far` across its lines: below its top, or for lines that follow
+/// one another the other way, in the band mirrored across the frame.
+fn line_baseline(
+    flow: TextFlow,
+    top: f64,
+    line_height: f64,
+    ascent: f64,
+    (near, far): (f64, f64),
+) -> f64 {
+    if flow.lines_reversed() {
+        near + far - top - line_height + ascent
+    } else {
+        top + ascent
+    }
+}
+
+/// What a table's cells are laid out against.
+#[derive(Clone, Copy, Debug)]
+struct CellRoom {
+    /// The table is in a vertical section, whose turn its cells follow.
+    vertical_section: bool,
+    /// The longest a column of vertical cell text grows before it wraps:
+    /// the height of the page's text area.
+    longest_column: f64,
+}
+
+impl TableCell {
+    /// Which way the cell's lines run within its table. A table in a
+    /// vertical section is turned with the page, and its cells with it.
+    fn flow(&self, room: CellRoom) -> TextFlow {
+        if room.vertical_section {
+            TextFlow::Horizontal
+        } else {
+            self.direction.unwrap_or_default()
+        }
+    }
+}
+
+/// How tall a cell's text is, with its paragraph spacing and borders. A
+/// vertical cell is as tall as its longest paragraph set in one column, as
+/// Word grows the row for it, up to the height of the page.
+fn cell_content_height(cell: &TableCell, width: f64, room: CellRoom) -> f64 {
+    if !cell.flow(room).turned() {
+        return cell_stack_height(cell, (width - 2.0 * CELL_MARGIN).max(6.0)) + CELL_BORDER;
+    }
+    let longest = cell
+        .paragraphs
+        .iter()
+        .map(|paragraph| {
+            let indent = paragraph.style.left_indent.unwrap_or(0.0).max(0.0);
+            let line = wrap_runs(&paragraph.runs, f64::INFINITY)
+                .iter()
+                .map(|runs| runs_width(runs))
+                .fold(0.0, f64::max);
+            indent + line
+        })
+        .fold(0.0, f64::max);
+    // A hundredth of a point over, so the column measured here is not
+    // wrapped again by rounding when it is laid out.
+    longest.min(room.longest_column) + CELL_BORDER + 0.01
+}
+
+/// How far a cell's lines and paragraph spacing reach across its lines,
+/// each line `line_length` long.
+fn cell_stack_height(cell: &TableCell, line_length: f64) -> f64 {
     cell.paragraphs
         .iter()
         .map(|paragraph| {
@@ -4871,7 +5626,7 @@ fn cell_content_height(cell: &TableCell, width: f64) -> f64 {
                 .unwrap_or(LineSpacing::Multiple(1.0));
             // Body cells wrap inside the paragraph's left indent.
             let indent = paragraph.style.left_indent.unwrap_or(0.0).max(0.0);
-            let lines = wrap_runs(&paragraph.runs, (width - indent).max(6.0))
+            let lines = wrap_runs(&paragraph.runs, (line_length - indent).max(6.0))
                 .into_iter()
                 .filter(|runs| !runs.is_empty())
                 .map(|runs| {
@@ -4884,7 +5639,6 @@ fn cell_content_height(cell: &TableCell, width: f64) -> f64 {
                 + paragraph.style.space_after.unwrap_or(0.0)
         })
         .sum::<f64>()
-        + CELL_BORDER
 }
 
 /// How many rows each cell covers: 1 for a plain cell, more for the top of
@@ -4939,7 +5693,12 @@ fn vertical_spans(table: &Table, widths: &[f64]) -> Vec<Vec<usize>> {
 
 /// The height of each row of a table: its tallest cell, at least its
 /// `w:trHeight`, and tall enough together for each merged block's text.
-fn table_row_heights(table: &Table, widths: &[f64], spans: &[Vec<usize>]) -> Vec<f64> {
+fn table_row_heights(
+    table: &Table,
+    widths: &[f64],
+    spans: &[Vec<usize>],
+    room: CellRoom,
+) -> Vec<f64> {
     let placed: Vec<_> = table
         .rows
         .iter()
@@ -4955,7 +5714,7 @@ fn table_row_heights(table: &Table, widths: &[f64], spans: &[Vec<usize>]) -> Vec
                 .zip(&row.cells)
                 .zip(&spans[row_index])
                 .filter(|(_, span)| **span == 1)
-                .map(|((&(_, _, width), cell), _)| cell_content_height(cell, width))
+                .map(|((&(_, _, width), cell), _)| cell_content_height(cell, width, room))
                 .fold(CELL_BORDER + 1.0, f64::max);
             apply_row_height_rule(row, content)
         })
@@ -4971,7 +5730,7 @@ fn table_row_heights(table: &Table, widths: &[f64], spans: &[Vec<usize>]) -> Vec
             }
             let last = row_index + span - 1;
             let have: f64 = heights[row_index..=last].iter().sum();
-            let need = cell_content_height(cell, width);
+            let need = cell_content_height(cell, width, room);
             // Word grows the block's last row to fit its text, unless that
             // row's height is exact.
             if need > have && !matches!(table.rows[last].height, Some((_, true))) {

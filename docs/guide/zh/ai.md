@@ -124,6 +124,12 @@ answer.svg: text-overflow: text at (390, 253) runs about 30 units past the edge 
 3. 把发现的问题和 PNG 交回模型，让它只修正图片能证实的问题。
 4. 重复，最多三次。
 
+`<use>` 按它实际绘制的位置检查：它引用的图形、组、symbol 或嵌套 `<svg>`，放在该元素自身坐标加上 use 的 `x` 和 `y` 的位置，并套用 use 及其祖先的变换。引用文件中不存在的 id、或绕回自身的 use 什么也不画，报告为 `broken-reference`；引用其他文件的 use 是 `external-reference`，不会去获取。
+
+用属性或 `style` 中的 `display="none"` 隐藏的部分不会被绘制，因此不参与重叠、溢出和页面外的检查；其中的脚本、链接和标记仍会检查。样式表设置了 `display` 时的 `display` 属性、样式表含 `!important` 规则时的内联样式，以及由动画改变的 `display`，都不视为隐藏。
+
+在会动的文件中，两行重叠绘制的文字只有在各自 `<text>` 元素（或包住它的组）上的 SMIL、CSS 动画所决定的显示时间互不相交时才不报告；一个结束时另一个开始也算不相交。没有时间设定的行、有一段时间同时显示的行，以及时间设定无法跟踪的行（以事件或另一动画的结束作为 `begin`、`min`、`max`、样条、无法应用的 CSS 选择器）都会报告。字幕按元素而不是按文字区分，脚本从不执行。
+
 然后交付结果：
 
 ```bash
@@ -182,6 +188,7 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 | `read_pages` | 在令牌预算内，以带位置的文本或附带 SVG 的形式读取页面 |
 | `check_svg` | 像 `docsvg check` 一样检查自己写出的 SVG |
 | `render_svg` | 把 SVG 绘制成 PNG 图片并查看 |
+| `capabilities` | 列出服务器或其他运行环境能做什么，以及其余功能缺失的原因 |
 | `index_document`、`validate_annotations`、`resolve_annotations`、`hit_test`、`draw_annotations`、`reanchor_annotations` | 指向页面的部分，不用模型检查标注：参见[锚点与标注](annotations.md) |
 
 服务器只在它启动时所在的文件夹（或用 `--root` 指定的文件夹）和库中读写：代理调用工具时不会每次都征求你的同意，所以这些范围之外的路径会被拒绝。各代理的连接方法见[安装](installation.md#assistants)。
@@ -203,7 +210,7 @@ Claude Code 插件还提供 `/document-svg:prompt` 和 `/document-svg:check`，�
 |---|---|---|
 | CodeImage：形状与颜色 | `<path>`、`<linearGradient>`、按部件分的 `<g>` | 统计图形、渐变和有名称的组，并绘制 |
 | CodeVideo：动作 | `<animateTransform>`、CSS `@keyframes` | 说明动多久、是否循环 |
-| CodeLanguage：文字 | 字幕用 `<text>`，笔画用 `<path>` | 带位置读取文字；在同一位置先后出现的字幕不算重叠 |
+| CodeLanguage：文字 | 字幕用 `<text>`，笔画用 `<path>` | 带位置读取文字；各自的文字从不同时显示的字幕不算重叠 |
 | CodeAudio：声音 | `<cosine at="9.536s" gainOffsetDb="-20" bins="50:-9"/>` 窗口和 `<band>` 噪声，由文件内的脚本播放 | 统计窗口数量和时间范围，检查属性，并在提示词中省略系数 |
 
 截至 2026 年 12 月，Qwen-SVG 仓库只公开了论文和示例：没有模型权重、没有运行代码、也没有许可证。docsvg 不生成这类文件，它负责模型写出文件前后的环节：
@@ -313,7 +320,26 @@ edited.svg: unexpected-edit: kite-tail changed (stroke) but was not to be edited
 edited.svg: edits since original.svg: changed kite-sail (fill), kite-tail (stroke); 5 unchanged
 ```
 
-元素按 ID 匹配。没有 ID 的路径或字幕 `tspan` 的改动计入最近的有 ID 祖先；有自己 ID 的子元素单独检查。这是源代码比较，不能证明其它区域的像素不变：所有有 ID 元素之外的改动记为 `(document)`，但共享样式和命名元素的绘制顺序仍可能改变显示效果。需要保护外观时，请同时检查渲染差异。如果 SVG 格式有误或 ID 重复，比较结果为未验证，不能把空的改动列表视为通过。不加 `--allow` 时只列出改动。通过 MCP 时，`check_svg` 接受 `before_svg` 或 `before_path`，以及 `allow`。
+元素按 ID 匹配。没有 ID 的路径或字幕 `tspan` 的改动计入最近的有 ID 祖先；有自己 ID 的子元素单独检查。这是源代码比较，不能证明其它区域的像素不变：所有有 ID 元素之外的改动记为 `(document)`，但共享样式和命名元素的绘制顺序仍可能改变显示效果。需要保护外观时，请同时加上 `--protect`（见下一节）。如果 SVG 格式有误或 ID 重复，比较结果为未验证，不能把空的改动列表视为通过。不加 `--allow` 时只列出改动。通过 MCP 时，`check_svg` 接受 `before_svg` 或 `before_path`，以及 `allow`。
+
+### 检查编辑范围之外的像素 {#protect}
+
+```bash
+docsvg check edited.svg --before original.svg --protect --approve 190,190,110,60
+```
+
+```text
+edited.svg: protected-change: 128 of 255544 protected pixel(s) changed outside the approved regions, within 20,80,40,8
+edited.svg: edits since original.svg: changed art (content), balloon (content); 0 unchanged
+edited.svg: protected render check against original.svg: changed: 128 of 255544 protected pixel(s) changed within 20,80,40,8 (tolerance 0)
+edited.svg: requested change: 140 of 6600 approved pixel(s) changed within 280,200,4,35
+```
+
+`--protect` 用与 `--png` 相同的渲染器，以相同的页面大小和缩放绘制两个文件（不运行脚本，也不读取外部内容），并统计 `--approve` 矩形之外改变的像素。矩形按 SVG 的 `viewBox` 单位写成 `x,y,宽,高`，与 `--mode outline` 给出的框使用同一单位；重复 `--approve` 可指定多个区域，省略则保护整个页面。矩形碰到的像素都算作已批准，因此请求的修改边缘的抗锯齿不会被计入。上例中气球在矩形内变宽了 4 个单位，而矩形外一个 8 × 8 的小物件移动了：128 个像素，不到页面的 0.05 %，整页相似度分数会把它四舍五入掉。
+
+保持情况与请求的修改分开报告：先是受保护的像素中有多少改变、它们所在的框（`damage`），再是已批准区域内改变的像素数量和位置，因此在区域内什么也没画出的编辑也能看出来。`--protect-tolerance N`（0 到 255，默认 0）允许像素的颜色或不透明度变化不超过 N 而不算改变；同一渲染器对未改变的像素绘制结果完全相同，所以默认是 0。共享样式、继承的定义以及重叠图形的绘制顺序的改动，即使上面的源代码比较没有点名任何部件（或只给出 `(document)`），在这里也会显现。
+
+此检查只针对静止的 SVG。`width`、`height`、`viewBox` 或 `preserveAspectRatio` 不同、有动画或声音、有脚本，或渲染器拒绝的文件（外部引用、格式错误的标记）都记为 `protection-unverified`，绝不算通过；受保护的像素改变时记为 `protected-change`。两者的退出状态都是 1。JSON 中的 `protected` 包含 `status`（`preserved`、`changed` 或 `unverified`）、`unverified`（原因）、`preservation` 和 `requested_change`（各含 `pixels`、`changed_pixels`、`damage` 和 `damage_pixels`）、`tolerance`、`approved`、`page` 以及像素尺寸；无法比较时没有 `preservation`。通过 MCP 时，`check_svg` 在 `before_svg` 或 `before_path` 之外接受 `protect`、`approve`（`{x, y, width, height}` 的列表）和 `protect_tolerance`。在 Rust 中为 `document_svg::check::compare_protected`。
 
 ## 这些功能背后的研究 {#research}
 

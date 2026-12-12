@@ -124,6 +124,12 @@ Exit status 0 means nothing was found, 1 means findings, 2 means a file could no
 3. Give the findings and the PNG back to the model and ask it to fix only what the picture confirms.
 4. Repeat, at most three times.
 
+A `<use>` is checked where it draws: the shape, group, symbol or nested `<svg>` it refers to, at that element's own coordinates moved by the use's `x` and `y`, under the transforms of the use and its ancestors. A use that names an id the file does not have, or that leads back to itself, draws nothing and is reported as `broken-reference`; a use of another file is an `external-reference` and is not fetched.
+
+A part hidden with `display="none"`, as an attribute or in its `style`, is not drawn, so it is left out of the overlap, overflow and off-the-page checks; scripts, links and markup inside it are still checked. A `display` attribute is not taken as hiding anything when a style sheet sets `display`, nor an inline style when a style sheet has an `!important` rule, nor a `display` an animation changes.
+
+In a file that moves, two lines drawn over each other are excused only when the times their own `<text>` elements are shown, by SMIL or CSS animation on them or on a group around them, never meet; one ending as the other begins is fine. Lines that are not timed, that are on screen together for a while, or whose timing is not followed (an event or another animation's end as `begin`, `min`, `max`, splines, a CSS selector that is not applied) are reported. Captions are told apart by element, not by their words, and scripts are never run.
+
 Then hand the result on:
 
 ```bash
@@ -182,6 +188,7 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 | `read_pages` | Reads pages as text with positions, or with their SVG, within a token budget |
 | `check_svg` | Checks SVG it wrote, as `docsvg check` does |
 | `render_svg` | Draws SVG as a PNG image it can look at |
+| `capabilities` | Lists what the server, or another runtime, can do, and why the rest is missing |
 | `index_document`, `validate_annotations`, `resolve_annotations`, `hit_test`, `draw_annotations`, `reanchor_annotations` | Points at parts of a page and checks annotations without a model: see [Anchors and annotations](annotations.md) |
 
 The server reads and writes only inside the folder it starts in (or the folders given with `--root`) and the library: agents call tools without asking you each time, so a path outside those is refused. How to connect each agent is in [Installation](installation.md#assistants).
@@ -203,7 +210,7 @@ The Claude Code plugin also adds `/document-svg:prompt` and `/document-svg:check
 |---|---|---|
 | CodeImage: shapes and colour | `<path>`, `<linearGradient>`, `<g>` per part | Counts shapes, gradients and named groups; draws it |
 | CodeVideo: motion | `<animateTransform>`, CSS `@keyframes` | Says how long it moves and whether it loops |
-| CodeLanguage: text | `<text>` for subtitles, `<path>` for brush strokes | Reads the text with positions; captions shown one after another at one spot are not called overlapping |
+| CodeLanguage: text | `<text>` for subtitles, `<path>` for brush strokes | Reads the text with positions; captions whose own texts are never shown at the same time are not called overlapping |
 | CodeAudio: sound | `<cosine at="9.536s" gainOffsetDb="-20" bins="50:-9"/>` windows and `<band>` noise, played by a script in the file | Counts windows and their time span, checks their attributes, and leaves the coefficients out of prompts |
 
 The Qwen-SVG repository publishes the paper and examples only: no model weights, no code to run it and no licence, as of December 2026. docsvg does not generate these files. It is the part around a model that writes them:
@@ -313,7 +320,26 @@ edited.svg: unexpected-edit: kite-tail changed (stroke) but was not to be edited
 edited.svg: edits since original.svg: changed kite-sail (fill), kite-tail (stroke); 5 unchanged
 ```
 
-Elements are matched by ID. The nearest named ancestor also covers descendants without IDs (for example, paths within a named illustration or `tspan` inside a named caption). A descendant with its own ID is checked separately. This is a source comparison, not proof that other pixels stayed the same: Changes outside every element with an ID are reported as `(document)`, but inherited resources and the paint order of named elements can still change the rendering. Use a render diff when visual preservation matters. Malformed SVG or duplicate IDs leave the edit comparison unverified; an empty change list is not a pass in that case. Without `--allow` it only lists the edits. Over MCP, `check_svg` takes `before_svg` or `before_path` and `allow`.
+Elements are matched by ID. The nearest named ancestor also covers descendants without IDs (for example, paths within a named illustration or `tspan` inside a named caption). A descendant with its own ID is checked separately. This is a source comparison, not proof that other pixels stayed the same: Changes outside every element with an ID are reported as `(document)`, but inherited resources and the paint order of named elements can still change the rendering. Add `--protect` when visual preservation matters (next section). Malformed SVG or duplicate IDs leave the edit comparison unverified; an empty change list is not a pass in that case. Without `--allow` it only lists the edits. Over MCP, `check_svg` takes `before_svg` or `before_path` and `allow`.
+
+### Check the pixels outside the edit {#protect}
+
+```bash
+docsvg check edited.svg --before original.svg --protect --approve 190,190,110,60
+```
+
+```text
+edited.svg: protected-change: 128 of 255544 protected pixel(s) changed outside the approved regions, within 20,80,40,8
+edited.svg: edits since original.svg: changed art (content), balloon (content); 0 unchanged
+edited.svg: protected render check against original.svg: changed: 128 of 255544 protected pixel(s) changed within 20,80,40,8 (tolerance 0)
+edited.svg: requested change: 140 of 6600 approved pixel(s) changed within 280,200,4,35
+```
+
+`--protect` draws both files with the renderer `--png` uses, at the same page size and scale, without running scripts or fetching anything, and counts the pixels that changed outside the `--approve` rectangles. A rectangle is `x,y,width,height` in the SVG's `viewBox` units, the units of the boxes in `--mode outline`; repeat `--approve` for more, or leave it out to protect the whole page. A pixel a rectangle touches counts as approved, so the anti-aliased edge of the requested change is not charged. Above, the balloon grew 4 units inside its rectangle, and an 8 × 8 prop moved outside it: 128 pixels, under 0.05 % of the page, which a whole-page similarity score would round away.
+
+Preservation and the requested change are reported apart: how many protected pixels changed and the box around them (`damage`), then how many approved pixels changed and where, so an edit that drew nothing inside its region is visible too. `--protect-tolerance N` (0 to 255, default 0) lets a pixel's colour or opacity move by N before it counts; the same renderer draws an unchanged pixel identically, so 0 is the default. A shared style, an inherited definition and the paint order of overlapping shapes show up here although the source comparison above names no part, or only `(document)`.
+
+The check is for still SVG. A different `width`, `height`, `viewBox` or `preserveAspectRatio`, motion or sound, a script, or a file the renderer refuses (external references, malformed markup) is `protection-unverified`, never passed; changed protected pixels are `protected-change`. Both end with exit status 1. In JSON, `protected` holds `status` (`preserved`, `changed` or `unverified`), `unverified` (the reason), `preservation` and `requested_change` (each with `pixels`, `changed_pixels`, `damage` and `damage_pixels`), `tolerance`, `approved`, `page` and the size in pixels; `preservation` is absent when nothing could be compared. Over MCP, `check_svg` takes `protect`, `approve` (a list of `{x, y, width, height}`) and `protect_tolerance` with `before_svg` or `before_path`. In Rust: `document_svg::check::compare_protected`.
 
 ## Research behind these features {#research}
 

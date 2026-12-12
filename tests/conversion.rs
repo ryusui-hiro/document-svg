@@ -2753,7 +2753,7 @@ fn converts_minimal_pptx() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -2787,7 +2787,7 @@ fn leaves_out_hidden_pptx_slides_unless_all_are_hidden() {
             &[
                 (
                     "ppt/presentation.xml",
-                    r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/><p:sldId id="257" r:id="rId2"/><p:sldId id="258" r:id="rId3"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                    r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/><p:sldId id="257" r:id="rId2"/><p:sldId id="258" r:id="rId3"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
                 ),
                 (
                     "ppt/_rels/presentation.xml.rels",
@@ -2849,7 +2849,7 @@ fn converts_pptx_outer_shadow_to_bounded_svg_filter() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -2885,7 +2885,7 @@ fn converts_pptx_connector_glow_to_bounded_svg_filter() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -2920,7 +2920,7 @@ fn converts_pptx_text_effects_but_ignores_hidden_compatibility_effects() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -2979,7 +2979,7 @@ fn inherits_pptx_layout_background_image() {
         vec![
             (
                 "ppt/presentation.xml",
-                br#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#.to_vec(),
+                br#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#.to_vec(),
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -3028,7 +3028,7 @@ fn resolves_pptx_effect_refs_from_each_slide_master_theme() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/><p:sldId id="257" r:id="rId2"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/><p:sldId id="257" r:id="rId2"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -3126,7 +3126,7 @@ fn pptx_placeholder_takes_paragraph_formatting_from_its_layout() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -3171,7 +3171,7 @@ fn recovers_pptx_placeholder_geometry_and_ignores_empty_zero_size_artifacts() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -3225,7 +3225,7 @@ fn converts_pptx_gradient_and_arrow_geometry() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -3259,7 +3259,7 @@ fn converts_pptx_svg_blip_and_common_presets() {
         vec![
             (
                 "ppt/presentation.xml",
-                br#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#.to_vec(),
+                br#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#.to_vec(),
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -3305,7 +3305,7 @@ fn selects_svg_choice_without_rendering_alternate_content_fallback() {
         vec![
             (
                 "ppt/presentation.xml",
-                br#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#.to_vec(),
+                br#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#.to_vec(),
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -3351,7 +3351,7 @@ fn warns_and_renders_placeholder_for_unsupported_emf_picture() {
         vec![
             (
                 "ppt/presentation.xml",
-                br#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#.to_vec(),
+                br#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#.to_vec(),
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -3392,7 +3392,7 @@ fn converts_pptx_src_rect_crop_with_rotation_group_and_negative_edges() {
         vec![
             (
                 "ppt/presentation.xml",
-                br#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#.to_vec(),
+                br#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#.to_vec(),
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -3446,7 +3446,7 @@ fn converts_pptx_image_color_effects_and_composes_crop_shadow() {
         vec![
             (
                 "ppt/presentation.xml",
-                br#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#.to_vec(),
+                br#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#.to_vec(),
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -3526,7 +3526,7 @@ fn converts_pptx_density_hatch_and_diamond_pattern_fills() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -3564,7 +3564,7 @@ fn converts_high_frequency_pptx_preset_geometries() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -3677,7 +3677,7 @@ fn converts_second_batch_pptx_preset_geometries() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -3717,7 +3717,7 @@ fn converts_pptx_adjustable_wedge_rect_callout() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -3750,7 +3750,7 @@ fn converts_pptx_custom_geometry_to_editable_svg_path() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -3784,7 +3784,7 @@ fn converts_pptx_cached_smartart_drawing() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="2540000" cy="1524000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="2540000" cy="1524000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -3831,7 +3831,7 @@ fn converts_pptx_native_table_cells_text_and_merges() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -3881,7 +3881,7 @@ fn recovers_pptx_zero_height_table_rows_from_frame_extent() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -3921,7 +3921,7 @@ fn applies_pptx_group_coordinate_transform() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -3959,7 +3959,7 @@ fn renders_pptx_embedded_video_as_static_poster() {
         vec![
             (
                 "ppt/presentation.xml",
-                br#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#.to_vec(),
+                br#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#.to_vec(),
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -3999,7 +3999,7 @@ fn preserves_pptx_ole_frame_as_static_placeholder_without_preview() {
         vec![
             (
                 "ppt/presentation.xml",
-                br#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#.to_vec(),
+                br#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#.to_vec(),
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -4045,7 +4045,7 @@ fn preserves_pptx_ole_static_preview_without_duplicate_placeholder() {
         vec![
             (
                 "ppt/presentation.xml",
-                br#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#.to_vec(),
+                br#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#.to_vec(),
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -4086,7 +4086,7 @@ fn converts_pptx_cached_line_chart() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -4125,7 +4125,7 @@ fn converts_pptx_scatter_as_xy_and_area_as_filled_chart() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -6441,6 +6441,93 @@ fn converts_iso_strict_ooxml_word_workbook_and_presentation_packages() {
     }
 }
 
+/// Copy a package, passing one part through `rewrite`.
+fn rewrite_zip_part(source: &Path, target: &Path, part: &str, rewrite: impl Fn(&str) -> String) {
+    let mut archive = zip::ZipArchive::new(File::open(source).unwrap()).unwrap();
+    let mut entries = Vec::new();
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index).unwrap();
+        let name = entry.name().unwrap().into_owned();
+        let mut data = Vec::new();
+        std::io::Read::read_to_end(&mut entry, &mut data).unwrap();
+        if name == part {
+            data = rewrite(std::str::from_utf8(&data).unwrap()).into_bytes();
+        }
+        entries.push((name, data));
+    }
+    make_zip_bytes(
+        target,
+        entries
+            .iter()
+            .map(|(name, data)| (name.as_str(), data.clone()))
+            .collect(),
+    );
+}
+
+#[test]
+fn reads_slide_references_whatever_prefix_binds_the_relationships_namespace() {
+    let temporary = TempDir::new().unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sample_strict.pptx");
+    let pages = |input: &Path, output: &Path| {
+        let report = convert_path(input, output, &ConvertOptions::default()).unwrap();
+        assert_eq!(report.source_format, SourceFormat::Pptx);
+        report
+            .pages
+            .iter()
+            .map(|page| fs::read_to_string(output.join(&page.svg)).unwrap())
+            .collect::<Vec<_>>()
+    };
+    let original = pages(&fixture, &temporary.path().join("original"));
+    assert_eq!(original.len(), 2);
+
+    // Same namespace URI, same targets and IDs; only the prefix changes.
+    // The file keeps its name so nothing but the prefix differs.
+    let alias_dir = temporary.path().join("alias");
+    fs::create_dir(&alias_dir).unwrap();
+    let alias = alias_dir.join("sample_strict.pptx");
+    rewrite_zip_part(&fixture, &alias, "ppt/presentation.xml", |xml| {
+        assert!(xml.contains(r#"<p:sldId id="256" r:id="rId2"/>"#));
+        xml.replace("xmlns:r=", "xmlns:rel=")
+            .replace(" r:id=", " rel:id=")
+    });
+    assert_eq!(pages(&alias, &alias_dir.join("out")), original);
+
+    // An `id` in an unrelated namespace, listed first and naming the other
+    // slide, must not be taken for the slide reference.
+    let decoy_dir = temporary.path().join("decoy");
+    fs::create_dir(&decoy_dir).unwrap();
+    let decoy = decoy_dir.join("sample_strict.pptx");
+    rewrite_zip_part(&fixture, &decoy, "ppt/presentation.xml", |xml| {
+        xml.replace("xmlns:r=", r#"xmlns:o="urn:example:other" xmlns:rel="#)
+            .replace(
+                r#"id="256" r:id="rId2""#,
+                r#"id="256" o:id="rId3" rel:id="rId2""#,
+            )
+            .replace(
+                r#"id="257" r:id="rId3""#,
+                r#"id="257" o:id="rId2" rel:id="rId3""#,
+            )
+            .replace(" r:id=", " rel:id=")
+    });
+    assert_eq!(pages(&decoy, &decoy_dir.join("out")), original);
+
+    // With the references only in an unrelated namespace there are no slides.
+    let unrelated = temporary.path().join("unrelated.pptx");
+    rewrite_zip_part(&fixture, &unrelated, "ppt/presentation.xml", |xml| {
+        xml.replace(
+            r#"xmlns:r="http://purl.oclc.org/ooxml/officeDocument/relationships""#,
+            r#"xmlns:r="urn:example:other""#,
+        )
+    });
+    let error = convert_path(
+        &unrelated,
+        temporary.path().join("unrelated"),
+        &ConvertOptions::default(),
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("declares no slides"), "{error}");
+}
+
 #[test]
 fn converts_microsoft_project_xml_to_a_bounded_gantt_preview() {
     let temporary = TempDir::new().unwrap();
@@ -6594,10 +6681,62 @@ fn preserves_docx_words_and_script_font_fallbacks_when_wrapping() {
     assert!(!svg.contains(">Alpha Beta G"));
 }
 
-/// Vertical Japanese documents (`tbRl`) and sideways table cells (`btLr`)
-/// are laid out horizontally, which used to happen without any warning.
+/// The 2D matrix a `<text>` opening tag's `transform` names, or the identity.
+fn text_transform_matrix(tag: &str) -> [f64; 6] {
+    let Some(at) = tag.find(" transform=\"") else {
+        return [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+    };
+    let value = &tag[at + 12..];
+    let value = &value[..value.find('"').unwrap()];
+    let (name, arguments) = value.trim_end_matches(')').split_once('(').unwrap();
+    let numbers: Vec<f64> = arguments
+        .split([' ', ','])
+        .filter(|item| !item.is_empty())
+        .map(|item| item.parse().unwrap())
+        .collect();
+    match name {
+        "translate" => [
+            1.0,
+            0.0,
+            0.0,
+            1.0,
+            numbers[0],
+            numbers.get(1).copied().unwrap_or(0.0),
+        ],
+        "scale" => {
+            let x = numbers[0];
+            [x, 0.0, 0.0, numbers.get(1).copied().unwrap_or(x), 0.0, 0.0]
+        }
+        "matrix" => [
+            numbers[0], numbers[1], numbers[2], numbers[3], numbers[4], numbers[5],
+        ],
+        _ => panic!("unexpected transform {value}"),
+    }
+}
+
+/// Where on the page the origin of the `<text>` reading `content` lands once
+/// its `transform` is applied, and that opening tag.
+fn text_page_point(svg: &str, content: &str) -> (f64, f64, String) {
+    let (x, y, tag) = text_origin(svg, content);
+    let [a, b, c, d, e, f] = text_transform_matrix(&tag);
+    (a * x + c * y + e, b * x + d * y + f, tag)
+}
+
+fn direction_warnings(report: &document_svg::ConversionReport) -> Vec<String> {
+    report
+        .warnings
+        .iter()
+        .filter(|warning| warning.contains("text direction"))
+        .cloned()
+        .collect()
+}
+
+/// A `tbRl` section is Japanese vertical writing: each paragraph is a column
+/// read top to bottom, and the columns run from the right edge of the text
+/// area to the left. Kana and kanji stand upright; Latin letters are turned a
+/// quarter clockwise, as Word sets them.
 #[test]
-fn warns_when_docx_text_direction_is_laid_out_horizontally() {
+fn lays_out_a_docx_tbrl_section_in_columns_from_the_right() {
     let temporary = TempDir::new().unwrap();
     let input = temporary.path().join("vertical.docx");
     let output = temporary.path().join("out");
@@ -6605,30 +6744,397 @@ fn warns_when_docx_text_direction_is_laid_out_horizontally() {
         &input,
         &[(
             "word/document.xml",
-            r#"<w:document xmlns:w="w"><w:body><w:tbl><w:tr><w:tc><w:tcPr><w:textDirection w:val="btLr"/></w:tcPr><w:p><w:r><w:t>Side</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:textDirection w:val="lrTb"/></w:tcPr><w:p><w:r><w:t>Flat</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p><w:r><w:t>縦書き</w:t></w:r></w:p><w:sectPr><w:textDirection w:val="tbRl"/></w:sectPr></w:body></w:document>"#,
+            r#"<w:document xmlns:w="w"><w:body><w:p><w:r><w:t>縦書きAB</w:t></w:r></w:p><w:p><w:r><w:t>二段目</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/><w:textDirection w:val="tbRl"/></w:sectPr></w:body></w:document>"#,
         )],
     );
 
     let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
 
-    let direction_warnings: Vec<_> = report
-        .warnings
+    assert!(
+        direction_warnings(&report).is_empty(),
+        "{:?}",
+        report.warnings
+    );
+    assert_eq!(report.page_count, 1);
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    // The page itself stays portrait.
+    assert!(svg.contains(r#"viewBox="0 0 612 792""#), "{svg}");
+    // The first column hugs the right margin and starts at the top margin.
+    let (first_x, first_y, tag) = text_page_point(&svg, "縦");
+    assert!(tag.contains("transform=\"translate("), "{tag}");
+    assert!(first_x < 540.0 && first_x > 540.0 - 16.0, "{first_x}");
+    assert!(first_y > 72.0 && first_y < 72.0 + 14.0, "{first_y}");
+    // Its characters run down the column, one under the other.
+    let (second_x, second_y, _) = text_page_point(&svg, "書");
+    let (third_x, third_y, _) = text_page_point(&svg, "き");
+    assert!((second_x - first_x).abs() < 0.01, "{second_x} {first_x}");
+    assert!((third_x - first_x).abs() < 0.01, "{third_x} {first_x}");
+    assert!(second_y > first_y + 8.0, "{second_y} {first_y}");
+    assert!(third_y > second_y + 8.0, "{third_y} {second_y}");
+    // Latin letters lie on their side, turned a quarter clockwise.
+    let (_, latin_y, tag) = text_page_point(&svg, "AB");
+    assert!(tag.contains("transform=\"matrix(0 1 -1 0 "), "{tag}");
+    assert!(latin_y > third_y, "{latin_y} {third_y}");
+    // The next paragraph is the next column to the left, back at the top.
+    let (next_x, next_y, _) = text_page_point(&svg, "二");
+    assert!(next_x < first_x - 10.0, "{next_x} {first_x}");
+    assert!((next_y - first_y).abs() < 0.01, "{next_y} {first_y}");
+}
+
+/// Columns that reach the left margin continue on the next page, starting
+/// again at the right.
+#[test]
+fn breaks_a_docx_tbrl_section_onto_the_next_page_at_the_left_margin() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("vertical-pages.docx");
+    let output = temporary.path().join("out");
+    let mut body = String::new();
+    for index in 0..40 {
+        let text = if index == 0 { "始" } else { "段" };
+        body.push_str(&format!("<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"));
+    }
+    let document = format!(
+        r#"<w:document xmlns:w="w"><w:body>{body}<w:p><w:r><w:t>終</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/><w:textDirection w:val="tbRl"/></w:sectPr></w:body></w:document>"#
+    );
+    make_zip(&input, &[("word/document.xml", &document)]);
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    assert_eq!(report.page_count, 2, "{:?}", report.warnings);
+    let first = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let second = fs::read_to_string(output.join("page-0002.svg")).unwrap();
+    let (start_x, start_y, _) = text_page_point(&first, "始");
+    // Every column of the first page stays inside the left margin.
+    let mut rest = first.as_str();
+    while let Some(at) = rest.find(">段</tspan>") {
+        let (x, _, _) = text_page_point(rest, "段");
+        assert!(x > 72.0, "{x}");
+        rest = &rest[at + 1..];
+    }
+    // The second page opens at the right margin again.
+    let (x, y, _) = text_page_point(&second, "段");
+    assert!((x - start_x).abs() < 0.01, "{x} {start_x}");
+    assert!((y - start_y).abs() < 0.01, "{y} {start_y}");
+    let (end_x, _, _) = text_page_point(&second, "終");
+    assert!(end_x < start_x, "{end_x} {start_x}");
+}
+
+/// A `tbRlV` cell reads top to bottom with its kanji upright, a `btLr` cell
+/// is turned to read bottom to top, and the row grows to hold the longest of
+/// them in one column, as in Word. An `lrTb` cell is ordinary text.
+#[test]
+fn lays_out_docx_table_cells_by_their_text_direction() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("cells.docx");
+    let output = temporary.path().join("out");
+    make_zip(
+        &input,
+        &[(
+            "word/document.xml",
+            r#"<w:document xmlns:w="w"><w:body><w:tbl><w:tblGrid><w:gridCol w:w="1440"/><w:gridCol w:w="1440"/><w:gridCol w:w="1440"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:textDirection w:val="tbRlV"/></w:tcPr><w:p><w:r><w:t>見出し</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:textDirection w:val="btLr"/></w:tcPr><w:p><w:r><w:t>Rotated</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:textDirection w:val="lrTb"/></w:tcPr><w:p><w:r><w:t>Flat</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p><w:r><w:t>After</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>"#,
+        )],
+    );
+
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+
+    assert!(
+        direction_warnings(&report).is_empty(),
+        "{:?}",
+        report.warnings
+    );
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    // Three 156 pt columns from x = 72; the row starts at y = 72.
+    let (first_x, first_y, tag) = text_page_point(&svg, "見");
+    assert!(tag.contains("transform=\"translate("), "{tag}");
+    assert!(first_x > 228.0 - 16.0 && first_x < 228.0, "{first_x}");
+    assert!(first_y > 72.0 && first_y < 72.0 + 14.0, "{first_y}");
+    let (second_x, second_y, _) = text_page_point(&svg, "出");
+    let (third_x, third_y, _) = text_page_point(&svg, "し");
+    assert!((second_x - first_x).abs() < 0.01 && (third_x - first_x).abs() < 0.01);
+    assert!(second_y > first_y + 8.0 && third_y > second_y + 8.0);
+    // The btLr line starts at the foot of the cell and climbs.
+    let (rotated_x, rotated_y, tag) = text_page_point(&svg, "Rotated");
+    assert!(tag.contains("transform=\"matrix(0 -1 1 0 "), "{tag}");
+    assert!(rotated_x > 228.0 && rotated_x < 228.0 + 16.0, "{rotated_x}");
+    // "Rotated" is about 38 pt long at 11 pt: the row is at least that tall.
+    assert!(rotated_y > 72.0 + 36.0, "{rotated_y}");
+    // The lrTb cell is untouched.
+    let (flat_x, flat_y, tag) = text_page_point(&svg, "Flat");
+    assert!(!tag.contains("transform"), "{tag}");
+    assert!((flat_x - (384.0 + 5.4)).abs() < 0.01, "{flat_x}");
+    assert!(flat_y < 72.0 + 14.0, "{flat_y}");
+    // The paragraph after the table starts below the tall row.
+    let (_, after_y, _) = text_page_point(&svg, "After");
+    assert!(after_y > rotated_y + 5.0, "{after_y} {rotated_y}");
+}
+
+/// A body of `paragraphs` with a section whose own properties end in
+/// `section`, as one `word/document.xml`, converted; the report and the
+/// first page.
+fn convert_docx_body(
+    name: &str,
+    paragraphs: &str,
+    section: &str,
+) -> (document_svg::ConversionReport, String) {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join(name);
+    let output = temporary.path().join("out");
+    let document = format!(
+        r#"<w:document xmlns:w="w"><w:body>{paragraphs}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/>{section}</w:sectPr></w:body></w:document>"#
+    );
+    make_zip(&input, &[("word/document.xml", &document)]);
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    (report, svg)
+}
+
+/// One table row across the 468 pt text area from x = 72, y = 72, its cells
+/// of equal width, each with the `w:textDirection` and text given (`|`
+/// between paragraphs).
+fn direction_row(cells: &[(&str, &str)]) -> String {
+    let grid = "<w:gridCol w:w=\"1440\"/>".repeat(cells.len());
+    let cells: String = cells
         .iter()
-        .filter(|warning| warning.contains("text direction"))
+        .map(|(direction, text)| {
+            let paragraphs: String = text
+                .split('|')
+                .map(|text| format!("<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"))
+                .collect();
+            format!(
+                r#"<w:tc><w:tcPr><w:textDirection w:val="{direction}"/></w:tcPr>{paragraphs}</w:tc>"#
+            )
+        })
         .collect();
-    assert_eq!(direction_warnings.len(), 2, "{:?}", report.warnings);
+    format!("<w:tbl><w:tblGrid>{grid}</w:tblGrid><w:tr>{cells}</w:tr></w:tbl>")
+}
+
+/// `lrTbV` keeps the lines horizontal and lays each East Asian character on
+/// its side (270°); `tbLrV` sets columns top to bottom that follow one
+/// another left to right.
+#[test]
+fn lays_out_docx_lrtbv_and_tblrv_table_cells() {
+    let (report, svg) = convert_docx_body(
+        "cells-v.docx",
+        &direction_row(&[("lrTbV", "横倒Ab"), ("tbLrV", "一|二")]),
+        "",
+    );
+
     assert!(
-        direction_warnings
-            .iter()
-            .any(|warning| warning.contains("section text direction tbRl")),
-        "{direction_warnings:?}"
+        direction_warnings(&report).is_empty(),
+        "{:?}",
+        report.warnings
+    );
+    // lrTbV: the kanji lie turned a quarter anticlockwise, side by side on
+    // the cell's first line; the Latin letters are plain text after them.
+    let (first_x, first_y, tag) = text_page_point(&svg, "横");
+    assert!(tag.contains("transform=\"matrix(0 -1 1 0 "), "{tag}");
+    let (second_x, second_y, _) = text_page_point(&svg, "倒");
+    assert!(second_x > first_x + 8.0, "{second_x} {first_x}");
+    assert!((second_y - first_y).abs() < 0.01);
+    assert!(first_x > 72.0 && first_x < 72.0 + 20.0, "{first_x}");
+    let (latin_x, _, tag) = text_page_point(&svg, "Ab");
+    assert!(!tag.contains("transform"), "{tag}");
+    assert!(latin_x > second_x, "{latin_x} {second_x}");
+    // tbLrV: the first paragraph is the leftmost column of the cell.
+    let (one_x, one_y, tag) = text_page_point(&svg, "一");
+    assert!(tag.contains("transform=\"translate("), "{tag}");
+    let (two_x, two_y, _) = text_page_point(&svg, "二");
+    // Two 234 pt cells: the second starts at x = 306.
+    assert!(one_x > 306.0 && one_x < 306.0 + 16.0, "{one_x}");
+    assert!(two_x > one_x + 8.0, "{two_x} {one_x}");
+    assert!((two_y - one_y).abs() < 0.01);
+}
+
+/// Strict documents name a direction by the way its lines follow one
+/// another: `tb` is `lrTb`, `rl` is `tbRl`, `lr` is `btLr`, and the `V`
+/// forms likewise.
+#[test]
+fn reads_strict_docx_text_directions_as_their_transitional_names() {
+    let (report, svg) = convert_docx_body(
+        "strict.docx",
+        &direction_row(&[
+            ("tb", "Flat"),
+            ("rl", "縦"),
+            ("lr", "Up"),
+            ("tbV", "臥"),
+            ("rlV", "立"),
+            ("lrV", "左|右"),
+        ]),
+        "",
+    );
+
+    assert!(
+        direction_warnings(&report).is_empty(),
+        "{:?}",
+        report.warnings
+    );
+    assert!(!text_origin(&svg, "Flat").2.contains("transform"));
+    assert!(text_origin(&svg, "縦").2.contains("transform=\"translate("));
+    assert!(
+        text_origin(&svg, "Up")
+            .2
+            .contains("transform=\"matrix(0 -1 1 0 ")
     );
     assert!(
-        direction_warnings
-            .iter()
-            .any(|warning| warning.contains("table cell text direction btLr")),
-        "{direction_warnings:?}"
+        text_origin(&svg, "臥")
+            .2
+            .contains("transform=\"matrix(0 -1 1 0 ")
     );
+    assert!(text_origin(&svg, "立").2.contains("transform=\"translate("));
+    assert!(text_page_point(&svg, "左").0 < text_page_point(&svg, "右").0);
+}
+
+/// Word turns a paragraph's own `w:textDirection` only in a frame
+/// ([MS-OI29500] on §17.3.1.41): a framed paragraph is set in its frame
+/// turned, and an unframed one stays an ordinary line, without a warning.
+#[test]
+fn turns_a_docx_framed_paragraph_by_its_own_text_direction() {
+    let frame = |x: u32, direction: &str, text: &str| {
+        format!(
+            r#"<w:p><w:pPr><w:framePr w:w="1440" w:h="2880" w:hRule="exact" w:hAnchor="page" w:vAnchor="page" w:x="{x}" w:y="2880"/><w:textDirection w:val="{direction}"/></w:pPr><w:r><w:t>{text}</w:t></w:r></w:p>"#
+        )
+    };
+    let paragraphs = format!(
+        r#"<w:p><w:pPr><w:textDirection w:val="tbRl"/></w:pPr><w:r><w:t>Unframed</w:t></w:r></w:p>{}{}"#,
+        frame(4320, "tbRl", "枠内"),
+        frame(7200, "btLr", "Upward"),
+    );
+    let (report, svg) = convert_docx_body("frames.docx", &paragraphs, "");
+
+    assert!(
+        direction_warnings(&report).is_empty(),
+        "{:?}",
+        report.warnings
+    );
+    let (x, _, tag) = text_page_point(&svg, "Unframed");
+    assert!(
+        !tag.contains("transform") && (x - 72.0).abs() < 0.01,
+        "{tag}"
+    );
+    // The tbRl frame is 72 pt wide at x = 216, 144 pt tall from y = 144: its
+    // column hugs the frame's right edge and reads down from its top.
+    let (first_x, first_y, tag) = text_page_point(&svg, "枠");
+    assert!(tag.contains("transform=\"translate("), "{tag}");
+    assert!(first_x > 288.0 - 16.0 && first_x < 288.0, "{first_x}");
+    assert!(first_y > 144.0 && first_y < 144.0 + 14.0, "{first_y}");
+    let (second_x, second_y, _) = text_page_point(&svg, "内");
+    assert!((second_x - first_x).abs() < 0.01 && second_y > first_y + 8.0);
+    // The btLr frame at x = 360 reads up from its foot at y = 288.
+    let (up_x, up_y, tag) = text_page_point(&svg, "Upward");
+    assert!(tag.contains("transform=\"matrix(0 -1 1 0 "), "{tag}");
+    assert!(up_x > 360.0 && up_x < 360.0 + 16.0, "{up_x}");
+    assert!((up_y - 288.0).abs() < 0.01, "{up_y}");
+}
+
+/// Word does not respect `btLr`, `tbRlV` or `tbLrV` on a section and lays it
+/// out horizontally ([MS-OI29500] on §17.18.93); `lrTbV` keeps the lines
+/// horizontal with kanji on their side; Strict `rl` is `tbRl`.
+#[test]
+fn lays_out_docx_section_directions_as_word_does() {
+    for direction in ["btLr", "tbRlV", "tbLrV", "lr", "rlV", "lrV"] {
+        let (report, svg) = convert_docx_body(
+            "section.docx",
+            "<w:p><w:r><w:t>Plain</w:t></w:r></w:p>",
+            &format!(r#"<w:textDirection w:val="{direction}"/>"#),
+        );
+        assert!(
+            direction_warnings(&report).is_empty(),
+            "{:?}",
+            report.warnings
+        );
+        let (x, _, tag) = text_page_point(&svg, "Plain");
+        assert!(
+            !tag.contains("transform") && (x - 72.0).abs() < 0.01,
+            "{direction}: {tag}"
+        );
+    }
+    let (report, svg) = convert_docx_body(
+        "section-lrtbv.docx",
+        "<w:p><w:r><w:t>和文</w:t></w:r></w:p>",
+        r#"<w:textDirection w:val="lrTbV"/>"#,
+    );
+    assert!(
+        direction_warnings(&report).is_empty(),
+        "{:?}",
+        report.warnings
+    );
+    let (first_x, first_y, tag) = text_page_point(&svg, "和");
+    assert!(tag.contains("transform=\"matrix(0 -1 1 0 "), "{tag}");
+    let (second_x, second_y, _) = text_page_point(&svg, "文");
+    assert!(second_x > first_x + 8.0 && (second_y - first_y).abs() < 0.01);
+    let (_, svg) = convert_docx_body(
+        "section-rl.docx",
+        "<w:p><w:r><w:t>縦書</w:t></w:r></w:p>",
+        r#"<w:textDirection w:val="rl"/>"#,
+    );
+    let (x, _, tag) = text_page_point(&svg, "縦");
+    assert!(
+        tag.contains("transform=\"translate(") && x > 520.0,
+        "{x} {tag}"
+    );
+}
+
+/// 縦中横 (`w:eastAsianLayout w:vert`): in vertical text the run is set
+/// upright and horizontal in one em of the column; in horizontal text Word
+/// turns it a quarter anticlockwise.
+#[test]
+fn sets_docx_horizontal_in_vertical_runs_in_one_em() {
+    let paragraph = r#"<w:p><w:r><w:t>令和</w:t></w:r><w:r><w:rPr><w:eastAsianLayout w:id="1" w:vert="1"/></w:rPr><w:t>12</w:t></w:r><w:r><w:t>年</w:t></w:r></w:p>"#;
+    let (report, svg) =
+        convert_docx_body("tcy.docx", paragraph, r#"<w:textDirection w:val="tbRl"/>"#);
+
+    assert!(
+        direction_warnings(&report).is_empty(),
+        "{:?}",
+        report.warnings
+    );
+    assert!(!svg.contains('\u{2}') && !svg.contains('\u{3}'));
+    let (wa_x, wa_y, _) = text_page_point(&svg, "和");
+    let (number_x, number_y, tag) = text_page_point(&svg, "12");
+    let (year_x, year_y, _) = text_page_point(&svg, "年");
+    // Upright, not turned with the Latin text, and centred in the column.
+    assert!(tag.contains("transform=\"translate("), "{tag}");
+    assert!(tag.contains("text-anchor=\"middle\""), "{tag}");
+    assert!((number_x - wa_x).abs() < 0.01 && (year_x - wa_x).abs() < 0.01);
+    // One em each: 和, then 12, then 年, 11 pt apart down the column.
+    assert!((number_y - wa_y - 11.0).abs() < 0.01, "{number_y} {wa_y}");
+    assert!(
+        (year_y - number_y - 11.0).abs() < 0.01,
+        "{year_y} {number_y}"
+    );
+
+    let (_, svg) = convert_docx_body("tcy-horizontal.docx", paragraph, "");
+    assert!(!svg.contains('\u{2}') && !svg.contains('\u{3}'));
+    let (_, _, tag) = text_page_point(&svg, "12");
+    assert!(tag.contains("transform=\"matrix(0 -1 1 0 "), "{tag}");
+}
+
+/// What is left of the warning: a value no version of the format names, and
+/// a cell of a table inside a table, which is read as paragraphs of the
+/// outer cell.
+#[test]
+fn warns_when_a_docx_text_direction_is_still_laid_out_horizontally() {
+    let body = r#"<w:tbl><w:tr><w:tc><w:tcPr><w:textDirection w:val="diagonal"/></w:tcPr><w:p><w:r><w:t>Odd</w:t></w:r></w:p></w:tc><w:tc><w:tbl><w:tr><w:tc><w:tcPr><w:textDirection w:val="btLr"/></w:tcPr><w:p><w:r><w:t>Inner</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/></w:tc></w:tr></w:tbl><w:p><w:r><w:t>Plain</w:t></w:r></w:p>"#;
+    let (report, svg) = convert_docx_body(
+        "unsupported.docx",
+        body,
+        r#"<w:textDirection w:val="lrTb"/>"#,
+    );
+
+    let warnings = direction_warnings(&report);
+    assert_eq!(warnings.len(), 2, "{warnings:?}");
+    for expected in [
+        "DOCX table cell text direction diagonal is not supported; its text is laid out horizontally",
+        "DOCX table cell text direction btLr is not supported; its text is laid out horizontally",
+    ] {
+        assert!(
+            warnings.iter().any(|warning| warning == expected),
+            "{warnings:?}"
+        );
+    }
+    let (x, _, tag) = text_page_point(&svg, "Plain");
+    assert!(!tag.contains("transform"), "{tag}");
+    assert!((x - 72.0).abs() < 0.01, "{x}");
 }
 
 #[test]
@@ -7138,6 +7644,226 @@ fn renders_docx_grid_span_as_one_merged_cell() {
     assert!(svg.contains("Merged heading"));
 }
 
+/// A two-column, 80-row DOCX table on a 6-inch square page, too long for one
+/// page. `header_rows` are the leading rows: each is its `<w:trPr>` content
+/// and the text of its two cells.
+fn write_long_docx_table(path: &Path, header_rows: &[(&str, &str, &str)]) {
+    let cell = |text: &str, fill: &str| {
+        format!(
+            r#"<w:tc><w:tcPr>{fill}</w:tcPr><w:p><w:r><w:rPr><w:b/></w:rPr><w:t>{text}</w:t></w:r></w:p></w:tc>"#
+        )
+    };
+    let mut rows = String::new();
+    for (properties, first, second) in header_rows {
+        rows.push_str(&format!(
+            "<w:tr><w:trPr>{properties}</w:trPr>{}{}</w:tr>",
+            cell(first, r#"<w:shd w:fill="CCDDEE"/>"#),
+            cell(second, r#"<w:shd w:fill="CCDDEE"/>"#)
+        ));
+    }
+    for item in 1..=80 {
+        rows.push_str(&format!(
+            r#"<w:tr><w:tc><w:p><w:r><w:t>ITEM_{item:03}</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>{}</w:t></w:r></w:p></w:tc></w:tr>"#,
+            100 + item
+        ));
+    }
+    let document = format!(
+        r#"<w:document xmlns:w="w"><w:body><w:p><w:r><w:t>Intro</w:t></w:r></w:p><w:tbl><w:tblPr><w:tblBorders><w:top w:val="single" w:sz="4"/><w:left w:val="single" w:sz="4"/><w:bottom w:val="single" w:sz="4"/><w:right w:val="single" w:sz="4"/><w:insideH w:val="single" w:sz="4"/><w:insideV w:val="single" w:sz="4"/></w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/></w:tblGrid>{rows}</w:tbl><w:p><w:r><w:t>After</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="8640" w:h="8640"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720"/></w:sectPr></w:body></w:document>"#
+    );
+    make_zip(path, &[("word/document.xml", document.as_str())]);
+}
+
+/// The pages of a converted document, in order.
+fn converted_docx_pages(input: &Path, output: &Path) -> Vec<String> {
+    let report = convert_path(input, output, &ConvertOptions::default()).unwrap();
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    (1..=report.page_count)
+        .map(|page| fs::read_to_string(output.join(format!("page-{page:04}.svg"))).unwrap())
+        .collect()
+}
+
+/// The `y` of the first `<text>` element whose content is `needle`.
+fn text_y(svg: &str, needle: &str) -> Option<f64> {
+    let end = svg.find(&format!(">{needle}<"))?;
+    let start = svg[..end].rfind("<text")?;
+    let element = &svg[start..end];
+    let y = element.split(" y=\"").nth(1)?.split('"').next()?;
+    y.parse().ok()
+}
+
+/// Every data row appears exactly once across the pages.
+fn assert_each_item_once(pages: &[String]) {
+    for item in 1..=80 {
+        let needle = format!(">ITEM_{item:03}<");
+        let count: usize = pages.iter().map(|svg| svg.matches(&needle).count()).sum();
+        assert_eq!(count, 1, "ITEM_{item:03} appears {count} times");
+    }
+}
+
+#[test]
+fn repeats_docx_table_header_rows_on_each_continued_page() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("repeat.docx");
+    let output = temporary.path().join("out");
+    write_long_docx_table(
+        &input,
+        &[("<w:tblHeader/>", "INSPECTION_ID", "PRESSURE_KPA")],
+    );
+
+    let pages = converted_docx_pages(&input, &output);
+
+    assert!(pages.len() > 1, "the table should span pages");
+    assert_each_item_once(&pages);
+    for (index, svg) in pages.iter().enumerate() {
+        if !svg.contains(">ITEM_") {
+            continue;
+        }
+        assert_eq!(
+            svg.matches(">INSPECTION_ID<").count(),
+            1,
+            "page {} has no single header",
+            index + 1
+        );
+        assert_eq!(svg.matches(">PRESSURE_KPA<").count(), 1);
+        // The repeated row keeps its fill, its borders and its bold text.
+        assert!(svg.contains("fill=\"#CCDDEE\""), "page {}", index + 1);
+        assert!(
+            svg.contains("data-content-kind=\"table-border\" data-source-id=\"R1C1\""),
+            "page {} has no header border",
+            index + 1
+        );
+        assert!(
+            svg.contains("font-weight=\"700\" fill=\"#000000\">INSPECTION_ID<"),
+            "page {} lost the header's bold text",
+            index + 1
+        );
+        // It sits above the page's first data row, not over it.
+        let header = text_y(svg, "INSPECTION_ID").unwrap();
+        let first_item = (1..=80)
+            .filter_map(|item| text_y(svg, &format!("ITEM_{item:03}")))
+            .fold(f64::INFINITY, f64::min);
+        assert!(
+            first_item - header >= 10.0,
+            "page {}: header at {header}, first row at {first_item}",
+            index + 1
+        );
+    }
+}
+
+/// A repeated header row keeps its vertical cells: a `btLr` heading is
+/// turned to read bottom to top on every page, and the row stays as tall as
+/// that heading, so the data rows start below it.
+#[test]
+fn repeats_a_docx_table_header_row_with_a_btlr_cell() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("repeat-vertical.docx");
+    let output = temporary.path().join("out");
+    let mut rows = String::from(
+        r#"<w:tr><w:trPr><w:tblHeader/></w:trPr><w:tc><w:tcPr><w:textDirection w:val="btLr"/></w:tcPr><w:p><w:r><w:t>Sideways</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>PRESSURE_KPA</w:t></w:r></w:p></w:tc></w:tr>"#,
+    );
+    for item in 1..=80 {
+        rows.push_str(&format!(
+            r#"<w:tr><w:tc><w:p><w:r><w:t>ITEM_{item:03}</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>{}</w:t></w:r></w:p></w:tc></w:tr>"#,
+            100 + item
+        ));
+    }
+    let document = format!(
+        r#"<w:document xmlns:w="w"><w:body><w:tbl><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/></w:tblGrid>{rows}</w:tbl><w:sectPr><w:pgSz w:w="8640" w:h="8640"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720"/></w:sectPr></w:body></w:document>"#
+    );
+    make_zip(&input, &[("word/document.xml", document.as_str())]);
+
+    let pages = converted_docx_pages(&input, &output);
+
+    assert!(pages.len() > 1, "the table should span pages");
+    assert_each_item_once(&pages);
+    for (index, svg) in pages.iter().enumerate() {
+        assert_eq!(svg.matches(">Sideways<").count(), 1, "page {}", index + 1);
+        let (x, foot, tag) = text_page_point(svg, "Sideways");
+        assert!(
+            tag.contains("transform=\"matrix(0 -1 1 0 "),
+            "page {}: {tag}",
+            index + 1
+        );
+        assert!(x > 36.0 && x < 36.0 + 16.0, "page {}: {x}", index + 1);
+        // "Sideways" is about 45 pt long at 11 pt: the row holds it.
+        assert!(foot > 36.0 + 40.0, "page {}: {foot}", index + 1);
+        let first_item = (1..=80)
+            .filter_map(|item| text_y(svg, &format!("ITEM_{item:03}")))
+            .fold(f64::INFINITY, f64::min);
+        assert!(first_item > foot, "page {}: {first_item} {foot}", index + 1);
+    }
+}
+
+#[test]
+fn repeats_every_leading_docx_table_header_row_and_only_those() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("two-headers.docx");
+    let output = temporary.path().join("out");
+    write_long_docx_table(
+        &input,
+        &[
+            (
+                r#"<w:tblHeader w:val="1"/>"#,
+                "INSPECTION_ID",
+                "PRESSURE_KPA",
+            ),
+            (r#"<w:tblHeader w:val="true"/>"#, "UNIT_ID", "UNIT_KPA"),
+            // Not contiguous with the rows above: Word does not repeat it.
+            ("", "NOTE_ROW", "NOTE_VALUE"),
+            ("<w:tblHeader/>", "LATE_HEADER", "LATE_VALUE"),
+        ],
+    );
+
+    let pages = converted_docx_pages(&input, &output);
+
+    assert!(pages.len() > 1, "the table should span pages");
+    assert_each_item_once(&pages);
+    for text in ["NOTE_ROW", "LATE_HEADER"] {
+        let count: usize = pages
+            .iter()
+            .map(|svg| svg.matches(&format!(">{text}<")).count())
+            .sum();
+        assert_eq!(count, 1, "{text} was repeated");
+    }
+    for (index, svg) in pages.iter().enumerate().skip(1) {
+        if !svg.contains(">ITEM_") {
+            continue;
+        }
+        let first = text_y(svg, "INSPECTION_ID").unwrap();
+        let second = text_y(svg, "UNIT_ID").unwrap();
+        assert!(
+            first < second,
+            "page {}: header rows out of order",
+            index + 1
+        );
+        assert_eq!(svg.matches(">UNIT_KPA<").count(), 1);
+    }
+}
+
+#[test]
+fn does_not_repeat_docx_table_rows_without_a_header_flag() {
+    for (name, properties) in [
+        ("none", ""),
+        ("zero", r#"<w:tblHeader w:val="0"/>"#),
+        ("false", r#"<w:tblHeader w:val="false"/>"#),
+    ] {
+        let temporary = TempDir::new().unwrap();
+        let input = temporary.path().join(format!("{name}.docx"));
+        let output = temporary.path().join("out");
+        write_long_docx_table(&input, &[(properties, "INSPECTION_ID", "PRESSURE_KPA")]);
+
+        let pages = converted_docx_pages(&input, &output);
+
+        assert!(pages.len() > 1, "{name}: the table should span pages");
+        assert_each_item_once(&pages);
+        let header_pages = pages
+            .iter()
+            .filter(|svg| svg.contains(">INSPECTION_ID<"))
+            .count();
+        assert_eq!(header_pages, 1, "{name}: header repeated");
+    }
+}
+
 #[test]
 fn tiles_xlsx_sheets_that_outgrow_the_configured_paper() {
     let temporary = TempDir::new().unwrap();
@@ -7233,7 +7959,7 @@ fn keeps_bullet_and_paragraph_end_colors_out_of_the_shape_fill() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<presentation xmlns:r="r"><sldSz cx="9144000" cy="6858000"/><sldIdLst><sldId id="256" r:id="rId1"/></sldIdLst></presentation>"#,
+                r#"<presentation xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sldSz cx="9144000" cy="6858000"/><sldIdLst><sldId id="256" r:id="rId1"/></sldIdLst></presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -7402,7 +8128,7 @@ fn make_master_layout_pptx(path: &Path) {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -8879,7 +9605,7 @@ fn names_the_empty_slide_list_in_a_slideless_pptx() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst/><p:sldSz cx="12192000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst/><p:sldSz cx="12192000" cy="6858000"/></p:presentation>"#,
             ),
             ("ppt/_rels/presentation.xml.rels", r#"<Relationships/>"#),
         ],
@@ -8972,7 +9698,7 @@ fn resolves_pptx_slide_number_fields_to_the_page_number() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/><p:sldId id="257" r:id="rId2"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/><p:sldId id="257" r:id="rId2"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -9159,7 +9885,7 @@ fn keeps_xml_entities_in_pptx_shape_and_table_text() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -9423,7 +10149,7 @@ fn renders_a_pptx_gradient_slide_background_as_a_gradient() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -9459,7 +10185,7 @@ fn honours_show_master_sp_when_a_layout_hides_master_shapes() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -9516,7 +10242,7 @@ fn grows_pptx_table_rows_to_fit_wrapped_cell_text() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -9561,7 +10287,7 @@ fn resolves_xml_entities_in_pptx_attribute_values() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -9661,7 +10387,7 @@ fn draws_a_horizontal_bar_chart_with_its_category_names() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -9790,7 +10516,7 @@ fn labels_line_chart_categories_under_their_points() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -9849,7 +10575,7 @@ fn draws_a_pptx_paragraphs_own_bullet_at_its_hanging_indent() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -9910,7 +10636,7 @@ fn draws_curved_connectors_as_curves_not_boxes() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -26107,7 +26833,7 @@ fn reads_pptx_table_spans_insets_and_borders_from_their_drawingml_attributes() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="2540000" cy="254000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="2540000" cy="254000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -26210,7 +26936,7 @@ fn lays_out_pptx_text_with_line_spacing_and_vertical_anchors() {
         &[
             (
                 "ppt/presentation.xml",
-                r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
+                r#"<p:presentation xmlns:p="p" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#,
             ),
             (
                 "ppt/_rels/presentation.xml.rels",
@@ -26398,4 +27124,271 @@ fn shows_logs_settings_and_source_code_as_written() {
     )
     .unwrap_err();
     assert!(error.to_string().contains("binary"), "{error}");
+}
+
+const ODF_FORMULA_MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.4">
+ <manifest:file-entry manifest:full-path="/" manifest:version="1.4" manifest:media-type="application/vnd.oasis.opendocument.formula"/>
+ <manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/>
+ <manifest:file-entry manifest:full-path="settings.xml" manifest:media-type="text/xml"/>
+ <manifest:file-entry manifest:full-path="meta.xml" manifest:media-type="text/xml"/>
+</manifest:manifest>"#;
+
+fn make_odf_formula(path: &Path, mimetype: &str, content: Option<&str>) {
+    let mut entries = vec![
+        ("mimetype", mimetype),
+        ("META-INF/manifest.xml", ODF_FORMULA_MANIFEST),
+        (
+            "meta.xml",
+            r#"<office:document-meta xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0"><office:meta><meta:generator>LibreOfficeDev/26.8</meta:generator></office:meta></office:document-meta>"#,
+        ),
+        (
+            "settings.xml",
+            r#"<office:document-settings xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"><office:settings/></office:document-settings>"#,
+        ),
+    ];
+    if let Some(content) = content {
+        entries.push(("content.xml", content));
+    }
+    make_zip(path, &entries);
+}
+
+const ODF_FORMULA_FRACTION: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+ <semantics>
+  <mfrac>
+   <mi>a</mi>
+   <mi>b</mi>
+  </mfrac>
+  <annotation encoding="StarMath 5.0">a over b</annotation>
+ </semantics>
+</math>"#;
+
+#[test]
+fn converts_a_libreoffice_math_odf_formula_through_mathml() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("fraction.odf");
+    make_odf_formula(
+        &input,
+        "application/vnd.oasis.opendocument.formula",
+        Some(ODF_FORMULA_FRACTION),
+    );
+    assert_eq!(
+        SourceFormat::detect(&input).unwrap(),
+        SourceFormat::OdfFormula
+    );
+    let output = temporary.path().join("fraction-out");
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    assert_eq!(report.source_format, SourceFormat::OdfFormula);
+    assert_eq!(report.page_count, 1);
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(svg.contains("(a)/(b)"), "fraction a/b is missing");
+    assert!(svg.contains("OpenDocument Formula"));
+    assert!(!svg.contains("a over b"), "StarMath annotation was drawn");
+    assert!(
+        !svg.contains("LibreOfficeDev"),
+        "package metadata was drawn"
+    );
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("styles") && warning.contains("metadata")),
+        "{:?}",
+        report.warnings
+    );
+
+    let extensionless = temporary.path().join("formula-package");
+    fs::copy(&input, &extensionless).unwrap();
+    assert_eq!(
+        SourceFormat::detect(&extensionless).unwrap(),
+        SourceFormat::OdfFormula
+    );
+}
+
+#[test]
+fn reads_a_prefixed_odf_formula_with_the_legacy_math_doctype() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("legacy.odf");
+    make_odf_formula(
+        &input,
+        "application/vnd.oasis.opendocument.formula",
+        Some(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE math:math PUBLIC "-//OpenOffice.org//DTD Modified W3C MathML 1.01//EN" "math.dtd">
+<math:math xmlns:math="http://www.w3.org/1998/Math/MathML"><math:semantics><math:msup><math:mi>x</math:mi><math:mn>2</math:mn></math:msup><math:annotation math:encoding="StarMath 5.0">x^2</math:annotation></math:semantics></math:math>"#,
+        ),
+    );
+    let output = temporary.path().join("legacy-out");
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    assert_eq!(report.source_format, SourceFormat::OdfFormula);
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(svg.contains("x^(2)"));
+
+    let entities = temporary.path().join("entities.odf");
+    make_odf_formula(
+        &entities,
+        "application/vnd.oasis.opendocument.formula",
+        Some(
+            r#"<?xml version="1.0"?><!DOCTYPE math [<!ENTITY x "xxxxxxxx">]><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>&x;</mi></math>"#,
+        ),
+    );
+    let error = convert_path(
+        &entities,
+        temporary.path().join("entities-out"),
+        &ConvertOptions::default(),
+    )
+    .unwrap_err();
+    assert!(
+        error.to_string().contains("document type declarations"),
+        "{error}"
+    );
+}
+
+#[test]
+fn converts_a_flat_fodf_formula() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("fraction.fodf");
+    fs::write(
+        &input,
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:math="http://www.w3.org/1998/Math/MathML" office:version="1.4" office:mimetype="application/vnd.oasis.opendocument.formula">
+ <office:meta><meta:generator xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0">LibreOfficeDev</meta:generator></office:meta>
+ <office:body><office:formula><math:math><math:mfrac><math:mi>a</math:mi><math:mi>b</math:mi></math:mfrac></math:math></office:formula></office:body>
+</office:document>"#,
+    )
+    .unwrap();
+    assert_eq!(
+        SourceFormat::detect(&input).unwrap(),
+        SourceFormat::OdfFormula
+    );
+    let output = temporary.path().join("fodf-out");
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    assert_eq!(report.page_count, 1);
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(svg.contains("(a)/(b)"));
+    assert!(!svg.contains("LibreOfficeDev"));
+}
+
+#[test]
+fn an_odf_named_omex_archive_is_still_read_as_omex() {
+    let temporary = TempDir::new().unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sample.omex");
+    let input = temporary.path().join("model.odf");
+    fs::copy(&fixture, &input).unwrap();
+    assert_eq!(SourceFormat::detect(&input).unwrap(), SourceFormat::Omex);
+    let output = temporary.path().join("omex-out");
+    let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    assert_eq!(report.source_format, SourceFormat::Omex);
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    assert!(svg.contains("COMBINE/OMEX archive"));
+}
+
+#[test]
+fn rejects_a_malformed_odf_formula_package_with_a_clear_error() {
+    let temporary = TempDir::new().unwrap();
+    let mimetype = "application/vnd.oasis.opendocument.formula";
+
+    let missing = temporary.path().join("missing.odf");
+    make_odf_formula(&missing, mimetype, None);
+    assert_eq!(
+        SourceFormat::detect(&missing).unwrap(),
+        SourceFormat::OdfFormula
+    );
+    let error = convert_path(
+        &missing,
+        temporary.path().join("missing-out"),
+        &ConvertOptions::default(),
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(
+        error.contains("OpenDocument Formula") && error.contains("content.xml"),
+        "{error}"
+    );
+    assert!(!error.contains("OMEX"), "{error}");
+
+    let no_math = temporary.path().join("no-math.odf");
+    make_odf_formula(
+        &no_math,
+        mimetype,
+        Some(
+            r#"<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"><office:body><office:formula/></office:body></office:document-content>"#,
+        ),
+    );
+    let error = convert_path(
+        &no_math,
+        temporary.path().join("no-math-out"),
+        &ConvertOptions::default(),
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(
+        error.contains("OpenDocument Formula") && error.contains("MathML"),
+        "{error}"
+    );
+
+    let broken = temporary.path().join("broken.odf");
+    make_odf_formula(
+        &broken,
+        mimetype,
+        Some("<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><mi>a</mi>"),
+    );
+    let error = convert_path(
+        &broken,
+        temporary.path().join("broken-out"),
+        &ConvertOptions::default(),
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(error.contains("OpenDocument Formula"), "{error}");
+}
+
+#[test]
+fn reads_txt_and_text_files_as_plain_text_not_markdown() {
+    // A memo that is not Markdown: every line, and the `*` and `#` in it,
+    // must come out as written.
+    let memo = "会議メモ\n参加者: 田中\n佐藤\n* 重要\n1. 予算\n# 番号123\n";
+    let lines = [
+        "会議メモ",
+        "参加者: 田中",
+        "佐藤",
+        "* 重要",
+        "1. 予算",
+        "# 番号123",
+    ];
+    let temporary = TempDir::new().unwrap();
+    for filename in ["memo.txt", "memo.text", "NOTES.TXT"] {
+        let input = temporary.path().join(filename);
+        fs::write(&input, memo).unwrap();
+        assert_eq!(
+            SourceFormat::detect(&input).unwrap(),
+            SourceFormat::Text,
+            "{filename}"
+        );
+        let output = temporary.path().join(format!("{filename}-out"));
+        let report = convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+        assert_eq!(report.source_format, SourceFormat::Text, "{filename}");
+        assert_eq!(report.page_count, 1, "{filename}");
+        let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+        for line in lines {
+            assert!(
+                svg.contains(&format!(">{line}<")),
+                "{filename}: line {line:?} is not kept on its own"
+            );
+        }
+        assert!(
+            !svg.contains("会議メモ参加者"),
+            "{filename}: lines were joined"
+        );
+        assert!(!svg.contains('•'), "{filename}: `*` became a bullet");
+    }
+
+    // Markdown is still read from `.md`.
+    let markdown = temporary.path().join("memo.md");
+    fs::write(&markdown, memo).unwrap();
+    assert_eq!(
+        SourceFormat::detect(&markdown).unwrap(),
+        SourceFormat::Markdown
+    );
 }

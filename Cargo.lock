@@ -689,6 +689,7 @@ dependencies = [
  "napi",
  "napi-build",
  "napi-derive",
+ "serde",
  "serde_json",
  "tempfile",
 ]
@@ -699,6 +700,7 @@ version = "2.3.0"
 dependencies = [
  "document-svg",
  "pyo3",
+ "serde",
  "serde_json",
  "tempfile",
 ]

@@ -61,7 +61,7 @@ src/
 | `src/jpeg2000.rs` | 在上限内读取 JPEG 2000 图像的头部 |
 | `src/library.rs` | `docsvg library` 背后的转换结果资料库：条目文件夹、由原文件 SHA-256 和绘制选项生成的 ID，以及按标题、标签或内容查找 |
 | `src/prompt.rs` | `docsvg prompt` 背后的提示词页面：按阅读顺序的带位置文本、压缩的 SVG、粗略的令牌数和页面预算 |
-| `src/check.rs` | `docsvg check` 背后的检查：针对人或模型写出的 SVG，检查标记、不安全内容、页面外的图形、溢出框或重叠的文字 |
+| `src/check.rs`, `src/check/` | `docsvg check` 背后的检查：针对人或模型写出的 SVG，检查标记、不安全内容、页面外的图形、溢出框或重叠的文字 |
 | `src/layers.rs` | 按 Qwen-SVG 等"代码即媒体" SVG 的四种角色，统计 SVG 画了什么、怎么动、写了什么、播放什么：图形、动作时长、文字、`<cosine>`/`<band>` 音频窗口；去掉音频，或去掉音频、脚本和动画得到静止画面 |
 | `src/codeaudio.rs` | 按 Qwen-SVG 报告把 Qwen-SVG 风格 SVG 中的 `<cosine>` 和 `<band>` 音频代码解码成声音：错开一个跳步叠加的 MDCT 帧、分段和帧增益、频带噪声；找出能听到声音的时间并写出 WAV，是 `docsvg media` 和 `caption-audio` 的基础 |
 | `src/timeline.rs` | 绘制会动的 SVG 在指定秒数时的样子：按层叠、时间函数和填充模式套用 SMIL `set`/`animate`/`animateTransform` 和 CSS `@keyframes`，把渲染器忽略的 CSS transform 写进属性，并按显示时间划分字幕 |
@@ -69,8 +69,10 @@ src/
 | `src/mcp.rs` | `docsvg mcp` 背后的 Model Context Protocol 服务器：提供转换、阅读、检查和绘制工具，只在给定的文件夹内工作 |
 | `src/sdk/` | `docsvg manifest` 和 `docsvg annotate` 背后的锚点与标注：转换后文档的清单和元素索引、选择器、标注约定、定位、命中测试、迁移到新版本、叠加层、导出、实验性的时间和图层锚点，以及基于测试文档的测量 |
 | `src/sdk_cli.rs` | `docsvg manifest` 和 `docsvg annotate` 子命令 |
+| `src/capabilities.rs` | 每个运行环境（Rust、Node.js、Python、浏览器、CLI、MCP）能做什么，是 `docsvg capabilities` 和所有 `capabilities()` 的基础：操作、按路径和从内存读取的格式、文本位置、上限和稳定的错误代码，每项都带支持级别和原因 |
+| `src/review.rs` | 为 Node.js 和 Python 包以值的形式提供 `check`、`render_png`、`similarity` 和 `prompt`，以及从完成的 SVG 估算的文本范围 |
+| `src/text_encoding.rs` | 以 UTF-16、Shift_JIS 或 EUC-JP 保存的纯文本输入（CSV、TSV、Markdown、文本），仅在能明确判断编码时解码，并以警告说明所用编码 |
 | `src/local_resource.rs` | 解析输入以相对于自身的路径引用的文件，且不离开其所在的文件夹 |
-| `src/text_encoding.rs` | 为 CSV、TSV、Markdown 和纯文本读取器解码以 UTF-16、Shift_JIS 或 EUC-JP 保存的文本文件 |
 
 > [!TIP]
 > 要找某个扩展名对应的读取器，请在 `src/convert.rs` 中搜索带引号的扩展名，例如 `"dxf" =>`。然后 `convert_path_with` 中 `match format` 的对应分支会给出该读取器的模块。

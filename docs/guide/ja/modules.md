@@ -61,7 +61,7 @@ src/
 | `src/jpeg2000.rs` | JPEG 2000 の画像のヘッダーを、上限の範囲で読む処理 |
 | `src/library.rs` | `docsvg library` の土台になる、変換結果のライブラリ。エントリーのフォルダ、元ファイルの SHA-256 と描画の設定から決める ID、タイトル・タグ・中身での検索 |
 | `src/prompt.rs` | `docsvg prompt` の土台。ページをモデルのプロンプト向けにする。読む順の位置付きテキスト、縮小した SVG、おおよそのトークン数、ページの予算 |
-| `src/check.rs` | `docsvg check` の土台。人やモデルが書いた SVG の確認。マークアップ、危険な内容、ページ外の図形、箱からはみ出す文字や重なる文字 |
+| `src/check.rs`, `src/check/` | `docsvg check` の土台。人やモデルが書いた SVG の確認。マークアップ、危険な内容、ページ外の図形、箱からはみ出す文字や重なる文字 |
 | `src/layers.rs` | SVG が描くもの・動くもの・書くもの・鳴らすものを、Qwen-SVG のようなコードとしてのメディアの4つの役割で数える。図形、動く秒数、文字、`<cosine>`/`<band>` の音声の窓。音声を外す処理と、音声・スクリプト・アニメーションを外して静止画にする処理 |
 | `src/codeaudio.rs` | Qwen-SVG 形式の SVG にある `<cosine>` と `<band>` の音声コードを、Qwen-SVG のレポートどおりに音へ戻す。1ホップずつ重ねる MDCT のフレーム、まとまりとフレームのゲイン、帯域ノイズ。音が聞こえる区間を求め、WAV を書く。`docsvg media` と `caption-audio` の土台 |
 | `src/timeline.rs` | 動く SVG を、指定した秒の状態で描く。SMIL の `set`/`animate`/`animateTransform` と CSS の `@keyframes` をカスケード、タイミング関数、fill モードとともに当て、描画器が無視する CSS の transform を属性に焼き込み、字幕を表示される時間で区切る |
@@ -69,8 +69,10 @@ src/
 | `src/mcp.rs` | `docsvg mcp` の土台になる Model Context Protocol サーバー。変換・読み取り・確認・描画のツールを、渡されたフォルダーの中だけで提供する |
 | `src/sdk/` | `docsvg manifest` と `docsvg annotate` の土台になるアンカーと注釈。変換した文書のマニフェストと要素の索引、セレクター、注釈の取り決め、位置の特定、ヒットテスト、新しい版への引き継ぎ、オーバーレイ、書き出し、実験的な時間とレイヤーのアンカー、テスト用文書での計測 |
 | `src/sdk_cli.rs` | `docsvg manifest` と `docsvg annotate` のサブコマンド |
+| `src/capabilities.rs` | 各実行環境（Rust、Node.js、Python、ブラウザ、CLI、MCP）にできること。`docsvg capabilities` とすべての `capabilities()` の土台。操作、パスとメモリからのフォーマット、テキストの位置、上限、安定したエラーコードを、対応の段階と理由つきで示す |
+| `src/review.rs` | Node.js と Python のパッケージ向けに `check`、`render_png`、`similarity`、`prompt` を値として返す。完成した SVG から推定するテキストの範囲 |
+| `src/text_encoding.rs` | UTF-16、Shift_JIS、EUC-JP で保存したテキスト入力（CSV、TSV、Markdown、テキスト）。文字コードがはっきりわかるときだけ変換し、警告で知らせる |
 | `src/local_resource.rs` | 入力が自分からの相対パスで指すファイルを、そのフォルダーの外に出ずに解決する処理 |
-| `src/text_encoding.rs` | UTF-16、Shift_JIS、EUC-JP で保存されたテキストファイルを、CSV・TSV・Markdown・プレーンテキストの読み込み処理のためにデコードする処理 |
 
 > [!TIP]
 > ある拡張子の読み込み処理を探すには、`src/convert.rs` でその拡張子を引用符付きで検索します。たとえば `"dxf" =>` です。そのあと、`convert_path_with` の `match format` の分岐が、読み込み処理のモジュール名を示します。

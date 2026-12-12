@@ -13,7 +13,8 @@ use crate::error::{Error, Result};
 use crate::geospatial::xml_tree::{XmlElement, XmlLimits, parse_xml_tree};
 use crate::table::{TableAlign, TableData};
 
-const MAX_MATHML_BYTES: u64 = 32 * 1024 * 1024;
+/// Largest MathML document read, from a file or out of a package.
+pub(crate) const MAX_MATHML_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_MATHML_XML_EVENTS: usize = 500_000;
 const MAX_MATHML_XML_NODES: usize = 300_000;
 const MAX_MATHML_XML_DEPTH: usize = 96;
@@ -30,17 +31,32 @@ pub(crate) fn looks_like_prefix(bytes: &[u8]) -> bool {
             .contains("www.w3.org/1998/math/mathml")
 }
 
+/// How a rendered formula page names its source. Standalone MathML files and
+/// formulas read out of another container share one renderer.
+pub(crate) struct FormulaSource {
+    pub source_format: &'static str,
+    pub title: &'static str,
+    pub description: &'static str,
+}
+
+const MATHML_SOURCE: FormulaSource = FormulaSource {
+    source_format: "mathml",
+    title: "MathML formula",
+    description: "MathML presentation markup is rendered as a bounded inert formula summary; annotations and external resources are not evaluated",
+};
+
 struct MathmlPageSink<'a> {
     inner: &'a mut dyn PageConsumer,
+    source: &'a FormulaSource,
     warnings: &'a [String],
 }
 impl PageConsumer for MathmlPageSink<'_> {
     fn consume(&mut self, mut page: crate::ir::Page) -> Result<()> {
-        page.source_format = "mathml".into();
+        page.source_format = self.source.source_format.into();
         if page.title.is_empty() {
-            page.title = "MathML formula".into();
+            page.title = self.source.title.into();
         }
-        page.description = "MathML presentation markup is rendered as a bounded inert formula summary; annotations and external resources are not evaluated".into();
+        page.description = self.source.description.into();
         for warning in self.warnings {
             page.warn(warning.clone());
         }
@@ -67,19 +83,37 @@ pub(crate) fn convert(
         options.max_input_bytes.min(MAX_MATHML_BYTES),
         "MathML input",
     )?;
-    let root = parse_xml_tree(
-        &bytes,
-        &XmlLimits {
-            max_events: options.max_xml_events.min(MAX_MATHML_XML_EVENTS),
-            max_nodes: MAX_MATHML_XML_NODES,
-            max_depth: MAX_MATHML_XML_DEPTH,
-            max_text_bytes: MAX_MATHML_TEXT_BYTES,
-        },
-        "MathML",
-    )?;
+    let root = parse_xml_tree(&bytes, &xml_limits(options), "MathML")?;
     if !root.name.eq_ignore_ascii_case("math") {
         return Err(Error::InvalidInput("MathML XML root must math".into()));
     }
+    render_formula(&root, options, sink, &MATHML_SOURCE, Vec::new())
+}
+
+/// XML traversal bounds shared by every MathML source.
+pub(crate) fn xml_limits(options: &ConvertOptions) -> XmlLimits {
+    XmlLimits {
+        max_events: options.max_xml_events.min(MAX_MATHML_XML_EVENTS),
+        max_nodes: MAX_MATHML_XML_NODES,
+        max_depth: MAX_MATHML_XML_DEPTH,
+        max_text_bytes: MAX_MATHML_TEXT_BYTES,
+    }
+}
+
+/// Whether an element is a MathML `<math>` root.
+pub(crate) fn is_math_element(element: &XmlElement) -> bool {
+    element.name == "math" && element.namespace.as_deref() == Some(MATHML_NAMESPACE)
+}
+
+/// Render a parsed `<math>` element as a formula page. `extra_warnings` come
+/// first, so a container can say what it left out before the MathML notes.
+pub(crate) fn render_formula(
+    root: &XmlElement,
+    options: &ConvertOptions,
+    sink: &mut dyn PageConsumer,
+    source: &FormulaSource,
+    extra_warnings: Vec<String>,
+) -> Result<Vec<String>> {
     if root
         .namespace
         .as_deref()
@@ -90,8 +124,8 @@ pub(crate) fn convert(
         ));
     }
     let mut summary = Summary::default();
-    walk_stats(&root, &mut summary);
-    summary.formula = render_expr(&root);
+    walk_stats(root, &mut summary);
+    summary.formula = render_expr(root);
     if summary.formula.is_empty() || summary.tokens == 0 {
         return Err(Error::InvalidInput(
             "MathML contains no presentation tokens".into(),
@@ -116,7 +150,7 @@ pub(crate) fn convert(
     let blocks = vec![
         HtmlBlock::Heading {
             level: 1,
-            text: "MathML formula".into(),
+            text: source.title.into(),
         },
         HtmlBlock::Paragraph { text: metadata },
         HtmlBlock::Table(TableData {
@@ -126,12 +160,14 @@ pub(crate) fn convert(
             raw_source: String::new(),
         }),
     ];
-    let warnings = vec![
-        "MathML presentation tokens and common fraction/script/root/fence/table structures are shown; annotation, annotation-xml, mglyph/image, URL, semantic metadata and arbitrary extension payloads are omitted".into(),
-        "MathML XML traversal and rows are bounded; DTD/entities, scripts, URL dereferencing, external styles/resources, content evaluation and symbolic algebra never run".into(),
-    ];
+    let mut warnings = extra_warnings;
+    warnings.extend([
+        "MathML presentation tokens and common fraction/script/root/fence/table structures are shown; annotation, annotation-xml, mglyph/image, URL, semantic metadata and arbitrary extension payloads are omitted".to_string(),
+        "MathML XML traversal and rows are bounded; DTD/entities, scripts, URL dereferencing, external styles/resources, content evaluation and symbolic algebra never run".to_string(),
+    ]);
     let mut page_sink = MathmlPageSink {
         inner: sink,
+        source,
         warnings: &warnings,
     };
     render_blocks_to_pages(&blocks, &mut page_sink, options)?;

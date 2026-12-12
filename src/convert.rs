@@ -38,6 +38,9 @@ pub enum SourceFormat {
     LandXml,
     #[serde(rename = "mathml")]
     Mathml,
+    /// OpenDocument Formula (LibreOffice Math `.odf`, flat `.fodf`).
+    #[serde(rename = "odf")]
+    OdfFormula,
     #[serde(rename = "xmp")]
     Xmp,
     #[serde(rename = "xdp")]
@@ -1412,7 +1415,18 @@ impl SourceFormat {
                 "ods" | "ots" | "fods" | "sxc" => return Ok(Self::Ods),
                 "odp" | "otp" | "fodp" | "sxi" | "sti" => return Ok(Self::Odp),
                 "odg" | "otg" | "fodg" | "sxd" | "std" => return Ok(Self::Odg),
-                "md" | "markdown" | "mdown" | "mkd" | "mkdn" | "mdwn" | "mdx" | "txt" | "text" => {
+                "fodf" => return Ok(Self::OdfFormula),
+                // `.odf` is LibreOffice Math's own extension, but its package
+                // carries META-INF/manifest.xml like an OMEX archive does.
+                // Only the formula mimetype makes it a formula; anything else
+                // falls through to content sniffing, as before.
+                "odf" if crate::document::odf_formula::looks_like_package(path) => {
+                    return Ok(Self::OdfFormula);
+                }
+                // `.txt` and `.text` are plain text (see `document::plaintext`),
+                // not Markdown: a memo's line breaks and its `#` and `*` are
+                // kept as written.
+                "md" | "markdown" | "mdown" | "mkd" | "mkdn" | "mdwn" | "mdx" => {
                     return Ok(Self::Markdown);
                 }
                 "adoc" | "asciidoc" => return Ok(Self::Asciidoc),
@@ -1602,6 +1616,9 @@ impl SourceFormat {
         }
         if crate::document::threedxml::looks_like_archive(path) {
             return Ok(Self::ThreeDXml);
+        }
+        if crate::document::odf_formula::looks_like_package(path) {
+            return Ok(Self::OdfFormula);
         }
         if crate::document::omex::looks_like_archive(path) {
             return Ok(Self::Omex);
@@ -2939,6 +2956,7 @@ impl std::fmt::Display for SourceFormat {
             Self::Xfdf => "XFDF",
             Self::LandXml => "LANDXML",
             Self::Mathml => "MATHML",
+            Self::OdfFormula => "ODF",
             Self::Xmp => "XMP",
             Self::Xdp => "XDP",
             Self::Spreadsheetml => "SPREADSHEETML",
@@ -3474,6 +3492,7 @@ pub(crate) fn convert_path_with(
         SourceFormat::Xfdf => crate::document::xfdf::convert(input, options, sink)?,
         SourceFormat::LandXml => crate::document::landxml::convert(input, options, sink)?,
         SourceFormat::Mathml => crate::document::mathml::convert(input, options, sink)?,
+        SourceFormat::OdfFormula => crate::document::odf_formula::convert(input, options, sink)?,
         SourceFormat::Xmp => crate::document::xmp::convert(input, options, sink)?,
         SourceFormat::Xdp => crate::document::xdp::convert(input, options, sink)?,
         SourceFormat::Spreadsheetml => {
@@ -3928,6 +3947,10 @@ pub(crate) fn convert_path_into(
     Ok(report)
 }
 
+/// The page warning [`convert_bytes`] adds when a text-span limit stopped the
+/// page's text layer short: the page is complete, its `text_spans` are not.
+pub const TEXT_LAYER_LIMIT_WARNING: &str = "browser text selection/search layer reached its safety limit; later text may not be searchable or selectable";
+
 /// Output bounds for [`convert_bytes`]. These limits cover generated SVG and
 /// selectable/searchable text geometry; input, expanded ZIP parts, XML events,
 /// and page count are bounded by [`ConvertOptions`].
@@ -4103,8 +4126,15 @@ pub(crate) fn detect_in_memory_format(file_name: &str, bytes: &[u8]) -> Result<S
             if crate::document::flatopc::looks_like_prefix(bytes) {
                 return Ok(SourceFormat::FlatOpc);
             }
-            let package = crate::ooxml::ZipPackage::from_reader(Cursor::new(bytes), 1024 * 1024)?;
-            let mut package = package;
+            // Anything that is not a ZIP package is not a format read from
+            // memory: say so, rather than report a ZIP error for a DXF.
+            let Ok(mut package) =
+                crate::ooxml::ZipPackage::from_reader(Cursor::new(bytes), 1024 * 1024)
+            else {
+                return Err(Error::Unsupported(format!(
+                    "in-memory conversion reads PDF, DOCX, XLSX, PPTX and Flat OPC; {file_name:?} is none of them"
+                )));
+            };
             if package.contains("word/document.xml") {
                 Ok(SourceFormat::Docx)
             } else if package.contains("xl/workbook.xml") {
@@ -4202,9 +4232,7 @@ where
         self.largest_page_ir_bytes = self.largest_page_ir_bytes.max(estimated_ir_bytes);
         let mut page_warnings = page.warnings.clone();
         if text_was_truncated {
-            page_warnings.push(
-                "browser text selection/search layer reached its safety limit; later text may not be searchable or selectable".into(),
-            );
+            page_warnings.push(TEXT_LAYER_LIMIT_WARNING.into());
         }
         self.warnings.extend(page_warnings.iter().cloned());
         let mut writer = LimitedBuffer::new(self.max_page_svg_bytes);

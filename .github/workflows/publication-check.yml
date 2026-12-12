@@ -35,7 +35,12 @@ jobs:
       - name: Rust toolchain
         run: rustup toolchain install 1.93.0 --profile minimal --component rustfmt --component clippy
       - run: cargo +1.93.0 fmt --all -- --check
-      - run: cargo +1.93.0 test --workspace --locked
+      - name: Rust workspace tests
+        run: cargo +1.93.0 test --workspace --locked
+        env:
+          # Keep source locations in CI backtraces without generating local-variable
+          # debug data for every test executable.
+          CARGO_PROFILE_TEST_DEBUG: line-tables-only
       - run: cargo +1.93.0 clippy --workspace --all-targets --locked -- -D warnings
       - name: Node native build and tests
         working-directory: bindings/node

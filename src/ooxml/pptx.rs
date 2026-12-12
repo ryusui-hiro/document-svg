@@ -4,8 +4,8 @@ use std::io::{Read, Seek};
 use std::path::Path;
 
 use base64::Engine;
-use quick_xml::Reader;
 use quick_xml::events::Event;
+use quick_xml::{NsReader, Reader};
 
 use crate::convert::{ConvertOptions, PageConsumer};
 use crate::error::{Error, Result};
@@ -17,9 +17,10 @@ use crate::ir::{
 use crate::ooxml::chart::{parse_chart, render_chart};
 use crate::ooxml::line_end::{LineEnd, end_shapes};
 use crate::ooxml::symbol_font::symbol_font_bullet;
+use crate::ooxml::vertical_text::stand_east_asian_characters_upright;
 use crate::ooxml::{
     Relationships, ZipPackage, attribute, color_from_hex, decode_xml_reference, local_name,
-    parse_i64, qualified_attribute, sniff_image_mime, text_advance_factor,
+    parse_i64, relationship_attribute, sniff_image_mime, text_advance_factor,
 };
 
 const EMU_PER_POINT: f64 = 12_700.0;
@@ -1828,7 +1829,10 @@ struct InheritedShapes {
 }
 
 fn parse_presentation(xml: &[u8], max_events: usize) -> Result<(f64, f64, Vec<String>)> {
-    let mut reader = Reader::from_reader(xml);
+    // Namespace-aware, because a slide's reference is the relationships
+    // namespace's `id`, whatever prefix the part binds it to, and `p:sldId`
+    // also carries an unrelated, unprefixed numeric `id`.
+    let mut reader = NsReader::from_reader(xml);
     reader.config_mut().trim_text(true);
     let mut buffer = Vec::new();
     let mut width = DEFAULT_SLIDE_WIDTH;
@@ -1849,7 +1853,7 @@ fn parse_presentation(xml: &[u8], max_events: usize) -> Result<(f64, f64, Vec<St
                     height = parse_i64(attribute(&start, b"cy"), 6_858_000) as f64 / EMU_PER_POINT;
                 }
                 b"sldId" => {
-                    if let Some(id) = qualified_attribute(&start, b"r:id") {
+                    if let Some(id) = relationship_attribute(reader.resolver(), &start, b"id") {
                         slides.push(id);
                     }
                 }
@@ -5585,193 +5589,6 @@ fn append_shape(
     Ok(())
 }
 
-/// Characters that `eaVert` text shows upright: kana, CJK ideographs,
-/// Hangul and full-width forms. Brackets, dashes and the long vowel mark
-/// stay turned with the line, which is how vertical text draws them.
-fn stands_upright_in_vertical_text(character: char) -> bool {
-    if matches!(
-        character,
-        '（' | '）'
-            | '「'
-            | '」'
-            | '『'
-            | '』'
-            | '【'
-            | '】'
-            | '〔'
-            | '〕'
-            | '［'
-            | '］'
-            | '｛'
-            | '｝'
-            | '〈'
-            | '〉'
-            | '《'
-            | '》'
-            | 'ー'
-            | '－'
-            | '～'
-            | '〜'
-            | '…'
-            | '‥'
-            | '—'
-            | '―'
-    ) {
-        return false;
-    }
-    matches!(
-        u32::from(character),
-        0x1100..=0x11FF
-            | 0x2E80..=0x2FDF
-            | 0x3000..=0x30FF
-            | 0x3130..=0x318F
-            | 0x31F0..=0x31FF
-            | 0x3400..=0x4DBF
-            | 0x4E00..=0x9FFF
-            | 0xAC00..=0xD7AF
-            | 0xF900..=0xFAFF
-            | 0xFF01..=0xFF60
-            | 0xFFE0..=0xFFE6
-            | 0x20000..=0x2FFFF
-    )
-}
-
-/// Splits one line of `eaVert` text, which is turned a quarter to run top to
-/// bottom, so that each upright character is a node of its own turned back
-/// about its own centre. Latin letters and digits stay turned with the line,
-/// as PowerPoint draws them.
-fn stand_east_asian_characters_upright(line: Node) -> Vec<Node> {
-    let Node::Text {
-        id,
-        x,
-        y,
-        runs,
-        anchor,
-        transform,
-        opacity,
-        stroke,
-        clip_id,
-        meta,
-    } = line
-    else {
-        return vec![line];
-    };
-    let advance = |run: &TextRun, character: char| run.font_size * text_advance_factor(character);
-    if !runs
-        .iter()
-        .any(|run| run.text.chars().any(stands_upright_in_vertical_text))
-    {
-        return vec![Node::Text {
-            id,
-            x,
-            y,
-            runs,
-            anchor,
-            transform,
-            opacity,
-            stroke,
-            clip_id,
-            meta,
-        }];
-    }
-    let width = runs
-        .iter()
-        .flat_map(|run| {
-            run.text
-                .chars()
-                .map(move |character| advance(run, character))
-        })
-        .sum::<f64>();
-    let mut cursor = match anchor {
-        TextAnchor::Start => x,
-        TextAnchor::Middle => x - width / 2.0,
-        TextAnchor::End => x - width,
-    };
-    let mut nodes = Vec::new();
-    let mut pending = Vec::<TextRun>::new();
-    let mut pending_x = cursor;
-    let flush = |nodes: &mut Vec<Node>, pending: &mut Vec<TextRun>, start_x: f64| {
-        if pending.is_empty() {
-            return;
-        }
-        nodes.push(Node::Text {
-            id: format!("{id}-{}", nodes.len() + 1),
-            x: start_x,
-            y,
-            runs: std::mem::take(pending),
-            anchor: TextAnchor::Start,
-            transform,
-            opacity,
-            stroke: stroke.clone(),
-            clip_id: clip_id.clone(),
-            meta: meta.clone(),
-        });
-    };
-    for run in &runs {
-        for character in run.text.chars() {
-            let width = advance(run, character);
-            if stands_upright_in_vertical_text(character) {
-                flush(&mut nodes, &mut pending, pending_x);
-                // The middle of the character's em box: its advance across,
-                // and about 0.38 em above the baseline. A full stop or comma
-                // sits in the top right of its square in vertical text rather
-                // than the bottom left; along the turned line that is back
-                // and up by 0.6 em.
-                let shift = if matches!(character, '。' | '、' | '，' | '．') {
-                    run.font_size * 0.6
-                } else {
-                    0.0
-                };
-                let center_x = cursor + width / 2.0 - shift;
-                let center_y = y - run.font_size * 0.38 - shift;
-                nodes.push(Node::Text {
-                    id: format!("{id}-{}", nodes.len() + 1),
-                    x: center_x,
-                    y: y - shift,
-                    runs: vec![TextRun {
-                        text: character.to_string(),
-                        glyph_x_offsets: Vec::new(),
-                        target_advance: None,
-                        ..run.clone()
-                    }],
-                    anchor: TextAnchor::Middle,
-                    transform: compose(transform, rotation_matrix(-90.0, center_x, center_y)),
-                    opacity,
-                    stroke: stroke.clone(),
-                    clip_id: clip_id.clone(),
-                    meta: meta.clone(),
-                });
-                cursor += width;
-                pending_x = cursor;
-                continue;
-            }
-            match pending.last_mut() {
-                Some(last)
-                    if last.font_size == run.font_size
-                        && last.fill == run.fill
-                        && last.font_family == run.font_family
-                        && last.bold == run.bold
-                        && last.italic == run.italic =>
-                {
-                    last.text.push(character);
-                    // Hold the turned letters to the room the layout gave
-                    // them, so the next upright character does not overlap.
-                    *last.target_advance.get_or_insert(0.0) += width;
-                }
-                _ => pending.push(TextRun {
-                    text: character.to_string(),
-                    glyph_x_offsets: Vec::new(),
-                    target_advance: Some(width),
-                    ..run.clone()
-                }),
-            }
-            cursor += width;
-        }
-    }
-    flush(&mut nodes, &mut pending, pending_x);
-    nodes
-}
-
 fn append_static_media_placeholder(
     page: &mut Page,
     shape: &Shape,
@@ -7864,5 +7681,54 @@ fn apply_drawingml_text_lines(run: &mut TextRun, start: &quick_xml::events::Byte
     }
     if let Some(strike) = attribute(start, b"strike") {
         run.line_through = strike != "noStrike";
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_presentation;
+
+    fn slide_ids(xml: &str) -> Vec<String> {
+        parse_presentation(xml.as_bytes(), 10_000).unwrap().2
+    }
+
+    #[test]
+    fn finds_slide_references_by_relationships_namespace_not_prefix() {
+        for namespace in [
+            "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+            "http://purl.oclc.org/ooxml/officeDocument/relationships",
+        ] {
+            for prefix in ["r", "rel"] {
+                let xml = format!(
+                    r#"<p:presentation xmlns:p="urn:p" xmlns:{prefix}="{namespace}"><p:sldIdLst><p:sldId id="256" {prefix}:id="rId7"/><p:sldId id="257" {prefix}:id="rId3"/></p:sldIdLst></p:presentation>"#
+                );
+                assert_eq!(slide_ids(&xml), ["rId7", "rId3"], "{prefix} -> {namespace}");
+            }
+        }
+        // The binding may also sit on the element itself.
+        assert_eq!(
+            slide_ids(
+                r#"<p:presentation xmlns:p="urn:p"><p:sldIdLst><p:sldId xmlns:x="http://purl.oclc.org/ooxml/officeDocument/relationships" id="256" x:id="rId2"/></p:sldIdLst></p:presentation>"#
+            ),
+            ["rId2"]
+        );
+    }
+
+    #[test]
+    fn ignores_an_id_outside_the_relationships_namespace() {
+        // An `id` in another namespace, even one written `r:`, and the
+        // unprefixed numeric `id` are not slide references.
+        let xml = r#"<p:presentation xmlns:p="urn:p" xmlns:o="urn:other" xmlns:rel="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" o:id="rId9" rel:id="rId2"/><p:sldId xmlns:r="urn:not-relationships" id="257" r:id="rId8"/></p:sldIdLst></p:presentation>"#;
+        assert_eq!(slide_ids(xml), ["rId2"]);
+        // An undeclared prefix is not the relationships namespace either.
+        assert!(
+            parse_presentation(
+                br#"<p:presentation xmlns:p="urn:p"><p:sldIdLst><p:sldId id="256" r:id="rId2"/></p:sldIdLst></p:presentation>"#,
+                10_000
+            )
+            .unwrap()
+            .2
+            .is_empty()
+        );
     }
 }
