@@ -73,7 +73,7 @@ than its input shows up as a step that grows faster than the last.
 | `/Interpolate false` | `image-rendering="pixelated"`として対応 |
 | unfiltered inline image | 対応 |
 | filtered inline/external image（LZW、Flate、CCITT Group3/4等） | bounded native recoveryに対応。external CCITT DecodeParmsと許可されたdamaged Group3 rowも処理 |
-| simple font / Type0 / ToUnicode | 対応。ToUnicodeが無いsimple fontは`/Differences`のglyph名をAGLと`uniXXXX`/`uXXXX`規則でUnicode化（lopdfの表にない名前が1つあっても他を失わない）。Type0の`/Encoding`が埋め込みCMap streamなら、codespace range（1–4 byteの混在）、`cidrange`・`cidchar`、`/UseCMap`のstreamを読んでcodeをCIDへ変換する（上限100,000 entry、`/UseCMap`の深さ4）。名前付きの定義済みCMap（`UniJIS-UCS2-H`など）は読まない。CIDFontType0がOpenType包装のname-keyed CFFを埋め込む場合も、CIDをglyph indexとして読む |
+| simple font / Type0 / ToUnicode | 対応。ToUnicodeが無いsimple fontは`/Differences`のglyph名をAGLと`uniXXXX`/`uXXXX`規則でUnicode化（lopdfの表にない名前が1つあっても他を失わない）。Type0の`/Encoding`が埋め込みCMap streamなら、codespace range（1–4 byteの混在）、`cidrange`・`cidchar`、`/UseCMap`のstreamを読んでcodeをCIDへ変換する（上限100,000 entry、`/UseCMap`の深さ4）。名前付きの定義済みCMapは、フォントが埋め込まれずToUnicodeも無いとき、UCS-2/UTF-16のもの（`UniJIS-UCS2-H`など）をUTF-16として、旧来の文字コードのもの（Shift_JISの`90ms-RKSJ-H`など、EUC-JP、GBK、GB18030、Big5、EUC-KR/UHC、UTF-8）をその文字コードとして読みUnicodeへ変換する。このとき漢字・かなは`/DW`、ASCIIと半角カナは半分の幅で送る。それ以外の名前付きCMapのcodeからCIDへの変換は行わない。CIDFontType0がOpenType包装のname-keyed CFFを埋め込む場合も、CIDをglyph indexとして読む |
 | `/Widths`、CID `/W`、`/DW`文字送り | 対応。1 code→1 Unicode scalarを証明できるrunはglyphごとのx originをpositioned `tspan`へ保持し、代替fontの累積advance誤差を回避 |
 | text fill / stroke / fill+stroke | 対応。glyph outlineとSVG textへのpattern塗りは、patternを文字の座標系へ移してpage空間の大きさと位相のまま敷く。`Tf`の負のsizeは文字空間を180°回して描く（glyphは逆さ、送りは逆向き、poppler同様） |
 | text clip（rendering mode 4–7） | outline取得可能fontではglyph union clipとして対応 |

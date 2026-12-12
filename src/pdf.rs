@@ -1911,6 +1911,12 @@ struct FontDecoder {
     /// each to its CID. Text is translated to two-byte CIDs before it is
     /// drawn, so the rest of the decoder reads it as Identity.
     cid_cmap: Option<Arc<CidCMap>>,
+    /// The character set of a Type0 font whose /Encoding is a predefined
+    /// CMap over a legacy multi-byte encoding (`90ms-RKSJ-H` is Shift_JIS,
+    /// `GBK-EUC-H` is GBK), when the font is not embedded and has no
+    /// ToUnicode map. Shown strings are decoded with it into UTF-16 before
+    /// they are drawn, so the rest of the decoder reads them as Unicode.
+    byte_charset: Option<&'static encoding_rs::Encoding>,
 }
 
 /// PDF32000 9.7.4.3: a vertical CIDFont's `/W2` and `/DW2`, in thousandths
@@ -4287,6 +4293,17 @@ impl Interpreter<'_, '_> {
             .and_then(|decoder| decoder.cid_cmap.as_ref())
             .map(|cmap| cmap.translate(bytes));
         let bytes = translated.as_deref().unwrap_or(bytes);
+        let transcoded = self
+            .fonts
+            .get(&self.text.font_name)
+            .and_then(|decoder| decoder.byte_charset)
+            .map(|charset| {
+                let (text, _) = charset.decode_without_bom_handling(bytes);
+                text.encode_utf16()
+                    .flat_map(u16::to_be_bytes)
+                    .collect::<Vec<u8>>()
+            });
+        let bytes = transcoded.as_deref().unwrap_or(bytes);
         let Some((vertical, code_length, widths, default_width)) =
             self.fonts.get(&self.text.font_name).and_then(|decoder| {
                 decoder.vertical.clone().map(|vertical| {
@@ -8648,6 +8665,7 @@ fn build_font_decoder(
         if let Some(encoding_name) = encoding_name
             && encoding_name != "Identity-H"
             && encoding_name != "Identity-V"
+            && predefined_cmap_charset(encoding_name.as_bytes()).is_none()
         {
             page.warn(format!(
                 "Type0 font {} uses non-Identity encoding {encoding_name}; text positioning may be compromised",
@@ -8718,7 +8736,23 @@ fn build_font_decoder(
             code_lengths = vec![2];
         }
     }
-    if unicode_map.is_empty() && subtype == b"Type0" {
+    let byte_charset = (subtype == b"Type0"
+        && unicode_map.is_empty()
+        && cid_cmap.is_none()
+        && font_data.is_none())
+    .then(|| {
+        dictionary
+            .get_deref(b"Encoding", document)
+            .ok()
+            .and_then(|encoding| Object::as_name(encoding).ok())
+            .and_then(predefined_cmap_charset)
+    })
+    .flatten();
+    if let Some((charset, proportional)) = byte_charset {
+        widths = decoded_cjk_widths(charset, proportional, &widths, default_width);
+    }
+    let byte_charset = byte_charset.map(|(charset, _)| charset);
+    if unicode_map.is_empty() && subtype == b"Type0" && byte_charset.is_none() {
         page.warn(format!(
             "Type0 font {} has no usable ToUnicode map; text may require replacement glyphs",
             String::from_utf8_lossy(name)
@@ -8772,7 +8806,63 @@ fn build_font_decoder(
         identity_cid: identity_cid || cid_cmap.is_some(),
         cid_to_gid_map,
         cid_cmap,
+        byte_charset,
     }
+}
+
+/// The character set behind a predefined CJK CMap that reads a legacy
+/// multi-byte encoding (ISO 32000-1 Table 118), and whether its Latin
+/// letters are proportional. Unicode CMaps in UCS-2 or UTF-16 already read
+/// as UTF-16; Identity and CID-keyed names are not listed.
+fn predefined_cmap_charset(name: &[u8]) -> Option<(&'static encoding_rs::Encoding, bool)> {
+    let name = std::str::from_utf8(name).ok()?;
+    let base = name
+        .strip_suffix("-H")
+        .or_else(|| name.strip_suffix("-V"))?;
+    let proportional = base.starts_with("90msp") || base.starts_with("GBKp") || base == "GBpc-EUC";
+    let charset = match base {
+        "83pv-RKSJ" | "90ms-RKSJ" | "90msp-RKSJ" | "90pv-RKSJ" | "Add-RKSJ" | "Ext-RKSJ"
+        | "RKSJ" => encoding_rs::SHIFT_JIS,
+        "EUC" => encoding_rs::EUC_JP,
+        "GB-EUC" | "GBpc-EUC" | "GBK-EUC" | "GBKp-EUC" => encoding_rs::GBK,
+        "GBK2K" => encoding_rs::GB18030,
+        "B5pc" | "ETen-B5" | "HKscs-B5" | "ETenms-B5" => encoding_rs::BIG5,
+        "KSC-EUC" | "KSCms-UHC" | "KSCms-UHC-HW" | "KSCpc-EUC" => encoding_rs::EUC_KR,
+        "UniJIS-UTF8" | "UniJIS2004-UTF8" | "UniGB-UTF8" | "UniCNS-UTF8" | "UniKS-UTF8" => {
+            encoding_rs::UTF_8
+        }
+        _ => return None,
+    };
+    Some((charset, proportional))
+}
+
+/// Advances for text decoded from a legacy CJK encoding, keyed by the UTF-16
+/// code the decoder now sees. Ideographs and kana keep the font's default
+/// width; ASCII and half-width katakana are half-width glyphs, or for a
+/// proportional CMap the font's /W width for the Latin CID, as in
+/// Adobe-Japan1 and Adobe-GB1, where CIDs 1-95 are the ASCII letters.
+fn decoded_cjk_widths(
+    charset: &'static encoding_rs::Encoding,
+    proportional: bool,
+    cid_widths: &HashMap<u32, f64>,
+    default_width: f64,
+) -> HashMap<u32, f64> {
+    let half = default_width / 2.0;
+    let mut widths = HashMap::new();
+    for code in 0x20u32..=0x7e {
+        let width = if proportional {
+            cid_widths.get(&(code - 0x1f)).copied().unwrap_or(half)
+        } else {
+            half
+        };
+        widths.insert(code, width);
+    }
+    if charset == encoding_rs::SHIFT_JIS || charset == encoding_rs::EUC_JP {
+        for code in 0xff61u32..=0xff9f {
+            widths.insert(code, half);
+        }
+    }
+    widths
 }
 
 fn build_type3_font(
@@ -15002,6 +15092,7 @@ mod tests {
             identity_cid: false,
             cid_to_gid_map: None,
             cid_cmap: None,
+            byte_charset: None,
         }
     }
 
@@ -15354,6 +15445,7 @@ mod tests {
             identity_cid: false,
             cid_to_gid_map: None,
             cid_cmap: None,
+            byte_charset: None,
         };
         let path = decoder
             .outline_cff(&minimal_test_cff(), b"A", 0.0, 0.0)
@@ -15391,6 +15483,7 @@ mod tests {
             identity_cid: false,
             cid_to_gid_map: None,
             cid_cmap: None,
+            byte_charset: None,
         };
         let path = decoder
             .outline_cff(&minimal_test_cff(), b"A", 0.0, 0.0)
@@ -15429,6 +15522,7 @@ mod tests {
             identity_cid: true,
             cid_to_gid_map: None,
             cid_cmap: None,
+            byte_charset: None,
         };
         let path = decoder
             .outline_cff(&minimal_test_cid_cff(), &[0x00, 0x01], 0.0, 0.0)
@@ -15470,6 +15564,7 @@ mod tests {
             identity_cid: false,
             cid_to_gid_map: None,
             cid_cmap: None,
+            byte_charset: None,
         };
         let path = decoder
             .outline_cff(&minimal_test_seac_cff(), b"E", 0.0, 0.0)
