@@ -14,9 +14,10 @@
 //! fix the part that is wrong.
 //!
 //! Both pictures are laid on white, the drawing is resized to the target's
-//! size, and the scores run from 0 (unrelated) to 1 (identical).
+//! size, and the scores run from 0 (unrelated) to 1 (identical). Opacity is
+//! compared separately, before flattening onto white.
 
-use image::{Rgba, RgbaImage, imageops};
+use image::{GrayImage, Luma, Rgba, RgbaImage, imageops};
 use serde::Serialize;
 
 /// How alike two pictures are.
@@ -114,6 +115,19 @@ fn aligned(drawing: &RgbaImage, target: &RgbaImage) -> (RgbaImage, RgbaImage) {
         }
     };
     (fit(drawing), fit(target))
+}
+
+/// The uncomposited alpha channel at the reference size, aligned exactly
+/// like the flattened drawing.
+fn alpha_at(image: &RgbaImage, width: u32, height: u32) -> GrayImage {
+    let alpha = GrayImage::from_fn(image.width(), image.height(), |x, y| {
+        Luma([image.get_pixel(x, y)[3]])
+    });
+    if image.dimensions() == (width, height) {
+        alpha
+    } else {
+        imageops::resize(&alpha, width, height, imageops::FilterType::Triangle)
+    }
 }
 
 /// Compare a drawing with the picture it should look like. `None` when
@@ -218,6 +232,24 @@ pub fn compare(drawing: &RgbaImage, target: &RgbaImage) -> Option<Similarity> {
     })
 }
 
+/// Compare colours on white (as in [`compare`]), and also return an independent
+/// opacity score. The opacity score is one minus the mean absolute normalized
+/// difference in alpha, and is independent of invisible RGB values.
+pub fn compare_with_alpha(drawing: &RgbaImage, target: &RgbaImage) -> Option<(Similarity, f64)> {
+    let score = compare(drawing, target)?;
+    let (width, height) = target.dimensions();
+    let alpha_a = alpha_at(drawing, width, height);
+    let alpha_b = alpha_at(target, width, height);
+    let difference: u64 = alpha_a
+        .as_raw()
+        .iter()
+        .zip(alpha_b.as_raw())
+        .map(|(a, b)| u64::from(a.abs_diff(*b)))
+        .sum();
+    let alpha = 1.0 - difference as f64 / (f64::from(width) * f64::from(height) * 255.0);
+    Some((score, alpha.clamp(0.0, 1.0)))
+}
+
 /// The standard deviation of the grey levels.
 fn spread(image: &RgbaImage) -> f64 {
     let count = f64::from(image.width()) * f64::from(image.height());
@@ -267,14 +299,23 @@ fn edge_map(image: &RgbaImage) -> Vec<f64> {
 }
 
 /// The target in pale grey with the places the drawing differs from it in
-/// red, stronger where the difference is larger: what to fix, at a glance.
+/// red, stronger where the colour on white or the opacity differs more.
 pub fn difference_image(drawing: &RgbaImage, target: &RgbaImage) -> RgbaImage {
+    let (width, height) = target.dimensions();
+    let alpha_a = alpha_at(drawing, width, height);
+    let alpha_b = alpha_at(target, width, height);
     let (drawing, target) = aligned(drawing, target);
-    let mut out = RgbaImage::new(target.width(), target.height());
-    for ((a, b), pixel) in drawing.pixels().zip(target.pixels()).zip(out.pixels_mut()) {
+    let mut out = RgbaImage::new(width, height);
+    for (i, ((a, b), pixel)) in drawing
+        .pixels()
+        .zip(target.pixels())
+        .zip(out.pixels_mut())
+        .enumerate()
+    {
+        let alpha_difference = f64::from(alpha_a.as_raw()[i].abs_diff(alpha_b.as_raw()[i]));
         let difference = (0..3)
             .map(|channel| (f64::from(a[channel]) - f64::from(b[channel])).abs())
-            .fold(0.0, f64::max)
+            .fold(alpha_difference, f64::max)
             / 255.0;
         // The target, faded to a light grey background.
         let base = 200.0 + grey(b) * 55.0 / 255.0;
@@ -333,9 +374,36 @@ mod tests {
     fn transparency_is_compared_on_white_and_sizes_are_matched() {
         let clear = RgbaImage::from_pixel(32, 32, Rgba([0, 0, 0, 0]));
         let white = RgbaImage::from_pixel(64, 48, Rgba([255, 255, 255, 255]));
-        let score = compare(&clear, &white).unwrap();
-        assert_eq!(score.pixels, 1.0);
+        let (score, alpha) = compare_with_alpha(&clear, &white).unwrap();
+        assert_eq!(
+            (score.pixels, score.structure, score.edges),
+            (1.0, 1.0, 1.0)
+        );
+        assert_eq!(alpha, 0.0);
         assert_eq!((score.width, score.height), (64, 48));
+        assert_eq!(
+            difference_image(&clear, &white).get_pixel(10, 10).0,
+            [220, 30, 30, 255]
+        );
+    }
+
+    #[test]
+    fn alpha_agreement_ignores_invisible_rgb_and_matches_semitransparent_pixels() {
+        let a = RgbaImage::from_fn(16, 16, |x, _| {
+            if x < 8 {
+                Rgba([100, 0, 0, 0])
+            } else {
+                Rgba([20, 30, 40, 128])
+            }
+        });
+        let mut b = a.clone();
+        for (_, _, pixel) in b.enumerate_pixels_mut().filter(|(x, _, _)| *x < 8) {
+            *pixel = Rgba([0, 200, 100, 0]);
+        }
+        let (score, alpha) = compare_with_alpha(&a, &b).unwrap();
+        assert_eq!((alpha, score.pixels), (1.0, 1.0));
+        let pixel = difference_image(&a, &b).get_pixel(3, 5).0;
+        assert_eq!(pixel[0], pixel[1]);
     }
 
     #[test]

@@ -478,7 +478,7 @@ impl Server {
             let drawing = image::load_from_memory(&image)
                 .map_err(|problem| problem.to_string())?
                 .to_rgba8();
-            let score = crate::similarity::compare(&drawing, &target)
+            let (score, alpha) = crate::similarity::compare_with_alpha(&drawing, &target)
                 .ok_or("one of the pictures is empty")?;
             let mut diff = Vec::new();
             crate::similarity::difference_image(&drawing, &target)
@@ -488,12 +488,13 @@ impl Server {
                 )
                 .map_err(|problem| problem.to_string())?;
             let mut text = format!(
-                "Similarity to the reference at {} × {}: pixels {:.3}, structure {:.3}, edges {:.3} (1 is identical). The SVG is about {} tokens. The second image shows the differences in red.",
+                "Similarity to the reference at {} × {}: pixels {:.3}, structure {:.3}, edges {:.3} over white; alpha {:.3} before compositing (1 is identical). The SVG is about {} tokens. The second image shows the differences in red.",
                 score.width,
                 score.height,
                 score.pixels,
                 score.structure,
                 score.edges,
+                alpha,
                 crate::prompt::approx_tokens(&String::from_utf8_lossy(&bytes))
             );
             for note in &score.notes {

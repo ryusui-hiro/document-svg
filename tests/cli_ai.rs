@@ -517,6 +517,75 @@ fn prompt_outline_names_the_parts() {
 }
 
 #[test]
+fn reference_compares_opacity_in_cli_and_mcp() {
+    let folder = tempfile::tempdir().unwrap();
+    let white = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" fill="white"/></svg>"#;
+    let clear = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"/>"#;
+    std::fs::write(folder.path().join("white.svg"), white).unwrap();
+    std::fs::write(folder.path().join("clear.svg"), clear).unwrap();
+    assert!(
+        docsvg(&["check", "white.svg", "--png", "white.png"], folder.path())
+            .status
+            .success()
+    );
+    let output = docsvg(
+        &[
+            "check",
+            "clear.svg",
+            "--reference",
+            "white.png",
+            "--diff",
+            "diff.png",
+            "--json",
+        ],
+        folder.path(),
+    );
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let score = &report[0]["similarity"];
+    assert_eq!(score["pixels"], 1.0);
+    assert_eq!(score["structure"], 1.0);
+    assert_eq!(score["edges"], 1.0);
+    assert_eq!(score["alpha"], 0.0);
+    let diff = image::open(folder.path().join("diff.png"))
+        .unwrap()
+        .to_rgba8();
+    assert_eq!(diff.get_pixel(8, 8).0, [220, 30, 30, 255]);
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_docsvg"))
+        .args(["mcp", "--library"])
+        .arg(folder.path().join("library"))
+        .current_dir(folder.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        let mut stdin = child.stdin.take().unwrap();
+        for request in [
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize",
+                "params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}),
+            json!({"jsonrpc":"2.0","id":2,"method":"tools/call",
+                "params":{"name":"render_svg","arguments":{"svg":clear,"reference":"white.png"}}}),
+        ] {
+            writeln!(stdin, "{request}").unwrap();
+        }
+    }
+    let output = child.wait_with_output().unwrap();
+    let text = String::from_utf8(output.stdout).unwrap();
+    let response: Value = serde_json::from_str(text.lines().nth(1).unwrap()).unwrap();
+    let summary = response["result"]["content"][2]["text"].as_str().unwrap();
+    assert!(
+        summary.contains("alpha 0.000 before compositing"),
+        "{summary}"
+    );
+}
+
+#[test]
 fn mcp_compares_with_a_reference_and_checks_edits() {
     let folder = tempfile::tempdir().unwrap();
     let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect id="box" x="5" y="5" width="20" height="20" fill="#2a6"/><g id="dot"><circle cx="30" cy="30" r="4"/></g></svg>"##;
