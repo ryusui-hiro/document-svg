@@ -5,6 +5,7 @@
 //! pictures are shown as flow blocks, while objects, other picture types, headers,
 //! and advanced layout are reported as omissions.
 
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
@@ -38,6 +39,15 @@ struct RtfState {
     ignorable_destination: bool,
     unicode_fallback: usize,
     codepage: u16,
+    /// Code page from the current font's `\fcharset`, when it differs from
+    /// the document's `\ansicpg` (Japanese, Chinese, Cyrillic fonts...).
+    font_codepage: Option<u16>,
+}
+
+impl RtfState {
+    fn text_codepage(&self) -> u16 {
+        self.font_codepage.unwrap_or(self.codepage)
+    }
 }
 
 #[derive(Default)]
@@ -70,6 +80,7 @@ impl Default for RtfState {
             ignorable_destination: false,
             unicode_fallback: 1,
             codepage: 1252,
+            font_codepage: None,
         }
     }
 }
@@ -118,7 +129,11 @@ fn parse_rtf(bytes: &[u8]) -> Result<(Vec<HtmlBlock>, Vec<String>)> {
         ));
     }
 
-    let mut state = RtfState::default();
+    let (font_codepages, default_font) = scan_font_charsets(bytes);
+    let mut state = RtfState {
+        font_codepage: default_font.and_then(|font| font_codepages.get(&font).copied()),
+        ..RtfState::default()
+    };
     let mut stack = Vec::new();
     let mut blocks = Vec::new();
     let mut paragraph = String::new();
@@ -149,7 +164,7 @@ fn parse_rtf(bytes: &[u8]) -> Result<(Vec<HtmlBlock>, Vec<String>)> {
             b'{' => {
                 flush_ansi_buffer(
                     &mut ansi_buffer,
-                    state.codepage,
+                    state.text_codepage(),
                     &mut paragraph,
                     &mut output_bytes,
                     &mut warnings,
@@ -169,7 +184,7 @@ fn parse_rtf(bytes: &[u8]) -> Result<(Vec<HtmlBlock>, Vec<String>)> {
             b'}' => {
                 flush_ansi_buffer(
                     &mut ansi_buffer,
-                    state.codepage,
+                    state.text_codepage(),
                     &mut paragraph,
                     &mut output_bytes,
                     &mut warnings,
@@ -225,7 +240,7 @@ fn parse_rtf(bytes: &[u8]) -> Result<(Vec<HtmlBlock>, Vec<String>)> {
                         state.ignorable_destination = false;
                         flush_ansi_buffer(
                             &mut ansi_buffer,
-                            state.codepage,
+                            state.text_codepage(),
                             &mut paragraph,
                             &mut output_bytes,
                             &mut warnings,
@@ -281,6 +296,19 @@ fn parse_rtf(bytes: &[u8]) -> Result<(Vec<HtmlBlock>, Vec<String>)> {
                         }
                         continue;
                     }
+                    if !state.skip && matches!(word.as_str(), "f" | "plain") {
+                        flush_ansi_buffer(
+                            &mut ansi_buffer,
+                            state.text_codepage(),
+                            &mut paragraph,
+                            &mut output_bytes,
+                            &mut warnings,
+                            &mut warned_invalid_encoding,
+                        )?;
+                        let font = if word == "f" { parameter } else { default_font };
+                        state.font_codepage =
+                            font.and_then(|font| font_codepages.get(&font).copied());
+                    }
                     process_control_word(
                         &word,
                         parameter,
@@ -334,7 +362,7 @@ fn parse_rtf(bytes: &[u8]) -> Result<(Vec<HtmlBlock>, Vec<String>)> {
                         b'*' => {
                             flush_ansi_buffer(
                                 &mut ansi_buffer,
-                                state.codepage,
+                                state.text_codepage(),
                                 &mut paragraph,
                                 &mut output_bytes,
                                 &mut warnings,
@@ -366,7 +394,7 @@ fn parse_rtf(bytes: &[u8]) -> Result<(Vec<HtmlBlock>, Vec<String>)> {
                                 special => {
                                     flush_ansi_buffer(
                                         &mut ansi_buffer,
-                                        state.codepage,
+                                        state.text_codepage(),
                                         &mut paragraph,
                                         &mut output_bytes,
                                         &mut warnings,
@@ -416,7 +444,7 @@ fn parse_rtf(bytes: &[u8]) -> Result<(Vec<HtmlBlock>, Vec<String>)> {
     }
     flush_ansi_buffer(
         &mut ansi_buffer,
-        state.codepage,
+        state.text_codepage(),
         &mut paragraph,
         &mut output_bytes,
         &mut warnings,
@@ -453,7 +481,7 @@ fn process_control_word(
 ) -> Result<()> {
     flush_ansi_buffer(
         ansi_buffer,
-        state.codepage,
+        state.text_codepage(),
         paragraph,
         output_bytes,
         warnings,
@@ -982,6 +1010,118 @@ fn push_rtf_warning_once(warnings: &mut Vec<String>, warning: &str) {
     }
 }
 
+const MAX_RTF_FONT_TABLE_ENTRIES: usize = 4096;
+
+/// Reads `\fN ... \fcharsetM` pairs from the font table and the default
+/// font (`\deffN`). Fonts whose charset names a code page other than the
+/// document's ANSI one (charset 0) or the default (1) are returned with it.
+fn scan_font_charsets(bytes: &[u8]) -> (HashMap<i32, u16>, Option<i32>) {
+    let mut fonts = HashMap::new();
+    let Some(start) = bytes
+        .windows(b"\\fonttbl".len())
+        .position(|window| window == b"\\fonttbl")
+    else {
+        return (fonts, None);
+    };
+    let default_font = read_control_words(&bytes[..start])
+        .into_iter()
+        .rev()
+        .find(|(word, _)| *word == b"deff")
+        .and_then(|(_, parameter)| parameter);
+    let mut depth = 1usize;
+    let mut index = start + b"\\fonttbl".len();
+    let mut current = None::<i32>;
+    while index < bytes.len() && depth > 0 && fonts.len() < MAX_RTF_FONT_TABLE_ENTRIES {
+        match bytes[index] {
+            b'{' => depth += 1,
+            b'}' => depth -= 1,
+            b'\\' => {
+                if let Some((word, parameter, next)) = read_control_word(bytes, index + 1) {
+                    match word {
+                        b"f" => current = parameter,
+                        b"fcharset" => {
+                            if let (Some(font), Some(codepage)) =
+                                (current, parameter.and_then(codepage_for_charset))
+                            {
+                                fonts.insert(font, codepage);
+                            }
+                        }
+                        _ => {}
+                    }
+                    index = next;
+                    continue;
+                }
+                // Escaped symbol such as \{ or \'xx: skip the next byte.
+                index += 1;
+            }
+            _ => {}
+        }
+        index += 1;
+    }
+    (fonts, default_font)
+}
+
+fn read_control_words(bytes: &[u8]) -> Vec<(&[u8], Option<i32>)> {
+    let mut words = Vec::new();
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'\\'
+            && let Some((word, parameter, next)) = read_control_word(bytes, index + 1)
+        {
+            words.push((word, parameter));
+            index = next;
+        } else {
+            index += 1;
+        }
+    }
+    words
+}
+
+fn read_control_word(bytes: &[u8], start: usize) -> Option<(&[u8], Option<i32>, usize)> {
+    let mut index = start;
+    while bytes.get(index).is_some_and(u8::is_ascii_alphabetic) {
+        index += 1;
+    }
+    if index == start {
+        return None;
+    }
+    let word = &bytes[start..index];
+    let parameter_start = index;
+    if bytes.get(index) == Some(&b'-') {
+        index += 1;
+    }
+    while bytes.get(index).is_some_and(u8::is_ascii_digit) && index - parameter_start < 10 {
+        index += 1;
+    }
+    let parameter = std::str::from_utf8(&bytes[parameter_start..index])
+        .ok()
+        .and_then(|value| value.parse::<i32>().ok());
+    Some((word, parameter, index))
+}
+
+/// Windows code page for an RTF `\fcharset` value. ANSI (0), default (1),
+/// symbol (2) and OEM charsets return `None`, so the document code page is
+/// kept for them.
+fn codepage_for_charset(charset: i32) -> Option<u16> {
+    Some(match charset {
+        77 => 10000,
+        128 => 932,
+        129 => 949,
+        134 => 936,
+        136 => 950,
+        161 => 1253,
+        162 => 1254,
+        163 => 1258,
+        177 => 1255,
+        178 => 1256,
+        186 => 1257,
+        204 => 1251,
+        222 => 874,
+        238 => 1250,
+        _ => return None,
+    })
+}
+
 fn encoding_for_codepage(codepage: u16) -> Option<&'static Encoding> {
     let label: &'static [u8] = match codepage {
         874 => b"windows-874",
@@ -1173,6 +1313,30 @@ Caf\'e9 \u8217? smile \u-10179?\u-8701?\par
             !warnings
                 .iter()
                 .any(|warning| warning.contains("code page 932 is unsupported"))
+        );
+    }
+
+    #[test]
+    fn decodes_text_in_fonts_with_their_own_charset() {
+        let rtf = br"{\rtf1\ansi\ansicpg1252\deff0{\fonttbl{\f0\fcharset0 Arial;}{\f1\fcharset128 MS Mincho;}{\f2\fcharset204 Times Cyr;}}
+\pard caf\'e9 {\f1 \'93\'fa\'96\'7b} \f2 \'cc\'e8\'f0\plain  \'e9\par}";
+        let (blocks, _) = parse_rtf(rtf).unwrap();
+        assert!(
+            blocks.iter().any(|block| matches!(
+                block,
+                HtmlBlock::Paragraph { text } if text.contains("caf\u{e9} \u{65e5}\u{672c} \u{41c}\u{438}\u{440} \u{e9}")
+            )),
+            "{blocks:?}"
+        );
+
+        let japanese_default =
+            br"{\rtf1\ansi\deff1{\fonttbl{\f0 Arial;}{\f1\fcharset128 MS Gothic;}}\'82\'a0\par}";
+        let (blocks, _) = parse_rtf(japanese_default).unwrap();
+        assert!(
+            blocks
+                .iter()
+                .any(|block| matches!(block, HtmlBlock::Paragraph { text } if text == "\u{3042}")),
+            "{blocks:?}"
         );
     }
 
