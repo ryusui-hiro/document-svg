@@ -8557,7 +8557,10 @@ fn build_font_decoder(
         })
         .map(Arc::<[u8]>::from)
     });
-    let requires_outline = embedded && !is_browser_font_family(&family);
+    // A font whose /BaseFont is missing or not a name (some generators write
+    // a string there) has no family to match: the Arial stack above is only
+    // a stand-in, so its embedded program is the one to draw with.
+    let requires_outline = embedded && (base_font.is_empty() || !is_browser_font_family(&family));
     let glyph_names = pdf_encoding_glyph_names(document, dictionary);
     let fallback_kind = if subtype == b"Type0" {
         FontFallback::Utf16Be
@@ -8573,12 +8576,20 @@ fn build_font_decoder(
         .unwrap_or_default();
     if unicode_map.is_empty() && subtype != b"Type0" {
         if let Ok(encoding) = dictionary.get_font_encoding_with_limit(document, content_limit) {
+            let mut encoded = HashMap::new();
             for code in 0u8..=u8::MAX {
                 if let Ok(value) = encoding.bytes_to_string(&[code])
                     && !value.is_empty()
                 {
-                    unicode_map.insert(vec![code], value);
+                    encoded.insert(vec![code], value);
                 }
+            }
+            // An encoding that decodes no code to a character (lopdf's answer
+            // for a font it has no encoding for) says nothing: leave the map
+            // empty so the codes read as Latin-1 rather than every one as a
+            // replacement character.
+            if encoded.values().any(|value| value != "\u{fffd}") {
+                unicode_map.extend(encoded);
             }
         }
         // lopdf falls back to StandardEncoding for the whole font when one
