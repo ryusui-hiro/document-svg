@@ -336,7 +336,7 @@ fn notes(runtime: Runtime) -> Vec<&'static str> {
     ];
     match runtime {
         Runtime::Wasm => notes.push(
-            "The browser build reads PDF, OOXML and Flat OPC from memory only; every other format, and the check, render, similarity, prompt, reverse, media, motion, web page and library operations, need a native runtime.",
+            "The browser build reads PDF, OOXML and Flat OPC from memory only; every other format, and the check, render, similarity, prompt, reverse, media, motion, template, web page and library operations, need a native runtime.",
         ),
         Runtime::Node | Runtime::Python => notes.push(
             "preview converts by path into a private temporary folder and reads the pages back; convert_bytes keeps PDF, OOXML and Flat OPC in memory and refuses other formats instead of writing them to disk.",
@@ -724,6 +724,41 @@ fn operation_specs() -> Vec<OperationSpec> {
                 Some("not exposed by the Node.js binding; run docsvg compose"),
                 Some("not exposed by the Python binding; run docsvg compose"),
                 None,
+                None,
+                None,
+            ],
+        },
+        OperationSpec {
+            id: "template",
+            inputs: &["template", "csv", "json", "svg"],
+            outputs: &[
+                "svg",
+                "png",
+                "pdf",
+                "pptx",
+                "visual_spec",
+                "compose_report",
+                "template_manifest",
+            ],
+            entry: [
+                Some(
+                    "document_svg::templates::render_files / document_svg::templates::check_template / document_svg::templates::extract_asset",
+                ),
+                None,
+                None,
+                None,
+                Some("docsvg template render|check|extract|schema"),
+                Some("render_template"),
+            ],
+            temporary_files: [true, false, false, false, true, true],
+            approximate: None,
+            missing: [
+                None,
+                Some("not exposed by the Node.js binding; run docsvg template"),
+                Some("not exposed by the Python binding; run docsvg template"),
+                Some(
+                    "native-only: template rendering is not built for wasm32; run docsvg template",
+                ),
                 None,
                 None,
             ],

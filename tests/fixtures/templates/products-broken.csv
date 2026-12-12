@@ -1,0 +1,7 @@
+sku,name,price,currency
+X-1,Missing price,,JPY
+X-2,Grouped price,"1,980",JPY
+X-3,First of two,100,JPY
+x-3,Second of two,200,JPY
+X-4,Fine,300,JPY
+X 5,Space in id,400,JPY
