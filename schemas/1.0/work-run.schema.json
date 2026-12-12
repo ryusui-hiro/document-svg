@@ -1,0 +1,396 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/1.0/work-run.schema.json",
+  "title": "docsvg work run, machine journal and simulation trace",
+  "description": "The records of carrying out a work plan (work-recipe.schema.json): the run, the machine's journal, the evidence that settles uncertain operations, and the trace of a simulation.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/run"
+    },
+    {
+      "$ref": "#/$defs/journal"
+    },
+    {
+      "$ref": "#/$defs/trace"
+    }
+  ],
+  "$defs": {
+    "run": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "pattern": "^1\\.[0-9]+$"
+        },
+        "kind": {
+          "const": "document-svg/work-run"
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Derived from the plan id and the adapter unless given: the same request is the same run."
+        },
+        "parentRunId": {
+          "type": "string"
+        },
+        "planId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "adapter": {
+          "type": "string",
+          "minLength": 1
+        },
+        "machineId": {
+          "type": "string"
+        },
+        "calibrationRevision": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "$ref": "recipe-run.schema.json#/properties/status"
+        },
+        "operations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "operationId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "kind": {
+                "enum": [
+                  "tracePath",
+                  "moveWithoutDrawing",
+                  "captureAtPoint"
+                ]
+              },
+              "inputDigest": {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-f]{64}$"
+              },
+              "status": {
+                "enum": [
+                  "pending",
+                  "sent",
+                  "completed",
+                  "uncertain",
+                  "failed"
+                ]
+              },
+              "attempts": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "completedBy": {
+                "enum": [
+                  "adapter",
+                  "machine_log",
+                  "observation"
+                ]
+              },
+              "evidence": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "operationId",
+              "kind",
+              "inputDigest",
+              "status"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "progress": {
+          "type": "object",
+          "properties": {
+            "completed": {
+              "type": "integer"
+            },
+            "pending": {
+              "type": "integer"
+            },
+            "uncertain": {
+              "type": "integer"
+            },
+            "failed": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "completed",
+            "pending",
+            "uncertain",
+            "failed"
+          ],
+          "additionalProperties": false
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "kind",
+        "runId",
+        "planId",
+        "adapter",
+        "status",
+        "operations",
+        "progress",
+        "reasons"
+      ],
+      "description": "Carrying out a plan through one adapter. A send is identified by runId, operationId and inputDigest: a completed operation is not sent again, the same ids with another digest are a conflict, and an uncertain operation is neither resent nor taken as done until a machine log or an observation settles it."
+    },
+    "journal": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "document-svg/machine-journal"
+        },
+        "machineId": {
+          "type": "string"
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "runId": {
+                "type": "string"
+              },
+              "operationId": {
+                "type": "string"
+              },
+              "inputDigest": {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-f]{64}$"
+              },
+              "outcome": {
+                "const": "completed"
+              },
+              "time": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "runId",
+              "operationId",
+              "inputDigest",
+              "outcome",
+              "time"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "position": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "time": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "entries"
+      ],
+      "description": "What the machine side recorded, kept by the adapter."
+    },
+    "reconciliation": {
+      "type": "object",
+      "properties": {
+        "operationId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "inputDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "outcome": {
+          "enum": [
+            "completed",
+            "not_executed"
+          ]
+        },
+        "evidence": {
+          "enum": [
+            "machine_log",
+            "observation"
+          ]
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "operationId",
+        "inputDigest",
+        "outcome",
+        "evidence"
+      ],
+      "additionalProperties": false
+    },
+    "trace": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "pattern": "^1\\.[0-9]+$"
+        },
+        "kind": {
+          "const": "document-svg/work-trace"
+        },
+        "runId": {
+          "type": "string"
+        },
+        "planId": {
+          "type": "string"
+        },
+        "kinematics": {
+          "type": "string"
+        },
+        "pageId": {
+          "type": "string"
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "operationId": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "tracePath",
+                  "moveWithoutDrawing",
+                  "captureAtPoint"
+                ]
+              },
+              "source": {
+                "$ref": "work-recipe.schema.json#/$defs/sourceRef"
+              },
+              "tool": {
+                "type": "object",
+                "properties": {
+                  "toolId": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "enum": [
+                      "up",
+                      "down",
+                      "capture"
+                    ]
+                  }
+                },
+                "required": [
+                  "toolId",
+                  "state"
+                ],
+                "additionalProperties": false
+              },
+              "startTime": {
+                "type": "number"
+              },
+              "endTime": {
+                "type": "number"
+              },
+              "machine": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 3,
+                  "maxItems": 3
+                },
+                "description": "[x, y, t] in machine units and seconds."
+              },
+              "page": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "description": "The same points in page points."
+              }
+            },
+            "required": [
+              "operationId",
+              "kind",
+              "tool",
+              "startTime",
+              "endTime",
+              "machine",
+              "page"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "duration": {
+          "type": "number"
+        },
+        "comparisons": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "operationId": {
+                "type": "string"
+              },
+              "source": {
+                "$ref": "work-recipe.schema.json#/$defs/sourceRef"
+              },
+              "maxDeviation": {
+                "type": "number"
+              },
+              "withinTolerance": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "operationId",
+              "source",
+              "maxDeviation",
+              "withinTolerance"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "kind",
+        "runId",
+        "planId",
+        "kinematics",
+        "pageId",
+        "entries",
+        "duration"
+      ],
+      "description": "What a simulated run did, mapped back to the page, the element and its segment."
+    }
+  }
+}

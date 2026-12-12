@@ -23,6 +23,7 @@ src/
     prompt.rs  check.rs  mcp.rs               for AI: prompt pages, check SVG, MCP server
     sdk/  sdk_cli.rs  recipe_cli.rs           anchors, annotations and inspection recipes
     workspace/  workspace_cli.rs              a visual workspace for reasoning with geometry
+    work_ir/  work_cli.rs                     work plans for drawing and capture machines
 ```
 
 Each reader lives in the folder of its family and exposes one `convert` function that [Contributing a format](contributing-format.md#entry) walks through.
@@ -79,6 +80,7 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/sdk_cli.rs` | The `docsvg manifest`, `docsvg annotate` and `docsvg session` subcommands |
 | `src/recipe_cli.rs` | The `docsvg recipe` subcommand: validate, plan, dry-run, apply and replay inspection recipes |
 | `src/workspace_cli.rs` | The `docsvg workspace` subcommands |
+| `src/work_cli.rs` | The `docsvg work` subcommand: validate, plan, check, simulate, reconcile and write G-code |
 | `src/capabilities.rs` | What each runtime (Rust, Node.js, Python, browser, CLI, MCP) can do, behind `docsvg capabilities` and every `capabilities()`: operations, formats by path and from memory, text positions, limits and stable error codes, each with a support level and a reason |
 | `src/review.rs` | `check`, `render_png`, `similarity` and `prompt` as values for the Node.js and Python packages, and text spans estimated from finished SVG |
 | `src/text_encoding.rs` | Plain-text inputs (CSV, TSV, Markdown, text) saved as UTF-16, Shift_JIS or EUC-JP, decoded only when the encoding is clear, with a warning naming it |
@@ -98,6 +100,7 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/templates/` | Production templates behind `docsvg template`: the template model, CSV and JSON records, typed values written by locale (numbers, money, dates), bindings, visibility and repeat rules, per-channel specs, and the run that draws every record and writes the manifest |
 | `src/web/` | `docsvg web`: one document page into a responsive web project. `scene.rs` lists what the page holds, `structure.rs` finds headings, paragraphs, figures, panels, links and actions, `assets.rs` cuts figures out as SVG, `html.rs` is the built-in adapter, `layout.rs` checks the layout at each width and `validate.rs` checks any HTML against the page |
 | `src/workspace/` | The visual workspace behind `docsvg workspace`: a visual-spec scene with revisions, typed operations and their diff, conflicts, snapshots, forks and replay, exact geometry queries with their exactness, the sheet task, cropped and bounded views, and the agent seam with a fake agent and run metrics |
+| `src/work_ir/` | `docsvg work`: an SVG's lines, shapes and curves as a work plan (MotionRecipe) for a calibrated two-axis machine, with explicit frames from SVG to surface to machine, flattening to a physical tolerance, refusals before any output, runs keyed by run, operation and input digest that resume without doing anything twice, a simulated machine with a trace and overlay, and G-code from the machine profile |
 
 ## Outside src/ {#outside}
 

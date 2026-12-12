@@ -10,6 +10,7 @@ mod layered_cli;
 mod motion_cli;
 mod recipe_cli;
 mod sdk_cli;
+mod work_cli;
 mod workspace_cli;
 
 const MAX_TRANSFORM_INPUT_BYTES: u64 = 512 * 1024 * 1024;
@@ -958,6 +959,10 @@ fn main() -> anyhow::Result<()> {
         arguments.remove(1);
         arguments[0] = "docsvg session".into();
         return sdk_cli::session(sdk_cli::SessionCli::parse_from(arguments));
+    } else if arguments.get(1).is_some_and(|arg| arg == "work") {
+        arguments.remove(1);
+        arguments[0] = "docsvg work".into();
+        return work_cli::run(work_cli::WorkCli::parse_from(arguments));
     } else if arguments.get(1).is_some_and(|arg| arg == "workspace") {
         arguments.remove(1);
         arguments[0] = "docsvg workspace".into();

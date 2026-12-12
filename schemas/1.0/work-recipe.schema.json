@@ -1,0 +1,1870 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/1.0/work-recipe.schema.json",
+  "title": "docsvg work plan (MotionRecipe), work job and machine profile",
+  "description": "Physical work planned from an SVG (RFC #319): a machine profile (axes, tools, calibration), a job (surface, placement, tool, flattening, order) and the plan made from them, the physical-work payload of an inspection or production recipe (recipe.schema.json). Status, issues and engine are the recipe run's.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/plan"
+    },
+    {
+      "$ref": "#/$defs/job"
+    },
+    {
+      "$ref": "#/$defs/profile"
+    }
+  ],
+  "$defs": {
+    "plan": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "pattern": "^1\\.[0-9]+$"
+        },
+        "kind": {
+          "const": "document-svg/motion-recipe"
+        },
+        "planId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "$ref": "recipe-run.schema.json#/properties/status"
+        },
+        "engine": {
+          "$ref": "recipe-run.schema.json#/properties/engine"
+        },
+        "jobId": {
+          "type": "string"
+        },
+        "jobDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "confirmation": {
+          "$ref": "recipe.schema.json#/$defs/recipe/properties/confirmation"
+        },
+        "recipe": {
+          "type": "object",
+          "properties": {
+            "recipeId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "digest": {
+              "type": "string"
+            },
+            "runId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "recipeId",
+            "revision"
+          ],
+          "additionalProperties": false,
+          "description": "The recipe (schemas/1.0/recipe.schema.json) this job is the physical-work payload of."
+        },
+        "source": {
+          "type": "object",
+          "properties": {
+            "documentId": {
+              "type": "string"
+            },
+            "sourceSha256": {
+              "type": "string"
+            },
+            "renditionId": {
+              "type": "string"
+            },
+            "displayRevision": {
+              "type": "string"
+            },
+            "sourceFormat": {
+              "type": "string"
+            },
+            "pageId": {
+              "type": "string"
+            },
+            "unitEvidence": {
+              "type": "string"
+            },
+            "declaredUnit": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "documentId",
+            "sourceSha256",
+            "renditionId",
+            "displayRevision",
+            "sourceFormat",
+            "pageId",
+            "unitEvidence"
+          ],
+          "additionalProperties": false
+        },
+        "machine": {
+          "type": "object",
+          "properties": {
+            "machineId": {
+              "type": "string"
+            },
+            "revision": {
+              "type": "integer"
+            },
+            "kinematics": {
+              "type": "string"
+            },
+            "profileDigest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            }
+          },
+          "required": [
+            "machineId",
+            "revision",
+            "kinematics",
+            "profileDigest"
+          ],
+          "additionalProperties": false
+        },
+        "tools": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "toolId": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "toolId",
+              "kind"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "calibration": {
+          "type": "object",
+          "properties": {
+            "revision": {
+              "type": "string"
+            },
+            "surfaceId": {
+              "type": "string"
+            },
+            "fit": {
+              "enum": [
+                "similarity",
+                "affine"
+              ]
+            },
+            "points": {
+              "type": "integer"
+            },
+            "residual": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "revision",
+            "surfaceId",
+            "fit",
+            "points",
+            "residual"
+          ],
+          "additionalProperties": false
+        },
+        "units": {
+          "type": "object",
+          "properties": {
+            "length": {
+              "type": "string"
+            },
+            "speed": {
+              "type": "string"
+            },
+            "acceleration": {
+              "type": "string"
+            },
+            "time": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "length",
+            "speed",
+            "acceleration",
+            "time"
+          ],
+          "additionalProperties": false
+        },
+        "frames": {
+          "type": "object",
+          "properties": {
+            "document": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "unit": {
+                  "type": "string"
+                },
+                "yAxis": {
+                  "enum": [
+                    "up",
+                    "down"
+                  ]
+                },
+                "from": {
+                  "type": "string"
+                },
+                "matrix": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 6,
+                  "maxItems": 6,
+                  "description": "[a, b, c, d, e, f]: (x, y) to (a*x + c*y + e, b*x + d*y + f)."
+                },
+                "method": {
+                  "type": "string"
+                },
+                "residual": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "name",
+                "unit",
+                "yAxis"
+              ],
+              "additionalProperties": false
+            },
+            "page": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "unit": {
+                  "type": "string"
+                },
+                "yAxis": {
+                  "enum": [
+                    "up",
+                    "down"
+                  ]
+                },
+                "from": {
+                  "type": "string"
+                },
+                "matrix": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 6,
+                  "maxItems": 6,
+                  "description": "[a, b, c, d, e, f]: (x, y) to (a*x + c*y + e, b*x + d*y + f)."
+                },
+                "method": {
+                  "type": "string"
+                },
+                "residual": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "name",
+                "unit",
+                "yAxis"
+              ],
+              "additionalProperties": false
+            },
+            "surface": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "unit": {
+                  "type": "string"
+                },
+                "yAxis": {
+                  "enum": [
+                    "up",
+                    "down"
+                  ]
+                },
+                "from": {
+                  "type": "string"
+                },
+                "matrix": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 6,
+                  "maxItems": 6,
+                  "description": "[a, b, c, d, e, f]: (x, y) to (a*x + c*y + e, b*x + d*y + f)."
+                },
+                "method": {
+                  "type": "string"
+                },
+                "residual": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "name",
+                "unit",
+                "yAxis"
+              ],
+              "additionalProperties": false
+            },
+            "machine": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "unit": {
+                  "type": "string"
+                },
+                "yAxis": {
+                  "enum": [
+                    "up",
+                    "down"
+                  ]
+                },
+                "from": {
+                  "type": "string"
+                },
+                "matrix": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 6,
+                  "maxItems": 6,
+                  "description": "[a, b, c, d, e, f]: (x, y) to (a*x + c*y + e, b*x + d*y + f)."
+                },
+                "method": {
+                  "type": "string"
+                },
+                "residual": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "name",
+                "unit",
+                "yAxis"
+              ],
+              "additionalProperties": false
+            },
+            "documentToMachine": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 6,
+              "maxItems": 6,
+              "description": "[a, b, c, d, e, f]: (x, y) to (a*x + c*y + e, b*x + d*y + f)."
+            }
+          },
+          "required": [
+            "document",
+            "page",
+            "surface",
+            "machine",
+            "documentToMachine"
+          ],
+          "additionalProperties": false
+        },
+        "flattening": {
+          "type": "object",
+          "properties": {
+            "tolerance": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "maxPointsPerOperation": {
+              "type": "integer",
+              "minimum": 2
+            },
+            "maxPoints": {
+              "type": "integer",
+              "minimum": 2
+            }
+          },
+          "required": [
+            "tolerance",
+            "maxPointsPerOperation",
+            "maxPoints"
+          ],
+          "additionalProperties": false
+        },
+        "ordering": {
+          "type": "object",
+          "properties": {
+            "strategy": {
+              "enum": [
+                "document",
+                "nearest"
+              ]
+            },
+            "drawOrder": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "travelLength": {
+              "type": "number"
+            },
+            "travelLengthInDrawOrder": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "strategy",
+            "drawOrder",
+            "travelLength",
+            "travelLengthInDrawOrder"
+          ],
+          "additionalProperties": false
+        },
+        "operations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "operationId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "kind": {
+                "enum": [
+                  "tracePath",
+                  "moveWithoutDrawing",
+                  "captureAtPoint"
+                ]
+              },
+              "workOrder": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "drawOrder": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "source": {
+                "type": "object",
+                "properties": {
+                  "pageId": {
+                    "type": "string"
+                  },
+                  "elementId": {
+                    "type": "string",
+                    "description": "The element index's id (docsvg manifest): what selectors and overlays name."
+                  },
+                  "svgId": {
+                    "type": "string",
+                    "description": "The input SVG's own id."
+                  },
+                  "tag": {
+                    "type": "string"
+                  },
+                  "ordinal": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "segment": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "The subpath of the element."
+                  }
+                },
+                "required": [
+                  "pageId",
+                  "tag",
+                  "ordinal",
+                  "segment"
+                ],
+                "additionalProperties": false
+              },
+              "surfaceId": {
+                "type": "string"
+              },
+              "tool": {
+                "type": "object",
+                "properties": {
+                  "toolId": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "enum": [
+                      "up",
+                      "down",
+                      "capture"
+                    ]
+                  }
+                },
+                "required": [
+                  "toolId",
+                  "state"
+                ],
+                "additionalProperties": false
+              },
+              "speed": {
+                "type": "object",
+                "properties": {
+                  "maxSpeed": {
+                    "type": "number"
+                  },
+                  "maxAcceleration": {
+                    "type": "number"
+                  },
+                  "settleMs": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "maxSpeed",
+                  "maxAcceleration"
+                ],
+                "additionalProperties": false
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "minItems": 1,
+                "description": "Machine coordinates. The first move of a plan has only its target."
+              },
+              "closed": {
+                "type": "boolean"
+              },
+              "closure": {
+                "enum": [
+                  "explicit",
+                  "coincident"
+                ]
+              },
+              "reversed": {
+                "type": "boolean"
+              },
+              "length": {
+                "type": "number"
+              },
+              "flattening": {
+                "type": "object",
+                "properties": {
+                  "curved": {
+                    "type": "boolean"
+                  },
+                  "points": {
+                    "type": "integer"
+                  },
+                  "maxDeviation": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "curved",
+                  "points",
+                  "maxDeviation"
+                ],
+                "additionalProperties": false
+              },
+              "pre": {
+                "type": "array",
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "const": "toolState"
+                        },
+                        "toolId": {
+                          "type": "string"
+                        },
+                        "state": {
+                          "enum": [
+                            "up",
+                            "down",
+                            "capture"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "toolId",
+                        "state"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "const": "at"
+                        },
+                        "point": {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 2,
+                          "maxItems": 2
+                        },
+                        "tolerance": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "point",
+                        "tolerance"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "const": "completed"
+                        },
+                        "operationId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "operationId"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              },
+              "post": {
+                "type": "array",
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "const": "toolState"
+                        },
+                        "toolId": {
+                          "type": "string"
+                        },
+                        "state": {
+                          "enum": [
+                            "up",
+                            "down",
+                            "capture"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "toolId",
+                        "state"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "const": "at"
+                        },
+                        "point": {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 2,
+                          "maxItems": 2
+                        },
+                        "tolerance": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "point",
+                        "tolerance"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "const": "completed"
+                        },
+                        "operationId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "operationId"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              },
+              "inputDigest": {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-f]{64}$"
+              }
+            },
+            "required": [
+              "operationId",
+              "kind",
+              "workOrder",
+              "surfaceId",
+              "tool",
+              "speed",
+              "path",
+              "length",
+              "pre",
+              "post",
+              "inputDigest"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "skipped": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "object",
+                "properties": {
+                  "pageId": {
+                    "type": "string"
+                  },
+                  "elementId": {
+                    "type": "string",
+                    "description": "The element index's id (docsvg manifest): what selectors and overlays name."
+                  },
+                  "svgId": {
+                    "type": "string",
+                    "description": "The input SVG's own id."
+                  },
+                  "tag": {
+                    "type": "string"
+                  },
+                  "ordinal": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "segment": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "The subpath of the element."
+                  }
+                },
+                "required": [
+                  "pageId",
+                  "tag",
+                  "ordinal",
+                  "segment"
+                ],
+                "additionalProperties": false
+              },
+              "reason": {
+                "enum": [
+                  "duplicate",
+                  "unsupported_element",
+                  "not_rendered",
+                  "hidden",
+                  "degenerate",
+                  "capture_marker"
+                ]
+              },
+              "message": {
+                "type": "string"
+              },
+              "duplicateOf": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "source",
+              "reason",
+              "message"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "summary": {
+          "type": "object",
+          "properties": {
+            "operations": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "traces": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "moves": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "captures": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "closedContours": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "duplicates": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "skipped": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "points": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "drawLength": {
+              "type": "number"
+            },
+            "travelLength": {
+              "type": "number"
+            },
+            "maxDeviation": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "operations",
+            "traces",
+            "moves",
+            "captures",
+            "points"
+          ],
+          "additionalProperties": false
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "$ref": "recipe-run.schema.json#/$defs/issue"
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "kind",
+        "planId",
+        "status",
+        "engine",
+        "jobDigest",
+        "confirmation",
+        "source",
+        "machine",
+        "tools",
+        "units",
+        "flattening",
+        "operations",
+        "skipped",
+        "summary",
+        "reasons",
+        "issues"
+      ],
+      "description": "The plan (the RFC's MotionRecipe): operations in work order, in machine units, each tied to the SVG element and segment it came from. A blocked or invalid plan has no operations and says why in reasons. Readers of 1.x ignore fields they do not know."
+    },
+    "job": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "pattern": "^1\\.[0-9]+$"
+        },
+        "kind": {
+          "const": "document-svg/work-job"
+        },
+        "jobId": {
+          "type": "string"
+        },
+        "recipe": {
+          "type": "object",
+          "properties": {
+            "recipeId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "digest": {
+              "type": "string"
+            },
+            "runId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "recipeId",
+            "revision"
+          ],
+          "additionalProperties": false,
+          "description": "The recipe (schemas/1.0/recipe.schema.json) this job is the physical-work payload of."
+        },
+        "confirmation": {
+          "$ref": "recipe.schema.json#/$defs/recipe/properties/confirmation"
+        },
+        "surface": {
+          "type": "object",
+          "properties": {
+            "surfaceId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "unit": {
+              "type": "string",
+              "description": "A physical length unit: mm, cm, m or in. Document pt and screen px are refused, never read as millimetres."
+            },
+            "width": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "height": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "required": [
+            "surfaceId",
+            "unit",
+            "width",
+            "height"
+          ],
+          "additionalProperties": false,
+          "description": "The work surface: origin at its top-left corner, x right, y down."
+        },
+        "placement": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "const": "declared"
+                },
+                "origin": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                }
+              },
+              "required": [
+                "method"
+              ],
+              "additionalProperties": false,
+              "description": "The size the SVG root declares in mm, cm or in; the viewBox's top-left corner goes to origin."
+            },
+            {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "const": "scale"
+                },
+                "unitsPerUserUnit": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "origin": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "rotation": {
+                  "type": "number",
+                  "description": "Degrees, clockwise on the y-down surface."
+                }
+              },
+              "required": [
+                "method",
+                "unitsPerUserUnit"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "const": "points"
+                },
+                "points": {
+                  "type": "array",
+                  "minItems": 2,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "document": {
+                        "type": "array",
+                        "items": {
+                          "type": "number"
+                        },
+                        "minItems": 2,
+                        "maxItems": 2
+                      },
+                      "surface": {
+                        "type": "array",
+                        "items": {
+                          "type": "number"
+                        },
+                        "minItems": 2,
+                        "maxItems": 2
+                      }
+                    },
+                    "required": [
+                      "document",
+                      "surface"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "maxResidual": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "method",
+                "points",
+                "maxResidual"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "toolId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "capture": {
+          "type": "object",
+          "properties": {
+            "toolId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "elements": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": "Element ids of the element index, or # and the SVG's own id."
+            }
+          },
+          "required": [
+            "toolId",
+            "elements"
+          ],
+          "additionalProperties": false
+        },
+        "flattening": {
+          "type": "object",
+          "properties": {
+            "tolerance": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "maxPointsPerOperation": {
+              "type": "integer",
+              "minimum": 2
+            },
+            "maxPoints": {
+              "type": "integer",
+              "minimum": 2
+            }
+          },
+          "required": [
+            "tolerance",
+            "maxPointsPerOperation",
+            "maxPoints"
+          ],
+          "additionalProperties": false
+        },
+        "order": {
+          "enum": [
+            "document",
+            "nearest"
+          ]
+        },
+        "duplicates": {
+          "enum": [
+            "skip",
+            "keep"
+          ]
+        },
+        "unsupported": {
+          "enum": [
+            "refuse",
+            "skip"
+          ]
+        },
+        "expect": {
+          "type": "object",
+          "properties": {
+            "machineId": {
+              "type": "string"
+            },
+            "calibrationRevision": {
+              "type": "string"
+            },
+            "displayRevision": {
+              "type": "string"
+            },
+            "sourceSha256": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "park": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "extensions": {
+          "description": "The application's own data; carried, never read."
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "confirmation",
+        "surface",
+        "placement",
+        "toolId"
+      ],
+      "additionalProperties": false,
+      "description": "What to do with a drawing."
+    },
+    "profile": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "pattern": "^1\\.[0-9]+$"
+        },
+        "kind": {
+          "const": "document-svg/machine-profile"
+        },
+        "machineId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "kinematics": {
+          "type": "string",
+          "description": "cartesian-2axis is the only kinematics planned for."
+        },
+        "unit": {
+          "type": "string",
+          "description": "A physical length unit: mm, cm, m or in. Document pt and screen px are refused, never read as millimetres."
+        },
+        "axes": {
+          "type": "object",
+          "properties": {
+            "x": {
+              "type": "object",
+              "properties": {
+                "min": {
+                  "type": "number"
+                },
+                "max": {
+                  "type": "number"
+                },
+                "maxSpeed": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "description": "Profile units per second."
+                },
+                "maxAcceleration": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "description": "Profile units per second squared."
+                }
+              },
+              "required": [
+                "min",
+                "max",
+                "maxSpeed",
+                "maxAcceleration"
+              ],
+              "additionalProperties": false
+            },
+            "y": {
+              "type": "object",
+              "properties": {
+                "min": {
+                  "type": "number"
+                },
+                "max": {
+                  "type": "number"
+                },
+                "maxSpeed": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "description": "Profile units per second."
+                },
+                "maxAcceleration": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "description": "Profile units per second squared."
+                }
+              },
+              "required": [
+                "min",
+                "max",
+                "maxSpeed",
+                "maxAcceleration"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "x",
+            "y"
+          ],
+          "additionalProperties": false
+        },
+        "tools": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "toolId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "kind": {
+                "type": "string",
+                "description": "pen (traces) or camera (captures); other kinds are refused when planned."
+              },
+              "drawSpeed": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "travelSpeed": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "settleMs": {
+                "type": "number",
+                "minimum": 0
+              },
+              "gcode": {
+                "type": "object",
+                "properties": {
+                  "down": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "up": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "capture": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "additionalProperties": false,
+                "description": "Lines a G-code adapter writes for the tool. A tool without the lines it needs is refused by that adapter, never given made-up lines."
+              }
+            },
+            "required": [
+              "toolId",
+              "kind",
+              "travelSpeed"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "calibration": {
+          "type": "object",
+          "properties": {
+            "revision": {
+              "type": "string",
+              "minLength": 1
+            },
+            "surfaceId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "unit": {
+              "type": "string",
+              "description": "Must be the profile's unit."
+            },
+            "points": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "surface": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 2,
+                    "maxItems": 2
+                  },
+                  "machine": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 2,
+                    "maxItems": 2
+                  }
+                },
+                "required": [
+                  "surface",
+                  "machine"
+                ],
+                "additionalProperties": false
+              },
+              "minItems": 2,
+              "description": "Two points fit a similarity, three or more an affine map."
+            },
+            "maxResidual": {
+              "type": "number",
+              "minimum": 0
+            },
+            "machineYAxis": {
+              "enum": [
+                "up",
+                "down"
+              ],
+              "description": "For a two-point fit: which way the machine's y points on the y-down surface. Default up."
+            },
+            "measuredAt": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "revision",
+            "surfaceId",
+            "unit",
+            "points",
+            "maxResidual"
+          ],
+          "additionalProperties": false
+        },
+        "gcode": {
+          "type": "object",
+          "properties": {
+            "dialect": {
+              "type": "string"
+            },
+            "start": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "end": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "extensions": {
+          "description": "The application's own data; carried, never read."
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "machineId",
+        "revision",
+        "kinematics",
+        "unit",
+        "axes",
+        "tools"
+      ],
+      "additionalProperties": false,
+      "description": "A machine: its axes, tools and calibration."
+    },
+    "operation": {
+      "type": "object",
+      "properties": {
+        "operationId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "enum": [
+            "tracePath",
+            "moveWithoutDrawing",
+            "captureAtPoint"
+          ]
+        },
+        "workOrder": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "drawOrder": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "source": {
+          "type": "object",
+          "properties": {
+            "pageId": {
+              "type": "string"
+            },
+            "elementId": {
+              "type": "string",
+              "description": "The element index's id (docsvg manifest): what selectors and overlays name."
+            },
+            "svgId": {
+              "type": "string",
+              "description": "The input SVG's own id."
+            },
+            "tag": {
+              "type": "string"
+            },
+            "ordinal": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "segment": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "The subpath of the element."
+            }
+          },
+          "required": [
+            "pageId",
+            "tag",
+            "ordinal",
+            "segment"
+          ],
+          "additionalProperties": false
+        },
+        "surfaceId": {
+          "type": "string"
+        },
+        "tool": {
+          "type": "object",
+          "properties": {
+            "toolId": {
+              "type": "string"
+            },
+            "state": {
+              "enum": [
+                "up",
+                "down",
+                "capture"
+              ]
+            }
+          },
+          "required": [
+            "toolId",
+            "state"
+          ],
+          "additionalProperties": false
+        },
+        "speed": {
+          "type": "object",
+          "properties": {
+            "maxSpeed": {
+              "type": "number"
+            },
+            "maxAcceleration": {
+              "type": "number"
+            },
+            "settleMs": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "maxSpeed",
+            "maxAcceleration"
+          ],
+          "additionalProperties": false
+        },
+        "path": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "minItems": 1,
+          "description": "Machine coordinates. The first move of a plan has only its target."
+        },
+        "closed": {
+          "type": "boolean"
+        },
+        "closure": {
+          "enum": [
+            "explicit",
+            "coincident"
+          ]
+        },
+        "reversed": {
+          "type": "boolean"
+        },
+        "length": {
+          "type": "number"
+        },
+        "flattening": {
+          "type": "object",
+          "properties": {
+            "curved": {
+              "type": "boolean"
+            },
+            "points": {
+              "type": "integer"
+            },
+            "maxDeviation": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "curved",
+            "points",
+            "maxDeviation"
+          ],
+          "additionalProperties": false
+        },
+        "pre": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "toolState"
+                  },
+                  "toolId": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "enum": [
+                      "up",
+                      "down",
+                      "capture"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "toolId",
+                  "state"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "at"
+                  },
+                  "point": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 2,
+                    "maxItems": 2
+                  },
+                  "tolerance": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "type",
+                  "point",
+                  "tolerance"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "completed"
+                  },
+                  "operationId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "operationId"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        "post": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "toolState"
+                  },
+                  "toolId": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "enum": [
+                      "up",
+                      "down",
+                      "capture"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "toolId",
+                  "state"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "at"
+                  },
+                  "point": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 2,
+                    "maxItems": 2
+                  },
+                  "tolerance": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "type",
+                  "point",
+                  "tolerance"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "completed"
+                  },
+                  "operationId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "operationId"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        "inputDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "operationId",
+        "kind",
+        "workOrder",
+        "surfaceId",
+        "tool",
+        "speed",
+        "path",
+        "length",
+        "pre",
+        "post",
+        "inputDigest"
+      ],
+      "additionalProperties": false
+    },
+    "sourceRef": {
+      "type": "object",
+      "properties": {
+        "pageId": {
+          "type": "string"
+        },
+        "elementId": {
+          "type": "string",
+          "description": "The element index's id (docsvg manifest): what selectors and overlays name."
+        },
+        "svgId": {
+          "type": "string",
+          "description": "The input SVG's own id."
+        },
+        "tag": {
+          "type": "string"
+        },
+        "ordinal": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "segment": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The subpath of the element."
+        }
+      },
+      "required": [
+        "pageId",
+        "tag",
+        "ordinal",
+        "segment"
+      ],
+      "additionalProperties": false
+    },
+    "condition": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "toolState"
+            },
+            "toolId": {
+              "type": "string"
+            },
+            "state": {
+              "enum": [
+                "up",
+                "down",
+                "capture"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "toolId",
+            "state"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "at"
+            },
+            "point": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "tolerance": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "type",
+            "point",
+            "tolerance"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "completed"
+            },
+            "operationId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "operationId"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}

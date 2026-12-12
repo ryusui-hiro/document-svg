@@ -23,6 +23,7 @@ src/
     prompt.rs  check.rs  mcp.rs               for AI: prompt pages, check SVG, MCP server
     sdk/  sdk_cli.rs  recipe_cli.rs           anchors, annotations and inspection recipes
     workspace/  workspace_cli.rs              a visual workspace for reasoning with geometry
+    work_ir/  work_cli.rs                     work plans for drawing and capture machines
 ```
 
 每个读取器位于其所属格式族的文件夹中，并公开一个 `convert` 函数，[添加一种格式](contributing-format.md#entry)逐步讲解了它。
@@ -79,6 +80,7 @@ src/
 | `src/sdk_cli.rs` | `docsvg manifest`、`docsvg annotate` 和 `docsvg session` 子命令 |
 | `src/recipe_cli.rs` | `docsvg recipe` 子命令：检查、计划、试运行、应用和重放检查配方 |
 | `src/workspace_cli.rs` | `docsvg workspace` 子命令 |
+| `src/work_cli.rs` | `docsvg work` 子命令：检查、计划、核对、模拟、对账和写出 G-code |
 | `src/capabilities.rs` | 每个运行环境（Rust、Node.js、Python、浏览器、CLI、MCP）能做什么，是 `docsvg capabilities` 和所有 `capabilities()` 的基础：操作、按路径和从内存读取的格式、文本位置、上限和稳定的错误代码，每项都带支持级别和原因 |
 | `src/review.rs` | 为 Node.js 和 Python 包以值的形式提供 `check`、`render_png`、`similarity` 和 `prompt`，以及从完成的 SVG 估算的文本范围 |
 | `src/text_encoding.rs` | 以 UTF-16、Shift_JIS 或 EUC-JP 保存的纯文本输入（CSV、TSV、Markdown、文本），仅在能明确判断编码时解码，并以警告说明所用编码 |
@@ -98,6 +100,7 @@ src/
 | `src/templates/` | `docsvg template` 背后的制作模板：模板模型、CSV 和 JSON 记录、按区域设置书写的类型化值（数字、金额、日期）、绑定、显示和重复规则、每个渠道的规格，以及绘制所有记录并写出清单的运行流程 |
 | `src/web/` | `docsvg web`：把文档的一页变成响应式网页项目。`scene.rs` 列出页面内容，`structure.rs` 找出标题、段落、图、面板、链接和操作，`assets.rs` 把图裁成 SVG，`html.rs` 是内置适配器，`layout.rs` 检查各宽度下的布局，`validate.rs` 把任意 HTML 与页面对照 |
 | `src/workspace/` | `docsvg workspace` 背后的可视化工作区：带 revision 的可视化规格场景、带类型的操作及其差异、冲突、快照、分支与重放、附 exactness 的精确几何查询、纸张排布任务、可裁剪且有上限的视图，以及带假代理和运行指标的代理接口 |
+| `src/work_ir/` | `docsvg work`：把 SVG 的线条、图形和曲线变成已校准双轴机器的作业计划（MotionRecipe），包括从 SVG 到工作面再到机器的显式坐标变换、按物理容差展平、输出前的拒绝、以运行 ID、操作 ID 和输入摘要为键且不重复执行的恢复、带轨迹和叠加图的模拟机器，以及按机器配置生成的 G-code |
 
 ## src/ 之外 {#outside}
 

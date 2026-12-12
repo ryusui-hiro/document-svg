@@ -1077,6 +1077,45 @@ fn operation_specs() -> Vec<OperationSpec> {
                 None,
             ],
         },
+        OperationSpec {
+            id: "work_plan",
+            inputs: &[
+                "path",
+                "work_job",
+                "machine_profile",
+                "work_run",
+                "machine_journal",
+            ],
+            outputs: &[
+                "motion_recipe",
+                "work_run",
+                "work_trace",
+                "svg_overlay",
+                "gcode",
+            ],
+            entry: [
+                Some(
+                    "document_svg::work_ir::plan / preflight / execute / reconcile / write_gcode / SimulationAdapter",
+                ),
+                None,
+                None,
+                None,
+                Some("docsvg work validate|plan|check|simulate|reconcile|gcode"),
+                Some("plan_work"),
+            ],
+            temporary_files: [false; 6],
+            approximate: Some(
+                "planned for a calibrated two-axis machine with a pen and a camera; simulated, not verified on hardware, and the machine plans its own motion beyond straight segments",
+            ),
+            missing: [
+                None,
+                Some(CLI_ONLY_NODE),
+                Some(CLI_ONLY_PYTHON),
+                Some(NATIVE_ONLY),
+                None,
+                None,
+            ],
+        },
     ]
 }
 
@@ -1950,6 +1989,7 @@ mod tests {
             "media",
             "library",
             "fabricate",
+            "work_plan",
             "convert_path",
         ] {
             let operation = table.operation(id).unwrap();

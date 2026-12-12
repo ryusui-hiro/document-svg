@@ -76,6 +76,8 @@ pub mod vectorize;
 pub mod visual_spec;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod web;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod work_ir;
 pub mod workspace;
 
 pub use capabilities::{Capabilities, Runtime, capabilities};

@@ -1,0 +1,42 @@
+{
+  "schemaVersion": "1.0",
+  "kind": "document-svg/machine-profile",
+  "machineId": "plotter-a3",
+  "revision": 3,
+  "kinematics": "cartesian-2axis",
+  "unit": "mm",
+  "axes": {
+    "x": {"min": 0, "max": 430, "maxSpeed": 200, "maxAcceleration": 1500},
+    "y": {"min": 0, "max": 310, "maxSpeed": 150, "maxAcceleration": 1000}
+  },
+  "tools": [
+    {
+      "toolId": "pen-black",
+      "kind": "pen",
+      "drawSpeed": 40,
+      "travelSpeed": 120,
+      "settleMs": 150,
+      "gcode": {"down": ["M3 S30", "G4 P0.15"], "up": ["M3 S90", "G4 P0.15"]}
+    },
+    {
+      "toolId": "camera",
+      "kind": "camera",
+      "travelSpeed": 120,
+      "settleMs": 300,
+      "gcode": {"capture": ["M240"]}
+    }
+  ],
+  "calibration": {
+    "revision": "cal-2026-12-01",
+    "surfaceId": "desk-a3",
+    "unit": "mm",
+    "points": [
+      {"surface": [0, 0], "machine": [5, 302]},
+      {"surface": [400, 0], "machine": [405, 302]},
+      {"surface": [0, 280], "machine": [5, 22]}
+    ],
+    "maxResidual": 0.2,
+    "measuredAt": "2026-12-01T09:00:00Z"
+  },
+  "gcode": {"dialect": "grbl", "start": ["G94"], "end": ["G0 X0 Y0", "M2"]}
+}

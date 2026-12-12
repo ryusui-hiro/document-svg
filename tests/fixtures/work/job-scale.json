@@ -1,0 +1,8 @@
+{
+  "schemaVersion": "1.0",
+  "kind": "document-svg/work-job",
+  "confirmation": {"status": "draft"},
+  "surface": {"surfaceId": "desk-a3", "unit": "mm", "width": 420, "height": 297},
+  "placement": {"method": "scale", "unitsPerUserUnit": 0.5, "origin": [30, 30]},
+  "toolId": "pen-black"
+}

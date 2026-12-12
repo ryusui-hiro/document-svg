@@ -194,6 +194,7 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 | `condition_export`、`condition_composite` | 把 SVG 版式变成供图像生成模型使用的轮廓、蒙版和 ID 蒙版图像，并把受保护的文字和标志放回生成结果上：参见[把版式用作图像生成的条件](conditions.md) |
 | `layered_asset` | 检查、预览、编辑、取出部件并导出拆成图层的图片，报告哪些图层仍是图片：见[由图片生成分层素材](layered.md) |
 | `fabricate_profile` | 以真实单位根据 SVG 或 DXF 的轮廓制作带通孔的板，并读回文件检查；参见[制作](fabrication.md) |
+| `plan_work` | 根据 SVG 为已校准的双轴机器计划绘制与拍摄作业，并对照机器检查，不发送也不写入任何内容；参见[作业计划](work-plans.md) |
 | `capabilities` | 列出服务器或其他运行环境能做什么，以及其余功能缺失的原因 |
 | `index_document`、`validate_annotations`、`resolve_annotations`、`hit_test`、`draw_annotations`、`reanchor_annotations` | 指向页面的部分，不用模型检查标注：参见[锚点与标注](annotations.md) |
 | `read_session`、`validate_session` | 读取并检查应用在查看器周围保存的会话，在副本上试运行命令而不写入：参见[标注会话](sessions.md) |

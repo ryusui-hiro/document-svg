@@ -105,7 +105,8 @@
             "recipes",
             "workspace",
             "library",
-            "fabricate"
+            "fabricate",
+            "work_plan"
           ]
         },
         "status": { "$ref": "#/$defs/support" },
