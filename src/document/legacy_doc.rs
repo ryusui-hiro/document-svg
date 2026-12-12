@@ -183,7 +183,7 @@ pub(crate) fn convert(
                 let text =
                     extract_word6_text(&word_document, &fib, Some(font_encoding), &mut trial)
                         .ok()?;
-                trial.is_empty().then(|| (font_encoding, text))
+                trial.is_empty().then_some((font_encoding, text))
             });
         match from_fonts {
             Some((font_encoding, text)) => {

@@ -8848,7 +8848,9 @@ fn shows_cached_docx_field_results_but_not_field_codes() {
     let begin = r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r>"#;
     let separate = r#"<w:r><w:fldChar w:fldCharType="separate"/></w:r>"#;
     let end = r#"<w:r><w:fldChar w:fldCharType="end"/></w:r>"#;
-    let code = |text: &str| format!(r#"<w:r><w:instrText xml:space="preserve">{text}</w:instrText></w:r>"#);
+    let code = |text: &str| {
+        format!(r#"<w:r><w:instrText xml:space="preserve">{text}</w:instrText></w:r>"#)
+    };
     let text = |text: &str| format!(r#"<w:r><w:t xml:space="preserve">{text}</w:t></w:r>"#);
     let body = [
         // A table of contents spans paragraphs, with page references
@@ -8896,7 +8898,13 @@ fn shows_cached_docx_field_results_but_not_field_codes() {
     convert_path(&input, &output, &ConvertOptions::default()).unwrap();
 
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
-    for shown in ["Introduction 3", "Results 7", "Author: ANTONI", "Not final", "Page 1"] {
+    for shown in [
+        "Introduction 3",
+        "Results 7",
+        "Author: ANTONI",
+        "Not final",
+        "Page 1",
+    ] {
         assert!(svg.contains(shown), "missing {shown:?}: {svg}");
     }
     for hidden in ["TOC", "PAGEREF", "AUTHOR", "DOCPROPERTY", "Draft", "99"] {
@@ -18418,7 +18426,7 @@ fn reads_an_odg_that_impress_saved_with_the_presentation_mimetype() {
     assert!(
         convert_path(
             &input,
-            &temporary.path().join("bad"),
+            temporary.path().join("bad"),
             &ConvertOptions::default()
         )
         .is_err()
