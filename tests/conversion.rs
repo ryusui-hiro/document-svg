@@ -5491,6 +5491,55 @@ fn evaluates_xlsx_formulas_when_cached_values_are_missing() {
 }
 
 #[test]
+fn places_xlsx_rows_and_cells_that_leave_out_their_reference() {
+    // `r` is optional on `<row>` and `<c>`: a row follows the previous row
+    // and a cell the previous cell. Streaming writers often leave it out.
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("no-ref.xlsx");
+    let output = temporary.path().join("out");
+    make_zip(
+        &input,
+        &[
+            (
+                "xl/workbook.xml",
+                r#"<workbook xmlns:r="r"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>"#,
+            ),
+            (
+                "xl/_rels/workbook.xml.rels",
+                r#"<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#,
+            ),
+            (
+                "xl/worksheets/sheet1.xml",
+                r#"<worksheet><sheetData><row><c t="inlineStr"><is><t>Name</t></is></c><c t="inlineStr"><is><t>Qty</t></is></c></row><row><c t="inlineStr"><is><t>Apple</t></is></c><c><v>3</v></c></row><row r="5"><c t="inlineStr"><is><t>Pear</t></is></c><c r="D5"><v>4</v></c><c><f>B2+D5</f></c></row></sheetData></worksheet>"#,
+            ),
+        ],
+    );
+
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    for (cell, text) in [
+        ("A1", "Name"),
+        ("B1", "Qty"),
+        ("A2", "Apple"),
+        ("B2", "3"),
+        ("A5", "Pear"),
+        ("D5", "4"),
+        ("E5", "7"),
+    ] {
+        let marker = format!("data-source-id=\"S!{cell}\"");
+        let position = svg
+            .find(&marker)
+            .unwrap_or_else(|| panic!("{cell} missing"));
+        let element = &svg[position..];
+        let element = &element[..element.find("</text>").unwrap()];
+        assert!(
+            element.contains(&format!(">{text}</tspan>")),
+            "{cell}: {element}"
+        );
+    }
+}
+
+#[test]
 fn evaluates_xlsx_cross_sheet_and_defined_name_formulas() {
     let temporary = TempDir::new().unwrap();
     let input = temporary.path().join("cross-sheet-formulas.xlsx");

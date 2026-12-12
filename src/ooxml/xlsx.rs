@@ -230,12 +230,7 @@ fn convert_package<R: Read + Seek>(
                 .windows(b"inlineStr".len())
                 .any(|window| window == b"inlineStr")
         {
-            sheet.rich_text = parse_rich_cells(
-                &xml,
-                &rich_shared_strings,
-                parse_cell_reference,
-                options.max_xml_events,
-            )?;
+            sheet.rich_text = parse_rich_cells(&xml, &rich_shared_strings, options.max_xml_events)?;
         }
         if xml
             .windows(b"sparklineGroup".len())
@@ -2585,6 +2580,7 @@ fn parse_sheet(
         file_name: None,
         rich_text: HashMap::new(),
     };
+    let mut cursor = CellCursor::default();
     let mut current_cell = None::<Cell>;
     let mut capture = None::<String>;
     let mut text = String::new();
@@ -2600,10 +2596,7 @@ fn parse_sheet(
         match reader.read_event_into(&mut buffer)? {
             Event::Start(start) => match local_name(start.name().as_ref()) {
                 b"c" => {
-                    let reference = attribute(&start, b"r").unwrap_or_default();
-                    let (row, column) =
-                        parse_cell_reference(&reference).unwrap_or((sheet.max_row, 1));
-                    current_cell = Some(Cell {
+                    current_cell = cursor.cell(&start).map(|(row, column)| Cell {
                         row,
                         column,
                         style_id: parse_i64(attribute(&start, b"s"), 0).max(0) as usize,
@@ -2619,13 +2612,19 @@ fn parse_sheet(
                     );
                     text.clear();
                 }
-                b"row" => apply_row(&start, &mut sheet),
+                b"row" => {
+                    let row = cursor.start_row(&start);
+                    apply_row(&start, row, &mut sheet)
+                }
                 b"col" => apply_column(&start, &mut sheet),
                 b"sheetView" => apply_sheet_view(&start, &mut sheet),
                 _ => {}
             },
             Event::Empty(start) => match local_name(start.name().as_ref()) {
-                b"row" => apply_row(&start, &mut sheet),
+                b"row" => {
+                    let row = cursor.start_row(&start);
+                    apply_row(&start, row, &mut sheet)
+                }
                 b"col" => apply_column(&start, &mut sheet),
                 b"sheetView" => apply_sheet_view(&start, &mut sheet),
                 b"picture" => {
@@ -2634,10 +2633,10 @@ fn parse_sheet(
                 // `<c r="B4" s="3"/>`: an empty cell that still carries a
                 // fill or borders. An unstyled one draws nothing.
                 b"c" => {
+                    let position = cursor.cell(&start);
                     let style_id = parse_i64(attribute(&start, b"s"), 0).max(0) as usize;
                     if style_id > 0
-                        && let Some((row, column)) =
-                            attribute(&start, b"r").and_then(|value| parse_cell_reference(&value))
+                        && let Some((row, column)) = position
                     {
                         sheet.max_row = sheet.max_row.max(row);
                         sheet.max_column = sheet.max_column.max(column);
@@ -2840,6 +2839,7 @@ fn read_selected_sheet_values(
     let mut reader = Reader::from_reader(xml);
     reader.config_mut().trim_text(false);
     let mut buffer = Vec::new();
+    let mut cursor = CellCursor::default();
     let mut current = None::<((usize, usize), String, usize)>;
     let mut capture = false;
     let mut text = String::new();
@@ -2854,9 +2854,17 @@ fn read_selected_sheet_values(
             ));
         }
         match reader.read_event_into(&mut buffer)? {
+            Event::Start(start) if local_name(start.name().as_ref()) == b"row" => {
+                cursor.start_row(&start);
+            }
+            Event::Empty(start) if local_name(start.name().as_ref()) == b"row" => {
+                cursor.start_row(&start);
+            }
+            Event::Empty(start) if local_name(start.name().as_ref()) == b"c" => {
+                cursor.cell(&start);
+            }
             Event::Start(start) if local_name(start.name().as_ref()) == b"c" => {
-                let position =
-                    attribute(&start, b"r").and_then(|reference| parse_cell_reference(&reference));
+                let position = cursor.cell(&start);
                 current = position
                     .filter(|position| positions.contains(position))
                     .map(|position| {
@@ -4442,8 +4450,7 @@ fn finish_conditional_rule(
     }
 }
 
-fn apply_row(start: &quick_xml::events::BytesStart<'_>, sheet: &mut Sheet) {
-    let row = parse_i64(attribute(start, b"r"), 1).max(1) as usize;
+fn apply_row(start: &quick_xml::events::BytesStart<'_>, row: usize, sheet: &mut Sheet) {
     if let Some(height) = attribute(start, b"ht").and_then(|value| value.parse::<f64>().ok()) {
         sheet.row_heights.insert(row, height.max(0.0));
     }
@@ -6410,6 +6417,44 @@ fn merged_populated_cells(
         }
     }
     Ok(hidden)
+}
+
+/// Tracks where a worksheet's next `<row>` and `<c>` sit. ECMA-376 makes
+/// `r` optional on both: a row without it follows the previous row, and a
+/// cell without it follows the previous cell in its row. Some generators
+/// (streaming writers, older converters) leave every `r` out.
+#[derive(Default)]
+pub(super) struct CellCursor {
+    row: usize,
+    column: usize,
+}
+
+impl CellCursor {
+    pub(super) fn start_row(&mut self, start: &quick_xml::events::BytesStart<'_>) -> usize {
+        self.row = attribute(start, b"r")
+            .and_then(|value| value.trim().parse::<usize>().ok())
+            .filter(|row| (1..=MAX_SHEET_ROW).contains(row))
+            .unwrap_or_else(|| (self.row + 1).min(MAX_SHEET_ROW));
+        self.column = 0;
+        self.row
+    }
+
+    /// The cell's position: its own `r` when that is a valid reference,
+    /// otherwise the next column of the current row. `None` only past the
+    /// sheet's last column.
+    pub(super) fn cell(
+        &mut self,
+        start: &quick_xml::events::BytesStart<'_>,
+    ) -> Option<(usize, usize)> {
+        let position = attribute(start, b"r")
+            .and_then(|reference| parse_cell_reference(&reference))
+            .or_else(|| {
+                let column = self.column + 1;
+                (column <= MAX_SHEET_COLUMN).then_some((self.row.max(1), column))
+            })?;
+        self.column = position.1;
+        Some(position)
+    }
 }
 
 fn parse_cell_reference(value: &str) -> Option<(usize, usize)> {
