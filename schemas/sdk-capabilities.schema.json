@@ -94,6 +94,7 @@
             "prompt",
             "media",
             "motion",
+            "layered",
             "compose_visual",
             "template",
             "condition",

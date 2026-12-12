@@ -165,6 +165,7 @@ impl Server {
             "render_svg" => self.render(arguments),
             "play_media" => self.play_media(arguments),
             "animate_svg" => self.animate_svg(arguments),
+            "layered_asset" => self.layered_asset(arguments),
             "library_search" => self.library_search(arguments),
             "web_page" => self.web_page(arguments),
             "index_document" => self.index_document(arguments),
@@ -1212,6 +1213,189 @@ impl Server {
             other => {
                 return Err(format!(
                     "action {other:?} is not one of validate, sample, frames, export"
+                ));
+            }
+        }
+        content.insert(0, json!({"type": "text", "text": lines.join("\n")}));
+        Ok(Value::Array(content))
+    }
+
+    /// Validate, review, preview, extract or export a layered design asset.
+    /// Nothing is written unless an export names an output inside the
+    /// server's folders; the source picture is never written.
+    fn layered_asset(&self, arguments: &Value) -> Result<Value, String> {
+        use crate::layered::{
+            self, DEFAULT_REVIEW_THRESHOLD, Edit, ExportFormat, Folder, LayerDocument,
+            LayeredAsset, Limits,
+        };
+        let limits = Limits::default();
+        let asset = match (&arguments["document"], arguments["path"].as_str()) {
+            (Value::Null, Some(path)) => {
+                let path = self.allowed(path)?;
+                LayeredAsset::open(&path, &limits).map_err(|problem| problem.to_string())?
+            }
+            (Value::Null, None) => return Err("give document (a layer document) or path".into()),
+            (document, _) => {
+                let text = match document {
+                    Value::String(text) => text.clone(),
+                    other => other.to_string(),
+                };
+                if text.len() > limits.max_document_bytes {
+                    return Err("the layer document is too large".into());
+                }
+                let document =
+                    LayerDocument::from_json(&text).map_err(|problem| problem.to_string())?;
+                let base = self
+                    .roots
+                    .first()
+                    .ok_or("the server has no folder to read assets from")?;
+                let mut asset = LayeredAsset::load(document, &Folder(base), &limits);
+                asset.base = Some(base.clone());
+                asset
+            }
+        };
+        let edits: Vec<Edit> = match &arguments["edits"] {
+            Value::Null => Vec::new(),
+            value => serde_json::from_value(value.clone())
+                .map_err(|problem| format!("edits: {problem}"))?,
+        };
+        let (asset, mut lines) = if edits.is_empty() {
+            (asset, Vec::new())
+        } else {
+            layered::apply(&asset, &edits, &limits).map_err(|problem| problem.to_string())?
+        };
+        let image = |png: &[u8]| {
+            json!({"type": "image", "mimeType": "image/png",
+                "data": base64::engine::general_purpose::STANDARD.encode(png)})
+        };
+        let pictures = |fully: bool, layers: &[String]| {
+            if fully {
+                "Every layer is vector art or text.".to_string()
+            } else {
+                format!(
+                    "Stays a picture (not vectorized): {}.",
+                    if layers.is_empty() {
+                        "the whole output".to_string()
+                    } else {
+                        layers.join(", ")
+                    }
+                )
+            }
+        };
+        let mut content = Vec::new();
+        match arguments["action"].as_str().unwrap_or("validate") {
+            "validate" => {
+                let report = asset.validate(&limits);
+                lines.insert(
+                    0,
+                    format!(
+                        "{} layer(s), {} structure; {}.",
+                        asset.document.walk().len(),
+                        asset.document.structure.name(),
+                        if report.ok() { "valid" } else { "not valid" }
+                    ),
+                );
+                lines.extend(report.issues.iter().map(ToString::to_string));
+            }
+            "review" => {
+                let threshold = arguments["threshold"]
+                    .as_f64()
+                    .unwrap_or(DEFAULT_REVIEW_THRESHOLD);
+                lines.push(
+                    serde_json::to_string(&layered::review(&asset, threshold))
+                        .map_err(|problem| problem.to_string())?,
+                );
+            }
+            "preview" => {
+                let preview =
+                    layered::preview(&asset, &limits).map_err(|problem| problem.to_string())?;
+                lines.insert(
+                    0,
+                    "The source (left) and the composed layers (right):".into(),
+                );
+                if let Some(m) = &preview.visual_match {
+                    lines.push(format!(
+                        "Looks like the source: pixels {:.3}, structure {:.3}, edges {:.3}.",
+                        m.pixels, m.structure, m.edges
+                    ));
+                }
+                lines.push(pictures(
+                    preview.composition.fully_vectorized,
+                    &preview.composition.picture_layers,
+                ));
+                lines.extend(
+                    preview
+                        .composition
+                        .notes
+                        .iter()
+                        .map(|n| format!("Note: {n}.")),
+                );
+                content.push(image(&preview.png));
+            }
+            "extract" => {
+                let id = arguments["id"]
+                    .as_str()
+                    .ok_or("extract needs the layer id")?;
+                let part = layered::extract(
+                    &asset,
+                    id,
+                    arguments["fit"].as_bool().unwrap_or(false),
+                    &limits,
+                )
+                .map_err(|problem| problem.to_string())?;
+                lines.insert(0, format!("{id} on its own, self-contained SVG:"));
+                lines.push(pictures(part.fully_vectorized, &part.picture_layers));
+                lines.extend(part.notes.iter().map(|n| format!("Note: {n}.")));
+                content.push(json!({"type": "text", "text": part.svg}));
+            }
+            "export" => {
+                let format = match arguments["format"].as_str() {
+                    Some(name) => Some(
+                        ExportFormat::from_name(name)
+                            .ok_or(format!("format {name:?} is not known"))?,
+                    ),
+                    None => None,
+                };
+                match arguments["output"].as_str() {
+                    Some(output) => {
+                        let output = self.allowed(output)?;
+                        let report = layered::export(&asset, &output, format, 1.0, &limits)
+                            .map_err(|problem| problem.to_string())?;
+                        lines.insert(0, format!("Wrote {}.", output.display()));
+                        lines.push(pictures(report.fully_vectorized, &report.picture_layers));
+                        lines.extend(report.notes.iter().map(|n| format!("Note: {n}.")));
+                    }
+                    None => {
+                        let composition = layered::compose(&asset, &limits)
+                            .map_err(|problem| problem.to_string())?;
+                        if format == Some(ExportFormat::Png) {
+                            let canvas = &asset.document.canvas;
+                            let png = layered::render_png(
+                                &composition.svg,
+                                canvas.width.round().max(1.0) as u32,
+                                canvas.height.round().max(1.0) as u32,
+                                &limits,
+                            )
+                            .map_err(|problem| problem.to_string())?;
+                            lines.insert(0, "PNG of the composed layers; PNG is a picture.".into());
+                            content.push(image(&png));
+                        } else if format.is_none() || format == Some(ExportFormat::Svg) {
+                            lines.insert(0, "SVG of the composed layers:".into());
+                            lines.push(pictures(
+                                composition.fully_vectorized,
+                                &composition.picture_layers,
+                            ));
+                            content.push(json!({"type": "text", "text": composition.svg}));
+                        } else {
+                            return Err("give output (a new file in the server's folders) for PPTX, DOCX, XLSX, draw.io or PDF".into());
+                        }
+                        lines.extend(composition.notes.iter().map(|n| format!("Note: {n}.")));
+                    }
+                }
+            }
+            other => {
+                return Err(format!(
+                    "action {other:?} is not one of validate, review, preview, extract, export"
                 ));
             }
         }
@@ -2298,6 +2482,7 @@ PDF and PPTX at once, write a visual spec and call compose_visual; to fill one d
 keep a workspace: workspace_render to look, workspace_query to measure exactly, workspace_apply to change it on the revision you read. \
 For SVG that moves or speaks, \
 play_media shows frames at given seconds and when captions and sound happen. To make a still SVG move, write a motion document and use animate_svg to validate, draw frames and export it. \
+For a picture split into layers (a layer document), layered_asset checks, previews, edits, extracts and exports it and says which layers stay pictures. \
 To annotate a document: index_document gives page sizes, coordinate matrices and element ids; validate_annotations, \
 resolve_annotations, hit_test, draw_annotations and reanchor_annotations check annotations without any model. \
 read_session and validate_session read and check an annotation session a host keeps, and dry-run commands on it without writing. \
@@ -2312,6 +2497,27 @@ capabilities says what each tool and runtime supports.";
 
 fn tools() -> Value {
     let read_only = json!({"readOnlyHint": true, "openWorldHint": false});
+    // Built on its own so the tool list stays within the macro recursion limit.
+    let layered = json!({
+        "name": "layered_asset",
+        "title": "Layered design asset from a picture",
+        "description": "Work with a layer document (docsvg layer asset 1.0: text, RGBA pictures and SVG fragments as layers with ids, paint order, transforms, opacity, clips and masks, made from one source picture whose hash it records; `docsvg layered schema` prints the schema). action validate checks it and its assets (undefined assets, malformed or active SVG, external references); review returns low-confidence text, fonts not installed, inferred layers and splits and painted-in regions; preview shows the source beside the composed layers with how alike they look; extract returns one layer as self-contained SVG; export returns SVG text or a PNG, or writes output (SVG, PNG, PPTX, DOCX, XLSX, draw.io, PDF) to a new file. Every answer says which layers stay pictures; an embedded PNG is never called vectorized. edits (move, hide, show, recolor, replaceText, trace) apply for this call only.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["validate", "review", "preview", "extract", "export"], "description": "Default validate."},
+                "path": {"type": "string", "description": "The layer document; asset paths are relative to its folder."},
+                "document": {"description": "Or the document itself, as an object or JSON text; asset paths are relative to the first folder the server may use.", "type": ["object", "string"]},
+                "edits": {"type": "array", "items": {"type": "object"}, "description": "Each {\"op\": \"move\", \"id\", \"dx\", \"dy\"}, {\"op\": \"hide\"|\"show\"|\"trace\", \"id\"}, {\"op\": \"recolor\", \"id\", \"from\"?, \"to\"} or {\"op\": \"replaceText\", \"id\", \"text\"}."},
+                "id": {"type": "string", "description": "The layer, for extract."},
+                "fit": {"type": "boolean", "description": "For extract: crop to the part."},
+                "format": {"type": "string", "enum": ["svg", "png", "pptx", "docx", "xlsx", "drawio", "pdf"], "description": "For export. Default svg, or from output's extension."},
+                "output": {"type": "string", "description": "For export: a new file inside the server's folders. Without it SVG comes back as text and PNG as an image."},
+                "threshold": {"type": "number", "minimum": 0, "maximum": 1, "description": "For review: text below this confidence is listed. Default 0.8."}
+            }
+        },
+        "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+    });
     let mut tools = json!([
         {
             "name": "convert_document",
@@ -2421,6 +2627,7 @@ fn tools() -> Value {
             },
             "annotations": read_only
         },
+        layered,
         {
             "name": "compose_visual",
             "title": "Draw a diagram from a visual spec",
@@ -2839,6 +3046,7 @@ mod tests {
                 "render_svg",
                 "play_media",
                 "animate_svg",
+                "layered_asset",
                 "compose_visual",
                 "workspace_render",
                 "workspace_query",
@@ -2861,6 +3069,82 @@ mod tests {
             ]
         );
         assert_eq!(replies[2]["error"]["code"], -32601);
+    }
+
+    #[test]
+    fn works_with_a_layered_asset_inside_its_folders() {
+        let folder = tempfile::tempdir().unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/layered/icon");
+        for name in ["icon.layers.json", "icon.png", "ring.svg", "spark.png"] {
+            std::fs::copy(fixtures.join(name), folder.path().join(name)).unwrap();
+        }
+        let replies = session(
+            folder.path(),
+            &folder.path().join("library"),
+            &[
+                call(1, "layered_asset", json!({"path": "icon.layers.json"})),
+                call(
+                    2,
+                    "layered_asset",
+                    json!({"path": "icon.layers.json", "action": "preview"}),
+                ),
+                call(
+                    3,
+                    "layered_asset",
+                    json!({"path": "icon.layers.json", "action": "extract", "id": "ring", "fit": true}),
+                ),
+                call(
+                    4,
+                    "layered_asset",
+                    json!({"path": "icon.layers.json", "action": "export", "output": "icon.pptx",
+                    "edits": [{"op": "recolor", "id": "plate", "to": "#073b4c"}]}),
+                ),
+                call(
+                    5,
+                    "layered_asset",
+                    json!({"path": "../outside.layers.json"}),
+                ),
+                call(
+                    6,
+                    "layered_asset",
+                    json!({"document": {"layerAsset": "1.0", "canvas": {"width": 4, "height": 4},
+                    "structure": "authored", "assets": {"far": {"kind": "raster", "href": "https://example.com/a.png", "role": "authored"}},
+                    "layers": [{"id": "a", "kind": "image", "asset": "far"}]}}),
+                ),
+            ],
+        );
+        let text = |i: usize| {
+            replies[i]["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string()
+        };
+        assert!(
+            text(0).contains("5 layer(s), inferred structure; valid"),
+            "{}",
+            text(0)
+        );
+        assert_eq!(replies[1]["result"]["content"][1]["type"], "image");
+        assert!(
+            text(1).contains("Stays a picture (not vectorized): spark"),
+            "{}",
+            text(1)
+        );
+        assert!(
+            replies[2]["result"]["content"][1]["text"]
+                .as_str()
+                .unwrap()
+                .contains("ring--fill")
+        );
+        assert!(text(3).contains("Wrote"), "{}", text(3));
+        assert!(folder.path().join("icon.pptx").exists());
+        assert_eq!(replies[4]["result"]["isError"], true);
+        assert!(text(5).contains("external-reference"), "{}", text(5));
+        // The source picture is untouched.
+        assert_eq!(
+            std::fs::read(folder.path().join("icon.png")).unwrap(),
+            std::fs::read(fixtures.join("icon.png")).unwrap()
+        );
     }
 
     #[test]

@@ -52,6 +52,10 @@ the same work is available as `cargo run --bin docsvg -- <command>`.
    that binds its element ids, and use `animate_svg` to validate it, draw
    frames and export animated SVG or Lottie. Report the `dropped` lines of an
    export; neither format is a full copy.
+7. To make a generated picture editable, work on a layer document
+   (`docsvg layered schema`) with `layered_asset`: validate, review, preview,
+   edit, extract a part or export. Report `picture_layers` and the review;
+   inferred layers are a guess, and a picture in SVG is not vectorized.
 
 ## Limits
 
