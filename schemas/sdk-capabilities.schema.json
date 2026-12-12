@@ -101,6 +101,8 @@
             "web_page",
             "index_document",
             "annotations",
+            "session",
+            "recipes",
             "workspace",
             "library",
             "fabricate"

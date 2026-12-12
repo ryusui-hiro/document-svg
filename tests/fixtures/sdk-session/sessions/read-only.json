@@ -1,0 +1,226 @@
+{
+  "annotations": {
+    "annotations": [
+      {
+        "body": {
+          "kind": "label",
+          "label": "pressure-reading"
+        },
+        "id": "p-110-rect",
+        "origin": {
+          "confidence": null,
+          "model": "fake-reader",
+          "promptVersion": "1",
+          "provider": "fixture",
+          "runId": "run-1",
+          "type": "ai"
+        },
+        "review": {
+          "requiresReview": true,
+          "status": "needs_review"
+        },
+        "revision": 1,
+        "schemaVersion": "1.0",
+        "target": {
+          "documentId": "pump-record",
+          "pageId": "page-0001",
+          "renditionId": "rendition-fixture-1",
+          "selectors": [
+            {
+              "height": 20.0,
+              "space": "page-pt",
+              "type": "RectSelector",
+              "width": 400.0,
+              "x": 50.0,
+              "y": 176.0
+            }
+          ],
+          "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828"
+        }
+      },
+      {
+        "body": {
+          "kind": "label",
+          "label": "pressure-value"
+        },
+        "id": "p-110-cell",
+        "origin": {
+          "confidence": null,
+          "model": "fake-reader",
+          "promptVersion": "1",
+          "provider": "fixture",
+          "runId": "run-1",
+          "type": "ai"
+        },
+        "review": {
+          "requiresReview": true,
+          "status": "needs_review"
+        },
+        "revision": 1,
+        "schemaVersion": "1.0",
+        "target": {
+          "documentId": "pump-record",
+          "pageId": "page-0001",
+          "renditionId": "rendition-fixture-1",
+          "selectors": [
+            {
+              "id": "cell-r1-value",
+              "type": "ElementSelector"
+            }
+          ],
+          "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828"
+        }
+      },
+      {
+        "body": {
+          "kind": "label",
+          "label": "temperature-value"
+        },
+        "id": "p-85",
+        "origin": {
+          "confidence": null,
+          "model": "fake-reader",
+          "promptVersion": "1",
+          "provider": "fixture",
+          "runId": "run-1",
+          "type": "ai"
+        },
+        "review": {
+          "requiresReview": true,
+          "status": "needs_review"
+        },
+        "revision": 1,
+        "schemaVersion": "1.0",
+        "target": {
+          "documentId": "pump-record",
+          "pageId": "page-0001",
+          "renditionId": "rendition-fixture-1",
+          "selectors": [
+            {
+              "exact": "85 °C",
+              "type": "TextQuoteSelector"
+            }
+          ],
+          "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828"
+        }
+      }
+    ],
+    "documentId": "pump-record",
+    "renditionId": "rendition-fixture-1",
+    "revision": 1,
+    "schemaVersion": "1.0",
+    "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828"
+  },
+  "capabilities": {
+    "operations": {
+      "annotations": "supported",
+      "convert_bytes": "supported",
+      "index_document": "approximate",
+      "media": "approximate",
+      "render_svg": "approximate",
+      "session": "supported"
+    },
+    "runtime": "native"
+  },
+  "changes": [],
+  "createdAt": "2026-12-12T09:00:00Z",
+  "decisions": [],
+  "display": {
+    "converter": {
+      "name": "document-svg",
+      "optionsDigest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "version": "fixture"
+    },
+    "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+    "pages": [
+      {
+        "elementCount": 10,
+        "height": 842.0,
+        "number": 1,
+        "pageId": "page-0001",
+        "width": 595.0
+      }
+    ],
+    "renditionId": "rendition-fixture-1",
+    "warnings": []
+  },
+  "expiresAt": "2026-12-12T18:00:00Z",
+  "history": [],
+  "log": [
+    {
+      "digest": "sha256:1fca124a0460075230cbb17dd77e442e558bbfa2ccef004665c49d40c3d7d0f3",
+      "events": [
+        {
+          "annotationRevision": 1,
+          "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+          "requestId": "ro-2",
+          "schemaVersion": "1.0",
+          "sequence": 2,
+          "sessionId": "session-a",
+          "type": "viewChanged",
+          "view": {
+            "pageId": "page-0001",
+            "rotation": 0,
+            "viewport": {
+              "devicePixelRatio": 1.25,
+              "height": 1263.0,
+              "width": 892.5
+            }
+          }
+        }
+      ],
+      "requestId": "ro-2",
+      "type": "view"
+    },
+    {
+      "digest": "sha256:b3d32691b0c401eec30be15871a8789ee4f85e11b17945f4b7a4dce239181ec4",
+      "events": [
+        {
+          "annotationRevision": 1,
+          "content": "{\n  \"schemaVersion\": \"1.0\",\n  \"documentId\": \"pump-record\",\n  \"sourceSha256\": \"3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828\",\n  \"renditionId\": \"rendition-fixture-1\",\n  \"revision\": 1,\n  \"annotations\": [\n    {\n      \"schemaVersion\": \"1.0\",\n      \"id\": \"p-110-rect\",\n      \"target\": {\n        \"documentId\": \"pump-record\",\n        \"sourceSha256\": \"3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828\",\n        \"renditionId\": \"rendition-fixture-1\",\n        \"pageId\": \"page-0001\",\n        \"selectors\": [\n          {\n            \"height\": 20.0,\n            \"space\": \"page-pt\",\n            \"type\": \"RectSelector\",\n            \"width\": 400.0,\n            \"x\": 50.0,\n            \"y\": 176.0\n          }\n        ]\n      },\n      \"body\": {\n        \"kind\": \"label\",\n        \"label\": \"pressure-reading\"\n      },\n      \"origin\": {\n        \"type\": \"ai\",\n        \"provider\": \"fixture\",\n        \"model\": \"fake-reader\",\n        \"runId\": \"run-1\",\n        \"promptVersion\": \"1\",\n        \"confidence\": null\n      },\n      \"review\": {\n        \"status\": \"needs_review\",\n        \"requiresReview\": true\n      },\n      \"revision\": 1\n    },\n    {\n      \"schemaVersion\": \"1.0\",\n      \"id\": \"p-110-cell\",\n      \"target\": {\n        \"documentId\": \"pump-record\",\n        \"sourceSha256\": \"3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828\",\n        \"renditionId\": \"rendition-fixture-1\",\n        \"pageId\": \"page-0001\",\n        \"selectors\": [\n          {\n            \"id\": \"cell-r1-value\",\n            \"type\": \"ElementSelector\"\n          }\n        ]\n      },\n      \"body\": {\n        \"kind\": \"label\",\n        \"label\": \"pressure-value\"\n      },\n      \"origin\": {\n        \"type\": \"ai\",\n        \"provider\": \"fixture\",\n        \"model\": \"fake-reader\",\n        \"runId\": \"run-1\",\n        \"promptVersion\": \"1\",\n        \"confidence\": null\n      },\n      \"review\": {\n        \"status\": \"needs_review\",\n        \"requiresReview\": true\n      },\n      \"revision\": 1\n    },\n    {\n      \"schemaVersion\": \"1.0\",\n      \"id\": \"p-85\",\n      \"target\": {\n        \"documentId\": \"pump-record\",\n        \"sourceSha256\": \"3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828\",\n        \"renditionId\": \"rendition-fixture-1\",\n        \"pageId\": \"page-0001\",\n        \"selectors\": [\n          {\n            \"exact\": \"85 °C\",\n            \"type\": \"TextQuoteSelector\"\n          }\n        ]\n      },\n      \"body\": {\n        \"kind\": \"label\",\n        \"label\": \"temperature-value\"\n      },\n      \"origin\": {\n        \"type\": \"ai\",\n        \"provider\": \"fixture\",\n        \"model\": \"fake-reader\",\n        \"runId\": \"run-1\",\n        \"promptVersion\": \"1\",\n        \"confidence\": null\n      },\n      \"review\": {\n        \"status\": \"needs_review\",\n        \"requiresReview\": true\n      },\n      \"revision\": 1\n    }\n  ]\n}",
+          "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+          "format": "annotations",
+          "requestId": "ro-4",
+          "schemaVersion": "1.0",
+          "sequence": 3,
+          "sessionId": "session-a",
+          "type": "exported"
+        }
+      ],
+      "requestId": "ro-4",
+      "type": "export"
+    }
+  ],
+  "permissions": {
+    "level": "read-only",
+    "outputs": [
+      "annotations"
+    ],
+    "pages": [
+      "page-0001"
+    ]
+  },
+  "persistedRevision": 1,
+  "recovered": [],
+  "respecify": [],
+  "schemaVersion": "1.0",
+  "selectionRevision": 0,
+  "sequence": 3,
+  "sessionId": "session-a",
+  "source": {
+    "documentId": "pump-record",
+    "sourceFormat": "pdf",
+    "sourceName": "pump-p7-record.pdf",
+    "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828"
+  },
+  "status": "open",
+  "view": {
+    "pageId": "page-0001",
+    "rotation": 0,
+    "viewport": {
+      "devicePixelRatio": 1.25,
+      "height": 1263.0,
+      "width": 892.5
+    }
+  }
+}

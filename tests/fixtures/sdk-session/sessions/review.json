@@ -1,0 +1,1538 @@
+{
+  "annotations": {
+    "annotations": [
+      {
+        "body": {
+          "kind": "label",
+          "label": "pressure-reading"
+        },
+        "id": "p-110-rect",
+        "modified": "2026-12-12T09:00:00Z",
+        "origin": {
+          "confidence": null,
+          "model": "fake-reader",
+          "promptVersion": "1",
+          "provider": "fixture",
+          "runId": "run-1",
+          "type": "ai"
+        },
+        "review": {
+          "history": [
+            {
+              "at": "2026-12-12T09:00:00Z",
+              "by": "reviewer-1",
+              "note": "row checked against the sheet",
+              "status": "accepted"
+            }
+          ],
+          "requiresReview": false,
+          "status": "accepted"
+        },
+        "revision": 2,
+        "schemaVersion": "1.0",
+        "target": {
+          "documentId": "pump-record",
+          "pageId": "page-0001",
+          "renditionId": "rendition-fixture-1",
+          "selectors": [
+            {
+              "height": 20.0,
+              "space": "page-pt",
+              "type": "RectSelector",
+              "width": 400.0,
+              "x": 50.0,
+              "y": 176.0
+            }
+          ],
+          "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828"
+        }
+      },
+      {
+        "body": {
+          "kind": "label",
+          "label": "pressure-value"
+        },
+        "id": "p-110-cell",
+        "modified": "2026-12-12T09:00:00Z",
+        "origin": {
+          "confidence": null,
+          "model": "fake-reader",
+          "promptVersion": "1",
+          "provider": "fixture",
+          "runId": "run-1",
+          "type": "ai"
+        },
+        "review": {
+          "history": [
+            {
+              "at": "2026-12-12T09:00:00Z",
+              "by": "reviewer-1",
+              "status": "accepted"
+            }
+          ],
+          "requiresReview": false,
+          "status": "accepted"
+        },
+        "revision": 2,
+        "schemaVersion": "1.0",
+        "target": {
+          "documentId": "pump-record",
+          "pageId": "page-0001",
+          "renditionId": "rendition-fixture-1",
+          "selectors": [
+            {
+              "id": "cell-r1-value",
+              "type": "ElementSelector"
+            }
+          ],
+          "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828"
+        }
+      },
+      {
+        "body": {
+          "kind": "label",
+          "label": "temperature-value"
+        },
+        "id": "p-85",
+        "modified": "2026-12-12T09:00:00Z",
+        "origin": {
+          "confidence": null,
+          "model": "fake-reader",
+          "promptVersion": "1",
+          "provider": "fixture",
+          "runId": "run-1",
+          "type": "ai"
+        },
+        "review": {
+          "history": [
+            {
+              "at": "2026-12-12T09:00:00Z",
+              "by": "reviewer-1",
+              "note": "the reading is from the old sheet",
+              "status": "rejected"
+            }
+          ],
+          "requiresReview": false,
+          "status": "rejected"
+        },
+        "revision": 2,
+        "schemaVersion": "1.0",
+        "target": {
+          "documentId": "pump-record",
+          "pageId": "page-0001",
+          "renditionId": "rendition-fixture-1",
+          "selectors": [
+            {
+              "exact": "85 °C",
+              "type": "TextQuoteSelector"
+            }
+          ],
+          "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828"
+        }
+      }
+    ],
+    "documentId": "pump-record",
+    "renditionId": "rendition-fixture-1",
+    "revision": 4,
+    "schemaVersion": "1.0",
+    "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828"
+  },
+  "capabilities": {
+    "operations": {
+      "annotations": "supported",
+      "convert_bytes": "supported",
+      "index_document": "approximate",
+      "media": "approximate",
+      "render_svg": "approximate",
+      "session": "supported"
+    },
+    "runtime": "native"
+  },
+  "changes": [
+    {
+      "after": {
+        "body": {
+          "kind": "label",
+          "label": "pressure-reading"
+        },
+        "id": "p-110-rect",
+        "modified": "2026-12-12T09:00:00Z",
+        "origin": {
+          "confidence": null,
+          "model": "fake-reader",
+          "promptVersion": "1",
+          "provider": "fixture",
+          "runId": "run-1",
+          "type": "ai"
+        },
+        "review": {
+          "history": [
+            {
+              "at": "2026-12-12T09:00:00Z",
+              "by": "reviewer-1",
+              "note": "row checked against the sheet",
+              "status": "accepted"
+            }
+          ],
+          "requiresReview": false,
+          "status": "accepted"
+        },
+        "revision": 2,
+        "schemaVersion": "1.0",
+        "target": {
+          "documentId": "pump-record",
+          "pageId": "page-0001",
+          "renditionId": "rendition-fixture-1",
+          "selectors": [
+            {
+              "height": 20.0,
+              "space": "page-pt",
+              "type": "RectSelector",
+              "width": 400.0,
+              "x": 50.0,
+              "y": 176.0
+            }
+          ],
+          "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828"
+        }
+      },
+      "annotationId": "p-110-rect",
+      "at": "2026-12-12T09:00:00Z",
+      "before": {
+        "body": {
+          "kind": "label",
+          "label": "pressure-reading"
+        },
+        "id": "p-110-rect",
+        "origin": {
+          "confidence": null,
+          "model": "fake-reader",
+          "promptVersion": "1",
+          "provider": "fixture",
+          "runId": "run-1",
+          "type": "ai"
+        },
+        "review": {
+          "requiresReview": true,
+          "status": "needs_review"
+        },
+        "revision": 1,
+        "schemaVersion": "1.0",
+        "target": {
+          "documentId": "pump-record",
+          "pageId": "page-0001",
+          "renditionId": "rendition-fixture-1",
+          "selectors": [
+            {
+              "height": 20.0,
+              "space": "page-pt",
+              "type": "RectSelector",
+              "width": 400.0,
+              "x": 50.0,
+              "y": 176.0
+            }
+          ],
+          "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828"
+        }
+      },
+      "by": "reviewer-1",
+      "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+      "kind": "approve",
+      "persisted": true,
+      "requestId": "rv-6",
+      "revision": 2
+    },
+    {
+      "after": {
+        "body": {
+          "kind": "label",
+          "label": "pressure-value"
+        },
+        "id": "p-110-cell",
+        "modified": "2026-12-12T09:00:00Z",
+        "origin": {
+          "confidence": null,
+          "model": "fake-reader",
+          "promptVersion": "1",
+          "provider": "fixture",
+          "runId": "run-1",
+          "type": "ai"
+        },
+        "review": {
+          "history": [
+            {
+              "at": "2026-12-12T09:00:00Z",
+              "by": "reviewer-1",
+              "status": "accepted"
+            }
+          ],
+          "requiresReview": false,
+          "status": "accepted"
+        },
+        "revision": 2,
+        "schemaVersion": "1.0",
+        "target": {
+          "documentId": "pump-record",
+          "pageId": "page-0001",
+          "renditionId": "rendition-fixture-1",
+          "selectors": [
+            {
+              "id": "cell-r1-value",
+              "type": "ElementSelector"
+            }
+          ],
+          "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828"
+        }
+      },
+      "annotationId": "p-110-cell",
+      "at": "2026-12-12T09:00:00Z",
+      "before": {
+        "body": {
+          "kind": "label",
+          "label": "pressure-value"
+        },
+        "id": "p-110-cell",
+        "origin": {
+          "confidence": null,
+          "model": "fake-reader",
+          "promptVersion": "1",
+          "provider": "fixture",
+          "runId": "run-1",
+          "type": "ai"
+        },
+        "review": {
+          "requiresReview": true,
+          "status": "needs_review"
+        },
+        "revision": 1,
+        "schemaVersion": "1.0",
+        "target": {
+          "documentId": "pump-record",
+          "pageId": "page-0001",
+          "renditionId": "rendition-fixture-1",
+          "selectors": [
+            {
+              "id": "cell-r1-value",
+              "type": "ElementSelector"
+            }
+          ],
+          "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828"
+        }
+      },
+      "by": "reviewer-1",
+      "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+      "kind": "approve",
+      "persisted": true,
+      "requestId": "rv-8",
+      "revision": 3
+    },
+    {
+      "after": {
+        "body": {
+          "kind": "label",
+          "label": "temperature-value"
+        },
+        "id": "p-85",
+        "modified": "2026-12-12T09:00:00Z",
+        "origin": {
+          "confidence": null,
+          "model": "fake-reader",
+          "promptVersion": "1",
+          "provider": "fixture",
+          "runId": "run-1",
+          "type": "ai"
+        },
+        "review": {
+          "history": [
+            {
+              "at": "2026-12-12T09:00:00Z",
+              "by": "reviewer-1",
+              "note": "the reading is from the old sheet",
+              "status": "rejected"
+            }
+          ],
+          "requiresReview": false,
+          "status": "rejected"
+        },
+        "revision": 2,
+        "schemaVersion": "1.0",
+        "target": {
+          "documentId": "pump-record",
+          "pageId": "page-0001",
+          "renditionId": "rendition-fixture-1",
+          "selectors": [
+            {
+              "exact": "85 °C",
+              "type": "TextQuoteSelector"
+            }
+          ],
+          "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828"
+        }
+      },
+      "annotationId": "p-85",
+      "at": "2026-12-12T09:00:00Z",
+      "before": {
+        "body": {
+          "kind": "label",
+          "label": "temperature-value"
+        },
+        "id": "p-85",
+        "origin": {
+          "confidence": null,
+          "model": "fake-reader",
+          "promptVersion": "1",
+          "provider": "fixture",
+          "runId": "run-1",
+          "type": "ai"
+        },
+        "review": {
+          "requiresReview": true,
+          "status": "needs_review"
+        },
+        "revision": 1,
+        "schemaVersion": "1.0",
+        "target": {
+          "documentId": "pump-record",
+          "pageId": "page-0001",
+          "renditionId": "rendition-fixture-1",
+          "selectors": [
+            {
+              "exact": "85 °C",
+              "type": "TextQuoteSelector"
+            }
+          ],
+          "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828"
+        }
+      },
+      "by": "reviewer-1",
+      "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+      "kind": "reject",
+      "persisted": true,
+      "requestId": "rv-9",
+      "revision": 4
+    }
+  ],
+  "createdAt": "2026-12-12T09:00:00Z",
+  "decisions": [
+    {
+      "annotationId": "p-110-rect",
+      "annotationRevision": 2,
+      "at": "2026-12-12T09:00:00Z",
+      "by": "reviewer-1",
+      "decisionId": "decision-rv-6",
+      "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+      "evidence": {
+        "bbox": {
+          "height": 20.0,
+          "width": 400.0,
+          "x": 50.0,
+          "y": 176.0
+        },
+        "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+        "elementIds": [
+          "cell-r1-item",
+          "cell-r1-value"
+        ],
+        "status": "resolved",
+        "text": "Inlet pressure 110 kPa"
+      },
+      "note": "row checked against the sheet",
+      "pageId": "page-0001",
+      "persisted": true,
+      "requestId": "rv-6",
+      "selectors": [
+        {
+          "height": 20.0,
+          "space": "page-pt",
+          "type": "RectSelector",
+          "width": 400.0,
+          "x": 50.0,
+          "y": 176.0
+        }
+      ],
+      "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828",
+      "status": "accepted",
+      "targetRevision": 2
+    },
+    {
+      "annotationId": "p-110-cell",
+      "annotationRevision": 3,
+      "at": "2026-12-12T09:00:00Z",
+      "by": "reviewer-1",
+      "decisionId": "decision-rv-8",
+      "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+      "evidence": {
+        "bbox": {
+          "height": 16.0,
+          "width": 42.0,
+          "x": 300.0,
+          "y": 178.0
+        },
+        "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+        "elementIds": [
+          "cell-r1-value"
+        ],
+        "status": "resolved",
+        "text": "110 kPa"
+      },
+      "pageId": "page-0001",
+      "persisted": true,
+      "requestId": "rv-8",
+      "selectors": [
+        {
+          "id": "cell-r1-value",
+          "type": "ElementSelector"
+        }
+      ],
+      "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828",
+      "status": "accepted",
+      "targetRevision": 2
+    },
+    {
+      "annotationId": "p-85",
+      "annotationRevision": 4,
+      "at": "2026-12-12T09:00:00Z",
+      "by": "reviewer-1",
+      "decisionId": "decision-rv-9",
+      "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+      "evidence": {
+        "bbox": {
+          "height": 16.0,
+          "width": 30.0,
+          "x": 300.0,
+          "y": 208.0
+        },
+        "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+        "elementIds": [
+          "cell-r2-value"
+        ],
+        "status": "resolved",
+        "text": "85 °C"
+      },
+      "note": "the reading is from the old sheet",
+      "pageId": "page-0001",
+      "persisted": true,
+      "requestId": "rv-9",
+      "selectors": [
+        {
+          "exact": "85 °C",
+          "type": "TextQuoteSelector"
+        }
+      ],
+      "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828",
+      "status": "rejected",
+      "targetRevision": 2
+    }
+  ],
+  "display": {
+    "converter": {
+      "name": "document-svg",
+      "optionsDigest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "version": "fixture"
+    },
+    "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+    "pages": [
+      {
+        "elementCount": 10,
+        "height": 842.0,
+        "number": 1,
+        "pageId": "page-0001",
+        "width": 595.0
+      }
+    ],
+    "renditionId": "rendition-fixture-1",
+    "warnings": []
+  },
+  "expiresAt": "2026-12-12T18:00:00Z",
+  "history": [],
+  "log": [
+    {
+      "digest": "sha256:f1a79292fed46d2d6e733d37f5c84ff8f314e701430d9a7065c17f38de3d7e6f",
+      "events": [
+        {
+          "annotationRevision": 1,
+          "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+          "requestId": "rv-1",
+          "schemaVersion": "1.0",
+          "sequence": 1,
+          "sessionId": "session-a",
+          "type": "viewChanged",
+          "view": {
+            "pageId": "page-0001",
+            "rotation": 0,
+            "viewport": {
+              "devicePixelRatio": 1.0,
+              "height": 842.0,
+              "width": 595.0
+            }
+          }
+        }
+      ],
+      "requestId": "rv-1",
+      "type": "view"
+    },
+    {
+      "digest": "sha256:3762ec44b23fe65241f6ba9575a1186c117e7d25bc7fcf0553b2502fe76b3a41",
+      "events": [
+        {
+          "annotationRevision": 1,
+          "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+          "requestId": "rv-2",
+          "schemaVersion": "1.0",
+          "selection": {
+            "at": "2026-12-12T09:00:00Z",
+            "by": "reviewer-1",
+            "check": {
+              "bbox": {
+                "height": 20.0,
+                "width": 400.0,
+                "x": 50.0,
+                "y": 176.0
+              },
+              "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+              "elementIds": [
+                "cell-r1-item",
+                "cell-r1-value"
+              ],
+              "status": "resolved",
+              "text": "Inlet pressure 110 kPa"
+            },
+            "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+            "pageId": "page-0001",
+            "revision": 1,
+            "selectors": [
+              {
+                "height": 20.0,
+                "space": "page-pt",
+                "type": "RectSelector",
+                "width": 400.0,
+                "x": 50.0,
+                "y": 176.0
+              }
+            ]
+          },
+          "selectionRevision": 1,
+          "sequence": 2,
+          "sessionId": "session-a",
+          "type": "selectionChanged"
+        }
+      ],
+      "requestId": "rv-2",
+      "type": "select"
+    },
+    {
+      "digest": "sha256:8decf81cc28cf128d19f972202ebc2e8e936274f364234c80d084765854cb1f3",
+      "events": [
+        {
+          "annotationRevision": 1,
+          "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+          "requestId": "rv-3",
+          "schemaVersion": "1.0",
+          "sequence": 3,
+          "sessionId": "session-a",
+          "type": "viewChanged",
+          "view": {
+            "pageId": "page-0001",
+            "rotation": 0,
+            "viewport": {
+              "devicePixelRatio": 1.25,
+              "height": 1263.0,
+              "width": 892.5
+            }
+          }
+        }
+      ],
+      "requestId": "rv-3",
+      "type": "view"
+    },
+    {
+      "digest": "sha256:310b058caf0fde1e78f9ce59fa3e5aeacd428edce4c94cb44b307778cc6bcf4b",
+      "events": [
+        {
+          "annotationRevision": 1,
+          "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+          "requestId": "rv-4",
+          "schemaVersion": "1.0",
+          "selection": {
+            "at": "2026-12-12T09:00:00Z",
+            "by": "reviewer-1",
+            "check": {
+              "bbox": {
+                "height": 20.0,
+                "width": 400.0,
+                "x": 50.0,
+                "y": 176.0
+              },
+              "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+              "elementIds": [
+                "cell-r1-item",
+                "cell-r1-value"
+              ],
+              "status": "resolved",
+              "text": "Inlet pressure 110 kPa"
+            },
+            "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+            "pageId": "page-0001",
+            "revision": 2,
+            "selectors": [
+              {
+                "height": 20.0,
+                "space": "page-pt",
+                "type": "RectSelector",
+                "width": 400.0,
+                "x": 50.0,
+                "y": 176.0
+              }
+            ]
+          },
+          "selectionRevision": 2,
+          "sequence": 4,
+          "sessionId": "session-a",
+          "type": "selectionChanged"
+        }
+      ],
+      "requestId": "rv-4",
+      "type": "select"
+    },
+    {
+      "digest": "sha256:6af3e745f2c19b5adb76ff207726baa355f4043f28daeb2dc6260be2e764c7e7",
+      "events": [
+        {
+          "annotationRevision": 1,
+          "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+          "requestId": "rv-5",
+          "schemaVersion": "1.0",
+          "selection": {
+            "at": "2026-12-12T09:00:00Z",
+            "by": "reviewer-1",
+            "check": {
+              "bbox": {
+                "height": 20.0,
+                "width": 400.0,
+                "x": 50.0,
+                "y": 176.0
+              },
+              "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+              "elementIds": [
+                "cell-r1-item",
+                "cell-r1-value"
+              ],
+              "status": "resolved",
+              "text": "Inlet pressure 110 kPa"
+            },
+            "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+            "pageId": "page-0001",
+            "revision": 3,
+            "selectors": [
+              {
+                "height": 20.0,
+                "space": "page-pt",
+                "type": "RectSelector",
+                "width": 400.0,
+                "x": 50.0,
+                "y": 176.0
+              }
+            ]
+          },
+          "selectionRevision": 3,
+          "sequence": 5,
+          "sessionId": "session-a",
+          "type": "selectionChanged"
+        }
+      ],
+      "requestId": "rv-5",
+      "type": "select"
+    },
+    {
+      "digest": "sha256:51cb2b2ad1e6217ce90ceff337b4e972c534bf30479a6e623dbfe5ec5aee82e3",
+      "events": [
+        {
+          "annotationRevision": 2,
+          "decision": {
+            "annotationId": "p-110-rect",
+            "annotationRevision": 2,
+            "at": "2026-12-12T09:00:00Z",
+            "by": "reviewer-1",
+            "decisionId": "decision-rv-6",
+            "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+            "evidence": {
+              "bbox": {
+                "height": 20.0,
+                "width": 400.0,
+                "x": 50.0,
+                "y": 176.0
+              },
+              "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+              "elementIds": [
+                "cell-r1-item",
+                "cell-r1-value"
+              ],
+              "status": "resolved",
+              "text": "Inlet pressure 110 kPa"
+            },
+            "note": "row checked against the sheet",
+            "pageId": "page-0001",
+            "persisted": false,
+            "requestId": "rv-6",
+            "selectors": [
+              {
+                "height": 20.0,
+                "space": "page-pt",
+                "type": "RectSelector",
+                "width": 400.0,
+                "x": 50.0,
+                "y": 176.0
+              }
+            ],
+            "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828",
+            "status": "accepted",
+            "targetRevision": 2
+          },
+          "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+          "requestId": "rv-6",
+          "schemaVersion": "1.0",
+          "sequence": 6,
+          "sessionId": "session-a",
+          "type": "decisionMade"
+        }
+      ],
+      "requestId": "rv-6",
+      "type": "approve"
+    },
+    {
+      "digest": "sha256:0b4fa923a63a4e2bbc585a6a61bce8983096698d0980c8aede2498957a839ecd",
+      "events": [
+        {
+          "annotationRevision": 3,
+          "decision": {
+            "annotationId": "p-110-cell",
+            "annotationRevision": 3,
+            "at": "2026-12-12T09:00:00Z",
+            "by": "reviewer-1",
+            "decisionId": "decision-rv-8",
+            "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+            "evidence": {
+              "bbox": {
+                "height": 16.0,
+                "width": 42.0,
+                "x": 300.0,
+                "y": 178.0
+              },
+              "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+              "elementIds": [
+                "cell-r1-value"
+              ],
+              "status": "resolved",
+              "text": "110 kPa"
+            },
+            "pageId": "page-0001",
+            "persisted": false,
+            "requestId": "rv-8",
+            "selectors": [
+              {
+                "id": "cell-r1-value",
+                "type": "ElementSelector"
+              }
+            ],
+            "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828",
+            "status": "accepted",
+            "targetRevision": 2
+          },
+          "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+          "requestId": "rv-8",
+          "schemaVersion": "1.0",
+          "sequence": 7,
+          "sessionId": "session-a",
+          "type": "decisionMade"
+        }
+      ],
+      "requestId": "rv-8",
+      "type": "approve"
+    },
+    {
+      "digest": "sha256:c095ab123b97e46ebc6ca912975f043afa5e043a332666af8c6f1e916a3c42db",
+      "events": [
+        {
+          "annotationRevision": 4,
+          "decision": {
+            "annotationId": "p-85",
+            "annotationRevision": 4,
+            "at": "2026-12-12T09:00:00Z",
+            "by": "reviewer-1",
+            "decisionId": "decision-rv-9",
+            "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+            "evidence": {
+              "bbox": {
+                "height": 16.0,
+                "width": 30.0,
+                "x": 300.0,
+                "y": 208.0
+              },
+              "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+              "elementIds": [
+                "cell-r2-value"
+              ],
+              "status": "resolved",
+              "text": "85 °C"
+            },
+            "note": "the reading is from the old sheet",
+            "pageId": "page-0001",
+            "persisted": false,
+            "requestId": "rv-9",
+            "selectors": [
+              {
+                "exact": "85 °C",
+                "type": "TextQuoteSelector"
+              }
+            ],
+            "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828",
+            "status": "rejected",
+            "targetRevision": 2
+          },
+          "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+          "requestId": "rv-9",
+          "schemaVersion": "1.0",
+          "sequence": 8,
+          "sessionId": "session-a",
+          "type": "decisionMade"
+        }
+      ],
+      "requestId": "rv-9",
+      "type": "reject"
+    },
+    {
+      "digest": "sha256:4b646297b0fecc8a2a26fb9ad79494eceb544e1f6a4ad440044ff8f834f4a712",
+      "events": [
+        {
+          "annotationRevision": 4,
+          "annotations": {
+            "annotations": [
+              {
+                "body": {
+                  "kind": "label",
+                  "label": "pressure-reading"
+                },
+                "id": "p-110-rect",
+                "modified": "2026-12-12T09:00:00Z",
+                "origin": {
+                  "confidence": null,
+                  "model": "fake-reader",
+                  "promptVersion": "1",
+                  "provider": "fixture",
+                  "runId": "run-1",
+                  "type": "ai"
+                },
+                "review": {
+                  "history": [
+                    {
+                      "at": "2026-12-12T09:00:00Z",
+                      "by": "reviewer-1",
+                      "note": "row checked against the sheet",
+                      "status": "accepted"
+                    }
+                  ],
+                  "requiresReview": false,
+                  "status": "accepted"
+                },
+                "revision": 2,
+                "schemaVersion": "1.0",
+                "target": {
+                  "documentId": "pump-record",
+                  "pageId": "page-0001",
+                  "renditionId": "rendition-fixture-1",
+                  "selectors": [
+                    {
+                      "height": 20.0,
+                      "space": "page-pt",
+                      "type": "RectSelector",
+                      "width": 400.0,
+                      "x": 50.0,
+                      "y": 176.0
+                    }
+                  ],
+                  "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828"
+                }
+              },
+              {
+                "body": {
+                  "kind": "label",
+                  "label": "pressure-value"
+                },
+                "id": "p-110-cell",
+                "modified": "2026-12-12T09:00:00Z",
+                "origin": {
+                  "confidence": null,
+                  "model": "fake-reader",
+                  "promptVersion": "1",
+                  "provider": "fixture",
+                  "runId": "run-1",
+                  "type": "ai"
+                },
+                "review": {
+                  "history": [
+                    {
+                      "at": "2026-12-12T09:00:00Z",
+                      "by": "reviewer-1",
+                      "status": "accepted"
+                    }
+                  ],
+                  "requiresReview": false,
+                  "status": "accepted"
+                },
+                "revision": 2,
+                "schemaVersion": "1.0",
+                "target": {
+                  "documentId": "pump-record",
+                  "pageId": "page-0001",
+                  "renditionId": "rendition-fixture-1",
+                  "selectors": [
+                    {
+                      "id": "cell-r1-value",
+                      "type": "ElementSelector"
+                    }
+                  ],
+                  "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828"
+                }
+              },
+              {
+                "body": {
+                  "kind": "label",
+                  "label": "temperature-value"
+                },
+                "id": "p-85",
+                "modified": "2026-12-12T09:00:00Z",
+                "origin": {
+                  "confidence": null,
+                  "model": "fake-reader",
+                  "promptVersion": "1",
+                  "provider": "fixture",
+                  "runId": "run-1",
+                  "type": "ai"
+                },
+                "review": {
+                  "history": [
+                    {
+                      "at": "2026-12-12T09:00:00Z",
+                      "by": "reviewer-1",
+                      "note": "the reading is from the old sheet",
+                      "status": "rejected"
+                    }
+                  ],
+                  "requiresReview": false,
+                  "status": "rejected"
+                },
+                "revision": 2,
+                "schemaVersion": "1.0",
+                "target": {
+                  "documentId": "pump-record",
+                  "pageId": "page-0001",
+                  "renditionId": "rendition-fixture-1",
+                  "selectors": [
+                    {
+                      "exact": "85 °C",
+                      "type": "TextQuoteSelector"
+                    }
+                  ],
+                  "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828"
+                }
+              }
+            ],
+            "documentId": "pump-record",
+            "renditionId": "rendition-fixture-1",
+            "revision": 4,
+            "schemaVersion": "1.0",
+            "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828"
+          },
+          "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+          "requestId": "rv-13",
+          "schemaVersion": "1.0",
+          "sequence": 9,
+          "sessionId": "session-a",
+          "type": "saveRequested",
+          "unsaved": {
+            "baseRevision": 1,
+            "changes": [
+              {
+                "after": {
+                  "body": {
+                    "kind": "label",
+                    "label": "pressure-reading"
+                  },
+                  "id": "p-110-rect",
+                  "modified": "2026-12-12T09:00:00Z",
+                  "origin": {
+                    "confidence": null,
+                    "model": "fake-reader",
+                    "promptVersion": "1",
+                    "provider": "fixture",
+                    "runId": "run-1",
+                    "type": "ai"
+                  },
+                  "review": {
+                    "history": [
+                      {
+                        "at": "2026-12-12T09:00:00Z",
+                        "by": "reviewer-1",
+                        "note": "row checked against the sheet",
+                        "status": "accepted"
+                      }
+                    ],
+                    "requiresReview": false,
+                    "status": "accepted"
+                  },
+                  "revision": 2,
+                  "schemaVersion": "1.0",
+                  "target": {
+                    "documentId": "pump-record",
+                    "pageId": "page-0001",
+                    "renditionId": "rendition-fixture-1",
+                    "selectors": [
+                      {
+                        "height": 20.0,
+                        "space": "page-pt",
+                        "type": "RectSelector",
+                        "width": 400.0,
+                        "x": 50.0,
+                        "y": 176.0
+                      }
+                    ],
+                    "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828"
+                  }
+                },
+                "annotationId": "p-110-rect",
+                "at": "2026-12-12T09:00:00Z",
+                "before": {
+                  "body": {
+                    "kind": "label",
+                    "label": "pressure-reading"
+                  },
+                  "id": "p-110-rect",
+                  "origin": {
+                    "confidence": null,
+                    "model": "fake-reader",
+                    "promptVersion": "1",
+                    "provider": "fixture",
+                    "runId": "run-1",
+                    "type": "ai"
+                  },
+                  "review": {
+                    "requiresReview": true,
+                    "status": "needs_review"
+                  },
+                  "revision": 1,
+                  "schemaVersion": "1.0",
+                  "target": {
+                    "documentId": "pump-record",
+                    "pageId": "page-0001",
+                    "renditionId": "rendition-fixture-1",
+                    "selectors": [
+                      {
+                        "height": 20.0,
+                        "space": "page-pt",
+                        "type": "RectSelector",
+                        "width": 400.0,
+                        "x": 50.0,
+                        "y": 176.0
+                      }
+                    ],
+                    "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828"
+                  }
+                },
+                "by": "reviewer-1",
+                "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+                "kind": "approve",
+                "persisted": false,
+                "requestId": "rv-6",
+                "revision": 2
+              },
+              {
+                "after": {
+                  "body": {
+                    "kind": "label",
+                    "label": "pressure-value"
+                  },
+                  "id": "p-110-cell",
+                  "modified": "2026-12-12T09:00:00Z",
+                  "origin": {
+                    "confidence": null,
+                    "model": "fake-reader",
+                    "promptVersion": "1",
+                    "provider": "fixture",
+                    "runId": "run-1",
+                    "type": "ai"
+                  },
+                  "review": {
+                    "history": [
+                      {
+                        "at": "2026-12-12T09:00:00Z",
+                        "by": "reviewer-1",
+                        "status": "accepted"
+                      }
+                    ],
+                    "requiresReview": false,
+                    "status": "accepted"
+                  },
+                  "revision": 2,
+                  "schemaVersion": "1.0",
+                  "target": {
+                    "documentId": "pump-record",
+                    "pageId": "page-0001",
+                    "renditionId": "rendition-fixture-1",
+                    "selectors": [
+                      {
+                        "id": "cell-r1-value",
+                        "type": "ElementSelector"
+                      }
+                    ],
+                    "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828"
+                  }
+                },
+                "annotationId": "p-110-cell",
+                "at": "2026-12-12T09:00:00Z",
+                "before": {
+                  "body": {
+                    "kind": "label",
+                    "label": "pressure-value"
+                  },
+                  "id": "p-110-cell",
+                  "origin": {
+                    "confidence": null,
+                    "model": "fake-reader",
+                    "promptVersion": "1",
+                    "provider": "fixture",
+                    "runId": "run-1",
+                    "type": "ai"
+                  },
+                  "review": {
+                    "requiresReview": true,
+                    "status": "needs_review"
+                  },
+                  "revision": 1,
+                  "schemaVersion": "1.0",
+                  "target": {
+                    "documentId": "pump-record",
+                    "pageId": "page-0001",
+                    "renditionId": "rendition-fixture-1",
+                    "selectors": [
+                      {
+                        "id": "cell-r1-value",
+                        "type": "ElementSelector"
+                      }
+                    ],
+                    "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828"
+                  }
+                },
+                "by": "reviewer-1",
+                "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+                "kind": "approve",
+                "persisted": false,
+                "requestId": "rv-8",
+                "revision": 3
+              },
+              {
+                "after": {
+                  "body": {
+                    "kind": "label",
+                    "label": "temperature-value"
+                  },
+                  "id": "p-85",
+                  "modified": "2026-12-12T09:00:00Z",
+                  "origin": {
+                    "confidence": null,
+                    "model": "fake-reader",
+                    "promptVersion": "1",
+                    "provider": "fixture",
+                    "runId": "run-1",
+                    "type": "ai"
+                  },
+                  "review": {
+                    "history": [
+                      {
+                        "at": "2026-12-12T09:00:00Z",
+                        "by": "reviewer-1",
+                        "note": "the reading is from the old sheet",
+                        "status": "rejected"
+                      }
+                    ],
+                    "requiresReview": false,
+                    "status": "rejected"
+                  },
+                  "revision": 2,
+                  "schemaVersion": "1.0",
+                  "target": {
+                    "documentId": "pump-record",
+                    "pageId": "page-0001",
+                    "renditionId": "rendition-fixture-1",
+                    "selectors": [
+                      {
+                        "exact": "85 °C",
+                        "type": "TextQuoteSelector"
+                      }
+                    ],
+                    "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828"
+                  }
+                },
+                "annotationId": "p-85",
+                "at": "2026-12-12T09:00:00Z",
+                "before": {
+                  "body": {
+                    "kind": "label",
+                    "label": "temperature-value"
+                  },
+                  "id": "p-85",
+                  "origin": {
+                    "confidence": null,
+                    "model": "fake-reader",
+                    "promptVersion": "1",
+                    "provider": "fixture",
+                    "runId": "run-1",
+                    "type": "ai"
+                  },
+                  "review": {
+                    "requiresReview": true,
+                    "status": "needs_review"
+                  },
+                  "revision": 1,
+                  "schemaVersion": "1.0",
+                  "target": {
+                    "documentId": "pump-record",
+                    "pageId": "page-0001",
+                    "renditionId": "rendition-fixture-1",
+                    "selectors": [
+                      {
+                        "exact": "85 °C",
+                        "type": "TextQuoteSelector"
+                      }
+                    ],
+                    "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828"
+                  }
+                },
+                "by": "reviewer-1",
+                "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+                "kind": "reject",
+                "persisted": false,
+                "requestId": "rv-9",
+                "revision": 4
+              }
+            ],
+            "decisions": [
+              {
+                "annotationId": "p-110-rect",
+                "annotationRevision": 2,
+                "at": "2026-12-12T09:00:00Z",
+                "by": "reviewer-1",
+                "decisionId": "decision-rv-6",
+                "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+                "evidence": {
+                  "bbox": {
+                    "height": 20.0,
+                    "width": 400.0,
+                    "x": 50.0,
+                    "y": 176.0
+                  },
+                  "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+                  "elementIds": [
+                    "cell-r1-item",
+                    "cell-r1-value"
+                  ],
+                  "status": "resolved",
+                  "text": "Inlet pressure 110 kPa"
+                },
+                "note": "row checked against the sheet",
+                "pageId": "page-0001",
+                "persisted": false,
+                "requestId": "rv-6",
+                "selectors": [
+                  {
+                    "height": 20.0,
+                    "space": "page-pt",
+                    "type": "RectSelector",
+                    "width": 400.0,
+                    "x": 50.0,
+                    "y": 176.0
+                  }
+                ],
+                "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828",
+                "status": "accepted",
+                "targetRevision": 2
+              },
+              {
+                "annotationId": "p-110-cell",
+                "annotationRevision": 3,
+                "at": "2026-12-12T09:00:00Z",
+                "by": "reviewer-1",
+                "decisionId": "decision-rv-8",
+                "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+                "evidence": {
+                  "bbox": {
+                    "height": 16.0,
+                    "width": 42.0,
+                    "x": 300.0,
+                    "y": 178.0
+                  },
+                  "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+                  "elementIds": [
+                    "cell-r1-value"
+                  ],
+                  "status": "resolved",
+                  "text": "110 kPa"
+                },
+                "pageId": "page-0001",
+                "persisted": false,
+                "requestId": "rv-8",
+                "selectors": [
+                  {
+                    "id": "cell-r1-value",
+                    "type": "ElementSelector"
+                  }
+                ],
+                "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828",
+                "status": "accepted",
+                "targetRevision": 2
+              },
+              {
+                "annotationId": "p-85",
+                "annotationRevision": 4,
+                "at": "2026-12-12T09:00:00Z",
+                "by": "reviewer-1",
+                "decisionId": "decision-rv-9",
+                "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+                "evidence": {
+                  "bbox": {
+                    "height": 16.0,
+                    "width": 30.0,
+                    "x": 300.0,
+                    "y": 208.0
+                  },
+                  "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+                  "elementIds": [
+                    "cell-r2-value"
+                  ],
+                  "status": "resolved",
+                  "text": "85 °C"
+                },
+                "note": "the reading is from the old sheet",
+                "pageId": "page-0001",
+                "persisted": false,
+                "requestId": "rv-9",
+                "selectors": [
+                  {
+                    "exact": "85 °C",
+                    "type": "TextQuoteSelector"
+                  }
+                ],
+                "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828",
+                "status": "rejected",
+                "targetRevision": 2
+              }
+            ],
+            "revision": 4
+          }
+        }
+      ],
+      "requestId": "rv-13",
+      "type": "save"
+    },
+    {
+      "digest": "sha256:fe8fa0b140d607bf272acaff126779bdff3058d5660022c5bcd4f980546bf165",
+      "events": [
+        {
+          "annotationRevision": 4,
+          "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+          "requestId": "rv-14",
+          "revision": 4,
+          "schemaVersion": "1.0",
+          "sequence": 10,
+          "sessionId": "session-a",
+          "type": "saved"
+        }
+      ],
+      "requestId": "rv-14",
+      "type": "confirmSave"
+    },
+    {
+      "digest": "sha256:cf2aebb266610d255899f1b60e482eabe7ae421e3dfc11b42795da17f1ed2c8d",
+      "events": [
+        {
+          "annotationRevision": 4,
+          "content": "[\n  {\n    \"decisionId\": \"decision-rv-6\",\n    \"annotationId\": \"p-110-rect\",\n    \"status\": \"accepted\",\n    \"requestId\": \"rv-6\",\n    \"by\": \"reviewer-1\",\n    \"at\": \"2026-12-12T09:00:00Z\",\n    \"note\": \"row checked against the sheet\",\n    \"sourceSha256\": \"3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828\",\n    \"displayRevision\": \"sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7\",\n    \"pageId\": \"page-0001\",\n    \"annotationRevision\": 2,\n    \"targetRevision\": 2,\n    \"selectors\": [\n      {\n        \"height\": 20.0,\n        \"space\": \"page-pt\",\n        \"type\": \"RectSelector\",\n        \"width\": 400.0,\n        \"x\": 50.0,\n        \"y\": 176.0\n      }\n    ],\n    \"evidence\": {\n      \"displayRevision\": \"sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7\",\n      \"status\": \"resolved\",\n      \"bbox\": {\n        \"x\": 50.0,\n        \"y\": 176.0,\n        \"width\": 400.0,\n        \"height\": 20.0\n      },\n      \"elementIds\": [\n        \"cell-r1-item\",\n        \"cell-r1-value\"\n      ],\n      \"text\": \"Inlet pressure 110 kPa\"\n    },\n    \"persisted\": true\n  },\n  {\n    \"decisionId\": \"decision-rv-8\",\n    \"annotationId\": \"p-110-cell\",\n    \"status\": \"accepted\",\n    \"requestId\": \"rv-8\",\n    \"by\": \"reviewer-1\",\n    \"at\": \"2026-12-12T09:00:00Z\",\n    \"sourceSha256\": \"3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828\",\n    \"displayRevision\": \"sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7\",\n    \"pageId\": \"page-0001\",\n    \"annotationRevision\": 3,\n    \"targetRevision\": 2,\n    \"selectors\": [\n      {\n        \"id\": \"cell-r1-value\",\n        \"type\": \"ElementSelector\"\n      }\n    ],\n    \"evidence\": {\n      \"displayRevision\": \"sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7\",\n      \"status\": \"resolved\",\n      \"bbox\": {\n        \"x\": 300.0,\n        \"y\": 178.0,\n        \"width\": 42.0,\n        \"height\": 16.0\n      },\n      \"elementIds\": [\n        \"cell-r1-value\"\n      ],\n      \"text\": \"110 kPa\"\n    },\n    \"persisted\": true\n  },\n  {\n    \"decisionId\": \"decision-rv-9\",\n    \"annotationId\": \"p-85\",\n    \"status\": \"rejected\",\n    \"requestId\": \"rv-9\",\n    \"by\": \"reviewer-1\",\n    \"at\": \"2026-12-12T09:00:00Z\",\n    \"note\": \"the reading is from the old sheet\",\n    \"sourceSha256\": \"3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828\",\n    \"displayRevision\": \"sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7\",\n    \"pageId\": \"page-0001\",\n    \"annotationRevision\": 4,\n    \"targetRevision\": 2,\n    \"selectors\": [\n      {\n        \"exact\": \"85 °C\",\n        \"type\": \"TextQuoteSelector\"\n      }\n    ],\n    \"evidence\": {\n      \"displayRevision\": \"sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7\",\n      \"status\": \"resolved\",\n      \"bbox\": {\n        \"x\": 300.0,\n        \"y\": 208.0,\n        \"width\": 30.0,\n        \"height\": 16.0\n      },\n      \"elementIds\": [\n        \"cell-r2-value\"\n      ],\n      \"text\": \"85 °C\"\n    },\n    \"persisted\": true\n  }\n]",
+          "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+          "format": "decisions",
+          "requestId": "rv-15",
+          "schemaVersion": "1.0",
+          "sequence": 11,
+          "sessionId": "session-a",
+          "type": "exported"
+        }
+      ],
+      "requestId": "rv-15",
+      "type": "export"
+    }
+  ],
+  "permissions": {
+    "level": "review",
+    "outputs": [
+      "annotations",
+      "decisions",
+      "w3c"
+    ],
+    "pages": [
+      "page-0001"
+    ]
+  },
+  "persistedRevision": 4,
+  "recovered": [],
+  "respecify": [],
+  "schemaVersion": "1.0",
+  "selection": {
+    "at": "2026-12-12T09:00:00Z",
+    "by": "reviewer-1",
+    "check": {
+      "bbox": {
+        "height": 20.0,
+        "width": 400.0,
+        "x": 50.0,
+        "y": 176.0
+      },
+      "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+      "elementIds": [
+        "cell-r1-item",
+        "cell-r1-value"
+      ],
+      "status": "resolved",
+      "text": "Inlet pressure 110 kPa"
+    },
+    "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+    "pageId": "page-0001",
+    "revision": 3,
+    "selectors": [
+      {
+        "height": 20.0,
+        "space": "page-pt",
+        "type": "RectSelector",
+        "width": 400.0,
+        "x": 50.0,
+        "y": 176.0
+      }
+    ]
+  },
+  "selectionRevision": 3,
+  "sequence": 12,
+  "sessionId": "session-a",
+  "source": {
+    "documentId": "pump-record",
+    "sourceFormat": "pdf",
+    "sourceName": "pump-p7-record.pdf",
+    "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828"
+  },
+  "status": "open",
+  "view": {
+    "pageId": "page-0001",
+    "rotation": 0,
+    "viewport": {
+      "devicePixelRatio": 1.25,
+      "height": 1263.0,
+      "width": 892.5
+    }
+  }
+}

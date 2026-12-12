@@ -11,14 +11,21 @@
 //! that writes nothing, and every item that is not drawn is reported by
 //! entity type, count and sheet.
 //!
+//! [`inspect_p21`] is the read-only inventory behind `docsvg inspect-p21`: it
+//! counts entities and resolves sheet sizes and units without drawing, and
+//! keeps its own JSON contract (`rendering: "unsupported"`).
+//!
 //! The scope is what the hand-written fixtures in `tests/cli_sxf.rs` check.
 //! It is not a claim of SXF conformance, OCF certification or electronic
 //! delivery compliance; SFC files and writing SXF are not supported.
 
 mod drawing;
 mod geometry;
+mod inspect;
 mod part21;
 mod strings;
+
+pub use inspect::{Inventory, MAX_P21_BYTES, Sheet, inspect_p21};
 
 use std::io::Read;
 use std::path::Path;
@@ -43,7 +50,7 @@ pub(crate) fn declares_draughting(path: &Path) -> Result<bool> {
 
 fn refuse(reason: impl std::fmt::Display) -> Error {
     Error::Unsupported(format!(
-        "{REFUSAL}: {reason}; export a PDF or DXF from an application that supports the drawing"
+        "{REFUSAL}: {reason}; use docsvg inspect-p21 FILE for an inventory or export a PDF or DXF from an application that supports the drawing"
     ))
 }
 

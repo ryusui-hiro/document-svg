@@ -1,5 +1,5 @@
-//! `docsvg manifest` and `docsvg annotate`: the command line of
-//! `document_svg::sdk`.
+//! `docsvg manifest`, `docsvg annotate` and `docsvg session`: the command
+//! line of `document_svg::sdk`.
 
 use std::path::{Path, PathBuf};
 
@@ -624,5 +624,298 @@ fn print_json(value: &impl serde::Serialize) -> anyhow::Result<()> {
     let mut stdout = std::io::stdout().lock();
     serde_json::to_writer_pretty(&mut stdout, value)?;
     stdout.write_all(b"\n")?;
+    Ok(())
+}
+
+#[derive(Debug, Parser)]
+#[command(
+    name = "docsvg session",
+    about = "Open a document for a host with the permissions it grants, apply typed commands to the session, re-create it on a new layout, and check session JSON",
+    after_help = "Examples:\n  docsvg session identity --manifest anchors/report/manifest.json\n  docsvg session open --manifest anchors/report/manifest.json --session-id s-1 --level review --allow-output annotations --output s-1.json\n  docsvg session apply s-1.json approve.json --manifest anchors/report/manifest.json --output s-1.json\n  docsvg session replay s-1.json commands.json --manifest anchors/report/manifest.json --output s-1.json\n  docsvg session reopen s-1.json --manifest anchors/report-v2/manifest.json --session-id s-2 --level review --output s-2.json\n  docsvg session validate s-1.json --manifest anchors/report/manifest.json\n\nA document is the folder docsvg manifest --output wrote (--manifest) or the\nJSON indexDocument returns (--document). Outcomes are printed as JSON; the exit\nstatus is 1 when a command was rejected or a session is not valid.\nSchemas: schemas/1.0/session.schema.json, command.schema.json, event.schema.json."
+)]
+pub struct SessionCli {
+    #[command(subcommand)]
+    command: SessionCommand,
+}
+
+#[derive(Debug, clap::Args)]
+struct DocumentArgs {
+    /// manifest.json written by docsvg manifest --output, with the element indexes beside it.
+    #[arg(long, conflicts_with = "document")]
+    manifest: Option<PathBuf>,
+    /// A document as JSON: {"manifest": ..., "pages": [{"elements": ...}]}.
+    #[arg(long)]
+    document: Option<PathBuf>,
+}
+
+#[derive(Debug, clap::Args)]
+struct GrantArgs {
+    /// New session id.
+    #[arg(long, value_name = "ID")]
+    session_id: String,
+    /// What the host grants.
+    #[arg(long, value_parser = document_svg::sdk::session::AccessLevel::NAMES)]
+    level: String,
+    /// A page the session may use (repeat); default every page.
+    #[arg(long = "page", value_name = "PAGE_ID")]
+    pages: Vec<String>,
+    /// An output export may write (repeat); none unless given.
+    #[arg(long = "allow-output", value_name = "OUTPUT",
+          value_parser = document_svg::sdk::session::OUTPUTS)]
+    outputs: Vec<String>,
+    /// RFC 3339 time the session is created.
+    #[arg(long, value_name = "TIME")]
+    created_at: Option<String>,
+    /// RFC 3339 time from which commands are refused and the session expires.
+    #[arg(long, value_name = "TIME")]
+    expires_at: Option<String>,
+    /// The runtime whose capabilities the session reports.
+    #[arg(long, default_value = "cli", value_parser = document_svg::capabilities::Runtime::NAMES)]
+    runtime: String,
+}
+
+impl GrantArgs {
+    fn options(&self, annotations: Option<AnnotationSet>) -> anyhow::Result<sdk::OpenOptions> {
+        Ok(sdk::OpenOptions {
+            session_id: self.session_id.clone(),
+            permissions: sdk::Permissions {
+                level: sdk::AccessLevel::from_name(&self.level)
+                    .context("the parser accepts known levels")?,
+                pages: self.pages.clone(),
+                outputs: self.outputs.clone(),
+            },
+            created_at: self.created_at.clone(),
+            expires_at: self.expires_at.clone(),
+            runtime: document_svg::capabilities::Runtime::from_name(&self.runtime)
+                .context("the parser accepts known runtimes")?,
+            annotations,
+        })
+    }
+}
+
+#[derive(Debug, clap::Subcommand)]
+enum SessionCommand {
+    /// Print a document's source, rendition and display identities.
+    Identity {
+        #[command(flatten)]
+        document: DocumentArgs,
+    },
+    /// Open a document for a host.
+    Open {
+        #[command(flatten)]
+        document: DocumentArgs,
+        #[command(flatten)]
+        grant: GrantArgs,
+        /// The stored annotation sidecar to start from.
+        #[arg(long)]
+        annotations: Option<PathBuf>,
+        /// Write the session here instead of printing it.
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+    },
+    /// Apply one command and print its outcome.
+    Apply {
+        session: PathBuf,
+        command: PathBuf,
+        #[command(flatten)]
+        document: DocumentArgs,
+        /// Write the new session here.
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+    },
+    /// Apply a JSON array of commands in order and print every outcome.
+    Replay {
+        session: PathBuf,
+        commands: PathBuf,
+        #[command(flatten)]
+        document: DocumentArgs,
+        /// Write the final session here.
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+    },
+    /// Re-create a session on a document, keeping every decision: on another layout they are listed for re-specifying, not carried over.
+    Reopen {
+        previous: PathBuf,
+        #[command(flatten)]
+        document: DocumentArgs,
+        #[command(flatten)]
+        grant: GrantArgs,
+        /// Write the new session here and print the report.
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+    },
+    /// Check a session, a command, a list of commands or an event.
+    Validate {
+        file: PathBuf,
+        /// session, command, commands or event; default: told by the fields.
+        #[arg(long, value_parser = ["session", "command", "commands", "event"])]
+        kind: Option<String>,
+        #[command(flatten)]
+        document: DocumentArgs,
+    },
+}
+
+fn session_document(args: &DocumentArgs) -> anyhow::Result<Option<sdk::SessionDocument>> {
+    match (&args.manifest, &args.document) {
+        (Some(path), _) => {
+            let (manifest, indexes) = read_manifest(path)?;
+            Ok(Some(
+                sdk::SessionDocument::new(manifest, indexes).map_err(anyhow::Error::msg)?,
+            ))
+        }
+        (None, Some(path)) => Ok(Some(
+            sdk::json::session_document(&read_json(path)?)
+                .map_err(|problem| anyhow::anyhow!("{}: {problem}", path.display()))?,
+        )),
+        (None, None) => Ok(None),
+    }
+}
+
+fn required(args: &DocumentArgs) -> anyhow::Result<sdk::SessionDocument> {
+    session_document(args)?.context("give the document with --manifest or --document")
+}
+
+fn read_session(path: &Path) -> anyhow::Result<sdk::DocumentSession> {
+    serde_json::from_value(read_json(path)?).with_context(|| {
+        format!(
+            "{} is not a session; docsvg session validate says why",
+            path.display()
+        )
+    })
+}
+
+fn write_or_print(output: Option<&Path>, value: &impl serde::Serialize) -> anyhow::Result<()> {
+    match output {
+        Some(path) => write_json(path, value),
+        None => print_json(value),
+    }
+}
+
+pub fn session(cli: SessionCli) -> anyhow::Result<()> {
+    use sdk::session::OutcomeStatus;
+    match cli.command {
+        SessionCommand::Identity { document } => {
+            let document = required(&document)?;
+            let value = sdk::json::session_identity(&serde_json::json!({
+                "manifest": document.manifest,
+                "pages": document.indexes.iter().map(|index| serde_json::json!({"elements": index})).collect::<Vec<_>>(),
+            }))
+            .map_err(anyhow::Error::msg)?;
+            print_json(&value)?;
+        }
+        SessionCommand::Open {
+            document,
+            grant,
+            annotations,
+            output,
+        } => {
+            let document = required(&document)?;
+            let annotations = annotations.as_deref().map(read_set).transpose()?;
+            let session = sdk::DocumentSession::open(&document, grant.options(annotations)?)
+                .map_err(anyhow::Error::msg)?;
+            write_or_print(output.as_deref(), &session)?;
+        }
+        SessionCommand::Apply {
+            session,
+            command,
+            document,
+            output,
+        } => {
+            let mut state = read_session(&session)?;
+            let document = session_document(&document)?;
+            let outcome = state.apply_value(&read_json(&command)?, document.as_ref());
+            if let Some(output) = &output {
+                write_json(output, &state)?;
+            }
+            print_json(&outcome)?;
+            if outcome.status == OutcomeStatus::Rejected {
+                std::process::exit(1);
+            }
+        }
+        SessionCommand::Replay {
+            session,
+            commands,
+            document,
+            output,
+        } => {
+            let state = read_session(&session)?;
+            let document = session_document(&document)?;
+            let list = read_json(&commands)?;
+            let list = list
+                .get("commands")
+                .unwrap_or(&list)
+                .as_array()
+                .cloned()
+                .with_context(|| {
+                    format!("{} is not a JSON array of commands", commands.display())
+                })?;
+            let (state, outcomes) = sdk::session::replay(&state, &list, document.as_ref());
+            if let Some(output) = &output {
+                write_json(output, &state)?;
+            }
+            print_json(&outcomes)?;
+            if outcomes
+                .iter()
+                .any(|outcome| outcome.status == OutcomeStatus::Rejected)
+            {
+                std::process::exit(1);
+            }
+        }
+        SessionCommand::Reopen {
+            previous,
+            document,
+            grant,
+            output,
+        } => {
+            let previous = read_session(&previous)?;
+            let document = required(&document)?;
+            let (session, report) = previous
+                .reopen(&document, grant.options(None)?)
+                .map_err(anyhow::Error::msg)?;
+            match &output {
+                Some(output) => {
+                    write_json(output, &session)?;
+                    print_json(&report)?;
+                }
+                None => print_json(&serde_json::json!({"session": session, "report": report}))?,
+            }
+            eprintln!(
+                "{} on {} display; {} decision(s) kept, {} in force",
+                session.session_id,
+                if report.same_display {
+                    "the same"
+                } else {
+                    "another"
+                },
+                report.decisions,
+                report.current_decisions.len()
+            );
+            if !report.needs_respecify.is_empty() {
+                eprintln!(
+                    "specify again on this display: {}",
+                    report.needs_respecify.join(", ")
+                );
+            }
+            if report.recovered > 0 {
+                eprintln!(
+                    "{} unsaved change(s) made on the earlier display are in recovered, not applied",
+                    report.recovered
+                );
+            }
+        }
+        SessionCommand::Validate {
+            file,
+            kind,
+            document,
+        } => {
+            let document = session_document(&document)?;
+            let report =
+                sdk::session::validate(&read_json(&file)?, kind.as_deref(), document.as_ref());
+            print_json(&report)?;
+            if !report.valid {
+                std::process::exit(1);
+            }
+        }
+    }
     Ok(())
 }

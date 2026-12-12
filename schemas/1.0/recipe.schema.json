@@ -1,0 +1,1109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/1.0/recipe.schema.json",
+  "title": "docsvg inspection recipe",
+  "description": "An inspection recipe (RFC #139), or a package of a recipe and its demonstrations. Readers refuse a recipe with a field or step type they do not know rather than ignore it, because ignoring a condition would change what is applied; extensions is the place for producer data.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/recipe"
+    },
+    {
+      "$ref": "#/$defs/package"
+    }
+  ],
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "valueType": {
+      "enum": [
+        "string",
+        "number",
+        "quantity",
+        "boolean"
+      ]
+    },
+    "operand": {
+      "description": "A step's value, a variable, or a literal (a number with an optional unit, a string or a boolean).",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "step"
+          ],
+          "properties": {
+            "step": {
+              "$ref": "#/$defs/id"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "variable"
+          ],
+          "properties": {
+            "variable": {
+              "$ref": "#/$defs/id"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "value"
+          ],
+          "properties": {
+            "value": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "unit": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "onUnresolved": {
+      "enum": [
+        "block",
+        "skip"
+      ],
+      "description": "block (default): the run is blocked and proposes nothing; skip: the steps that need it are skipped."
+    },
+    "target": {
+      "type": "object",
+      "required": [
+        "by"
+      ],
+      "properties": {
+        "by": {
+          "enum": [
+            "label",
+            "column",
+            "text",
+            "source",
+            "element"
+          ],
+          "description": "label: the value next to a label; column: the cell under a heading in the row whose key column holds a value; text: an element with this text; source: a source reference (cell, paragraph) where the format's references identify one element; element: an element id, valid only for the document it came from."
+        },
+        "document": {
+          "$ref": "#/$defs/id",
+          "description": "The role to look in. Default: the annotated role."
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "value": {
+          "enum": [
+            "auto",
+            "same",
+            "right",
+            "below"
+          ],
+          "description": "Where the value is relative to the label. auto: after a colon in the same text, else right of it, else below it."
+        },
+        "column": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "row": {
+          "type": "object",
+          "required": [
+            "column",
+            "equals"
+          ],
+          "properties": {
+            "column": {
+              "type": "string",
+              "maxLength": 2000
+            },
+            "equals": {
+              "$ref": "#/$defs/operand"
+            }
+          },
+          "additionalProperties": false
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "sourceId": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "elementId": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "under": {
+          "type": "string",
+          "maxLength": 2000,
+          "description": "Only below this heading, up to the next heading as large."
+        },
+        "within": {
+          "type": "object",
+          "required": [
+            "x",
+            "y",
+            "width",
+            "height"
+          ],
+          "properties": {
+            "x": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "y": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          },
+          "additionalProperties": false,
+          "description": "A region in fractions of the page (0..1), for layouts that fix it; never a demonstration's pointer coordinates."
+        },
+        "match": {
+          "enum": [
+            "exact",
+            "prefix",
+            "contains"
+          ]
+        },
+        "caseSensitive": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "description": "How to find a target: by what the document says, never by where a demonstration clicked."
+    },
+    "queryStep": {
+      "type": "object",
+      "required": [
+        "id",
+        "type",
+        "target"
+      ],
+      "properties": {
+        "type": {
+          "const": "query"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "target": {
+          "$ref": "#/$defs/target"
+        },
+        "onUnresolved": {
+          "$ref": "#/$defs/onUnresolved"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Find an element."
+    },
+    "extractStep": {
+      "type": "object",
+      "required": [
+        "id",
+        "type",
+        "as"
+      ],
+      "properties": {
+        "type": {
+          "const": "extract"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "target": {
+          "$ref": "#/$defs/target"
+        },
+        "from": {
+          "$ref": "#/$defs/id"
+        },
+        "as": {
+          "$ref": "#/$defs/valueType"
+        },
+        "dimension": {
+          "type": "string",
+          "description": "For a quantity: pressure, temperature, length, mass, time, voltage, current, power, frequency, rotational_speed, flow or ratio."
+        },
+        "defaultUnit": {
+          "type": "string",
+          "description": "The unit when neither the value nor its label or heading names one."
+        },
+        "onUnresolved": {
+          "$ref": "#/$defs/onUnresolved"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Read a typed value: from a target, or from the element a query found (from). A quantity's unit is read from the value, else the label or heading in brackets, else defaultUnit; a conflict between them is not guessed."
+    },
+    "convertStep": {
+      "type": "object",
+      "required": [
+        "id",
+        "type",
+        "input",
+        "to"
+      ],
+      "properties": {
+        "type": {
+          "const": "convert_unit"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "input": {
+          "$ref": "#/$defs/operand"
+        },
+        "to": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false,
+      "description": "Convert a quantity to another unit of the same dimension. Comparisons never convert implicitly."
+    },
+    "compareStep": {
+      "type": "object",
+      "required": [
+        "id",
+        "type",
+        "left",
+        "op",
+        "right"
+      ],
+      "properties": {
+        "type": {
+          "const": "compare"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "left": {
+          "$ref": "#/$defs/operand"
+        },
+        "op": {
+          "enum": [
+            "eq",
+            "ne",
+            "lt",
+            "le",
+            "gt",
+            "ge"
+          ]
+        },
+        "right": {
+          "$ref": "#/$defs/operand"
+        },
+        "tolerance": {
+          "type": "number",
+          "minimum": 0
+        },
+        "caseSensitive": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "description": "pass, fail or unknown. Quantities must share a unit; strings are compared ignoring case and width unless caseSensitive."
+    },
+    "assertStep": {
+      "type": "object",
+      "required": [
+        "id",
+        "type",
+        "left",
+        "op",
+        "right"
+      ],
+      "properties": {
+        "type": {
+          "const": "assert"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "left": {
+          "$ref": "#/$defs/operand"
+        },
+        "op": {
+          "enum": [
+            "eq",
+            "ne",
+            "lt",
+            "le",
+            "gt",
+            "ge"
+          ]
+        },
+        "right": {
+          "$ref": "#/$defs/operand"
+        },
+        "tolerance": {
+          "type": "number",
+          "minimum": 0
+        },
+        "caseSensitive": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "description": "A comparison that must pass: a fail is a finding, an unknown leaves the run undecided."
+    },
+    "proposeStep": {
+      "type": "object",
+      "required": [
+        "id",
+        "type",
+        "on",
+        "body"
+      ],
+      "properties": {
+        "type": {
+          "const": "propose_annotation"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "when": {
+          "type": "object",
+          "required": [
+            "step",
+            "outcome"
+          ],
+          "properties": {
+            "step": {
+              "$ref": "#/$defs/id"
+            },
+            "outcome": {
+              "enum": [
+                "pass",
+                "fail",
+                "unknown"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "on": {
+          "$ref": "#/$defs/id",
+          "description": "The query or extract step whose element the annotation is on; it must be in the annotated document."
+        },
+        "body": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "minLength": 1
+            },
+            "label": {
+              "type": "string",
+              "maxLength": 2000
+            },
+            "comment": {
+              "type": "string",
+              "maxLength": 2000,
+              "description": "{name} is replaced by a step's or variable's value."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false,
+      "description": "Propose an RFC #120 annotation (origin rule, or ai when an external step contributed), with evidence, for review."
+    },
+    "externalStep": {
+      "type": "object",
+      "required": [
+        "id",
+        "type",
+        "capability",
+        "output"
+      ],
+      "properties": {
+        "type": {
+          "const": "external"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "capability": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What is asked, by name; the host decides who answers."
+        },
+        "inputs": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/operand"
+          }
+        },
+        "output": {
+          "type": "object",
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "$ref": "#/$defs/valueType"
+            },
+            "unit": {
+              "type": "string"
+            },
+            "enum": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "allowInferred": {
+          "type": "boolean",
+          "description": "Accept an answer marked inferred rather than observed. Default false: such an answer leaves the step unknown."
+        }
+      },
+      "additionalProperties": false,
+      "description": "A judgement made outside the engine (a model, a person, a service). The answer is supplied with the inputs' digest, or the run waits for it; replays use the stored answer."
+    },
+    "step": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/queryStep"
+        },
+        {
+          "$ref": "#/$defs/extractStep"
+        },
+        {
+          "$ref": "#/$defs/convertStep"
+        },
+        {
+          "$ref": "#/$defs/compareStep"
+        },
+        {
+          "$ref": "#/$defs/assertStep"
+        },
+        {
+          "$ref": "#/$defs/proposeStep"
+        },
+        {
+          "$ref": "#/$defs/externalStep"
+        }
+      ],
+      "description": "Step types of schema 1.0. A step of another type makes the recipe invalid (unsupported_step); it is never skipped silently."
+    },
+    "condition": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "documentText"
+          ],
+          "properties": {
+            "documentText": {
+              "type": "string",
+              "maxLength": 2000
+            },
+            "document": {
+              "$ref": "#/$defs/id"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "step",
+            "status"
+          ],
+          "properties": {
+            "step": {
+              "$ref": "#/$defs/id"
+            },
+            "status": {
+              "enum": [
+                "ok",
+                "missing",
+                "ambiguous",
+                "unsupported",
+                "unknown",
+                "skipped",
+                "pending_external",
+                "failed"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "step",
+            "op",
+            "value"
+          ],
+          "properties": {
+            "step": {
+              "$ref": "#/$defs/id"
+            },
+            "op": {
+              "enum": [
+                "eq",
+                "ne",
+                "lt",
+                "le",
+                "gt",
+                "ge"
+              ]
+            },
+            "value": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "unit": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "all"
+          ],
+          "properties": {
+            "all": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/condition"
+              },
+              "minItems": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "any"
+          ],
+          "properties": {
+            "any": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/condition"
+              },
+              "minItems": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "not"
+          ],
+          "properties": {
+            "not": {
+              "$ref": "#/$defs/condition"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "exception": {
+      "type": "object",
+      "required": [
+        "id",
+        "kind",
+        "status",
+        "sinceRevision",
+        "when",
+        "effect"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "enum": [
+            "exception",
+            "counter_example"
+          ],
+          "description": "exception: a known case the recipe handles differently; counter_example: a case shown not to be what the recipe looks for."
+        },
+        "status": {
+          "enum": [
+            "active",
+            "deprecated"
+          ]
+        },
+        "sinceRevision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "deprecatedInRevision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "when": {
+          "$ref": "#/$defs/condition"
+        },
+        "effect": {
+          "enum": [
+            "not_applicable",
+            "skip_steps",
+            "needs_review"
+          ]
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          }
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "example": {
+          "type": "object",
+          "properties": {
+            "documentId": {
+              "type": "string"
+            },
+            "sourceSha256": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "description": "The document that showed it, by id and hash only."
+        }
+      },
+      "additionalProperties": false,
+      "description": "Kept across revisions: a deprecated rule stays recorded with the revision that retired it and is not evaluated."
+    },
+    "documentRole": {
+      "type": "object",
+      "required": [
+        "role",
+        "family"
+      ],
+      "properties": {
+        "role": {
+          "$ref": "#/$defs/id"
+        },
+        "family": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The document family, e.g. a form and its version."
+        },
+        "formats": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "markers": {
+          "type": "object",
+          "properties": {
+            "all": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 2000
+              }
+            },
+            "none": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 2000
+              }
+            }
+          },
+          "additionalProperties": false,
+          "description": "Words a document of the family says (all) and does not say (none); a document that fails them is not_applicable."
+        },
+        "annotate": {
+          "type": "boolean",
+          "description": "Proposals go on this role's document. Default: the first role."
+        }
+      },
+      "additionalProperties": false
+    },
+    "variable": {
+      "type": "object",
+      "required": [
+        "name",
+        "type"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/id"
+        },
+        "type": {
+          "$ref": "#/$defs/valueType"
+        },
+        "unit": {
+          "type": "string",
+          "description": "A quantity's unit; values are given in it."
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "default": {},
+        "description": {
+          "type": "string",
+          "maxLength": 2000
+        }
+      },
+      "additionalProperties": false
+    },
+    "recipe": {
+      "type": "object",
+      "required": [
+        "schemaVersion",
+        "recipeId",
+        "revision",
+        "confirmation",
+        "documents",
+        "steps"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "pattern": "^1\\.[0-9]+$"
+        },
+        "kind": {
+          "const": "document-svg/recipe"
+        },
+        "recipeId": {
+          "$ref": "#/$defs/id"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "confirmation": {
+          "type": "object",
+          "required": [
+            "status"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "draft",
+                "confirmed",
+                "deprecated"
+              ]
+            },
+            "by": {
+              "type": "string"
+            },
+            "at": {
+              "type": "string"
+            },
+            "note": {
+              "type": "string",
+              "maxLength": 2000
+            }
+          },
+          "additionalProperties": false,
+          "description": "Who confirmed this revision. A draft is applied only when the caller allows drafts; a deprecated recipe is not applied."
+        },
+        "documents": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/documentRole"
+          },
+          "minItems": 1,
+          "maxItems": 8
+        },
+        "variables": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/variable"
+          },
+          "maxItems": 64
+        },
+        "requiredItems": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          },
+          "description": "Steps that must resolve, or the run is blocked."
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/step"
+          },
+          "minItems": 1,
+          "maxItems": 64
+        },
+        "exceptions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/exception"
+          },
+          "maxItems": 64
+        },
+        "outputs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "from"
+            ],
+            "properties": {
+              "name": {
+                "$ref": "#/$defs/id"
+              },
+              "from": {
+                "$ref": "#/$defs/id"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "limits": {
+          "type": "object",
+          "properties": {
+            "maxCandidates": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            },
+            "maxProposals": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500
+            }
+          },
+          "additionalProperties": false
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "revision",
+              "summary"
+            ],
+            "properties": {
+              "revision": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "summary": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "at": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "extensions": {
+          "type": "object",
+          "description": "Producer data; the engine ignores it."
+        }
+      },
+      "additionalProperties": false,
+      "description": "A recipe definition: what to find, read, compare and propose. It holds no demonstration log, coordinate or document-specific id."
+    },
+    "package": {
+      "type": "object",
+      "required": [
+        "schemaVersion",
+        "recipe"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "pattern": "^1\\.[0-9]+$"
+        },
+        "kind": {
+          "const": "document-svg/recipe-package"
+        },
+        "recipe": {
+          "$ref": "#/$defs/recipe"
+        },
+        "demonstrations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "documents",
+              "operations"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "recordedBy": {
+                "type": "string"
+              },
+              "recordedAt": {
+                "type": "string"
+              },
+              "documents": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "role",
+                    "documentId",
+                    "sourceSha256"
+                  ],
+                  "properties": {
+                    "role": {
+                      "$ref": "#/$defs/id"
+                    },
+                    "documentId": {
+                      "type": "string"
+                    },
+                    "sourceSha256": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "sourceName": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "operations": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                },
+                "description": "The recorded operations, as the recorder wrote them. Provenance only: the engine never runs them."
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "demonstrationSummaries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "operationCount",
+              "documents"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "operationCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "documents": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "role",
+                    "sourceSha256"
+                  ],
+                  "properties": {
+                    "role": {
+                      "$ref": "#/$defs/id"
+                    },
+                    "sourceSha256": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "description": "What an export without demonstrations keeps of them."
+        }
+      },
+      "additionalProperties": false,
+      "description": "A recipe with the demonstrations it was learned from, kept apart from the definition."
+    }
+  }
+}

@@ -1,0 +1,882 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ryusui-hiro.github.io/document-svg/schemas/1.0/recipe-run.schema.json",
+  "title": "docsvg inspection recipe run",
+  "description": "The record of planning, and then applying, an inspection recipe on documents: the revisions read, every target and step with its evidence, the answers of external steps, the proposals with their operation ids, and how far applying got. Readers of 1.x ignore fields they do not know.",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "pattern": "^1\\.[0-9]+$"
+    },
+    "kind": {
+      "const": "document-svg/recipe-run"
+    },
+    "runId": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Derived from the recipe digest, the documents' revisions, the variables and the external answers unless given: the same request is the same run, and its operation ids stay the same across resends and resumes."
+    },
+    "parentRunId": {
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "invalid",
+        "not_applicable",
+        "blocked",
+        "planned",
+        "undecided",
+        "partial",
+        "completed"
+      ]
+    },
+    "engine": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version"
+      ]
+    },
+    "recipe": {
+      "type": "object",
+      "properties": {
+        "recipeId": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "confirmation": {
+          "enum": [
+            "draft",
+            "confirmed",
+            "deprecated"
+          ]
+        }
+      },
+      "required": [
+        "recipeId",
+        "revision",
+        "digest",
+        "confirmation"
+      ]
+    },
+    "documents": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string"
+          },
+          "documentId": {
+            "type": "string"
+          },
+          "sourceSha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "renditionId": {
+            "type": "string"
+          },
+          "sourceFormat": {
+            "type": "string"
+          },
+          "annotate": {
+            "type": "boolean"
+          },
+          "applicable": {
+            "type": "boolean"
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "role",
+          "documentId",
+          "sourceSha256",
+          "renditionId",
+          "sourceFormat",
+          "applicable"
+        ]
+      },
+      "description": "The document and display revisions read; apply refuses the run when either changed."
+    },
+    "annotationRevision": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "The sidecar revision the plan was made against."
+    },
+    "variables": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/typedValue"
+      }
+    },
+    "targets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "stepId": {
+            "type": "string"
+          },
+          "document": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "resolved",
+              "missing",
+              "ambiguous",
+              "unsupported"
+            ]
+          },
+          "pageId": {
+            "type": "string"
+          },
+          "elementId": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "bbox": {
+            "$ref": "element-index.schema.json#/$defs/rect"
+          },
+          "sourceId": {
+            "type": "string"
+          },
+          "locator": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "sourceId": {
+                "type": "string"
+              },
+              "fields": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "kind",
+              "sourceId"
+            ]
+          },
+          "anchorElementId": {
+            "type": "string"
+          },
+          "via": {
+            "type": "string"
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "pageId": {
+                  "type": "string"
+                },
+                "elementId": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "labelElementId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "pageId",
+                "elementId",
+                "text"
+              ]
+            }
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "stepId",
+          "document",
+          "status"
+        ]
+      }
+    },
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "stepId": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "missing",
+              "ambiguous",
+              "unsupported",
+              "unknown",
+              "skipped",
+              "pending_external",
+              "failed"
+            ]
+          },
+          "value": {
+            "$ref": "#/$defs/typedValue"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/evidence"
+            }
+          },
+          "inferred": {
+            "type": "boolean",
+            "description": "The value rests on an answer marked inferred."
+          }
+        },
+        "required": [
+          "stepId",
+          "type",
+          "status"
+        ]
+      }
+    },
+    "external": {
+      "type": "array",
+      "items": {
+        "allOf": [
+          {
+            "$ref": "#/$defs/externalOutput"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "inputs": {
+                "type": "object",
+                "additionalProperties": {
+                  "$ref": "#/$defs/typedValue"
+                }
+              },
+              "source": {
+                "enum": [
+                  "given",
+                  "executor"
+                ]
+              }
+            },
+            "required": [
+              "inputs",
+              "source"
+            ]
+          }
+        ]
+      }
+    },
+    "pendingExternal": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/externalRequest"
+      }
+    },
+    "exceptions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "exception",
+              "counter_example"
+            ]
+          },
+          "effect": {
+            "enum": [
+              "not_applicable",
+              "skip_steps",
+              "needs_review"
+            ]
+          },
+          "evaluated": {
+            "type": "boolean"
+          },
+          "matched": {
+            "type": "boolean"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "effect",
+          "evaluated",
+          "matched"
+        ]
+      }
+    },
+    "outputs": {
+      "type": "object",
+      "additionalProperties": {
+        "oneOf": [
+          {
+            "$ref": "#/$defs/typedValue"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "stepId": {
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "fail",
+              "unknown"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "stepId",
+          "outcome",
+          "message"
+        ]
+      }
+    },
+    "proposals": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string"
+          },
+          "stepId": {
+            "type": "string"
+          },
+          "targetStepId": {
+            "type": "string"
+          },
+          "annotation": {
+            "$ref": "annotation.schema.json#/$defs/annotation"
+          }
+        },
+        "required": [
+          "operationId",
+          "stepId",
+          "targetStepId",
+          "annotation"
+        ]
+      }
+    },
+    "conflicts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string"
+          },
+          "annotationId": {
+            "type": "string"
+          },
+          "existingId": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "same_id",
+              "same_target"
+            ]
+          }
+        },
+        "required": [
+          "operationId",
+          "annotationId",
+          "existingId",
+          "kind"
+        ]
+      }
+    },
+    "operations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "change": {
+            "enum": [
+              "add",
+              "update",
+              "conflict"
+            ]
+          },
+          "annotationId": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "applied",
+              "unchanged",
+              "conflict",
+              "refused"
+            ]
+          },
+          "appliedRevision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "storedAs": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "operationId",
+          "kind",
+          "change",
+          "annotationId",
+          "status"
+        ]
+      }
+    },
+    "progress": {
+      "type": "object",
+      "properties": {
+        "applied": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unchanged": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "conflicts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "refused": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pending": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "lastAppliedRevision": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "applied",
+        "unchanged",
+        "conflicts",
+        "refused",
+        "pending"
+      ]
+    },
+    "reasons": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "issues": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/issue"
+      }
+    },
+    "summary": {
+      "type": "object",
+      "properties": {
+        "targets": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "resolved": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "missing": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "ambiguous": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unsupported": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "assertions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "undecided": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "findings": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "proposals": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "targets",
+        "resolved",
+        "missing",
+        "ambiguous",
+        "unsupported",
+        "assertions",
+        "undecided",
+        "findings",
+        "proposals"
+      ]
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "runId",
+    "status",
+    "engine",
+    "recipe",
+    "documents",
+    "variables",
+    "targets",
+    "steps",
+    "outputs",
+    "findings",
+    "proposals",
+    "operations",
+    "progress",
+    "reasons",
+    "issues",
+    "summary"
+  ],
+  "$defs": {
+    "typedValue": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "string"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "number"
+            },
+            "value": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "quantity"
+            },
+            "value": {
+              "type": "number"
+            },
+            "unit": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "value",
+            "unit"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "boolean"
+            },
+            "value": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "outcome"
+            },
+            "value": {
+              "enum": [
+                "pass",
+                "fail",
+                "unknown"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ]
+        }
+      ],
+      "description": "A value with its type; a quantity always has its unit."
+    },
+    "issue": {
+      "type": "object",
+      "properties": {
+        "severity": {
+          "enum": [
+            "error",
+            "warning"
+          ]
+        },
+        "code": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "severity",
+        "code",
+        "path",
+        "message"
+      ]
+    },
+    "validation": {
+      "type": "object",
+      "properties": {
+        "valid": {
+          "type": "boolean"
+        },
+        "recipeId": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "errors": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "warnings": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unsupportedSteps": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Step types this engine does not run; the recipe is invalid while it has any."
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/issue"
+          }
+        }
+      },
+      "required": [
+        "valid",
+        "errors",
+        "warnings",
+        "issues"
+      ],
+      "description": "What docsvg recipe validate reports."
+    },
+    "externalOutput": {
+      "type": "object",
+      "properties": {
+        "stepId": {
+          "type": "string"
+        },
+        "capability": {
+          "type": "string"
+        },
+        "modelId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The model, person or service that answered, with its version."
+        },
+        "provider": {
+          "type": "string"
+        },
+        "inputsDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "sha256 of the canonical JSON of the request's inputs: an answer is only used for the inputs it was given."
+        },
+        "observation": {
+          "enum": [
+            "observed",
+            "inferred"
+          ],
+          "description": "observed: read from the document; inferred: concluded beyond it."
+        },
+        "output": {},
+        "note": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "stepId",
+        "modelId",
+        "inputsDigest",
+        "observation",
+        "output"
+      ],
+      "description": "An answer to an external step, supplied by the caller or an executor."
+    },
+    "externalRequest": {
+      "type": "object",
+      "properties": {
+        "stepId": {
+          "type": "string"
+        },
+        "capability": {
+          "type": "string"
+        },
+        "inputs": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/typedValue"
+          }
+        },
+        "inputsDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "output": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "stepId",
+        "capability",
+        "inputs",
+        "inputsDigest",
+        "output"
+      ],
+      "description": "A question a run waits on."
+    },
+    "evidence": {
+      "type": "object",
+      "properties": {
+        "document": {
+          "type": "string"
+        },
+        "pageId": {
+          "type": "string"
+        },
+        "elementId": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "document",
+        "pageId",
+        "elementId",
+        "text"
+      ]
+    }
+  }
+}

@@ -21,7 +21,7 @@ src/
 ├── vectorize/  jpeg2000.rs  local_resource.rs raster tracing and shared helpers
 └── transform/  reverse/  code/  web/  library.rs  after conversion: tidy, go back, code, web, keep
     prompt.rs  check.rs  mcp.rs               for AI: prompt pages, check SVG, MCP server
-    sdk/  sdk_cli.rs                          anchors and annotations on converted pages
+    sdk/  sdk_cli.rs  recipe_cli.rs           anchors, annotations and inspection recipes
     workspace/  workspace_cli.rs              a visual workspace for reasoning with geometry
 ```
 
@@ -55,7 +55,7 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/drawio/` | draw.io diagrams, their shapes, labels, edges and stencils |
 | `src/fabrication/` | `docsvg fabricate`: closed outlines from SVG or DXF in real units, checked, extruded into a plate with through holes by recorded operations, written as STL, OBJ, DXF and a preview, and read back |
 | `src/diagram/` | Graphviz DOT, Mermaid, D2, PlantUML and Excalidraw, with a layered layout |
-| `src/cad/` | DXF, DWG, STEP, IGES, IFC, meshes, PCB, G-code and simulation formats, and CAD output for `reverse` |
+| `src/cad/` | DXF, DWG, STEP, SXF (P21) drawings in `sxf/`, IGES, IFC, meshes, PCB, G-code and simulation formats, and CAD output for `reverse` |
 | `src/geospatial/` | GeoJSON, Shapefile, GeoPackage, KML, GPX and other GIS formats; the bounded XML tree `xml_tree.rs` |
 | `src/metafile/` | Windows EMF and WMF |
 | `src/chart/`, `src/table/`, `src/math/`, `src/qr/` | Shared renderers for charts, paginated tables, LaTeX formulas, and QR codes and barcodes |
@@ -75,8 +75,9 @@ Each reader lives in the folder of its family and exposes one `convert` function
 | `src/similarity.rs` | How close a drawn SVG is to the picture it should match, behind `docsvg check --reference`: pixel, structural (SSIM) and edge similarity, notes where pixel scores mislead, and an image of the differences |
 | `src/condition/` | Spatial conditions for image generation behind `docsvg condition`: outline, mask and ID mask pictures of selected elements with a manifest of coordinates, the protected foreground and its composite, and the contract for model adapters |
 | `src/mcp.rs` | The Model Context Protocol server behind `docsvg mcp`: tools to convert, read, check and draw, limited to the folders it is given |
-| `src/sdk/` | Anchors and annotations behind `docsvg manifest` and `docsvg annotate`: the manifest and element index of a converted document, selectors, the annotation contract, resolution, hit testing, re-anchoring, overlays, exports, experimental time and layer anchors, and the fixture benchmark |
-| `src/sdk_cli.rs` | The `docsvg manifest` and `docsvg annotate` subcommands |
+| `src/sdk/` | Anchors and annotations behind `docsvg manifest`, `docsvg annotate` and `docsvg session`: the manifest and element index of a converted document, selectors, the annotation contract, resolution, hit testing, re-anchoring, overlays, exports, experimental time and layer anchors, the fixture benchmark, annotation sessions (`session.rs`), and the inspection recipes (`sdk/recipe/`) behind `docsvg recipe` |
+| `src/sdk_cli.rs` | The `docsvg manifest`, `docsvg annotate` and `docsvg session` subcommands |
+| `src/recipe_cli.rs` | The `docsvg recipe` subcommand: validate, plan, dry-run, apply and replay inspection recipes |
 | `src/workspace_cli.rs` | The `docsvg workspace` subcommands |
 | `src/capabilities.rs` | What each runtime (Rust, Node.js, Python, browser, CLI, MCP) can do, behind `docsvg capabilities` and every `capabilities()`: operations, formats by path and from memory, text positions, limits and stable error codes, each with a support level and a reason |
 | `src/review.rs` | `check`, `render_png`, `similarity` and `prompt` as values for the Node.js and Python packages, and text spans estimated from finished SVG |

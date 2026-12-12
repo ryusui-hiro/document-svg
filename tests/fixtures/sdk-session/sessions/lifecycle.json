@@ -1,0 +1,375 @@
+{
+  "annotations": {
+    "annotations": [
+      {
+        "body": {
+          "kind": "label",
+          "label": "pressure-reading"
+        },
+        "id": "p-110-rect",
+        "origin": {
+          "confidence": null,
+          "model": "fake-reader",
+          "promptVersion": "1",
+          "provider": "fixture",
+          "runId": "run-1",
+          "type": "ai"
+        },
+        "review": {
+          "requiresReview": true,
+          "status": "needs_review"
+        },
+        "revision": 1,
+        "schemaVersion": "1.0",
+        "target": {
+          "documentId": "pump-record",
+          "pageId": "page-0001",
+          "renditionId": "rendition-fixture-1",
+          "selectors": [
+            {
+              "height": 20.0,
+              "space": "page-pt",
+              "type": "RectSelector",
+              "width": 400.0,
+              "x": 50.0,
+              "y": 176.0
+            }
+          ],
+          "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828"
+        }
+      },
+      {
+        "body": {
+          "kind": "label",
+          "label": "pressure-value"
+        },
+        "id": "p-110-cell",
+        "modified": "2026-12-12T09:00:00Z",
+        "origin": {
+          "confidence": null,
+          "model": "fake-reader",
+          "promptVersion": "1",
+          "provider": "fixture",
+          "runId": "run-1",
+          "type": "ai"
+        },
+        "review": {
+          "history": [
+            {
+              "at": "2026-12-12T09:00:00Z",
+              "by": "reviewer-1",
+              "status": "accepted"
+            }
+          ],
+          "requiresReview": false,
+          "status": "accepted"
+        },
+        "revision": 2,
+        "schemaVersion": "1.0",
+        "target": {
+          "documentId": "pump-record",
+          "pageId": "page-0001",
+          "renditionId": "rendition-fixture-1",
+          "selectors": [
+            {
+              "id": "cell-r1-value",
+              "type": "ElementSelector"
+            }
+          ],
+          "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828"
+        }
+      },
+      {
+        "body": {
+          "kind": "label",
+          "label": "temperature-value"
+        },
+        "id": "p-85",
+        "origin": {
+          "confidence": null,
+          "model": "fake-reader",
+          "promptVersion": "1",
+          "provider": "fixture",
+          "runId": "run-1",
+          "type": "ai"
+        },
+        "review": {
+          "requiresReview": true,
+          "status": "needs_review"
+        },
+        "revision": 1,
+        "schemaVersion": "1.0",
+        "target": {
+          "documentId": "pump-record",
+          "pageId": "page-0001",
+          "renditionId": "rendition-fixture-1",
+          "selectors": [
+            {
+              "exact": "85 °C",
+              "type": "TextQuoteSelector"
+            }
+          ],
+          "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828"
+        }
+      }
+    ],
+    "documentId": "pump-record",
+    "renditionId": "rendition-fixture-1",
+    "revision": 2,
+    "schemaVersion": "1.0",
+    "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828"
+  },
+  "capabilities": {
+    "operations": {
+      "annotations": "supported",
+      "convert_bytes": "supported",
+      "index_document": "approximate",
+      "media": "approximate",
+      "render_svg": "approximate",
+      "session": "supported"
+    },
+    "runtime": "native"
+  },
+  "changes": [
+    {
+      "after": {
+        "body": {
+          "kind": "label",
+          "label": "pressure-value"
+        },
+        "id": "p-110-cell",
+        "modified": "2026-12-12T09:00:00Z",
+        "origin": {
+          "confidence": null,
+          "model": "fake-reader",
+          "promptVersion": "1",
+          "provider": "fixture",
+          "runId": "run-1",
+          "type": "ai"
+        },
+        "review": {
+          "history": [
+            {
+              "at": "2026-12-12T09:00:00Z",
+              "by": "reviewer-1",
+              "status": "accepted"
+            }
+          ],
+          "requiresReview": false,
+          "status": "accepted"
+        },
+        "revision": 2,
+        "schemaVersion": "1.0",
+        "target": {
+          "documentId": "pump-record",
+          "pageId": "page-0001",
+          "renditionId": "rendition-fixture-1",
+          "selectors": [
+            {
+              "id": "cell-r1-value",
+              "type": "ElementSelector"
+            }
+          ],
+          "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828"
+        }
+      },
+      "annotationId": "p-110-cell",
+      "at": "2026-12-12T09:00:00Z",
+      "before": {
+        "body": {
+          "kind": "label",
+          "label": "pressure-value"
+        },
+        "id": "p-110-cell",
+        "origin": {
+          "confidence": null,
+          "model": "fake-reader",
+          "promptVersion": "1",
+          "provider": "fixture",
+          "runId": "run-1",
+          "type": "ai"
+        },
+        "review": {
+          "requiresReview": true,
+          "status": "needs_review"
+        },
+        "revision": 1,
+        "schemaVersion": "1.0",
+        "target": {
+          "documentId": "pump-record",
+          "pageId": "page-0001",
+          "renditionId": "rendition-fixture-1",
+          "selectors": [
+            {
+              "id": "cell-r1-value",
+              "type": "ElementSelector"
+            }
+          ],
+          "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828"
+        }
+      },
+      "by": "reviewer-1",
+      "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+      "kind": "approve",
+      "persisted": false,
+      "requestId": "lc-1",
+      "revision": 2
+    }
+  ],
+  "closedAt": "2026-12-12T13:00:00Z",
+  "createdAt": "2026-12-12T09:00:00Z",
+  "decisions": [
+    {
+      "annotationId": "p-110-cell",
+      "annotationRevision": 2,
+      "at": "2026-12-12T09:00:00Z",
+      "by": "reviewer-1",
+      "decisionId": "decision-lc-1",
+      "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+      "evidence": {
+        "bbox": {
+          "height": 16.0,
+          "width": 42.0,
+          "x": 300.0,
+          "y": 178.0
+        },
+        "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+        "elementIds": [
+          "cell-r1-value"
+        ],
+        "status": "resolved",
+        "text": "110 kPa"
+      },
+      "pageId": "page-0001",
+      "persisted": false,
+      "requestId": "lc-1",
+      "selectors": [
+        {
+          "id": "cell-r1-value",
+          "type": "ElementSelector"
+        }
+      ],
+      "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828",
+      "status": "accepted",
+      "targetRevision": 2
+    }
+  ],
+  "display": {
+    "converter": {
+      "name": "document-svg",
+      "optionsDigest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "version": "fixture"
+    },
+    "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+    "pages": [
+      {
+        "elementCount": 10,
+        "height": 842.0,
+        "number": 1,
+        "pageId": "page-0001",
+        "width": 595.0
+      }
+    ],
+    "renditionId": "rendition-fixture-1",
+    "warnings": []
+  },
+  "expiresAt": "2026-12-12T13:00:00Z",
+  "history": [],
+  "log": [
+    {
+      "digest": "sha256:3db84ca5e39aff0aa0b64fd655b26d1a3f6398c39453200157b450c1ff448395",
+      "events": [
+        {
+          "annotationRevision": 2,
+          "decision": {
+            "annotationId": "p-110-cell",
+            "annotationRevision": 2,
+            "at": "2026-12-12T09:00:00Z",
+            "by": "reviewer-1",
+            "decisionId": "decision-lc-1",
+            "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+            "evidence": {
+              "bbox": {
+                "height": 16.0,
+                "width": 42.0,
+                "x": 300.0,
+                "y": 178.0
+              },
+              "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+              "elementIds": [
+                "cell-r1-value"
+              ],
+              "status": "resolved",
+              "text": "110 kPa"
+            },
+            "pageId": "page-0001",
+            "persisted": false,
+            "requestId": "lc-1",
+            "selectors": [
+              {
+                "id": "cell-r1-value",
+                "type": "ElementSelector"
+              }
+            ],
+            "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828",
+            "status": "accepted",
+            "targetRevision": 2
+          },
+          "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+          "requestId": "lc-1",
+          "schemaVersion": "1.0",
+          "sequence": 1,
+          "sessionId": "session-a",
+          "type": "decisionMade"
+        }
+      ],
+      "requestId": "lc-1",
+      "type": "approve"
+    },
+    {
+      "digest": "sha256:8976b4979ed48ae1560d9c6f38ad8e9a20f32c7be886ec431b101a9f87b7d917",
+      "events": [
+        {
+          "annotationRevision": 2,
+          "displayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+          "expiresAt": "2026-12-12T13:00:00Z",
+          "permissions": {
+            "level": "review",
+            "outputs": [],
+            "pages": [
+              "page-0001"
+            ]
+          },
+          "requestId": "lc-3",
+          "schemaVersion": "1.0",
+          "sequence": 2,
+          "sessionId": "session-a",
+          "type": "permissionsChanged"
+        }
+      ],
+      "requestId": "lc-3",
+      "type": "renew"
+    }
+  ],
+  "permissions": {
+    "level": "review",
+    "outputs": [],
+    "pages": [
+      "page-0001"
+    ]
+  },
+  "persistedRevision": 1,
+  "recovered": [],
+  "respecify": [],
+  "schemaVersion": "1.0",
+  "selectionRevision": 0,
+  "sequence": 4,
+  "sessionId": "session-a",
+  "source": {
+    "documentId": "pump-record",
+    "sourceFormat": "pdf",
+    "sourceName": "pump-p7-record.pdf",
+    "sourceSha256": "3fbc9c4c55470a8d324e0da19d2f376c1cfbd332ce1b7a2af3fb75ee3fc42828"
+  },
+  "status": "expired"
+}

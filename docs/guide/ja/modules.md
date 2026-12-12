@@ -21,7 +21,7 @@ src/
 ├── vectorize/  jpeg2000.rs  local_resource.rs raster tracing and shared helpers
 └── transform/  reverse/  code/  web/  library.rs  after conversion: tidy, go back, code, web, keep
     prompt.rs  check.rs  mcp.rs               for AI: prompt pages, check SVG, MCP server
-    sdk/  sdk_cli.rs                          anchors and annotations on converted pages
+    sdk/  sdk_cli.rs  recipe_cli.rs           anchors, annotations and inspection recipes
     workspace/  workspace_cli.rs              a visual workspace for reasoning with geometry
 ```
 
@@ -55,7 +55,7 @@ src/
 | `src/drawio/` | draw.io の図と、その図形、ラベル、辺、ステンシル |
 | `src/fabrication/` | `docsvg fabricate`。SVG や DXF の閉じた輪郭を実寸で取り出して検査し、記録した作成操作で貫通穴のある板に押し出して、STL、OBJ、DXF、プレビューに書き出し、読み戻す |
 | `src/diagram/` | Graphviz DOT、Mermaid、D2、PlantUML、Excalidraw と、階層型のレイアウト |
-| `src/cad/` | DXF、DWG、STEP、IGES、IFC、メッシュ、PCB、G-code、シミュレーションのフォーマットと、`reverse` 用の CAD の出力 |
+| `src/cad/` | DXF、DWG、STEP、SXF (P21) 図面（`sxf/`）、IGES、IFC、メッシュ、PCB、G-code、シミュレーションのフォーマットと、`reverse` 用の CAD の出力 |
 | `src/geospatial/` | GeoJSON、Shapefile、GeoPackage、KML、GPX などの GIS のフォーマットと、上限のある XML ツリー `xml_tree.rs` |
 | `src/metafile/` | Windows の EMF と WMF |
 | `src/chart/`, `src/table/`, `src/math/`, `src/qr/` | グラフ、ページ分割付きの表、LaTeX の数式、QR コードとバーコードの共通の描画処理 |
@@ -75,8 +75,9 @@ src/
 | `src/similarity.rs` | `docsvg check --reference` の土台。描いた SVG が目標の絵にどれだけ近いか。画素・構造（SSIM）・輪郭の類似度、画素の点数があてにならない場合の注意、差分の画像 |
 | `src/condition/` | `docsvg condition` の土台。選んだ要素の輪郭・マスク・ID マスク画像と座標の manifest、保護した前景とその合成、画像生成モデルのアダプターとの契約 |
 | `src/mcp.rs` | `docsvg mcp` の土台になる Model Context Protocol サーバー。変換・読み取り・確認・描画のツールを、渡されたフォルダーの中だけで提供する |
-| `src/sdk/` | `docsvg manifest` と `docsvg annotate` の土台になるアンカーと注釈。変換した文書のマニフェストと要素の索引、セレクター、注釈の取り決め、位置の特定、ヒットテスト、新しい版への引き継ぎ、オーバーレイ、書き出し、実験的な時間とレイヤーのアンカー、テスト用文書での計測 |
-| `src/sdk_cli.rs` | `docsvg manifest` と `docsvg annotate` のサブコマンド |
+| `src/sdk/` | `docsvg manifest` と `docsvg annotate` の土台になるアンカーと注釈。変換した文書のマニフェストと要素の索引、セレクター、注釈の取り決め、位置の特定、ヒットテスト、新しい版への引き継ぎ、オーバーレイ、書き出し、実験的な時間とレイヤーのアンカー、テスト用文書での計測、注釈セッション（`session.rs`）、`docsvg recipe` の点検レシピ（`sdk/recipe/`） |
+| `src/sdk_cli.rs` | `docsvg manifest`、`docsvg annotate`、`docsvg session` のサブコマンド |
+| `src/recipe_cli.rs` | `docsvg recipe` サブコマンド。点検レシピの検証、計画、ドライラン、適用、再実行 |
 | `src/workspace_cli.rs` | `docsvg workspace` のサブコマンド |
 | `src/capabilities.rs` | 各実行環境（Rust、Node.js、Python、ブラウザ、CLI、MCP）にできること。`docsvg capabilities` とすべての `capabilities()` の土台。操作、パスとメモリからのフォーマット、テキストの位置、上限、安定したエラーコードを、対応の段階と理由つきで示す |
 | `src/review.rs` | Node.js と Python のパッケージ向けに `check`、`render_png`、`similarity`、`prompt` を値として返す。完成した SVG から推定するテキストの範囲 |

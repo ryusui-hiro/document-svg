@@ -986,3 +986,183 @@ pub fn merge_annotation_candidates(
         .transpose()?;
     document_svg::sdk::json::merge(&annotations, &candidates, expected).map_err(sdk_error)
 }
+
+/// Check an inspection recipe: its shape, step types, references, value
+/// types, units and limits, and with `variables` the values given.
+#[napi(
+    ts_return_type = "{ valid: boolean; errors: number; warnings: number; unsupportedSteps?: string[]; issues: Array<Record<string, unknown>> }"
+)]
+pub fn validate_recipe(
+    recipe: serde_json::Value,
+    variables: Option<serde_json::Value>,
+) -> serde_json::Value {
+    document_svg::sdk::recipe::json::validate(&recipe, variables.as_ref())
+}
+
+/// Plan a recipe on documents of its family (one `indexDocument` result,
+/// or an object of role to result): every target resolved, missing,
+/// ambiguous or unsupported, the values read, the comparisons and the
+/// annotations proposed. Changes nothing. `options`: `variables`,
+/// `external` (answers of external steps), `annotations` (the sidecar),
+/// `runId`, `parentRunId`.
+#[napi(ts_return_type = "Record<string, unknown>")]
+pub fn plan_recipe(
+    recipe: serde_json::Value,
+    documents: serde_json::Value,
+    options: Option<serde_json::Value>,
+) -> Result<serde_json::Value> {
+    document_svg::sdk::recipe::json::plan(&recipe, &documents, options.as_ref()).map_err(sdk_error)
+}
+
+/// `planRecipe`, and what applying the run to `options.annotations` (or an
+/// empty sidecar) would add, update or put beside a person's annotation.
+#[napi(ts_return_type = "{ run: Record<string, unknown>; dryRun: Record<string, unknown> | null }")]
+pub fn dry_run_recipe(
+    recipe: serde_json::Value,
+    documents: serde_json::Value,
+    options: Option<serde_json::Value>,
+) -> Result<serde_json::Value> {
+    document_svg::sdk::recipe::json::dry_run(&recipe, &documents, options.as_ref())
+        .map_err(sdk_error)
+}
+
+/// Apply a planned run to the sidecar, each operation once, after checking
+/// the documents and the sidecar are still at the revisions the plan read.
+/// `policy`: `allow` (`add`, `update`, `conflict`), `maxOperations`,
+/// `allowDraft`. Fails with `stale_document: ...`, `stale_annotations: ...`
+/// and the like, changing nothing.
+#[napi(
+    ts_return_type = "{ annotations: Record<string, unknown>; report: Record<string, unknown> }"
+)]
+pub fn apply_recipe(
+    run: serde_json::Value,
+    annotations: serde_json::Value,
+    documents: serde_json::Value,
+    policy: Option<serde_json::Value>,
+) -> Result<serde_json::Value> {
+    document_svg::sdk::recipe::json::apply(&run, &annotations, &documents, policy.as_ref())
+        .map_err(sdk_error)
+}
+
+/// Plan a stored run again from what it recorded and say whether it
+/// reproduces.
+#[napi(
+    ts_return_type = "{ runId: string; reproduced: boolean; differences: string[]; run: Record<string, unknown> }"
+)]
+pub fn replay_recipe(
+    run: serde_json::Value,
+    recipe: serde_json::Value,
+    documents: serde_json::Value,
+) -> Result<serde_json::Value> {
+    document_svg::sdk::recipe::json::replay(&run, &recipe, &documents).map_err(sdk_error)
+}
+
+/// A recipe package for sharing, without its demonstration logs unless
+/// `includeDemonstrations`.
+#[napi(ts_return_type = "Record<string, unknown>")]
+pub fn export_recipe(
+    recipe_package: serde_json::Value,
+    include_demonstrations: Option<bool>,
+) -> Result<serde_json::Value> {
+    document_svg::sdk::recipe::json::export(
+        &recipe_package,
+        include_demonstrations.unwrap_or(false),
+    )
+    .map_err(sdk_error)
+}
+
+/// Completion rate, unresolved targets, wrong targets and correction steps
+/// over runs. `options`: `expectations`, `annotations` (sidecars).
+#[napi(ts_return_type = "Record<string, unknown>")]
+pub fn recipe_metrics(
+    runs: serde_json::Value,
+    options: Option<serde_json::Value>,
+) -> Result<serde_json::Value> {
+    document_svg::sdk::recipe::json::metrics(&runs, options.as_ref()).map_err(sdk_error)
+}
+
+/// A document's identities: `{ documentId, sourceSha256, renditionId,
+/// displayRevision, converter, pages }`. The display revision is the hash of
+/// the layout selectors were taken on; zoom, device pixel ratio and turning
+/// the page do not change it, a moved table row does.
+#[napi(ts_return_type = "Record<string, unknown>")]
+pub fn session_identity(document: serde_json::Value) -> Result<serde_json::Value> {
+    document_svg::sdk::json::session_identity(&document).map_err(sdk_error)
+}
+
+/// Open a document from `indexDocument` for a host: `options` is
+/// `{ sessionId, permissions: { level, pages?, outputs? }, createdAt?,
+/// expiresAt?, runtime?, annotations? }`. Returns the session JSON
+/// (schemas/1.0/session.schema.json), which the host keeps.
+#[napi(ts_return_type = "Record<string, unknown>")]
+pub fn open_session(
+    document: serde_json::Value,
+    options: serde_json::Value,
+) -> Result<serde_json::Value> {
+    document_svg::sdk::json::open_session(
+        &document,
+        &options,
+        document_svg::capabilities::Runtime::Node,
+    )
+    .map_err(sdk_error)
+}
+
+/// Apply one command to a session: `{ session, outcome }`. The input is not
+/// changed. A refused command is an outcome with `status: 'rejected'` and a
+/// code, not an exception; the same request sent again is a `duplicate`
+/// with the first events. Commands that check a target need the document.
+#[napi(
+    ts_return_type = "{ session: Record<string, unknown>; outcome: { requestId: string; status: 'applied' | 'duplicate' | 'rejected'; events: Array<Record<string, unknown>>; rejection?: { code: string; message: string } } }"
+)]
+pub fn apply_session_command(
+    session: serde_json::Value,
+    command: serde_json::Value,
+    document: Option<serde_json::Value>,
+) -> Result<serde_json::Value> {
+    document_svg::sdk::json::apply_session(&session, &command, document.as_ref()).map_err(sdk_error)
+}
+
+/// Apply commands in order: `{ session, outcomes }`.
+#[napi(
+    ts_return_type = "{ session: Record<string, unknown>; outcomes: Array<{ requestId: string; status: 'applied' | 'duplicate' | 'rejected'; events: Array<Record<string, unknown>>; rejection?: { code: string; message: string } }> }"
+)]
+pub fn replay_session(
+    session: serde_json::Value,
+    commands: serde_json::Value,
+    document: Option<serde_json::Value>,
+) -> Result<serde_json::Value> {
+    document_svg::sdk::json::replay_session(&session, &commands, document.as_ref())
+        .map_err(sdk_error)
+}
+
+/// Re-create a session on a document, as after a reload or a new layout:
+/// `{ session, report }`. Every decision is kept; on another display none is
+/// in force and the report lists what to specify again.
+#[napi(
+    ts_return_type = "{ session: Record<string, unknown>; report: { sameSource: boolean; sameDisplay: boolean; decisions: number; currentDecisions: string[]; needsRespecify: string[]; restored: string[]; recovered: number } }"
+)]
+pub fn reopen_session(
+    previous: serde_json::Value,
+    document: serde_json::Value,
+    options: serde_json::Value,
+) -> Result<serde_json::Value> {
+    document_svg::sdk::json::reopen_session(
+        &previous,
+        &document,
+        &options,
+        document_svg::capabilities::Runtime::Node,
+    )
+    .map_err(sdk_error)
+}
+
+/// Check a session, command, list of commands or event; with the document,
+/// also that a session is on its display.
+#[napi(ts_return_type = "{ kind: string; valid: boolean; issues: string[] }")]
+pub fn validate_session(
+    value: serde_json::Value,
+    #[napi(ts_arg_type = "'session' | 'command' | 'commands' | 'event'")] kind: Option<String>,
+    document: Option<serde_json::Value>,
+) -> Result<serde_json::Value> {
+    document_svg::sdk::json::validate_session(&value, kind.as_deref(), document.as_ref())
+        .map_err(sdk_error)
+}
