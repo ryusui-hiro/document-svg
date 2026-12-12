@@ -4114,6 +4114,30 @@ fn converts_pptx_scatter_as_xy_and_area_as_filled_chart() {
 }
 
 #[test]
+fn wraps_long_markdown_code_lines_inside_the_page() {
+    let temporary = TempDir::new().unwrap();
+    let input = temporary.path().join("long-code.md");
+    let long_line = format!("let value = \"{}\";", "0123456789".repeat(20));
+    fs::write(&input, format!("```\n{long_line}\nshort\n```\n")).unwrap();
+    let output = temporary.path().join("long-code-out");
+    convert_path(&input, &output, &ConvertOptions::default()).unwrap();
+    let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
+    let rows = svg
+        .split("data-semantic-role=\"code\">")
+        .skip(1)
+        .map(|rest| {
+            let start = rest.find('>').unwrap() + 1;
+            let end = rest[start..].find('<').unwrap();
+            rest[start..start + end].replace("&quot;", "\"")
+        })
+        .collect::<Vec<_>>();
+    assert!(rows.len() >= 4, "{rows:?}");
+    assert!(rows.iter().all(|row| row.chars().count() <= 80), "{rows:?}");
+    assert_eq!(rows[..rows.len() - 1].concat(), long_line);
+    assert_eq!(rows.last().unwrap(), "short");
+}
+
+#[test]
 fn converts_minimal_xlsx() {
     let temporary = TempDir::new().unwrap();
     let input = temporary.path().join("sample.xlsx");
