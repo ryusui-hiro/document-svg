@@ -75,7 +75,8 @@ and the annotation tools `index_document`, `validate_annotations`, `resolve_anno
 `hit_test`, `draw_annotations` and `reanchor_annotations`, `evaluate_bindings` for field observations on equipment drawings, `condition_export` and
 `condition_composite` for image generation conditions, `read_session` and `validate_session` for annotation sessions, `workspace_render`, `workspace_query` and
 `workspace_apply` for a visual workspace measured exactly, and the inspection recipe tools
-`validate_recipe` and `plan_recipe` (a dry run; `docsvg recipe apply` applies). Without it, the same work is on the CLI:
+`validate_recipe` and `plan_recipe` (a dry run; `docsvg recipe apply` applies), and `validate_work_card`
+for robot work cards (read-only; nothing is sent to a robot). Without it, the same work is on the CLI:
 
 ```bash
 cargo run --bin docsvg -- prompt report.pdf --mode text --max-tokens 20000

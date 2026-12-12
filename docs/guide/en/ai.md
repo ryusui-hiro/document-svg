@@ -203,6 +203,7 @@ pages = [transform(p["svg"], minify=True, precision=1, remove_metadata=True) for
 | `read_session`, `validate_session` | Reads and checks the session an app keeps around a viewer, and dry-runs commands on a copy without writing: see [Annotation sessions](sessions.md) |
 | `web_page` | Builds a responsive web page from one page of a document, with the structure and what is left open in `web.json` |
 | `validate_recipe`, `plan_recipe` | Checks an inspection recipe and plans it as a dry run, without a model: see [Inspection recipes](inspection-recipes.md) |
+| `validate_work_card` | Checks a robot work card and whether the evidence each step rests on still resolves on the documents now; nothing is sent to a robot: see [Robot work cards](work-cards.md) |
 
 The server reads and writes only inside the folder it starts in (or the folders given with `--root`) and the library: agents call tools without asking you each time, so a path outside those is refused. How to connect each agent is in [Installation](installation.md#assistants).
 

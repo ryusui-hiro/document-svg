@@ -1,0 +1,43 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [5 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Length 610 >>
+stream
+BT /F1 16 Tf 50 740 Td (Work Standard WS-12) Tj ET
+BT /F1 11 Tf 50 718 Td (Tray kitting, tray T-1) Tj ET
+BT /F1 12 Tf 50 680 Td (Max payload) Tj ET
+BT /F1 12 Tf 220 680 Td (0.5 kg) Tj ET
+BT /F1 12 Tf 50 660 Td (Gripper opening) Tj ET
+BT /F1 12 Tf 220 660 Td (40 mm) Tj ET
+BT /F1 12 Tf 50 620 Td (1. Confirm that every slot of the tray is empty.) Tj ET
+BT /F1 12 Tf 50 600 Td (2. Pick each part and place it in the slot the as-built drawing gives.) Tj ET
+BT /F1 12 Tf 50 580 Td (Tray lock must be engaged before placement.) Tj ET
+BT /F1 12 Tf 50 560 Td (3. Inspect that every part is seated in its slot.) Tj ET
+
+endstream
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 4 0 R >>
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000121 00000 n 
+0000000218 00000 n 
+0000000879 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+1005
+%%EOF

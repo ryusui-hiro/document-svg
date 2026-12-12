@@ -1,0 +1,122 @@
+{
+  "capabilities": {
+    "adapterId": "fake-cell-1",
+    "kind": "fake",
+    "capabilities": [
+      "observe",
+      "pick",
+      "place",
+      "inspect"
+    ],
+    "frames": [
+      "cell-1/top-camera"
+    ],
+    "calibrationRevision": "cal-2026-12-01",
+    "notes": [
+      "fixed observations from a file; no robot, simulator or model"
+    ]
+  },
+  "initial": {
+    "observationId": "obs-initial",
+    "frameId": "cell-1/top-camera",
+    "calibrationRevision": "cal-2026-12-01",
+    "objects": [
+      {
+        "objectId": "P-101",
+        "location": "staging"
+      },
+      {
+        "objectId": "P-102",
+        "location": "staging"
+      },
+      {
+        "objectId": "P-103",
+        "location": "staging"
+      },
+      {
+        "objectId": "T-1",
+        "location": "cell-1"
+      }
+    ]
+  },
+  "steps": {
+    "s3": {
+      "reported": "success",
+      "observation": {
+        "observationId": "obs-s3",
+        "frameId": "cell-1/top-camera",
+        "calibrationRevision": "cal-2026-12-01",
+        "objects": [
+          {
+            "objectId": "P-101",
+            "location": "T-1/A"
+          },
+          {
+            "objectId": "P-102",
+            "location": "staging"
+          },
+          {
+            "objectId": "P-103",
+            "location": "staging"
+          },
+          {
+            "objectId": "T-1",
+            "location": "cell-1"
+          }
+        ]
+      }
+    },
+    "s5": {
+      "reported": "success",
+      "observation": {
+        "observationId": "obs-s5",
+        "frameId": "cell-1/top-camera",
+        "calibrationRevision": "cal-2026-12-01",
+        "objects": [
+          {
+            "objectId": "P-101",
+            "location": "T-1/A"
+          },
+          {
+            "objectId": "P-102",
+            "location": "T-1/B"
+          },
+          {
+            "objectId": "P-103",
+            "location": "staging"
+          },
+          {
+            "objectId": "T-1",
+            "location": "cell-1"
+          }
+        ]
+      }
+    },
+    "s7": {
+      "reported": "success",
+      "observation": {
+        "observationId": "obs-s7",
+        "frameId": "cell-1/top-camera",
+        "calibrationRevision": "cal-2026-12-01",
+        "objects": [
+          {
+            "objectId": "P-101",
+            "location": "T-1/A"
+          },
+          {
+            "objectId": "P-102",
+            "location": "T-1/B"
+          },
+          {
+            "objectId": "P-103",
+            "location": "T-1/C"
+          },
+          {
+            "objectId": "T-1",
+            "location": "cell-1"
+          }
+        ]
+      }
+    }
+  }
+}

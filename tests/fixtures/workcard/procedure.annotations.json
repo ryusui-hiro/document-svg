@@ -1,0 +1,34 @@
+{
+  "schemaVersion": "1.0",
+  "documentId": "WS-12",
+  "revision": 1,
+  "annotations": [
+    {
+      "schemaVersion": "1.0",
+      "id": "ann-tray-lock",
+      "target": {
+        "documentId": "WS-12",
+        "pageId": "page-0001",
+        "selectors": [
+          {
+            "type": "TextQuoteSelector",
+            "exact": "Tray lock must be engaged before placement."
+          }
+        ]
+      },
+      "body": {
+        "kind": "comment",
+        "label": "safety hold",
+        "comment": "A person must release this hold before any placement."
+      },
+      "origin": {
+        "type": "manual",
+        "author": "fixture-reviewer"
+      },
+      "review": {
+        "status": "accepted"
+      },
+      "revision": 1
+    }
+  ]
+}

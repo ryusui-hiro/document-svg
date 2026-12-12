@@ -84,6 +84,8 @@ pub mod visual_spec;
 pub mod web;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod work_ir;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod workcard;
 pub mod workspace;
 
 pub use capabilities::{Capabilities, Runtime, capabilities};

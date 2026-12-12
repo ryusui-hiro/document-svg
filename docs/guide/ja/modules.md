@@ -26,6 +26,7 @@ src/
     workspace/  workspace_cli.rs              a visual workspace for reasoning with geometry
     simtest/  simtest_cli.rs                  simulation test contracts from a drawing
     work_ir/  work_cli.rs                     work plans for drawing and capture machines
+    workcard/  workcard_cli.rs                robot work cards with evidence from documents
 ```
 
 各読み込み処理は、そのファミリーのフォルダーにあり、`convert` 関数を 1 つ公開します。この関数は[フォーマットを追加する](contributing-format.md#entry)で順にたどっています。
@@ -85,6 +86,8 @@ src/
 | `src/sdk/` | `docsvg manifest` と `docsvg annotate` の土台になるアンカーと注釈。変換した文書のマニフェストと要素の索引、セレクター、注釈の取り決め、位置の特定、ヒットテスト、新しい版への引き継ぎ、オーバーレイ、書き出し、実験的な時間とレイヤーのアンカー、テスト用文書での計測、注釈セッション（`session.rs`）、`docsvg recipe` の点検レシピ（`sdk/recipe/`） |
 | `src/sdk_cli.rs` | `docsvg manifest`、`docsvg annotate`、`docsvg session` のサブコマンド |
 | `src/recipe_cli.rs` | `docsvg recipe` サブコマンド。点検レシピの検証、計画、ドライラン、適用、再実行 |
+| `src/workcard/` | `docsvg workcard` のロボット作業カード。カードと仕様のモデル、レシピと注釈からの生成、今の版でのすべての根拠の検証、内容のダイジェストに結び付いたレビューと署名、観察結果による判定、`RobotAdapter` の境界とフェイクアダプターによる再開できる実行、印刷用のカード（`card.template.json`） |
+| `src/workcard_cli.rs` | `docsvg workcard` サブコマンド |
 | `src/workspace_cli.rs` | `docsvg workspace` のサブコマンド |
 | `src/binding/` | `docsvg binding` の土台になる観測 binding。図面の要素と設備の計測点を結ぶ取り決め、観測を当てはめて状態と再観測要求を決める評価、単位換算、状態のオーバーレイ、図面の新しい版への引き継ぎ、要求の台帳、記録済みと偽の観測アダプタ |
 | `src/binding_cli.rs` | コマンドラインの `docsvg binding` サブコマンド |

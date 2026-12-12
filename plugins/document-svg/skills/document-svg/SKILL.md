@@ -164,7 +164,9 @@ for an image generation model and put protected text back on its result,
 workspace a model changes on a revision and measures exactly instead of guessing
 from a picture, and
 `validate_recipe` and `plan_recipe`, which check an inspection recipe and plan
-it as a dry run (apply its proposals with `docsvg recipe apply`). The Claude
+it as a dry run (apply its proposals with `docsvg recipe apply`), and
+`validate_work_card`, which checks a robot work card and whether its evidence
+still resolves on the documents now, sending nothing to a robot. The Claude
 Code plugin starts it for you; elsewhere register `docsvg mcp` as a stdio
 server. It reads and writes only under the folder it starts in (or `--root`)
 and the library.

@@ -19,3 +19,5 @@ tests/fixtures/spatial/*.svg -text
 tests/fixtures/spatial/*.dxf -text
 # The binding fixtures record the SHA-256 of these drawings.
 tests/fixtures/binding/*.svg -text
+# The work card fixtures' provenance.json records the SHA-256 of these documents.
+tests/fixtures/workcard/documents/* -text
