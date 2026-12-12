@@ -1685,6 +1685,9 @@ enum FormatToken {
     Literal(String),
     /// The digit pattern: every `0`, `#`, `?`, `,` and `.` run, joined.
     Number,
+    /// `General`, or `G/標準` as Japanese Excel writes it, inside a format
+    /// such as `G/標準"個"`: the value as General would show it.
+    General,
 }
 
 /// Formats `value` with an Excel number format such as
@@ -1720,6 +1723,22 @@ fn format_number(value: f64, format_code: &str) -> String {
         }
     };
     while let Some(character) = characters.next() {
+        if matches!(character, 'G' | 'g') {
+            let ahead = characters.clone().take(6).collect::<String>();
+            let length = if ahead.starts_with("/標準") {
+                3
+            } else if ahead.eq_ignore_ascii_case("eneral") {
+                6
+            } else {
+                0
+            };
+            if length > 0 {
+                characters.nth(length - 1);
+                push_literal(&mut tokens, &mut literal);
+                tokens.push(FormatToken::General);
+                continue;
+            }
+        }
         match character {
             '"' => {
                 for quoted in characters.by_ref() {
@@ -1810,6 +1829,7 @@ fn format_number(value: f64, format_code: &str) -> String {
         match token {
             FormatToken::Literal(text) => formatted.push_str(&text),
             FormatToken::Number => formatted.push_str(&digits),
+            FormatToken::General => formatted.push_str(&value.to_string()),
         }
     }
     // A lone `-0` from rounding a tiny negative value reads as zero in Excel.
@@ -1840,6 +1860,18 @@ fn builtin_number_format(id: u32) -> Option<&'static str> {
         20 => Some("h:mm"),
         21 => Some("h:mm:ss"),
         22 => Some("m/d/yy h:mm"),
+        // Excel leaves 27–36 and 50–58 to the locale and writes no format
+        // code for them. These are the Japanese ones, which Japanese Excel
+        // uses for 2023年3月15日 and the 令和 era; Chinese and Korean Excel
+        // give the same ids similar dates with 年/月/日.
+        27 | 36 | 50 | 57 => Some("[$-411]ge.m.d"),
+        28 | 29 | 51 | 54 | 58 => Some("[$-411]ggge\"年\"m\"月\"d\"日\""),
+        30 => Some("m/d/yy"),
+        31 => Some("yyyy\"年\"m\"月\"d\"日\""),
+        32 => Some("h\"時\"mm\"分\""),
+        33 => Some("h\"時\"mm\"分\"ss\"秒\""),
+        34 | 52 | 55 => Some("yyyy\"年\"m\"月\""),
+        35 | 53 | 56 => Some("m\"月\"d\"日\""),
         37 => Some("#,##0;(#,##0)"),
         38 => Some("#,##0;[Red](#,##0)"),
         39 => Some("#,##0.00;(#,##0.00)"),
@@ -2100,6 +2132,26 @@ fn format_excel_datetime(value: f64, format_code: &str, date_1904: bool) -> Stri
             continue;
         }
         let lower = character.to_ascii_lowercase();
+        if matches!(lower, 'g' | 'e') {
+            let mut end = index + 1;
+            while end < characters.len() && characters[end].to_ascii_lowercase() == lower {
+                end += 1;
+            }
+            let count = end - index;
+            let era = japanese_era(year, month, day);
+            match (lower, era) {
+                ('g', Some((names, _))) => output.push_str(names[(count - 1).min(2)]),
+                ('e', Some((_, era_year))) if count == 1 => {
+                    output.push_str(&era_year.to_string());
+                }
+                ('e', Some((_, era_year))) => output.push_str(&format!("{era_year:02}")),
+                // Before the Meiji era Excel shows the Western year.
+                ('e', None) => output.push_str(&year.to_string()),
+                _ => {}
+            }
+            index = end;
+            continue;
+        }
         if matches!(lower, 'y' | 'm' | 'd' | 'h' | 's') {
             let mut end = index + 1;
             while end < characters.len() && characters[end].to_ascii_lowercase() == lower {
@@ -2185,6 +2237,27 @@ fn format_excel_datetime(value: f64, format_code: &str, date_1904: bool) -> Stri
         index += 1;
     }
     output
+}
+
+/// The first day of an era as year, month and day.
+type EraStart = (i32, u32, u32);
+/// An era's names as `g`, `gg` and `ggg` show them.
+type EraNames = [&'static str; 3];
+
+/// The Japanese era of a date for the `g` and `e` format codes: its names
+/// as `g`, `gg` and `ggg` show them (`R`, `令`, `令和`) and the year within
+/// it. Dates before the Meiji era have none.
+fn japanese_era(year: i32, month: u32, day: u32) -> Option<(EraNames, i32)> {
+    const ERAS: [(EraStart, EraNames); 5] = [
+        ((2019, 5, 1), ["R", "令", "令和"]),
+        ((1989, 1, 8), ["H", "平", "平成"]),
+        ((1926, 12, 25), ["S", "昭", "昭和"]),
+        ((1912, 7, 30), ["T", "大", "大正"]),
+        ((1868, 9, 8), ["M", "明", "明治"]),
+    ];
+    ERAS.iter()
+        .find(|(start, _)| (year, month, day) >= *start)
+        .map(|((start_year, _, _), names)| (*names, year - start_year + 1))
 }
 
 fn civil_from_days(days_since_unix_epoch: i64) -> (i32, u32, u32) {
@@ -6745,6 +6818,46 @@ mod tests {
         styles.custom_number_formats.insert(201, "0.0E-0".into());
         assert_eq!(styles.format_value("98765", &style(201)), "9.9E4");
         assert_eq!(styles.format_value("-1234", &style(37)), "(1,234)");
+    }
+
+    #[test]
+    fn formats_japanese_dates_eras_and_general() {
+        let mut styles = Styles::default();
+        let style = |number_format_id| CellStyle {
+            number_format_id,
+            ..CellStyle::default()
+        };
+        // Japanese Excel writes these ids with no format code of their own.
+        assert_eq!(styles.format_value("45000", &style(31)), "2023年3月15日");
+        assert_eq!(styles.format_value("45000", &style(57)), "R5.3.15");
+        assert_eq!(styles.format_value("45000", &style(58)), "令和5年3月15日");
+        assert_eq!(styles.format_value("45000", &style(34)), "2023年3月");
+        assert_eq!(styles.format_value("45000", &style(35)), "3月15日");
+        assert_eq!(styles.format_value("0.75", &style(32)), "18時00分");
+        // The last day of 昭和 and the first of 平成.
+        styles
+            .custom_number_formats
+            .insert(200, "ggge\"年\"m\"月\"d\"日\"".into());
+        assert_eq!(styles.format_value("32515", &style(200)), "昭和64年1月7日");
+        assert_eq!(styles.format_value("32516", &style(200)), "平成1年1月8日");
+        styles
+            .custom_number_formats
+            .insert(201, "gg ee.mm.dd".into());
+        assert_eq!(styles.format_value("45000", &style(201)), "令 05.03.15");
+
+        styles
+            .custom_number_formats
+            .insert(202, "[DBNum1][$-411]G/標準".into());
+        styles
+            .custom_number_formats
+            .insert(203, "G/標準\"個\"".into());
+        styles
+            .custom_number_formats
+            .insert(204, "General\" pcs\"".into());
+        assert_eq!(styles.format_value("123", &style(202)), "123");
+        assert_eq!(styles.format_value("5", &style(203)), "5個");
+        assert_eq!(styles.format_value("-2.5", &style(203)), "-2.5個");
+        assert_eq!(styles.format_value("3", &style(204)), "3 pcs");
     }
 
     #[test]
