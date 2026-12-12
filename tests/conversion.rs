@@ -5446,7 +5446,7 @@ fn converts_legacy_word_complex_piece_table_text() {
     fs::write(&padded, &bytes).unwrap();
     let report = convert_path(
         &padded,
-        &temporary.path().join("out-padded"),
+        temporary.path().join("out-padded"),
         &ConvertOptions::default(),
     )
     .unwrap();
