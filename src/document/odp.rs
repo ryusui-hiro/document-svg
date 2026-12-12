@@ -79,6 +79,9 @@ struct OdpShape {
     text: String,
     paragraph_depth: usize,
     image_href: Option<String>,
+    /// Set for a `draw:custom-shape` whose geometry is an ellipse. The kind
+    /// stays `custom-shape` so the closing tag still matches.
+    custom_ellipse: bool,
 }
 
 #[derive(Default)]
@@ -644,16 +647,25 @@ fn parse_odp_xml_with_media(
                 }
                 if page.is_some()
                     && !in_notes
-                    && matches!(
-                        name,
-                        b"path" | b"polygon" | b"polyline" | b"connector" | b"custom-shape"
-                    )
+                    && matches!(name, b"path" | b"polygon" | b"polyline" | b"connector")
                     && !warned_unknown_shape
                 {
                     warnings.push(
                         "ODP custom paths, connectors, and polygons are not reconstructed".into(),
                     );
                     warned_unknown_shape = true;
+                }
+                if page.is_some() && !in_notes && name == b"custom-shape" {
+                    push_odp_warning_once(
+                        warnings,
+                        "ODP custom shapes are drawn as rectangles or ellipses from their bounding box; their text is kept",
+                    );
+                }
+                if page.is_some()
+                    && name == b"enhanced-geometry"
+                    && let Some(shape) = shape.as_mut()
+                {
+                    apply_custom_shape_geometry(shape, element);
                 }
                 if page.is_some()
                     && name == b"p"
@@ -798,9 +810,20 @@ fn parse_odp_xml_with_media(
                         sink.consume(page)?;
                     }
                 } else if page.is_some()
+                    && name == b"enhanced-geometry"
+                    && let Some(shape) = shape.as_mut()
+                {
+                    apply_custom_shape_geometry(shape, element);
+                } else if page.is_some()
                     && !stack.iter().any(|item| item == "notes")
                     && is_supported_shape(name)
                 {
+                    if name == b"custom-shape" {
+                        push_odp_warning_once(
+                            warnings,
+                            "ODP custom shapes are drawn as rectangles or ellipses from their bounding box; their text is kept",
+                        );
+                    }
                     shape_count = shape_count.saturating_add(1);
                     if shape_count > MAX_ODP_SHAPES {
                         return Err(Error::LimitExceeded(format!(
@@ -1006,8 +1029,25 @@ fn parse_odp_xml_with_media(
 fn is_supported_shape(name: &[u8]) -> bool {
     matches!(
         name,
-        b"rect" | b"ellipse" | b"circle" | b"line" | b"frame" | b"text-box"
+        b"rect" | b"ellipse" | b"circle" | b"line" | b"frame" | b"text-box" | b"custom-shape"
     )
+}
+
+/// LibreOffice saves every drawn shape as a `draw:custom-shape` whose outline
+/// is in `draw:enhanced-geometry`. Ellipses keep their outline; every other
+/// type is drawn as its bounding rectangle.
+fn apply_custom_shape_geometry(shape: &mut OdpShape, element: &BytesStart<'_>) {
+    if shape.kind != "custom-shape" {
+        return;
+    }
+    if let Some(kind) = attribute(element, b"type")
+        && matches!(
+            kind.as_str(),
+            "ellipse" | "circle" | "ooxml-ellipse" | "flowchart-connector"
+        )
+    {
+        shape.custom_ellipse = true;
+    }
 }
 
 fn page_dimensions(element: &BytesStart<'_>, definitions: &OdpDefinitions) -> (f64, f64) {
@@ -1084,6 +1124,7 @@ fn shape_from_element(
         text: String::new(),
         paragraph_depth: 0,
         image_href: None,
+        custom_ellipse: false,
     }))
 }
 
@@ -1285,7 +1326,7 @@ fn render_shape(shape: OdpShape, definitions: &OdpDefinitions) -> Vec<Node> {
                 stroke = default_stroke();
             }
         }
-        "ellipse" | "circle" => {
+        _ if shape.kind == "ellipse" || shape.kind == "circle" || shape.custom_ellipse => {
             let rx = if shape.kind == "circle" {
                 shape.width.min(shape.height) / 2.0
             } else {
@@ -1592,6 +1633,50 @@ mod tests {
             node,
             Node::Text { runs, .. } if runs.first().is_some_and(|run| run.text == "Process")
         )));
+    }
+
+    #[test]
+    fn draws_libreoffice_custom_shapes_and_keeps_their_text() {
+        let xml = r#"<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><office:presentation><draw:page draw:name="Saved by LibreOffice"><draw:custom-shape svg:x="1cm" svg:y="1cm" svg:width="8cm" svg:height="2cm"><text:p>Quarterly review</text:p><draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:type="rectangle"/></draw:custom-shape><draw:custom-shape svg:x="10cm" svg:y="1cm" svg:width="2cm" svg:height="2cm"><draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:type="ellipse"/></draw:custom-shape></draw:page></office:presentation></office:body></office:document-content>"#;
+        let mut definitions = OdpDefinitions::default();
+        let mut pages = Pages::default();
+        let mut page_count = 0;
+        let mut warnings = Vec::new();
+        parse_odp_xml(
+            xml,
+            OdfVisualKind::Presentation,
+            10_000,
+            &mut definitions,
+            Some((&mut page_count, 10, &mut pages)),
+            &mut warnings,
+        )
+        .unwrap();
+
+        assert_eq!(pages.0.len(), 1);
+        let nodes = &pages.0[0].nodes;
+        assert!(nodes.iter().any(|node| matches!(
+            node,
+            Node::Text { runs, .. } if runs.first().is_some_and(|run| run.text == "Quarterly review")
+        )));
+        let paths: Vec<&str> = nodes
+            .iter()
+            .filter_map(|node| match node {
+                Node::Path { d, .. } => Some(d.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert!(paths.iter().any(|d| !d.contains('C')), "rectangle outline");
+        assert!(paths.iter().any(|d| d.contains('C')), "ellipse outline");
+        assert!(
+            warnings.iter().any(
+                |warning| warning.contains("custom shapes are drawn as rectangles or ellipses")
+            )
+        );
+        assert!(
+            !warnings
+                .iter()
+                .any(|warning| warning.contains("not reconstructed"))
+        );
     }
 
     #[test]
