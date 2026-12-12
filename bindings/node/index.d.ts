@@ -9,6 +9,14 @@
  */
 export declare const __napiBindingTarget: 'native' | 'wasm32-wasi' | 'wasm32-wasip1'
 
+/**
+ * Apply one command to a session: `{ session, outcome }`. The input is not
+ * changed. A refused command is an outcome with `status: 'rejected'` and a
+ * code, not an exception; the same request sent again is a `duplicate`
+ * with the first events. Commands that check a target need the document.
+ */
+export declare function applySessionCommand(session: any, command: any, document?: any | undefined | null): { session: Record<string, unknown>; outcome: { requestId: string; status: 'applied' | 'duplicate' | 'rejected'; events: Array<Record<string, unknown>>; rejection?: { code: string; message: string } } }
+
 /** What `convertBytes` produced. */
 export interface BytesConversionReport {
   converter: string
@@ -335,6 +343,14 @@ export declare function mapPoint(document: any, pageId: string, x: number, y: nu
  */
 export declare function mergeAnnotationCandidates(annotations: any, candidates: any, expectedRevision?: number | undefined | null): { annotations: Record<string, unknown>; report: Record<string, unknown> }
 
+/**
+ * Open a document from `indexDocument` for a host: `options` is
+ * `{ sessionId, permissions: { level, pages?, outputs? }, createdAt?,
+ * expiresAt?, runtime?, annotations? }`. Returns the session JSON
+ * (schemas/1.0/session.schema.json), which the host keeps.
+ */
+export declare function openSession(document: any, options: any): Record<string, unknown>
+
 /** Options for `renderAnnotationOverlay`. */
 export interface OverlayRenderOptions {
   /** Put the page itself, embedded unchanged, under the overlay (needs `includeSvg`). */
@@ -585,6 +601,16 @@ export declare function reanchorAnnotations(annotations: any, before: any, after
 export declare function renderAnnotationOverlay(document: any, pageId: string, annotations: any, options?: OverlayRenderOptions | undefined | null): string
 
 /**
+ * Re-create a session on a document, as after a reload or a new layout:
+ * `{ session, report }`. Every decision is kept; on another display none is
+ * in force and the report lists what to specify again.
+ */
+export declare function reopenSession(previous: any, document: any, options: any): { session: Record<string, unknown>; report: { sameSource: boolean; sameDisplay: boolean; decisions: number; currentDecisions: string[]; needsRespecify: string[]; restored: string[]; recovered: number } }
+
+/** Apply commands in order: `{ session, outcomes }`. */
+export declare function replaySession(session: any, commands: any, document?: any | undefined | null): { session: Record<string, unknown>; outcomes: Array<{ requestId: string; status: 'applied' | 'duplicate' | 'rejected'; events: Array<Record<string, unknown>>; rejection?: { code: string; message: string } }> }
+
+/**
  * Resolve each annotation on the document: its box in page points and its
  * elements, or why it is orphaned, ambiguous, stale or invalid.
  */
@@ -620,6 +646,14 @@ export interface ReverseReport {
   /** Present when `editable` was set: what was rebuilt and what stayed a picture. */
   editable?: EditableSummary
 }
+
+/**
+ * A document's identities: `{ documentId, sourceSha256, renditionId,
+ * displayRevision, converter, pages }`. The display revision is the hash of
+ * the layout selectors were taken on; zoom, device pixel ratio and turning
+ * the page do not change it, a moved table row does.
+ */
+export declare function sessionIdentity(document: any): Record<string, unknown>
 
 /**
  * What `checkSvg` found. `ok` means no issue was found, not that the
@@ -717,3 +751,9 @@ export interface TransformOptions {
  * exist. Every bad annotation is reported.
  */
 export declare function validateAnnotations(annotations: any, document?: any | undefined | null): { valid: boolean; annotations: number; errors: number; warnings: number; issues: Array<Record<string, unknown>> }
+
+/**
+ * Check a session, command, list of commands or event; with the document,
+ * also that a session is on its display.
+ */
+export declare function validateSession(value: any, kind?: 'session' | 'command' | 'commands' | 'event', document?: any | undefined | null): { kind: string; valid: boolean; issues: string[] }

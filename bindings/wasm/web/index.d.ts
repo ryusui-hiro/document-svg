@@ -314,6 +314,69 @@ export declare function merge_annotation_candidates(
   expectedRevision?: number,
 ): { annotations: Record<string, unknown>; report: Record<string, unknown> }
 
+/** A command outcome: applied, a duplicate of a request already applied, or rejected with a code. */
+export interface SessionOutcome {
+  requestId: string
+  status: 'applied' | 'duplicate' | 'rejected'
+  events: Array<Record<string, unknown>>
+  rejection?: { code: string; message: string; expected?: unknown; actual?: unknown }
+}
+
+/** Exported by the generated WASM module: source, rendition and display identities of a document. */
+export declare function session_identity(document: unknown): Record<string, unknown>
+
+/** Exported by the generated WASM module: open a document for a host page (schemas/1.0/session.schema.json). */
+export declare function open_session(
+  document: unknown,
+  options: {
+    sessionId: string
+    permissions: { level: 'read-only' | 'select-only' | 'review' | 'edit'; pages?: string[]; outputs?: string[] }
+    createdAt?: string
+    expiresAt?: string
+    runtime?: string
+    annotations?: unknown
+  },
+): Record<string, unknown>
+
+/** Exported by the generated WASM module: apply one command to a session without changing the input. */
+export declare function apply_session_command(
+  session: unknown,
+  command: unknown,
+  document?: unknown,
+): { session: Record<string, unknown>; outcome: SessionOutcome }
+
+/** Exported by the generated WASM module: apply commands in order. */
+export declare function replay_session(
+  session: unknown,
+  commands: unknown,
+  document?: unknown,
+): { session: Record<string, unknown>; outcomes: SessionOutcome[] }
+
+/** Exported by the generated WASM module: re-create a session on a document; decisions from another display are listed, not applied. */
+export declare function reopen_session(
+  previous: unknown,
+  document: unknown,
+  options: unknown,
+): {
+  session: Record<string, unknown>
+  report: {
+    sameSource: boolean
+    sameDisplay: boolean
+    decisions: number
+    currentDecisions: string[]
+    needsRespecify: string[]
+    restored: string[]
+    recovered: number
+  }
+}
+
+/** Exported by the generated WASM module: check a session, command, list of commands or event. */
+export declare function validate_session(
+  value: unknown,
+  kind?: 'session' | 'command' | 'commands' | 'event',
+  document?: unknown,
+): { kind: string; valid: boolean; issues: string[] }
+
 /** Stable error codes, the same in every runtime. */
 export type BrowserErrorCode =
   | 'invalid_input'

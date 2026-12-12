@@ -97,6 +97,7 @@
             "compose_visual",
             "index_document",
             "annotations",
+            "session",
             "library"
           ]
         },

@@ -1,0 +1,101 @@
+[
+  {
+    "schemaVersion": "1.0",
+    "requestId": "ro-1",
+    "sessionId": "session-a",
+    "documentId": "pump-record",
+    "type": "read",
+    "actor": {
+      "id": "reviewer-1",
+      "kind": "person"
+    },
+    "at": "2026-12-12T09:00:00Z"
+  },
+  {
+    "schemaVersion": "1.0",
+    "requestId": "ro-2",
+    "sessionId": "session-a",
+    "documentId": "pump-record",
+    "type": "view",
+    "actor": {
+      "id": "reviewer-1",
+      "kind": "person"
+    },
+    "at": "2026-12-12T09:00:00Z",
+    "view": {
+      "pageId": "page-0001",
+      "viewport": {
+        "width": 892.5,
+        "height": 1263.0,
+        "devicePixelRatio": 1.25
+      },
+      "rotation": 0
+    }
+  },
+  {
+    "schemaVersion": "1.0",
+    "requestId": "ro-3",
+    "sessionId": "session-a",
+    "documentId": "pump-record",
+    "type": "select",
+    "actor": {
+      "id": "reviewer-1",
+      "kind": "person"
+    },
+    "at": "2026-12-12T09:00:00Z",
+    "pageId": "page-0001",
+    "region": {
+      "points": [
+        [
+          93.75,
+          330.0
+        ],
+        [
+          843.75,
+          367.5
+        ]
+      ]
+    }
+  },
+  {
+    "schemaVersion": "1.0",
+    "requestId": "ro-4",
+    "sessionId": "session-a",
+    "documentId": "pump-record",
+    "type": "export",
+    "actor": {
+      "id": "reviewer-1",
+      "kind": "person"
+    },
+    "at": "2026-12-12T09:00:00Z",
+    "format": "annotations"
+  },
+  {
+    "schemaVersion": "1.0",
+    "requestId": "ro-5",
+    "sessionId": "session-a",
+    "documentId": "pump-record",
+    "type": "export",
+    "actor": {
+      "id": "reviewer-1",
+      "kind": "person"
+    },
+    "at": "2026-12-12T09:00:00Z",
+    "format": "w3c"
+  },
+  {
+    "schemaVersion": "1.0",
+    "requestId": "ro-6",
+    "sessionId": "session-a",
+    "documentId": "pump-record",
+    "type": "approve",
+    "actor": {
+      "id": "reviewer-1",
+      "kind": "person"
+    },
+    "at": "2026-12-12T09:00:00Z",
+    "expectedRevision": 1,
+    "expectedDisplayRevision": "sha256:ecbb1f8d9504f5a0e19eac41c2f6e759c523a951479052fbca21f02b3983d6b7",
+    "annotationId": "p-110-rect"
+  }
+]
