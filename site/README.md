@@ -104,7 +104,9 @@ over HTTP.
 `/viewer/` on the live site is the WebAssembly viewer from
 `examples/static-viewer/`. It is not committed: `scripts/stage-pages.sh`
 builds `bindings/wasm` and copies the site and the viewer into `_site/`, which
-is what the Pages workflow publishes. To try the whole site locally:
+is what the Pages workflow publishes. The generated sitemap includes the
+English-only viewer URL without language alternates. Edit the viewer’s search
+and social metadata in its source HTML. To try the whole site locally:
 
 ```bash
 sh scripts/stage-pages.sh
