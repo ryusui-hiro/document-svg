@@ -272,11 +272,13 @@ fn parse_blocks(text: &str, kind: SubtitleKind) -> Result<(Vec<HtmlBlock>, Vec<S
             None
         };
         let mut cue_text = String::new();
-        for text_line in cue_lines.iter().skip(timing_index + 1) {
+        let mut vtt = (kind == SubtitleKind::Vtt).then(WebVttMarkup::default);
+        let text_lines = &cue_lines[timing_index + 1..];
+        for (line_index, text_line) in text_lines.iter().enumerate() {
             if !cue_text.is_empty() {
                 cue_text.push_str(" · ");
             }
-            let (clean, had_markup, had_controls) = flatten_markup(text_line);
+            let (clean, had_markup, had_controls) = flatten_markup(text_line, vtt.as_mut());
             // WebVTT escapes `&`, `<` and `>` as character references, and
             // SubRip files made from ASS scripts carry `{\an8}`-style
             // override tags; both used to show up literally in the cue.
@@ -288,6 +290,12 @@ fn parse_blocks(text: &str, kind: SubtitleKind) -> Result<(Vec<HtmlBlock>, Vec<S
             warnings.inline_markup += usize::from(had_markup);
             warnings.controls += usize::from(had_controls);
             cue_text.push_str(&clean);
+            if line_index + 1 == text_lines.len()
+                && let Some(vtt) = &vtt
+            {
+                // Balance unfinished readings before enforcing the byte limit.
+                vtt.finish(&mut cue_text);
+            }
             if cue_text.len() > MAX_CUE_TEXT_BYTES {
                 return Err(Error::LimitExceeded(format!(
                     "subtitle cue text exceeds {MAX_CUE_TEXT_BYTES} bytes"
@@ -818,7 +826,45 @@ fn format_time(milliseconds: u64) -> String {
     format!("{hours:02}:{minutes:02}:{seconds:02}.{millis:03}")
 }
 
-fn flatten_markup(input: &str) -> (String, bool, bool) {
+/// Cue-local because a ruby span may cross lines. Each open ruby tracks
+/// whether it is inside an `rt`; the final `</rt>` may be omitted before `</ruby>`.
+#[derive(Default)]
+struct WebVttMarkup {
+    readings: Vec<bool>,
+}
+
+impl WebVttMarkup {
+    fn tag(&mut self, name: &str, closing: bool, output: &mut String) {
+        match (name, closing) {
+            ("ruby", false) => self.readings.push(false),
+            ("ruby", true) => {
+                if self.readings.pop() == Some(true) {
+                    output.push('）');
+                }
+            }
+            ("rt", _) => {
+                // Only open an inactive reading or close an active one.
+                if let Some(active) = self.readings.last_mut()
+                    && *active == closing
+                {
+                    *active = !closing;
+                    output.push(if closing { '）' } else { '（' });
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn finish(&self, output: &mut String) {
+        for &active in &self.readings {
+            if active {
+                output.push('）');
+            }
+        }
+    }
+}
+
+fn flatten_markup(input: &str, mut vtt: Option<&mut WebVttMarkup>) -> (String, bool, bool) {
     let mut output = String::with_capacity(input.len());
     let mut index = 0usize;
     let mut had_markup = false;
@@ -862,8 +908,19 @@ fn flatten_markup(input: &str) -> (String, bool, bool) {
         ) || is_vtt_timestamp(body);
         if known {
             had_markup = true;
+            if let Some(state) = vtt.as_deref_mut() {
+                state.tag(&tag, closing, &mut output);
+            }
             if tag == "v" && !closing {
-                let speaker = normalized.strip_prefix('v').unwrap_or_default().trim();
+                let speaker = if vtt.is_some() {
+                    // In <v.class1.class2 Name>, only the annotation after
+                    // ASCII space or tab names the speaker. Decode escapes later.
+                    normalized
+                        .split_once([' ', '\t'])
+                        .map_or("", |(_, name)| name.trim())
+                } else {
+                    normalized.strip_prefix('v').unwrap_or_default().trim()
+                };
                 let speaker =
                     speaker.trim_matches(|character| character == '<' || character == '>');
                 if !speaker.is_empty() {
